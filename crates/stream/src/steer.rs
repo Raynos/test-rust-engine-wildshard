@@ -22,7 +22,7 @@ use crate::pool::State;
 use crate::seats::{loads_to, tighter};
 use crate::costs::{Clump, cost};
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
-use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, worst};
+use crate::view::{EYE, SOON, WIDE, PerView, VIEWS, Views, add, add_times, worst};
 use crate::wheel::NONE;
 use std::cell::Cell;
 
@@ -59,6 +59,8 @@ const UP_S: f32 = 0.5;
 const DOWN_S: f32 = 8.0;
 /// The view may have turned by this much since the sweep, as a cosine.
 const SAME_VIEW: f32 = 0.998;
+/// The view turns on for so many seconds, as far as loading goes.
+pub(crate) const TURNS_S: f32 = 0.25;
 /// Halvings to take back at once. What lies beyond isn't known until this has loaded.
 const RAISE: f32 = 1.0;
 const RAISE_FLYING: f32 = 0.25;
@@ -76,6 +78,8 @@ const ELSEWHERE: f32 = 200.0;
 const POOL_BRIM: [f32; 2] = [0.98, 1.03];
 const LIST_BRIM: [f32; 2] = [1.06, 1.11];
 const HURRIES: f32 = 0.4;
+/// The place of the tiles in `Stats::full`.
+const TILES: usize = 1;
 /// Quality moves in steps of so many halvings, a hundredth. Each is a twenty-fifth of a slide from one shape to the next.
 const SHOWN: f32 = 0.014;
 /// After a jump, detail goes straight to what fits until all has loaded, or until so many seconds
@@ -257,8 +261,19 @@ impl Sizes {
         self.dir == [0.0; 3] || self.views.of(c, radius, 1.0)[EYE] > 0.0
     }
 
-    pub fn look(&mut self, dir: V3, cfg: &Config) {
+    /// And will it in a moment, if it goes on turning?
+    pub fn in_view_soon(&self, c: V3, radius: f32) -> bool {
+        self.dir == [0.0; 3] || self.views.of(c, radius, 1.0)[SOON] > 0.0
+    }
+
+    /// `dt`: the seconds that the last frame took.
+    pub fn look(&mut self, dir: V3, cfg: &Config, dt: f32) {
         self.turned = dir != self.dir;
+        let on = if self.dir == [0.0; 3] || dt <= 0.0 { 0.0 } else { TURNS_S / dt };
+        let turn: V3 = std::array::from_fn(|k| (dir[k] - self.dir[k]) * on);
+        // At most about 60 degrees. A jump of the view says nothing about what comes next.
+        let most = (1.7 / len(turn).max(1.0e-6)).min(1.0);
+        self.views.look_soon(std::array::from_fn(|k| dir[k] + turn[k] * most), cfg.aspect, cfg.fov_y);
         self.dir = dir;
         self.views.look(dir, cfg.aspect, cfg.fov_y, cfg.turn_deg.to_radians());
     }
@@ -724,8 +739,7 @@ impl Brain {
         let lists = ((c.kid_chunks - self.kid_lists.left() as u32) as f32 * part(c.kid_chunks - c.kid_chunks / 32))
             .max((c.tex_chunks - self.tex_lists.left() as u32) as f32 * part(c.tex_chunks - c.tex_chunks / 32))
             / held;
-        let tiles = self.tiles.needed as f32 * part(c.tile_limit) / self.pages.needed.max(1) as f32;
-        let each_page = lists.max(tiles).max(part(c.page_limit));
+        let each_page = lists.max(part(c.page_limit));
         
         for m in 0..2 {
             total(&mut z.sum.pages[m]);
@@ -753,7 +767,7 @@ impl Brain {
         // On the way down, what is still shown stays loaded, so the pools hold what that needs.
         let said = at(&z.pools[0], self.loads.min(self.down));
         let steady = self.want_due.len() < 64;
-        let real = self.stats.full[..6].iter().copied().fold(0.0, f32::max);
+        let real = self.fullest(6);
         let scale = if steady && said > 0.01 { (real / said).clamp(0.5, 4.0) } else { 1.0 };
         let (pools, pools_least) = (at(&z.pools[0], halvings) * scale, at(&z.pools[1], halvings) * scale);
         let mut share = POOLS_GOAL;
@@ -830,7 +844,7 @@ impl Brain {
     /// Finer detail loads before it is shown, and what is shown stays loaded until it has gone.
     /// Only when the pools are full nothing new comes in for what is about to go.
     fn load_for_goal(&mut self) {
-        let pools = self.stats.full[..3].iter().copied().fold(0.0, f32::max);
+        let pools = self.fullest(3);
         self.loads = if pools > POOLS_FULL { self.aims } else { self.aims.min(self.down) };
         self.soft_load = self.soft_at(self.loads);
         self.soft_least = self.soft_at(self.aims.max(self.down));
@@ -924,7 +938,7 @@ impl Brain {
         }
         let coarser = self.aims > self.down;
         let hurry = |full: f32, [from, to]: [f32; 2]| ((full - from) / (to - from)).clamp(0.0, 1.0);
-        let pools = self.stats.full[..6].iter().copied().fold(0.0, f32::max);
+        let pools = self.fullest(6);
         let hurry = hurry(pools, POOL_BRIM).max(hurry(self.stats.full[6], LIST_BRIM));
         let urgent = coarser && hurry > 0.0;
         if self.moved == 0.0 && !self.sizes.turned && !urgent {
@@ -943,6 +957,30 @@ impl Brain {
         }
     }
 
+    /// How full the fullest of the first so many of [`crate::Stats::full`] is, without the tiles: those
+    /// never cost the land anything.
+    fn fullest(&self, of: usize) -> f32 {
+        self.stats.full[..of].iter().enumerate().filter(|(i, _)| *i != TILES).map(|(_, f)| *f).fold(0.0, f32::max)
+    }
+
+    /// When the textures don't fit, they alone get less sharp, slowly. Half as far out they need up
+    /// to a quarter of the tiles.
+    fn slide_blur(&mut self) {
+        let full = self.stats.full[TILES];
+        let waited = (self.now - self.blur_at) as f32;
+        let too_full = full > POOLS_FULL;
+        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || self.blur > 0.0 && full < 0.8) {
+            return;
+        }
+        let step = 0.5 * (full.max(0.01) / POOLS_GOAL).log2();
+        let most = if self.settling { 1.0 } else if full > POOL_BRIM[1] { HURRIES * waited } else { self.cfg.coarser_per_s * waited };
+        self.blur = (self.blur + step.clamp(-most, most)).clamp(0.0, COARSEST);
+        self.blur_at = self.now;
+        self.stats.sharp = (-self.blur).exp2();
+        self.stats.sharp_min = self.stats.sharp_min.min(self.stats.sharp);
+        self.wake(false, true);
+    }
+
     /// Writes down how full everything is. If a pool runs short before a sweep can say so, the
     /// margin gives way at once.
     pub(crate) fn steer(&mut self) {
@@ -957,13 +995,14 @@ impl Brain {
             part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
             self.sizes.full_now,
         ];
-        let pools = self.stats.full[..6].iter().copied().fold(0.0, f32::max);
+        let pools = self.fullest(6);
         let (q, m) = (self.aims, self.stats.margin);
         if pools > 0.98 && m > MARGIN_MIN && self.now - self.sizes.changed_at > 0.25 {
             self.set_goal(q, (m * 0.8).max(MARGIN_MIN));
         }
         self.slide_rows();
         self.slide_quality();
+        self.slide_blur();
         let s = &mut self.stats;
         s.quality_frames += u32::from(self.down > 0.0);
         s.quality_min = s.quality_min.min(s.quality);

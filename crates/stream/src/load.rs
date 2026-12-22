@@ -16,10 +16,19 @@ const TILE_WAITS: f64 = 0.1;
 const LONG: f32 = 4096.0;
 /// Nothing counts as nearer to the eye than this, in metres.
 const AT_LEAST: f32 = 1.5;
-/// What the camera doesn't look at waits as if it were this many times 2 less wrong.
-const UNSEEN: f32 = 1.0;
-/// Whatever is missing comes before whatever will be needed.
-const BEFORE: f64 = 8.0;
+/// So many pixels wrong all round is what a sudden turn may show for a moment. What is needed for
+/// that, the ladder, comes before all else, wherever the camera looks.
+pub(crate) const LADDER_PX: f32 = 27.0;
+/// The order of loading. Within each, what is most pixels wrong comes first, or what is needed
+/// soonest. Whatever is needed only later, and isn't the ladder, comes last.
+const LADDER: f64 = -4.0 * STEP;
+const IN_VIEW: f64 = -3.0 * STEP;
+const LADDER_SOON: f64 = -2.0 * STEP;
+const BEHIND: f64 = -STEP;
+/// More than there can be doublings of a pixel, or seconds to wait.
+const STEP: f64 = 32.0;
+/// Moments ahead that count as in view.
+const SOON_S: [f32; 2] = [0.1, crate::steer::TURNS_S];
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
 
@@ -85,6 +94,9 @@ impl Brain {
     /// Near pages live in the page pool but load like texture tiles.
     fn is_near(&self, h: u32) -> bool {
         h & TILE == 0 && self.asset(h).key as u32 & NEAR != 0
+    }
+    fn is_shape(&self, h: u32) -> bool {
+        h & TILE == 0 && !self.is_near(h)
     }
     /// Says which geometry pages now have near pages, or no longer do. `h` is either of the
     /// two, and nothing is said until both are there.
@@ -242,6 +254,9 @@ impl Brain {
             self.remove(id);
             return;
         } // else losing its last finer group, or turning off, wakes it
+        // What hangs on a zone's top group, plants and skies, can't do without.
+        let top = self.zones[self.places[n.cell as usize].content as usize].top.group;
+        let sharp = if n.group == top { 1.0 } else { self.stats.sharp };
         let a = &self.pages.assets[n.asset as usize];
         if a.has_record {
             let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));
@@ -258,7 +273,7 @@ impl Brain {
                 let (want, s) = if t.is_near() {
                     self.near_wanted(at, &n, t.reach, have)
                 } else {
-                    self.wanted(at, &n.bx, [t.reach.min(n.reach), n.cap, held], self.cfg.tile_lead_s, have)
+                    self.wanted(at, &n.bx, [(t.reach * sharp).min(n.reach), n.cap, held], self.cfg.tile_lead_s, have)
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -396,7 +411,7 @@ impl Brain {
     }
 
     fn acquire(&mut self, h: u32, new: bool, who: u32, reach: f32) {
-        let (need_at, rank, off) = self.score(who, reach);
+        let (need_at, rank, off) = self.score(who, reach, self.is_shape(h));
         let a = self.asset_mut(h);
         a.refs += 1;
         let first = a.refs == 1;
@@ -545,7 +560,8 @@ impl Brain {
     }
 
     /// When it's needed, its place in the order of loading, and what its absence costs near by.
-    fn score(&self, who: u32, reach: f32) -> (f64, f64, f32) {
+    /// `shape`: its absence leaves a shape wrong, and not just a surface plain.
+    fn score(&self, who: u32, reach: f32, shape: bool) -> (f64, f64, f32) {
         let need_at = self.need_at(who, reach);
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
@@ -553,18 +569,37 @@ impl Brain {
         let px = self.cfg.limit_px * reach / away.max(AT_LEAST);
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
-        let seen = self.sizes.in_view(middle, radius);
-        // What is missing already goes by how much it hurts, most pixels first, and what will be
-        // needed comes after it, soonest first. A coarser group always hurts more than the finer
-        // ones inside it, so the way down to what is at one's feet comes in the right order.
-        let rank = if need_at > self.now { need_at } else { f64::from(-px.max(1.0).log2() + if seen { 0.0 } else { UNSEEN }) - BEFORE };
+        let seen = self.in_view_soon(middle, radius);
+        // A coarser group always hurts more than the finer ones inside it, so the way down to what
+        // is at one's feet comes in the right order.
+        let missing = need_at <= self.now;
+        let worst = -f64::from(px.max(1.0).log2());
+        let ladder = reach * self.cfg.limit_px / LADDER_PX;
+        let soon = f64::from((away - ladder) / self.top);
+        let rank = if missing && shape && px >= LADDER_PX {
+            LADDER + worst
+        } else if missing && seen {
+            IN_VIEW + worst
+        } else if shape && soon < f64::from(self.cfg.lead_s) {
+            LADDER_SOON + soon.max(0.0)
+        } else if missing {
+            BEHIND + worst
+        } else {
+            need_at
+        };
         (need_at, rank, if !seen || need_at > self.now { 0.0 } else if away < NEAR_BY { px } else { -px })
+    }
+
+    /// Does the camera see any of a ball, now or within a quarter of a second on its way?
+    fn in_view_soon(&self, c: V3, radius: f32) -> bool {
+        let on = |s: f32| std::array::from_fn(|k| c[k] - self.vel[k] * s);
+        self.sizes.in_view(c, radius) || SOON_S.iter().any(|&s| self.sizes.in_view_soon(on(s), radius))
     }
 
     fn rescore(&mut self, h: u32) {
         let (who, reach) = (self.asset(h).who, self.asset(h).reach);
         if self.nodes[who as usize].is(USED) {
-            let (need_at, rank, off) = self.score(who, reach);
+            let (need_at, rank, off) = self.score(who, reach, self.is_shape(h));
             let a = self.asset_mut(h);
             (a.need_at, a.rank, a.off) = (need_at, rank, off);
         }
@@ -573,7 +608,7 @@ impl Brain {
     fn rank(&self, h: u32) -> f64 {
         let a = self.asset(h);
         // Finish what was started.
-        if a.copied > 0 { f64::MIN } else { a.rank + if h & TILE == 0 && !self.is_near(h) { 0.0 } else { TILE_WAITS } }
+        if a.copied > 0 { f64::MIN } else { a.rank + if self.is_shape(h) { 0.0 } else { TILE_WAITS } }
     }
 
     /// Is it still the first picture, or the first after a jump? Then nothing moves smoothly yet
@@ -687,11 +722,17 @@ impl Brain {
             }
         }
         let room = self.line.room(self.now, self.cfg.queue_s).min(self.cfg.ring_pages);
+        // Without room for one, smaller ones that matter less must not take what comes free. But a
+        // full pool of tiles keeps no page waiting, nor the other way round.
+        let mut shut = [false; 2];
         for &mut (_, h) in best {
-            // Without room for this one, smaller ones that matter less must not take what comes free.
-            if h == NONE || !self.send(h, room) {
-                self.line.pressed |= h != NONE;
+            let pool = usize::from(h & TILE != 0);
+            if h == NONE || shut == [true; 2] {
                 break;
+            }
+            if !shut[pool] && !self.send(h, room) {
+                shut[pool] = true;
+                self.line.pressed = true;
             }
         }
         for _ in 0..16 {

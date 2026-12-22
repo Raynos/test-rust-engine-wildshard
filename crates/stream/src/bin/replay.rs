@@ -612,8 +612,8 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
         p.queued
     );
     println!(
-        "  late: {} pages copied overdue; {} groups for want of pages, {} behind others, {} tiles; worst {:.1} px; margin down to {:.2}; quality down to {:.2} for {} frames",
-        s.overdue_pages, s.late_pages, s.late_after, s.late_tiles, s.late_px, s.margin_min, s.quality_min, s.quality_frames
+        "  late: {} pages copied overdue; {} groups for want of pages, {} behind others, {} tiles; worst {:.1} px; margin down to {:.2}; quality down to {:.2} for {} frames; textures down to {:.2}",
+        s.overdue_pages, s.late_pages, s.late_after, s.late_tiles, s.late_px, s.margin_min, s.quality_min, s.quality_frames, s.sharp_min
     );
     println!(
         "  shaders: {} compiled, {} late, {} refused, {} kept, {} live, {} waiting, {} no room",

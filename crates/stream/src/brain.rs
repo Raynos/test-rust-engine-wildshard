@@ -427,6 +427,9 @@ pub struct Stats {
     pub late_tiles: u32,
     /// The most pixels anything was wrong by when it finally came on.
     pub late_px: f32,
+    /// The share of their distances that textures keep their sharpness out to, and the least it was.
+    pub sharp: f32,
+    pub sharp_min: f32,
     pub quality_frames: u32,
     pub quality_min: f32,
     /// How full each thing is, 1 being its limit: pages, tiles, nodes, draw entries, lists
@@ -583,6 +586,9 @@ pub struct Brain {
     pub(crate) down: f32,
     pub(crate) aims: f32,
     pub(crate) loads: f32,
+    /// How many halvings of their distances textures have given up, and since when.
+    pub(crate) blur: f32,
+    pub(crate) blur_at: f64,
 }
 
 /// What a node adds to the triangles drawn all round, over what it takes the place of.
@@ -718,7 +724,7 @@ impl Brain {
         let mut b = Self {
             cfg,
             frame: 0,
-            stats: Stats { slack_min: f32::MAX, quality: 1.0, models: 1.0, goal: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
+            stats: Stats { slack_min: f32::MAX, sharp: 1.0, sharp_min: 1.0, quality: 1.0, models: 1.0, goal: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
             shaders: Shaders::new(places.len()),
             nodes,
             free_nodes: (fixed as u32..count as u32).rev().collect(),
@@ -786,6 +792,8 @@ impl Brain {
             down: 0.0,
             aims: 0.0,
             loads: 0.0,
+            blur: 0.0,
+            blur_at: 0.0,
             settling: true,
             dt: 0.0,
             glide: 0.0,
@@ -838,7 +846,7 @@ impl Brain {
 
     /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.
     pub fn look(&mut self, dir: V3) {
-        self.sizes.look(dir, &self.cfg);
+        self.sizes.look(dir, &self.cfg, self.dt);
     }
 
     /// The canvas has another size: its rows of real pixels, and width over height. Before the first
@@ -903,8 +911,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let Stats { quality, models, goal, margin, near_px, seen_px, .. } = self.stats;
-        self.stats = Stats { near_px, seen_px, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, .. } = self.stats;
+        self.stats = Stats { near_px, seen_px, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.

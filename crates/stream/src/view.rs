@@ -12,6 +12,8 @@ pub const FIXED: usize = 45;
 pub const EYE: usize = FIXED;
 /// The same with room all round, for turning.
 pub const WIDE: usize = FIXED + 1;
+/// Where the camera will look in a moment, if it goes on turning.
+pub const SOON: usize = FIXED + 2;
 
 /// One number for each direction.
 pub type PerView = [f32; VIEWS];
@@ -64,17 +66,25 @@ impl Views {
 
     /// Where the camera looks now, and how much room the wide view has on each side.
     pub fn look(&mut self, dir: V3, aspect: f32, fov_y: f32, room: f32) {
+        self.point(EYE, dir, aspect, fov_y, 0.0);
+        self.point(WIDE, dir, aspect, fov_y, room);
+    }
+
+    fn point(&mut self, slot: usize, dir: V3, aspect: f32, fov_y: f32, room: f32) {
         let yaw = dir[0].atan2(dir[2]);
         let pitch = dir[1].atan2((dir[0] * dir[0] + dir[2] * dir[2]).sqrt());
         let half_v = fov_y * 0.5;
         let half_h = (half_v.tan() * aspect).atan();
-        for (slot, room) in [(EYE, 0.0), (WIDE, room)] {
-            for (p, plane) in planes_of(axes(yaw, pitch), (half_h + room).min(1.5), (half_v + room).min(1.5)).iter().enumerate() {
-                for axis in 0..3 {
-                    self.planes[p][axis][slot] = plane[axis];
-                }
+        for (p, plane) in planes_of(axes(yaw, pitch), (half_h + room).min(1.5), (half_v + room).min(1.5)).iter().enumerate() {
+            for axis in 0..3 {
+                self.planes[p][axis][slot] = plane[axis];
             }
         }
+    }
+
+    /// Where it will look in a moment.
+    pub fn look_soon(&mut self, dir: V3, aspect: f32, fov_y: f32) {
+        self.point(SOON, dir, aspect, fov_y, 0.0);
     }
 
     /// `tris` for each direction that a ball at `c` can be seen in, 0 for the others.
