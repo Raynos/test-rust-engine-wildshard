@@ -12,7 +12,7 @@
 //! - **The picture of the ground** is worn by no material, only by land seen from afar. Its
 //!   mips hang from the zone's top group, each as far as its band of distances reaches.
 //! - **The textures of plants** in a field are worn by no group either. They hang from the zone's
-//!   top group too, as far as the field's last plant stands.
+//!   top group too, as far as the field's last plant stands. So do **the textures of skies**.
 //! - **Batches** of placements wait for the top group of every model they place.
 
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, PICTURE, Record, TexRef, ZoneInfo};
@@ -224,6 +224,7 @@ impl RealZone {
         }
         let (blocks, field_blocks) = plants_wear(shard)?;
         unlisted += hang(&mut tex[top as usize], blocks);
+        unlisted += hang(&mut tex[top as usize], skies_wear(shard));
         for (i, (list, g)) in tex.iter_mut().zip(&groups).enumerate() {
             let has = |k: &u32| t.pages.get(g.first_page + k).is_some_and(|p| p.near_page != NONE);
             let which = (0..u32::from(g.page_count).min(16)).filter(has).fold(0u16, |all, k| all | 1 << k);
@@ -357,6 +358,30 @@ fn wrapping(p: &Page<'_>, c: &format::Cluster) -> [f64; 2] {
 /// Texels on a texture's longer side that are enough to draw a plant: its outline is there,
 /// if a little soft.
 const PLANT_TEXELS: u16 = 256;
+
+/// Texels on the longer side of a sky's texture that are always there, so that no sky ever shows
+/// without its clouds, and how near a zone must be for the sharper ones. A sky is seen from its
+/// own zone, at any height, and from the edge of the next.
+const SKY_TEXELS: u16 = 256;
+const SKY_REACH: f32 = 1000.0;
+
+/// The texture blocks that the zone's skies wear.
+fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {
+    let mut list = Vec::new();
+    let skies = shard.spaces.iter().filter_map(|s| shard.materials.get(s.sky_material as usize));
+    for t in skies.flat_map(|m| m.textures).filter_map(|t| shard.textures.get(t as usize)) {
+        for k in 0..u32::from(t.mips) {
+            let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else { continue };
+            let reach = if m.width.max(m.height) <= SKY_TEXELS { f32::MAX } else { SKY_REACH };
+            let n = u32::from(m.tiles_x) * u32::from(m.tiles_y);
+            for first in (0..n).step_by(MAX_PAGES) {
+                list.push(TexRef { block: m.first_tile + first, reach, tiles: (n - first).min(MAX_PAGES as u32) });
+            }
+        }
+    }
+    list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
+    list
+}
 
 /// The texture blocks that plants of fields wear, and those of each field without which its
 /// plants would be whole cards.
