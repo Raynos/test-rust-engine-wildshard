@@ -1,0 +1,225 @@
+//! Balls and capsules against small made-up zones.
+
+mod made;
+
+use format::solid::{COPIES, Copy, LAND, SHAPES, SolidShape, boxes, write_copies, write_tables};
+use glam::{Mat3, Vec3};
+use made::{BALL, HERE, Rng, block, floor, land, page, raw, words, zone};
+use physics::{Ask, Body, Near, Touch};
+
+fn near(a: Vec3, b: Vec3) -> bool {
+    a.distance(b) < 0.01
+}
+
+#[test]
+fn a_ball_stops_at_faces_edges_and_corners() {
+    let t = land(&block(Vec3::ZERO, Vec3::splat(10.0)), false);
+    // The middle of a face.
+    let h = t
+        .sweep(&HERE, &BALL, Vec3::new(-10., 5., 5.), Vec3::X * 20.0)
+        .unwrap();
+    assert!(
+        (h.part * 20.0 - 9.5).abs() < 0.01 && near(h.normal, -Vec3::X),
+        "{h:?}"
+    );
+    assert!(near(h.point, Vec3::new(0., 5., 5.)));
+    assert_eq!(h.kind, 2);
+    // Past an edge, 0.3 above it: 0.4 metres of the ball's 0.5 are left.
+    let h = t
+        .sweep(&HERE, &BALL, Vec3::new(-10., 10.3, 5.), Vec3::X * 20.0)
+        .unwrap();
+    assert!((h.part * 20.0 - 9.6).abs() < 0.01 && near(h.normal, Vec3::new(-0.8, 0.6, 0.)));
+    // Towards a corner.
+    let d = Vec3::ONE.normalize();
+    let h = t.sweep(&HERE, &BALL, d * -10.0, d * 20.0).unwrap();
+    assert!((h.part * 20.0 - 9.5).abs() < 0.01 && near(h.normal, -d));
+    // Just past it, and away from it.
+    assert_eq!(
+        t.sweep(&HERE, &BALL, Vec3::new(-10., 10.51, 5.), Vec3::X * 30.0),
+        None
+    );
+    assert_eq!(
+        t.sweep(&HERE, &BALL, Vec3::new(-0.4, 5., 5.), -Vec3::X),
+        None
+    );
+}
+
+#[test]
+fn a_capsule_stops_with_its_side_and_its_ends() {
+    let t = land(&block(Vec3::ZERO, Vec3::splat(10.0)), false);
+    let body = Body::capsule(0.4, 1.8);
+    let h = t
+        .sweep(&HERE, &body, Vec3::new(5., 20., 5.), Vec3::Y * -20.0)
+        .unwrap();
+    assert!((h.part * 20.0 - 9.1).abs() < 0.01 && near(h.normal, Vec3::Y));
+    // Its middle is above the edge, its lower part isn't.
+    let h = t
+        .sweep(&HERE, &body, Vec3::new(-10., 10.3, 5.), Vec3::X * 20.0)
+        .unwrap();
+    assert!(
+        (h.part * 20.0 - 9.6).abs() < 0.01 && near(h.normal, -Vec3::X),
+        "{h:?}"
+    );
+}
+
+#[test]
+fn backs_let_out_and_double_sides_do_not() {
+    let list = block(Vec3::ZERO, Vec3::splat(10.0));
+    let (inside, out) = (Vec3::splat(5.0), Vec3::X * 20.0);
+    assert_eq!(land(&list, false).sweep(&HERE, &BALL, inside, out), None);
+    assert!(land(&list, true).sweep(&HERE, &BALL, inside, out).is_some());
+}
+
+#[test]
+fn inside_is_told_from_outside() {
+    let t = land(
+        &[block(Vec3::ZERO, Vec3::splat(10.0)), floor(-1.0)].concat(),
+        false,
+    );
+    assert!(t.inside(&HERE, Vec3::splat(5.0)));
+    assert!(!t.inside(&HERE, Vec3::new(-3.0, 1.0, 5.0)));
+    assert!(!t.inside(&HERE, Vec3::new(5.0, 40.0, 5.0)));
+    // Under the land in the open isn't inside.
+    assert!(!t.inside(&HERE, Vec3::new(40.0, -30.0, 5.0)));
+}
+
+#[test]
+fn slides_along_a_wall_and_does_not_stick() {
+    let t = land(
+        &block(Vec3::new(0., -50., -100.), Vec3::new(5., 50., 100.)),
+        false,
+    );
+    let step = Vec3::new(1.0, 0.0, 1.0) * 0.1;
+    let mut at = Vec3::new(-1.0, 0.0, -90.0);
+    for i in 0..1000 {
+        let m = t.slide(&HERE, &BALL, at, step);
+        // All of the part that goes along the wall is kept.
+        if i > 10 {
+            assert!(
+                (m.to.z - at.z - 0.1).abs() < 1e-3 && (m.to.x - at.x).abs() < 1e-3,
+                "{m:?}"
+            );
+        }
+        at = m.to;
+    }
+    assert!(at.x < -0.5 && at.x > -0.51);
+}
+
+#[test]
+fn rests_in_a_corner_without_shaking() {
+    let list = [
+        floor(0.0),
+        block(Vec3::new(5., -1., -50.), Vec3::new(9., 20., 50.)),
+        block(Vec3::new(-50., -1., 5.), Vec3::new(50., 20., 9.)),
+    ];
+    let t = land(&list.concat(), false);
+    let mut at = Vec3::new(0.0, 3.0, 0.0);
+    let mut last = 0.0;
+    for i in 0..400 {
+        let m = t.slide(&HERE, &BALL, at, Vec3::new(0.3, -0.2, 0.25));
+        last = m.to.distance(at);
+        at = m.to;
+        assert!(i < 100 || last < 1e-4, "step {i} moved {last}");
+    }
+    assert!(last < 1e-4 && near(at, Vec3::new(4.5, 0.5, 4.5)), "{at}");
+}
+
+#[test]
+fn never_tunnels_however_fast() {
+    // A closed room with walls of paper: nothing behind them would stop the ball.
+    let mut list = block(Vec3::splat(-20.0), Vec3::splat(20.0));
+    for t in &mut list {
+        t.swap(1, 2);
+    }
+    list.extend(block(Vec3::new(-3., -3., -3.), Vec3::new(3., 3., -2.98)));
+    list.extend(block(Vec3::new(-20., -20., 5.), Vec3::new(4., 10., 5.02)));
+    let t = land(&list, false);
+    let mut rng = Rng(5);
+    for step in [0.01, 0.1, 8.0, 1000.0] {
+        let mut at = Vec3::new(0.0, 0.0, 15.0);
+        for _ in 0..20_000 {
+            let m = t.slide(&HERE, &BALL, at, rng.way() * step);
+            // No wall lies between the two places, whichever way round it went.
+            assert!(
+                m.to.abs().max_element() < 19.503,
+                "step {step} from {at} to {}",
+                m.to
+            );
+            assert!(m.to.is_finite());
+            at = m.to;
+        }
+    }
+}
+
+#[test]
+fn copies_are_solid_where_they_stand() {
+    let list = block(Vec3::splat(-1.0), Vec3::splat(1.0));
+    let turn = Mat3::from_rotation_y(0.7) * Mat3::from_diagonal(Vec3::new(1.0, 5.0, 2.0));
+    let copy = |at: Vec3| {
+        let r = turn.transpose();
+        let row = |i: usize| [r.col(i).x, r.col(i).y, r.col(i).z, at[i]];
+        let m: [f32; 12] = bytemuck::cast([row(0), row(1), row(2)]);
+        Copy { m, shape: 0 }
+    };
+    let copies: Vec<Copy> = (0..5)
+        .map(|i| copy(Vec3::new(i as f32 * 20.0, 0.0, 0.0)))
+        .collect();
+    let shape = SolidShape {
+        min: [-1.0; 3],
+        max: [1.0; 3],
+        page: 1,
+        first_leaf: 0,
+        leaves: 2,
+        first_box: 0,
+    };
+    assert_eq!(boxes(2), 4);
+    let pages = [
+        (
+            page(COPIES, 1),
+            write_copies([-200.0; 3], 1.0 / 128.0, &copies),
+        ),
+        (page(SHAPES, 0), raw(SHAPES, &list, false)),
+    ];
+    let t = zone(&pages, &[shape], &[1]);
+    for c in &copies {
+        let at = Vec3::new(c.m[3], 0.0, 0.0);
+        // Five times as tall, and straight against its turned side.
+        let h = t
+            .sweep(&HERE, &BALL, at + Vec3::Y * 20.0, Vec3::Y * -40.0)
+            .unwrap();
+        assert!(
+            (h.part * 40.0 - 14.5).abs() < 0.02 && near(h.normal, Vec3::Y),
+            "{h:?}"
+        );
+        let side = Mat3::from_rotation_y(0.7) * Vec3::Z;
+        let h = t.sweep(&HERE, &BALL, at + side * 8.0, side * -8.0).unwrap();
+        assert!(
+            (h.part * 8.0 - 5.5).abs() < 0.02 && near(h.normal, side),
+            "{h:?}"
+        );
+        assert!(t.inside(&HERE, at));
+    }
+}
+
+#[test]
+fn what_is_not_there_yet_is_counted_and_stops_nothing() {
+    let mut t = Touch::new();
+    let mut asks = [Ask::Tables { zone: 0 }; 4];
+    assert_eq!(t.plan(&HERE, Vec3::ZERO, Vec3::ZERO, &mut asks), 1);
+    assert_eq!(t.has_shapes(3), None);
+    let tables = write_tables(0.05, &[page(LAND, 0)], &[], &[]);
+    t.put_tables(3, bytemuck::cast_slice(&words(&tables)));
+    assert_eq!(t.has_shapes(3), Some(true));
+    let m = t.slide(&HERE, &BALL, Vec3::Y, Vec3::Y * -5.0);
+    assert_eq!((m.to, m.touched), (Vec3::Y * -4.0, None));
+    assert_eq!(t.stats().missed, 1);
+    // A zone without shapes says so.
+    let other = [Near {
+        zone: 4,
+        at: Vec3::ZERO,
+    }];
+    assert_eq!(t.plan(&other, Vec3::ZERO, Vec3::ZERO, &mut asks), 1);
+    t.put_tables(4, &[]);
+    assert_eq!(t.has_shapes(4), Some(false));
+    assert!(t.bytes() <= 33 << 20);
+}

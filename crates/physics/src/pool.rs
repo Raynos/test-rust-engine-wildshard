@@ -77,6 +77,8 @@ struct Slot {
 }
 
 pub struct Touch {
+    pub(crate) scene: std::cell::RefCell<crate::scene::Scene>,
+    indices: [crate::index::Index; ZONES],
     /// The tables of `ZONES` zones, then the slots.
     words: Box<[u32]>,
     tables: [Table; ZONES],
@@ -118,10 +120,20 @@ impl Touch {
             used: 0,
         };
         Self {
+            indices: std::array::from_fn(|_| Default::default()),
+            scene: Default::default(),
             words: vec![0; ZONES * TABLES + SLOTS * SLOT].into_boxed_slice(),
             tables: [free; ZONES],
             slot_of: vec![NONE; ZONES * MAX_PAGES].into_boxed_slice(),
-            slots: vec![Slot { table: 0, page: NONE, used: 0 }; SLOTS].into_boxed_slice(),
+            slots: vec![
+                Slot {
+                    table: 0,
+                    page: NONE,
+                    used: 0
+                };
+                SLOTS
+            ]
+            .into_boxed_slice(),
             used: 0,
             clock: 0,
             short: 0,
@@ -131,12 +143,22 @@ impl Touch {
     }
 
     pub fn bytes(&self) -> usize {
-        self.words.len() * 4 + self.slot_of.len() * 2 + size_of_val(&*self.slots)
+        ZONES * 32 * 1024
+            + self.words.len() * 4
+            + self.slot_of.len() * 2
+            + size_of_val(&*self.slots)
     }
 
     pub fn stats(&self) -> Stats {
-        let pages = self.slots[..self.used].iter().filter(|s| s.page != NONE).count() as u32;
-        Stats { pages, short: self.short, missed: self.missed.get() }
+        let pages = self.slots[..self.used]
+            .iter()
+            .filter(|s| s.page != NONE)
+            .count() as u32;
+        Stats {
+            pages,
+            short: self.short,
+            missed: self.missed.get(),
+        }
     }
 
     /// As long as this stays the same, so does what a sweep meets.
@@ -145,7 +167,9 @@ impl Touch {
     }
 
     fn find(&self, zone: u32) -> Option<usize> {
-        self.tables.iter().position(|t| t.state != State::Free && t.zone == zone)
+        self.tables
+            .iter()
+            .position(|t| t.state != State::Free && t.zone == zone)
     }
 
     /// Whether the zone has solid shapes; nothing if that isn't known yet.
@@ -183,18 +207,29 @@ impl Touch {
             if let Some(t) = self.find(n.zone) {
                 self.tables[t].used = self.clock;
             } else if let Some(t) = self.make_room(near) {
-                self.tables[t] =
-                    Table { zone: n.zone, state: State::Asked, used: self.clock, ..self.tables[t] };
+                self.tables[t] = Table {
+                    zone: n.zone,
+                    state: State::Asked,
+                    used: self.clock,
+                    ..self.tables[t]
+                };
                 out[0] = Ask::Tables { zone: n.zone };
                 return 1;
             }
         }
         let n = near[self.clock as usize % near.len()];
-        let Some(table) = self.find(n.zone).filter(|&t| self.tables[t].state == State::Here) else {
+        let Some(table) = self
+            .find(n.zone)
+            .filter(|&t| self.tables[t].state == State::Here)
+        else {
             return 0;
         };
         let from = from - n.at;
-        let ahead = Line { from, way: velocity * AHEAD, wide: Vec3::splat(BESIDE) };
+        let ahead = Line {
+            from,
+            way: velocity * AHEAD,
+            wide: Vec3::splat(BESIDE),
+        };
         // The nearest of those that are missing.
         let mut best = [(f32::INFINITY, 0u32); 16];
         let most = out.len().min(best.len());
@@ -202,7 +237,9 @@ impl Touch {
         let len = self.tables[table].len;
         let (tables, _) = self.words.split_at(ZONES * TABLES);
         let bytes = cast_slice(&tables[table * TABLES..table * TABLES + len]);
-        let Ok(solid) = Solid::trusted(bytes) else { return 0 };
+        let Ok(solid) = Solid::trusted(bytes) else {
+            return 0;
+        };
         let slot_of = &self.slot_of[table * MAX_PAGES..(table + 1) * MAX_PAGES];
         for (i, p) in solid.pages.iter().enumerate() {
             if p.kind == SHAPES {
@@ -219,7 +256,8 @@ impl Touch {
                 match slot_of[page as usize] {
                     NONE => {
                         // Sorted in, unless it is there already.
-                        if far >= best[most - 1].0 || best.iter().any(|b| b.0 < INF && b.1 == page) {
+                        if far >= best[most - 1].0 || best.iter().any(|b| b.0 < INF && b.1 == page)
+                        {
                             continue;
                         }
                         let at = best.partition_point(|b| b.0 <= far);
@@ -254,7 +292,10 @@ impl Touch {
             .min_by_key(|&t| (self.tables[t].state != State::Free, self.tables[t].used))?;
         if self.tables[t].state != State::Free {
             self.slot_of[t * MAX_PAGES..(t + 1) * MAX_PAGES].fill(NONE);
-            for s in self.slots[..self.used].iter_mut().filter(|s| s.table as usize == t) {
+            for s in self.slots[..self.used]
+                .iter_mut()
+                .filter(|s| s.table as usize == t)
+            {
                 (s.page, s.used) = (NONE, 0);
             }
             self.tables[t].state = State::Free;
@@ -269,7 +310,10 @@ impl Touch {
 
     /// The same with `len` bytes that `fill` writes straight to their place.
     pub fn fill_tables(&mut self, zone: u32, len: usize, fill: impl FnOnce(&mut [u8])) {
-        let Some(t) = self.find(zone).filter(|&t| self.tables[t].state == State::Asked) else {
+        let Some(t) = self
+            .find(zone)
+            .filter(|&t| self.tables[t].state == State::Asked)
+        else {
             return;
         };
         self.tables[t].state = State::Nothing;
@@ -278,12 +322,15 @@ impl Touch {
             return;
         }
         let len = len / 4;
-        fill(cast_slice_mut(&mut self.words[t * TABLES..t * TABLES + len]));
+        fill(cast_slice_mut(
+            &mut self.words[t * TABLES..t * TABLES + len],
+        ));
         self.tables[t].len = len;
         self.tables[t].state = State::Here;
         let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-        match self.solid(t) {
+        match Solid::trusted(cast_slice(&self.words[t * TABLES..t * TABLES + len])).ok() {
             Some(s) => {
+                self.indices[t].build(s.pages);
                 for p in s.pages.iter().filter(|p| p.kind != SHAPES) {
                     min = min.min(p.min.into());
                     max = max.max(p.max.into());
@@ -297,7 +344,11 @@ impl Touch {
     /// A page as `Solid::unpack` made it; `None` if it can't be had.
     pub fn put_page(&mut self, zone: u32, page: u32, words: Option<&[u32]>) {
         let words = words.filter(|w| w.len() == SLOT);
-        self.fill_page(zone, page, words.map(|w| |to: &mut [u32]| to.copy_from_slice(w)));
+        self.fill_page(
+            zone,
+            page,
+            words.map(|w| |to: &mut [u32]| to.copy_from_slice(w)),
+        );
     }
 
     /// The same with the `SLOT` words that `fill` writes straight to their place.
@@ -319,14 +370,21 @@ impl Touch {
         };
         let first = ZONES * TABLES + s * SLOT;
         fill(&mut self.words[first..first + SLOT]);
-        self.slots[s] = Slot { table: t as u8, page: page as u16, used: self.clock };
+        self.slots[s] = Slot {
+            table: t as u8,
+            page: page as u16,
+            used: self.clock,
+        };
         self.slot_of[at] = s as u16;
         self.changes = self.changes.wrapping_add(1);
     }
 
     /// Nothing that was asked for will come any more: it may be asked for again.
     pub fn forget_asked(&mut self) {
-        self.slot_of.iter_mut().filter(|s| **s == ASKED).for_each(|s| *s = NONE);
+        self.slot_of
+            .iter_mut()
+            .filter(|s| **s == ASKED)
+            .for_each(|s| *s = NONE);
         for t in self.tables.iter_mut().filter(|t| t.state == State::Asked) {
             t.state = State::Free;
         }
@@ -351,7 +409,11 @@ impl Touch {
 
     /// Pages that something may meet that stays in reach of `line`.
     pub(crate) fn close(&self, near: &[Near], line: &Line) -> Close {
-        let mut c = Close { list: [(0, 0, 0); CLOSE], count: 0, full: false };
+        let mut c = Close {
+            list: [(0, 0, 0); CLOSE],
+            count: 0,
+            full: false,
+        };
         self.each(near, line, 1.0, &mut |n, t, page| {
             if self.slot_of[t * MAX_PAGES + page as usize] >= BROKEN {
                 self.missed.set(self.missed.get().wrapping_add(1));
@@ -369,17 +431,21 @@ impl Touch {
     fn each(&self, near: &[Near], line: &Line, most: f32, f: &mut dyn FnMut(usize, usize, u32)) {
         for (i, n) in near.iter().enumerate() {
             let Some(t) = self.find(n.zone) else { continue };
-            let own = Line { from: line.from - n.at, ..*line };
+            let own = Line {
+                from: line.from - n.at,
+                ..*line
+            };
             let table = &self.tables[t];
             if table.state != State::Here || !own.meets(table.min, table.max, most) {
                 continue;
             }
             let Some(solid) = self.solid(t) else { continue };
-            for (k, p) in solid.pages.iter().enumerate() {
-                if p.kind != SHAPES && own.meets(p.min.into(), p.max.into(), most) {
+            self.indices[t].each(&own, |k| {
+                let p = &solid.pages[k];
+                if own.meets(p.min.into(), p.max.into(), most) {
                     f(i, t, k as u32);
                 }
-            }
+            });
         }
     }
 
@@ -395,7 +461,10 @@ impl Touch {
         let mut page = |n: usize, t: usize, page: u32| {
             let Some(v) = self.view(t, page) else { return };
             let at = near[n].at;
-            let own = Line { from: line.from - at, ..*line };
+            let own = Line {
+                from: line.from - at,
+                ..*line
+            };
             let mut moved = |(tri, double, kind): Tri, most: &mut f32| {
                 f((tri.map(|p| p + at), double, kind), most);
             };
@@ -426,7 +495,11 @@ impl Touch {
     /// Whether everything is here that a body at `at` may touch: `wide` metres round it and
     /// `down` metres below. False too while it isn't known what a zone has.
     pub fn ready(&self, near: &[Near], at: Vec3, wide: f32, down: f32) -> bool {
-        let line = Line { from: at, way: Vec3::Y * -down, wide: Vec3::splat(wide) };
+        let line = Line {
+            from: at,
+            way: Vec3::Y * -down,
+            wide: Vec3::splat(wide),
+        };
         let mut here = near.iter().all(|n| {
             // Zones further off can't matter: their pages are asked for later.
             (at - n.at).with_y(0.0).abs().max_element() > format::GROUND_CELL * 0.6
@@ -461,12 +534,21 @@ impl Touch {
     pub fn inside(&self, near: &[Near], at: Vec3) -> bool {
         const LONG: f32 = 150.0;
         let up = [[0.3, 1.0, 0.2], [-0.5, 1.0, 0.4], [0.1, 1.0, -0.6]];
-        let level = [[1.0, 0.1, 0.2], [-0.3, 0.12, 1.0], [-1.0, 0.08, -0.25], [0.2, 0.15, -1.0]];
+        let level = [
+            [1.0, 0.1, 0.2],
+            [-0.3, 0.12, 1.0],
+            [-1.0, 0.08, -0.25],
+            [0.2, 0.15, -1.0],
+        ];
         let down = [[0.4, -1.0, 0.1], [-0.3, -1.0, 0.5], [-0.2, -1.0, -0.4]];
         let (mut backs, mut fronts) = (0, 0);
         for d in up.iter().chain(&level).chain(&down) {
             let way = Vec3::from(*d).normalize() * LONG;
-            let line = Line { from: at, way, wide: Vec3::splat(0.001) };
+            let line = Line {
+                from: at,
+                way,
+                wide: Vec3::splat(0.001),
+            };
             let close = self.close(near, &line);
             let mut back = None;
             self.triangles(near, &close, &line, &mut |(tri, ..), most| {

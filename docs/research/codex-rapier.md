@@ -1,10 +1,41 @@
 # Rapier on streamed ground
 
-Work in progress. Use the existing page trees, including shared model
-pages and affine copy transforms. Feed only nearby triangles to Rapier.
-This avoids building a second mesh when pages arrive. Reserve 31 MiB
-for page and table data, then measure the extra query storage.
+## First comparison
 
-The earlier synthetic comparison enabled snap and step-up only in Rapier.
-First compare free slides from identical starts in the three cooked zones.
-Then check walking separately, including slopes, stairs and missing pages.
+Measured on native ARM, one thread, Rust 1.100.1, release, fat LTO,
+NEON and enhanced determinism. Median of 21 batches on a shared machine.
+Run `cargo run --release -p physics --example compare` from the root.
+Each batch casts 1,000 identical upright capsules from above real ground.
+Half move horizontally at 6 m/s and half at 40 m/s, all down at 3 m/s
+for 1/60 s. Both include page search. Neither slides, steps, snaps or
+classifies slopes in this first test. No loader or spawn time is charged.
+
+| Measured ms per batch | Touch | Parry | p99 travel error | max |
+|-----------------------|------:|------:|-----------------:|----:|
+| village               |  5.15 |  8.56 |           3.2 mm |  11 mm |
+| Pine Hollow           |  4.89 |  8.84 |           3.1 mm |   9 mm |
+| Cratefall             | 15.09 | 11.16 |           2.8 mm |  18 mm |
+
+Measured travel along the move agrees within 2 cm in all 3,000 casts.
+Three differ by over 1 cm. One Pine Hollow hit flag differs. A miss
+counts as full travel. These are separate moves, not cumulative error.
+
+The synthetic result in traversal section 7 charged only Rapier for
+step-up and snap. It does not predict the winner on real pages. Parry
+can cast against a supporting plane and accept its witness if inside
+the triangle. Only uncertain cases need its general convex cast.
+
+## Page storage
+
+Use the cooked page trees, including shared model pages and affine
+copy transforms. Two sets of strip masks narrow page lookup before
+testing exact bounds. Feed nearby triangles to Rapier, in coordinates
+relative to the player. No second mesh is built when pages arrive.
+The fixed page and table data take 31 MiB by construction. The index,
+slot records and Rapier query scratch are extra.
+
+In progress: full controller tests, streaming, Node replay and memory.
+
+The first KCC port passed all nine movement tests after using Parry ray
+casts on rounded edges for balls and isolated capsule ends. Fourteen of
+17 walk tests passed. Steps, clearance and jumping by walls need work.

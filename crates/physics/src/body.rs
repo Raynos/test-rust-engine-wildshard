@@ -1,0 +1,201 @@
+//! A ball or a capsule against one triangle.
+
+use glam::Vec3;
+
+/// A ball of `radius`, or a capsule: all balls with their middle from `-half` to `half`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Body {
+    pub radius: f32,
+    pub half: Vec3,
+}
+
+impl Body {
+    pub const fn ball(radius: f32) -> Self {
+        Self {
+            radius,
+            half: Vec3::ZERO,
+        }
+    }
+    /// Standing upright, `tall` metres in all.
+    pub fn capsule(radius: f32, tall: f32) -> Self {
+        Self {
+            radius,
+            half: Vec3::Y * (tall * 0.5 - radius).max(0.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    /// Which part of the way it got, 0 to 1.
+    pub part: f32,
+    /// The place touched.
+    pub point: Vec3,
+    /// From there towards the body.
+    pub normal: Vec3,
+    /// How far the body was in the surface already, in metres.
+    pub depth: f32,
+    /// Number in `format::solid::KINDS`.
+    pub kind: u8,
+}
+
+use crate::{Near, Touch, walk::Line};
+use rapier3d::math::{Pose, Vector};
+use rapier3d::parry::{
+    query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, details},
+    shape::{Ball, Capsule, HalfSpace, Triangle},
+};
+
+pub(crate) fn v(p: Vec3) -> Vector {
+    Vector::from_array(p.to_array())
+}
+pub(crate) fn g(p: Vector) -> Vec3 {
+    Vec3::from_array(p.to_array())
+}
+
+impl Body {
+    pub(crate) fn shape(&self) -> Capsule {
+        Capsule::new(-v(self.half), v(self.half), self.radius)
+    }
+}
+
+pub fn ray(from: Vec3, way: Vec3, tri: [Vec3; 3]) -> Option<(f32, bool)> {
+    let [a, b, c] = tri.map(v);
+    let t = Triangle::new(a, b, c);
+    let hit = t.cast_local_ray_and_get_normal(&Ray::new(v(from), v(way)), 1., false)?;
+    Some((hit.time_of_impact, t.scaled_normal().dot(v(way)) > 0.))
+}
+
+// The supporting plane gives an exact first hit when its witness is
+// on the triangle. Only edges and vertices need the general GJK cast.
+pub(crate) fn cast(
+    t: &Triangle,
+    shape: &Capsule,
+    pos: &Pose,
+    way: Vector,
+    options: ShapeCastOptions,
+) -> Option<ShapeCastHit> {
+    let mut normal = t.normal()?;
+    let relative = Pose::from_translation(pos.translation - t.a);
+    if normal.dot(relative.translation) < 0. {
+        normal = -normal;
+    }
+    let mut plane = details::cast_shapes_halfspace_support_map(
+        &relative,
+        way,
+        &HalfSpace { normal },
+        shape,
+        options,
+    );
+    if let Some(h) = &mut plane {
+        h.witness1 += t.a;
+        if way.dot(normal) < 0.
+            && normal.dot(shape.segment.a) == 0.
+            && !t.contains_point(h.witness1)
+        {
+            // Parallel to the face, either end can be the support point.
+            let other = h.witness1 - 2. * h.witness2 + 2. * normal * shape.radius * (-1.);
+            if t.contains_point(other) {
+                h.witness1 = other;
+                h.witness2 = -h.witness2 - 2. * normal * shape.radius;
+            }
+        }
+        if way.dot(normal) < 0. && t.contains_point(h.witness1) {
+            return plane;
+        }
+    } else if normal.dot(relative.translation)
+        > shape.radius + options.target_distance + normal.dot(shape.segment.a).abs()
+    {
+        return None;
+    }
+    // Where only one cap can reach, Parry can cast its centre against
+    // the rounded edges. This avoids GJK noise along flat tessellations.
+    let end = pos.translation + way * options.max_time_of_impact;
+    let low = shape.segment.a;
+    let high = shape.segment.b;
+    let cap = if low == high || t.a.y.max(t.b.y).max(t.c.y) <= pos.translation.y.min(end.y) + low.y
+    {
+        low
+    } else if t.a.y.min(t.b.y).min(t.c.y) >= pos.translation.y.max(end.y) + high.y {
+        high
+    } else {
+        let mut hit = details::cast_shapes_support_map_support_map(pos, way, t, shape, options)?;
+        if hit.normal1.dot(normal) > 0.999 {
+            hit.normal1 = normal;
+            hit.normal2 = -normal;
+        }
+        return (hit.normal1.dot(way) < -1e-5 * way.length()).then_some(hit);
+    };
+    let ray = Ray::new(pos.translation + cap, way);
+    let radius = shape.radius + options.target_distance;
+    let time = t
+        .edges()
+        .iter()
+        .filter_map(|e| {
+            Capsule::new(e.a, e.b, radius).cast_local_ray(&ray, options.max_time_of_impact, true)
+        })
+        .min_by(f32::total_cmp)?;
+    let contact = details::contact_convex_polyhedron_ball(
+        &Pose::from_translation(ray.point_at(time)),
+        t,
+        &Ball::new(shape.radius),
+        f32::MAX,
+    )?;
+    (contact.normal1.dot(way) < -1e-5 * way.length()).then_some(ShapeCastHit {
+        normal1: contact.normal1,
+        normal2: contact.normal2,
+        witness1: contact.point1,
+        witness2: contact.point2 + cap,
+        time_of_impact: time,
+        status: if time == 0. {
+            ShapeCastStatus::PenetratingOrWithinTargetDist
+        } else {
+            ShapeCastStatus::Converged
+        },
+        subshape1: 0,
+        subshape2: 0,
+    })
+}
+
+impl Touch {
+    pub fn sweep(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Option<Hit> {
+        let wide = body.half.abs() + Vec3::splat(body.radius + 0.001);
+        let line = Line { from, way, wide };
+        let close = self.close(near, &line);
+        let mut best = None;
+        let shape = body.shape();
+        self.triangles(
+            near,
+            &close,
+            &line,
+            &mut |([a, b, c], double, kind), most| {
+                let to = from + way * *most;
+                if a.min(b).min(c).cmpgt(from.max(to) + wide).any()
+                    || a.max(b).max(c).cmplt(from.min(to) - wide).any()
+                {
+                    return;
+                }
+                let t = Triangle::new(v(a - from), v(b - from), v(c - from));
+                if !double && t.scaled_normal().dot(t.a) > 0. {
+                    return;
+                }
+                let options = ShapeCastOptions {
+                    max_time_of_impact: *most,
+                    stop_at_penetration: false,
+                    ..Default::default()
+                };
+                if let Some(h) = cast(&t, &shape, &Pose::IDENTITY, v(way), options) {
+                    *most = h.time_of_impact;
+                    best = Some(Hit {
+                        part: *most,
+                        point: from + g(h.witness1),
+                        normal: g(h.normal1),
+                        kind,
+                        depth: 0.,
+                    });
+                }
+            },
+        );
+        best
+    }
+}

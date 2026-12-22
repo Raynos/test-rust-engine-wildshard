@@ -100,31 +100,43 @@ pub fn copies<'a>(
     tree(v, 0, leaves, line, most, &mut |l, most| {
         for c in v.copies.iter().skip(l * COPY_LEAF).take(COPY_LEAF) {
             let m = &c.m;
-            let turn = Mat3::from_cols_array(&[
-                m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10],
-            ]);
+            let turn =
+                Mat3::from_cols_array(&[m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]]);
             let at = Vec3::new(m[3], m[7], m[11]);
             let back = turn.inverse();
             if !back.is_finite() {
                 continue;
             }
-            let Some((s, page)) = shape(c.shape) else { continue };
+            let Some((s, page)) = shape(c.shape) else {
+                continue;
+            };
             // The line in the model's own metres. A box round its width there.
             let wide = back.abs() * line.wide;
-            let own = Line { from: back * (line.from - at), way: back * line.way, wide };
+            let own = Line {
+                from: back * (line.from - at),
+                way: back * line.way,
+                wide,
+            };
             let mirrored = turn.determinant() < 0.0;
-            tree(&page, s.first_box as usize, s.leaves as usize, &own, most, &mut |l, most| {
-                let first = (s.first_leaf as usize + l) * LEAF;
-                for k in first..first + LEAF {
-                    if let Some((t, double, kind)) = tri(&page, k) {
-                        let mut t = t.map(|p| turn * p + at);
-                        if mirrored {
-                            t.swap(1, 2);
+            tree(
+                &page,
+                s.first_box as usize,
+                s.leaves as usize,
+                &own,
+                most,
+                &mut |l, most| {
+                    let first = (s.first_leaf as usize + l) * LEAF;
+                    for k in first..first + LEAF {
+                        if let Some((t, double, kind)) = tri(&page, k) {
+                            let mut t = t.map(|p| turn * p + at);
+                            if mirrored {
+                                t.swap(1, 2);
+                            }
+                            f((t, double, kind), most);
                         }
-                        f((t, double, kind), most);
                     }
-                }
-            });
+                },
+            );
         }
     });
 }
