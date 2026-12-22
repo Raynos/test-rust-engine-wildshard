@@ -877,6 +877,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, no special rule for small stones.** Letting all of Brasscap's 22,609 stones
   leave early would save 9.7% of its triangle groups near the ground, below the 15% that would
   justify it. Astra now looks at why close-up models hardly get simpler.
+- **2026-12-22, why Sky Reach is so heavy: hidden copies.** Its small props are baked into big
+  one-off meshes: 299,729 loose pieces, but only about 23,000 kinds. A loose piece keeps all its
+  triangles until it is about as small as the allowed error. The zone will place whole props as
+  copies instead. Goal: 2.5 million stored triangles, from 6.0 million.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
