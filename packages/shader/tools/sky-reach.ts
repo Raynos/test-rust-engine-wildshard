@@ -12,7 +12,7 @@ export const SKY_REACH: GlslOptions = {
     // lamps are the engine's work, and the fades that dither around the camera are for bodies and props beside the player
     uLampCount: 0, uNearFade: 0, uGhost: 0, uActorHeight: 0, uDissolve: 0, uFlash: 0, uTintMul: [1, 1, 1], uRingCount: 0,
   } as GlslOptions['uniforms'],
-  // a tuft of grass is one placed copy
-  attributes: { aPos: vec4(origin, 1), aInfo: vec4(0, seed, 0, 0) },
   replace: { ...noFog('applyFog'), getShadow: () => sunVisibility, shadowBilinear: () => sunVisibility, localLight: () => vec3(0, 0, 0) },
 };
+/** A tuft of grass is one placed copy. */
+export const TUFT: GlslOptions['attributes'] = { aPos: vec4(origin, 1), aInfo: vec4(0, seed, 0, 0) };

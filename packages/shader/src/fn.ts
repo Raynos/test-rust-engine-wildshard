@@ -15,6 +15,7 @@ export function readWgsl(source: string, where: string, use: readonly Fn[] = [])
   }
   const ex = new Exec({ glsl: false, B: new Build(), unit, where, global: () => undefined, lent });
   for (const f of unit.fns) {
+    if (!ex.pure(f)) ex.fnOf(f); // running it names the very thing that isn't allowed
     if (!ex.pure(f)) throw new ShaderError(`"${f.name}" must take and return plain numbers and vectors, and read nothing else`, `${where}, line ${f.at}`);
     out.set(f.name, ex.fnOf(f));
   }

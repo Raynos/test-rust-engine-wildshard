@@ -131,11 +131,21 @@ class Port {
     const own = unit.globals.filter((g) => g.kind === 'attribute' && used.has(g.name) && !built.has(g.name) && this.o.attributes?.[g.name] === undefined).sort((a, b) => size(b) - size(a));
     const place = used.has('position') || this.o.sky ? undefined : own.find((g) => g.ty.name === 'vec3' && /cent|pos|root|place|base|offset/i.test(g.name)) ?? own.find((g) => g.ty.name === 'vec3');
     if (place) { this.homes.set(place.name, this.LOCAL); this.changes.add(`The mesh must store "${place.name}" as its position.`); }
-    const rest = own.filter((g) => g !== place); if (rest.reduce((s, g) => s + size(g), 0) <= 4) return;
-    const rooms = [...(used.has('color') ? [] : [{ n: this.COL, free: 4, at: 'point colour' }]), ...(used.has('uv') ? [] : [{ n: this.bring(uv()), free: 2, at: 'uv' }]), { n: undefined, free: 4, at: 'extra' }], homes: [string, N, string][] = [];
-    for (const g of rest) {
-      const k = size(g), r = rooms.find((q) => q.free === k && q.n) ?? rooms.find((q) => q.free >= k && (q.at !== 'uv' || k <= 2)); if (!r) return; // the compiler will say how much is too much
-      if (r.n) { const from = sizeOf(r.n.type) - r.free; homes.push([g.name, B.pick(r.n, Array.from({ length: k }, (_, i) => from + i)), r.at]); } r.free -= k;
+    const taken = new Map<string, number>(); for (const v of Object.values(this.o.attributes ?? {})) if (v instanceof Node) for (const n of reach([v.n])) if (n.op === 'attr') taken.set(n.k.name, sizeOf(n.type));
+    const spare = Math.max(0, 4 - [...taken.values()].reduce((s, x) => s + x, 0)), rest = own.filter((g) => g !== place); if (rest.reduce((s, g) => s + size(g), 0) <= spare) return;
+    const rooms = [...(used.has('color') ? [] : [{ n: this.COL, free: 4, at: 'point colour' }]), ...(used.has('uv') ? [] : [{ n: this.bring(uv()), free: 2, at: 'uv' }]), { n: undefined, free: spare, at: 'extra' }], homes: [string, N, string][] = [];
+    const whole = (): boolean => rest.every((g) => {
+      const k = size(g), r = rooms.find((q) => q.free === k && q.n) ?? rooms.find((q) => q.free >= k && (q.at !== 'uv' || k <= 2)); if (!r) return false;
+      if (r.n) { const from = sizeOf(r.n.type) - r.free; homes.push([g.name, B.pick(r.n, Array.from({ length: k }, (_, i) => from + i)), r.at]); } r.free -= k; return true;
+    });
+    if (!whole()) { // cut some in pieces
+      homes.length = 0; for (const r of rooms) r.free = r.n ? sizeOf(r.n.type) : spare;
+      for (const g of rest) {
+        const k = size(g), parts: N[] = [], where: string[] = []; let left = k;
+        for (const r of rooms) { const q = Math.min(left, r.free); if (!q) continue; const from = (r.n ? sizeOf(r.n.type) : spare) - r.free; parts.push(r.n ? B.pick(r.n, Array.from({ length: q }, (_, i) => from + i)) : B.node('attr', typeOf('f', q), [], { name: q === k ? g.name : `${g.name}_${'xyzw'.slice(k - left, k - left + q)}` })); where.push(`${r.at}${left < k || q < k ? ` (.${'xyzw'.slice(k - left, k - left + q)})` : ''}`); r.free -= q; left -= q; }
+        if (left) return; // the compiler will say how much is too much
+        if (where.join() !== 'extra') homes.push([g.name, parts.length > 1 ? B.mk('join', typeOf('f', k), parts) : parts[0], where.join(' and ')]);
+      }
     }
     for (const [name, n, at] of homes) { this.homes.set(name, n); this.changes.add(`The mesh must store "${name}" in its ${at}.`); }
   }
