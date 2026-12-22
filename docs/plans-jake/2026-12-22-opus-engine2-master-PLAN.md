@@ -844,6 +844,14 @@ Newest first. Each line says what the plan said, what happened, and what replace
   the whole picture from depth, with a mark per pixel that keeps grass and water out. A zone
   will be able to switch them on for its own pixels. Order: after smooth edges, before the halo;
   limit 0.5 ms, and free for zones that don't use them.
+- **2026-12-22, seven simulated flights over the real 81 x 81 grid.** Village and Glowfen,
+  shared files, list of 262,144 triangle groups: no missing land, but only two of seven keep
+  full detail all the way. The lowest is 0.82, on the slow diagonal near the ground. With 6,561
+  separate files none of the seven pass. The engine's own pictures from 2 and 8 km show villages
+  coarser than the simulation says, which is being traced.
+- **2026-12-22, one merge setting does not fit all zones.** Astra's village setting made
+  Brasscap heavier near the ground, 679,000 groups instead of 424,000, so it stays out. The
+  rounder tree crowns go in as a change of their own.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
