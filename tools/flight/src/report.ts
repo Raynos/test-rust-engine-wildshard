@@ -45,12 +45,13 @@ export function writeReport(folder: string, o: Outcome, meta: Meta, wanted?: Gro
   const limited = wanted ? ` (only ${wanted.join(", ")} were judged)` : "";
   if (o.picture) writeFileSync(join(folder, "end.png"), o.picture);
 
-  const { frames, trace, ...rest } = o.facts;
+  const { frames, trace, control, ...rest } = o.facts;
   const lean = (w: typeof frames) => w.map(({ shown, ...x }) => x);
+  const leanControl = (c: typeof control.before) => c && { ruler: c.ruler, frames: lean([c.frames]), trace: c.trace && lean([c.trace]) };
   writeFileSync(join(folder, "report.json"), JSON.stringify({
     version: 1, ...meta, chrome: o.chrome, verdict: j.verdict, judged: wanted ?? "everything", checks: j.checks, frames: j.frames,
     busy: j.load, canvas: o.canvas, laps: o.laps, noScreenRecord: o.noScreen, hook: o.hook, pageOwnReport: o.own,
-    memorySamples: o.memory, memoryBreakdown: o.breakdown, facts: { ...rest, frames: lean(frames), trace: trace && lean(trace) },
+    memorySamples: o.memory, memoryBreakdown: o.breakdown, facts: { ...rest, frames: lean(frames), trace: trace && lean(trace), control: { before: leanControl(control.before), after: leanControl(control.after) } },
   }, null, 1));
 
   const out: string[] = [`# Flight: ${j.verdict}${limited}`, "", `${MEANING[j.verdict][0].toUpperCase()}${MEANING[j.verdict].slice(1)}.`, ""];

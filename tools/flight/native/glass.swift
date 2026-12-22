@@ -70,9 +70,12 @@ final class Reader: NSObject, SCStreamOutput, SCStreamDelegate {
 
 guard CGPreflightScreenCaptureAccess() else { fputs("this terminal has no Screen Recording permission\n", stderr); exit(2) }
 let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-let windows = content.windows.filter { $0.owningApplication?.processID == pid && $0.frame.width > 300 }
-guard let window = windows.first, let display = content.displays.first(where: { $0.frame.intersects(window.frame) }) else {
-  fputs("no window for \(pid)\n", stderr); exit(1)
+// The window that holds the canvas's corner. In full screen Chrome has six windows, and one
+// is the "press Esc" bubble: record that one, and the record ends when it goes, after 3 s.
+let corner = CGPoint(x: x + 8, y: y + 8)
+let windows = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.contains(corner) }
+guard let window = windows.max(by: { $0.frame.height < $1.frame.height }), let display = content.displays.first(where: { $0.frame.contains(corner) }) else {
+  fputs("no window of process \(pid) holds the canvas\n", stderr); exit(1)
 }
 let config = SCStreamConfiguration()
 config.sourceRect = CGRect(x: x - display.frame.minX, y: y - display.frame.minY, width: size.width, height: size.height)

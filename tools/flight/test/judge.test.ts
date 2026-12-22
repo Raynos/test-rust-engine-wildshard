@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FrameWindow } from "../src/frames.ts";
-import { judge, summarise, type Facts, type PageResults } from "../src/judge.ts";
+import { judge, judgeControl, summarise, type ControlFacts, type Facts, type PageResults } from "../src/judge.ts";
 import { coverage, type Desk, type LoadSample, type WindowInfo } from "../src/mac.ts";
 import { memoryTrend, type MemorySample } from "../src/memory.ts";
 
@@ -29,9 +29,10 @@ function facts(d: Partial<Facts> = {}): Facts {
     headed: true, seconds: 600, desks: [desk()], mainsPower: [true], visible: [true, true], before: load(), loads: [load()], cores: 18,
     ruler: "screen", frames: f, trace: f, memory: [steady("gpu")], page: page({ frames: f.reduce((n, p) => n + p.submitted, 0) }),
     picture: { flatness: 0.1, follows: 0.6 }, holes: { framesSeen: 72_000, framesShown: 72_000, framesWithHoles: 0, worstPixels: 0, firstAt: null },
-    crashed: null, consoleErrors: [], ...d,
+    control: { before: control(), after: control() }, crashed: null, consoleErrors: [], ...d,
   };
 }
+const control = (w = frames(20), ruler: "screen" | "trace" = "screen"): ControlFacts => ({ ruler, frames: w, trace: ruler === "screen" ? w : null });
 const verdict = (d: Partial<Facts> = {}) => judge(facts(d), 0).verdict;
 const bad = (d: Partial<Facts>, name: RegExp, status: string) => {
   const c = judge(facts(d), 0).checks.find((x) => name.test(x.name));
@@ -149,4 +150,36 @@ test("covered: half hidden, menu bar ignored, behind doesn't count", () => {
   assert.equal(coverage([win({ pid: 2, w: 500 }), win({})], 1).covered, 0.5);
   assert.equal(coverage([win({ pid: 2, layer: 25 }), win({}), win({ pid: 3 })], 1).covered, 0);
   assert.equal(coverage([win({ pid: 2 })], 1).covered, null);
+});
+
+test("if the almost empty page can't hold 120, the run is unfit, whatever the page did", () => {
+  const shaky = control(frames(20, [[3, 1], [6, 1], [9, 1]])), pair = control(frames(20, [[3, 2]]));
+  for (const c of [shaky, pair]) {
+    assert.equal(judgeControl(c).status, "unfit");
+    assert.equal(verdict({ control: { before: c, after: control() } }), "UNFIT");
+    assert.equal(verdict({ control: { before: control(), after: c } }), "UNFIT");
+    assert.equal(verdict({ control: { before: c, after: c }, frames: [frames(600, [[100, 9]])] }), "UNFIT", "a miss proves nothing then");
+  }
+  assert.equal(judgeControl(control(frames(20, [[3, 1], [9, 1]]))).status, "pass", "2 of 2,400 is within the mark");
+});
+test("a control that was not flown, or not seen, stops a pass", () => {
+  assert.equal(verdict({ control: { before: control(), after: null } }), "INCOMPLETE");
+  assert.equal(verdict({ control: { before: null, after: control() } }), "INCOMPLETE");
+  assert.equal(judgeControl(control(frames(0))).status, "unfit");
+  assert.equal(judgeControl(control(frames(20, [], { problems: ["lost"] }))).status, "unfit");
+  assert.equal(judgeControl(control(frames(20), "trace")).status, "missing");
+});
+test("a failed control doesn't excuse a leak, and a run that isn't about frames needs none", () => {
+  const none = { before: null, after: null }, failed = control(frames(20, [[3, 5]]));
+  assert.equal(verdict({ control: { before: failed, after: failed }, holes: { framesSeen: 72_000, framesShown: 72_000, framesWithHoles: 1, worstPixels: 9, firstAt: 1 } }), "FAIL");
+  assert.equal(judge(facts({ control: none }), 0, ["memory", "holes"]).verdict, "PASS");
+});
+test("the trace alone never passes a run, and fails one only on what it proves", () => {
+  const alone = (misses: [number, number][]) => verdict({ ruler: "trace", trace: null, frames: [frames(600, misses)] });
+  const singles = Array.from({ length: 500 }, (_, i): [number, number] => [1 + i, 1]);
+  assert.equal(alone([]), "INCOMPLETE");
+  assert.equal(alone(singles), "INCOMPLETE", "single misses may be invented");
+  assert.equal(alone([[5, 2]]), "INCOMPLETE");
+  assert.equal(alone([[5, 3]]), "FAIL", "at least two of three are real");
+  assert.equal(alone(singles.slice(0, 73).map(([t]) => [t, 2])), "FAIL", "73 real ones are over 0.1%");
 });

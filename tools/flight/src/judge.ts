@@ -1,4 +1,5 @@
 // The verdict. One rule above all: a check that could not be made is never a pass.
+import { compareRulers } from "./rulers.ts";
 import type { FrameWindow, Miss } from "./frames.ts";
 import type { Desk, LoadSample } from "./mac.ts";
 import type { MemoryTrend } from "./memory.ts";
@@ -51,6 +52,8 @@ export interface Facts {
   holes: HoleFacts | null;
   /** Why holes could not be looked for, when it was tried. */
   noHoles?: string | null;
+  /** Our almost empty page, flown before and after in the same window. Null: it was not flown. */
+  control: { before: ControlFacts | null; after: ControlFacts | null };
   /** The longest the page took to answer a question during the flight, in ms. */
   slowestAnswer?: number;
   crashed: string | null;
@@ -94,6 +97,31 @@ export function summarise(parts: FrameWindow[], zero: number): FrameSummary {
   };
 }
 
+export interface ControlFacts { ruler: "screen" | "trace"; frames: FrameWindow; trace: FrameWindow | null }
+
+/** Holds the frames against the marks. The trace alone can't pass a run: it is up to one
+ *  refresh late, so it hides some misses and invents others. But of n missed in a row in the
+ *  trace, at least n - 1 are real, and that can fail one. */
+export function frameMarks(s: FrameSummary, ruler: "screen" | "trace", leastSeconds: number): { onTime: Status; inARow: Status; surely: number } {
+  const slack = ruler === "trace" ? 1 : 0, surely = s.misses.reduce((n, m) => n + m.missed - slack, 0);
+  const good: Status = ruler === "screen" && s.seconds >= leastSeconds ? "pass" : "missing";
+  return {
+    surely,
+    onTime: !s.refreshes || 1 - surely / s.refreshes < MARKS.onTime ? "fail" : good,
+    inARow: s.longest - slack > MARKS.missesInARow ? "fail" : good,
+  };
+}
+
+/** Did the almost empty page hold 120 FPS? */
+export function judgeControl(c: ControlFacts | null): { status: Status; detail: string } {
+  if (!c) return { status: "missing", detail: "not flown" };
+  const s = summarise([c.frames], c.frames.from);
+  if (!s.refreshes || c.frames.problems.length) return { status: "unfit", detail: `could not be measured: ${c.frames.problems.join("; ") || "nothing was shown"}` };
+  const m = frameMarks(s, c.ruler, 0), told = `${(s.share * 100).toFixed(2)}% on time, ${s.refreshes - s.onTime} missed of ${s.refreshes}, ${s.longest} in a row at worst`;
+  if (m.onTime === "fail" || m.inARow === "fail") return { status: "unfit", detail: `even an almost empty page can't hold 120 FPS: ${told}` };
+  return m.onTime === "pass" ? { status: "pass", detail: told } : { status: "missing", detail: `Chrome's trace alone can't tell: ${told}` };
+}
+
 /** Frames the picture's own counter went up by between two times. */
 function sentBetween(screen: FrameWindow[], from: number, to: number): number {
   return screen.reduce((n, w) => {
@@ -134,7 +162,7 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
   fit("Window in view", f.visible.length > 0 && f.visible.every(Boolean) && covered <= MARKS.coveredMost, "all the time",
     !f.visible.length || !f.visible.every(Boolean) ? "Chrome said the page was hidden" : covered === 1 && f.desks.some((d) => d.covered === null) ? `the window was not on the screen; ${[...new Set(f.desks.filter((d) => d.covered === null).map((d) => d.front))].join(", ")} was in front` : `${pct(covered, 0)} was covered by ${[...new Set(f.desks.flatMap((d) => d.coveredBy))].join(", ") || "something"}`);
   const problems = [...new Set([...f.frames, ...(f.trace ?? [])].flatMap((p) => p.problems))];
-  fit("Frame record", f.frames.length > 0 && !problems.length, f.ruler === "screen" ? "macOS's screen compositor, checked against Chrome's trace" : "Chrome's trace only; it counts some single misses that never happened",
+  fit("Frame record", f.frames.length > 0 && !problems.length, f.ruler === "screen" ? "macOS's screen compositor, checked against Chrome's trace" : "Chrome's trace only; it is up to one refresh late, so it can't pass a run",
     problems.join("; ") || "nothing was recorded");
   const watched = f.seconds ? s.seconds / f.seconds : 0;
   fit("Watched", watched >= MARKS.watched, pct(Math.min(1, watched)), `only ${pct(watched)} of the ${f.seconds.toFixed(0)} s run`);
@@ -150,15 +178,24 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
     fit("The page's own count", Math.abs(sent - f.page.frames) <= 12 + f.page.frames * 0.02, `${f.page.frames} frames`, `the page says it sent ${f.page.frames} frames; ${sent} were recorded`);
   }
 
+  if (f.ruler === "screen" && f.trace && f.frames.length) {
+    const r = compareRulers(f.frames[0], f.trace);
+    if (r) add("conditions", "Trace against record", "note", `the trace lost ${r.invented} frames that macOS showed, and showed ${r.overlooked} that macOS lost`);
+  }
+  if (wanted.includes("frames")) for (const [name, c] of [["Control before", f.control.before], ["Control after", f.control.after]] as const) {
+    const { status, detail } = judgeControl(c);
+    add("conditions", name, status, detail);
+  }
   if (f.slowestAnswer) add("conditions", "Page answered", "note", `within ${(f.slowestAnswer / 1000).toFixed(2)} s at worst`);
 
   // Frame rate.
   if (!s.refreshes) add("frames", "120 FPS", "fail", "no new frame ever reached the screen");
   else {
-    const long = s.seconds >= MARKS.leastSeconds;
-    add("frames", "Frames on time", s.share < MARKS.onTime ? "fail" : long ? "pass" : "missing",
-      `${pct(s.share, 3)} (${s.refreshes - s.onTime} missed of ${s.refreshes})${long ? "" : `; ${s.seconds.toFixed(0)} s is too short to pass, ${MARKS.leastSeconds} s is the least`}`);
-    add("frames", "Missed in a row", s.longest > MARKS.missesInARow ? "fail" : long ? "pass" : "missing",
+    const long = s.seconds >= MARKS.leastSeconds, m = frameMarks(s, f.ruler, MARKS.leastSeconds);
+    const doubt = f.ruler === "trace" ? `; by Chrome's trace alone, which proves only ${m.surely} of them` : "";
+    add("frames", "Frames on time", m.onTime,
+      `${pct(s.share, 3)} (${s.refreshes - s.onTime} missed of ${s.refreshes})${doubt}${long ? "" : `; ${s.seconds.toFixed(0)} s is too short to pass, ${MARKS.leastSeconds} s is the least`}`);
+    add("frames", "Missed in a row", m.inARow,
       s.longest > 1 ? `${s.longest} at worst; ${s.misses.filter((m) => m.missed > 1).length} times more than one` : s.longest ? "never two" : "none missed");
     add("frames", "Worst minute", "note", s.worstMinute ? `${pct(s.worstMinute.share, 2)}, ${s.worstMinute.missed} missed, from ${s.worstMinute.from.toFixed(0)} s` : "the run was shorter than a minute");
   }

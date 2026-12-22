@@ -59,8 +59,15 @@ There are two rulers. Both were tested by stalling a page on purpose.
 2. **Chrome's trace (the cross-check, and the fallback).** It follows each canvas frame
    from the worker to the swap. Chrome only *guesses* when a swap reaches the display. If
    the swap comes more than about 1.8 ms after a refresh, Chrome guesses one refresh too
-   late. macOS often still shows it on time, so on a busy Mac the trace reports single
-   misses that never happened. It errs towards failing a run.
+   late. In 25 seconds on a very busy Mac it called 388 frames lost that macOS had shown,
+   and 18 shown that macOS had lost. **So the trace alone can never pass a run.** It can
+   fail one: of n missed in a row, at least n - 1 are real.
+
+**The control.** Before and after the page, `run --headed` flies our own almost empty page
+for 20 seconds, in the same window and with the same rulers. If even that misses the marks,
+the run is UNFIT: the Mac or the ruler is at fault, not the engine. It adds about a minute.
+When only frames are judged, a failed control ends the run at once, unless `--anyway` is
+given.
 
 What does **not** work for a canvas drawn in a worker, in Chrome 159:
 

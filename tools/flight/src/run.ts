@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { Chrome, sleep } from "./chrome.ts";
 import { analyseFrames, markTime, type FrameWindow } from "./frames.ts";
 import { analyseGlass, countHoles, Glass, type Seen } from "./glass.ts";
-import type { Facts, HoleFacts, PageResults } from "./judge.ts";
+import { flyControl } from "./control.ts";
+import { judgeControl, type ControlFacts, type Facts, type HoleFacts, type PageResults } from "./judge.ts";
 import { desk, LoadMeter, onMainsPower, CORES, type Desk, type LoadSample } from "./mac.ts";
 import { MemoryMeter, memoryTrend, SERIES, type MemorySample } from "./memory.ts";
 import { compare, decodePng, flatness } from "./picture.ts";
@@ -59,6 +60,17 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         await chrome.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } });
       });
       await sleep(1500);         // macOS slides the window into its own space
+    }
+    // The window has to be fit for the control too.
+    if (o.headed && !o.anyway) { await chrome.send("Page.bringToFront"); await sleep(500); refuse(await desk(chrome.pid)); }
+    const control: { before: ControlFacts | null; after: ControlFacts | null } = { before: null, after: null };
+    const fliesControl = o.headed && wants("frames");
+    if (fliesControl) {
+      control.before = await flyControl(chrome, steps, "before", !o.traceOnly);
+      const { status, detail } = judgeControl(control.before);
+      steps.say(`control: ${detail}`);
+      // Nothing but frames to judge, and they can't be: don't waste anyone's time.
+      if (status === "unfit" && !o.anyway && o.checks?.every((c) => c === "frames")) throw new Unfit(`the control failed, so the page was not flown (--anyway flies it): ${detail}`);
     }
     await steps.within("loading the page", 90, () => chrome.goto(o.url));
     const hook = await steps.within("looking for window.engine2", 80, () => chrome.waitFor<Hook>("window.engine2 && (engine2.play && engine2.ready ? 'full' : engine2.results && engine2.state ? 'basic' : 'none')", 10_000)) ?? "none";
@@ -217,6 +229,10 @@ export async function fly(o: RunOptions): Promise<Outcome> {
       }
     });
     const breakAfter = chrome.crashed || !wants("memory") ? null : await steps.within("reading Chrome's memory", 70, () => memory.breakdown());
+    if (fliesControl && !cutShort && !chrome.crashed) {
+      try { control.after = await flyControl(chrome, steps, "after", !o.traceOnly); steps.say(`control: ${judgeControl(control.after).detail}`); }
+      catch (e) { steps.say(`the control after the flight failed: ${(e as Error).message}`); }
+    }
     let lapsDone = o.scenario ? Math.floor(seconds / o.scenario.lapSeconds + 1e-3) : 0;
     if (hook !== "full") {
       // No laps to compare: cut a long enough run into six, and compare those.
@@ -233,7 +249,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         headed: o.headed, seconds, desks, mainsPower, visible, before, loads, cores: CORES,
         ruler: screen ? "screen" : "trace", frames, trace: screen ? parts : null,
         memory: lapsDone || hook === "full" ? SERIES.map((s) => memoryTrend(memorySamples, s, lapsDone)) : null,
-        page, picture, holes, noHoles, slowestAnswer: slowest, crashed: chrome.crashed,
+        page, picture, holes, noHoles, slowestAnswer: slowest, control, crashed: chrome.crashed,
         consoleErrors: chrome.console.filter((c) => c.level !== "warning" && !/favicon\.ico/.test(c.text)).map((c) => c.text),
       },
     };
