@@ -8,6 +8,7 @@ import { oilLantern } from './lastwaterFixtures.ts';
 import { GATES, postSpacing } from '../trestles.ts';
 import { plank } from './wreckWood.ts';
 import { loomPanel } from './shelter.ts';
+import { wide } from '../../../wide.ts';
 
 const {sin,cos,abs,PI}=Math;
 const wine=0x701924, madder=0xad2c1a, coal=0x241e27, straw=0xeab860, flax=0xffe1a4;
@@ -179,8 +180,8 @@ export function underGate(A:Area) {
       });
     }
   };
-  span(189.82,-7.71,3.54,9.93,1.24,true);
-  span(183.64,-9.6,2.68,11.52,1.21,false);
+  span(189.82,-7.71+wide.north,3.54+wide.south,9.93,1.24,true);
+  span(183.64,-9.6+wide.north,2.68+wide.south,11.52,1.21,false);
 
   // Driven wall pins, doubled braces and an oil cup in each of the two
   // dark pockets between the stages. The lights use the campfire budget.
@@ -199,8 +200,8 @@ export function underGate(A:Area) {
       b.frame(.045,.04,-.242,PI/2,()=>gateRibbon(b,.36,1.09,4.6,wine,.16));
     });
   };
-  bracket(188,.27,-1,2.965);
-  bracket(192,-5.55,1,3.17);
+  bracket(188,.27+wide.south,-1,2.965);
+  bracket(192,-5.55+wide.north,1,3.17);
   screeBanks(A);
   gateSpalls(A);
 }
@@ -226,7 +227,7 @@ function screeBanks(A: Area) {
         const k = Math.floor(t), x = 178+t;
         const foot = edge[k]+(edge[k+1]-edge[k])*(t-k);
         const radius = j===0 ? size : .031+size*.55*rnd()**2;
-        const z = foot + outward*(j===0 ? .053 : .076-rnd()**2*.72);
+        const z = foot + (side === 0 ? wide.north : wide.south) + outward*(j===0 ? .053 : .076-rnd()**2*.72);
         if (Math.abs(z+2) < 1.34+radius) continue;
         A.rocks.rock(x,z,radius,Math.floor(rnd()*8192),{
           detail: radius>.142 ? 3 : 2, tilt: rnd()-.5, sy: .45+.66*rnd(), sink: .08, collide: false
@@ -272,7 +273,7 @@ function gateShoe(b:Batch,x:number,h:number){
 // the playable ground. No posts, footpaths or anchors move.
 export function gateSpalls(a:Area){
   const rand=mulberry32(36908);
-  for(const p of GATES){
+  for(const p of wide.on ? [] : GATES){
     const c=cos(p.yaw),s=sin(p.yaw);
     function stone(u:number,v:number,w:number,d:number,rise:number,turn:number){
       const x=p.x+c*u+s*v,z=p.z-s*u+c*v;

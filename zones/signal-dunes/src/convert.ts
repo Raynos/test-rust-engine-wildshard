@@ -5,7 +5,7 @@ import type { SurfaceMaterial } from '@engine2/sdk';
 import { barkMaterial, castingMaterial, frondMaterial, greenMaterial, poolMaterial } from '../shaders/palms.ts';
 import { propMaterial } from '../shaders/props.ts';
 import { rockMaterial } from '../shaders/rock.ts';
-import { clip } from './edge.ts';
+import { cutsOf, clip, type Cut, type Side } from './edge.ts';
 import type { Room } from './build-room.ts';
 
 export interface Maps { noise: Texture; beds: Texture; weaving: Texture; spray: Texture }
@@ -48,12 +48,13 @@ class Part {
 }
 const visible = (o: Object3D): boolean => { for (let p: Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
-export function convert(room: Room, maps: Maps, add: (m: Mesh) => void): Report {
+export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: Record<Side, Cut[]>): Report {
   const report: Report = {}, made = new Map<string, SurfaceMaterial>(); room.scene.updateMatrixWorld(true);
   const once = (key: string, make: () => SurfaceMaterial): SurfaceMaterial => { let m = made.get(key); if (!m) made.set(key, (m = make())); return m; };
   const put = (what: string, name: string, whole: BufferGeometry, m: SurfaceMaterial, at: Matrix4): void => {
     const g = clip(whole, at); if (!g) return;
     const mesh = new Mesh(g, m); mesh.name = name; at.decompose(mesh.position, mesh.quaternion, mesh.scale);
+    if (cuts && what === 'rock' && g !== whole) cutAt(g, at, cuts);
     const r = (report[what] ??= { meshes: 0, triangles: 0 }); r.meshes++; r.triangles += g.index!.count / 3; add(mesh);
   };
   const split = (g: BufferGeometry, by: (first: number, tri: number[]) => string): Map<string, Part> => {
@@ -121,4 +122,11 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void): Report 
     put('rock', name, out, once(id, () => rockMaterial(`rock ${look.light.getHexString()}`, look, maps, double)), mesh.matrixWorld);
   }
   return report;
+}
+
+const spot = new Vector3();
+/** Adds where a shape was cut by the square's sides. */
+export function cutAt(g: BufferGeometry, at: Matrix4, into: Record<Side, Cut[]>): void {
+  const P = g.getAttribute('position'), row = new Array<number>(P.count * 3); for (let i = 0; i < P.count; i++) { spot.fromBufferAttribute(P, i).applyMatrix4(at); for (const [c, v] of [spot.x, spot.y, spot.z].entries()) row[i * 3 + c] = c !== 1 && Math.abs(Math.abs(v) - 250) < 2e-3 ? Math.sign(v) * 250 : v; }
+  cutsOf(row, 3, g.index!.array as unknown as number[], into);
 }

@@ -9,6 +9,7 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
+import { BoxGeometry, CylinderGeometry } from 'three';
 import { G } from './g.ts';
 import { GRID_N } from '../world/height.ts';
 import type { TerrainData } from '../world/height.ts';
@@ -61,8 +62,12 @@ export function buildTerrainCollider(t: TerrainData): void {
   terrainCollider = world.createCollider(desc);
 }
 
+/** Added for the zone: every fixed shape people bump into, in order. */
+export const solidShapes: { pos: Float32Array; idx: Uint32Array }[] = [];
+const solidPart = (g: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number): void => { g.rotateY(yaw).translate(x, y, z); solidShapes.push({ pos: g.getAttribute('position').array as Float32Array, idx: Uint32Array.from(g.index!.array) }); };
 /** Static triangle-mesh collider from world-space positions. */
 export function addStaticTrimesh(positions: Float32Array, indices: Uint32Array): RAPIER.Collider {
+  solidShapes.push({ pos: positions, idx: indices });
   const desc = RAPIER.ColliderDesc.trimesh(positions, indices).setCollisionGroups(GROUPS_STATIC);
   return G.physics.createCollider(desc);
 }
@@ -93,6 +98,7 @@ export function addStaticGeometry(geo: THREE.BufferGeometry, matrix: THREE.Matri
 export function addStaticBox(
   cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, yaw = 0,
 ): RAPIER.Collider {
+  solidPart(new BoxGeometry(hx * 2, hy * 2, hz * 2), cx, cy, cz, yaw);
   const desc = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
     .setTranslation(cx, cy, cz)
     .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
@@ -101,6 +107,7 @@ export function addStaticBox(
 }
 
 export function addStaticCylinder(cx: number, cy: number, cz: number, halfH: number, r: number): RAPIER.Collider {
+  solidPart(new CylinderGeometry(r, r, halfH * 2, 10), cx, cy, cz, 0);
   const desc = RAPIER.ColliderDesc.cylinder(halfH, r).setTranslation(cx, cy, cz).setCollisionGroups(GROUPS_STATIC);
   return G.physics.createCollider(desc);
 }

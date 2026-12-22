@@ -27,7 +27,8 @@
     "world/dressing/saltKites.ts",
     "render/firebed.ts",
     "render/sky.ts",
-    "render/atmosphere.ts"
+    "render/atmosphere.ts",
+    "render/creatures/camel.ts"
   ],
   "keep": [
     "core/",

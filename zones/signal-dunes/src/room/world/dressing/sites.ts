@@ -16,6 +16,7 @@ import { ERG_ACCESS, MARROW_ACCESS, marrowLandings, SPIRE_ACCESSES, SPIRE_MIDDLE
 import type { SpireAccess } from '../spireAccess.ts';
 import { POI, ROADS } from '../zone.ts';
 import { CRADLE_CAIRNS } from '../cradleDraw.ts';
+import { wide } from '../../../wide.ts';
 import { WRECK_WATER_CART } from '../wreckOpening.ts';
 import { Area, M, S, DUST, cylGeo, sheetGeo } from './kit.ts';
 import { PAL, banner, cairn, campfire, carcass, crate, goods, lanternBody, rug, sack, signpost, tent } from './furniture.ts';
@@ -95,19 +96,20 @@ function spireStair(A: Area, access: SpireAccess, base: number): void {
 }
 
 function roadGate(A: Area, x: number, z: number, yaw: number, color: number) {
+  const out = wide.on ? 8.9 : 6.2, more = out - 6.2; // the easy-to-cross version's road is 12 m wide
   const b = A.props, y = A.h(x, z);
   const prevG = b.ground;
   b.ground = y;
   b.frame(x, y, z, yaw, () => {
     for (const s of [-1, 1]) {
-      b.box(s * 6.2, -2, 0, 3.6, 12, 3.6, { color: PAL.plaster[1], color2: PAL.plaster[2], surf: S.PLASTER, taper: 0.22, ao: 0.3 });
-      b.box(s * 6.2, 10, 0, 3.4, 0.5, 3.4, { color: STONE_D, surf: S.STONE });
-      for (let k = 0; k < 4; k++) b.box(s * 6.2 + ((k & 1) ? 1.15 : -1.15), 10.5, (k & 2) ? 1.15 : -1.15, 0.8, 0.9, 0.8, { color: PAL.plaster[1], surf: S.PLASTER });
-      lanternBody(b, s * 4.2, 5.2, 0.4, 1.6);
-      b.box(s * 4.3, 5.9, 0.4, 0.5, 0.08, 0.08, { color: PAL.iron, surf: S.METAL });
+      b.box(s * out, -2, 0, 3.6, 12, 3.6, { color: PAL.plaster[1], color2: PAL.plaster[2], surf: S.PLASTER, taper: 0.22, ao: 0.3 });
+      b.box(s * out, 10, 0, 3.4, 0.5, 3.4, { color: STONE_D, surf: S.STONE });
+      for (let k = 0; k < 4; k++) b.box(s * out + ((k & 1) ? 1.15 : -1.15), 10.5, (k & 2) ? 1.15 : -1.15, 0.8, 0.9, 0.8, { color: PAL.plaster[1], surf: S.PLASTER });
+      lanternBody(b, s * (4.2 + more), 5.2, 0.4, 1.6);
+      b.box(s * (4.3 + more), 5.9, 0.4, 0.5, 0.08, 0.08, { color: PAL.iron, surf: S.METAL });
     }
-    b.beam(-5.4, 8.4, 0, 5.4, 8.4, 0, 0.5, { color: PAL.woodDark, surf: S.WOOD });
-    b.beam(-5.4, 9.3, 0, 5.4, 9.3, 0, 0.3, { color: PAL.wood, surf: S.WOOD });
+    b.beam(-5.4 - more, 8.4, 0, 5.4 + more, 8.4, 0, 0.5, { color: PAL.woodDark, surf: S.WOOD });
+    b.beam(-5.4 - more, 9.3, 0, 5.4 + more, 9.3, 0, 0.3, { color: PAL.wood, surf: S.WOOD });
     for (let i = 0; i < 5; i++) {
       const px = -3.6 + i * 1.8, len = i === 2 ? 3.4 : 2.2 - Math.abs(i - 2) * 0.3;
       const a = new THREE.Vector3(px - 0.6, 8.3, 0), bb = new THREE.Vector3(px + 0.6, 8.3, 0);
@@ -115,7 +117,17 @@ function roadGate(A: Area, x: number, z: number, yaw: number, color: number) {
     }
   });
   b.ground = prevG;
-  for (const s of [-1, 1]) A.solid(x + Math.cos(yaw) * s * 6.2, y + 4, z - Math.sin(yaw) * s * 6.2, 1.8, 6, 1.8, yaw);
+  for (const s of [-1, 1]) A.solid(x + Math.cos(yaw) * s * out, y + 4, z - Math.sin(yaw) * s * out, 1.8, 6, 1.8, yaw);
+}
+
+/** The raiders' gate of the easy-to-cross version: the same two pillars and lintel, across a 12 m road and high enough to fly under. */
+function gateOverRoad(A: Area, x: number) {
+  const b = A.props, s0 = wide.roads[1].at(x, -10.5)!, at = wide.roads[1].place(s0.along), y = A.h(at.x, at.z);
+  b.frame(at.x, y, at.z, at.facing, () => {
+    for (const s of [-1, 1]) b.box(s * 7.6, -2, 0, 1.9, 11, 1.9, { color: 0xa0624a, color2: 0xb87858, surf: S.STONE, taper: 0.15, ground: y });
+    b.box(0, 8.8, 0, 17.6, 1.2, 1.9, { color: 0x8a5440, surf: S.STONE, ground: null });
+  });
+  for (const s of [-1, 1]) { const p = wide.roads[1].place(s0.along, s * 7.6); A.solid(p.x, y + 3.5, p.z, 0.95, 5.5, 0.95, at.facing); }
 }
 
 function camp(A: Area, x: number, z: number, seed: number, cols: [number, number], wreck = false) {
@@ -279,14 +291,14 @@ export function buildSites(parent: THREE.Object3D): { update(dt: number): void }
     const n = r.pts.length;
     // way-markers down each road
     for (let i = 1; i < n - 1; i += 2) {
-      const x = r.pts[i][0] + 4.5, z = r.pts[i][1] + 1.5;
+      const [x, z] = wide.aside(r.pts[i][0] + 4.5, r.pts[i][1] + 1.5, 1.6);
       if (r.id === 'south' && i === 1) {
         wreckFirstCairn(A, x, z);
         preserveSiteRolls(A, 32, 8);
       } else if(r.id==='east' && i===3) {
         // The original post sat in the centre of the charge. Mark the
         // light edge of the cut, outside Rusk's approach and both grips.
-        wreckFirstCairn(A,179.15,2.21);
+        wreckFirstCairn(A,...wide.aside(179.15,2.21,1.6));
         preserveSiteRolls(A,32,8);
       } else cairn(A, x, z, 1.5, PAL.saffron);
     }
@@ -326,10 +338,12 @@ export function buildSites(parent: THREE.Object3D): { update(dt: number): void }
     if (it.kind === 'gate') {
       const y = A.h(it.x, it.z);
       b.frame(it.x, y, it.z, 0.3, () => {
+        if (wide.on) return; // it would stand in the middle of the wide road: gateOverRoad() spans it
         for (const s of [-1, 1]) b.box(s * 2.6, -1, 0, 1.4, 6.5, 1.4, { color: 0xa0624a, color2: 0xb87858, surf: S.STONE, taper: 0.15, ground: y });
         b.box(0, 5.2, 0, 6.8, 0.9, 1.5, { color: 0x8a5440, surf: S.STONE, ground: null });
         banner(A, 0, 0, 0, 0x8f1f1a, { y: 0 });
       });
+      if (wide.on) gateOverRoad(A, it.x);
       continue;
     }
     const item = smallSite(A, it, ++ci);

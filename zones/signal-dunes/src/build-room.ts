@@ -23,6 +23,7 @@ import { QuestGate } from './room/worldlogic/questGate.ts';
 import { Weather } from './room/worldlogic/weather.ts';
 import { WorldScript } from './room/worldlogic/world.ts';
 import { Discovery } from './room/worldlogic/discovery.ts';
+import { regrade } from './wide.ts';
 
 export interface Room { scene: Scene; terrain: TerrainData; ground: TerrainMesh; sleeper: Object3D; g: typeof G }
 
@@ -30,7 +31,7 @@ export async function buildRoom(): Promise<Room> {
   const nothing: unknown = new Proxy(() => {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : nothing), apply: () => nothing, set: () => true });
   Object.assign(G, { events: new Events(), time: { now: 0, dt: 0, rawDt: 0, real: 0, scale: 1, frame: 0 }, scene: new Scene(), camera: new PerspectiveCamera(), renderer: nothing, render: nothing, canvas: nothing, uiRoot: nothing });
   const physics = initPhysics(), geology = prepareGeology(), terrain = new TerrainData();
-  terrain.build(); G.terrain = terrain;
+  terrain.build(); regrade(terrain); G.terrain = terrain;
   await physics; buildTerrainCollider(terrain);
   const noise = makeNoiseTexture(256); G.noiseTex = noise;
   const ground = new TerrainMesh(terrain, noise);
