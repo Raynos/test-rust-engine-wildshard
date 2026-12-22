@@ -718,9 +718,10 @@ Each step has a mark to hit before the next one is trusted.
 | --- | --- |
 | 1 | Being built: renderer, test page, frame-measuring tool |
 | 2 | Being built: format, cook, streaming core |
-| 3 | SDK done; Glowfen's scene pack done. Shader tools being built |
-| 6 | Started early: Sky Reach, the pilot room |
-| 4, 5, 7, 8 | Not started |
+| 3 | SDK, shader tools and Glowfen's scene pack done. No cooked file yet |
+| 4 | Started: Nine Dragon V1 |
+| 6 | Started early: Sky Reach and the village |
+| 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
 
@@ -786,6 +787,9 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, the far look is baked by the real shaders.** The plan left open whether the
+  cook needs its own evaluator. It runs each zone's compiled shaders on the graphics chip
+  instead, so close and far can't drift apart. Old zone graphs convert too: 129 of 198 so far.
 - **2026-12-22, fields of plants.** The plan kept every plant as a listed copy. The village
   alone would need over 100 million blades. Grass, crops and flowers are now a map that the
   engine grows plants from near the camera, always the same ones. Trees stay listed.

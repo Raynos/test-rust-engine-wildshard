@@ -98,6 +98,7 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
 interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
   cutoff?: number;
   screen?: "refract" | "mirror";           // reads the picture behind it, or a flat mirror
+  fog?: false;                             // the shader does its own fog, so the engine adds none
   standard?: { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean };
   surface?: { shader: number; params: number[] /* up to 32 */; textures: number[] } }
 interface ShaderModule { name: string; wgsl: string;          // the functions of section 5
@@ -106,7 +107,7 @@ interface ShaderModule { name: string; wgsl: string;          // the functions o
 interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean;
   wrap: "repeat" | "clamp"; rgba: Ref /*u8x4*/ }
 interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3 } | null;
-  sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; shader?: number };
+  sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number } };
   halo: Vec3; exposure: number;
   box: [number, number, number, number, number, number] }
@@ -207,7 +208,7 @@ struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
 struct PixelIn  { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
                   view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32,
                   ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f,
-                  origin: vec3f, front: bool }
+                  origin: vec3f, front: bool, px: vec2f }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
 
 fn move_NAME(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f      // offset in metres
@@ -221,10 +222,13 @@ fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
   `pos` moves across one pixel. `origin` is where the placed copy stands.
 - `extra` holds the values named in `usesExtra`, packed one after another in list order into
   `xyzw`: four numbers at most in total.
+- `px` is the pixel's place on screen, for dither patterns. In the far bake it is 0, so a
+  shader must look right on average without it.
 - Movement may depend on `eye`, for things that turn to face you, but never past `maxOffset`.
 - A live value reaches a shader as a parameter holding its index: `ws_live(u32(param))`.
 - **A sky shader** is an ordinary `surface_NAME`. `nrm` is the direction you look, so
-  `view` is `-nrm`. It returns finished light with `lit` 1 and has no parameters.
+  `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
+  other, so it has params and textures. Fog and exposure: exposure only.
 - Helpers the engine supplies: `ws_noise2(vec2f)`, `ws_noise3(vec3f)`, `ws_hash2(vec2f)`,
   `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
   `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`.
