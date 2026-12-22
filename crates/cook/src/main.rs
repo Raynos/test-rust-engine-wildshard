@@ -1,5 +1,6 @@
 //! `cook <in.wspack> <out.wshard>`, `cook check <file.wshard>` for the crack proof, and
-//! `cook world <layout.json> <out.wsworld>`.
+//! `cook world <layout.json> <out.wsworld>`. `cook pieces <in.wspack>` lists the props that
+//! a zone holds many times over without saying that they are copies.
 
 use std::process::ExitCode;
 
@@ -28,6 +29,10 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", proof?);
             fits.map(|_| ())
         }
+        [cmd, path] if cmd == "pieces" => {
+            println!("{}", cook::pieces(&read(path)?)?);
+            Ok(())
+        }
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =
                 serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
@@ -45,7 +50,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => Err("usage: cook <in.wspack> <out.wshard> | cook check <file.wshard> \
-                  | cook world <layout.json> <out.wsworld>".into()),
+                  | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack>".into()),
     }
 }
 

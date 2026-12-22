@@ -25,12 +25,9 @@ pub const BAKED_STEP: u8 = 4;
 const JOIN_STEP: u8 = 5;
 /// From here on, seen from at least 1 km, separate pieces may join.
 const REACH_STEP: u8 = 6;
-/// Farthest that a corner of a loose leaf may be from its middle, in errors of the step: such
-/// leaves are 4 to 8 pixels wide.
-const CARD: f64 = 4.0;
-/// Seen from closer than 100 m, no leaf may grow past this: about a twig, 40 cm across.
-const TWIG: f64 = 0.2;
-const TWIG_ERROR: f64 = 100.0 / format::lod::K_OVER_LIMIT as f64;
+/// Farthest that a corner of a loose leaf may be from its middle, in errors of the step. An
+/// error is seen from 1,000 times as far, so no leaf is wider than 1/100 of its distance.
+const CARD: f64 = 5.0;
 /// Colours are averaged from this step on.
 const GATHER_STEP: u8 = 3;
 pub const LAST_TIER: u8 = 9;
@@ -998,8 +995,6 @@ impl Builder<'_> {
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
         let limit = step.error as f64 / self.grid.step();
-        // Metres as placed at the largest scale, for one grid step.
-        let metres = self.grid.step() * self.scale as f64;
         if step.target.is_some() || 2.0 * before > step.error * 1.0001 {
             return None;
         }
@@ -1023,10 +1018,7 @@ impl Builder<'_> {
                         // The very last leaves go only when they can't be seen, as large as
                         // they have grown by then, and never just to have fewer groups.
                         0 => limit.is_finite() && r * (steps[k - 1].1 / scale) * 2.0 <= limit,
-                        _ => {
-                            let r = r * (steps[k].1 / scale);
-                            r <= CARD * limit && (r * metres <= TWIG || limit * metres >= TWIG_ERROR)
-                        }
+                        _ => r * (steps[k].1 / scale) <= CARD * limit,
                     })
                     .last();
                 ((plan, at), to.map_or(at, |k| k as u8))
@@ -1107,8 +1099,7 @@ impl Builder<'_> {
             let steps = &self.surfaces.plans[plan as usize].steps;
             let last = if steps[to as usize].0 == 0 { to as usize - 1 } else { to as usize };
             let r = kinds[&(plan, at)] * (steps[last].1 / steps[at as usize].1);
-            let error = if r * metres > TWIG { (r / CARD).max(TWIG_ERROR / metres) } else { r / CARD };
-            (error * self.grid.step()) as f32
+            (r / CARD * self.grid.step()) as f32
         });
         let own_error = grown.fold(own.max(step.error * 0.5), f32::max);
         // The limit may be a hair under twice the last error.

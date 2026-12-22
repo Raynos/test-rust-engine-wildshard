@@ -12,6 +12,7 @@ pub mod light;
 pub mod look;
 pub mod mesh;
 pub mod pages;
+pub mod pieces;
 pub mod prove;
 pub mod records;
 pub mod report;
@@ -24,6 +25,7 @@ pub mod wspack;
 
 pub use cook::{Cooked, cook, cooked_by, streamable};
 pub use dag::Options;
+pub use pieces::pieces;
 pub use world::{Layout, cook_world};
 
 /// All cores, or as many as `COOK_THREADS` says. The bytes are the same either way.
