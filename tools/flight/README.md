@@ -206,6 +206,23 @@ a shader was still being compiled; many small steps in a row at one place, which
 it counts as unsteady and not as pops; and a thin thing that changes right among others that sweep
 past close by.
 
+## Hiding, and even light
+
+`flight twin <url> --scenario jumps,house-corner,woods` flies each path four times in fixed steps:
+once to load it, then with the skipping of hidden things, without it (`testMode({showHidden: true})`),
+and with it again. It lists every picture where the flight without hiding differs from both flights
+with it, by 12 of 255 or more in a pixel. The control is how far these two differ from each other:
+pieces that arrive in another picture show up there and say nothing about hiding. `bridge` needs
+`?world=81-four`. A planted fault (`--fault "0.4915:{hide:2}" --fault "0.5085:{}"` on `jumps`) goes
+into both flights with hiding, and must be found in picture 30.
+
+`flight light <url> --scenario sky-10,sky-50,sky-200,sky-stop,sky-jump` takes the mean brightness
+of each picture and tells the greatest change in one picture, how long the change takes, and how
+much goes one way and back again. Use `--moving` too: with `still` the engine doesn't wait 0.3 s.
+
+`flight pops ... --edges` looks at the edge of the picture only, where the glow of a lamp could go
+out at once; use `bloom=1` with `lamps-out` and `moon-out`.
+
 ## Scenarios
 
 `scenarios/*.json`, written by `node src/make-scenarios.ts`: `long-flight` (469 s a lap),

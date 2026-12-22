@@ -158,3 +158,5 @@ lines("sky-jump", "From one side of a border to the other in a single picture.",
 // For the glow: lamps and the moon leave the picture, slowly, at the side and at the top. The moon stands at yaw 0.38, 0.31 up.
 lines("lamps-out", "A slow turn on a road with lamps, at eye height.", [0, edge, 1.7, 100, 0.6, 0.05], [8, edge, 1.7, 100, -1.8, 0.05]);
 lines("moon-out", "The moon over a Glowfen leaves at the side, comes back, and leaves at the top.", [0, CELL, 30, 0, 0.8, 0.1], [2.5, CELL, 30, 0, 1.3, 0.1], [5, CELL, 30, 0, 0.4, 0.05], [9, CELL, 30, 0, 0.4, -0.45]);
+lines("climb-16km", "From 2 km to 16 km over the middle zones, looking down and ahead: the ground becomes a picture, then a block.", ...each(20, (t) => [t, edge, 2000 * Math.exp(Math.log(8) * t / 20), edge, 0.3, -1]));
+lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first.", [0, edge, 8, 2000, 0, -0.02], [20, edge, 8, -2000, 0, -0.02]);

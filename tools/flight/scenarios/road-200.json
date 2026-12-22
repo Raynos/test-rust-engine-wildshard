@@ -1,0 +1,11 @@
+{
+  "name": "road-200",
+  "about": "Along a road at 200 m/s, 8 m up: late files show here first.",
+  "laps": 1,
+  "lapSeconds": 20,
+  "loop": false,
+  "poses": [
+    [0,1,4,-281.25,8,-250,0,-0.02],
+    [20,1,-4,-281.25,8,250,0,-0.02]
+  ]
+}

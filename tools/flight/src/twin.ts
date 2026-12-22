@@ -54,7 +54,7 @@ export async function flyTwins(page: Page, o: { scenario: Scenario; perSecond: n
         await page.steps.delivery({ wire: 1e12, unpack: 1e12 });
       });
       steps.say(`flight ${n + 1} of ${modes.length} with testMode ${mode}: ${frames} pictures`);
-      const to = n ? openSync(file(n), "w") : null, faults = n === 1 ? [...(o.faults ?? [])] : [];
+      const to = n ? openSync(file(n), "w") : null, faults = n % 2 ? [...(o.faults ?? [])] : [];
       await page.fly(times, async ({ picture }) => {
         if (picture.rgba.length !== bytes) throw new Error(`the picture is ${picture.width} x ${picture.height}, not ${page.size}`);
         if (to !== null) writeSync(to, picture.rgba);
