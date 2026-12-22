@@ -210,12 +210,40 @@ impl Walker {
         if self.pit.is_some() { SCRAMBLES } else { STANDS }
     }
 
-    /// Lifts it to what is on top here, if it stands in the middle of something.
+    /// Finds it a place to stand up in where it starts: its eyes were there, but not its feet.
+    /// Call it once, when what is round it has arrived. The eyes ease to their new height.
     pub fn unstick(&mut self, touch: &Touch, near: &[Near]) {
-        if touch.inside(near, middle(self.feet)) {
+        let eyes = self.feet + Vec3::Y * EYES;
+        let head = Body::ball(RADIUS);
+        let free = eyes + touch.out_of(near, &head, eyes);
+        if touch.inside(near, free) {
+            // In the middle of something: on top of it.
             self.firm = None;
             self.rescue(touch, near);
+            return;
         }
+        for far in [0.0, 0.5, 1.0, 2.0] {
+            for k in 0..if far > 0.0 { 8 } else { 1 } {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                let aside = Vec3::new(a.cos(), 0.0, a.sin()) * far;
+                if far > 0.0 && touch.sweep(near, &head, free, aside).is_some() {
+                    continue;
+                }
+                let at = free + aside;
+                let down = Vec3::Y * (RADIUS - EYES);
+                let part = touch.sweep(near, &head, at, down).map_or(1.0, |h| h.part);
+                let feet = at + down * part - Vec3::Y * (RADIUS - SKIN);
+                let up = Vec3::Y * (feet.y + TALL - RADIUS - at.y).max(0.0);
+                if touch.sweep(near, &head, at, up).is_none() {
+                    (self.feet, self.before) = (feet, feet);
+                    self.lag = eyes.y - feet.y - EYES;
+                    self.lag_before = self.lag;
+                    return;
+                }
+            }
+        }
+        self.firm = None;
+        self.rescue(touch, near);
     }
 
     fn jump(&mut self) {
@@ -389,7 +417,8 @@ impl Walker {
             None => self.ground = None,
         }
         // What isn't the slope of the ground is a step: the eyes take a moment.
-        self.lag = (self.lag - (at.y - start.y - up)).clamp(-CLIMB, CLIMB);
+        let most = self.lag.abs().max(CLIMB);
+        self.lag = (self.lag - (at.y - start.y - up)).clamp(-most, most);
         let held = self.ground.is_some_and(|g| g.distance(face) < 1e-5);
         self.nowhere = (held && at.distance(start) < 1e-5).then_some((now, pages));
         if self.nowhere.is_some() {

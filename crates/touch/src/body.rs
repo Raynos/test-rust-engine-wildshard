@@ -168,6 +168,20 @@ pub fn against(
     None
 }
 
+/// How far a body is in a triangle, and the way out. A surface with one side isn't in the way
+/// of what is behind it.
+pub fn overlap(body: &Body, at: Vec3, tri: [Vec3; 3], double: bool) -> Option<(f32, Vec3)> {
+    let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
+    if n == Vec3::ZERO {
+        return None;
+    }
+    let (p, q) = apart(at, body.half, tri, n);
+    let far = p.distance(q);
+    let front = double || (at - tri[0]).dot(n) >= 0.0;
+    let normal = if far > 1e-5 { (p - q) / far } else { n };
+    (front && far < body.radius).then_some((body.radius - far, normal))
+}
+
 /// Where a line meets a triangle, and whether at its back.
 pub fn ray(from: Vec3, way: Vec3, tri: [Vec3; 3]) -> Option<(f32, bool)> {
     let (e1, e2) = (tri[1] - tri[0], tri[2] - tri[0]);

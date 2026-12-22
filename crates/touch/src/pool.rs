@@ -1,14 +1,15 @@
 //! The pages round the camera, in slots of a fixed size, and what a body meets in them.
 
-use crate::body::{Body, Hit, against, nearest, ray};
+use crate::body::{Body, Hit, against, nearest, overlap, ray};
 use crate::walk::{Line, Tri, copies, land};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
 use glam::Vec3;
 use std::cell::Cell;
 
-/// Kinds of zone whose tables are kept at once.
-pub const ZONES: usize = 8;
+/// Kinds of zone whose tables are kept at once: the own cell and the eight round it may all
+/// be different.
+pub const ZONES: usize = 9;
 pub const TABLES: usize = MAX_TABLES / 4;
 /// Together with the tables, 32 MB.
 const SLOTS: usize = (32 * 1024 * 1024 / 4 - ZONES * TABLES) / SLOT;
@@ -503,6 +504,28 @@ impl Touch {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
         let close = self.close(near, &Line { from, way, wide });
         self.sweep_close(near, &close, body, from, way, 0.0)
+    }
+
+    /// How `body` at `at` gets out of the surfaces that it is partly in: nothing if it is free.
+    pub fn out_of(&self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
+        let mut out = Vec3::ZERO;
+        for _ in 0..8 {
+            let from = at + out;
+            let wide = body.half.abs() + Vec3::splat(body.radius);
+            let line = Line { from, way: Vec3::ZERO, wide };
+            let close = self.close(near, &line);
+            let mut deepest: Option<(f32, Vec3)> = None;
+            self.triangles(near, &close, &line, &mut |(tri, double, _), _| {
+                if let Some((depth, normal)) = overlap(body, from, tri, double)
+                    && deepest.is_none_or(|d| depth > d.0)
+                {
+                    deepest = Some((depth, normal));
+                }
+            });
+            let Some((depth, normal)) = deepest else { break };
+            out += normal * (depth + 0.002);
+        }
+        out
     }
 
     /// What there is between two corners, for several sweeps in there.

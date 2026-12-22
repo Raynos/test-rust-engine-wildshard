@@ -65,7 +65,7 @@ fn main() {
     let mut rng = Rng(5);
     let (mut walks, mut tries, mut fell, mut sank, mut held, mut waited) = (0, 0, 0, 0, 0, 0);
     let (mut metres, mut spent, mut climbed) = (0.0f64, 0.0f64, 0.0f64);
-    let (mut lost, mut freed) = (0, 0);
+    let (mut lost, mut freed, mut overlaps, mut deepest) = (0, 0, 0, 0.0f32);
     let mut times: Vec<f32> = Vec::new();
     while walks < count && tries < count * 50 {
         tries += 1;
@@ -105,6 +105,12 @@ fn main() {
             spent += ms;
             times.push(ms as f32);
             jump = false;
+            let person = Body::capsule(0.3, touch::TALL);
+            let out = touch.out_of(&near, &person, w.feet() + Vec3::Y * 0.9).length();
+            if out > 0.01 {
+                overlaps += 1;
+                deepest = deepest.max(out);
+            }
             let leg = w.feet() - before;
             metres += leg.length() as f64;
             climbed += if w.stands_on().is_some() { leg.y.max(0.0) as f64 } else { 0.0 };
@@ -164,7 +170,8 @@ fn main() {
     println!(
         "  {walks} walks of 15 s, {:.1} km, {:.0} m climbed: fell out of the world {fell}, ended \
          inside {sank}, traps {held}, of them for good \
-         {lost}, put back out of a hole {freed}, waited for ground {waited} steps; ms a picture: \
+         {lost}, put back out of a hole {freed}, \
+         over 1 cm in something in {overlaps} pictures, {deepest:.3} m at most, waited for ground {waited} steps; ms a picture: \
          mean {:.3}, median {:.3}, 99% {:.3}, 99.9% {:.3}",
         metres / 1000.0,
         climbed,

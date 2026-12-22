@@ -162,7 +162,9 @@ fn main() {
                         if let Some((f, i)) = hit {
                             let back = d.dot(face(i as u32)) > 0.0;
                             let name = &pack.json.meshes[drawn[i].2].name;
-                            println!("      {d}: {:.2} m, {name}, back {back}", f * 100.0);
+                            let met = touch.sweep(near, &Body::ball(0.01), m.to, d * 100.0);
+                            let solid = met.map(|h| h.part * 100.0);
+                            println!("      {d}: {:.2} m, {name}, back {back}, solid {solid:?}", f * 100.0);
                         }
                     }
                 }

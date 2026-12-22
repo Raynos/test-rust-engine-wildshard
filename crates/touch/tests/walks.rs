@@ -4,7 +4,7 @@ mod made;
 
 use glam::Vec3;
 use made::{HERE, Rng, Tri, block, floor, land};
-use touch::{EYES, Near, Touch, Walker, Wish};
+use touch::{Ask, EYES, Near, Touch, Walker, Wish};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -352,4 +352,45 @@ fn a_well_does_not_keep_it_for_good() {
         assert!(secs < 3.0, "{w:?}");
     }
     assert!(w.feet().y > -0.1 && w.feet().x < -0.3, "{w:?}");
+}
+
+#[test]
+fn finds_room_for_its_feet_where_it_starts() {
+    // A room with a floor, a ceiling at 2.4 m and a roof far above, and a post.
+    let post = block(Vec3::new(0.28, 0.0, -0.2), Vec3::new(0.6, 2.4, 0.2));
+    let ceiling = block(Vec3::new(-9.0, 2.4, -9.0), Vec3::new(9.0, 8.0, 9.0));
+    let t = land(&[floor(0.0), ceiling, post].concat(), false);
+    for height in [0.4f32, 0.6, 1.0, 1.69, 2.2] {
+        let mut w = Walker::new(Vec3::Y * height, Vec3::ZERO);
+        w.unstick(&t, &HERE);
+        assert!((w.eyes().y - height).abs() < 0.12, "{height}: {w:?}");
+        go(&t, &mut w, Wish::default(), 1.0);
+        assert!(w.feet().y.abs() < 0.02 && w.feet().length() < 0.2, "{height}: {w:?}");
+        assert!((w.eyes().y - EYES).abs() < 0.02, "{height}: {w:?}");
+        go(&t, &mut w, walk(-Vec3::X), 1.0);
+        assert!(w.feet().x < -4.0, "{height}: {w:?}");
+    }
+}
+
+#[test]
+fn asks_for_nine_different_zones_at_once() {
+    let near: Vec<Near> = (0..9)
+        .map(|i| Near {
+            zone: i as u32,
+            at: Vec3::new((i % 3 - 1) as f32, 0.0, (i / 3 - 1) as f32) * format::GROUND_CELL,
+        })
+        .collect();
+    let mut t = Touch::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..40 {
+        let mut asks = [Ask::Tables { zone: 99 }; 4];
+        let n = t.plan(&near, Vec3::ZERO, Vec3::ZERO, &mut asks);
+        for a in &asks[..n] {
+            if let Ask::Tables { zone } = *a {
+                assert!(seen.insert(zone), "asked twice for {zone}");
+                t.put_tables(zone, &[]);
+            }
+        }
+    }
+    assert_eq!(seen.len(), 9);
 }
