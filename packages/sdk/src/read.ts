@@ -341,6 +341,59 @@ export function checkTravel(open: OpenPack): string[] {
   return out;
 }
 
+/**
+ * What is drawn on the roads of a travel version, solid or not: a tent or a camp fire that nobody bumps into still
+ * stands in the way. Things that move, and fields, are left out. Gates and flags are meant to be there from 3 m up.
+ */
+export function overRoads(open: OpenPack): string[] {
+  const { pack: p } = open, solids = new Solids(open), square = (x: number, z: number): number => Math.floor(x * 2) * 65536 + Math.floor(z * 2), cell = (v: number): number => Math.floor(v / 4);
+  const floor = new Map<number, [y: number, least: number]>(), cells = new Map<number, [low: number, high: number]>();
+  for (const r of p.routes) {
+    const pts = open.f32(r.pts, 3), lanes = Math.ceil(r.width * 1.5);
+    for (let i = 3; i < pts.length; i += 3) {
+      const [ax, ay, az, bx, by, bz] = pts.subarray(i - 3, i + 3), run = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(run * 3));
+      if (!(run > 0)) continue;
+      for (let k = 0; k <= steps; k++) for (let lane = -lanes; lane <= lanes; lane++) {
+        const f = k / steps, side = (lane / lanes) * (r.width / 2 - 0.25), x = ax + (bx - ax) * f - ((bz - az) / run) * side, z = az + (bz - az) * f + ((bx - ax) / run) * side, line = ay + (by - ay) * f;
+        if (floor.has(square(x, z))) continue;
+        // What carries the road is not on it: measure from the solid ground, allowing for its slope within half a metre.
+        const y = Math.max(...solids.heights(x, z).filter((h) => Math.abs(h - line) <= 0.6), -Infinity), base = y === -Infinity ? line : y, key = cell(x) * 65536 + cell(z), box = cells.get(key);
+        floor.set(square(x, z), [base, 0.15 + (0.6 * Math.abs(by - ay)) / run]);
+        if (box) { box[0] = Math.min(box[0], base); box[1] = Math.max(box[1], base + 3); } else cells.set(key, [base, base + 3]);
+      }
+    }
+  }
+  const meets = (lx: number, ly: number, lz: number, hx: number, hy: number, hz: number): boolean => {
+    for (let x = cell(lx); x <= cell(hx); x++) for (let z = cell(lz); z <= cell(hz); z++) { const c = cells.get(x * 65536 + z); if (c && ly < c[1] && hy > c[0]) return true; }
+    return false;
+  };
+  const found = new Map<string, { places: Map<number, string>; high: number }>();
+  for (const g of p.instances) {
+    if (g.mover !== undefined) continue;
+    const m = p.meshes[g.mesh], pos = open.f32(m.pos, 3), idx = open.u32(m.idx), xf = open.f32(g.xf, 12), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], w = new Float64Array(pos.length);
+    for (let i = 0; i < pos.length; i++) { low[i % 3] = Math.min(low[i % 3], pos[i]); high[i % 3] = Math.max(high[i % 3], pos[i]); }
+    for (let k = 0; k < xf.length; k += 12) {
+      const mid = [0, 1, 2].map((r) => xf[k + r * 4 + 3] + [0, 1, 2].reduce((s, a) => s + (xf[k + r * 4 + a] * (low[a] + high[a])) / 2, 0)), half = [0, 1, 2].map((r) => [0, 1, 2].reduce((s, a) => s + (Math.abs(xf[k + r * 4 + a]) * (high[a] - low[a])) / 2, 0));
+      if (!meets(mid[0] - half[0], mid[1] - half[1], mid[2] - half[2], mid[0] + half[0], mid[1] + half[1], mid[2] + half[2])) continue;
+      for (let i = 0; i < pos.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * pos[i] + xf[k + r * 4 + 1] * pos[i + 1] + xf[k + r * 4 + 2] * pos[i + 2] + xf[k + r * 4 + 3];
+      for (let t = 0; t < idx.length; t += 3) {
+        const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
+        if (!meets(Math.min(w[a], w[b], w[c]), Math.min(w[a + 1], w[b + 1], w[c + 1]), Math.min(w[a + 2], w[b + 2], w[c + 2]), Math.max(w[a], w[b], w[c]), Math.max(w[a + 1], w[b + 1], w[c + 1]), Math.max(w[a + 2], w[b + 2], w[c + 2]))) continue;
+        const u = [0, 1, 2].map((r) => w[b + r] - w[a + r]), v = [0, 1, 2].map((r) => w[c + r] - w[a + r]), n = Math.min(600, Math.max(1, Math.ceil(Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2])) / 0.4)));
+        for (let i = 0; i <= n; i++) for (let j = 0; i + j <= n; j++) {
+          const x = w[a] + (u[0] * i + v[0] * j) / n, z = w[a + 2] + (u[2] * i + v[2] * j) / n, on = floor.get(square(x, z)); if (!on) continue;
+          const up = w[a + 1] + (u[1] * i + v[1] * j) / n - on[0];
+          if (up <= on[1] || up >= 3) continue;
+          const name = `'${m.name}' (${p.materials[g.material].name})`, place = cell(x) * 65536 + cell(z);
+          let row = found.get(name); if (!row) found.set(name, (row = { places: new Map(), high: 0 }));
+          row.high = Math.max(row.high, up); if (!row.places.has(place)) row.places.set(place, `x ${x.toFixed(0)} z ${z.toFixed(0)}`);
+        }
+      }
+    }
+  }
+  return [...found].sort((a, b) => b[1].places.size - a[1].places.size).map(([name, r]) => `${name} stands on a road or hangs under 3 m over it, up to ${r.high.toFixed(1)} m, in ${r.places.size} ${r.places.size === 1 ? 'square' : 'squares'} of 4 m: ${[...r.places.values()].slice(0, 4).join('; ')}${r.places.size > 4 ? '; ...' : ''}`);
+}
+
 /** How many plants a field grows, before any thin out: density adds up over the squares between samples. */
 export function plantsIn(open: OpenPack, f: Pack['fields'][number]): number {
   const d = open.u8(f.density, 1);

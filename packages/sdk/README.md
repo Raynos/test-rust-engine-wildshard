@@ -17,7 +17,9 @@ a zone that depends on the SDK. `<zone>` is a folder or a slug.
 | `wshard inspect <pack>` | Lists what a pack holds |
 
 - `--variant travel` builds the easy-to-cross version into `out/<slug>.travel.wspack`. With
-  `check` it also tests the travel rules.
+  `check` it also tests the travel rules. It then lists everything drawn on a
+  road or lower than 3 m over it, solid or not (tents, boughs, loose flowers), with places.
+  That list never fails the check: look at each one.
 - `--rough` draws shaders that aren't ported yet in grey and lists them as losses.
 - `inspect --png look.png --from 6,4,82 --to 2,1,40` draws a picture, and `--glb look.glb`
   writes a file for Blender. Neither runs your shaders, so those show a stand-in colour. Add

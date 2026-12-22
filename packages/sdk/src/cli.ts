@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
-import { checkPack, checkTravel, closeSheets, countPack, plantsIn, readPack, type OpenPack } from './read.ts';
+import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
 import { drawPicture } from './picture.ts';
 import { toGlb } from './view.ts';
@@ -87,7 +87,7 @@ function check(): number {
     else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
     const open = readPack(join(dir, 'a.wspack'));
     faults.push(...checkPack(open));
-    if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); }
+    if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); const over = overRoads(open); print('Drawn over the roads (look at each; nothing here fails the check)', over.slice(0, 20).concat(over.length > 20 ? [`and ${over.length - 20} more`] : [])); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
   return faults.length ? 1 : 0;

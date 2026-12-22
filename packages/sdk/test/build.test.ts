@@ -9,7 +9,7 @@ import { installGuards } from '../src/guard.ts';
 import { fixedMath } from '../src/math.ts';
 import { decodePng, encodePng } from '../src/png.ts';
 import { encodePack } from '../src/pack.ts';
-import { checkPack, checkTravel } from '../src/read.ts';
+import { checkPack, checkTravel, overRoads } from '../src/read.ts';
 import { reopen, runZone } from '../src/run.ts';
 import { defineZone } from '../src/index.ts';
 import { drawPicture } from '../src/picture.ts';
@@ -113,6 +113,25 @@ const travel = (spoil: { height?: (x: number, z: number) => number; width?: numb
   }), { variant: 'travel' });
   return checkTravel(reopen(built)).join('\n');
 };
+test('the road listing finds what is drawn on a road, solid or not, and leaves the road itself alone', async () => {
+  const hill = (x: number): number => Math.max(0, 20 - Math.abs(x) * 0.2);
+  const built = await runZone(defineZone({ slug: 'drawn' }, (zone) => {
+    zone.ground(hill, { material: new THREE.MeshStandardMaterial(), step: 5 });
+    zone.route('across', { from: 'west', to: 'east', width: 12, points: Array.from({ length: 101 }, (_, i) => [-250 + i * 5, hill(-250 + i * 5), 0]) });
+    const put = (name: string, x: number, up: number, z: number, size: [number, number, number]): void => { const m = box(name); m.geometry = new THREE.BoxGeometry(...size); m.position.set(x, hill(x) + up, z); zone.add(m); };
+    put('tent', 40, 1, 3, [2, 2, 2]);
+    put('awning', -200, 2, 0, [90, 0.1, 90]);   // no corner is near the road
+    put('gate beam', 150, 6, 0, [1, 1, 14]);
+    put('hut', -60, 1, 12, [4, 2, 4]);
+    const trees = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshStandardMaterial(), 2);
+    trees.name = 'trees'; trees.setMatrixAt(0, new THREE.Matrix4().makeTranslation(90, hill(90) + 1, -2)); trees.setMatrixAt(1, new THREE.Matrix4().makeTranslation(90, hill(90) + 1, 40)); zone.add(trees);
+  }), { variant: 'travel' });
+  const list = overRoads(reopen(built)), all = list.join('\n');
+  assert.equal(list.length, 3, all);
+  assert.match(all, /'tent' .*stands on a road.*up to 2\.\d m/);
+  assert.match(all, /'awning' .*stands on a road/);
+  assert.match(all, /'trees' .*stands on a road.*: x (89|90|91) z -\d/);
+});
 test('the travel check passes a good crossing and finds each kind of fault', async () => {
   assert.equal(await travel()(), '');
   assert.match(await travel({ width: 8 })(), /across is 8 m wide/);
