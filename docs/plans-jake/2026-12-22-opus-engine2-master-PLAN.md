@@ -717,10 +717,10 @@ Each step has a mark to hit before the next one is trusted.
 | Step | State |
 | --- | --- |
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
-| 2 | Cook works. The village's gap is closed. Pops untested |
-| 3 | SDK, shader tools done. Glowfen draws; its look isn't right yet |
-| 4 | Started: Nine Dragon V1 builds, 22.3M triangles down to 2.1M |
-| 6 | Started early: village looks right in preview; Sky Reach |
+| 2 | Cook works, no cracks in three zones. Pops untested |
+| 3 | Done but for polish: Glowfen draws, with its own fog and light |
+| 4 | Started: 25 cells, two kinds of zone. Big zones being cooked again |
+| 6 | Village, Sky Reach, Nine Dragon V1 built; Pine Hollow, Nalati begun |
 | 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
