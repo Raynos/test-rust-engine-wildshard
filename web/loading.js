@@ -130,7 +130,8 @@
     }
   }
 
-  const real = query.has("world") || query.has("zone");
+  /** Not the page with made-up shaders, which `mode` asks for. */
+  const real = query.has("world") || query.has("zone") || !query.has("mode");
   const p = {
     share: new Phase("Shared memory"),
     engine: new Phase("Engine code"),
@@ -202,9 +203,9 @@
   panel(heads.now, nowBox, heads.log, lines);
   set(heads.log.fact, "seconds since opening");
   set(el("build"), `Build ${build}`);
-  if (query.get("world")) set(el("world"), query.get("world") === "all" ? "All zones" : title(query.get("world")));
-  else if (query.get("zone")) set(el("world"), query.get("zone").split(",").map(title).join(", "));
-  else set(el("world"), "Test world");
+  const worldName = !real ? "Test world" : query.get("zone") ? query.get("zone").split(",").map(title).join(", ")
+    : !query.get("world") || query.get("world") === "world" ? "The world" : query.get("world") === "all" ? "All zones" : title(query.get("world"));
+  set(el("world"), worldName);
 
   // ---- what the engine says ------------------------------------------------------------------
 
