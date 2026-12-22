@@ -6,7 +6,7 @@ use stream::sim::host::{Host, Net};
 use stream::sim::model::World;
 use stream::{Brain, Config, FrameInput};
 
-struct Run {
+pub struct Run {
     world: World,
     brain: Brain,
     host: Host,

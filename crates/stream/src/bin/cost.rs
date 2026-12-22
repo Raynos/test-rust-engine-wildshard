@@ -3,18 +3,52 @@
 //! `cost <file.wshard>...` prints, for each allowed error, the clusters of the zone's own
 //! shape, how full they are, what keeps them apart, and which finer steps are stuck there
 //! because their coarser form is too far off. Then the copies that still stand.
+//!
+//! `cost --limits <file.wshard>...` prints only what each costs with its copies, and whether a
+//! grid of zones like it fits the page.
+//!
+//! `cost --grid <file.wshard>...` prints what one zone of each costs with its copies, by
+//! distance, and what an 81 x 81 grid of them in equal numbers asks of the page's lists.
 
 use format::point::decode_glow;
 use format::{BAKED, NEVER, NONE, PAGE_SIZE, Page, Shard, cluster_flags as cf, group_flags, lod, page_kind};
 use std::collections::{BTreeMap, HashMap};
 use stream::real::half_to_f32;
+use stream::sim::page::{Costs, PageFile, against_limits};
 
 fn main() {
-    for path in std::env::args().skip(1) {
+    let paths: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
+    if std::env::args().any(|a| a == "--grid") {
+        grid(&paths);
+        return;
+    }
+    for path in paths {
         println!("== {path}");
+        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|f| against_limits(&f)) {
+            Ok((lines, _)) => lines.iter().for_each(|l| println!("  {l}")),
+            Err(e) => println!("  can't be read: {e}"),
+        }
+        if std::env::args().any(|a| a == "--limits") {
+            continue;
+        }
         if let Err(e) = cost(&path) {
             println!("  can't be read: {e}");
         }
+    }
+}
+
+/// A grid of these files in equal numbers.
+fn grid(paths: &[String]) {
+    let read = |path: &String| {
+        let file = std::fs::read(path).expect("a file");
+        Costs::of(&PageFile::read(&file).unwrap_or_else(|e| panic!("{path}: {e}")))
+    };
+    let all: Vec<Costs> = paths.iter().map(read).collect();
+    let mean = Costs::mean(&all);
+    println!("an 81 x 81 grid of these in equal numbers, of 262,144 clusters and 11 M triangles:");
+    for (high, quality) in [(2.0f32, 1.0f32), (2.0, 0.8), (60.0, 1.0), (60.0, 0.8), (400.0, 1.0), (2000.0, 1.0), (8000.0, 1.0)] {
+        let [clusters, triangles] = mean.grid(high, quality);
+        println!("  {high:6} m up, quality {quality}: clusters {clusters:.2}, triangles {triangles:.2}");
     }
 }
 
