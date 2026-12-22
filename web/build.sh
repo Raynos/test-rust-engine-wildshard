@@ -24,7 +24,8 @@ wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
   --enable-reference-types --enable-multivalue \
   "$out/client_bg.wasm" -o "$dist/client_bg.wasm"
-cp "$out/client.js" web/loading.js web/loading.webp web/worker.js web/menu.js web/menu.css web/benchmark.js "$dist/"
+cp "$out/client.js" web/loading.js web/loading.webp web/menu.js web/menu.css web/benchmark.js web/phone.js web/touch.js "$dist/"
+python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
 mkdir -p "$dist/menu"
 cp web/menu/*.webp "$dist/menu/"
 # The loading screen names the build. A copy without git gets the commit in COMMIT.

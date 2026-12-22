@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Wildshard Engine 2</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="build" content="@build@">
 <link rel="icon" href="data:,">
-<link rel="modulepreload" href="./client.js">
+<script src="./phone.js"></script>
 <link rel="stylesheet" href="./menu.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
@@ -158,6 +158,7 @@
 </div>
 <script src="./loading.js" defer></script>
 <script src="./benchmark.js" defer></script>
+<script src="./touch.js" defer></script>
 <script type="module">
   const screen = window.loadingScreen;
   try {
