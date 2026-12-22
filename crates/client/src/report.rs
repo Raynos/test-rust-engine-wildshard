@@ -108,6 +108,26 @@ pub enum Now {
     Autopilot,
     /// Clusters and copies left out because a list on the graphics card was full.
     ListsFull,
+    /// In the last frame the graphics card answered for: clusters looked at, clusters and
+    /// copies in view, and how much was left out.
+    LookedAt,
+    /// How far everything keeps its detail, of the distance it should.
+    Quality,
+    /// How full each of the streamer's own limits is, in the order of `STREAM_LIMITS`.
+    LimitPages,
+    LimitTiles,
+    LimitNodes,
+    LimitEntries,
+    LimitFiner,
+    LimitTextures,
+    LimitView,
+    Seen,
+    Copies,
+    LeftOut,
+    /// How far copies of models keep their detail, of the distance they should: now, and at
+    /// its lowest.
+    CopyDetail,
+    CopyDetailLowest,
     /// Pages in graphics memory.
     Pages,
     PagesCopied,
@@ -125,6 +145,9 @@ pub enum Now {
     Count,
 }
 
+pub const STREAM_LIMITS: [&str; 7] = [
+    "pages", "tiles", "nodes", "entries", "finer", "textures", "view",
+];
 pub const STATES: [&str; 5] = ["loading", "running", "done", "error", "restarting"];
 
 /// `p` from 0 to 1. Sorts `values`.
@@ -292,6 +315,8 @@ pub struct Facts<'a> {
     pub jobs: &'a [JobRow],
     /// Names and values the page adds: address options, browser, card, errors.
     pub texts: &'a [(&'a str, String)],
+    /// What the page let in although a full world wouldn't.
+    pub warnings: &'a [String],
     pub time_origin: f64,
     pub hidden: u32,
     /// Leaves out the long per-frame lists.
@@ -366,6 +391,11 @@ pub fn results(f: &Facts) -> String {
     for (k, v) in f.texts {
         j.key(k).string(v);
     }
+    j.key("warnings").open('[');
+    for w in f.warnings {
+        j.string(w);
+    }
+    j.close(']');
     j.key("time_origin_ms").number(f.time_origin);
     j.key("times_hidden").number(f.hidden as f64);
     j.key("width").number(now(Now::Width));
@@ -494,9 +524,21 @@ pub fn results(f: &Facts) -> String {
         ("waiting", Now::PagesWaiting),
         ("loosened_frames", Now::Loosened),
         ("lists_full", Now::ListsFull),
+        ("clusters_looked_at", Now::LookedAt),
+        ("clusters_seen", Now::Seen),
+        ("copies_seen", Now::Copies),
+        ("left_out", Now::LeftOut),
+        ("detail", Now::Quality),
+        ("copy_detail", Now::CopyDetail),
+        ("copy_detail_lowest", Now::CopyDetailLowest),
     ] {
         j.key(k).number(now(n));
     }
+    j.key("full").open('{');
+    for (i, k) in STREAM_LIMITS.iter().enumerate() {
+        j.key(k).number(f.now[Now::LimitPages as usize + i]);
+    }
+    j.close('}');
     j.close('}');
     j.key("device_losses").number(now(Now::DeviceLosses));
     j.key("gpu_errors").number(now(Now::GpuErrors));
@@ -610,6 +652,7 @@ mod tests {
                 frames,
                 jobs,
                 texts: &[("error", "a \"quoted\"\nline\\".into())],
+                warnings: &["one".into(), "two".into()],
                 time_origin: 1.5,
                 hidden: 0,
                 brief: false,

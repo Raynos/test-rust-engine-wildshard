@@ -573,11 +573,14 @@ fn spaces(sink: &mut impl Sink, r: &mut Rng) {
                 // Each zone has its own glow strength.
                 sky_ground: w(
                     Vec3::new(0.20, 0.20, 0.22),
-                    if i == 0 {
-                        0.0
-                    } else {
-                        0.1 + 0.05 * (i % 4) as f32
-                    },
+                    ZoneRow::look(
+                        0,
+                        if i == 0 {
+                            0.0
+                        } else {
+                            0.1 + 0.05 * (i % 4) as f32
+                        },
+                    ),
                 ),
                 amb_up: w(air * 1.7, 0.0),
                 amb_down: w(Vec3::new(0.45, 0.38, 0.32), 0.0),

@@ -23,12 +23,15 @@ use stream::meta::{ChildRef, MAX_TEX, Placement, Record, TexRef, WorldSource, Zo
 use stream::{Brain, Config, DrawEntry, FrameInput};
 
 use crate::camera::{Camera, WorldPos};
+use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::mover::{Pose, pose};
 use crate::params::Params;
 use crate::spawn_worker;
 use crate::zone::{Facts, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
 
+/// Words in a table of final colours.
+const GRADE_WORDS: usize = gpu::rows::GRADE_SIDE.pow(3) as usize;
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
@@ -87,6 +90,9 @@ struct Kind {
     base: Base,
     jobs: Vec<Handle>,
     lamps: Vec<LampRow>,
+    spaces: Vec<ZoneRow>,
+    /// The first of its tables of final colours, among those of all kinds.
+    first_grade: u32,
     /// This frame's pose of each mover. Copies of a zone move together.
     poses: Vec<Pose>,
 }
@@ -124,6 +130,10 @@ pub struct World {
     rooms: Rooms,
     /// Zones that found no room, ever. Always 0 in a good run.
     pub no_room: u32,
+    grades: Grades,
+    /// How far away each table's nearest zone is, in cells, squared.
+    grades_far: Vec<u32>,
+    grades_wait: bool,
     /// The place the camera is in, or was in last.
     here: usize,
     last_at: Option<WorldPos>,
@@ -157,18 +167,16 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
     ])
 }
 
-fn space_row(s: &format::Space) -> ZoneRow {
+/// `bounds` is the box round the whole zone.
+fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
+    let [a, b, c, d, e, f] = *bounds;
     let mut row = ZoneRow {
-        box_min: ZoneRow::NO_EDGE.map(|v| -v),
-        box_max: ZoneRow::NO_EDGE,
+        box_min: [a, b, c, 0.0],
+        box_max: [d, e, f, 0.0],
         ..Default::default()
     };
     bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
-    if s.box_min != s.box_max {
-        row.box_min[..3].copy_from_slice(&s.box_min);
-        row.box_max[..3].copy_from_slice(&s.box_max);
-    }
     row
 }
 
@@ -204,6 +212,8 @@ impl World {
                 base: Base::default(),
                 jobs: Vec::new(),
                 lamps: Vec::new(),
+                spaces: Vec::new(),
+                first_grade: 0,
                 poses: vec![Pose::NONE; facts.movers.len()],
                 facts,
             });
@@ -250,6 +260,9 @@ impl World {
                 first_mover: 0,
             },
             no_room: 0,
+            grades: Grades::default(),
+            grades_far: Vec::new(),
+            grades_wait: false,
             kinds,
             layout,
             source,
@@ -304,14 +317,17 @@ impl World {
             let (f, b) = (&k.facts, k.base);
             pools.write_page(first_shape + i as u32, bytemuck::cast_slice(&f.record));
             let spaces = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
-                let mut row = space_row(s);
+                let mut row = space_row(s, &f.head.bounds);
                 // Mirrors only know the first space's sky shader.
                 let known = sky != NONE && sky == f.skies[0];
+                row.sky_ground[3] = ZoneRow::look(0, s.sky_ground[3]);
                 row.amb_down[3] =
                     ZoneRow::own(b.live, known.then_some(b.materials + s.sky_material));
                 row
             });
-            pools.write_spaces(b.spaces, &spaces.collect::<Vec<_>>());
+            k.spaces.clear();
+            k.spaces.extend(spaces);
+            pools.write_spaces(b.spaces, &k.spaces);
             let materials = f.materials.iter().map(|m| MaterialRow {
                 textures: m
                     .textures
@@ -361,6 +377,7 @@ impl World {
                 instance: places + i as u32,
                 spaces: self.shared_space(),
                 record: shape + i as u32,
+                cell: b.cell,
                 ..Default::default()
             });
         }
@@ -369,8 +386,67 @@ impl World {
         let entries = self.brain.entries().iter();
         let entries = entries.map(|e| entry_row(e, places, threes, blocks));
         pools.write_entries(0, &entries.collect::<Vec<_>>());
+        let mut tables = 0;
+        for k in &mut self.kinds {
+            k.first_grade = tables;
+            tables += (k.facts.grades.len() / GRADE_WORDS) as u32;
+        }
+        self.grades = Grades::new(tables as usize, gpu::rows::GRADES as usize);
+        self.grades_far = vec![0; tables as usize];
+        self.measure_grades(self.layout.places[self.here].cell);
+        while self.load_grade(r) {}
         self.request_shaders(r)?;
         self.lists(r)
+    }
+
+    /// How far each table's nearest zone is from a cell.
+    fn measure_grades(&mut self, from: [i32; 2]) {
+        self.grades_far.fill(u32::MAX);
+        for p in &self.layout.places {
+            let k = &self.kinds[p.kind as usize];
+            let away = [0, 1].map(|i| p.cell[i].abs_diff(from[i]));
+            let far = away[0]
+                .saturating_pow(2)
+                .saturating_add(away[1].saturating_pow(2));
+            let far = far.min(u32::MAX - 1);
+            let first = k.first_grade as usize;
+            for t in &mut self.grades_far[first..][..k.facts.grades.len() / GRADE_WORDS] {
+                *t = far.min(*t);
+            }
+        }
+        self.grades_wait = true;
+    }
+
+    /// Loads one table of final colours if a nearer one is missing. False once none is.
+    fn load_grade(&mut self, r: &Renderer) -> bool {
+        let Some(swap) = self.grades.next(&self.grades_far) else {
+            self.grades_wait = false;
+            return false;
+        };
+        let of = |k: &Kind, t: u32| {
+            let i = t.checked_sub(k.first_grade)? as usize;
+            (i < k.facts.grades.len() / GRADE_WORDS).then_some(i)
+        };
+        for k in &mut self.kinds {
+            if let Some(i) = of(k, swap.table) {
+                let table = &k.facts.grades[i * GRADE_WORDS..][..GRADE_WORDS];
+                r.write_grade(swap.place, bytemuck::cast_slice(table));
+            }
+            let changed = [Some(swap.table), swap.out].map(|t| t.and_then(|t| of(k, t)));
+            for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
+                let Some(own) = s.grade.checked_sub(1) else {
+                    continue;
+                };
+                if changed.contains(&Some(own as usize)) {
+                    let place = self.grades.place(k.first_grade + own);
+                    row.sky_ground[3] = ZoneRow::look(place, s.sky_ground[3]);
+                }
+            }
+            if changed != [None, None] {
+                r.pools.write_spaces(k.base.spaces, &k.spaces);
+            }
+        }
+        true
     }
 
     /// Gives every kind its place in the tables, or says which table is too small.
@@ -435,10 +511,10 @@ impl World {
 
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
     fn mean_space(&self, side: f32) -> ZoneRow {
-        let rows = self.kinds.iter().filter_map(|k| k.facts.spaces.first());
+        let facts = self.kinds.iter().map(|k| &k.facts);
+        let rows = facts.filter_map(|f| Some(space_row(f.spaces.first()?, &f.head.bounds)));
         let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
-        for s in rows {
-            let row = space_row(s);
+        for row in rows {
             for (to, from) in sum.iter_mut().zip(bytemuck::cast_slice::<_, f32>(&[row])) {
                 *to += from / self.kinds.len() as f32;
             }
@@ -448,6 +524,7 @@ impl World {
         let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
         row.sun_dir = sun.extend(w).into();
         row.amb_down[3] = 0.0;
+        row.sky_ground[3] = ZoneRow::look(0, row.sky_ground[3]);
         for k in [0, 2] {
             row.box_max[k] = side * CELL_METRES * 0.5;
             row.box_min[k] = -row.box_max[k];
@@ -468,6 +545,7 @@ impl World {
             lamps: k.base.lamps,
             lamp_count: k.facts.lamps.len() as u32,
             record: self.brain.cfg.page_slots + kind,
+            cell: self.layout.places[place].cell,
             ..Default::default()
         }
     }
@@ -587,6 +665,16 @@ impl World {
         (k.base.spaces, k.base.materials + sky)
     }
 
+    /// The triangles the streamer may count in its worst view.
+    pub fn limit_ground(&mut self, triangles: f32) {
+        self.brain.cfg.view_tris = triangles;
+    }
+
+    /// What the streamer let in although a full world wouldn't, in plain words.
+    pub fn warnings(&self) -> &[String] {
+        self.brain.warnings()
+    }
+
     pub fn stats(&self) -> &stream::Stats {
         &self.brain.stats
     }
@@ -621,6 +709,10 @@ impl World {
                 .iter()
                 .position(|p| p.cell == at.cell)
                 .unwrap_or(self.here);
+            self.measure_grades(at.cell);
+        }
+        if self.grades_wait {
+            self.load_grade(r);
         }
         (self.last_at, self.last_time) = (Some(at), now);
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);

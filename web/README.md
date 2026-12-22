@@ -90,6 +90,7 @@ number with no data is `null`. A **spread** is `{n, mean, p50, p95, p99, max}`.
 interface Results1 {
   schema: 1; state: string; error: string; device_lost: string;
   query: string; seed: string; card: string; browser: string;
+  warnings: string[];            // what a full-sized world would refuse, in plain words
   time_origin_ms: number; times_hidden: number;      // times the tab was hidden
   width: number; height: number;                     // pixels
   frames: {
@@ -126,7 +127,17 @@ interface Results1 {
   device_losses: number; gpu_errors: number;
   stream: { pages: number; copied: number; late: number; waiting: number;
             loosened_frames: number;     // drawn with less detail than asked for
-            lists_full: number };        // left out because some list was full; must be 0
+            lists_full: number;          // left out because some list was full; must be 0
+            // the last frame measured; the lists hold 131,072, 131,070 and 131,072
+            clusters_looked_at: number; clusters_seen: number; copies_seen: number;
+            left_out: number;
+            // 1 is full detail. When those lists would fill, everything changes to coarser
+            // shapes nearer to the eye (detail), and copies of models more so (copy_detail),
+            // so that the ground never gets holes.
+            detail: number;
+            // how full each of the streamer's own limits is; over 1 lowers `detail`
+            full: { pages; tiles; nodes; entries; finer; textures; view: number };
+            copy_detail: number; copy_detail_lowest: number };
   series?: {                     // one entry a frame, skipped frames too
     number: number[];            // the picture painted, from 1; 0 if the frame was skipped
     raf_ms: number[];            // the time the browser gave requestAnimationFrame

@@ -5,11 +5,12 @@ const MODELS_AT = 131080u;   // after 7,680 cells
 struct Cell {
   instance: u32, spaces: u32, materials: u32, models: u32,
   parts: u32, movers: u32, lamps: u32, lamp_count: u32, record: u32,
+  cell: vec2i,
 }
 
 fn ws_cell_row(row: u32) -> Cell {
   let at = CELLS_AT + row * CELL_WORDS;
   return Cell(ws_tables[at], ws_tables[at + 1u], ws_tables[at + 2u], ws_tables[at + 3u],
               ws_tables[at + 4u], ws_tables[at + 5u], ws_tables[at + 6u], ws_tables[at + 7u],
-              ws_tables[at + 8u]);
+              ws_tables[at + 8u], vec2i(vec2u(ws_tables[at + 9u], ws_tables[at + 10u])));
 }

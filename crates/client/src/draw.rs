@@ -19,6 +19,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Input, WorldPos};
+use crate::fit::Fit;
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
@@ -195,6 +196,7 @@ struct App {
     told_errors: u32,
     /// Clusters and copies that found a full list. Always 0 in a good run.
     lost_rows: f64,
+    fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
 }
@@ -540,7 +542,7 @@ impl App {
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
-            reach: world.map_or(1.0, World::reach),
+            reach: world.map_or(1.0, World::reach) * self.fit.detail,
         };
         let report = r.draw(&view, self.sent + 1);
         self.sent += report.drawn as u32;
@@ -561,6 +563,23 @@ impl App {
         while let Some(s) = r.take_sample() {
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
             self.lost_rows += s.lost as f64;
+            let counted = self.world.as_ref().map_or(0.0, |w| w.stats().view_tris);
+            let full = s.full(&r.pools.sizes);
+            self.fit.measured(s.frame, number + 1, full, counted);
+            for (now, v) in [
+                (Now::LookedAt, s.looked_at),
+                (Now::Seen, s.seen),
+                (Now::Copies, s.copies),
+                (Now::LeftOut, s.lost),
+            ] {
+                self.shared.put(now, v as f64);
+            }
+            if let Some(w) = &mut self.world {
+                w.limit_ground(self.fit.ground);
+            }
+            self.shared.put(Now::CopyDetail, self.fit.detail as f64);
+            self.shared
+                .put(Now::CopyDetailLowest, self.fit.lowest as f64);
             if n == s.frame {
                 let at = (row % frame::ROWS * frame::COLUMNS) as u32;
                 for (c, v) in [
@@ -682,6 +701,14 @@ impl App {
             (Now::PagesLate, s.late_pages as f64),
             (Now::PagesWaiting, (s.queued + s.in_flight) as f64),
             (Now::Loosened, s.quality_frames as f64),
+            (Now::Quality, s.quality as f64),
+            (Now::LimitPages, s.full[0] as f64),
+            (Now::LimitTiles, s.full[1] as f64),
+            (Now::LimitNodes, s.full[2] as f64),
+            (Now::LimitEntries, s.full[3] as f64),
+            (Now::LimitFiner, s.full[4] as f64),
+            (Now::LimitTextures, s.full[5] as f64),
+            (Now::LimitView, s.full[6] as f64),
         ] {
             self.put(n, v);
         }
@@ -782,11 +809,24 @@ async fn run(
         ..Limits::default()
     };
     let (width, height) = wanted_size(shared, &params);
-    let mut renderer = Renderer::open(canvas, sizes, limits, width, height, params.bloom).await?;
+    let mut renderer = Renderer::open(
+        canvas,
+        sizes,
+        limits,
+        width,
+        height,
+        params.bloom,
+        params.real(),
+    )
+    .await?;
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if params.real() {
-        Some(World::open(&params, &mut renderer).await?)
+        let world = World::open(&params, &mut renderer).await?;
+        for w in world.warnings() {
+            tell(scope, "warning", w);
+        }
+        Some(world)
     } else {
         None
     };
@@ -874,6 +914,7 @@ async fn run(
         modes: Vec::new(),
         told_errors: 0,
         lost_rows: 0.0,
+        fit: Fit::default(),
         most_pipelines: 0,
         on_frame: None,
         params,

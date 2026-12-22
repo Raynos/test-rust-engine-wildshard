@@ -30,6 +30,7 @@ struct Page {
     lost: RefCell<String>,
     hidden: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
+    warnings: RefCell<Vec<String>>,
     worker: RefCell<Option<Worker>>,
     /// Promises we gave out: a number, the scenario's name, and how to settle it. Number 0
     /// is `ready`.
@@ -184,6 +185,7 @@ impl Page {
                 ("device_lost", self.lost.borrow().clone()),
             ],
             time_origin,
+            warnings: &self.warnings.borrow(),
             hidden: self.hidden.get(),
             brief,
         })
@@ -527,6 +529,7 @@ pub fn start() -> Result<(), JsValue> {
         hidden: Cell::new(document.hidden() as u32),
         window: window.clone(),
         gpu_errors: RefCell::default(),
+        warnings: RefCell::default(),
         worker: RefCell::default(),
         open: RefCell::default(),
         next_id: Cell::new(0),
@@ -564,6 +567,10 @@ pub fn start() -> Result<(), JsValue> {
         let text = |name| get(&e.data(), name).as_string();
         if let Some(t) = text("gpu_error") {
             p.gpu_errors.borrow_mut().push(t);
+        }
+        if let Some(t) = text("warning") {
+            web_sys::console::warn_1(&(&t).into());
+            p.warnings.borrow_mut().push(t);
         }
         if text("ready").is_some() {
             for message in p.early.take().unwrap_or_default() {

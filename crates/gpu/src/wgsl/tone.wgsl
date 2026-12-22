@@ -8,6 +8,9 @@
 @group(0) @binding(3) var<uniform> ws_test: vec4u;
 @group(0) @binding(4) var ws_panel: texture_2d<f32>;   // finished colours x opacity
 
+// The spaces' own tables of final colours, one behind the other.
+@group(0) @binding(5) var ws_grades: texture_3d<f32>;
+
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
 }
@@ -20,19 +23,33 @@ fn aces(c: vec3f) -> vec3f {
   return clamp(b * ((v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081)), vec3f(0.0), vec3f(1.0));
 }
 
+// Entry i of a table stands for light exp2(i / 31 * 16 - 10) - exp2(-10).
+fn ws_grade(light: vec3f, place: u32) -> vec3f {
+  let at = clamp((log2(max(light, vec3f(0.0)) + exp2(-10.0)) + 10.0) * (31.0 / 16.0), vec3f(0.0), vec3f(31.0));
+  let to = at + vec3f(0.5, 0.5, 0.5 + f32(place - 1u) * 32.0);
+  return textureSampleLevel(ws_grades, ws_linear, to / vec3f(textureDimensions(ws_grades)), 0.0).rgb;
+}
+
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
   if ((ws_test.x & 1u) != 0u) {
     let block = vec2u(at.xy) / max(ws_test.z, 1u);
     if (block.y == 0u && block.x < 16u) { return vec4f(vec3f(f32((ws_test.y >> block.x) & 1u)), 1.0); }
   }
-  let light = textureLoad(ws_light, vec2u(at.xy), 0).rgb;
+  let seen = textureLoad(ws_light, vec2u(at.xy), 0);
+  let light = seen.rgb;
   if ((ws_test.x & 2u) != 0u && light.r > 50000.0 && light.b > 50000.0 && light.g < 10000.0) {
     return vec4f(1.0, 0.0, 1.0, 1.0);
   }
   let uv = at.xy / vec2f(textureDimensions(ws_light));
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
-  let c = aces(light + glow);
-  let srgb = select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+  let place = u32(seen.a) >> 6u;
+  var srgb: vec3f;
+  if (place != 0u) {
+    srgb = ws_grade(light + glow, place);
+  } else {
+    let c = aces(light + glow);
+    srgb = select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+  }
   let dither = (fract(52.9829189 * fract(dot(at.xy, vec2f(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   let spot = vec2u(at.xy) - vec2u(ws_test.w);   // wraps to something huge above and left of it
   if (ws_test.w != 0u && all(spot < textureDimensions(ws_panel))) {

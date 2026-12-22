@@ -26,9 +26,11 @@ const SKIP = 0xfffffffeu;
 
 // Is a ball in the zone's metres, carried by `inst`, in view?
 fn ws_in_view(inst: InstanceRow, centre: vec3f, radius: f32) -> bool {
-  let at = ws_from_eye(inst, centre);
+  return ws_ball_in_view(ws_from_eye(inst, centre), radius);
+}
+fn ws_ball_in_view(from_eye: vec3f, radius: f32) -> bool {
   for (var i = 0; i < 5; i++) {
-    if (dot(ws_frame.planes[i], vec4f(at, 1.0)) <= -radius) { return false; }
+    if (dot(ws_frame.planes[i], vec4f(from_eye, 1.0)) <= -radius) { return false; }
   }
   return true;
 }

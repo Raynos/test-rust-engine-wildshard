@@ -20,6 +20,7 @@ struct PixelIn {
   pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
   view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32,
   ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f,
+  air: f32,
 }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
 
@@ -93,23 +94,22 @@ fn ws_low_fog(eye_y: f32, y: f32, dist: f32, density: f32, height: f32) -> f32 {
   let thickest = exp(min(-min(y, eye_y) / height, 40.0));
   return density * dist * thickest * mean;
 }
-// Which part of the line from the surface to the eye runs through the space's own air: from x
-// metres to y metres. A zone's fog fills its own box and nothing else.
-fn ws_air(p: PixelIn, z: ZoneRow) -> vec2f {
-  let way = select(p.view, vec3f(1e-6), abs(p.view) < vec3f(1e-6));
-  let a = (z.box_min.xyz - p.pos) / way;
-  let b = (z.box_max.xyz - p.pos) / way;
+// How much of the line from the surface to the eye runs through the zone's own air. A zone's
+// fog fills its own box and nothing else. Counted from the surface, even if that sticks out of
+// the box a little, so an eye inside the box gets exactly the whole distance.
+fn ws_air(pos: vec3f, view: vec3f, dist: f32, low: vec3f, high: vec3f) -> f32 {
+  let way = select(view, vec3f(1e-6), abs(view) < vec3f(1e-6));
+  let a = (low - pos) / way;
+  let b = (high - pos) / way;
   let into = min(a, b);
   let out = max(a, b);
-  let first = clamp(max(into.x, max(into.y, into.z)), 0.0, p.dist);
-  return vec2f(first, clamp(min(out.x, min(out.y, out.z)), first, p.dist));
+  let leaves = min(out.x, min(out.y, out.z));
+  if (leaves < max(into.x, max(into.y, into.z))) { return 0.0; }   // it misses the box
+  return clamp(leaves, 0.0, dist);
 }
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
-  let air = ws_air(p, z);
-  let far = air.y - air.x;
-  let depth = z.fog.w * max(0.0, far - z.sun_dir.w);
-  let ends = p.pos.y + p.view.y * air;
-  let low = ws_low_fog(ends.y, ends.x, far, z.sky_zenith.w, z.sky_horizon.w);
+  let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);
+  let low = ws_low_fog(p.pos.y + p.view.y * p.air, p.pos.y, p.air, z.sky_zenith.w, z.sky_horizon.w);
   return mix(z.fog.rgb, color, max(exp(-depth * depth - low), z.amb_up.w));
 }
 // three.js light: diffuse is albedo / PI, highlights are GGX. `strength` arrives from `to`.

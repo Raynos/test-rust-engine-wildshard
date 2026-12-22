@@ -45,14 +45,14 @@ pub struct ZoneRow {
     pub sky_zenith: [f32; 4],
     /// `w`: metres up in which low fog thins to 37%.
     pub sky_horizon: [f32; 4],
-    /// `w`: strength of the glow round things brighter than white. 0 means none.
+    /// `w` is ours: see `ZoneRow::look`.
     pub sky_ground: [f32; 4],
     pub amb_up: [f32; 4],
     /// `w` is ours: see `ZoneRow::own`.
     pub amb_down: [f32; 4],
     /// `w`: density.
     pub fog: [f32; 4],
-    /// The space's box in zone metres; its fog fills this and nothing else.
+    /// The box round the whole zone, in its metres; its fog fills this and nothing else.
     pub box_min: [f32; 4],
     pub box_max: [f32; 4],
 }
@@ -95,7 +95,19 @@ pub struct PlacedRow {
     pub bits: u32,
 }
 
+/// Tables of final colours on the card at once, and the length of their sides.
+pub const GRADES: u32 = 16;
+pub const GRADE_SIDE: u32 = 32;
+
 impl ZoneRow {
+    /// The engine's own number in `sky_ground.w`, which every solid pixel leaves in the light
+    /// picture's alpha: the place of the space's table of final colours, counted from 1, or 0
+    /// for the engine's curve; and the strength of its glow. Exact as a 16-bit float.
+    pub fn look(grade: u32, glow: f32) -> f32 {
+        debug_assert!(grade <= GRADES);
+        grade as f32 * 64.0 + (glow.clamp(0.0, 1.0) * 63.0).round()
+    }
+
     /// `box_max` of a space without edges, and with a minus its `box_min`.
     pub const NO_EDGE: [f32; 4] = [1e9, 1e9, 1e9, 0.0];
 
@@ -174,7 +186,10 @@ pub struct CellRow {
     pub lamp_count: u32,
     /// The page slot of its far record.
     pub record: u32,
-    pub spare: [u32; 7],
+    /// Where the zone is. Its instance says so too, but the step that lists the ground has no
+    /// room for another buffer. A turned zone will need its turn here as well.
+    pub cell: [i32; 2],
+    pub spare: [u32; 5],
 }
 
 /// A model: which of its zone's parts it is made of, coarsest first, and a ball round it.
@@ -250,7 +265,7 @@ pub struct PoolSizes {
     pub tiles: u32,
     /// Clusters that may be drawn, before culling.
     pub placed: u32,
-    /// Clusters in view. At most 65,535, which is the most workgroups in a row.
+    /// Clusters in view. At most 131,070: two for each of the most workgroups in a row.
     pub seen: u32,
     /// Pages in the cut.
     pub entries: u32,
@@ -286,7 +301,7 @@ impl PoolSizes {
         pages: 49_152,
         tiles: 16_384,
         placed: 131_072,
-        seen: 65_535,
+        seen: 131_070,
         entries: 98_304,
         spots: 131_072,
         parts: 131_072,

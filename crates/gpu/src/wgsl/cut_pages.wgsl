@@ -32,10 +32,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let counts = ws_pages[page + 3u] >> 16u;        // clusters, or runs of copies
   let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
   if (what == USE_SHAPE) {
+    // Most of what is loaded is beside or behind the eye. Leaving it out here keeps the list
+    // for what can be seen.
+    let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
+    let stands = vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
     for (var i = 0u; i < counts; i++) {
       let c = records + i * 16u;
       let finer = ws_pages[c + 14u];
       if (finer < 32u && ((e.hidden >> finer) & 1u) == 1u) { continue; }
+      let ball = vec4f(ws_f32(c), ws_f32(c + 1u), ws_f32(c + 2u), ws_f32(c + 3u));
+      if (!ws_ball_in_view(ball.xyz + stands, ball.w + 2.0)) { continue; }   // a shader may move a point 2 m
       ws_offer(c, cell.instance, row, morph);
     }
     return;

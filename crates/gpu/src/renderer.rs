@@ -33,6 +33,8 @@ const ARGS: usize = size_of::<DrawArgs>();
 
 // GPUTextureUsage values, from the WebGPU specification.
 const TEXTURE_BINDING: u32 = 0x4;
+/// Textures number their uses otherwise than buffers do.
+const TEXTURE_COPY_DST: u32 = 2;
 const RENDER_ATTACHMENT: u32 = 0x10;
 const PANEL_FORMAT: &str = "rgba8unorm";
 
@@ -93,6 +95,8 @@ struct Engine {
     smooth: GpuSampler,
     test: GpuBuffer,
     black: GpuTexture,
+    /// `GRADES` tables of final colours, one behind the other.
+    grades: GpuTexture,
     panel: GpuTexture,
 }
 
@@ -138,9 +142,10 @@ impl Renderer {
         width: u32,
         height: u32,
         bloom: bool,
+        grades: bool,
     ) -> Result<Renderer, String> {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
-        let gpu = Gpu::open(&sizes, errors, bloom).await?;
+        let gpu = Gpu::open(&sizes, errors, bloom || grades).await?;
         Self::build(canvas, gpu, sizes, (width, height), bloom, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
         })
@@ -159,7 +164,8 @@ impl Renderer {
         self.gpu.device.destroy();
         let (frame, mut pipelines) = (self.frame, self.pipelines);
         let bloom = !self.engine.glow.is_empty();
-        let gpu = Gpu::open(&sizes, errors, bloom).await?;
+        let alpha = self.gpu.light_format == "rgba16float";
+        let gpu = Gpu::open(&sizes, errors, alpha).await?;
         let mut fresh = Self::build(
             self.canvas,
             gpu,
@@ -394,6 +400,28 @@ impl Renderer {
         self.frame
     }
 
+    /// Puts a space's table of final colours into a place, counted from 1. `ZoneRow::look`
+    /// says which place a space uses.
+    pub fn write_grade(&self, place: u32, table: &[u8]) {
+        assert!((1..=GRADES).contains(&place));
+        let side = GRADE_SIDE;
+        assert_eq!(table.len(), (side * side * side * 4) as usize);
+        let z = (place - 1) * side;
+        let to = obj(&[
+            ("texture", (&self.engine.grades).into()),
+            ("origin", Array::of3(&0.into(), &0.into(), &z.into()).into()),
+        ]);
+        let layout = obj(&[
+            ("bytesPerRow", (side * 4).into()),
+            ("rowsPerImage", side.into()),
+        ]);
+        let queue = self.gpu.queue.unchecked_ref::<crate::js::FrameQueue>();
+        let table = js_sys::Uint8Array::from(table);
+        if let Err(e) = queue.write_texture(&to, &table, &layout, &grade_size(1)) {
+            self.gpu.errors.borrow_mut().add(message(&e));
+        }
+    }
+
     /// Submits the graphics card hasn't finished.
     pub fn in_flight(&self) -> u64 {
         self.submits - self.submits_done.get()
@@ -611,6 +639,12 @@ fn texture(
         .map_err(|e| message(&e))
 }
 
+/// So many tables of final colours, as the size of a texture.
+fn grade_size(tables: u32) -> Array {
+    let side = JsValue::from(GRADE_SIDE);
+    Array::of3(&side, &side, &(GRADE_SIDE * tables).into())
+}
+
 fn world_pass(light: &GpuTexture, depth: &GpuTexture, times: JsValue) -> Object {
     let view = |t: &GpuTexture| JsValue::from(t.create_view().expect_throw("view"));
     let target = obj(&[
@@ -657,6 +691,7 @@ fn tone_bind(
         (&engine.smooth).into(),
         obj(&[("buffer", (&engine.test).into())]).into(),
         view(&engine.panel)?,
+        view(&engine.grades)?,
     ];
     Ok(bind(gpu, &engine.tone_layout, &parts))
 }
@@ -799,7 +834,12 @@ impl Engine {
                 .map(|(i, kind)| {
                     let (binding, stage) = (i as u32, 2); // the fragment stage
                     let part = obj(&[("binding", binding.into()), ("visibility", stage.into())]);
-                    set(&part, kind, &Object::new());
+                    if *kind == "volume" {
+                        let volume = obj(&[("viewDimension", "3d".into())]);
+                        set(&part, "texture", &volume);
+                    } else {
+                        set(&part, kind, &Object::new());
+                    }
                     part
                 })
                 .collect();
@@ -831,7 +871,9 @@ impl Engine {
                 waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
             }
         }
-        let tone_layout = screen_layout(&["texture", "texture", "sampler", "buffer", "texture"])?;
+        let tone_layout = screen_layout(&[
+            "texture", "texture", "sampler", "buffer", "texture", "volume",
+        ])?;
         let m = module(wgsl::TONE.into());
         let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
         waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
@@ -864,6 +906,14 @@ impl Engine {
             ("minFilter", "linear".into()),
         ]);
         let smooth = device.create_sampler_with_descriptor(d.unchecked_ref());
+        let d = obj(&[
+            ("label", "grades".into()),
+            ("dimension", "3d".into()),
+            ("size", grade_size(GRADES).into()),
+            ("format", "rgba8unorm".into()),
+            ("usage", (TEXTURE_BINDING | TEXTURE_COPY_DST).into()),
+        ]);
+        let grades = device.create_texture(d.unchecked_ref());
         let black = texture(gpu, "black", gpu.small_format, 1, 1, TEXTURE_BINDING)?;
         Ok(Engine {
             pipeline_layout,
@@ -878,6 +928,7 @@ impl Engine {
             test: buffer(gpu, "test", 16, UNIFORM | COPY_DST)?,
             panel: texture(gpu, "panel", PANEL_FORMAT, 1, 1, TEXTURE_BINDING)?,
             black,
+            grades: grades.map_err(|e| message(&e))?,
         })
     }
 }

@@ -8,7 +8,9 @@
 //! The modules above those have no browser in them and are tested natively.
 
 pub mod camera;
+pub mod fit;
 pub mod flight;
+pub mod grade;
 pub mod layout;
 pub mod mover;
 pub mod params;

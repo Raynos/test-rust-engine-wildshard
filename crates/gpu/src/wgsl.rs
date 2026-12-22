@@ -120,7 +120,7 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         );
     }
     let cut = match alpha {
-        // A solid pixel has no use for alpha, so it carries its space's glow strength.
+        // A solid pixel has no use for alpha, so it carries `ZoneRow::look`.
         Alpha::Solid => "  alpha = z.sky_ground.w;\n",
         Alpha::Mask => {
             "  if (alpha < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; }\n  alpha = z.sky_ground.w;\n"
@@ -148,7 +148,7 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
             "  let m = ws_materials[u32(ws_frame.blend.z)];\n  let eye = ws_frame.cam_pos.xyz;\n  \
              let p = PixelIn(eye, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, \
              ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), \
-             across, down, vec3f(0.0), true, v.clip.xy);\n  \
+             across, down, vec3f(0.0), true, v.clip.xy, 1e6);\n  \
              let s = surface_{}(p, m, z);\n  let light = s.color + s.glow;\n",
             s.name
         ),
@@ -196,7 +196,7 @@ fn far_sky(sky: Option<&ZoneShader>) -> String {
             "  let sky = ws_own(z).y;\n  if (sky > 0u) {{\n    let m = ws_materials[sky - 1u];\n    \
              let p = PixelIn(ws_frame.cam_pos.xyz, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, \
              1.0, 1.0, ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), vec3f(0.002), \
-             vec3f(0.002), vec3f(0.0), true, vec2f(0.0));\n    \
+             vec3f(0.002), vec3f(0.0), true, vec2f(0.0), 1e6);\n    \
              let s = surface_{}(p, m, z);\n    return s.color + s.glow;\n  }}\n",
             s.name
         )

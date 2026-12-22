@@ -68,7 +68,7 @@ impl WorldDescriptor {
 
     pub fn new(gpu: &Gpu, layout: &GpuPipelineLayout, variant: Variant) -> Self {
         let mut target = vec![("format", JsValue::from(gpu.light_format))];
-        // See-through things keep the glow strength of what is behind them.
+        // See-through things keep the alpha of what is behind them, which is `ZoneRow::look`.
         let add = |src: &str, dst: &str| {
             obj(&[
                 ("color", blend_add(src, dst).into()),

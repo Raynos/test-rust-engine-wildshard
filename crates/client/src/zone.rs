@@ -57,6 +57,8 @@ pub struct Look {
 pub struct Facts {
     pub head: Head,
     pub spaces: Vec<Space>,
+    /// The tables of final colours that `Space::grade` counts, one after another.
+    pub grades: Vec<u32>,
     /// The job that draws each space's sky, or `NONE`.
     pub skies: Vec<u32>,
     pub materials: Vec<MaterialRow>,
@@ -154,6 +156,7 @@ impl Facts {
         };
         put(bytemuck::bytes_of(&self.head));
         put(cast_slice(&self.spaces));
+        put(cast_slice(&self.grades));
         put(cast_slice(&self.skies));
         put(cast_slice(&self.materials));
         put(cast_slice(&self.looks));
@@ -185,6 +188,7 @@ impl Facts {
         Some(Facts {
             head: *take::<Head>(b)?.first()?,
             spaces: take(b)?,
+            grades: take(b)?,
             skies: take(b)?,
             materials: take(b)?,
             looks: take(b)?,
@@ -240,6 +244,7 @@ impl Zone {
             tiles: real.tiles,
         };
         facts.spaces = shard.spaces.to_vec();
+        facts.grades = self::words(cast_slice(shard.grades));
         (facts.lamps, facts.lamp_movers) = lamps(&shard);
         facts.movers = shard.movers.to_vec();
         facts.keys = shard.clip_keys.to_vec();

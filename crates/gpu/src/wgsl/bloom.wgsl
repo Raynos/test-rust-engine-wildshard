@@ -8,11 +8,15 @@
 
 fn ws_at(uv: vec2f) -> vec4f { return textureSampleLevel(ws_from, ws_linear, uv, 0.0); }
 
-// What is brighter than white, times the strength its space asked for (in alpha).
+// What is brighter than white, times the strength its space asked for. Alpha holds that in a
+// packed number (ZoneRow::look), so it can't be blended and comes from one pixel.
 fn ws_bright(uv: vec2f) -> vec4f {
   let c = ws_at(uv);
+  let size = textureDimensions(ws_from);
+  let look = textureLoad(ws_from, min(vec2u(max(uv, vec2f(0.0)) * vec2f(size)), size - 1u), 0).a;
+  let strength = f32(u32(look) & 63u) / 63.0;
   let most = max(c.r, max(c.g, c.b));
-  let over = c.rgb * (max(most - 1.0, 0.0) / max(most, 1e-4)) * c.a;
+  let over = c.rgb * (max(most - 1.0, 0.0) / max(most, 1e-4)) * strength;
   // Very bright pixels count for less, or a single one would flicker as the camera moves.
   return vec4f(over, 1.0) / (1.0 + max(over.r, max(over.g, over.b)));
 }

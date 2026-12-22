@@ -11,6 +11,7 @@ use crate::device::Gpu;
 use crate::js::{message, obj};
 use crate::pools::{COPY_DST, COPY_SRC, MAP_READ, QUERY_RESOLVE, buffer};
 use crate::rows::DrawArgs;
+use crate::rows::PoolSizes;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
@@ -36,11 +37,31 @@ pub struct GpuSample {
     pub tone: f32,
     pub warm: f32,
     pub triangles: u32,
-    /// Clusters in view, and clusters looked at.
+    /// Clusters in view, and clusters looked at, whether or not there was room for them.
     pub seen: u32,
     pub looked_at: u32,
+    /// Copies of models in view.
+    pub copies: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
     pub lost: u32,
+}
+
+/// Triangles in view at 120 frames a second. The index buffer holds 4 million, for the frames
+/// before the detail has come down.
+const AFFORDABLE: u32 = 3_000_000;
+
+impl GpuSample {
+    /// How much of the fullest list this frame asked for, or of the triangles a frame can afford:
+    /// over 1 is too much.
+    pub fn full(&self, sizes: &PoolSizes) -> f32 {
+        let part = |n: u32, room: u32| n as f32 / room as f32;
+        let most = part(self.looked_at, sizes.placed)
+            .max(part(self.seen, sizes.seen))
+            .max(part(self.copies, sizes.instances))
+            .max(part(self.triangles, AFFORDABLE));
+        // A full list hides how much there was.
+        if self.lost > 0 { most.max(1.25) } else { most }
+    }
 }
 
 const FREE: u8 = 0;
@@ -220,6 +241,7 @@ impl Timers {
             seen: args[self.lists - 1].instances,
             lost: args[self.lists - 1].first,
             looked_at: args[self.lists - 1].base as u32,
+            copies: args[self.lists - 1].first_instance,
         })
     }
 

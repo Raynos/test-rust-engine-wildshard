@@ -127,9 +127,10 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let r0 = ws_instances[v.ids.w].r0.w;
   let r1 = ws_instances[v.ids.w].r1.w;
   let r2 = ws_instances[v.ids.w].r2.w;
+  let air = ws_air(v.pos, view, dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
   return PixelIn(v.pos, nrm, v.uv, v.col, v.extra, view, dist,
                  v.light.x, v.light.y, ws_frame.cam_pos.w, ws_instances[v.ids.w].seed,
-                 ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy);
+                 ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
 }
 
 @fragment fn fs(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {

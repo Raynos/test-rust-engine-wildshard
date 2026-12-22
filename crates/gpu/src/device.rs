@@ -46,11 +46,11 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    /// With `bloom` the light target has an alpha, which carries each pixel's glow strength.
+    /// With `alpha` the light target can carry `ZoneRow::look` in its alpha.
     pub async fn open(
         sizes: &PoolSizes,
         errors: Rc<RefCell<ErrorLog>>,
-        bloom: bool,
+        alpha: bool,
     ) -> Result<Gpu, String> {
         let gpu = get(&get(&js_sys::global(), "navigator"), "gpu");
         if gpu.is_undefined() {
@@ -155,7 +155,7 @@ impl Gpu {
             device,
             name,
             has_timestamps,
-            light_format: if bloom { "rgba16float" } else { small_format },
+            light_format: if alpha { "rgba16float" } else { small_format },
             small_format,
             canvas_format,
             lost,
