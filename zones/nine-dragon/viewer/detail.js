@@ -3,10 +3,13 @@
 //   author: the corners of the triangle as the zone made it
 //   cook:   the corners after every edge over 3 m is halved, up to five times. The cook only halves an edge when its
 //           middle looks different, so this is the best it can do.
-// Looks are worked out as crates/cook/src/evaluate.rs does: mean of four views, distance 400 m, full sun and sky.
+// Looks are worked out as crates/cook/src/evaluate.rs does: mean of four views, full sun and sky, but
+// with the real distance on both sides, where the cook always says 400 m. Fog is the plain distance part of the engine's.
+// PIXELS is the focal length: 2,234 rows at 60 degrees. See-through materials are laid over a light and a dark
+// background, with their coverage, and the worse of the two counts.
 addEventListener('unhandledrejection', (e) => { window.__error = String(e.reason?.stack ?? e.reason); });
 addEventListener('error', (e) => { window.__error = e.message; });
-const q = new URLSearchParams(location.search), PIXELS = 1000.5, EACH = Number(q.get('spots') ?? 4096), FAR = [240, 500, 1000], SUB = 4;
+const q = new URLSearchParams(location.search), PIXELS = 1934.7, EACH = Number(q.get('spots') ?? 4096), FAR = [240, 500, 1000], SUB = 4;
 const buf = await (await fetch(`/out/${q.get('pack') ?? 'nine-dragon'}.wspack`)).arrayBuffer(), bytes = new DataView(buf).getUint32(8, true);
 const pack = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 16, bytes))), base = 16 + Math.ceil(bytes / 16) * 16;
 const floats = (r, per) => new Float32Array(buf, base + r.at, r.n * per), ints = (r) => new Uint32Array(buf, base + r.at, r.n);
@@ -46,14 +49,14 @@ ${pack.shaders.find((s) => s.name === name).wgsl}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= arrayLength(&spots)) { return; }
   let s = spots[id.x]; let zone = zones[u32(s.pos.w)]; let n = normalize(s.nrm.xyz);
-  let side = normalize(select(cross(n, vec3f(0.0, 1.0, 0.0)), vec3f(1.0, 0.0, 0.0), abs(n.y) > .99)); let up = cross(side, n); var sum = vec3f(0.0);
+  let side = normalize(select(cross(n, vec3f(0.0, 1.0, 0.0)), vec3f(1.0, 0.0, 0.0), abs(n.y) > .99)); let up = cross(side, n); var sum = vec3f(0.0); var alpha = 0.0;
   for (var k = 0u; k < 4u; k++) {
     let turn = f32(k) * 1.5707964 + .6; let view = normalize(n + (side * cos(turn) + up * sin(turn)) * .8);
-    let p = PixelIn(s.pos.xyz, n, s.uv.xy, s.col, s.extra, view, 400.0, 1.0, 1.0, f32(k) * 7.31, .5, s.duv.xy, s.duv.zw, s.dx.xyz, s.dy.xyz, vec3f(s.dx.w, s.dy.w, s.uv.z), true, vec2f(0.0));
+    let p = PixelIn(s.pos.xyz, n, s.uv.xy, s.col, s.extra, view, s.nrm.w, 1.0, 1.0, f32(k) * 7.31, .5, s.duv.xy, s.duv.zw, s.dx.xyz, s.dy.xyz, vec3f(s.dx.w, s.dy.w, s.uv.z), true, vec2f(0.0));
     let r = surface_${name}(p, material, zone);
-    sum += select(r.color * (zone.sun_col.rgb * max(dot(r.nrm, zone.sun_dir.xyz), 0.0) + mix(zone.amb_down.rgb, zone.amb_up.rgb, r.nrm.y * .5 + .5)) / 3.14159265 + r.glow, r.color + r.glow, r.lit >= .5) * .25;
+    sum += select(r.color * (zone.sun_col.rgb * max(dot(r.nrm, zone.sun_dir.xyz), 0.0) + mix(zone.amb_down.rgb, zone.amb_up.rgb, r.nrm.y * .5 + .5)) / 3.14159265 + r.glow, r.color + r.glow, r.lit >= .5) * .25; alpha += r.alpha * .25;
   }
-  looks[id.x] = vec4f(max(sum, vec3f(0.0)) * zone.sun_col.w, 1.0);
+  looks[id.x] = vec4f(max(sum, vec3f(0.0)) * zone.sun_col.w, alpha);
 }`;
 const store = (data, usage = 128) => { const b = gpu.createBuffer({ size: Math.max(80, data.byteLength), usage: usage | 8 }); gpu.queue.writeBuffer(b, 0, data); return b; };
 const rows = new Float32Array(pack.spaces.length * 32);
@@ -94,17 +97,21 @@ for (const [index, material] of pack.materials.entries()) {
   let area = 0; for (const g of groups) for (const t of triangles(g)) area += t.area; if (!area) continue;
   const at = Array.from({ length: EACH }, (_, i) => (i + random()) / EACH * area), picks = []; let sum = 0, next = 0;
   for (const g of groups) for (const t of triangles(g)) { sum += t.area; while (next < EACH && at[next] < sum) { picks.push({ g, ...t }); next++; } }
-  const PER = SUB * SUB + 6, line = { material: material.name, shader: pack.shaders[material.surface.shader].name, m2: Math.round(area), differs: {} };
+  const PER = SUB * SUB + 7, line = { drawn: 1, alpha: material.alpha, material: material.name, shader: pack.shaders[material.surface.shader].name, m2: Math.round(area), differs: {} };
   for (const far of FAR) {
-    const spots = new Float32Array(picks.length * PER * 32), size = far / PIXELS, weights = []; let o = 0;
-    const put = (v, space, origin, duv, dx, dy) => { spots.set([v[0], v[1], v[2], space, v[3], v[4], v[5], 0, v[6], v[7], origin[2], 0, ...v.slice(8, 16), ...duv, ...dx, origin[0], ...dy, origin[1]], o); o += 32; };
+    const spots = new Float32Array(picks.length * PER * 32), size = far / PIXELS, weights = [], inside = [], spaces = []; let o = 0;
+    const put = (v, space, origin, duv, dx, dy) => { spots.set([v[0], v[1], v[2], space, v[3], v[4], v[5], far, v[6], v[7], origin[2], 0, ...v.slice(8, 16), ...duv, ...dx, origin[0], ...dy, origin[1]], o); o += 32; };
     seed = 99;
     for (const s of picks) {
       const V = corners(s.g, s.c, s.t, s.p), x = floats(s.g.xf, 12).subarray(s.c * 12, s.c * 12 + 12), origin = [x[3], x[7], x[11]], space = s.g.space ?? 0; let a = random(), b = random(); if (a + b > 1) { a = 1 - a; b = 1 - b; } const w = [1 - a - b, a, b];
       // one pixel: two directions along the surface, and how every number changes along them
       const e1 = sub(V[1], V[0]), e2 = sub(V[2], V[0]), n = unit(cross(e1.slice(0, 3), e2.slice(0, 3))), X = unit(e1.slice(0, 3)), Y = cross(n, X), d1 = [dot(e1.slice(0, 3), X), 0], d2 = [dot(e2.slice(0, 3), X), dot(e2.slice(0, 3), Y)];
       const gx = e1.map((v) => v / (d1[0] || 1)), gy = e2.map((v, i) => (v - gx[i] * d2[0]) / (d2[1] || 1)), here = blend(V, w), step = size / SUB;
-      for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) { const u = (i + .5) * step - size / 2, v = (j + .5) * step - size / 2; put(here.map((h, k) => h + (k < 3 || (k > 5 && k < 8) ? gx[k] * u + gy[k] * v : 0)), space, origin, [gx[6] * step, gx[7] * step, gy[6] * step, gy[7] * step], X.map((c) => c * step), Y.map((c) => c * step)); }
+      for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) { const u = (i + .5) * step - size / 2, v = (j + .5) * step - size / 2;
+        // only where the triangle is: past its edge a picture would show its neighbour in the sheet
+        const wb = w[1] + u / d1[0] - v * d2[0] / (d1[0] * d2[1]), wc = w[2] + v / d2[1]; inside.push(wb >= 0 && wc >= 0 && wb + wc <= 1);
+        put(here.map((h, k) => h + (k < 3 || (k > 5 && k < 8) ? gx[k] * u + gy[k] * v : 0)), space, origin, [gx[6] * step, gx[7] * step, gy[6] * step, gy[7] * step], X.map((c) => c * step), Y.map((c) => c * step)); }
+      put(here, space, origin, [gx[6] * step, gx[7] * step, gy[6] * step, gy[7] * step], X.map((c) => c * step), Y.map((c) => c * step)); inside.push(true); spaces.push(space);
       const three = (T, W) => { const c = T[0].map((_, i) => (T[0][i] + T[1][i] + T[2][i]) / 3); for (const p of T) { const r = len(sub(c.slice(0, 3), p.slice(0, 3))), u = Math.hypot(c[6] - p[6], c[7] - p[7]); put(p, space, origin, [u, 0, 0, u], X.map((q) => q * r), Y.map((q) => q * r)); } weights.push(W); };
       three(V, w);
       let T = V, W = w;
@@ -115,10 +122,20 @@ for (const [index, material] of pack.materials.entries()) {
       if (len(sub(blend(T, W).slice(0, 3), here.slice(0, 3))) > .01) throw new Error('the halved triangle does not hold the spot');
       three(T, W);
     }
-    const got = await looksOf(material, spots), off = { author: [], cook: [] };
-    picks.forEach((_, i) => { const o = i * PER, c = (k) => [got[(o + k) * 4], got[(o + k) * 4 + 1], got[(o + k) * 4 + 2]]; let real = [0, 0, 0]; for (let k = 0; k < SUB * SUB; k++) real = real.map((v, j) => v + c(k)[j] / (SUB * SUB)); const want = shown(real);
-      ['author', 'cook'].forEach((who, j) => { const f = SUB * SUB + j * 3, have = shown(blend([c(f), c(f + 1), c(f + 2)], weights[i * 2 + j])); off[who].push(Math.max(...want.map((v, k) => Math.abs(v - have[k])))); }); });
-    line.differs[far] = Object.fromEntries(Object.entries(off).map(([who, d]) => [who, Object.fromEntries([10, 25, 50].map((t) => [t, d.filter((v) => v > t).length / d.length]))]));
+    const got = await looksOf(material, spots), off = { author: [], cook: [] }, all = SUB * SUB + 1, solid = material.alpha === 'opaque', count = []; let drawn = 0;
+    const one = (v) => Math.min(1, Math.max(0, v)), cover = (a) => (solid ? 1 : material.alpha === 'mask' ? +(a >= (material.cutoff ?? .5)) : one(a));
+    picks.forEach((_, i) => {
+      const o = i * PER, zone = pack.spaces[spaces[i]], fog = material.fog === false ? 1 : Math.max(zone.fog.most === undefined ? 0 : 1 - zone.fog.most, Math.exp(-((zone.fog.density * Math.max(0, far - zone.fog.start)) ** 2)));
+      const at = (k) => { const q = (o + k) * 4; return [0, 1, 2].map((j) => got[q + j] * fog + zone.fog.color[j] * zone.exposure * (1 - fog)).concat(got[q + 3]); };
+      // light that reaches the eye from the surface, and how much of the pixel it covers
+      const sum = [0, 0, 0, 0]; let n = 0; for (let k = 0; k < all; k++) if (inside[i * all + k]) { const c = at(k), a = cover(c[3]); n++; for (let j = 0; j < 3; j++) sum[j] += c[j] * a; sum[3] += a; }
+      const real = sum.map((v) => v / n), f = [0, 3].map((j) => { const c = blend([0, 1, 2].map((k) => at(all + j + k)), weights[i * 2 + j / 3]), a = cover(c[3]); return [c[0] * a, c[1] * a, c[2] * a, a]; });
+      drawn += real[3]; if (!solid && real[3] < .02 && f.every((c) => c[3] < .02)) return;
+      count.push(1); const over = (c, b) => shown([0, 1, 2].map((j) => c[j] + b * (material.alpha === 'add' ? 1 : 1 - c[3])));
+      ['author', 'cook'].forEach((who, j) => off[who].push(Math.max(...(solid ? [0] : [.02, .5]).flatMap((b) => { const w = over(real, b), h = over(f[j], b); return w.map((v, k) => Math.abs(v - h[k])); }))));
+    });
+    line.drawn = drawn / picks.length; line.counts = count.length / picks.length; const over = (d, t) => d.filter((v) => v > t).length / (d.length || 1);
+    line.differs[far] = Object.fromEntries(Object.entries(off).map(([who, d]) => [who, Object.fromEntries([10, 25, 50].map((t) => [t, over(d, t)]))]));
   }
   result.push(line);
 }
