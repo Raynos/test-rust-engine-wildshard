@@ -51,6 +51,10 @@
   /** The kinds of zone in this world, each with the cells it stands in, nearest the middle first. */
   let kinds = new Map();
   let cells = 0, sheet = null, turn = 0;
+  /** What was asked for before the world was there: the benchmark or the tour. */
+  let later = null;
+  /** For `web/benchmark.js`. */
+  window.menuWorld = { kinds, spots: SPOTS };
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
 
@@ -104,10 +108,11 @@
     }
     const all = [...found.values()].filter((z) => z.at.length);
     all.sort((a, b) => (b.kind === HOME) - (a.kind === HOME));
-    kinds = new Map(all.map((z) => [z.kind, z.at]));
+    kinds = window.menuWorld.kinds = new Map(all.map((z) => [z.kind, z.at]));
     if (!kinds.has(chosen)) chosen = all[0]?.kind ?? HOME;
     fillCards();
     choose(chosen);
+    items["Fly by itself"].button.hidden = !tour();
   }
 
   /** The spot of a kind of zone, in the cell nearest to `from`, as `engine2.pose()` takes it. */
@@ -143,15 +148,17 @@
   come.append(make("div", "bar", bar), comeText);
 
   const items = {};
-  const item = (name, build) => {
+  const item = (name, build, run) => {
     const fact = make("span");
-    const b = button("item", () => (sheet === name ? closeSheet() : openSheet(name, build)), make("b", "", name), fact);
-    b.setAttribute("aria-expanded", "false");
+    const open = () => (sheet === name ? closeSheet() : openSheet(name, build));
+    const b = button("item", build ? open : run, make("b", "", name), fact);
+    if (build) b.setAttribute("aria-expanded", "false");
     items[name] = { button: b, fact };
     return b;
   };
-  const nav = make("nav", "", play, come, item("World", worldSheet), item("Controls", controlsSheet), item("Settings", settingsSheet));
-  items.World.button.hidden = true;
+  const nav = make("nav", "", play, come, item("World", worldSheet), item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  items.World.button.hidden = items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
+  set(items.Benchmark.fact, "one minute");
   const board = make("section", "sheet");
   board.hidden = true;
 
@@ -228,10 +235,10 @@
   function setMode(next) {
     mode = root.dataset.mode = next;
     const open = next === "title" || next === "paused";
-    root.hidden = next === "flying";
+    root.hidden = ["flying", "touring", "measuring"].includes(next);
     page.inert = !open;
     document.getElementById("loading")?.toggleAttribute("inert", next === "title");
-    engine()?.overlay?.(next === "flying" && saved.numbers !== false);
+    engine()?.overlay?.((next === "flying" || next === "touring") && saved.numbers !== false);
     if (!open) closeSheet(false);
   }
 
@@ -299,6 +306,116 @@
   function resume() { fly(); }
   function travel(kind) { void arrive(kind, here().cell); }
 
+  // ---- the tour: `web/benchmark.js` knows a calm way over all kinds of zone --------------------
+
+  const tour = () => (kinds.size && window.benchmark?.tour?.()) || null;
+
+  /** The entry, or key P. Any key and any click ends it. */
+  async function flyByItself() {
+    const way = tour();
+    if (!way) return;
+    if (!canFly()) {
+      later = flyByItself;
+      return setMode("waiting");
+    }
+    const mine = ++turn, from = way.poses[0];
+    setMode("arriving");
+    root.classList.remove("live");
+    await still([...kinds].find(([, at]) => at.some(([x, z]) => x === from[1] && z === from[2]))?.[0] ?? HOME);
+    await sleep(SWAP_MS);
+    engine().stop();
+    await Promise.race([engine().pose([0, ...from.slice(1)]).catch(() => {}), sleep(COVER_MOST_MS)]);
+    if (mine !== turn) return;
+    engine().play(way).catch(() => {}).then(() => { if (mine === turn && mode === "touring") setMode("flying"); });
+    root.classList.add("live");
+    await sleep(SWAP_MS);
+    if (mine !== turn) return;
+    setMode("touring");
+    document.activeElement?.blur();
+  }
+  function endTour() {
+    turn++;
+    engine().stop();
+    setMode("flying");
+  }
+
+  // ---- the benchmark: `web/benchmark.js` flies and counts, this shows what it says ------------
+
+  async function measure() {
+    if (!canFly()) {
+      later = measure;
+      return setMode("waiting");
+    }
+    turn++;
+    const back = mode, was = engine().results(true).view_to?.pose;
+    // Not in the menu's own layer: that covers the whole picture, and the picture is what counts.
+    const note = make("div", "", "Benchmark. Esc stops it.");
+    note.id = "menu-note";
+    document.body.append(note);
+    root.classList.add("live");
+    setMode("measuring");
+    engine().stop();
+    engine().overlay?.(false);
+    const report = await window.benchmark.start({ onProgress: ({ text }) => { if (text) set(note, text); else note.remove(); } })
+      .catch((error) => window.benchmark.facts(error));
+    note.remove();
+    if (mode === "gone") return;
+    showReport(report, async () => {
+      if (was) await Promise.race([engine().pose(was).catch(() => {}), sleep(COVER_MOST_MS)]);
+      if (back === "title") {
+        setMode("title");
+        void show();
+      } else {
+        setMode("flying");
+        pause();
+      }
+      items.Benchmark.button.focus({ preventScroll: true });
+    });
+  }
+
+  /** The report in a window of its own, also where the engine never started. */
+  function showReport({ title, verdict, good, rows, text }, closed = () => {}) {
+    document.getElementById("menu-report")?.remove();
+    const box = make("section", "sheet"), layer = make("div", "", box);
+    layer.id = "menu-report";
+    const close = () => {
+      layer.remove();
+      removeEventListener("keydown", keys, true);
+      void closed();
+    };
+    const keys = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      e.stopImmediatePropagation();
+      if (e.code === "Escape") close();
+    };
+    const copy = button("again", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        set(copy, "Copied");
+      } catch {
+        // No clipboard here: the text itself, marked, to be copied by hand.
+        const whole = make("pre", "", text);
+        box.querySelector("pre")?.remove();
+        box.append(whole);
+        getSelection().selectAllChildren(whole);
+        set(copy, `Press ${/Mac/.test(navigator.platform) ? "Cmd" : "Ctrl"}+C`);
+      }
+    }, "Copy report");
+    const list = make("dl", "facts");
+    for (const { name, value, note, bad } of rows) {
+      const dd = make("dd", bad ? "bad" : "", make("b", "", String(value)));
+      if (note) dd.append(make("span", "", note));
+      list.append(make("dt", "", name), dd);
+    }
+    box.append(make("h2", "", make("b", "", title), button("back", close, "Close")), make("p", good === false ? "verdict bad" : "verdict", verdict), list, copy);
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", title);
+    layer.addEventListener("mousemove", (e) => e.stopPropagation());
+    addEventListener("keydown", keys, true);
+    document.body.append(layer);
+    copy.focus({ preventScroll: true });
+  }
+
   // ---- the sheets ----------------------------------------------------------------------------
 
   function openSheet(name, build) {
@@ -324,7 +441,7 @@
     const keys = [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
       [["Wheel"], "how fast"], [["N"], "fly through things, or bump into them"], [["F"], "walk, or fly again"],
-      [["Shift"], "run, on foot"], [["Space"], "jump, on foot"], [["Esc"], "this menu"],
+      [["Shift"], "run, on foot"], [["Space"], "jump, on foot"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
     ];
     const list = make("dl", "keys");
     for (const [names, what] of keys) list.append(make("dt", "", ...names.map((k) => make("kbd", "", k))), make("dd", "", what));
@@ -446,19 +563,31 @@
     return false;
   }
   addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (mode === "title" || mode === "paused") {
+    if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("menu-report")) return;
+    if (mode === "measuring") {
+      e.stopImmediatePropagation();
+      if (e.code === "Escape") window.benchmark.stop();
+    } else if (mode === "touring") {
+      e.stopImmediatePropagation();
+      endTour();
+      if (e.code === "Escape") pause();
+    } else if (mode === "flying" && e.code === "KeyP" && tour()) {
+      e.stopImmediatePropagation();
+      if (!e.repeat) void flyByItself();
+    } else if (mode === "title" || mode === "paused") {
       e.stopImmediatePropagation();                          // the camera hears none of it
       if ((e.repeat && e.code === "Enter") || onKey(e)) e.preventDefault();
     } else if (e.code === "Escape" && !e.repeat) {
       e.stopImmediatePropagation();
       if (mode === "waiting" && !canFly()) {
+        later = null;
         setMode("title");
         play.focus({ preventScroll: true });
       } else pause();
     }
   }, { capture: true });
   addEventListener("wheel", (e) => { if (mode === "title" || mode === "paused") e.stopImmediatePropagation(); }, { capture: true, passive: true });
+  addEventListener("pointerdown", () => { if (mode === "touring") endTour(); }, true);
   // The Esc that gives the mouse back never comes as a key.
   document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement) pause(); });
 
@@ -476,9 +605,17 @@
     if (loading) {
       // An error is the loading screen's to tell, and nothing may lie over it.
       const fail = loading.fail;
-      loading.fail = (error) => { leave(); fail(error); };
+      loading.fail = (error) => {
+        leave();
+        fail(error);
+        window.benchmark?.facts(error).then((report) => {
+          showReport(report);
+          document.getElementById("menu-report").className = "beside";
+        }, () => {});
+      };
       document.getElementById("loading")?.toggleAttribute("inert", mode === "title");
     }
+    items.Benchmark.button.hidden = !window.benchmark;
     void learnWorlds();
     if (option("world")) learnWorld(option("world")).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
     while (!canFly()) {
@@ -489,7 +626,11 @@
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
     root.dataset.ready = "";
     set(comeText, "Ready to fly");
-    if (mode === "title") {
+    if (later && mode === "waiting") {
+      setMode("title");
+      void later();
+      later = null;
+    } else if (mode === "title") {
       engine().overlay?.(false);
       void show();
     } else if (chosen === HOME || !kinds.has(chosen)) fly();
