@@ -959,6 +959,23 @@ Newest first. Each line says what the plan said, what happened, and what replace
   copies 1.8 (1.0 of it choosing them), sky and final colour 1.0, smooth edges 0.6. Good to
   half a millisecond. Far triangles are cheap, about 0.25 ms per million, so hiding things
   mostly saves room in the list of triangle groups.
+- **2026-12-22, a budget for every zone.** If all zones cost the same, one may cost about this
+  much, trees and props included. `cook check` will print it as a warning.
+
+  | Seen from | Triangle groups | Triangles |
+  |---|---:|---:|
+  | 1 km | 8,600 | 295,000 |
+  | 2 km | 2,950 | 117,000 |
+  | 4 km | 1,100 | 55,000 |
+  | 8 km | 200 | 12,000 |
+  | 16 km | 35 | 2,400 |
+
+  From 400 m up the village stands at 1.11 times its share, Glowfen 0.52, Brasscap 1.32 and
+  Nalati 3.17, before its second set of trees. Ten kinds need lighter zones, or a lower
+  setting for "full" if nobody can see the difference; that's being tested.
+- **2026-12-22, spruces for 300 to 1,000 m.** All 1,583 at 500 m: 66,646 groups to 8,888.
+  They look better than the originals from there. Full cook and proof still running.
+- **2026-12-22, Pine Hollow cooks,** 92.5 MB, 218 cuts clean, as a trial.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
