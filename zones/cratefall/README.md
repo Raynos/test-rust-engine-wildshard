@@ -24,14 +24,14 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 
 ## How it stands (2026-12-22)
 
-The newest travel pack is `out/cratefall.travel.wspack`, sha256 `d5ba14edc9d7fb12…`. The full version hasn't been built since
-small things got their wide blocks. Measured on the travel version with its road ring:
+The newest travel pack is `out/cratefall.travel.wspack`, sha256 `8aaf43ecd5ea6313…`. The full version hasn't been built since
+small things got their wide blocks. Measured on the travel version with its road ring, cooked with 433e7a7:
 
-- **At the edge, 250 m**, with the pack and the program before these: nothing open at any step from 0.016 to 2 m of error. At 4, 8 and 16 m there is still 10, 34 and
-  305 m of the line open, mostly at the corners. There the cook slides points along the line; its next program should stop that.
-- **Too heavy**: 1.95 times the goal for a full grid from 400 m up, 1.56 times from the ground (cook 093630a; the pack
-  before it had 2.21 and 1.72). Against the guide it is 1.2 times at 0.5 km, 1.5 at 1 km, 1.8 at 2 km, 1.5 at 4 km,
-  3.7 at 8 km and 5.4 at 16 km.
+- **At the edge, 250 m**: no crack, and nothing open up to the 2 m step. Seen from 6.7 km and more, 15 to 42 m of the line
+  on the east side is open: 32 m high at the 4 m step, 4.5 and 6.5 m at the next two.
+- **Too heavy**: 1.59 times the goal for a full grid from 400 m up, 1.25 times from the ground. It was 1.95 and 1.56 while
+  the paving at the gates ended on the line itself. Against the guide it is 1.2 times at 0.5 km, 1.6 at 1 km, 1.8 at 2 km,
+  1.5 at 4 km, 3.1 at 8 km and 4.3 at 16 km.
 - **Looks**: against the pack before it, 1.2 to 1.5 % of the land's pixels change in the zone's own viewer.
 
 Open, by worth:

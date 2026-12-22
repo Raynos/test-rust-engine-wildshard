@@ -141,6 +141,13 @@ Reach. A second room pays mostly for shaders and colour.
   late `gone` can cost more than it saves. Nalati's bushes with `gone: 1500` took its clusters at 500 m from
   54,000 to 66,000; left alone, the cook had them down to 2% at 1 km. Let things go by 500 to 600 m, or
   leave them to the cook, and weigh before and after. Rocks that stayed whole far away were worth it.
+- **A plain stand-in from afar pays, if it lies inside the full thing.** Let the full one go by about
+  430 m and keep a shape of one cluster (64 points, 124 triangles) in its place: linked rings of boughs
+  for a tree (`zones/nalati/src/far-trees.ts`), one skin for a crown of leaf masses (`crownSkin` in
+  `zones/mossgate/src/small.ts`), a rock of 140 points. For a forest, one sheet over all its crowns from
+  about 1 km. Nalati went from 1.55 times too heavy to 70% of the budget. No shader can hide a stand-in
+  past 240 m, since only baked points are drawn there.
+- On something that moves, `far(thing, 'none')` counts by size alone: a whale of 225 m never leaves.
 - A zone's fog only counts inside its own box, so a zone seen from its neighbour isn't darkened by it.
 - A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
   everything if your shader makes its own mist and stops using distance beyond 240 m.
