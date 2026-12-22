@@ -220,7 +220,7 @@ struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
 struct PixelIn  { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
                   view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32,
                   ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f,
-                  origin: vec3f, front: bool, px: vec2f }
+                  origin: vec3f, front: bool, px: vec2f, air: f32 }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
 
 fn move_NAME(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f      // offset in metres
@@ -232,6 +232,9 @@ fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
 - `view` always points from the surface to the eye.
 - In `PixelIn`, `pos` is the place **after** movement. `ddx_pos` and `ddy_pos` are how far
   `pos` moves across one pixel. `origin` is where the placed copy stands.
+- `air` is the part of `dist` that lies inside the space's own box. A shader that does its own
+  fog must use `air`, not `dist`, or its zone looks like a slab from next door. In the far
+  bake the two are equal.
 - `extra` holds the values named in `usesExtra`, packed one after another in list order into
   `xyzw`: four numbers at most in total.
 - `px` is the pixel's place on screen, for dither patterns. In the far bake it is 0, so a
