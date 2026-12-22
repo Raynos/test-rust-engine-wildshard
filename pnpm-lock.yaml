@@ -57,6 +57,28 @@ importers:
         specifier: ^6 || ^5
         version: 5.9.3
 
+  zones/nine-dragon:
+    dependencies:
+      '@engine2/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@engine2/shader':
+        specifier: workspace:*
+        version: link:../../packages/shader
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
+      typescript:
+        specifier: ^6 || ^5
+        version: 5.9.3
+
   zones/roads:
     dependencies:
       '@engine2/sdk':
