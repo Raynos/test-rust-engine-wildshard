@@ -964,7 +964,7 @@ pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
 
     let tiles = s.decode_all_tiles().map_err(text)?;
     let tiles: Vec<Pack> = tiles.par_chunks(PAGE_SIZE).map(pack).collect();
-    let solids = solid_packs(&s)?;
+    let solids = solid_packs(s)?;
 
     let mut models = s.tables.models.to_vec();
     let mut roots: Vec<u32> = Vec::new();
