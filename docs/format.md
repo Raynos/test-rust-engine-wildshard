@@ -130,6 +130,21 @@ pinned, then falling tier. Pages and segments follow the same order.
 - The last form of a model or a zone is never removed. Only what is smaller than the
   error can vanish.
 
+### Borders between cells
+
+Neighbours are cooked apart and drawn at different steps, so nothing may open between
+them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, and at
+250 m the line where the land ends and the road ring begins.
+
+- An edge that lies on a line stays on it. Its points may only slide along it, and the
+  corners of the square stay where they are. This holds for every edge on the line, also
+  that of a wall which is joined to something on both sides.
+- What a zone draws covers each line from end to end, at every step. Heights may change
+  within the step's error, so the ground should run level across the border.
+- The far record has few points. It holds one unbroken path along each side. If that is
+  still too much it gives up the 250 m line, never the border. A zone whose border needs
+  more is refused, with the number of points on each side.
+
 ### What the streamer allows
 
 The limits are the streamer's own constants (`stream::meta`). The cook builds its groups
@@ -241,7 +256,12 @@ same from `z`, in zone metres. Where there is no ground it repeats the ground ne
 
 **What counts as ground:** the upward side of a wide surface that has no other wide surface
 above or below it, in any space. Less than 0.6 m apart counts as one. It fades out on
-slopes from 45 to 60 degrees, and beside places that don't count.
+slopes from 45 to 60 degrees, and beside places that don't count. Still water that ends all
+round at a shore may have its bed below it. A zone where less than a tenth of the land inside
+the road ring counts has no picture.
+
+**Ground that lights itself**, like water that is a mirror, has no colour apart from its
+light. The picture holds what it looks like divided by the record's `light`.
 
 **For the renderer.** Only in the baked look, with `d` the metres from the eye to the pixel
 and the bands from `GROUND_BANDS`:
@@ -251,6 +271,8 @@ s      = weight * smoothstep(3000, 4000, d) * eased
 ground = mix(mix(mip 240, mip 120, smoothstep(9000, 12000, d)),
              mip 60, smoothstep(18000, 23000, d))
 colour = mix(point's colour, ground, s)
+in an UNLIT cluster, before exposure:
+seen   = mix(point's colour * glow, ground * light, s)
 ```
 
 - Take `x` and `z` from the morphed position, so both sides of a change agree. At most two
@@ -328,6 +350,10 @@ bug in the cook would be hashed too.
 finest level through random cuts, moving cameras and every order of loading. What is
 drawn must be exactly those triangles, each once, with its points where the cut puts
 them. Points that were one at the finest level must be in one place in every cut.
+
+The first cuts are no random ones: everything at its finest, each step by itself, and the
+far record alone. Each cut is also checked for the outlines: a line that the finest level
+covers from end to end must be covered in every cut.
 
 **What "no crack" covers.** It holds within the zone's own shape, and among the copies of
 one batch. Copies of different batches that only touch were never one surface: each has

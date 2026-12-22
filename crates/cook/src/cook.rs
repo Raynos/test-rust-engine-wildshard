@@ -176,7 +176,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         };
         model_records.push((name_hash(&json.meshes[set.mesh].name), kind));
     }
-    check_groups(&dags, &batches)?;
+    let names: Vec<&str> = models.iter().map(|s| &json.meshes[s.mesh].name[..]).collect();
+    check_groups(&dags, &batches, &names)?;
     lap("detail tree");
 
     let packed = pack(&dags, &batches, &surfaces, &near);
@@ -331,12 +332,28 @@ pub fn page_limits(s: &format::Shard) -> format::PageLimits {
 }
 
 /// Stops a cook that is bound to be refused, before its pages are made.
-fn check_groups(dags: &[Dag], batches: &[Batch]) -> Result<()> {
+fn check_groups(dags: &[Dag], batches: &[Batch], names: &[&str]) -> Result<()> {
     for (m, d) in dags.iter().enumerate() {
         let last = |i: usize| {
             d.top_group.is_some_and(|t| i == t || (m > 0 && d.groups[t].clusters.iter().any(|c| c.source as usize == i)))
         };
         for (i, g) in d.groups.iter().enumerate() {
+            let fine = g.sphere.iter().all(|v| v.is_finite()) && g.sphere[3] >= 0.0;
+            if !fine || !g.error.is_finite() || g.error <= 0.0 {
+                let of = match g.batch {
+                    Some(b) => batches[b].runs.iter().map(|r| r.model as usize).collect(),
+                    None => vec![m],
+                };
+                let of = of.iter().map(|&m| if m == 0 { "the zone" } else { names[m - 1] });
+                return Err(format!(
+                    "group {i} of model {m} ({}, {} clusters, {}) has error {} and sphere {:?}",
+                    if g.batch.is_some() { "a batch" } else { "a shape" },
+                    g.clusters.len(),
+                    of.collect::<Vec<_>>().join(", "),
+                    g.error,
+                    g.sphere
+                ));
+            }
             let leaves = g.clusters.iter().filter(|c| c.crown).count();
             if leaves > 0 && leaves < g.clusters.len() && !last(i) {
                 return Err(format!("group {i} of model {m} has both leaves and other things"));

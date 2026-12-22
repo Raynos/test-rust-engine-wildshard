@@ -27,7 +27,7 @@ const JOIN_STEP: u8 = 5;
 const REACH_STEP: u8 = 6;
 /// Farthest that a corner of a loose leaf may be from its middle, in errors of the step. An
 /// error is seen from 1,000 times as far, so no leaf is wider than 1/100 of its distance.
-const CARD: f64 = 5.0;
+pub const CARD: f64 = 5.0;
 /// Colours are averaged from this step on.
 const GATHER_STEP: u8 = 3;
 pub const LAST_TIER: u8 = 9;
@@ -37,8 +37,8 @@ fn most_triangles(error: f32) -> usize {
     (160_000.0 / (error as f64 * error as f64)) as usize
 }
 /// How far past its error a step may go to get there. The last step has to.
-const STRETCH: f64 = 3.0;
-const LAST_STRETCH: f64 = 12.0;
+pub const STRETCH: f64 = 3.0;
+pub const LAST_STRETCH: f64 = 12.0;
 /// Finer groups that a model's last group has at most, besides the batches that place it.
 pub const MODEL_SOURCES: usize = 10;
 /// Bytes in a group, by step. Points that groups share are locked, so larger groups get
@@ -274,6 +274,16 @@ impl Builder<'_> {
         let mut pending = pending;
         let mut step = 0;
         let mut open = Open::default();
+        // The last group takes all that is left, so there must be little enough of it. A
+        // model's is tied to every batch that places it, too.
+        let most = if far_record { MAX_KIDS } else { MODEL_SOURCES };
+        let fits = |pending: &[Cluster], open: &Open| {
+            let mut from: Vec<u32> = pending.iter().map(|c| c.source).collect();
+            from.sort_unstable();
+            from.dedup();
+            let bytes: usize = pending.iter().map(Cluster::room).sum();
+            from.len() + open.orphans.len() <= most && bytes <= GROUP_BYTES
+        };
         loop {
             for j in joining.iter_mut().filter(|j| j.step <= step) {
                 if far_record {
@@ -282,8 +292,13 @@ impl Builder<'_> {
                 open.spread.open(&j.clusters, j.most);
                 pending.append(&mut j.clusters);
             }
-            if step > last_step {
+            // A model that is still too large goes on in proper steps: a crown of wide leaves
+            // may not have had any yet.
+            if step > last_step && (far_record || step >= LAST_TIER || fits(&pending, &open)) {
                 break;
+            }
+            if step > last_step && std::env::var_os("COOK_TRACE").is_some() {
+                eprintln!("a model of {} triangles goes on to step {step}", count(&pending));
             }
             let kept = (pending.len() <= 64 || step >= REACH_STEP).then(|| pending.clone());
             let (had, had_orphans) = (groups.len(), open.orphans.clone());
@@ -314,15 +329,8 @@ impl Builder<'_> {
             }
             step += 1;
         }
-        // The last group takes all that is left, so there must be little enough of it. A
-        // model's is tied to every batch that places it, too.
-        let most = if far_record { MAX_KIDS } else { MODEL_SOURCES };
         for _ in 0..8 {
-            let mut from: Vec<u32> = pending.iter().map(|c| c.source).collect();
-            from.sort_unstable();
-            from.dedup();
-            let bytes: usize = pending.iter().map(Cluster::room).sum();
-            if from.len() + open.orphans.len() <= most && bytes <= GROUP_BYTES {
+            if fits(&pending, &open) {
                 break;
             }
             // Straight to what one group can hold, since each time doubles the error.
@@ -331,8 +339,8 @@ impl Builder<'_> {
             pending = self.step(pending, &mut groups, &Step {
                 tier: LAST_TIER,
                 error: f32::INFINITY,
-                least: 0.0,
-                baked: last_step >= BAKED_STEP,
+                least: if far_record { 0.0 } else { tier_error(step) / self.scale },
+                baked: step > BAKED_STEP,
                 target: None,
                 aim: left,
                 of,
@@ -378,7 +386,7 @@ impl Builder<'_> {
         let step = Step {
             tier: LAST_TIER,
             error: f32::INFINITY,
-            least: 0.0,
+            least: tier_error(0) / self.scale,
             baked: true,
             target: None,
             aim: 0,
@@ -1244,9 +1252,10 @@ impl Builder<'_> {
                 .map(|ids| ids.iter().map(|&v| verts[s.to[v as usize] as usize]).collect())
                 .collect(),
             coarse,
-            // The limit may be a hair under twice the last error. Halving is for the far end,
-            // where the next form takes over at a fixed distance, as in `finish`.
-            error: if step.halve {
+            // The limit may be a hair under twice the last error. Halving is for a zone's far
+            // end, where the next form takes over at a fixed distance, as in `finish`. A model
+            // that has to be halved says how far it really strays.
+            error: if step.halve && step.least == 0.0 {
                 2.0002 * before
             } else if target.is_none() {
                 error.min(step.error).max(2.0 * before)

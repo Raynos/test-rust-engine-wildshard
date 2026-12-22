@@ -256,6 +256,7 @@ impl Prover {
             whole: vec![],
         };
         p.check_ends()?;
+        p.check_strays()?;
         p.stats = Stats::default();
         Ok(p)
     }
@@ -317,6 +318,86 @@ impl Prover {
             }
         }
         Ok(())
+    }
+
+    /// Every group must turn into something no further away than its error allows. Leaves may
+    /// be as large as their rule says. From the 0.25 m step on, a shape that is still too heavy
+    /// may stray further to get few enough triangles.
+    fn check_strays(&self) -> Result<(), String> {
+        for (g, far, crown) in self.strays() {
+            let r = &self.groups[g as usize];
+            let stretch = match r.tier {
+                0..=2 => 1.0,
+                3..=7 => crate::dag::STRETCH as f32,
+                _ => crate::dag::LAST_STRETCH as f32,
+            };
+            let most = if crown { stretch.max(crate::dag::CARD as f32) } else { stretch };
+            let slack = 2.0 * self.trees[r.model as usize].step / r.error;
+            if far > most * 1.02 + slack {
+                return Err(format!(
+                    "model {}: group {g} is replaced at an error of {} m, but part of it is {} m \
+                     from what it becomes",
+                    r.model,
+                    r.error,
+                    far * r.error
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// How far each group's shape is from what it turns into, in parts of the error at which
+    /// that happens: the group, the farthest of its points, and whether it is a crown. Every
+    /// triangle counts, also one that shrinks to a line or a dot. So a group that quietly
+    /// loses half its shape shows, whatever the reason.
+    pub fn strays(&self) -> Vec<(u32, f32, bool)> {
+        let mut out: Vec<(u32, f32, bool)> = Vec::new();
+        for tree in &self.trees {
+            let mut of: FxHashMap<u32, Vec<&C>> = FxHashMap::default();
+            for c in tree.clusters.iter().filter(|c| c.group != FAR) {
+                of.entry(c.group).or_default().push(c);
+            }
+            out.par_extend(of.into_par_iter().filter_map(|(g, clusters)| {
+                let error = self.groups[g as usize].error;
+                if error == NEVER {
+                    return None;
+                }
+                let place = |p: [u32; 3]| Vec3::from(p.map(|v| v as f32)) * tree.step;
+                let points = |c: &C| {
+                    let n = c.tris.iter().flatten().max().map_or(0, |&v| v as usize + 1);
+                    &tree.points[c.first as usize..c.first as usize + n]
+                };
+                // Most points stay well within reach of their own target.
+                let near = error * 0.5;
+                let far: Vec<Vec3> = clusters
+                    .iter()
+                    .flat_map(|c| points(c))
+                    .filter(|p| place(p.own).distance(place(p.to)) > near)
+                    .map(|p| place(p.own))
+                    .collect();
+                let mut worst = near;
+                if !far.is_empty() {
+                    let shapes: Vec<[Vec3; 3]> = clusters
+                        .iter()
+                        .flat_map(|c| c.tris.iter().map(|t| t.map(|v| place(points(c)[v as usize].to))))
+                        .collect();
+                    for p in far {
+                        let mut d = f32::MAX;
+                        for t in &shapes {
+                            d = d.min(triangle_distance2(p, t));
+                            if d <= worst * worst {
+                                break;
+                            }
+                        }
+                        worst = worst.max(d.sqrt());
+                    }
+                }
+                let crown = self.groups[g as usize].flags & group_flags::LEAVES != 0;
+                Some((g, worst / error, crown))
+            }));
+        }
+        out.sort_unstable_by_key(|s| s.0);
+        out
     }
 
     pub fn group_count(&self) -> usize {

@@ -458,6 +458,48 @@ fn crowns_and_pebbles() {
     assert!(far > 0, "far leaves should have groups of their own");
 }
 
+/// Giant crowns with leaves so wide that none may go at the steps a model has near the eye,
+/// and too many to fit one group. They must go on to steps that allow it, not lose half their
+/// leaves right in front of the camera.
+#[test]
+fn giant_crowns_keep_their_leaves_up_close() {
+    let mut b = PackBuilder::new("giants", [-160.0, -30.0, -160.0, 160.0, 90.0, 160.0]);
+    let (pos, tris, col) = ground(60);
+    let m = b.mesh("ground", &pos, &tris, &col);
+    b.place(m, 0, Kind::Static, &[IDENTITY]);
+    let mut rng = Rng(5);
+    let (mut pos, mut tris, mut col) = (vec![], vec![], vec![]);
+    for i in 0..3000 {
+        let mut dir = || {
+            let v = Vec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
+            v.normalize_or(Vec3::Y)
+        };
+        let (at, a, b) = (dir() * 30.0 + Vec3::Y * 50.0, dir() * 2.0, dir() * 2.0);
+        pos.extend([at - a, at - b, at + a, at + b].map(|p| p.to_array()));
+        tris.extend([[0, 1, 2], [0, 2, 3]].map(|t: [u32; 3]| t.map(|v| v + i * 4)));
+        col.extend([[0.1, 0.4, 0.05, 1.0]; 4]);
+    }
+    let m = b.mesh("giant", &pos, &tris, &col);
+    b.json.meshes[m].leaves = Some(::cook::wspack::Leaves {
+        each: 2,
+        steps: vec![(3000, 1.0), (1500, 1.4), (750, 2.0), (300, 3.2)],
+    });
+    let list: Vec<[f32; 12]> = (0..12)
+        .map(|i| {
+            let (x, z) = ((i % 4) as f32 * 70.0 - 105.0, (i / 4) as f32 * 70.0 - 70.0);
+            [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]
+        })
+        .collect();
+    b.place(m, 0, Kind::Static, &list);
+    let cooked = cook_pack(&b.finish(), &Options::default()).expect("cook");
+    println!("giants: {}", Prover::new(&cooked.file).expect("prover").run(60, 9).expect("whole"));
+    let s = format::Shard::parse(&cooked.file).expect("shard");
+    let of_giant = s.tables.groups.iter().filter(|g| g.model != 0 && g.error != format::NEVER);
+    let least = of_giant.map(|g| g.error).fold(f32::INFINITY, f32::min);
+    // Two metres from middle to corner may go from 200 m on, and are then 1.4 times as large.
+    assert!(least < f32::INFINITY && least > 0.5, "leaves go at an error of {least} m");
+}
+
 /// Small chips that touch the ground with one corner only, as stones and planks from many
 /// hands do. Where that corner is held in place by a border between groups, the whole chip
 /// shrinks onto it, and the ground moves on without it later.
