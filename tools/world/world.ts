@@ -8,10 +8,11 @@
 //                             [--ending .travel] [--shards .wshard] [--turn] [--no-trailer]
 //     The file that `cook world` reads. Zones are looked for as <packs>/<kind><ending>.wspack, to read their gates.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { writePack } from '../../packages/sdk/src/pack.ts';
-import { checkPack, readPack } from '../../packages/sdk/src/read.ts';
+import { checkPack, openPack, readPack } from '../../packages/sdk/src/read.ts';
 import { build, show, type Kind } from './src/layout.ts';
 import { NINE } from './src/shuffle.ts';
 import { addRing, gatesOf, landOf, type Colours, type Pieces } from './src/ring.ts';
@@ -40,11 +41,13 @@ function coloursFrom(shard: string | undefined): Colours {
 
 function ring(from: string, to: string): void {
   const at = flags.get('pieces') ?? join(ROOT, 'out'), pieces: Pieces = { strip: readPack(join(at, 'road-strip.wspack')), round: readPack(join(at, 'road-round.wspack')), cliff: readPack(join(at, 'road-cliff.wspack')) };
-  const zone = readPack(from), land = landOf(zone), { pack, data, notes } = addRing(zone, pieces, land, coloursFrom(flags.get('look'))), { bytes } = writePack(to, pack, data);
+  // Read once: a pack may be rebuilt at any moment, and the hash must be of what was used.
+  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone), { pack, data, notes } = addRing(zone, pieces, land, coloursFrom(flags.get('look'))), { bytes } = writePack(to, pack, data);
   for (const n of notes) console.log(`  ${n}`);
   const faults = checkPack(readPack(to));
   if (faults.length) throw new Error(`The pack it made has faults:\n  ${faults.join('\n  ')}`);
-  console.log(`${to}: ${(bytes / 1e6).toFixed(1)} MB, ${pack.zone.name} with its roads`);
+  writeFileSync(`${to}.from.json`, `${JSON.stringify({ source: from, sha256: hash }, null, 2)}\n`);
+  console.log(`${to}: ${(bytes / 1e6).toFixed(1)} MB, ${pack.zone.name} with its roads, from ${from}, sha256 ${hash.slice(0, 16)}`);
 }
 
 function layout(to: string): void {

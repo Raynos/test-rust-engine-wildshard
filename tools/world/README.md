@@ -17,6 +17,8 @@ Cook it like any other. Use the travel version, which has four gates.
 - **Why halves work:** `zones/roads/bend.ts` bends a verge, a corner and a cliff by the edge of
   one square alone, and the middle of every road is level at 0. So any two halves meet, and
   nine kinds need nine sets, not one for every pair of neighbours. The world file needs no roads.
+- `<out.wspack>.from.json` beside the result names the source pack and its sha256, the same number
+  that `wshard check` prints the start of. If they differ, ring the zone again.
 - `--look` takes the colour of the verges from an earlier cook of the zone, with
   `target-stream/release/audit --sides`. Without it they are plain green.
 - The road pieces come from `out/road-{strip,round,cliff}.wspack`. Build those first.
