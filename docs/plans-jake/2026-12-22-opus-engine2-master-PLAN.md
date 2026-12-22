@@ -986,6 +986,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   by distance came from a measurement whose distances were only labels. Measured as the budget
   is, Nalati with all its new trees costs 30,695 groups at 1 km, 16,438 at 2 and 5,731 at 4,
   where 8,600, 2,950 and 1,100 are its share. Loose rocks and plants are next.
+- **2026-12-22, what makes Nalati and Brasscap heavy from 1 km on.** Ferns are 6,949 of
+  Nalati's 16,438 groups at 2 km, though each is only a pixel or two wide. Its 1,742 far trees
+  cost one group each at 4 km. In Brasscap the props are more than half at 2 km. So: small
+  copies leave by their size on screen, in every zone; far trees fold into the land earlier,
+  many to a group; and Brasscap's props become copies.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
