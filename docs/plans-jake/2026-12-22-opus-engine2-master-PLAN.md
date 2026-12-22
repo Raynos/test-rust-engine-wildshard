@@ -1047,6 +1047,16 @@ Newest first. Each line says what the plan said, what happened, and what replace
   approach to a village (1,201 pictures, two kinds of zone) the sky jumps at every border, and
   one faint patch came late. Among the 30 strongest changes no geometry, texture or plant
   jumped. Not covered yet: loading at a real pace, and steering by time.
+- **2026-12-22, hiding is on and the sky blends** (829f333). Hiding uses only the frame's own
+  near shapes. At most 12 pixels differ in still views; it costs about 0.3 ms and saves 0.65 ms
+  at eye height and 1.0 ms in the woods. With it, four kinds keep 0.96 of the land's detail at
+  eye height instead of 0.69. In motion, both still have to pass the pop finder.
+- **2026-12-22, far trees get one shape with a plain trunk** where that's cheaper. In a trial
+  Pine Hollow's worst ratio falls from 21.5 to 7.7, now at 500 m. Small things leaving by their
+  size on screen comes next.
+- **2026-12-22, white dashes at Glowfen's edges are gaps:** land and road end on one line but at
+  different heights. The road takes over the land's own points, `cook check` learns to see it,
+  and all ringed cooks wait for that.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
