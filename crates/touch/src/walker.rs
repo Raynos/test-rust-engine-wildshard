@@ -4,7 +4,7 @@
 //! goes the same way and as smoothly at any number of pictures a second.
 
 use crate::body::{Body, Hit};
-use crate::pool::{Near, Touch};
+use crate::pool::{Few, Near, Touch};
 use glam::Vec3;
 
 /// Seconds in a step.
@@ -36,6 +36,12 @@ const SKIN: f32 = 0.002;
 const LOST: f32 = 5.0;
 /// Seconds in the air without getting anywhere, after which it may stand: it is wedged.
 const WEDGED: f32 = 0.25;
+/// Out of a pit whose sides are all too steep it scrambles: up what is less steep than this,
+/// so far to the side, no higher than a jump, and at this part of its speed.
+const SCRAMBLES: f32 = 0.25;
+const SCRAMBLE_WIDE: f32 = 2.0;
+const SCRAMBLE_HIGH: f32 = 1.2;
+const SCRAMBLE_SPEED: f32 = 0.4;
 
 /// What the keys ask for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,9 +80,16 @@ pub struct Walker {
     lag_before: f32,
     /// Seconds left over for the next step.
     rest: f32,
+    /// For so many seconds it has fallen without getting away from here.
     wedged: f32,
+    hangs: Vec3,
+    /// The pit it is getting out of.
+    pit: Option<Vec3>,
     /// Where it last found no step to climb, and which way it went.
     no_step: Option<[Vec3; 2]>,
+    /// The last walk that led nowhere: from where, how fast, on what ground, and how many
+    /// shapes there were then.
+    nowhere: Option<([Vec3; 3], u32)>,
     pub counts: Counts,
 }
 
@@ -104,7 +117,10 @@ impl Walker {
             lag_before: 0.0,
             rest: 0.0,
             wedged: 0.0,
+            hangs: feet,
+            pit: None,
             no_step: None,
+            nowhere: None,
             counts: Counts::default(),
         }
     }
@@ -131,7 +147,9 @@ impl Walker {
         self.feet -= by;
         self.before -= by;
         self.firm = self.firm.map(|f| f - by);
-        self.no_step = None;
+        self.hangs -= by;
+        self.pit = self.pit.map(|p| p - by);
+        (self.no_step, self.nowhere) = (None, None);
     }
 
     /// Goes on for `dt` seconds.
@@ -151,7 +169,19 @@ impl Walker {
 
     fn stand(&mut self, face: Vec3, on: &Hit) {
         (self.ground, self.kind) = (Some(face), on.kind);
-        self.settled = on.normal.dot(face) > 0.95;
+        self.settled = on.normal.dot(face) > 0.95 && face.y >= STANDS;
+        if self.settled {
+            self.pit = None;
+        }
+    }
+
+    /// The least that ground may face up to be walked on.
+    fn stands(&self) -> f32 {
+        let out = |p: Vec3| {
+            let d = self.feet - p;
+            d.with_y(0.0).length() < SCRAMBLE_WIDE && (-0.5..SCRAMBLE_HIGH).contains(&d.y)
+        };
+        if self.pit.is_some_and(out) { SCRAMBLES } else { STANDS }
     }
 
     /// Lifts it to what is on top here, if it stands in the middle of something.
@@ -183,7 +213,10 @@ impl Walker {
         if wish.jump {
             self.jump();
         }
-        let top = if wish.run { RUN } else { WALK };
+        let mut top = if wish.run { RUN } else { WALK };
+        if self.stands() < STANDS {
+            top *= SCRAMBLE_SPEED;
+        }
         let want = Vec3::new(wish.way.x, 0.0, wish.way.z).clamp_length_max(1.0) * top;
         let level = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         if let Some(face) = self.ground {
@@ -228,24 +261,41 @@ impl Walker {
         &self,
         touch: &Touch,
         near: &[Near],
+        few: &Few,
         feet: Vec3,
         down: f32,
     ) -> Option<(f32, Hit, Vec3)> {
-        let hit = touch.sweep(near, &body(), middle(feet), Vec3::Y * -down)?;
+        let hit = touch.sweep_few(near, few, &body(), middle(feet), Vec3::Y * -down)?;
         // On an edge the way out of it may be steep though the ground beside it is level.
         let face = touch.flattest(near, hit.point).unwrap_or(hit.normal);
-        (face.y >= STANDS).then_some((hit.part * down, hit, face))
+        (face.y >= self.stands()).then_some((hit.part * down, hit, face))
     }
 
     fn walk(&mut self, touch: &Touch, near: &[Near], v: Vec3, face: Vec3) {
         let start = self.feet;
         let way = v * STEP;
+        // Pushing at a wall, or standing: as long as nothing changes, neither does the answer.
+        let (now, pages) = ([start, v, face], touch.changes());
+        let same = |(old, n): ([Vec3; 3], u32)| {
+            n == pages && old.iter().zip(now).all(|(a, b)| a.distance(b) < 1e-5)
+        };
+        if self.nowhere.is_some_and(same) {
+            if way != Vec3::ZERO {
+                self.velocity = Vec3::ZERO;
+            }
+            return;
+        }
+        let level = self.stands();
+        // Every sweep of this step stays in here.
+        let wide = Vec3::new(1.0, 0.0, 1.0) * (RADIUS + way.length() + 0.05);
+        let (low, high) = (Vec3::Y * -(2.0 * CLIMB), Vec3::Y * (TALL + 2.0 * CLIMB));
+        let few = &touch.few(near, start - wide + low, start + wide + high);
         let mut at = start;
         // How it rises along the ground.
-        let up = -(face.x * way.x + face.z * way.z) / face.y.max(STANDS);
+        let up = -(face.x * way.x + face.z * way.z) / face.y.max(level);
         if way != Vec3::ZERO {
             // Along the ground, as fast over it as on the level.
-            at = self.along(touch, near, start, Vec3::new(way.x, up, way.z), STANDS);
+            at = self.along(touch, near, few, start, Vec3::new(way.x, up, way.z), level);
             let got = |to: Vec3| (to - start).dot(way) / way.length_squared();
             // Whoever leans on a wall needn't look for a step there 120 times a second.
             let same = |[a, b]: [Vec3; 2]| a.distance(start) < 1e-4 && b.distance(way) < 1e-4;
@@ -253,12 +303,12 @@ impl Walker {
                 self.no_step = Some([start, way]);
                 // Up, on, and down again: a step.
                 let lift = Vec3::Y * CLIMB;
-                let part = touch.sweep(near, &body(), middle(start), lift).map_or(1.0, |h| h.part);
+                let part = touch.sweep_few(near, few, &body(), middle(start), lift).map_or(1.0, |h| h.part);
                 let raised = start + lift * (part - SKIN / CLIMB).max(0.0);
-                let over = self.along(touch, near, raised, way, 1.0);
+                let over = self.along(touch, near, few, raised, way, 1.0);
                 let down = raised.y - start.y + 0.02;
                 if got(over) > got(at) + 0.01
-                    && let Some((far, hit, _)) = self.ground_below(touch, near, over, down)
+                    && let Some((far, hit, _)) = self.ground_below(touch, near, few, over, down)
                     && hit.point.y - start.y < CLIMB + 0.02
                 {
                     at = over - Vec3::Y * (far - SKIN).max(0.0);
@@ -267,7 +317,7 @@ impl Walker {
             }
         }
         // It stays on the ground where that falls away, and lets go at a real edge.
-        match self.ground_below(touch, near, at, CLIMB) {
+        match self.ground_below(touch, near, few, at, CLIMB) {
             Some((far, hit, face)) => {
                 if (far - SKIN).abs() > 1e-4 {
                     at.y -= far - SKIN;
@@ -278,6 +328,11 @@ impl Walker {
         }
         // What isn't the slope of the ground is a step: the eyes take a moment.
         self.lag = (self.lag - (at.y - start.y - up)).clamp(-CLIMB, CLIMB);
+        let held = self.ground.is_some_and(|g| g.distance(face) < 1e-5);
+        self.nowhere = (held && at.distance(start) < 1e-5).then_some((now, pages));
+        if self.nowhere.is_some() {
+            at = start;
+        }
         self.feet = at;
         if way != Vec3::ZERO {
             // Running against a wall uses up the speed.
@@ -289,11 +344,19 @@ impl Walker {
     /// Slides along walls, which count as upright however they lean, so that nobody is
     /// pushed up them. A wall is what is steeper than `level`: held up for a step, it may
     /// not roll over an edge that is higher still.
-    fn along(&self, touch: &Touch, near: &[Near], from: Vec3, way: Vec3, level: f32) -> Vec3 {
+    fn along(
+        &self,
+        touch: &Touch,
+        near: &[Near],
+        few: &Few,
+        from: Vec3,
+        way: Vec3,
+        level: f32,
+    ) -> Vec3 {
         let (mut at, mut left) = (from, way);
         let mut walls = [Vec3::ZERO; 4];
         for n in 0..walls.len() {
-            let Some(hit) = touch.sweep(near, &body(), middle(at), left) else {
+            let Some(hit) = touch.sweep_few(near, few, &body(), middle(at), left) else {
                 return at + left;
             };
             let into = -left.dot(hit.normal);
@@ -319,8 +382,13 @@ impl Walker {
         let start = self.feet;
         let m = touch.slide(near, &body(), middle(start), v * STEP);
         self.feet = start + (m.to - middle(start));
+        // It may tremble between two sides, so not only standing still counts.
+        self.wedged += STEP;
+        if self.feet.distance(self.hangs) > 0.05 {
+            (self.wedged, self.hangs) = (0.0, self.feet);
+        }
         if v.y <= 0.0
-            && let Some((far, hit, face)) = self.ground_below(touch, near, self.feet, 0.02)
+            && let Some((far, hit, face)) = self.ground_below(touch, near, &Few::ELSEWHERE, self.feet, 0.02)
         {
             self.feet.y -= far - SKIN;
             self.stand(face, &hit);
@@ -328,10 +396,9 @@ impl Walker {
         } else if let Some((kind, normal)) = m.touched {
             // Off ceilings, and down slopes too steep to stand on.
             v -= normal * v.dot(normal).min(0.0);
-            let stuck = self.feet.distance(start) < 0.1 * STEP;
-            self.wedged = if stuck { self.wedged + STEP } else { 0.0 };
             if self.wedged > WEDGED {
                 (self.ground, self.kind) = (Some(Vec3::Y), kind);
+                self.pit = Some(self.feet);
                 v = Vec3::ZERO;
             }
         }

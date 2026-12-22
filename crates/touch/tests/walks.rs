@@ -3,7 +3,7 @@
 mod made;
 
 use glam::Vec3;
-use made::{HERE, Rng, block, floor, land};
+use made::{HERE, Rng, Tri, block, floor, land};
 use touch::{EYES, Near, Touch, Walker, Wish};
 
 const DT: f32 = 1.0 / 60.0;
@@ -249,4 +249,41 @@ fn may_count_from_another_place() {
     let moved = [Near { zone: 3, at: -by }];
     w.go(&t, &moved, walk(Vec3::X), DT);
     assert!(w.stands_on().is_some());
+}
+
+/// Level ground at `deep` with a pit in it, its bottom at 0 and all its sides 57 degrees steep.
+fn pit(deep: f32) -> Vec<Tri> {
+    let half = deep / 57f32.to_radians().tan();
+    let mut list = vec![];
+    for k in 0..4 {
+        let turn = glam::Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_2);
+        let p = |x: f32, y: f32, z: f32| turn * Vec3::new(x, y, z);
+        let (a, b) = (p(half, deep, -half), p(half, deep, half));
+        let (c, d) = (p(50.0, deep, -50.0), p(50.0, deep, 50.0));
+        list.extend([[Vec3::ZERO, b, a], [a, b, d], [a, d, c]]);
+    }
+    for t in &list {
+        assert!((t[1] - t[0]).cross(t[2] - t[0]).y > 0.0);
+    }
+    list
+}
+
+#[test]
+fn scrambles_out_of_a_pit_but_only_a_small_one() {
+    for (deep, out) in [(1.2, true), (4.0, false)] {
+        let t = land(&pit(deep), false);
+        for k in 0..8 {
+            let a = k as f32 * std::f32::consts::FRAC_PI_4 + 0.1;
+            let mut w = on(Vec3::Y * 0.4);
+            go(&t, &mut w, Wish::default(), 1.0);
+            let way = walk(Vec3::new(a.cos(), 0.0, a.sin()));
+            let mut high = 0.0f32;
+            for _ in 0..180 {
+                w.go(&t, &HERE, way, DT);
+                high = high.max(w.feet().y);
+            }
+            assert_eq!(w.feet().y > deep - 0.01, out, "{deep}, way {k}: {w:?}");
+            assert!(out || high < 2.0, "{deep}, way {k}: {high}");
+        }
+    }
 }

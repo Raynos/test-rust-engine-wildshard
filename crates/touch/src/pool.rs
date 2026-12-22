@@ -75,6 +75,59 @@ struct Slot {
     used: u32,
 }
 
+const FEW: usize = 320;
+/// The triangles in some small space.
+pub(crate) struct Few {
+    list: [Tri; FEW],
+    count: usize,
+    full: bool,
+    low: Vec3,
+    high: Vec3,
+}
+
+impl Few {
+    const NONE: Self = Self {
+        list: [([Vec3::ZERO; 3], false, 0); FEW],
+        count: 0,
+        full: false,
+        low: Vec3::ZERO,
+        high: Vec3::ZERO,
+    };
+    /// No sweep fits in it, so each looks for itself.
+    pub const ELSEWHERE: Self = Self::NONE;
+}
+
+/// Puts a triangle into `best` if it is met sooner than that.
+#[inline]
+fn nearer(
+    body: &Body,
+    from: Vec3,
+    way: Vec3,
+    wide: Vec3,
+    (tri, double, kind): Tri,
+    most: &mut f32,
+    best: &mut Option<Hit>,
+) {
+    // A box holds eight triangles, and most of them are out of reach.
+    let to = from + way * *most;
+    let (low, high) = (from.min(to) - wide, from.max(to) + wide);
+    let (min, max) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
+    if min.cmpgt(high).any() || max.cmplt(low).any() {
+        return;
+    }
+    if let Some(h) = against(body, from, way, *most, tri, double, kind) {
+        // Of two at once, the one that is more in the way.
+        let first = best.is_none_or(|b| {
+            h.part < b.part || (h.part == b.part && way.dot(h.normal) < way.dot(b.normal))
+        });
+        if first {
+            *most = h.part;
+            *best = Some(h);
+        }
+    }
+}
+
+
 pub struct Touch {
     /// The tables of `ZONES` zones, then the slots.
     words: Box<[u32]>,
@@ -87,6 +140,8 @@ pub struct Touch {
     clock: u32,
     short: u32,
     missed: Cell<u32>,
+    /// Goes up with everything that comes.
+    changes: u32,
 }
 
 /// Pages a body may meet on its next steps.
@@ -123,6 +178,7 @@ impl Touch {
             clock: 0,
             short: 0,
             missed: Cell::new(0),
+            changes: 0,
         }
     }
 
@@ -133,6 +189,11 @@ impl Touch {
     pub fn stats(&self) -> Stats {
         let pages = self.slots[..self.used].iter().filter(|s| s.page != NONE).count() as u32;
         Stats { pages, short: self.short, missed: self.missed.get() }
+    }
+
+    /// As long as this stays the same, so does what a sweep meets.
+    pub(crate) fn changes(&self) -> u32 {
+        self.changes
     }
 
     fn find(&self, zone: u32) -> Option<usize> {
@@ -264,6 +325,7 @@ impl Touch {
             return;
         };
         self.tables[t].state = State::Nothing;
+        self.changes = self.changes.wrapping_add(1);
         if len == 0 || len > MAX_TABLES || !len.is_multiple_of(4) {
             return;
         }
@@ -311,6 +373,7 @@ impl Touch {
         fill(&mut self.words[first..first + SLOT]);
         self.slots[s] = Slot { table: t as u8, page: page as u16, used: self.clock };
         self.slot_of[at] = s as u16;
+        self.changes = self.changes.wrapping_add(1);
     }
 
     /// Nothing that was asked for will come any more: it may be asked for again.
@@ -422,24 +485,8 @@ impl Touch {
     ) -> Option<Hit> {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
         let mut best: Option<Hit> = None;
-        self.triangles(near, close, &Line { from, way, wide }, &mut |(tri, double, kind), most| {
-            // A box holds eight triangles, and most of them are out of reach.
-            let to = from + way * *most;
-            let (low, high) = (from.min(to) - wide, from.max(to) + wide);
-            let (min, max) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
-            if min.cmpgt(high).any() || max.cmplt(low).any() {
-                return;
-            }
-            if let Some(h) = against(body, from, way, *most, tri, double, kind) {
-                // Of two at once, the one that is more in the way.
-                let first = best.is_none_or(|b| {
-                    h.part < b.part || (h.part == b.part && way.dot(h.normal) < way.dot(b.normal))
-                });
-                if first {
-                    *most = h.part;
-                    best = Some(h);
-                }
-            }
+        self.triangles(near, close, &Line { from, way, wide }, &mut |tri, most| {
+            nearer(body, from, way, wide, tri, most, &mut best);
         });
         best
     }
@@ -449,6 +496,48 @@ impl Touch {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
         let close = self.close(near, &Line { from, way, wide });
         self.sweep_close(near, &close, body, from, way)
+    }
+
+    /// What there is between two corners, for several sweeps in there.
+    pub(crate) fn few(&self, near: &[Near], low: Vec3, high: Vec3) -> Few {
+        let mut few = Few { low, high, ..Few::NONE };
+        let (from, wide) = ((low + high) * 0.5, (high - low) * 0.5);
+        let line = Line { from, way: Vec3::ZERO, wide };
+        let close = self.close(near, &line);
+        self.triangles(near, &close, &line, &mut |tri, _| {
+            let [a, b, c] = tri.0;
+            if a.min(b).min(c).cmpgt(high).any() || a.max(b).max(c).cmplt(low).any() {
+                return;
+            }
+            if few.count == FEW {
+                few.full = true;
+            } else {
+                few.list[few.count] = tri;
+                few.count += 1;
+            }
+        });
+        few
+    }
+
+    /// `sweep` among those, if it stays there and they aren't too many.
+    pub(crate) fn sweep_few(
+        &self,
+        near: &[Near],
+        few: &Few,
+        body: &Body,
+        from: Vec3,
+        way: Vec3,
+    ) -> Option<Hit> {
+        let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
+        let (low, high) = (from.min(from + way) - wide, from.max(from + way) + wide);
+        if few.full || low.cmplt(few.low).any() || high.cmpgt(few.high).any() {
+            return self.sweep(near, body, from, way);
+        }
+        let (mut best, mut most) = (None, 1.0);
+        for &tri in &few.list[..few.count] {
+            nearer(body, from, way, wide, tri, &mut most, &mut best);
+        }
+        best
     }
 
     /// Whether everything is here that a body at `at` may touch: `wide` metres round it and

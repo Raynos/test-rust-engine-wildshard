@@ -228,7 +228,7 @@ fn fetch(
 }
 
 /// Random walks of 15 s each. Whoever gets nowhere turns round and sometimes jumps, as
-/// people do; it is stuck if that doesn't help within 2 s.
+/// people do, or only turns round in every other walk; it is stuck if that doesn't help within 2 s.
 fn walk(
     near: &[Near],
     solid: &Solid,
@@ -266,6 +266,8 @@ fn walk(
         if touch.inside(near, middle) || ways.iter().filter(open).count() < 2 {
             continue;
         }
+        // Every other one never jumps, so a jump can't hide what holds it.
+        let jumps = walks % 2 == 0;
         walks += 1;
         let mut w = Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO);
         let mut turn = rng.next() * std::f32::consts::TAU;
@@ -280,7 +282,7 @@ fn walk(
                 next = 1.0 + rng.next() * 4.0;
                 turn = rng.next() * std::f32::consts::TAU;
                 run = rng.next() < 0.5;
-                jump = rng.next() < 0.4;
+                jump = jumps && rng.next() < 0.4;
             }
             let before = w.feet() + Vec3::Y * 0.9;
             let way = Vec3::new(turn.cos(), 0.0, turn.sin());
@@ -315,7 +317,7 @@ fn walk(
             } else if tried > 0.4 {
                 tried = 0.0;
                 turn += 1.8 + rng.next() * 2.7;
-                jump = rng.next() < 0.5;
+                jump = jumps && rng.next() < 0.5;
                 next = 1.0;
             }
             if since > 2.0 && !reported {
