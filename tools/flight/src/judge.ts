@@ -1,0 +1,203 @@
+// The verdict. One rule above all: a check that could not be made is never a pass.
+import type { FrameWindow, Miss } from "./frames.ts";
+import type { Desk, LoadSample } from "./mac.ts";
+import type { MemoryTrend } from "./memory.ts";
+import { SERIES_NAME } from "./memory.ts";
+
+export const MARKS = {
+  hz: 120, onTime: 0.999, missesInARow: 1,
+  /** A minute is the least that can have a worst minute, and 0.1% of it is 7 frames. */
+  leastSeconds: 60,
+  /** Share of the run that must have been watched. */
+  watched: 0.99,
+  coveredMost: 0.02,
+  /** Above any of these the Mac is too busy to trust the frame rate, either way. */
+  cpuBusy: 0.6, loadPerCore: 1, gpuBusyBefore: 0.25,
+  flatness: 0.98,
+} as const;
+
+/** What the page reports after a flight; the README holds the full description. */
+export interface PageResults {
+  scenario: string; finished: boolean; seconds: number; frames: number;
+  picture: { width: number; height: number; fovDegrees: number | null };
+  adapter: string;
+  /** null: the page can't say. */
+  late: { shaders: number | null; pages: number | null; textures: number | null };
+  detailLoosened: number | null;
+  pools: { name: string; peak: number; failAbove: number }[];
+  streamed: { pages: number; bytes: number };
+  errors: string[];
+}
+
+export interface HoleFacts { framesSeen: number; framesShown: number; framesWithHoles: number; worstPixels: number; firstAt: number | null }
+
+export interface Facts {
+  headed: boolean;
+  seconds: number;
+  desks: Desk[];
+  mainsPower: boolean[];
+  visible: boolean[];
+  before: LoadSample;            // before our browser started
+  loads: LoadSample[];
+  cores: number;
+  /** The frames the verdict rests on. More than one part when the trace had to be cut. */
+  ruler: "screen" | "trace";
+  frames: FrameWindow[];
+  /** The other source, to check against. Null when there is only the trace. */
+  trace: FrameWindow[] | null;
+  memory: MemoryTrend[] | null;
+  page: PageResults | null;
+  picture: { flatness: number; follows: number | null } | null;
+  holes: HoleFacts | null;
+  crashed: string | null;
+  consoleErrors: string[];
+}
+
+/** pass, fail, or: "missing" = could not be checked; "unfit" = the run itself is no good. */
+export type Status = "pass" | "fail" | "missing" | "unfit" | "note";
+export type Group = "conditions" | "frames" | "memory" | "world" | "holes";
+export interface Check { group: Group; name: string; status: Status; detail: string }
+export type Verdict = "PASS" | "FAIL" | "UNFIT" | "UNRELIABLE" | "INCOMPLETE";
+
+export interface FrameSummary {
+  seconds: number; refreshHz: number; refreshes: number; onTime: number; share: number;
+  fps: number; longest: number; misses: Miss[];
+  worstMinute: { from: number; missed: number; share: number } | null;
+}
+
+/** Adds the parts together. Times in the result are seconds after `zero` (trace clock, ms). */
+export function summarise(parts: FrameWindow[], zero: number): FrameSummary {
+  const good = parts.filter((p) => p.refreshes > 0);
+  const refreshes = good.reduce((n, p) => n + p.refreshes, 0), onTime = good.reduce((n, p) => n + p.onTime, 0);
+  const ms = good.reduce((n, p) => n + p.to - p.from, 0);
+  const refreshMs = good.length ? Math.max(...good.map((p) => p.refreshMs)) : NaN;
+  const misses = good.flatMap((p) => p.misses).sort((a, b) => a.at - b.at);
+  // The worst minute starts at a miss, so only those starts need trying.
+  let worst: FrameSummary["worstMinute"] = null;
+  if (ms >= 60_000) {
+    const perMinute = 60_000 / refreshMs, end = good.at(-1)!.to;
+    worst = { from: (good[0].from - zero) / 1000, missed: 0, share: 1 };
+    for (let i = 0; i < misses.length; i++) {
+      let missed = 0;
+      for (let j = i; j < misses.length && misses[j].at < misses[i].at + 60_000; j++) missed += misses[j].missed;
+      if (missed > worst.missed) worst = { from: (Math.min(misses[i].at, end - 60_000) - zero) / 1000, missed, share: 1 - missed / perMinute };
+    }
+  }
+  return {
+    seconds: ms / 1000, refreshHz: 1000 / refreshMs, refreshes, onTime, share: refreshes ? onTime / refreshes : 0,
+    fps: ms ? onTime / (ms / 1000) : 0, longest: misses.reduce((n, m) => Math.max(n, m.missed), 0),
+    misses: misses.map((m) => ({ ...m, at: (m.at - zero) / 1000 })), worstMinute: worst,
+  };
+}
+
+export function heavyLoad(f: Pick<Facts, "loads" | "before" | "cores">): string[] {
+  const why: string[] = [], pct = (x: number) => `${Math.round(x * 100)}%`;
+  if (!f.loads.length) return ["the Mac's load was not measured"];
+  const cpu = Math.max(...f.loads.map((l) => l.cpuBusy)), load = Math.max(...f.loads.map((l) => l.load1));
+  if (cpu > MARKS.cpuBusy) why.push(`processor up to ${pct(cpu)} busy`);
+  if (load > f.cores * MARKS.loadPerCore) why.push(`load average up to ${load.toFixed(0)} on ${f.cores} cores`);
+  if (f.before.gpuBusy === null) why.push("graphics load was not measured");
+  else if (f.before.gpuBusy > MARKS.gpuBusyBefore) why.push(`graphics chip already ${pct(f.before.gpuBusy)} busy before the run`);
+  return why;
+}
+
+export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memory", "world", "holes"]): { verdict: Verdict; checks: Check[]; frames: FrameSummary; load: string[] } {
+  const checks: Check[] = [];
+  const add = (group: Group, name: string, status: Status, detail: string) => { checks.push({ group, name, status, detail }); };
+  const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
+  const s = summarise(f.frames, zero), load = heavyLoad(f);
+
+  // Is the run fit to judge at all?
+  const fit = (name: string, ok: boolean, good: string, bad: string) => add("conditions", name, ok ? "pass" : "unfit", ok ? good : bad);
+  fit("Real window", f.headed, "yes", "no window: frames never went to a display (use --headed)");
+  const screens = f.desks.map((d) => d.screen), hz = screens.length ? Math.min(...screens.map((x) => x?.refreshHz ?? 0)) : 0;
+  fit("Display setting", Math.abs(hz - MARKS.hz) < 1, "120 Hz", hz ? `the display is set to ${hz.toFixed(0)} Hz, not 120` : "the window was not on a display");
+  const measured = f.frames.filter((p) => p.refreshes > 0).map((p) => 1000 / p.refreshMs);
+  fit("Display, measured", measured.length > 0 && measured.every((h) => Math.abs(h - MARKS.hz) < 1.5), `${s.refreshHz.toFixed(1)} Hz`,
+    measured.length ? `the display ran at ${Math.min(...measured).toFixed(1)} Hz, not 120` : "no refreshes were measured");
+  fit("Power", f.mainsPower.length > 0 && f.mainsPower.every(Boolean), "plugged in", "on battery");
+  fit("Low Power Mode", f.desks.length > 0 && f.desks.every((d) => !d.lowPower), "off", f.desks.length ? "on" : "not known");
+  fit("Heat", f.desks.length > 0 && f.desks.every((d) => d.thermal < 2), "normal", f.desks.length ? "the Mac was slowing itself down" : "not known");
+  const covered = f.desks.length ? Math.max(...f.desks.map((d) => d.covered ?? 1)) : 1;
+  fit("Window in view", f.visible.length > 0 && f.visible.every(Boolean) && covered <= MARKS.coveredMost, "all the time",
+    !f.visible.length || !f.visible.every(Boolean) ? "Chrome said the page was hidden" : covered === 1 && f.desks.some((d) => d.covered === null) ? `the window was not on the screen; ${[...new Set(f.desks.filter((d) => d.covered === null).map((d) => d.front))].join(", ")} was in front` : `${pct(covered, 0)} was covered by ${[...new Set(f.desks.flatMap((d) => d.coveredBy))].join(", ") || "something"}`);
+  const problems = [...new Set([...f.frames, ...(f.trace ?? [])].flatMap((p) => p.problems))];
+  fit("Frame record", f.frames.length > 0 && !problems.length, f.ruler === "screen" ? "macOS's screen compositor, checked against Chrome's trace" : "Chrome's trace only; it counts some single misses that never happened",
+    problems.join("; ") || "nothing was recorded");
+  const watched = f.seconds ? s.seconds / f.seconds : 0;
+  fit("Watched", watched >= MARKS.watched, pct(Math.min(1, watched)), `only ${pct(watched)} of the ${f.seconds.toFixed(0)} s run`);
+  if (f.ruler === "screen") {
+    // Both sources count the canvas frames sent. If they disagree, one is not looking at our canvas.
+    const a = f.frames.reduce((n, p) => n + p.submitted, 0), b = f.trace?.reduce((n, p) => n + p.submitted, 0) ?? 0;
+    fit("Two records agree", b > 0 && Math.abs(a - b) <= 5 + b * 0.01, `${a} and ${b} frames sent`, `the picture's counter says ${a} frames were sent, Chrome's trace says ${b}`);
+  }
+  if (f.page && f.page.frames > 0) {
+    const sent = f.frames.reduce((n, p) => n + p.submitted, 0);
+    fit("The page's own count", Math.abs(sent - f.page.frames) <= 12 + f.page.frames * 0.02, `${f.page.frames} frames`, `the page says it sent ${f.page.frames} frames; ${sent} were recorded`);
+  }
+
+  // Frame rate.
+  if (!s.refreshes) add("frames", "120 FPS", "fail", "no new frame ever reached the screen");
+  else {
+    const long = s.seconds >= MARKS.leastSeconds;
+    add("frames", "Frames on time", s.share < MARKS.onTime ? "fail" : long ? "pass" : "missing",
+      `${pct(s.share, 3)} (${s.refreshes - s.onTime} missed of ${s.refreshes})${long ? "" : `; ${s.seconds.toFixed(0)} s is too short to pass, ${MARKS.leastSeconds} s is the least`}`);
+    add("frames", "Missed in a row", s.longest > MARKS.missesInARow ? "fail" : long ? "pass" : "missing",
+      s.longest > 1 ? `${s.longest} at worst; ${s.misses.filter((m) => m.missed > 1).length} times more than one` : s.longest ? "never two" : "none missed");
+    add("frames", "Worst minute", "note", s.worstMinute ? `${pct(s.worstMinute.share, 2)}, ${s.worstMinute.missed} missed, from ${s.worstMinute.from.toFixed(0)} s` : "the run was shorter than a minute");
+  }
+
+  // Memory.
+  if (!f.memory) add("memory", "Memory", "missing", "the page has no laps to compare");
+  else for (const t of f.memory) add("memory", SERIES_NAME[t.series], t.verdict, t.why);
+
+  // The world, as the page tells it, and as the picture shows it.
+  if (f.crashed) add("world", "Crash", "fail", f.crashed);
+  if (!f.picture) add("world", "Picture", "missing", "no picture was taken");
+  else {
+    add("world", "Something is drawn", f.picture.flatness > MARKS.flatness ? "fail" : "pass", `${pct(f.picture.flatness, 0)} of the picture is one colour`);
+    add("world", "Picture follows the camera", f.picture.follows === null ? "missing" : f.picture.follows < 0.02 ? "fail" : "pass",
+      f.picture.follows === null ? "the page can't go to a pose" : `${pct(f.picture.follows, 0)} of it changed between two places`);
+  }
+  if (!f.page) add("world", "The page's report", "missing", "window.engine2 gave no results");
+  else {
+    const p = f.page;
+    add("world", "Scenario finished", p.finished ? "pass" : "missing", p.finished ? `${p.scenario}, ${p.seconds.toFixed(0)} s` : "stopped early, so later parts were not flown");
+    const count = (name: string, n: number | null | undefined, good: string, wrong: string) =>
+      add("world", name, typeof n !== "number" ? "missing" : n ? "fail" : "pass", typeof n !== "number" ? "the page doesn't say" : n ? wrong : good);
+    count("Late shaders", p.late.shaders, "none", `${p.late.shaders}`);
+    count("Late pages", p.late.pages, "none", `${p.late.pages}`);
+    count("Late textures", p.late.textures, "none", `${p.late.textures}`);
+    count("Detail rule held", p.detailLoosened, "never loosened", `loosened in ${p.detailLoosened} frames`);
+    if (!p.pools.length) add("world", "Pools", "missing", "the page listed none");
+    for (const q of p.pools) add("world", `Pool: ${q.name}`, q.peak > q.failAbove ? "fail" : "pass", `${q.peak} at most, limit ${q.failAbove}`);
+    // A flight that loads nothing proves nothing about streaming.
+    add("world", "Streaming happened", p.streamed.pages > 0 ? "pass" : "missing", `${p.streamed.pages} pages, ${(p.streamed.bytes / 1e6).toFixed(0)} MB`);
+    add("world", "Page errors", p.errors.length ? "fail" : "pass", p.errors.slice(0, 3).join("; ") || "none");
+    if (/swiftshader|llvmpipe|software|basic render/i.test(p.adapter)) add("world", "Graphics chip", "fail", `drawn in software: ${p.adapter}`);
+  }
+  if (f.consoleErrors.length) add("world", "Browser console", "fail", `${f.consoleErrors.length}: ${f.consoleErrors[0].slice(0, 160)}`);
+
+  if (!f.holes) add("holes", "Holes", "missing", "not looked for (use --holes)");
+  else {
+    const h = f.holes, seen = h.framesShown ? h.framesSeen / h.framesShown : 0;
+    add("holes", "Holes", h.framesWithHoles ? "fail" : seen >= 0.95 && h.framesSeen > 100 ? "pass" : "missing",
+      h.framesWithHoles ? `in ${h.framesWithHoles} of ${h.framesSeen} frames; ${h.worstPixels} pixels at worst; first at ${h.firstAt?.toFixed(1)} s` : `none in ${h.framesSeen} of ${h.framesShown} frames`);
+  }
+
+  const kept = checks.filter((c) => c.group === "conditions" || wanted.includes(c.group));
+  const any = (st: Status, groups?: Group[]) => kept.some((c) => c.status === st && (!groups || groups.includes(c.group)));
+  // A busy Mac can spoil frames and pages arriving, but it can't make holes or leaks.
+  const solid = any("fail", ["memory", "holes"]) || kept.some((c) => c.status === "fail" && c.group === "world" && !/^Late/.test(c.name));
+  const verdict: Verdict = solid ? "FAIL" : any("unfit") ? "UNFIT" : load.length ? "UNRELIABLE" : any("fail") ? "FAIL" : any("missing") ? "INCOMPLETE" : "PASS";
+  return { verdict, checks: kept, frames: s, load };
+}
+
+export const EXIT: Record<Verdict, number> = { PASS: 0, FAIL: 1, UNFIT: 2, INCOMPLETE: 3, UNRELIABLE: 4 };
+export const MEANING: Record<Verdict, string> = {
+  PASS: "every check was made and passed",
+  FAIL: "at least one of the plan's marks was missed",
+  UNFIT: "the run can't be judged; see Conditions",
+  INCOMPLETE: "nothing failed, but some checks were not made",
+  UNRELIABLE: "the Mac was too busy to trust the frame rate, good or bad",
+};

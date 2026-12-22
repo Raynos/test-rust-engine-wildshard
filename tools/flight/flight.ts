@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { EXIT, type Group } from "./src/judge.ts";
+import { OUT } from "./src/native.ts";
+import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
+import { loadScenario, scenarioNames } from "./src/scenario.ts";
+
+const HELP = `flight: does Engine 2 really hold 120 FPS?
+
+  flight run <url> [options]        fly a scenario in Chrome and judge it
+      --headed                      a real window; nothing else can pass
+      --fullscreen                  the plan's picture size (needs --headed)
+      --scenario <name>             ${scenarioNames().join(", ")}, or a .json file
+      --seconds <n>                 stop after this long
+      --laps <n>                    instead of the scenario's own number
+      --holes                       fly again, looking for magenta in every frame
+      --checks <a,b>                judge only these: frames, memory, world, holes
+      --size <w>x<h>                window size (1280x800)
+      --trace-only                  don't use macOS's screen record
+      --anyway                      go on when the Mac isn't fit; can't pass
+  flight prove [--headed] [--overlay]
+                                    stall on purpose, check the stalls are found
+  flight shoot <url> --scenario <name> --at <s,s,...>
+                                    pictures at those times of the scenario
+      --holes                       in holes mode, and count the magenta
+  flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
+  flight holes <a.png>              magenta pixels in a picture
+  flight phone <url>                Simulator, WebKit, and Chrome slowed down
+      --only <a,b>                  sim, webkit, slow
+      --seconds <n>                 time to watch each one (20)
+
+An address of "test" is the tool's own pretend engine; "test?hole=1&leak=gpu:20" makes it
+misbehave (testpage/engine.js lists how).
+Reports go to out/flight/<time>/. Exit: 0 pass, 1 fail, 2 unfit, 3 incomplete, 4 unreliable.`;
+
+const { values: v, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
+    "trace-only": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
+    seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, only: { type: "string" },
+  },
+});
+const [command, ...rest] = positionals;
+const number = (name: string, text: string | undefined) => {
+  if (text === undefined) return null;
+  if (!(+text > 0)) throw new Error(`--${name} needs a number above zero`);
+  return +text;
+};
+const need = (what: string, x: string | undefined) => { if (!x) throw new Error(`${what} is missing; try: flight help`); return x; };
+/** The address given, or our own pretend engine. */
+async function address(): Promise<string> {
+  const url = need("the address", rest[0]);
+  if (!/^test(\?|$)/.test(url)) return url;
+  const { serve } = await import("./src/serve.ts");
+  return (await serve(join(import.meta.dirname, "testpage"))).url + url.slice(4);
+}
+const folder = join(OUT, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
+
+function scenario() {
+  const s = loadScenario(v.scenario ?? "corner-dive"), laps = number("laps", v.laps);
+  if (laps && !s.loop) throw new Error(`${s.name} doesn't loop, so it has no laps`);
+  return laps ? { ...s, laps: Math.floor(laps) } : s;
+}
+
+async function main(): Promise<number> {
+  if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
+  if (command === "run") {
+    const { fly } = await import("./src/run.ts");
+    const { writeReport } = await import("./src/report.ts");
+    const url = await address();
+    const groups = v.checks?.split(",") as Group[] | undefined;
+    for (const g of groups ?? []) if (!["frames", "memory", "world", "holes"].includes(g)) throw new Error(`--checks: no such check as ${g}`);
+    if (v.fullscreen && !v.headed) throw new Error("--fullscreen needs --headed");
+    const [width, height] = (v.size ?? "1280x800").split("x").map(Number);
+    if (!(width > 200 && height > 200)) throw new Error("--size looks like 1280x800");
+    mkdirSync(folder, { recursive: true });
+    const s = scenario(), when = new Date().toISOString();
+    const outcome = await fly({
+      url, scenario: s, seconds: number("seconds", v.seconds), headed: !!v.headed, fullscreen: v.fullscreen, width, height,
+      holes: v.holes, traceOnly: v["trace-only"], anyway: v.anyway, folder, log: (l) => console.log(l),
+    });
+    const j = writeReport(folder, outcome, { url, scenario: s.name, when, command: process.argv.slice(2).join(" ") }, groups);
+    console.log(`\n${j.verdict}${groups ? ` (${groups.join(", ")} only)` : ""}`);
+    for (const c of j.checks) if (c.status !== "pass") console.log(`  ${c.status.padEnd(8)} ${c.name}: ${c.detail}`);
+    if (j.load.length) console.log(`  busy     ${j.load.join("; ")}`);
+    console.log(join(folder, "report.md"));
+    return EXIT[j.verdict];
+  }
+  if (command === "prove") {
+    const { prove, showProof } = await import("./src/prove.ts");
+    mkdirSync(folder, { recursive: true });
+    const r = await prove({ headed: !!v.headed, glass: !!v.headed, overlay: v.overlay });
+    writeFileSync(join(folder, "prove.json"), JSON.stringify(r));
+    const { text, ok } = showProof(r);
+    console.log(text);
+    return ok ? 0 : 1;
+  }
+  if (command === "shoot") {
+    const { shoot } = await import("./src/shoot.ts");
+    const s = scenario(), times = need("--at", v.at).split(",").map(Number);
+    if (times.some((t) => !(t >= 0 && t <= s.lapSeconds))) throw new Error(`--at takes seconds from 0 to ${s.lapSeconds}`);
+    const shots = await shoot({ url: await address(), scenario: s, times, holes: !!v.holes, folder, size: v.size ?? "1280x800" });
+    for (const x of shots) console.log(`${x.file}${v.holes ? `  ${x.holes} magenta pixels${x.box ? ` in ${x.box.join(",")}` : ""}` : ""}`);
+    return v.holes && shots.some((x) => x.holes) ? 1 : 0;
+  }
+  if (command === "compare") {
+    const [a, b] = [0, 1].map((i) => decodePng(readFileSync(resolve(need("a picture", rest[i])))));
+    const d = compare(a, b), file = join(folder, "difference.png");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, encodePng(d.image));
+    console.log(`greatest ${d.max} at ${d.at.join(",")}, mean ${d.mean.toFixed(4)}, ${(d.changed * 100).toFixed(3)}% of pixels off by more than 2\n${file}`);
+    return 0;
+  }
+  if (command === "holes") {
+    const h = findHoles(decodePng(readFileSync(resolve(need("a picture", rest[0])))));
+    console.log(h.box ? `${h.pixels} magenta pixels, in ${h.box.join(",")}` : "no magenta");
+    return h.pixels ? 1 : 0;
+  }
+  if (command === "phone") {
+    const { phone } = await import("./src/phone.ts");
+    mkdirSync(folder, { recursive: true });
+    const only = v.only?.split(",");
+    return phone({ url: await address(), scenario: scenario(), seconds: number("seconds", v.seconds) ?? 20, only, folder, log: (l) => console.log(l) });
+  }
+  throw new Error(`no such command: ${command}; try: flight help`);
+}
+
+main().then((code) => process.exit(code), (e) => { console.error(`flight: ${e.message}`); process.exit(e.constructor.name === "Unfit" ? EXIT.UNFIT : 1); });

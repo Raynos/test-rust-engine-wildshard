@@ -1,0 +1,12 @@
+{
+  "name": "@engine2/flight",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.18" },
+  "bin": { "flight": "./flight.ts" },
+  "scripts": {
+    "flight": "node flight.ts",
+    "test": "node --test 'test/*.test.ts'"
+  }
+}

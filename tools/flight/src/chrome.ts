@@ -1,0 +1,175 @@
+// Starts the installed Google Chrome with a fresh profile and drives one page.
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Cdp, type Params } from "./cdp.ts";
+
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export interface ChromeOptions {
+  headed: boolean;
+  /** Window size in CSS pixels. */
+  width?: number;
+  height?: number;
+  flags?: string[];
+}
+
+export interface ConsoleLine { level: string; text: string }
+
+const open = new Set<Chrome>();
+// Whatever happens to this process, no browser is left on the user's screen.
+process.on("exit", () => { for (const c of open) c.killNow(); });
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(130));
+
+export class Chrome {
+  #process: ChildProcess;
+  #profile: string;
+  cdp!: Cdp;
+  session!: string;
+  version = "";
+  /** Errors and warnings from the page and its workers. */
+  console: ConsoleLine[] = [];
+  #workers = new Set<string>();
+  /** Set when the page's or the GPU's process dies. */
+  crashed: string | null = null;
+
+  private constructor(process: ChildProcess, profile: string) {
+    this.#process = process;
+    this.#profile = profile;
+  }
+
+  static async start(options: ChromeOptions): Promise<Chrome> {
+    const profile = mkdtempSync(join(tmpdir(), "flight-chrome-"));
+    // Chrome's own hidden-window and covered-window handling stays ON: a run whose
+    // window can't be seen has to show up as such, not be papered over.
+    const args = [
+      `--user-data-dir=${profile}`, "--remote-debugging-port=0",
+      "--mute-audio", "--use-mock-keychain", "--password-store=basic",
+      "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen",
+      "--disable-sync", "--disable-component-update", "--disable-extensions",
+      "--disable-features=Translate,MediaRouter,OptimizationHints",
+      `--window-size=${options.width ?? 1280},${options.height ?? 800}`, "--window-position=60,60",
+      ...(options.headed ? [] : ["--headless=new"]),
+      ...(options.flags ?? []),
+      "about:blank",
+    ];
+    const child = spawn(CHROME, args, { stdio: "ignore" });
+    const chrome = new Chrome(child, profile);
+    open.add(chrome);
+    try {
+      const url = await chrome.#endpoint();
+      chrome.cdp = await Cdp.connect(url);
+      chrome.version = (await chrome.cdp.send("Browser.getVersion")).product;
+      const { targetInfos } = await chrome.cdp.send("Target.getTargets");
+      const page = targetInfos.find((t: any) => t.type === "page");
+      if (!page) throw new Error("Chrome opened no page");
+      chrome.session = (await chrome.cdp.send("Target.attachToTarget", { targetId: page.targetId, flatten: true })).sessionId;
+      chrome.#listen();
+      await chrome.send("Page.enable");
+      await chrome.send("Runtime.enable");
+      await chrome.send("Log.enable");
+      await chrome.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+      return chrome;
+    } catch (e) {
+      await chrome.close();
+      throw e;
+    }
+  }
+
+  async #endpoint(): Promise<string> {
+    const until = Date.now() + 60_000;
+    while (Date.now() < until) {
+      if (this.#process.exitCode !== null) throw new Error(`Chrome quit with code ${this.#process.exitCode}`);
+      try {
+        const [port, path] = readFileSync(join(this.#profile, "DevToolsActivePort"), "utf8").trim().split("\n");
+        if (port && path) return `ws://127.0.0.1:${port}${path}`;
+      } catch { /* not written yet */ }
+      await sleep(50);
+    }
+    throw new Error("Chrome did not open its debugging port in 60 s");
+  }
+
+  #listen() {
+    const keep = (level: string, text: string) => { if (this.console.length < 200) this.console.push({ level, text: text.slice(0, 1000) }); };
+    this.cdp.on("Runtime.consoleAPICalled", (p) => {
+      if (p.type === "error" || p.type === "warning" || p.type === "assert") {
+        keep(p.type, p.args.map((a: any) => a.value ?? a.description ?? a.type).join(" "));
+      }
+    });
+    this.cdp.on("Runtime.exceptionThrown", (p) => {
+      keep("exception", p.exceptionDetails.exception?.description ?? p.exceptionDetails.text);
+    });
+    this.cdp.on("Log.entryAdded", (p) => {
+      if (p.entry.level === "error" || p.entry.level === "warning") keep(p.entry.level, `${p.entry.text} ${p.entry.url ?? ""}`);
+    });
+    this.cdp.on("Target.attachedToTarget", (p) => {
+      if (!/worker/.test(p.targetInfo.type)) return;
+      this.#workers.add(p.sessionId);
+      void this.cdp.send("Runtime.enable", {}, p.sessionId).catch(() => {});
+    });
+    this.cdp.on("Target.detachedFromTarget", (p) => { this.#workers.delete(p.sessionId); });
+    this.cdp.on("Inspector.targetCrashed", () => { this.crashed = "the page crashed"; });
+  }
+
+  send(method: string, params: Params = {}, timeoutMs?: number) {
+    return this.cdp.send(method, params, this.session, timeoutMs);
+  }
+
+  async goto(url: string) {
+    const loaded = this.cdp.once("Page.loadEventFired", 60_000);
+    loaded.catch(() => {});
+    const r = await this.send("Page.navigate", { url });
+    if (r.errorText) throw new Error(`cannot open ${url}: ${r.errorText}`);
+    await loaded;
+  }
+
+  /** Runs an expression in the page and returns its (JSON) value. Waits for promises. */
+  async evaluate<T = unknown>(expression: string, timeoutMs?: number): Promise<T> {
+    const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, timeoutMs);
+    if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+    return r.result.value;
+  }
+
+  /** Waits until an expression is truthy; returns its value, or null when time is up. */
+  async waitFor<T = unknown>(expression: string, timeoutMs: number, everyMs = 100): Promise<T | null> {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      const v = await this.evaluate<T>(expression);
+      if (v) return v;
+      if (Date.now() > until) return null;
+      await sleep(everyMs);
+    }
+  }
+
+  /** JS heap in use, page and workers together. */
+  async jsHeap(): Promise<number | null> {
+    const all = await Promise.all([this.session, ...this.#workers].map((s) =>
+      this.cdp.send("Runtime.getHeapUsage", {}, s, 5000).then((r) => r.usedSize as number, () => null)));
+    return all[0] === null ? null : all.reduce<number>((a, b) => a + (b ?? 0), 0);
+  }
+
+  async screenshot(): Promise<Buffer> {
+    return Buffer.from((await this.send("Page.captureScreenshot", { format: "png" })).data, "base64");
+  }
+
+  get pid(): number { return this.#process.pid ?? 0; }
+
+  async processes(): Promise<{ type: string; id: number; cpuTime: number }[]> {
+    return (await this.cdp.send("SystemInfo.getProcessInfo")).processInfo;
+  }
+
+  killNow() {
+    open.delete(this);
+    this.#process.kill("SIGKILL");
+    try { rmSync(this.#profile, { recursive: true, force: true, maxRetries: 3 }); } catch { /* the temp folder is cleaned by macOS */ }
+  }
+
+  async close() {
+    const gone = new Promise<void>((r) => { if (this.#process.exitCode !== null) r(); else this.#process.once("exit", () => r()); });
+    try { if (this.cdp && !this.cdp.closed) await this.cdp.send("Browser.close", {}, undefined, 3000); } catch { /* killed below */ }
+    await Promise.race([gone, sleep(3000)]);
+    this.killNow();
+  }
+}

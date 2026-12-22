@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadScenario, problems, scenarioNames, worldX, worldZ, type Scenario } from "../src/scenario.ts";
+
+for (const name of scenarioNames()) test(`${name} can be flown`, () => {
+  const s = loadScenario(name);                 // throws on any problem
+  for (let i = 1; i < s.poses.length; i++) {
+    const a = s.poses[i - 1], b = s.poses[i], dt = b[0] - a[0];
+    const v = Math.hypot(worldX(b) - worldX(a), b[4] - a[4], worldZ(b) - worldZ(a)) / dt;
+    assert.ok(v <= Math.max(100, Math.min(2000, 0.3 * Math.max(a[4], b[4]))) * 1.03 + 0.1, `${b[0]} s: ${v.toFixed(0)} m/s at ${b[4]} m`);
+    assert.ok(Math.abs(b[6] - a[6]) / dt < 12.1, `${b[0]} s: turns too fast`);
+  }
+});
+test("the four asked for are there", () => assert.deepEqual(scenarioNames(), ["corner-dive", "diagonal", "long-flight", "reversals"]));
+test("the long flight reaches far corners, 24 km up and the ground", () => {
+  const p = loadScenario("long-flight").poses;
+  assert.ok(Math.max(...p.map((x) => x[4])) > 20_000 && Math.min(...p.map((x) => x[4])) < 5);
+  assert.ok(p.some((x) => x[1] > 20 && x[2] < -20) && p.some((x) => x[1] < -20 && x[2] > 20));
+});
+test("broken scenarios are refused", () => {
+  const ok: Scenario = { name: "a", about: "", laps: 2, lapSeconds: 2, loop: true, poses: [[0, 0, 0, 0, 9, 0, 0, 0], [1, 1, 0, 0, 9, 0, 0, 0], [2, 0, 0, 0, 9, 0, 0, 0]] };
+  assert.deepEqual(problems(ok), []);
+  const poses = (f: (p: number[][]) => void) => { const c = structuredClone(ok); f(c.poses); return problems(c).join(); };
+  assert.match(poses((p) => { p[2][3] = 50; }), /end where it began/);
+  assert.match(poses((p) => { p[1][0] = 0; }), /time must rise/);
+  assert.match(poses((p) => { p[1][1] = 0.5; }), /cell must be whole/);
+  assert.match(poses((p) => { p[1][3] = 300; }), /inside the cell/);
+  assert.match(poses((p) => { p[1][4] = NaN; }), /finite/);
+  assert.match(poses((p) => { p.length = 1; }), /two poses/);
+});

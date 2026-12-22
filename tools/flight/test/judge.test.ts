@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { FrameWindow } from "../src/frames.ts";
+import { judge, summarise, type Facts, type PageResults } from "../src/judge.ts";
+import { coverage, type Desk, type LoadSample, type WindowInfo } from "../src/mac.ts";
+import { memoryTrend, type MemorySample } from "../src/memory.ts";
+
+const REFRESH = 1000 / 120;
+function frames(seconds: number, misses: [at: number, missed: number][] = [], more: Partial<FrameWindow> = {}): FrameWindow {
+  const refreshes = Math.round(seconds * 120), lost = misses.reduce((n, m) => n + m[1], 0);
+  return {
+    from: 0, to: refreshes * REFRESH, refreshMs: REFRESH, refreshes, onTime: refreshes - lost, submitted: refreshes - lost, problems: [], shown: [],
+    latency: { p50: 11, p99: 12, max: 13 }, misses: misses.map(([at, missed]) => ({ at: at * 1000, missed, cause: "nothing drawn" })), ...more,
+  };
+}
+const screen = { x: 0, y: 0, w: 1496, h: 967, scale: 2, refreshHz: 120, maxHz: 120 };
+const desk = (d: Partial<Desk> = {}): Desk => ({ screens: [screen], lowPower: false, thermal: 0, covered: 0, coveredBy: [], front: "Google Chrome", screen, ...d });
+const load = (d: Partial<LoadSample> = {}): LoadSample => ({ at: 0, load1: 3, cpuBusy: 0.1, gpuBusy: 0.05, top: [], ...d });
+const page = (d: Partial<PageResults> = {}): PageResults => ({
+  scenario: "x", finished: true, seconds: 600, frames: 72_000, picture: { width: 3024, height: 1964, fovDegrees: 60 }, adapter: "apple metal-3",
+  late: { shaders: 0, pages: 0, textures: 0 }, detailLoosened: 0, pools: [{ name: "pages", peak: 100, failAbove: 200 }], streamed: { pages: 5, bytes: 1 }, errors: [], ...d,
+});
+const steady = (series: "gpu") => memoryTrend(Array.from({ length: 60 }, (_, i) => sample(1 + Math.floor(i / 10), 500e6)), series, 6);
+function sample(lap: number, bytes: number): MemorySample { return { at: 0, lap, gpu: bytes, renderer: bytes, jsHeap: bytes, wasm: bytes }; }
+function facts(d: Partial<Facts> = {}): Facts {
+  const f = d.frames ?? [frames(600)];
+  return {
+    headed: true, seconds: 600, desks: [desk()], mainsPower: [true], visible: [true, true], before: load(), loads: [load()], cores: 18,
+    ruler: "screen", frames: f, trace: f, memory: [steady("gpu")], page: page({ frames: f.reduce((n, p) => n + p.submitted, 0) }),
+    picture: { flatness: 0.1, follows: 0.6 }, holes: { framesSeen: 72_000, framesShown: 72_000, framesWithHoles: 0, worstPixels: 0, firstAt: null },
+    crashed: null, consoleErrors: [], ...d,
+  };
+}
+const verdict = (d: Partial<Facts> = {}) => judge(facts(d), 0).verdict;
+const bad = (d: Partial<Facts>, name: RegExp, status: string) => {
+  const c = judge(facts(d), 0).checks.find((x) => name.test(x.name));
+  assert.equal(c?.status, status, `${name}: ${c?.detail}`);
+};
+
+test("a clean, complete, quiet run passes", () => assert.equal(verdict(), "PASS"));
+test("99.9% is the mark, on either side of it", () => {
+  const spread = (n: number): [number, number][] => Array.from({ length: n }, (_, i) => [1 + i * 5, 1]);
+  assert.equal(verdict({ frames: [frames(600, spread(72))] }), "PASS");          // 72 of 72,000 is exactly 0.1%
+  assert.equal(verdict({ frames: [frames(600, spread(73))] }), "FAIL");
+});
+test("two missed in a row fail, however good the rest", () => {
+  assert.equal(verdict({ frames: [frames(600, [[100, 2]])] }), "FAIL");
+  bad({ frames: [frames(600, [[100, 2]])] }, /in a row/, "fail");
+});
+test("a perfect but short run can't pass", () => assert.equal(verdict({ seconds: 30, frames: [frames(30)] }), "INCOMPLETE"));
+test("nothing on the screen fails", () => assert.equal(verdict({ frames: [frames(0, [], { problems: ["no canvas"] })] }), "UNFIT"));
+test("no evidence at all is never a pass", () => {
+  assert.equal(verdict({ desks: [], mainsPower: [], visible: [], frames: [], trace: null, page: null, memory: null, picture: null, holes: null, loads: [] }), "UNFIT");
+});
+test("every missing piece of evidence stops a pass", () => {
+  assert.equal(verdict({ page: null }), "INCOMPLETE");
+  assert.equal(verdict({ memory: null }), "INCOMPLETE");
+  assert.equal(verdict({ holes: null }), "INCOMPLETE");
+  assert.equal(verdict({ picture: null }), "INCOMPLETE");
+  assert.equal(verdict({ page: page({ finished: false }) }), "INCOMPLETE");
+  assert.equal(verdict({ page: page({ streamed: { pages: 0, bytes: 0 } }) }), "INCOMPLETE");
+  assert.equal(verdict({ page: page({ pools: [] }) }), "INCOMPLETE");
+  assert.equal(verdict({ page: page({ detailLoosened: null }) }), "INCOMPLETE");
+  assert.equal(verdict({ page: page({ late: { shaders: null, pages: 0, textures: 0 } }) }), "INCOMPLETE");
+  assert.equal(verdict({ page: page({ late: {} as any }) }), "INCOMPLETE");
+  assert.equal(verdict({ trace: null }), "UNFIT");
+  assert.equal(verdict({ loads: [] }), "UNRELIABLE");
+  assert.equal(verdict({ before: load({ gpuBusy: null }) }), "UNRELIABLE");
+});
+test("an unfit Mac or window can't pass", () => {
+  for (const d of [
+    { headed: false }, { mainsPower: [true, false] }, { visible: [true, false] }, { desks: [desk({ lowPower: true })] }, { desks: [desk({ thermal: 2 })] },
+    { desks: [desk(), desk({ covered: 0.5, coveredBy: ["Signal"] })] }, { desks: [desk({ covered: null, screen: null })] },
+    { desks: [desk({ screen: { ...screen, refreshHz: 60 } })] },
+    { frames: [frames(600, [], { refreshMs: 1000 / 60 })] }, { frames: [frames(600, [], { problems: ["Chrome lost part of its trace"] })] },
+  ] as Partial<Facts>[]) assert.equal(verdict(d), "UNFIT", JSON.stringify(d).slice(0, 80));
+});
+test("part of the run not watched is unfit", () => assert.equal(verdict({ frames: [frames(580)] }), "UNFIT"));
+test("the two records and the page have to agree on how many frames there were", () => {
+  assert.equal(verdict({ trace: [frames(600, [], { submitted: 60_000 })] }), "UNFIT");
+  assert.equal(verdict({ page: page({ frames: 36_000 }) }), "UNFIT");
+});
+test("a busy Mac makes frame results unreliable, good or bad, but not leaks and holes", () => {
+  const busy = { loads: [load({ load1: 40 })] };
+  assert.equal(verdict(busy), "UNRELIABLE");
+  assert.equal(verdict({ ...busy, frames: [frames(600, [[5, 9]])] }), "UNRELIABLE");
+  assert.equal(verdict({ loads: [load({ cpuBusy: 0.9 })] }), "UNRELIABLE");
+  assert.equal(verdict({ before: load({ gpuBusy: 0.8 }) }), "UNRELIABLE");
+  assert.equal(verdict({ ...busy, holes: { framesSeen: 72_000, framesShown: 72_000, framesWithHoles: 1, worstPixels: 4, firstAt: 3 } }), "FAIL");
+});
+test("what the page admits to fails", () => {
+  for (const p of [{ late: { shaders: 1, pages: 0, textures: 0 } }, { late: { shaders: 0, pages: 0, textures: 2 } }, { late: { shaders: 0, pages: 1, textures: 0 } }, { detailLoosened: 3 }, { pools: [{ name: "pages", peak: 201, failAbove: 200 }] }, { errors: ["device lost"] }, { adapter: "Google SwiftShader" }]) {
+    assert.equal(verdict({ page: page(p) }), "FAIL", JSON.stringify(p));
+  }
+  assert.equal(verdict({ consoleErrors: ["panicked at"] }), "FAIL");
+  assert.equal(verdict({ crashed: "the page crashed" }), "FAIL");
+});
+test("a blank picture, or one that ignores the camera, fails", () => {
+  assert.equal(verdict({ picture: { flatness: 0.995, follows: 0.5 } }), "FAIL");
+  assert.equal(verdict({ picture: { flatness: 0.1, follows: 0 } }), "FAIL");
+});
+test("holes looked for in too few frames are not checked", () => {
+  assert.equal(verdict({ holes: { framesSeen: 30_000, framesShown: 72_000, framesWithHoles: 0, worstPixels: 0, firstAt: null } }), "INCOMPLETE");
+});
+test("judging only frames says nothing about the rest", () => {
+  assert.equal(judge(facts({ memory: null, page: null, holes: null, picture: null }), 0, ["frames"]).verdict, "PASS");
+});
+test("the worst minute is found wherever it starts", () => {
+  const s = summarise([frames(300, [[10, 1], [100, 3], [130, 2], [159, 4], [161, 1], [290, 1]])], 0);
+  assert.deepEqual([s.worstMinute!.missed, s.worstMinute!.from, s.longest], [9, 100, 4]);
+  assert.equal(summarise([frames(30)], 0).worstMinute, null);
+});
+
+const laps = (per: (lap: number, i: number) => number, n = 6) => Array.from({ length: n * 10 }, (_, i) => sample(1 + Math.floor(i / 10), per(1 + Math.floor(i / 10), i % 10)));
+const gpu = (s: MemorySample[], n = 6) => memoryTrend(s, "gpu", n);
+test("memory: steady passes, and lap 1 may fill the pools", () => {
+  assert.equal(gpu(laps((lap) => (lap === 1 ? 100e6 : 500e6))).verdict, "pass");
+  assert.equal(gpu(laps((_, i) => 500e6 + (i % 5) * 20e6)).verdict, "pass");
+});
+test("memory: more than 5% above lap 2 fails", () => assert.equal(gpu(laps((lap) => (lap === 6 ? 530e6 : 500e6))).verdict, "fail"));
+test("memory: a slow climb under 5% still fails", () => {
+  const t = gpu(laps((lap) => 500e6 + lap * 4e6));
+  assert.ok(t.change < 0.05);
+  assert.deepEqual([t.climbing, t.verdict], [true, "fail"]);
+});
+test("memory: up and down is not climbing, and tiny heaps are noise", () => {
+  assert.equal(gpu(laps((lap) => 500e6 + (lap % 2) * 15e6)).verdict, "pass");
+  assert.equal(gpu(laps((lap) => 2e6 + lap * 0.3e6)).verdict, "pass");
+});
+test("memory: too few laps, or a dead process, is not checked", () => {
+  assert.equal(gpu(laps(() => 1e8, 3), 3).verdict, "missing");
+  assert.equal(memoryTrend(laps(() => 1e8).map((s) => ({ ...s, gpu: s.lap > 4 ? null : s.gpu })), "gpu", 6).verdict, "missing");
+  assert.equal(memoryTrend([], "gpu", 6).verdict, "missing");
+});
+
+const win = (d: Partial<WindowInfo>): WindowInfo => ({ pid: 1, owner: "x", layer: 0, alpha: 1, x: 0, y: 0, w: 1000, h: 800, ...d });
+test("covered: half hidden, menu bar ignored, behind doesn't count", () => {
+  assert.equal(coverage([win({ pid: 2, w: 500 }), win({})], 1).covered, 0.5);
+  assert.equal(coverage([win({ pid: 2, layer: 25 }), win({}), win({ pid: 3 })], 1).covered, 0);
+  assert.equal(coverage([win({ pid: 2 })], 1).covered, null);
+});
