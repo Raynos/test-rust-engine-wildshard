@@ -21,7 +21,7 @@ export interface SolidOptions {
   surface?: string;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; shade?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
@@ -32,14 +32,26 @@ export function solid<T extends Object3D>(object: T, options: SolidOptions = {})
 }
 /** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
-/** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. 'keep' excludes a copy from thinning by size. */
-export const far = <T extends Object3D>(object: T, how: Far): T => mark(object, { far: how });
+/** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. 'keep' excludes a copy from thinning by size.
+ *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
+export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
+  if (leaving) {
+    const { gone, thin } = leaving, who = object.name || object.type;
+    if (how !== 'none') throw new ZoneError(who, `far is '${how}', but it is told where to leave`, "use far(object, 'none', { gone: ... })");
+    if (!(gone > 0 && Number.isFinite(gone))) throw new ZoneError(who, `gone is ${gone}`, 'give the metres by which it is gone');
+    if (thin !== undefined && !(thin >= 0 && thin <= gone * 0.8)) throw new ZoneError(who, `thin is ${thin} with gone at ${gone}`, 'let it start to thin at 0.8 of gone or nearer, or its leaving shows');
+  }
+  return mark(object, { far: how, leaving });
+}
 /** Whether it throws shade on the rest of its space. It is lit either way. Turn it off for sheets that light comes through and that must still be solid: a sea seen from below, a cloud sheet, glass. */
 export const throwsShade = <T extends Object3D>(object: T, does: boolean): T => mark(object, { shade: does });
 /** Makes a point or spot light waver. */
 export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T { mark(light as Object3D, { pulse: how }); return light; }
 
 // ---- Options ----
+
+/** Where something that is only drawn near by leaves. Without `thin` it starts to thin out at 0.35 of `gone`. */
+export interface Leaving { /** Metres by which it is gone. */ gone: number; /** Metres where it starts to thin out: 0.8 of `gone` at most. */ thin?: number }
 
 export interface SunOptions {
   /** Degrees clockwise from north (-z), and up from the horizon. */
@@ -65,7 +77,7 @@ export interface GroundOptions {
 }
 export interface Placement { position: Vector3; rotation: Euler; quaternion: Quaternion; scale: Vector3; /** Multiplies its colour. */ tint: Color; /** Free for a shader, or opacity. */ alpha: number }
 export interface ScatterOptions { kind?: Kind; far?: Far; solid?: SolidOptions }
-export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number; /** The last colour step. */ grade?: Grade }
+export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number; /** The last colour step. */ grade?: Grade; /** See `Space.mist`. */ mist?: readonly [metres: number, share: number] }
 export type OpeningOptions = { from: string; to: string } & ({ quad: readonly Point[] } | { at: Point; size: readonly [number, number]; /** Radians, as rotation.y. */ facing?: number });
 export interface RideOptions {
   kind: Ride['kind']; at: Point; facing?: number; cruise?: number; boost?: number;
@@ -245,6 +257,12 @@ export class Space {
   exposure(value: number): void { this.options.exposure = number(this.name, 'exposure', value); }
   /** Bloom: how strongly light brighter than white glows, 0 to 1. Without this call there is none. */
   glow(strength: number): void { this.options.glow = share(this.name, 'glow', strength); }
+  /** For a zone whose shaders make their own mist: it hides this share of the view, 0 to 1, at this distance. Nothing looks
+   *  different; the cook just no longer warns of things that leave where the mist hides them. */
+  mist(metres: number, hides: number): void {
+    if (!(metres > 0 && Number.isFinite(metres))) throw new ZoneError(this.name, `mist is at ${metres} m`, 'give a distance above 0');
+    this.options.mist = [metres, share(this.name, 'mist', hides)];
+  }
   /** The last colour step: linear light after exposure and glow in, finished sRGB out. Without this call it is ACES. */
   grade(step: Grade): void { this.options.grade = step; }
   /** The glow round the zone when seen from far away. */

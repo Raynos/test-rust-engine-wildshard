@@ -26,7 +26,7 @@ export interface Mesh {
 }
 export type Kind = 'static' | 'plant' | 'tree' | 'rock';
 export type Far = 'auto' | 'none' | 'card' | 'keep';
-export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; /** Throws no shade; left out, it does. */ shade?: false; mover?: number }
+export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Throws no shade; left out, it does. */ shade?: false; mover?: number }
 export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
 export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
@@ -42,7 +42,7 @@ export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3 } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number }; most?: number };
-  halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; box: Box;
+  halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; /** What the zone's own mist hides at a distance: metres, and a share. */ mist?: [number, number]; box: Box;
 }
 export interface Opening { from: number; to: number; quad: Vec3[] }
 export interface Mover {

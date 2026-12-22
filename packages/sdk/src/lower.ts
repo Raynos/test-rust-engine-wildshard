@@ -5,7 +5,7 @@ import {
   type AmbientLight, type BufferGeometry, type ColorRepresentation, type DirectionalLight, type FogExp2, type Fog, type HemisphereLight, type Material as ThreeMaterial, type Mesh as ThreeMesh,
   type Object3D, type PointLight, type SkinnedMesh, type SpotLight,
 } from 'three';
-import { marksOf, share, TINTS, triple, type Marks, type Space, type Zone, type ZoneIdentity } from './author.ts';
+import { marksOf, share, TINTS, triple, type Leaving, type Marks, type Space, type Zone, type ZoneIdentity } from './author.ts';
 import { linear } from './colour.ts';
 import { gradeTable } from './grade.ts';
 import { ZoneError } from './errors.ts';
@@ -19,8 +19,8 @@ const MIRROR = new Matrix4().makeScale(-1, 1, 1);
 const PLAIN: Need = { flat: false, back: false, mirror: false, uv: null, extra: [], group: null };
 
 /** Where the walk is: matrices are relative to `mover`, or to the zone when that is -1. */
-interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; shade: boolean; solid: Marks['solid']; hidden: boolean }
-interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; shade: boolean; surface: string | null; xf: number[]; tint: number[] | null }
+interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; solid: Marks['solid']; hidden: boolean }
+interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; surface: string | null; xf: number[]; tint: number[] | null }
 interface Bounds { min: Vector3; max: Vector3 }
 
 export interface Lowering { pack: Pack; data: PackData; notes: string[] }
@@ -111,9 +111,10 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         if (size < 0) matrix = matrix.clone().multiply(MIRROR);
         const mesh = meshFor(geometry, { ...row.need, mirror: size < 0, group: number }, who);
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
-        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.shade, surface, Boolean(tinted)].join();
+        if (place.leaving && (place.mover >= 0 || place.kind === 'plant')) throw new ZoneError(who, `it is a ${place.mover >= 0 ? 'mover' : 'plant'} and is told where to leave`, "use far(object, 'none') without a distance");
+        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.leaving?.gone, place.leaving?.thin, place.shade, surface, Boolean(tinted)].join();
         let group = groups.get(key);
-        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, shade: place.shade, surface, xf: [], tint: tinted ? [] : null });
+        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, leaving: place.leaving, shade: place.shade, surface, xf: [], tint: tinted ? [] : null });
         const e = matrix.elements;
         group.xf.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]);
         if (group.tint) {
@@ -145,7 +146,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (object.matrixAutoUpdate) object.updateMatrix();
     const place: Place = {
       path, matrix: new Matrix4().multiplyMatrices(parent.matrix, object.matrix), space: parent.space, mover: parent.mover,
-      kind: marks.kind ?? parent.kind, far: marks.far ?? parent.far, shade: marks.shade ?? parent.shade, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
+      kind: marks.kind ?? parent.kind, far: marks.far ?? parent.far, leaving: marks.far ? marks.leaving : parent.leaving, shade: marks.shade ?? parent.shade, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
     };
     if (marks.motion) {
       const moving = compileMotion(object, marks.motion, parent.matrix, path), inner = new Vector3();
@@ -205,7 +206,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     visitScene(space, index);
   });
   function visitScene(space: Space, index: number): void {
-    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', far: undefined, shade: true, solid: undefined, hidden: false };
+    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', far: undefined, leaving: undefined, shade: true, solid: undefined, hidden: false };
     if (scene.environment) lose(space.name, 'scene.environment is left out; add its light with ambient()');
     if (scene.background && !(scene.background as Color).isColor) lose(space.name, 'a picture as scene.background is left out; use sky()');
     if (scene.overrideMaterial) lose(space.name, 'scene.overrideMaterial is left out');
@@ -217,7 +218,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface });
     return {
       mesh: g.mesh, material: g.material, space: g.space, xf: data.add(Float32Array.from(g.xf), 12), ...(g.tint ? { tint: data.add(Float32Array.from(g.tint), 4) } : {}),
-      kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.mover >= 0 ? { mover: g.mover } : {}),
+      kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.leaving ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}) } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.mover >= 0 ? { mover: g.mover } : {}),
     };
   });
 
@@ -299,7 +300,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         ...(sky?.shader ? { material: skyMaterial(sky.shader, space.name) } : {}),
       },
       ambient: { up: add(ambient[i].up, extra.up), down: add(ambient[i].down, extra.down) }, fog,
-      halo: space.options.halo !== undefined ? linear(space.options.halo) : fog.color, exposure: space.options.exposure ?? 1, ...(space.options.glow !== undefined ? { glow: share(space.name, 'glow', space.options.glow) } : {}), ...(space.options.grade ? { grade: data.add(gradeTable(space.options.grade, space.name), 4) } : {}), box: space.options.box ?? boxOf(spaceBox[i]),
+      halo: space.options.halo !== undefined ? linear(space.options.halo) : fog.color, exposure: space.options.exposure ?? 1, ...(space.options.glow !== undefined ? { glow: share(space.name, 'glow', space.options.glow) } : {}), ...(space.options.grade ? { grade: data.add(gradeTable(space.options.grade, space.name), 4) } : {}), ...(space.options.mist ? { mist: [...space.options.mist] as [number, number] } : {}), box: space.options.box ?? boxOf(spaceBox[i]),
     };
   });
   function skyMaterial(material: NonNullable<NonNullable<Space['skyOptions']>['shader']>, name: string): number {

@@ -132,6 +132,12 @@ Reach. A second room pays mostly for shaders and colour.
   view. Detail painted onto big faces blurs there. Small baked pictures for signs and bright walls are
   coming (`docs/research/codex-far-look.md`), so don't add points to work round it. A plain viewer that
   runs the whole shader at every distance hides this.
+- `far(thing, 'none')` is only drawn near by: gone by 80 to 500 m, by its size. If your mist hides it
+  sooner, or it must stay longer, say where: `far(thing, 'none', { gone: 250, thin: 150 })`. It thins out
+  from `thin` on (0.35 of `gone` if left out). Past about 2 km there is only room for some dozens of
+  whole blocks in a zone. The cook warns when something leaves while it still shows; `mist(240, 0.9)` on
+  the space tells it that your shaders hide nine tenths of the view there.
+  On 22 December 2026 the SDK writes these distances and the mist, but the cook still refuses them.
 - A zone's fog only counts inside its own box, so a zone seen from its neighbour isn't darkened by it.
 - A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
   everything if your shader makes its own mist and stops using distance beyond 240 m.

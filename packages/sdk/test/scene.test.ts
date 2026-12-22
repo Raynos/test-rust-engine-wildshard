@@ -208,3 +208,22 @@ test('a canvas texture is read through its context, even when the canvas has a d
   });
   assert.deepEqual([...open.u8(open.pack.textures[0].rgba, 4)], [0, 0, 255, 255, 255, 0, 0, 255], 'row 0 is the bottom of the picture');
 });
+
+test('a near-only thing can say where it leaves, a part keeps its own word, and packs without it stay as they were', async () => {
+  const at = (name: string, x: number): THREE.Mesh => { const m = box(name); m.position.x = x; return m; };
+  const { pack } = await build((zone) => {
+    const block = far(new THREE.Group(), 'none', { gone: 3000, thin: 2000 });
+    block.add(at('house', 0), far(at('pot', 3), 'none', { gone: 200 }), far(at('chair', 6), 'none'), far(at('tower', 9), 'keep'));
+    zone.scene.add(block, at('plain', 12));
+    zone.mist(240, 0.96);
+  });
+  const told = pack.instances.map((i) => [i.far ?? '-', i.gone ?? '-', i.thin ?? '-'].join(' ')).sort();
+  assert.deepEqual(told, ['- - -', 'keep - -', 'none - -', 'none 200 -', 'none 3000 2000']);
+  assert.deepEqual(pack.spaces[0].mist, [240, 0.96]);
+  const { pack: before } = await build((zone) => { zone.scene.add(far(at('chair', 0), 'none')); });
+  assert.ok(!('gone' in before.instances[0]) && !('thin' in before.instances[0]) && !('mist' in before.spaces[0]));
+  assert.throws(() => far(at('a', 0), 'auto', { gone: 300 }), /far is 'auto'/);
+  assert.throws(() => far(at('a', 0), 'none', { gone: 0 }), /gone is 0/);
+  assert.throws(() => far(at('a', 0), 'none', { gone: 100, thin: 90 }), /thin is 90/);
+  await assert.rejects(build((zone) => { zone.scene.add(kind(far(at('a', 0), 'none', { gone: 300 }), 'plant')); }), /plant/);
+});
