@@ -11,7 +11,7 @@ import { THEMES } from './theme.ts';
 import type { SignAtlas } from './signs.ts';
 import { WELLS, LEVEL_COUNT, WORLD_HALF, floorY, SLAB_T, wellPierces } from '../core/constants.ts';
 import type { WellDef } from '../core/constants.ts';
-import { GeoBuilder, mul } from './geo.ts';
+import { GeoBuilder, mul, rgb, type RGB } from './geo.ts';
 import * as K from './kit.ts';
 
 export interface ShaftBuild {
@@ -210,12 +210,15 @@ export function buildShafts(atlas: SignAtlas): ShaftBuild {
   const H = WORLD_HALF;
   for (let L = 1; L <= LEVEL_COUNT; L++) {
     const th = THEMES[L], g = builders[L], y0 = floorY(L), rimC = mul(th.stone, 0.5), low = mul(rimC, 0.7), tube = [2.2, 0, 0, 0];
-    // the outer edge of the slab, which the original never drew: nobody could see it from inside
+    // The outer edge of the slab. The original left it open, so from the air a bright line of the sky screen below
+    // showed under every street. That line carries the look from afar, so the edge glows in those colours.
+    const under = L > 1 ? THEMES[L - 1] : null, h = under && rgb(under.skyHorizon), s0 = under && rgb(under.skyGlow);
+    const band: RGB = h && s0 ? [h[0] + s0[0] * 0.4, h[1] + s0[1] * 0.4, h[2] + s0[2] * 0.4] : low, lit = under ? [1.5, 0, 0, 0] : undefined;
     for (const [ax, az, bx, bz] of [[-H, H, H, H], [H, H, H, -H], [H, -H, -H, -H], [-H, -H, -H, H]]) {
       const n = 10;
       for (let i = 0; i < n; i++) {
         const p = (t: number, y: number) => [ax + (bx - ax) * t, y, az + (bz - az) * t], s = i / n, e = (i + 1) / n;
-        g.quad('solid', p(s, y0 - SLAB_T), p(e, y0 - SLAB_T), p(e, y0), p(s, y0), low, 0, undefined, undefined, rimC, [false, true]);
+        g.quad('solid', p(s, y0 - SLAB_T), p(e, y0 - SLAB_T), p(e, y0), p(s, y0), band, 0, undefined, lit, under ? undefined : rimC, [false, true]);
       }
       g.beam('neon', [ax, y0 - 0.6, az], [bx, y0 - 0.6, bz], 0.16, 0.16, th.neon[0][0], undefined, tube);
     }

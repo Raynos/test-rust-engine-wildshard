@@ -22,8 +22,10 @@ export interface BoxOpts {
   /** override top colour */
   top?: RGB;
 }
+/** NINE_DRAGON_ALL_FACES=1 puts back every face left out below, to check that none of them is missed. */
+const ALL = !!process.env.NINE_DRAGON_ALL_FACES;
 /** Faces of a box nobody can see, to leave out. */
-export const HIDE = { right: 1, left: 2, front: 4, back: 8, top: 16, bottom: 32 } as const;
+export const HIDE = ALL ? { right: 0, left: 0, front: 0, back: 0, top: 0, bottom: 0 } : { right: 1, left: 2, front: 4, back: 8, top: 16, bottom: 32 };
 
 const ZERO4 = [0, 0, 0, 0] as const;
 const CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
@@ -130,7 +132,7 @@ export class GeoBuilder {
   }
 
   /** a beam of rectangular section between two points (cables, rails, pipes, stair stringers). `ends` 0 leaves out its two ends. */
-  beam(kind: string, a: readonly number[], b: readonly number[], w: number, h: number, c: RGB, _id?: number, params: readonly number[] = ZERO4, ends = Math.max(w, h) > 0.2) {
+  beam(kind: string, a: readonly number[], b: readonly number[], w: number, h: number, c: RGB, _id?: number, params: readonly number[] = ZERO4, ends = ALL || Math.max(w, h) > 0.2) {
     const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-4) return;

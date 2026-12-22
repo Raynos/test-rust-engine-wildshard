@@ -1,7 +1,7 @@
 // The city's one light, one mist, its ink lines and its colour grade: what every shader here shares.
 // The original drew its lines and grade in full-screen passes. Here each surface does its own.
 import {
-  attribute, eyeDistance, eyePosition, fbm, fogAmount, normalWorld, noise, pointColor, positionWorld, texture, time, uv, vec2, vec3,
+  attribute, eyeDistance, eyePosition, fbm, normalWorld, noise, pointColor, positionWorld, texture, time, uv, vec2, vec3,
   viewDirection, wgslFn, zone, type Node,
 } from '@engine2/shader';
 
@@ -31,11 +31,13 @@ const neonHere = neonAt(place.xz);
 export const far = eyeDistance.smoothstep(NEAR, FAR);
 
 // ---- mist: by distance, drifting low over the street, and between levels seen through the wells
+/** The original's density. The engine's own fog is another curve, for whoever stands here, and matches it best at 0.75 of this. */
+export const FOG_FIT = 0.75;
+const density = zone.fogDensity.div(FOG_FIT) as F;
 const drift = noise(place.xz.mul(0.03).add(vec2(time.mul(0.025), time.mul(0.011))).add(place.y.mul(0.04)) as V2);
 const mistAll = ((): F => {
   const d = eyeDistance, eye = d.mul(viewDirection.y).abs();       // metres up or down from the eye
-  // The engine's fog is a little thinner near and thicker far; 0.75 of the original's density makes them meet at about 200 m.
-  const run = d.mul(zone.fogDensity.mul(-1 / 0.75)).exp().oneMinus().mul(drift.mul(0.4).add(0.8));
+  const run = d.mul(density.mul(-1)).exp().oneMinus().mul(drift.mul(0.4).add(0.8));
   const low = above.max(0).div(-5).exp().mul(d.mul(-0.022).exp().oneMinus()).mul(drift.mul(0.7).add(0.25));
   const deep = eye.mul(-0.012).mul(eye.smoothstep(20, 60)).exp().oneMinus();
   const rim = place.x.abs().max(place.z.abs()).smoothstep(150, 250).mul(d.mul(-0.03).exp().oneMinus()).mul(0.92);
@@ -43,8 +45,14 @@ const mistAll = ((): F => {
   const inside = eyePosition.x.abs().max(eyePosition.z.abs()).smoothstep(250, 262).oneMinus();
   return run.max(low).max(deep).max(rim.mul(inside)).saturate() as F;
 })();
-export const mist = mistAll.mul(far.oneMinus()) as F;
-const mistColour = zone.skyGround.add(neonHere.mul(0.42)) as V3;
+/** From far off, mostly from the air: one thickness, since the baked look knows neither the way nor the distance. */
+const mistFar = density.mul(-400).exp().oneMinus().max(0.9) as F;
+export const mist = far.mix(mistAll, mistFar) as F;
+/** Up close each level's own mist; from outside the blue of the open air, but no brighter than the level's own. */
+const OUTSIDE = [0x2c, 0x3c, 0x60].map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4);
+/** Lit by the neon 70% of the way to what you look at, so the haze over a street has that street's colours. */
+const own = zone.skyGround.dot(vec3(0.299, 0.587, 0.114)).div(OUTSIDE[0] * 0.299 + OUTSIDE[1] * 0.587 + OUTSIDE[2] * 0.114).min(1);
+const mistColour = far.mix(zone.skyGround, vec3(OUTSIDE[0], OUTSIDE[1], OUTSIDE[2]).mul(own)).add(neonAt(place.xz.add(viewDirection.xz.mul(eyeDistance.mul(0.3)).mul(far.oneMinus())) as V2).mul(far.mix(0.42, 0.26))) as V3;
 
 // ---- the grade
 /** The engine's tone curve the other way round: which light comes out as this colour. */
@@ -72,13 +80,15 @@ fn unscreen(c: vec3f) -> vec3f {
   let v = (sqrt(b * b + 4.0 * a * (0.000090537 + 0.238081 * y)) - b) / (2.0 * a);
   return v;
 }
+// The original's screen used a plain power of 2.2; the engine's uses the real curve.
+fn relight(c: vec3f) -> vec3f { let s = pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.2)); return select(pow((s + 0.055) / 1.055, vec3f(2.4)), s / 12.92, s <= vec3f(0.04045)); }
 fn unmix(c: vec3f) -> vec3f { return max(0.6 * vec3f(${rows(Ai)}), vec3f(0.0)); }
-fn grade(light: vec3f) -> vec3f { return unmix(unscreen(film(light))); }`);
+fn grade(light: vec3f) -> vec3f { return unmix(unscreen(relight(film(light)))); }`);
 /** The same sums for a colour known while building: the fog and halo each space hands the engine. */
 export function gradeOf(rgb: readonly number[]): [number, number, number] {
   const film = rgb.map((x) => Math.min(1, Math.max(0, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14))));
   const l = film[0] * 0.299 + film[1] * 0.587 + film[2] * 0.114, t = Math.min(1, Math.max(0, l / 0.7)), k = 0.6 * (1 - t * t * (3 - 2 * t));
-  const wash = film.map((c, i) => { const s = l + (c - l) * 1.08; return s + (s * [0.9, 0.97, 1.1][i] + [0.012, 0.018, 0.04][i] - s) * k; });
+  const wash = film.map((c, i) => { const s = l + (c - l) * 1.08; return s + (s * [0.9, 0.97, 1.1][i] + [0.012, 0.018, 0.04][i] - s) * k; }).map((c) => { const s = Math.max(0, c) ** (1 / 2.2); return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
   const v = times(Bi, wash).map((q) => { const y = Math.min(0.985, Math.max(0, q)), a = 1 - 0.983729 * y, b = 0.0245786 - 0.432951 * y; return (Math.sqrt(b * b + 4 * a * (0.000090537 + 0.238081 * y)) - b) / (2 * a); });
   return times(Ai, v).map((q) => Math.max(0, 0.6 * q)) as [number, number, number];
 }
@@ -88,13 +98,13 @@ export function gradeOf(rgb: readonly number[]): [number, number, number] {
  * A dark line along the edges of every face. The mesh stores how far across its face each point is, 0 to 1 both
  * ways; round things store 2 + their radius instead and get a line where they turn away from the eye.
  */
-export function inkLine(at: V2 = uv(), wide = 1): F {
+export function inkLine(at: V2 = uv(), wide = 1.4): F {
   const across = (v: F): F => {
     const step = v.ddx().mul(v.ddx()).add(v.ddy().mul(v.ddy())).sqrt().max(1e-6) as F;       // how much of the face one pixel covers
-    return v.min(v.oneMinus()).div(step).smoothstep(wide - 0.5, wide + 0.7).oneMinus().mul(step.smoothstep(0.12, 0.3).oneMinus()) as F;
+    return v.min(v.oneMinus()).div(step).smoothstep(wide - 0.5, wide + 0.7).oneMinus().mul(step.smoothstep(0.5, 2).mul(-0.4).add(1)) as F;   // thin things are all line, as in the original
   };
   const metre = positionWorld.ddx().length().min(positionWorld.ddy().length()), bend = metre.div(at.x.sub(2).max(0.02)) as F;
-  const rim = viewDirection.dot(normalWorld).abs().div(bend.mul(2.4).sqrt().max(1e-4)).smoothstep(0.7, 1.1).oneMinus().mul(bend.smoothstep(0.12, 0.3).oneMinus()) as F;
+  const rim = viewDirection.dot(normalWorld).abs().div(bend.mul(2.4).sqrt().clamp(1e-4, 0.12)).smoothstep(0.7, 1.1).oneMinus().max(bend.smoothstep(0.3, 1).mul(0.6)) as F;
   return at.x.greaterThan(1.5).select(rim.max(across(at.y)), across(at.x).max(across(at.y))) as F;
 }
 const INK = vec3(0.00152, 0.00243, 0.00478);
@@ -114,12 +124,11 @@ export const wash = ((): F => {
 })();
 
 export interface Finish { /** Light bounced off it. */ body: V3; /** Light of its own. */ glow?: V3; ink?: F }
-/** Mist, ink and grade, then minus what the engine will add: its fog comes after us and over everything. */
+/** Mist, ink and grade. Every material here says `fog: false`: this mist is the only one. */
 export function finish({ body, glow, ink }: Finish): V3 {
-  const veil = mist.mix(body, mistColour), shown = glow ? veil.add(glow.mul(mist.oneMinus().pow(0.55)).mul(far.mul(0.5).add(1))) as V3 : veil;
+  const veil = mist.mix(body, mistColour), shown = glow ? veil.add(glow.mul(mist.oneMinus().pow(0.55))) as V3 : veil;
   const lined = ink ? ink.mul(0.92).mul(mist.smoothstep(0.35, 0.95).oneMinus()).mul(far.oneMinus()).mix(shown, INK) as V3 : shown;
-  const fog = fogAmount(eyeDistance).mul(far.oneMinus());
-  return grade(lined).sub(zone.fogColor.mul(fog)).div(fog.oneMinus().max(0.05)).max(0) as V3;
+  return grade(lined);
 }
 
 /** Point data: flicker and sway. */

@@ -15,11 +15,11 @@ export async function serve(port = 0): Promise<{ port: number; close: () => void
   const server = createServer(async (q, r) => {
     const path = normalize(new URL(q.url!, 'http://x').pathname);
     if (path === '/shaders.json') { r.writeHead(200, { 'content-type': 'application/json' }); r.end(await freshShaders()); return; }
-    const file = path === '/' ? join(zone, 'viewer/index.html') : path === '/helpers.wgsl' ? join(repo, 'packages/shader/prelude/helpers.wgsl') : path.startsWith('/viewer/') ? join(zone, path) : path.startsWith('/out/') ? join(repo, path) : '';
+    const file = path === '/' ? join(zone, 'viewer/index.html') : path === '/helpers.wgsl' ? join(repo, 'packages/shader/prelude/helpers.wgsl') : path === '/bloom.wgsl' ? join(repo, 'crates/gpu/src/wgsl/bloom.wgsl') : path.startsWith('/viewer/') ? join(zone, path) : path.startsWith('/out/') ? join(repo, path) : '';
     if (!file || !existsSync(file)) { r.writeHead(404); r.end(); return; }
     r.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'content-length': statSync(file).size }); createReadStream(file).pipe(r);
   }).listen(port, '127.0.0.1');
   await new Promise((ok) => server.once('listening', ok));
   return { port: (server.address() as { port: number }).port, close: () => server.close() };
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(`http://127.0.0.1:${(await serve(Number(process.argv[2] ?? 5188))).port}/?pack=sky-reach`);
+if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(`http://127.0.0.1:${(await serve(Number(process.argv[2] ?? 5188))).port}/?pack=nine-dragon`);

@@ -8,7 +8,7 @@ import { cableCar, hoverboards, monorail, throatLifts, veinLift } from './src/ri
 import { ceilY, floorY, LEVEL_COUNT, LEVELS, SLAB_T, WELLS, wellPierces, WORLD_HALF as H } from './src/room/core/constants.ts';
 import { THEMES } from './src/room/world/theme.ts';
 import { travel } from './src/travel.ts';
-import { gradeOf, LIFT } from './shaders/common.ts';
+import { FOG_FIT, gradeOf, LIFT } from './shaders/common.ts';
 
 const rgb = (hex: number): [number, number, number] => { const c = new Color(hex); return [c.r, c.g, c.b]; };
 const colour = (v: readonly number[]): Color => new Color(v[0], v[1], v[2]);
@@ -20,8 +20,9 @@ function air(space: Space, level: number): void {
   space.sun({ towards: [0.35, 0.8, 0.45], colour: colour(rgb(t.key)) });
   space.ambient(colour(rgb(t.sky)), colour(rgb(t.groundLight)));
   space.sky({ zenith: t.skyTop, horizon: t.skyHorizon, ground: t.fog, shader: openSky() });
-  space.fog({ colour: seen, density: t.fogDensity * 0.75 });
+  space.fog({ colour: seen, density: t.fogDensity * FOG_FIT });
   space.halo(seen);
+  space.glow(0.85);
 }
 
 export default defineZone({ slug: 'nine-dragon', name: 'Nine Dragon', seed: 9, source: source.commit, ground: 0 }, async (zone) => {

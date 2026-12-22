@@ -1,6 +1,6 @@
-// The screens under every slab, each showing its own level's sky, and the real sky over the Crown.
-// Both paint by direction, so the moon and the horizon stand still however far you walk.
-import { fbm, hash, noise, normalWorld, param, shader, time, vec2, vec3, viewDirection, zone, type Node } from '@engine2/shader';
+// The screens under every slab, each showing its own level's sky, and the plain mist round the cube.
+// A screen paints by direction, so the moon and the horizon stand still however far you walk.
+import { fbm, hash, noise, param, shader, time, vec2, vec3, viewDirection, zone, type Node } from '@engine2/shader';
 import { finish, grade, place } from './common.ts';
 
 type F = Node<'float'>; type V2 = Node<'vec2'>; type V3 = Node<'vec3'>;
@@ -38,8 +38,8 @@ export const screen = shader('screen', () => {
   const band = place.z.mul(0.05).add(time.mul(0.25)).sin().smoothstep(0.96, 1).mul(place.x.mul(0.11).sub(time.mul(0.6)).fract().step(0.5)).mul(0.35);
   col = col.add(vec3(1.6, 0.45, 0.08).mul(vein.mul(veins))).add(glow.mul(band.mul(ticker))) as V3;
   // A screen shines through more of the mist than a wall does.
-  return { light: finish({ body: col.mul(0.35) as V3, glow: col.mul(0.65) as V3 }) };
+  return { fog: false, light: finish({ body: col.mul(0.35) as V3, glow: col.mul(0.65) as V3 }) };
 });
 
-/** The open sky, seen from the Crown and from outside. The engine gives it no fog, so it sinks into the mist by itself. */
-export const sky = shader('sky', () => ({ light: grade(normalWorld.y.smoothstep(-0.02, 0.3).mix(zone.skyGround, heaven(normalWorld)) as V3) }));
+/** Round the cube there is only its mist: the original shows its skies on the screens and nowhere else. */
+export const sky = shader('sky', () => ({ light: grade(zone.skyGround) }));

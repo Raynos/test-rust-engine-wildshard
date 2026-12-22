@@ -298,7 +298,7 @@ function shopfront(c: LevelCtx, wx: number, wz: number, nx: number, nz: number, 
     const m = Math.min(5, Math.max(2, Math.round(iw / 1.3))), W = m * 1.3, k = bright / 1.6;
     c.g.place(`shop|${m}|${shelves}|${hue(glowC, th.dark)}`, { x: wx, y, z: wz, rot, sx: iw / W }, (q) => {
       const own = new Rng(`shelf-${shelves}`), top = HIDE.back | HIDE.bottom;
-      q.box('solid', 0, h / 2 + 0.1, 0.07, W, h - 0.3, 0.14, mul(glowC, 0.55), { params: [1.6, 0, 0, 0], grad: 0.55, skip: top });
+      q.box('solid', 0, h / 2 + 0.1, 0.07, W, h - 0.3, 0.14, mul(glowC, 0.55), { params: [1.6, 0, 0, 0], grad: 0.55, skip: HIDE.bottom });   // some shops stand free of their wall
       for (let i = 0; i <= m; i++) q.box('solid', -W / 2 + (i * W) / m, h / 2 + 0.1, 0.16, 0.09, h - 0.3, 0.14, th.dark, { skip: top | HIDE.top });
       [0.9, 1.6, 2.3].forEach((sy, i) => {
         if (!(shelves & (1 << i))) return;
@@ -318,12 +318,12 @@ function shopfront(c: LevelCtx, wx: number, wz: number, nx: number, nz: number, 
     if (r.chance(0.6)) lantern(c, wx + nx * 0.5 + tx * 0.95, y + 2.9, wz + nz * 0.5 + tz * 0.95, 0.22);
     const window = w > 3.4 ? (r.chance(0.5) ? 'lit' : 'dark') : 'none';
     c.g.place(`door|${window}|${hue(th.dark)}`, { x: wx, y, z: wz, rot }, (q) => {
-      q.box('solid', 0, 1.2, 0.06, dw, 2.4, 0.14, th.cinnabar, { grad: 0.35, skip: HIDE.back | HIDE.bottom });
+      q.box('solid', 0, 1.2, 0.06, dw, 2.4, 0.14, th.cinnabar, { grad: 0.35, skip: HIDE.bottom });
       q.box('solid', 0, 2.55, 0.1, dw + 0.3, 0.14, 0.14, th.dark, { skip: HIDE.back });
       q.box('solid', 0, 1.9, 0.12, 0.34, 0.5, 0.14, th.gold, { params: [0.25, 0, 0, 0], skip: HIDE.back }); // fu charm
       if (window === 'none') return;
       const o = -(dw / 2 + 0.9);
-      q.box('solid', o, 1.7, 0.06, 1, 1.1, 0.14, mul(PAPER, 0.5), { params: [window === 'lit' ? 0.9 : 0.05, 0, 0, 0], skip: HIDE.back });
+      q.box('solid', o, 1.7, 0.06, 1, 1.1, 0.14, mul(PAPER, 0.5), { params: [window === 'lit' ? 0.9 : 0.05, 0, 0, 0] });
       for (let i = -2; i <= 2; i++) q.box('solid', o + i * 0.2, 1.7, 0.14, 0.04, 1.1, 0.14, th.dark, { skip: HIDE.back | HIDE.top | HIDE.bottom });
     });
   }
@@ -349,7 +349,7 @@ function balcony(c: LevelCtx, wx: number, y: number, wz: number, nx: number, nz:
   const caged = r.chance(0.55), rh = caged ? 2.3 : 1.0, k = r.int(0, 3), rot = facing(nx, nz);
   c.g.place(`balcony|${caged}|${k === 2}|${w}|${hue(th.metal, th.plaster)}`, { x: wx, y, z: wz, rot }, (q) => {
     const ends = HIDE.left | HIDE.right;
-    q.box('solid', 0, 0, d / 2, w, 0.12, d, mul(th.metal, 0.9), { skip: HIDE.back });
+    q.box('solid', 0, 0, d / 2, w, 0.12, d, mul(th.metal, 0.9));
     for (const s of [-1, 1]) q.box('solid', (w / 2) * s, rh / 2, d, 0.05, rh, 0.05, th.dark, { skip: HIDE.bottom });
     for (const by of caged ? [0.35, 0.7, 1.05, 1.4, 1.75, 2.1, 2.3] : [0.5, 1.0]) q.box('solid', 0, by, d, w, 0.035, 0.035, th.dark, { skip: ends });
     if (k === 2) q.box('solid', 0, 0.4, 0.45, 0.8, 0.6, 0.8, mul(th.plaster, 0.8), { grad: 0.2 });

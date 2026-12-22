@@ -11,12 +11,12 @@ const painted = (): V3 => {
   const rib = place.y.mul(2.2), soft = rib.fwidth(), slats = soft.smoothstep(0.3, 0.9).mix(rib.fract().sub(0.5).abs().smoothstep(0.06, soft.add(0.2)).mul(0.4).add(0.6), 0.86);
   const ribs = power.lessThan(-0.5).select(slats, 1) as F;
   const albedo = paint.mul(tube.mix(wash.mul(ribs), 0.08)) as V3;
-  return finish({ body: albedo.mul(lightOn()) as V3, glow: paint.mul(power.max(0)).mul(flicker(fx.x, 5, 0.55)) as V3, ink: inkLine().mul(tube.mix(1, 0.2)) as F });
+  return finish({ body: albedo.mul(lightOn()) as V3, glow: paint.mul(power.max(0)).mul(flicker(fx.x, 5, 0.55)) as V3, ink: inkLine().mul(tube.max(power.step(0.5)).mix(1, 0.25)) as F });
 };
-export const ink = shader('ink', () => ({ light: painted() }));
+export const ink = shader('ink', () => ({ light: painted(), fog: false }));
 const phase = time.mul(1.3).add(place.x.mul(0.21)).add(place.z.mul(0.17));
 /** The same, hanging in the draught of the wells. */
-export const sway = shader('sway', () => ({ light: painted(), move: vec3(phase.sin(), 0, phase.mul(0.8).add(1.3).cos().mul(0.7)).mul(fx.y.mul(0.12)) as V3 }));
+export const sway = shader('sway', () => ({ light: painted(), fog: false, move: vec3(phase.sin(), 0, phase.mul(0.8).add(1.3).cos().mul(0.7)).mul(fx.y.mul(0.12)) as V3 }));
 
 // ---- roofs: ribs down the slope, courses across it
 export const roof = shader('roof', () => {
@@ -24,7 +24,7 @@ export const roof = shader('roof', () => {
   const soft = rx.fwidth(), rib = rx.fract().sub(0.5).abs().smoothstep(0.06, soft.add(0.2)).mul(0.4).add(0.6);
   const tiles = soft.smoothstep(0.3, 0.9).mix(rib, 0.86).mul(down.div(0.55).fract().step(0.2).mul(0.1).add(0.9));
   const above = n.y.greaterThan(0).select(tiles, 0.3);                                    // dark timber under the eaves
-  return { light: finish({ body: paint.mul(wash).mul(above).mul(lightOn()) as V3, ink: inkLine() }) };
+  return { fog: false, light: finish({ body: paint.mul(wash).mul(above).mul(lightOn()) as V3, ink: inkLine() }) };
 });
 
 // ---- windowed walls, in cells of 2.4 by 3 metres
@@ -60,7 +60,7 @@ export const facade = shader('facade', () => {
   const drip = cf.y.smoothstep(0, 0.3).oneMinus().mul(e.x).mul(noise(vec2(uv().x.mul(9), seed)).mul(0.5).add(0.5)).mul(h2.step(0.4)), k = near.mul(wall);
   albedo = albedo.mul(ledge.mul(k).mul(-0.42).add(1)).mul(sill.mul(k).mul(-0.38).add(1)).mul(drip.mul(k).mul(-0.22).add(1)) as V3;
   albedo = albedo.mul(noise(vec2(uv().x.mul(1.1).add(seed), uv().y.mul(0.07))).mul(0.34).add(0.78)).mul(wash) as V3;
-  return { light: finish({ body: albedo.mul(lightOn()) as V3, glow, ink: inkLine(e4.xy) }) };
+  return { fog: false, light: finish({ body: albedo.mul(lightOn()) as V3, glow, ink: inkLine(e4.xy) }) };
 });
 
 // ---- streets: flagstones, puddles full of neon, and the black water below
@@ -84,12 +84,12 @@ export const ground = shader('ground', () => {
   const ring = r.sub(beat.mul(0.4)).abs().smoothstep(0, 0.035).oneMinus().mul(beat.oneMinus().pow(2)).mul(pool).mul(soft.smoothstep(0.1, 0.6).oneMinus()).mul(0.11);
   const glint = noise(gp.mul(vec2(0.8, 2.1)).add(vec2(time.mul(0.22), time.mul(0.07))) as V2).smoothstep(0.6, 0.85).mul(water).mul(graze.add(0.25));
   const shine = seen.mul(graze.mul(1.9).add(0.2)).mul(wet).add(vec3(0.5, 0.65, 0.9).mul(ring)).add(zone.ambientUp.mul(graze.mul(wet).mul(0.16))).add(zone.ambientUp.mul(0.35).add(seen.mul(1.5)).mul(glint)) as V3;
-  return { ground: true, light: finish({ body: albedo.mul(lightOn()).add(shine) as V3, glow: paint.mul(hot).mul(flow.mul(0.56).add(0.7)) as V3 }) };
+  return { ground: true, fog: false, light: finish({ body: albedo.mul(lightOn()).add(shine) as V3, glow: paint.mul(hot).mul(flow.mul(0.56).add(0.7)) as V3 }) };
 });
 
 // ---- signs: red holds the main tubes, green the second ones, blue the lit plate
 export const sign = shader('sign', () => {
   const t = texture('letters').rgb, second = vec3(paint.z, paint.x, paint.y).mul(0.65).add(0.35);
   const tubes = paint.mul(t.r.add(t.b.mul(0.6))).add(t.r.smoothstep(0.7, 1).mul(0.5)).add(second.mul(t.g.mul(0.8))) as V3;
-  return { light: finish({ body: vec3(0.02, 0.025, 0.04).mul(lightOn()) as V3, glow: tubes.mul(power).mul(flicker(fx.x, 4, 0.35)) as V3 }) };
+  return { fog: false, light: finish({ body: vec3(0.02, 0.025, 0.04).mul(lightOn()) as V3, glow: tubes.mul(power).mul(flicker(fx.x, 4, 0.35)) as V3 }) };
 });

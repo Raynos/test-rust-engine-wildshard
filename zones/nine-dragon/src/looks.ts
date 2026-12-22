@@ -19,7 +19,7 @@ const STYLES: Record<number, Record<string, number | number[]>> = {
   8: {},
 };
 const heaven = (level: number) => { const t = THEMES[level]; return { top: colour(t.skyTop), rim: colour(t.skyHorizon), glow: colour(t.skyGlow) }; };
-export const openSky = (): SurfaceMaterial => surface(sky, heaven(9), sky.look);
+export const openSky = (): SurfaceMaterial => surface(sky, {}, sky.look);
 
 export function looks(neon: Texture, letters: Texture): (m: Material) => Material | undefined {
   const made = new Map<string, SurfaceMaterial>();

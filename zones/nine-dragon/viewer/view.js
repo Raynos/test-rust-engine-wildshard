@@ -1,14 +1,15 @@
 // Draws a scene pack with raw WebGPU, following docs/architecture.md sections 4 and 5: the zone's own
 // WGSL, movers by the clock, the pack's sun with a two-step shadow map for p.sun, the engine's fog
 // and its ACES curve. It stands in for the engine, so a zone can be looked at before the cook exists.
+// Each copy uses the light and air of its own space; the sky is that of the space the camera is in.
 // Not here: lamps, screen materials, p.sky (always 1), far shapes.
-//   /?pack=sky-reach[&eye=x,y,z&at=x,y,z&fov=56&time=0&fresh]   drag to look, WASD QE to fly, shift = fast
+//   /?pack=nine-dragon[&eye=x,y,z&at=x,y,z&fov=56&time=0&fresh]   drag to look, WASD QE to fly, shift = fast
 const q = new URLSearchParams(location.search), say = document.getElementById('say'), canvas = document.getElementById('c');
 const list = (name, or) => (q.get(name)?.split(',').map(Number) ?? or);
 const fail = (e) => { window.__error = String(e?.stack ?? e); say.textContent = window.__error; throw e; };
 addEventListener('unhandledrejection', (e) => fail(e.reason));
 
-const buf = await (await fetch(`/out/${q.get('pack') ?? 'sky-reach'}.wspack`)).arrayBuffer();
+const buf = await (await fetch(`/out/${q.get('pack') ?? 'nine-dragon'}.wspack`)).arrayBuffer();
 const jsonBytes = new DataView(buf).getUint32(8, true), pack = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 16, jsonBytes)));
 const base = 16 + Math.ceil(jsonBytes / 16) * 16;
 if (q.has('fresh')) { const now = await (await fetch('/shaders.json')).json(); for (const s of pack.shaders) s.wgsl = now[s.name] ?? s.wgsl; }
@@ -54,7 +55,7 @@ const groups = pack.instances.map((g) => {
     const x = xf.subarray(i * 12, i * 12 + 12), s = Math.cbrt(Math.abs(x[0] * (x[5] * x[10] - x[6] * x[9]) - x[1] * (x[4] * x[10] - x[6] * x[8]) + x[2] * (x[4] * x[9] - x[5] * x[8]))) * 1.3;
     for (let j = 0; j < 3; j++) { const v = x[j * 4] * c[0] + x[j * 4 + 1] * c[1] + x[j * 4 + 2] * c[2] + x[j * 4 + 3]; lo[j] = Math.min(lo[j], v - s * me.radius); hi[j] = Math.max(hi[j], v + s * me.radius); }
   }
-  return { ...me, copies: g.xf.n, firstCopy: first, material: pack.materials[g.material], mover: g.mover ?? -1, plant: g.kind === 'plant', centre: lo.map((v, j) => (v + hi[j]) / 2), radius: Math.hypot(...lo.map((v, j) => (hi[j] - v) / 2)) + 2 };
+  return { ...me, space: g.space ?? 0, copies: g.xf.n, firstCopy: first, material: pack.materials[g.material], mover: g.mover ?? -1, plant: g.kind === 'plant', centre: lo.map((v, j) => (v + hi[j]) / 2), radius: Math.hypot(...lo.map((v, j) => (hi[j] - v) / 2)) + 2 };
 });
 const store = (data, usage = 128) => { const b = gpu.createBuffer({ size: Math.max(80, data.byteLength), usage: usage | 8 }); if (data.byteLength) gpu.queue.writeBuffer(b, 0, data); return b; };
 const copyBuf = store(rows), moverBuf = gpu.createBuffer({ size: Math.max(1, pack.movers.length) * 48, usage: 128 | 8 });
@@ -115,7 +116,7 @@ fn sun_at(pos: vec3f, n: vec3f, at: vec2f) -> f32 {
   }
   return 1.0;
 }
-fn ws_fog(c: vec3f, d: f32, z: ZoneRow) -> vec3f { let k = z.fog.w * max(0.0, d - z.sun_dir.w); return mix(z.fog.rgb, c, exp(-k * k)); }
+fn ws_fog(c: vec3f, d: f32, z: ZoneRow) -> vec3f { let k = z.fog.w * max(0.0, d - z.sun_dir.w); return mix(z.fog.rgb, c, max(z.amb_up.w, exp(-k * k))); }
 fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   if (s.lit >= .5) { return s.color + s.glow; }
   return s.color * (z.sun_col.rgb * max(dot(s.nrm, z.sun_dir.xyz), 0.0) * p.sun + mix(z.amb_down.rgb, z.amb_up.rgb, s.nrm.y * .5 + .5)) / 3.14159265 + s.glow;
@@ -145,7 +146,7 @@ const fragment = (surface, m) => /* wgsl */ `
   ${pixelIn}
   let s = ${surface};
   ${m.alpha === 'mask' ? `if (s.alpha < ${m.cutoff ?? .5}) { discard; }` : ''}
-  return vec4f(${m.fog === false ? 'ws_shade(s, p, zone)' : 'ws_fog(ws_shade(s, p, zone), dist, zone)'} * zone.sun_col.w, ${m.alpha === 'blend' || m.alpha === 'add' ? 's.alpha' : '1.0'});
+  return vec4f(${m.fog === false ? 'ws_shade(s, p, zone)' : 'ws_fog(ws_shade(s, p, zone), dist, zone)'} * zone.sun_col.w, ${m.alpha === 'blend' || m.alpha === 'add' ? 's.alpha' : 'zone.sky_ground.w'});
 }
 @fragment fn fs_mask(v: M) { if (textureSample(t0, s0, v.uv).a < .37) { discard; } }`;
 
@@ -187,25 +188,30 @@ struct S { @builtin(position) clip: vec4f, @location(0) at: vec2f }
 ${FULL}
 @fragment fn fs(v: S) -> @location(0) vec4f { let d = normalize(frame.forward.xyz + frame.right.xyz * v.at.x + frame.up.xyz * v.at.y); let zero = vec2f(0.0);
   ${skyShader ? `let s = surface_${skyShader.name}(PixelIn(frame.eye.xyz, d, zero, vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, frame.eye.w, 0.0, zero, zero, vec3f(0.0), vec3f(0.0), vec3f(0.0), true, v.clip.xy), material, zone); let c = s.color + s.glow;` : 'let c = ws_sky(zone.sky_zenith.rgb, zone.sky_horizon.rgb, zone.sky_ground.rgb, d);'}
-  return vec4f(c * zone.sun_col.w, 1.0); }`, 'sky');
+  return vec4f(c * zone.sun_col.w, zone.sky_ground.w); }`, 'sky');
 const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: skyModule, entryPoint: 'vs' }, fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: LIGHT }] }, depthStencil: { format: DEPTH, depthCompare: 'greater-equal', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
+// ---- the engine's own glow: down through five sizes, then up again, adding
+const GLOW = 5, glowModule = await compile(await (await fetch('/bloom.wgsl')).text(), 'glow'), glowLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: {} }, { binding: 1, visibility: 2, sampler: {} }] });
+const glowPipe = Object.fromEntries(['first', 'down', 'up'].map((entryPoint) => [entryPoint, gpu.createRenderPipeline({ layout: gpu.createPipelineLayout({ bindGroupLayouts: [glowLayout] }), vertex: { module: glowModule }, fragment: { module: glowModule, entryPoint, targets: [{ format: LIGHT, ...(entryPoint === 'up' ? { blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } } : {}) }] } })]));
 const toneModule = await compile(`@group(0) @binding(0) var light: texture_2d<f32>;
+@group(0) @binding(1) var glow: texture_2d<f32>;
+@group(0) @binding(2) var smooth_s: sampler;
 struct S { @builtin(position) clip: vec4f, @location(0) at: vec2f }
 ${FULL}
 fn aces(c: vec3f) -> vec3f { let a = mat3x3f(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777); let b = mat3x3f(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
   let v = a * (c / .6); return clamp(b * ((v * (v + .0245786) - .000090537) / (v * (.983729 * v + .4329510) + .238081)), vec3f(0.0), vec3f(1.0)); }
-@fragment fn fs(v: S) -> @location(0) vec4f { let c = aces(textureLoad(light, vec2u(v.clip.xy), 0).rgb); return vec4f(select(1.055 * pow(c, vec3f(1.0 / 2.4)) - .055, c * 12.92, c <= vec3f(.0031308)), 1.0); }`, 'tone');
+@fragment fn fs(v: S) -> @location(0) vec4f { let c = aces(textureLoad(light, vec2u(v.clip.xy), 0).rgb + textureSampleLevel(glow, smooth_s, v.clip.xy / vec2f(textureDimensions(light)), 0.0).rgb); return vec4f(select(1.055 * pow(c, vec3f(1.0 / 2.4)) - .055, c * 12.92, c <= vec3f(.0031308)), 1.0); }`, 'tone');
 const tonePipe = gpu.createRenderPipeline({ layout: 'auto', vertex: { module: toneModule }, fragment: { module: toneModule, targets: [{ format: screenFormat }] } });
 await Promise.all(wait);
 
-const z = new Float32Array(32);
-z.set([...(space.sun?.dir ?? [0, 1, 0]), space.fog.start], 0); z.set([...(space.sun?.color ?? [0, 0, 0]), space.exposure], 4);
-z.set(space.sky.zenith, 8); z.set(space.sky.horizon, 12); z.set(space.sky.ground, 16); z.set(space.ambient.up, 20); z.set(space.ambient.down, 24); z.set([...space.fog.color, space.fog.density], 28);
-const zoneBuf = store(z, 64), frameBuf = gpu.createBuffer({ size: 320, usage: 64 | 8 });
+const rowOf = (s) => { const r = new Float32Array(32);
+  r.set([...(s.sun?.dir ?? [0, 1, 0]), s.fog.start], 0); r.set([...(s.sun?.color ?? [0, 0, 0]), s.exposure], 4);
+  r.set(s.sky.zenith, 8); r.set(s.sky.horizon, 12); r.set([...s.sky.ground, s.glow ?? 0], 16); r.set([...s.ambient.up, s.fog.most ? 1 - s.fog.most : 0], 20); r.set(s.ambient.down, 24); r.set([...s.fog.color, s.fog.density], 28); return r; };
+const z = rowOf(space), zoneBufs = pack.spaces.map((s) => store(rowOf(s), 64)), frameBuf = gpu.createBuffer({ size: 320, usage: 64 | 8 });
 const shadeTex = gpu.createTexture({ size: [SHADE, SHADE, 2], format: DEPTH, usage: 16 | 4 });
-const common = [{ binding: 0, resource: { buffer: frameBuf } }, { binding: 1, resource: { buffer: zoneBuf } }, { binding: 2, resource: { buffer: copyBuf } }, { binding: 3, resource: { buffer: moverBuf } }, { binding: 4, resource: { buffer: liveBuf } }];
-const shadeBind = gpu.createBindGroup({ layout: shadeLayout, entries: common });
-const frameBind = gpu.createBindGroup({ layout: frameLayout, entries: [...common, { binding: 5, resource: shadeTex.createView({ dimension: '2d-array' }) }, { binding: 6, resource: gpu.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' }) }] });
+const common = (zoneBuf) => [{ binding: 0, resource: { buffer: frameBuf } }, { binding: 1, resource: { buffer: zoneBuf } }, { binding: 2, resource: { buffer: copyBuf } }, { binding: 3, resource: { buffer: moverBuf } }, { binding: 4, resource: { buffer: liveBuf } }];
+const shadeBind = gpu.createBindGroup({ layout: shadeLayout, entries: common(zoneBufs[0]) });
+const frameBinds = zoneBufs.map((zoneBuf) => gpu.createBindGroup({ layout: frameLayout, entries: [...common(zoneBuf), { binding: 5, resource: shadeTex.createView({ dimension: '2d-array' }) }, { binding: 6, resource: gpu.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' }) }] }));
 
 // ---- sums ----
 const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
@@ -229,7 +235,10 @@ const cam = window.__cam = { eye: list('eye', pack.spawns[0] ? [pack.spawns[0].p
 let targets = null;
 function draw(now) {
   const w = canvas.width = innerWidth * devicePixelRatio | 0, h = canvas.height = innerHeight * devicePixelRatio | 0, time = cam.time ?? now / 1000;
-  if (targets?.w !== w || targets.h !== h) { const t = (format, usage, sampleCount = 1) => gpu.createTexture({ size: [w, h], format, usage, sampleCount }).createView(); const light = t(LIGHT, 16 | 4); targets = { w, h, many: t(LIGHT, 16, SAMPLES), depth: t(DEPTH, 16, SAMPLES), light, bind: gpu.createBindGroup({ layout: tonePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: light }] }) }; }
+  if (targets?.w !== w || targets.h !== h) { const t = (format, usage, sampleCount = 1) => gpu.createTexture({ size: [w, h], format, usage, sampleCount }).createView(); const light = t(LIGHT, 16 | 4), views = Array.from({ length: GLOW }, (_, i) => gpu.createTexture({ size: [Math.max(1, w >> i + 1), Math.max(1, h >> i + 1)], format: LIGHT, usage: 16 | 4 }).createView());
+    const from = (view) => gpu.createBindGroup({ layout: glowLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: sampler.clamp }] }), glows = [];
+    for (let step = 0; step <= GLOW * 2 - 2; step++) { const up = step >= GLOW, to = up ? GLOW * 2 - 2 - step : step; glows.push({ up, view: views[to], pipe: step === 0 ? glowPipe.first : up ? glowPipe.up : glowPipe.down, bind: from(step === 0 ? light : views[up ? to + 1 : to - 1]) }); }
+    targets = { glows, w, h, many: t(LIGHT, 16, SAMPLES), depth: t(DEPTH, 16, SAMPLES), light, bind: gpu.createBindGroup({ layout: tonePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: light }, { binding: 1, resource: views[0] }, { binding: 2, resource: sampler.clamp }] }) }; }
   moveAll(time);
   const fwd = unit(sub(cam.at, cam.eye)), right = unit(cross(fwd, [0, 1, 0])), up = cross(right, fwd), ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * w / h, near = .1, f = new Float32Array(80), e = cam.eye;
   const rowsVP = [[...right.map((v) => v / tx), -dot(right, e) / tx], [...up.map((v) => v / ty), -dot(up, e) / ty], [0, 0, 0, near], [...fwd, -dot(fwd, e)]];
@@ -250,12 +259,14 @@ function draw(now) {
   });
   calls = triangles = 0;
   const pass = enc.beginRenderPass({ colorAttachments: [{ view: targets.many, resolveTarget: targets.light, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'discard' }], depthStencilAttachment: { view: targets.depth, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' } });
-  pass.setBindGroup(0, frameBind); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
+  pass.setBindGroup(0, frameBinds[0]); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
   const shown = groups.filter(seen), solid = shown.filter((g) => g.pipes.shade), clear = shown.filter((g) => !g.pipes.shade).sort((a, b) => (a.material.alpha === 'add') - (b.material.alpha === 'add'));
-  for (const g of solid) { pass.setPipeline(g.pipes.draw); put(pass, g); }
-  pass.setPipeline(skyPipe); pass.setBindGroup(1, skyBind); pass.draw(3);
-  for (const g of clear) { pass.setPipeline(g.pipes.draw); put(pass, g); }
+  for (const g of solid) { pass.setBindGroup(0, frameBinds[g.space]); pass.setPipeline(g.pipes.draw); put(pass, g); }
+  const inside = Math.max(0, pack.spaces.findIndex((s, i) => i && e.every((v, j) => v >= s.box[j] && v <= s.box[j + 3])));
+  pass.setBindGroup(0, frameBinds[inside]); pass.setPipeline(skyPipe); pass.setBindGroup(1, skyBind); pass.draw(3);
+  for (const g of clear) { pass.setBindGroup(0, frameBinds[g.space]); pass.setPipeline(g.pipes.draw); put(pass, g); }
   pass.end();
+  for (const g of targets.glows) { const p = enc.beginRenderPass({ colorAttachments: [{ view: g.view, loadOp: g.up ? 'load' : 'clear', storeOp: 'store' }] }); p.setPipeline(g.pipe); p.setBindGroup(0, g.bind); p.draw(3); p.end(); }
   const last = enc.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] });
   last.setPipeline(tonePipe); last.setBindGroup(0, targets.bind); last.draw(3); last.end();
   gpu.queue.submit([enc.finish()]);
