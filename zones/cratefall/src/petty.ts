@@ -1,12 +1,12 @@
-// What can't be made out from afar. Nearly half of the yard's triangles are in loose pieces under a metre or thinner than a hand:
+// What can't be made out from afar. Nearly half of the yard's triangles are in loose pieces under a metre and a half or thinner than a post:
 // bolts, straps, rails, slats. They are kept apart from what they sit on, so that they can be gone by 500 m.
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 
-const SMALL = 1, THIN = .2;
+const SMALL = 1.5, THIN = .25;
 /** Pieces that stand alone are put together in blocks this wide: the cook lets a block of up to 10 m from its middle to its corners go piece by piece. */
 const BLOCK = 11;
 /** Each block costs the page a model, and a zone may have about a thousand. A block, or a thing with all its copies, with fewer triangles than this isn't worth one. */
-const WORTH = { block: 90, copies: 200 };
+const WORTH = { block: 150, copies: 300 };
 
 /** The triangles of a shape, sorted: `stays`, and what may go, in blocks unless it stands `many` times. What glows is seen from afar and stays. */
 export function sift(g: BufferGeometry, many: number): { stays: BufferGeometry | null; goes: BufferGeometry[] } {

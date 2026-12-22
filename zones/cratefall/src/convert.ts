@@ -213,9 +213,11 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   const board = (): Object3D => { const craft = new Group(), o = room.board!; o.updateMatrixWorld(true); o.traverse((c: any) => { if (!c.isMesh) return; const m = new Mesh(dyed(c.geometry, c.material), material(things.board, { base: picture(c.material.map2.value) })); c.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.name = 'hoverboard'; craft.add(m); }); const turned = new Group(); craft.rotation.y = Math.PI; turned.add(craft); return turned; };
   return { report, land: lands, loose, dress, material, picture, board };
 }
-const EDGE = 250, side = (v: number): number => Math.min(EDGE, Math.max(-EDGE, v));
+/** Only the land and what lies on the roads at the gates end on the line itself. All else stops 2 cm before it: the cook holds
+ *  what is on the line in place however far away, and a thing's edge there would count as the top of the land. */
+const EDGE = 249.98, GATE = 14, side = (v: number, along: number): number => { const e = Math.abs(along) < GATE ? 250 : EDGE; return Math.min(e, Math.max(-e, v)); };
 /** What reaches past the square is pressed flat against it, which keeps every shape closed. */
-const press = (v: Vector3): Vector3 => v.set(side(v.x), v.y, side(v.z));
+const press = (v: Vector3): Vector3 => v.set(side(v.x, v.z), v.y, side(v.z, v.x));
 function pressed(g: BufferGeometry, at: Matrix4): BufferGeometry {
   const b = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!)).clone().applyMatrix4(at); if (b.max.x <= EDGE && b.max.z <= EDGE && b.min.x >= -EDGE && b.min.z >= -EDGE) return g;
   const out = g.clone(), P = out.attributes.position as BufferAttribute, v = new Vector3(), back = at.clone().invert(); for (let i = 0; i < P.count; i++) { press(v.fromBufferAttribute(P, i).applyMatrix4(at)).applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); } out.boundingBox = null; return out;

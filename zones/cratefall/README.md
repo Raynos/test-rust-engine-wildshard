@@ -14,8 +14,10 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 - **Pictures**: `node tools/shoot-zone.ts cratefall <folder> [cameras] [times.json]`, and
   `cratefall.travel` for the other version. `tools/shoot-room.ts` takes the room's own.
 
-- **Small things**: loose pieces under 1 m or thinner than 20 cm are kept apart (`src/petty.ts`) and are gone by
-  500 m, piece by piece. Each block of them costs the page a model, so only blocks worth one are made: about 1,000.
+- **Small things**: loose pieces under 1.5 m or thinner than 25 cm are kept apart (`src/petty.ts`) and are gone by
+  500 m, piece by piece. Each block of them costs the page a model, so only blocks worth one are made: about 900.
+- **The zone's edge**: walls close the cut land (`src/edge.ts`). Their top row lies on the land's own points at
+  250 m, all the rest off the line. Other things stop 2 cm before the line, except on the roads at the gates.
 - **The land's index** holds a coarser set and one for shadows behind the one that is drawn. Only the first is taken.
 
 ## The travel version
