@@ -85,7 +85,8 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let hx = vec2f((d.x * p.ddx_pos.z - d.z * p.ddx_pos.x) / flat, p.ddx_pos.y / ${(RANGE.high - RANGE.low).toFixed(3)});
     let hy = vec2f((d.x * p.ddy_pos.z - d.z * p.ddy_pos.x) / flat, p.ddy_pos.y / ${(RANGE.high - RANGE.low).toFixed(3)});
     let r = ws_tex(m, $ranges, vec2f(atan2(d.z, d.x) / 6.2831853, v), hx, hy);
-    c = mix(c, mix(r.rgb, haze, s5 * .35), smoothstep(.3, .7, r.a));
+    // (the picture repeats, so its foot would show as a thin line along its top)
+    c = mix(c, mix(r.rgb, haze, s5 * .35), r.a * (1.0 - smoothstep(.97, .985, v)));
   }
   return Surface(c, 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,

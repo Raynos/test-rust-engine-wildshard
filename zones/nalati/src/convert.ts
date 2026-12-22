@@ -149,9 +149,11 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
       // A sheet of the ground's own 2 m squares, only where there is water in them.
       const y = src.getY(0), dir = new Vector3(flow.getX(0), 0, flow.getZ(0)).normalize(), at = new Map<string, number>(), basin = u.uBasin.value as Vector3;
       const x0 = Math.max(-HALF, Math.floor(src.getX(0) / 2) * 2), x1 = Math.min(HALF, src.getX(1)), z0 = Math.max(-HALF, Math.floor(src.getZ(0) / 2) * 2), z1 = Math.min(HALF, src.getZ(2));
+      // It ends 2 cm inside the zone's edge: only the land lies on that line, or water and land come apart there when they are drawn with less detail.
+      const END = HALF - .02, inside = (v: number): number => Math.min(END, Math.max(-END, v));
       const corner = (x: number, z: number): number => {
         const k = `${x} ${z}`; let i = at.get(k);
-        if (i === undefined) { at.set(k, (i = pos.length / 3)); pos.push(x, y, z); uv.push(x * dir.x + z * dir.z, -x * dir.z + z * dir.x); extra.push(Math.min(9, y - zoneAt(x, z)), 0, 0); }
+        if (i === undefined) { at.set(k, (i = pos.length / 3)); pos.push(inside(x), y, inside(z)); uv.push(x * dir.x + z * dir.z, -x * dir.z + z * dir.x); extra.push(Math.min(9, y - zoneAt(x, z)), 0, 0); }
         return i;
       };
       for (let z = z0; z < z1; z += 2) for (let x = x0; x < x1; x += 2) {
@@ -159,14 +161,14 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
         if (Math.min(zoneAt(x, z), zoneAt(x + 2, z), zoneAt(x, z + 2), zoneAt(x + 2, z + 2)) > y) continue;
         const a = corner(x, z), b = corner(x + 2, z), c = corner(x, z + 2), d = corner(x + 2, z + 2); index.push(a, c, b, b, c, d);
       }
-      // The zone's edge cuts through it. There the sheet turns down to the bed, or one looks in under it from the road.
+      // Where the zone's edge cuts through it the sheet turns down to the bed, or one looks in under it from the road.
       const foot = new Map<number, number>(), under = (i: number): number => {
         let j = foot.get(i); if (j !== undefined) return j;
-        const [x, z] = [pos[i * 3], pos[i * 3 + 2]], inward = (v: number): number => Math.min(HALF - .02, Math.max(.02 - HALF, v));
-        foot.set(i, (j = pos.length / 3)); pos.push(inward(x), Math.min(y, zoneAt(x, z)) - .1, inward(z)); uv.push(uv[i * 2], uv[i * 2 + 1]); extra.push(extra[i * 3], 0, 0); return j;
+        const [x, z] = [pos[i * 3], pos[i * 3 + 2]];
+        foot.set(i, (j = pos.length / 3)); pos.push(x, Math.min(y, zoneAt(x, z)) - .1, z); uv.push(uv[i * 2], uv[i * 2 + 1]); extra.push(extra[i * 3], 0, 0); return j;
       };
       for (let k = 0, n = index.length; k < n; k += 3) for (let e = 0; e < 3; e++) {
-        const a = index[k + e], b = index[k + (e + 1) % 3]; if (![0, 2].some((v) => Math.abs(pos[a * 3 + v]) === HALF && pos[a * 3 + v] === pos[b * 3 + v])) continue;
+        const a = index[k + e], b = index[k + (e + 1) % 3]; if (![0, 2].some((v) => Math.abs(pos[a * 3 + v]) === END && pos[a * 3 + v] === pos[b * 3 + v])) continue;
         index.push(b, a, under(a), b, under(a), under(b));
       }
     } else if (mode === 1) {

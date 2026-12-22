@@ -179,10 +179,27 @@ export function ranges(width = 4096, height = 512): Texture {
     return blend(lit, blend(times(DAY.fog, blend([.7, .84, 1.02], [1, 1, 1], smooth(0, .8, f))), DAY.fogSun, warm), f);
   };
   const q = new Float64Array(9), last = new Float64Array(9), here = new Float64Array(9);
+  // Which way column `i` looks (a fraction lies within it), and between which two points of each ring. Texture u is the turn from +x towards +z.
+  const way = (i: number): { cx: number; cz: number; k0: number; kf: number } => {
+    const a = i / width * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), wide = Math.max(Math.abs(cx), Math.abs(cz)), ux = cx / wide, uz = cz / wide;
+    const side = uz <= -1 + 1e-12 ? 0 : ux >= 1 - 1e-12 ? 1 : uz >= 1 - 1e-12 ? 2 : 3, k = side * SIDE + ([ux, uz, -ux, -uz][side] + 1) / 2 * SIDE, k0 = Math.floor(k); return { cx, cz, k0, kf: k - k0 };
+  };
+  const rowOf = (x: number, y: number, z: number): number => { const d = Math.hypot(x, z), rise = y - eye; return (rise / Math.hypot(d, rise) - RANGE.low) / (RANGE.high - RANGE.low) * height; };
+  /** How high the skyline stands there, in rows. */
+  const skyline = (i: number): number => {
+    const { k0, kf } = way(i); let top = 0, a = [0, 0, 0];
+    for (let r = 0; r < sizes.length; r++) {
+      const p0 = at(r, k0) * 9, p1 = at(r, k0 + 1) * 9, b = [0, 1, 2].map((c) => mix(P[p0 + c], P[p1 + c], kf));
+      for (let s = r ? 1 : 6; s <= 6; s++) top = Math.max(top, rowOf(mix(a[0], b[0], s / 6), mix(a[1], b[1], s / 6), mix(a[2], b[2], s / 6)));
+      a = b;
+    }
+    return top;
+  };
+  // A column is about 3 pixels wide on the screen. So each texel at the ridge says how much of it the ridge covers, or the skyline has steps.
+  const FINE = 8;
+  let highest = 0;
   for (let i = 0; i < width; i++) {
-    // Texture u is the turn from +x towards +z.
-    const a = (i + .5) / width * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), wide = Math.max(Math.abs(cx), Math.abs(cz)), ux = cx / wide, uz = cz / wide;
-    const side = uz <= -1 + 1e-12 ? 0 : ux >= 1 - 1e-12 ? 1 : uz >= 1 - 1e-12 ? 2 : 3, k = side * SIDE + ([ux, uz, -ux, -uz][side] + 1) / 2 * SIDE, k0 = Math.floor(k), kf = k - k0;
+    const { cx, cz, k0, kf } = way(i + .5);
     let row = 0;
     for (let r = 0; r < sizes.length && row < height; r++) {
       const p0 = at(r, k0) * 9, p1 = at(r, k0 + 1) * 9; for (let c = 0; c < 9; c++) here[c] = mix(P[p0 + c], P[p1 + c], kf);
@@ -198,7 +215,11 @@ export function ranges(width = 4096, height = 512): Texture {
     }
     // Colour goes on above the skyline, so its edge never takes a dark rim.
     const end = Math.max(0, row - 1) * width + i; for (let j = row; j < height; j++) out.set([out[end * 4], out[end * 4 + 1], out[end * 4 + 2], 0], (j * width + i) * 4);
+    const tops = Array.from({ length: FINE }, (_, f) => skyline(i + (f + .5) / FINE)), from = Math.max(0, Math.floor(Math.min(...tops))), to = Math.min(height, Math.max(row, Math.ceil(Math.max(...tops))));
+    highest = Math.max(highest, to);
+    for (let j = from; j < to; j++) out[(j * width + i) * 4 + 3] = Math.round(tops.reduce((s, t) => s + clamp(t - j), 0) / FINE * 255);
   }
+  if (highest > height * .97) throw new Error(`the painted ranges reach row ${highest} of ${height}, where the sky fades them out`);
   return asIs(pixels(out, width, height, { srgb: true, wrap: 'repeat', name: 'ranges' }));
 }
 /** A picture at half its size, each pixel the mean of four. */
