@@ -15,7 +15,21 @@ const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", 
 type Row = { t: number } & Record<(typeof NOTED)[number], number | null>;
 export interface Moves { lowest: number; mean: number; highest: number; /** Frames a second in which it changed. */ changes: number; /** How often a second it turned from finer to coarser or back. */ turns: number; /** Halvings and doublings it went through in a second. */ doublings: number }
 export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; gpu: { p50: number; p95: number } | null; fps: number; late: number | null; after: number | null; px: number | null; leftOut: number }
-export interface RideReport { url: string; build: string; scenario: string; size: string; legs: LegReport[]; all: LegReport; verdict: Mark[]; load: LoadSample[]; rows: Row[]; frames: { t: number; gpu: number }[] }
+export interface RideReport { url: string; build: string; scenario: string; size: string; legs: LegReport[]; all: LegReport; verdict: Mark[]; page: PageSays; load: LoadSample[]; rows: Row[]; frames: { t: number; gpu: number }[] }
+
+/** What the page says about itself at the end, so that a ride that stops drawing can be explained. */
+export interface PageSays { state: string; error: string; device_lost: string; device_losses: number; gpu_errors: number; times_hidden: number; visible: string; crashed: string | null; console: string[] }
+const SAYS = `(() => { const r = engine2.results(true); return { state: engine2.state?.() ?? "", error: r.error ?? "", device_lost: r.device_lost ?? "", device_losses: r.device_losses ?? 0, gpu_errors: r.gpu_errors ?? 0, times_hidden: r.times_hidden ?? 0, visible: document.visibilityState }; })()`;
+
+/** Whether pictures kept coming: by the engine's own frames, and by the page's. */
+export function judgeDrawing(engine: number[], page: number[], end: number, says: PageSays): Mark[] {
+  const gap = (t: number[]) => { let most = { s: 0, at: 0 }, last = 0; for (const x of [...t, end]) { if (x - last > most.s) most = { s: x - last, at: last }; last = x; } return most; };
+  const e = gap(engine), p = gap(page), bad = [says.crashed, says.error, says.device_lost, says.device_losses && `${says.device_losses} device losses`, says.gpu_errors && `${says.gpu_errors} WebGPU errors`, says.times_hidden && `hidden ${says.times_hidden} times`].filter(Boolean);
+  return [
+    { name: "Pictures kept coming", ok: e.s < 1 && p.s < 1, detail: `longest wait ${e.s.toFixed(2)} s for the engine (at ${e.at.toFixed(1)} s), ${p.s.toFixed(2)} s for the page (at ${p.at.toFixed(1)} s)` },
+    { name: "The page is well", ok: !bad.length, detail: bad.join("; ") || "no lost card, no errors, never hidden" },
+  ];
+}
 
 /** What detail has to do for nobody to see it move. */
 export const MARKS = { lowest: 0.5, perSecond: 0.05, settle: 2, atRest: 0.005 };
@@ -106,13 +120,15 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; mo
     await chrome.evaluate(HOW);
     const start = await chrome.evaluate<number>(`(() => { window.__rideDone = null; const t = performance.now(); engine2.play(${JSON.stringify(o.scenario)}).then(() => { window.__rideDone = "done"; }, (e) => { window.__rideDone = String(e); }); return t; })()`);
     const done = await steps.within("riding", o.scenario.lapSeconds + 60, () => chrome.waitFor<string>("window.__rideDone", (o.scenario.lapSeconds + 40) * 1000, 500));
-    if (done !== "done") throw new Error(`the ride broke off: ${done}`);
+    const says: PageSays = { state: "?", error: "the page doesn't answer", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "?", ...await chrome.evaluate<Partial<PageSays>>(SAYS, 15_000).catch(() => ({})), crashed: chrome.crashed, console: chrome.console.map((l) => `${l.level}: ${l.text}`) };
+    writeFileSync(join(o.folder, "page.json"), JSON.stringify(says, null, 1));
+    if (done !== "done") throw new Error(`the ride broke off: ${done}; the page said ${JSON.stringify(says).slice(0, 600)}`);
     if (o.movie) await chrome.send("Page.stopScreencast");
     load.push(await meter.sample((Date.now() / 1000 - wall)));
     const got = await chrome.evaluate<{ rows: (number | null)[][]; raf: number[]; gpu: number[]; width: number; height: number }>(`(() => { __rideStop(); const r = engine2.results(); return { rows: __ride, raf: r.series?.raf_ms ?? [], gpu: r.series?.gpu_ms ?? [], width: r.width, height: r.height }; })()`, 60_000);
     const rows = got.rows.map(([t, ...v]) => ({ t: (t! - start) / 1000, ...Object.fromEntries(NOTED.map((n, i) => [n, v[i]])) }) as Row).filter((r) => r.t >= 0 && r.t <= o.scenario.lapSeconds);
     const frames = got.raf.map((t, i) => ({ t: (t - start) / 1000, gpu: got.gpu[i] })).filter((f) => f.t >= 0 && f.t <= o.scenario.lapSeconds);
-    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, verdict: judgeRide(rows, o.legs), rows, frames, legs: o.legs.map((l) => leg(l, rows, frames)), all: leg({ name: "whole ride", from: 0, to: o.scenario.lapSeconds }, rows, frames) };
+    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, page: says, verdict: [...judgeDrawing(frames.map((f) => f.t), rows.map((r) => r.t), o.scenario.lapSeconds, says), ...judgeRide(rows, o.legs)], rows, frames, legs: o.legs.flatMap((l) => (rows.some((r) => r.t >= l.from && r.t < l.to) ? [leg(l, rows, frames)] : [])), all: leg({ name: "whole ride", from: 0, to: o.scenario.lapSeconds }, rows, frames) };
     writeFileSync(join(o.folder, "ride.json"), JSON.stringify(report));
     writeFileSync(join(o.folder, "ride.md"), told(report));
     writeFileSync(join(o.folder, "detail.svg"), graph(report, o.legs));
@@ -145,6 +161,7 @@ export function told(r: RideReport): string {
   const table = (what: string, m: (l: LegReport) => Moves) => [`**${what}**`, "", "| Leg              | Low  | Mean | Moves | Turn | Dbl  |", "|------------------|------|------|-------|------|------|", ...all.map((l) => row(l, m(l))), ""];
   return [`# ${r.scenario} on ${r.url}`, "",
     `Build ${r.build}, ${r.size} pixels, load ${r.load.map((l) => l.load1.toFixed(0)).join(" to ")}. Headless: this says nothing about how frames reach a screen, and Chrome asks for 60 a second here, not 120.`, "",
+    ...(r.page.console.length ? [`The console said: ${r.page.console.slice(0, 5).join("; ")}`, ""] : []),
     ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`), "",
     "Moves: frames a second in which it changed. Turn: changes of direction a second. Dbl: halvings and doublings it went through in a second.", "",
     ...table("Detail of the copies of models (copy_detail)", (l) => l.copies), ...table("Detail of the land (detail)", (l) => l.detail),

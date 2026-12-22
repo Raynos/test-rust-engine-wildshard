@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collapses, fastest, judgeRide, moves } from "../src/ride.ts";
+import { collapses, fastest, judgeDrawing, judgeRide, moves, type PageSays } from "../src/ride.ts";
 
 test("how detail moves: how far, how often, and how often it turns back", () => {
   const still = moves([1, 1, 1], 1);
@@ -28,4 +28,14 @@ test("collapses are counted once each, and the fastest second is found", () => {
   const v = [1, 0.4, 0.3, 0.6, 0.4, 1, 0.2].map((v, t) => ({ t, v }));
   assert.deepEqual(collapses(v), [1, 6]);
   assert.deepEqual(fastest([{ t: 0, v: 1 }, { t: 0.5, v: 0.9 }, { t: 1, v: 0.8 }, { t: 1.5, v: 0.8 }]), { change: 0.19999999999999996, at: 0 });
+});
+
+test("a page that stops drawing, or loses the card, fails", () => {
+  const says: PageSays = { state: "running", error: "", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "visible", crashed: null, console: [] };
+  const t = Array.from({ length: 600 }, (_, i) => i / 60), ok = (e: number[], p: number[], s = {}) => judgeDrawing(e, p, 10, { ...says, ...s }).map((m) => m.ok);
+  assert.deepEqual(ok(t, t), [true, true]);
+  assert.deepEqual(ok(t.filter((x) => x < 5), t), [false, true]);
+  assert.deepEqual(ok(t, t.filter((x) => x < 5 || x > 7)), [false, true]);
+  assert.deepEqual(ok([], t), [false, true]);
+  assert.deepEqual(ok(t, t, { device_losses: 1 }), [true, false]);
 });
