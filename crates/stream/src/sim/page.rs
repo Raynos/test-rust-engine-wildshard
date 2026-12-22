@@ -9,7 +9,10 @@
 use crate::brain::{Brain, FIXED, NO_SLOT, ON, Softness, USED};
 use crate::costs::{Rows, STILL, carry, chain, stands, turned};
 use crate::pos::{V3, WorldPos, dot, len};
+use crate::meta::NEAR;
+use crate::pool::State;
 use crate::real::half_to_f32;
+use crate::shaders::LIVE_AT;
 use format::field::{FieldRow, Fields, Sample, ShapeRow, TILE};
 use format::{BAKED, NEVER, NONE, PAGE_SIZE, Page, Shard, cluster_flags as cf, group_flags, page_kind};
 
@@ -35,6 +38,8 @@ struct Cluster {
     source: u32,
     triangles: u32,
     moves: bool,
+    /// Its page in the file.
+    page: u32,
 }
 
 /// One copy of a model. Its turn and its size as rows, with its place last.
@@ -45,6 +50,8 @@ struct Copy {
     rank: f32,
     thin_from: f32,
     gone_at: f32,
+    /// Its page in the file.
+    page: u32,
 }
 
 #[derive(Default)]
@@ -75,6 +82,8 @@ struct Meadow {
 
 /// One file, as far as counting needs it.
 pub struct PageFile {
+    /// By page: whether it has a near page.
+    has_near: Vec<bool>,
     groups: Vec<Group>,
     /// Ball and groups of each model.
     models: Vec<([f32; 4], Vec<u32>)>,
@@ -191,7 +200,8 @@ impl PageFile {
         let raw = shard.decode_all_pages().map_err(bad)?;
         let mut words = vec![0u32; raw.len() / 4];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
-        for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0.iter().zip(t.pages.iter()) {
+        let has_near = t.pages.iter().map(|e| e.near_page != NONE).collect();
+        for (number, (page, e)) in (0..).zip(bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0.iter().zip(t.pages.iter())) {
             if e.kind == page_kind::GEOMETRY {
                 for c in Page::parse(page).map_err(bad)?.clusters {
                     let cone = c.cone.map(|v| (f32::from(v) / 127.0).max(-1.0));
@@ -203,6 +213,7 @@ impl PageFile {
                         source: c.source,
                         triangles: u32::from(c.triangle_count),
                         moves: c.material != BAKED && moves[usize::from(c.material)],
+                        page: number,
                     });
                 }
             } else if e.kind == page_kind::INSTANCES {
@@ -220,6 +231,7 @@ impl PageFile {
                             rank: f32::from(i.rank) / 65_535.0,
                             thin_from: r.thin_from,
                             gone_at: r.gone_at,
+                            page: number,
                         });
                     }
                 }
@@ -266,7 +278,7 @@ impl PageFile {
                 meadows.push(Meadow { row, map: fields.unpack_map(i).map_err(bad)?, shapes });
             }
         }
-        Ok(Self { groups, models, record: far_clusters(shard.far), meadows, parts, part_groups, first_part, model_part })
+        Ok(Self { has_near, groups, models, record: far_clusters(shard.far), meadows, parts, part_groups, first_part, model_part })
     }
 }
 
@@ -296,7 +308,7 @@ fn far_clusters(far: &format::world::FarRecord) -> Vec<Cluster> {
         let edge = |k: usize, f: fn(f32, f32) -> f32, from: f32| at.iter().map(|p| p[k]).fold(from, f);
         let centre: V3 = std::array::from_fn(|k| 0.5 * (edge(k, f32::min, f32::MAX) + edge(k, f32::max, f32::MIN)));
         let radius = at.iter().map(|p| len(std::array::from_fn(|k| p[k] - centre[k]))).fold(0.0, f32::max);
-        Cluster { centre, radius, cone: [0.0, 0.0, 0.0, 1.0], source: NONE, triangles, moves: false }
+        Cluster { centre, radius, cone: [0.0, 0.0, 0.0, 1.0], source: NONE, triangles, moves: false, page: NONE }
     };
     open.into_iter().map(ball).collect()
 }
@@ -385,13 +397,27 @@ pub struct Counter {
     pub old_index: bool,
     /// How many of those questions went past the zone's own parts, and how many there were.
     pub strayed: [u32; 2],
+    /// By file and page: how near the nearest thing was that is seen of it. Filled if it is there.
+    pub seen_of: Option<Pages>,
+    /// Looks every way at once.
+    pub all_round: bool,
+}
+
+/// By file and page: metres.
+pub type Pages = std::collections::HashMap<(u32, u32), f32>;
+
+fn note(to: &mut Option<Pages>, file: u32, page: u32, away: f32) {
+    if let Some(all) = to {
+        let a = all.entry((file, page)).or_insert(f32::MAX);
+        *a = a.min(away);
+    }
 }
 
 impl Counter {
     /// Counts one frame. `each` is told of everything on the list.
     pub fn count(&mut self, b: &Brain, files: &[PageFile], eye: &Eye, each: &mut dyn FnMut(Item)) -> Drawn {
         let mut d = Drawn::default();
-        let planes = planes(eye);
+        let planes = if self.all_round { [[0.0; 3]; 5] } else { planes(eye) };
         let reach = b.cfg.reach();
         let soft = b.softness_of_models();
         if self.first.len() != b.places.len() {
@@ -442,6 +468,7 @@ impl Counter {
                     if seen(c, &STILL, stands, &planes) {
                         d.seen += 1;
                         d.triangles += c.triangles;
+                        note(&mut self.seen_of, file, c.page, len(at) - c.radius);
                     }
                 }
             }
@@ -530,6 +557,10 @@ impl Counter {
                         }
                         all += 1;
                         if seen(c, &small, stands, &planes) {
+                            let at = carry(&i.rows, c.centre);
+                            let away = len(std::array::from_fn(|k| at[k] + stands[k])) - c.radius * i.big;
+                            note(&mut self.seen_of, content, c.page, away);
+                            note(&mut self.seen_of, content, i.page, away);
                             d.seen += 1;
                             d.triangles += c.triangles;
                         }
@@ -547,6 +578,66 @@ impl Counter {
             }
         }
         d
+    }
+}
+
+/// What the pool holds, by what each page is there for. A page counts once, under the first that fits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Holds {
+    /// Seen in this picture and nearer than 250 m, nearer than 1 km, and further off.
+    pub seen: [u32; 3],
+    /// Seen on turning round.
+    pub around: u32,
+    /// In use, but nothing of it is seen from here whichever way one looks: it faces away, or finer
+    /// groups stand in for all of it.
+    pub covered: u32,
+    /// Fetched before it is needed.
+    pub ahead: u32,
+    /// Of all of the above, near pages.
+    pub near: u32,
+    /// The zones' records, which never leave.
+    pub fixed: u32,
+    /// Needed by nothing now.
+    pub spare: u32,
+}
+
+impl Counter {
+    /// Counts one picture and every way one could turn, and sorts the pages held by that.
+    pub fn holds(b: &Brain, files: &[PageFile], eye: &Eye) -> (Holds, Drawn) {
+        let count = |all_round: bool| {
+            let mut c = Self { all_round, seen_of: Some(Pages::new()), ..Self::default() };
+            let d = c.count(b, files, eye, &mut |_| ());
+            (c.seen_of.unwrap_or_default(), d)
+        };
+        let ((seen, drawn), (around, _)) = (count(false), count(true));
+        let mut on = vec![false; b.pages.assets.len()];
+        for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+            on[n.asset as usize] = true;
+        }
+        let mut h = Holds { fixed: b.far_shape_pages(), ..Holds::default() };
+        for (i, a) in b.pages.assets.iter().enumerate().filter(|(_, a)| a.state != State::Free) {
+            let near = a.key as u32 & NEAR != 0;
+            let shape = b.pages.table.get(a.key & !u64::from(NEAR)).map_or(i, |s| s as usize);
+            if a.refs == 0 {
+                h.spare += u32::from(a.n);
+                continue;
+            }
+            let file = (a.key >> 32) as u32;
+            // A group's near pages come in the order of its pages.
+            let first = b.pages.assets[shape].first;
+            let own = (0..u32::from(b.pages.assets[shape].n)).filter(|k| !near || files[file as usize].has_near[(first + k) as usize]);
+            h.near += if near { u32::from(a.n) } else { 0 };
+            let at = |of: &Pages, k: u32| of.get(&(file, first + k)).copied().filter(|&far| on[shape] && (!near || far < LIVE_AT));
+            for k in own {
+                match (at(&seen, k), at(&around, k)) {
+                    (Some(far), _) => h.seen[usize::from(far >= 250.0) + usize::from(far >= 1000.0)] += 1,
+                    (_, Some(_)) => h.around += 1,
+                    _ if on[shape] && !near => h.covered += 1,
+                    _ => h.ahead += 1,
+                }
+            }
+        }
+        (h, drawn)
     }
 }
 
@@ -996,12 +1087,13 @@ mod tests {
 #[test]
     fn range_counts_both_sides_of_each_switch() {
         let cluster = |source, triangles| Cluster {
-            centre: [0.0; 3], radius: 0.0, cone: [0.0; 4], source, triangles, moves: false,
+            centre: [0.0; 3], radius: 0.0, cone: [0.0; 4], source, triangles, moves: false, page: 0,
         };
         let copy = |rank| Copy {
-            model: 1, rows: STILL, big: 1.0, rank, thin_from: 1200.0, gone_at: 1700.0,
+            model: 1, rows: STILL, big: 1.0, rank, thin_from: 1200.0, gone_at: 1700.0, page: 0,
         };
         let file = PageFile {
+            has_near: vec![false],
             groups: vec![
                 Group { error: 2.0, copies: vec![copy(0.0), copy(0.7)], ..Group::default() },
                 Group { error: 8.0, sphere: [40.0, 64.0, 0.0, 220.0],

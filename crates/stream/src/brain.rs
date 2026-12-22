@@ -538,6 +538,8 @@ pub struct Brain {
     pub(crate) dt: f32,
     /// Where `down` really is on its way. It is put to use in steps too small to see.
     pub(crate) glide: f32,
+    /// Rows of the canvas: how far detail has come towards them, and what they are.
+    pub(crate) rows: [f32; 2],
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -751,6 +753,7 @@ impl Brain {
             settling: true,
             dt: 0.0,
             glide: 0.0,
+            rows: [cfg.rows; 2],
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -800,6 +803,14 @@ impl Brain {
     /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.
     pub fn look(&mut self, dir: V3) {
         self.sizes.look(dir, &self.cfg);
+    }
+
+    /// The canvas has another size: its rows of real pixels, and width over height. Before the first
+    /// frame that holds at once. Later detail slides there, as slowly as it always does, and
+    /// [`Config::reach`] with it. So ask for that every frame.
+    pub fn set_picture(&mut self, rows: f32, aspect: f32) {
+        self.rows[1] = rows.max(100.0);
+        self.cfg.aspect = aspect;
     }
 
     /// What the graphics card really had on its lists, a few frames ago. `short`: something

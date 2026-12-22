@@ -645,6 +645,8 @@ fn told<'w>(cfg: Config, net: Net, world: &'w World, args: &Args) -> Rig<'w> {
         for (content, s) in shards.iter().enumerate() {
             let file = std::fs::read(path.with_file_name(s)).expect("a shard");
             rig.brain.set_costs(content as u32, stream::Costs::read(&file).expect("its costs"));
+            let shard = format::Shard::parse(&file).expect("a good shard");
+            rig.host.near_pages.push(shard.tables.pages.iter().map(|e| e.near_page).collect());
         }
     }
     rig
@@ -655,6 +657,24 @@ type Pose = [f64; 8];
 
 /// Flies along a scenario of `tools/flight`, with the page's own lists, and tells how detail
 /// moves: per second and leg by leg.
+/// Stands still with everything there, and says what each page in the pool is there for, at each
+/// of the ride's seconds in `--holds a,b,c`.
+fn holds(world: &World, net: Net, cfg: Config, files: &[PageFile], args: &Args, at: &dyn Fn(f64) -> (WorldPos, f32, f32)) {
+    for t in args.text("--holds").expect("seconds").split(',').map(|t| t.parse().expect("a number")) {
+        let place = at(t);
+        let eye = Eye { at: place.0, yaw: place.1, pitch: place.2, aspect: args.num("--picture", 3456.0 / 2234.0) };
+        let mut rig = told(cfg, net, world, args);
+        rig.brain.look(eye.dir());
+        let took = rig.settle(eye.at, 90.0);
+        let ((h, d), s) = (Counter::holds(&rig.brain, files, &eye), rig.brain.stats);
+        let all = h.seen.iter().sum::<u32>() + h.around + h.covered + h.ahead + h.fixed;
+        println!(
+            "{t:5.1} s, {:.0} m up, {} rows, lead {:.1} s: detail {:.2} and {:.2}, margin {:.2}, {took:.0} s to settle; {h:?}, {all} counted, {} needed; {} clusters and {:.1} M triangles seen",
+            place.0.m[1], cfg.rows, cfg.lead_s, s.quality, s.models, s.margin, s.pages_needed, d.seen, d.triangles as f32 / 1.0e6
+        );
+    }
+}
+
 /// Stands still from the first frame on with nothing loaded, as when the page has just opened, and
 /// says when what is near stops being wrong.
 fn from_empty(mut rig: Rig, files: &[PageFile], eye: &Eye, step: f32, args: &Args) {
@@ -662,10 +682,16 @@ fn from_empty(mut rig: Rig, files: &[PageFile], eye: &Eye, step: f32, args: &Arg
     rig.step = step.into();
     let every: u64 = args.num("--count", 4);
     let (mut pages, mut near, mut told) = (0, [None; 4], 0.0);
+    let mut list = String::new();
     for n in 0..(args.num("--seconds", 40.0) / step) as u64 {
         let t = n as f32 * step;
         page.frame(&mut rig.brain, files, eye, n, every);
         rig.frame(eye.at, [0.0; 3], false, &mut |work| work());
+        for a in rig.brain.asks() {
+            let kind = if a.tiles { "tiles" } else if a.near { "near" } else { "pages" };
+            let first = if a.tiles { a.what } else { a.first_page };
+            list += &format!("{t:.3} {kind} {} {} {first} {}\n", a.content, a.what, a.pages);
+        }
         let s = rig.brain.stats;
         pages += s.copied_pages + s.copied_tiles;
         rig.brain.forget_history();
@@ -688,6 +714,12 @@ fn from_empty(mut rig: Rig, files: &[PageFile], eye: &Eye, step: f32, args: &Arg
             Some((t, pages)) => println!("{what} px off after {t:.2} s and {pages} pages"),
             None => println!("{what} px off: never"),
         }
+    }
+    println!("{:.0} MB over the line", rig.host.wire_bytes / 1.0e6);
+    // What was asked for, in order: seconds, kind, file, group, first page (for near pages the
+    // bits of `Ask::first_page`), how many.
+    if let Some(path) = args.text("--list") {
+        std::fs::write(path, list).expect("the list");
     }
 }
 
@@ -714,6 +746,9 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     let aspect = args.num("--picture", 3456.0 / 2234.0);
     let mut page = Loop::default();
     let step = 1.0 / args.num("--fps", 120.0);
+    if args.has("--holds") {
+        return holds(world, net, cfg, &files, args, &at);
+    }
     let (from, end) = (args.num("--from", 0.0), args.num("--to", poses[poses.len() - 1][0]));
     let first = at(from);
     if args.has("--from-empty") {

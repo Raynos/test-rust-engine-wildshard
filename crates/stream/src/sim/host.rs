@@ -2,11 +2,11 @@
 //! compiler, and a GPU that only knows what it was sent.
 
 use super::model::{Lists, World};
-use crate::brain::{Brain, DrawEntry, FrameInput, NO_SLOT, PAGE};
+use crate::brain::{Brain, DrawEntry, FrameInput, NO_SLOT, PAGE, key};
 use crate::layout::Rng;
 use crate::meta::NEAR;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Net {
@@ -110,11 +110,16 @@ pub struct Host {
     /// By place in the ticket table: the full number, the file and the group.
     asked: Vec<[u32; 3]>,
     segments: HashMap<(u32, u32, bool), f64>,
+    /// What came over the line once stays on disk.
+    on_disk: HashSet<(u32, u32, bool)>,
     line_free: f64,
     unpack_free: f64,
     compiling: Vec<(f64, u32, u32)>,
     lists: Lists,
     pub wire_bytes: f64,
+    /// By file and page: the number of its near page. Left empty, a group's near pages are taken
+    /// to lie by themselves.
+    pub near_pages: Vec<Vec<u32>>,
     pub segment_pages: u64,
     pub compiled: u32,
     /// Wraps each hand-over to the brain, so a test can watch it.
@@ -139,11 +144,13 @@ impl Host {
             answers: BinaryHeap::new(),
             asked: vec![[u32::MAX; 3]; 1024],
             segments: HashMap::new(),
+            on_disk: HashSet::new(),
             line_free: 0.0,
             unpack_free: 0.0,
             compiling: Vec::new(),
             lists: Lists::default(),
             wire_bytes: 0.0,
+            near_pages: Vec::new(),
             segment_pages: 0,
             compiled: 0,
             watch_arrivals: None,
@@ -231,24 +238,39 @@ impl Host {
         for a in brain.asks() {
             let mut ready = 0.0f64;
             let n = self.net;
-            let seg = |p: u32| if a.tiles { a.what } else { p / n.segment };
-            // Near pages are taken to lie together, one segment for a group.
-            let segments = if a.near { NEAR | a.what..=NEAR | a.what } else { seg(a.first_page)..=seg(a.first_page + if a.tiles { 0 } else { u32::from(a.pages) - 1 }) };
+            // The file's segments that hold what was asked for.
+            let mut near = Vec::new();
+            if let (true, Some(file)) = (a.near, self.near_pages.get(a.content as usize)) {
+                let shape = brain.pages.table.get(key(a.content, a.what)).expect("near pages without their shapes");
+                let first = brain.pages.assets[shape as usize].first;
+                near.extend((0..16).filter(|k| a.first_page >> k & 1 == 1).map(|k| file[(first + k) as usize] / n.segment));
+                near.dedup();
+            }
+            let segments: Vec<u32> = match () {
+                () if !near.is_empty() => near,
+                () if a.near => vec![NEAR | a.what],
+                () if a.tiles => vec![a.what],
+                () => (a.first_page / n.segment..=(a.first_page + u32::from(a.pages) - 1) / n.segment).collect(),
+            };
             for s in segments {
-                let key = (a.content, s, a.tiles);
-                let have = self.segments.get(&key).copied();
+                let place = (a.content, s, a.tiles);
+                let have = self.segments.get(&place).copied();
                 let t = have.unwrap_or_else(|| {
                     let pages = if a.tiles { f64::from(a.pages) } else { f64::from(n.segment) };
                     let raw = pages * 16_384.0;
                     let wire = raw * if a.tiles { n.tile_wire } else { n.page_wire };
-                    self.wire_bytes += wire;
                     self.segment_pages += pages as u64;
-                    self.line_free = self.line_free.max(now) + wire / n.bytes_per_s;
-                    let got = self.line_free + n.latency_s + n.jitter_s * f64::from(self.rng.unit());
+                    let got = if self.on_disk.insert(place) {
+                        self.wire_bytes += wire;
+                        self.line_free = self.line_free.max(now) + wire / n.bytes_per_s;
+                        self.line_free + n.latency_s + n.jitter_s * f64::from(self.rng.unit())
+                    } else {
+                        now
+                    };
                     self.unpack_free = self.unpack_free.max(got) + raw / n.unpack_per_s;
                     self.unpack_free
                 });
-                self.segments.insert(key, t);
+                self.segments.insert(place, t);
                 ready = ready.max(t);
             }
             self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, if a.near { NEAR | a.what } else { a.what }];

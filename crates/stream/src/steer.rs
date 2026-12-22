@@ -870,6 +870,37 @@ impl Brain {
         self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32
     }
 
+    /// Lets detail follow the size of the canvas. All distances go by the same share, so what is
+    /// coarser still reaches further.
+    fn slide_rows(&mut self) {
+        let [at, to] = self.rows;
+        if at == to && self.cfg.rows == to {
+            return;
+        }
+        let by = if to < at { self.cfg.coarser_per_s } else { self.cfg.finer_per_s };
+        let step = if self.settling { f32::MAX } else { 1.0 + by * self.dt };
+        self.rows[0] = to.clamp(at / step, at * step);
+        let share = self.rows[0] / self.cfg.rows;
+        if self.rows[0] != to && share.log2().abs() < SHOWN {
+            return;
+        }
+        self.cfg.rows = self.rows[0];
+        self.reach = self.cfg.reach();
+        for n in &mut self.nodes {
+            (n.reach, n.cap) = (n.reach * share, if n.cap == NO_CAP { NO_CAP } else { n.cap * share });
+        }
+        for a in &mut self.pages.assets {
+            a.reach *= share;
+        }
+        self.sizes.changed_at = self.now;
+        if self.settling {
+            self.wake(true, true);
+        } else {
+            self.shifted = 0;
+            self.wake(false, true);
+        }
+    }
+
     /// Goes a little further down or up the ladder, towards what fits: only in flight, and too
     /// slowly to see. It hurries when a list is too full.
     fn slide_quality(&mut self) {
@@ -923,6 +954,7 @@ impl Brain {
         if pools > 0.98 && m > MARGIN_MIN && self.now - self.sizes.changed_at > 0.25 {
             self.set_goal(q, (m * 0.8).max(MARGIN_MIN));
         }
+        self.slide_rows();
         self.slide_quality();
         let s = &mut self.stats;
         s.quality_frames += u32::from(self.down > 0.0);

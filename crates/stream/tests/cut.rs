@@ -134,6 +134,51 @@ fn quality_finds_its_level_at_once_and_stays() {
     }
 }
 
+/// A smaller canvas needs less. Detail slides there, and ends where a page that began with that
+/// size would be.
+#[test]
+fn detail_follows_the_canvas() {
+    let world = small_world(4);
+    let at = WorldPos::new(0, 0, [20.0, 40.0, 20.0]);
+    let fresh = |rows: f32| {
+        let mut rig = Rig::new(small(), Net::local(), &world, 1);
+        rig.brain.set_picture(rows, 1.5);
+        rig.settle(at, 60.0);
+        assert_eq!(rig.brain.cfg.rows, rows, "at once, before the first frame");
+        rig
+    };
+    let needs = |rig: &Rig| [rig.brain.stats.pages_needed, rig.brain.stats.tiles_needed];
+    let small = needs(&fresh(1117.0));
+    let mut rig = fresh(1964.0);
+    let large = needs(&rig);
+    println!("pages and tiles: {large:?} at 1964 rows, {small:?} at 1117");
+    assert!(small[0] * 10 < large[0] * 8);
+    for (rows, end) in [(1117.0, small), (1964.0, large)] {
+        rig.brain.set_picture(rows, 1.5);
+        rig.brain.forget_history();
+        let mut frames = 0;
+        while rig.brain.cfg.rows != rows {
+            let was = rig.brain.cfg.rows;
+            rig.frame(at, [0.0; 3], false, &mut |work| work());
+            rig.check().unwrap();
+            check::books(&rig.brain).unwrap();
+            assert!((rig.brain.cfg.rows / was - 1.0).abs() < 0.02, "a step from {was} to {}", rig.brain.cfg.rows);
+            frames += 1;
+            assert!(frames < 6000, "never gets there");
+        }
+        let seconds = f64::from(frames) * rig.step;
+        assert!((12.0..25.0).contains(&seconds), "{seconds} s");
+        rig.settle(at, 60.0);
+        rig.check().unwrap();
+        // What is there already is kept a little longer than it would be fetched.
+        for (has, fresh) in needs(&rig).into_iter().zip(end) {
+            assert!((fresh..=fresh + fresh / 10).contains(&has), "{rows} rows: {:?}, and {end:?} from the start", needs(&rig));
+        }
+        assert_eq!([rig.brain.stats.late_pages, rig.brain.stats.late_after], [0, 0]);
+        assert_eq!(rig.brain.stats.quality_min, 1.0, "that is not the last resort");
+    }
+}
+
 /// What is drawn never changes by more than a few per cent in a second, and not at all while the
 /// camera stands, however much the world before it asks for.
 #[test]
