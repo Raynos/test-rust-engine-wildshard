@@ -356,6 +356,78 @@ fn a_block_that_ends_is_lit_in_place_and_stays_whole() {
     assert!(ranks.iter().any(|r| !r.0 && r.1 > 0), "small things still thin out: {ranks:?}");
 }
 
+/// Where the land ends and the ring begins the two must also meet in height. A ring that shares
+/// the land's edge does so at every step. One with points of its own, and a lip that closes the
+/// slit up close, doesn't: far away the lip is gone, and the sky shows.
+#[test]
+fn land_and_ring_meet_in_height() {
+    let edge = |s: f32| 3.0 * (s * 0.11).sin() + 1.5 * (s * 0.047 + 1.0).cos();
+    let square = |shared: bool| {
+        let (mut pos, mut tris): (Vec<[f32; 3]>, Vec<[u32; 3]>) = (vec![], vec![]);
+        let mut quad = |p: [[f32; 3]; 4]| {
+            let i = pos.len() as u32;
+            pos.extend(p);
+            tris.extend([[i, i + 1, i + 2], [i, i + 2, i + 3]]);
+        };
+        // The land in rings of 100 strips a side, so that its edge has a point every 5 m.
+        let turn = |side: usize, along: f32, out: f32, y: f32| match side {
+            0 => [along, y, out],
+            1 => [out, y, -along],
+            2 => [-along, y, -out],
+            _ => [-out, y, along],
+        };
+        let n = 100;
+        for side in 0..4 {
+            for k in 0..n {
+                let (a, b) = (k as f32 / n as f32 * 2.0 - 1.0, (k + 1) as f32 / n as f32 * 2.0 - 1.0);
+                let place = |s: f32| edge(s * 250.0 + 500.0 * side as f32) * (1.0 - s * s);
+                // Every other point of the ring lies half a metre lower, if they aren't shared.
+                let ring = |k: usize, s: f32| place(s) - if shared || k == 0 || k == n { 0.0 } else { (k % 2) as f32 * 0.5 + 0.2 };
+                for r in 0..25 {
+                    let (i, o) = (r as f32 * 10.0, (r + 1) as f32 * 10.0);
+                    let y = |s: f32, d: f32| place(s) * (d / 250.0).powi(2);
+                    quad([turn(side, a * i, i, y(a, i)), turn(side, a * o, o, y(a, o)), turn(side, b * o, o, y(b, o)), turn(side, b * i, i, y(b, i))]);
+                }
+                let (ra, rb) = (ring(k, a), ring(k + 1, b));
+                quad([turn(side, a * 250.0, 250.0, ra), turn(side, a * 281.25, 281.25, 0.0), turn(side, b * 281.25, 281.25, 0.0), turn(side, b * 250.0, 250.0, rb)]);
+                if !shared {
+                    // Upright, 2 cm in, as the road tool makes it.
+                    quad([turn(side, a * 249.98, 249.98, ra - 0.1), turn(side, b * 249.98, 249.98, rb - 0.1), turn(side, b * 249.98, 249.98, place(b)), turn(side, a * 249.98, 249.98, place(a))]);
+                }
+            }
+        }
+        let col = pos.iter().map(|&p| paint(p.into())).collect();
+        let cooked = cook_pack(&pack(&[(pos, tris, col)], 0), &Options::default()).expect("square");
+        Prover::new(&cooked.file).expect("file").run(4, 5)
+    };
+    let shared = square(true).expect("a shared edge meets at every step");
+    assert!(shared.contains("ring's inner edge") && !shared.contains("WARNING"), "{shared}");
+    let apart = square(false).expect_err("an edge of its own opens far away");
+    assert!(apart.contains("different heights"), "{apart}");
+}
+
+/// A kerb that is gone far away leaves closed ground. Ground that sinks doesn't.
+#[test]
+fn only_a_kerb_may_be_missing_at_the_border() {
+    use ::cook::prove::{Drawn, Outline};
+    let half = 281.25;
+    // From the middle of the cell to its east side, so high at the border.
+    let sheet = |y: f32, along: [f32; 2]| -> [Drawn; 2] {
+        let [a, b] = along;
+        let p = [[0.0, y, a], [0.0, y, b], [half, y, b], [half, y, a]].map(Vec3::from);
+        [([p[0], p[1], p[2]], 0), ([p[0], p[2], p[3]], 0)]
+    };
+    let worst = |now: &[Drawn], finest: &[Drawn]| {
+        Outline::of(now, half).slits_to(&Outline::of(finest, half), 0.05).into_iter().fold(0.0, f32::max)
+    };
+    let ground = sheet(0.0, [-half, half]);
+    let with = |y: f32| [&ground[..], &sheet(y, [10.0, 14.0])[..]].concat();
+    assert_eq!(worst(&ground, &with(0.16)), 0.0, "a kerb is gone");
+    assert_eq!(worst(&ground, &with(1.0)), 1.0, "a wall is gone");
+    assert_eq!(worst(&with(0.16), &ground), 0.16, "a kerb where the neighbour has none");
+    assert!((worst(&sheet(-0.16, [-half, half]), &ground) - 0.16).abs() < 1e-6, "the ground sank");
+}
+
 /// Kerbs, posts and slabs of all heights along the whole border, some with gaps between
 /// them, on ground that reaches it. The far record has 156 points for all of it.
 #[test]
@@ -413,7 +485,10 @@ fn a_busy_border_still_fits() {
     }
     let cooked = cook_pack(&pack(&[(pos, tris, col)], 0), &Options::default()).expect("busy");
     let mut p = Prover::new(&cooked.file).expect("busy");
-    let said = p.run(40, 3).expect("busy");
+    // Posts taller than a kerb, cut in half by the border, are gone far away: that is named. All
+    // the rest holds.
+    let said = p.run(40, 3).expect_err("posts on the border end at different heights");
+    assert!(said.contains("No crack") && said.contains("at 281.25 m") && !said.contains("at 250 m, up to"), "{said}");
     assert!(said.contains("end to end"), "the border wasn't checked: {said}");
     assert!(said.contains("inner edge"), "the wall wasn't checked: {said}");
 }

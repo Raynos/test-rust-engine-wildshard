@@ -155,6 +155,12 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
   that of a wall which is joined to something on both sides.
 - What a zone draws covers each line from end to end, at every step. Heights may change
   within the step's error, so the ground should run level across the border.
+- `cook check` also tests that the two sides meet in height, at every step. At 250 m the
+  land and the ring do, or something upright within 1.5 m closes the gap. At 281.25 m each
+  step meets the finest shape. Open may be a sixteenth of the step's error, or 5 cm if that
+  is more. Two surfaces that share their edge points pass; two that only touch don't.
+  At 281.25 m a thing up to 0.2 m high, such as a kerb, may be gone if the ground under it
+  meets. Nothing taller should cross that line.
 - The far record has few points. It holds one unbroken path along each side. If that is
   still too much it gives up the 250 m line, never the border. A zone whose border needs
   more is refused, with the number of points on each side.

@@ -562,8 +562,24 @@ impl Prover {
         let [cell, land] = [crate::cook::HALF_CELL, crate::cook::HALF_LAND].map(|v| v as f32);
         let border = outline(&source, cell);
         self.whole = [cell, land].into_iter().filter(|&h| outline(&source, h).is_ok()).collect();
+        // Along both lines the two sides must also meet in height at every step. A slit of a
+        // sixteenth of the step's error is a sixteenth of a pixel high where the step begins.
+        let lines = [cell, land].map(|half| Outline::of(&source, half));
+        let finest = [vec![0.0; lines[0].tops.len()], lines[1].slits()];
+        let step = 2.0 * self.trees[0].step;
+        // All of them are named at the end, after the proof has followed every cut.
+        let mut parted: Vec<String> = Vec::new();
         for (i, cut) in steps.iter().enumerate() {
-            self.check(cut).map_err(|e| format!("step cut {i}: {e}"))?;
+            let drawn = self.check(cut).map_err(|e| format!("step cut {i}: {e}"))?;
+            let error = if i == 0 { 0.0 } else { 2f32.powi(i as i32 - 1) / 64.0 };
+            let most = (error.min(16.0) / 16.0).max(0.05) + step;
+            let [outer, inner] = [cell, land].map(|half| Outline::of(&drawn, half));
+            for (slits, finest, half) in [(outer.slits_to(&lines[0], most), &finest[0], cell), (inner.slits(), &finest[1], land)] {
+                // From 16 m of error on it's the last shape, again and again.
+                if error <= 16.0 && let Err(e) = shut(&slits, finest, most, half) {
+                    parted.push(format!("\n  {error} m of error: {e}"));
+                }
+            }
         }
         for i in 0..cuts {
             let cut = self.any_cut(i, &mut rng);
@@ -588,12 +604,27 @@ impl Prover {
         if self.whole.contains(&land) {
             let _ = write!(out, " So does the ring's inner edge, at {land} m.");
         }
+        let open = finest[1].iter().filter(|v| **v > 0.05).count();
+        if open > 0 {
+            let _ = write!(
+                out,
+                " WARNING: the pack itself is open at {land} m, along {:.1} m of the line and up to {:.2} m high.",
+                open as f32 * SPOTS,
+                finest[1].iter().copied().fold(0.0, f32::max)
+            );
+        }
         if s.apart.places > 0 {
             let _ = write!(
                 out,
                 " Corners where separate copies touch: {} seen apart, {:.3} m at most.",
                 s.apart.places, s.apart.widest
             );
+        }
+        if !parted.is_empty() {
+            return Err(format!(
+                "{out}\nBut the two sides of a border end at different heights, and the sky shows between them:{}",
+                parted.concat()
+            ));
         }
         Ok(out)
     }
@@ -656,6 +687,144 @@ pub fn outline(drawn: &[Drawn], half: f32) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Metres between the places along a border where the two sides are compared.
+const SPOTS: f32 = 0.5;
+/// How near to the line something must stand to close a gap in it.
+const NEAR_LINE: f32 = 1.5;
+
+/// Things this high may stand on ground that crosses the outer border and be gone on one side of
+/// it: the ground under a kerb closes the line without it.
+const KERB: f32 = 0.2;
+
+/// The heights along the four sides of a square, one entry for each spot.
+pub struct Outline {
+    /// The highest edge on the line, of what lies inside the square and of what lies outside.
+    tops: Vec<[f32; 2]>,
+    /// The edges on the line of all that lies inside and faces up.
+    floors: Vec<Vec<f32>>,
+    /// From where to where something stands close to the line.
+    closed: Vec<Vec<(f32, f32)>>,
+}
+
+impl Outline {
+    pub fn of(drawn: &[Drawn], half: f32) -> Self {
+    let n = (2.0 * half / SPOTS) as usize - 1;
+    let mut all = Self { tops: vec![], floors: vec![], closed: vec![] };
+    for (axis, at) in [(0, -half), (0, half), (2, -half), (2, half)] {
+        let along = 2 - axis;
+        let mut tops = vec![[f32::NEG_INFINITY; 2]; n];
+        let mut floors: Vec<Vec<f32>> = vec![vec![]; n];
+        let mut closed: Vec<Vec<(f32, f32)>> = vec![vec![]; n];
+        let spot = |k: usize| (k as f32 + 0.73) * SPOTS - half;
+        let spots = |a: f32, b: f32| {
+            let first = ((a + half) / SPOTS - 0.73).ceil().max(0.0) as usize;
+            let last = ((b + half) / SPOTS - 0.73).floor();
+            first..if last < 0.0 { 0 } else { (last as usize + 1).min(n) }
+        };
+        for (t, _) in drawn {
+            let off = t.map(|p| p[axis] - at);
+            let (low, high) = (off[0].min(off[1]).min(off[2]), off[0].max(off[1]).max(off[2]));
+            if low > NEAR_LINE || high < -NEAR_LINE {
+                continue;
+            }
+            let up = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().y > 0.5;
+            for k in 0..3 {
+                let (a, b, c) = (t[k], t[(k + 1) % 3], off[(k + 2) % 3]);
+                if off[k] == 0.0 && off[(k + 1) % 3] == 0.0 && c != 0.0 && a[along] != b[along] {
+                    let outside = (c > 0.0) == (at > 0.0);
+                    for i in spots(a[along].min(b[along]), a[along].max(b[along])) {
+                        let y = a.y + (b.y - a.y) * (spot(i) - a[along]) / (b[along] - a[along]);
+                        let top = &mut tops[i][outside as usize];
+                        *top = top.max(y);
+                        if !outside && up {
+                            floors[i].push(y);
+                        }
+                    }
+                }
+            }
+            let (a, b) = (t[0][along].min(t[1][along]).min(t[2][along]), t[0][along].max(t[1][along]).max(t[2][along]));
+            for i in spots(a, b) {
+                // The cut through the triangle at this spot, and what of it is near the line.
+                let mut ends: [(f32, f32); 2] = [(0.0, 0.0); 2];
+                let mut count = 0;
+                for k in 0..3 {
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    let f = (spot(i) - a[along]) / (b[along] - a[along]);
+                    if a[along] != b[along] && (0.0..1.0).contains(&f) && count < 2 {
+                        let p = a + (b - a) * f;
+                        ends[count] = (p[axis] - at, p.y);
+                        count += 1;
+                    }
+                }
+                let [(d0, y0), (d1, y1)] = ends;
+                if count < 2 || (d0.min(d1) > NEAR_LINE || d0.max(d1) < -NEAR_LINE) {
+                    continue;
+                }
+                let y = |d: f32| if d0 == d1 { y0 } else { y0 + (y1 - y0) * ((d - d0) / (d1 - d0)).clamp(0.0, 1.0) };
+                let (e0, e1) = if d0 == d1 { (y0, y1) } else { (y(d0.clamp(-NEAR_LINE, NEAR_LINE)), y(d1.clamp(-NEAR_LINE, NEAR_LINE))) };
+                closed[i].push((e0.min(e1), e0.max(e1)));
+            }
+        }
+        closed.iter_mut().for_each(|c| c.sort_by(|a, b| a.0.total_cmp(&b.0)));
+        all.tops.append(&mut tops);
+        all.floors.append(&mut floors);
+        all.closed.append(&mut closed);
+    }
+    all
+    }
+
+    /// Metres of height between `a` and `b` at a spot that nothing closes.
+    fn open(&self, spot: usize, a: f32, b: f32) -> f32 {
+        if !a.is_finite() || !b.is_finite() {
+            return 0.0;
+        }
+        let (mut from, to) = (a.min(b), a.max(b));
+        let mut open = 0.0;
+        for &(a, b) in &self.closed[spot] {
+            open += (a.min(to) - from).max(0.0);
+            from = from.max(b.min(to));
+        }
+        open + (to - from).max(0.0)
+    }
+
+    /// Where the land inside and the land outside end at different heights, and nothing upright
+    /// closes the gap: the sky shows through there. Metres of height for each spot.
+    pub fn slits(&self) -> Vec<f32> {
+        self.tops.iter().enumerate().map(|(k, t)| self.open(k, t[0], t[1])).collect()
+    }
+
+    /// The same between this outline and what a neighbour with the finest shape has there, where
+    /// `most` metres may be open.
+    pub fn slits_to(&self, finest: &Self, most: f32) -> Vec<f32> {
+        let spot = |(k, (t, f)): (usize, (&[f32; 2], &[f32; 2]))| {
+            let ground = finest.floors[k]
+                .iter()
+                .filter(|y| f[0] - **y <= KERB)
+                .any(|y| self.floors[k].iter().any(|now| (now - y).abs() <= most));
+            if t[0] < f[0] && ground { 0.0 } else { self.open(k, t[0], f[0]) }
+        };
+        self.tops.iter().zip(&finest.tops).enumerate().map(spot).collect()
+    }
+}
+
+/// Says where a line is open by more than `most`, or more than the finest shape already is.
+fn shut(slits: &[f32], finest: &[f32], most: f32, half: f32) -> Result<(), String> {
+    let over: Vec<f32> = slits.iter().zip(finest).map(|(s, f)| if s - f > most { *s } else { 0.0 }).collect();
+    let (at, worst) = over.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
+    if worst == 0.0 {
+        return Ok(());
+    }
+    let n = slits.len() / 4;
+    let length = over.iter().filter(|v| **v > 0.0).count() as f32 * SPOTS;
+    Err(format!(
+        "at {half} m, up to {worst:.2} m high on the {} side at {:.0} m, where {most:.2} m is allowed; \
+         {length:.0} m of the line in all, {:.0} m2",
+        ["west", "east", "north", "south"][at / n],
+        (at % n) as f32 * SPOTS - half,
+        over.iter().sum::<f32>() * SPOTS
+    ))
 }
 
 impl Tree {
