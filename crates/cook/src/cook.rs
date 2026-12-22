@@ -20,7 +20,7 @@ use format::write::ShardParts;
 use format::{NONE, name_hash};
 use glam::{Affine3A, DVec3, Mat3, Quat, Vec3, Vec4};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::time::Instant;
 use stream::meta::{MAX_KIDS, MAX_PARENTS};
 
@@ -423,12 +423,29 @@ fn check_groups(dags: &[Dag], batches: &[Batch], names: &[&str]) -> Result<()> {
 /// Sees to it that the streamer finds a home for every model and for every batch that ends far
 /// away: a group of the zone round all of it, coarse enough, with fewer than `MAX_KIDS` finer
 /// ones. There are few large groups left far away, so some are made wider. That costs next to
-/// nothing, since they are loaded from kilometres away as it is. If only small errors have room,
-/// one is kept for longer.
+/// nothing, since they are loaded from kilometres away as it is.
+///
+/// If all that are coarse enough are full, holders are added: groups with nothing to see that
+/// take one place and offer many. Only where that can't be done is a finer group kept for
+/// longer. That is costly, as all groups above it must then be kept for longer too.
 ///
 /// A small thing that fades goes a little early when there is no room, rather than have a
 /// group kept for longer. Those come back: the model, and its errors before and after.
 fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(usize, f32, f32)>> {
+    let before: Vec<_> = dag.groups.iter().map(|g| (g.error, g.sphere)).collect();
+    if let Ok((early, false)) = find_room(dag, batches, built, false) {
+        return Ok(early);
+    }
+    for (g, (error, sphere)) in dag.groups.iter_mut().zip(before) {
+        (g.error, g.sphere) = (error, sphere);
+    }
+    Ok(find_room(dag, batches, built, true)?.0)
+}
+
+/// What `make_room` returns, and whether a group had to be kept for longer.
+type Room = (Vec<(usize, f32, f32)>, bool);
+
+fn find_room(dag: &mut Dag, batches: &[Batch], built: &[Built], with_holders: bool) -> Result<Room> {
     use stream::meta::BAND;
     let n = dag.groups.len();
     let mut coarser: Vec<Vec<usize>> = vec![vec![]; n];
@@ -508,7 +525,7 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(u
     let most = top.map_or(0.0, |t| dag.groups[t].error.max(35.9));
     // What the groups above `q` need, from the bottom up, if it gets this error. A coarser
     // group always comes later in the list, so each is looked at once, with its final need.
-    let raise = |groups: &[GroupOut], q: usize, error: f32| -> Option<Vec<(usize, f32)>> {
+    let raise = |groups: &[GroupOut], coarser: &[Vec<usize>], q: usize, error: f32| -> Option<Vec<(usize, f32)>> {
         let mut out = vec![];
         let mut open = std::collections::BTreeMap::from([(q, error)]);
         while let Some((q, error)) = open.pop_first() {
@@ -526,17 +543,29 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(u
         }
         Some(out)
     };
-    let mut early = vec![];
+    let (mut early, mut raised) = (vec![], false);
+    let mut points: FxHashSet<u64> = Default::default();
+    if with_holders {
+        let finest = dag.groups.iter().flat_map(|g| &g.clusters).filter(|c| c.source == NONE);
+        points.extend(finest.flat_map(|c| &c.verts).map(|v| pos_key(v.pos)));
+    }
+    // The holders, and how many each has.
+    let mut holders: Vec<(usize, usize)> = vec![];
     for w in wanted {
         let (min, max) = (w.min, w.max);
         let wider = |g: &GroupOut| {
             let c = DVec3::new(g.sphere[0], g.sphere[1], g.sphere[2]);
             (max - c).max(c - min).max_element() * 1.0001 + 1e-3
         };
+        let widen = |dag: &mut Dag, coarser: &[Vec<usize>], home: usize| {
+            dag.groups[home].sphere[3] = dag.groups[home].sphere[3].max(wider(&dag.groups[home]));
+            enclose(dag, coarser, home);
+        };
         // What a group must have for its finer one, and the streamer's own margin for models.
         let margin = if w.model.is_some() { 1.011 / BAND } else { 1.0 } * 1.0001 / BAND;
         let mut need = w.error * margin;
         let room = (0..n).filter(|&q| dag.groups[q].batch.is_none() && taken[q] + 2 < MAX_KIDS);
+        let room = room.chain(holders.iter().filter(|h| h.1 < HOLDER_ROOM).map(|h| h.0));
         let largest = room.map(|q| dag.groups[q].error).fold(0.0, f32::max);
         if largest < need && w.error < LANDMARK {
             let error = largest * 0.999 / margin;
@@ -564,9 +593,42 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(u
         homes.sort_unstable_by(|a, b| {
             a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
         });
+        // The last places of a group are for holders, or there would be none left to hang them from.
+        let direct = homes.iter().find(|h| h.1 >= need && taken[h.2] + HOLDER_PLACES < MAX_KIDS);
+        if let Some(&h) = direct.filter(|_| with_holders) {
+            homes = vec![h];
+        } else if with_holders {
+            let has_room = |&&mut (h, n): &&mut (usize, usize)| {
+                n < HOLDER_ROOM && (need..need * 1.5).contains(&dag.groups[h].error)
+            };
+            if let Some((h, n)) = holders.iter_mut().find(has_room) {
+                *n += 1;
+                widen(dag, &coarser, *h);
+                continue;
+            }
+            // The format asks for twice the error of all that hangs from something.
+            if let Some(&(.., above)) = homes.iter().find(|h| h.1 >= need * 2.0002) {
+                let h = dag.groups.len();
+                let middle = (min + max) / 2.0;
+                // Its corner must not be a point of the land, since that may move.
+                let mut spot = dag.grid.encode(middle);
+                while !points.insert(pos_key(spot)) {
+                    spot[1] = (spot[1] + 1) % format::point::COORD_MAX;
+                }
+                let mut holder = holder(&dag.groups[above], need, spot, [middle.x, middle.y, middle.z, 0.0]);
+                holder.sphere[3] = wider(&holder);
+                dag.groups.push(holder);
+                dag.groups[above].vanished.push(h);
+                taken[above] += 1;
+                coarser.push(vec![above]);
+                holders.push((h, 1));
+                widen(dag, &coarser, h);
+                continue;
+            }
+        }
         // The best one that can be raised: going up from all of them would take too long.
         let home = homes.into_iter().find_map(|(_, error, q)| {
-            let up = if error >= need { vec![] } else { raise(&dag.groups, q, need)? };
+            let up = if error >= need { vec![] } else { raise(&dag.groups, &coarser, q, need)? };
             Some((q, up))
         });
         let Some((home, up)) = home else {
@@ -578,26 +640,66 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(u
                 w.error
             ));
         };
+        raised |= !up.is_empty();
         for (q, error) in up {
             dag.groups[q].error = dag.groups[q].error.max(error);
         }
         taken[home] += 1;
-        dag.groups[home].sphere[3] = dag.groups[home].sphere[3].max(wider(&dag.groups[home]));
-        // Everything above must still be round it.
-        let mut open = vec![home];
-        while let Some(q) = open.pop() {
-            let s = dag.groups[q].sphere;
-            for &up in &coarser[q] {
-                let u = &mut dag.groups[up].sphere;
-                let apart = DVec3::new(s[0] - u[0], s[1] - u[1], s[2] - u[2]).length();
-                if apart + s[3] > u[3] {
-                    u[3] = (apart + s[3]) * 1.00001 + 1e-3;
-                    open.push(up);
-                }
+        widen(dag, &coarser, home);
+    }
+    if !holders.is_empty() && std::env::var_os("COOK_TRACE").is_some() {
+        eprintln!("holders: {holders:?}");
+    }
+    Ok((early, raised))
+}
+
+/// How many a holder takes. The streamer may choose another home than the cook, so some places
+/// stay free.
+const HOLDER_ROOM: usize = MAX_KIDS * 3 / 4;
+/// How many places of each group are kept for holders.
+const HOLDER_PLACES: usize = 16;
+
+/// A group that others can hang from: one triangle with all corners in one place. It vanishes
+/// into `above`.
+fn holder(above: &GroupOut, error: f32, pos: [u32; 3], sphere: [f64; 4]) -> GroupOut {
+    let like = above.clusters.iter().find(|c| !c.crown).unwrap_or(&above.clusters[0]);
+    let verts = vec![Vert { pos, near: NONE, ..like.verts[0] }];
+    let cluster = Cluster {
+        verts: verts.clone(),
+        tris: vec![[0; 3]],
+        source: NONE,
+        source_error: 0.0,
+        source_sphere: [0.0; 4],
+        own_error: 0.0,
+        leaves: vec![],
+        crown: false,
+        ..like.clone()
+    };
+    GroupOut {
+        clusters: vec![cluster],
+        targets: vec![verts],
+        error,
+        own_error: 0.0,
+        sphere,
+        batch: None,
+        vanished: vec![],
+    }
+}
+
+/// Makes everything above a group wide enough to be round it again.
+fn enclose(dag: &mut Dag, coarser: &[Vec<usize>], group: usize) {
+    let mut open = vec![group];
+    while let Some(q) = open.pop() {
+        let s = dag.groups[q].sphere;
+        for &up in &coarser[q] {
+            let u = &mut dag.groups[up].sphere;
+            let apart = DVec3::new(s[0] - u[0], s[1] - u[1], s[2] - u[2]).length();
+            if apart + s[3] > u[3] {
+                u[3] = (apart + s[3]) * 1.00001 + 1e-3;
+                open.push(up);
             }
         }
     }
-    Ok(early)
 }
 
 /// The eight corners of a box.

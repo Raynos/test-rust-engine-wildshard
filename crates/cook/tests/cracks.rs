@@ -810,6 +810,52 @@ fn groups_keep_to_the_streamers_limits() {
     p.run(60, 5).expect("no crack");
 }
 
+/// More moving things than the coarse groups have places for. They must find room without the
+/// land being drawn finer than it has to be.
+#[test]
+fn many_movers_leave_the_land_as_it_is() {
+    let cooked = |movers: usize| {
+        let mut b = PackBuilder::new("fair", [-160.0, -30.0, -160.0, 160.0, 90.0, 160.0]);
+        let (pos, tris, col) = ground(160);
+        let land = b.mesh("land", &pos, &tris, &col);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        for k in 0..movers {
+            let size = 0.4 + 0.6 * k as f32 / movers as f32;
+            let (pos, tris, col) = ball(6, |d| d * (size + noise(d * 5.0) * 0.2));
+            let m = b.mesh(&format!("car {k}"), &pos, &tris, &col);
+            let at = |x: f32| [0.0, x, 10.0, (k / 20) as f32 * 14.0 - 120.0, 0.0, 0.0, 0.0, 1.0];
+            let x = (k % 20) as f32 * 12.0 - 120.0;
+            let keys = b.floats(&[at(x), [1.0, x + 8.0, 10.0, at(x)[3], 0.0, 0.0, 0.0, 1.0]]);
+            b.json.movers.push(::cook::wspack::Mover {
+                name: format!("car {k}"),
+                kind: ::cook::wspack::MoverKind::Track,
+                parent: -1,
+                period: 10.0,
+                phase: 0.0,
+                keys,
+                ease: ::cook::wspack::Ease::Linear,
+                spin: None,
+                wave: None,
+            });
+            let i = b.place(m, 0, Kind::Static, &[IDENTITY]);
+            b.json.instances[i].mover = Some(k);
+        }
+        cook_pack(&b.finish(), &Options::default()).expect("cook").file
+    };
+    let errors = |file: &[u8]| {
+        let shard = format::Shard::parse(file).expect("file");
+        let land = shard.tables.groups.iter().filter(|g| g.model == 0 && g.flags & format::types::group_flags::BATCH == 0);
+        let mut list: Vec<(u32, u32)> = land.filter(|g| g.triangle_count > 1).map(|g| (g.error.to_bits(), g.triangle_count)).collect();
+        list.sort_unstable();
+        list
+    };
+    let file = cooked(300);
+    assert_eq!(errors(&cooked(0)), errors(&file));
+    stream::real::RealZone::read(&file).expect("the streamer finds a home for each");
+    let mut p = Prover::new(&file).expect("file");
+    p.run(60, 7).expect("proof");
+}
+
 /// The proof is worth something only if it can fail.
 #[test]
 fn broken_rules_are_noticed() {

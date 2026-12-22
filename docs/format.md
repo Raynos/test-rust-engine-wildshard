@@ -180,6 +180,9 @@ refuses is never written.
   the zone's last group does. Larger movers are in the world file.
 - Some far groups have wider spheres than their shape needs, so that every model and every
   fading batch has such a group.
+- Where those groups have no places left, the zone gets holders: groups of one triangle with
+  all three corners in one place, which draws nothing. A holder takes one place in a coarser
+  group and has places of its own for others to hang from.
 - The zone's last group may be 36 m wrong at most, or 72 m in a world of up to 9 x 9
   cells. `cook check` warns about the second case.
 
