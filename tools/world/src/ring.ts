@@ -5,17 +5,18 @@
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { cornerOf, edgeAt, GAP, needsCliff, PITCH, SIDE, slope, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
+import { lipFor } from './lip.ts';
 import { Border, gateHeight, SIDES, type Side } from './solid.ts';
 
 export const HALF = PITCH / 2;
 export interface Pieces { strip: OpenPack; round: OpenPack; cliff: OpenPack }
-export interface Land { edges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number } }
+export interface Land { edges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number }; ground: Border['ground'] }
 export type Colours = Record<Side, Vec3>;
 
 /** What a zone's sides look like to a road. */
 export function landOf(open: OpenPack): Land {
   const border = new Border(open), edges = Object.fromEntries(SIDES.map((s) => [s, border.edge(s)])) as Record<Side, Edge>, { north, east, south, west } = edges;
-  return { edges, corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
+  return { edges, ground: border.ground, corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
 }
 /** The gates, by side: how high the land is there, and whether a road can go in. */
 export const gatesOf = (land: Land): Record<Side, { height: number | null; open: boolean }> => Object.fromEntries(SIDES.map((s) => [s, gateHeight(land.edges[s])])) as Record<Side, { height: number | null; open: boolean }>;
@@ -62,7 +63,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   let low = Infinity, high = -Infinity;
   const see = (y: number): void => { low = Math.min(low, y); high = Math.max(high, y); };
 
-  const lay = (from: OpenPack, places: { place: Place; name: string; face?: Side }[]): void => {
+  const lay = (from: OpenPack, places: { place: Place; name: string; face?: Side }[]): number[] => {
     const p = from.pack;
     if (p.textures.length || p.lights.length || p.movers.length || p.fields.length) throw new Error(`Road piece ${p.zone.slug} holds more than ground and copies, and this tool would lose it`);
     const same = <T>(list: T[], item: T): number => { const text = JSON.stringify(item), i = list.findIndex((o) => JSON.stringify(o) === text); return i < 0 ? list.push(item) - 1 : i; };
@@ -111,10 +112,23 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       if (/verge|cliff/.test(mesh.name)) { const [x, , z] = middle(points, tris), sides: Side[] = face ? [face] : Math.min(Math.abs(x), Math.abs(z)) > SIDE ? [x < 0 ? 'west' : 'east', z < 0 ? 'north' : 'south'] : [sideAt(x, z)]; colour = Float32Array.from([0, 1, 2].map((k) => sides.reduce((a, s) => a + colours[s][k], 0) / sides.length).concat(1)); }
       put(m, Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), colour);
     });
+    return materials;
   };
-  lay(pieces.strip, SIDES.map((s) => ({ place: STRIPS[s], name: s })));
+  const looks = lay(pieces.strip, SIDES.map((s) => ({ place: STRIPS[s], name: s })));
   lay(pieces.round, ROUNDS.map((place) => ({ place, name: `${place.z < 0 ? 'north' : 'south'}-${place.x < 0 ? 'west' : 'east'} corner` })));
   if (cliffs.length) lay(pieces.cliff, cliffs.map((s) => ({ place: CLIFFS[s], name: s, face: s })));
+
+  const strip = pieces.strip.pack, verge = strip.instances.find((g) => strip.meshes[g.mesh].name.startsWith('verge'));
+  if (!verge) throw new Error('The strip has no verge');
+  for (const s of SIDES) {
+    // Where there is a cliff, it is the cliff that ends at the land.
+    const lip = lipFor(s, (along) => (cliffs.includes(s) ? edgeAt(land.edges[s], along) : vergeAt(land.edges[s], endsOf(land, s), along)), land.ground);
+    if (!lip.tris.length) continue;
+    for (let i = 1; i < lip.pos.length; i += 3) see(lip.pos[i]);
+    const up = Float32Array.from(lip.pos, (_, i) => (i % 3 === 1 ? 1 : 0));
+    const m = pack.meshes.push({ name: `lip, ${s}`, pos: data.add(Float32Array.from(lip.pos), 3), idx: data.add(Uint32Array.from(lip.tris), 1), nrm: data.add(up, 3), uv: data.add(Float32Array.from(lip.uv), 2) }) - 1;
+    pack.instances.push({ mesh: m, material: looks[verge.material], space: 0, xf: data.add(Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), 12), tint: data.add(Float32Array.of(...colours[s], 1), 4), kind: verge.kind });
+  }
 
   const grown = (b: readonly number[]): Pack['zone']['bounds'] => [Math.min(b[0], -HALF), Math.min(b[1], low), Math.min(b[2], -HALF), Math.max(b[3], HALF), Math.max(b[4], high), Math.max(b[5], HALF)];
   pack.zone.bounds = grown(pack.zone.bounds); pack.spaces[0].box = grown(pack.spaces[0].box);

@@ -22,6 +22,9 @@ Cook it like any other. Use the travel version, which has four gates.
 - The road pieces come from `out/road-{strip,round,cliff}.wspack`. Build those first.
 - The land's edge is the floor nearest to road level. Rocks that float over the border, and the
   other floors of a zone with many, don't count.
+- **No slit at the border:** the verge and the land only touch, up to half a metre apart in height.
+  A lip (`src/lip.ts`) closes that: a low wall between the two, and a sheet that runs 1 m in and at
+  least 0.1 m down under the land. At the gates nothing stands up out of the ground.
 - A zone with roads fills its cell exactly, 281.25 m each way. The cook refuses neighbours that
   overlap at all.
 

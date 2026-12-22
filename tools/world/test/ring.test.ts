@@ -63,6 +63,40 @@ test('the verge meets the land, or a cliff goes between them; strips and corners
     for (let u = 250; u <= HALF; u += 1.25) for (const s of [-1, 1]) for (const t of [-1, 1]) { assert.ok(Math.abs(lift(side, s * u, t * 249.999) - lift(side, s * u, t * 250.001)) < 0.01); assert.ok(Math.abs(lift(side, t * 249.999, s * u) - lift(side, t * 250.001, s * u)) < 0.01); assert.ok(Math.abs(lift(side, s * u, t * 100)) <= BANK); }
   }
 });
+/** Whether a ray meets the front of a triangle. */
+function hit(o: number[], d: number[], v: number[]): boolean {
+  const e = [3, 4, 5].map((k) => v[k] - v[k - 3]), f = [6, 7, 8].map((k) => v[k] - v[k - 6]), cross = (a: number[], b: number[]): number[] => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const n = cross(e, f), det = -dot(n, d); if (det <= 1e-12) return false;
+  const s = [0, 1, 2].map((k) => o[k] - v[k]), q = cross(s, d), t = dot(n, s) / det, u = dot(f, q) / det, w = -dot(e, q) / det;
+  return t >= 0 && u >= 0 && w >= 0 && u + w <= 1;
+}
+test('no view from above sees between the land and the road, and the lip stays under the land', { skip }, () => {
+  // Rough right up to the border, unlike the verge, which is smooth. It needs no cliffs to hide the difference.
+  const rough = land((x, z) => 0.19 * Math.sin(x * 1.1 + z * 0.9) * Math.min(1, Math.max(0, (Math.min(Math.abs(x), Math.abs(z)) - 6) / 10)));
+  for (const [name, l] of Object.entries({ ...LANDS, rough })) for (const lips of [true, false]) {
+    const side = landOf(l), open = reopen(addRing(l, pieces(), side, colours)), tris: number[][] = [];
+    for (const g of open.pack.instances) {
+      const m = open.pack.meshes[g.mesh]; if (g.xf.n !== 1 || (!lips && m.name.startsWith('lip'))) continue;
+      const p = open.f32(m.pos, 3), idx = open.u32(m.idx), both = open.pack.materials[g.material].side === 'double';
+      for (let t = 0; t < idx.length; t += 3) {
+        const v = [0, 1, 2].flatMap((k) => [...p.subarray(idx[t + k] * 3, idx[t + k] * 3 + 3)]);
+        if (Math.min(v[0], v[3], v[6]) > 256 || Math.max(v[0], v[3], v[6]) < 244) continue;
+        tris.push(v); if (both) tris.push([...v.slice(0, 3), ...v.slice(6, 9), ...v.slice(3, 6)]);
+      }
+      if (m.name === 'lip, east') for (let i = 0; i < p.length; i += 3) if (p[i] < 249.5) assert.ok(p[i + 1] <= side.ground(p[i], Math.max(-249.9, Math.min(249.9, p[i + 2])))! - 0.29, `${name}: the lip shows at ${p.subarray(i, i + 3)}`);
+    }
+    // From inside just over the land's edge, where the verge may be higher; from outside just under it, where it may be lower.
+    let through = 0;
+    for (let k = 0; k < 600; k++) {
+      const z = -240 + k * 0.8009, out = k & 1 ? 1 : -1, dx = out * [0.1, 0.6, 1.5][k % 3], y = side.ground(249.98, z)! - out * [0.03, 0.1, 0.2, 0.3][(k >> 1) % 4], d = [-dx, -1, 0.05 * ((k % 5) - 2)];
+      // These lands jump up to 60 m beside their gates, within one step of the readings. Real ones have walls there.
+      if (Math.abs(z) < 17 && name !== 'rough') continue;
+      if (out < 0 && name === 'high') continue; // over a cliff and far down, onto what this strip leaves out
+      if (!tris.some((v) => hit([250 + dx * 20, y + 20, z - d[2] * 20], d, v))) through++;
+    }
+    if (lips) assert.equal(through, 0, `${name}: ${through} of 600 views go through`); else if (name === 'rough') assert.ok(through > 20, 'the test sees slits when there is no lip');
+  }
+});
 test('nothing leaves the cell, nothing is lost, and every array survives', { skip }, () => {
   for (const l of Object.values(LANDS)) {
     const made = addRing(l, pieces(), landOf(l), colours), open = reopen(made); assert.deepEqual(checkPack(open), []);
