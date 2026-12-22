@@ -1,6 +1,6 @@
 // Pine Hollow: a misty morning forest in a ring of cliffs, round one enormous pine.
 import './src/cuts/browser.ts';
-import { Color } from 'three';
+import { Color, type Mesh } from 'three';
 import { defineZone, surface } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { groundMaterial } from './shaders/ground.ts';
@@ -11,10 +11,13 @@ import { crown } from './src/crown.ts';
 import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
+import { hollow } from './src/hollow.ts';
+import { mines } from './src/mines.ts';
 import { sites } from './src/sites.ts';
 import { town } from './src/town.ts';
 import { furnish, roads } from './src/travel.ts';
 import { water } from './src/water.ts';
+import { cutHoles, LAND_HOLES } from './src/ways.ts';
 // The treetop town clears its own gaps in the crowns when it loads.
 import './src/room/world/canopy.ts';
 import { Terrain } from './src/room/world/terrain.ts';
@@ -45,6 +48,8 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
     material: groundMaterial({ needA: maps.need.map, needN: maps.need.nra, mossA: maps.moss.map, mossN: maps.moss.nra, dirtA: maps.dirt.map, dirtN: maps.dirt.nra, rockA: maps.rock.map, rockN: maps.rock.nra }),
   });
   dress(zone);
+  // The two ways down into the mines are holes in the land.
+  zone.scene.traverse((o) => { const m = o as Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) cutHoles(m.geometry, LAND_HOLES); });
   // How far the roads have moved the land, for everything the room puts on it.
   const lift = (x: number, z: number): number => (zone.travel ? zone.heightAt(x, z) - Terrain.heightAt(x, z) : 0);
   // A trunk in the side of a cutting goes down to the lowest ground round its foot.
@@ -52,11 +57,13 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   water(zone);
   const giant = await heart(zone) + await crown(zone);
   await sites(zone);
-  const elves = await town(zone);
+  const elves = await town(zone), dwarves = await mines(zone), wood = await hollow(zone);
   const told = await forest(zone, clear, foot), floor = await cover(zone, clear, lift);
   if (zone.travel) await furnish(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
   console.log(`town: ${elves.triangles.toLocaleString('en')} triangles in ${elves.pieces} pieces, ${elves.lamps} lamps, ${elves.solids} solid shapes`);
+  console.log(`mines: ${dwarves.rock.toLocaleString('en')} triangles of rock and ${dwarves.props.toLocaleString('en')} of what stands in them, in ${dwarves.pieces} pieces`);
+  console.log(`hollow: ${wood.triangles.toLocaleString('en')} triangles in ${wood.pieces} pieces`);
   console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge`);
 
   for (const text of [
@@ -64,7 +71,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
     'light shafts, vignette, grain and lens fringes: they depend on the place on screen',
     'bloom: here only light brighter than white glows; in the room it starts below that',
     'the soft second sun from behind became part of the light from above',
-    'the giant tree is its outside and its crown floor so far: the hollow inside is not here yet',
+    'the motes that drift in the hollow and the smoke over the fires',
     'the lamps on the crown floor light the wood round them, but not what walks or flies past',
     'trees past the edge: the room plants on to 330 m so that the forest never ends; the zone stops at 250 m',
     ...(zone.travel ? ['travel only: half the haze, so that the next lantern and the giant tree always show', 'travel only: the elk stand still', 'travel only: trees, plants and rocks on the wide roads are left out, among them one of the giants, at the west gate'] : []),

@@ -1,3 +1,4 @@
+import { carveHeart, dressHeart, heartWays, openHeart } from '../../heartways.ts';
 import { meshSignature, lightSignature } from './cavesignature.ts';
 // The Heartwood: the dungeon inside the Heartpine, and the crown arena of the Hollow King.
 //
@@ -106,6 +107,7 @@ function plan() {
   return { gy, ax, outer, F0, hall, doorTh, sap, Fc, chamber, A0, tower, Fa, arena, rootIn, seal, crownIn, sapAlow, sapAhigh, sapUp, sapBlow, sapBhigh, cradle };
 }
 type Plan = ReturnType<typeof plan>;
+export const heartPlan = (): Plan => P();
 let PLAN: Plan | null = null;
 /** Both build orders use the same seeded root gap. */
 const P = (): Plan => {
@@ -186,12 +188,13 @@ export function heartRoutes(): { id: string; pts: P3[] }[] {
   // upper rings: crown gate, round the floor to where the first ramp surfaces, up to the crown
   const A0 = p.A0, a0 = p.ax(A0);
   const emerge = (225 + 8) * DEG;
-  routes.push({ id: 'upper', pts: [p.crownIn, pol(a0, 3.8, 130 * DEG, A0), pol(a0, 4.0, 175 * DEG, A0), pol(tw.c, 4.5, emerge, segY(tw.segs[0], emerge)), ...climbLine(tw, 0, 5, emerge).slice(1)] });
+  routes.push({ id: 'upper', pts: [p.crownIn, pol(a0, 3.8, 130 * DEG, A0), pol(a0, 4.0, 175 * DEG, A0), pol(tw.c, 4.6, 205 * DEG, A0), pol(tw.c, 4.5, emerge, segY(tw.segs[0], emerge)), ...climbLine(tw, 0, 5, emerge).slice(1)] });
   // the crown: off the head of the last climb, to the centre and round the bowl
   const ac = p.arena.c, Fa = p.Fa;
   const loop: P3[] = [];
   for (let a = 260; a <= 420; a += 8) loop.push(pol(ac, 22.5, a * DEG, Fa)); // round the bowl, clear of the stair slot
   routes.push({ id: 'crown', pts: [pol(tw.c, 10.5, 200 * DEG, Fa), pol(tw.c, 10.5, 214 * DEG, Fa), pol(tw.c, 10.5, 228 * DEG, Fa), [ac[0], Fa, ac[1]], pol(ac, 10, 260 * DEG, Fa), ...loop, p.sapBhigh] });
+  routes.push(...heartWays(p));
   return routes;
 }
 
@@ -281,6 +284,7 @@ function buildScene(p: Plan): SdfScene {
     s.blob(k[0], Fa + h - 0.4, k[2], 1.5, 1.1, 1.5, { mat: M.bark, noise: 0.8 });
     s.blob(k[0], Fa + 0.1, k[2], 3.1, 1.0, 3.1, { mat: M.sap, noise: 0.7 });
   }
+  carveHeart(s, p, M); // (ours: the open doors, and the stair from the heart chamber to the rings)
   return s;
 }
 
@@ -696,6 +700,7 @@ export async function buildHeartwood(physics: Physics, lamps: Lamps, onProgress?
   for (let ci = 0; ci < chunks.length; ci++) {
     const c = chunks[ci];
     if (c.bounds.max[1] > Fa + 1) openSky(c, ac, Fa, p.arena.rim);
+    openHeart(c, p);
     if (!c.indices.length) continue;
     const top = c.bounds.max[1] > Fa - 1;
     if ((top && part === 'inner') || (!top && part === 'crown')) continue;
@@ -853,6 +858,7 @@ function buildProps(pr: Props, p: Plan, pc: Props): void {
     if (k <= 4) pr.lantern(pol(tw.c, tw.landIn[k - 1] + 1.2, LAND_C + 0.3, sg.y0 - 1.6), 2.5 + R() * 2, false);
   });
   pr.lift(p.sapBlow);
+  dressHeart(pr, p);
   pr.lamp(p.crownIn[0], A0 + 2.4, p.crownIn[2], 8, 10, 0.05);
   // --- the crown (its own props, drawn from outside too): woven boughs on the rim, rails along the stair's mouth, knots, lift
   pr = pc;

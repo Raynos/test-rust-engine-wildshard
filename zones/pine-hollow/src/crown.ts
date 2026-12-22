@@ -1,13 +1,13 @@
 // The wooden bowl in the giant tree's crown: its floor, rim of woven boughs, knots, railings and sap lift.
 import { BufferAttribute, Group, Mesh, type BufferGeometry } from 'three';
-import { solid, type Zone } from '@engine2/sdk';
+import { solid, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import { heartwoodMaterial, sapMaterial } from '../shaders/heartwood.ts';
 import { askedOf, pending, texPair } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
 import { buildHeartwood, heartwoodMaterial as asked } from './room/world/heartwood.ts';
 
 /** The room's wood kind (0 wood, 1 bark, 2 sap-stained, 3 fungus, 4 cut floor), shade and lamp light, packed the way the shader reads them. */
-function pack(g: BufferGeometry): void {
+export function pack(g: BufferGeometry): void {
   const cave = g.getAttribute('aCave'), lit = g.getAttribute('aLampLit'), n = cave.count, kind = new Float32Array(n * 3), more = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const k = Math.floor(cave.getX(i) + 0.5); if (k >= 1 && k <= 3) kind[i * 3 + k - 1] = 1;
@@ -16,11 +16,17 @@ function pack(g: BufferGeometry): void {
   g.setAttribute('color', new BufferAttribute(kind, 3)); g.setAttribute('aHeart', new BufferAttribute(more, 3));
   g.deleteAttribute('aCave'); g.deleteAttribute('aLampLit');
 }
-export async function crown(zone: Zone): Promise<number> {
-  const physics = new Physics(), lamps: unknown[] = [], made = await buildHeartwood(physics as never, { add: (l: unknown[]) => lamps.push(...l) } as never, undefined, 'crown');
+let both: Promise<{ heart: SurfaceMaterial; sap: SurfaceMaterial }> | null = null;
+/** The wood and the sap, for the crown's floor and for the hollow under it. */
+export const heartMaterials = (): Promise<{ heart: SurfaceMaterial; sap: SurfaceMaterial }> => (both ??= (async () => {
   const wood = texPair('wood_rough'), bark = texPair('bark_fir'); await Promise.all(pending);
   const u = askedOf(asked())!.uniforms!, at = (k: string): number[] => (u[k].value as { toArray(): number[] }).toArray();
   const heart = heartwoodMaterial({ woodA: wood.map, woodN: wood.nra, barkA: bark.map, axis: at('uAxis') as [number, number], arena: at('uArena') as [number, number], arenaY: u.uArenaY.value as number, seed: at('uSeed') as [number, number, number] }), sap = sapMaterial();
+  return { heart, sap };
+})());
+export async function crown(zone: Zone): Promise<number> {
+  const physics = new Physics(), lamps: unknown[] = [], made = await buildHeartwood(physics as never, { add: (l: unknown[]) => lamps.push(...l) } as never, undefined, 'crown');
+  const { heart, sap } = await heartMaterials();
   const floor = new Group(), group = new Group(); group.name = 'crown floor'; let triangles = 0;
   for (const o of [...made.children] as Mesh[]) {
     const key = askedOf(o.material as never)?.key, g = o.geometry; triangles += (g.index ? g.index.count : g.getAttribute('position').count) / 3;

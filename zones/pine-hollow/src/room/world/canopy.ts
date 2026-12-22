@@ -792,9 +792,7 @@ function door(k: Kit, y: number): void {
   const sx = ox + n[0] * rt, sz = oz + n[1] * rt;
   const W = 3.0, Hs = 3.5, Ha = 5.0, Wo = W / 2 + 0.7, Ho = Ha + 1.1, D0 = 0.6, F = 1.4, B = -0.8;
   const P3 = (u: number, v: number, d: number): V3 => [sx + t[0] * u + n[0] * d, y + v, sz + t[1] * u + n[1] * d];
-  // the darkness
-  k.quad('black', [P3(-W / 2, 0, D0), P3(W / 2, 0, D0), P3(W / 2, Hs, D0), P3(-W / 2, Hs, D0)]);
-  k.tri('black', [P3(-W / 2, Hs, D0), P3(W / 2, Hs, D0), P3(0, Ha, D0)], false);
+  // (ours: the gate is open, so no darkness, no seal and nothing solid in it)
   // block faces round the opening
   k.quad('dark', [P3(-Wo, 0, F), P3(-W / 2, 0, F), P3(-W / 2, Hs, F), P3(-Wo, Hs, F)]);
   k.quad('dark', [P3(W / 2, 0, F), P3(Wo, 0, F), P3(Wo, Hs, F), P3(W / 2, Hs, F)]);
@@ -822,11 +820,7 @@ function door(k: Kit, y: number): void {
     k.collider(b[0], y + 0.55, b[2], 0.6, 1.1, 0.6, 'metal', a);
     const pc = P3(sg * (Wo + W / 2) / 2, Hs / 2, (B + F) / 2); k.collider(pc[0], pc[1], pc[2], Wo - W / 2, Hs + 0.2, F - B, 'wood', a);
   }
-  const bc = P3(0, Ha / 2, D0 - 0.1); k.collider(bc[0], bc[1], bc[2], W, Ha, 0.2, 'wood', a);
   const key = P3(0, Ho + 0.25, F + 0.15); k.box('bronze', key[0], key[1], key[2], 0.5, 0.5, 0.25, { yaw: a, roll: Math.PI / 4, solid: false });
-  // the sealed sigil glimmering in the dark
-  for (let i = 0; i < 24; i++) { const f = (i / 24) * TAU; const q = P3(S(f) * 0.85, Hs - 1.3 + C(f) * 0.85, D0 + 0.04); bead(k, q[0], q[1], q[2], true, 0.06); }
-  for (let i = 0; i < 6; i++) { const f = (i / 6) * TAU + 0.26; const q = P3(S(f) * 0.42, Hs - 1.3 + C(f) * 0.42, D0 + 0.04); bead(k, q[0], q[1], q[2], true, 0.09); }
   k.lamp(sx + n[0] * 2.2, y + 2.4, sz + n[1] * 2.2, 0x9fe8ff, 9, 10, 0.04);
   const sill = P3(0, 0.08, F + 0.6); k.box('floor', sill[0], sill[1], sill[2], W + 1.6, 0.16, 1.2, { yaw: a });
 }
@@ -921,7 +915,7 @@ function dressWardpost(k: Kit, d: Deck): void {
 }
 
 function dressAerie(k: Kit, d: Deck): void {
-  const a = d.rot + Math.PI; const c = onDeck(d, a, 7.0); const R = 2.0;
+  const a = d.rot + Math.PI; const c = onDeck(d, a, 7.0); const R = 1.8;
   // the nest: a woven ring of sticks and a soft bed of down
   for (let i = 0; i < 46; i++) {
     const f = (i / 46) * TAU + rnd() * 0.2, r = R + (rnd() - 0.5) * 0.5, l = 1.2 + rnd() * 1.2, h = 0.15 + rnd() * 0.55;

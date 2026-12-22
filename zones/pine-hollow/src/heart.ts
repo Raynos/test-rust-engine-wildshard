@@ -3,8 +3,11 @@ import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
 import { leaves, solid, kind, type Zone } from '@engine2/sdk';
 import { boughMaterial, heartBarkMaterial } from '../shaders/tree.ts';
 import { pending, tex, texPair } from './cuts/gfx.ts';
+import { barkHoles } from './heartways.ts';
 import { Heartpine } from './room/world/heartpine.ts';
+import { heartPlan } from './room/world/heartwood.ts';
 import { groundHeight } from './room/world/layout.ts';
+import { cutHoles } from './ways.ts';
 
 /** It sways as one with no lean, so its "height" for the wind is endless. */
 const STILL = 1e5;
@@ -22,6 +25,8 @@ export function roots(): [x: number, z: number][] {
 export async function heart(zone: Zone): Promise<number> {
   const made = built(), [bark, crown] = made.group.children as Mesh[], old = texPair('bark_old'), boughs = tex('tex/boughs.webp', true, false);
   await Promise.all(pending);
+  // The hollow's two doors go through the bark.
+  { const { x, y, z } = made.group.position; bark.geometry.translate(x, y, z); cutHoles(bark.geometry, barkHoles(heartPlan())); bark.geometry.translate(-x, -y, -z); }
   bark.geometry.name = 'giant tree wood'; crown.geometry.name = 'giant tree boughs';
   const group = new Group(); group.name = 'giant tree'; group.position.copy(made.group.position);
   const wood = solid(new Mesh(bark.geometry, heartBarkMaterial(old.map, old.nra)), { surface: 'wood' });

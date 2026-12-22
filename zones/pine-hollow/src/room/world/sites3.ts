@@ -61,11 +61,12 @@ function gate(physics: Physics, lamps: Lamps): THREE.Object3D[] {
     k.box('bronze', s * 3.3, 6.5, -1.6, 1.9, 0.22, 2.4, { solid: false });
   }
   k.box('blocks', 0, 7.3, -1.6, 9.2, 1.6, 2.3); k.box('stone', 0, 8.35, -1.7, 10.4, 0.5, 2.6, { solid: false }); k.box('bronze', 0, 7.3, -0.42, 1.5, 1.2, 0.14, { solid: false }); k.box('ember', 0, 7.3, -0.34, 0.16, 0.8, 0.04, { solid: false }); k.box('ember', 0, 7.3, -0.34, 0.8, 0.16, 0.04, { solid: false });
-  k.box('black', 0, 3.2, -4.4, 5.4, 6.6, 3.4); k.box('blocks', 0, 4, -5.2, 12, 9, 4.6);
+  // (ours: walls and a roof round the head of the stair, where the room had a block of black behind a shut door)
+  for (const s of [-1, 1]) k.box('blocks', s * 5.35, 4, -5.2, 1.3, 9, 4.6); k.box('blocks', 0, 7.7, -5.2, 9.6, 1.6, 4.6); k.box('floor', 0, 0.42, -1.6, 5.2, 0.28, 2.6);
   // bronze leaves, ajar; the gap glows
-  k.box('bronze', -1.32, 3.2, -1.9, 2.5, 6.3, 0.22, { yaw: 0.16 }); k.box('bronze', 1.32, 3.2, -1.9, 2.5, 6.3, 0.22, { yaw: -0.16 });
-  for (const s of [-1, 1]) for (let j = 0; j < 3; j++) { k.box('rust', s * 1.35, 1.2 + j * 2.0, -1.72, 2.3, 0.2, 0.08, { yaw: -s * 0.16, solid: false }); k.log('plate', s * 0.5, 1.2 + j * 2.0, -1.62, s * 0.5, 1.2 + j * 2.0, -1.5, 0.1, { seg: 8 }); }
-  k.box('ember', 0, 3.2, -2.25, 0.14, 6.2, 0.05, { solid: false }); k.lamp(0, 2.4, -0.8, 0xff7a30, 16, 16, 0.12);
+  for (const s of [-1, 1]) k.box('bronze', s * 2.62, 3.2, -4.0, 0.22, 6.3, 2.5);
+  for (const s of [-1, 1]) for (let j = 0; j < 3; j++) k.box('rust', s * 2.48, 1.2 + j * 2.0, -4.0, 0.08, 0.2, 2.3, { solid: false });
+  k.lamp(0, 2.4, -0.8, 0xff7a30, 16, 16, 0.12);
   // approach: three broad steps, rune posts, braziers, rails running out to a tipped ore cart
   k.box('floor', 0, 0.42, 0.9, 8.6, 0.28, 2.6); k.box('floor', 0, 0.2, 2.6, 10.2, 0.28, 2.2); k.box('floor', 0, 0.02, 4.4, 11.6, 0.24, 2.2);
   for (const s of [-1, 1]) {
@@ -88,12 +89,12 @@ function maw(physics: Physics, lamps: Lamps): THREE.Object3D[] {
   const p = poi('maw'); const y = groundHeight(p.x, p.z); const k = new Kit(p.x, y, p.z, -0.65); // the gap in the rocks faces the trail in
   const R: Rock[] = [];
   for (let i = 0; i < 11; i++) { if (i === 2 || i === 3) continue; const a = (i / 11) * 6.283; const r = 7.2 + rnd() * 1.2; const w = W(k, Math.sin(a) * r, 0, Math.cos(a) * r); const s = 1.8 + rnd() * 1.6; R.push({ x: w.x, y: groundHeight(w.x, w.z) + s * 0.35, z: w.z, sx: s * 1.2, sy: s, sz: s * 1.1 }); }
-  k.log('black', 0, -0.4, 0, 0, 0.1, 0, 5.6, { seg: 22, solid: false }); k.log('stone', 0, -0.3, 0, 0, 0.16, 0, 6.4, { seg: 22, r2: 5.7, solid: false });
+  for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283; k.box('stone', Math.sin(a) * 5.75, -0.2, Math.cos(a) * 5.75, 1.75, 0.7, 1.3, { yaw: a, solid: false }); } // (ours: a kerb round the open pit)
   for (let i = 0; i < 14; i++) { const a = rnd() * 6.283, r = 5.2 + rnd() * 1.2; const w = 0.8 + rnd(), h = 0.5 + rnd() * 0.5, d = 0.8 + rnd(), yaw = rnd() * 3, roll = (rnd() - 0.5) * 0.5; k.menhir('rock', Math.sin(a) * r, 0.2 - h / 2, Math.cos(a) * r, w * 1.15, h * 1.2, d * 1.15, { yaw, roll, dome: true, draws: 2, solid: false }); }   // (rubble, not crates of rock)
   { const c = k.world(0, 0.6, 0); physics.label = 'maw:pit'; physics.addCylinder(c.x, c.y, c.z, 0.8, 5.5, 'stone'); physics.label = ''; } // the pit, round as its rim is drawn
   // hoist: A-frames, a windlass, rope into the pit, lantern
   for (const s of [-1, 1]) { k.log('logs', s * 6.6, 0, -1.2, s * 0.4, 6.2, 0, 0.15, { seg: 7 }); k.log('logs', s * 6.6, 0, 1.2, s * 0.4, 6.2, 0, 0.15, { seg: 7 }); }
-  k.log('logs', -1, 6.1, 0, 1, 6.1, 0, 0.2, { seg: 8 }); k.log('rope', 0, 6.0, 0, 0, 0.1, 0, 0.035, { seg: 5 }); k.lantern(0.5, 5.2, 0, { intensity: 9, dist: 13 });
+  k.log('logs', -1, 6.1, 0, 1, 6.1, 0, 0.2, { seg: 8 }); k.log('rope', 0, 6.0, 0, 0, -73, 0, 0.035, { seg: 5 }); k.lantern(0.5, 5.2, 0, { intensity: 9, dist: 13 });
   k.log('old', 6.2, 0.6, -2.6, 6.2, 0.6, -1.4, 0.4, { seg: 10 }); k.log('rust', 6.2, 0.6, -2.9, 6.2, 0.6, -2.6, 0.5, { seg: 8 }); crate(k, -7.6, 0, 0.6, 0.8, 0.5); barrel(k, -7.4, 0, 2.0, 0.9); // (on the far side from the trail in)
   // the door's yaw is the way one climbing out faces: out of the gap, away from the pit (lane N: it faced the pit)
   const a = (2.5 / 11) * 6.283; const o = W(k, Math.sin(a) * 6.3, 0.3, Math.cos(a) * 6.3);
@@ -114,13 +115,11 @@ function rootDoor(physics: Physics, lamps: Lamps, roots: number[]): THREE.Group 
     
   }
   k.log('bark', -1.2, 8.2, -0.8, 1.2, 8.2, -0.8, 0.8, { seg: 10 });
-  k.box('dark', 0, 3.6, -3.6, 6.4, 7.8, 5.2); k.box('black', 0, 3.4, -0.96, 4.6, 6.6, 0.1, { solid: false });
-  // veins: a branching crack of amber up the slab, and a ring seal at chest height
-  const vein = (x0: number, y0: number, x1: number, y1: number, w: number) => k.beam('ember', x0, y0, -0.88, x1, y1, -0.88, 0.03, w);
-  vein(0, 0.2, 0.25, 2.2, 0.09); vein(0.25, 2.2, -0.2, 4.0, 0.08); vein(-0.2, 4.0, 0.3, 6.4, 0.07); vein(0.25, 2.2, 1.3, 3.4, 0.05); vein(1.3, 3.4, 1.7, 5.2, 0.04); vein(-0.2, 4.0, -1.4, 4.9, 0.05); vein(-1.4, 4.9, -1.8, 6.2, 0.035); vein(0, 1.2, -1.2, 1.9, 0.04);
-  k.log('bark', 0, 2.6, -0.95, 0, 2.6, -0.8, 0.85, { seg: 16 }); k.log('ember', 0, 2.6, -0.84, 0, 2.6, -0.76, 0.6, { seg: 16 }); k.log('dark', 0, 2.6, -0.8, 0, 2.6, -0.72, 0.46, { seg: 12 });
+  // (ours: the door stands open: two jambs and a lintel, where the room had a block with a slab of sealed heartwood in it)
+  for (const s of [-1, 1]) { k.box('dark', s * 2.75, 3.4, -3.0, 0.9, 7.4, 4.0); for (let j = 0; j < 4; j++) k.beam('ember', s * 2.28, 0.3 + j * 1.3, -1.3 - (j % 2) * 0.5, s * 2.28, 1.6 + j * 1.3, -1.8 + (j % 2) * 0.5, 0.03, 0.07); }
+  k.box('dark', 0, 5.9, -3.0, 6.4, 2.4, 4.0);
   k.lamp(0, 3, 1.2, 0xffa040, 14, 16, 0.1);
-  for (let i = 0; i < 4; i++) k.log('bark', -3.2, 0.1 + i * 0.02, 2 + i * 1.3, 3.2, 0.14, 2.2 + i * 1.3, 0.3 - i * 0.03, { seg: 7 });
+  for (let i = 0; i < 4; i++) k.log('bark', -3.2, -0.14 + i * 0.02, 2 + i * 1.3, 3.2, -0.1, 2.2 + i * 1.3, 0.3 - i * 0.03, { seg: 7 });
   k.anchor('rootdoor_seal#1', 2.5, 1.9);
   const o = k.world(0, 0, 3.4);
   addDoor({ id: 'root_outside', x: o.x, y: groundHeight(o.x, o.z), z: o.z, yaw: a + Math.PI, r: 3.2, label: 'Enter the Heartwood', to: 'root_inside', lock: 'rootdoor_seal', lockedLabel: 'The root door is sealed' });

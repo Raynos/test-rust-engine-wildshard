@@ -101,3 +101,22 @@ fn surface_pine_sap(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 export const sapMaterial = (): SurfaceMaterial => surface(sap, {}, { name: 'sap' });
+
+/** The Heart-Seed: an amber shell, nearly brown where it turns from the eye, with slow bands of light inside it. Its middle is given, since the shader sees places in the zone. */
+const seed: Shader = wgsl({
+  name: 'pine_seed', params: { middle: [0, 0, 0] },
+  code: /* wgsl */ `
+fn surface_pine_seed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let q = p.pos - $middle; let t = p.time; let fc = clamp(dot(p.nrm, p.view), 0.0, 1.0); let ang = atan2(q.z, q.x); let h = q.y;
+  let seam = smoothstep(0.0, 0.085, abs(sin(ang * 3.5 + h * 0.45)));
+  let b1 = sin(h * 3.6 + sin(ang * 2.0 + t * 0.22) * 1.9 + sin(q.x * 2.3 - t * 0.17) * 1.4); let b2 = sin(h * 8.0 - ang * 3.0 + sin(q.z * 3.1 + t * 0.27) * 2.1);
+  let bands = pow(0.5 + 0.5 * b1, 6.0) * 0.85 + pow(0.5 + 0.5 * b2, 10.0) * 0.5; let pulse = 0.86 + 0.14 * sin(t * 1.15);
+  var c = mix(vec3f(0.13, 0.018, 0.003), vec3f(0.85, 0.15, 0.01), smoothstep(0.1, 0.95, fc));
+  c = mix(c, vec3f(1.5, 0.42, 0.045), pow(fc, 7.0) * 0.6 * pulse) + vec3f(1.3, 0.36, 0.035) * bands * (0.15 + 0.85 * fc) * pulse;
+  c *= mix(0.34, 1.0, seam) * (0.5 + 0.5 * smoothstep(-1.15, -0.15, h)); c += vec3f(0.8, 0.16, 0.012) * pow(1.0 - fc, 3.0) * 0.4;
+  var s: Surface;
+  s.color = c * 0.4; s.nrm = p.nrm; s.alpha = 1.0; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0);
+  return s;
+}`,
+});
+export const seedMaterial = (middle: [number, number, number]): SurfaceMaterial => surface(seed, { middle }, { name: 'heart seed' });

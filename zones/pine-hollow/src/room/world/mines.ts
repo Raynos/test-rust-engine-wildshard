@@ -31,6 +31,7 @@ import type { CaveChunk } from './cavemesh.ts';
 import { CART_PATH, cartDist } from './minerail.ts';
 export { CART_PATH } from './minerail.ts';
 import { groundHeight } from './layout.ts';
+import { SHAFT, ledge, openRock } from '../../ways.ts';
 
 import { CELL, Y_GATE, Y_MKT, Y_NEST, Y_MOSS, Y_LOW, Y_FDRY, Y_BAT, Y_TARN, Y_GLIM, Y_L1, Y_L2, Y_ARENA, PLAT_Y, WELL, STOPE, TARN, GLIM, MAW, GATE_PIERS, FORGE_PIERS, FDRY_PIERS, LOC_POS, polyLen, plan, rng, MINE_DOORS, DEEP_LIFT_PATH, placeMineLocs, mineRoutes, minesMap } from './mineplan.ts';
 import type { P3, Route, ARENA, helix } from './mineplan.ts';
@@ -817,23 +818,21 @@ function gatehall(k: Kit): void {
   for (const z of GATE_PIERS) k.box('bronze', 112, Y + 0.012, z, 6.8, 0.03, 0.22, { solid: false });
   // the great door (closed), its frame and wardens
   const DZ = -126.4;
+  // (ours: it stands open, its leaves back against the walls; in the room it was shut, and one came through it by a fade)
   for (const e of [-1, 1]) {
-    const cx = 112 + e * 2.55;
-    k.box('bronze', cx, Y + 5.6, DZ, 5.0, 11.2, 0.55);
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) k.box('bronze', cx + (c - 0.5) * 2.3, Y + 1.6 + r * 2.65, DZ + 0.32, 1.9, 2.25, 0.12, { solid: false });
-    for (const y of [Y + 0.4, Y + 5.6, Y + 10.8]) k.box('rust', cx, y, DZ + 0.34, 5.0, 0.24, 0.1, { solid: false });
-    for (let r = 0; r < 9; r++) for (const c of [-2.25, 2.25]) k.box('dark', cx + c, Y + 0.9 + r * 1.2, DZ + 0.4, 0.14, 0.14, 0.1, { solid: false });
-    k.log('rust', cx - e * 0.9, Y + 4.6, DZ + 0.4, cx - e * 0.9, Y + 4.6, DZ + 0.62, 0.42, { seg: 12 });
-    k.log('black', cx - e * 0.9, Y + 4.6, DZ + 0.62, cx - e * 0.9, Y + 4.6, DZ + 0.64, 0.3, { seg: 12 });
+    const L = new Kit(112 + e * 4.95, Y, DZ + 0.4, e * -1.5); EXTRA.push(L);
+    const cx = e * -2.5;
+    L.box('bronze', cx, 5.6, 0, 5.0, 11.2, 0.3);
+    for (const f of [-1, 1]) {
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) L.box('bronze', cx + (c - 0.5) * 2.3, 1.6 + r * 2.65, f * 0.18, 1.9, 2.25, 0.1, { solid: false });
+      for (const y of [0.4, 5.6, 10.8]) L.box('rust', cx, y, f * 0.2, 5.0, 0.24, 0.1, { solid: false });
+      L.log('rust', cx - e * 0.9, 4.6, f * 0.2, cx - e * 0.9, 4.6, f * 0.42, 0.42, { seg: 12 });
+    }
   }
-  k.box('black', 112, Y + 5.6, DZ + 0.3, 0.1, 11.2, 0.1, { solid: false });
-  k.log('bronze', 112, Y + 7.2, DZ + 0.35, 112, Y + 7.2, DZ + 0.6, 1.5, { seg: 24 });
-  k.log('ember', 112, Y + 7.2, DZ + 0.61, 112, Y + 7.2, DZ + 0.63, 0.35, { seg: 12 });
   k.box('blocks', 112, Y + 12.0, DZ + 0.5, 12.4, 1.6, 1.4, { solid: false });
   for (const e of [-1, 1]) k.box('blocks', 112 + e * 5.6, Y + 5.6, DZ + 0.6, 1.2, 11.2, 1.4);
   k.box('blocks', 112, Y + 0.12, DZ + 3.0, 12, 0.24, 4.6, { solid: false });
   for (const e of [-1, 1]) { statue(k, 112 + e * 6.8, Y, -117.5, Math.PI, 1.0); brazier(k, 112 + e * 3.6, Y, -119.8, 1.0); }
-  k.collider(112, Y + 7, -127.2, 12, 14, 1.2, 'metal');
   // the hall is a camp: barricades of crates, an overturned cart, fallen masonry, a web or two
   for (const [x, z] of [[93, -110], [131, -104], [96, -78], [129, -72], [93, -62], [131, -58]]) clutter(k, x, Y, z, 4);
   for (const [x, z] of [[100, -96], [124, -64], [92, -86], [133, -90]]) rubble(k, x, Y, z, 7, 1.2);
@@ -1442,6 +1441,22 @@ function taproot(k: Kit, Y: number, VZ: number): void {
   k.lamp(0, Y + 1.0, zs - 3, 0xff9a3c, 8, 8, 0.05, true);
 }
 
+const EXTRA: Kit[] = [];
+/** Ours: the stair behind Brakkenhold Gate and the shaft under it, dressed like the Deep Well. */
+function wayIn(k: Kit): void {
+  const pts = ROUTES.find((r) => r.id === 'way in')!.pts, inner: P3[] = [];
+  treads(k, pts[2], pts[1], 7.4);
+  lightRoad(k, pts.slice(1, 4), 8, 2.6, { i: 14, d: 16, skip: 6 });
+  for (let t = SHAFT.turns - 0.1; t >= 0.1; t -= 1 / 18) inner.push(ledge(t, SHAFT.rin + 0.3));
+  railing(k, inner);
+  for (let t = SHAFT.turns - 0.08; t > 0.06; t -= 50 / 360) {
+    const [x, y, z] = ledge(t, 6), dx = (x - SHAFT.x) / 6, dz = (z - SHAFT.z) / 6, w = wallAt(x, y + 2.6, z, dx, dz, 6);
+    if (w) sconce(k, w[0], y + 2.6, w[1], -dx, -dz, { i: 14, d: 16 });
+  }
+  brazier(k, SHAFT.x, Y_GATE, SHAFT.z, 1.3);
+  for (const [x, z, nx, nz] of [[112, -131, -1, 0], [113, -131, 0, -1]]) { const w = wallAt(x, Y_GATE + 3, z, nx, nz, 8); if (w) sconce(k, w[0], Y_GATE + 3, w[1], -nx, -nz, { i: 14, d: 16 }); }
+}
+
 function rootwayAndNest(k: Kit, G: Glow, W: Webs): void {
   // timber supports and lanterns along the Rootway
   const crawl = ROUTES.find((r) => r.id === 'crawl')!.pts;
@@ -1463,7 +1478,7 @@ function rootwayAndNest(k: Kit, G: Glow, W: Webs): void {
   }
   // the Maw: the ragged hole, daylight above, the rope ladder down
   const top = groundHeight(MAW.x, MAW.z) - 2.6;
-  G.disc(MAW.x, top - 0.3, MAW.z, 3.2, new THREE.Color(2.6, 2.9, 3.2));
+  // (ours: the shaft is open, so no disc of painted daylight)
   k.lamp(MAW.x, Y_NEST + 10, MAW.z, 0xbfd8ff, 22, 26, 0);
   // the nest's own light: the egg sacks' pale glow, gathered into one wide key (it was black six paces from a lamp)
   k.lamp(-40, Y_NEST + 9, -167, 0xc4dc9c, 130, 60, 0.04, true);
@@ -1658,6 +1673,8 @@ export async function buildMines(physics: Physics, lamps: Lamps, onProgress?: (f
   ];
   const kits: Kit[] = [];
   const webs = new Webs();
+  EXTRA.length = 0;
+  areas.push(['way in', (k) => wayIn(k)]);
   for (const [name, fn] of areas) {
     const k = new Kit(0, 0, 0); const g = new Glow();
     fn(k, g, webs);
@@ -1666,6 +1683,7 @@ export async function buildMines(physics: Physics, lamps: Lamps, onProgress?: (f
     const gm = g.mesh('mines:' + name + ':glow'); if (gm) group.add(gm);
     await yieldMain();
   }
+  for (const [i, L] of EXTRA.entries()) group.add(L.finish(physics, 'mines:leaf' + i));
   // the forge (with its relightable glow as a separate child)
   {
     const k = new Kit(0, 0, 0), glow = new Kit(0, 0, 0);
@@ -1691,6 +1709,7 @@ export async function buildMines(physics: Physics, lamps: Lamps, onProgress?: (f
   const bakeMisses: {name:string;ms:number}[] = [];
   const maxPropSlice = await bakeLampLightSliced(group, lights, { miss:cache ? (name,ms)=>bakeMisses.push({name,ms}) : undefined, restored:restoreLamp(cache), wrap: 0.3, solid: (x, y, z) => F.eval(x, y, z) > 0.25 }, yieldMain);
   const bakeMs = performance.now() - tb;
+  for (const c of chunks) openRock(c);
   const cave = new THREE.Group(); cave.name = 'mines:cave';
   const mat = caveMaterial();
   let slice = performance.now(), tris = 0;

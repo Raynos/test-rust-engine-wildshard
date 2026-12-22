@@ -8,9 +8,9 @@ import type { Pixels } from './cuts/browser.ts';
 import { askedOf, texPair } from './cuts/gfx.ts';
 
 /** Pictures only for posts, planks, iron and flags: half as many pixels a side do for these, at a quarter of the bytes. */
-const HALF = /^(wood_old|wood_planks|metal_plate|metal_rust|stone_floor|stone_wall)_/, halves = new Map<Texture, Texture>();
-function sized(t: Texture): Texture {
-  if (!HALF.test(t.name)) return t;
+const HALF = /^(wood_old|wood_planks|metal_plate|metal_rust|stone_floor|stone_wall|pebbles|wood_rough)_/, halves = new Map<Texture, Texture>();
+export const sized = (t: Texture): Texture => (HALF.test(t.name) ? halved(t) : t);
+export function halved(t: Texture): Texture {
   let small = halves.get(t); if (small) return small;
   const { data, width, height } = t.image as Pixels, w = width >> 1, h = height >> 1, out = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) { const i = (y * 2 * width + x * 2) * 4 + c; out[(y * w + x) * 4 + c] = (data[i] + data[i + 4] + data[i + width * 4] + data[i + width * 4 + 4] + 2) >> 2; }
@@ -32,7 +32,7 @@ export function convert(meshes: Mesh[]): void {
 }
 function to(m: MeshStandardMaterial): Material | SurfaceMaterial {
   const asked = askedOf(m), key = asked?.key ?? '';
-  if (key.startsWith('rock')) {
+  if (key.startsWith('rock') && asked?.fragmentColor) {
     const said = /^rock(?:[a-z]*)([\d.]+?)(0\.\d+)$/i.exec(key); if (!said) throw new Error(`can't read the granite's settings from '${key}'`);
     const rock = texPair('rock_mossy'); return rockMaterial(rock.map, rock.nra, texPair('ground_moss').map, Number(said[1]), Number(said[2]));
   }

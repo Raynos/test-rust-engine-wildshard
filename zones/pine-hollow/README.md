@@ -50,9 +50,32 @@ the stair to the Crown Gate. No people, no ziplines to ride.
   400 m 106% of the triangles against 108% without the town, and as many clusters.
 - What is drawn is solid. The ropes that hold the decks are not, or they catch whoever walks the rim.
 
+## Down into the mines (`src/mines.ts`, `src/ways.ts`)
+
+The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No people, no quests.
+
+- **On foot:** Brakkenhold Gate at (121, 12, -109) stands open. A stair and a round shaft lead to the
+  Gate Hall (112, -34, -116); from there by stairs and ramps to all halls. That way down isn't in the
+  room, where the gate is a door that moves you.
+- **By air:** the same way, or Maw's mouth at (-48, 8, -180), an open pit down to (-46, -66, -177).
+- **Places:** market (64, -58, -22), forge (-24, -84, 52), foundry (18, -86, 116), crystal cave
+  (-84, -104, -58), bat roost (-156, -78, -18), tarn (-128, -92, 96), deepest hall (0, -222, 0).
+- **Light:** the room gives the hunter a lantern. Nobody has one here, so the dark is lighter.
+- **Fires** are copies of six triangles (`src/flames.ts`). The deep lift and an ore cart move.
+- **Leaves:** rock at 170 m, what stands in it at 40 to 150 m. Nothing of it is in the far shapes.
+
+## Up through the giant tree (`src/hollow.ts`, `src/heartways.ts`)
+
+- **The way:** root door (10, 11, 29) at the tree's south foot, hall (0, 13, 0), a winding way up its
+  inside, heart chamber (0, 103, 4), upper rings (0, 166, 3), and out by the Crown Gate (6, 166, 11)
+  into Silverbough. From the rings on up to the crown floor (0, 222, 0).
+- **New here:** the stair from the heart chamber to the rings, 103 to 166 m. The room has none, it
+  carries you. Both doors are cut into the bark and stand open.
+- **Leaves** at 130 m, its small things at 40 to 120 m.
+
 ## Open, in order of worth
 
 1. **Its weight at 1 km.** Giants' boughs and trunks, the forest floor and far crowns weigh most.
 2. **8 km:** the forest floor barely gets simpler there.
 3. Some giants look denser and darker than before from 500 to 1,000 m.
-4. The hollow inside the giant tree and the mines aren't ported. The Crown Gate is still shut.
+4. Smoke, motes and the hoist at Maw's mouth are missing.

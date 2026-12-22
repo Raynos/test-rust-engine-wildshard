@@ -1,3 +1,4 @@
+import { carveWays } from '../../ways.ts';
 import { groundHeight } from './layout.ts';
 import { SdfScene } from './sdf.ts';
 import type { V3 } from './sdf.ts';
@@ -266,6 +267,9 @@ export function plan(): Plan {
     s.tunnel(tun, 2.9, { floor: 1.7, noise: 0.5 });
     P.shapes.push({ t: 'path', pts: CART_PATH.filter((p) => p[0] < 30), w: 4, kind: 'cave' });
   }
+
+  // ===== Ours: the open ways in from the surface
+  P.routes.push(...carveWays(s));
 
   // ---- map labels
   const nm = (id: string, fallback: string): string => (PLACE_NAMES as Record<string, string>)[id] ?? fallback;
