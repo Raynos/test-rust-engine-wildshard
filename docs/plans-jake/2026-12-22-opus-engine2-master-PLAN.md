@@ -805,6 +805,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   the path, the worst view (1 km up, looking ahead) takes 18.8 ms, 14.2 at best, on a very busy
   Mac; the aim is 4 ms. It also fills 31,887 of our 41,779 pages. Astra is working on both. The
   fallback, merged far triangles, is being tried at the same time.
+- **2026-12-22, frame times from the air are withdrawn.** The test script measured before the
+  camera had moved, so the air and road times were really the start point, and the 25-zone
+  times probably were too.
+  The one that stands: 10.9 ms inside the village, with detail turned down, on a busy Mac. A
+  frame has 8.3 ms. The page will now report where the camera was while it measured.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
@@ -816,8 +821,8 @@ Newest first. Each line says what the plan said, what happened, and what replace
   averaged point colours everywhere, and small baked pictures only for surfaces that need
   them, signs first, then bright walls. They fade out between 320 and 480 m. Zones do nothing.
 - **2026-12-22, 25 zones at once.** A shuffled 5 x 5 grid draws in the engine, all Glowfen:
-  0.79 ms on the graphics chip at 1600 x 900. The big zones are refused for now, because a
-  group may have 32 finer groups and the cook made 35.
+  the time first written here was withdrawn, see below. The big zones are refused for now,
+  because a group may have 32 finer groups and the cook made 35.
 - **2026-12-22, the village's crack is real.** The strict check was right. A piece can fold
   part of a thin open strip away and leave nothing at a point it shares, and then a coarser
   neighbour moves that point. Fixed in the cook, and the check stays strict. The village and
