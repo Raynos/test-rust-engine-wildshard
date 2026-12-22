@@ -9,7 +9,7 @@ import { mul, rgb } from './geo.ts';
 import type { RGB } from './geo.ts';
 import * as K from './kit.ts';
 import { NEON } from './theme.ts';
-import { CELL_EDGE, travel } from '../../travel.ts';
+import { travel } from '../../travel.ts';
 
 export interface LandmarkDef {
   reserve?(c: LevelCtx): void;
@@ -129,9 +129,8 @@ export function cityGate(c: LevelCtx, dirX: number, dirZ: number, placeId: strin
   // name board facing the city
   const t = c.atlas.horizontal[0];
   K.boardSign(c, gx - dirX * 6.6, y + 9.2, gz - dirZ * 6.6, -dirX, -dirZ, 9, NEON.gold, t, 2.4);
-  // bridge off the edge of the world, into mist; in the travel version only to where the neighbour begins
-  const end = travel.on ? CELL_EDGE : H + 60;
-  bridge(c, dirX * H, dirZ * H, dirX * end, dirZ * end, travel.on ? 14 : 13, 'stone');
+  // bridge off the edge of the world, into mist; in the travel version the shared road begins here instead
+  if (!travel.on) bridge(c, dirX * H, dirZ * H, dirX * (H + 60), dirZ * (H + 60), 13, 'stone');
   c.g.box('ground', dirX * (H - 3), y - 0.3, dirZ * (H - 3), alongX ? 8 : 14, 0.6, alongX ? 14 : 8, c.theme.ground, { id });
   c.glow(gx - dirX * 8, gz - dirZ * 8, NEON.gold, 2.4, 16);
   c.place(placeId, gx - dirX * 14, gz - dirZ * 14, 10);

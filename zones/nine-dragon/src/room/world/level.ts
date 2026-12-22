@@ -12,7 +12,7 @@ import * as K from './kit.ts';
 import { LANDMARKS } from './landmarks.ts';
 import { stairGaps } from './shaft.ts';
 import { PLACES } from '../game/data/places.ts';
-import { LIFT_R, LIFTS, travel } from '../../travel.ts';
+import { LIFT_R, LIFTS, onRoad, travel } from '../../travel.ts';
 
 const AVE = 7; // avenue half width
 export const RING = 13; // plaza ring width around the Throat
@@ -231,6 +231,8 @@ function dressStreets(c: LevelCtx, calm?: (x: number, z: number) => number) {
   const r = c.rng;
   const y0 = c.y0;
   const H = WORLD_HALF;
+  /** Street clutter, unless it would stand on a through road of the travel version. */
+  const put = (x: number, z: number, make: (x: number, z: number) => void) => { c.g.muted = onRoad(c.level, x, z); make(x, z); c.g.muted = false; };
   const step = 6;
   for (let z = -H + 3; z < H; z += step) {
     for (let x = -H + 3; x < H; x += step) {
@@ -246,7 +248,7 @@ function dressStreets(c: LevelCtx, calm?: (x: number, z: number) => number) {
       const quiet = calm?.(px, pz) ?? 0;
       if (occ === 2 && width > 13) {
         // open plaza: handled by landmarks; a few lamps keep it lit
-        if (r.chance(0.1) && quiet < 0.5) K.lampPost(c, px, pz);
+        if (r.chance(0.1) && quiet < 0.5) put(px, pz, (x, z) => K.lampPost(c, x, z));
         continue;
       }
       if (width < 2) continue;
@@ -269,15 +271,15 @@ function dressStreets(c: LevelCtx, calm?: (x: number, z: number) => number) {
         // stall against the nearer wall
         if (alongX) {
           const side = s < nn ? 1 : -1;
-          K.stall(c, px, pz + side * (Math.min(s, nn) - 1.3), side > 0 ? Math.PI : 0);
+          put(px, pz + side * (Math.min(s, nn) - 1.3), (x, z) => K.stall(c, x, z, side > 0 ? Math.PI : 0));
         } else {
           const side = e < w ? 1 : -1;
-          K.stall(c, px + side * (Math.min(e, w) - 1.3), pz, side > 0 ? -Math.PI / 2 : Math.PI / 2);
+          put(px + side * (Math.min(e, w) - 1.3), pz, (x, z) => K.stall(c, x, z, side > 0 ? -Math.PI / 2 : Math.PI / 2));
         }
       } else if (width >= 4.5 && r.chance(0.12)) {
         const side = r.sign();
-        if (alongX) K.lampPost(c, px, pz + (side > 0 ? s - 0.7 : -nn + 0.7));
-        else K.lampPost(c, px + (side > 0 ? e - 0.7 : -w + 0.7), pz);
+        if (alongX) put(px, pz + (side > 0 ? s - 0.7 : -nn + 0.7), (x, z) => K.lampPost(c, x, z));
+        else put(px + (side > 0 ? e - 0.7 : -w + 0.7), pz, (x, z) => K.lampPost(c, x, z));
       } else if (r.chance(0.22)) {
         // crates and barrels shoved against a wall
         const side = r.sign();
@@ -288,9 +290,9 @@ function dressStreets(c: LevelCtx, calm?: (x: number, z: number) => number) {
           const ox = alongX ? i * 0.95 : 0, oz = alongX ? 0 : i * 0.95;
           if (r.chance(0.6)) {
             const sz = r.range(0.6, 1.0);
-            K.crate(c, bx + ox, bz + oz, sz, y0, r.range(-0.2, 0.2));
-            if (r.chance(0.3)) K.crate(c, bx + ox, bz + oz, sz * 0.8, y0 + sz, r.range(-0.4, 0.4));
-          } else K.barrel(c, bx + ox, bz + oz);
+            put(bx + ox, bz + oz, (x, z) => K.crate(c, x, z, sz, y0, r.range(-0.2, 0.2)));
+            if (r.chance(0.3)) put(bx + ox, bz + oz, (x, z) => K.crate(c, x, z, sz * 0.8, y0 + sz, r.range(-0.4, 0.4)));
+          } else put(bx + ox, bz + oz, (x, z) => K.barrel(c, x, z));
         }
       }
       // steam vents + puddle glints are runtime FX

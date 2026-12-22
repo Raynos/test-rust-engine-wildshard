@@ -16,7 +16,7 @@ try {
   if (!await chrome.waitFor('!!window.__ready || !!window.__error', 240_000)) throw new Error('the viewer did not start: ' + JSON.stringify(chrome.console));
   const error = await chrome.evaluate('window.__error ?? ""'); if (error) console.log('ERROR', error);
   for (const [name, c] of Object.entries<any>(cameras)) {
-    if (only !== 'all' && !only.split(',').includes(name)) continue;
+    if (only === 'all' ? !!c.travel !== pack.endsWith('.travel') : !only.split(',').includes(name)) continue;
     const down = (p: number[]) => [p[0], p[1] - ROAD, p[2]];
     const seen = await chrome.evaluate(`(async () => { Object.assign(__cam, ${JSON.stringify({ eye: down(c.eye), at: down(c.at), fov: c.fov, time: clock[name] ?? 10 })}); await __draw(); await __draw(); return JSON.stringify(__stats); })()`);
     const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 90 });

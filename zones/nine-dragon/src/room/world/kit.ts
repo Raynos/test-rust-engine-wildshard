@@ -299,7 +299,7 @@ function shopfront(c: LevelCtx, wx: number, wz: number, nx: number, nz: number, 
     c.g.place(`shop|${m}|${shelves}|${hue(glowC, th.dark)}`, { x: wx, y, z: wz, rot, sx: iw / W }, (q) => {
       const own = new Rng(`shelf-${shelves}`), top = HIDE.back | HIDE.bottom;
       q.box('solid', 0, h / 2 + 0.1, 0.07, W, h - 0.3, 0.14, mul(glowC, 0.55), { params: [1.6, 0, 0, 0], grad: 0.55, skip: HIDE.bottom });   // some shops stand free of their wall
-      for (let i = 0; i <= m; i++) q.box('solid', -W / 2 + (i * W) / m, h / 2 + 0.1, 0.16, 0.09, h - 0.3, 0.14, th.dark, { skip: top | HIDE.top });
+      for (let i = 0; i <= m; i++) q.box('solid', -W / 2 + (i * W) / m, h / 2 + 0.1, 0.16, 0.09, h - 0.3, 0.14, th.dark, { skip: (i === 0 || i === m ? 0 : HIDE.back) | HIDE.bottom | HIDE.top });
       [0.9, 1.6, 2.3].forEach((sy, i) => {
         if (!(shelves & (1 << i))) return;
         q.box('solid', 0, sy, 0.15, W, 0.06, 0.14, th.dark, { skip: HIDE.back | HIDE.left | HIDE.right });

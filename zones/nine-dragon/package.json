@@ -10,7 +10,9 @@
     "check": "wshard check .",
     "typecheck": "tsc -p .",
     "import-room": "node tools/import-room.ts",
-    "census": "node tools/census.ts"
+    "test": "node --test test/zone.test.ts",
+    "roads": "node tools/roads.ts",
+    "lifts": "node tools/lifts.ts"
   },
   "dependencies": {
     "@engine2/sdk": "workspace:*",

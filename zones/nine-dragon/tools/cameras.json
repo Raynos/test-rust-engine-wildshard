@@ -9,5 +9,11 @@
   "well-up":  { "eye": [20, 171, 22], "at": [-6, 330, -10], "fov": 75, "level": 4, "all": true, "note": "up the Dragon's Throat from level 4" },
   "well-down":{ "eye": [-28, 300, 28], "at": [6, 60, -8], "fov": 75, "level": 6, "all": true, "note": "down the Throat from level 6" },
   "sump":     { "eye": [30, 14, 70], "at": [-10, 10, 0], "fov": 65, "level": 1, "note": "level 1, black water" },
-  "crown":    { "eye": [60, 456, 90], "at": [0, 462, 0], "fov": 65, "level": 9, "note": "level 9 under the real sky" }
+  "crown":    { "eye": [60, 456, 90], "at": [0, 462, 0], "fov": 65, "level": 9, "note": "level 9 under the real sky" },
+  "road-north": { "eye": [3, 226, 236], "at": [0, 228, 100], "fov": 65, "level": 5, "travel": true, "note": "in at the south gate, looking north" },
+  "road-heart": { "eye": [2, 225, 70], "at": [0, 225.5, 0], "fov": 65, "level": 5, "travel": true, "note": "onto the bridge to the crossing" },
+  "road-west":  { "eye": [-90, 225, -2], "at": [0, 225, 0], "fov": 65, "level": 5, "travel": true, "note": "to the crossing from the west" },
+  "road-lift":  { "eye": [-52, 226, 21], "at": [-30, 224, 9], "fov": 65, "level": 5, "travel": true, "note": "a lift at the rim of the Throat" },
+  "road-sump":  { "eye": [-58, 11, 27], "at": [-34, 7, 12], "fov": 65, "level": 1, "travel": true, "note": "the lowest stop" },
+  "road-board": { "eye": [12, 224.4, 229], "at": [8.6, 222.5, 226], "fov": 50, "level": 5, "travel": true, "note": "a hoverboard by the gate" }
 }

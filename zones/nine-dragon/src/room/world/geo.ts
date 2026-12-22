@@ -61,12 +61,15 @@ export class GeoBuilder {
   private copies = new Map<string, Copies>();
   /** Building one shape: everything placed inside is baked in, so a street lamp is one thing with its lanterns. */
   private single = false;
+  /** While true nothing is kept, but all dice are thrown: what follows comes out the same with or without it. */
+  muted = false;
   constructor(chunk = 125) { this.chunk = chunk; }
 
   /** The original's edge finder compared these numbers. Lines come from `uv` now, so any number will do. */
   nextId(): number { return 0; }
 
   private bucket(kind: string, x: number, z: number): Bucket {
+    if (this.muted) return new Bucket(kind);
     const key = this.chunk > 0 && !this.single ? `${kind}|${Math.floor(x / this.chunk)}|${Math.floor(z / this.chunk)}` : kind;
     let b = this.buckets.get(key);
     if (!b) this.buckets.set(key, (b = new Bucket(kind)));
@@ -284,6 +287,7 @@ export class GeoBuilder {
       make(g);
       SHAPES.set(name, (shape = { buckets: g.buckets }));
     }
+    if (this.muted) return;
     const m = spot instanceof THREE.Matrix4 ? spot : spotMatrix(spot);
     if (this.single) { this.bake(shape, m, tint); return; }
     let c = this.copies.get(name);

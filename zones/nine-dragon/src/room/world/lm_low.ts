@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { LevelCtx } from './ctx.ts';
 import { WORLD_HALF, WATER_Y } from '../core/constants.ts';
+import { CELL_EDGE, LIFTS, travel } from '../../travel.ts';
 import { mul, rgb } from './geo.ts';
 import type { RGB } from './geo.ts';
 import * as K from './kit.ts';
@@ -535,7 +536,8 @@ const L1: LandmarkDef = {
     const y = c.y0, st = c.theme.stone, r = c.rng;
     const water = rgb(0x05090c), moss = mul(st, 0.55);
     // --- the black water, and the quay walls going down into it
-    c.g.box('ground', 0, WATER_Y - 0.1, 0, H * 2 + 120, 0.2, H * 2 + 120, water, { params: [0, 1, 0, 0], skip: 47 });
+    const sea = travel.on ? CELL_EDGE * 2 : H * 2 + 120;
+    c.g.box('ground', 0, WATER_Y - 0.1, 0, sea, 0.2, sea, water, { params: [0, 1, 0, 0], skip: 47 });
     const qid = c.g.nextId();
     for (const { contour, holes } of sumpPolys()) {
       for (const poly of [contour, ...holes]) {
@@ -550,6 +552,8 @@ const L1: LandmarkDef = {
     }
     dock(c, 43, -43);
 
+    // --- from the travel lifts, which stop over the water, to the quay
+    if (travel.on) for (const l of LIFTS) { const k = 1 / Math.hypot(l.x, l.z), far = 50.8 * k, near = 39.6 * k; bridge(c, l.x * near, l.z * near, l.x * far, l.z * far, 5, 'stone'); }
     // --- bridges over the canals
     for (const d of [64, 130, 205]) {
       bridge(c, -7.4, -d, 7.4, -d, 4.4, 'stone');

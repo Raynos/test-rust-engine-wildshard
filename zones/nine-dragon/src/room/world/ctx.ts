@@ -79,6 +79,7 @@ export class LevelCtx {
 
   // ---- colliders
   col(x: number, y: number, z: number, sx: number, sy: number, sz: number, rotY = 0) {
+    if (this.g.muted) return;
     this.colliders.push({ x, y, z, hx: sx / 2, hy: sy / 2, hz: sz / 2, rotY });
   }
   /** box that is drawn and collides */
@@ -105,6 +106,7 @@ export class LevelCtx {
 
   /** splat neon light into the level's light grid */
   glow(x: number, z: number, c: RGB, power: number, radius = 11) {
+    if (this.g.muted) return;
     const N = LIGHT_GRID_RES;
     const cell = (WORLD_HALF * 2) / N;
     const ci = (x + WORLD_HALF) / cell, cj = (z + WORLD_HALF) / cell;

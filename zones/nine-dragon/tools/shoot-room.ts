@@ -37,7 +37,7 @@ try {
     writeFileSync(join(out, 'signs.png'), Buffer.from(png, 'base64')); console.log('signs.png', png.length * .75 | 0, 'bytes');
   }
   let level = 0;
-  for (const [name, c] of Object.entries<any>(cameras).sort((a: any, b: any) => (a[1].all ? 1 : 0) - (b[1].all ? 1 : 0))) {
+  for (const [name, c] of Object.entries<any>(cameras).filter(([, c]: any) => !c.travel).sort((a: any, b: any) => (a[1].all ? 1 : 0) - (b[1].all ? 1 : 0))) {
     if (only !== 'all' && !only.split(',').includes(name)) continue;
     if (level !== c.level) { await chrome.evaluate(`(async () => { await __dbg.go(${c.level}, 30, 60); })()`); level = c.level; }
     await chrome.evaluate(`__dbg.game.city.setActive(${c.level}, true)`);
