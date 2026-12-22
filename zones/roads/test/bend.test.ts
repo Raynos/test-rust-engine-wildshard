@@ -6,7 +6,7 @@ import { checkPack } from '@engine2/sdk/read';
 import { reopen, runZone } from '@engine2/sdk/run';
 import { BANK, bendCliff, bendRound, bendStrip, cornerOf, FLAT, GAP, needsCliff, readEdge, SIDE, vergeAt, VOID, type Beside, type Edge } from '../bend.ts';
 import { cliff, fit, round, strip } from '../parts/pieces.ts';
-import { FOOT, HIGH } from '../parts/shape.ts';
+import { FOOT, HIGH, Kerb, type Spot } from '../parts/shape.ts';
 
 const wavy: Edge = readEdge((x, z) => 6 * Math.sin(x * 0.03 + z * 0.02) + 2, 'east'), high: Edge = readEdge(() => 60, 'west'), none: Edge = readEdge(() => null, 'west');
 /** Every ground point of a piece after bending, by what it belongs to. */
@@ -29,7 +29,7 @@ test('a verge is level at the gate, climbs at most what a bank can, and ends at 
 test('a strip meets the land where it can, stays level by the road, and needs a cliff only where the land is too high or missing', async () => {
   const low: Beside = { edge: wavy, corners: corners(wavy) }, up: Beside = { edge: high, corners: corners(high) };
   const all = await points((part) => strip(part), bendStrip(low, up));
-  for (const { name, p } of all) { if (Math.abs(p.x) <= FLAT) assert.ok(Math.abs(p.y - (name !== 'kerb' ? 0 : p.y > 0 ? HIGH : -FOOT)) < 0.01, name); if (Math.abs(Math.abs(p.x) - GAP) < 1e-4) { const b = p.x < 0 ? low : up; assert.ok(Math.abs(p.y - vergeAt(b.edge, b.corners, p.z)) < 1e-4, `${name} at ${p.z}`); } }
+  for (const { name, p } of all) { if (Math.abs(p.x) <= FLAT) assert.ok(Math.abs(p.y - (name !== 'kerb' ? 0 : p.y > 0.1 ? HIGH : -FOOT)) < 0.01, name); if (Math.abs(Math.abs(p.x) - GAP) < 1e-4) { const b = p.x < 0 ? low : up; assert.ok(Math.abs(p.y - vergeAt(b.edge, b.corners, p.z)) < 1e-4, `${name} at ${p.z}`); } }
   assert.ok(needsCliff(up.edge, up.corners)); assert.ok(needsCliff(none, corners(none)));
   const gentle: Edge = readEdge(() => 0, 'east'); assert.equal(needsCliff(gentle, [0, 0]), false);
 });
@@ -47,12 +47,23 @@ test('road and verge are one surface, and so is every kerb: every inner edge has
       const p = m.geometry.getAttribute('position'), idx = m.geometry.getIndex()!;
       for (let t = 0; t < idx.count; t += 3) {
         const v = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(p, idx.getX(t + k))), up = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).y;
-        assert.ok(m.name === 'kerb' || up > -1e-9, `${m.name} faces down`);
+        assert.ok(m.name === 'kerb' ? up < 1e-9 || v[0].y > 0.1 : up > -1e-9, `${m.name} faces down`);
         for (let k = 0; k < 3; k++) { const [a, b] = [v[k], v[(k + 1) % 3]], [i, j] = [key(a), key(b)]; if (i === j) continue; const e = i < j ? `${i} ${j}` : `${j} ${i}`; edges.set(e, [...(edges.get(e) ?? []), [i < j ? 1 : -1, (a.x + b.x) / 2, (a.z + b.z) / 2]]); }
       }
     });
     const end = make === strip ? [GAP, SIDE] : [GAP, GAP];
     for (const [e, uses] of edges) { const [, x, z] = uses[0]; if (Math.abs(x) > end[0] - 1e-3 || Math.abs(z) > end[1] - 1e-3) continue; assert.equal(uses.length % 2, 0, `${make.name}: ${e}`); assert.equal(uses.reduce((s, u) => s + u[0], 0), 0, `${make.name}: ${e} turns over`); }
+  }
+});
+test('a kerb shows its outside: every face points away from the block, whichever side the land is on', () => {
+  for (const land of [0.3, -0.3]) for (const back of [false, true]) {
+    const road: Spot[] = [[0, 0], [0, 5], [0, 10]], other: Spot[] = road.map(([, z]) => [land, z]); if (back) { road.reverse(); other.reverse(); }
+    const kerb = new Kerb(); kerb.block(road, other); const g = kerb.geometry(), p = g.getAttribute('position'), n = g.getAttribute('normal'), idx = g.getIndex()!, middle = new Vector3(land / 2, 0.083, 5); let faces = 0;
+    for (let t = 0; t < idx.count; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(p, idx.getX(t + k))), turn = b.clone().sub(a).cross(c.clone().sub(a)), out = a.clone().add(b).add(c).divideScalar(3).sub(middle);
+      assert.ok(turn.dot(out) > 0, `${land} ${back}: a face points inwards`); assert.ok(new Vector3().fromBufferAttribute(n, idx.getX(t)).dot(out) > 0); if (turn.y > 1e-6) { faces++; assert.ok(a.y > 0.1); }
+    }
+    assert.equal(faces, 4);
   }
 });
 test('a cliff stands on the verge and ends at the land, up or down', async () => {

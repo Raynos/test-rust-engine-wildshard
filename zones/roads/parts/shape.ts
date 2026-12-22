@@ -64,7 +64,9 @@ export function zip(sheet: Sheet, a: readonly Spot[], b: readonly Spot[]): void 
 }
 
 /** How high a kerb stands over the road, how deep it goes in, and where its texture starts: the asphalt's shader draws stones past this u. */
-export const HIGH = 0.16, FOOT = 0.05, STONES = 100;
+export const HIGH = 0.16, FOOT = -0.006, STONES = 100;
+// The foot stands 6 mm above the road. A buried foot is pitch dark, and the cook keeps every dark edge for kilometres; one
+// that stands on the road itself would be joined to it, and never disappear.
 /**
  * Kerbs, as closed blocks about 10 m long that stand on the road's edge. The shader draws the stones of a metre and a quarter.
  * A block is a small thing of its own, so far away the cook can let it go. As one strip with the road and the verge its light
@@ -78,7 +80,7 @@ export class Kerb {
     let along = start; const rows = road.map((r, k) => { if (k) along += Math.hypot(r[0] - road[k - 1][0], r[1] - road[k - 1][1]); const l = land[k]; return { along, at: [[r[0], -FOOT, r[1]], [r[0], HIGH, r[1]], [l[0], HIGH, l[1]], [l[0], -FOOT, l[1]]] }; });
     const [r0, r1, l0] = [road[0], road[1], land[0]], turned = (r1[0] - r0[0]) * (l0[1] - r0[1]) - (r1[1] - r0[1]) * (l0[0] - r0[0]) > 0, across = [0, FOOT + HIGH, FOOT + HIGH + KERB, 2 * (FOOT + HIGH) + KERB, 2 * (FOOT + HIGH + KERB)];
     // Every face has points of its own, so its edges stay sharp.
-    const quad = (q: [at: number[], u: number, v: number][]): void => { const n = this.p.length / 3; for (const [at, u, v] of q) { this.p.push(...at); this.uv.push(STONES + u, v); } this.i.push(...(turned ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]).map((k) => n + k)); };
+    const quad = (q: [at: number[], u: number, v: number][]): void => { const n = this.p.length / 3; for (const [at, u, v] of q) { this.p.push(...at); this.uv.push(STONES + u, v); } this.i.push(...(turned ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((k) => n + k)); };
     for (let k = 1; k <= last; k++) { const a = rows[k - 1], b = rows[k]; for (let f = 0; f < 4; f++) quad([[a.at[f], across[f], a.along], [a.at[(f + 1) % 4], across[f + 1], a.along], [b.at[(f + 1) % 4], across[f + 1], b.along], [b.at[f], across[f], b.along]]); }
     for (const [row, order] of [[rows[0], [3, 2, 1, 0]], [rows[last], [0, 1, 2, 3]]] as const) quad(order.map((f) => [row.at[f], across[f], row.along]));
   }

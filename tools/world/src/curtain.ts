@@ -59,8 +59,9 @@ export class Curtain {
     for (let y = from - 0.05; y >= from - most; y -= 0.25) if (wall(y) && wall(y - 1) && wall(y - 2)) return y;
     return null;
   }
-  /** How far in from the border the zone's own upright faces reach at a place, between two heights; 0 if there are none. */
-  depth(side: Side, along: number, foot: number, top: number): number {
-    return Math.max(0, ...Curtain.between(foot, top).flatMap((y) => this.meets(side, along, y).filter((m) => m.inwards <= BESIDE && (top > foot ? m.out : m.in)).map((m) => m.inwards)));
+  /** How far in from the border the zone's own upright faces stand at a place, between two heights: the nearest and the furthest; null if there are none. */
+  depth(side: Side, along: number, foot: number, top: number): [number, number] | null {
+    const all = Curtain.between(foot, top).flatMap((y) => this.meets(side, along, y).filter((m) => m.inwards <= BESIDE && (top > foot ? m.out : m.in)).map((m) => m.inwards));
+    return all.length ? [Math.min(...all), Math.max(...all)] : null;
   }
 }

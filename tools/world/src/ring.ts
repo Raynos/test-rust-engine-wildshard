@@ -57,10 +57,10 @@ export function cliffsOf(land: Land, side: Side): ({ top: number; back: number }
   });
   return all.map(({ s, foot, top }, k) => {
     if (!all.slice(Math.max(0, k - 1), k + 2).some((r) => r.need) || Math.abs(s) <= GATE) return null;
-    const own = Math.max(...[-COLUMN, 0, COLUMN].map((e) => land.curtain.depth(side, s + e, foot, top)));
+    const own = [-COLUMN, 0, COLUMN].map((e) => land.curtain.depth(side, s + e, foot, top)).filter((d) => d !== null), near = Math.min(...own.map((d) => d[0])), far = Math.max(0, ...own.map((d) => d[1]));
     // Where the land ends right on the line the cliff ends there too: a wall that far in is behind it, and in nobody's plane.
     const edge = land.rim.height(side, s, top);
-    return { top, back: own > 0 && !(own >= BEHIND && edge !== null && Math.abs(edge - top) <= TOP) ? own + BEHIND : IN };
+    return { top, back: far > 0 && !(near >= BEHIND && edge !== null && Math.abs(edge - top) <= TOP) ? far + BEHIND : IN };
   });
 }
 

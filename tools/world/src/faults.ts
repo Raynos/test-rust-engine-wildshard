@@ -25,7 +25,8 @@ export function holes(open: OpenPack, ring: number, ground: (x: number, z: numbe
   const curtain = new Curtain(open, ring), out: Hole[] = [];
   for (const side of SIDES) {
     const wide = side === 'west' || side === 'east', d = (side === 'west' || side === 'north' ? -1 : 1) * (SIDE - 0.05);
-    const land = (s: number): number | null => (wide ? ground(d, s) : ground(s, d)), shut = (s: number, y: number): boolean => curtain.meets(side, s, y).find((m) => m.out || !m.ring)?.out === true;
+    // The ring's own cliff shuts it, also behind a rock that shows its back: that isn't drawn.
+    const land = (s: number): number | null => (wide ? ground(d, s) : ground(s, d)), shut = (s: number, y: number): boolean => { const all = curtain.meets(side, s, y); return all.some((m) => m.ring && m.out) || all.find((m) => !m.ring)?.out === true; };
     const looks: { s: number; y: number }[] = [];
     for (let s = -SIDE + 0.25; s < SIDE; s += 0.5) {
       const foot = verge(side, s), own = [-0.4, 0, 0.4].map((e) => land(Math.max(-SIDE + 0.05, Math.min(SIDE - 0.05, s + e))));
