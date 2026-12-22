@@ -7,7 +7,7 @@ use stream::pos::WorldPos;
 use stream::sim::flight::{Camera, Flight, Rig, Stop, jumpy};
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
-use stream::{Brain, Config, Sabotage, check};
+use stream::{Brain, Config, Sabotage, Stall, check};
 
 /// Step counts chosen so groups have up to seven coarser ones, unlike the tidy real mix.
 const AWKWARD: [[u32; 10]; 3] = [
@@ -336,4 +336,45 @@ fn too_heavy_a_world_softens_from_afar() {
     };
     let (evenly, far_first) = (near_steps(0.0), near_steps(0.75));
     assert!(far_first > evenly + evenly / 10, "{far_first} fine groups near the camera, and {evenly} when all soften alike");
+}
+
+/// Moving things may take all of what is sent in a frame, or claim far more. The world must
+/// still load, and the picture still change.
+#[test]
+fn moving_things_never_stop_the_loading() {
+    let world = small_world(2);
+    let here = WorldPos::new(0, 0, [10.0, 30.0, 0.0]);
+    let load = |sabotage, times: u32| {
+        let cfg = Config { sabotage, ..small() };
+        let mut rig = Rig::new(cfg, Net::local(), &world, 3);
+        rig.pose_bytes = cfg.frame_bytes * times;
+        let took = rig.settle(here, 60.0);
+        rig.check().expect("whole, if coarse");
+        (took, rig.brain.stats.copied_pages, rig.brain.stats.quality, rig.brain.stalled())
+    };
+    for times in [0, 1, 100] {
+        let (took, pages, quality, stall) = load(Sabotage::None, times);
+        println!("moving things ask for {times} times all there is: {pages} pages in {took:.1} s");
+        assert!(took < 59.0 && pages > 100 && quality == 1.0 && stall.is_none(), "{times}: {took} s, {pages} pages, {quality}, {stall:?}");
+    }
+    let (_, pages, _, stall) = load(Sabotage::NoShareForPages, 1);
+    let stall = stall.expect("nothing came in, and nobody said so");
+    println!("without the rule: {pages} pages; {stall}");
+    assert!(pages == 0 && matches!(stall, Stall::Uploads { .. }), "{pages} pages, {stall:?}");
+}
+
+#[test]
+fn a_dead_connection_is_reported_and_a_poor_one_is_not() {
+    let world = small_world(1);
+    let here = WorldPos::new(0, 0, [10.0, 30.0, 0.0]);
+    let mut rig = Rig::new(small(), Net { lost: 1.0, ..Net::local() }, &world, 3);
+    rig.settle(here, 6.0);
+    assert_eq!(rig.brain.stalled(), None, "too soon to say");
+    rig.settle(here, 10.0);
+    assert!(matches!(rig.brain.stalled(), Some(Stall::Downloads { .. })), "{:?}", rig.brain.stalled());
+    let mut rig = Rig::new(small(), Net { latency_s: 0.5, ..rough() }, &world, 3);
+    for f in 0..3000 {
+        rig.frame(here, [0.0; 3], false, &mut |work| work());
+        assert_eq!(rig.brain.stalled(), None, "frame {f}");
+    }
 }

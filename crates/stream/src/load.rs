@@ -454,8 +454,8 @@ impl Brain {
         if a.copied > 0 { f64::MIN } else { a.need_at + if h & TILE == 0 && !self.is_near(h) { 0.0 } else { TILE_WAITS } }
     }
 
-    pub(crate) fn copy_in(&mut self, pose_bytes: u32) {
-        let mut room = self.cfg.frame_bytes.saturating_sub(pose_bytes) / PAGE_BYTES;
+    pub(crate) fn copy_in(&mut self, bytes: u32) {
+        let mut room = bytes / PAGE_BYTES;
         for k in 0..self.held.len() {
             self.rescore(self.held[k]);
         }

@@ -29,6 +29,8 @@ pub enum Sabotage {
     DrawBeforeCopy,
     /// Drop a ground picture's tiles while it still shows.
     CutPicturesShort,
+    /// Let moving things take all of what may be sent in a frame.
+    NoShareForPages,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -367,6 +369,35 @@ pub struct Stats {
     pub slack_min: f32,
 }
 
+/// Nothing has come in for a while although something is waiting: see [`Brain::stalled`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stall {
+    /// This many groups and texture blocks are in memory, and none can be copied to the GPU.
+    /// Its slots aren't given back (`gpu_done`), or there is no room in a frame.
+    Uploads { waiting: u32, seconds: f32 },
+    /// This many were asked for or are waiting to be, and no answer comes.
+    Downloads { waiting: u32, seconds: f32 },
+}
+
+impl std::fmt::Display for Stall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Uploads { waiting, seconds } => {
+                write!(f, "loading stands still: {waiting} things are in memory, and none was copied to the graphics card for {seconds:.0} s")
+            }
+            Self::Downloads { waiting, seconds } => {
+                write!(f, "loading stands still: {waiting} things are wanted, and none arrived for {seconds:.0} s")
+            }
+        }
+    }
+}
+
+/// Seconds without progress that count as a stall, for uploads. Downloads get longer.
+const STALL_S: f32 = 2.0;
+/// At least this share of what a frame may send, as a divisor, is for the picture, whatever
+/// moving things take.
+const PICTURE_SHARE: u32 = 4;
+
 pub struct Brain {
     pub cfg: Config,
     pub frame: u32,
@@ -427,6 +458,8 @@ pub struct Brain {
     pub(crate) vel: V3,
     pub(crate) top: f32,
     pub(crate) now: f64,
+    /// Seconds since something came in, while something is waiting.
+    still_s: f32,
     pub(crate) jump: bool,
     /// For a moment after a jump nothing slides. The new place would else take a slide for
     /// each step of detail to appear.
@@ -620,6 +653,7 @@ impl Brain {
             vel: [0.0; 3],
             top: 100.0,
             now: 0.0,
+            still_s: 0.0,
             jump: false,
             snap: false,
             snap_until: 0.0,
@@ -686,6 +720,17 @@ impl Brain {
         };
         mips.into_iter().filter_map(shows).fold(0.0, f32::max)
     }
+    /// Set when nothing has come in for seconds although something is waiting. It should never
+    /// happen, and nobody would notice at once: the picture stays whole, only coarse. So show it.
+    pub fn stalled(&self) -> Option<Stall> {
+        let (held, wanted) = (self.held.len() as u32, self.queued.len() as u32 + self.stats.in_flight);
+        let seconds = self.still_s;
+        if held > 0 {
+            (seconds > STALL_S).then_some(Stall::Uploads { waiting: held, seconds })
+        } else {
+            (wanted > 0 && seconds > STALL_S.max(2.0 * self.cfg.timeout_s as f32)).then_some(Stall::Downloads { waiting: wanted, seconds })
+        }
+    }
     pub fn forget_history(&mut self) {
         let (quality, margin) = (self.stats.quality, self.stats.margin);
         self.stats = Stats { slack_min: f32::MAX, quality, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
@@ -731,7 +776,9 @@ impl Brain {
         let mut cuts = 0;
         // The list of what is drawn may take three quarters of what is sent in a frame. One
         // step of the cut changes at most itself and its parents.
-        let most = (self.cfg.frame_bytes.saturating_sub(i.pose_bytes) / 4 * 3 / 20) as usize;
+        let least = if self.cfg.sabotage == Sabotage::NoShareForPages { 0 } else { self.cfg.frame_bytes / PICTURE_SHARE };
+        let left = self.cfg.frame_bytes.saturating_sub(i.pose_bytes).max(least);
+        let most = (left / 4 * 3 / 20) as usize;
         let most = most.saturating_sub(MAX_PAGES * (MAX_PARENTS + 1));
         while cuts < self.cfg.cut_budget && self.changed.len() < most {
             let Some(n) = self.cut_due.pop() else { break };
@@ -745,7 +792,10 @@ impl Brain {
             wants += 1;
         }
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
-        self.copy_in(i.pose_bytes + self.changed.len() as u32 * 20);
+        self.copy_in(left.saturating_sub(self.changed.len() as u32 * 20));
+        if !self.copies.is_empty() || (self.held.is_empty() && self.queued.is_empty() && self.stats.in_flight == 0) {
+            self.still_s = 0.0;
+        }
         self.ask();
         self.measure();
         self.shaders.update(&ShaderInput {
@@ -766,6 +816,8 @@ impl Brain {
         self.moved = len(step);
         let first = self.last_cam.is_none();
         let dt = if first { 0.0 } else { (i.now - self.now) as f32 };
+        // A page that was asleep in the background hasn't waited.
+        self.still_s += dt.min(0.1);
         self.now = i.now;
         self.jump = i.jump || first;
         if self.jump {
