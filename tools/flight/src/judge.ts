@@ -271,6 +271,7 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
   return { verdict, checks: kept, frames: s, load };
 }
 
+export type Judgement = ReturnType<typeof judge>;
 export const EXIT: Record<Verdict, number> = { PASS: 0, FAIL: 1, UNFIT: 2, INCOMPLETE: 3, UNRELIABLE: 4 };
 export const MEANING: Record<Verdict, string> = {
   PASS: "every check was made and passed",

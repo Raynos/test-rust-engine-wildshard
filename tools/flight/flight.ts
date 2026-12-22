@@ -22,7 +22,12 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --trace                       record Chrome's trace too, to look for causes; it
                                     never judges
       --trace-only                  don't use macOS's screen record
+      --no-control                  don't fly the almost empty page before and after;
+                                    then frames can't pass
       --anyway                      go on when the Mac isn't fit; can't pass
+  flight series <url> <url> ... [options of run]
+                                    several pages in one window, with the control before,
+                                    between and after them; judges frames unless --checks
   flight prove [--headed] [--overlay] [--trace]
                                     stall on purpose, check the stalls are found
   flight shoot <url> --scenario <name> --at <s,s,...>
@@ -43,7 +48,7 @@ const { values: v, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
-    "trace-only": { type: "boolean" }, trace: { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
+    "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
     size: { type: "string" }, at: { type: "string" }, only: { type: "string" },
   },
@@ -56,8 +61,8 @@ const number = (name: string, text: string | undefined) => {
 };
 const need = (what: string, x: string | undefined) => { if (!x) throw new Error(`${what} is missing; try: flight help`); return x; };
 /** The address given, or our own pretend engine. */
-async function address(): Promise<string> {
-  const url = need("the address", rest[0]);
+async function address(i = 0): Promise<string> {
+  const url = need("the address", rest[i]);
   if (!/^test(\?|$)/.test(url)) return url;
   const { serve } = await import("./src/serve.ts");
   return (await serve(join(import.meta.dirname, "testpage"))).url + url.slice(4);
@@ -72,15 +77,15 @@ function scenario() {
 
 async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
-  if (["run", "prove", "shoot", "phone"].includes(command)) {
+  if (["run", "series", "prove", "shoot", "phone"].includes(command)) {
     const busy = takeTurn(join(OUT, "running"));
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
-  if (command === "run") {
+  if (command === "run" || command === "series") {
     const { fly } = await import("./src/run.ts");
     const { writeBroken, writeReport } = await import("./src/report.ts");
     const url = await address();
-    const groups = v.checks?.split(",") as Group[] | undefined;
+    const groups = (v.checks ?? (command === "series" ? "frames" : undefined))?.split(",") as Group[] | undefined;
     for (const g of groups ?? []) if (!["frames", "memory", "world", "holes"].includes(g)) throw new Error(`--checks: no such check as ${g}`);
     if (v.fullscreen && !v.headed) throw new Error("--fullscreen needs --headed");
     const [width, height] = (v.size ?? "1280x800").split("x").map(Number);
@@ -88,10 +93,27 @@ async function main(): Promise<number> {
     mkdirSync(folder, { recursive: true });
     const s = scenario(), steps = new Steps();
     const meta = { url, scenario: s.name, when: new Date().toISOString(), command: process.argv.slice(2).join(" ") };
-    const outcome = await fly({
-      url, scenario: s, seconds: number("seconds", v.seconds), headed: !!v.headed, fullscreen: v.fullscreen, width, height,
-      holes: v.holes, traceOnly: v["trace-only"], trace: v.trace || v["trace-only"], anyway: v.anyway, folder, steps, checks: groups,
-    }).catch((e: Error) => {
+    const options = {
+      scenario: s, seconds: number("seconds", v.seconds), headed: !!v.headed, fullscreen: v.fullscreen, width, height,
+      holes: v.holes, traceOnly: v["trace-only"], trace: v.trace || v["trace-only"], anyway: v.anyway, noControl: v["no-control"], folder, steps, checks: groups,
+    };
+    if (command === "series") {
+      if (v["no-control"]) throw new Error("a series always flies its controls");
+      const { flySeries, seriesExit } = await import("./src/series.ts");
+      const urls = await Promise.all(rest.map((_, i) => address(i)));
+      const r = await flySeries(options, urls, meta);
+      console.log("");
+      r.controls.forEach((c, i) => console.log(`control ${i + 1}  ${c}`));
+      for (const f of r.flights) {
+        console.log(`\n${f.judgement?.verdict ?? "BROKE OFF"}  ${f.url}`);
+        if (f.error) console.log(`  ${f.error}`);
+        for (const c of f.judgement?.checks ?? []) if (c.status !== "pass") console.log(`  ${c.status.padEnd(8)} ${c.name}: ${c.detail}`);
+        if (f.judgement?.load.length) console.log(`  busy     ${f.judgement.load.join("; ")}`);
+        console.log(join(f.folder, "report.md"));
+      }
+      return seriesExit(r);
+    }
+    const outcome = await fly({ ...options, url }).catch((e: Error) => {
       console.log(`\n${writeBroken(folder, meta, e, steps.lines)}\n${join(folder, "report.md")}`);
       throw e;
     });

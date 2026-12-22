@@ -19,6 +19,19 @@ node --test 'test/*.test.ts'
 
 Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for programs.
 
+## Several pages in one quiet moment
+
+```sh
+node flight.ts series <url> <url> --headed --fullscreen --seconds 60
+```
+
+One window: control, first page, control, second page, control. Each control counts for the page
+before it and the page after it. Only frames are judged unless `--checks` says more. Each page has
+its own folder with a report. If the first control fails, no page is flown (`--anyway` flies them).
+
+Every report folder also holds `evidence.json.gz`: macOS's samples and the page's diary as they
+came, so a finished run can be looked at again.
+
 ## The verdict
 
 | Verdict    | Exit | Meaning                                                  |

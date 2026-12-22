@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { judge, MEANING, type Check, type Group } from "./judge.ts";
 import { SERIES, SERIES_NAME } from "./memory.ts";
 import type { Outcome } from "./run.ts";
@@ -43,6 +44,7 @@ export function writeReport(folder: string, o: Outcome, meta: Meta, wanted?: Gro
   mkdirSync(folder, { recursive: true });
   const j = judge(o.facts, o.zero, wanted), f = j.frames, { page } = o.facts;
   const limited = wanted ? ` (only ${wanted.join(", ")} were judged)` : "";
+  writeFileSync(join(folder, "evidence.json.gz"), gzipSync(JSON.stringify(o.evidence)));
   if (o.picture) writeFileSync(join(folder, "end.png"), o.picture);
 
   const { frames, trace, control, ...rest } = o.facts;
@@ -60,7 +62,7 @@ export function writeReport(folder: string, o: Outcome, meta: Meta, wanted?: Gro
     `- Page: ${meta.url}`, `- Picture: ${o.canvas.width} x ${o.canvas.height} pixels${page ? `, ${page.picture.fovDegrees ? `${page.picture.fovDegrees} degree view, ` : ""}${page.adapter}` : ""}`,
     `- Browser: ${o.chrome}`, `- When: ${meta.when}`, `- Frames shown: ${f.refreshes ? `${f.fps.toFixed(2)} a second` : "none"}`);
   if (o.noScreen) out.push(`- macOS's screen record was not used: ${o.noScreen}`);
-  if (o.facts.headed && o.canvas.height && o.canvas.height < 1900) out.push("- The plan's picture is a full screen, 1,964 pixels high. This one was smaller, so the graphics chip had less to do. Use `--fullscreen`.");
+  if (o.facts.headed && o.canvas.height && o.canvas.height < 1900) out.push("- The plan's picture is a full screen, 1,964 pixels high. This one was smaller, so the graphics chip had less to do." + (/--fullscreen/.test(meta.command) ? " Chrome keeps its bars in full screen." : " Use `--fullscreen`."));
   for (const g of ["conditions", "frames", "memory", "world", "holes"] as Group[]) {
     const mine = j.checks.filter((c) => c.group === g);
     if (mine.length) out.push("", `## ${TITLE[g]}`, "", checkTable(mine));

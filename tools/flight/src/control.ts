@@ -15,6 +15,12 @@ import { Tracer } from "./tracer.ts";
 
 export const CONTROL_SECONDS = 20;
 
+/** macOS's recorder sometimes doesn't answer; a second try usually works. */
+export async function startGlass(chrome: Chrome, steps: Steps): Promise<Glass> {
+  try { return await Glass.start(chrome); }
+  catch (e) { steps.say(`macOS's screen record did not start (${(e as Error).message}); trying once more`); await sleep(1000); return Glass.start(chrome); }
+}
+
 export async function flyControl(chrome: Chrome, steps: Steps, name: string, how: { record: boolean; trace: boolean }): Promise<ControlFacts> {
   const site = await serve(join(import.meta.dirname, "..", "testpage"));
   const tracer = new Tracer(chrome);
@@ -22,10 +28,11 @@ export async function flyControl(chrome: Chrome, steps: Steps, name: string, how
   try {
     return await steps.within(`flying an almost empty page as a control, ${name}`, 200, async () => {
       await chrome.goto(site.url);
+      await sleep(2000);         // the page before this one gives back its memory
       await chrome.evaluate("engine2.ready");
       await chrome.evaluate("engine2.testMode({ counter: true })");
       let ruler: "screen" | "trace" = "trace";
-      if (how.record) try { glass = await Glass.start(chrome); ruler = "screen"; } catch (e) { steps.say(`no screen record for the control: ${(e as Error).message}`); }
+      if (how.record) try { glass = await startGlass(chrome, steps); ruler = "screen"; } catch (e) { steps.say(`no screen record for the control: ${(e as Error).message}`); }
       await sleep(1000);
       const clock = await joinClocks(chrome), traced = how.trace || !glass;
       if (traced) await tracer.start();

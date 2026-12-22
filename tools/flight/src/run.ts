@@ -5,7 +5,7 @@ import { joinClocks } from "./clock.ts";
 import { explain, type Diary } from "./explain.ts";
 import { analyseFrames, type FrameWindow } from "./frames.ts";
 import { analyseGlass, countHoles, Glass, type Recorded } from "./glass.ts";
-import { flyControl } from "./control.ts";
+import { flyControl, startGlass } from "./control.ts";
 import { judgeControl, type ControlFacts, type Facts, type HoleFacts, type PageResults } from "./judge.ts";
 import { desk, LoadMeter, onMainsPower, CORES, type Desk, type LoadSample } from "./mac.ts";
 import { MemoryMeter, memoryTrend, SERIES, type MemorySample } from "./memory.ts";
@@ -23,12 +23,17 @@ export interface RunOptions {
   trace?: boolean;
   /** Don't use macOS's screen compositor, only Chrome's trace. */
   traceOnly?: boolean;
+  /** Don't fly the almost empty page before and after. Then the frames can't pass. */
+  noControl?: boolean;
   /** Go on when the Mac isn't fit; the verdict says so. */
   anyway?: boolean;
   /** Pictures at poses and the memory breakdown are left out when nobody asked for them. */
   checks?: string[];
   folder: string;
   steps: Steps;
+  /** One of several flights in the same window: Chrome is open already and stays open, and the
+   *  control after the last page is the control before this one. */
+  held?: { chrome: Chrome; before: ControlFacts };
 }
 export interface Outcome {
   facts: Facts; zero: number; chrome: string; memory: MemorySample[]; laps: number;
@@ -38,6 +43,8 @@ export interface Outcome {
   noScreen: string | null; hook: Hook;
   /** The step 1 page's own report, as it came. */
   own: unknown;
+  /** What the frames were judged by, as it came: macOS's samples, the page's diary, and what joins them. */
+  evidence: { zero: number; end: number; offset: number; refreshMs: number; screen: Recorded | null; diary: Diary | null };
 }
 
 /** full: the hook in our README. basic: state() and results() only, as the first test
@@ -48,7 +55,7 @@ export type Hook = "full" | "basic" | "none";
 const DIARY = `(() => {
   const s = window.engine2?.results?.()?.series, out = {};
   if (!s?.number || !s.start_ms || !s.raf_ms) return null;
-  for (const k of ["number", "raf_ms", "start_ms", "submit_ms", "done_ms", "cpu_ms", "gpu_ms", "flags"]) if (s[k]) out[k] = Array.from(s[k]);
+  for (const k of ["number", "raf_ms", "start_ms", "submit_ms", "done_ms", "in_flight", "cpu_ms", "gpu_ms", "flags"]) if (s[k]) out[k] = Array.from(s[k]);
   return out;
 })()`;
 
@@ -63,21 +70,15 @@ export async function fly(o: RunOptions): Promise<Outcome> {
   await sleep(1000);
   const before = await steps.within("measuring how busy the Mac is", 40, () => meter.sample(-1));
   if (o.headed && !onMainsPower() && !o.anyway) throw new Unfit("the Mac is on battery: plug it in");
-  const chrome = await steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, width: o.width, height: o.height }));
-  let glass: Glass | null = null;
+  const chrome = o.held?.chrome ?? await openChrome(o);
+  const said = chrome.console.length;
+  let glass: Glass | null = null, tracer: Tracer | null = null;
   try {
-    if (o.fullscreen) {
-      await steps.within("going full screen", 40, async () => {
-        const { windowId } = await chrome.send("Browser.getWindowForTarget");
-        await chrome.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } });
-      });
-      await sleep(1500);         // macOS slides the window into its own space
-    }
     // The window has to be fit for the control too.
     if (o.headed && !o.anyway) { await chrome.send("Page.bringToFront"); await sleep(500); refuse(await desk(chrome.pid)); }
-    const control: { before: ControlFacts | null; after: ControlFacts | null } = { before: null, after: null };
-    const fliesControl = o.headed && wants("frames");
-    if (fliesControl) {
+    const control: { before: ControlFacts | null; after: ControlFacts | null } = { before: o.held?.before ?? null, after: null };
+    const fliesControl = !!o.held || (o.headed && wants("frames") && !o.noControl);
+    if (fliesControl && !o.held) {
       control.before = await flyControl(chrome, steps, "before", { record: !o.traceOnly, trace: !!o.trace });
       const { status, detail } = judgeControl(control.before);
       steps.say(`control: ${detail}`);
@@ -111,20 +112,20 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     else if (hook !== "full") noScreen = "the page can't paint a frame counter";
     else {
       try {
-        glass = await steps.within("starting macOS's screen record", 60, async () => {
+        glass = await steps.within("starting macOS's screen record", 100, async () => {
           await chrome.evaluate("engine2.testMode({ counter: true })", 15_000);
-          return Glass.start(chrome);
+          return startGlass(chrome, steps);
         });
       } catch (e) { noScreen = (e as Error).message; glass = null; }
     }
     if (noScreen) steps.say(`judging by Chrome's trace alone: ${noScreen}`);
 
     // Everything is loaded and watching. Fly.
-    const tracer = new Tracer(chrome), traced = o.trace || !glass;
+    const recorder = tracer = new Tracer(chrome), traced = o.trace || !glass;
     const clock = await steps.within("joining the page's clock to the Mac's", 60, () => joinClocks(chrome));
     const parts: FrameWindow[] = [], problems: string[] = [];
     const memorySamples: MemorySample[] = [], loads: LoadSample[] = [];
-    if (traced) await steps.within("starting Chrome's trace", 60, () => tracer.start());
+    if (traced) await steps.within("starting Chrome's trace", 60, () => recorder.start());
     await sleep(1000);           // whatever the short trace cost is over
     await steps.within("sending the scenario", 70, () => chrome.evaluate(`(() => {
       performance.mark("flight:start");
@@ -141,7 +142,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const ask = <T = any>(expression: string) => steps.within("the page to answer", 70, () => chrome.evaluate<T>(expression), true);
     const pageStart = await ask<number>(`performance.getEntriesByName("flight:start")[0].startTime`), zero = clock.offset + pageStart;
     const endPart = async () => {
-      const { events, lost } = await steps.within("Chrome handing over its trace", 300, () => tracer.stop());
+      const { events, lost } = await steps.within("Chrome handing over its trace", 300, () => recorder.stop());
       const w = analyseFrames(events, { from: parts.length ? undefined : zero });
       if (lost) w.problems.push("Chrome lost part of its trace");
       parts.push(w);
@@ -181,7 +182,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
       }
       if (traced && (Date.now() - partSince) / 1000 > TRACE_PART && wanted - t > 20) {
         await endPart();
-        await steps.within("starting the trace again", 60, () => tracer.start());
+        await steps.within("starting the trace again", 60, () => recorder.start());
         partSince = Date.now();
       }
       await sleep(Math.min(250, Math.max(20, (wanted - t) * 1000)));
@@ -199,7 +200,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     await sleep(100);
     const seconds = Math.min(flownTo, endPage === null ? flownTo : (endPage - pageStart) / 1000), end = zero + seconds * 1000;
     if (traced) {
-      const { events, lost } = await steps.within("Chrome handing over its trace", 300, () => tracer.stop());
+      const { events, lost } = await steps.within("Chrome handing over its trace", 300, () => recorder.stop());
       const last = analyseFrames(events, { from: parts.length ? undefined : zero, to: end });
       if (lost) last.problems.push("Chrome lost part of its trace");
       parts.push(last);
@@ -247,7 +248,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     });
     const breakAfter = chrome.crashed || !wants("memory") ? null : await steps.within("reading Chrome's memory", 70, () => memory.breakdown());
     if (fliesControl && !cutShort && !chrome.crashed) {
-      try { control.after = await flyControl(chrome, steps, "after", { record: !o.traceOnly, trace: !!o.trace }); steps.say(`control: ${judgeControl(control.after).detail}`); }
+      try { control.after = await flyControl(chrome, steps, "after", { record: o.headed && !o.traceOnly, trace: !!o.trace }); steps.say(`control: ${judgeControl(control.after).detail}`); }
       catch (e) { steps.say(`the control after the flight failed: ${(e as Error).message}`); }
     }
     let lapsDone = o.scenario ? Math.floor(seconds / o.scenario.lapSeconds + 1e-3) : 0;
@@ -262,15 +263,33 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     return {
       zero, chrome: chrome.version, memory: memorySamples, laps: lapsDone, breakdown: { before: breakBefore, after: breakAfter },
       picture: shot, canvas, noScreen, hook, own,
+      evidence: { zero, end, offset: clock.offset, refreshMs: clock.refreshMs, screen: seen, diary },
       facts: {
         headed: o.headed, seconds, desks, mainsPower, visible, before, loads, cores: CORES,
         ruler: screen ? "screen" : "trace", frames, trace: screen && traced ? parts : null, clockMoved, explained,
         memory: lapsDone || hook === "full" ? SERIES.map((s) => memoryTrend(memorySamples, s, lapsDone)) : null,
         page, picture, holes, noHoles, slowestAnswer: slowest, control, crashed: chrome.crashed,
-        consoleErrors: chrome.console.filter((c) => c.level !== "warning" && !/favicon\.ico/.test(c.text)).map((c) => c.text),
+        consoleErrors: chrome.console.slice(said).filter((c) => c.level !== "warning" && !/favicon\.ico/.test(c.text)).map((c) => c.text),
       },
     };
-  } finally { glass?.kill(); await steps.within("closing Chrome", 15, () => chrome.close(), true); }
+  } finally {
+    glass?.kill(); tracer?.dispose();
+    if (!o.held) await steps.within("closing Chrome", 15, () => chrome.close(), true);
+  }
+}
+
+export async function openChrome(o: Pick<RunOptions, "headed" | "fullscreen" | "width" | "height" | "steps">): Promise<Chrome> {
+  const chrome = await o.steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, width: o.width, height: o.height }));
+  try {
+    if (o.fullscreen) {
+      await o.steps.within("going full screen", 40, async () => {
+        const { windowId } = await chrome.send("Browser.getWindowForTarget");
+        await chrome.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } });
+      });
+      await sleep(1500);         // macOS slides the window into its own space
+    }
+    return chrome;
+  } catch (e) { await chrome.close(); throw e; }
 }
 
 /** The step 1 page's report, as far as it answers our questions. What it doesn't say
@@ -284,7 +303,7 @@ function fromOwn(r: any, seconds: number): PageResults {
   };
 }
 
-function refuse(d: Desk) {
+export function refuse(d: Desk) {
   if (!d.screen) throw new Unfit(`the window is not on the screen; ${d.front} is in front. macOS hid it or it is on another desktop`);
   if (Math.abs(d.screen.refreshHz - 120) > 1) throw new Unfit(`the display is set to ${d.screen.refreshHz.toFixed(0)} Hz, not 120 (System Settings, Displays)`);
   if (d.lowPower) throw new Unfit("Low Power Mode is on, which holds the display at 60 Hz");

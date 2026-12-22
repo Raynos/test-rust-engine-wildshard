@@ -7,8 +7,11 @@ import type { FrameWindow } from "./frames.ts";
 export interface Diary {
   /** The number painted in the picture. */
   number?: number[]; raf_ms: number[]; start_ms: number[];
-  /** When the frame's work was handed to the graphics card, and when the card said it was done. */
+  /** When the frame's work was handed to the graphics card, and when the worker heard that it was
+   *  done. That word can come late: some frames are on the screen before it. */
   submit_ms?: number[]; done_ms?: number[];
+  /** Frames sent and not yet finished. */
+  in_flight?: number[];
   cpu_ms?: number[]; gpu_ms?: number[]; flags?: number[];
 }
 const SKIPPED = 16;              // in flags: not drawn, the graphics card was too far behind
@@ -19,7 +22,7 @@ export const REASON: Record<Reason, string> = {
   "worker woke late": "Chrome's call was on time, but the worker started late",
   "called late": "Chrome let a refresh go by before it called the page",
   "page skipped it": "the page drew nothing, because the graphics card was behind",
-  "card not done": "sent, but the card hadn't finished it when it was due",
+  "card not done": "sent, but the page hadn't heard from the card that it was done when it was due",
   "done, not shown": "the card had finished it in time, and it was not on the screen",
   "sent on time": "sent on time; the diary doesn't say when the card finished",
   "not known": "the page's diary doesn't cover it",

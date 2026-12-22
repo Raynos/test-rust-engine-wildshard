@@ -6,7 +6,7 @@ import { analyseGlass, type Seen } from "../src/glass.ts";
 const R = 1000 / 120, OFFSET = 5000, FIRST = 65_500;
 /** A page drawing a frame each refresh, shown two refreshes later. `hold` keeps the old picture up. */
 function flight(hold: { frame: number; for: number } | null, change: (d: Required<Diary>) => void = () => {}) {
-  const n = 300, d: Required<Diary> = { number: [], raf_ms: [], start_ms: [], submit_ms: [], done_ms: [], cpu_ms: [], gpu_ms: [], flags: [] };
+  const n = 300, d: Required<Diary> = { number: [], raf_ms: [], start_ms: [], submit_ms: [], done_ms: [], in_flight: [], cpu_ms: [], gpu_ms: [], flags: [] };
   for (let i = 0; i < n; i++) { d.number.push(FIRST + i); d.raf_ms.push(i * R); d.start_ms.push(i * R + 0.3); d.submit_ms.push(i * R + 0.8); d.done_ms.push(i * R + 2); d.cpu_ms.push(0.5); d.gpu_ms.push(1); d.flags.push(0); }
   change(d);
   const seen: Seen = [];

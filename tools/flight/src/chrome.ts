@@ -49,7 +49,8 @@ export class Chrome {
       "--mute-audio", "--use-mock-keychain", "--password-store=basic",
       "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen",
       "--disable-sync", "--disable-component-update", "--disable-extensions",
-      "--disable-features=Translate,MediaRouter,OptimizationHints",
+      // Without the first, a page that was left stays alive in memory, and its worker goes on drawing.
+      "--disable-features=BackForwardCache,Translate,MediaRouter,OptimizationHints",
       `--window-size=${options.width ?? 1280},${options.height ?? 800}`, "--window-position=60,60",
       ...(options.headed ? [] : ["--headless=new"]),
       ...(options.flags ?? []),
