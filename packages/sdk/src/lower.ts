@@ -9,6 +9,7 @@ import { marksOf, share, TINTS, triple, type Leaving, type Marks, type Space, ty
 import { linear } from './colour.ts';
 import { gradeTable } from './grade.ts';
 import { ZoneError } from './errors.ts';
+import { cutCards, type CutRow } from './cut.ts';
 import { extract, needKey, type Need, type RawMesh } from './geometry.ts';
 import { leavesOf, type LeafSteps } from './leaves.ts';
 import { brightest, MaterialTable } from './materials.ts';
@@ -341,6 +342,15 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     routes: zone.routes.map(({ name, options: o }) => ({ name, pts: data.add(Float32Array.from(o.points.flatMap(triple)), 3), width: o.width, from: o.from, to: o.to })),
     losses,
   };
+  // On request until Cratefall's pictures and weight are proven; then this becomes the rule.
+  const cards = process.env.WSHARD_CARDS === 'cut' ? cutCards(pack, data, data, table.whole).filter((r) => r.cut || r.crown) : [];
+  if (cards.length) {
+    data.prune(pack);
+    const sum = (f: (r: CutRow) => number): number => Math.round(cards.reduce((s, r) => s + f(r), 0));
+    notes.push(`cards with a cut-out picture were cut along what it shows, in ${cards.length} shapes: ${sum((r) => r.before * r.copies)} placed triangles became ${sum((r) => r.after * r.copies)}`);
+    const crowns = cards.filter((r) => r.crown);
+    if (crowns.length) notes.push(`${crowns.length} shapes of loose cards get fewer, larger cards far away, as leaves() does: ${[...new Set(crowns.map((r) => r.mesh))].slice(0, 6).join(', ')}`);
+  }
   return { pack, data, notes };
 }
 

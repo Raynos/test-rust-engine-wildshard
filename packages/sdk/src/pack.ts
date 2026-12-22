@@ -78,6 +78,8 @@ export class PackData {
   readonly chunks: Uint8Array[] = [];
   length = 0;
   #seen = new Map<string, number>();
+  #bytes = new Map<number, Uint8Array>();
+  #given = new Set<Ref>();
 
   /** Adds an array whose elements are `per` numbers each. */
   add(array: Float32Array | Uint32Array | Uint8Array, per: number): Ref {
@@ -89,12 +91,49 @@ export class PackData {
     if (at === undefined) {
       at = this.length;
       this.#seen.set(key, at);
+      this.#bytes.set(at, bytes);
       this.chunks.push(bytes);
       const pad = up16(bytes.length) - bytes.length;
       if (pad > 0) this.chunks.push(new Uint8Array(pad));
       this.length += up16(bytes.length);
     }
-    return { at, n };
+    const ref = { at, n };
+    this.#given.add(ref);
+    return ref;
+  }
+
+  /** Reads an array back. */
+  f32(ref: Ref, per: number): Float32Array { return new Float32Array(this.#copy(ref, per * 4)); }
+  u32(ref: Ref): Uint32Array { return new Uint32Array(this.#copy(ref, 4)); }
+  u8(ref: Ref, per: number): Uint8Array { return new Uint8Array(this.#copy(ref, per)); }
+  #copy(ref: Ref, size: number): ArrayBuffer {
+    const out = new Uint8Array(ref.n * size);
+    if (ref.n) out.set(this.#bytes.get(ref.at)!.subarray(0, out.length));
+    return out.buffer;
+  }
+
+  /** Drops the arrays a pack no longer names, and moves the others up. */
+  prune(pack: Pack): void {
+    const live = new Set<Ref>(), walk = (x: unknown): void => {
+      if (!x || typeof x !== 'object') return;
+      const keys = Object.keys(x);
+      if (keys.length === 2 && 'at' in x && 'n' in x) {
+        if ((x as Ref).n === 0) return;
+        if (!this.#given.has(x as Ref)) throw new Error('PackData.prune: the pack holds a copy of an array\'s place, which would not be moved along');
+        live.add(x as Ref);
+      } else for (const v of Object.values(x)) walk(v);
+    };
+    walk(pack);
+    const names = new Map([...this.#seen].map(([key, at]) => [at, key])), moved = new Map<number, number>(), old = this.#bytes;
+    this.#seen = new Map(); this.#bytes = new Map(); this.chunks.length = 0; this.length = 0;
+    for (const at of [...new Set([...live].map((r) => r.at))].sort((a, b) => a - b)) {
+      const bytes = old.get(at)!, pad = up16(bytes.length) - bytes.length;
+      moved.set(at, this.length); this.#seen.set(names.get(at)!, this.length); this.#bytes.set(this.length, bytes);
+      this.chunks.push(bytes); if (pad > 0) this.chunks.push(new Uint8Array(pad));
+      this.length += up16(bytes.length);
+    }
+    for (const r of live) r.at = moved.get(r.at)!;
+    this.#given = live;
   }
 }
 

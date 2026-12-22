@@ -197,6 +197,23 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 **The same input gives the same bytes.** Maths functions are replaced by fixed ones.
 `Math.random`, the current date and the network throw. `performance.now()` returns 0.
 
+## Copies in the shade
+
+A shape that stands once gets its sun and sky point by point. A copy gets one light for all of it,
+measured over its top. A statue with the edge of a shadow across it is dark at its feet as one shape,
+and fully lit as a copy. `keepShade` lights every copy both ways and welds those that would show it:
+
+```ts
+const report = keepShade(zone);   // last of all, once everything stands
+```
+
+Whenever something welded becomes copies, call this. The report gives, for each name, how many were
+welded and, copy by copy, the share of its surface that would be too bright or too dark. More than
+`share` (0.12) is welded. Surface under the ground does not count, and plants are left alone.
+`only` picks the copies to look at. `carries` is for copies whose points bring the shade of their own
+parts, and `weldedAs` gives the welded ones a material that leaves that shade out. What you weld costs
+its bytes again, so read the report: if most copies go, leave the thing welded.
+
 ## Land with fewer triangles
 
 `zone.ground()` makes a grid with the same small triangles everywhere. `thinLand` leaves them
@@ -210,6 +227,26 @@ land.geometry = thinLand(land.geometry);   // before anything else changes the g
   and `rest` (0.03: colours and whatever else a point carries).
 - The rim, the edges of holes and those of another material keep every corner. `keep(x, z)`
   keeps all points of a place.
+
+## Cards with a cut-out picture
+
+From 240 m on (90 m on a 720-row screen) the engine draws every surface from its points alone,
+without pictures. A card whose leaves come from a cut-out picture then stands there as a whole
+dark board. So the build can cut each card along what its picture shows. For now it does so only
+with `WSHARD_CARDS=cut` in the environment; without it nothing changes.
+
+- It asks the material itself where it shows: the map, or your own shader's `alpha`, run in Node.
+- Nothing that shows is cut away, so near by the card looks the same. The bend, uv, normals,
+  colours and other point data are kept.
+- A larger card gets more corners, up to 16 triangles. Loose leaves (`leaves()`) and shapes of
+  more than 8 cards get 4 a card at most; all leaves of one crown get the same number.
+- These stay whole: cards under about 4 pixels, nearly full or nearly empty ones, things gone
+  before 60 m, fields, and looks that change with time or place. Holes inside a picture stay filled, so nets
+  and railings aren't helped.
+- `wholeCards(material)` leaves a material's cards alone.
+- A crowd of loose cards that says nothing of `leaves()` gets its steps by itself; without them
+  every card would be drawn as far as one can see. A crowd is 8 cards or more, all of the same
+  number of triangles, close together and facing all ways. Marks on walls are left as they are.
 
 ## Things merged again and again
 

@@ -32,8 +32,15 @@ export function leaves<T extends BufferGeometry>(geometry: T, options: LeafOptio
   if (!(ratio > 0.1 && ratio < 0.95) || !(last >= 1)) throw new ZoneError(who, `ratio ${ratio} or last ${last} is out of range`, 'use a ratio from 0.1 to 0.95 and keep at least one leaf');
   const each = options.each ?? partSize(idx, p.count), n = idx.length / 3 / (each || 1);
   if (!each || !Number.isInteger(n)) throw new ZoneError(who, 'its leaves are not all made of the same number of triangles', 'make them alike, and give `each` if they share points');
+  const { index, steps } = schedule((i) => [p.getX(i), p.getY(i), p.getZ(i)], idx, each, last, ratio);
+  geometry.setIndex(new BufferAttribute(index, 1));
+  LEAVES.set(geometry, { each, steps });
+  return geometry;
+}
 
-  const middle = new Float64Array(n * 3), area = new Float64Array(n), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], v = (i: number): number[] => [p.getX(i), p.getY(i), p.getZ(i)];
+/** The order of the leaves and the steps in which they go. */
+export function schedule(v: (i: number) => number[], idx: Uint32Array, each: number, last = 120, ratio = 0.5): { index: Uint32Array; steps: LeafSteps['steps'] } {
+  const n = idx.length / 3 / each, middle = new Float64Array(n * 3), area = new Float64Array(n), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   for (let l = 0; l < n; l++) {
     for (let t = 0; t < each; t++) {
       const [a, b, c] = [0, 1, 2].map((k) => v(idx[(l * each + t) * 3 + k])), u = b.map((q, k) => q - a[k]), w = c.map((q, k) => q - a[k]);
@@ -56,9 +63,7 @@ export function leaves<T extends BufferGeometry>(geometry: T, options: LeafOptio
   for (let keep = Math.round(n * ratio); keep >= Math.min(last, n) && keep < steps[steps.length - 1][0]; keep = Math.round(keep * ratio)) steps.push([keep, Math.max(steps[steps.length - 1][1], Math.sqrt(whole / sums[keep]))]);
   const index = new Uint32Array(idx.length), size = each * 3;
   order.forEach((l, i) => index.set(idx.subarray(l * size, (l + 1) * size), i * size));
-  geometry.setIndex(new BufferAttribute(index, 1));
-  LEAVES.set(geometry, { each, steps });
-  return geometry;
+  return { index, steps };
 }
 
 /** Triangles in each loose part, if that is the same for all and parts follow one another; 0 otherwise. */

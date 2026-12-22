@@ -34,10 +34,15 @@ export function apart<M extends ThreeMaterial>(material: M, name: string): M {
   return twin;
 }
 
+/** Leaves the cards of a cut-out material whole, instead of cutting them along what their picture shows. */
+export function wholeCards<M extends ThreeMaterial>(material: M): M { material.userData = { ...material.userData, wholeCards: true }; return material; }
+
 export class MaterialTable {
   readonly materials: Material[] = [];
   readonly textures: PackTexture[] = [];
   readonly shaders: ShaderModule[] = [];
+  /** Rows whose cards stay as the author made them. */
+  readonly whole = new Set<Material>();
   #done = new Map<ThreeMaterial, Lowered>();
   #same = new Map<string, number>();
   #textures = new Map<Texture, number>();
@@ -126,9 +131,9 @@ export class MaterialTable {
 
   /** Equal rows are stored once, whatever they are called, unless one was set apart. */
   #push(row: Material, from: ThreeMaterial): number {
-    const key = JSON.stringify({ ...row, name: (from.userData as { apart?: string }).apart ?? '' });
+    const whole = (from.userData as { wholeCards?: boolean }).wholeCards === true, key = JSON.stringify({ ...row, name: (from.userData as { apart?: string }).apart ?? '', whole });
     let at = this.#same.get(key);
-    if (at === undefined) { at = this.materials.push(row) - 1; this.#same.set(key, at); }
+    if (at === undefined) { at = this.materials.push(row) - 1; this.#same.set(key, at); if (whole) this.whole.add(row); }
     return at;
   }
 }
