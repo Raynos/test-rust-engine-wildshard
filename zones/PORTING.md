@@ -137,6 +137,10 @@ Reach. A second room pays mostly for shaders and colour.
   from `thin` on (0.35 of `gone` if left out). Past about 2 km there is only room for some dozens of
   whole blocks in a zone. The cook warns when something leaves while it still shows; `mist(240, 0.9)` on
   the space tells it that your shaders hide nine tenths of the view there.
+- **What is told to leave stays in full detail until it goes.** The cook makes no simpler forms of it, so a
+  late `gone` can cost more than it saves. Nalati's bushes with `gone: 1500` took its clusters at 500 m from
+  54,000 to 66,000; left alone, the cook had them down to 2% at 1 km. Let things go by 500 to 600 m, or
+  leave them to the cook, and weigh before and after. Rocks that stayed whole far away were worth it.
 - A zone's fog only counts inside its own box, so a zone seen from its neighbour isn't darkened by it.
 - A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
   everything if your shader makes its own mist and stops using distance beyond 240 m.

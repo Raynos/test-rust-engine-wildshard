@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { Chrome } from '../../../tools/flight/src/chrome.ts';
 import { serve } from './serve.ts';
 const [pack = 'nalati', out = 'pictures/zone', only = 'all', times] = process.argv.slice(2);
-const cameras = JSON.parse(readFileSync(new URL(pack.endsWith('.travel') || process.env.CAMERAS === 'travel' ? 'travel-cameras.json' : 'room-cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
+const own = process.env.CAMERAS?.endsWith('.json') ? process.env.CAMERAS : null;     // CAMERAS=file.json looks from other places
+const cameras = JSON.parse(readFileSync(own ?? new URL(pack.endsWith('.travel') || process.env.CAMERAS === 'travel' ? 'travel-cameras.json' : 'room-cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
 const { port, close } = await serve();
 mkdirSync(out, { recursive: true });
 const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--enable-unsafe-webgpu', '--hide-scrollbars'] });

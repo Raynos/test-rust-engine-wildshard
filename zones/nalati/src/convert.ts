@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room draws by the camera (three builds of a tree, grass in rings);
 // here every tree, rock and bush stands once, from its best build, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material, type ShaderMaterial, type Texture } from 'three';
-import { kind, leaves, solid, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, leaves, solid, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -18,6 +18,12 @@ import { vapours } from './vapours.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 type Settings = Record<string, any>;
+/** What nobody misses from far away. Ferns alone were a fifth of the zone's weight at 1 km, and rocks two fifths at 4 km.
+ *  Not shrubs and junipers: what is told to leave stays in full detail until it goes, and the cook makes those cheap by itself. */
+const LEAVES: Record<string, { gone: number; thin: number }> = {
+  ...Object.fromEntries(['fern', 'herb', 'reeds', 'ledge grass', 'fallen blocks'].map((name) => [name, { thin: 250, gone: 500 }])),
+  rocks: { thin: 600, gone: 1500 },
+};
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -54,6 +60,7 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
     const mesh = new InstancedMesh(g, m, kept.length), c = new Color();
     kept.forEach(([x, i], k) => { mesh.setMatrixAt(k, x); if (tint) mesh.setColorAt(k, tint(i, c)); });
     mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, kept.length);
+    if (travel.on && LEAVES[name]) far(mesh, 'none', LEAVES[name]);
     return mesh;
   };
   const matrices = (s: any): Matrix4[] => s.chunks.flatMap((c: any) => { const im = (c.lo[0] ?? c.hi[0]) as InstancedMesh; return Array.from({ length: im.count }, (_, i) => { const m = new Matrix4(); im.getMatrixAt(i, m); return m; }); });
