@@ -90,9 +90,12 @@ pub fn walk(i: usize) -> *const Frame {
         );
         let w = r.walker;
         let frame = &mut r.frames[i];
-        for (a, b) in frame
-            .chunks_exact_mut(3)
-            .zip([w.feet(), w.velocity(), w.eyes()])
+        for (a, b) in
+            frame
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip([w.feet(), w.velocity(), w.eyes()])
         {
             a.copy_from_slice(&b.to_array().map(f32::to_bits));
         }

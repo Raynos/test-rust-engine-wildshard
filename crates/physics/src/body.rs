@@ -199,12 +199,18 @@ impl Touch {
                 };
                 if let Some(h) = cast(&t, &shape, &Pose::IDENTITY, v(way), options) {
                     *most = h.time_of_impact;
+                    let depth = if *most == 0. {
+                        details::contact_support_map_support_map(&Pose::IDENTITY, &t, &shape, 0.)
+                            .map_or(0., |c| (-c.dist).max(0.))
+                    } else {
+                        0.
+                    };
                     best = Some(Hit {
                         part: *most,
                         point: from + g(h.witness1),
                         normal: g(h.normal1),
                         kind,
-                        depth: 0.,
+                        depth,
                     });
                 }
             },

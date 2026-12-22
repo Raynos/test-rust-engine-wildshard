@@ -98,14 +98,7 @@ fn front(co: &Collider, p: Vector) -> bool {
 pub(crate) const SKIN: f32 = 0.002;
 impl Touch {
     pub fn slide(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Moved {
-        // Noclip can end with the eye just inside a wall. Resolve the
-        // overlap even when the next input points along it or is zero.
-        let free = if body.half == Vec3::ZERO && self.has_pages() {
-            from + self.out_of(near, body, from)
-        } else {
-            from
-        };
-        self.slide_by(near, body, free, way, &mut |_| {})
+        self.slide_by(near, body, from, way, &mut |_| {})
     }
     pub fn slide_by(
         &self,
@@ -115,6 +108,30 @@ impl Touch {
         way: Vec3,
         corner: &mut dyn FnMut(Vec3),
     ) -> Moved {
+        // Noclip can end with the eye just inside a wall. Resolve the
+        // overlap even when the next input points along it or is zero.
+        let free = if body.half == Vec3::ZERO && self.has_pages() {
+            from + self.out_of(near, body, from)
+        } else {
+            from
+        };
+        if free != from {
+            corner(free);
+        }
+        let from = free;
+        // Most long flights are in open air. Test the narrow swept
+        // corridor before expanding a scene to include possible slides.
+        if way.length_squared() > 1. {
+            let padded = Body {
+                radius: body.radius + SKIN,
+                ..*body
+            };
+            if self.sweep(near, &padded, from, way).is_none() {
+                let to = from + way;
+                corner(to);
+                return Moved { to, touched: None };
+            }
+        }
         let kcc = KinematicCharacterController {
             max_slope_climb_angle: std::f32::consts::PI,
             min_slope_slide_angle: 0.,

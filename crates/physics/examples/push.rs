@@ -136,7 +136,7 @@ fn main() {
             // The camera's own ease.
             velocity += (wanted - velocity) * (1.0 - (-dt / 0.08f32).exp());
             let start = std::time::Instant::now();
-            let mut legs = [at; 22];
+            let mut legs = [at; 23];
             let mut n = 0;
             let mut m = touch.slide_by(near, &body, at, velocity * dt, &mut |p| {
                 n += 1;
