@@ -44,6 +44,7 @@ node honest.ts world --size 27 --zones <folder>
   where it is, so no crack can open and every promised error still holds. Points and corners
   come in another order. To the eye the shape is the source's: a bend that one could see
   would break the errors, since long triangles can't follow it.
+- **Plants:** every plant of a field stands elsewhere, on a map with other numbers.
 - **Look:** other colours (points, materials, lamps, far record, ground picture), another
   sky and haze, other picture blocks, normals a little off.
 - **Shaders:** three more steps round each one, drawn like the others, so that its
@@ -53,8 +54,8 @@ node honest.ts world --size 27 --zones <folder>
 What a variant can't stand for: its tree of detail is the source's (the same groups, pages
 and links), so 81 variants of a zone load in the same pattern. Its land, layout and most of
 its shaders' steps are the source's too. Not turned or mirrored: the page refuses turned
-cells, and nothing in the engine depends on which way a zone faces. Zones with plant fields
-or solid shapes are refused.
+cells, and nothing in the engine depends on which way a zone faces. Zones with solid
+shapes are refused.
 
 ## What a seed decides
 

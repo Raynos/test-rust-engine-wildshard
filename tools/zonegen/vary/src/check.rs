@@ -103,13 +103,22 @@ fn load(path: &str) -> Fallible<Zone> {
     let s = Shard::parse(&file).map_err(bad)?;
     let mut content = Vec::new();
     for e in s.root.chunks {
-        if ![tag::GEOM, tag::TEXD, tag::WGSL, tag::SEGS, tag::TSEG].contains(&e.tag) {
+        if ![tag::GEOM, tag::TEXD, tag::WGSL, tag::SEGS, tag::TSEG, tag::FELD].contains(&e.tag) {
             let at = e.offset.get() as usize;
             content.extend_from_slice(&file[at..at + e.len as usize]);
         }
     }
     for g in s.tables.segments.iter() {
         content.extend_from_slice(&unzip(s.segment_bytes(g).map_err(bad)?, g)?);
+    }
+    let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);
+    let plants = format::field::Fields::parse(s.fields, materials, spaces).map_err(bad)?;
+    if !plants.rows.is_empty() {
+        content.extend_from_slice(&plants.unpack_pages(materials, spaces).map_err(bad)?);
+        for i in 0..plants.rows.len() {
+            // As they are in memory.
+            content.extend_from_slice(bytemuck::cast_slice(&plants.unpack_map(i).map_err(bad)?));
+        }
     }
     let mut tiles = Vec::new();
     for g in s.tile_segments {

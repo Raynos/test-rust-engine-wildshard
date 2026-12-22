@@ -5,6 +5,7 @@ use crate::pictures::{Curve, vary_tile};
 use crate::{Fallible, Rng, mix, shaders};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::codec::filter_page;
+use format::field::Fields;
 use format::point::{COORD_MAX, Point};
 use format::write::{PackedSegment, ShardParts};
 use format::*;
@@ -106,6 +107,12 @@ impl Look {
     fn half(&self, v: &mut u16, k: u64) {
         if *v & 0x7fff != 0 && *v & 0x7c00 != 0x7c00 {
             *v ^= 1 + (mix(self.seed ^ k, *v as u64) % 7) as u16;
+        }
+    }
+    fn near(&self, p: &mut NearPoint) {
+        for k in 0..4 {
+            self.half(&mut p.color[k], k as u64);
+            self.half(&mut p.extra[k], 4 + k as u64);
         }
     }
     fn float(&self, v: &mut f32) {
@@ -327,10 +334,7 @@ impl Pages<'_> {
         let old = list.to_vec();
         for (p, &from) in list.iter_mut().zip(&self.orders[of as usize]) {
             *p = old[from as usize];
-            for k in 0..4 {
-                self.look.half(&mut p.color[k], k as u64);
-                self.look.half(&mut p.extra[k], 4 + k as u64);
-            }
+            self.look.near(p);
         }
         Ok(())
     }
@@ -365,12 +369,65 @@ impl Pages<'_> {
     }
 }
 
+/// Fields of plants: every plant stands elsewhere, on a map whose numbers are a little off.
+fn fields(s: &Shard, look: &Look, r: &mut Rng, level: i32) -> Result<Vec<u8>, Error> {
+    let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);
+    let f = Fields::parse(s.fields, materials, spaces)?;
+    if f.rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut pages = f.unpack_pages(materials, spaces)?;
+    for page in pages.as_chunks_mut::<PAGE_SIZE>().0 {
+        let h = *Page::header(page)?;
+        let at = h.point_offset as usize;
+        if h.kind == page_kind::NEAR {
+            let list: &mut [NearPoint] = cast_slice_mut(&mut page[at..at + h.point_count as usize * 16]);
+            list.iter_mut().for_each(|p| look.near(p));
+            continue;
+        }
+        let list: &mut [Point] = cast_slice_mut(&mut page[at..at + h.point_count as usize * 20]);
+        for p in list {
+            let q = p.pos();
+            let h = mix(look.seed, q[0] as u64 | (q[1] as u64) << 18 | (q[2] as u64) << 36);
+            p.set_pos([0, 1, 2].map(|k| (q[k] + (h >> (k * 8) & 1) as u32).min(COORD_MAX)));
+            look.point(p);
+        }
+        let at = h.cluster_offset as usize;
+        let list: &mut [Cluster] = cast_slice_mut(&mut page[at..at + h.cluster_count as usize * 64]);
+        list.iter_mut().for_each(|c| c.radius += 2.0 * 2f32.powi(-c.grid_log2 as i32));
+    }
+    let mut rows = f.rows.to_vec();
+    let mut shapes = f.shapes.to_vec();
+    shapes.iter_mut().for_each(|s| s.radius *= 1.001);
+    let mut maps = Vec::new();
+    for (i, row) in rows.iter_mut().enumerate() {
+        let mut map = f.unpack_map(i)?;
+        let seed = r.next();
+        for (k, v) in map.iter_mut().enumerate() {
+            let h = mix(seed, k as u64);
+            v.height = v.height.saturating_add((h & 3) as u16);
+            // Bare ground stays bare.
+            if v.density > 0 {
+                v.density = (v.density as i32 + (h >> 8) as i32 % 5 - 2).clamp(1, 255) as u8;
+            }
+            v.tall = (v.tall as i32 + (h >> 16 & 7) as i32 - 3).clamp(0, 255) as u8;
+            v.tint = [0, 1, 2].map(|c| (v.tint[c] as i32 + (h >> (24 + 4 * c) & 3) as i32 - 1).clamp(0, 255) as u8);
+        }
+        row.seed = r.next() as u32;
+        maps.push(map);
+    }
+    let zstd = |b: &[u8]| zstd::bulk::compress(b, level).expect("zstd into memory");
+    let out = format::field::write(&rows, &shapes, &pages, &maps, zstd);
+    Fields::parse(&out, materials, spaces)?.unpack_pages(materials, spaces)?;
+    Ok(out)
+}
+
 pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u8>> {
     let say = |e: Error| format!("{e:?}");
     let s = Shard::parse(file).map_err(say)?;
     let h = *s.root.header;
-    if !s.fields.is_empty() || !s.solid.is_empty() || s.root.count(tag::COLL, 0) > 0 {
-        return Err("it has plant fields or solid shapes, which this tool can't change yet".into());
+    if !s.solid.is_empty() || s.root.count(tag::COLL, 0) > 0 {
+        return Err("it has solid shapes, which this tool can't change yet".into());
     }
     let mut start = [0; 8];
     start.copy_from_slice(&h.root_hash[..8]);
@@ -535,6 +592,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
         rides: s.rides.to_vec(),
         routes: s.routes.to_vec(),
         route_points: s.route_points.to_vec(),
+        fields: fields(&s, &look, &mut r, level).map_err(say)?,
         ..Default::default()
     };
     parts.header.zone_id = hash16(name.as_bytes());
