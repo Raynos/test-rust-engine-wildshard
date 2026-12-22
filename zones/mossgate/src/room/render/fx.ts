@@ -460,7 +460,7 @@ export class Flames {
   }
 
   add(x: number, y: number, z: number, size = 1, on = true, tint = 0): Flame {
-    const f: Flame = { x, y, z, size, heat: on ? 1 : 0, tint, lean: 0, phase: Math.random() * 10, on };
+    const f: Flame = { x, y, z, size, heat: on ? 1 : 0, tint, lean: 0, phase: 0, on };
     this.list.push(f);
     return f;
   }

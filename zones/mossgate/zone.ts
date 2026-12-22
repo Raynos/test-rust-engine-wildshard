@@ -1,0 +1,56 @@
+// Mossgate: green hills round a turf-roofed village, on a clear morning.
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, type Texture } from 'three';
+import { defineZone, solid, surface } from '@engine2/sdk';
+import { AIR, DAY, HAZE, MOST, UP } from './shaders/common.ts';
+import { ground } from './shaders/land.ts';
+import { sky } from './shaders/sky.ts';
+import source from './source.json' with { type: 'json' };
+import { roomGrade } from './src/grade.ts';
+
+/** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
+const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multiplyScalar(Math.PI);
+const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
+
+export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
+  const [{ buildRoom }, { convert }, { landMaps }, { heavens }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts')]);
+  const room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
+  // The room's gates stand at 250 m, the zone's at 0.
+  const world = new Group(); world.name = 'world'; world.position.y = -UP;
+  zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
+  zone.ambient(light(DAY.sky), light(DAY.ground));
+  zone.sky({ zenith: colour(DAY.zenith), horizon: colour(DAY.horizon), ground: colour(DAY.fog), shader: surface(sky, { heavens: heavens() }) });
+  // The room thins its air by a third as the eye climbs to the ridge; here the air itself thins with height.
+  zone.fog({ colour: colour(AIR), density: 0, low: { density: HAZE, height: 330 }, most: MOST });
+  zone.exposure(1);
+  zone.halo(colour(DAY.fogSun));
+  zone.grade((c) => roomGrade(c));
+  const earth = surface(ground, land.textures as any);
+  zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
+  zone.add(world);
+  const report = convert(room, zone, land, earth, world);
+  solids();
+  zone.loss('everything under the hills, for now');
+  zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
+  zone.loss('night, rain and the sleeping grey land: it is always half past eight on a clear morning with every fire lit');
+  zone.loss('the pen lines round things, glow round bright ones, and the dark frame of the picture');
+  zone.loss('the hills and woods beyond the square as solid land: the far ones are painted in the sky');
+  zone.loss('the banks and the village mirrored in the ponds');
+  zone.spawn([3, H.h(3, 236) - UP + .1, 236], 0);
+  if (process.env.MOSSGATE_TELL) console.table(report);
+
+  /** What the room's people stand on and walk into, as hidden shapes: boxes, posts and slopes. */
+  function solids(): void {
+    const pos: number[] = [], index: number[] = [], m = new Matrix4(), turn = new Matrix4();
+    const put = (g: BufferGeometry): void => { const base = pos.length / 3, p = g.attributes.position; for (let i = 0; i < p.count; i++) pos.push(p.getX(i), p.getY(i) - UP, p.getZ(i)); for (const i of g.index!.array) index.push(base + i); };
+    for (const c of room.world.colliders) {
+      const [x, y, z] = c.type === 'ramp' ? [(c.ax + c.bx) / 2, (c.ay + c.by) / 2, (c.az + c.bz) / 2] : [c.x, c.y, c.z];
+      if (Math.max(Math.abs(x), Math.abs(z)) > 250 || y < H.h(x, z) - 6) continue;
+      if (c.type === 'box') put(new BoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2).applyMatrix4(m.makeTranslation(x, y, z).multiply(turn.makeRotationY(c.ry))));
+      else if (c.type === 'cyl') put(new CylinderGeometry(c.r, c.r, c.hh * 2, 8).translate(x, y, z));
+      else { const dx = c.bx - c.ax, dy = c.by - c.ay, dz = c.bz - c.az, run = Math.hypot(dx, dz) || .01, long = Math.hypot(run, dy); put(new BoxGeometry(c.hw * 2, c.thick, long).translate(0, -c.thick / 2, 0).applyMatrix4(m.makeTranslation(x, y, z).multiply(turn.makeRotationY(Math.atan2(dx, dz))).multiply(new Matrix4().makeRotationX(-Math.atan2(dy, run))))); }
+    }
+    for (const t of room.world.trunks) if (Math.max(Math.abs(t.x), Math.abs(t.z)) < 250) put(new CylinderGeometry(t.r, t.r, t.h, 6).translate(t.x, t.y + t.h / 2, t.z));
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setIndex(index); g.computeVertexNormals();
+    const mesh = solid(new Mesh(g), { surface: 'stone' }); mesh.name = 'solid things'; mesh.visible = false; zone.add(mesh);
+  }
+});

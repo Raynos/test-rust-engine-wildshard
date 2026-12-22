@@ -1,19 +1,19 @@
-// The sky. Its cloud banks and the mountains round the zone never change at one hour, so src/heavens.ts paints them into one picture.
+// The sky. Its cloud banks and the ranges round the zone never change at one hour, so src/heavens.ts paints them into one picture.
 import { DAY, num, shader, v3 } from './common.ts';
 
-/** The picture's top and bottom, as the sine of how far up you look. */
-export const LOW = -.16, HIGH = .72;
+/** The picture's foot and top, as the sine of how far up you look. Over the top there is only blue. */
+export const LOW = -.16, HIGH = .9;
 export const sky = shader({
   name: 'sky', textures: ['heavens'],
   code: /* wgsl */ `
 fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d = p.nrm;
-  let v = clamp((${num(HIGH)} - d.y) / ${num(HIGH - LOW)}, .001, .999);
-  let wide = p.ddx_uv.x;
-  let c = ws_tex(m, $heavens, vec2f(atan2(d.z, d.x) * .15915494 + .5, v), vec2f(.0001, 0.0), vec2f(0.0, .0001)).rgb;
-  // over the picture's top there is only blue
+  let flat = max(d.x * d.x + d.z * d.z, .01) * 6.2831853;
+  let dx = vec2f((d.x * p.ddx_pos.z - d.z * p.ddx_pos.x) / flat, p.ddx_pos.y * ${num(-1 / (HIGH - LOW))});
+  let dy = vec2f((d.x * p.ddy_pos.z - d.z * p.ddy_pos.x) / flat, p.ddy_pos.y * ${num(-1 / (HIGH - LOW))});
+  let seen = ws_tex(m, $heavens, vec2f(atan2(d.z, d.x) / 6.2831853 + .5, clamp((${num(HIGH)} - d.y) * ${num(1 / (HIGH - LOW))}, .001, .999)), dx, dy).rgb;
   let s = max(dot(d, z.sun_dir.xyz), 0.0);
-  let glare = ${v3(DAY.disk)} * (smoothstep(.99905, .99935, s) * 6.0 + pow(s, 900.0) * 1.5);
-  return Surface(c + glare + wide * 0.0, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
+  let c = mix(seen, vec3f(.026, .176, .73), smoothstep(${num(HIGH - .1)}, ${num(HIGH)}, d.y));
+  return Surface(c + ${v3(DAY.disk)} * (smoothstep(.99905, .99935, s) * 6.0 + pow(s, 900.0) * 1.5), 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

@@ -3,7 +3,7 @@ import { DAY, UP, hex, num, shader, v3 } from './common.ts';
 
 /** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour. */
 export const ground = shader({
-  name: 'ground', ground: true, uses: ['nz', 'luma', 'paint', 'under', 'end'], textures: ['turf', 'far', 'lay', 'low', 'earth'], params: { granite: 0 },
+  name: 'ground', uses: ['nz', 'luma', 'paint', 'under', 'end'], textures: ['turf', 'far', 'lay', 'low', 'earth'], params: { granite: 0 },
   code: /* wgsl */ `
 fn @map(m: MaterialRow, p: PixelIn) -> array<vec4f, 2> {
   let uv = p.pos.xz * .002 + .5;
@@ -141,14 +141,15 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let e = 1.0 - clamp(dot(n, p.view), 0.0, 1.0);
   let fres = e * e * e;
   let r = reflect(-p.view, n);
-  let sky = mix(${v3(DAY.fog)}, ${v3(DAY.sky.map((v) => v * 1.25))}, smoothstep(0.0, .6, r.y));
+  let sky = mix(${v3(DAY.fog)}, ${v3(DAY.sky.map((v) => v * 1.25))}, smoothstep(0.0, .6, r.y + (b.r - .5) * .3));
+  let still = mix(vec3f(.07, .19, .13), vec3f(.13, .34, .71), smoothstep(.1, .3, r.y + (a.g - .5) * .5));
   let far = @nz(m, vec2f(atan2(p.view.x, p.view.z) * 3.82, p.dist * .48) + rip * .14, f * .5).r;
   let gleam = smoothstep(.55, .6, far) * smoothstep(.41, .56, a.r);
   // a clear pond: a pale shelf, then a deep blue body, with level strokes of sky on it
   let shelf = smoothstep(.32, .75, depth + (a.r - .5) * .24);
   var pond = mix(${hex(0x58c2b4)} * vec3f(.33, .8, .96), ${hex(0x1d5f86)} * vec3f(.78, 1.26, 1.54), shelf) * light;
-  pond += sky * (.11 + gleam * .33 + .16 * fres);
-  pond = mix(pond, sky, .18 * (.62 + .28 * far) + .4 * fres);
+  pond += sky * (.08 + gleam * .3 + .08 * fres);
+  pond = mix(pond, still, (.44 + .42 * fres + .08 * shelf) * step(speed, .1));
   // the bog: peat water, open channels of blue, and rafts of duckweed
   let dz = smoothstep(0.0, .7, depth);
   let weed = smoothstep(.56, .62, @nz(m, p.pos.xz * .045 + p.time * .0015, f * .045).r + (b.r - .5) * .12);

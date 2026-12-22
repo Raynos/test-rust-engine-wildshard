@@ -169,7 +169,7 @@ export class World {
   /** The nine little wicks burn with the Nine Wicks fire. */
   readonly wicks: ReturnType<Flames['add']>[] = [];
   private wick(s: Spot) {
-    const f = { x: s.x, y: s.y, z: s.z, size: 0.9, heat: 0, tint: 0, lean: 0, phase: Math.random() * 10, on: false };
+    const f = { x: s.x, y: s.y, z: s.z, size: 0.9, heat: 0, tint: 0, lean: 0, phase: 0, on: false };
     this.wicks.push(f);
     return f;
   }

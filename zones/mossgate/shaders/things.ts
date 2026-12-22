@@ -1,5 +1,5 @@
 // What was built: stone, wood, and what gives its own light.
-import { UP, hex, num, shader, v3 } from './common.ts';
+import { UP, num, shader } from './common.ts';
 
 /** Stone. aGrain: the way it was laid, its length saying which kind: 1 built in courses, .6 a standing stone, 0 plain. */
 export const stone = shader({
@@ -100,4 +100,4 @@ export const glow = shader({
   code: /* wgsl */ `
 fn surface_glow(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return @end(p.col.rgb, 1.0, p.nrm, p, z); }`,
 });
-void hex; void v3;
+

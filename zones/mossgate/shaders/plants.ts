@@ -90,7 +90,9 @@ fn move_blade(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let up = v.pos.y - v.origin.y;
   let g = ws_noise2(v.origin.xz * .07 - vec2f(.8, .6) * (v.time * .33));
   let k = ((g - .35) * 1.5 + sin(v.time * 3.1 + v.seed * 40.0 + v.origin.x * .7) * .12) * t * up * .9;
-  return vec3f(.8 * k, -.25 * abs(k), .6 * k);
+  // close to the eye a blade is drawn half as broad
+  let slim = (v.origin.xz - v.pos.xz) * (.5 - .5 * smoothstep(2.5, 11.0, distance(v.origin, v.eye)));
+  return vec3f(.8 * k + slim.x, -.25 * abs(k), .6 * k + slim.y);
 }
 fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = p.extra.x;

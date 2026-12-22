@@ -517,7 +517,7 @@ export function prepareLakeReflection(engine: Engine, water: THREE.Mesh, banks: 
   const rim = new THREE.Vector3(), lastEye = new THREE.Vector3(), lastAim = new THREE.Quaternion();
   const lakeCircle = Array.from({length:16}, (_,i)=>new THREE.Vector2(Math.cos(i*Math.PI/8),Math.sin(i*Math.PI/8)));
   let elapsed = 1;
-  engine.prepareSurfaceReflection = dt => {
+  engine.prepareSurfaceReflection = (dt: number) => {
     elapsed += dt;
     const eye = engine.camera;
     vp.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse);
