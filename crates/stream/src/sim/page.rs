@@ -801,6 +801,32 @@ impl PageFile {
     }
 }
 
+impl PageFile {
+    /// Which groups of the zone's own shape are on from there, and clusters and triangles of standing copies by model.
+    pub fn drawn_from(&self, metres: f32) -> (Vec<bool>, std::collections::HashMap<u32, (u32, u32)>) {
+        use format::lod::K_OVER_LIMIT;
+        let stands = [0.0, -metres, 0.0];
+        let soft = Softness { all: 1.0, far: 0.0, start: 1.0 };
+        let on: Vec<bool> = self.groups.iter().map(|g| g.model == 0 && (g.error >= NEVER || format::lod::distance(g.sphere, [0.0, metres, 0.0]) < g.error * K_OVER_LIMIT)).collect();
+        let mut out = std::collections::HashMap::<u32, (u32, u32)>::new();
+        for g in self.groups.iter().zip(&on).filter(|(_, on)| **on).map(|(g, _)| g) {
+            for i in &g.copies {
+                let far = len(std::array::from_fn(|k| i.rows[k][3] + stands[k]));
+                let share = if i.gone_at > 0.0 { ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0) } else { 1.0 };
+                if i.gone_at > 0.0 && share * 1.1 <= i.rank { continue; }
+                let wants = |g: u32| wanted(&self.groups[g as usize], &i.rows, stands, i.big, K_OVER_LIMIT, &soft);
+                for &g in self.models[i.model as usize].1.iter().filter(|&&g| wants(g)) {
+                    for k in self.groups[g as usize].clusters.iter().filter(|k| k.source == NONE || !wants(k.source)) {
+                        let s = out.entry(i.model).or_default();
+                        *s = (s.0 + 1, s.1 + k.triangles);
+                    }
+                }
+            }
+        }
+        (on, out)
+    }
+}
+
 /// What the page aims to fill of its fullest list: `GOAL` in fit.rs. Past it, detail goes.
 pub const GOAL: f32 = 0.85;
 /// Plants round an eye on the ground, counted in one zone with many: clusters and triangles.

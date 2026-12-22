@@ -228,6 +228,11 @@ steps, in order of effort:
 4. **Land:** lawns need care, cliffs far from a road don't. Simplify the two apart, with the edge
    between them locked.
 
+**To see what makes a zone heavy,** ask for its heaviest parts by name, from 400 m and from its worst distance:
+`cargo run --release -p cook --example parts -- <zone>.wshard <the .wspack it was cooked from>`. Its totals are
+the budget's own. Shares are rough where parts touch, because merged shapes have no names left far away.
+`cargo run --release -p stream --bin cost -- --limits <zone>.wshard` prints the budget alone.
+
 Keep a copy's tint at 1 or less: the engine clips it there, and a preview that reads the pack doesn't
 show it. Hang new objects after the movers are found, if those are looked up by child number.
 
