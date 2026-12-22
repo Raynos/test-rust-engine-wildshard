@@ -11,7 +11,8 @@
     "./canvas": "./src/canvas.ts",
     "./pack": "./src/pack.ts",
     "./picture": "./src/picture.ts",
-    "./read": "./src/read.ts"
+    "./read": "./src/read.ts",
+    "./run": "./src/run.ts"
   },
   "scripts": {
     "test": "node --test --test-concurrency=2 'test/*.test.ts'",

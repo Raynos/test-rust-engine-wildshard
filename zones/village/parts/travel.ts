@@ -11,7 +11,7 @@ type P = [number, number];
 /** Call it before anything asks for the land: it widens the roads. Returns whether a place must stay free. */
 export function crossing(zone: Zone): (x: number, z: number) => boolean {
   if (!zone.travel) return () => false;
-  for (const road of ROADS) road.half = 5.5;
+  for (const road of ROADS) road.half = 6.5;
   const [north, south, east, west] = ROADS.map((r) => (r.pts as P[]).slice(1, -1).concat([[Math.sign(r.pts.at(-1)![0]) * 250, Math.sign(r.pts.at(-1)![1]) * 250]]));
   const ways: [string, 'north' | 'west', 'south' | 'east', P[]][] = [['north-south', 'north', 'south', [...north.reverse(), [0, 0], ...south]], ['west-east', 'west', 'east', [...west.reverse(), [0, 0], ...east]]];
   const lines = ways.map(([name, from, to, pts]) => {

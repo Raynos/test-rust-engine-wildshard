@@ -17,7 +17,7 @@ export interface ViewOptions {
   from?: Vec3; to?: Vec3; /** Instead of `to`: which way the camera is turned, as in three.js. */ turn?: readonly [number, number, number, number];
   width?: number; height?: number; /** Up and down. */ degrees?: number; seconds?: number; space?: number;
   /** Times the space's own, for dark zones. */ exposure?: number;
-  looks?: Record<string, Look>; sky?: (x: number, y: number, z: number) => Vec3; shadows?: boolean;
+  /** By the name of a material or of its shader. */ looks?: Record<string, Look>; sky?: (x: number, y: number, z: number) => Vec3; shadows?: boolean;
   /** Pictures side by side in each direction that are averaged for one pixel. */ smooth?: number;
 }
 interface Shape { pos: Float32Array; nrm: Float32Array; col: Float32Array | null; uv: Float32Array | null; idx: Uint32Array; mid: Vec3; radius: number }
@@ -79,7 +79,7 @@ export function drawPicture(open: OpenPack, options: ViewOptions = {}): Buffer {
   };
   const paints: Paint[] = pack.materials.map((m) => {
     const map = m.standard ? m.standard.map : m.surface!.textures.find((t) => pack.textures[t].srgb), shader = m.surface ? pack.shaders[m.surface.shader].name : '';
-    return { m, look: options.looks?.[shader], mips: map === undefined ? null : mips(map), repeat: map !== undefined && pack.textures[map].wrap === 'repeat', color: m.standard?.color ?? (map === undefined ? [0.75, 0.75, 0.75] : [1, 1, 1]), glow: m.standard?.emissive ?? [0, 0, 0], vertex: m.standard ? m.standard.vertexColor : true };
+    return { m, look: options.looks?.[m.name] ?? options.looks?.[shader], mips: map === undefined ? null : mips(map), repeat: map !== undefined && pack.textures[map].wrap === 'repeat', color: m.standard?.color ?? (map === undefined ? [0.75, 0.75, 0.75] : [1, 1, 1]), glow: m.standard?.emissive ?? [0, 0, 0], vertex: m.standard ? m.standard.vertexColor : true };
   });
 
   // ---- one triangle at a time, onto a target ----
