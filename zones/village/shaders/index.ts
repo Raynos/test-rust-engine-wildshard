@@ -1,7 +1,11 @@
 // The village's own shaders: WGSL for the engine, and a twin in JS for each so the SDK's preview picture looks alike.
-import type { Texture } from 'three';
+import { Color, type Texture } from 'three';
 import { surface, wgsl, type SurfaceMaterial } from '@engine2/sdk';
 import { gradeLight } from '../trailer/grade.js';
+
+/** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
+export const AIR = { grass: [1.55, 1.6, 1.6], corn: [1.8, 1.88, 1.6], from: 60, to: 190 } as const;
+const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
 
 const ground = wgsl({
   name: 'village_ground', textures: ['colour', 'mask', 'grain'],
@@ -13,7 +17,8 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let near = 1.0 - smoothstep(20.0, 90.0, p.dist);
   col *= mix(1.0, 0.5 + g.r, near);
   col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
-  col *= mix(1.0, mix(0.75, 0.95, smoothstep(30.0, 160.0, p.dist)), k.r);     // under the grass it is dark
+  let air = ${AIR_CODE};     // under the grass it is dark; from the air you see its tips
+  col *= mix(vec3f(1.0), mix(vec3f(mix(0.75, 0.95, smoothstep(30.0, 160.0, p.dist))), ${vec(AIR.grass)}, air), k.r) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
   var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(0.75, 1.75, 1.6) * k.g * (0.35 + 0.65 * ws_noise2(p.pos.xz * 0.22));
@@ -61,7 +66,7 @@ export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surfac
 
 /** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
 const plant = wgsl({
-  name: 'village_plant', params: { through: 0.5, lift: 0, rough: 0.65, sway: 1 }, extra: ['swing'], maxOffset: 1.3,
+  name: 'village_plant', params: { through: 0.5, lift: 0, rough: 0.65, sway: 1, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
   code: /* wgsl */ `
 fn village_plant_gust(xz: vec2f, t: f32) -> f32 {
   let w = vec2f(0.9, -0.42); let a = xz - w * t * 7.0;
@@ -81,13 +86,14 @@ fn surface_village_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.nrm = normalize(mix(own, vec3f(0.0, 1.0, 0.0), $lift));
   // The sun and the sky through a leaf: greener and warmer than off it.
   let through = 0.35 + 0.65 * pow(clamp(dot(-p.view, z.sun_dir.xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  let leaf = pow(max(p.col.rgb, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
+  let col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE});
+  let leaf = pow(max(col, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
   s.glow = leaf * (z.sun_col.rgb * p.sun * through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
-  s.color = p.col.rgb; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
+  s.color = col; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
   return s;
 }`,
 });
-export const plantMaterial = (name: string, o: { through: number; lift?: number; rough?: number; sway?: number }): SurfaceMaterial => surface(plant, { through: o.through, lift: o.lift ?? 0, rough: o.rough ?? 0.65, sway: o.sway ?? 1 }, { name, side: 'double' });
+export const plantMaterial = (name: string, o: { through: number; lift?: number; rough?: number; sway?: number; air?: readonly [number, number, number] }): SurfaceMaterial => surface(plant, { air: new Color(...(o.air ?? [1, 1, 1])), through: o.through, lift: o.lift ?? 0, rough: o.rough ?? 0.65, sway: o.sway ?? 1 }, { name, side: 'double' });
 
 export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]), cloudShade: gradeLight([0.42, 0.52, 0.7]), cloudLit: gradeLight([1.7, 1.58, 1.4]) };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;

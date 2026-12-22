@@ -4,7 +4,7 @@ import type { FieldOptions, SurfaceMaterial, Zone } from '@engine2/sdk';
 import { grade } from '../trailer/grade.js';
 import { noise } from '../trailer/noise.js';
 import { rng } from '../trailer/rng.js';
-import { plantMaterial } from '../shaders/index.ts';
+import { AIR, plantMaterial } from '../shaders/index.ts';
 import { DEEP, meadowShown } from './ground.ts';
 import { height, map, smooth } from './land.ts';
 
@@ -58,7 +58,7 @@ const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.55], TIP: C = [1.25, 1.2, 1];
 
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
-  const grass = plantMaterial('grass', { through: 0.6, lift: 0.62, rough: 0.62, sway: 0.55 }), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6 }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3 });
+  const grass = plantMaterial('grass', { through: 0.6, lift: 0.62, rough: 0.62, sway: 0.55, air: AIR.grass }), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3, air: AIR.corn });
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: (x, z) => height(x, z) - 0.015, ...o });
 

@@ -37,7 +37,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     c = mix3(c, road.map((v) => v * DEEP.earth), on);
     const far = 0.7 + 0.6 * nB, soil = mix3(mix3([0.075, 0.045, 0.028], [0.16, 0.1, 0.06], grit), [0.085 * far, 0.135 * far, 0.032 * far], 0.25);
     c = mix3(c, soil.map((v) => v * DEEP.soil), soilHere);
-    const w = 0.8 + 0.25 * nA + 0.2 * nB, d = 0.6 + 0.6 * grit;
+    const w = 0.91 + 0.13 * nA + 0.1 * nB, d = 0.75 + 0.3 * grit;
     c = mix3(c, mix3([0.2 * d, 0.135 * d, 0.06 * d], [0.47 * w, 0.325 * w, 0.105 * w], 0.5).map((v) => v * DEEP.corn), wheat);
     c = mix3(c, [0.05, 0.085, 0.03], flax * 0.8);
     // Rock where it is too steep to hold turf, and dark lips along the cracks.
@@ -47,7 +47,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     const bare = smooth(0.2, 0.42, 1 - ny + (nB - 0.5) * 0.14), lip = smooth(0.05, 0.45, crack + (nB - 0.5) * 0.12), core = smooth(0.6, 0.97, crack) * smooth(0.45, 0.9, ny);
     c = mix3(c, rock, bare);
     c = mix3(c, [rock[0] * 0.62, rock[1] * 0.62, rock[2] * 0.62], lip * 0.85);
-    mask.set([at(grown * (1 - on) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(on * (1 - middle) * (1 - bare)), at(Math.max(bare, lip))], (py * size + px) * 4);
+    mask.set([at(grown * (1 - on) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(on * (1 - middle) * (1 - bare)), at((wheat + 0.5 * soilHere * (1 - wheat)) * (1 - bare))], (py * size + px) * 4);
     return grade(c).map(srgb);
   }, { wrap: 'clamp', name: 'land colour' });
   return { colour, mask: paint(size, size, (_u, _v, x, y) => mask.subarray((y * size + x) * 4, (y * size + x) * 4 + 4) as unknown as number[], { wrap: 'clamp', srgb: false, name: 'land mask' }) };
