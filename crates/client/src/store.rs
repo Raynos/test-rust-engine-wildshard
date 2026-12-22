@@ -6,7 +6,9 @@
 //! writing the same file, a blob takes its place, and the browser decides where that lives.
 
 use gpu::js::{get, message, obj};
-use js_sys::{Array, AsyncIterator, Uint8Array};
+use std::cell::Cell;
+
+use js_sys::{Array, AsyncIterator, Promise, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
@@ -16,11 +18,29 @@ use web_sys::{
 };
 
 use crate::loader::Sink;
+use crate::steps::within;
 use crate::zone::{Body, check_all, front_len};
 
 const FOLDER: &str = "zones";
 /// Parts of a download are put into the blob once they are this large together.
 const PART: u64 = 8 << 20;
+/// The disk has this long for each answer. After that this loader goes on without it.
+const PATIENCE_MS: i32 = 8_000;
+
+thread_local! {
+    static GIVEN_UP: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Waits for the disk, but not for ever.
+async fn ask(p: &Promise, what: &str) -> Result<JsValue, JsValue> {
+    if GIVEN_UP.get() {
+        return Err("the disk didn't answer before".into());
+    }
+    within(p, PATIENCE_MS).await?.ok_or_else(|| {
+        GIVEN_UP.set(true);
+        format!("{what} took more than {} s", PATIENCE_MS / 1000).into()
+    })
+}
 
 type Hash = [u8; 32];
 
@@ -31,25 +51,35 @@ fn file_name(hash: &Hash) -> String {
 async fn folder() -> Result<FileSystemDirectoryHandle, JsValue> {
     let navigator = get(&js_sys::global(), "navigator");
     let storage: StorageManager = get(&navigator, "storage").dyn_into()?;
-    let top = JsFuture::from(storage.get_directory()).await?;
+    let top = ask(&storage.get_directory(), "opening the disk").await?;
     let top: FileSystemDirectoryHandle = top.unchecked_into();
-    let ask = web_sys::FileSystemGetDirectoryOptions::new();
-    ask.set_create(true);
-    let folder = top.get_directory_handle_with_options(FOLDER, &ask);
-    Ok(JsFuture::from(folder).await?.unchecked_into())
+    let how = web_sys::FileSystemGetDirectoryOptions::new();
+    how.set_create(true);
+    let folder = top.get_directory_handle_with_options(FOLDER, &how);
+    Ok(ask(&folder, "opening the folder").await?.unchecked_into())
 }
 
 /// `mode`: `read-only` lets other pages read the file too, `readwrite` keeps them out.
 async fn open(name: &str, mode: &str) -> Result<Disk, JsValue> {
-    let ask = FileSystemGetFileOptions::new();
-    ask.set_create(mode == "readwrite");
-    let file = JsFuture::from(folder().await?.get_file_handle_with_options(name, &ask)).await?;
+    let how = FileSystemGetFileOptions::new();
+    how.set_create(mode == "readwrite");
+    let file = folder().await?.get_file_handle_with_options(name, &how);
+    let file = ask(&file, "finding the file").await?;
     let file: FileSystemFileHandle = file.unchecked_into();
     let how = obj(&[("mode", mode.into())]);
     let handle = file.create_sync_access_handle_with_options(how.unchecked_ref());
-    let handle = JsFuture::from(handle).await?.unchecked_into();
+    let handle: Promise = handle.unchecked_into();
+    let opened = ask(&handle, "opening the file").await;
+    if opened.is_err() {
+        // It may still open later, and would keep everybody else out.
+        spawn_local(async move {
+            if let Ok(late) = JsFuture::from(handle).await {
+                late.unchecked_into::<FileSystemSyncAccessHandle>().close();
+            }
+        });
+    }
     Ok(Disk {
-        handle,
+        handle: opened?.unchecked_into(),
         name: name.into(),
     })
 }
@@ -140,7 +170,7 @@ pub async fn find(hash: Option<&Hash>) -> Option<Box<dyn Body>> {
 }
 
 async fn remove(name: &str) -> Result<(), JsValue> {
-    JsFuture::from(folder().await?.remove_entry(name)).await?;
+    ask(&folder().await?.remove_entry(name), "removing a file").await?;
     Ok(())
 }
 
@@ -151,7 +181,7 @@ pub async fn tidy(wanted: &[Hash]) {
     let names: AsyncIterator = folder.keys().unchecked_into();
     let mut old = Vec::new();
     while let Ok(next) = names.next() {
-        let Ok(next) = JsFuture::from(next).await else {
+        let Ok(next) = ask(&next, "listing the files").await else {
             break;
         };
         match get(&next, "value").as_string() {
@@ -232,20 +262,26 @@ impl Filling {
         Ok(())
     }
 
-    /// The whole file, open for reading. None if its parts don't fit together: start again.
+    /// The whole file, open for reading. None if its parts don't fit together, or the disk doesn't
+    /// give it back: start again.
     pub async fn done(mut self) -> Result<Option<Box<dyn Body>>, String> {
         if let Some(disk) = self.disk.take() {
             if self.resumed && check_all(&disk).is_err() {
                 let name = disk.name.clone();
                 drop(disk);
-                remove(&name).await.map_err(|e| message(&e))?;
+                if remove(&name).await.is_err() {
+                    GIVEN_UP.set(true);
+                }
                 return Ok(None);
             }
             let _ = disk.handle.flush();
             let name = disk.name.clone();
             drop(disk);
             // From now on other pages may read it too.
-            let disk = open(&name, "read-only").await.map_err(|e| message(&e))?;
+            let Ok(disk) = open(&name, "read-only").await else {
+                GIVEN_UP.set(true);
+                return Ok(None);
+            };
             return Ok(Some(Box::new(disk)));
         }
         self.gather()?;

@@ -10,10 +10,13 @@ use gpu::js::{get, message, now_ms, obj};
 use js_sys::{Array, Promise, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, ReadableStreamDefaultReader, Response};
+use web_sys::{
+    AbortController, DedicatedWorkerGlobalScope, MessageEvent, MessagePort,
+    ReadableStreamDefaultReader, Response,
+};
 
 use crate::layout::{self, KindFile};
-use crate::steps::{self, Steps};
+use crate::steps::{self, LATE, Steps, late, race, within};
 use crate::store;
 use crate::zone::Zone;
 
@@ -24,6 +27,9 @@ pub const SOLID: u32 = u32::MAX;
 const TELL_MS: f64 = 50.0;
 /// Before each new try of a download that broke off. After the last one only the player can go on.
 const PAUSES: [i32; 3] = [1_000, 2_000, 4_000];
+/// A download that brings nothing for this long has broken off, whatever the browser says. It's
+/// noticed after twice that at the latest.
+const QUIET_MS: i32 = 15_000;
 
 enum Broken {
     /// Trying again may help.
@@ -95,6 +101,23 @@ async fn fetch_on(
     file: &mut dyn Sink,
     version: &mut Option<String>,
 ) -> Result<(), Broken> {
+    let stop = AbortController::new().map_err(|e| Broken::ForGood(message(&e)))?;
+    let done = fetch_until(scope, url, steps, file, version, &stop).await;
+    if done.is_err() {
+        // Otherwise a request that nobody waits for any more would keep its connection.
+        stop.abort();
+    }
+    done
+}
+
+async fn fetch_until(
+    scope: &DedicatedWorkerGlobalScope,
+    url: &str,
+    steps: &Steps,
+    file: &mut dyn Sink,
+    version: &mut Option<String>,
+    stop: &AbortController,
+) -> Result<(), Broken> {
     let now = |e: JsValue| Broken::Now(message(&e));
     let ask = match &*version {
         _ if file.size() == 0 => obj(&[]),
@@ -108,10 +131,16 @@ async fn fetch_on(
             obj(&[("headers", headers.into())])
         }
     };
+    gpu::js::set(&ask, "signal", &stop.signal());
     let again = steps.again();
-    let first = |p: Promise| JsFuture::from(Promise::race(&Array::of2(&p, &again)));
-    let response = first(scope.fetch_with_str_and_init(url, ask.unchecked_ref())).await;
-    let response = response.map_err(now)?.dyn_into::<Response>();
+    let response = scope.fetch_with_str_and_init(url, ask.unchecked_ref());
+    let response = race(&[response, again.clone(), late(2 * QUIET_MS)]).await;
+    let response = response.map_err(now)?;
+    if response == LATE {
+        let text = format!("no answer for {} s", 2 * QUIET_MS / 1000);
+        return Err(Broken::Now(text));
+    }
+    let response = response.dyn_into::<Response>();
     let response = response.map_err(|_| Broken::Now("asked again".into()))?;
     let status = response.status();
     if status == 416 {
@@ -140,13 +169,27 @@ async fn fetch_on(
         return Ok(());
     };
     let reader: ReadableStreamDefaultReader = body.get_reader().unchecked_into();
-    let mut told = 0.0;
+    let (mut told, mut heard) = (0.0, now_ms());
+    let mut limit = late(QUIET_MS);
     loop {
-        let part = first(reader.read()).await.map_err(now)?;
+        let read = reader.read();
+        let part = loop {
+            let part = race(&[read.clone(), again.clone(), limit.clone()]).await;
+            let part = part.map_err(now)?;
+            if part != LATE {
+                break part;
+            }
+            let quiet = now_ms() - heard;
+            if quiet >= QUIET_MS as f64 {
+                let text = format!("nothing came for {:.0} s", quiet / 1000.0);
+                return Err(Broken::Now(text));
+            }
+            limit = late(QUIET_MS);
+        };
         if part.is_string() {
-            drop(reader.cancel());
             return Err(Broken::Now("asked again".into()));
         }
+        heard = now_ms();
         let Ok(bytes) = get(&part, "value").dyn_into::<Uint8Array>() else {
             return Ok(());
         };
@@ -168,29 +211,65 @@ fn response_url(scope: &DedicatedWorkerGlobalScope, url: &str) -> String {
 /// What the `tables` program wrote for a zone. Without it the page works that out itself.
 async fn tables(scope: &DedicatedWorkerGlobalScope, name: &str) -> Option<Vec<u8>> {
     let asked = scope.fetch_with_str(&format!("./data/{name}.tables"));
-    let response: Response = JsFuture::from(asked).await.ok()?.dyn_into().ok()?;
+    let response = within(&asked, 2 * QUIET_MS).await.ok()??;
+    let response: Response = response.dyn_into().ok()?;
     if !response.ok() {
         return None;
     }
-    let body = JsFuture::from(response.array_buffer().ok()?).await.ok()?;
+    let body = within(&response.array_buffer().ok()?, 2 * QUIET_MS).await;
+    let body = body.ok()??;
     Some(Uint8Array::new(&body).to_vec())
+}
+
+/// The first loader tells the others which files there are, so that only one of them has to load
+/// the world file.
+fn tell_files(others: &JsValue, files: &[KindFile]) {
+    let rows = files.iter().map(|f| {
+        let hash = f.hash.map(|h| Uint8Array::from(&h[..]));
+        Array::of2(&f.name.as_str().into(), &hash.into())
+    });
+    let rows: Array = rows.collect();
+    for port in others.dyn_ref::<Array>().into_iter().flat_map(|a| a.iter()) {
+        let _ = port.unchecked_ref::<MessagePort>().post_message(&rows);
+    }
+}
+
+async fn hear_files(from: &MessagePort) -> Vec<KindFile> {
+    let heard = Promise::new(&mut |done, _| from.set_onmessage(Some(&done)));
+    let heard = JsFuture::from(heard).await.unwrap_or_default();
+    let rows: Array = get(&heard, "data").unchecked_into();
+    let file = |row: JsValue| {
+        let row: Array = row.unchecked_into();
+        let hash = row.get(1).dyn_into::<Uint8Array>().ok();
+        KindFile {
+            name: row.get(0).as_string().unwrap_or_default(),
+            hash: hash.and_then(|h| h.to_vec().try_into().ok()),
+        }
+    };
+    rows.iter().map(file).collect()
 }
 
 async fn open(
     scope: &DedicatedWorkerGlobalScope,
     data: &JsValue,
 ) -> Result<(Vec<Option<Zone>>, JsValue), String> {
-    let steps = Steps::new(get(data, "steps"));
     let n = |name| get(data, name).as_f64().unwrap_or(0.0) as usize;
     let (share, shares) = (n("share"), n("shares").max(1));
+    let steps = Steps::new(get(data, "steps"), share);
     let (files, layout) = match get(data, "world").as_string() {
+        Some(_) if share > 0 => {
+            steps.at("waiting for the list of zones");
+            let from: MessagePort = get(data, "files").unchecked_into();
+            (hear_files(&from).await, None)
+        }
         Some(url) => {
+            steps.at("loading the world file");
             let mut file = Vec::new();
             fetch(scope, &url, &steps, &mut file).await?;
-            if share == 0 {
-                steps.tell("world", (file.len() as f64).into());
-            }
-            layout::from_world(&file).map_err(|e| format!("{url}: {e}"))?
+            steps.tell("world", (file.len() as f64).into());
+            let world = layout::from_world(&file).map_err(|e| format!("{url}: {e}"))?;
+            tell_files(&get(data, "others"), &world.0);
+            (world.0, Some(world.1))
         }
         None => {
             let names: Array = get(data, "zones").unchecked_into();
@@ -198,7 +277,7 @@ async fn open(
             let files: Vec<_> = names.map(|name| KindFile { name, hash: None }).collect();
             let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;
             let layout = layout::shuffled(side, files.len() as u32);
-            (files, layout)
+            (files, Some(layout))
         }
     };
     let mut zones = Vec::new();
@@ -214,15 +293,19 @@ async fn open(
         }
         steps.about(kind);
         let url = format!("./data/{name}.wshard");
+        steps.at(&format!("looking for {name} on the disk"));
         let (body, cached) = match store::find(hash.as_ref()).await {
             Some(body) => (body, true),
             None => loop {
+                steps.at(&format!("making room for {name} on the disk"));
                 let mut file = store::Filling::new(hash.as_ref()).await;
+                steps.at(&format!("loading {name}"));
                 fetch(scope, &url, &steps, &mut file).await?;
                 if let Some(why) = file.refused.take() {
                     steps.tell("not_kept", why.into());
                 }
                 let cached = steps::cached(&response_url(scope, &url)).await;
+                steps.at(&format!("opening {name} for reading"));
                 if let Some(body) = file.done().await? {
                     break (body, cached);
                 }
@@ -233,7 +316,9 @@ async fn open(
             ("cached", cached.into()),
         ];
         steps.tell("fetched", obj(&fetched).into());
+        steps.at(&format!("asking for the tables of {name}"));
         let tables = tables(scope, name).await;
+        steps.at(&format!("unpacking {name}"));
         let zone = Zone::open(body, tables.as_deref());
         let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;
         if hash.is_some_and(|h| h != zone.hash()) {
@@ -256,17 +341,20 @@ async fn open(
         steps.tell("opened", obj(&[("shaders", shaders)]).into());
     }
     if share == 0 {
+        steps.at("clearing up on the disk");
         let wanted: Vec<_> = files.iter().filter_map(|f| f.hash).collect();
         store::tidy(&wanted).await;
     }
-    let layout = Uint32Array::from(&layout.to_words()[..]);
+    steps.at("ready");
+    let layout = layout.map(|l| Uint32Array::from(&l.to_words()[..]));
     let answer = obj(&[("kinds", kinds.into()), ("layout", layout.into())]);
     Ok((zones, answer.into()))
 }
 
 /// `share` of `shares` says which of the zones are this worker's.
 ///
-/// Sends `{kinds: [{kind, name, facts, codes}], layout}` once, or `{error}`. After that each message
+/// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout}` or
+/// `{error}`. Only the first loader sends a layout. After that each message
 /// `[turn, ticket, kind, what, tiles, near]` is answered with `[turn, ticket, bytes]`, or without
 /// `bytes` if the file is broken there. `what` is a group if `tiles` is 0, and otherwise the
 /// first of so many texture tiles. If `near` isn't 0, it is the near pages of that group which
@@ -274,6 +362,7 @@ async fn open(
 /// `Zone::solid` takes.
 pub async fn start(data: &JsValue) {
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+    let _ = scope.post_message(&obj(&[("started", true.into())]));
     let (zones, answer) = match open(&scope, data).await {
         Ok(all) => all,
         Err(e) => {

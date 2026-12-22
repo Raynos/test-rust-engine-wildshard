@@ -20,7 +20,7 @@ pub fn version(tag: Option<String>, changed: Option<String>) -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::Steps;
+pub use browser::{LATE, Steps, late, race, within};
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -36,13 +36,15 @@ mod browser {
     /// The way to the loading screen, if there is one.
     pub struct Steps {
         port: Option<MessagePort>,
+        /// The number of the loader that says all this.
+        loader: usize,
         /// The zone that all this is about, by its number in the world. None before the first.
         zone: Cell<Option<usize>>,
         asked: Rc<RefCell<Option<Function>>>,
     }
 
     impl Steps {
-        pub fn new(port: JsValue) -> Steps {
+        pub fn new(port: JsValue, loader: usize) -> Steps {
             let asked: Rc<RefCell<Option<Function>>> = Rc::default();
             let port: Option<MessagePort> = port.dyn_into().ok();
             if let Some(port) = &port {
@@ -57,6 +59,7 @@ mod browser {
             }
             Steps {
                 port,
+                loader,
                 zone: Cell::default(),
                 asked,
             }
@@ -79,6 +82,11 @@ mod browser {
             }
         }
 
+        /// What the loader does from here on. If it stops there, a report names the place.
+        pub fn at(&self, what: &str) {
+            self.tell("at", format!("loader {}: {what}", self.loader).into());
+        }
+
         /// Somebody is there who could press a button.
         pub fn watched(&self) -> bool {
             self.port.is_some()
@@ -95,8 +103,34 @@ mod browser {
             if ms > 0 {
                 either.push(sleep(ms));
             }
-            let _ = JsFuture::from(Promise::race(&either.iter().collect::<Array>())).await;
+            let _ = race(&either).await;
         }
+    }
+
+    /// What `late` settles with.
+    pub const LATE: &str = "late";
+
+    /// Settles after so many milliseconds.
+    pub fn late(ms: i32) -> Promise {
+        let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+        Promise::new(&mut |done, _| {
+            let _ = scope.set_timeout_with_callback_and_timeout_and_arguments_1(
+                &done,
+                ms,
+                &LATE.into(),
+            );
+        })
+    }
+
+    /// Whatever settles first.
+    pub async fn race(all: &[Promise]) -> Result<JsValue, JsValue> {
+        JsFuture::from(Promise::race(&all.iter().collect::<Array>())).await
+    }
+
+    /// None if it takes longer than that. Then it still goes on, and nobody waits for it.
+    pub async fn within(what: &Promise, ms: i32) -> Result<Option<JsValue>, JsValue> {
+        let first = race(&[what.clone(), late(ms)]).await?;
+        Ok((first != LATE).then_some(first))
     }
 
     fn sleep(ms: i32) -> Promise {

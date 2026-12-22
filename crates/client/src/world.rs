@@ -22,7 +22,7 @@ use gpu::timers::GpuSample;
 use gpu::wgsl::{Alpha, Variant};
 use js_sys::{Array, Function, JsString, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
 
 use stream::meta::{ChildRef, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
@@ -151,8 +151,51 @@ struct Kind {
 /// The workers that load the zones, before there is a graphics card to put them on.
 pub struct Loading {
     workers: Vec<Worker>,
-    /// What each says first: see `loader::start`.
-    first: Vec<js_sys::Promise>,
+    /// What each says once its zones are open: see `loader::start`. Refused if it fails.
+    first: Array,
+}
+
+/// A loader that hasn't said a word after this many milliseconds won't.
+const START_MS: i32 = 30_000;
+
+/// Settles with the message that a loader sends once its zones are open. Without somebody who
+/// listens for errors, one that fails for lack of memory would leave the page waiting for ever.
+fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
+    js_sys::Promise::new(&mut |done, refuse| {
+        let fail = Rc::new(move |why: &str| {
+            let text = format!("loader {share} {why}");
+            let _ = refuse.call1(&JsValue::NULL, &text.into());
+        });
+        let started = Rc::new(std::cell::Cell::new(false));
+        let (failed, here) = (fail.clone(), started.clone());
+        worker.set_onmessage(Some(&gpu::js::callback(move |e| {
+            let data = get(&e, "data");
+            here.set(true);
+            if let Some(why) = get(&data, "error").as_string() {
+                failed(&format!("stopped: {why}"));
+            } else if get(&data, "started").is_undefined() {
+                let _ = done.call1(&JsValue::NULL, &data);
+            }
+        })));
+        let failed = fail.clone();
+        worker.set_onerror(Some(&gpu::js::callback(move |e| {
+            let why = get(&e, "message").as_string();
+            let why = why.filter(|w| !w.is_empty());
+            failed(&format!(
+                "broke: {}",
+                why.unwrap_or("no reason given".into())
+            ));
+        })));
+        let look = move || {
+            if !started.get() {
+                fail(&format!("didn't start within {} s", START_MS / 1000));
+            }
+        };
+        spawn_local(async move {
+            gpu::device::sleep(START_MS).await;
+            look();
+        });
+    })
 }
 
 /// More would only wait for the same disk, network and processor.
@@ -168,22 +211,39 @@ impl Loading {
         let world = world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into());
         let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
         let ports = steps.dyn_ref::<MessagePort>().map(split);
-        let (mut workers, mut first) = (Vec::new(), Vec::new());
+        let (mut workers, first) = (Vec::new(), Array::new());
+        // The first loader reads the world file, and tells the others what is in it.
+        let lines = (1..shares).map(|_| MessageChannel::new());
+        let lines = lines.collect::<Result<Vec<_>, _>>();
+        let lines = lines.map_err(|e| message(&e))?;
+        let others: Array = lines.iter().map(|l| l.port1()).collect();
         for share in 0..shares {
             let port = ports.as_ref().map(|more| more());
+            let files = (share > 0).then(|| lines[share as usize - 1].port2());
+            let mut given: Array = port.iter().chain(&files).collect();
+            if share == 0 {
+                given = given.concat(&others);
+            }
             let fields = [
                 ("world", world.clone()),
+                ("files", files.into()),
+                (
+                    "others",
+                    if share == 0 {
+                        others.clone().into()
+                    } else {
+                        JsValue::NULL
+                    },
+                ),
                 ("zones", zones.clone().into()),
                 ("copies", p.copies.into()),
                 ("share", share.into()),
                 ("shares", shares.into()),
                 ("steps", port.clone().into()),
             ];
-            let worker = spawn_worker("zone", &fields, &port.into_iter().collect());
+            let worker = spawn_worker("zone", &fields, &given);
             let worker = worker.map_err(|e| message(&e))?;
-            first.push(js_sys::Promise::new(&mut |done, _| {
-                worker.set_onmessage(Some(&done));
-            }));
+            first.push(&opened(&worker, share));
             workers.push(worker);
         }
         Ok(Loading { workers, first })
@@ -360,14 +420,12 @@ impl World {
         let mut layout = None;
         let mut found = Vec::new();
         let odd = "a loader sent something odd";
-        for first in l.first {
-            let first = JsFuture::from(first).await.map_err(|e| message(&e))?;
-            let first = get(&first, "data");
-            if let Some(e) = get(&first, "error").as_string() {
-                return Err(e);
-            }
-            let words = get(&first, "layout").unchecked_into::<Uint32Array>();
-            layout = layout.or(Layout::from_words(&words.to_vec()));
+        // All at once: one that fails must not wait for one that is still loading.
+        let all = JsFuture::from(js_sys::Promise::all(&l.first)).await;
+        let all: Array = all.map_err(|e| message(&e))?.unchecked_into();
+        for first in all.iter() {
+            let words = get(&first, "layout").dyn_into::<Uint32Array>().ok();
+            layout = layout.or(words.and_then(|w| Layout::from_words(&w.to_vec())));
             for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
                 let number = get(&k, "kind").as_f64().ok_or(odd)? as u32;
                 let bytes = get(&k, "facts").unchecked_into::<Uint8Array>().to_vec();
