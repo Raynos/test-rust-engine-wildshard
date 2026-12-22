@@ -1,0 +1,268 @@
+// The sea from above and from below, the sheet of water that holds it up over the Dry Deep, and falling water (the room: seaSurface.ts,
+// world/sea.ts, water.ts, worldFx.ts). The room's waves are carried over number for number; its paint is the room's with fewer layers.
+import { CEIL, DAY, DEEP, HAZE, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
+import { SWELL_CALM, SWELL_RIDE, WAVES, swellTab, waveK, waveW } from '../src/room/world/sea.ts';
+
+const mix3 = (a: readonly number[], b: readonly number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t);
+/** The two short trains of the room's drawn sea, which its boats don't feel, and how much of each stands over the water. */
+const SHORT = [.14, .45], LIFT = .35;
+/** The highest a wave stands on open water, for the pale crests and the dark hollows. */
+const AMP = WAVES.reduce((a, w) => a + w[3], 0) + SWELL_RIDE.reduce((a, r) => a + r[1], 0) * .5;
+
+/** Extra numbers of the sea's points: how much of the long waves reach here, how open it is to the swell, and to the short waves; and the lift of the wash on a beach. */
+const MOVE = /* wgsl */ `
+/** One train of cusped waves that lean forward, wander along their crests and come in sets. */
+fn @train(j: f32, a: vec4f, q: vec2f, t: f32) -> f32 {
+  let al = dot(q, a.xy) * a.z;
+  let uk = dot(q, vec2f(-a.y, a.x)) * a.z;
+  let w1 = sin(al * .13 + j * 1.9);
+  let ph = (al - a.w * t + 1.6 * sin(uk * .35 + 1.7 * w1 + j * 2.3) + .6 * sin(uk * .83 + al * .21 + j * 5.1)) * .15915494 + .5;
+  var c = fract(ph) - .5;
+  c -= select(0.0, 1.0, c > .34);
+  let r = 1.0 - 2.0 * abs(c * select(.757576, 1.470588, c > 0.0));
+  return smoothstep(-.1, .7, sin(uk * .37 - 2.0 * w1 + (al - .5 * a.w * t) * .23 + j * 1.3)) * (r * r - .3333);
+}
+fn @swell(q: vec2f, k: vec4f, t: f32) -> f32 {
+  return (${WAVES.map((w, i) => `${n(w[3])} * sin(${n(waveK(i))} * dot(q, vec2f(${n(w[0])}, ${n(w[1])})) - ${n(waveW(i))} * t)`).join('\n    + ')}) * k.x
+    + (${SWELL_RIDE.map(([j, h]) => `${n(h)} * @train(${n(j)}, vec4f(${swellTab(j).map(n).join(', ')}), q, t)`).join(' + ')}) * k.y
+    + (${SHORT.map((h, j) => `${n(h)} * (@train(${n(j)}, vec4f(${swellTab(j).map(n).join(', ')}), q, t) + ${n(LIFT - 2 / 3)})`).join(' + ')}) * k.z + k.w;
+}`;
+const CHOP = /* wgsl */ `
+/** Wavelets: three crossing trains with peaked crests. The slope, and the height from 0 to 1. */
+fn @chop(q: vec2f, t: f32) -> vec3f {
+  let ph = vec3f(2.1 * dot(q, vec2f(.8, .6)) - 2.0 * t, 3.3 * dot(q, vec2f(.94, -.34)) - 2.6 * t + 1.7, 5.3 * dot(q, vec2f(.33, .94)) - 3.2 * t + 4.1);
+  let c = .5 + .5 * sin(ph);
+  let g = c * cos(ph) * vec3f(.5, .3, .2);
+  return vec3f(dot(g, vec3f(.8, .94, .33)), dot(g, vec3f(.6, -.34, .94)), dot(c * c, vec3f(.5, .3, .2)));
+}`;
+const COL = { shore: srgb(0x9ff5e3), shallow: srgb(0x35d9c9), mid: srgb(0x1396c9), deep: srgb(0x0b4fa6) };
+
+export const sea = raw({
+  name: 'sea', extra: ['aSea'], textures: ['noise', 'shore', 'foam'], maxOffset: 2,
+  code: MOVE + CHOP + piece('undo') + piece('haze') + /* wgsl */ `
+fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
+/** A sheet of wash: x metres out from its front, w how deep its lace runs, line how thick its edge is. */
+fn @sheet(x: f32, w: f32, line: f32, px: f32, lace: f32) -> f32 {
+  let thr = mix(.12, .74, clamp(x / w, 0.0, 1.0));
+  return smoothstep(-px, px, x) * max(1.0 - smoothstep(line, line + .03 + px, x), (1.0 - smoothstep(w - .12, w, x)) * smoothstep(thr - .04, thr + .04, lace) * .95);
+}
+fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let q = p.pos.xz;
+  let t = p.time;
+  let V = p.view;
+  let sun = ${v3(DAY.towards)};
+  let vy = max(abs(V.y), .02);
+  let gx = p.ddx_pos.xz;
+  let gy = p.ddy_pos.xz;
+  let px = p.dist * .0014;
+  let far = step(300.0, p.dist);
+
+  // how deep the still water is here, how the bed falls away, and what stands in it close by
+  let uv = (q + 280.0) / 560.0;
+  let sh = ws_tex(m, $shore, uv, vec2f(0.0), vec2f(0.0));
+  let depth = sh.r * sh.r * 24.0;
+  // metres out from the still waterline, under 0 up the sand; and how steep the beach is
+  let off = sh.g * 14.0 - 4.0;
+  let fall = p.col.r;
+  let run = select(depth, off * fall, off < 0.0);
+  let nz = ws_tex(m, $noise, q * .043 + t * vec2f(.011, .007), gx * .043, gy * .043).rgb;
+  let big = ws_tex(m, $noise, q * .0037 + t * vec2f(.0011, -.0007), gx * .0037, gy * .0037).rgb;
+  let wind = ws_tex(m, $noise, vec2f(dot(q, vec2f(.8, .6)) * .008 - t * .03, dot(q, vec2f(-.6, .8)) * .06), vec2f(dot(gx, vec2f(.8, .6)) * .008, dot(gx, vec2f(-.6, .8)) * .06), vec2f(dot(gy, vec2f(.8, .6)) * .008, dot(gy, vec2f(-.6, .8)) * .06)).gb;
+
+  // the swell as the mesh stands: its height, and the lean of its faces
+  let wh = select((p.pos.y - ${n(SEA)} - p.extra.w) / ${n(AMP)}, (nz.g - .5) * .5 + (big.r - .5) * .4, far > .5);
+  let fn_ = cross(p.ddy_pos, p.ddx_pos);
+  let lean = select(vec2f(0.0), clamp(-fn_.xz / select(-1.0, 1.0, fn_.y > 0.0) / max(abs(fn_.y), 1e-9), vec2f(-.5), vec2f(.5)), far < .5) * (1.0 - smoothstep(120.0, 220.0, p.dist));
+  let vd = normalize(V.xz + vec2f(1e-5));
+
+  // wavelets sized to the eye: some three metres at the bow, long dashes far off
+  let lv = clamp(max(.45 * log2(p.dist / sqrt(vy) * .05) - .7, log2(p.dist * .00107 / vy)), -1.0, 6.0);
+  let l0 = floor(lv);
+  let sA = exp2(-l0);
+  let warp = (ws_tex(m, $noise, q * (sA * .029) + .37, gx * (sA * .029), gy * (sA * .029)).rg - .5) * 1.6;
+  let ch = mix(@chop(q * sA + warp, t * sqrt(sA)), @chop(q * (sA * .5) + warp, t * sqrt(sA * .5)), smoothstep(.3, .7, lv - l0));
+
+  // the colour, by depth
+  let d1 = smoothstep(.02, .6, depth);
+  let d2 = smoothstep(1.6, 8.0, depth);
+  let d3 = smoothstep(7.0, 14.0, depth);
+  let shallow = mix(${COL.shallow}, vec3f(.03, .6, .72), .55);
+  let deepC = mix(${COL.deep}, vec3f(.006, .125, .55), .7);
+  var c = mix(mix(${COL.shore}, shallow, .6), shallow, d1) * (1.0 + .5 * smoothstep(.03, .5, depth) * (1.0 - smoothstep(.9, 4.6, depth)));
+  c = mix(mix(c, ${COL.mid}, d2), deepC, d3);
+
+  // the surface in flat shapes: crests and faces that look away light, hollows and faces that look here dark
+  let low = 1.0 - smoothstep(7.0, 24.0, p.pos.y + V.y * p.dist - ${n(SEA)});
+  let tone = (wh * 1.1 + dot(lean, vd) * 2.6 - dot(lean, sun.xz) * 1.2) * mix(1.0, 1.4, low) + (dot(ch.xy, vd) - dot(ch.xy, sun.xz) * .45 + (nz.g - .5) * .06) * .55;
+  let te = clamp(.02 + p.dist * .0006, .02, .2);
+  let hi = smoothstep(.15 - te, .15 + te, tone);
+  let hi2 = smoothstep(.38 - te, .38 + te, tone);
+  let lo = 1.0 - smoothstep(-.17 - te, -.17 + te, tone);
+  let lo2 = 1.0 - smoothstep(-.36 - te, -.36 + te, tone);
+  let much = (.3 + .7 * smoothstep(.6, 5.0, depth)) * mix(1.0, .6, smoothstep(60.0, 400.0, p.dist));
+  c *= mix(vec3f(1.0), mix(vec3f(.55, .7, .92), vec3f(.4, .55, .86), low), (lo * mix(.6, .74, low) + lo2 * mix(.3, .62, low)) * much);
+  c = mix(c, mix(shallow, mix(deepC, ${COL.mid}, .62) * 1.18, d2), (hi * mix(.2, .3, low) + hi2 * mix(.2, .32, low)) * much);
+  c *= (.9 + .14 * smoothstep(-.35, .35, wh)) * ${v3(mix3([1, 1, 1], DAY.sun, .4))};
+  c += smoothstep(.62, .8, wind.x) * smoothstep(.45, .65, big.g) * .06 * smoothstep(6.0, 20.0, depth);
+
+  // the sky lies thinly on it, and each wavelet throws the sun back or doesn't
+  let nn = normalize(vec3f(-ch.x * .16 - lean.x * .5, 1.0, -ch.y * .16 - lean.y * .5));
+  let f0 = 1.0 - max(dot(nn, V), 0.0);
+  let fres = f0 * f0 * f0 * f0;
+  let R = reflect(-V, nn);
+  c = mix(c, mix(${v3(DAY.seaHorizon)}, ${v3(DAY.seaZenith)}, clamp(R.y * 1.5 + .3, 0.0, 1.0)), fres * (.05 + .24 * hi));
+  let glint = dot(reflect(-V, normalize(vec3f(-lean.x - ch.x * .7, 1.0, -lean.y - ch.y * .7))), sun);
+  c += ${v3(DAY.sun)} * (smoothstep(.984, .992, glint) * 1.55 * (1.0 - far));
+
+  // the net of light on the bed, seen through clear water
+  let bed = q - V.xz / max(V.y, .3) * depth * .7 + ch.xy * .2 + (nz.rg - .5) * 1.1;
+  let fine = 1.0 - smoothstep(35.0, 80.0, p.dist);
+  let ns = mix(.043, .14, step(.5, fine));
+  let nt = ws_tex(m, $foam, bed * ns, gx * ns, gy * ns);
+  c += vec3f(.92, 1.0, .9) * ((1.0 - smoothstep(.02, .1, select(nt.b, nt.r, fine > .5))) * .34 * smoothstep(.1, .6, depth) * (1.0 - smoothstep(3.5, 8.0, depth)));
+
+  // foam, each with its cause. Its lace is a net of threads round holes, torn by the wavelets
+  let zA = min(sA, 1.0) * .16;
+  let lace = 1.0 - ws_tex(m, $foam, q * zA + (nz.rg - .5) * .08, gx * zA, gy * zA).a + (nz.b - .5) * .24 + (ch.z - .4) * .5;
+  // whitecaps: where a crest stands tall inside a gust
+  let gust = wh * .9 + (big.r - .5) * 1.3 + (big.b - .5) * .9 + (nz.r - .5) * .2;
+  let cap = smoothstep(.33, .55, gust) * smoothstep(2.0, 9.0, depth) * smoothstep(.12, .3, wh + ch.z * .2) * (1.0 - .4 * smoothstep(40.0, 150.0, p.dist));
+  var foam = cap * smoothstep(.66, .74, lace + (wind.y - .5) * .4);
+  // three sheets of wash that run up the sand and slide back
+  let out = off + (nz.r - .5) * .5 - ws_tex(m, $foam, q * .033 + vec2f(t * .004, 0.0), gx * .033, gy * .033).r * .75;
+  let reach = min(.12 / fall, 2.6);
+  let tau = t * .8 + big.r * 12.0 + nz.g * 3.0;
+  let f1 = -reach * (.05 + .68 * (.5 + .5 * sin(tau))) + .2 * (nz.g - .5);
+  let f2 = f1 + 1.0 + .45 * reach + .5 * sin(tau - 1.3);
+  let f3 = f2 + 1.3 + .7 * sin(tau * .83 - 2.6);
+  let near = (1.0 - smoothstep(6.0, 9.5, out)) * step(run, 3.4);
+  foam = max(foam, near * max(max(@sheet(out - f1, .72, max(.11, px * 3.0), px, lace), @sheet(out - f2, .6, max(.055, px * 2.2), px, lace + .06) * .92), @sheet(out - f3, .5, max(.04, px * 1.6), px, lace + .12) * .85));
+  // a collar of foam on what stands in the sea, deepest where the swell strikes it, and lace in its lee
+  let cd = sh.b * 12.0;
+  let hit = smoothstep(.04, .5, 1.0 - sh.a * 2.0);
+  let beat = clamp(.45 + wh * 1.5 + .3 * sin(t * 1.3 + big.r * 9.0), 0.0, 1.0);
+  let e0 = .04 + hit * (.2 + .5 * beat) * (.45 + 1.1 * lace) + px;
+  let e1 = e0 + .3 + hit * (.7 + beat);
+  let thr = mix(.2, .78, clamp((cd - e0) / (e1 - e0), 0.0, 1.0));
+  let lee = max(sh.a * 2.0 - 1.0, 0.0) * (1.0 - smoothstep(.55, .9, sh.b));
+  foam = max(foam, smoothstep(.05, .3, depth) * max(max(1.0 - smoothstep(e0, e0 + .06 + px, cd), (1.0 - smoothstep(e1 - .15, e1, cd)) * smoothstep(thr - .04, thr + .04, lace) * .95), smoothstep(.14, .26, lee * (.4 + 1.2 * wind.y)) * smoothstep(.5, .6, lace) * .8));
+  c = mix(c, ${v3(mix3([.93, .98, 1], DAY.sun, .25).map((v) => v * 1.05))}, foam);
+
+  // clear over the shoals, the bed showing through; closing with depth; wet sand above the wash
+  let wet = (1.0 - smoothstep(f1 - .06 - px, f1, out)) * (1.0 - smoothstep(.2, .5, fall)) * (1.0 - foam);
+  c = mix(c, vec3f(.2, .17, .16), wet);
+  var a = mix(.12 + .2 * smoothstep(.03, .8, depth) + .54 * smoothstep(.9, 4.6, depth), .97, d3);
+  a = max(mix(max(a, fres * .8), .42 * smoothstep(-.14, -.06, run), wet), foam) * smoothstep(-.13, -.08, run);
+  return Surface(@undo(@haze(c, p.air, p), c, p, z), a, nn, 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/** The same surface from below: a window onto the sky overhead, deep water mirrored round it, wavelets as bright dashes. */
+export const under = raw({
+  name: 'under', extra: ['aSea'], textures: ['noise'], maxOffset: 2,
+  code: MOVE + CHOP + piece('undo') + piece('haze') + piece('veil_sea') + /* wgsl */ `
+fn move_under(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
+fn surface_under(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let q = p.pos.xz;
+  let vy = max(abs(p.view.y), .02);
+  let lv = clamp(max(.45 * log2(p.dist / sqrt(vy) * .05) - .7, log2(p.dist * .00107 / vy)), -1.0, 6.0);
+  let sA = exp2(-floor(lv));
+  let warp = ws_tex(m, $noise, q * (sA * .029) + .37, p.ddx_pos.xz * (sA * .029), p.ddy_pos.xz * (sA * .029)).rg - .5;
+  let ch = @chop(q * sA + warp * 1.6, p.time * sqrt(sA));
+  let nz = ws_tex(m, $noise, q * .043 + p.time * vec2f(.011, .007), p.ddx_pos.xz * .043, p.ddy_pos.xz * .043).rg;
+  let nn = normalize(vec3f(-ch.x * .3, 1.0, -ch.y * .3));
+  let c = max(-dot(p.view, nn), 0.0);
+  let sky = ${v3(mix3(DAY.seaHorizon, DAY.seaZenith, .5).map((v) => v * 1.25))};
+  var o = mix(${v3(mix3(WATER.deep.map((v) => v * 1.6), WATER.shallow, .22))}, mix(${v3(WATER.shallow.map((v) => v * 1.1))}, sky, .25), smoothstep(.65, .73, c) * .7);
+  let h = ch.z * .7 + .12 + (nz.r - .5) * .6 + (nz.g - .5) * .4 + warp.x * .5;
+  // the sun through the water: a pool of light round where it stands
+  let s1 = max(dot(normalize(-p.view * .75 + vec3f(0.0, .3, 0.0)), ${v3(DAY.towards)}), 0.0);
+  let s2 = s1 * s1 * s1 * s1;
+  let pool = s2 * s2 * s2;
+  o = mix(o, mix(${v3(WATER.shallow.map((v) => v * 1.2))}, sky, .2), smoothstep(.36, .48, h) * .45) + ${v3(DAY.sun)} * (.35 * smoothstep(.15, .7, pool));
+  o = mix(o, mix(vec3f(.8, .97, 1.0), vec3f(1.0), pool), smoothstep(.54, .66, h) * (.62 + .38 * pool));
+  return Surface(@veil(o, vec3f(0.0), p, z), 1.0, vec3f(0.0, -1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/** The sea's floor where it has none: the held-up sheet as a swimmer sees it far below. */
+export const abyss = raw({
+  name: 'abyss', code: piece('undo') + piece('haze') + piece('veil_sea') + /* wgsl */ `
+fn surface_abyss(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  return Surface(@veil(mix(${v3(WATER.deep)}, vec3f(.3, .8, .85), .2 + .25 * smoothstep(.5, .75, ws_noise2(p.pos.xz * .09 + p.time * .1))), vec3f(0.0), p, z), 1.0, vec3f(0.0, 1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+const RIPPLE = `vec3f(0.0, .9 * sin(v.pos.x * .071 + v.time * .5) * cos(v.pos.z * .063 - v.time * .37) + .5 * sin((v.pos.x + v.pos.z) * .13 + v.time * .8), 0.0)`;
+/** The Dry Deep's sky: the sea's underside, held up in long folds with pale seams, and a second net that crosses them. */
+export const ceiling = raw({
+  name: 'ceiling', textures: ['noise', 'caustic'], maxOffset: 1.5,
+  code: piece('undo') + piece('veil_deep') + /* wgsl */ `
+fn move_ceiling(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return ${RIPPLE}; }
+fn @N(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec3f { return ws_tex(m, $noise, p.pos.xz * s + o, p.ddx_pos.xz * s, p.ddy_pos.xz * s).rgb; }
+fn surface_ceiling(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let q = p.pos.xz;
+  let t = p.time;
+  let eye = p.pos + p.view * p.dist;
+  let cd = min(length(q - eye.xz), 600.0);
+  let rec = smoothstep(90.0, 480.0, cd);
+  let fq = q + (@N(m, p, .0041, vec2f(t * .0016, 0.0)).rg - .5) * 24.0;
+  let fl = vec2f(dot(fq, vec2f(.89, .45)), dot(fq, vec2f(.45, -.89)));
+  var u = vec2f(fl.x, fl.y * .5) * .135 - 1.7;
+  let w = t * .42;
+  u += .9 * vec2f(sin(u.y * .9 + w * .9), cos(u.x * .8 - w * .7));
+  u += .5 * vec2f(sin(u.y * 2.1 - w * 1.3), cos(u.x * 1.9 + w * 1.1));
+  let cf = 1.0 - min(abs(sin(u.x * 1.2)) * abs(sin(u.y * 1.2)), abs(sin((u.x + u.y) * .85 + w * .4)) * abs(sin((u.x - u.y) * .85)));
+  let e = clamp(length(abs(p.ddx_pos) + abs(p.ddy_pos)) * .06, .008, .2);
+  let s1 = smoothstep(.58 - e, .58 + e, cf + (@N(m, p, .019, vec2f(.3)).b - .5) * .1);
+  let gat = smoothstep(.54, .72, @N(m, p, .0047, vec2f(.63, .18)).b);
+  let s3 = smoothstep(.925, .965, cf) * gat;
+  let core = smoothstep(mix(.972, .978, rec) - e, mix(.981, .987, rec) + e, cf) * mix(1.0, .4, rec);
+  let xq = vec2f(fl.y, fl.x) / vec2f(150.0, 64.0) + .21 + t * vec2f(.0005, -.0008);
+  let gx = vec2f(dot(p.ddx_pos.xz, vec2f(.45, -.89)), dot(p.ddx_pos.xz, vec2f(.89, .45))) / vec2f(150.0, 64.0);
+  let gy = vec2f(dot(p.ddy_pos.xz, vec2f(.45, -.89)), dot(p.ddy_pos.xz, vec2f(.89, .45))) / vec2f(150.0, 64.0);
+  let nx = ws_tex(m, $caustic, xq, gx, gy).r;
+  let line = smoothstep(.36, .62, nx) * (1.0 - smoothstep(110.0, 360.0, cd));
+  let knot = smoothstep(.82, .97, nx) * max(s1, .4) * (1.0 - rec);
+  var c = mix(vec3f(0.0, .4, .68), vec3f(.01, .52, .76), smoothstep(.3, .7, @N(m, p, .0035, vec2f(t * .002, 0.0)).r));
+  c = mix(c, vec3f(.03, .66, .84), s1 * mix(1.0, .7, rec));
+  c = mix(c, vec3f(.1, .78, .9), smoothstep(.66, .94, cf) * mix(.55, 1.0, gat) * mix(1.0, .6, rec));
+  c = mix(c, vec3f(.5, .96, .97), s3 * .7 * mix(1.0, .5, rec));
+  c = mix(c, vec3f(.42, .92, .96), line * .8);
+  let glow = exp(-length(q - eye.xz - ${`vec2f(${n(DEEP.towards[0] / DEEP.towards[1])}, ${n(DEEP.towards[2] / DEEP.towards[1])})`} * max(p.pos.y - eye.y, 0.0)) * .012) * step(p.dist, 300.0);
+  c += vec3f(.55, .95, .95) * (core * .8 * mix(.16, .3, gat) + glow * .4) + vec3f(.92, 1.0, 1.0) * (core * mix(.06, .42, gat) + knot * mix(.3, .6, gat) + line * s1 * .25);
+  // the room lets a quarter of its air lie over it
+  return Surface(mix(@undo(c, c, p, z), @veil(c, vec3f(0.0), p, z), .25), 1.0, vec3f(0.0, -1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/** Falling water and rising bubbles on a tube. Colour: the water's own; extra: metres down it, and which way it runs. */
+export const column = raw({
+  name: 'column', extra: ['aLong', 'aWay'], textures: ['noise'], params: { cols: 18, alpha: .95 },
+  code: /* wgsl */ `
+fn surface_column(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let way = p.extra.y;
+  let down = select(p.uv.y, 1.0 - p.uv.y, way < 0.0);
+  let k = max(1.0, floor($cols / 7.0 + .5));
+  let run = way * p.time;
+  let len = p.extra.x;
+  let n1 = ws_tex(m, $noise, vec2f(p.uv.x * k, p.uv.y * len / 22.0 - run * .045), p.ddx_uv * vec2f(k, len / 22.0), p.ddy_uv * vec2f(k, len / 22.0)).r;
+  let n2 = ws_tex(m, $noise, vec2f(p.uv.x * k * 2.0 + .37, p.uv.y * len / 13.0 - run * .077), p.ddx_uv * vec2f(k * 2.0, len / 13.0), p.ddy_uv * vec2f(k * 2.0, len / 13.0)).g;
+  let bu = p.uv.x * 4.0 + (n1 - .5) * 1.1;
+  let bv = p.uv.y * len - run * .7 + (n2 - .5) * .9;
+  let la = abs(fract(bu + bv) - .5);
+  let lb = abs(fract(bu - bv) - .5);
+  let falls = step(way, 0.0);
+  let foot = falls * smoothstep(.9, .96, down + (n2 - .5) * .22) * .7;
+  let torn = mix(1.0, smoothstep(.02, .12, down), falls);
+  let strand = 1.0 - smoothstep(.03, .1, min(la, lb));
+  let white = max(foot, strand * torn * mix(.45, .85, falls) * smoothstep(.3, .6, n2 + .2 * falls));
+  let light = mix(.3, .95, strand) * torn * mix(.5, 1.0, falls);
+  let face = abs(dot(normalize(p.nrm.xz + vec2f(1e-4)), normalize(p.view.xz + vec2f(1e-4))));
+  let side = smoothstep(0.0, mix(.95, .62, falls), face + (n1 - .5) * .5) * select(.45, 1.0, p.front) * mix(1.0 - .8 * smoothstep(.1, .9, down), 1.0 - smoothstep(.965, 1.0, down), falls);
+  let a = (mix(.2, .56, falls) * (1.0 - .45 * down) + light * .2 + white * .46) * smoothstep(0.0, .05, p.uv.y) * smoothstep(1.0, .9, p.uv.y) * side * $alpha;
+  let c = mix(mix(p.col.rgb, mix(p.col.rgb, vec3f(.92, 1.0, 1.0), .55), light), vec3f(.92, 1.0, 1.0), white);
+  return Surface(c, a * exp(-p.air * .003), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+void CEIL; void HAZE;
