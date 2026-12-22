@@ -8,10 +8,9 @@ stands for: 1/32 m, then doubling. "Ten zones" are the ten kinds with solid shap
 
 1. **The 2.5 GB were mostly padding and unpacking**: 948 MB of near pages held 56 MB of content [m].
    That is decided and being built: each piece packed alone, the player's disk a cache.
-2. **All ten zones, complete: about 293 MB** with what I measured and believe nobody sees [m for nine
-   zones, r for Driftwood]. Two of those losses still need a look at pictures.
-3. **250 MB is not reached yet.** Two more steps, which I only reckoned, lead to about 265. The last
-   15 have to come from the far steps, which hold more triangles than the cook's own rule allows.
+2. **All ten zones, complete: about 295 MB** with what I measured and believe nobody sees [m, r]. Two of those losses still need a look at pictures.
+3. **250 MB is not reached yet.** Two more steps, which I only reckoned, lead to about 267. The last
+   17 have to come from the far steps, which hold more triangles than the cook's own rule allows.
 4. **A fixed budget of 250 MB works for a world of any size**, because a place needs about 110 MB [r].
    What is on disk is then the last places, not the world.
 5. **The smallest zone is its program:** about 81 MB for all ten with their pictures and models [r], and
@@ -46,31 +45,30 @@ The ten zones as cooked on the morning of 2026-12-22 [m]:
 - **Not wasteful, against my own expectation:** byte-equal pages are under 1%, equal texture tiles 7%.
   Copies merged into the land are 5% of all triangles [m].
 
-**The new file form with zstd 19**, which others are building, is my starting point. I converted nine
-zones with it: 459 MB [m]. Driftwood doesn't convert yet (one piece is over 65,535 bytes), so I scaled
-it like its three nearest: about 75 MB [r]. Together **534 MB**. Shapes fell from 520 to about 364; textures
-rose from 100 to about 114 [r], because each tile is now packed alone.
+**The new file form with zstd 19**, which others are building, is my starting point. All ten zones in it are
+**532 MB** [m]: shapes 363, textures 114, solid shapes 37, placements 8, the rest 10. Shapes fell from 520.
+Textures rose from 100, because each tile is now packed alone. (Driftwood is a trial cook.)
 
 ## 3. The steps, with the sum after each
 
 | Step | Saves | Leaves | |
 | --- | ---: | ---: | --- |
-| New form, zstd 19 | | 534 | m, r |
-| 1. Coder with fixed tables | 121 | 413 | m, r |
+| New form, zstd 19 | | 532 | m |
+| 1. Coder with fixed tables | 119 | 413 | m |
 | 2. Textures as AVIF, at most 1 dB worse | 78 | 335 | m, r |
-| 3. Solid shapes with the same coder | 12 | 323 | m |
+| 3. Solid shapes with the same coder | 11 | 323 | m |
 | 4. Places on 1/512 m, looks one step off | 19 | 304 | m, r |
-| 5. Placements by column | 2 | 302 | m |
-| 6. No live values for stand-ins | 9 | 293 | m, r |
-| 7. Solid shapes taken from the drawn ones | 22 | 271 | r |
-| 8. Very clean pictures only to 38 dB | 6 | 265 | r |
-| 9. Far steps with 30% fewer triangles | 16 | 249 | **g** |
+| 5. Placements by column: the new form has it | 0 | 304 | m |
+| 6. No live values for stand-ins | 9 | 295 | m, r |
+| 7. Solid shapes taken from the drawn ones | 22 | 273 | r |
+| 8. Very clean pictures only to 38 dB | 6 | 267 | r |
+| 9. Far steps with 30% fewer triangles | 16 | 251 | **g** |
 
-"m, r" means measured on nine zones, with Driftwood scaled. Take the steps in this order: the first
-three lose nothing that shows and bring 211 of the 285 MB.
+"m, r" means partly measured, and the rest scaled from it. Take the steps in this order: the first
+three lose nothing that shows and bring 208 of the 281 MB. Steps 1 and 3 are written and tested.
 
-What the 293 MB after step 6 consist of: shapes 216, textures 36, solid shapes 24, placements 6, tables
-and plants 11.
+What the 295 MB after step 6 consist of: shapes 216, textures 36, solid shapes 25, placements 8, the
+rest 10.
 
 ### Step 1: a coder whose tables are not in the pieces
 
@@ -82,13 +80,15 @@ tables of how often each number occurs are made once, for all zones, and stand o
   neighbours or from the last 48 colours of the group.
 - **16 sets of tables** for each of ten kinds of numbers. A group names one set for each kind, in 5 bytes.
   All sets together are 49 KB packed and take about 9 MB of memory, once.
-- **Checked:** all 59,783 pieces of nine zones were written, read back and compared equal [m].
+- **Checked:** all 75,538 pieces of the ten zones, solid ones too, were written and read back equal [m]. They
+  also come out the same in WebAssembly as on the Mac [m]. My trial had used a logarithm in a guess, which
+  may differ in its last bit from machine to machine; that is gone.
 
-| Nine zones, MB [m] | zstd 19 | Fixed tables |
+| Ten zones, MB [m] | zstd 19 | Fixed tables |
 | --- | ---: | ---: |
-| Base | 250.9 | 168.6 |
-| Near parts | 59.5 | 39.2 |
-| Together | 310.3 | 207.8 |
+| Base | 296.7 | 200.8 |
+| Near parts | 66.7 | 43.5 |
+| Together | 363.3 | 244.3 |
 
 | Zone, MB [m] | zstd 19 | Fixed tables | With step 4 |
 | --- | ---: | ---: | ---: |
@@ -101,9 +101,11 @@ tables of how often each number occurs are made once, for all zones, and stand o
 | Mossgate | 22.0 | 14.2 | 12.8 |
 | Signal Dunes | 38.7 | 25.8 | 24.2 |
 | Cratefall | 47.9 | 33.1 | 30.6 |
+| Driftwood | 53.0 | 37.0 | |
 
 **Zones it has never seen.** I trained on eight zones and packed the ninth: Glowfen came out 1% larger,
-Sky Reach 3%, Pine Hollow 4% [m]. So one set of tables can serve every zone, also later ones.
+Sky Reach 3%, Pine Hollow 4% [m]. Driftwood was in no training at all and
+shrank by 30%, like the others. So one set of tables can serve every zone, also later ones.
 
 **Speed, and it misses the goal.** One worker in WebAssembly, in Node on a busy Mac [m]:
 
@@ -148,8 +150,8 @@ the ASTC blocks that the card reads; smaller sizes are made there too [m, but fo
 ### Steps 3 and 7: what is solid
 
 - **Today** 36 MB: 34 for 7.5 million triangles, the rest for copies.
-- **Same coder:** 22.2 MB plus 2.3 for the copies, read back equal [m]. On a grid twice as coarse it is
-  20.6, four times 19.0 [m].
+- **Same coder:** 34.3 MB become 23.0, plus 2.3 for the copies, read back equal and in the same leaves [m]. A
+  grid twice as coarse would save another 7%, four times as coarse 15% [m, in a trial].
 - **Better: don't store them.** The solid shape is the drawn one, made simpler to within 8 cm. Near the
   player, the drawn groups are there anyway, and their error is smaller. So a worker can build the boxes
   for hits from the drawn groups within some 30 m [g]. A cluster needs a few bits: solid or not, which kind
@@ -206,6 +208,7 @@ triangles can be seen at a step: 160,000 divided by the square of the error.
 | Triangles nobody can see | 0.3 to 2.0% lie wholly inside something [m] |
 | A library of repeated pieces | 5 to 19% of triangles, few bytes each [m] |
 | 8 sets of tables, not 16 | 1.2% larger [m] |
+| Fixed tables for placements | 0.4 of 7.1 MB at most [m] |
 | Finer guesses for places | 1% of a group [m] |
 | Places on 1/256 m | 1.6 MB more than 1/512 [r], but 2 mm off |
 
@@ -221,7 +224,7 @@ triangles can be seen at a step: 160,000 divided by the square of the error.
 
 ### 5.1 All ten, complete, and a first visit
 
-- **On disk:** 293 MB [m, r], 265 [r] with steps 7 and 8, about 250 if the far steps lose 30% [g].
+- **On disk:** 295 MB [m, r], 267 [r] with steps 7 and 8, about 251 if the far steps lose 30% [g].
 - **A stand in the village at full detail** took 247 MB in the old files (another lane's count). With steps 1 to 6 it takes about
   **110 MB** [r]: shapes 202 to 93, textures 46 to 16.
 - **5 km at 100 m/s** downloaded 489 MB; about 220 [r].
@@ -250,7 +253,7 @@ A disk that holds whole zones fills up after ten. As a cache it never does:
 
 | Kept | Ten zones | Cost |
 | --- | ---: | --- |
-| Finished, as in section 3 | 250 to 293 MB | opens in milliseconds |
+| Finished, as in section 3 | 251 to 295 MB | opens in milliseconds |
 | Program, pictures, models | 81 MB [r] | minutes a zone |
 
 - The 81 MB are 3.9 of program code with zstd 19 [m], 50 of pictures and models in the zones' folders [m],
@@ -268,17 +271,18 @@ A disk that holds whole zones fills up after ten. As a cache it never does:
 
 - **A way of packing with fixed tables** (number 3), for bases and near parts. The writer takes the shorter
   of this and zstd for each piece.
-- **One optional part for the tables**, up to 64 KB, with a version of its own. One set for all zones is
-  enough, so the page can also bring it.
+- **The tables are built into the reader**: 57 KB. The number of the way of packing is their version, so an
+  old reader refuses what it can't read. The page's program grows by 155 KB, 87 with brotli [m].
 - **Points in the order of their first use.** Where a cluster can't, the coder says so and still works.
 - **A near part opens after its base**, because its guesses come from the shape. Alone it would be about
   a quarter larger [m].
-- **Not final:** what is guessed from what, and the tables. They must be trained once more on the final
-  files. The reader has not been tested with damaged files yet.
+- **Damaged pieces**, with the checksum left out: every cut length is refused. A changed bit gives an error, or
+  another group that is good to draw, and never a crash [m]. Only the checksum finds every changed bit.
+- **Not final:** the tables. They must be made once more from the final files.
 
 ## 7. What is still open
 
-1. Driftwood in the new form, and its real size.
+1. Driftwood's final cook.
 2. Pictures of step 4, close up, and of step 6 at half detail.
 3. The far steps with 30% fewer triangles, with the crack check and pictures.
 4. The writer of the card form in WebAssembly: 45 MB a second on one worker is too slow for a quick turn.
