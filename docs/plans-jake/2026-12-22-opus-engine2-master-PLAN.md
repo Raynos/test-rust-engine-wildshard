@@ -1026,6 +1026,15 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, the road ring is heavy:** a third of the triangles from 400 m, mostly kerbs. It
   gets a goal of a tenth of a zone's share.
 - **2026-12-22, Pine Hollow's patch is held.** It made the village six times heavier at 500 m.
+- **2026-12-22, simplifying copies before they join is closed.** It could touch at most 30 to
+  42% of Pine Hollow's raw copies at 8 km ([count](../research/codex-copy-join.md)). Far trees
+  get one shape with a plain trunk first, then small things leave by their size on screen.
+- **2026-12-22, every zone is cooked once for faults and weight,** and again when the zones and
+  the road ring are lighter. Cratefall: 110.7 MB, 2.7 times too heavy from 400 m, nearly all
+  of it its own merged shapes. Sky Reach's travel version stores 2.2 million triangles.
+- **2026-12-22, why Nine Dragon is big:** small groups of copies go straight into the finest
+  shape, 4.7 million triangles of them. The cook will count all copies of a mesh together. At
+  most 24% of its area is hidden from outside, so leaving that out isn't the next step.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
