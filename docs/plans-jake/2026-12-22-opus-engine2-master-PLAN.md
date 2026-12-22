@@ -1016,6 +1016,16 @@ Newest first. Each line says what the plan said, what happened, and what replace
   will choose when copies join by cost; Astra works on simplifying what joins.
 - **2026-12-22, the budget looks at the whole range,** every 250 m, not at five distances. Worst
   ratios: Pine Hollow 21.3 (8.4 km), Nalati 5.7 (2.0 km), Brasscap 2.2 (0.9 km).
+- **2026-12-22, four kinds of zone are drawn in one 81 x 81 grid** by the engine, at full
+  resolution. Land detail is 0.69 at eye height, 0.78 at 400 m, 0.96 at 2 km and 1.00 at 8 km;
+  copies are full throughout. Not timed on a quiet Mac. Faults seen: black specks along
+  outlines, slits and a dark far triangle in Brasscap's outer wall.
+- **2026-12-22, the sky blends across the road.** It changed in one frame at a border. Land
+  keeps its hard seams and its own light; only the camera's sky, exposure and glow blend over
+  the 62 m between two zones, and take at least 0.3 s.
+- **2026-12-22, the road ring is heavy:** a third of the triangles from 400 m, mostly kerbs. It
+  gets a goal of a tenth of a zone's share.
+- **2026-12-22, Pine Hollow's patch is held.** It made the village six times heavier at 500 m.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
