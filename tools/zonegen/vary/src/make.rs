@@ -30,74 +30,27 @@ fn far(a: V3, b: V3) -> f64 {
     dot(sub(a, b), sub(a, b)).sqrt()
 }
 
-/// How far a wave pushes sideways, its speed and its start.
-type Wave = (f64, f64, f64);
-
-/// How a zone's shape changes: lower towards its middle, and bent sideways. Nothing moves
-/// past 255 m, so roads and borders stay where the neighbours expect them.
-#[derive(Clone, Copy)]
-struct Bend {
-    /// The height that stays.
-    floor: f64,
-    flat: f64,
-    side: [Wave; 2],
-}
-impl Bend {
-    fn inside(x: f64, z: f64) -> f64 {
-        let one = |t: f64| {
-            let k = ((255.0 - t.abs()) / 105.0).clamp(0.0, 1.0);
-            k * k * (3.0 - 2.0 * k)
-        };
-        one(x) * one(z)
-    }
-    fn height(&self, x: f64, z: f64) -> f64 {
-        1.0 - self.flat * Self::inside(x, z)
-    }
-    fn at(&self, p: V3) -> V3 {
-        let w = Self::inside(p[0], p[2]);
-        let side = |(much, speed, phase): Wave, t: f64| w * much * (t * speed + phase).sin();
-        [
-            p[0] + side(self.side[0], p[2]),
-            self.floor + (p[1] - self.floor) * (1.0 - self.flat * w),
-            p[2] + side(self.side[1], p[0]),
-        ]
-    }
-    fn at32(&self, p: [f32; 3]) -> [f32; 3] {
-        f3(self.at(v3(p)))
-    }
-}
-
-/// A model of its own is only made a little smaller about its origin.
-enum Move {
-    Zone(Bend),
-    Model(V3),
-}
+/// The grid of a model's points, and how each moves: by nought or one step along each axis,
+/// drawn from where it is. Two steps are what the cook allows for rounding, so every error
+/// stays as promised. A larger bend would break that: long triangles can't follow it.
 struct Grid {
     origin: V3,
     step: f64,
     seed: u64,
-    by: Move,
+    /// The zone's own shape stays exactly as it is along its border, where neighbours meet it.
+    zone: bool,
 }
 impl Grid {
     fn metres(&self, q: [u32; 3]) -> V3 {
         [0, 1, 2].map(|k| self.origin[k] + q[k] as f64 * self.step)
     }
-    /// The new place of a point, in grid steps. The last step to either side is drawn from
-    /// the old place, so what barely moves gets other numbers as well.
     fn place(&self, q: [u32; 3]) -> [u32; 3] {
         let p = self.metres(q);
-        let edge = matches!(self.by, Move::Zone(_)) && p[0].abs().max(p[2].abs()) > 281.2;
-        let to = match &self.by {
-            Move::Zone(b) => b.at(p),
-            Move::Model(s) => [0, 1, 2].map(|k| p[k] * s[k]),
-        };
+        if self.zone && p[0].abs().max(p[2].abs()) > 281.2 {
+            return q;
+        }
         let h = mix(self.seed, q[0] as u64 | (q[1] as u64) << 18 | (q[2] as u64) << 36);
-        [0, 1, 2].map(|k| {
-            let draw = ((h >> (k * 8)) & 255) as f64 / 128.0 - 1.0;
-            let shake = if edge && k != 1 { 0.0 } else { draw };
-            let steps = (to[k] - self.origin[k]) / self.step + shake;
-            steps.round().clamp(0.0, COORD_MAX as f64) as u32
-        })
+        [0, 1, 2].map(|k| (q[k] + (h >> (k * 8) & 1) as u32).min(COORD_MAX))
     }
 }
 
@@ -158,7 +111,7 @@ impl Look {
     fn float(&self, v: &mut f32) {
         if *v != 0.0 && v.is_finite() {
             let shake = (mix(self.seed, v.to_bits() as u64) % 199) as f32 / 99.0 - 1.0;
-            *v *= 1.0 + 1e-4 * shake;
+            *v *= 1.0 + 1e-6 * (shake + 1.01);
         }
     }
 }
@@ -170,15 +123,6 @@ fn half_to_f64(h: u16) -> f64 {
         _ => (1.0 + m / 1024.0) * 2f64.powi(e as i32 - 15),
     };
     if h >> 15 == 1 { -v } else { v }
-}
-fn to_half(v: f64) -> u16 {
-    let (sign, a) = (((v < 0.0) as u16) << 15, v.abs());
-    if a < 2f64.powi(-14) {
-        return sign | (a * 2f64.powi(24)).round() as u16;
-    }
-    let e = a.log2().floor() as i32;
-    let bits = (e + 15) as u32 * 1024 + ((a / 2f64.powi(e) - 1.0) * 1024.0).round() as u32;
-    sign | bits.min(0x7bff) as u16
 }
 
 /// Sphere and facing cone that hold at every morph weight, made as the cook makes them.
@@ -261,7 +205,6 @@ type Hold = (u32, V3, f64);
 /// Everything the workers need to change one page.
 struct Pages<'a> {
     look: &'a Look,
-    bend: Bend,
     grids: &'a [Grid],
     /// The model of each group.
     model_of: &'a [u16],
@@ -402,12 +345,7 @@ impl Pages<'_> {
         let mut out = Vec::new();
         for run in &runs {
             for i in &mut list[run.first as usize..run.first as usize + run.count as usize] {
-                // What a mover carries is placed from the mover.
-                if h.mover < 0 {
-                    let lower = self.bend.height(i.pos[0] as f64, i.pos[2] as f64);
-                    i.pos = self.bend.at32(i.pos);
-                    i.scale[1] = to_half(half_to_f64(i.scale[1]) * lower);
-                }
+                i.pos.iter_mut().for_each(|v| self.look.float(v));
                 for k in 0..3 {
                     self.look.half(&mut i.scale[k], 30 + k as u64);
                     let shake = (mix(self.look.seed, i.rot[k] as u16 as u64) % 5) as i16 - 2;
@@ -440,26 +378,17 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     let look = Look::new(&mut r);
     let t = &s.tables;
 
-    // ---- how each model moves ----
-    let mut wave = || (r.range(0.1, 0.25), 6.283 / r.range(150.0, 250.0), r.range(0.0, 6.28));
-    // Gentle: a long triangle can't follow a bend, and what it's off by adds to its error.
-    let side = [wave(), wave()];
-    let bend = Bend { floor: t.models[0].origin[1] as f64, flat: r.range(0.002, 0.01), side };
+    // A sphere about a middle some micrometres off, still to grow until it holds everything.
+    let nudged = |sphere: [f32; 4]| {
+        let mut c = [sphere[0], sphere[1], sphere[2]];
+        c.iter_mut().for_each(|v| look.float(v));
+        Ball::about(v3(c))
+    };
     let mut grids = Vec::new();
     for (i, m) in t.models.iter().enumerate() {
-        let small = [r.range(0.95, 1.0), r.range(0.93, 1.0), r.range(0.95, 1.0)];
-        grids.push(Grid {
-            origin: v3(m.origin),
-            step: 2f64.powi(-m.grid_log2),
-            seed: r.next(),
-            by: if i == 0 { Move::Zone(bend) } else { Move::Model(small) },
-        });
+        let step = 2f64.powi(-m.grid_log2);
+        grids.push(Grid { origin: v3(m.origin), step, seed: r.next(), zone: i == 0 });
     }
-    // A sphere's middle moves with the zone; a model's stays.
-    let middle = |model: usize, sphere: [f32; 4]| {
-        let c = ball(sphere).0;
-        Ball::about(if model == 0 { bend.at(c) } else { c })
-    };
 
     // ---- pages ----
     let mut pages = s.decode_all_pages().map_err(say)?;
@@ -483,7 +412,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
         .map(|(p, e)| if e.kind == page_kind::GEOMETRY { order(p, seed) } else { Ok(Vec::new()) })
         .collect::<Result<_, _>>()
         .map_err(say)?;
-    let work = Pages { look: &look, bend, grids: &grids, model_of: &model_of, reach: &reach, orders: &orders };
+    let work = Pages { look: &look, grids: &grids, model_of: &model_of, reach: &reach, orders: &orders };
     let holds: Vec<Result<Vec<Hold>, Error>> = pages
         .as_chunks_mut::<PAGE_SIZE>()
         .0
@@ -500,7 +429,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     let mut balls: Vec<Ball> = groups
         .iter()
         .map(|g| {
-            let mut b = middle(g.model as usize, g.sphere);
+            let mut b = nudged(g.sphere);
             // What movers carry isn't looked at above, so its sphere never shrinks.
             if g.flags & group_flags::BATCH != 0 {
                 b.r = g.sphere[3] as f64;
@@ -526,7 +455,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     }
     for p in table.iter_mut().filter(|p| p.kind != page_kind::NEAR) {
         let first = p.first_group as usize;
-        let mut b = middle(groups[first].model as usize, p.sphere);
+        let mut b = nudged(p.sphere);
         groups[first..first + p.group_count as usize].iter().for_each(|g| b.hold_ball(g.sphere));
         p.sphere = b.stored();
     }
@@ -539,7 +468,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     let rename = |n: &mut u32| *n = mix(names, *n as u64) as u32;
     let mut models = t.models.to_vec();
     for (i, m) in models.iter_mut().enumerate() {
-        let mut b = middle(i, m.sphere);
+        let mut b = nudged(m.sphere);
         t.roots(&t.models[i]).iter().for_each(|&g| b.hold_ball(groups[g as usize].sphere));
         m.sphere = b.stored();
         rename(&mut m.name);
@@ -610,14 +539,13 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     };
     parts.header.zone_id = hash16(name.as_bytes());
     parts.header.seed = r.next() as u32;
-    parts.header.ground = bend.at32([0.0, h.ground, 0.0])[1];
     if let Some(f) = &mut parts.far {
         // The coarsest group turns into exactly this shape, so both must move alike.
         if f.header.origin != t.models[0].origin || f.header.grid_log2 != t.models[0].grid_log2 {
             return Err("the far record isn't on the zone's own grid".into());
         }
         let g = &grids[0];
-        let mut b = middle(0, f.header.sphere);
+        let mut b = nudged(f.header.sphere);
         for p in &mut f.points[..f.header.point_count as usize] {
             p.set_pos(g.place(p.pos()));
             look.point(p);
@@ -670,34 +598,25 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
         look.gains(&mut g.light);
         look.float(&mut g.share);
     }
-    for o in &mut parts.openings {
-        o.quad = o.quad.map(|p| bend.at32(p));
-    }
+    parts.openings.iter_mut().flat_map(|o| &mut o.quad).flatten().for_each(|v| look.float(v));
     for m in &mut parts.movers {
         rename(&mut m.name);
-        // Aside by at most 0.25 m and lower by at most `flat`: the box holds both places.
-        let low = m.swept_min[1] as f64;
-        let low = low.min(bend.floor + (low - bend.floor) * (1.0 - bend.flat));
-        m.swept_min = [m.swept_min[0] - 0.3, low as f32, m.swept_min[2] - 0.3];
-        m.swept_max = [m.swept_max[0] + 0.3, m.swept_max[1], m.swept_max[2] + 0.3];
+        // The keys' last digits change too.
+        m.swept_min.iter_mut().for_each(|v| *v -= 0.1);
+        m.swept_max.iter_mut().for_each(|v| *v += 0.1);
         let keys = m.first_key as usize..(m.first_key + m.key_count) as usize;
         for k in &mut parts.clip_keys[keys] {
-            if m.parent < 0 {
-                k.pos = bend.at32(k.pos);
-            }
             k.pos.iter_mut().for_each(|v| look.float(v));
         }
     }
     for l in &mut parts.lights {
-        if l.mover < 0 {
-            l.pos = bend.at32(l.pos);
-        }
+        l.pos.iter_mut().for_each(|v| look.float(v));
         look.gains(&mut l.color);
     }
     parts.live.iter_mut().for_each(|l| look.float(&mut l.value));
-    parts.spawns.iter_mut().for_each(|p| p.pos = bend.at32(p.pos));
-    parts.rides.iter_mut().filter(|p| p.mover < 0).for_each(|p| p.pos = bend.at32(p.pos));
-    parts.route_points.iter_mut().for_each(|p| p.pos = bend.at32(p.pos));
+    parts.spawns.iter_mut().flat_map(|p| &mut p.pos).for_each(|v| look.float(v));
+    parts.rides.iter_mut().flat_map(|p| &mut p.pos).for_each(|v| look.float(v));
+    parts.route_points.iter_mut().flat_map(|p| &mut p.pos).for_each(|v| look.float(v));
 
     let out = parts.write().map_err(say)?;
     verify(&out)?;
