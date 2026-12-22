@@ -1,7 +1,7 @@
 // Says what the tool is doing, and puts a time limit on every wait, so that a run can
 // never sit silently. Also keeps two flights from running at once: they'd spoil each other.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export class Steps {
   /** Everything said, for the report of a run that breaks off. */
@@ -39,12 +39,39 @@ const lives = (pid: number) => {
   catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 };
 
-/** Takes the only place there is, or says who has it. A place left by a dead run is free. */
+/** Who doesn't ask again for so long has given up, and nobody waits for them. */
+const PATIENCE = 20_000;
+
+/** Puts us in the line, or says that we still stand in it. Gives who asked before us, if anybody did. */
+function ahead(line: string, alive: (pid: number) => boolean): string | null {
+  mkdirSync(line, { recursive: true });
+  const own = join(line, String(process.pid));
+  let since = Date.now();
+  try { if (Date.now() - statSync(own).mtimeMs < PATIENCE) since = parseInt(readFileSync(own, "utf8")) || since; } catch { process.on("exit", () => rmSync(own, { force: true })); }
+  writeFileSync(own, `${since} ${process.argv.slice(2).join(" ")}`);
+  let first: { since: number; text: string } | null = null;
+  for (const name of readdirSync(line)) {
+    const pid = parseInt(name), path = join(line, name);
+    if (pid === process.pid) continue;
+    try {
+      if (!alive(pid) || Date.now() - statSync(path).mtimeMs > PATIENCE) { rmSync(path, { force: true }); continue; }
+      const text = readFileSync(path, "utf8"), asked = parseInt(text);
+      if ((asked < since || (asked === since && pid < process.pid)) && !(first && first.since < asked)) first = { since: asked, text: `${pid}${text.slice(String(asked).length)}, first in the line` };
+    } catch { /* just gone */ }
+  }
+  return first?.text ?? null;
+}
+
+/** Takes the only place there is, or says who has it. A place left by a dead run is free. Whoever asks again
+ *  and again stands in a line, and gets it in the order of asking. */
 export function takeTurn(file: string, alive: (pid: number) => boolean = lives): { other: string } | null {
   mkdirSync(dirname(file), { recursive: true });
+  const before = ahead(`${file}.line`, alive);
+  if (before) return { other: before };
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       writeFileSync(file, `${process.pid} ${process.argv.slice(2).join(" ")}`, { flag: "wx" });
+      rmSync(join(`${file}.line`, String(process.pid)), { force: true });
       process.on("exit", () => { try { if (readFileSync(file, "utf8").startsWith(`${process.pid} `)) rmSync(file); } catch { /* gone already */ } });
       return null;
     } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }

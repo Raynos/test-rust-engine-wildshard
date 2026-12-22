@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -32,6 +32,23 @@ test("only one flight at a time, but a dead one doesn't block the next", () => {
   assert.deepEqual(takeTurn(file, () => true), { other: "4242 run elsewhere" });
   assert.equal(takeTurn(file, () => false), null);
   assert.ok(readFileSync(file, "utf8").startsWith(`${process.pid} `));
+});
+test("who asked first comes first, unless they are gone or have stopped asking", () => {
+  const file = join(temp(), "running"), line = `${file}.line`, first = join(line, "4242");
+  mkdirSync(line);
+  writeFileSync(first, `${Date.now() - 60_000} swaps x`);
+  assert.deepEqual(takeTurn(file, () => true), { other: "4242 swaps x, first in the line" });
+  assert.equal(existsSync(file), false, "and the place stays free for them");
+  writeFileSync(first, `${Date.now() + 1000} swaps x`);
+  assert.equal(takeTurn(file, () => true), null, "who asked later has to wait");
+  assert.deepEqual(readdirSync(line), ["4242"], "and who has the place no longer stands in the line");
+  rmSync(file);
+  writeFileSync(first, `${Date.now() - 60_000} swaps x`);
+  utimesSync(first, new Date(Date.now() - 30_000), new Date(Date.now() - 30_000));
+  assert.equal(takeTurn(file, () => true), null, "has stopped asking");
+  rmSync(file);
+  writeFileSync(first, `${Date.now() - 60_000} swaps x`);
+  assert.equal(takeTurn(file, () => false), null, "is gone");
 });
 test("the place is free again when the run ends", () => {
   const file = join(temp(), "running"), steps = join(import.meta.dirname, "../src/steps.ts");

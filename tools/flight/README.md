@@ -398,5 +398,8 @@ kills, and that a stall of known length is measured right.
 **What it can't tell**: how a visitor's Chrome fares with other heavy tabs, or with a window.
 
 The place in `out/flight/running` is for everything that uses the card, not only for this tool: process
-number, a space, the command; made only if it isn't there, and removed at the end.
+number, a space, the command; made only if it isn't there, and removed at the end. `takeTurn` in
+`src/steps.ts` does that. Whoever calls it again every few seconds stands in a line
+(`out/flight/running.line/`) and gets the place in the order of asking; after 20 s without asking they are
+out of the line. A program that only looks at the file jumps the line.
 
