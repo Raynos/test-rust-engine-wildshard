@@ -720,7 +720,7 @@ Each step has a mark to hit before the next one is trusted.
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
 | 4 | Village, Glowfen and roads draw as one world. Far detail too heavy |
-| 6 | Three built; Pine Hollow, Nalati well on; Brasscap started |
+| 6 | Five have travel versions. Brasscap going, Signal Dunes next |
 | 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
