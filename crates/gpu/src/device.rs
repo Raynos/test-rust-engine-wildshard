@@ -81,6 +81,15 @@ pub struct Gpu {
     pub errors: Rc<RefCell<ErrorLog>>,
 }
 
+/// What `web/worker.js` asked for before this code was here. An adapter opens only one device, so
+/// this gives it once.
+fn early_adapter() -> Option<js_sys::Promise> {
+    let global = js_sys::global();
+    let asked = get(&global, "earlyAdapter").dyn_into().ok()?;
+    set(&global, "earlyAdapter", &JsValue::UNDEFINED);
+    Some(asked)
+}
+
 impl Gpu {
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some
     /// seconds if there is no card.
@@ -120,9 +129,15 @@ impl Gpu {
         alpha: bool,
         setup: Setup,
     ) -> Result<Gpu, String> {
-        let ask = obj(&[("powerPreference", "high-performance".into())]);
-        let adapter = JsFuture::from(gpu.request_adapter_with_options(ask.unchecked_ref()));
-        let adapter: JsValue = adapter.await.map_err(|_| NO_CARD)?.into();
+        let adapter = match early_adapter() {
+            Some(asked) => JsFuture::from(asked).await,
+            None => {
+                let ask = obj(&[("powerPreference", "high-performance".into())]);
+                let asked = gpu.request_adapter_with_options(ask.unchecked_ref());
+                JsFuture::from(asked).await.map(Into::into)
+            }
+        };
+        let adapter: JsValue = adapter.map_err(|_| NO_CARD)?;
         if adapter.is_null() {
             crate::machine::tell(None);
             return Err(NO_CARD.into());

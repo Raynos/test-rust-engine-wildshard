@@ -5,7 +5,30 @@
 <title>Wildshard Engine 2</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="build" content="@build@">
+<meta name="engine" content="@engine@">
 <link rel="icon" href="data:,">
+<script>
+  // Whatever can begin before the engine's code is here begins now, side by side: that code itself, and the
+  // drawing worker, which asks for the graphics card. `spawn_worker` in start.rs takes them from here.
+  if (crossOriginIsolated) {
+    /** A worker that has said it is there. If its script doesn't come, Safari only sends an error without words. */
+    const start = (name, tries = 3) => new Promise((there, gone) => {
+      const worker = new Worker("./worker.js", { type: "module", name });
+      worker.onmessage = () => {
+        worker.onmessage = worker.onerror = null;
+        there(worker);
+      };
+      worker.onerror = (e) => {
+        worker.terminate();
+        if (tries > 1) return start(name, tries - 1).then(there, gone);
+        gone(new Error(`worker.js didn't start: ${e.message || "the browser gives no reason"}`));
+      };
+    });
+    window.begun = { code: fetch("./client_bg.wasm"), draw: start("draw") };
+    for (const one of Object.values(window.begun)) one.catch(() => {}); // it is heard below
+  }
+</script>
+<link rel="modulepreload" href="./client.js">
 <script src="./phone.js"></script>
 <link rel="stylesheet" href="./menu.css">
 <style>
@@ -201,7 +224,9 @@
   const screen = window.loadingScreen;
   try {
     const { default: init, page_main } = await import("./client.js");
-    await init();
+    const { begun } = window;
+    await init({ module_or_path: begun?.code });
+    if (begun) begun.draw = [await begun.draw];
     screen?.engineHere();
     page_main();
   } catch (e) {

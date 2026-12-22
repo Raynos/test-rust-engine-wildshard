@@ -40,6 +40,13 @@ if (!("userAgentData" in navigator)) {
   }
 }
 
+// The card can open while the engine's code is still on its way. `Gpu::open` takes this for its first try.
+if (self.name === "draw") {
+  self.earlyAdapter = navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+  self.earlyAdapter?.catch(() => {}); // it is heard there
+  self.postMessage({ here: true }); // for index.html, which gives the canvas only to a worker that runs
+}
+
 self.onmessage = ({ data }) => {
   self.onmessage = null;
   initSync({ module: data.module });

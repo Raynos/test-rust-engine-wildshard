@@ -29,16 +29,27 @@ pub async fn worker_main(data: JsValue) {
     }
 }
 
+/// One that `web/index.html` has started for this part before the code was here.
+fn begun(role: &str) -> Option<Worker> {
+    let list = get(&get(&js_sys::global(), "begun"), role);
+    list.dyn_into::<Array>().ok()?.shift().dyn_into().ok()
+}
+
 /// Starts a worker from `web/worker.js`, sharing the code that is already compiled.
 pub fn spawn_worker(
     role: &str,
     fields: &[(&str, JsValue)],
     transfer: &Array,
 ) -> Result<Worker, JsValue> {
-    let options = WorkerOptions::new();
-    options.set_type(WorkerType::Module);
-    options.set_name(role);
-    let worker = Worker::new_with_options("./worker.js", &options)?;
+    let worker = match begun(role) {
+        Some(worker) => worker,
+        None => {
+            let options = WorkerOptions::new();
+            options.set_type(WorkerType::Module);
+            options.set_name(role);
+            Worker::new_with_options("./worker.js", &options)?
+        }
+    };
     let mut all = vec![("role", role.into()), ("module", wasm_bindgen::module())];
     all.extend(fields.iter().map(|(k, v)| (*k, v.clone())));
     worker.post_message_with_transfer(&obj(&all), transfer)?;
