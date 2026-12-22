@@ -11,8 +11,8 @@ import { placeStamps } from './src/stamps.ts';
 import { G, type Physics } from './src/cuts/solids.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Motions } from './src/motion.ts';
-import { endAtBorder } from './src/edge.ts';
-import { gatherMoving, gatherSmall } from './src/leave.ts';
+import { endAtBorder, layDownSills } from './src/edge.ts';
+import { gatherMoving, gatherSmall, plainWhale } from './src/leave.ts';
 import { coarser, land } from './src/slim.ts';
 import { boats } from './src/sky-roads.ts';
 import { line, ROADS, travel, WIDTH } from './src/travel.ts';
@@ -38,7 +38,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.add(world);
   if (zone.travel) roads(zone, room.zone);
   const report = convert(zone.scene, zone);
-  if (zone.travel) { const ended = endAtBorder(world), small = gatherSmall(world), moving = gatherMoving(world); if (process.env.SKY_REACH_TELL) console.log('cut at the border', ended, 'small things that leave', small, 'and on what moves', moving); }
+  if (zone.travel) { const ended = endAtBorder(world); layDownSills(world); const small = gatherSmall(world), moving = gatherMoving(world), whale = plainWhale(world); if (process.env.SKY_REACH_TELL) console.log('cut at the border', ended, 'small things that leave', small, 'and on what moves', moving, 'the whale', whale); }
   solids(room.solids, world);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
 

@@ -3,6 +3,7 @@
 // a metre is four pixels high.
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Vector3, type InstancedMesh, type Object3D } from 'three';
 import { far, type SurfaceMaterial } from '@engine2/sdk';
+import { coarser } from './slim.ts';
 
 /** Loose pieces shorter than this, in metres, leave: at 500 m they are six pixels long. */
 const SMALL = 1.6;
@@ -77,7 +78,7 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
 /** The same for what moves: a whale, ships and skiffs with a thousand planks, rails and rivets. Each thing that moves keeps one shape of small pieces for each material. */
 export function gatherMoving(root: Object3D): { shapes: number; triangles: number } {
   root.updateMatrixWorld(true);
-  const loose = new Map<Object3D, Map<SurfaceMaterial, Loose[]>>(), out = { shapes: 0, triangles: 0 }, todo: (() => void)[] = [];
+  const loose = new Map<Object3D, Map<SurfaceMaterial, Loose[]>>(), out = { shapes: 0, triangles: 0 }, todo: (() => void)[] = [], left = new Set<Mesh>();
   const walk = (o: Object3D, mover: Object3D | null): void => {
     if (!o.visible) return;
     if (o.userData.moves) mover = o;
@@ -90,7 +91,7 @@ export function gatherMoving(root: Object3D): { shapes: number; triangles: numbe
     let most = to.getMaxScaleOnAxis(); if (many) { most = 0; for (let i = 0; i < many.count; i++) { many.getMatrixAt(i, at); most = Math.max(most, at.premultiply(to).getMaxScaleOnAxis()); } }
     const small = all.filter((p) => p.size * most < SMALL); if (!small.length) return;
     const triangles = small.reduce((s, p) => s + p.tris.length, 0);
-    if (small.length === all.length) { far(mesh, 'none'); out.triangles += triangles * (many?.count ?? 1); return; }     // it is a shape of its own already
+    if (small.length === all.length) { far(mesh, 'none'); out.triangles += triangles * (many?.count ?? 1); left.add(mesh); return; }     // it is a shape of its own already
     if (many) return;
     let by = loose.get(mover); if (!by) loose.set(mover, (by = new Map())); const into = by.get(material) ?? []; by.set(material, into);
     for (const p of small) into.push({ geometry: g, tris: p.tris, to, tint: null, middle: p.middle.clone().applyMatrix4(to) });
@@ -100,9 +101,16 @@ export function gatherMoving(root: Object3D): { shapes: number; triangles: numbe
   const made: (() => void)[] = [];
   for (const [mover, by] of loose) for (const [material, list] of [...by]) {
     const triangles = list.reduce((s, l) => s + l.tris.length, 0); if (triangles < 100) { by.delete(material); continue; }     // not worth a shape
-    made.push(() => { const mesh = new Mesh(picked(list), material); mesh.name = `small ${material.shader.module.name}`; mover.add(leaves(mesh)); out.shapes++; out.triangles += triangles; });
+    made.push(() => { const mesh = new Mesh(picked(list), material); mesh.name = `small ${material.shader.module.name}`; mover.add(leaves(mesh)); left.add(mesh); out.shapes++; out.triangles += triangles; });
   }
   for (const f of made) f(); for (const f of todo) f();
+  // A whole thing under 5 m goes as well. (Joining what stays into one shape was tried: it made the sky ship heavier from afar.)
+  const rest = (o: Object3D, mover: Object3D | null): void => {
+    if (!o.visible) return; if (o.userData.moves) mover = o; const mesh = o as Mesh;
+    if (mover && mesh.isMesh && !left.has(mesh) && !(mesh as InstancedMesh).isInstancedMesh) { mesh.geometry.computeBoundingBox(); if (mesh.geometry.boundingBox!.getSize(new Vector3()).length() * mesh.matrixWorld.getMaxScaleOnAxis() < 5) far(mesh, 'none'); }
+    o.children.forEach((c) => rest(c, mover));
+  };
+  rest(root, null);
   return out;
 }
 
@@ -154,4 +162,22 @@ function picked(from: readonly Taken[]): BufferGeometry {
   }
   const g = new BufferGeometry(); for (const n of names) g.setAttribute(n, new BufferAttribute(Float32Array.from(data.get(n)!), from[0].geometry.attributes[n].itemSize));
   g.setIndex(new BufferAttribute(Uint32Array.from(index), 1)); return g;
+}
+
+/** How far in metres the whale's hide may be off. */
+const WHALE_OFF = 0.12;
+/**
+ * The whale and its garden are one closed shape of 225 m, a quarter of the zone's triangles at 16 km. A mover can't be told where to leave,
+ * and by its size it never does, so a plain stand-in for far away doesn't work: the shape itself has to be light. Returns its triangles.
+ */
+export function plainWhale(root: Object3D): number {
+  let mesh: Mesh | undefined; root.traverse((o) => { if ((o as Mesh).isMesh && o.name.includes('beneath the garden')) mesh = o as Mesh; });
+  if (!mesh) throw new Error('sky-reach: the whale has no garden');
+  const g = mesh.geometry, p = g.getAttribute('position'), grow = mesh.matrixWorld.getMaxScaleOnAxis(), at = new Map<string, number>(), first: number[] = [], to: number[] = [];
+  for (let i = 0; i < p.count; i++) { const k = `${Math.round(p.getX(i) * 1000)} ${Math.round(p.getY(i) * 1000)} ${Math.round(p.getZ(i) * 1000)}`; let v = at.get(k); if (v === undefined) { at.set(k, (v = first.length)); first.push(i); } to.push(v); }
+  const verts = Float32Array.from(first.flatMap((i) => [p.getX(i), p.getY(i), p.getZ(i)])), index = Uint32Array.from(g.index!.array, (i) => to[i]), small = coarser(verts, index, WHALE_OFF / grow), count = small.verts.length / 3;
+  const out = new BufferGeometry(), from = Array.from({ length: count }, (_, i) => first[at.get(`${Math.round(small.verts[i * 3] * 1000)} ${Math.round(small.verts[i * 3 + 1] * 1000)} ${Math.round(small.verts[i * 3 + 2] * 1000)}`)!]);
+  for (const [name, a] of Object.entries(g.attributes)) { const v = new Float32Array(count * a.itemSize); from.forEach((i, k) => { for (let q = 0; q < a.itemSize; q++) v[k * a.itemSize + q] = a.getComponent(i, q); }); out.setAttribute(name, new BufferAttribute(v, a.itemSize)); }
+  out.setIndex(new BufferAttribute(small.index, 1)); mesh.geometry = out;
+  return small.index.length / 3;
 }

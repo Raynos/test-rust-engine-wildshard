@@ -17,7 +17,8 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
   copies on something that moves never thin out: from 1 to 4 km they were 25 to 62% of the zone's clusters.
 - Wind: two lines of each sixteen stay as a landmark, the others leave.
 - The storm, shafts of light and halos fade out by 240 m. The painted look made the storm a solid purple drum.
-- `src/edge.ts`: still things at the four gates end at 250.000 m.
+- `src/edge.ts`: still things at the four gates end at 250.000 m. Two islands stop short of that, and all have holes under the
+  road's end, so a stone sill 19 m wide lies under each.
 
 ## How it stands (2026-12-22)
 
@@ -39,15 +40,15 @@ high at the 0.5 and 1 m steps. This one isn't proved yet.
 
 Open, by worth:
 
-1. The islands' own shapes: 28% of the triangles at 2 km, 33% at 4 and 8 km. The colour noise in `shaders/land.ts`
-   probably keeps their points; calming it with distance is untried.
+1. The islands' own shapes: 28% of the triangles at 2 km, 33% at 4 and 8 km. Each is one closed shell. It isn't their colour
+   noise: with colour, uv and the other point data made even, each alone and all together, their weight stayed the same.
 2. The whale's garden ("Old Mossback, beneath the garden", mover 156): 25% of the triangles at 16 km, 9% at 8 km. It moves,
-   so it never joins the land. Give it a simple far shape.
+   so it never joins the land, and nothing this big ever leaves. `plainWhale` now makes the shape itself lighter, at most
+   12 cm off. That, and the gates' sills, are newer than the numbers above: they build, but aren't weighed or looked at.
 3. Trees: 22% at 16 km, 19% at 8 km.
 4. Mover 165's wood: 40 clusters from 8 km on, 13% at 16 km.
 5. The cook warns of 1,655 pages of models seen from 2 km, where a zone's share is 1,000.
-6. The south gate island ends at z 249.22, 0.8 m short of the line. Islands far above and below the roads lean out by up to
-   6.7 m.
+6. Islands far above and below the roads lean out by up to 6.7 m.
 7. The storm's fading between 160 and 240 m has only been looked at from 450 m on, where it is gone.
 8. The full version should look as before, but hasn't been built since. Its grass doesn't sway, because its uv.x is 0.
 
