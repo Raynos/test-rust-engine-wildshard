@@ -46,7 +46,7 @@ the stair to the Crown Gate. No people, no ziplines to ride.
   stair and deck, and the climb from the plaza to the Crown Gate. 136 walks, all got to the end:
   `cargo run --release -p physics --example routes -- <file> <ways>`. The lift's ride isn't in that.
 - **Leaves:** rails, ropes and beads by 120 m, posts and beams by 215 m. Decks and roofs stay.
-- **Weight:** 9.8 MB more, nearly half of it pictures (posts, iron and planks at half size). From
+- **Weight:** 9.8 MB more: 7.4 of shapes, 1.1 of pictures (posts, iron and planks at half size). From
   400 m 106% of the triangles against 108% without the town, and as many clusters.
 - What is drawn is solid. The ropes that hold the decks are not, or they catch whoever walks the rim.
 
