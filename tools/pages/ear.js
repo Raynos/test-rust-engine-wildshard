@@ -1,0 +1,114 @@
+// Put before the page's and every worker's own script by `line.ts`, for `waterfall.ts`. It says what that
+// thread does and when: scripts, fetches, compiling, the graphics card, the disk, and whether it hangs.
+// Nothing here goes online. Times are milliseconds since 1970, the same clock in every thread.
+{
+  const page = typeof document !== "undefined", began = performance.timeOrigin, plainFetch = self.fetch.bind(self);
+  const now = () => performance.timeOrigin + performance.now();
+  const thread = page ? "page" : `${self.name || "worker"} ${Math.random().toString(36).slice(2, 5)}`;
+  let heard = [];
+  const say = (kind, name, from, to, more) => { heard.push([kind, name, Math.round(from * 10) / 10, to === undefined ? null : Math.round(to * 10) / 10, more ?? null]); };
+  const send = () => {
+    if (!heard.length) return;
+    const body = JSON.stringify({ thread, load: began, heard });
+    heard = [];
+    plainFetch(new URL("/__heard", location.href), { method: "POST", body, keepalive: page && body.length < 60_000 }).catch(() => {});
+  };
+  const PlainWorker = self.Worker;
+  say("script", "runs", now(), undefined, { isolated: self.crossOriginIsolated });
+
+  /** Says how long the promise that `of[key]` gives takes. */
+  const promised = (of, key, kind, nameOf) => {
+    const was = of?.[key];
+    if (typeof was !== "function") return;
+    of[key] = function (...given) {
+      const from = now(), name = nameOf(given);
+      say("begin", `${kind} ${name}`, from);
+      const p = was.apply(this, given);
+      p.then(() => say(kind, name, from, now()), (e) => say(kind, name, from, now(), { failed: String(e?.message ?? e).slice(0, 200) }));
+      return p;
+    };
+  };
+  /** Says how long a call takes that keeps its thread. */
+  const called = (of, key, kind, nameOf, least = 0) => {
+    const was = of?.[key];
+    if (typeof was !== "function") return;
+    of[key] = function (...given) {
+      const from = now(), answer = was.apply(this, given), to = now();
+      if (to - from >= least) say(kind, nameOf(given), from, to, { holds: true });
+      return answer;
+    };
+  };
+  const short = (url) => new URL(typeof url === "string" ? url : url.url ?? String(url), location.href).pathname.split("/").slice(-1)[0] || "/";
+  promised(self, "fetch", "fetch", ([url, how]) => `${short(url)}${how?.headers?.Range ? ` ${how.headers.Range.replace("bytes=", "")}` : ""}${how?.method === "HEAD" ? " HEAD" : ""}`);
+  for (const key of ["compile", "compileStreaming", "instantiate", "instantiateStreaming"]) promised(self.WebAssembly, key, "wasm", () => key);
+  for (const key of ["Module", "Instance"]) {
+    const Was = WebAssembly[key];
+    WebAssembly[key] = new Proxy(Was, { construct(of, given) { const from = now(), made = Reflect.construct(of, given); say("wasm", `new ${key}`, from, now(), { holds: true }); return made; } });
+  }
+  promised(self.GPU?.prototype, "requestAdapter", "card", () => "adapter");
+  promised(self.GPUAdapter?.prototype, "requestDevice", "card", () => "device");
+  for (const key of ["createRenderPipelineAsync", "createComputePipelineAsync"]) promised(self.GPUDevice?.prototype, key, "pipeline", ([d]) => d?.label || "unnamed");
+  for (const key of ["createRenderPipeline", "createComputePipeline", "createShaderModule", "createBuffer", "createTexture"]) called(self.GPUDevice?.prototype, key, "card call", () => key, 2);
+  promised(self.StorageManager?.prototype, "getDirectory", "disk", () => "getDirectory");
+  promised(self.FileSystemFileHandle?.prototype, "createSyncAccessHandle", "disk", () => "open");
+  // Every read and write alone would be too much to tell.
+  const disk = {};
+  for (const key of ["read", "write", "flush"]) {
+    const of = self.FileSystemSyncAccessHandle?.prototype, was = of?.[key];
+    if (!was) continue;
+    of[key] = function (...given) {
+      const from = now(), answer = was.apply(this, given), d = disk[key] ??= { from, ms: 0, bytes: 0, calls: 0, longest: 0 }, ms = now() - from;
+      d.ms += ms; d.calls++; d.bytes += typeof answer === "number" ? answer : 0; d.longest = Math.max(d.longest, ms);
+      return answer;
+    };
+  }
+  if (PlainWorker) self.Worker = class extends PlainWorker {
+    constructor(url, how) {
+      super(url, how);
+      const name = how?.name ?? short(url), from = now();
+      say("begin", `worker ${name}`, from);
+      this.addEventListener("message", () => say("worker", name, from, now()), { once: true });
+      this.addEventListener("error", (e) => say("error", `worker ${name}`, now(), undefined, { why: String(e.message ?? "") }));
+    }
+  };
+  self.addEventListener("error", (e) => { if (e.message) say("error", "script", now(), undefined, { why: e.message.slice(0, 300) }); });
+  self.addEventListener("unhandledrejection", (e) => say("error", "promise", now(), undefined, { why: String(e.reason?.message ?? e.reason).slice(0, 300) }));
+
+  // A thread that can't run its own timer is busy, or the whole Mac is.
+  let last = now();
+  setInterval(() => {
+    const t = now();
+    if (t - last > 50) say("busy", "", last, t);
+    last = t;
+  }, 10);
+  setInterval(() => {
+    for (const key of Object.keys(disk)) { const { from, ...d } = disk[key]; say("disk", key, from, now(), d); delete disk[key]; }
+    send();
+  }, 200);
+  if (page) {
+    addEventListener("pagehide", () => { say("moment", "left", now()); send(); });
+    for (const type of ["longtask", "long-animation-frame"]) {
+      try {
+        new PerformanceObserver((l) => { for (const e of l.getEntries()) say(type, (e.scripts ?? []).map((s) => `${s.invoker || s.name} ${short(s.sourceURL || "/")} ${Math.round(s.duration)}`).join(", ").slice(0, 300), began + e.startTime, began + e.startTime + e.duration); }).observe({ type, buffered: true });
+      } catch { /* only Chrome knows them */ }
+    }
+    for (const type of ["DOMContentLoaded", "load"]) addEventListener(type, () => say("moment", type, now()), { once: true });
+    // What a player sees: the words of the loading screen, without its clock, and the moments to fly.
+    const seen = {};
+    const told = (name, value) => { if (seen[name] !== value) say("screen", name, now(), undefined, { value: seen[name] = value }); };
+    setInterval(() => {
+      const screen = document.getElementById("loading");
+      const el = (n) => screen?.querySelector(`[data-el=${n}]`)?.textContent ?? "";
+      if (screen) {
+        for (const n of ["share", "bytes", "speed", "now"]) told(n, el(n));
+        told("words", [...screen.querySelectorAll("*")].filter((e) => !e.children.length && !e.hasAttribute("data-clock")).map((e) => e.textContent).join("|").replace(/\d+:\d+(\.\d)?|\d+\.\d s/g, ""));
+        const fault = screen.querySelector(".fault");
+        if (fault) told("fault", fault.innerText.slice(0, 500));
+      }
+      const p = window.loadingScreen?.progress?.();
+      if (p) for (const n of ["early", "ready", "got", "total"]) if (n in p) told(n, p[n]);
+      told("can fly", !!window.engine2?.canFly?.());
+      told("state", window.engine2?.state?.() ?? "none");
+    }, 100);
+  }
+}

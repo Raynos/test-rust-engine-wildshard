@@ -1,0 +1,139 @@
+// Serves a built page and its world as GitHub Pages does, through a slow line of its own making, and writes
+// down what went through it. For `waterfall.ts`; `like.ts` is the plain one.
+//
+// Like Pages: HTTP/2 (so it needs a certificate, which it makes itself), no isolation headers, ten minutes of
+// cache, gzip for whole files and never for a part, tags and ranges. The line is one for everything together.
+// Each answer begins after the delay, and so much more on a new connection. What is not acted: packets that
+// get lost, and a line that starts slowly and gets faster.
+import { execFileSync } from 'node:child_process';
+import { closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { createHash, X509Certificate } from 'node:crypto';
+import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse } from 'node:http2';
+import type { AddressInfo } from 'node:net';
+import { extname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { online } from './online.ts';
+
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const AS_THEY_ARE = ['.webp', '.png', '.jpg'], TICK_MS = 4, PART = 64 << 10;
+
+export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean }
+export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
+export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number): void; close(): void }
+export const BIN = 50;
+
+interface File { path?: string; text?: Buffer; packed?: string; size: number; packedSize: number; tag: string; changed: string }
+interface Sending { asked: Asked; answer: Http2ServerResponse; fd: number | null; text: Buffer | null; at: number; end: number; packed: boolean; size: number; free: boolean; done: () => void }
+
+/** `card: false`: the page and its workers find no graphics card. */
+export async function serve(dist: string, data: string, work: string, card = true): Promise<Site> {
+  const none = 'for (const N of [self.Navigator, self.WorkerNavigator]) if (N) Object.defineProperty(N.prototype, "gpu", { get: () => undefined });\n';
+  const ear = (card ? '' : none) + readFileSync(join(import.meta.dirname, 'ear.js'), 'utf8');
+  mkdirSync(join(work, 'packed'), { recursive: true });
+  const key = join(work, 'key.pem'), cert = join(work, 'cert.pem');
+  if (!existsSync(cert)) execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
+
+  const files = new Map<string, File>();
+  const add = (name: string, path: string, text?: Buffer) => {
+    const s = statSync(path);
+    if (s.isDirectory()) return readdirSync(path).forEach((n) => add(`${name}/${n}`, join(path, n)));
+    const size = text?.length ?? s.size;
+    files.set(name, { path: text ? undefined : path, text, size, packedSize: 0, tag: `${Math.floor(s.mtimeMs).toString(16)}-${size.toString(16)}`, changed: s.mtime.toUTCString() });
+  };
+  for (const n of readdirSync(dist)) add(n, join(dist, n));
+  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|tables|json|bin)$/.test(n)) add(`data/${n}`, join(data, n));
+  // The folder of a page that is online already, as `prepare.ts` left it, goes out as it is.
+  const pages = existsSync(join(dist, 'isolate.js')) ? Object.fromEntries(['index.html', 'page.html'].filter((n) => files.has(n)).map((n) => [n, readFileSync(join(dist, n), 'utf8')])) : online(dist, data);
+  for (const [name, text] of Object.entries(pages)) add(name, join(dist, 'index.html'), Buffer.from(text.replace('<meta charset="utf-8">', (m) => `${m}\n<script>${ear}</script>`)));
+  for (const [n, f] of files) if (/(worker|download)[^/]*\.js$/.test(n)) add(n, f.path!, Buffer.from(`${ear}\n${readFileSync(f.path!, 'utf8')}`));
+  // Packing 700 MB takes half a minute, so what is packed stays for the next time.
+  await Promise.all([...files].map(async ([name, f]) => {
+    if (AS_THEY_ARE.includes(extname(name))) return;
+    const to = join(work, 'packed', `${name.replaceAll('/', '_') || 'index.html'}-${f.tag}.gz`);
+    if (!existsSync(to) || f.text) {
+      await pipeline(f.text ? [f.text] : createReadStream(f.path!), createGzip(), createWriteStream(`${to}.${process.pid}`));
+      renameSync(`${to}.${process.pid}`, to);
+    }
+    Object.assign(f, { packed: to, packedSize: statSync(to).size });
+  }));
+
+  files.set('', files.get('index.html')!);
+
+  let bytesPerMs: number | null = null, delay = 0;
+  const asked: Asked[] = [], heard: Heard[] = [], sending = new Set<Sending>(), filled = new Map<number, number>(), held = new Map<number, number>();
+  const count = (map: Map<number, number>, at: number, bytes: number) => { const bin = Math.floor(at / BIN) * BIN; map.set(bin, (map.get(bin) ?? 0) + bytes); };
+  let last = 0, timer: NodeJS.Timeout | null = null, turn = 0;
+  const finish = (s: Sending) => { sending.delete(s); s.done(); };
+  /** Sends as much as the line has let through since the last time, a part of each answer in turn. */
+  const pump = () => {
+    timer = null;
+    const now = Date.now(), all = [...sending];
+    if (!all.length) return;
+    // A server that comes late sends more: the line itself wouldn't have waited for it.
+    let budget = bytesPerMs === null ? Infinity : Math.floor((now - last) * bytesPerMs);
+    const most = bytesPerMs === null ? PART * 4 : Math.max(4096, Math.min(PART, Math.ceil(budget / all.length)));
+    last = now;
+    for (let idle = 0; budget > 0 && idle < all.length;) {
+      const s = all[turn++ % all.length]!;
+      if (!sending.has(s) || !s.free) { idle++; continue; }
+      const n = Math.min(most, budget, s.end - s.at), part = s.text ? s.text.subarray(s.at, s.at + n) : Buffer.allocUnsafe(n);
+      if (s.fd !== null) readSync(s.fd, part, 0, n, s.at);
+      idle = 0;
+      budget -= n; s.at += n; s.asked.sent += n; s.asked.from ??= now; s.asked.to = now;
+      if (!s.packed) s.asked.end = s.at; else if (s.at === s.end) s.asked.end = s.asked.size;
+      count(filled, now, n);
+      s.free = s.answer.write(part);
+      if (!s.free) s.answer.once('drain', () => { s.free = true; wake(); });
+      if (s.at >= s.end) { s.answer.end(); finish(s); }
+    }
+    if (budget > 0 && budget < Infinity) count(held, now, budget);
+    if (sending.size) wake();
+  };
+  const wake = () => { timer ??= setTimeout(pump, TICK_MS); };
+  const send = (s: Sending) => { if (!sending.size) last = Date.now(); sending.add(s); wake(); };
+
+  const met = new WeakSet<object>();
+  const server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (ask: Http2ServerRequest, answer: Http2ServerResponse) => {
+    const name = decodeURIComponent(new URL(ask.url, 'https://x').pathname).slice(1), at = Date.now();
+    answer.stream.on('error', () => {});
+    if (name === '__heard') {
+      let body = '';
+      ask.setEncoding('utf8').on('data', (d) => { body += d; }).on('end', () => { try { heard.push(JSON.parse(body)); } catch { /* the page was closed */ } answer.writeHead(204).end(); });
+      return;
+    }
+    const wait = delay * (met.has(ask.stream.session!) ? 1 : 2), f = files.get(name);
+    met.add(ask.stream.session!);
+    const row: Asked = { name: name || 'index.html', at, from: null, to: null, sent: 0, start: 0, end: 0, size: f?.size ?? 0, status: 404, cut: false };
+    asked.push(row);
+    setTimeout(() => {
+      if (answer.stream.destroyed) { row.cut = true; return; }
+      if (!f) return void answer.writeHead(404, { 'content-type': 'text/html' }).end('no such file');
+      const head = { 'content-type': TYPES[extname(row.name)] ?? 'application/octet-stream', 'cache-control': 'max-age=600', 'last-modified': f.changed, 'accept-ranges': 'bytes', vary: 'Accept-Encoding', 'access-control-allow-origin': '*' };
+      const range = ask.method === 'GET' && [`"${f.tag}"`, f.changed, undefined].includes(ask.headers['if-range'] as string) ? /^bytes=(\d+)-(\d*)$/.exec(ask.headers.range ?? '') : null;
+      const pack = !!f.packed && !range && /\bgzip\b/.test(String(ask.headers['accept-encoding'])), tag = `${pack ? 'W/' : ''}"${f.tag}"`;
+      if (ask.headers['if-none-match']?.replace('W/', '') === `"${f.tag}"`) { row.status = 304; return void answer.writeHead(304, { ...head, etag: tag }).end(); }
+      const size = pack ? f.packedSize : f.size, start = range ? Number(range[1]) : 0, end = range ? Math.min(range[2] ? Number(range[2]) + 1 : Infinity, size) : size;
+      if (start >= end) { row.status = 416; return void answer.writeHead(416, { 'content-range': `bytes */${size}` }).end(); }
+      row.status = range ? 206 : 200;
+      Object.assign(row, { start, end: start });
+      answer.writeHead(row.status, { ...head, etag: tag, 'content-length': end - start, ...(pack ? { 'content-encoding': 'gzip' } : {}), ...(range ? { 'content-range': `bytes ${start}-${end - 1}/${size}` } : {}) });
+      if (ask.method === 'HEAD') return void answer.end();
+      const fd = pack || f.path ? openSync(pack ? f.packed! : f.path!, 'r') : null;
+      const s: Sending = { asked: row, answer, fd, text: fd === null ? f.text! : null, at: start, end, packed: pack, size, free: true, done: () => { if (fd !== null) closeSync(fd); } };
+      answer.stream.on('close', () => { if (sending.has(s)) { row.cut = true; finish(s); } });
+      send(s);
+    }, wait);
+  });
+  const sessions = new Set<{ destroy(): void }>();
+  server.on('session', (s) => { sessions.add(s); s.on('close', () => sessions.delete(s)); s.on('error', () => {}); });
+  server.on('sessionError', () => {});
+  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  const spki = createHash('sha256').update(new X509Certificate(readFileSync(cert)).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+  return {
+    trust: `--ignore-certificate-errors-spki-list=${spki}`,
+    url: `https://localhost:${(server.address() as AddressInfo).port}/`, asked, heard, filled, held,
+    line(mbit, ms) { bytesPerMs = mbit === null ? null : mbit * 125; delay = ms; },
+    close() { server.close(); if (timer) clearTimeout(timer); for (const s of sessions) s.destroy(); },
+  };
+}
