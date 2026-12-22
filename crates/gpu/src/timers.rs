@@ -1,15 +1,16 @@
 //! How long the graphics card takes, and how much it drew. Results come back a few frames
 //! later through a small ring of buffers, so nothing ever waits for them.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::mem::offset_of;
 use std::rc::Rc;
 
+use js_sys::{Function, Object};
 use wasm_bindgen::prelude::*;
 use web_sys::{GpuBuffer, GpuCommandEncoder, GpuQuerySet};
 
 use crate::device::Gpu;
-use crate::js::{message, obj};
+use crate::js::{Answer, callback, message, obj, set};
 use crate::pools::{COPY_DST, COPY_SRC, MAP_READ, QUERY_RESOLVE, buffer};
 use crate::rows::DrawArgs;
 use crate::rows::PoolSizes;
@@ -29,7 +30,8 @@ const MAX_LISTS: usize = 256;
 /// Rows at the end of the draws that share.wgsl uses for counts.
 pub(crate) const NOTES: usize = 2;
 
-/// One frame, measured by the graphics card, in milliseconds.
+/// One frame, measured by the graphics card, in milliseconds. All times are -1 while its clock
+/// isn't running.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GpuSample {
     pub frame: u64,
@@ -102,12 +104,23 @@ struct Slot {
     frame: u64,
     warmed: bool,
     bloomed: bool,
-    on_mapped: Closure<dyn FnMut(JsValue)>,
-    on_failed: Closure<dyn FnMut(JsValue)>,
+    timed: bool,
+    on_mapped: Function,
+    on_failed: Function,
+}
+
+/// A pass that is timed while the clock runs.
+struct Timed {
+    which: Pass,
+    pass: Object,
+    writes: Object,
 }
 
 pub struct Timers {
+    /// Only if the device was opened with a clock.
     queries: Option<GpuQuerySet>,
+    timed: RefCell<Vec<Timed>>,
+    running: Cell<bool>,
     resolved: GpuBuffer,
     slots: Vec<Slot>,
     current: Option<usize>,
@@ -143,12 +156,15 @@ impl Timers {
                 frame: 0,
                 warmed: false,
                 bloomed: false,
-                on_mapped: Closure::new(move |_| ok.set(MAPPED)),
-                on_failed: Closure::new(move |_| bad.set(BROKEN)),
+                timed: false,
+                on_mapped: callback(move |_| ok.set(MAPPED)),
+                on_failed: callback(move |_| bad.set(BROKEN)),
             });
         }
         Ok(Timers {
             queries,
+            timed: RefCell::default(),
+            running: Cell::new(false),
             resolved,
             slots,
             current: None,
@@ -156,27 +172,53 @@ impl Timers {
         })
     }
 
-    /// `timestampWrites` for a pass, or undefined where there are no timers.
-    pub(crate) fn writes(&self, pass: Pass) -> JsValue {
-        self.writes_part(pass, true, true)
-    }
-
-    /// The same for one of several passes that are timed together.
-    pub(crate) fn writes_part(&self, pass: Pass, first: bool, last: bool) -> JsValue {
-        let Some(q) = &self.queries else {
-            return JsValue::UNDEFINED;
-        };
-        let mut parts = vec![("querySet", q.into())];
+    /// Times this pass from now on, whenever the clock runs. `first` and `last`: whether the time
+    /// begins and ends with it, where several passes are timed as one.
+    pub(crate) fn time(&self, pass: &Object, which: Pass, first: bool, last: bool) {
+        let Some(q) = &self.queries else { return };
+        if !first && !last {
+            return;
+        }
+        let writes = obj(&[("querySet", q.into())]);
         if first {
-            parts.push(("beginningOfPassWriteIndex", (pass as u32 * 2).into()));
+            let at = which as u32 * 2;
+            set(&writes, "beginningOfPassWriteIndex", &at.into());
         }
         if last {
-            parts.push(("endOfPassWriteIndex", (pass as u32 * 2 + 1).into()));
+            let at = which as u32 * 2 + 1;
+            set(&writes, "endOfPassWriteIndex", &at.into());
         }
-        if !first && !last {
-            return JsValue::UNDEFINED;
+        if self.running.get() {
+            set(pass, "timestampWrites", &writes);
         }
-        obj(&parts).into()
+        self.timed.borrow_mut().push(Timed {
+            which,
+            pass: pass.clone(),
+            writes,
+        });
+    }
+
+    /// These passes are made anew.
+    pub(crate) fn forget(&self, passes: &[Pass]) {
+        self.timed
+            .borrow_mut()
+            .retain(|t| !passes.contains(&t.which));
+    }
+
+    /// Starts or stops the card's clock. Some Macs lose the card when passes are timed, so it
+    /// stands still unless somebody wants to know.
+    pub(crate) fn run(&self, on: bool) {
+        if self.queries.is_none() || self.running.replace(on) == on {
+            return;
+        }
+        for t in self.timed.borrow().iter() {
+            let writes = if on {
+                t.writes.as_ref()
+            } else {
+                &JsValue::UNDEFINED
+            };
+            set(&t.pass, "timestampWrites", writes);
+        }
     }
 
     /// Adds the copies to the end of the frame's commands.
@@ -195,7 +237,8 @@ impl Timers {
         slot.frame = frame;
         slot.warmed = warmed;
         slot.bloomed = bloomed;
-        if let Some(q) = &self.queries {
+        slot.timed = self.running.get();
+        if let (true, Some(q)) = (slot.timed, &self.queries) {
             encoder.resolve_query_set_with_u32(q, 0, PASSES as u32 * 2, &self.resolved, 0);
             let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
                 &self.resolved,
@@ -228,8 +271,8 @@ impl Timers {
         let Some(i) = self.current.take() else { return };
         let slot = &self.slots[i];
         slot.state.set(WAITING);
-        let mapped: js_sys::Promise = slot.buffer.map_async(1).unchecked_into();
-        let _ = mapped.then2(&slot.on_mapped, &slot.on_failed);
+        let mapped: Answer = slot.buffer.map_async(1).unchecked_into();
+        mapped.tell(&slot.on_mapped, &slot.on_failed);
     }
 
     /// The oldest finished sample, if there is one.
@@ -265,15 +308,15 @@ impl Timers {
         let first = times_of(0).map(|i| times[i]).min().unwrap_or(0);
         let last = times_of(1).map(|i| times[i]).max().unwrap_or(0);
         let some = |p: Pass| if ran(p as usize) { span(p) } else { 0.0 };
-        let (warm, bloom) = (some(Pass::Warm), some(Pass::Bloom));
+        let timed = |ms: f32| if slot.timed { ms } else { -1.0 };
         Some(GpuSample {
             frame: slot.frame,
-            total: (last - first) as f32 / 1e6,
-            cull: span(Pass::Cull),
-            main: span(Pass::Main),
-            bloom,
-            tone: span(Pass::Tone),
-            warm,
+            total: timed(last.saturating_sub(first) as f32 / 1e6),
+            cull: timed(span(Pass::Cull)),
+            main: timed(span(Pass::Main)),
+            bloom: timed(some(Pass::Bloom)),
+            tone: timed(span(Pass::Tone)),
+            warm: timed(some(Pass::Warm)),
             triangles: args[..self.lists - NOTES].iter().map(|a| a.count / 3).sum(),
             // The last rows are notes from share.wgsl.
             of_copies: args[self.lists - NOTES].count,
@@ -287,15 +330,5 @@ impl Timers {
             looked_at: args[self.lists - 1].base as u32,
             copies: args[self.lists - 1].first_instance,
         })
-    }
-
-    /// Keeps callbacks alive that a lost device may still call.
-    pub(crate) fn abandon(self) {
-        for s in self.slots {
-            if s.state.get() == WAITING {
-                s.on_mapped.forget();
-                s.on_failed.forget();
-            }
-        }
     }
 }

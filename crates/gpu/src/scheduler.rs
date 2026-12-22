@@ -91,6 +91,8 @@ pub enum Blame {
     Warming,
     /// Those too that became ready not long before.
     New,
+    /// All, because the page goes on without any.
+    All,
 }
 
 /// What to do about a finished compile.
@@ -483,7 +485,10 @@ impl Scheduler {
             if e.state == State::Dropped {
                 continue;
             }
-            if suspect {
+            if blame == Blame::All {
+                self.entries[i].state = State::Dropped;
+                off += 1;
+            } else if suspect {
                 self.block(e.key.content, e.key.variant);
                 self.entries[i].state = State::Dropped;
                 off += 1;
@@ -771,5 +776,9 @@ mod tests {
         assert_eq!(s.state(ready), State::Queued);
         assert_eq!(s.state(warming), State::Dropped);
         assert_eq!(s.state(Handle::NONE), State::Dropped);
+        // A page that goes on without any shader of a zone compiles none.
+        assert_eq!(s.lose_device(13, Blame::All), 1);
+        assert_eq!(s.state(ready), State::Dropped);
+        assert!(s.next_start(14).is_none());
     }
 }

@@ -211,6 +211,9 @@ impl Cover {
             Order::new("hiders' depth", draw),
         ];
         let done = compile(orders, before, before + Self::PIPELINES).await?;
+        // Timed together with the cut, which ends the time.
+        let first_pass = obj(&[]);
+        timers.time(&first_pass, Pass::Cull, true, false);
         let mut done = done.into_iter();
         let mut next = || done.next().expect_throw("four pipelines");
         let [large, small, pyramid] = [next(), next(), next()].map(|p| p.unchecked_into());
@@ -222,11 +225,7 @@ impl Cover {
             hiders,
             args,
             fresh,
-            // Timed together with the cut, which ends the time.
-            first_pass: obj(&[(
-                "timestampWrites",
-                timers.writes_part(Pass::Cull, true, false),
-            )]),
+            first_pass,
         })
     }
 

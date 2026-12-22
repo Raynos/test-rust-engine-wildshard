@@ -1,7 +1,7 @@
 //! Small helpers for talking to the browser. Descriptors are built once, at the start,
 //! and reused, so per-frame code makes no Rust allocations.
 
-use js_sys::{Array, Object, Reflect};
+use js_sys::{Array, Function, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 /// A plain JavaScript object: `obj(&[("size", 16.into())])`.
@@ -47,6 +47,13 @@ pub fn piece(what: &str, name: &str, n: usize, of: usize, bytes: f64, ms: f64) {
     step("piece", value.into());
 }
 
+/// A function that the browser may call long after we have forgotten it, as it does with the
+/// answers of a lost card. The browser's garbage collector frees it, never we.
+pub fn callback(f: impl FnMut(JsValue) + 'static) -> Function {
+    let f: Closure<dyn FnMut(JsValue)> = Closure::new(f);
+    f.into_js_value().unchecked_into()
+}
+
 /// Any thrown value as text.
 pub fn message(e: &JsValue) -> String {
     let m = get(e, "message");
@@ -67,12 +74,18 @@ extern "C" {
     #[wasm_bindgen(js_name = postMessage)]
     pub(crate) fn post(message: &JsValue);
 
+    /// Calls one of two functions when a promise is settled.
+    #[wasm_bindgen(extends = Object)]
+    pub type Answer;
+    #[wasm_bindgen(method, js_name = then)]
+    pub fn tell(this: &Answer, good: &Function, bad: &Function) -> JsValue;
+
     /// The same queue, taking a reused array instead of a new one each frame.
     pub type FrameQueue;
     #[wasm_bindgen(method, js_name = submit)]
     pub fn submit_array(this: &FrameQueue, buffers: &Array);
     #[wasm_bindgen(method, js_name = onSubmittedWorkDone)]
-    pub fn work_done(this: &FrameQueue) -> js_sys::Promise;
+    pub fn work_done(this: &FrameQueue) -> Answer;
     #[wasm_bindgen(method, js_name = writeBuffer)]
     pub fn write_part(
         this: &FrameQueue,

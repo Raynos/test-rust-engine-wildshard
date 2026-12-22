@@ -11,7 +11,7 @@ use glam::{Quat, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
-use gpu::scheduler::{Handle, Limits, State};
+use gpu::scheduler::{Blame, Handle, Limits, State};
 use gpu::wgsl::Variant;
 use js_sys::{Array, Float64Array, JsString};
 use touch::Wish;
@@ -26,7 +26,7 @@ use crate::hiding::Hiding;
 use crate::loss;
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
-use crate::share::Share;
+use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
 use crate::world::{Loading, World};
@@ -167,7 +167,9 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
 
 struct App {
     scope: DedicatedWorkerGlobalScope,
-    share: Share,
+    taken: Taken,
+    /// The device was given back only to open it with or without its clock.
+    switching: bool,
     /// For the report of a lost card: the last frames sent, the newest first, what had been written
     /// to the card by then, and the triangles in the newest frame that it has measured.
     last_sent: [loss::Sent; 3],
@@ -175,6 +177,10 @@ struct App {
     triangles: u32,
     /// This size of the pools has run well, and the next visit knows.
     proven: bool,
+    /// Everything has been in once since the device was opened. No pass is timed before.
+    loaded: bool,
+    /// When the device was opened again after a loss, or 0.
+    opened_at: f64,
     shared: Shared,
     params: Params,
     /// Empty while a new device is being opened.
@@ -209,7 +215,7 @@ struct App {
     /// Frame numbers of the renderer start again with a new device; these don't.
     row_of_frame: [(u64, usize); 64],
     /// The same for submits, and the last submit whose finish has been written down.
-    row_of_submit: [usize; 64],
+    frame_of_submit: [(u64, usize); 64],
     done_seen: u64,
     /// The player was let in, though not everything is sharp yet.
     flies: bool,
@@ -308,6 +314,11 @@ impl App {
                 r.gpu.errors.borrow_mut().add(e);
             }
             panel.unchecked_into::<ImageBitmap>().close();
+        } else if let Some(on) = get(data, "clock").as_bool() {
+            if let (Some(r), true) = (&self.renderer, on != self.taken.clock) {
+                (self.taken.clock, self.switching) = (on, true);
+                r.gpu.lose(None);
+            }
         } else if get(data, "stop").is_truthy() {
             self.end_play(false);
         } else if let Some(mode) = n("mode") {
@@ -628,6 +639,10 @@ impl App {
             _ => all_ready,
         };
         self.put(Now::CanFly, fit as u8 as f64);
+        self.loaded |= all_ready;
+        if let Some(r) = &self.renderer {
+            r.run_clock(self.taken.clock && self.loaded);
+        }
         let resets = self.shared.load(In::Reset);
         if resets != self.resets {
             self.resets = resets;
@@ -644,7 +659,7 @@ impl App {
             if all_ready {
                 self.settled_at = Some(now);
                 if let Some(r) = &mut self.renderer {
-                    r.most_in_flight = self.params.ahead.min(self.share.ahead());
+                    r.most_in_flight = self.params.ahead.min(self.taken.share.ahead());
                 }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
@@ -659,9 +674,10 @@ impl App {
         let Some(settled) = self.settled_at else {
             return;
         };
-        if !self.proven && self.losses == 0 && now - settled > WELL_MS {
+        if !self.proven && now - settled.max(self.opened_at) > WELL_MS {
             self.proven = true;
-            tell(&self.scope, "known", &self.share.to_remember());
+            self.taken = self.taken.proven();
+            tell(&self.scope, "known", &self.taken.to_remember());
         }
         match self.measuring_since {
             None if now - settled >= self.params.warmup * 1000.0 => {
@@ -694,7 +710,7 @@ impl App {
         let (width, height) = r.size();
         let fewer = self.pace.canvas(width as f64 * height as f64);
         // With the largest share there is memory enough, and a busy Mac shouldn't cost sharpness.
-        let shrinks = fewer.is_some() && self.share.pixels().is_finite();
+        let shrinks = fewer.is_some() && self.taken.share.pixels().is_finite();
         if let (true, Some(fewer)) = (shrinks, fewer) {
             self.most_pixels = fewer;
             self.size_held = RESIZE_AFTER;
@@ -804,7 +820,7 @@ impl App {
         }
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
-        let hiding = self.params.hiding && !self.show_hidden && pays;
+        let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
         let view = View {
             cell: self.camera.at.cell,
             pos: self.camera.at.pos,
@@ -855,7 +871,9 @@ impl App {
             self.lost_rows += s.lost as f64;
             self.crowded += (s.short > 0) as u32 as f64;
             self.shared.put(Now::CrowdedFrom, s.short_from() as f64);
-            self.pace.took(s.frame, s.total);
+            if s.total >= 0.0 {
+                self.pace.took(s.frame, s.total);
+            }
             self.triangles = s.triangles;
             let full = s.full(&r.pools.sizes, r.pools.sizes.triangles());
             self.hiding
@@ -903,12 +921,15 @@ impl App {
         }
         while self.done_seen < r.submits_done() {
             self.done_seen += 1;
-            let row = self.row_of_submit[self.done_seen as usize % 64];
+            let (frame, row) = self.frame_of_submit[self.done_seen as usize % 64];
+            if !self.taken.clock {
+                self.pace.answered(frame, r.busy(self.done_seen) as f32);
+            }
             let at = (row % frame::ROWS * frame::COLUMNS + frame::DONE) as u32;
             self.shared.frames.set_index(at, r.done_at(self.done_seen));
         }
         if report.drawn {
-            self.row_of_submit[report.submit as usize % 64] = self.rows;
+            self.frame_of_submit[report.submit as usize % 64] = (number, self.rows);
             let written = r.pools.written();
             self.last_sent.rotate_right(1);
             self.last_sent[0] = loss::Sent {
@@ -1107,6 +1128,8 @@ const WELL_MS: f64 = 60_000.0;
 /// So many losses in so many milliseconds are too many to go on.
 const MANY_LOSSES: usize = 4;
 const LOSSES_MS: f64 = 60_000.0;
+/// So long the card has peace after a loss.
+const PEACE_MS: i32 = 1_500;
 
 /// Without a frame for this long, the worker counts itself asleep.
 const ASLEEP_MS: f64 = 500.0;
@@ -1131,23 +1154,31 @@ async fn restart(app: Rc<RefCell<App>>) {
     };
     let reason = old.gpu.lost().unwrap_or_default();
     let on_purpose = loss::on_purpose(&reason);
+    let switching = std::mem::take(&mut app.borrow_mut().switching) && on_purpose;
     let (state, params, groups, blame) = {
         let mut a = app.borrow_mut();
         let loading = a.settled_at.is_none();
         let blame = loss::blame(&reason, loading, a.losses);
-        a.losses += 1;
+        // A card that goes away by itself may be unable to bear all we take, so take less.
+        let less = a.taken.less().filter(|_| !on_purpose);
+        a.losses += !switching as u32;
         let busy = match &a.world {
             Some(w) => w.busy_shaders(&old),
             None => Vec::new(),
         };
         let doing = if loading { "loading" } else { "flying" };
         let sent = loss::last_sent(&a.last_sent, old.submits_done());
-        let doing = format!("{doing}, pools {}, {sent}", a.share.name());
+        let next = less.map_or(String::new(), |t| format!("; next with {}", t.says()));
+        let doing = format!("{doing}, {}, {sent}", a.taken.says());
         (a.last_sent, a.written) = (Default::default(), 0.0);
-        let reason = loss::says(&reason, a.losses, now_ms() / 1000.0, &doing, &busy);
+        let reason = loss::says(&reason, a.losses, now_ms() / 1000.0, &doing, &busy) + &next;
         let (now, slot) = (now_ms(), a.losses as usize % MANY_LOSSES);
-        let first = std::mem::replace(&mut a.lost_at[slot], now);
-        if now - first < LOSSES_MS {
+        let first = match switching {
+            true => f64::NEG_INFINITY,
+            false => std::mem::replace(&mut a.lost_at[slot], now),
+        };
+        // While there is something to give up, that is tried first.
+        if now - first < LOSSES_MS && less.is_none() {
             let text =
                 format!("{MANY_LOSSES} times in a minute the graphics card was lost: {reason}");
             return fail(&a.scope, &a.shared, &text);
@@ -1155,32 +1186,44 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::DeviceLosses, a.losses as f64);
         let state = a.shared.get(Now::State);
         a.put(Now::State, RESTARTING);
-        tell(&a.scope, "lost", &reason);
-        (state, a.params.clone(), a.groups.clone(), blame)
-    };
-    // A card that goes away by itself may have had too little memory, so take less.
-    let (sizes, size, samples) = {
-        let mut a = app.borrow_mut();
-        if let (false, Some(less)) = (on_purpose, a.share.less()) {
-            a.share = less;
-            a.most_pixels = a.most_pixels.min(less.pixels());
-            tell(&a.scope, "pools", less.name());
+        if !switching {
+            tell(&a.scope, "lost", &reason);
+        }
+        if let Some(less) = less {
+            a.taken = less;
+            a.most_pixels = a.most_pixels.min(less.share.pixels());
+            tell(&a.scope, "pools", less.share.name());
             tell(&a.scope, "known", &less.to_remember());
         }
-        let sizes = a.share.sizes();
+        (state, a.params.clone(), a.groups.clone(), blame)
+    };
+    if !on_purpose {
+        gpu::device::sleep(PEACE_MS).await;
+    }
+    let (sizes, size, taken) = {
+        let a = app.borrow();
+        let sizes = a.taken.share.sizes();
         let size = wanted_size(&a.shared, &a.params, a.most_pixels);
         a.put(Now::PoolBytes, sizes.bytes() as f64);
         a.put(Now::Width, size.0 as f64);
         a.put(Now::Height, size.1 as f64);
-        (sizes, size, a.params.aa.min(a.share.samples()))
+        (sizes, size, a.taken)
     };
-    let block = old.counter_block();
+    let (block, setup) = (old.counter_block(), taken.setup(params.aa));
+    let blame = if taken.own_shaders() {
+        blame
+    } else {
+        Blame::All
+    };
     // Taken out meanwhile, because messages and frames go on arriving.
     let mut world = app.borrow_mut().world.take();
     let filled = async {
-        let mut r = old.reopen(blame, !on_purpose, sizes, size, samples).await?;
+        let mut r = old.reopen(blame, !on_purpose, sizes, size, setup).await?;
         let filled = match &mut world {
-            Some(w) => w.refill(&mut r).await,
+            Some(w) => {
+                w.own_shaders = taken.own_shaders();
+                w.refill(&mut r).await
+            }
             None => fill(&mut r, &params, &groups).map(|_| ()),
         };
         match filled {
@@ -1201,11 +1244,13 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.feet.forget();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
-            let most_in_flight = a.params.ahead.min(a.share.ahead());
+            let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
             if let Some(r) = &mut a.renderer {
                 r.show_counter(block);
                 r.most_in_flight = if loading { 1 } else { most_in_flight };
             }
+            (a.proven, a.loaded, a.opened_at) = (false, false, now_ms());
+            a.put(Now::HasTimestamps, taken.clock as u8 as f64);
             a.put(Now::State, state);
         }
         Err(e) => fail(&a.scope, &a.shared, &e),
@@ -1239,9 +1284,10 @@ async fn run(
     let memory = get(&get(scope, "navigator"), "deviceMemory").as_f64();
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
-    let mut share = params
+    let share = params
         .pools
         .unwrap_or_else(|| Share::fitting(memory, known.as_deref(), died.as_deref()));
+    let mut taken = Taken::new(share, params.clock, known.as_deref());
     let limits = Limits {
         live: params.cap,
         ..Limits::default()
@@ -1253,15 +1299,15 @@ async fn run(
         .transpose()?;
     let mut size;
     let mut renderer = loop {
-        tell(scope, "pools", share.name());
-        size = wanted_size(shared, &params, share.pixels());
-        let (canvas, sizes) = (canvas.clone(), share.sizes());
+        tell(scope, "pools", taken.share.name());
+        size = wanted_size(shared, &params, taken.share.pixels());
+        let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
         let (bloom, grades) = (params.bloom, params.real());
-        let samples = params.aa.min(share.samples());
-        match Renderer::open(canvas, sizes, limits, size, bloom, grades, samples).await {
+        let setup = taken.setup(params.aa);
+        match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
-            Err(e) => match share.less() {
-                Some(less) if gpu::device::too_large(&e) => share = less,
+            Err(e) => match taken.share.less() {
+                Some(less) if gpu::device::too_large(&e) => taken.share = less,
                 _ => return Err(e),
             },
         }
@@ -1270,21 +1316,23 @@ async fn run(
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {
-        let world = match World::open(&params, &mut renderer, loading).await {
+        let world = match World::open(&params, &mut renderer, loading, taken.own_shaders()).await {
             Ok(w) => w,
             Err(e) => {
                 let Some(why) = renderer.gpu.lost() else {
                     return Err(e);
                 };
                 // There's no picture yet that could be carried on, so the page starts again.
-                if let Some(less) = share.less() {
+                let mut next = String::new();
+                if let Some(less) = taken.less() {
                     tell(scope, "known", &less.to_remember());
+                    next = format!("; next with {}", less.says());
                 }
-                let doing = format!("opening, pools {}", share.name());
+                let doing = format!("opening, {}", taken.says());
                 tell(
                     scope,
                     "lost",
-                    &loss::says(&why, 1, now_ms() / 1000.0, &doing, &[]),
+                    &(loss::says(&why, 1, now_ms() / 1000.0, &doing, &[]) + &next),
                 );
                 tell(scope, "again", &why);
                 return Ok(());
@@ -1331,7 +1379,7 @@ async fn run(
     for (n, v) in [
         (Now::Width, size.0 as f64),
         (Now::Height, size.1 as f64),
-        (Now::PoolBytes, share.sizes().bytes() as f64),
+        (Now::PoolBytes, taken.share.sizes().bytes() as f64),
         (Now::TargetBytes, renderer.target_bytes() as f64),
         (Now::SceneTriangles, triangles as f64),
         (Now::Lists, renderer.lists() as f64),
@@ -1347,11 +1395,14 @@ async fn run(
 
     let app = Rc::new(RefCell::new(App {
         scope: scope.clone(),
-        share,
+        taken,
+        switching: false,
         last_sent: Default::default(),
         written: 0.0,
         triangles: 0,
         proven: false,
+        loaded: false,
+        opened_at: 0.0,
         shared: shared.clone(),
         renderer: Some(renderer),
         world,
@@ -1376,7 +1427,7 @@ async fn run(
         rows: 0,
         job_rows: 0,
         row_of_frame: [(0, 0); 64],
-        row_of_submit: [0; 64],
+        frame_of_submit: [(0, 0); 64],
         done_seen: 0,
         flies: false,
         settled_at: None,
@@ -1399,7 +1450,7 @@ async fn run(
         crowded: 0.0,
         copies_lowest: 1.0,
         pace: Pace::new(params.ms),
-        most_pixels: share.pixels(),
+        most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),
         bare: false,
         still: false,

@@ -8,12 +8,12 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use js_sys::JsString;
+use js_sys::{Function, JsString};
 use wasm_bindgen::prelude::*;
 use web_sys::{GpuPipelineLayout, GpuRenderPipeline};
 
 use crate::device::Gpu;
-use crate::js::{get, list, message, now_ms, obj, set};
+use crate::js::{Answer, callback, get, list, message, now_ms, obj, set};
 use crate::scheduler::*;
 use crate::wgsl::{Alpha, Variant};
 
@@ -44,8 +44,8 @@ struct Done {
 
 struct Job {
     ticket: Option<Ticket>,
-    on_ok: Closure<dyn FnMut(JsValue)>,
-    on_err: Closure<dyn FnMut(JsValue)>,
+    on_ok: Function,
+    on_err: Function,
 }
 
 type Inbox = Rc<RefCell<Vec<Done>>>;
@@ -122,7 +122,10 @@ impl WorldDescriptor {
             ("fragment", (&fragment).into()),
             ("primitive", shape.into()),
             ("depthStencil", depth.into()),
-            ("multisample", obj(&[("count", gpu.samples.into())]).into()),
+            (
+                "multisample",
+                obj(&[("count", gpu.setup.samples.into())]).into(),
+            ),
         ]);
         WorldDescriptor {
             whole,
@@ -165,7 +168,7 @@ impl Browser {
             let (ok, err) = (inbox.clone(), inbox.clone());
             Job {
                 ticket: None,
-                on_ok: Closure::new(move |p: JsValue| {
+                on_ok: callback(move |p: JsValue| {
                     let result = Ok(p.unchecked_into());
                     ok.borrow_mut().push(Done {
                         job,
@@ -173,7 +176,7 @@ impl Browser {
                         at: now_ms(),
                     });
                 }),
-                on_err: Closure::new(move |e: JsValue| {
+                on_err: callback(move |e: JsValue| {
                     err.borrow_mut().push(Done {
                         job,
                         result: Err(e),
@@ -192,16 +195,6 @@ impl Browser {
             module_descriptor: obj(&[]),
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
-        }
-    }
-
-    /// Callbacks a lost device may still call must stay alive.
-    fn abandon(self) {
-        for j in self.jobs {
-            if j.ticket.is_some() {
-                j.on_ok.forget();
-                j.on_err.forget();
-            }
         }
     }
 }
@@ -416,8 +409,8 @@ impl PipelineManager {
         let promise = b
             .device
             .create_render_pipeline_async(d.whole.unchecked_ref());
-        let promise: js_sys::Promise = promise.unchecked_into();
-        let _ = promise.then2(&b.jobs[job].on_ok, &b.jobs[job].on_err);
+        let answer: Answer = promise.unchecked_into();
+        answer.tell(&b.jobs[job].on_ok, &b.jobs[job].on_err);
         b.jobs[job].ticket = Some(start.ticket);
         let r = &mut self.records[i];
         r.started = begin;
@@ -454,7 +447,7 @@ impl PipelineManager {
             self.scheduler.set_outstanding(1);
         }
         let fresh = Browser::new(gpu, layout, self.scheduler.limits().outstanding);
-        std::mem::replace(&mut self.browser, fresh).abandon();
+        self.browser = fresh;
         self.warming.clear();
         self.pipelines.fill(None);
         off

@@ -63,6 +63,8 @@ pub struct Params {
     pub detail: f32,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
+    /// The card times its passes, once all is loaded. Some Macs lose the card by that.
+    pub clock: bool,
     /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
     pub ms: f32,
     /// To find out what costs what, see `FrameView::test`.
@@ -111,6 +113,7 @@ impl Default for Params {
             plants: 1.0,
             detail: 1.0,
             hiding: true,
+            clock: false,
             ms: 6.0,
             hide: 0,
             within: 0,
@@ -210,6 +213,7 @@ impl Params {
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
             "hiding" => self.hiding = on()?,
+            "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,

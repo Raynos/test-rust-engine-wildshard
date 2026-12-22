@@ -13,6 +13,9 @@ const LARGER: f32 = 0.02;
 const STUCK: u32 = 3;
 /// No canvas gets smaller than so many pixels because of time.
 const FEWEST_PIXELS: f64 = 1_000_000.0;
+/// The browser's word that a frame is done comes so many milliseconds late, at the quickest. On a
+/// busy M5 Max it was 1.2 to 2.1 in every view, light and heavy.
+const WORD: f32 = 1.5;
 /// So many frames are judged together.
 const FRAMES: u32 = 60;
 
@@ -102,6 +105,11 @@ impl Pace {
         (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
     }
 
+    /// The same by our own clock, from a frame's start on the card to the word that it's done.
+    pub fn answered(&mut self, frame: u64, ms: f32) {
+        self.took(frame, (ms - WORD).max(0.1));
+    }
+
     /// The card's time for a frame, in milliseconds.
     pub fn took(&mut self, frame: u64, ms: f32) {
         if self.aim > 0.0 && ms > 0.0 && frame >= self.since {
@@ -177,6 +185,17 @@ mod tests {
         let (w, h) = within((2940, 1912), 2.4e6);
         assert!(w * h <= 2_400_000 && w * h > 2_390_000);
         assert!((w as f32 / h as f32 - 2940.0 / 1912.0).abs() < 2e-3);
+    }
+
+    #[test]
+    fn our_own_clock_steers_as_well() {
+        let mut pace = Pace::new(6.0);
+        for n in 0..3600 {
+            let ms = 2.0 + 5.5 * pace.part * pace.part;
+            pace.answered(n, ms + 1.7);
+            pace.passed(FRAME, n + 1);
+        }
+        assert!((0.75..0.9).contains(&pace.part), "{}", pace.part);
     }
 
     #[test]

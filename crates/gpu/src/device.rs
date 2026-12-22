@@ -9,7 +9,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue};
 
 use crate::js::{get, list, message, now_ms, obj, set};
-use crate::rows::{PAGE_BYTES, PoolSizes, TILES_PER_LAYER};
+use crate::rows::{PAGE_BYTES, PoolSizes, Setup, TILES_PER_LAYER};
 
 const KEPT_ERRORS: usize = 8;
 
@@ -53,7 +53,8 @@ extern "C" {
     fn call_after(f: &js_sys::Function, ms: i32);
 }
 
-async fn sleep(ms: i32) {
+/// Waits without holding up the frames.
+pub async fn sleep(ms: i32) {
     if ms > 0 {
         let wait = js_sys::Promise::new(&mut |done, _| call_after(&done, ms));
         let _ = JsFuture::from(wait).await;
@@ -72,8 +73,7 @@ pub struct Gpu {
     /// For pictures that need no alpha.
     pub(crate) small_format: &'static str,
     pub canvas_format: String,
-    /// Samples a pixel of the world is drawn with: 1, or 4 for smooth edges.
-    pub samples: u32,
+    pub setup: Setup,
     lost: Rc<Cell<bool>>,
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
@@ -88,7 +88,7 @@ impl Gpu {
         sizes: &PoolSizes,
         errors: Rc<RefCell<ErrorLog>>,
         alpha: bool,
-        samples: u32,
+        setup: Setup,
     ) -> Result<Gpu, String> {
         let gpu = get(&get(&js_sys::global(), "navigator"), "gpu");
         if gpu.is_undefined() {
@@ -104,7 +104,7 @@ impl Gpu {
         let mut found = Err(NO_CARD.into());
         for pause in PAUSES {
             sleep(pause).await;
-            found = Self::try_open(&gpu, sizes, &errors, alpha, samples).await;
+            found = Self::try_open(&gpu, sizes, &errors, alpha, setup).await;
             // Nothing but a missing card gets better by waiting.
             if !matches!(&found, Err(e) if e == NO_CARD) {
                 break;
@@ -118,7 +118,7 @@ impl Gpu {
         sizes: &PoolSizes,
         errors: &Rc<RefCell<ErrorLog>>,
         alpha: bool,
-        samples: u32,
+        setup: Setup,
     ) -> Result<Gpu, String> {
         let ask = obj(&[("powerPreference", "high-performance".into())]);
         let adapter = JsFuture::from(gpu.request_adapter_with_options(ask.unchecked_ref()));
@@ -138,7 +138,7 @@ impl Gpu {
                     .into(),
             );
         }
-        let has_timestamps = has("timestamp-query");
+        let has_timestamps = setup.clock && has("timestamp-query");
         let small_light = has("rg11b10ufloat-renderable");
         let has_f16 = has("shader-f16");
         let mut features = vec![JsValue::from("texture-compression-astc")];
@@ -230,7 +230,7 @@ impl Gpu {
             light_format: if alpha { "rgba16float" } else { small_format },
             small_format,
             canvas_format,
-            samples,
+            setup,
             lost,
             lost_reason,
             longest_wait: Rc::default(),

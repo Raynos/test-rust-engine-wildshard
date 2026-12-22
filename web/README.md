@@ -65,6 +65,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `swap`          | 1        | 0 compiles new groups but never shows them     |
 | `cold`          | 0        | 1 makes the first 48 groups new as well        |
 | `seed`          | random   | Seed of the new groups; the results name it    |
+| `clock`         | 0        | 1 times the card's passes once all is loaded   |
 | `lose`          | none     | Kills the graphics device after these seconds  |
 | `lose_at`       | none     | The same, since the page was opened: `8,12`    |
 | `lose_why`      | none     | As if by itself: `memory` or `unknown`         |
@@ -82,23 +83,27 @@ harder than the engine will ever ask for. The first 48 groups are the same every
 Chrome may remember them. The streamed ones are new in every run.
 
 Without `pools` the page takes a share of the graphics card that fits the machine
-(`crates/client/src/share.rs`). It goes one down when the card refuses it, when the card is lost,
-or when the last visit died while loading, and the next visit starts with what was left
+(`crates/client/src/share.rs`). It goes one down when the card refuses it, when the card is lost
+twice, or when the last visit died while loading, and the next visit starts with what was left
 (`engine2.pools` in localStorage). A release that needs less memory gets a fresh try: raise
 `EDITION` in share.rs.
 `results().pools` has its name.
 
 | Size     | Card memory | Taken when                            |
 | -------- | ----------: | ------------------------------------- |
-| `large`  |    1,382 MB | it has run well here for a minute     |
-| `middle` |      871 MB | nothing is known                      |
-| `small`  |      567 MB | the browser says 8 GB or less         |
+| `large`  |    1,382 MB | nothing is known                      |
+| `middle` |      965 MB | `large` was refused or lost           |
+| `small`  |      723 MB | the browser says 8 GB or less         |
 | `tiny`   |      287 MB | never by itself, for quick checks     |
 
-When the card goes away the page opens it again (`crates/client/src/loss.rs`) and compiles one
-shader at a time from then on. While loading, the first loss blames no shader, and one for want of
+When the card goes away the page waits 1.5 s, opens it again (`crates/client/src/loss.rs`) and
+compiles one shader at a time from then on. The first time it only stops
+timing passes. After that it takes less each time (`Taken` in share.rs): first the smaller sizes,
+then it goes without transient targets, warm draws, own shaders and hiding, one more each time. A
+minute without a loss, with all loaded, starts the count again. While loading, the first loss blames no shader, and one for want of
 memory never does. A shader that was blamed, or refused, draws in its baked look.
-`results().device_lost` has a line for each loss: why, when, and what was being made.
+`results().device_lost` has a line for each loss: why, when, what was being made, what the page
+took, and what it tries next. The first line that isn't followed by another names the culprit.
 
 When Chrome's whole graphics process has died, the drawing worker may get no frames any more, and
 nothing it draws is shown. The page notices within about 2 s and loads itself again. The third time
@@ -349,11 +354,16 @@ interface Results1 {
 
 `flags` adds up: 1 a compile was started, 2 one finished, 4 a hidden first draw, 8 a group
 became ready, 16 the frame was skipped, 32 a group was first shown. `gpu_ms` is -1 in
-`series` until the card has answered, or for good where it has no timers. The page keeps the
+`series` until the card has answered, and for good unless its clock runs: see `clock`. The page keeps the
 last 131,072 frames and 16,384 compiles.
 
 `requestAnimationFrame` times show when our code ran, not what reached the glass. Judge
 dropped frames with `tools/flight`.
+
+**The card's clock is off** unless the address says `clock=1` or somebody calls
+`engine2.clock(true)`, which opens the card again. With macOS 27 and Chrome 157 several projects
+saw M5 Macs lose the card with "Insufficient Memory" when passes are timed, however little is held.
+Without the clock every `gpu_ms` spread is empty, and the picture's size goes by our own clock.
 
 ## Things we learned here
 

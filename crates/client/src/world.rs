@@ -203,6 +203,8 @@ fn split(to: &MessagePort) -> impl Fn() -> MessagePort {
 }
 
 pub struct World {
+    /// Otherwise everything is drawn with its baked look.
+    pub own_shaders: bool,
     kinds: Vec<Kind>,
     layout: Layout,
     source: Source,
@@ -327,7 +329,12 @@ impl World {
     }
 
     /// Goes on from [`Loading::start`] once the graphics card is there.
-    pub async fn open(p: &Params, r: &mut Renderer, l: Loading) -> Result<World, String> {
+    pub async fn open(
+        p: &Params,
+        r: &mut Renderer,
+        l: Loading,
+        own_shaders: bool,
+    ) -> Result<World, String> {
         let mut layout = None;
         let mut found = Vec::new();
         let odd = "a loader sent something odd";
@@ -404,6 +411,7 @@ impl World {
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
+            own_shaders,
             here: here.unwrap_or(0),
             skies: Skies::default(),
             sky_views: Default::default(),
@@ -808,7 +816,9 @@ impl World {
             k.jobs.clear();
             for (job, code) in k.facts.jobs.iter().zip(&k.codes) {
                 let hash = content(job);
-                let handle = if job.kind == SKY {
+                let handle = if !self.own_shaders {
+                    Ok(Handle::NONE)
+                } else if job.kind == SKY {
                     r.pipelines.request_sky(hash, code, due)
                 } else {
                     let variant = Variant::from_bits(job.kind as u8);

@@ -118,18 +118,6 @@
   }
   #version:hover { opacity: 1; text-decoration: underline; }
 </style>
-<script>
-  // Once for each browser: back to the full size. Earlier versions made cards fail by timing them, and
-  // then stayed at a small size, where land has next to no detail. "large" without a number is what the
-  // engine takes as picked by hand; if the card does refuse it, the engine goes lower and remembers that.
-  try {
-    if (!localStorage.getItem("engine2.full") && !(navigator.deviceMemory <= 8)) {
-      localStorage.setItem("engine2.pools", "large");
-      localStorage.removeItem("engine2.starting");
-      localStorage.setItem("engine2.full", "1");
-    }
-  } catch { /* no storage: the engine picks a size */ }
-</script>
 <script>if (/[?&]loading=(0|false)(&|$)/.test(location.search)) document.documentElement.className = "bare";</script>
 </head>
 <body>

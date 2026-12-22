@@ -5,11 +5,13 @@
 //! needs memory of its own: for every corner in view and for every sample of the picture. So a
 //! smaller size is smaller in all of that.
 
-use gpu::rows::PoolSizes;
+use gpu::rows::{PoolSizes, Setup};
 
 /// The most pixels a canvas gets with each, beside the pools: four samples and their depth take
-/// 48 bytes for each pixel. The second is the screen of a MacBook Air.
-const PIXELS: [f64; 4] = [f64::INFINITY, 2560.0 * 1664.0, 2.4e6, f64::INFINITY];
+/// 48 bytes for each pixel. Fewer pixels also want fewer pages: with 1,300 rows of them 30,000 hold
+/// half the detail of the one world, with 1,000 rows 24,000. A tenth less, and detail falls to a
+/// tenth: a soft picture looks far better than lumps.
+const PIXELS: [f64; 4] = [f64::INFINITY, 3.0e6, 1.5e6, f64::INFINITY];
 
 /// The largest first. The names are for the address, `?pools=`, and for the numbers on screen.
 /// Whoever changes what a size holds does it in `PoolSizes`, and nowhere else.
@@ -24,7 +26,119 @@ const SMALLEST: usize = 2;
 
 /// Goes up by one with every release that needs clearly less memory. What a page remembers from
 /// before that no longer counts, so every machine gets one fresh try.
-const EDITION: u32 = 1;
+const EDITION: u32 = 2;
+
+fn counts(edition: &str) -> bool {
+    edition.parse() == Ok(EDITION)
+}
+
+/// What a card may be unable to bear beside the amount of memory, in the order it is given up.
+/// Each loss takes away one more, so the report of a page that runs in the end says which it was.
+/// Smooth edges aren't here, because they go with the smallest size.
+const SUSPECTS: [&str; 4] = ["transient targets", "warm draws", "own shaders", "hiding"];
+
+/// All that a page takes of the graphics card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Taken {
+    pub share: Share,
+    /// The card times its passes.
+    pub clock: bool,
+    /// A loss has been answered with another try at the same size, and no minute of peace has
+    /// followed yet.
+    again: bool,
+    /// How many of `SUSPECTS` are given up.
+    without: usize,
+}
+
+const AGAIN: &str = "again";
+
+impl Taken {
+    /// `known`: what an earlier visit remembered.
+    pub fn new(share: Share, clock: bool, known: Option<&str>) -> Taken {
+        let mut parts = known.unwrap_or("").split(' ').skip(1);
+        let same = parts.next().is_some_and(counts);
+        let rest: Vec<_> = parts.filter(|_| same).collect();
+        let without = rest.iter().find_map(|n| n.parse().ok());
+        Taken {
+            share,
+            clock,
+            again: rest.contains(&AGAIN),
+            without: without.unwrap_or(0).min(SUSPECTS.len()),
+        }
+    }
+
+    /// What to try after a loss: first without the clock, which costs nobody anything, or once more
+    /// the same, then the smaller sizes, then without one suspect more each time. None if nothing
+    /// is left to give up.
+    pub fn less(self) -> Option<Taken> {
+        if self.clock {
+            let (clock, again) = (false, true);
+            return Some(Taken {
+                clock,
+                again,
+                ..self
+            });
+        }
+        if !self.again {
+            return Some(Taken {
+                again: true,
+                ..self
+            });
+        }
+        if let Some(share) = self.share.less() {
+            return Some(Taken { share, ..self });
+        }
+        (self.without < SUSPECTS.len()).then_some(Taken {
+            without: self.without + 1,
+            ..self
+        })
+    }
+
+    /// The card has had its minute of peace, so the next loss counts as the first.
+    pub fn proven(self) -> Taken {
+        Taken {
+            again: false,
+            ..self
+        }
+    }
+
+    pub fn setup(self, samples: u32) -> Setup {
+        Setup {
+            samples: samples.min(self.share.samples()),
+            clock: self.clock,
+            transient: self.without < 1,
+            warm_draws: self.without < 2,
+        }
+    }
+
+    pub fn own_shaders(self) -> bool {
+        self.without < 3
+    }
+
+    pub fn hiding(self) -> bool {
+        self.without < 4
+    }
+
+    /// What the page keeps for the next visit.
+    pub fn to_remember(self) -> String {
+        let without = match self.without {
+            0 => String::new(),
+            n => format!(" {n}"),
+        };
+        let again = if self.again { " again" } else { "" };
+        format!("{} {EDITION}{without}{again}", self.share.name())
+    }
+
+    /// For the loading screen and for the details that a player can copy.
+    pub fn says(self) -> String {
+        let clock = if self.clock { ", passes timed" } else { "" };
+        let without = match self.without {
+            0 => String::new(),
+            n => format!(", without {}", SUSPECTS[..n].join(", ")),
+        };
+        format!("pools {}{clock}{without}", self.share.name())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Share {
@@ -40,14 +154,14 @@ impl Share {
     }
 
     /// `memory`: the gigabytes the browser owns up to. It rounds them and stops at a number of its
-    /// own, so they only ever speak for a smaller size. A Mac with 32 GB has refused the large one,
-    /// so nobody starts with that unless it is `known` to run there.
+    /// own, so they only ever speak for a smaller size. The smaller ones have far less detail, so
+    /// everybody else starts with the large one, and only a loss leads away from it.
     /// `known`: the size that earlier visits ended up with, or ran well with.
     /// `died`: the size with which the last visit ended before its picture was there.
     pub fn fitting(memory: Option<f64>, known: Option<&str>, died: Option<&str>) -> Share {
         let by_memory = match memory {
             Some(gb) if gb <= 8.0 => 2,
-            _ => 1,
+            _ => 0,
         };
         let known = known.and_then(Share::remembered);
         let known = known.map_or(by_memory, |s| s.size);
@@ -57,16 +171,11 @@ impl Share {
         }
     }
 
-    /// What the page keeps for the next visit.
-    pub fn to_remember(self) -> String {
-        format!("{} {EDITION}", self.name())
-    }
-
     /// A name without a number was picked by hand, and counts in every release.
     fn remembered(text: &str) -> Option<Share> {
-        let (name, edition) = text.split_once(' ').unwrap_or((text, ""));
-        let counts = edition.is_empty() || edition.parse() == Ok(EDITION);
-        Share::named(name).filter(|_| counts)
+        let mut parts = text.split(' ');
+        let share = Share::named(parts.next()?)?;
+        parts.next().is_none_or(counts).then_some(share)
     }
 
     pub fn sizes(self) -> PoolSizes {
@@ -106,9 +215,9 @@ mod tests {
     #[test]
     fn memory_only_speaks_for_less() {
         let name = |gb| Share::fitting(gb, None, None).name();
-        assert_eq!(name(Some(32.0)), "middle");
-        assert_eq!(name(Some(16.0)), "middle");
-        assert_eq!(name(None), "middle");
+        assert_eq!(name(Some(32.0)), "large");
+        assert_eq!(name(Some(16.0)), "large");
+        assert_eq!(name(None), "large");
         assert_eq!(name(Some(8.0)), "small");
         assert_eq!(name(Some(0.5)), "small");
     }
@@ -120,7 +229,7 @@ mod tests {
         assert_eq!(name(Some(32.0), "middle"), "small");
         assert_eq!(name(Some(8.0), "large"), "small");
         assert_eq!(name(Some(32.0), "small"), "small");
-        assert_eq!(name(Some(32.0), "nonsense"), "middle");
+        assert_eq!(name(Some(32.0), "nonsense"), "large");
     }
 
     #[test]
@@ -130,9 +239,42 @@ mod tests {
         assert_eq!(name("small", None), "small");
         assert_eq!(name("large", Some("large")), "middle");
         // What was found out with an earlier edition says nothing about this one.
-        let small = Share::named("small").unwrap().to_remember();
+        let small = Taken::new(Share::named("small").unwrap(), false, None);
+        let small = small.to_remember();
         assert_eq!(name(&small, None), "small");
-        assert_eq!(name("small 0", None), "middle");
+        assert_eq!(name("small 0", None), "large");
+    }
+
+    #[test]
+    fn gives_up_one_thing_after_the_other() {
+        let mut taken = Taken::new(Share::named("middle").unwrap(), true, None);
+        let mut all = vec![taken.says()];
+        while let Some(less) = taken.less() {
+            taken = less;
+            all.push(taken.says());
+        }
+        assert_eq!(all[0], "pools middle, passes timed");
+        assert_eq!(all[1..3], ["pools middle", "pools small"]);
+        assert_eq!(all[3], "pools small, without transient targets");
+        let last = "pools small, without transient targets, warm draws, own shaders, hiding";
+        assert_eq!((all.len(), all[6].as_str()), (7, last));
+        assert!(!taken.setup(4).transient && !taken.own_shaders() && !taken.hiding());
+        assert_eq!(taken.setup(4).samples, 1);
+
+        // The next visit goes on from there, but not a new release.
+        let known = taken.to_remember();
+        assert_eq!(Share::remembered(&known), Some(taken.share));
+        assert_eq!(Taken::new(taken.share, false, Some(&known)), taken);
+        let old = known.replace(&format!(" {EDITION} "), " 1 ");
+        assert_eq!(Taken::new(taken.share, false, Some(&old)).without, 0);
+        for odd in ["small", "small 2 x", "", "small 2 "] {
+            assert_eq!(Taken::new(taken.share, false, Some(odd)).without, 0);
+        }
+        // One loss a day costs nothing.
+        let one = Taken::new(Share::named("large").unwrap(), false, None);
+        assert_eq!(one.less().unwrap().says(), one.says());
+        assert_eq!(one.less().unwrap().proven(), one);
+        assert_eq!(one.less().unwrap().less().unwrap().says(), "pools middle");
     }
 
     #[test]

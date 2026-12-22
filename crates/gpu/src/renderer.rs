@@ -5,7 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use js_sys::{Array, Object};
+use js_sys::{Array, Function, Object};
 use wasm_bindgen::prelude::*;
 use web_sys::{
     GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCanvasContext, GpuColorDict,
@@ -16,7 +16,7 @@ use web_sys::{
 use crate::cover::{self, Cover};
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
-use crate::js::{FrameQueue, get, list, message, now_ms, obj, set};
+use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::rows::*;
@@ -145,7 +145,7 @@ pub struct Renderer {
     submit_list: Array,
     submits: u64,
     submits_done: Rc<Cell<u64>>,
-    on_done: Closure<dyn FnMut(JsValue)>,
+    on_done: Function,
     /// When each of the last submits finished, and when it was sent.
     done_at: Rc<[Cell<f64>; DONE_KEPT]>,
     sent_at: Rc<[Cell<f64>; DONE_KEPT]>,
@@ -174,10 +174,10 @@ impl Renderer {
         size: (u32, u32),
         bloom: bool,
         grades: bool,
-        samples: u32,
+        setup: Setup,
     ) -> Result<Renderer, String> {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
-        let gpu = Gpu::open(&sizes, errors, bloom || grades, samples).await?;
+        let gpu = Gpu::open(&sizes, errors, bloom || grades, setup).await?;
         Self::build(canvas, gpu, sizes, size, bloom, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
         })
@@ -186,18 +186,16 @@ impl Renderer {
 
     /// Starts again on a new device after a loss. The caller must fill the pools and set
     /// the draw lists again. Groups that were new are switched off if `blame` is set.
-    /// `sizes`, `size` and `samples`: smaller pools, a smaller canvas and fewer samples than before,
-    /// perhaps. `gently`: with one compile at a time.
+    /// `sizes`, `size` and `setup`: smaller pools, a smaller canvas and less of the rest than
+    /// before, perhaps. `gently`: with one compile at a time.
     pub async fn reopen(
         self,
         blame: Blame,
         gently: bool,
         sizes: PoolSizes,
         size: (u32, u32),
-        samples: u32,
+        setup: Setup,
     ) -> Result<Renderer, String> {
-        self.timers.abandon();
-        self.on_done.forget();
         self.pools.destroy();
         self.cover.destroy();
         let errors = self.gpu.errors.clone();
@@ -206,7 +204,7 @@ impl Renderer {
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
-        let gpu = Gpu::open(&sizes, errors, alpha, samples).await?;
+        let gpu = Gpu::open(&sizes, errors, alpha, setup).await?;
         let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, |gpu, layout| {
             pipelines.change_device(gpu, layout, frame, blame, gently);
             pipelines
@@ -262,21 +260,20 @@ impl Renderer {
             texture(&gpu, label, format, WARM_SIZE, WARM_SIZE, RENDER_ATTACHMENT)
         };
         let warm_light = small("warm light", gpu.light_format)?;
-        let (warm_pass, _) = world_pass(&gpu, &warm_light, timers.writes(Pass::Warm))?;
-        let cull_pass = obj(&[("timestampWrites", timers.writes(Pass::Cull))]);
-        let last = timers.writes_part(Pass::Cull, false, true);
-        let cull_last = obj(&[("timestampWrites", last)]);
+        let (warm_pass, _) = world_pass(&gpu, &warm_light)?;
+        timers.time(&warm_pass, Pass::Warm, true, true);
+        let (cull_pass, cull_last) = (obj(&[]), obj(&[]));
+        timers.time(&cull_pass, Pass::Cull, true, true);
+        timers.time(&cull_last, Pass::Cull, false, true);
         let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
-        let tone_pass = obj(&[
-            ("colorAttachments", list(&[&tone_target])),
-            ("timestampWrites", timers.writes(Pass::Tone)),
-        ]);
+        let tone_pass = obj(&[("colorAttachments", list(&[&tone_target]))]);
+        timers.time(&tone_pass, Pass::Tone, true, true);
         let submits_done = Rc::new(Cell::new(0));
         let done_at = Rc::new([const { Cell::new(0.0) }; DONE_KEPT]);
         let sent_at = Rc::new([const { Cell::new(0.0) }; DONE_KEPT]);
         let (done, at) = (submits_done.clone(), done_at.clone());
         let (sent, longest) = (sent_at.clone(), gpu.longest_wait.clone());
-        let on_done = Closure::new(move |_| {
+        let on_done = callback(move |_| {
             // The browser answers in the order of the submits.
             done.set(done.get() + 1);
             let (slot, now) = (done.get() as usize % DONE_KEPT, now_ms());
@@ -347,6 +344,7 @@ impl Renderer {
         if (width, height) == self.size() || width == 0 || height == 0 {
             return Ok(());
         }
+        self.timers.forget(&[Pass::Main, Pass::Bloom]);
         let fresh = Targets::new(
             &self.gpu,
             &self.engine,
@@ -450,7 +448,6 @@ impl Renderer {
         self.pools.destroy();
         self.cover.destroy();
         self.gpu.device.destroy();
-        self.on_done.forget(); // the browser may still call it
     }
 
     /// False while the graphics card is too far behind to take another frame. Then nothing
@@ -565,8 +562,25 @@ impl Renderer {
         self.done_at[submit as usize % DONE_KEPT].get()
     }
 
+    /// Starts or stops the card's clock, if the device was opened with one.
+    pub fn run_clock(&self, on: bool) {
+        self.timers.run(on);
+    }
+
+    /// How long the card was busy with a finished submit, in milliseconds, by our own clock. It
+    /// includes what other programs did on the card meanwhile, and the browser's messages.
+    pub fn busy(&self, submit: u64) -> f64 {
+        let before = self.done_at(submit.saturating_sub(1));
+        let sent = self.sent_at[submit as usize % DONE_KEPT].get();
+        self.done_at(submit) - sent.max(before)
+    }
+
     /// The oldest finished measurement from the graphics card. Call until it returns none.
     pub fn take_sample(&mut self) -> Option<GpuSample> {
+        // Nothing of a lost device can be read any more.
+        if self.gpu.lost().is_some() {
+            return None;
+        }
         self.timers.take()
     }
 
@@ -638,10 +652,8 @@ impl Renderer {
         self.submits = submit;
         (report.submit, report.submitted) = (submit, now_ms());
         self.sent_at[submit as usize % DONE_KEPT].set(report.submitted);
-        let _ = self
-            .frame_queue
-            .work_done()
-            .then2(&self.on_done, &self.on_done);
+        let done = self.frame_queue.work_done();
+        done.tell(&self.on_done, &self.on_done);
         self.timers.submitted();
         report.drawn = true;
         report.work.started = self.pipelines.start_one(frame);
@@ -811,6 +823,10 @@ impl Renderer {
         let Some((ticket, pipeline)) = self.pipelines.next_warm(frame) else {
             return false;
         };
+        if !self.gpu.setup.warm_draws {
+            self.pipelines.warm_submitted(ticket, submit);
+            return false;
+        }
         if let Ok(warm) = encoder.begin_render_pass(self.warm_pass.unchecked_ref()) {
             warm.set_bind_group(0, Some(&self.pools.world));
             warm.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
@@ -862,21 +878,21 @@ fn grade_size(tables: u32) -> Array {
 
 /// The pass that draws the world into `light`. Its depth, and every sample but the finished
 /// picture, live only in the card's own small memory where it has some, and are never stored.
-fn world_pass(
-    gpu: &Gpu,
-    light: &GpuTexture,
-    times: JsValue,
-) -> Result<(Object, Vec<GpuTexture>), String> {
+fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>), String> {
     let view = |t: &GpuTexture| -> Result<JsValue, String> {
         Ok(t.create_view().map_err(|e| message(&e))?.into())
     };
     let size = [light.width(), light.height()];
-    let usage = RENDER_ATTACHMENT | TRANSIENT_ATTACHMENT;
-    let passing = |label, format| sampled_texture(gpu, label, format, size, usage, gpu.samples);
+    let setup = gpu.setup;
+    let mut usage = RENDER_ATTACHMENT;
+    if setup.transient {
+        usage |= TRANSIENT_ATTACHMENT;
+    }
+    let passing = |label, format| sampled_texture(gpu, label, format, size, usage, setup.samples);
     let far = passing("depth", "depth32float")?;
     let mut kept = Vec::new();
     let target = obj(&[("loadOp", "clear".into())]);
-    if gpu.samples > 1 {
+    if setup.samples > 1 {
         let samples = passing("samples", gpu.light_format)?;
         set(&target, "view", &view(&samples)?);
         kept.push(samples);
@@ -896,7 +912,6 @@ fn world_pass(
     let pass = obj(&[
         ("colorAttachments", list(&[&target])),
         ("depthStencilAttachment", depth.into()),
-        ("timestampWrites", times),
     ]);
     Ok((pass, kept))
 }
@@ -948,7 +963,8 @@ impl Targets {
     ) -> Result<Targets, String> {
         let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
         let light = texture(gpu, "light", gpu.light_format, width, height, usage)?;
-        let (main_pass, passing) = world_pass(gpu, &light, timers.writes(Pass::Main))?;
+        let (main_pass, passing) = world_pass(gpu, &light)?;
+        timers.time(&main_pass, Pass::Main, true, true);
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };
@@ -977,13 +993,11 @@ impl Targets {
                     ("loadOp", if going_up { "load" } else { "clear" }.into()),
                     ("storeOp", "store".into()),
                 ]);
-                let times = timers.writes_part(Pass::Bloom, step == 0, step == last);
+                let pass = obj(&[("colorAttachments", list(&[&target]))]);
+                timers.time(&pass, Pass::Bloom, step == 0, step == last);
                 glow.push(GlowPass {
                     halved: to as u32 + 1,
-                    pass: obj(&[
-                        ("colorAttachments", list(&[&target])),
-                        ("timestampWrites", times),
-                    ]),
+                    pass,
                     pipeline: pipeline.clone(),
                     bind: bind(
                         &engine.glow_layout,

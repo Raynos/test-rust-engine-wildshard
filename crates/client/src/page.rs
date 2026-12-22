@@ -369,9 +369,13 @@ impl Page {
         let gaps = report::spread(recent.windows(2).map(gap));
         let worst = report::spread(rows.windows(2).map(gap)).max;
         let cpu = report::spread(recent.iter().map(|r| r[frame::CPU]));
-        let known = || recent.iter().filter(|r| r[frame::GPU] >= 0.0);
-        let gpu = report::spread(known().map(|r| r[frame::GPU]));
-        let triangles = report::spread(known().map(|r| r[frame::TRIANGLES])).p50;
+        let column = |c: usize| recent.iter().map(move |r| r[c]);
+        let gpu = match report::spread(column(frame::GPU).filter(|v| *v >= 0.0)) {
+            s if s.n > 0 => format!("{:6.2} ms   p99 {:5.2}", s.p50, s.p99),
+            _ => "not timed".into(),
+        };
+        let triangles = report::spread(column(frame::TRIANGLES).filter(|v| *v > 0.0));
+        let triangles = if triangles.n > 0 { triangles.p50 } else { 0.0 };
         let mb = |n| now(n) / 1_048_576.0;
         let camera = if now(Now::Autopilot) == 1.0 {
             "autopilot"
@@ -387,7 +391,7 @@ impl Page {
         format!(
             "{state}   {:.0} x {:.0}\n\
              fps     {:6.1}   worst {worst:5.1} ms in 5 s\n\
-             gpu     {:6.2} ms   p99 {:5.2}\n\
+             gpu     {gpu}\n\
              cpu     {:6.2} ms   p99 {:5.2}\n\
              drawn   {:6.2} M triangles{of}\n\
              detail  land {:.0}%   copies {:.0}%   picture {:.0}%\n\
@@ -400,8 +404,6 @@ impl Page {
             now(Now::Width),
             now(Now::Height),
             1000.0 / gaps.mean,
-            gpu.p50,
-            gpu.p99,
             cpu.p50,
             cpu.p99,
             triangles / 1e6,
@@ -699,6 +701,12 @@ fn publish(page: &Rc<Page>) {
     let overlay = Closure::<dyn FnMut(bool)>::new(move |on: bool| p.numbers.set(on));
     set(&api, "overlay", overlay.as_ref());
     overlay.forget();
+    let p = page.clone();
+    let clock = Closure::<dyn FnMut(bool)>::new(move |on: bool| {
+        p.send(obj(&[("clock", on.into())]).into())
+    });
+    set(&api, "clock", clock.as_ref());
+    clock.forget();
     let p = page.clone();
     let can_fly =
         Closure::<dyn FnMut() -> bool>::new(move || p.flying() && p.shared.get(Now::CanFly) == 1.0);
@@ -1008,19 +1016,17 @@ pub fn start() -> Result<(), JsValue> {
         let panel = Panel::new(&window)?;
         let shown = Cell::new(true);
         let tick = Closure::<dyn FnMut()>::new(move || {
+            let on = page.numbers.get();
             // Once more after they were switched off, so that the picture loses them.
-            if !shown.replace(page.numbers.get()) && !page.numbers.get() {
+            if !shown.replace(on) && !on {
                 return;
             }
             let text = page.overlay_text();
-            if !page.numbers.get() {
-                if shown.replace(false) {
-                    overlay.set_hidden(true);
-                    page.send_panel(&panel, &text); // now without an edge, so it goes
-                }
+            if !on {
+                overlay.set_hidden(true);
+                page.send_panel(&panel, &text); // now without an edge, so it goes
                 return;
             }
-            shown.set(true);
             if page.flying() {
                 if panel.hid.replace(true) {
                     page.send_panel(&panel, &text);

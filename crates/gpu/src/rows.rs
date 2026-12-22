@@ -331,6 +331,20 @@ pub struct DrawArgs {
     pub first_instance: u32,
 }
 
+/// How a device is opened, and what it does without: things that some cards can't bear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Setup {
+    /// Samples a pixel of the world is drawn with: 1, or 4 for smooth edges.
+    pub samples: u32,
+    /// Can time its passes. With macOS 27 and Chrome 157 an M5 loses the card soon after with
+    /// "Insufficient Memory", however little is held, so this is only for who asks for times.
+    pub clock: bool,
+    /// Keeps depth and samples in the card's own small memory.
+    pub transient: bool,
+    /// Draws every new shader once out of sight before it is used.
+    pub warm_draws: bool,
+}
+
 /// How many of everything. Taken once at the start, never grown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoolSizes {
@@ -430,18 +444,18 @@ impl PoolSizes {
         jobs: 16_384,
         field_words: 12 * 1024 * 1024,
     };
-    /// Where nothing is known. Nine zones at 1,330 rows of pixels want 34,000 pages, and 7,250 tiles
-    /// at any detail: too few tiles take detail away as well, and that gains nothing.
+    /// For a card that refused more. Ten zones at 1,330 rows of pixels want 40,000 pages, and 7,250
+    /// tiles at any detail: too few tiles take detail away as well, and that gains nothing. About
+    /// 12,000 pages stay at the very coarsest, so the last few thousand carry most of the detail.
     pub const MIDDLE: PoolSizes = PoolSizes {
-        pages: 26_000,
+        pages: 32_000,
         tiles: 12_288,
         indices: 24 * 1024 * 1024,
         ..Self::LAPTOP
     };
-    /// For machines with 8 GB, or a card that refused more. Nine zones at 1,030 rows of pixels want
-    /// 5,050 tiles, and 9,400 pages at their very coarsest.
+    /// For machines with 8 GB, or a card that refused more.
     pub const SMALL: PoolSizes = PoolSizes {
-        pages: 14_000,
+        pages: 24_000,
         tiles: 8_192,
         indices: 14 * 1024 * 1024,
         ..Self::LAPTOP
