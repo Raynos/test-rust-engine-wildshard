@@ -8,6 +8,10 @@ commit in `source.json`; the room's code is in `src/room`.
   bed, 2 cm inside the 250 m line. Only the land lies on that line, or land and water come apart there from afar.
 - **The far ranges** are painted into one strip for the sky (`ranges` in `src/maps.ts`). Each texel at the ridge says how much of
   it the ridge covers, so the skyline has no steps. The strip fades out just under its top.
+- **The barrow** can be entered at (112, 64), below the stone porch: 39° of stair from 5.8 m down to -3.2 m, and on through
+  every hall to the gold door, which stands open like the outer one. In the room both open by a quest and the stair is a
+  change of place; here the land has a hole of eight triangles for it (`zone.ts`). Two timbers lie over the break in
+  the chasm's bridge (`src/room/world/barrow.ts`), where the room asks for a jump. It has its own space with its own lamps.
 - **Rocks and cliff walls** carry the mark `rock`, so that the cook hands them over to the zone's far shape earlier.
 
 ## How it stands (2026-12-22)

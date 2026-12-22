@@ -155,9 +155,14 @@ export const CHASM = {
   crossedX: 170.2,
 };
 
+/** engine2: heights of the stair at the field's door and where it comes into the antechamber, and where it ends on the floor there. */
+export const DOOR_STEP = 5.84, STAIR_IN = -3.2, STAIR_FOOT = 51 - 2.8 / ((DOOR_STEP - STAIR_IN) / 11);
+
 export const BOXES: DBox[] = [
   // the dromos: a stair climbing south from the antechamber toward the door (the exit is at its top)
-  box('dromos', 'antechamber', 'stair', 110, 114, 51, 60, -4.25, 3.5, 3.5, 'z'),
+  // engine2: here nobody is moved inside when the door opens, so the stair is one straight way: from the threshold in the field
+  // (z 62, y 5.84) down to the antechamber, whose floor it meets at STAIR_FOOT. It is 39 degrees steep.
+  box('dromos', 'antechamber', 'stair', 110, 114, 51, 62, (STAIR_IN + DOOR_STEP) / 2, 2.9, DOOR_STEP - STAIR_IN, 'z'),
   box('antechamber', 'antechamber', 'room', 106, 118, 41, 51, -6, 5),
   box('c_ante_hall', 'antechamber', 'stair', 118, 122, 44.5, 47.5, -6.5, 3.5, -1, 'x'),
   box('hall_forty', 'hall_forty', 'room', 122, 144, 37, 51, -7, 7),
@@ -183,7 +188,7 @@ const VOLUMES: DBox[] = [
 ];
 
 export const DOORWAYS: Doorway[] = [
-  { id: 'd_dromos', x: 112, y: -6, z: 51, w: 4, h: 3.5, yaw: 0, a: 'dromos', b: 'antechamber' },
+  { id: 'd_dromos', x: 112, y: STAIR_IN, z: 51, w: 4, h: 2.2, yaw: 0, a: 'dromos', b: 'antechamber' },
   { id: 'd_ante_w', x: 118, y: -6, z: 46, w: 3, h: 3.5, yaw: PI / 2, a: 'antechamber', b: 'c_ante_hall' },
   { id: 'd_hall_w', x: 122, y: -7, z: 46, w: 3, h: 3.5, yaw: PI / 2, a: 'c_ante_hall', b: 'hall_forty' },
   { id: 'd_hall_n', x: 133, y: -7, z: 37, w: 3, h: 3.5, yaw: 0, a: 'hall_forty', b: 'c_hall_oss' },

@@ -10,7 +10,7 @@ import { globalUniforms } from '../gfx/globals.ts';
 import { MeshBuilder, col } from '../gfx/materials.ts';
 import { roughSlab, stoneMottle } from './rough-stone.ts';
 import type { SlabShape } from './rough-stone.ts';
-import { BOXES, CHASM, DOORWAYS, GOLD_DOOR, OBSTACLES, ROOMS, TORCHES, boxFloor } from '../play/dungeon-plan.ts';
+import { BOXES, CHASM, DOORWAYS, DOOR_STEP, GOLD_DOOR, OBSTACLES, ROOMS, STAIR_FOOT, STAIR_IN, TORCHES, boxFloor } from '../play/dungeon-plan.ts';
 import type { Doorway } from '../play/dungeon-plan.ts';
 
 type C = THREE.Color;
@@ -369,6 +369,13 @@ export class Barrow {
         }
         wall(CHASM.gap.x0, zs0, CHASM.gap.x0, zs1, r.y - 0.9, r.y, 1, 0, [], r.y, true);
         wall(CHASM.gap.x1, zs0, CHASM.gap.x1, zs1, r.y - 0.9, r.y, -1, 0, [], r.y, true);
+        // engine2: two timbers over the break, so that somebody on foot gets across without the room's jump
+        for (const [za, zb] of [[43.35, 43.92], [44.02, 44.62]] as const) {
+          slab(CHASM.gap.x0 - 0.5, CHASM.gap.x1 + 0.5, za, zb, () => r.y + 0.12, true, 0x6b4a2c, 4);
+          slab(CHASM.gap.x0 - 0.5, CHASM.gap.x1 + 0.5, za, zb, () => r.y - 0.04, false, 0x4a321e, 4);
+          wall(CHASM.gap.x0 - 0.5, za, CHASM.gap.x1 + 0.5, za, r.y - 0.04, r.y + 0.12, 0, -1, [], r.y, true);
+          wall(CHASM.gap.x0 - 0.5, zb, CHASM.gap.x1 + 0.5, zb, r.y - 0.04, r.y + 0.12, 0, 1, [], r.y, true);
+        }
         // outer walls: full depth over the drop
         for (const [zz, nz] of [[z0, 1], [z1, -1]] as const) {
           wall(x0, zz, sp.x0, zz, r.y, top, 0, nz, zz === z1 ? holes(z1, true, x0) : [], r.y);
@@ -446,12 +453,13 @@ export class Barrow {
         side(x1, z0, x1, z1, -1, 0);
       }
       if (b.id === 'dromos') {
-        // the top of the stair: the sealed door, day leaking round its edges
-        const y = fy(x0, z1);
-        wall(x0, z1, x1, z1, y, y + b.h, 0, -1, [{ u0: 0.9, u1: 3.1, v0: y, v1: y + 2.9 }], y, true);
-        D.room(b.room);
-        D.box(b.x, y + 1.45, z1 + 0.06, 2.2, 2.9, 0.1, col(0xcfe6ff), 0, 0, 0, 2.6);
-        D.box(b.x, y + 1.45, z1 - 0.02, 2.02, 2.74, 0.12, col(0x5a5046));
+        // engine2: the top is open to the field, and the stair runs on into the antechamber down to its floor
+        const y = DOOR_STEP, foot = ROOMS[0].y;
+        slab(x0, x1, STAIR_FOOT, z0, (_x, z) => foot + ((STAIR_IN - foot) * (z - STAIR_FOOT)) / (z0 - STAIR_FOOT), true, 0x7a7265, 0.5);
+        for (const [x, nx] of [[x0, -1], [x1, 1]] as const) for (let i = 0; i < 6; i++) {
+          const p = STAIR_FOOT + ((z0 - STAIR_FOOT) * i) / 6, q = STAIR_FOOT + ((z0 - STAIR_FOOT) * (i + 1)) / 6, top = (z: number): number => foot + ((STAIR_IN - foot) * (z - STAIR_FOOT)) / (z0 - STAIR_FOOT);
+          S.quad(x, foot, p, x, foot, q, x, top(q), q, x, top(p), p, nx, 0, 0, col(STONE, 0.84 + 0.3 * hash(i, nx, 4)));
+        }
         lamps.push({ x: b.x, y: y + 1.6, z: z1 - 1.2, room: b.room, p: 0.7 });
       }
     }

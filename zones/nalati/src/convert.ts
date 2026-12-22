@@ -173,12 +173,12 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     else if (u.uMode) water(o, u);
   });
 
-  /** The two doors sink into the floor when somebody opens them: the barrow's own by 3.3 m, the gold one by 4.3 m. */
+  /** The two doors sink into the floor to open: the barrow's own by 3.3 m, the gold one by 4.3 m. They stand open, since nobody can work a switch yet. */
   function door(o: Mesh, u: Settings): void {
     const gold = !!u.uLamp, g = plain(o.geometry, 'aColor', ['aData']), { x, y, z } = o.position;
     const mesh = new Mesh(g, gold ? material(things.cave, { laid: 0 }, { fog: false }) : material(things.paint, { wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y }));
     mesh.position.copy(o.position); solid(mesh, { shape: 'box', surface: 'stone' }); tell('doors', g.index!.count / 3, 1);
-    (gold ? barrow : zone).mover(gold ? 'gold door' : 'barrow door', mesh, { kind: 'switch', seconds: gold ? 3.4 : 3.2, ease: 'smooth', stops: [{ position: [x, y, z] }, { position: [x, y - (gold ? 4.3 : 3.3), z] }] });
+    (gold ? barrow : zone).mover(gold ? 'gold door' : 'barrow door', mesh, { kind: 'switch', seconds: gold ? 3.4 : 3.2, ease: 'smooth', stops: [{ position: [x, y - (gold ? 4.3 : 3.3), z] }, { position: [x, y, z] }] });
   }
 
   function water(o: Mesh, u: Settings): void {

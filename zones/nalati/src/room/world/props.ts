@@ -1243,10 +1243,14 @@ export class Props {
       this.cylCol(bx, by, bz, 0.25, 1.2);
     }
     k.hewn(d.x, gy + 3.25, dz + 0.1, 4.6, 0.85, 1.1, col(STONE_L, 0.92), 0.02, 0, { edge: 0.05, lump: 0.04, chips: 14, seg: 0.16, facet: true });
-    // the dark behind the door
-    k.box(d.x, gy + 1.5, dz - 0.75, 2.3, 3.2, 0.2, col(0x0c0a0c));
+    // engine2: the door stands open and the way goes on under the mound, so the dark board and its block behind the door are gone. A
+    // porch of stone covers the four metres where the way is still higher than the grass.
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const pz = dz - 0.95 - i * 1.4, top = gy + 3.3 - i * 0.56, low = Math.min(gy, this.y(d.x + s * 2.6, pz)) - 0.5;
+      k.hewn(d.x + s * 2.45, low, pz, 0.8, top - low, 1.44, k.tone(i % 2 ? STONE : STONE_D, 0.1), 0, 0, { edge: 0.05, lump: 0.035, chips: 8, seg: 0.3, facet: true });
+      if (s > 0) k.hewn(d.x, top - 0.12, pz, 5.9 - i * 0.2, 0.55, 1.46, k.tone(i % 2 ? STONE_L : STONE, 0.1), 0, 0, { edge: 0.05, lump: 0.04, chips: 10, seg: 0.3, facet: true });
+    }
     k.box(d.x, gy + 0.05, dz + 0.9, 3.2, 0.14, 2.2, col(STONE_D, 0.9));
-    this.boxCol(d.x, gy + 1.5, dz - 0.6, 1.2, 1.6, 0.25, 0);
 
     // ---- the Golden Mound: kerb stones round its foot, a ring and stele on its crown
     const G = GREAT_MOUND;

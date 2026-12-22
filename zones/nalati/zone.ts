@@ -29,7 +29,9 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.halo(plain(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
-  zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });
+  const land = zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });
+  // The way into the barrow goes through the land behind its door: four squares are left out there, under the porch.
+  { const g = land.geometry, p = g.getAttribute('position'), all = g.index!.array, kept: number[] = []; for (let t = 0; t < all.length; t += 3) { const x = (p.getX(all[t]) + p.getX(all[t + 1]) + p.getX(all[t + 2])) / 3, z = (p.getZ(all[t]) + p.getZ(all[t + 1]) + p.getZ(all[t + 2])) / 3; if (!(Math.abs(x - 112) < 2 && z > 58 && z < 62)) kept.push(all[t], all[t + 1], all[t + 2]); } if (all.length - kept.length !== 24) throw new Error(`nalati: ${(all.length - kept.length) / 3} triangles left out of the land at the barrow, not 8`); g.setIndex(kept); }
   zone.add(world);
   const report = await convert(room, zone, maps, world);
   const cave = (s: { group: number }): boolean => s.group === 16, barrow = zone.spaces.find((s) => s.name === 'barrow')!;
