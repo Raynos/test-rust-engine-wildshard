@@ -7,11 +7,20 @@
   /** Where the camera stands in each kind of zone: metres in the zone, then the way it looks.
    *  The pictures in `web/menu/` are taken from here. A zone without a line gets ELSEWHERE. */
   const SPOTS = {
-    village: [0, 0, 0, 0, 0],
+    village: [-74, 2.433, 88, -0.785, 0],
+    brasscap: [-21, 3.4, -196, 3.088, 0.011],
+    cratefall: [-10, 3, 1.5, 1.541, 0.08],
+    driftwood: [-62, 4.5, 122, 0.49, -0.015],
+    nalati: [30, 24, 120, 0.359, -0.039],
+    mossgate: [-14, -8, 52, -1.004, -0.096],
+    "signal-dunes": [-32, -4, 50, -0.484, -0.116],
+    "sky-reach": [-20, 45, 150, 0.278, -0.255],
+    "pine-hollow": [-14, 225.5, -10, -2.313, -0.077],
+    glowfen: [-36, 1.4, -14, 0.464, 0.045],
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
-  const POLL_MS = 100, SWAP_MS = 450, COVER_MOST_MS = 6000;
+  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 6000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
 
