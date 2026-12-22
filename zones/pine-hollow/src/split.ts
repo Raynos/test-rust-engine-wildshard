@@ -1,0 +1,62 @@
+// The room merges what it builds into one mesh for each material. This takes such meshes apart again: by place, so that what is far
+// off can leave alone, and by how fine a piece is, so that a rail or a rope leaves long before the deck it stands on.
+import { BufferAttribute, BufferGeometry, Mesh, Vector3, type Material } from 'three';
+import { far } from '@engine2/sdk';
+
+/** From which width on a piece stays for good, and where narrower ones are gone. The first that fits counts. */
+export interface Fineness { wide: number; gone: number }
+export interface SplitOptions { /** Metres a side of a place. */ cell: number; /** Finest first. */ fine: readonly Fineness[]; name: string; /** False drops a piece. */ keep?: (middle: Vector3, material: Material) => boolean }
+
+/** A piece is what hangs together by its points. A quad stands alone in the room's kit, so its own width counts. */
+export function split(meshes: readonly Mesh[], { cell, fine, name, keep }: SplitOptions): Mesh[] {
+  const heaps = new Map<string, { material: Material; grade: number; from: { g: BufferGeometry; tris: number[] }[] }>(), a = new Vector3(), b = new Vector3(), c = new Vector3(), mid = new Vector3();
+  for (const mesh of meshes) {
+    const g = mesh.geometry, p = g.getAttribute('position'), index = g.index!, up = Int32Array.from({ length: p.count }, (_, i) => i);
+    const find = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+    for (let t = 0; t < index.count; t += 3) { const q = [0, 1, 2].map((k) => find(index.getX(t + k))), low = Math.min(...q); for (const i of q) up[i] = low; }
+    const pieces = new Map<number, { points: number[]; tris: number[] }>();
+    for (let i = 0; i < p.count; i++) { const r = find(i); let s = pieces.get(r); if (!s) pieces.set(r, (s = { points: [], tris: [] })); s.points.push(i); }
+    for (let t = 0; t < index.count; t += 3) pieces.get(find(index.getX(t)))!.tris.push(t);
+    for (const s of pieces.values()) {
+      if (!s.tris.length) continue;
+      mid.set(0, 0, 0); for (const i of s.points) mid.add(a.fromBufferAttribute(p, i)); mid.divideScalar(s.points.length);
+      if (keep && !keep(mid, mesh.material as Material)) continue;
+      const wide = width(s.points.map((i) => new Vector3().fromBufferAttribute(p, i)), a, b, c), at = fine.findIndex((f) => wide < f.wide), grade = at < 0 ? fine.length : at;
+      const key = `${(mesh.material as Material).uuid}/${grade}/${Math.floor(mid.x / cell)}/${Math.floor(mid.y / cell)}/${Math.floor(mid.z / cell)}/${Object.keys(g.attributes).sort().join()}`;
+      let h = heaps.get(key); if (!h) heaps.set(key, (h = { material: mesh.material as Material, grade, from: [] }));
+      const last = h.from.at(-1); if (last?.g === g) last.tris.push(...s.tris); else h.from.push({ g, tris: s.tris });
+    }
+  }
+  return [...heaps.values()].map((h, i) => {
+    const g = gather(h.from), one = new Mesh(g, h.material); one.name = g.name = `${name} ${h.material.name || h.material.type} ${i}`;
+    // Its own middle, or its distance would be measured from the middle of the zone.
+    g.computeBoundingBox(); const m = g.boundingBox!.getCenter(new Vector3()); g.translate(-m.x, -m.y, -m.z); one.position.copy(m);
+    return h.grade < fine.length ? far(one, 'none', { gone: fine[h.grade].gone }) : one;
+  });
+}
+
+/** How wide it is across its length: a plank's width, a pole's thickness. */
+function width(points: Vector3[], long: Vector3, to: Vector3, off: Vector3): number {
+  let far = points[0], best = 0; for (const q of points) { const d = q.distanceToSquared(points[0]); if (d > best) { best = d; far = q; } }
+  let from = points[0]; best = 0; for (const q of points) { const d = q.distanceToSquared(far); if (d > best) { best = d; from = q; } }
+  long.subVectors(far, from).normalize(); let wide = 0; const across: Vector3[] = [];
+  for (const q of points) { to.subVectors(q, from); off.copy(to).addScaledVector(long, -to.dot(long)); across.push(off.clone()); }
+  // Between the two that lie furthest apart across it.
+  let one = across[0]; best = -1; for (const q of across) { const d = q.distanceTo(across[0]); if (d > best) { best = d; one = q; } }
+  for (const q of across) wide = Math.max(wide, q.distanceTo(one));
+  return wide;
+}
+
+function gather(from: { g: BufferGeometry; tris: number[] }[]): BufferGeometry {
+  const names = Object.keys(from[0].g.attributes), lists = new Map(names.map((n) => [n, [] as number[]])), index: number[] = []; let next = 0;
+  for (const { g, tris } of from) {
+    const seen = new Map<number, number>(), old = g.index!;
+    for (const t of tris) for (let k = 0; k < 3; k++) {
+      const i = old.getX(t + k); let j = seen.get(i);
+      if (j === undefined) { seen.set(i, (j = next++)); for (const n of names) { const at = g.getAttribute(n), out = lists.get(n)!; for (let c = 0; c < at.itemSize; c++) out.push(at.getComponent(i, c)); } }
+      index.push(j);
+    }
+  }
+  const out = new BufferGeometry(); for (const n of names) out.setAttribute(n, new BufferAttribute(new Float32Array(lists.get(n)!), from[0].g.getAttribute(n).itemSize)); out.setIndex(index);
+  return out;
+}

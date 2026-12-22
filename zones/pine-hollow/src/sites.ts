@@ -1,4 +1,4 @@
-// The room's built places. So far only the ones that dress the water: boulders, a fallen fir and a bench at the falls.
+// The room's built places. So far those that dress the water (boulders, a fallen fir and a bench at the falls) and the landing of the lift.
 import type { Mesh, Object3D } from 'three';
 import { Group } from 'three';
 import { solid, type Zone } from '@engine2/sdk';
@@ -7,7 +7,7 @@ import { pending } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
 import { buildSites3 } from './room/world/sites3.ts';
 
-const HERE = ['mossfall', 'mossfall-rocks'];
+const HERE = ['mossfall', 'mossfall-rocks', 'liftbase'];
 export async function sites(zone: Zone): Promise<void> {
   const nowhere = { add: () => {} }, made = buildSites3(new Physics() as never, nowhere as never, []); await Promise.all(pending);
   const group = new Group(); group.name = 'sites';

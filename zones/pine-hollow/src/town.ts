@@ -1,0 +1,48 @@
+// Silverbough, the elven town in the crowns: its decks round nine giants, the bridges between them, the plaza and the stair round
+// the great tree, and the Whisper Lift that takes you up. All of it is the room's own building code.
+import { Group, Mesh, Vector3 } from 'three';
+import { solid, type Zone } from '@engine2/sdk';
+import { convert } from './convert.ts';
+import { pending } from './cuts/gfx.ts';
+import { Physics } from './cuts/solids.ts';
+import { solidsOf } from './solids.ts';
+import { split } from './split.ts';
+import { buildCanopy, LIFT_PATH } from './room/world/canopy.ts';
+import { Kit, type Lamp } from './room/world/kit.ts';
+
+/** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay. */
+const FINE = [{ wide: 0.13, gone: 200 }, { wide: 0.5, gone: 340 }];
+/** Seconds the lift stands at each end, and its speed. */
+const WAIT = 7, SPEED = 7;
+
+export const meshesIn = (g: Group): Mesh[] => { const out: Mesh[] = []; g.traverse((o) => { if ((o as Mesh).isMesh) out.push(o as Mesh); }); return out; };
+export function lampsOf(zone: Pick<Zone, 'light'>, lamps: readonly Lamp[]): void {
+  for (const l of lamps) zone.light({ at: [l.x, l.y, l.z], colour: l.color, intensity: l.intensity, range: l.dist });
+}
+
+export async function town(zone: Zone): Promise<{ triangles: number; lamps: number; solids: number; pieces: number }> {
+  const physics = new Physics(), lamps: Lamp[] = [], made = buildCanopy(physics as never, { add: (l: Lamp[]) => lamps.push(...l) } as never); await Promise.all(pending);
+  const meshes = meshesIn(made), triangles = meshes.reduce((n, m) => n + m.geometry.index!.count / 3, 0);
+  convert(meshes);
+  const group = new Group(); group.name = 'silverbough'; group.add(...split(meshes, { cell: 60, fine: FINE, name: 'town' })); zone.add(group, solidsOf(physics.solids, 'town floor'));
+  lampsOf(zone, lamps);
+  await lift(zone);
+  return { triangles, lamps: lamps.length, solids: physics.solids.length, pieces: group.children.length };
+}
+
+/** The room's platform. It starts in the clearing at (62, -48) and docks at the first deck, its open side towards the deck. */
+async function lift(zone: Zone): Promise<void> {
+  const k = new Kit(0, 0, 0, 0), P = LIFT_PATH;
+  k.box('planks', 0, -0.08, 0, 3.4, 0.14, 3.4); for (const [z, w] of [[0, 0.3], [1.4, 0.24], [-1.4, 0.24]]) k.box('dark', 0, -0.22, z, 3.6, 0.14, w);
+  for (const [x, z] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) {
+    k.log('pale', x, 0, z, x, 2.7, z, 0.07, { seg: 6 }); k.rope(x, 2.7, z, 0, 4.4, 0, 0.05, 0.03);
+    k.log('bronze', x, 2.12, z, x, 2.18, z, 0.11, { seg: 6 }); k.log('moon', x, 2.18, z, x, 2.3, z, 0.085, { seg: 6, r2: 0.13 }); k.log('moon', x, 2.3, z, x, 2.46, z, 0.13, { seg: 6, r2: 0.08 }); k.log('bronze', x, 2.46, z, x, 2.5, z, 0.1, { seg: 6 });
+  }
+  k.fence('pale', [[-1.6, 0, 1.6], [-1.6, 0, -1.6], [1.6, 0, -1.6], [1.6, 0, 1.6]], 1.05);
+  for (const s of [-1.6, 1.6]) { k.box('pale', 0, 2.7, s, 3.3, 0.08, 0.1); k.box('pale', s, 2.7, 0, 0.1, 0.08, 3.3); }
+  const car = k.finish(null, 'whisper lift'); await Promise.all(pending); convert(meshesIn(car)); car.userData = {};
+  const a = P[0], b = P.at(-1)!;
+  car.position.set(...a); car.rotation.y = Math.atan2(b[0] - a[0], b[2] - a[2]);
+  let long = 0; for (let i = 1; i < P.length; i++) long += new Vector3(...P[i]).distanceTo(new Vector3(...P[i - 1]));
+  zone.mover('whisper lift', solid(car, { surface: 'wood' }), { seconds: 2 * (WAIT + long / SPEED), path: P, wait: WAIT, back: true });
+}

@@ -12,6 +12,7 @@ import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
 import { sites } from './src/sites.ts';
+import { town } from './src/town.ts';
 import { furnish, roads } from './src/travel.ts';
 import { water } from './src/water.ts';
 // The treetop town clears its own gaps in the crowns when it loads.
@@ -51,9 +52,11 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   water(zone);
   const giant = await heart(zone) + await crown(zone);
   await sites(zone);
+  const elves = await town(zone);
   const told = await forest(zone, clear, foot), floor = await cover(zone, clear, lift);
   if (zone.travel) await furnish(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
+  console.log(`town: ${elves.triangles.toLocaleString('en')} triangles in ${elves.pieces} pieces, ${elves.lamps} lamps, ${elves.solids} solid shapes`);
   console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge`);
 
   for (const text of [
