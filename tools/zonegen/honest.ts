@@ -2,7 +2,7 @@
 // Builds the world of the honest run, where every zone is another one. See README.md.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -17,10 +17,13 @@ const HELP = `honest: a world where every zone is another one
       zone waits there once, and the wait isn't counted.
   node honest.ts world --size 9 --out <folder> [--cook <program>] [--seeds 1-81] [--heavy x,z] [--name <name>]
       Every zone once in a grid of so many cells each way. --heavy puts the nine largest files round one cell.
+  node honest.ts world --size 7 --zones <folder> [--kinds 32] [--heavy x,z] [--name <name>]
+      The same from every .wshard in a folder, such as those that vary makes. With --kinds only so many of them,
+      used again and again until the grid is full: for finding what a number of kinds does.
   node honest.ts sum   --out <folder>
       What the zones took and weigh, and what more of them would.`;
 
-const ROOT = resolve(import.meta.dirname, '../..'), { values: v, positionals: [command] } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, out: { type: 'string' }, cook: { type: 'string' }, queue: { type: 'string' }, size: { type: 'string' }, heavy: { type: 'string' }, name: { type: 'string' }, 'no-roads': { type: 'boolean' }, again: { type: 'boolean' } } });
+const ROOT = resolve(import.meta.dirname, '../..'), { values: v, positionals: [command] } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, out: { type: 'string' }, cook: { type: 'string' }, queue: { type: 'string' }, size: { type: 'string' }, heavy: { type: 'string' }, name: { type: 'string' }, zones: { type: 'string' }, kinds: { type: 'string' }, 'no-roads': { type: 'boolean' }, again: { type: 'boolean' } } });
 const slugOf = (seed: number): string => `gen-${String(seed).padStart(5, '0')}`, sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16);
 const seedsOf = (text: string): number[] => { const [a, b = a] = text.split('-').map(Number); if (!(a >= 1 && b >= a)) throw new Error('--seeds is a range such as 1-81'); return Array.from({ length: b - a + 1 }, (_, i) => a + i); };
 
@@ -61,13 +64,17 @@ const records = (out: string, seeds: number[]): Record[] => seeds.flatMap((s) =>
 
 async function world(out: string, cook: string): Promise<void> {
   const size = Number(v.size ?? 9), half = (size - 1) / 2, need = size * size; if (!Number.isInteger(half)) throw new Error('--size is odd');
-  const all = records(out, v.seeds ? seedsOf(v.seeds) : Array.from({ length: need * 2 }, (_, i) => i + 1)); if (all.length < need) throw new Error(`${need} zones are needed, and ${all.length} are cooked`);
-  const list = all.slice(0, need), cells = new Array<number>(need).fill(-1), order = list.map((_, i) => i);
-  if (v.heavy) { const [x, z] = v.heavy.split(',').map(Number), nine = [...order].sort((a, b) => list[b].bytes - list[a].bytes).slice(0, 9); nine.forEach((n, i) => { cells[(z + half + Math.floor(i / 3) - 1) * size + x + half + (i % 3) - 1] = n; }); for (const n of nine) order.splice(order.indexOf(n), 1); console.log(`round cell ${x}, ${z}: ${nine.map((n) => `${slugOf(list[n].seed)} (${list[n].land}, ${(list[n].bytes / 1e6).toFixed(0)} MB)`).join(', ')}`); }
+  const folder = v.zones ? resolve(v.zones) : join(out, 'zones'), kinds = Number(v.kinds ?? need); if (!(kinds >= 1 && kinds <= need)) throw new Error(`--kinds is 1 to ${need}`);
+  const all = v.zones ? readdirSync(folder).filter((f) => f.endsWith('.wshard')).sort().map((f) => ({ file: f, land: '', bytes: statSync(join(folder, f)).size })) : records(out, v.seeds ? seedsOf(v.seeds) : Array.from({ length: need * 2 }, (_, i) => i + 1)).map((r) => ({ file: `${slugOf(r.seed)}.wshard`, land: r.land, bytes: r.bytes }));
+  if (all.length < kinds) throw new Error(`${kinds} zones are needed, and ${all.length} are there`);
+  // Taken evenly from the whole list, and laid out so that the same source rarely lies next to itself.
+  const list = Array.from({ length: kinds }, (_, i) => all[Math.floor((i * all.length) / kinds)]), gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a); let stride = Math.max(1, Math.round(kinds * 0.382)); while (gcd(stride, kinds) !== 1) stride++;
+  const cells = new Array<number>(need).fill(-1), order = Array.from({ length: need }, (_, i) => (i * stride) % kinds);
+  if (v.heavy) { const [x, z] = v.heavy.split(',').map(Number), nine = list.map((_, i) => i).sort((a, b) => list[b].bytes - list[a].bytes).slice(0, 9); nine.forEach((n, i) => { cells[(z + half + Math.floor(i / 3) - 1) * size + x + half + (i % 3) - 1] = n; }); for (const n of nine) order.splice(order.indexOf(n), 1); console.log(`round cell ${x}, ${z}: ${nine.map((n) => `${list[n].file} (${list[n].land ? `${list[n].land}, ` : ''}${(list[n].bytes / 1e6).toFixed(0)} MB)`).join(', ')}`); }
   for (let i = 0; i < need; i++) if (cells[i] < 0) cells[i] = order.shift()!;
-  const name = v.name ?? `honest-${need}`, layout = join(out, 'zones', `${name}.json`);
-  writeFileSync(layout, `${JSON.stringify({ seed: size, half, shards: list.map((r) => `${slugOf(r.seed)}.wshard`), cells: cells.map((shard) => ({ shard })) })}\n`);
-  const c = await run(cook, ['world', layout, join(out, 'zones', `${name}.wsworld`)]); console.log(c.text.trim()); console.log(`${name}: ${need} zones, ${(list.reduce((s, r) => s + r.bytes, 0) / 1e9).toFixed(2)} GB, made in ${(c.ms / 1000).toFixed(0)} s with ${c.peakMB.toFixed(0)} MB`); process.exitCode = c.code;
+  const name = v.name ?? `honest-${kinds}`, layout = join(folder, `${name}.json`);
+  writeFileSync(layout, `${JSON.stringify({ seed: size, half, shards: list.map((r) => r.file), cells: cells.map((shard) => ({ shard })) })}\n`);
+  const c = await run(cook, ['world', layout, join(folder, `${name}.wsworld`)]); console.log(c.text.trim()); console.log(`${name}: ${need} cells, ${kinds} kinds, ${(list.reduce((s, r) => s + r.bytes, 0) / 1e9).toFixed(2)} GB, made in ${(c.ms / 1000).toFixed(0)} s with ${c.peakMB.toFixed(0)} MB`); process.exitCode = c.code;
 }
 
 function sum(out: string): void {

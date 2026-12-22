@@ -27,6 +27,34 @@ node fly.ts "http://127.0.0.1:8260/?world=honest-81" --out ../../out/honest/fly 
 `make` cooks one zone at a time on four threads and goes on where it stopped. `fly` runs
 headless and writes down ten times a second how full everything in the page is.
 
+## Variants: a new zone in a second
+
+Cooking takes minutes, and 6,561 zones need too many of them. `vary` makes a new zone from
+a cooked one:
+
+```sh
+cd vary && cargo build --release      # a small program of its own, outside the workspace
+vary make in.wshard var-00001-07.wshard --variant 7 --level 9
+vary check *.wshard                   # nothing is shared? The same marks as check.ts
+vary alike a.wshard b.wshard          # if something is: which part
+node honest.ts world --size 27 --zones <folder>
+```
+
+- **Shape:** up to 17% lower towards the middle and bent sideways by up to 2 m; nothing
+  past 255 m, so roads still meet. Each point also moves by up to a grid step. All follows
+  from where a point is, so no crack can open. Points and corners come in another order.
+- **Look:** other colours (points, materials, lamps, far record, ground picture), another
+  sky and haze, other picture blocks, normals a little off.
+- **Shaders:** three more steps round each one, drawn like the others, so that its
+  structure differs too. That makes each a little dearer than its source's.
+- **Files:** some 7% larger than the source, since their points are less regular.
+
+What a variant can't stand for: its tree of detail is the source's (the same groups, pages
+and links), so 81 variants of a zone load in the same pattern. Its land, layout and most of
+its shaders' steps are the source's too. Not turned or mirrored: the page refuses turned
+cells, and nothing in the engine depends on which way a zone faces. Zones with plant fields
+or solid shapes are refused.
+
 ## What a seed decides
 
 - **Land:** plain, islands (in a sea or in the sky), canyon, forest, city, dunes,

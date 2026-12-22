@@ -350,7 +350,14 @@ impl Pages<'_> {
             if c.cone[3] != 127 {
                 c.cone = cone;
             }
-            c.uv_offset.iter_mut().for_each(|v| self.look.float(v));
+            for (k, v) in c.uv_offset.iter_mut().enumerate() {
+                self.look.float(v);
+                // Without this, a cluster with no shift and no cone would keep 48 bytes in a row.
+                if *v == 0.0 {
+                    let draw = mix(self.look.seed ^ head.page as u64, (first * 2 + k) as u64) % 1000;
+                    *v = 1e-9 * (draw + 1) as f32;
+                }
+            }
             out.push((c.group, v3(c.center), sphere[3]));
         }
         for (q, model) in points.iter_mut().zip(spare) {
