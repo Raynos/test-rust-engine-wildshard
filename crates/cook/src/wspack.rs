@@ -1,0 +1,638 @@
+//! The scene pack. Unknown fields, bad references and numbers out of range are errors,
+//! with the field's name, so that nothing an author made is dropped quietly.
+
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+
+pub type Result<T> = std::result::Result<T, String>;
+type V3 = [f32; 3];
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ref {
+    /// Bytes from the start of the data.
+    pub at: u64,
+    /// Whole elements: points for f32x3, placements for f32x12.
+    pub n: u64,
+}
+
+macro_rules! json {
+    ($($(#[$m:meta])* $name:ident { $($(#[$fm:meta])* $f:ident: $t:ty,)* })*) => {
+        $(
+            $(#[$m])*
+            #[derive(Clone, Debug, Serialize, Deserialize)]
+            #[serde(deny_unknown_fields, rename_all = "camelCase")]
+            pub struct $name { $($(#[$fm])* pub $f: $t,)* }
+        )*
+    };
+}
+macro_rules! words {
+    ($($name:ident { $($v:ident,)* })*) => {
+        $(
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+            #[serde(rename_all = "lowercase")]
+            pub enum $name { $($v,)* }
+        )*
+    };
+}
+
+words! {
+    Variant { Full, Travel, }
+    Kind { Static, Plant, Tree, Rock, }
+    Far { Auto, None, Card, }
+    Side { Front, Double, }
+    Alpha { Opaque, Mask, Blend, Add, }
+    Screen { Refract, Mirror, }
+    Wrap { Repeat, Clamp, }
+    MoverKind { Track, Switch, Craft, }
+    Ease { Linear, Smooth, }
+    RideKind { Board, Animal, Boat, Flyer, Swimmer, }
+    Edge { North, South, East, West, Middle, }
+}
+
+json! {
+    Json {
+        zone: Zone,
+        meshes: Vec<Mesh>,
+        materials: Vec<Material>,
+        textures: Vec<Texture>,
+        shaders: Vec<ShaderModule>,
+        instances: Vec<Instances>,
+        spaces: Vec<Space>,
+        openings: Vec<Opening>,
+        movers: Vec<Mover>,
+        lights: Vec<Light>,
+        live: Vec<Live>,
+        colliders: Vec<Collider>,
+        spawns: Vec<Spawn>,
+        rides: Vec<Ride>,
+        routes: Vec<Route>,
+        fields: Vec<Field>,
+        losses: Vec<String>,
+    }
+    Zone {
+        slug: String,
+        name: String,
+        variant: Variant,
+        seed: f64,
+        source: String,
+        bounds: [f32; 6],
+        ground: f32,
+    }
+    Mesh {
+        name: String,
+        pos: Ref,
+        idx: Ref,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nrm: Option<Ref>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uv: Option<Ref>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        col: Option<Ref>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extra: Option<Vec<Extra>>,
+    }
+    Extra { name: String, size: u32, data: Ref, }
+    Instances {
+        mesh: usize,
+        material: usize,
+        space: usize,
+        xf: Ref,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tint: Option<Ref>,
+        kind: Kind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        far: Option<Far>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mover: Option<usize>,
+    }
+    Material {
+        name: String,
+        side: Side,
+        alpha: Alpha,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cutoff: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen: Option<Screen>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standard: Option<Standard>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        surface: Option<SurfaceUse>,
+    }
+    Standard {
+        color: V3,
+        rough: f32,
+        metal: f32,
+        emissive: V3,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        map: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        normal: Option<usize>,
+        vertex_color: bool,
+    }
+    SurfaceUse { shader: usize, params: Vec<f32>, textures: Vec<usize>, }
+    ShaderModule {
+        name: String,
+        wgsl: String,
+        hash: String,
+        nodes: u32,
+        textures: u32,
+        max_offset: f32,
+        uses_extra: Vec<String>,
+        animated: bool,
+    }
+    Texture {
+        name: String,
+        w: u32,
+        h: u32,
+        layers: u32,
+        srgb: bool,
+        wrap: Wrap,
+        rgba: Ref,
+    }
+    Space {
+        name: String,
+        sun: Option<Sun>,
+        sky: Sky,
+        ambient: Ambient,
+        fog: Fog,
+        halo: V3,
+        exposure: f32,
+        #[serde(rename = "box")]
+        bounds: [f32; 6],
+    }
+    Sun { dir: V3, color: V3, }
+    Sky {
+        zenith: V3,
+        horizon: V3,
+        ground: V3,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shader: Option<usize>,
+    }
+    Ambient { up: V3, down: V3, }
+    Fog { color: V3, density: f32, start: f32, }
+    Opening { from: usize, to: usize, quad: Vec<V3>, }
+    Mover {
+        name: String,
+        kind: MoverKind,
+        parent: i32,
+        period: f32,
+        phase: f32,
+        keys: Ref,
+        ease: Ease,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spin: Option<Spin>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wave: Option<Wave>,
+    }
+    Spin { axis: V3, turns_per_period: f32, }
+    Wave { axis: V3, metres: f32, times: f32, }
+    Light {
+        space: usize,
+        pos: V3,
+        color: V3,
+        range: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cone: Option<Cone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pulse: Option<Pulse>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mover: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        live: Option<usize>,
+    }
+    Cone { dir: V3, inner: f32, outer: f32, }
+    Pulse { period: f32, min: f32, }
+    Live { name: String, value: f32, }
+    Collider {
+        mesh: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instances: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mover: Option<usize>,
+        surface: String,
+    }
+    Spawn { pos: V3, facing: f32, }
+    Ride {
+        name: String,
+        kind: RideKind,
+        pos: V3,
+        facing: f32,
+        mover: i32,
+        cruise: f32,
+        boost: f32,
+    }
+    Field {
+        name: String,
+        meshes: Vec<usize>,
+        material: usize,
+        space: usize,
+        origin: [f32; 2],
+        step: f32,
+        w: u32,
+        h: u32,
+        height: Ref,
+        density: Ref,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tint: Option<Ref>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tall: Option<Ref>,
+        per_m2: f32,
+        size: [f32; 2],
+        upright: f32,
+        reach: f32,
+    }
+    Route { name: String, pts: Ref, width: f32, from: Edge, to: Edge, }
+}
+
+/// A pack whose references have all been checked.
+pub struct Pack {
+    pub json: Json,
+    data: Vec<u8>,
+}
+
+const MAGIC: &[u8; 8] = b"WSPACK1\n";
+
+impl Pack {
+    pub fn read(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() < 16 || &bytes[..8] != MAGIC {
+            return Err("not a scene pack: it doesn't start with WSPACK1".into());
+        }
+        let word = |at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| bytes[at + i]));
+        let len = word(8) as usize;
+        if word(12) != 0 {
+            return Err("scene pack header: the word at 12 must be zero".into());
+        }
+        let end = 16 + len;
+        let text = bytes.get(16..end).ok_or("scene pack ends inside its JSON")?;
+        let data_at = end.next_multiple_of(16);
+        if bytes.len() < data_at || bytes[end..data_at].iter().any(|&b| b != 0) {
+            return Err("scene pack: the gap after the JSON must be zeros".into());
+        }
+        let json: Json = serde_json::from_slice(text).map_err(|e| format!("scene pack: {e}"))?;
+        let pack = Self { json, data: bytes[data_at..].to_vec() };
+        pack.check()?;
+        Ok(pack)
+    }
+
+    fn raw<const N: usize>(&self, r: Ref, element: usize, what: &str) -> Result<&[[u8; N]]> {
+        if !r.at.is_multiple_of(16) {
+            return Err(format!("{what}: array at {} isn't on a multiple of 16", r.at));
+        }
+        let end = (r.n as u128) * element as u128 + r.at as u128;
+        if end > self.data.len() as u128 {
+            return Err(format!("{what}: array at {} with {} elements ends outside the file", r.at, r.n));
+        }
+        Ok(self.data[r.at as usize..end as usize].as_chunks::<N>().0)
+    }
+    pub fn floats(&self, r: Ref, size: usize, what: &str) -> Result<Vec<f32>> {
+        let v: Vec<f32> =
+            self.raw::<4>(r, size * 4, what)?.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        match v.iter().position(|x| !x.is_finite()) {
+            Some(i) => Err(format!("{what}: element {} isn't a finite number", i / size)),
+            None => Ok(v),
+        }
+    }
+    pub fn vectors<const N: usize>(&self, r: Ref, what: &str) -> Result<Vec<[f32; N]>> {
+        Ok(self.floats(r, N, what)?.as_chunks::<N>().0.to_vec())
+    }
+    pub fn indices(&self, r: Ref, what: &str) -> Result<Vec<u32>> {
+        Ok(self.raw::<4>(r, 4, what)?.iter().map(|b| u32::from_le_bytes(*b)).collect())
+    }
+    pub fn bytes(&self, r: Ref, what: &str) -> Result<&[u8]> {
+        Ok(self.raw::<1>(r, 1, what)?.as_flattened())
+    }
+    pub fn texels(&self, r: Ref, what: &str) -> Result<&[[u8; 4]]> {
+        self.raw::<4>(r, 4, what)
+    }
+
+    fn check(&self) -> Result<()> {
+        let j = &self.json;
+        let within = |i: usize, n: usize, what: String| {
+            if i < n { Ok(()) } else { Err(format!("{what} is {i}, but there are only {n}")) }
+        };
+        let finite = |v: &[f32], what: String| {
+            if v.iter().all(|x| x.is_finite()) { Ok(()) } else { Err(format!("{what} isn't finite")) }
+        };
+        let b = j.zone.bounds;
+        finite(&b, "zone.bounds".into())?;
+        finite(&[j.zone.ground], "zone.ground".into())?;
+        if (0..3).any(|i| b[i] > b[i + 3]) {
+            return Err("zone.bounds: min is above max".into());
+        }
+        for (i, m) in j.meshes.iter().enumerate() {
+            let what = format!("meshes[{i}] ({})", m.name);
+            self.floats(m.pos, 3, &format!("{what}.pos"))?;
+            let idx = self.indices(m.idx, &format!("{what}.idx"))?;
+            if idx.len() % 3 != 0 || idx.iter().any(|&k| k as u64 >= m.pos.n) {
+                return Err(format!("{what}.idx: not triangles, or a point past the end"));
+            }
+            let per_point = [("nrm", m.nrm, 3), ("uv", m.uv, 2), ("col", m.col, 4)];
+            for (name, r, size) in per_point {
+                if let Some(r) = r {
+                    self.floats(r, size, &format!("{what}.{name}"))?;
+                    if r.n != m.pos.n {
+                        return Err(format!("{what}.{name}: {} values for {} points", r.n, m.pos.n));
+                    }
+                }
+            }
+            let mut total = 0;
+            for e in m.extra.iter().flatten() {
+                if !(1..=4).contains(&e.size) || e.data.n != m.pos.n {
+                    return Err(format!("{what}.extra {}: wrong size or count", e.name));
+                }
+                self.floats(e.data, e.size as usize, &format!("{what}.extra {}", e.name))?;
+                total += e.size;
+            }
+            if total > 4 {
+                return Err(format!("{what}.extra: {total} numbers a point; at most 4 fit"));
+            }
+        }
+        for (i, m) in j.materials.iter().enumerate() {
+            let what = format!("materials[{i}] ({})", m.name);
+            if m.standard.is_some() == m.surface.is_some() {
+                return Err(format!("{what}: needs one of `standard` and `surface`"));
+            }
+            finite(&[m.cutoff.unwrap_or(0.0)], format!("{what}.cutoff"))?;
+            if let Some(s) = &m.standard {
+                for t in s.map.iter().chain(&s.normal) {
+                    within(*t, j.textures.len(), format!("{what} texture"))?;
+                }
+                let all = [s.color, s.emissive, [s.rough, s.metal, 0.0]].concat();
+                finite(&all, what.clone())?;
+            }
+            if let Some(s) = &m.surface {
+                within(s.shader, j.shaders.len(), format!("{what}.surface.shader"))?;
+                if s.params.len() > 32 || s.textures.len() > 16 {
+                    return Err(format!("{what}.surface: over 32 params or 16 textures"));
+                }
+                finite(&s.params, format!("{what}.surface.params"))?;
+                for t in &s.textures {
+                    within(*t, j.textures.len(), format!("{what} texture"))?;
+                }
+            }
+        }
+        for (i, t) in j.textures.iter().enumerate() {
+            let what = format!("textures[{i}] ({})", t.name);
+            let n = t.w as u64 * t.h as u64 * t.layers as u64;
+            if n == 0 || t.w > 8192 || t.h > 8192 || t.layers > 256 {
+                return Err(format!("{what}: {} x {} x {}", t.w, t.h, t.layers));
+            }
+            if t.rgba.n != n {
+                return Err(format!("{what}: {} texels, expected {n}", t.rgba.n));
+            }
+            self.texels(t.rgba, &what)?;
+        }
+        for (i, s) in j.instances.iter().enumerate() {
+            let what = format!("instances[{i}]");
+            within(s.mesh, j.meshes.len(), format!("{what}.mesh"))?;
+            within(s.material, j.materials.len(), format!("{what}.material"))?;
+            within(s.space, j.spaces.len(), format!("{what}.space"))?;
+            if let Some(m) = s.mover {
+                within(m, j.movers.len(), format!("{what}.mover"))?;
+            }
+            for (k, x) in self.vectors::<12>(s.xf, &format!("{what}.xf"))?.iter().enumerate() {
+                if glam::Mat3::from_cols_array(&[
+                    x[0], x[4], x[8], x[1], x[5], x[9], x[2], x[6], x[10],
+                ])
+                .determinant()
+                    <= 0.0
+                {
+                    return Err(format!("{what}: placement {k} mirrors or has no size"));
+                }
+            }
+            if let Some(t) = s.tint {
+                self.floats(t, 4, &format!("{what}.tint"))?;
+                if t.n != s.xf.n {
+                    return Err(format!("{what}.tint: {} for {} placements", t.n, s.xf.n));
+                }
+            }
+        }
+        if j.spaces.is_empty() || j.spaces.len() > 255 {
+            return Err(format!("spaces: {} of them; 1 to 255 allowed", j.spaces.len()));
+        }
+        for (i, s) in j.spaces.iter().enumerate() {
+            if let Some(k) = s.sky.shader {
+                within(k, j.shaders.len(), format!("spaces[{i}].sky.shader"))?;
+            }
+            let sun = s.sun.as_ref().map_or([[0.0; 3]; 2], |s| [s.dir, s.color]);
+            let all = [
+                sun[0], sun[1], s.sky.zenith, s.sky.horizon, s.sky.ground, s.ambient.up,
+                s.ambient.down, s.fog.color, [s.fog.density, s.fog.start, s.exposure], s.halo,
+            ];
+            finite(&all.concat(), format!("spaces[{i}]"))?;
+        }
+        for (i, o) in j.openings.iter().enumerate() {
+            within(o.from, j.spaces.len(), format!("openings[{i}].from"))?;
+            within(o.to, j.spaces.len(), format!("openings[{i}].to"))?;
+            if o.quad.len() != 4 {
+                return Err(format!("openings[{i}].quad: {} corners", o.quad.len()));
+            }
+            finite(&o.quad.concat(), format!("openings[{i}].quad"))?;
+        }
+        for (i, m) in j.movers.iter().enumerate() {
+            // Parents come first, so there can be no loop.
+            if m.parent < -1 || m.parent >= i as i32 {
+                return Err(format!("movers[{i}] ({}).parent is {}", m.name, m.parent));
+            }
+            let keys = self.vectors::<8>(m.keys, &format!("movers[{i}].keys"))?;
+            if keys.windows(2).any(|k| k[0][0] > k[1][0]) {
+                return Err(format!("movers[{i}] ({}).keys: times go backwards", m.name));
+            }
+            finite(&[m.period, m.phase], format!("movers[{i}]"))?;
+        }
+        for (i, l) in j.lights.iter().enumerate() {
+            within(l.space, j.spaces.len(), format!("lights[{i}].space"))?;
+            if let Some(m) = l.mover {
+                within(m, j.movers.len(), format!("lights[{i}].mover"))?;
+            }
+            if let Some(m) = l.live {
+                within(m, j.live.len(), format!("lights[{i}].live"))?;
+            }
+            finite(&[l.pos, l.color, [l.range; 3]].concat(), format!("lights[{i}]"))?;
+        }
+        for (i, c) in j.colliders.iter().enumerate() {
+            within(c.mesh, j.meshes.len(), format!("colliders[{i}].mesh"))?;
+            if let Some(k) = c.instances {
+                within(k, j.instances.len(), format!("colliders[{i}].instances"))?;
+            }
+            if let Some(k) = c.mover {
+                within(k, j.movers.len(), format!("colliders[{i}].mover"))?;
+            }
+        }
+        for (i, r) in j.rides.iter().enumerate() {
+            if r.mover < -1 || r.mover >= j.movers.len() as i32 {
+                return Err(format!("rides[{i}].mover is {}", r.mover));
+            }
+        }
+        for (i, f) in j.fields.iter().enumerate() {
+            let what = format!("fields[{i}] ({})", f.name);
+            if f.meshes.is_empty() || f.meshes.len() > 4 {
+                return Err(format!("{what}: {} meshes; 1 to 4 allowed", f.meshes.len()));
+            }
+            for &m in &f.meshes {
+                within(m, j.meshes.len(), format!("{what}.meshes"))?;
+            }
+            within(f.material, j.materials.len(), format!("{what}.material"))?;
+            within(f.space, j.spaces.len(), format!("{what}.space"))?;
+            let n = f.w as u64 * f.h as u64;
+            if f.w < 2 || f.h < 2 || f.w > 4096 || f.h > 4096 || f.step.is_nan() || f.step <= 0.0 {
+                return Err(format!("{what}: a map of {} x {} with step {}", f.w, f.h, f.step));
+            }
+            let counts = [Some(f.height), Some(f.density), f.tint, f.tall];
+            if counts.iter().flatten().any(|r| r.n != n) {
+                return Err(format!("{what}: a map doesn't have {} x {} values", f.w, f.h));
+            }
+            self.floats(f.height, 1, &format!("{what}.height"))?;
+            self.bytes(f.density, &format!("{what}.density"))?;
+            if let Some(t) = f.tint {
+                self.texels(t, &format!("{what}.tint"))?;
+            }
+            if let Some(t) = f.tall {
+                self.bytes(t, &format!("{what}.tall"))?;
+            }
+            let all = [f.origin[0], f.origin[1], f.step, f.per_m2, f.size[0], f.size[1], f.upright, f.reach];
+            finite(&all, what)?;
+        }
+        for (i, r) in j.routes.iter().enumerate() {
+            self.floats(r.pts, 3, &format!("routes[{i}].pts"))?;
+        }
+        Ok(())
+    }
+
+    /// What the author's scene had that the pack couldn't hold.
+    pub fn losses(&self) -> String {
+        let mut s = String::new();
+        for l in &self.json.losses {
+            let _ = writeln!(s, "  - {l}");
+        }
+        s
+    }
+}
+
+/// Builds packs from Rust, for tests.
+pub struct PackBuilder {
+    pub json: Json,
+    data: Vec<u8>,
+}
+
+impl PackBuilder {
+    pub fn new(slug: &str, bounds: [f32; 6]) -> Self {
+        let json = Json {
+            zone: Zone {
+                slug: slug.into(),
+                name: slug.into(),
+                variant: Variant::Full,
+                seed: 1.0,
+                source: "test".into(),
+                bounds,
+                ground: 0.0,
+            },
+            meshes: vec![],
+            materials: vec![Material {
+                name: "plain".into(),
+                side: Side::Front,
+                alpha: Alpha::Opaque,
+                cutoff: None,
+                screen: None,
+                standard: Some(Standard {
+                    color: [1.0; 3],
+                    rough: 1.0,
+                    metal: 0.0,
+                    emissive: [0.0; 3],
+                    map: None,
+                    normal: None,
+                    vertex_color: true,
+                }),
+                surface: None,
+            }],
+            textures: vec![],
+            shaders: vec![],
+            instances: vec![],
+            spaces: vec![Space {
+                name: "open".into(),
+                sun: Some(Sun { dir: [0.5, 0.7, 0.3], color: [3.0, 2.9, 2.6] }),
+                sky: Sky {
+                    zenith: [0.2, 0.4, 0.8],
+                    horizon: [0.6, 0.7, 0.8],
+                    ground: [0.2; 3],
+                    shader: None,
+                },
+                ambient: Ambient { up: [0.6, 0.7, 0.9], down: [0.2; 3] },
+                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0 },
+                halo: [0.5, 0.6, 0.8],
+                exposure: 1.0,
+                bounds,
+            }],
+            openings: vec![],
+            movers: vec![],
+            lights: vec![],
+            live: vec![],
+            colliders: vec![],
+            spawns: vec![],
+            rides: vec![],
+            routes: vec![],
+            fields: vec![],
+            losses: vec![],
+        };
+        Self { json, data: Vec::new() }
+    }
+    fn push(&mut self, bytes: &[u8], n: usize) -> Ref {
+        self.data.resize(self.data.len().next_multiple_of(16), 0);
+        let at = self.data.len() as u64;
+        self.data.extend_from_slice(bytes);
+        Ref { at, n: n as u64 }
+    }
+    pub fn floats<const N: usize>(&mut self, list: &[[f32; N]]) -> Ref {
+        let bytes: Vec<u8> = list.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        self.push(&bytes, list.len())
+    }
+    pub fn indices(&mut self, list: &[[u32; 3]]) -> Ref {
+        let bytes: Vec<u8> = list.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        self.push(&bytes, list.len() * 3)
+    }
+    pub fn texels(&mut self, list: &[[u8; 4]]) -> Ref {
+        self.push(&list.concat(), list.len())
+    }
+    pub fn mesh(&mut self, name: &str, pos: &[[f32; 3]], tris: &[[u32; 3]], col: &[[f32; 4]]) -> usize {
+        let (pos, idx) = (self.floats(pos), self.indices(tris));
+        let col = (!col.is_empty()).then(|| self.floats(col));
+        self.json.meshes.push(Mesh {
+            name: name.into(),
+            pos,
+            idx,
+            nrm: None,
+            uv: None,
+            col,
+            extra: None,
+        });
+        self.json.meshes.len() - 1
+    }
+    pub fn place(&mut self, mesh: usize, material: usize, kind: Kind, xf: &[[f32; 12]]) -> usize {
+        let xf = self.floats(xf);
+        self.json.instances.push(Instances {
+            mesh,
+            material,
+            space: 0,
+            xf,
+            tint: None,
+            kind,
+            far: None,
+            mover: None,
+        });
+        self.json.instances.len() - 1
+    }
+    pub fn finish(self) -> Vec<u8> {
+        let text = serde_json::to_vec(&self.json).expect("plain data");
+        let mut out = MAGIC.to_vec();
+        out.extend((text.len() as u32).to_le_bytes());
+        out.extend([0; 4]);
+        out.extend(text);
+        out.resize(out.len().next_multiple_of(16), 0);
+        out.extend(self.data);
+        out
+    }
+}
+
+/// The placement that changes nothing.
+pub const IDENTITY: [f32; 12] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];

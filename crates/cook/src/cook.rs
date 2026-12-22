@@ -1,0 +1,569 @@
+//! The whole way from a scene pack to a shard file.
+
+use crate::cluster::clusterize;
+use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options, Surfaces};
+use crate::light::Shade;
+use crate::look::Looks;
+use crate::mesh::{Cluster, Grid, Mesh, Vert, morton, pack_normal, sphere_around};
+use crate::pages::{BATCH_INSTANCES, BATCH_RUNS, Batch, pack, segments};
+use crate::report::Report;
+use crate::scene::{Baker, Placement, Set, Source, sets, shade, sources};
+use crate::texture::Pictures;
+use crate::wspack::{Far, Kind, Pack, Result};
+use crate::{half, records};
+use format::lod::{K_OVER_LIMIT, tier_error};
+use format::point::{decode_channel, decode_normal, encode_channel};
+use format::types::*;
+use format::world::{FAR_TRI_FLAT, FAR_TRI_UNLIT, FarHeader, FarRecord, pack_far_triangle};
+use format::write::ShardParts;
+use format::{NONE, name_hash};
+use glam::{Affine3A, DVec3, Mat3, Quat, Vec3, Vec4};
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+use std::time::Instant;
+
+pub struct Cooked {
+    pub file: Vec<u8>,
+    pub report: Report,
+}
+
+/// Merged copies of one model may add this many triangles to the zone's own shape before
+/// they have to wait for a coarser step.
+const MERGED_TRIANGLES: usize = 60_000;
+
+pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
+    let start = Instant::now();
+    let mut clock = Vec::new();
+    let mut lap = |name: &str| clock.push((name.to_string(), start.elapsed().as_secs_f64()));
+    let pack_file = Pack::read(bytes)?;
+    let json = &pack_file.json;
+    let src = sources(&pack_file)?;
+    let all = sets(&pack_file)?;
+    let shadows = shade(&pack_file, &src, &all);
+    let pictures = Pictures::new(&pack_file)?;
+    let looks = Looks::new(&pack_file, &pictures);
+    lap("read");
+
+    let (body, models): (Vec<&Set>, Vec<&Set>) =
+        all.iter().partition(|s| belongs_to_body(s, &src[s.mesh]));
+    let (min, max) = still_bounds(&all, &src);
+    let grid = Grid::fit(min, max);
+    let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
+    let parts: Vec<(&Set, &[Placement])> = body.iter().map(|s| (*s, &s.list[..])).collect();
+    let body_mesh = baker.shape(&parts, grid, true);
+    let mut shapes = Vec::new();
+    for s in &models {
+        let m = &src[s.mesh];
+        let grid = Grid::fit(m.min, m.max);
+        let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
+        shapes.push((grid, baker.shape(&[(s, &one[..])], grid, false)));
+    }
+    let Baker { surfaces, near, .. } = baker;
+    lap("light and look");
+
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0 };
+    let finest = zone.finest(&body_mesh);
+    let built: Vec<Built> = models
+        .par_iter()
+        .zip(&shapes)
+        .map(|(set, (grid, mesh))| build_model(set, *grid, mesh, &surfaces, options))
+        .collect();
+    lap("models");
+
+    // Placements, in batches that are close together. Batches are groups of the zone.
+    let mut groups: Vec<GroupOut> = Vec::new();
+    let mut batches: Vec<Batch> = Vec::new();
+    let mut joining: Vec<Joining> = Vec::new();
+    let swept = records::swept_boxes(&pack_file, &all, &src)?;
+    let mut placed: Vec<Placed> = Vec::new();
+    for (m, (set, b)) in models.iter().zip(&built).enumerate() {
+        let more: Vec<Placed> = set
+            .list
+            .par_iter()
+            .map(|p| place(m, set, p, &src[set.mesh], b, &shadows, json))
+            .collect();
+        placed.extend(more);
+    }
+    for list in batch_up(placed, &models, &built) {
+        let id = groups.len() as u32;
+        let (batch, group, merged) = make_batch(&list, &models, &built, id, &swept, grid);
+        groups.push(GroupOut { batch: Some(batches.len()), ..group });
+        batches.push(batch);
+        joining.extend(merged);
+    }
+    let instance_count = batches.iter().map(|b| b.instances.len()).sum::<usize>();
+    lap("placements");
+
+    let zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true);
+    let far = far_record(&zone_dag, &surfaces);
+    let mut dags = vec![zone_dag];
+    let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];
+    for (set, b) in models.iter().zip(built) {
+        dags.push(b.dag);
+        let kind = match set.kind {
+            Kind::Static => model_kind::STATIC,
+            Kind::Plant => model_kind::PLANT,
+            Kind::Tree => model_kind::TREE,
+            Kind::Rock => model_kind::ROCK,
+        };
+        model_records.push((name_hash(&json.meshes[set.mesh].name), kind));
+    }
+    lap("detail tree");
+
+    let packed = pack(&dags, &batches, &surfaces, &near);
+    let mut shard = ShardParts {
+        far: Some(Box::new(far)),
+        far_edges: packed.far_edges,
+        segments: segments(&packed.pages, &packed.bytes),
+        ..Default::default()
+    };
+    lap("pages");
+
+    for (m, d) in dags.iter().enumerate() {
+        let (first_root, root_count) = packed.roots[m];
+        let spheres: Vec<_> = d.groups.iter().map(|g| g.sphere).collect();
+        shard.models.push(Model {
+            sphere: sphere_around(&spheres).map(|v| v as f32),
+            origin: d.grid.origin,
+            grid_log2: d.grid.log2,
+            first_root,
+            root_count,
+            name: model_records[m].0,
+            kind: model_records[m].1,
+            triangle_count: finest_triangles(d) as u32,
+            top: d.top_group.map_or(NONE, |g| packed.numbers[m][g]),
+            ..Default::default()
+        });
+    }
+    let empty = min.x > max.x;
+    let author = &json.zone.bounds;
+    let used = |v: Vec3, a: &[f32]| if empty { [a[0], a[1], a[2]] } else { v.to_array() };
+    shard.header = Header {
+        flags: records::header_flags(&pack_file),
+        zone_id: format::hash16(json.zone.slug.as_bytes()),
+        bounds_min: used(min, &author[..3]),
+        bounds_max: used(max, &author[3..]),
+        ground: json.zone.ground,
+        instance_count: instance_count as u32,
+        seed: json.zone.seed as i64 as u32,
+        ..Default::default()
+    };
+    records::fill(&pack_file, &pictures, &swept, &mut shard)?;
+    let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
+    shard.groups = packed.groups;
+    shard.edges = packed.edges;
+    shard.pages = packed.pages;
+    lap("textures and records");
+    let file = shard.write().map_err(|e| format!("the cook made a file it can't read: {e}"))?;
+    check_all_pages(&file, &packed.bytes)?;
+    lap("write and check");
+    report.finish(&shard, &file, clock);
+    Ok(Cooked { file, report })
+}
+
+pub fn finest_triangles(d: &Dag) -> usize {
+    let all = d.groups.iter().flat_map(|g| &g.clusters).chain(&d.top);
+    all.filter(|c| c.source == NONE).map(|c| c.tris.len()).sum()
+}
+
+/// Reads every page back out of the finished file and scans it.
+fn check_all_pages(file: &[u8], pages: &[u8]) -> Result<()> {
+    let s = format::Shard::parse(file).map_err(|e| e.to_string())?;
+    let limits = page_limits(&s);
+    let decoded = s.decode_all_pages().map_err(|e| e.to_string())?;
+    if decoded != pages {
+        return Err("pages changed on the way through the file".into());
+    }
+    let list = decoded.as_chunks::<{ format::PAGE_SIZE }>().0;
+    for (i, (p, e)) in list.iter().zip(s.tables.pages.iter()).enumerate() {
+        format::check_page(p, i as u32, e, &limits).map_err(|e| format!("page {i}: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn page_limits(s: &format::Shard) -> format::PageLimits {
+    format::PageLimits {
+        groups: s.root.header.group_count,
+        materials: s.materials.len() as u32,
+        spaces: s.spaces.len() as u32,
+        models: s.root.header.model_count,
+        movers: s.movers.len() as u32,
+    }
+}
+
+/// The eight corners of a box.
+pub fn corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
+    std::array::from_fn(|k| {
+        let pick = |i: usize| if (k >> i) & 1 == 0 { min[i] } else { max[i] };
+        Vec3::new(pick(0), pick(1), pick(2))
+    })
+}
+
+/// Box of everything that stands still.
+fn still_bounds(all: &[Set], src: &[Source]) -> (Vec3, Vec3) {
+    let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for s in all.iter().filter(|s| s.mover.is_none()) {
+        let m = &src[s.mesh];
+        for p in &s.list {
+            for c in corners(m.min, m.max) {
+                let c = p.to.transform_point3(c);
+                min = min.min(c);
+                max = max.max(c);
+            }
+        }
+    }
+    (min, max)
+}
+
+/// One of a kind, or so few and light that copies cost less than a model.
+fn belongs_to_body(s: &Set, src: &Source) -> bool {
+    if s.mover.is_some() || s.kind == Kind::Plant || s.far == Far::None {
+        return false;
+    }
+    let (n, tris) = (s.list.len(), src.tris.len());
+    let radius = (src.max - src.min).length() / 2.0;
+    n < 3 || (n * tris < 20_000 && s.kind == Kind::Static) || (radius > 20.0 && n <= 8)
+}
+
+struct Built {
+    dag: Dag,
+    /// Largest scale among its placements.
+    scale: f32,
+    /// Metres of error, at the largest scale, that the coarsest form stands for.
+    error: f32,
+    /// Metres, at the largest scale.
+    radius: f32,
+    height: f32,
+}
+
+fn scales(p: &Placement) -> Vec3 {
+    let m = Mat3::from(p.to.matrix3);
+    Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length())
+}
+
+fn build_model(
+    set: &Set,
+    grid: Grid,
+    mesh: &Mesh,
+    surfaces: &Surfaces,
+    options: &Options,
+) -> Built {
+    let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
+    let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
+    // Errors are counted at the largest size, so that tiers mean the same as the zone's.
+    let builder = Builder { grid, surfaces, options, scale };
+    let finest = builder.finest(mesh);
+    let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
+    let dag = loop {
+        let dag = builder.build(finest.clone(), vec![], vec![], last, false);
+        let left: usize = dag.top_group.map_or(0, |g| dag.groups[g].triangles());
+        if !merges || left * set.list.len() <= MERGED_TRIANGLES || last >= 6 {
+            break dag;
+        }
+        last += 1;
+    };
+    let below = dag.top_group.map_or(0.0, |g| {
+        dag.groups[g].clusters.iter().map(|c| c.source_error).fold(0.0, f32::max)
+    });
+    let points = mesh.verts.iter().map(|v| grid.decode(v.pos));
+    let (min, max) =
+        points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+    let size = if mesh.verts.is_empty() { DVec3::ZERO } else { max - min };
+    Built {
+        // At least the band it was made for: a model that couldn't get simpler shouldn't
+        // be merged in full right next to the camera.
+        error: (2.0002 * below * scale).max(tier_error(last + 1)),
+        radius: (size.length() / 2.0) as f32 * scale,
+        height: size.y as f32 * scale,
+        dag,
+        scale,
+    }
+}
+
+struct Placed {
+    model: usize,
+    instance: Instance,
+    to: Affine3A,
+    tint: Vec4,
+    /// Its model's sphere, in the zone (or its mover's frame).
+    sphere: [f64; 4],
+}
+
+fn place(
+    model: usize,
+    set: &Set,
+    p: &Placement,
+    src: &Source,
+    built: &Built,
+    shadows: &Shade,
+    json: &crate::wspack::Json,
+) -> Placed {
+    let m = Mat3::from(p.to.matrix3);
+    let s = scales(p);
+    let turn = Mat3::from_cols(m.x_axis / s.x, m.y_axis / s.y, m.z_axis / s.z);
+    let q = Quat::from_mat3(&turn).normalize();
+    let q = if q.w < 0.0 { -q } else { q };
+    let pos: Vec3 = p.to.translation.into();
+    let spheres: Vec<_> = built.dag.groups.iter().map(|g| g.sphere).collect();
+    let ms = sphere_around(&spheres);
+    let c = p.to.transform_point3(Vec3::new(ms[0] as f32, ms[1] as f32, ms[2] as f32));
+    // Light at its top: is this spot in the open?
+    let light = if set.mover.is_none() {
+        let (mid, top) = ((src.min + src.max) / 2.0, src.max.y);
+        let half = (src.max - src.min) / 2.0;
+        let spots = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)].map(|(x, z)| {
+            let at = Vec3::new(mid.x + x * half.x, top, mid.z + z * half.z);
+            p.to.transform_point3(at) + Vec3::Y * 0.1
+        });
+        let sun = json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
+        shadows.at(&spots, Vec3::Y, sun)
+    } else {
+        [1.0, 1.0]
+    };
+    let tint = [0, 1, 2].map(|i| encode_channel(p.tint[i]));
+    Placed {
+        model,
+        instance: Instance {
+            pos: pos.to_array(),
+            rot: [q.x, q.y, q.z].map(|v| (v * 32767.0).round() as i16),
+            rank: 0,
+            scale: s.to_array().map(half::encode),
+            light: light.map(|v| (v * 255.0).round() as u8),
+            tint: [tint[0], tint[1], tint[2], (p.tint.w.clamp(0.0, 1.0) * 255.0).round() as u8],
+        },
+        to: p.to,
+        tint: p.tint,
+        sphere: [
+            c.x as f64,
+            c.y as f64,
+            c.z as f64,
+            ms[3] * s.max_element() as f64 * 1.0001 + 0.002,
+        ],
+    }
+}
+
+/// Splits placements into batches: one mover or none, one way of ending, near together.
+fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Placed>> {
+    type Key = (Option<usize>, bool, u32);
+    let mut kinds: FxHashMap<Key, Vec<Placed>> = FxHashMap::default();
+    for p in placed {
+        let (set, b) = (models[p.model], &built[p.model]);
+        // Placements that merge at different steps, or fade at different distances, are
+        // kept apart, so that one batch has one distance.
+        let end = if fades(set) { gone_at(b).log2().round() as u32 } else { b.error.to_bits() };
+        kinds.entry((set.mover, fades(set), end)).or_default().push(p);
+    }
+    let mut kinds: Vec<_> = kinds.into_iter().collect();
+    kinds.sort_unstable_by_key(|k| k.0);
+    let mut out = Vec::new();
+    for (key, list) in kinds {
+        cut(list, if key.1 { 45.0 } else { 140.0 }, &mut out);
+    }
+    out
+}
+
+fn cut(mut list: Vec<Placed>, limit: f64, out: &mut Vec<Vec<Placed>>) {
+    let at = |p: &Placed| DVec3::new(p.sphere[0], p.sphere[1], p.sphere[2]);
+    let (min, max) = list
+        .iter()
+        .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(at(p)), b.max(at(p))));
+    let size = max - min;
+    let mut kinds: Vec<usize> = list.iter().map(|p| p.model).collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    let wide = size.length() / 2.0 > limit && list.len() > BATCH_INSTANCES / 4;
+    if list.len() <= BATCH_INSTANCES && kinds.len() <= BATCH_RUNS && !wide {
+        out.push(list);
+        return;
+    }
+    let axis = if size.x >= size.y && size.x >= size.z {
+        0
+    } else if size.y >= size.z {
+        1
+    } else {
+        2
+    };
+    let tie = |p: &Placed| (p.model, p.instance.pos.map(f32::to_bits));
+    list.sort_by(|a, b| at(a)[axis].total_cmp(&at(b)[axis]).then_with(|| tie(a).cmp(&tie(b))));
+    let rest = list.split_off(list.len() / 2);
+    cut(list, limit, out);
+    cut(rest, limit, out);
+}
+
+fn fades(set: &Set) -> bool {
+    set.mover.is_none() && (set.kind == Kind::Plant || set.far == Far::None)
+}
+
+/// Where the last of these plants is gone: when it is only a few pixels high.
+fn gone_at(b: &Built) -> f32 {
+    (b.height.max(b.radius) * 400.0).clamp(80.0, 500.0)
+}
+
+/// A batch, its group, and the merged form that takes over where the batch ends.
+fn make_batch(
+    list: &[Placed],
+    models: &[&Set],
+    built: &[Built],
+    id: u32,
+    swept: &[records::Swept],
+    grid: Grid,
+) -> (Batch, GroupOut, Option<Joining>) {
+    let first = models[list[0].model];
+    let thins = fades(first);
+    let mut order: Vec<&Placed> = list.iter().collect();
+    // Places close together get ranks far apart, so any part of the list covers the
+    // ground evenly.
+    order.sort_by_cached_key(|p| {
+        let c = DVec3::new(p.sphere[0], p.sphere[1], p.sphere[2]);
+        let c = (c - DVec3::from_array(grid.origin.map(|v| v as f64))) / grid.step();
+        (morton(c), p.instance.pos.map(f32::to_bits))
+    });
+    let bits = usize::BITS - (order.len().max(2) - 1).leading_zeros();
+    let mut ranked: Vec<(usize, &Placed)> = order
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| (i.reverse_bits() >> (usize::BITS - bits), p))
+        .collect();
+    ranked.sort_by_key(|r| (r.1.model, r.0));
+    let mut runs: Vec<InstanceRun> = Vec::new();
+    let mut instances = Vec::new();
+    for (rank, p) in &ranked {
+        // Model 0 is the zone itself.
+        let model = p.model as u16 + 1;
+        match runs.last_mut().filter(|r| r.model == model) {
+            Some(r) => r.count += 1,
+            None => {
+                let gone = if thins { gone_at(&built[p.model]) } else { 0.0 };
+                runs.push(InstanceRun {
+                    model,
+                    first: instances.len() as u16,
+                    count: 1,
+                    space: models[p.model].space as u8,
+                    flags: 0,
+                    thin_from: gone * 0.35,
+                    gone_at: gone,
+                });
+            }
+        }
+        instances.push(Instance { rank: ((rank * 65535) >> bits) as u16, ..p.instance });
+    }
+    let batch = Batch {
+        runs,
+        instances,
+        mover: first.mover.map_or(-1, |m| m as i32),
+        fades: thins || first.mover.is_some(),
+    };
+    let worst =
+        |f: &dyn Fn(&Built) -> f32| list.iter().map(|p| f(&built[p.model])).fold(0.0, f32::max);
+    let mut sphere = sphere_around(&list.iter().map(|p| p.sphere).collect::<Vec<_>>());
+    let mut error = worst(&|b| b.error);
+    if let Some(m) = first.mover {
+        // Loaded for its whole path; dropped once it is smaller than the error limit.
+        sphere = swept[m].sphere();
+        error = worst(&|b| b.radius * 2.0).max(error);
+    } else if thins {
+        error = worst(&|b| gone_at(b) / K_OVER_LIMIT);
+    }
+    let group = GroupOut {
+        clusters: vec![],
+        targets: vec![],
+        error,
+        own_error: 0.0,
+        sphere,
+        batch: None,
+    };
+    if batch.fades {
+        return (batch, group, None);
+    }
+
+    let mut own_error = 0f32;
+    let mut corners: Vec<[Vert; 3]> = Vec::new();
+    for p in list {
+        let b = &built[p.model];
+        let Some(top) = b.dag.top_group.map(|g| &b.dag.groups[g]) else { continue };
+        own_error = own_error.max(top.own_error * b.scale);
+        let turn = Mat3::from(p.to.matrix3).inverse().transpose();
+        for c in &top.clusters {
+            let verts: Vec<Vert> = c
+                .verts
+                .iter()
+                .map(|v| {
+                    let at = p.to.transform_point3(b.dag.grid.decode(v.pos).as_vec3());
+                    let n = turn * Vec3::from_array(decode_normal(v.normal));
+                    let mut color = v.color;
+                    for (k, c) in color[..3].iter_mut().enumerate() {
+                        *c = encode_channel(decode_channel(*c) * p.tint[k]);
+                    }
+                    let light = [0, 1].map(|k| {
+                        (v.light[k] as u32 * p.instance.light[k] as u32).div_ceil(255) as u8
+                    });
+                    Vert { pos: grid.encode(at.as_dvec3()), color, normal: pack_normal(n), light, ..*v }
+                })
+                .collect();
+            corners.extend(c.tris.iter().map(|t| t.map(|v| verts[v as usize])));
+        }
+    }
+    // Rounding to the zone's grid moves points by up to a step.
+    own_error += 2.0 * grid.step() as f32;
+    let clusters: Vec<Cluster> = clusterize(&Mesh::build(corners.into_iter()))
+        .into_iter()
+        .map(|c| Cluster { source: id, source_error: error, source_sphere: sphere, own_error, ..c })
+        .collect();
+    let step = (0..=LAST_TIER)
+        .find(|&t| tier_error(t + 1) >= 2.0002 * error)
+        .unwrap_or(LAST_TIER + 1);
+    (batch, group, Some(Joining { step, clusters }))
+}
+
+fn far_record(dag: &Dag, surfaces: &Surfaces) -> FarRecord {
+    let mut verts: Vec<Vert> = Vec::new();
+    let mut index = FxHashMap::default();
+    let mut r: FarRecord = bytemuck::Zeroable::zeroed();
+    let (mut n, mut area, mut sum) = (0, 0.0, DVec3::ZERO);
+    let mut spots = Vec::new();
+    for c in &dag.top {
+        let s = surfaces.list[c.surface as usize];
+        let mut flags = 0;
+        if s.is_flat() {
+            flags |= FAR_TRI_FLAT;
+        }
+        if s.flags & cluster_flags::UNLIT != 0 {
+            flags |= FAR_TRI_UNLIT;
+        }
+        for t in &c.tris {
+            let v = t.map(|v| c.verts[v as usize]);
+            let ids = v.map(|v| {
+                let v = Vert { surface: 0, ..v };
+                *index.entry(v).or_insert_with(|| {
+                    verts.push(v);
+                    verts.len() as u32 - 1
+                })
+            });
+            r.triangles[n] = pack_far_triangle(ids, s.space as u32, flags);
+            n += 1;
+            let p = v.map(|v| dag.grid.decode(v.pos));
+            let a = (p[1] - p[0]).cross(p[2] - p[0]).length();
+            for v in v {
+                let c = [0, 1, 2].map(|k| decode_channel(v.color[k]) as f64);
+                sum += DVec3::from_array(c) * a / 3.0;
+            }
+            area += a;
+            spots.extend(p.map(|p| [p.x, p.y, p.z, 0.0]));
+        }
+    }
+    for (i, v) in verts.iter().enumerate() {
+        r.points[i] = v.point();
+        r.points[i].set_target(i as u32);
+    }
+    r.header = FarHeader {
+        sphere: sphere_around(&spots).map(|v| v as f32),
+        origin: dag.grid.origin,
+        grid_log2: dag.grid.log2,
+        error: dag.top.iter().map(|c| c.own_error).fold(0.0, f32::max),
+        point_count: verts.len() as u16,
+        triangle_count: n as u16,
+        average: if area > 0.0 { (sum / area).as_vec3().to_array() } else { [0.0; 3] },
+        reserved: [0; 3],
+    };
+    r
+}

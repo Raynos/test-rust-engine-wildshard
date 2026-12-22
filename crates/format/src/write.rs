@@ -1,0 +1,255 @@
+//! Puts a shard file together. Allocates freely; only the cook uses it.
+
+use crate::read::{Result, Shard, root_hash};
+use crate::types::*;
+use crate::world::FarRecord;
+use crate::{FAR_TIER, PAGE_SIZE, SEGMENT_PAGES, hash16};
+use bytemuck::{Pod, bytes_of, cast_slice};
+
+/// A segment packed by the caller, since packing needs a C library this crate avoids.
+#[derive(Clone, Debug)]
+pub struct PackedSegment {
+    pub stored: Vec<u8>,
+    pub codec: u8,
+    pub page_count: u16,
+    pub tier: u8,
+}
+
+/// All parts of a shard. Groups, pages and edges must already be in file order: pinned
+/// first, then by falling tier.
+#[derive(Clone, Debug, Default)]
+pub struct ShardParts {
+    /// Its counts, offsets and hashes are filled in by `write`.
+    pub header: Header,
+    pub far: Option<Box<FarRecord>>,
+    pub models: Vec<Model>,
+    pub groups: Vec<Group>,
+    pub edges: Vec<u32>,
+    /// Edges that belong to far groups and to model roots; they come first.
+    pub far_edges: u32,
+    pub pages: Vec<PageEntry>,
+    pub segments: Vec<PackedSegment>,
+    pub tile_segments: Vec<PackedSegment>,
+    pub spaces: Vec<Space>,
+    pub openings: Vec<Opening>,
+    pub materials: Vec<Material>,
+    pub shader_groups: Vec<ShaderGroup>,
+    pub shader_functions: Vec<ShaderFunction>,
+    pub wgsl: String,
+    pub textures: Vec<Texture>,
+    pub texture_mips: Vec<TextureMip>,
+    pub movers: Vec<Mover>,
+    pub clip_keys: Vec<ClipKey>,
+    pub lights: Vec<Light>,
+    pub live: Vec<LiveValue>,
+    pub spawns: Vec<Spawn>,
+    pub rides: Vec<Ride>,
+    pub routes: Vec<Route>,
+    pub route_points: Vec<RoutePoint>,
+    pub colliders: Vec<Collider>,
+    pub collider_points: Vec<RoutePoint>,
+    pub collider_indices: Vec<u32>,
+}
+
+/// How pages should be cut into segments: no more than 16 to a segment, and never two
+/// tiers, or both table parts, in one.
+pub fn segment_runs(pages: &[PageEntry]) -> Vec<std::ops::Range<usize>> {
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for i in 1..=pages.len() {
+        let cut = i == pages.len() || {
+            let (a, b) = (&pages[start], &pages[i]);
+            i - start == SEGMENT_PAGES || a.tier != b.tier || a.flags != b.flags
+        };
+        if cut {
+            runs.push(start..i);
+            start = i;
+        }
+    }
+    runs
+}
+
+struct Chunk {
+    entry: ChunkEntry,
+    bytes: Vec<u8>,
+}
+
+fn table<T: Pod>(tag: [u8; 4], part: u16, records: &[T]) -> Chunk {
+    let bytes = cast_slice::<T, u8>(records).to_vec();
+    Chunk {
+        entry: ChunkEntry {
+            tag,
+            part,
+            flags: chunk_flags::REQUIRED,
+            len: bytes.len() as u32,
+            count: records.len() as u32,
+            stride: size_of::<T>() as u32,
+            hash: hash16(&bytes),
+            ..Default::default()
+        },
+        bytes,
+    }
+}
+
+fn segment_table(list: &[PackedSegment]) -> Vec<Segment> {
+    let mut page = 0;
+    list.iter()
+        .map(|s| {
+            let first_page = page;
+            page += s.page_count as u32;
+            Segment {
+                stored: s.stored.len() as u32,
+                raw: s.page_count as u32 * PAGE_SIZE as u32,
+                first_page,
+                page_count: s.page_count,
+                codec: s.codec,
+                tier: s.tier,
+                hash: hash16(&s.stored),
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+impl ShardParts {
+    /// The file's bytes. Reads them back and checks them before returning.
+    pub fn write(&self) -> Result<Vec<u8>> {
+        let far = |t: u8| t >= FAR_TIER;
+        let far_groups = self.groups.partition_point(|g| far(g.tier));
+        let far_pages = self.pages.partition_point(|p| far(p.tier));
+        let far_segments = self.segments.partition_point(|s| far(s.tier));
+        let far_edges = self.far_edges as usize;
+        let mut segs = segment_table(&self.segments);
+        for (i, p) in self.pages.iter().enumerate() {
+            debug_assert!({
+                let s = &segs[p.segment as usize];
+                (s.first_page..s.first_page + s.page_count as u32).contains(&(i as u32))
+            });
+        }
+        let mut tile_segs = segment_table(&self.tile_segments);
+
+        let mut h = self.header;
+        h.magic = MAGIC;
+        (h.major, h.minor) = (MAJOR, MINOR);
+        h.page_size = PAGE_SIZE as u32;
+        h.texture_family = 1;
+        h.page_count = self.pages.len() as u32;
+        h.group_count = self.groups.len() as u32;
+        h.edge_count = self.edges.len() as u32;
+        h.segment_count = segs.len() as u32;
+        h.far_pages = far_pages as u32;
+        h.far_groups = far_groups as u32;
+        h.far_edges = far_edges as u32;
+        h.far_segments = far_segments as u32;
+        h.pinned_pages =
+            self.pages.iter().take_while(|p| p.flags & page_flags::PINNED != 0).count() as u32;
+        h.pinned_groups =
+            self.groups.iter().take_while(|g| g.flags & group_flags::PINNED != 0).count() as u32;
+        h.tile_segment_count = tile_segs.len() as u32;
+        h.tile_count = self.tile_segments.iter().map(|s| s.page_count as u32).sum();
+        h.model_count = self.models.len() as u32;
+        h.tier_pages = [0; 12];
+        for p in &self.pages {
+            h.tier_pages[(p.tier as usize).min(11)] += 1;
+        }
+
+        // The order a client wants them: what far cells need, then the rest.
+        let far_record: Vec<FarRecord> = self.far.iter().map(|f| **f).collect();
+        let build = |segs: &[Segment], tile_segs: &[Segment]| {
+            let mut v = vec![
+                table(tag::WRLD, 0, &far_record),
+                table(tag::SPAC, 0, &self.spaces),
+                table(tag::MODL, 0, &self.models),
+                table(tag::GRUP, 0, &self.groups[..far_groups]),
+                table(tag::EDGE, 0, &self.edges[..far_edges]),
+                table(tag::PTAB, 0, &self.pages[..far_pages]),
+                table(tag::SEGS, 0, &segs[..far_segments]),
+                table(tag::MOVR, 0, &self.movers),
+                table(tag::CLIP, 0, &self.clip_keys),
+                table(tag::LITE, 0, &self.lights),
+                table(tag::LIVE, 0, &self.live),
+                table(tag::MATL, 0, &self.materials),
+                table(tag::OPEN, 0, &self.openings),
+                table(tag::GRUP, 1, &self.groups[far_groups..]),
+                table(tag::EDGE, 1, &self.edges[far_edges..]),
+                table(tag::PTAB, 1, &self.pages[far_pages..]),
+                table(tag::SEGS, 1, &segs[far_segments..]),
+                table(tag::SHDR, 0, &self.shader_groups),
+                table(tag::SHFN, 0, &self.shader_functions),
+                table(tag::WGSL, 0, self.wgsl.as_bytes()),
+                table(tag::TEXT, 0, &self.textures),
+                table(tag::TMIP, 0, &self.texture_mips),
+                table(tag::TSEG, 0, tile_segs),
+                table(tag::SPWN, 0, &self.spawns),
+                table(tag::RIDE, 0, &self.rides),
+                table(tag::ROUT, 0, &self.routes),
+                table(tag::ROPT, 0, &self.route_points),
+                table(tag::COLL, 0, &self.colliders),
+                table(tag::COLP, 0, &self.collider_points),
+                table(tag::COLI, 0, &self.collider_indices),
+            ];
+            v.retain(|c| c.entry.count > 0);
+            v
+        };
+        let mut chunks = build(&segs, &tile_segs);
+        let data = [(tag::GEOM, &self.segments), (tag::TEXD, &self.tile_segments)];
+        let data: Vec<_> = data.into_iter().filter(|d| !d.1.is_empty()).collect();
+        let root_len = size_of::<Header>() + (chunks.len() + data.len()) * size_of::<ChunkEntry>();
+        let mut at = root_len as u64;
+        for c in &mut chunks {
+            at = at.next_multiple_of(16);
+            c.entry.offset = U64::new(at);
+            at += c.entry.len as u64;
+        }
+        // Table sizes are known, so segment offsets are too. Fill them in and rebuild.
+        let mut data_entries = Vec::new();
+        for (tag, list) in &data {
+            at = at.next_multiple_of(4096);
+            let start = at;
+            let table = if *tag == tag::GEOM { &mut segs } else { &mut tile_segs };
+            for (s, p) in table.iter_mut().zip(list.iter()) {
+                s.offset = U64::new(at);
+                at = (at + p.stored.len() as u64).next_multiple_of(16);
+            }
+            data_entries.push(ChunkEntry {
+                tag: *tag,
+                flags: chunk_flags::REQUIRED,
+                offset: U64::new(start),
+                len: (at - start) as u32,
+                count: (at - start) as u32,
+                stride: 1,
+                ..Default::default()
+            });
+        }
+        let offsets: Vec<_> = chunks.iter().map(|c| c.entry.offset).collect();
+        chunks = build(&segs, &tile_segs);
+        for (c, o) in chunks.iter_mut().zip(offsets) {
+            c.entry.offset = o;
+        }
+
+        h.root_len = root_len as u32;
+        h.chunk_count = (chunks.len() + data.len()) as u32;
+        h.file_len = U64::new(at);
+        h.root_hash = [0; 32];
+        let entries: Vec<ChunkEntry> =
+            chunks.iter().map(|c| c.entry).chain(data_entries.iter().copied()).collect();
+        h.root_hash = root_hash(bytes_of(&h), cast_slice(&entries));
+
+        let mut out = vec![0u8; at as usize];
+        let mut put = |at: u64, bytes: &[u8]| {
+            out[at as usize..at as usize + bytes.len()].copy_from_slice(bytes)
+        };
+        put(0, bytes_of(&h));
+        put(size_of::<Header>() as u64, cast_slice(&entries));
+        for c in &chunks {
+            put(c.entry.offset.get(), &c.bytes);
+        }
+        for (list, table) in [(&self.segments, &segs), (&self.tile_segments, &tile_segs)] {
+            for (p, s) in list.iter().zip(table) {
+                put(s.offset.get(), &p.stored);
+            }
+        }
+        Shard::parse(&out)?;
+        Ok(out)
+    }
+}

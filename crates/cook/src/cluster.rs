@@ -1,0 +1,280 @@
+//! Cuts shapes into clusters, and gathers clusters into groups that fill a page.
+
+use crate::mesh::{Cluster, Mesh, grid_vec, morton};
+use format::{MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES};
+use glam::DVec3;
+use rustc_hash::FxHashMap;
+
+/// Cuts a mesh into clusters of one surface each, growing each from triangle to triangle.
+/// `source_*` and `own_error` are left for the caller.
+pub fn clusterize(mesh: &Mesh) -> Vec<Cluster> {
+    let n = mesh.tris.len();
+    let surface = |t: usize| mesh.verts[mesh.tris[t][0] as usize].surface;
+    let centers: Vec<DVec3> = mesh
+        .tris
+        .iter()
+        .map(|t| t.iter().map(|&v| grid_vec(mesh.verts[v as usize].pos)).sum::<DVec3>() / 3.0)
+        .collect();
+    // Triangles by surface, then by place.
+    let mut order: Vec<u32> = (0..n as u32).collect();
+    order.sort_by_cached_key(|&t| {
+        (surface(t as usize), morton(centers[t as usize]), t)
+    });
+    let mut rank = vec![0u32; n];
+    for (i, &t) in order.iter().enumerate() {
+        rank[t as usize] = i as u32;
+    }
+    let mut around: Vec<Vec<u32>> = vec![Vec::new(); mesh.verts.len()];
+    for (i, t) in mesh.tris.iter().enumerate() {
+        for &v in t {
+            around[v as usize].push(i as u32);
+        }
+    }
+    let mut used = vec![false; n];
+    let mut slot = vec![u8::MAX; mesh.verts.len()];
+    let mut left_at: Vec<u32> = around.iter().map(|a| a.len() as u32).collect();
+    let mut out = Vec::new();
+    let mut next = 0;
+    let mut seed: Option<u32> = None;
+    loop {
+        while next < n && used[order[next] as usize] {
+            next += 1;
+        }
+        if next == n {
+            break;
+        }
+        let first = seed.take().filter(|&t| !used[t as usize]).unwrap_or(order[next]);
+        let s = surface(first as usize);
+        let mut verts: Vec<u32> = Vec::new();
+        let mut tris: Vec<[u8; 3]> = Vec::new();
+        let mut frontier: Vec<u32> = Vec::new();
+        let mut sum = DVec3::ZERO;
+        let mut pick = Some(first);
+        while let Some(t) = pick {
+            used[t as usize] = true;
+            sum += centers[t as usize];
+            tris.push(mesh.tris[t as usize].map(|v| {
+                left_at[v as usize] -= 1;
+                if slot[v as usize] == u8::MAX {
+                    slot[v as usize] = verts.len() as u8;
+                    verts.push(v);
+                    frontier.extend(
+                        around[v as usize].iter().filter(|&&o| !used[o as usize]),
+                    );
+                }
+                slot[v as usize]
+            }));
+            if tris.len() == MAX_CLUSTER_TRIANGLES {
+                break;
+            }
+            frontier.retain(|&o| !used[o as usize]);
+            let middle = sum / tris.len() as f64;
+            let fresh = |o: u32| {
+                mesh.tris[o as usize].iter().filter(|&&v| slot[v as usize] == u8::MAX).count()
+            };
+            let size = middle.distance(centers[first as usize]) + 1.0;
+            pick = frontier
+                .iter()
+                .copied()
+                .filter(|&o| surface(o as usize) == s)
+                .filter(|&o| verts.len() + fresh(o) <= MAX_CLUSTER_POINTS)
+                .min_by(|&a, &b| {
+                    let score = |o: u32| {
+                        let near = centers[o as usize].distance(middle) / size;
+                        // Finish points that have few triangles left.
+                        let last = mesh.tris[o as usize]
+                            .iter()
+                            .filter(|&&v| left_at[v as usize] == 1)
+                            .count();
+                        fresh(o) as f64 + near * 0.6 - last as f64 * 0.5
+                    };
+                    score(a).total_cmp(&score(b)).then(rank[a as usize].cmp(&rank[b as usize]))
+                });
+            if pick.is_none() && tris.len() < MAX_CLUSTER_TRIANGLES * 3 / 4 {
+                // Nothing touches it: take a loose piece close by rather than stay small.
+                let at = rank[first as usize] as usize;
+                let near = order[at..]
+                    .iter()
+                    .take(400)
+                    .copied()
+                    .take_while(|&o| surface(o as usize) == s)
+                    .find(|&o| !used[o as usize] && verts.len() + fresh(o) <= MAX_CLUSTER_POINTS);
+                pick = near;
+            }
+        }
+        frontier.retain(|&o| !used[o as usize] && surface(o as usize) == s);
+        seed = frontier.iter().copied().min_by_key(|&o| {
+            let t = mesh.tris[o as usize];
+            (t.iter().map(|&v| left_at[v as usize]).sum::<u32>(), rank[o as usize])
+        });
+        for &v in &verts {
+            slot[v as usize] = u8::MAX;
+        }
+        out.push(Cluster {
+            verts: verts.iter().map(|&v| mesh.verts[v as usize]).collect(),
+            tris,
+            surface: s,
+            source: format::NONE,
+            source_error: 0.0,
+            source_sphere: [0.0; 4],
+            own_error: 0.0,
+        });
+    }
+    merge_small(&mut out);
+    out
+}
+
+/// Joins leftovers of the same surface that are close together.
+fn merge_small(list: &mut Vec<Cluster>) {
+    let mut i = 0;
+    while i < list.len() {
+        if list[i].tris.len() < MAX_CLUSTER_TRIANGLES / 3 {
+            let near = (i.saturating_sub(24)..(i + 24).min(list.len())).filter(|&j| {
+                j != i
+                    && list[j].surface == list[i].surface
+                    && list[j].tris.len() + list[i].tris.len() <= MAX_CLUSTER_TRIANGLES
+                    && list[j].verts.len()
+                        + list[i].verts.iter().filter(|v| !list[j].verts.contains(v)).count()
+                        <= MAX_CLUSTER_POINTS
+            });
+            let c = list[i].center();
+            let best = near.min_by(|&a, &b| {
+                c.distance(list[a].center()).total_cmp(&c.distance(list[b].center()))
+            });
+            if let Some(j) = best {
+                let small = list.remove(i);
+                let j = if j > i { j - 1 } else { j };
+                let big = &mut list[j];
+                for t in &small.tris {
+                    big.tris.push(t.map(|v| {
+                        let v = small.verts[v as usize];
+                        match big.verts.iter().position(|o| *o == v) {
+                            Some(k) => k as u8,
+                            None => {
+                                big.verts.push(v);
+                                big.verts.len() as u8 - 1
+                            }
+                        }
+                    }));
+                }
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Splits clusters into groups of at most `room` bytes, each as compact and as well joined
+/// as it can be. Edges that were locked last time count extra, so that they end up inside
+/// a group and can be simplified now.
+pub fn gather(clusters: &[Cluster], room: usize) -> Vec<Vec<u32>> {
+    let n = clusters.len();
+    let centers: Vec<DVec3> = clusters.iter().map(Cluster::center).collect();
+    let mut order: Vec<u32> = (0..n as u32).collect();
+    order.sort_by_cached_key(|&c| (morton(centers[c as usize]), c));
+    // Who shares each place.
+    let mut shared: Vec<(u64, u32)> = Vec::new();
+    for (i, c) in clusters.iter().enumerate() {
+        shared.extend(c.verts.iter().map(|v| (v.key(), i as u32)));
+    }
+    shared.sort_unstable();
+    shared.dedup();
+    let mut links: Vec<FxHashMap<u32, f32>> = vec![FxHashMap::default(); n];
+    for run in shared.chunk_by(|a, b| a.0 == b.0) {
+        for (i, a) in run.iter().enumerate() {
+            for b in &run[i + 1..] {
+                let (ca, cb) = (&clusters[a.1 as usize], &clusters[b.1 as usize]);
+                let w = if ca.source != cb.source || ca.source == format::NONE { 2.0 } else { 1.0 };
+                *links[a.1 as usize].entry(b.1).or_default() += w;
+                *links[b.1 as usize].entry(a.1).or_default() += w;
+            }
+        }
+    }
+    let links: Vec<Vec<(u32, f32)>> = links
+        .into_iter()
+        .map(|m| {
+            let mut v: Vec<_> = m.into_iter().collect();
+            v.sort_unstable_by_key(|e| e.0);
+            v
+        })
+        .collect();
+    let mut rank = vec![0; n];
+    for (i, &c) in order.iter().enumerate() {
+        rank[c as usize] = i;
+    }
+    let mut taken = vec![false; n];
+    let mut out: Vec<Vec<u32>> = Vec::new();
+    let mut score = vec![0f32; n];
+    // Start the next group where the last one left the fewest free neighbours.
+    let mut edge: Vec<u32> = Vec::new();
+    let mut next = 0;
+    let mut done = 0;
+    while done < n {
+        while taken[order[next] as usize] {
+            next += 1;
+        }
+        edge.retain(|&c| !taken[c as usize]);
+        let free = |c: u32| links[c as usize].iter().filter(|l| !taken[l.0 as usize]).count();
+        let seed = edge
+            .iter()
+            .copied()
+            .min_by_key(|&c| (free(c), rank[c as usize]))
+            .unwrap_or(order[next]);
+        let mut group = Vec::new();
+        let mut frontier: Vec<u32> = Vec::new();
+        let (mut bytes, mut middle) = (0, DVec3::ZERO);
+        let mut pick = Some(seed);
+        while let Some(c) = pick {
+            let size = clusters[c as usize].bytes();
+            taken[c as usize] = true;
+            done += 1;
+            group.push(c);
+            bytes += size;
+            middle += (centers[c as usize] - middle) / group.len() as f64;
+            for &(o, w) in &links[c as usize] {
+                if !taken[o as usize] {
+                    if score[o as usize] == 0.0 {
+                        frontier.push(o);
+                    }
+                    score[o as usize] += w;
+                }
+            }
+            frontier.retain(|&o| !taken[o as usize]);
+            let fits = |o: u32| bytes + clusters[o as usize].bytes() <= room;
+            let spread = group
+                .iter()
+                .map(|&g| centers[g as usize].distance(middle))
+                .fold(1.0, f64::max);
+            pick = frontier
+                .iter()
+                .copied()
+                .filter(|&o| fits(o))
+                .max_by(|&a, &b| {
+                    let value = |o: u32| {
+                        let points = clusters[o as usize].verts.len() as f64;
+                        let far = centers[o as usize].distance(middle) / spread;
+                        score[o as usize] as f64 / points - 0.25 * far
+                    };
+                    value(a).total_cmp(&value(b)).then(rank[b as usize].cmp(&rank[a as usize]))
+                })
+                .or_else(|| {
+                    // Nothing joined fits: take what is close by.
+                    let at = rank[seed as usize];
+                    let near = |c: &u32| !taken[*c as usize] && fits(*c);
+                    let after = order[at..].iter().take(200).copied().filter(near).take(12);
+                    let before =
+                        order[..at].iter().rev().take(200).copied().filter(near).take(12);
+                    after.chain(before).min_by(|&a, &b| {
+                        let d = |c: u32| centers[c as usize].distance(middle);
+                        d(a).total_cmp(&d(b)).then(a.cmp(&b))
+                    })
+                });
+        }
+        for &o in &frontier {
+            score[o as usize] = 0.0;
+        }
+        edge.extend(frontier);
+        out.push(group);
+    }
+    out
+}

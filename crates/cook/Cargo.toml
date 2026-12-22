@@ -1,0 +1,20 @@
+[package]
+name = "cook"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+format.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+blake3 = { version = "1.8", default-features = false, features = ["std"] }
+rayon = "1.12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rustc-hash = "2.1"
+zstd = { version = "0.14", default-features = false }

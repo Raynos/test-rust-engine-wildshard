@@ -1,0 +1,754 @@
+//! Makes a shape simpler by sliding points along edges onto their neighbours. Because a
+//! point only ever moves onto another point, the coarser shape is exactly the finer one
+//! with its points moved. That is what makes the morph exact and cracks impossible.
+//!
+//! Costs follow Garland and Heckbert's plane quadrics, with colour, light, normal and UV
+//! as in Hoppe's attribute quadrics. Quadrics are averages, so the result is then
+//! measured, and redone with the worst places locked if it misses its bound.
+
+use crate::bvh::Bvh;
+use crate::mesh::{Mesh, Surface, Vert, grid_vec, pos_key};
+use format::point::decode_normal;
+use format::types::cluster_flags;
+use glam::DVec3;
+use rustc_hash::FxHashMap;
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+const ATTRS: usize = 11;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Goal {
+    /// How far the shape may move, in grid steps.
+    pub budget: f64,
+    /// Colour, light and glow change (0..1) that counts as much as the whole budget.
+    pub color_tolerance: f64,
+    /// Go on past the budget until this many points and triangles are left.
+    pub target: Option<(usize, usize)>,
+    /// Stop when this few triangles are left.
+    pub enough: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Simplified {
+    /// Where each point of the input goes: the number of another point, or its own.
+    pub to: Vec<u32>,
+    /// Triangles left, in input point numbers.
+    pub tris: Vec<[u32; 3]>,
+    /// Grid steps between the shapes, at any point of the morph. Measured by sampling.
+    pub error: f64,
+    /// The largest colour or light change, as a share of the budget.
+    pub look: f64,
+}
+
+#[derive(Clone, Copy)]
+struct Quadric {
+    a: [f64; 6],
+    b: [f64; 3],
+    c: f64,
+    w: f64,
+}
+impl Quadric {
+    const ZERO: Self = Self { a: [0.0; 6], b: [0.0; 3], c: 0.0, w: 0.0 };
+    /// Squared distance from the plane `n . p + d = 0`, times `w`.
+    fn plane(n: DVec3, d: f64, w: f64) -> Self {
+        Self {
+            a: [n.x * n.x, n.y * n.y, n.z * n.z, n.x * n.y, n.x * n.z, n.y * n.z].map(|v| v * w),
+            b: [n.x * d * w, n.y * d * w, n.z * d * w],
+            c: d * d * w,
+            w,
+        }
+    }
+    fn add(&mut self, o: &Self) {
+        for i in 0..6 {
+            self.a[i] += o.a[i];
+        }
+        for i in 0..3 {
+            self.b[i] += o.b[i];
+        }
+        self.c += o.c;
+        self.w += o.w;
+    }
+    fn at(&self, p: DVec3) -> f64 {
+        let a = &self.a;
+        a[0] * p.x * p.x
+            + a[1] * p.y * p.y
+            + a[2] * p.z * p.z
+            + 2.0 * (a[3] * p.x * p.y + a[4] * p.x * p.z + a[5] * p.y * p.z)
+            + 2.0 * (self.b[0] * p.x + self.b[1] * p.y + self.b[2] * p.z)
+            + self.c
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LookQuadric {
+    q: Quadric,
+    /// Gradient sums of each value.
+    g: [[f64; 4]; ATTRS],
+}
+impl LookQuadric {
+    const ZERO: Self = Self { q: Quadric::ZERO, g: [[0.0; 4]; ATTRS] };
+    fn add(&mut self, o: &Self) {
+        self.q.add(&o.q);
+        for (a, b) in self.g.iter_mut().zip(&o.g) {
+            for (a, b) in a.iter_mut().zip(b) {
+                *a += b;
+            }
+        }
+    }
+    fn at(&self, p: DVec3, look: &[f64; ATTRS]) -> f64 {
+        let mut e = self.q.at(p);
+        for (g, v) in self.g.iter().zip(look) {
+            e += v * v * self.q.w - 2.0 * v * (g[0] * p.x + g[1] * p.y + g[2] * p.z + g[3]);
+        }
+        e.max(0.0)
+    }
+}
+
+#[derive(PartialEq)]
+struct Candidate {
+    key: f64,
+    from: u32,
+    to: u32,
+    stamp: (u32, u32),
+}
+impl Eq for Candidate {}
+impl Ord for Candidate {
+    fn cmp(&self, o: &Self) -> Ordering {
+        // Smallest first out of a max-heap; ties broken so that every run is the same.
+        o.key.total_cmp(&self.key).then_with(|| (o.from, o.to).cmp(&(self.from, self.to)))
+    }
+}
+impl PartialOrd for Candidate {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+struct Work<'a> {
+    mesh: &'a Mesh,
+    surfaces: &'a [Surface],
+    goal: Goal,
+    /// Position number of each point, and the points at each position.
+    place: Vec<u32>,
+    at: Vec<Vec<u32>>,
+    pos: Vec<DVec3>,
+    tris: Vec<[u32; 3]>,
+    alive: Vec<bool>,
+    /// Unit normal each triangle started with.
+    normal: Vec<DVec3>,
+    /// Triangles around each position.
+    around: Vec<Vec<u32>>,
+    locked: Vec<bool>,
+    shape: Vec<Quadric>,
+    look: Vec<LookQuadric>,
+    values: Vec<[f64; ATTRS]>,
+    to: Vec<u32>,
+    stamp: Vec<u32>,
+    left: usize,
+    points_left: usize,
+    worst_look: f64,
+}
+
+/// `locked` says which positions (by `pos_key`) must stay.
+pub fn simplify(
+    mesh: &Mesh,
+    surfaces: &[Surface],
+    locked: &dyn Fn(u64) -> bool,
+    goal: Goal,
+) -> Option<Simplified> {
+    let mut extra: Vec<bool> = Vec::new();
+    let mut budget = goal.budget;
+    let fine: Vec<_> = mesh.tris.iter().map(|t| corner_places(mesh, *t)).collect();
+    let fine_tree = Bvh::new(&fine);
+    for round in 0..8 {
+        let mut w = Work::new(mesh, surfaces, locked, Goal { budget, ..goal });
+        for (l, e) in w.locked.iter_mut().zip(&extra) {
+            *l |= e;
+        }
+        w.run(true);
+        if goal.target.is_some() && !w.reached_target() {
+            w.run(false);
+        }
+        if w.left == mesh.tris.len() && goal.target.is_none() {
+            return None;
+        }
+        let out = w.finish();
+        let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget };
+        match measure(mesh, &fine, &fine_tree, &out, limit) {
+            Ok(error) => return Some(Simplified { error, ..out }),
+            Err(mut misses) => {
+                extra.resize(w.at.len(), false);
+                misses.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+                // The worst places first: fixing one often fixes its neighbours.
+                let n = (misses.len() / 6).max(4);
+                for (_, t) in misses.into_iter().take(n) {
+                    for v in mesh.tris[t as usize] {
+                        extra[w.place[v as usize] as usize] = true;
+                    }
+                }
+                if round >= 2 {
+                    budget *= 0.7;
+                }
+            }
+        }
+    }
+    None
+}
+
+fn corner_places(mesh: &Mesh, t: [u32; 3]) -> [glam::Vec3; 3] {
+    t.map(|v| grid_vec(mesh.verts[v as usize].pos).as_vec3())
+}
+
+/// Largest distance between the two shapes and halfway between them, or the triangles
+/// where it passes `limit`.
+fn measure(
+    mesh: &Mesh,
+    fine: &[[glam::Vec3; 3]],
+    fine_tree: &Bvh,
+    out: &Simplified,
+    limit: f64,
+) -> Result<f64, Vec<(f32, u32)>> {
+    use glam::Vec3;
+    // Triangles that shrank to a line or a point count: that is where a small thing went.
+    let moved: Vec<[Vec3; 3]> = mesh
+        .tris
+        .iter()
+        .map(|t| corner_places(mesh, t.map(|v| out.to[v as usize])))
+        .collect();
+    let moved_tree = Bvh::new(&moved);
+    // Below this there is no need to know the exact distance.
+    let fine_enough = if limit.is_finite() { limit as f32 * 0.4 } else { 0.0 };
+    let mut worst = 0f32;
+    let mut misses = Vec::new();
+    let limit = limit as f32;
+    let mut check = |d: f32, t: u32| {
+        worst = worst.max(d);
+        if d > limit {
+            misses.push((d, t));
+        }
+    };
+    let third = Vec3::splat(1.0 / 3.0);
+    let spots = [
+        Vec3::X,
+        Vec3::Y,
+        Vec3::Z,
+        third,
+        Vec3::new(0.5, 0.5, 0.0),
+        Vec3::new(0.0, 0.5, 0.5),
+        Vec3::new(0.5, 0.0, 0.5),
+    ];
+    let on = |t: &[Vec3; 3], b: Vec3| t[0] * b.x + t[1] * b.y + t[2] * b.z;
+    for (i, (a, b)) in fine.iter().zip(&moved).enumerate() {
+        if a == b {
+            continue;
+        }
+        let i = i as u32;
+        for (k, s) in spots.iter().enumerate() {
+            let (p, q) = (on(a, *s), on(b, *s));
+            let gap = p.distance(q);
+            if gap <= fine_enough {
+                check(gap, i);
+                continue;
+            }
+            check(moved_tree.nearest(p, gap * 1.001 + 1e-3).map_or(gap, |n| n.0), i);
+            check(fine_tree.nearest((p + q) * 0.5, gap).map_or(gap * 0.5, |n| n.0), i);
+            if k < 4 {
+                check(fine_tree.nearest(q, gap * 1.001 + 1e-3).map_or(gap, |n| n.0), i);
+            }
+        }
+        // Big triangles that are left stand for many small ones: look closely at them.
+        let longest = b[0].distance(b[1]).max(b[1].distance(b[2])).max(b[2].distance(b[0]));
+        let step = if limit.is_finite() { 3.0 * limit } else { longest / 6.0 };
+        let n = ((longest / step.max(1e-3)) as usize).min(8);
+        for x in 1..n {
+            for y in 1..n - x {
+                let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
+                let q = on(b, Vec3::new(u, v, 1.0 - u - v));
+                let far = longest.max(1.0);
+                if let Some((d, t)) = fine_tree.nearest(q, far) {
+                    check(d, t);
+                }
+            }
+        }
+    }
+    if misses.is_empty() { Ok(worst as f64) } else { Err(misses) }
+}
+
+impl<'a> Work<'a> {
+    fn new(
+        mesh: &'a Mesh,
+        surfaces: &'a [Surface],
+        locked: &dyn Fn(u64) -> bool,
+        goal: Goal,
+    ) -> Self {
+        let n = mesh.verts.len();
+        let mut ids: FxHashMap<u64, u32> = FxHashMap::default();
+        let mut place = Vec::with_capacity(n);
+        let (mut at, mut keys): (Vec<Vec<u32>>, Vec<u64>) = Default::default();
+        for (i, v) in mesh.verts.iter().enumerate() {
+            let id = *ids.entry(pos_key(v.pos)).or_insert_with(|| {
+                at.push(Vec::new());
+                keys.push(pos_key(v.pos));
+                at.len() as u32 - 1
+            });
+            at[id as usize].push(i as u32);
+            place.push(id);
+        }
+        let middle = mesh.verts.iter().fold(DVec3::ZERO, |a, v| a + grid_vec(v.pos)) / n as f64;
+        let middle = middle.round();
+        let pos: Vec<_> =
+            at.iter().map(|l| grid_vec(mesh.verts[l[0] as usize].pos) - middle).collect();
+        let mut around = vec![Vec::new(); at.len()];
+        let mut normal = Vec::with_capacity(mesh.tris.len());
+        for (i, t) in mesh.tris.iter().enumerate() {
+            let p = t.map(|v| place[v as usize] as usize);
+            for k in p {
+                around[k].push(i as u32);
+            }
+            normal.push(cross(&pos, p).normalize_or_zero());
+        }
+        let mut w = Self {
+            mesh,
+            surfaces,
+            goal,
+            shape: vec![Quadric::ZERO; at.len()],
+            look: vec![LookQuadric::ZERO; n],
+            values: vec![[0.0; ATTRS]; n],
+            locked: keys.iter().map(|&k| locked(k)).collect(),
+            stamp: vec![0; at.len()],
+            points_left: at.len(),
+            place,
+            at,
+            pos,
+            left: mesh.tris.len(),
+            alive: vec![true; mesh.tris.len()],
+            tris: mesh.tris.clone(),
+            normal,
+            around,
+            to: (0..n as u32).collect(),
+            worst_look: 0.0,
+        };
+        w.fill_quadrics();
+        w
+    }
+
+    fn corners(&self, t: u32) -> [usize; 3] {
+        self.tris[t as usize].map(|v| self.place[v as usize] as usize)
+    }
+    fn surface(&self, v: u32) -> &Surface {
+        &self.surfaces[self.mesh.verts[v as usize].surface as usize]
+    }
+
+    fn fill_quadrics(&mut self) {
+        // Metres (grid steps) of surface to one unit of UV, over the whole group.
+        let (mut area, mut uv_area) = (0.0, 0.0);
+        for t in &self.mesh.tris {
+            let v = t.map(|v| &self.mesh.verts[v as usize]);
+            if self.surface(t[0]).flags & cluster_flags::HAS_UV != 0 {
+                let uv = v.map(|v| glam::DVec2::new(v.uv[0] as f64, v.uv[1] as f64));
+                uv_area += (uv[1] - uv[0]).perp_dot(uv[2] - uv[0]).abs();
+                area += cross(&self.pos, t.map(|v| self.place[v as usize] as usize)).length();
+            }
+        }
+        let uv_scale = if uv_area > 0.0 { (area / uv_area).sqrt() } else { 0.0 };
+        let c = self.goal.budget / self.goal.color_tolerance;
+        for (i, v) in self.mesh.verts.iter().enumerate() {
+            let s = &self.surfaces[v.surface as usize];
+            let n = decode_normal(v.normal);
+            let nw = if s.is_flat() { 0.0 } else { self.goal.budget / 0.5 };
+            let uv = if s.flags & cluster_flags::HAS_UV != 0 { uv_scale } else { 0.0 };
+            let byte = |b: u8| b as f64 / 255.0 * c;
+            self.values[i] = [
+                byte(v.color[0]),
+                byte(v.color[1]),
+                byte(v.color[2]),
+                byte(v.color[3]),
+                byte(v.light[0]) * 0.7,
+                byte(v.light[1]) * 0.7,
+                n[0] as f64 * nw,
+                n[1] as f64 * nw,
+                n[2] as f64 * nw,
+                v.uv[0] as f64 * uv,
+                v.uv[1] as f64 * uv,
+            ];
+        }
+        let mut edges: FxHashMap<(u32, u32), (i32, u32, bool)> = FxHashMap::default();
+        for (i, t) in self.mesh.tris.iter().enumerate() {
+            let p = t.map(|v| self.place[v as usize] as usize);
+            let n = cross(&self.pos, p);
+            let twice_area = n.length();
+            if twice_area < 1e-9 {
+                continue;
+            }
+            let q = Quadric::plane(
+                n / twice_area,
+                -(n / twice_area).dot(self.pos[p[0]]),
+                twice_area,
+            );
+            let l = self.look_quadric(t, p, twice_area);
+            for k in 0..3 {
+                self.shape[p[k]].add(&q);
+                self.look[t[k] as usize].add(&l);
+                let (a, b) = (p[k] as u32, p[(k + 1) % 3] as u32);
+                let e = edges.entry((a.min(b), a.max(b))).or_insert((
+                    0,
+                    i as u32,
+                    false,
+                ));
+                e.0 += if a < b { 1 } else { -1 };
+                let other = self.mesh.tris[e.1 as usize][0];
+                e.2 |= self.mesh.verts[other as usize].surface
+                    != self.mesh.verts[t[0] as usize].surface;
+            }
+        }
+        // Fixed order, since the sums depend on it in the last bits.
+        let mut edges: Vec<_> = edges.into_iter().collect();
+        edges.sort_unstable();
+        for ((a, b), (net, t, mixed)) in edges {
+            if net == 0 && !mixed {
+                continue;
+            }
+            let (pa, pb) = (self.pos[a as usize], self.pos[b as usize]);
+            let side = (pb - pa).cross(self.normal[t as usize]).normalize_or_zero();
+            let w = (pb - pa).length_squared() * if net != 0 { 4.0 } else { 0.5 };
+            let q = Quadric::plane(side, -side.dot(pa), w);
+            self.shape[a as usize].add(&q);
+            self.shape[b as usize].add(&q);
+        }
+    }
+
+    fn look_quadric(&self, t: &[u32; 3], p: [usize; 3], w: f64) -> LookQuadric {
+        let mut l = LookQuadric::ZERO;
+        let (p0, e1, e2) = (
+            self.pos[p[0]],
+            self.pos[p[1]] - self.pos[p[0]],
+            self.pos[p[2]] - self.pos[p[0]],
+        );
+        let (d00, d01, d11) = (e1.dot(e1), e1.dot(e2), e2.dot(e2));
+        let det = d00 * d11 - d01 * d01;
+        let inv = if det > 1e-6 * d00 * d11 { 1.0 / det } else { 0.0 };
+        let g1 = (e1 * d11 - e2 * d01) * inv;
+        let g2 = (e2 * d00 - e1 * d01) * inv;
+        l.q.w = w;
+        for k in 0..ATTRS {
+            let v = t.map(|v| self.values[v as usize][k]);
+            let g = g1 * (v[1] - v[0]) + g2 * (v[2] - v[0]);
+            let d = v[0] - g.dot(p0);
+            let mut q = Quadric::plane(g, d, w);
+            q.w = 0.0;
+            l.q.add(&q);
+            l.g[k] = [g.x * w, g.y * w, g.z * w, d * w];
+        }
+        l
+    }
+
+    /// Open edges at `p`: (neighbour, how many more triangles run p->neighbour than back).
+    fn open_edges(&self, p: usize) -> Vec<(usize, i32)> {
+        let mut list: Vec<(usize, i32)> = Vec::new();
+        for &t in &self.around[p] {
+            let c = self.corners(t);
+            for k in 0..3 {
+                let (a, b) = (c[k], c[(k + 1) % 3]);
+                let (o, d) = if a == p {
+                    (b, 1)
+                } else if b == p {
+                    (a, -1)
+                } else {
+                    continue;
+                };
+                match list.iter_mut().find(|e| e.0 == o) {
+                    Some(e) => e.1 += d,
+                    None => list.push((o, d)),
+                }
+            }
+        }
+        list.retain(|e| e.1 != 0);
+        list
+    }
+
+    /// The point at `q` that the point `a` (at `p`) should become. False if `a` only
+    /// belongs to triangles that vanish.
+    fn partner(&self, a: u32, p: usize, q: usize) -> Option<(u32, bool)> {
+        let mut stays = false;
+        let mut linked = None;
+        for &t in &self.around[p] {
+            let tri = self.tris[t as usize];
+            if !tri.contains(&a) {
+                continue;
+            }
+            match tri.iter().find(|&&v| self.place[v as usize] as usize == q) {
+                Some(&b) => linked = linked.max(Some(b)),
+                None => stays = true,
+            }
+        }
+        if let Some(b) = linked {
+            return Some((b, stays));
+        }
+        let va = &self.mesh.verts[a as usize];
+        let near = |b: u32| {
+            let d = |k: usize| (self.values[a as usize][k] - self.values[b as usize][k]).powi(2);
+            (0..ATTRS).map(d).sum::<f64>()
+        };
+        let same = self.at[q]
+            .iter()
+            .copied()
+            .filter(|&b| self.mesh.verts[b as usize].surface == va.surface)
+            .min_by(|&x, &y| near(x).total_cmp(&near(y)).then(x.cmp(&y)));
+        if !stays {
+            return same.or(self.at[q].first().copied()).map(|b| (b, false));
+        }
+        if self.surface(a).flags & cluster_flags::HAS_UV != 0 {
+            // Off a UV seam: the picture would slide.
+            return None;
+        }
+        same.map(|b| (b, true))
+    }
+
+    /// Cost of moving everything at `p` onto `q`, squared: shape, look.
+    fn cost(&self, p: usize, q: usize) -> Option<(f64, f64)> {
+        let to = self.pos[q];
+        let s = &self.shape[p];
+        let shape = if s.w > 0.0 { (s.at(to) / s.w).max(0.0) } else { 0.0 };
+        let (mut look, mut weight) = (0.0, 0.0);
+        for &a in &self.at[p] {
+            let (b, stays) = self.partner(a, p, q)?;
+            if stays || self.look[a as usize].q.w > 0.0 {
+                let l = &self.look[a as usize];
+                if stays {
+                    look += l.at(to, &self.values[b as usize]);
+                    weight += l.q.w;
+                }
+            }
+        }
+        Some((shape, if weight > 0.0 { look / weight } else { 0.0 }))
+    }
+
+    fn push(&self, heap: &mut BinaryHeap<Candidate>, p: usize, q: usize) {
+        if self.locked[p] || self.around[p].is_empty() {
+            return;
+        }
+        let Some((shape, look)) = self.cost(p, q) else {
+            return;
+        };
+        let cost = shape + look;
+        let budget2 = self.goal.budget * self.goal.budget;
+        if self.goal.target.is_none() && cost > budget2 {
+            return;
+        }
+        // Among equals, short edges first: that keeps triangles well shaped.
+        let len = self.pos[p].distance(self.pos[q]);
+        let key = cost + budget2 * 0.02 * len / (len + self.goal.budget * 64.0);
+        heap.push(Candidate {
+            key,
+            from: p as u32,
+            to: q as u32,
+            stamp: (self.stamp[p], self.stamp[q]),
+        });
+    }
+
+    fn neighbours(&self, p: usize) -> Vec<usize> {
+        let mut n: Vec<usize> =
+            self.around[p].iter().flat_map(|&t| self.corners(t)).filter(|&q| q != p).collect();
+        n.sort_unstable();
+        n.dedup();
+        n
+    }
+
+    /// Whether moving `p` onto `q` keeps the surface facing the right way and its open
+    /// border in place.
+    fn allowed(&self, p: usize, q: usize, careful: bool) -> bool {
+        if !careful {
+            return true;
+        }
+        let open = self.open_edges(p);
+        if !open.is_empty() && (open.len() != 2 || !open.iter().any(|e| e.0 == q)) {
+            return false;
+        }
+        for &t in &self.around[p] {
+            let c = self.corners(t);
+            if c.contains(&q) {
+                continue;
+            }
+            let after = c.map(|k| self.pos[if k == p { q } else { k }]);
+            let n = (after[1] - after[0]).cross(after[2] - after[0]);
+            let long = after[0]
+                .distance_squared(after[1])
+                .max(after[1].distance_squared(after[2]))
+                .max(after[2].distance_squared(after[0]));
+            let l = n.length();
+            if n.dot(self.normal[t as usize]) < 0.2 * l || l < 1e-9 {
+                return false;
+            }
+            if l < 0.02 * long {
+                // A sliver, unless it was one already.
+                let b = c.map(|k| self.pos[k]);
+                let m = (b[1] - b[0]).cross(b[2] - b[0]).length();
+                let was = b[0]
+                    .distance_squared(b[1])
+                    .max(b[1].distance_squared(b[2]))
+                    .max(b[2].distance_squared(b[0]));
+                if l / long < 0.8 * m / was.max(1e-9) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn collapse(&mut self, p: usize, q: usize) -> bool {
+        let mut moves = Vec::with_capacity(self.at[p].len());
+        for &a in &self.at[p] {
+            match self.partner(a, p, q) {
+                Some((b, _)) => moves.push((a, b)),
+                None => return false,
+            }
+        }
+        for t in std::mem::take(&mut self.around[p]) {
+            let c = self.corners(t);
+            if c.contains(&q) {
+                self.alive[t as usize] = false;
+                self.left -= 1;
+                for k in c {
+                    self.around[k].retain(|&o| o != t);
+                }
+                continue;
+            }
+            for v in &mut self.tris[t as usize] {
+                if let Some(m) = moves.iter().find(|m| m.0 == *v) {
+                    *v = m.1;
+                }
+            }
+            self.around[q].push(t);
+        }
+        for (a, b) in moves {
+            self.to[a as usize] = b;
+            let l = self.look[a as usize];
+            self.look[b as usize].add(&l);
+        }
+        let s = self.shape[p];
+        self.shape[q].add(&s);
+        self.stamp[p] += 1;
+        self.stamp[q] += 1;
+        self.points_left -= 1;
+        true
+    }
+
+    fn reached_target(&self) -> bool {
+        match self.goal.target {
+            // `points_left` counts places; a place can hold several points.
+            Some((points, tris)) => self.left <= tris && self.live_points() <= points,
+            None => false,
+        }
+    }
+    fn live_points(&self) -> usize {
+        let mut v: Vec<u32> = self
+            .tris
+            .iter()
+            .zip(&self.alive)
+            .filter(|t| *t.1)
+            .flat_map(|t| *t.0)
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v.len()
+    }
+
+    fn run(&mut self, careful: bool) {
+        let budget2 = self.goal.budget * self.goal.budget;
+        loop {
+            let before = self.left;
+            let mut heap = BinaryHeap::new();
+            for p in 0..self.at.len() {
+                for q in self.neighbours(p) {
+                    self.push(&mut heap, p, q);
+                }
+            }
+            while let Some(c) = heap.pop() {
+                if self.left <= self.goal.enough {
+                    return;
+                }
+                if let Some((points, tris)) = self.goal.target
+                    && self.left <= tris
+                    && (self.points_left <= points / 2 || self.reached_target())
+                    && self.reached_target()
+                {
+                    return;
+                }
+                let (p, q) = (c.from as usize, c.to as usize);
+                if c.stamp != (self.stamp[p], self.stamp[q]) || !self.allowed(p, q, careful) {
+                    continue;
+                }
+                let Some((_, look)) = self.cost(p, q) else {
+                    continue;
+                };
+                if self.collapse(p, q) {
+                    self.worst_look = self.worst_look.max(look);
+                    for r in self.neighbours(q) {
+                        self.push(&mut heap, r, q);
+                        self.push(&mut heap, q, r);
+                    }
+                }
+            }
+            // Places that were blocked may be free now.
+            if self.left == before || (before - self.left) * 50 < before {
+                break;
+            }
+        }
+        self.worst_look = self.worst_look.min(budget2);
+    }
+
+    fn finish(&self) -> Simplified {
+        let mut to = self.to.clone();
+        for v in &mut to {
+            while self.to[*v as usize] != *v {
+                *v = self.to[*v as usize];
+            }
+        }
+        Simplified {
+            to,
+            tris: self.tris.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0).collect(),
+            error: 0.0,
+            look: self.worst_look.sqrt() / self.goal.budget.max(1e-12),
+        }
+    }
+}
+
+fn cross(pos: &[DVec3], t: [usize; 3]) -> DVec3 {
+    (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]])
+}
+
+/// Mean stored colour of the points that end at each point, weighted by the area around
+/// them. This is what keeps a far view from picking one odd colour out of many.
+pub fn gathered_colors(mesh: &Mesh, to: &[u32]) -> Vec<Option<[u8; 4]>> {
+    let mut sums = vec![[0f64; 5]; mesh.verts.len()];
+    for t in &mesh.tris {
+        let p = t.map(|v| grid_vec(mesh.verts[v as usize].pos));
+        let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
+        for &v in t {
+            let s = &mut sums[to[v as usize] as usize];
+            for (s, c) in s.iter_mut().zip(mesh.verts[v as usize].color) {
+                *s += area * (c as f64) * (c as f64);
+            }
+            s[4] += area;
+        }
+    }
+    sums.iter()
+        .map(|s| {
+            (s[4] > 0.0).then(|| [0, 1, 2, 3].map(|i| (s[i] / s[4]).sqrt().round() as u8))
+        })
+        .collect()
+}
+
+/// For tests: `Vert`s of one plain surface.
+pub fn plain(pos: [u32; 3]) -> Vert {
+    Vert {
+        pos,
+        uv: [0; 2],
+        color: [128, 128, 128, 0],
+        normal: [0, 127],
+        light: [255; 2],
+        near: crate::mesh::NO_NEAR,
+        surface: 0,
+    }
+}

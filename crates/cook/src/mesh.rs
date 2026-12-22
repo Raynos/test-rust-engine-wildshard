@@ -1,0 +1,224 @@
+//! The cook's working shapes: points already rounded to the file's precision, so that
+//! what the simplifier proves is what the file holds.
+
+use format::point::{COORD_MAX, encode_normal};
+use format::types::cluster_flags;
+use format::{NONE, Point};
+use glam::{DVec3, Vec3};
+use rustc_hash::FxHashMap;
+
+/// A point with everything that makes it look the way it does. Two points that are
+/// equal here are one point in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Vert {
+    pub pos: [u32; 3],
+    /// In steps of 2^-UV_LOG2.
+    pub uv: [i32; 2],
+    /// r, g, b, glow, as stored.
+    pub color: [u8; 4],
+    pub normal: [i8; 2],
+    /// Sun, sky.
+    pub light: [u8; 2],
+    /// Number in the zone's list of near points, or NONE.
+    pub near: u32,
+    /// Number in the zone's list of surfaces. Points never collapse across surfaces.
+    pub surface: u32,
+}
+pub const UV_LOG2: i32 = 12;
+
+impl Vert {
+    pub fn key(&self) -> u64 {
+        pos_key(self.pos)
+    }
+    /// The stored point, with target 0 and UV left out.
+    pub fn point(&self) -> Point {
+        let mut p = Point::new(self.pos, 0);
+        p.set_color(self.color);
+        p.set_normal(self.normal);
+        p.set_light(self.light);
+        p
+    }
+}
+
+/// A position as one number.
+pub fn pos_key(p: [u32; 3]) -> u64 {
+    p[0] as u64 | (p[1] as u64) << 18 | (p[2] as u64) << 36
+}
+
+/// What a cluster is made of. All its triangles share one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Surface {
+    pub material: u16,
+    pub space: u8,
+    /// `cluster_flags`.
+    pub flags: u32,
+}
+
+impl Surface {
+    pub fn is_flat(&self) -> bool {
+        self.flags & cluster_flags::FLAT != 0
+    }
+    /// What it becomes past the distance where a zone's own shaders are used.
+    pub fn baked(&self) -> Self {
+        use cluster_flags::*;
+        Self {
+            material: format::BAKED,
+            space: self.space,
+            flags: self.flags & !(HAS_UV | MASK),
+        }
+    }
+}
+
+/// The rounding grid of one model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grid {
+    pub origin: [f32; 3],
+    pub log2: i32,
+}
+
+impl Grid {
+    /// The finest grid (at most 1/8192 m) that holds the box.
+    pub fn fit(min: Vec3, max: Vec3) -> Self {
+        for log2 in (-4..=13).rev() {
+            // Whole metres (or steps, if larger), so that adding the origin is exact.
+            let unit = 2f64.powi((-log2).max(if log2 > 9 { 9 - log2 } else { 0 }));
+            let origin = min.as_dvec3().to_array().map(|v| (v / unit).floor() * unit);
+            let room = COORD_MAX as f64 * 2f64.powi(-log2);
+            if (0..3).all(|i| max[i] as f64 - origin[i] <= room) {
+                return Self { origin: origin.map(|v| v as f32), log2 };
+            }
+        }
+        panic!("shape is larger than 4,000 km")
+    }
+    pub fn step(&self) -> f64 {
+        2f64.powi(-self.log2)
+    }
+    pub fn encode(&self, p: DVec3) -> [u32; 3] {
+        let s = 2f64.powi(self.log2);
+        [0, 1, 2].map(|i| {
+            ((p[i] - self.origin[i] as f64) * s).round().clamp(0.0, COORD_MAX as f64) as u32
+        })
+    }
+    pub fn decode(&self, p: [u32; 3]) -> DVec3 {
+        let s = self.step();
+        DVec3::from_array([0, 1, 2].map(|i| self.origin[i] as f64 + p[i] as f64 * s))
+    }
+}
+
+/// A shape as a list of points and triangles. Triangles are uniform in surface: the
+/// surface of a triangle is that of its points.
+#[derive(Clone, Debug, Default)]
+pub struct Mesh {
+    pub verts: Vec<Vert>,
+    pub tris: Vec<[u32; 3]>,
+}
+
+impl Mesh {
+    /// Merges equal points and drops triangles that have two corners in one place.
+    pub fn build(corners: impl Iterator<Item = [Vert; 3]>) -> Self {
+        let mut index = FxHashMap::default();
+        let mut m = Self::default();
+        for t in corners {
+            if t[0].pos == t[1].pos || t[1].pos == t[2].pos || t[2].pos == t[0].pos {
+                continue;
+            }
+            m.tris.push(t.map(|v| {
+                *index.entry(v).or_insert_with(|| {
+                    m.verts.push(v);
+                    m.verts.len() as u32 - 1
+                })
+            }));
+        }
+        m
+    }
+}
+
+/// Up to 64 points and 96 triangles of one surface.
+#[derive(Clone, Debug)]
+pub struct Cluster {
+    pub verts: Vec<Vert>,
+    pub tris: Vec<[u8; 3]>,
+    pub surface: u32,
+    /// The finer group it is the coarser form of.
+    pub source: u32,
+    /// That group's error and sphere (metres), so that the next one can enclose them.
+    pub source_error: f32,
+    pub source_sphere: [f64; 4],
+    /// Metres between this shape and the source.
+    pub own_error: f32,
+}
+
+impl Cluster {
+    pub fn bytes(&self) -> usize {
+        size_of::<format::Cluster>() + self.verts.len() * 20 + self.tris.len() * 4
+    }
+    pub fn center(&self) -> DVec3 {
+        let mut c = DVec3::ZERO;
+        for v in &self.verts {
+            c += grid_vec(v.pos);
+        }
+        c / self.verts.len().max(1) as f64
+    }
+}
+
+pub fn grid_vec(p: [u32; 3]) -> DVec3 {
+    DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64)
+}
+
+/// Interleaves the top bits of a grid position, so that close places get close numbers.
+pub fn morton(p: DVec3) -> u64 {
+    let spread = |v: f64| {
+        let mut x = v.clamp(0.0, COORD_MAX as f64) as u64;
+        x = (x | x << 32) & 0x1f00000000ffff;
+        x = (x | x << 16) & 0x1f0000ff0000ff;
+        x = (x | x << 8) & 0x100f00f00f00f00f;
+        x = (x | x << 4) & 0x10c30c30c30c30c3;
+        (x | x << 2) & 0x1249249249249249
+    };
+    spread(p.x) | spread(p.y) << 1 | spread(p.z) << 2
+}
+
+/// A sphere around spheres: exact for one, close for many.
+pub fn sphere_around(list: &[[f64; 4]]) -> [f64; 4] {
+    let at = |s: &[f64; 4]| DVec3::new(s[0], s[1], s[2]);
+    let Some(first) = list.first() else {
+        return [0.0; 4];
+    };
+    let far_from = |p: DVec3| {
+        list.iter()
+            .max_by(|a, b| (at(a).distance(p) + a[3]).total_cmp(&(at(b).distance(p) + b[3])))
+            .unwrap_or(first)
+    };
+    let a = far_from(at(first));
+    let b = far_from(at(a));
+    let d = at(a).distance(at(b));
+    let (mut c, mut r) = if d + b[3] <= a[3] {
+        (at(a), a[3])
+    } else if d + a[3] <= b[3] {
+        (at(b), b[3])
+    } else {
+        let r = (d + a[3] + b[3]) / 2.0;
+        (at(a) + (at(b) - at(a)) * ((r - a[3]) / d), r)
+    };
+    for s in list {
+        let d = at(s).distance(c);
+        if d + s[3] > r {
+            let grown = (d + s[3] + r) / 2.0;
+            if d > 0.0 {
+                c += (at(s) - c) * ((grown - r) / d);
+            }
+            r = grown;
+        }
+    }
+    // Rounding in the loop can leave a sphere out by a hair.
+    for s in list {
+        r = r.max(at(s).distance(c) + s[3]);
+    }
+    [c.x, c.y, c.z, r]
+}
+
+pub fn pack_normal(n: Vec3) -> [i8; 2] {
+    encode_normal(n.normalize_or(Vec3::Y).to_array())
+}
+
+pub const NO_NEAR: u32 = NONE;

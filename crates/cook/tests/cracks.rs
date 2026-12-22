@@ -1,0 +1,272 @@
+//! The proof that detail changes can't tear, on whole cooked files.
+
+use ::cook::bvh::Bvh;
+use ::cook::prove::{Prover, Rng, Sabotage};
+use ::cook::wspack::{IDENTITY, Kind, Pack, PackBuilder};
+use ::cook::{Options, cook as cook_pack};
+use glam::Vec3;
+
+type Shape = (Vec<[f32; 3]>, Vec<[u32; 3]>, Vec<[f32; 4]>);
+
+/// Cheap smooth noise.
+fn noise(p: Vec3) -> f32 {
+    let wave = |f: f32, a: f32| {
+        a * ((p.x * f + 1.3).sin() * (p.z * f * 1.1 + 0.7).cos() + (p.y * f * 0.9 + p.x * f * 0.4).sin())
+    };
+    wave(0.11, 1.0) + wave(0.37, 0.35) + wave(1.3, 0.1)
+}
+
+fn paint(p: Vec3) -> [f32; 4] {
+    let v = (noise(p * 0.7) * 0.3 + 0.5).clamp(0.05, 1.0);
+    let path = if (p.x * 0.05).sin().abs() < 0.12 { 0.5 } else { 0.0 };
+    [v * 0.5 + path * 0.4, v, v * 0.3, 1.0]
+}
+
+/// A closed ball of `n` x `2n` patches, pushed about by `bend`.
+fn ball(n: u32, bend: impl Fn(Vec3) -> Vec3) -> Shape {
+    let (rows, cols) = (n, n * 2);
+    let mut pos = vec![Vec3::Y];
+    for r in 1..rows {
+        let a = r as f32 / rows as f32 * std::f32::consts::PI;
+        for c in 0..cols {
+            let b = c as f32 / cols as f32 * std::f32::consts::TAU;
+            pos.push(Vec3::new(a.sin() * b.cos(), a.cos(), a.sin() * b.sin()));
+        }
+    }
+    pos.push(-Vec3::Y);
+    let last = pos.len() as u32 - 1;
+    let at = |r: u32, c: u32| match r {
+        0 => 0,
+        r if r == rows => last,
+        r => 1 + (r - 1) * cols + c % cols,
+    };
+    let mut tris = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            let (a, b, d, e) = (at(r, c), at(r, c + 1), at(r + 1, c), at(r + 1, c + 1));
+            if r > 0 {
+                tris.push([a, b, e]);
+            }
+            if r + 1 < rows {
+                tris.push([a, e, d]);
+            }
+        }
+    }
+    let pos: Vec<Vec3> = pos.into_iter().map(bend).collect();
+    let col = pos.iter().map(|&p| paint(p)).collect();
+    (pos.iter().map(|p| p.to_array()).collect(), tris, col)
+}
+
+/// An island whose rim hangs out over a narrow waist.
+fn island(n: u32) -> Shape {
+    ball(n, |d| {
+        let waist = 1.0 - 0.55 * (-(d.y + 0.35).powi(2) * 14.0).exp();
+        let p = Vec3::new(d.x * 70.0 * waist, d.y * if d.y > 0.0 { 14.0 } else { 45.0 }, d.z * 60.0 * waist);
+        p + d * noise(p) * 2.2 + Vec3::new(12.0, 60.0, -20.0)
+    })
+}
+
+/// A rock with a tunnel right through it: a ring, seen from inside and out.
+fn cave(n: u32) -> Shape {
+    let (rows, cols) = (n, n * 2);
+    let mut pos = Vec::new();
+    for r in 0..rows {
+        let a = r as f32 / rows as f32 * std::f32::consts::TAU;
+        for c in 0..cols {
+            let b = c as f32 / cols as f32 * std::f32::consts::TAU;
+            let ring = 30.0 + 16.0 * a.cos();
+            let p = Vec3::new(ring * b.cos(), 16.0 * a.sin() * 1.4, ring * b.sin());
+            pos.push(p + p.normalize() * noise(p) * 1.5 + Vec3::new(-60.0, 10.0, 60.0));
+        }
+    }
+    let at = |r: u32, c: u32| (r % rows) * cols + c % cols;
+    let mut tris = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            let (a, b, d, e) = (at(r, c), at(r, c + 1), at(r + 1, c), at(r + 1, c + 1));
+            tris.extend([[a, d, e], [a, e, b]]);
+        }
+    }
+    let col = pos.iter().map(|&p| paint(p)).collect();
+    (pos.iter().map(|p: &Vec3| p.to_array()).collect(), tris, col)
+}
+
+/// Open ground, 300 m wide, flat but for a few soft hills.
+fn ground(n: u32) -> Shape {
+    let mut pos = Vec::new();
+    for z in 0..=n {
+        for x in 0..=n {
+            let p = Vec3::new(x as f32 / n as f32 - 0.5, 0.0, z as f32 / n as f32 - 0.5) * 300.0;
+            let hill = (noise(p * 0.4) - 0.6).max(0.0) * 6.0;
+            pos.push(p + Vec3::Y * hill);
+        }
+    }
+    let at = |x: u32, z: u32| z * (n + 1) + x;
+    let mut tris = Vec::new();
+    for z in 0..n {
+        for x in 0..n {
+            let (a, b, c, d) = (at(x, z), at(x + 1, z), at(x, z + 1), at(x + 1, z + 1));
+            tris.extend([[a, c, d], [a, d, b]]);
+        }
+    }
+    let col = pos.iter().map(|&p| paint(p)).collect();
+    (pos.iter().map(|p: &Vec3| p.to_array()).collect(), tris, col)
+}
+
+fn pack(shapes: &[Shape], rocks: usize) -> Vec<u8> {
+    let mut b = PackBuilder::new("cracks", [-160.0, -30.0, -160.0, 160.0, 90.0, 160.0]);
+    for (i, (pos, tris, col)) in shapes.iter().enumerate() {
+        let m = b.mesh(&format!("shape{i}"), pos, tris, col);
+        b.place(m, 0, Kind::Static, &[IDENTITY]);
+    }
+    if rocks > 0 {
+        let (pos, tris, col) = ball(14, |d| d * (1.5 + noise(d * 9.0) * 0.4));
+        let m = b.mesh("rock", &pos, &tris, &col);
+        let mut rng = Rng(5);
+        let list: Vec<[f32; 12]> = (0..rocks)
+            .map(|_| {
+                let (s, a) = (rng.range(0.5, 1.6), rng.range(0.0, std::f32::consts::TAU));
+                let (x, z) = (rng.range(-140.0, 140.0), rng.range(-140.0, 140.0));
+                [s * a.cos(), 0.0, s * a.sin(), x, 0.0, s, 0.0, 0.6, -s * a.sin(), 0.0, s * a.cos(), z]
+            })
+            .collect();
+        b.place(m, 0, Kind::Rock, &list);
+    }
+    b.finish()
+}
+
+/// The source's own triangles, in zone metres.
+fn triangles(shapes: &[Shape]) -> Vec<[Vec3; 3]> {
+    shapes
+        .iter()
+        .flat_map(|(pos, tris, _)| tris.iter().map(|t| t.map(|v| Vec3::from(pos[v as usize]))))
+        .collect()
+}
+
+fn prove(name: &str, shapes: &[Shape], rocks: usize, cuts: usize) {
+    let bytes = pack(shapes, rocks);
+    let cooked = cook_pack(&bytes, &Options::default()).expect(name);
+    let source = triangles(shapes);
+    let tree = Bvh::new(&source);
+    let mut p = Prover::new(&cooked.file).expect(name);
+    let mut rng = Rng(42);
+    for i in 0..cuts {
+        let cut = p.any_cut(i, &mut rng);
+        let drawn = p.check(&cut).unwrap_or_else(|e| panic!("{name}, cut {i}: {e}"));
+        if rocks == 0 && i % 5 == 0 {
+            p.check_distance(&cut, &drawn, &source, &tree, 400, &mut rng)
+                .unwrap_or_else(|e| panic!("{name}, cut {i}: {e}"));
+        }
+    }
+    let s = &p.stats;
+    println!(
+        "{name}: {} source triangles, {} groups, {} cuts, {} triangles followed, {} mid-morph, \
+         {} distances, worst {:.0}% of its bound",
+        source.len(),
+        p.group_count(),
+        s.cuts,
+        s.triangles,
+        s.morphing,
+        s.distances,
+        s.worst_error * 100.0
+    );
+    println!("{}", cooked.report.text);
+    assert!(s.morphing > cuts, "{name}: too few groups were caught mid-morph");
+}
+
+#[test]
+fn island_with_overhang() {
+    prove("island", &[island(110)], 0, 240);
+}
+
+#[test]
+fn cave_through_rock() {
+    prove("cave", &[cave(100)], 0, 240);
+}
+
+#[test]
+fn flat_ground_with_border() {
+    prove("ground", &[ground(170)], 0, 240);
+}
+
+#[test]
+fn everything_with_rocks() {
+    prove("all", &[island(60), cave(50), ground(90)], 400, 160);
+}
+
+/// A flight in small steps, down and back up, so that every group morphs both ways.
+#[test]
+fn moving_camera() {
+    let bytes = pack(&[island(70), ground(100)], 0);
+    let cooked = cook_pack(&bytes, &Options::default()).expect("cook");
+    let mut p = Prover::new(&cooked.file).expect("prover");
+    let mut before = 0;
+    let mut changes = 0;
+    for i in 0..400 {
+        let t = (i as f32 / 200.0 - 1.0).abs();
+        let camera = [20.0 + 40.0 * t, 62.0 + 9_000.0 * t * t * t, -30.0 * t];
+        let cut = p.camera_cut(camera, &|_| true, &|_| 1.0);
+        p.check(&cut).unwrap_or_else(|e| panic!("step {i}: {e}"));
+        let drawn = cut.iter().filter(|w| **w > 0.0).count();
+        changes += usize::from(drawn != before);
+        before = drawn;
+    }
+    assert!(changes > 40, "the flight changed detail only {changes} times");
+}
+
+/// Pages arrive one at a time in a random order and leave in another. The shape must be
+/// whole after each one.
+#[test]
+fn every_order_of_arrival() {
+    let bytes = pack(&[island(56)], 0);
+    let cooked = cook_pack(&bytes, &Options::default()).expect("cook");
+    let mut p = Prover::new(&cooked.file).expect("prover");
+    let pages = format::Shard::parse(&cooked.file).expect("shard").root.header.page_count;
+    let mut rng = Rng(9);
+    for _ in 0..12 {
+        let mut order: Vec<u32> = (0..pages).collect();
+        for i in (1..order.len()).rev() {
+            order.swap(i, rng.below(i + 1));
+        }
+        let mut loaded = vec![false; pages as usize];
+        for &n in order.iter().chain(order.iter().rev()) {
+            loaded[n as usize] = !loaded[n as usize];
+            let cut = p.camera_cut([20.0, 62.0, 0.0], &|p| loaded[p as usize], &|_| 1.0);
+            p.check(&cut).unwrap_or_else(|e| panic!("page {n}: {e}"));
+        }
+    }
+}
+
+/// The proof is worth something only if it can fail.
+#[test]
+fn broken_rules_are_noticed() {
+    let bytes = pack(&[island(70)], 0);
+    let cooked = cook_pack(&bytes, &Options::default()).expect("cook");
+    for how in [
+        Sabotage::IgnoreParents,
+        Sabotage::MovePoint,
+        Sabotage::KeepReplaced,
+        Sabotage::LoseCluster,
+    ] {
+        let mut p = Prover::new(&cooked.file).expect("prover");
+        p.sabotage = how;
+        let mut rng = Rng(3);
+        let caught: Vec<String> = (0..60)
+            .filter_map(|i| {
+                let cut = p.any_cut(i, &mut rng);
+                p.check(&cut).err()
+            })
+            .collect();
+        println!("{how:?}: noticed in {} of 60 cuts, e.g. {:?}", caught.len(), caught.first());
+        assert!(caught.len() > 10, "{how:?} was noticed only {} times", caught.len());
+    }
+}
+
+#[test]
+fn same_input_same_bytes() {
+    let bytes = pack(&[island(40), ground(50)], 60);
+    let one = cook_pack(&bytes, &Options::default()).expect("cook").file;
+    let two = cook_pack(&bytes, &Options::default()).expect("cook").file;
+    assert!(one == two, "two cooks of one pack differ");
+    assert!(Pack::read(&bytes[..bytes.len() - 64]).is_err());
+}
