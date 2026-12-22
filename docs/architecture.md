@@ -108,7 +108,8 @@ interface Texture { name: string; w: number; h: number; layers: number; srgb: bo
   wrap: "repeat" | "clamp"; rgba: Ref /*u8x4*/ }
 interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3 } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
-  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number } };
+  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
+         most?: number /*fog never hides more than this share, 0 to 1; default 1*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   box: [number, number, number, number, number, number] }
 interface Opening { from: number; to: number; quad: Vec3[] /*4*/ }
@@ -176,6 +177,7 @@ the same ones:
 - **Fog** amount is `1 - exp(-(density * max(0, dist - start))^2)`. The SDK fits linear fog
   to that. `low` adds haze that lies in the valleys: density `low.density * exp(-y / low.height)`
   summed along the line of sight, with y in zone metres, multiplied onto the same result.
+  `most` limits the total, so a bright city still shows from the next zone.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
@@ -204,7 +206,8 @@ struct ZoneRow {            // one for each space
   sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f,   // fog: rgb, density
 }                           // sun_dir.w = fog start, sun_col.w = exposure,
                             // sky_zenith.w and sky_horizon.w = low fog density and height,
-                            // sky_ground.w = glow, other w = 0
+                            // sky_ground.w = glow, amb_up.w = 1 - fog.most (0 = no limit),
+                            // amb_down.w = 0
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }     // params, texture ids
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
                   origin: vec3f, seed: f32, time: f32, eye: vec3f }  // pos, eye: zone metres
