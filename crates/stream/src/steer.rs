@@ -17,7 +17,7 @@
 //! What it can't know is what hills hide, and plants. So the graphics card's own count, a few
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
-use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NO_SLOT, ON, USED, ZONE_TRIS, key};
+use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NO_SLOT, ON, UNSEEN, USED, ZONE_TRIS, key};
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::costs::{Clump, cost};
@@ -381,17 +381,25 @@ impl Brain {
     /// The level a thing needs: when it is wanted for its shape, and for loading at the
     /// margin in use and at the least one.
     #[inline]
-    fn levels(&self, at: V3, bx: &Box3, [reach, cap, held]: [f32; 3], have: bool) -> [Option<usize>; 3] {
+    fn levels(&self, at: V3, bx: &Box3, [reach, cap, held]: [f32; 3], [have, seen]: [bool; 2]) -> [Option<usize>; 3] {
         let d = box_dist(at, bx);
         // Without a seat nothing of it is drawn there, whatever the quality.
         if d > loads_to(held) {
             return [None; 3];
         }
-        let lead = self.cfg.lead_s * self.top;
+        let mut lead = self.cfg.lead_s * self.top;
         // As in `wanted`: what is here already is kept a little longer.
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
+        // The ladder is there at any quality.
+        let ladder = if self.winners.on { self.ladder(reach) } else { 0.0 };
+        if !seen {
+            lead = lead.min(ladder);
+        }
         let load = reach * self.cfg.lead_mul;
         [(d, reach), (d - lead * self.stats.margin - keep, load), (d - lead * MARGIN_MIN - keep, load)].map(|(d, reach)| {
+            if d < ladder || !seen {
+                return (d < ladder).then_some(LEVELS - 1);
+            }
             let h = self.gone_at(reach, cap, d);
             (h >= 0.0).then_some(((h * PER_HALVING) as usize).min(LEVELS - 1))
         })
@@ -411,7 +419,7 @@ impl Brain {
             (std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]), 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k])))
         };
         let mut work = 2;
-        let own = if n.is(FIXED) { [None; 3] } else { self.levels(at, &n.bx, [n.reach, n.cap, self.held(&n)], true) };
+        let own = if n.is(FIXED) { [None; 3] } else { self.levels(at, &n.bx, [n.reach, n.cap, self.held(&n)], [true, !n.is(UNSEEN)]) };
         if !n.is(FIXED) {
             let on = n.is(ON);
             if let Some(k) = own[0] {
@@ -487,7 +495,8 @@ impl Brain {
                     let cell = self.members[b][bit];
                     let top = self.zones[self.places[cell as usize].content as usize].top;
                     if n.kids >> bit & 1 == 0 && top.pages > 0 {
-                        work += self.look_ahead(cell, &top, [n.reach, n.cap, n.tight], None, true);
+                        let seen = self.kid_seen(n, false, bit as u32, &top.bounds());
+                        work += self.look_ahead(cell, &top, [n.reach, n.cap, n.tight], None, [true, seen]);
                     }
                 }
             }
@@ -498,10 +507,11 @@ impl Brain {
             let (mut kid, kids_n) = (a.kids, usize::from(a.kids_n));
             // One copy of a zone speaks for all of them.
             let speaks = a.who == id || (n.same_next == NONE && n.same_prev == NONE);
+            let sure = self.sure(n);
             for bit in 0..kids_n {
                 let k = self.kid_lists.step(&mut kid, bit);
                 if n.kids >> bit & 1 == 0 {
-                    work += self.look_ahead(n.cell, &k, [n.reach, n.cap, n.tight], Some(&n.bx), speaks);
+                    work += self.look_ahead(n.cell, &k, [n.reach, n.cap, n.tight], Some(&n.bx), [speaks, self.kid_seen(n, sure, bit as u32, &k.bounds())]);
                 }
             }
         }
@@ -509,12 +519,12 @@ impl Brain {
     }
 
     /// Counts a finer group that has no node yet.
-    fn look_ahead(&mut self, cell: u32, k: &crate::meta::ChildRef, [above, cap, tight]: [f32; 3], up: Option<&Box3>, speaks: bool) -> u32 {
+    fn look_ahead(&mut self, cell: u32, k: &crate::meta::ChildRef, [above, cap, tight]: [f32; 3], up: Option<&Box3>, [speaks, seen]: [bool; 2]) -> u32 {
         let (at, bx) = (self.swept(cell), k.bounds());
         let content = self.places[cell as usize].content;
         let (reach, cap) = self.reach_of(k, above, cap);
         let held = self.seats.held(content, Needing::of(k), tighter(tight));
-        let need = self.levels(at, &bx, [reach, cap, held], false);
+        let need = self.levels(at, &bx, [reach, cap, held], [false, seen]);
         if need[1].is_none() || self.by_key.get(key(cell, k.group)).is_some() {
             return 1;
         }

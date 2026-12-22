@@ -15,9 +15,9 @@
 //!   top group too, as far as the field's last plant stands. So do **the textures of skies**.
 //! - **Batches** of placements wait for the top group of every model they place.
 
-use crate::meta::{BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, TexRef, ZoneInfo};
+use crate::meta::{BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, SKY, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
-use crate::pos::Box3;
+use crate::pos::{Box3, PITCH};
 use format::field::{Fields, WIDEST};
 use format::codec::Decoder;
 use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
@@ -30,6 +30,7 @@ pub struct RealZone {
     pub pages: u32,
     /// By group number.
     kids: Vec<Vec<ChildRef>>,
+    ups: Vec<Vec<ChildRef>>,
     tex: Vec<Vec<TexRef>>,
     /// Tiles in the file, and texture blocks that no group had room to list.
     pub tiles: u32,
@@ -397,6 +398,7 @@ impl RealZone {
             }
         };
         let lists = kids.iter().map(|l| l.iter().map(|&k| describe(k)).collect()).collect();
+        let ups = pieces.iter().map(|p| p.parents.iter().map(|&u| describe(u)).collect()).collect();
         let info = ZoneInfo {
             bounds: std::array::from_fn(|k| if k < 3 { h.bounds_min[k] } else { h.bounds_max[k - 3] }),
             top: describe(top),
@@ -408,6 +410,7 @@ impl RealZone {
             ground: h.ground,
             pages: h.page_count,
             kids: lists,
+            ups,
             tex,
             tiles: h.tile_count,
             unlisted,
@@ -438,6 +441,10 @@ impl RealZone {
     }
     pub fn tex(&self, group: u32) -> &[TexRef] {
         &self.tex[group as usize]
+    }
+    /// Its coarser groups, as [`crate::Brain::arrived_with`] takes them.
+    pub fn ups(&self, group: u32) -> &[ChildRef] {
+        &self.ups[group as usize]
     }
     pub fn record(&self, group: u32) -> Record<'_> {
         Record { kids: self.kids(group), tex: self.tex(group) }
@@ -480,10 +487,10 @@ fn wrapping(p: &Page<'_>, c: &format::Cluster) -> [f64; 2] {
 const PLANT_TEXELS: u16 = 256;
 
 /// Texels on the longer side of a sky's texture that are always there, so that no sky ever shows
-/// without its clouds, and how near a zone must be for the sharper ones. A sky is seen from its
-/// own zone, at any height, and from the edge of the next.
+/// without its clouds. Those are there in the 3 x 3 cells round the camera, and the sharper ones near
+/// their own cell.
 const SKY_TEXELS: u16 = 256;
-const SKY_REACH: f32 = 1000.0;
+const SKY_REACH: [f32; 2] = [1.5 * PITCH, 0.5 * PITCH + 300.0];
 
 /// The texture blocks that the zone's skies wear.
 fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {
@@ -492,10 +499,10 @@ fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {
     for t in skies.flat_map(|m| m.textures).filter_map(|t| shard.textures.get(t as usize)) {
         for k in 0..u32::from(t.mips) {
             let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else { continue };
-            let reach = if m.width.max(m.height) <= SKY_TEXELS { f32::MAX } else { SKY_REACH };
+            let reach = SKY_REACH[usize::from(m.width.max(m.height) > SKY_TEXELS)];
             let n = u32::from(m.tiles_x) * u32::from(m.tiles_y);
             for first in (0..n).step_by(MAX_PAGES) {
-                list.push(TexRef { block: m.first_tile + first, reach, tiles: (n - first).min(MAX_PAGES as u32) });
+                list.push(TexRef { block: m.first_tile + first, reach, tiles: (n - first).min(MAX_PAGES as u32) | SKY });
             }
         }
     }
@@ -646,6 +653,7 @@ fn hang(list: &mut Vec<TexRef>, blocks: Vec<TexRef>) -> u32 {
     for t in blocks {
         if let Some(has) = list.iter_mut().find(|x| x.block == t.block) {
             has.reach = has.reach.max(t.reach);
+            has.tiles &= !SKY | t.tiles;
         } else {
             list.insert(own + new, t);
             new += 1;

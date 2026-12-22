@@ -2,6 +2,7 @@
 //! See the crate notes for the rule that keeps the cut whole.
 
 use crate::costs::Costs;
+use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
@@ -41,6 +42,8 @@ pub enum Sabotage {
     TakeSeatsInUse,
     /// After a turn, go on in the order of the old view.
     KeepOldOrder,
+    /// Don't ask for the coarser groups that nobody sees.
+    DontCallParents,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -117,6 +120,9 @@ pub struct Config {
     pub budgets: Needs,
     /// So many seconds of flight ahead count as near for them.
     pub seats_ahead_s: f32,
+    /// The page tells what won a pixel, after each picture: [`Brain::won`]. Fine detail then loads only
+    /// there. Without it, everything within its distance does.
+    pub winners: bool,
     pub sabotage: Sabotage,
 }
 
@@ -162,6 +168,7 @@ impl Config {
             seats: [0; RUNGS],
             budgets: [[0; 8]; RUNGS],
             seats_ahead_s: 2.0,
+            winners: false,
             sabotage: Sabotage::None,
         }
     }
@@ -306,6 +313,11 @@ pub(crate) const USED: u8 = 16;
 /// Hangs on models, or on its kind's tables: see `seats.rs`.
 pub(crate) const COPIES: u8 = 32;
 pub(crate) const FINE: u8 = 64;
+/// Hidden or behind the camera: loaded and drawn no further out than the ladder needs. See
+/// `winners.rs`.
+pub(crate) const UNSEEN: u8 = 128;
+/// Bits of a link to a coarser group that name the bit there.
+pub(crate) const MAX_PARENTS_BITS: u32 = 5;
 /// Marks a tile's asset: `load::TILE`.
 pub(crate) const TILE_MARK: u32 = crate::load::TILE;
 
@@ -347,6 +359,15 @@ pub(crate) struct Node {
     pub shader: u8,
     pub pages: u8,
     pub tex_on: u64,
+    /// Finer groups that the card named, in the epoch `epoch` and in the one before.
+    pub won: u32,
+    pub was: u32,
+    pub epoch: u32,
+    /// The last epochs in which a cluster of its own won a pixel, and in which a finer group needed it.
+    pub looked: u32,
+    pub called: u32,
+    /// The frame it came on.
+    pub on_at: u32,
 }
 
 impl Node {
@@ -378,6 +399,12 @@ impl Node {
         shader: 255,
         pages: 0,
         tex_on: 0,
+        won: 0,
+        was: 0,
+        epoch: 0,
+        looked: 0,
+        called: 0,
+        on_at: 0,
     };
     #[inline]
     pub fn is(&self, flag: u8) -> bool {
@@ -525,6 +552,7 @@ pub struct Brain {
     pub(crate) free_entries: Vec<u32>,
     changed: Vec<u32>,
     changed_in: Vec<u32>,
+    pub(crate) winners: Winners,
     /// Nodes that a shift of quality has still to reach, from this one on. They come after all
     /// that flying itself wakes.
     pub(crate) shifted: u32,
@@ -549,6 +577,8 @@ pub struct Brain {
     /// Block nodes of each 9 x 9 block, and placed zones of each 3 x 3 block, by bit.
     pub(crate) super_blocks: Vec<Vec<u32>>,
     pub(crate) members: Vec<Vec<u32>>,
+    /// By zone: its block.
+    pub(crate) block_of: Vec<u32>,
     far_slot: Vec<u16>,
     fixed_pages: u32,
     pub(crate) sizes: Sizes,
@@ -735,6 +765,10 @@ impl Brain {
         let seats = Seats::new(cfg.seats, cfg.budgets, (0..world.contents()).map(|c| world.needs(c)).collect());
         // A zone's tiles are all named again when its tables come.
         let tiles_named = if cfg.seats[0].max(cfg.seats[1]) > 0 { cfg.tile_slots as usize } else { 0 };
+        let mut block_of = vec![0; places.len()];
+        for (b, cells) in members.iter().enumerate() {
+            cells.iter().for_each(|&c: &u32| block_of[c as usize] = b as u32);
+        }
         let mut b = Self {
             cfg,
             frame: 0,
@@ -752,6 +786,7 @@ impl Brain {
             free_entries: ((fixed + places.len()) as u32..entries_n as u32).rev().collect(),
             changed: Vec::with_capacity(entries_n),
             changed_in: vec![0; entries_n],
+            winners: Winners::new(cfg.winners, entries_n),
             entries,
             queued: Vec::with_capacity((cfg.page_slots + cfg.tile_slots + 32_768) as usize),
             held: Vec::with_capacity(TICKETS),
@@ -770,6 +805,7 @@ impl Brain {
             supers,
             blocks,
             super_blocks,
+            block_of,
             members,
             far_slot,
             sizes: Sizes::new(&cfg),
@@ -941,7 +977,7 @@ impl Brain {
             + self.tiles.bytes()
             + self.kid_lists.bytes()
             + self.tex_lists.bytes()
-            + self.entries.len() * (size_of::<DrawEntry>() + 16)
+            + self.entries.len() * (size_of::<DrawEntry>() + 24)
             + self.queued.capacity() * 4
             + self.places.len() * size_of::<Placement>()
             + self.zones.len() * (size_of::<ZoneInfo>() + size_of::<Costs>() + 2)
@@ -965,6 +1001,7 @@ impl Brain {
         self.pages.slots.reclaim(done);
         self.tiles.slots.reclaim(done);
         self.sit(done);
+        self.look_again();
         self.steer();
         self.make_room();
         for k in 0..self.easing.len() {
@@ -1107,7 +1144,7 @@ impl Brain {
         if !n.is(USED) {
             return;
         }
-        let (free, held) = (self.soften(&self.soft, n.reach, n.cap), self.held(&n));
+        let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(&n));
         let reach = free.min(held);
         let d = box_dist(self.local(n.cell), &n.bx);
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
@@ -1191,6 +1228,7 @@ impl Brain {
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
+        node.on_at = self.frame;
         self.sizes.drawn_all += added(&n);
         if !n.is(FIXED) {
             self.seats.count(content, n.needing(), true);
@@ -1224,7 +1262,9 @@ impl Brain {
         let goal = if hold { 1.0 } else { t };
         let mut w = n.w;
         if n.is(EASING) {
-            let step = ((self.now - n.eased) as f32 / self.cfg.ease_s).min(0.1);
+            // What is far too coarse must not wait for a smooth change at every step on the way.
+            let hurry = if self.winners.on { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
+            let step = ((self.now - n.eased) as f32 * hurry / self.cfg.ease_s).min(0.1 * hurry);
             self.nodes[id as usize].eased = self.now;
             if (goal - w).abs() <= step || self.snap {
                 w = goal;
@@ -1273,6 +1313,7 @@ impl Brain {
             let mut e = n.entry;
             while e != NONE {
                 self.free_entries.push(e);
+                self.winners.node_of[e as usize] = NONE;
                 e = self.entry_next[e as usize];
             }
             self.nodes[id as usize].entry = NONE;
@@ -1291,6 +1332,7 @@ impl Brain {
             let slot = self.pages.assets[n.asset as usize].slots[k];
             self.entries[e as usize] = DrawEntry { slot, cell: n.cell as u16, space: n.space, shader: n.shader, ..NOTHING };
             self.entry_next[e as usize] = first;
+            (self.winners.node_of[e as usize], self.winners.given[e as usize]) = (id, self.frame);
             first = e;
         }
         self.nodes[id as usize].entry = first;

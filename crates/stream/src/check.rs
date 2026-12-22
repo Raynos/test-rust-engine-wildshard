@@ -6,7 +6,7 @@ use crate::layout::mix;
 use crate::meta::NEAR;
 use crate::seats::{Needing, RUNGS};
 use crate::pool::State;
-use crate::pos::{WorldPos, len, scale};
+use crate::pos::{Box3, WorldPos, len, scale};
 use crate::view::{PerView, Views};
 use crate::sim::host::{Gpu, Held};
 use crate::sim::model::{COPIES_TO, RECORD_TIER, World};
@@ -392,4 +392,72 @@ pub fn missing(b: &Brain) -> (f32, usize) {
     let all = b.queued.iter().chain(&b.held).copied().chain(on_way).filter(|&h| b.is_shape(h));
     let px = all.map(|h| b.score(b.asset(h).who, b.asset(h).reach, true).2.abs()).filter(|&px| px > 0.0);
     px.fold((0.0, 0), |(most, n), px| (px.max(most), n + 1))
+}
+
+/// Finer groups of what is drawn: their bits and boxes, and the metres within which they are wanted.
+fn finer(b: &Brain, id: usize) -> impl Iterator<Item = (u32, crate::meta::ChildRef, f32)> + '_ {
+    let n = b.nodes[id];
+    let a = &b.pages.assets[n.asset as usize];
+    let mut at = a.kids;
+    (0..usize::from(a.kids_n)).map(move |bit| {
+        let k = b.kid_lists.step(&mut at, bit);
+        (bit as u32, k, b.reach_of(&k, n.reach, n.cap).0)
+    })
+}
+
+/// A card's answer for [`Brain::won`], in a world where only what touches some region is seen.
+/// `sees` gets a zone and a box in it.
+pub fn answer(b: &Brain, sees: &dyn Fn(u32, &Box3) -> bool) -> Vec<(u32, u32)> {
+    let drawn = |n: &crate::brain::Node| n.is(USED) && n.is(ON) && !n.is(FIXED) && sees(n.cell, &n.bx);
+    let ids = (0..b.nodes.len()).filter(|&i| drawn(&b.nodes[i]));
+    ids.map(|i| {
+        let n = &b.nodes[i];
+        let bits = finer(b, i).filter(|(bit, k, _)| n.kids_on >> bit & 1 == 0 && sees(n.cell, &k.bounds()));
+        (n.entry, bits.map(|(bit, ..)| 1 << bit).sum())
+    })
+    .chain((0..b.places.len()).map(|c| (c, b.entries[(b.supers + b.blocks) as usize + c])).filter_map(|(c, e)| {
+        let bounds = b.zones[b.places[c].content as usize].bounds;
+        (e.slot != NO_SLOT && sees(c as u32, &bounds)).then_some((b.supers + b.blocks + c as u32, 0))
+    }))
+    .collect()
+}
+
+/// Under what is drawn: finer groups that are seen and well within their distance but not drawn, and
+/// drawn ones that nobody sees and the ladder doesn't need.
+pub fn misplaced(b: &Brain, sees: &dyn Fn(u32, &Box3) -> bool) -> [usize; 2] {
+    let mut out = [0; 2];
+    for i in (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED)) {
+        let n = &b.nodes[i];
+        for (bit, k, reach) in finer(b, i) {
+            let bx = k.bounds();
+            let away = crate::pos::box_dist(b.local(n.cell), &bx);
+            let on = n.kids_on >> bit & 1 == 1;
+            out[0] += usize::from(!on && away < reach * 0.7 && sees(n.cell, &bx) && sees(n.cell, &n.bx));
+        }
+        // Whoever has finer groups on is needed for them.
+        let away = crate::pos::box_dist(b.local(n.cell), &n.bx);
+        out[1] += usize::from(n.kids == 0 && away > b.ladder(n.reach) && !sees(n.cell, &n.bx));
+    }
+    out
+}
+
+/// Texture tiles in use, by the step of the coarsest group that wants them: ground pictures, by seen
+/// groups, and by unseen ones only.
+pub fn tiles_by_step(b: &Brain) -> [[u32; 3]; 13] {
+    let mut of: HashMap<u32, (usize, usize)> = HashMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let content = b.places[n.cell as usize].content;
+        let a = &b.pages.assets[n.asset as usize];
+        let mut at = a.tex;
+        for i in 0..usize::from(a.tex_n) {
+            let t = b.tex_lists.step(&mut at, i);
+            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
+            let class = if t.tiles & crate::meta::PICTURE != 0 { 0 } else { 1 + usize::from(n.is(crate::brain::UNSEEN)) };
+            let old = of.entry(h).or_insert((usize::from(n.tier.min(12)), class));
+            *old = (old.0.max(usize::from(n.tier.min(12))), old.1.min(class));
+        }
+    }
+    let mut out = [[0; 3]; 13];
+    of.into_iter().for_each(|(h, (tier, class))| out[tier][class] += u32::from(b.tiles.assets[h as usize].n));
+    out
 }

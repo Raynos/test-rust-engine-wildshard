@@ -30,42 +30,49 @@ const PLANT_ERROR: f32 = 6.0;
 /// A shader may move a point this far.
 const MOVE: f32 = 2.0;
 
-struct Cluster {
-    centre: V3,
-    radius: f32,
+pub(super) struct Cluster {
+    pub(super) centre: V3,
+    pub(super) radius: f32,
     /// Axis and cutoff, as the shader unpacks them. A cutoff of 1 never hides it.
-    cone: [f32; 4],
-    source: u32,
-    triangles: u32,
-    moves: bool,
+    pub(super) cone: [f32; 4],
+    pub(super) source: u32,
+    pub(super) triangles: u32,
+    pub(super) moves: bool,
     /// Its page in the file.
-    page: u32,
+    pub(super) page: u32,
+    /// First point and triangle in the file's `points` and `corners`, if those were read.
+    pub(super) mesh: [u32; 2],
+    pub(super) count: [u8; 2],
+    /// Leaves, glass and glow: what lies behind may show too.
+    pub(super) soft: bool,
+    /// Seen from behind too.
+    pub(super) open: bool,
 }
 
 /// One copy of a model. Its turn and its size as rows, with its place last.
-struct Copy {
-    model: u32,
-    rows: [[f32; 4]; 3],
-    big: f32,
-    rank: f32,
-    thin_from: f32,
-    gone_at: f32,
+pub(super) struct Copy {
+    pub(super) model: u32,
+    pub(super) rows: [[f32; 4]; 3],
+    pub(super) big: f32,
+    pub(super) rank: f32,
+    pub(super) thin_from: f32,
+    pub(super) gone_at: f32,
     /// Its page in the file.
-    page: u32,
+    pub(super) page: u32,
 }
 
 #[derive(Default)]
-struct Group {
-    sphere: [f32; 4],
-    error: f32,
-    model: u32,
-    tier: u8,
-    batch: bool,
-    clusters: Vec<Cluster>,
-    copies: Vec<Copy>,
+pub(super) struct Group {
+    pub(super) sphere: [f32; 4],
+    pub(super) error: f32,
+    pub(super) model: u32,
+    pub(super) tier: u8,
+    pub(super) batch: bool,
+    pub(super) clusters: Vec<Cluster>,
+    pub(super) copies: Vec<Copy>,
     /// Holds all copies at full size, and the distance at which the last is gone.
-    ball: [f32; 4],
-    gone_at: f32,
+    pub(super) ball: [f32; 4],
+    pub(super) gone_at: f32,
 }
 
 /// A step of a plant's shape: its clusters, by triangles, its error and its radius.
@@ -84,7 +91,7 @@ struct Meadow {
 pub struct PageFile {
     /// By page: whether it has a near page.
     has_near: Vec<bool>,
-    groups: Vec<Group>,
+    pub(super) groups: Vec<Group>,
     /// Ball and groups of each model.
     models: Vec<([f32; 4], Vec<u32>)>,
     record: Vec<Cluster>,
@@ -96,6 +103,11 @@ pub struct PageFile {
     /// The first part of each group and of each model.
     first_part: Vec<u32>,
     model_part: Vec<u32>,
+    /// By group: the first page.
+    pub(super) first_page: Vec<u32>,
+    /// For drawing: points within their cluster's ball, and corners of triangles.
+    pub(super) points: Vec<[i16; 3]>,
+    pub(super) corners: Vec<[u8; 3]>,
 }
 
 /// Where the camera is and what it sees.
@@ -159,6 +171,11 @@ fn cross(a: V3, b: V3) -> V3 {
 
 impl PageFile {
     pub fn read(file: &[u8]) -> Result<Self, String> {
+        Self::read_with(file, false)
+    }
+
+    /// `drawn`: keeps all triangles, for `eye.rs`.
+    pub fn read_with(file: &[u8], drawn: bool) -> Result<Self, String> {
         let bad = |e: format::Error| format!("{e:?}");
         let mut words = vec![0u32; file.len().div_ceil(4)];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
@@ -197,13 +214,25 @@ impl PageFile {
 
         let stands = stands(&shard);
 
+        let (mut points, mut corners) = (Vec::new(), Vec::new());
+        let first_page = t.groups.iter().map(|g| g.first_page).collect();
         let raw = shard.decode_all_pages().map_err(bad)?;
         let mut words = vec![0u32; raw.len() / 4];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
         let has_near = t.pages.iter().map(|e| e.near_page != NONE).collect();
         for (number, (page, e)) in (0..).zip(bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0.iter().zip(t.pages.iter())) {
             if e.kind == page_kind::GEOMETRY {
-                for c in Page::parse(page).map_err(bad)?.clusters {
+                let own = Page::parse(page).map_err(bad)?;
+                for c in own.clusters {
+                    let mesh = [points.len() as u32, corners.len() as u32];
+                    if drawn {
+                        let grid = 2f32.powi(-i32::from(c.grid_log2));
+                        points.extend(own.points[usize::from(c.first_point)..][..usize::from(c.point_count)].iter().map(|p| {
+                            let q = p.pos();
+                            std::array::from_fn(|k| ((c.origin[k] + q[k] as f32 * grid - c.center[k]) / c.radius.max(1e-6) * 32_000.0) as i16)
+                        }));
+                        corners.extend(own.triangles[usize::from(c.first_triangle)..][..usize::from(c.triangle_count)].iter().map(|t| [0, 1, 2].map(|k| t[k])));
+                    }
                     let cone = c.cone.map(|v| (f32::from(v) / 127.0).max(-1.0));
                     let open = c.flags & cf::DOUBLE_SIDED != 0;
                     groups[c.group as usize].clusters.push(Cluster {
@@ -214,6 +243,10 @@ impl PageFile {
                         triangles: u32::from(c.triangle_count),
                         moves: c.material != BAKED && moves[usize::from(c.material)],
                         page: number,
+                        mesh,
+                        count: [c.point_count, c.triangle_count],
+                        soft: c.flags & (cf::MASK | cf::BLEND | cf::ADD | cf::LOOSE) != 0,
+                        open,
                     });
                 }
             } else if e.kind == page_kind::INSTANCES {
@@ -278,7 +311,7 @@ impl PageFile {
                 meadows.push(Meadow { row, map: fields.unpack_map(i).map_err(bad)?, shapes });
             }
         }
-        Ok(Self { has_near, groups, models, record: far_clusters(shard.far), meadows, parts, part_groups, first_part, model_part })
+        Ok(Self { has_near, groups, models, record: far_clusters(shard.far), meadows, parts, part_groups, first_part, model_part, first_page, points, corners })
     }
 }
 
@@ -308,13 +341,13 @@ fn far_clusters(far: &format::world::FarRecord) -> Vec<Cluster> {
         let edge = |k: usize, f: fn(f32, f32) -> f32, from: f32| at.iter().map(|p| p[k]).fold(from, f);
         let centre: V3 = std::array::from_fn(|k| 0.5 * (edge(k, f32::min, f32::MAX) + edge(k, f32::max, f32::MIN)));
         let radius = at.iter().map(|p| len(std::array::from_fn(|k| p[k] - centre[k]))).fold(0.0, f32::max);
-        Cluster { centre, radius, cone: [0.0, 0.0, 0.0, 1.0], source: NONE, triangles, moves: false, page: NONE }
+        Cluster { centre, radius, cone: [0.0, 0.0, 0.0, 1.0], source: NONE, triangles, moves: false, page: NONE, mesh: [0; 2], count: [0; 2], soft: false, open: true }
     };
     open.into_iter().map(ball).collect()
 }
 
 /// The five planes of `View::row` in crates/gpu/src/rows.rs. All pass through the eye.
-fn planes(eye: &Eye) -> [V3; 5] {
+pub(super) fn planes(eye: &Eye) -> [V3; 5] {
     let ((sy, cy), (sp, cp)) = (eye.yaw.sin_cos(), eye.pitch.sin_cos());
     // Turn about y, then about x. The camera looks along -z.
     let right = [cy, 0.0, -sy];
@@ -401,6 +434,21 @@ pub struct Counter {
     pub seen_of: Option<Pages>,
     /// Looks every way at once.
     pub all_round: bool,
+    /// By kind of zone: which of the files it is. Left empty, each has its own.
+    pub file_of: Vec<u32>,
+    /// All clusters in view, if it is there.
+    pub(super) shown: Option<Vec<Shown>>,
+}
+
+/// A cluster in view.
+#[derive(Clone, Copy)]
+pub(super) struct Shown {
+    pub away: f32,
+    pub cell: u32,
+    pub group: u32,
+    pub cluster: u32,
+    /// Batch and copy.
+    pub copy: Option<(u32, u32)>,
 }
 
 /// By file, group and page: metres. Small groups share pages.
@@ -414,9 +462,15 @@ fn note(to: &mut Option<Pages>, [file, group, page]: [u32; 3], away: f32) {
 }
 
 impl Counter {
+    /// Lists all clusters in view.
+    pub(super) fn showing(file_of: Vec<u32>) -> Self {
+        Self { file_of, shown: Some(Vec::new()), ..Self::default() }
+    }
     /// Counts one frame. `each` is told of everything on the list.
     pub fn count(&mut self, b: &Brain, files: &[PageFile], eye: &Eye, each: &mut dyn FnMut(Item)) -> Drawn {
         let mut d = Drawn::default();
+        let file_of = std::mem::take(&mut self.file_of);
+        let of = |content: u32| &files[file_of.get(content as usize).map_or(content, |f| *f) as usize];
         let planes = if self.all_round { [[0.0; 3]; 5] } else { planes(eye) };
         let reach = b.cfg.reach();
         let soft = b.softness_of_models();
@@ -427,7 +481,7 @@ impl Counter {
                 .iter()
                 .map(|p| {
                     let from = at;
-                    at += files[p.content as usize].groups.len();
+                    at += of(p.content).groups.len();
                     from
                 })
                 .collect();
@@ -451,7 +505,7 @@ impl Counter {
         // The land.
         for n in b.nodes.iter().filter(shown) {
             let file = b.places[n.cell as usize].content;
-            let g = &files[file as usize].groups[n.group as usize];
+            let g = &of(file).groups[n.group as usize];
             if g.model > 0 || g.batch {
                 self.room[n.cell as usize] = true;
                 if g.batch {
@@ -461,13 +515,16 @@ impl Counter {
             }
             let stands = stand(n.cell);
             let (mut own, before) = (0, d.triangles);
-            for c in g.clusters.iter().filter(|c| c.source == NONE || !on(n.cell, c.source)) {
+            for (k, c) in g.clusters.iter().enumerate().filter(|(_, c)| c.source == NONE || !on(n.cell, c.source)) {
                 let at = std::array::from_fn(|k| c.centre[k] + stands[k]);
                 if in_view(&planes, at, c.radius + MOVE) {
                     own += 1;
                     if seen(c, &STILL, stands, &planes) {
                         d.seen += 1;
                         d.triangles += c.triangles;
+                        if let Some(all) = &mut self.shown {
+                            all.push(Shown { away: len(at) - c.radius, cell: n.cell, group: n.group, cluster: k as u32, copy: None });
+                        }
                         note(&mut self.seen_of, [file, n.group, c.page], len(at) - c.radius);
                     }
                 }
@@ -479,7 +536,7 @@ impl Counter {
         for (cell, p) in b.places.iter().enumerate().filter(|(c, _)| b.entries[first_entry + c].slot != NO_SLOT) {
             let stands = stand(cell as u32);
             let (mut own, before) = (0, d.triangles);
-            for c in &files[p.content as usize].record {
+            for c in &of(p.content).record {
                 let at = std::array::from_fn(|k| c.centre[k] + stands[k]);
                 if in_view(&planes, at, c.radius + MOVE) {
                     own += 1;
@@ -502,7 +559,7 @@ impl Counter {
         let mut left = PARTS;
         d.rooms = wants.len() as u32;
         for c in wants {
-            let need = files[b.places[c].content as usize].parts;
+            let need = of(b.places[c].content).parts;
             if need > left {
                 self.room[c] = false;
                 d.short += 1;
@@ -513,7 +570,7 @@ impl Counter {
         // Copies of models.
         for &(cell, group, w) in self.batches.iter().filter(|b| self.room[b.0 as usize]) {
             let content = b.places[cell as usize].content;
-            let file = &files[content as usize];
+            let file = of(content);
             let stands = stand(cell);
             let (mut all, before) = (0, d.triangles);
             let batch = &file.groups[group as usize];
@@ -523,7 +580,7 @@ impl Counter {
             if !in_view(&planes, middle, r + MOVE) || len(middle) - r > batch.gone_at {
                 continue;
             }
-            for i in &batch.copies {
+            for (which, i) in batch.copies.iter().enumerate() {
                 let mut grow = 1.0;
                 if i.gone_at > 0.0 {
                     let far = len(std::array::from_fn(|k| i.rows[k][3] + stands[k]));
@@ -542,7 +599,7 @@ impl Counter {
                 let small: Rows = i.rows.map(|r| [r[0] * grow, r[1] * grow, r[2] * grow, r[3]]);
                 let wants = |g: u32| on(cell, g) && wanted(&file.groups[g as usize], &i.rows, stands, i.big, reach, &soft);
                 for &g in parts.iter().filter(|&&g| wants(g)) {
-                    for c in &file.groups[g as usize].clusters {
+                    for (k, c) in file.groups[g as usize].clusters.iter().enumerate() {
                         if self.old_index && c.source != NONE && on(cell, c.source) {
                             let wrong = (file.model_part[i.model as usize] + file.first_part[c.source as usize]) as usize;
                             self.strayed[1] += 1;
@@ -559,6 +616,9 @@ impl Counter {
                         if seen(c, &small, stands, &planes) {
                             let at = carry(&i.rows, c.centre);
                             let away = len(std::array::from_fn(|k| at[k] + stands[k])) - c.radius * i.big;
+                            if let Some(all) = &mut self.shown {
+                                all.push(Shown { away, cell, group: g, cluster: k as u32, copy: Some((group, which as u32)) });
+                            }
                             note(&mut self.seen_of, [content, g, c.page], away);
                             note(&mut self.seen_of, [content, group, i.page], away);
                             d.seen += 1;
@@ -573,10 +633,11 @@ impl Counter {
         // No field reaches further than a zone.
         for (cell, p) in b.places.iter().enumerate().filter(|(c, _)| cells_away(*c) <= 1) {
             let stands = stand(cell as u32);
-            for m in &files[p.content as usize].meadows {
+            for m in &of(p.content).meadows {
                 m.grow(stands, &planes, reach / PLANT_ERROR, &mut d);
             }
         }
+        self.file_of = file_of;
         d
     }
 }
@@ -1105,12 +1166,14 @@ mod tests {
 #[test]
     fn range_counts_both_sides_of_each_switch() {
         let cluster = |source, triangles| Cluster {
-            centre: [0.0; 3], radius: 0.0, cone: [0.0; 4], source, triangles, moves: false, page: 0,
-        };
+            centre: [0.0; 3], radius: 0.0, cone: [0.0; 4], source, triangles, moves: false, page: 0, mesh: [0; 2], count: [0; 2], soft: false, open: false };
         let copy = |rank| Copy {
             model: 1, rows: STILL, big: 1.0, rank, thin_from: 1200.0, gone_at: 1700.0, page: 0,
         };
         let file = PageFile {
+            first_page: Vec::new(),
+            points: Vec::new(),
+            corners: Vec::new(),
             has_near: vec![false],
             groups: vec![
                 Group { error: 2.0, copies: vec![copy(0.0), copy(0.7)], ..Group::default() },

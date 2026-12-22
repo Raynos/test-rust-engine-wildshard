@@ -203,6 +203,9 @@ pub struct Asset {
     pub slots: [u16; MAX_PAGES],
     pub kids: u32,
     pub tex: u32,
+    /// Its coarser groups, if the file names them.
+    pub ups: u32,
+    pub ups_n: u8,
     /// Nodes that use it (pages only).
     pub users: u32,
     /// The node that set the deadline, and the reach that goes with it.
@@ -248,6 +251,8 @@ impl Asset {
         has_record: false,
         slots: [u16::MAX; MAX_PAGES],
         kids: NONE,
+        ups: NONE,
+        ups_n: 0,
         tex: NONE,
         users: NONE,
         who: NONE,

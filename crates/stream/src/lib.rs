@@ -16,6 +16,7 @@ pub mod pool;
 pub mod pos;
 pub mod real;
 pub mod seats;
+mod winners;
 pub mod shaders;
 pub mod sim;
 mod steer;

@@ -4,7 +4,7 @@
 use super::model::{Lists, PICTURE_MIPS, World};
 use crate::brain::{Brain, DrawEntry, FrameInput, NO_SLOT, PAGE, key};
 use crate::layout::Rng;
-use crate::meta::NEAR;
+use crate::meta::{ChildRef, NEAR};
 use crate::seats::{FILE, RUNGS, Seat, TABLES};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -126,6 +126,7 @@ pub struct Host {
     unpack_free: f64,
     compiling: Vec<(f64, u32, u32)>,
     lists: Lists,
+    ups: Vec<ChildRef>,
     /// Tables on their way.
     tables: Vec<(f64, Seat)>,
     /// By file: what comes with the full ones. May be left empty.
@@ -168,6 +169,7 @@ impl Host {
             unpack_free: 0.0,
             compiling: Vec::new(),
             lists: Lists::default(),
+            ups: Vec::with_capacity(16),
             tables: Vec::new(),
             costs: Vec::new(),
             table_bytes: [150.0e3, 200.0e3, 100.0e3, 120.0e3, 30.0e3],
@@ -186,12 +188,14 @@ impl Host {
             && t.0 <= now
         {
             self.answers.pop();
+            self.ups.clear();
             let record = if a.tiles || a.near {
                 Default::default()
             } else {
+                world.ups(a.content, a.what, &mut self.ups);
                 world.record(a.content, a.what, &mut self.lists)
             };
-            let mut give = || brain.arrived(a.ticket, a.good.then_some(record));
+            let mut give = || brain.arrived_with(a.ticket, a.good.then_some(record), &self.ups);
             match self.watch_arrivals {
                 Some(watch) => watch(&mut give),
                 None => give(),

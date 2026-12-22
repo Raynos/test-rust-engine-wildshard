@@ -72,6 +72,10 @@ pub const NEAR: u32 = 1 << 31;
 /// Marks, in `tiles`, a mip of the zone's picture of its ground. It fades in and out as a whole:
 /// see [`crate::Brain::picture`].
 pub const PICTURE: u32 = 1 << 16;
+/// Marks, in `tiles`, a mip that the zone's sky wears. A sky shows at any height over its own zone and
+/// near its edges, so `reach` counts along the ground, from the zone's middle to the north, south, east
+/// or west.
+pub const SKY: u32 = 1 << 17;
 
 /// Up to 16 texture tiles in a row that load together: one sharpness step of a texture, or
 /// a run of a big one. 12 bytes.

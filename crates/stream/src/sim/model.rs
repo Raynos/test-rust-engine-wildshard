@@ -537,6 +537,20 @@ impl World {
         }
     }
 
+    /// The coarser groups of one, into `out`.
+    pub fn ups(&self, content: u32, group: u32, out: &mut Vec<ChildRef>) {
+        out.clear();
+        let z = &self.zones[content as usize];
+        if let Some(r) = z.real {
+            out.extend(self.real[r as usize].ups(group));
+            return;
+        }
+        let (t, i) = z.place_of(group);
+        if t + 1 < TIERS {
+            out.extend(z.overlapping(t, i, t + 1).map(|k| z.describe(t + 1, k)));
+        }
+    }
+
     pub fn pages(&self, z: &Zone) -> u32 {
         z.real.map_or_else(|| z.pages(), |r| self.real[r as usize].pages)
     }
