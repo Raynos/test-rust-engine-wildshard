@@ -20,7 +20,7 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
-  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 6000;
+  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
 
@@ -68,12 +68,15 @@
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
 
   const engine = () => window.engine2;
+  /** All of the world is there. */
+  const whole = () => ["running", "done"].includes(engine()?.state());
+  /** The engine takes a camera. A build without `canFly` does so only when all of the world is there. */
+  const steers = () => engine()?.canFly?.() ?? whole();
   /** You can fly: the loading screen has left, or, where there is none, the engine runs. */
   const canFly = () => {
     if (!engine()) return false;
-    const loading = document.getElementById("loading");
-    if (loading) return loading.classList.contains("leaving");
-    return ["running", "done"].includes(engine().state());
+    // With "Start now" the loading screen goes while the rest of the world is still on its way.
+    return window.loadingScreen?.progress?.().ready ?? steers();
   };
 
   /** Reads which zones the world has from the start of its own file, `crates/format/src/world.rs`. */
@@ -255,7 +258,12 @@
   function go() {
     // Online, the first visit loads the page twice. Who has played already doesn't do it again.
     if (!crossOriginIsolated) try { sessionStorage.setItem(PLAYED, chosen); } catch { /* no storage */ }
-    if (!canFly()) return setMode("waiting");
+    if (!canFly()) {
+      // PLAY is also the loading screen's "Start now", as soon as there is a picture to fly in. Only
+      // for the place where the engine starts: it takes no other camera before its world is whole.
+      if (chosen === HOME) window.loadingScreen?.begin?.();
+      return setMode("waiting");
+    }
     turn++;
     if (root.classList.contains("live")) {
       engine().stop();                                       // the camera stays where it is
@@ -271,6 +279,23 @@
     document.activeElement?.blur();
   }
 
+  /** One line at the top of the picture. */
+  function say(text) {
+    const note = make("div", "", text);
+    note.id = "menu-note";
+    document.getElementById("menu-note")?.remove();
+    document.body.append(note);
+    return note;
+  }
+
+  /** After an early start the engine may take no other camera until its world is whole. */
+  async function untilItSteers() {
+    if (steers()) return;
+    const note = say("The rest of the world is still coming.");
+    while (!steers() && mode !== "gone") await sleep(POLL_MS);
+    note.remove();
+  }
+
   /** Puts the camera into a zone, behind its still picture until the zone is all there. */
   async function arrive(kind, from) {
     const mine = ++turn;
@@ -278,6 +303,8 @@
     root.classList.remove("live");
     await still(kind);
     await sleep(SWAP_MS);
+    await untilItSteers();
+    if (mine !== turn) return;
     engine().stop();
     const settled = engine().pose(spot(kind, from));
     await Promise.race([settled.catch(() => {}), sleep(COVER_MOST_MS)]);
@@ -332,6 +359,8 @@
     root.classList.remove("live");
     await still([...kinds].find(([, at]) => at.some(([x, z]) => x === from[1] && z === from[2]))?.[0] ?? HOME);
     await sleep(SWAP_MS);
+    await untilItSteers();
+    if (mine !== turn) return;
     engine().stop();
     await Promise.race([engine().pose([0, ...from.slice(1)]).catch(() => {}), sleep(COVER_MOST_MS)]);
     if (mine !== turn) return;
@@ -355,12 +384,12 @@
       later = measure;
       return setMode("waiting");
     }
-    turn++;
+    const mine = ++turn;
+    await untilItSteers();
+    if (mine !== turn) return;
     const back = mode, was = engine().results(true).view_to?.pose;
     // Not in the menu's own layer: that covers the whole picture, and the picture is what counts.
-    const note = make("div", "", "Benchmark. Esc stops it.");
-    note.id = "menu-note";
-    document.body.append(note);
+    const note = say("Benchmark. Esc stops it.");
     root.classList.add("live");
     setMode("measuring");
     engine().stop();
@@ -605,6 +634,7 @@
   function watchLoading() {
     const now = window.loadingScreen?.progress?.();
     if (now?.trouble) set(comeText, now.trouble);
+    else if (now?.early && chosen === HOME) set(comeText, `You can fly already. ${Math.floor(now.share * 100)}% is here.`);
     else if (now?.total) set(comeText, `Loading ${Math.floor(now.share * 100)}%, ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB`);
     else if (now) set(comeText, `Loading ${Math.floor(now.share * 100)}%`);
     if (now) bar.style.transform = `scaleX(${now.share.toFixed(4)})`;
@@ -633,7 +663,8 @@
       await sleep(POLL_MS);
     }
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
-    root.dataset.ready = "";
+    // Until all of the world is there, nothing may fade: see `menu.css`.
+    void (async () => { while (!whole() && mode !== "gone") await sleep(POLL_MS); root.dataset.ready = ""; })();
     set(comeText, "Ready to fly");
     if (later && mode === "waiting") {
       setMode("title");

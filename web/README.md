@@ -34,6 +34,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `cam`           | `auto`   | `free` starts with the camera in your hands    |
 | `overlay`       | 1        | 0 hides the numbers                            |
 | `loading`       | 1        | 0: no loading screen                           |
+| `menu`          | 1        | 0: no main menu. Off by itself for test tools  |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
@@ -79,6 +80,35 @@ Chrome may remember them. The streamed ones are new in every run.
 With several zones, no two neighbours are alike where that can be, and the first one stands
 in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `cam=free`.
 
+## The main menu
+
+`menu.js` and `menu.css` put it on the page before anything else is asked for; the loading screen
+runs under it. The same menu is the pause: Esc while flying. The world goes on behind it, and
+nothing is loaded for it.
+
+- **Play** (or Enter) flies at once when the world is there, and also as soon as the loading screen
+  offers "Start now". Before that it only takes the menu away, so the loading screen shows, and
+  that one leaves by itself.
+- **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
+  key ends, and one minute that ends in a report to copy.
+- **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
+  new zone gets its card by itself; its picture and its good spot are made by hand:
+  `web/menu/<zone>.webp` for the card, `<zone>-wide.webp` behind the menu, and a line in `SPOTS`.
+  Without them the card shows only the name, and the camera looks over the zone from its south.
+- **World** shows what `data/worlds.json` lists, `{"worlds": [{"file", "name", "about"}]}`. With
+  fewer than two there is no choice. An address with nothing in it opens the first.
+  `tools/pages/prepare.ts` writes this file for the online page.
+- **Behind it** stands a still picture until the engine has drawn the same view. Then that view
+  drifts slowly, and Play lets go of the camera where it is.
+
+**Test tools never meet it.** It stays away with `menu=0`, and without that wherever
+`navigator.webdriver` is true, as in every Chrome with a debugging port. `menu=1` shows it there too.
+
+**Nothing moves or fades while the world loads** (no `data-ready` on `#menu`). A picture moving over
+the canvas has kept Chrome's graphics process busy for seconds, and the loading stood still.
+
+An error takes the menu away for good, because the loading screen says what happened.
+
 ## The loading screen
 
 It stands in `index.html`, so it shows before anything else has loaded, and `loading.js` fills it:
@@ -117,8 +147,8 @@ second, counts the page's frames, and names the longest standstill and what the 
 
 ## Keys
 
-Click to take the mouse (Esc gives it back), or drag to look. W A S D move, Q goes down,
-E goes up, the wheel changes speed, P goes back to the autopilot.
+Click to take the mouse, or drag to look. Esc opens the menu. W A S D move, Q goes down,
+E goes up, the wheel changes speed, P lets the camera fly by itself.
 
 **N** is noclip. On, as at the start, the camera goes through everything. Off, it is a ball
 of half a metre that slides along ground, rock, buildings and trunks. Leaves, plants, water,

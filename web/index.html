@@ -7,6 +7,7 @@
 <meta name="build" content="@build@">
 <link rel="icon" href="data:,">
 <link rel="modulepreload" href="./client.js">
+<link rel="stylesheet" href="./menu.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #view { display: block; width: 100vw; height: 100vh; }
@@ -116,6 +117,8 @@
 <body>
 <canvas id="view"></canvas>
 <pre id="overlay">loading</pre>
+<!-- Before the loading screen: the menu lies over it, and must hear the keys first. -->
+<script src="./menu.js"></script>
 <div id="loading">
   <div class="back"><img class="art" src="./loading.webp" alt="" decoding="sync" fetchpriority="high"><div class="shade"></div></div>
   <div class="page">
@@ -140,6 +143,7 @@
   </div>
 </div>
 <script src="./loading.js" defer></script>
+<script src="./benchmark.js" defer></script>
 <script type="module">
   const screen = window.loadingScreen;
   try {

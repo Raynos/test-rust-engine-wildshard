@@ -24,7 +24,9 @@ wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
   --enable-reference-types --enable-multivalue \
   "$out/client_bg.wasm" -o "$dist/client_bg.wasm"
-cp "$out/client.js" web/loading.js web/loading.webp web/worker.js "$dist/"
+cp "$out/client.js" web/loading.js web/loading.webp web/worker.js web/menu.js web/menu.css web/benchmark.js "$dist/"
+mkdir -p "$dist/menu"
+cp web/menu/*.webp "$dist/menu/"
 # The loading screen names the build. A copy without git gets the commit in COMMIT.
 build="${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}, $(date '+%Y-%m-%d %H:%M')"
 sed "s/@build@/$build/" web/index.html > "$dist/index.html"
