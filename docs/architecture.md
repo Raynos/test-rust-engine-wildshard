@@ -111,6 +111,7 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
+  grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
   box: [number, number, number, number, number, number] }
 interface Opening { from: number; to: number; quad: Vec3[] /*4*/ }
 interface Mover { name: string; kind: "track" | "switch" | "craft"; parent: number /*-1*/;
@@ -236,6 +237,13 @@ fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
   `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
   other, so it has params and textures. Fog and exposure: exposure only.
   Its `ddx_pos` and `ddy_pos` are how the look direction changes across a pixel.
+- **Grade.** Each space may bring its own last colour step, as a 32 x 32 x 32 table the SDK fills
+  by running the author's function. Red varies fastest, then green, then blue. Entry `i` stands
+  for light `exp2(i / 31 * 16 - 10) - exp2(-10)`, after exposure and glow, and holds finished
+  sRGB. The picture remembers which space each pixel came from, so a neighbour keeps its own
+  colours. The nearest 16 spaces have their tables loaded. Beyond that the engine uses its
+  default curve, and the cook adjusts the far colours so the result looks the same.
+  Vignette, grain and anything else that depends on the place on screen is not part of it.
 - **Glow** is one pass over the finished picture, and only light brighter than white glows.
 - Helpers the engine supplies: `ws_noise2(vec2f)`, `ws_noise3(vec3f)`, `ws_hash2(vec2f)`,
   `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
@@ -243,8 +251,9 @@ fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
 - `ws_screen(p: PixelIn, bend: vec2f) -> vec3f`, only for materials that declare `screen`.
   `"refract"` returns the solid picture behind the surface, `"mirror"` the reflected one.
   `bend` shifts the lookup, in parts of the screen height; positive y is up. Where no picture exists (far away,
-  in the bake, or when one mirror is already in use) it returns the space's sky gradient in
-  that direction, so a shader must look right with only that.
+  in the bake, or when one mirror is already in use) it returns the space's sky in that
+  direction (its sky shader if it has one, else the gradient), so a shader must look right
+  with only that.
 - A module may define its own private helpers, prefixed with its name. No bindings, buffer
   writes, `discard`, derivatives, recursion or loops over 16 steps.
 

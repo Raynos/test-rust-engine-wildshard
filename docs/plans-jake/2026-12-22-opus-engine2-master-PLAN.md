@@ -787,6 +787,9 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, each zone gets its own final colours.** The plan had one tone curve for all.
+  Every clean room has its own, with its own contrast and saturation. A zone now ships a small
+  colour table, 128 KB, and each pixel uses the table of the zone it came from.
 - **2026-12-22, first real 120 FPS runs: not judged.** In fullscreen the tool recorded the
   wrong window and fell back on Chrome's trace. Checked side by side, the trace called 388
   shown frames lost and hid 18 real misses, so its fullscreen figures (80 to 96% on time) are

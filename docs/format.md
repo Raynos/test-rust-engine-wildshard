@@ -65,8 +65,9 @@ runs on from part 0 into part 1. A far cell keeps only the root and part 0.
 - A **group** is a set of clusters that appear, move and go together. It has one morph
   weight `w`. This is the unit of detail.
 - A **page** is 16,384 bytes. This is the unit of memory. In the zone's own shape one
-  group is one page. Small models share pages, so a page can hold several groups; a
-  group can also span pages.
+  group is one page at tiers 0 to 3 and up to 16 pages at coarse ones. Small models share
+  pages, so a page can hold several groups. Such a page's sphere is zero: go by its
+  groups.
 
 Each cluster names two groups:
 
@@ -102,6 +103,11 @@ pinned, then falling tier. Pages and segments follow the same order.
 - `error` = `NEVER` (`f32::MAX`): there is no coarser form, so `w` is always 1. The
   coarsest groups of a model are like this.
 - The coarser form of the zone's own coarsest groups is the far record.
+- `Model::top` is the model's last group. The zone's becomes the far record; another
+  model's stays for good. A model is drawn only when its top group can be.
+- Small things that shrink to nothing have no coarser form to lead to them. They are
+  listed as children of a coarser group close by, so walking down from the roots finds
+  every group. If none was close, the group is a root.
 - `PINNED` groups are needed beyond 16 km. Load them with the world, never drop them.
 
 ## 3. Page contents
@@ -130,6 +136,10 @@ the cluster, and a zero), then zeros.
 - **UV** = `uv_offset` + stored x 2^-`uv_log2`, with the point's own cluster's numbers
   for the target too.
 - **Glow** g: emission = colour x 16 (g/255)^2. With `UNLIT` that is the finished colour.
+- **Flags.** `VERTEX_COLOR` on a material means its shader reads the author's own point
+  colour. `NO_FOG` means the engine leaves its result alone. `LOOSE` on a cluster means
+  leaves: each is a closed piece of its own, and one that a coarser level leaves out
+  shrinks to its middle while those that stay grow.
 - `center`, `radius` and `cone` hold at every weight. Hide a cluster when
   `dot(normalize(center - eye), cone.xyz / 127) >= cone.w / 127 + radius / distance`. A
   `cone.w` of 127 means never.
@@ -149,6 +159,8 @@ It belongs to a group with the `BATCH` flag.
   `source` is the batch. They are the model's coarsest form, so the change can't be seen.
 - A batch with `FADES` has no merged form. Placement `rank` / 65535 thins it out: all are
   there up to `thin_from`, none at `gone_at`.
+- `Instance::light` is how much sun and sky reach that spot. It multiplies the points'
+  own, which know only the model's shade on itself.
 - `PageHeader::mover` names the mover that carries them. Those batches never merge.
 
 ## 4. Segments
@@ -174,11 +186,22 @@ ASTC 4 x 4. A tile is 128 x 128 texels, exactly 16,384 bytes, with no header.
 A 128-byte header, up to 16 KiB of root, then the chunks listed in `world.rs`. Cell (x, z)
 is number `(z + 40) * 81 + (x + 40)`.
 
+- `cook world <layout.json> <out.wsworld>` makes it. The layout is `half` (cells from
+  the middle to the edge), `seed`, `shards` (files beside it), and either `fixed`
+  (x, z, shard) with the rest shuffled, or all `cells` (`shard`, `turn`, `height`).
 - `CELL` gives each cell a shard, quarter turns, a height and its real bounds.
 - `FARR` holds far records. Copies of a zone may share one here; in memory every cell has
   its own.
-- `BLK1` and `BLK2` hold 3 x 3 and 9 x 9 blocks of cells. `FMRF` says where each far
-  record's points go in the 3 x 3 block, so that change slides too.
+- A far record's triangle is three 8-bit point numbers, a space (6 bits), and the flags
+  flat (bit 30) and unlit (bit 31). A block's is three 10-bit numbers and the flags.
+- `BLK1` and `BLK2` hold 3 x 3 and 9 x 9 blocks of cells, in metres from the middle of
+  their middle cell, turned and lifted already. Block b covers cells 3b to 3b + 2 each
+  way, counted from the corner.
+- `FMRF` gives, for each point of a far record, the point of the same record it goes to.
+  Those that are left are the zone's part of its 3 x 3 block, rounded to that block's
+  grid, so that change slides too. 9 x 9 blocks are for the first picture only.
+- `BMOV` and `BLIT` are in the zone's own metres: apply the cell's turn and height. A
+  cell has at most 4 movers, 8 m or more across, and 16 lights.
 - Memory for all of it is counted as if every cell were different. Over 40 MiB, the cook
   refuses.
 
@@ -187,3 +210,15 @@ is number `(z + 40) * 81 + (x + 40)`.
 `Shard::parse`, `Tables::new`, `Decoder::decode` and `check_page` never panic and never
 read outside their input. Call `check_page` once on each decoded page before upload: a
 bug in the cook would be hashed too.
+
+## 8. The proof
+
+`cook check <file.wshard>` and `crates/cook/tests/cracks.rs` follow every triangle of the
+finest level through random cuts, moving cameras and every order of loading. What is
+drawn must be exactly those triangles, each once, with its points where the cut puts
+them. Points that were one at the finest level must be in one place in every cut.
+
+A piece can fold flat onto its neighbour while that neighbour is still moving. Nothing
+drawn uses the folded points any more, so they go wherever the pieces they were joined
+to go. If those disagree it is a crack, and if what folded was not flat, its triangles
+are missing from the picture, which is one too.
