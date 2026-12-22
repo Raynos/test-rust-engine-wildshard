@@ -14,6 +14,7 @@ fn cross(a: V, b: V) -> V { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2
 fn sub(a: V, b: V) -> V { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
 /// Coverage of a 1 m cell is counted on 8 x 8 points a side.
 const FINE: f32 = 8.0;
+/// Places to ask about: half of them where the cell is seen from above, half from the side.
 const KEEP: usize = 4;
 const BRICK: usize = 8;
 
@@ -21,8 +22,8 @@ const BRICK: usize = 8;
 struct Hit { group: u32, copy: u32, tri: u32, b: f32, c: f32 }
 const NO: Hit = Hit { group: u32::MAX, copy: 0, tri: 0, b: 0.0, c: 0.0 };
 #[derive(Clone, Copy)]
-struct Cell { cover: [u64; 3], octants: u8, solid: bool, hits: u32, kept: [Hit; KEEP] }
-const EMPTY: Cell = Cell { cover: [0; 3], octants: 0, solid: false, hits: 0, kept: [NO; KEEP] };
+struct Cell { cover: [u64; 3], octants: u8, inner: u8, faces: [u8; 6], hits: [u32; 2], kept: [Hit; KEEP] }
+const EMPTY: Cell = Cell { cover: [0; 3], octants: 0, inner: 0, faces: [0; 6], hits: [0; 2], kept: [NO; KEEP] };
 
 struct Grid { lo: [i32; 3], n: [usize; 3], bricks: Vec<u32>, cells: Vec<Cell> }
 impl Grid {
@@ -116,11 +117,12 @@ fn mix<const N: usize>(list: &[[f32; N]], t: [usize; 3], w: V, or: [f32; N]) -> 
 }
 
 /// Seen along each axis at 8 points a metre: exact for large faces, right on average for tiny ones.
-fn stamp(grid: &mut Grid, p: [V; 3], dice: &mut u32, hit: impl Fn(f32, f32) -> Hit, ask: usize) {
-    // A face at least 30 cm across every way is a wall or ground. Light must not slip between the two cells it steps across.
+fn stamp(grid: &mut Grid, p: [V; 3], one_sided: bool, dice: &mut u32, hit: impl Fn(f32, f32) -> Hit, ask: usize) {
+    // A one-sided face at least 30 cm across every way is a wall or ground, with something behind it.
     let e = [sub(p[1], p[0]), sub(p[2], p[1]), sub(p[0], p[2])];
     let n = cross(e[0], e[1]);
-    let solid = dot(n, n).sqrt() > 0.3 * e.iter().map(|e| dot(*e, *e)).fold(0.0, f32::max).sqrt();
+    let solid = one_sided && dot(n, n).sqrt() > 0.3 * e.iter().map(|e| dot(*e, *e)).fold(0.0, f32::max).sqrt();
+    let most = (0..3).max_by(|a, b| n[*a].abs().total_cmp(&n[*b].abs())).unwrap();
     for axis in 0..3 {
         let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
         let q = p.map(|p| [p[u] * FINE - 0.5, p[v] * FINE - 0.5]);
@@ -140,24 +142,61 @@ fn stamp(grid: &mut Grid, p: [V; 3], dice: &mut u32, hit: impl Fn(f32, f32) -> H
                 at[v] = (y as f32 + 0.5) / FINE;
                 let whole = at.map(|v| v.floor());
                 let Some(cell) = grid.at(whole.map(|v| v as i32)) else { continue };
-                cell.octants |= 1 << (0..3).map(|a| ((at[a] - whole[a] >= 0.5) as u8) << a).sum::<u8>();
+                let octant = 1 << (0..3).map(|a| ((at[a] - whole[a] >= 0.5) as u8) << a).sum::<u8>();
+                cell.octants |= octant;
+                if solid && axis == most { cell.faces[axis * 2 + usize::from(n[axis] > 0.0)] |= octant; }
                 cell.cover[axis] |= 1u64 << (x.rem_euclid(8) + 8 * y.rem_euclid(8));
-                cell.solid |= solid;
-                cell.hits += 1;
+                let way = usize::from(axis != 1);
+                cell.hits[way] += 1;
                 *dice ^= *dice << 13;
                 *dice ^= *dice >> 17;
                 *dice ^= *dice << 5;
-                let k = if cell.hits as usize <= ask { cell.hits as usize - 1 } else { (*dice % cell.hits) as usize };
-                if k < ask { cell.kept[k] = hit(b, c); }
+                let k = if cell.hits[way] as usize <= ask { cell.hits[way] as usize - 1 } else { (*dice % cell.hits[way]) as usize };
+                if k < ask { cell.kept[way * KEEP / 2 + k] = hit(b, c); }
             }
         }
+    }
+}
+
+/// Which octants stand in the same column along an axis: of the 8 x 8 points, a quarter.
+fn quarter(o: usize, a: usize) -> u64 { 0x0f0f_0f0f << ((o >> ((a + 1) % 3) & 1) * 4 + (o >> ((a + 2) % 3) & 1) * 32) }
+/// Fills up to 1 m behind walls and ground, so that a ray which clips the corner between two steps ends inside.
+fn fill(grid: &mut Grid) {
+    let mut inside = vec![];
+    for (at, i) in grid.list() {
+        let c = grid.cells[i];
+        for face in 0..6 {
+            // Both ways in one octant: a thin board, with nothing inside.
+            for o in (0..8).filter(|o| (c.faces[face] & !c.faces[face ^ 1]) >> o & 1 == 1) {
+                let (a, back) = (face / 2, if face % 2 == 1 { -1 } else { 1 });
+                let mut p = [0, 1, 2].map(|k| at[k] * 2 + (o >> k & 1));
+                for _ in 0..2 {
+                    p[a] += back;
+                    let (to, o) = (p.map(|v| v.div_euclid(2)), (0..3).map(|k| p[k].rem_euclid(2) << k).sum::<i32>() as usize);
+                    let Some(cell) = grid.at(to) else { break };
+                    if cell.octants >> o & 1 == 1 { break; }
+                    inside.push((to, o, i));
+                }
+            }
+        }
+    }
+    for (to, o, from) in inside {
+        let kept = grid.cells[from].kept;
+        let cell = grid.at(to).unwrap();
+        cell.inner |= 1 << o;
+        // Nothing of its own to look like: it takes after the face in front.
+        if cell.hits == [0; 2] && cell.kept[0].group == u32::MAX { cell.kept = kept; }
+    }
+    for cell in &mut grid.cells {
+        for o in (0..8).filter(|o| cell.inner >> o & 1 == 1) { for a in 0..3 { cell.cover[a] |= quarter(o, a); } }
+        cell.octants |= cell.inner;
     }
 }
 
 fn cells(manifest: &str, out: &str) {
     let clock = std::time::Instant::now();
     let number = |name: &str, or: usize| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
-    let ask = number("ASK", KEEP).min(KEEP);
+    let ask = number("ASK", KEEP / 2).min(KEEP / 2);
     let text = std::fs::read_to_string(manifest).unwrap();
     let mut lines = text.lines();
     let mut head = lines.next().unwrap().split('\t');
@@ -190,13 +229,15 @@ fn cells(manifest: &str, out: &str) {
             for (w, p) in w.iter_mut().zip(&g.pos) { *w = place(m, *p); }
             for (tri, t) in g.idx.chunks_exact(3).enumerate() {
                 tris += 1;
-                stamp(&mut grid, [w[t[0] as usize], w[t[1] as usize], w[t[2] as usize]], &mut dice, |b, c| Hit { group, copy: copy as u32, tri: tri as u32, b, c }, ask);
+                stamp(&mut grid, [w[t[0] as usize], w[t[1] as usize], w[t[2] as usize]], !g.double, &mut dice, |b, c| Hit { group, copy: copy as u32, tri: tri as u32, b, c }, ask);
             }
         }
         groups.push(g);
     }
+    let before = grid.list().len();
+    fill(&mut grid);
     let list = grid.list();
-    println!("{:.1} s  {tris} triangles, {} cells of 1 m", clock.elapsed().as_secs_f32(), list.len());
+    println!("{:.1} s  {tris} triangles, {before} cells of 1 m and {} filled behind them", clock.elapsed().as_secs_f32(), list.len() - before);
 
     // What can be seen from outside: rays from all over the sky and a little below the horizon.
     let size = grid.n.map(|n| (n * BRICK) as f32);
@@ -236,9 +277,9 @@ fn cells(manifest: &str, out: &str) {
     for (n, (at, i)) in kept.iter().enumerate() {
         let c = &grid.cells[*i];
         for v in at { file.write_all(&(*v as i16).to_le_bytes()).unwrap(); }
-        file.write_all(&[c.octants, c.solid as u8]).unwrap();
+        file.write_all(&[c.octants, 0]).unwrap();
         for a in 0..3 { file.write_all(&(c.cover[a].count_ones() as f32 / 64.0).to_le_bytes()).unwrap(); }
-        for h in c.kept.iter().filter(|h| h.group != u32::MAX) { let g = &groups[h.group as usize]; asks.push((g.material, g.space, n as u32, *h)); }
+        for (k, h) in c.kept.iter().enumerate().filter(|h| h.1.group != u32::MAX) { let g = &groups[h.group as usize]; asks.push((g.material, g.space, n as u32 * 2 + u32::from(k >= KEEP / 2), *h)); }
     }
     asks.sort_by_key(|a| (a.0, a.1, a.2));
     let (mut file, mut owner) = (make("asks.bin"), make("owner.bin"));
@@ -254,7 +295,8 @@ fn cells(manifest: &str, out: &str) {
         let local = mix(&g.nrm, t, w, [0.0, 1.0, 0.0]);
         let mut nrm = unit([dot(cross(r1, r2), local), dot(cross(r2, r0), local), dot(cross(r0, r1), local)]);
         // Two-sided things show either side equally often.
-        if g.double && k % 2 == 1 { nrm = nrm.map(|v| -v); }
+        let back = g.double && k % 2 == 1;
+        if back { nrm = nrm.map(|v| -v); }
         let (uv, mut col, extra) = (mix(&g.uv, t, w, [0.0; 2]), mix(&g.col, t, w, [1.0; 4]), mix(&g.extra, t, w, [0.0; 4]));
         if let Some(t) = g.tint.get(h.copy as usize) { for i in 0..4 { col[i] *= t[i]; } }
         // How far uv moves in half a metre, for picking a mip.
@@ -265,38 +307,45 @@ fn cells(manifest: &str, out: &str) {
         let mut light = 1f32;
         let from = [0, 1, 2].map(|a| pos[a] + nrm[a] * 0.9 + sun[a] * 1.2);
         grid.walk(from, sun, 400.0, |c, metres| { light *= grid.passes(c, sun, metres); light > 0.02 });
+        // The inside of a wall and the heart of a crown share a cell with what is seen; they count for what gets out.
+        let mut open = 0f32;
+        for out in [nrm, unit([nrm[0], nrm[1] + 0.7, nrm[2]]), unit([nrm[0] + 1e-3, 0.15, nrm[2]])] {
+            let from = [0, 1, 2].map(|a| pos[a] + nrm[a] * 0.9 + out[a] * 0.9);
+            let mut left = 1f32;
+            grid.walk(from, out, 40.0, |c, metres| { left *= grid.passes(c, out, metres); left > 0.02 });
+            open = open.max(left);
+        }
         let all = [
-            pos[0], pos[1], pos[2], g.space as f32, nrm[0], nrm[1], nrm[2], light, uv[0], uv[1], m[11], 0.0, col[0], col[1], col[2], col[3],
+            pos[0], pos[1], pos[2], (n % 2) as f32, nrm[0], nrm[1], nrm[2], light, uv[0], uv[1], m[11], back as u8 as f32, col[0], col[1], col[2], col[3],
             extra[0], extra[1], extra[2], extra[3], per, 0.0, 0.0, per, 0.5, 0.0, 0.0, m[3], 0.0, 0.0, 0.5, m[7],
         ];
         for v in all { file.write_all(&v.to_le_bytes()).unwrap(); }
         owner.write_all(&n.to_le_bytes()).unwrap();
+        owner.write_all(&open.max(0.03).to_le_bytes()).unwrap();
     }
     println!("{:.1} s  {} places to ask about", clock.elapsed().as_secs_f32(), asks.len());
 }
 
-struct Word { at: [i32; 3], octants: u8, cover: V, color: V, weight: f32, first: u32 }
+struct Word { at: [i32; 3], octants: u8, cover: V, color: [V; 2], weight: [f32; 2], first: u32 }
 fn octant(at: [i32; 3]) -> i32 { (0..3).map(|a| at[a].rem_euclid(2) << a).sum() }
 fn tree(out: &str) {
     let read = |n: &str| std::fs::read(format!("{out}/{n}")).unwrap();
     let (cells, owner, looks) = (read("cells.bin"), read("owner.bin"), read("looks.bin"));
-    assert_eq!(owner.len() * 4, looks.len(), "one answer for each question");
+    assert_eq!(owner.len() * 2, looks.len(), "one answer for each question");
     let f = |b: &[u8], i: usize| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
-    let mut sums = vec![[0f32; 4]; cells.len() / 20];
-    for (i, o) in owner.chunks_exact(4).enumerate() {
-        let s = &mut sums[u32::from_le_bytes(o.try_into().unwrap()) as usize];
-        for k in 0..3 { s[k] += f(&looks, i * 4 + k); }
-        s[3] += 1.0;
+    let mut sums = vec![[0f32; 4]; cells.len() / 10];
+    for (i, o) in owner.chunks_exact(8).enumerate() {
+        let s = &mut sums[u32::from_le_bytes(o[..4].try_into().unwrap()) as usize];
+        for k in 0..3 { s[k] += f(&looks, i * 4 + k) * f(o, 1); }
+        s[3] += f(o, 1);
     }
-    let mut words: Vec<Word> = cells.chunks_exact(20).zip(&sums).map(|(c, s)| {
+    let mut words: Vec<Word> = cells.chunks_exact(20).zip(sums.chunks_exact(2)).map(|(c, s)| {
         let at = [0, 1, 2].map(|a| i16::from_le_bytes([c[a * 2], c[a * 2 + 1]]) as i32);
         let cover = [0, 1, 2].map(|a| f(&c[8..], a));
-        // Colour weighs by what is really there; a solid cell stops light wherever it has an octant.
-        let weight = cover.iter().sum::<f32>().max(0.02);
-        let m = c[6];
-        let wide = [((m | m >> 1) & 0x55).count_ones(), ((m | m >> 2) & 0x33).count_ones(), ((m | m >> 4) & 0x0f).count_ones()];
-        let cover = if c[7] != 0 { wide.map(|w| w as f32 / 4.0) } else { cover };
-        Word { at, octants: m, cover, color: [0, 1, 2].map(|k| s[k] / s[3].max(1.0)), weight, first: 0 }
+        let weight = [cover[1].max(0.01), (cover[0] + cover[2]).max(0.01)];
+        // Never seen from above, or never from the side: the other will do.
+        let color = [0, 1].map(|w| { let s = if s[w][3] > 0.0 { s[w] } else { s[1 - w] }; [0, 1, 2].map(|k| s[k] / s[3].max(1e-6)) });
+        Word { at, octants: c[6], cover, color, weight, first: 0 }
     }).collect();
     let mut levels = vec![];
     for level in 0..6 {
@@ -306,15 +355,16 @@ fn tree(out: &str) {
         let mut up: Vec<Word> = vec![];
         for (i, w) in words.iter().enumerate() {
             let at = w.at.map(|v| v.div_euclid(2));
-            if up.last().is_none_or(|u| u.at != at) { up.push(Word { at, octants: 0, cover: [0.0; 3], color: [0.0; 3], weight: 0.0, first: i as u32 }); }
+            if up.last().is_none_or(|u| u.at != at) { up.push(Word { at, octants: 0, cover: [0.0; 3], color: [[0.0; 3]; 2], weight: [0.0; 2], first: i as u32 }); }
             let u = up.last_mut().unwrap();
             u.octants |= 1 << octant(w.at);
-            for k in 0..3 { u.color[k] += w.color[k] * w.weight; }
-            u.weight += w.weight;
+            for s in 0..2 {
+                for k in 0..3 { u.color[s][k] += w.color[s][k] * w.weight[s]; }
+                u.weight[s] += w.weight[s];
+            }
         }
         for u in &mut up {
-            u.color = u.color.map(|c| c / u.weight);
-            u.weight /= 4.0;
+            for s in 0..2 { u.color[s] = u.color[s].map(|c| c / u.weight[s]); u.weight[s] /= 4.0; }
             // Two deep and four wide along each axis.
             for a in 0..3 {
                 let mut through = [1f32; 4];
@@ -325,7 +375,7 @@ fn tree(out: &str) {
         levels.push(std::mem::replace(&mut words, up));
     }
     levels.push(words);
-    // Coarse first. Three numbers a word: octants and coverage, first child, colour.
+    // Coarse first. Four numbers a word: octants and coverage, first child, colour from above and from the side.
     levels.reverse();
     let (mut bytes, mut before) = (vec![], 0u32);
     for (k, l) in levels.iter().enumerate() {
@@ -333,8 +383,8 @@ fn tree(out: &str) {
         for w in l {
             let c = w.cover.map(|c| (c * 31.0).round() as u32);
             // Square roots of a sixteenth of the light, ten bits each.
-            let s = w.color.map(|c| ((c / 16.0).clamp(0.0, 1.0).sqrt() * 1023.0).round() as u32);
-            for v in [w.octants as u32 | c[0] << 8 | c[1] << 13 | c[2] << 18, if k == 5 { 0 } else { next + w.first }, s[0] | s[1] << 10 | s[2] << 20] { bytes.extend(v.to_le_bytes()); }
+            let [top, side] = w.color.map(|c| (0..3).map(|k| ((c[k] / 16.0).clamp(0.0, 1.0).sqrt() * 1023.0).round() as u32 * (1 << (k * 10))).sum::<u32>());
+            for v in [w.octants as u32 | c[0] << 8 | c[1] << 13 | c[2] << 18, if k == 5 { 0 } else { next + w.first }, top, side] { bytes.extend(v.to_le_bytes()); }
         }
         before = next;
     }

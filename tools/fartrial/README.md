@@ -17,12 +17,13 @@ Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 
 | Setting    | For   | Meaning                                         |
 |------------|-------|-------------------------------------------------|
-| `ASK`      | bake  | places asked about per 1 m cell, 1 to 4         |
+| `ASK`      | bake  | places asked about per 1 m cell and way, 1 or 2 |
 | `KEEP_ALL` | bake  | keep cells that no ray from outside reaches     |
 | `WAYS`     | bake  | directions of those rays, 160 if not set        |
 | `GAP_CM`   | bake  | centimetres between those rays, 90 if not set   |
 | `PIXELS`   | both  | width in pixels an octant may have, 1 if not set |
 | `TRUE`     | shoot | draw triangles this many times larger each way  |
+| `BOTH`     | shoot | show backs of one-sided triangles, 1 for yes    |
 | `PICTURES` | time  | also save a picture of each view                |
 
 ## Files
@@ -34,19 +35,22 @@ Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 | `hook.js`     | put into Nine Dragon's viewer: the asking, the tree |
 | `trace.wgsl`  | the walk through one zone's tree                    |
 | `far.js`      | loads a tree into buffers                           |
+| `compare.py`  | both pictures in numbers: filled pixels and colours |
 | `world.js`    | 81 x 81 zones, 562.5 m apart, and the GPU's clock   |
 | `shots.json`  | cameras: metres from the zone's edge, by direction  |
 
 ## What is in a word
 
-`trace.wgsl` reads three `u32` a word. A word covers 1, 2, 4, 8, 16 or 32 m.
+`trace.wgsl` reads four `u32` a word. A word covers 1, 2, 4, 8, 16 or 32 m.
 
 1. Bits 0-7: which octants hold something. Bits 8-22: how much of the view it
    covers along x, y and z, five bits each.
 2. The first child. Children lie side by side in the order of their octants.
-3. Light leaving it, square roots of a sixteenth, ten bits a channel.
+3. Its light seen from above: square roots of a sixteenth, ten bits a channel.
+4. The same, seen from the side.
 
-The design has one `u32` a word and a palette. That is not done here.
+The design has one `u32` a word and a palette, whose entries can hold both
+colours. That is not done here.
 
 ## How it is timed
 

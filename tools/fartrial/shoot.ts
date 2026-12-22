@@ -1,5 +1,6 @@
 // Triangles and tree from the same places, at the real size of a pixel (3456 x 2234, 60 degrees).
 //   node tools/fartrial/shoot.ts village [name,name|all]      pictures go to <store>/pictures
+// BOTH=1 shows the backs of one-sided triangles: a zone alone in the air is open at its sides, one in a world is not.
 // TRUE=4 draws the triangles at four times the size each way, then averages: what they'd look like without shimmer.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ const { port, close } = await serve(), chrome = await Chrome.start({ headed: fal
 try {
   const size = (deviceScaleFactor: number) => chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor, mobile: false });
   await size(1);
-  await chrome.goto(`http://127.0.0.1:${port}/?zone=${zone}&pack=${zone}.travel&tree=${zone}&still&time=10&pixels=${process.env.PIXELS ?? 1}`);
+  await chrome.goto(`http://127.0.0.1:${port}/?zone=${zone}&pack=${zone}.travel&tree=${zone}&still&time=10&pixels=${process.env.PIXELS ?? 1}${process.env.BOTH ? '&both' : ''}`);
   if (!await chrome.waitFor('!!window.__ready || !!window.__error', 300_000)) throw new Error('the viewer did not start: ' + JSON.stringify(chrome.console));
   const error = await chrome.evaluate('window.__error ?? ""'); if (error) throw new Error(String(error));
   for (const [name, c] of Object.entries(shots)) {

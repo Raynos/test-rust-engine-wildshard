@@ -4,11 +4,11 @@ struct Far { size: vec4u, low: vec4f, high: vec4f, look: vec4f }   // roots a si
 @group(FAR) @binding(0) var<uniform> far: Far;
 @group(FAR) @binding(1) var<storage, read> roots: array<u32>;
 @group(FAR) @binding(2) var<storage, read> shape: array<vec2u>;
-@group(FAR) @binding(3) var<storage, read> paint: array<u32>;
+@group(FAR) @binding(3) var<storage, read> paint: array<vec2u>;   // seen from above, and from the side
 struct Got { light: vec3f, left: f32, first: f32, steps: u32 }
 var<private> stack: array<u32, 6>;
 
-fn colour_of(word: u32) -> vec3f { let c = paint[word]; let s = vec3f(f32(c & 1023u), f32((c >> 10u) & 1023u), f32((c >> 20u) & 1023u)) / 1023.0; return s * s * 16.0; }
+fn unpack(c: u32) -> vec3f { let s = vec3f(f32(c & 1023u), f32((c >> 10u) & 1023u), f32((c >> 20u) & 1023u)) / 1023.0; return s * s * 16.0; }
 // How dense a word is along each axis, per half metre of its filled octants.
 fn dense(w: u32, octant: f32) -> vec3f {
   let m = w & 255u;
@@ -54,9 +54,13 @@ fn walk(start: vec3f, d: vec3f, len: f32, before: f32, got: ptr<function, Got>) 
     let side = (vec3f(low + select(vec3i(0), vec3i(size), up)) - start) * inv;
     let next = min(side.x, min(side.y, side.z));
     if (hit) {
-      let passes = exp(-dot(abs(d), dense(shape[word].x, f32(size))) * max(0.0, min(next, len) - t));
+      let thick = abs(d) * dense(shape[word].x, f32(size));
+      let all = thick.x + thick.y + thick.z;
+      let passes = exp(-all * max(0.0, min(next, len) - t));
+      let p = paint[word];
+      let colour = mix(unpack(p.y), unpack(p.x), thick.y / max(all, 1e-6));
       if ((*got).first < 0.0) { (*got).first = before + t; }
-      (*got).light += (*got).left * (1.0 - passes) * colour_of(word);
+      (*got).light += (*got).left * (1.0 - passes) * colour;
       (*got).left *= passes;
     }
     if (next >= len || (*got).left < .02) { return; }

@@ -19,7 +19,8 @@ struct Ask { pos: vec4f, nrm: vec4f, uv: vec4f, col: vec4f, extra: vec4f, duv: v
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let k = id.x + id.y * 64000u; if (k >= arrayLength(&asks)) { return; }
   let a = asks[k]; let n = a.nrm.xyz;
-  let p = PixelIn(a.pos.xyz, n, a.uv.xy, a.col, a.extra, n, 800.0, a.nrm.w, 1.0, frame.eye.w, fract(dot(vec3f(a.dx.w, a.dy.w, a.uv.z), vec3f(.618, .33, .47))), a.duv.xy, a.duv.zw, a.dx.xyz, a.dy.xyz, vec3f(a.dx.w, a.dy.w, a.uv.z), true, vec2f(f32(k % 97u), f32(k % 89u)));
+  let view = select(vec3f(0.0, 1.0, 0.0), normalize(vec3f(n.x + 1e-4, 0.05, n.z)), a.pos.w > .5);
+  let p = PixelIn(a.pos.xyz, n, a.uv.xy, a.col, a.extra, view, 800.0, a.nrm.w, 1.0, frame.eye.w, fract(dot(vec3f(a.dx.w, a.dy.w, a.uv.z), vec3f(.618, .33, .47))), a.duv.xy, a.duv.zw, a.dx.xyz, a.dy.xyz, vec3f(a.dx.w, a.dy.w, a.uv.z), a.uv.w < .5, vec2f(f32(k % 97u), f32(k % 89u)));
   let s = ${call};
   looks[k] = vec4f(ws_shade(s, p, zone), s.alpha);
 }`, `bake ${key}`);

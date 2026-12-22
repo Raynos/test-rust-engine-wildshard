@@ -2,8 +2,8 @@
 export async function loadFar(gpu, zone, focal, { pixels = 1 } = {}) {
   const get = async (n) => { const r = await fetch(`/store/${zone}/${n}`); if (!r.ok) throw new Error(`no ${n} for ${zone}`); return r; };
   const about = await (await get('tree.json')).json(), words = new Uint32Array(await (await get('tree.bin')).arrayBuffer()), box = (await (await get('box.json')).json());
-  const n = words.length / 3, shape = new Uint32Array(n * 2), paint = new Uint32Array(n);
-  for (let i = 0; i < n; i++) { shape[i * 2] = words[i * 3]; shape[i * 2 + 1] = words[i * 3 + 1]; paint[i] = words[i * 3 + 2]; }
+  const n = words.length / 4, shape = new Uint32Array(n * 2), paint = new Uint32Array(n * 2);
+  for (let i = 0; i < n; i++) { shape.set(words.subarray(i * 4, i * 4 + 2), i * 2); paint.set(words.subarray(i * 4 + 2, i * 4 + 4), i * 2); }
   const low = [0, 1, 2].map((a) => Math.floor(box[a] / 32)), size = [0, 1, 2].map((a) => Math.max(...about.roots.map((r) => r[a])) - low[a] + 1), roots = new Uint32Array(size[0] * size[1] * size[2]);
   about.roots.forEach((r, i) => { const [x, y, z] = r.map((v, a) => v - low[a]); roots[(y * size[2] + z) * size[0] + x] = i + 1; });
   const buffer = (data, usage) => { const b = gpu.createBuffer({ size: data.byteLength, usage: usage | 8 }); gpu.queue.writeBuffer(b, 0, data); return b; };

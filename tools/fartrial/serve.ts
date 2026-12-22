@@ -18,6 +18,8 @@ function viewer(zone: string): string {
   swap("'ws_fog(ws_shade(s, p, zone), dist, zone)'", "'ws_fog(ws_shade(s, p, zone), far_air(v.pos, p.view, dist), zone)'");
   swap('for (const g of solid) {', 'for (const g of solid) { if (cam.far && g.mover < 0) continue;');
   swap('for (const g of clear) {', 'if (cam.far) window.__far(pass);\n  for (const g of clear) {');
+  // &both shows the back of one-sided faces too, so nobody looks into the ground from its open edge.
+  swap("cullMode = m.side === 'double' ? 'none' : 'back'", "cullMode = m.side === 'double' || q.has('both') ? 'none' : 'back'");
   swap("if (q.has('still')) {", `${readFileSync(join(here, 'hook.js'), 'utf8')}\nif (q.has('still')) {`);
   return s;
 }
