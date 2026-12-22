@@ -21,7 +21,7 @@ use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS,
 use crate::pool::State;
 use crate::costs::{Clump, cost};
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
-use crate::view::{EYE, PerView, VIEWS, Views, add, add_times, worst};
+use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, worst};
 use crate::wheel::NONE;
 use std::cell::Cell;
 
@@ -77,8 +77,9 @@ const LIST_BRIM: [f32; 2] = [1.06, 1.11];
 const HURRIES: f32 = 0.4;
 /// Quality moves in steps of so many halvings, a hundredth. Each is a twenty-fifth of a slide from one shape to the next.
 const SHOWN: f32 = 0.014;
-/// So long after a jump at most does it go straight to what fits.
-const SETTLES_S: f64 = 10.0;
+/// After a jump, detail goes straight to what fits until all has loaded, or until so many seconds
+/// of flight.
+const SETTLES_S: f32 = 5.0;
 
 /// Something that takes room, counted at the lowest quality level it needs.
 type Levels = [f32; LEVELS];
@@ -148,7 +149,12 @@ pub(crate) struct Sizes {
     seen: f64,
     refused: Cell<bool>,
     changed_at: f64,
-    jumped_at: f64,
+    /// Whether the camera turned since the frame before.
+    turned: bool,
+    /// Sweeps since a jump that found nothing left to load and nothing to change, and seconds
+    /// of flight since then.
+    calm: u32,
+    flown_s: f32,
     raised_at: f64,
     /// Seconds to wait before taking detail back. Doubles each time it had to go again soon.
     patience: f64,
@@ -212,7 +218,9 @@ impl Sizes {
             seen: 1.0,
             refused: Cell::new(false),
             changed_at: 0.0,
-            jumped_at: 0.0,
+            turned: false,
+            calm: 0,
+            flown_s: 0.0,
             raised_at: f64::MIN,
             patience: 0.0,
             raise: RAISE,
@@ -239,14 +247,24 @@ impl Sizes {
         self.swept_dir = if self.here { self.dir } else { self.swept_dir };
     }
 
+    pub fn just_changed(&self, now: f64) -> bool {
+        now - self.changed_at < 1.0
+    }
+
     /// Does the camera see any of a ball? Yes, if nobody said where it looks.
     pub fn in_view(&self, c: V3, radius: f32) -> bool {
         self.dir == [0.0; 3] || self.views.of(c, radius, 1.0)[EYE] > 0.0
     }
 
     pub fn look(&mut self, dir: V3, cfg: &Config) {
+        self.turned = dir != self.dir;
         self.dir = dir;
-        self.views.look(dir, cfg.aspect, cfg.fov_y);
+        self.views.look(dir, cfg.aspect, cfg.fov_y, cfg.turn_deg.to_radians());
+    }
+
+    /// What must fit, of a sum for each direction.
+    fn must_fit(&self, sum: &PerView, [wide, all]: [f32; 2]) -> f32 {
+        if self.dir == [0.0; 3] { worst(sum) } else { sum[EYE].max(sum[WIDE] * wide).max(worst(sum) * all) }
     }
 
     /// Learns from what the graphics card counted.
@@ -575,14 +593,14 @@ impl Brain {
             let now = self.now;
             // It might all be in one view.
             self.sizes.seen = 1.0;
-            self.sizes.jumped_at = now;
+            (self.sizes.changed_at, self.sizes.calm, self.sizes.flown_s) = (now, 0, 0.0);
             (self.sizes.here, self.sizes.ahead, self.sizes.fix) = (true, [0.0; 3], [1.0; 2]);
             (self.sizes.drawn[1], self.sizes.entries[1]) = ([0.0; LEVELS], [0.0; LEVELS]);
             self.sizes.restart(now);
         }
         // Hurry while things are changing. That is when an old answer does harm.
         let hurry = self.snap || self.speed > 200.0 || self.down.max(self.aims) > 0.0 || self.queued.len() + self.held.len() > 64;
-        let budget = if hurry { 12_288 } else { 3072 };
+        let budget = self.paced(if hurry { 12_288 } else { 3072 });
         let (cells, blocks) = (self.places.len(), self.blocks as usize);
         let first_entry = (self.supers + self.blocks) as usize;
         let mut work = 0;
@@ -630,11 +648,11 @@ impl Brain {
         for k in (0..LEVELS).rev() {
             add(&mut at_level[0], &z.sum.lists[0][k]);
             add(&mut at_level[1], &z.sum.lists[1][k]);
-            z.drawn[which][k] = full([worst(&at_level[0]), worst(&at_level[1])]) * z.true_tris;
+            z.drawn[which][k] = full([z.must_fit(&at_level[0], c.turn_share), z.must_fit(&at_level[1], c.turn_share)]) * z.true_tris;
         }
         if z.here {
             z.view_now = worst(&z.now_sum[0]);
-            z.full_now = full([z.view_now, worst(&z.now_sum[1])]);
+            z.full_now = full(if z.dir == [0.0; 3] { [z.view_now, worst(&z.now_sum[1])] } else { [z.now_sum[0][EYE], z.now_sum[1][EYE]] });
             z.expected = [z.now_sum[0][EYE], z.now_sum[1][EYE]];
             z.expected_at = self.down;
         }
@@ -645,7 +663,8 @@ impl Brain {
         if quiet && z.here && z.view_now > 1.0e5 {
             // `drawn` is already corrected by the old value.
             let said = at(&z.drawn[0], halvings) / z.true_tris;
-            learn(z.full_now, said, &mut z.true_tris);
+            let truth = full([z.must_fit(&z.now_sum[0], c.turn_share), z.must_fit(&z.now_sum[1], c.turn_share)]);
+            learn(truth, said, &mut z.true_tris);
         }
         for of in [&mut z.sum.entries, &mut z.sum.blind] {
             total(of);
@@ -662,7 +681,14 @@ impl Brain {
             z.begun_here = z.begun;
             self.fill_pools(fixed);
         }
+        let was = (self.sizes.changed_at, self.stats.margin);
+        let (here, began) = (self.sizes.here, self.sizes.begun);
         self.choose();
+        if self.still() && here && began > was.0 && was == (self.sizes.changed_at, self.stats.margin) {
+            self.sizes.calm += 1;
+        } else if here {
+            self.sizes.calm = 0;
+        }
         if self.sizes.refused.take() {
             for n in 0..self.nodes.len() as u32 {
                 if self.nodes[n as usize].is(USED) {
@@ -839,12 +865,20 @@ impl Brain {
         }
     }
 
+    /// Is there next to nothing left to load or to ease in?
+    fn still(&self) -> bool {
+        self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32
+    }
+
     /// Goes a little further down or up the ladder, towards what fits: only in flight, and too
     /// slowly to see. It hurries when a list is too full.
     fn slide_quality(&mut self) {
-        let still = self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
-        if self.settling && !self.snap && (still && self.now - self.sizes.changed_at > 0.5 || self.now - self.sizes.jumped_at > SETTLES_S) {
-            self.settling = false;
+        if self.settling {
+            // Counted in sweeps, because frames can be very long just after a jump.
+            self.sizes.flown_s += if self.moved > 0.0 { self.dt } else { 0.0 };
+            if !self.snap && (self.sizes.calm >= 2 || self.sizes.flown_s > SETTLES_S) {
+                self.settling = false;
+            }
         }
         if self.down == self.aims {
             return;
@@ -854,7 +888,7 @@ impl Brain {
         let pools = self.stats.full[..6].iter().copied().fold(0.0, f32::max);
         let hurry = hurry(pools, POOL_BRIM).max(hurry(self.stats.full[6], LIST_BRIM));
         let urgent = coarser && hurry > 0.0;
-        if self.moved == 0.0 && !urgent {
+        if self.moved == 0.0 && !self.sizes.turned && !urgent {
             return;
         }
         let by = if coarser {

@@ -1,7 +1,8 @@
 //! Which of many view directions can see a thing.
 //!
-//! Detail must not depend on where the camera looks, or turning round would pop. So the
-//! limit is checked against the worst of many directions, not the current one.
+//! Detail must not change at once when the camera turns. So the limit is checked against more
+//! than the camera sees: a good way round its view, and the worst of many directions too, which
+//! may go over by a part.
 
 use crate::pos::{V3, dot, scale};
 
@@ -9,6 +10,8 @@ pub const VIEWS: usize = 48;
 /// The last ones aren't fixed: the first of them is where the camera looks.
 pub const FIXED: usize = 45;
 pub const EYE: usize = FIXED;
+/// The same with room all round, for turning.
+pub const WIDE: usize = FIXED + 1;
 
 /// One number for each direction.
 pub type PerView = [f32; VIEWS];
@@ -26,9 +29,12 @@ pub fn axes(yaw: f32, pitch: f32) -> [V3; 3] {
 
 /// The four side planes of a view, facing inwards.
 pub fn planes(axes: [V3; 3], aspect: f32, fov_y: f32) -> [V3; 4] {
-    let [f, r, u] = axes;
     let half_v = fov_y * 0.5;
-    let half_h = (half_v.tan() * aspect).atan();
+    planes_of(axes, (half_v.tan() * aspect).atan(), half_v)
+}
+
+/// The same for half of the view's width and of its height, as angles.
+fn planes_of([f, r, u]: [V3; 3], half_h: f32, half_v: f32) -> [V3; 4] {
     [(r, half_h), (scale(r, -1.0), half_h), (u, half_v), (scale(u, -1.0), half_v)]
         .map(|(side, half)| std::array::from_fn(|k| f[k] * half.sin() - side[k] * half.cos()))
 }
@@ -56,13 +62,17 @@ impl Views {
         Self { planes: all }
     }
 
-    /// Where the camera looks now.
-    pub fn look(&mut self, dir: V3, aspect: f32, fov_y: f32) {
+    /// Where the camera looks now, and how much room the wide view has on each side.
+    pub fn look(&mut self, dir: V3, aspect: f32, fov_y: f32, room: f32) {
         let yaw = dir[0].atan2(dir[2]);
         let pitch = dir[1].atan2((dir[0] * dir[0] + dir[2] * dir[2]).sqrt());
-        for (p, plane) in planes(axes(yaw, pitch), aspect, fov_y).iter().enumerate() {
-            for axis in 0..3 {
-                self.planes[p][axis][EYE] = plane[axis];
+        let half_v = fov_y * 0.5;
+        let half_h = (half_v.tan() * aspect).atan();
+        for (slot, room) in [(EYE, 0.0), (WIDE, room)] {
+            for (p, plane) in planes_of(axes(yaw, pitch), (half_h + room).min(1.5), (half_v + room).min(1.5)).iter().enumerate() {
+                for axis in 0..3 {
+                    self.planes[p][axis][slot] = plane[axis];
+                }
             }
         }
     }

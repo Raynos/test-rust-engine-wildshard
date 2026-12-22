@@ -128,6 +128,10 @@ fn main() {
     cfg.seen_tris = args.num("--seen-tris", cfg.seen_tris);
     cfg.lists_drop = args.has("--fit") || args.has("--ride");
     cfg.entries = args.num("--entries", cfg.entries);
+    cfg.page_slots = args.num("--slots", cfg.page_slots);
+    cfg.page_limit = args.num("--pages", cfg.page_limit);
+    cfg.turn_deg = args.num("--turn-deg", cfg.turn_deg);
+    cfg.turn_share = [args.num("--wide-share", cfg.turn_share[0]), args.num("--turn-share", cfg.turn_share[1])];
     cfg.tex_chunks = args.num("--tex-chunks", cfg.tex_chunks);
     cfg.rows = args.num("--rows", cfg.rows);
     cfg.aspect = args.num("--aspect", cfg.aspect);
@@ -676,6 +680,7 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     let step = 1.0 / args.num("--fps", 120.0);
     let (from, end) = (args.num("--from", 0.0), args.num("--to", poses[poses.len() - 1][0]));
     let first = at(from);
+    rig.brain.look(Eye { at: first.0, yaw: first.1, pitch: first.2, aspect }.dir());
     rig.settle(first.0, 60.0);
     rig.brain.forget_history();
     rig.step = step;
@@ -710,7 +715,8 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         if n as f64 * step < 2.0 {
             continue;
         }
-        let (full, list) = page.last.full();
+        // The limits are nine tenths of the lists.
+        let (full, list) = page.last.full_of([rig.brain.cfg.view_tris / 96.0 / 0.9, rig.brain.cfg.seen_tris / 0.9]);
         if full > 0.9 {
             *lists.entry(list).or_insert(0u32) += 1;
         }

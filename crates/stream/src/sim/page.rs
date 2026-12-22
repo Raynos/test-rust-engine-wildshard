@@ -14,6 +14,7 @@ use format::field::{FieldRow, Fields, Sample, ShapeRow, TILE};
 use format::{BAKED, NEVER, NONE, PAGE_SIZE, Page, Shard, cluster_flags as cf, group_flags, page_kind};
 
 /// `PoolSizes::LAPTOP`: clusters looked at, clusters seen, and copies with plants.
+/// What we plan for. The renderer's lists have room for more.
 pub const PLACED: f32 = 262_144.0;
 pub const SEEN: f32 = 262_140.0;
 pub const INSTANCES: f32 = 262_144.0;
@@ -127,13 +128,17 @@ impl Drawn {
     pub fn looked_at(&self) -> u32 {
         self.land + self.of_copies + self.of_plants
     }
-    /// How much of the fullest list it asks for. Over 1 is too much.
+    /// How much of the fullest list it asks for, by what we plan for. Over 1 is too much.
     pub fn full(&self) -> (f32, &'static str) {
+        self.full_of([PLACED, AFFORDABLE])
+    }
+    /// The same for lists of other sizes: clusters and triangles.
+    pub fn full_of(&self, [clusters, triangles]: [f32; 2]) -> (f32, &'static str) {
         let lists = [
-            (self.looked_at() as f32 / PLACED, "clusters"),
-            (self.seen as f32 / SEEN, "clusters seen"),
+            (self.looked_at() as f32 / clusters, "clusters"),
+            (self.seen as f32 / clusters, "clusters seen"),
             ((self.copies + self.plants) as f32 / INSTANCES, "copies"),
-            (self.triangles as f32 / AFFORDABLE, "triangles"),
+            (self.triangles as f32 / triangles, "triangles"),
         ];
         lists.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).expect("four lists")
     }

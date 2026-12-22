@@ -8,6 +8,7 @@
 use crate::pos::{V3, len};
 use crate::real::half_to_f32;
 use format::lod::K_OVER_LIMIT;
+use format::codec::Decoder;
 use format::{NEVER, NONE, PAGE_SIZE, Page, Shard, page_kind};
 
 /// Steps of a curve, two to each doubling of the error allowed, from 2^-14 m.
@@ -127,12 +128,12 @@ impl Costs {
         let mut words = vec![0u32; file.len().div_ceil(4)];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
         let shard = Shard::parse(&bytemuck::cast_slice::<u32, u8>(&words)[..file.len()]).map_err(|e| format!("{e:?}"))?;
-        let raw = shard.decode_all_pages().map_err(|e| format!("{e:?}"))?;
-        Self::of(&shard, &raw)
+        Self::of(&shard)
     }
 
-    /// The same for a file that is open already. `raw` is what `Shard::decode_all_pages` gave.
-    pub fn of(shard: &Shard<'_>, raw: &[u8]) -> Result<Self, String> {
+    /// The same for a file that is open already. Unpacks one segment at a time: a whole zone's
+    /// pages are hundreds of megabytes, and a page's memory never shrinks again.
+    pub fn of(shard: &Shard<'_>) -> Result<Self, String> {
         let bad = |e: format::Error| format!("{e:?}");
         let t = &shard.tables;
         let errors: Vec<f32> = t.groups.iter().map(|g| if g.error >= NEVER { f32::MAX } else { g.error + g.sphere[3] / K_OVER_LIMIT }).collect();
@@ -143,42 +144,47 @@ impl Costs {
         let mut found = vec![[0u32; 2]; errors.len()];
         let on = stands(shard);
         let mut out = Self { groups: vec![GroupCost::default(); errors.len()], ..Self::default() };
-        let mut words = vec![0u32; raw.len() / 4];
-        bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(raw);
+        let (mut decoder, mut words) = (Decoder::new(), Vec::<u32>::new());
+        let mut entries = t.pages.iter();
         // The batch, and in it every clump begun.
         let mut open: (u32, Vec<Gathered>) = (NONE, Vec::new());
-        for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0.iter().zip(t.pages.iter()) {
-            if e.kind == page_kind::GEOMETRY {
-                for c in Page::parse(page).map_err(bad)?.clusters {
-                    let g = c.group as usize;
-                    let triangles = u32::from(c.triangle_count);
-                    found[g] = [found[g][0] + 1, found[g][1] + triangles];
-                    let ends = step(errors[g]).ceil() as usize;
-                    let starts = if c.source == NONE { 0 } else { (step(errors[c.source as usize]).ceil() as usize).min(ends) };
-                    for (k, by) in [(starts, 1.0), (ends, -1.0)] {
-                        if let Some(s) = curves[models[g]].get_mut(k) {
-                            *s = [s[0] + by, s[1] + by * triangles as f32];
+        for s in t.segments.iter() {
+            words.clear();
+            words.resize(s.raw as usize / 4, 0);
+            decoder.decode(s, shard.segment_bytes(s).map_err(bad)?, bytemuck::cast_slice_mut(&mut words)).map_err(bad)?;
+            for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0.iter().zip(entries.by_ref()) {
+                if e.kind == page_kind::GEOMETRY {
+                    for c in Page::parse(page).map_err(bad)?.clusters {
+                        let g = c.group as usize;
+                        let triangles = u32::from(c.triangle_count);
+                        found[g] = [found[g][0] + 1, found[g][1] + triangles];
+                        let ends = step(errors[g]).ceil() as usize;
+                        let starts = if c.source == NONE { 0 } else { (step(errors[c.source as usize]).ceil() as usize).min(ends) };
+                        for (k, by) in [(starts, 1.0), (ends, -1.0)] {
+                            if let Some(s) = curves[models[g]].get_mut(k) {
+                                *s = [s[0] + by, s[1] + by * triangles as f32];
+                            }
                         }
                     }
-                }
-            } else if e.kind == page_kind::INSTANCES {
-                if open.0 != e.first_group {
-                    out.close(&mut open);
-                    open.0 = e.first_group;
-                }
-                let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| on.get(m)).copied().unwrap_or(STILL);
-                let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
-                for r in runs {
-                    let ball = balls.get(usize::from(r.model)).ok_or("copies of a model that isn't there")?;
-                    for i in &placed[usize::from(r.first)..][..usize::from(r.count)] {
-                        let [x, y, z] = i.rot.map(|v| f32::from(v) / 32_767.0);
-                        let w = (1.0 - x * x - y * y - z * z).max(0.0).sqrt();
-                        let size = i.scale.map(half_to_f32);
-                        let rows = chain(&carrier, &turned([x, y, z, w], size, i.pos));
-                        let big = size.into_iter().fold(0.0, f32::max).max(1.0e-3);
-                        let like = Like { model: u32::from(r.model), octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()] };
-                        let at = carry(&rows, [ball[0], ball[1], ball[2]]);
-                        gather(&mut open.1, like, at, ball[3] * big, big.log2());
+                } else if e.kind == page_kind::INSTANCES {
+                    if open.0 != e.first_group {
+                        out.close(&mut open);
+                        open.0 = e.first_group;
+                    }
+                    let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| on.get(m)).copied().unwrap_or(STILL);
+                    let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
+                    for r in runs {
+                        let ball = balls.get(usize::from(r.model)).ok_or("copies of a model that isn't there")?;
+                        for i in &placed[usize::from(r.first)..][..usize::from(r.count)] {
+                            let [x, y, z] = i.rot.map(|v| f32::from(v) / 32_767.0);
+                            let w = (1.0 - x * x - y * y - z * z).max(0.0).sqrt();
+                            let size = i.scale.map(half_to_f32);
+                            let rows = chain(&carrier, &turned([x, y, z, w], size, i.pos));
+                            let big = size.into_iter().fold(0.0, f32::max).max(1.0e-3);
+                            let like = Like { model: u32::from(r.model), octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()] };
+                            let at = carry(&rows, [ball[0], ball[1], ball[2]]);
+                            gather(&mut open.1, like, at, ball[3] * big, big.log2());
+                        }
                     }
                 }
             }

@@ -456,3 +456,30 @@ fn long_frames_do_more_each() {
     let (with, without) = (late(Sabotage::None), late(Sabotage::SamePace));
     assert!(with * 4 < without, "{with} late, and {without} when every frame does the same");
 }
+
+/// After a jump from a heavy place to a light one, detail comes back while the camera stands, even
+/// when frames are very long. And it may turn in no time without anything stepping.
+#[test]
+fn a_light_place_gets_its_detail_after_a_jump() {
+    let world = small_world(8);
+    let cfg = Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, ..Config::laptop() };
+    let mut free = Rig::new(cfg, Net::local(), &world, 1);
+    let (heavy, light) = (WorldPos::from_metres([0.0, 300.0, 0.0]), WorldPos::from_metres([-9000.0, 12_000.0, 0.0]));
+    free.settle(heavy, 60.0);
+    let room = free.brain.stats.view_tris * 0.4;
+    let mut rig = Rig::new(Config { view_tris: room, ..cfg }, Net::local(), &world, 1);
+    for fps in [120.0, 5.0] {
+        rig.step = 1.0 / fps;
+        let mut stand = |at: WorldPos| {
+            for i in 0..(8.0 * fps) as u32 {
+                rig.brain.look([0.0, -0.6, 0.8]);
+                rig.frame(at, [0.0; 3], i == 0, &mut |work| work());
+            }
+            rig.check().unwrap();
+            rig.brain.stats.quality
+        };
+        let (low, high) = (stand(heavy), stand(light));
+        println!("{fps} a second: {low} in the heavy place, {high} in the light one");
+        assert!(low < 0.8 && high == 1.0, "{fps} a second: {low}, then {high}");
+    }
+}

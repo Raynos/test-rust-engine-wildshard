@@ -86,6 +86,12 @@ pub struct Config {
     /// The graphics card's lists drop the farthest things when they are too full. So for their
     /// sake detail falls to 0.6 and no further.
     pub lists_drop: bool,
+    /// Once the renderer says where the camera looks, its lists are reckoned for that view. A
+    /// share of what a view sees with so many degrees more on each side has to fit as well, and
+    /// a share of the worst of all directions. Turned to at once, the rest is too much for a
+    /// moment, and detail slides down.
+    pub turn_deg: f32,
+    pub turn_share: [f32; 2],
     /// Ask again when an answer takes longer.
     pub timeout_s: f64,
     pub sabotage: Sabotage,
@@ -124,6 +130,8 @@ impl Config {
             view_tris: 12_582_912.0,
             seen_tris: 9.9e6,
             lists_drop: false,
+            turn_deg: 30.0,
+            turn_share: [0.6, 0.5],
             timeout_s: 4.0,
             sabotage: Sabotage::None,
         }
@@ -434,6 +442,8 @@ const STALL_S: f32 = 2.0;
 /// At least this share of what a frame may send, as a divisor, is for the picture, whatever
 /// moving things take.
 const PICTURE_SHARE: u32 = 4;
+/// The part of a slide that one small shift of quality moves, with a little to spare.
+const SHIFT: f32 = 0.06;
 /// The most that a long frame does at once, in frames of a 120th of a second.
 pub(crate) const MOST_PACE: f32 = 4.0;
 
@@ -1013,8 +1023,9 @@ impl Brain {
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
-        // What honest movement could have changed since the last look.
-        let follow = self.cfg.morph_step * 1.5 + 1.5 * self.moved / band;
+        // What honest movement could have changed since the last look, or a small shift of quality.
+        let shifted = if self.shifted == NONE { 0.0 } else { SHIFT };
+        let follow = self.cfg.morph_step * 1.5 + 1.5 * self.moved / band + shifted;
         if n.is(ON) {
             self.slide(id, t, reach, d, follow);
         } else if t > 0.0 {
@@ -1035,6 +1046,23 @@ impl Brain {
             (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
         };
         self.cut_wheel.sleep(id, edge);
+    }
+
+    fn count_late(&mut self, n: &Node, reach: f32, d: f32) {
+        // What of it is seen, and from how far. Inside its box the nearest part could be
+        // anywhere, and half the way to its middle is a fair guess.
+        let at = self.local(n.cell);
+        let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
+        let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
+        if self.sizes.in_view(middle, radius) {
+            let px = self.cfg.limit_px * reach / d.max(0.5 * len(middle)).max(0.05);
+            self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
+        }
+        if n.is(WAITED) {
+            self.stats.late_pages += 1;
+        } else {
+            self.stats.late_after += 1;
+        }
     }
 
     fn try_on(&mut self, id: u32, t: f32, reach: f32, d: f32, follow: f32) {
@@ -1070,19 +1098,9 @@ impl Brain {
         } else {
             node.w = 0.0;
             self.start_easing(id);
-            // What of it is seen, and from how far. Inside its box the nearest part could be
-            // anywhere, and half the way to its middle is a fair guess.
-            let at = self.local(n.cell);
-            let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
-            let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
-            if self.sizes.in_view(middle, radius) {
-                let px = self.cfg.limit_px * reach / d.max(0.5 * len(middle)).max(0.05);
-                self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
-            }
-            if n.is(WAITED) {
-                self.stats.late_pages += 1;
-            } else {
-                self.stats.late_after += 1;
+            // Right after a jump detail may change in one step, and what that asks for isn't late.
+            if !(self.settling && self.sizes.just_changed(self.now)) {
+                self.count_late(&n, reach, d);
             }
         }
         let tell = if self.cfg.sabotage == Sabotage::TellOneParent { 1 } else { MAX_PARENTS };
