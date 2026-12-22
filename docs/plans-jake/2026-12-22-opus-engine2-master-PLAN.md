@@ -717,10 +717,10 @@ Each step has a mark to hit before the next one is trusted.
 | Step | State |
 | --- | --- |
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
-| 2 | No cracks in five zones. A test for pops is being built |
+| 2 | Cracks are checked at every cook. Pop flights are running |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | Full 81 x 81 live, two kinds, full detail. Too slow at the ground |
-| 6 | All ten have travel versions; five never cooked yet |
+| 4 | Full 81 x 81 live with four kinds. Heavy zones being made lighter |
+| 6 | All ten built and crossable; being cooked and made lighter |
 | 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
@@ -1075,6 +1075,13 @@ Newest first. Each line says what the plan said, what happened, and what replace
   groups, and that doubles up to the top, so far shapes are drawn too long. Being fixed.
 - **2026-12-22, Nine Dragon's bays are dropped.** One model for each bay made level 5 heavier.
   Roofs, thin things and swaying lanterns are its far weight.
+- **2026-12-22, noclip on and off (asked for by Jake).** Key N. On is today's free flight and the
+  default. Off is still flying, without gravity, but the camera is a ball that slides along
+  ground, rock and buildings; leaves, plants and water let it through. The solid shapes come from
+  what is drawn and stream in their own chunk, and walking will use the same ones later.
+  Automatic flights and tests always run with noclip on.
+- **2026-12-22, small things leave by size** once they are about 2 pixels wide, where that costs
+  less than folding them into the land: Nalati 45% lighter at 2 km.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
