@@ -1,0 +1,736 @@
+//! A zone's file, made ready for the renderer. This runs in the loading worker.
+//!
+//! The drawing worker gets two things from here: [`Facts`], once, and then the pages of one
+//! group at a time, as the streamer asks for them. Pages are changed a little on the way, so
+//! that the graphics card can use each one without looking anything else up. `patch` says how.
+
+use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
+use format::codec::Decoder;
+use format::world::FarRecord;
+use format::{
+    BAKED, ClipKey, Cluster, MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE,
+    PageHeader, PageLimits, Point, Shard, Space, U64, cluster_flags, material_flags, page_kind,
+};
+use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
+use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
+use stream::real::RealZone;
+use stream::{ChildRef, ZoneInfo};
+
+/// Stands in for `Variant::bits` for a sky.
+pub const SKY: u32 = 8;
+/// An answer starts with how many finer groups there are and room for the most there can be;
+/// then come the pages.
+pub const MOST_KIDS: usize = 32;
+pub const PAGES_AT: usize = 16 + MOST_KIDS * 32;
+/// Unpacked segments kept in case a neighbour is asked for next: up to 16 MiB.
+const KEPT_SEGMENTS: usize = 64;
+
+/// One pipeline the zone needs.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Job {
+    /// `Variant::bits`, or `SKY`.
+    pub kind: u32,
+    pub hash: [u32; 2],
+}
+
+/// How a material is drawn.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct Look {
+    /// The job with its shader, or `NONE` for the engine's own baked look.
+    pub job: u32,
+    pub variant: u32,
+    /// `PlacedRow::bits` without the draw list.
+    pub bits: u32,
+}
+
+/// The small facts about a zone that stay loaded while it is near.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Facts {
+    pub head: Head,
+    pub spaces: Vec<Space>,
+    /// The job that draws each space's sky, or `NONE`.
+    pub skies: Vec<u32>,
+    pub materials: Vec<MaterialRow>,
+    pub looks: Vec<Look>,
+    pub jobs: Vec<Job>,
+    pub lamps: Vec<LampRow>,
+    /// What carries each lamp, or -1.
+    pub lamp_movers: Vec<i32>,
+    pub movers: Vec<Mover>,
+    pub keys: Vec<ClipKey>,
+    pub live: Vec<f32>,
+    pub models: Vec<ModelRow>,
+    pub parts: Vec<PartRow>,
+    /// The far record as an ordinary page.
+    pub record: Vec<u32>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Head {
+    pub bounds: [f32; 6],
+    pub ground: f32,
+    pub pages: u32,
+    pub top: [u32; 8],
+    pub far_pages: u32,
+    pub shader_groups: u32,
+    /// Where to start, and which way to look, in radians.
+    pub spawn: [f32; 3],
+    pub facing: f32,
+}
+
+impl Head {
+    pub fn info(&self) -> ZoneInfo {
+        ZoneInfo {
+            bounds: self.bounds,
+            top: kid_from(&self.top),
+            far_pages: self.far_pages as u8,
+            shader_groups: self.shader_groups as u8,
+        }
+    }
+}
+
+/// `ChildRef` as plain words, because it has to travel between workers.
+fn kid_words(k: &ChildRef) -> [u32; 8] {
+    let b = k.bounds.map(|v| v as u16 as u32);
+    [
+        b[0] | b[1] << 16,
+        b[2] | b[3] << 16,
+        b[4] | b[5] << 16,
+        k.group,
+        k.first_page,
+        k.error.to_bits(),
+        k.tris as u32 | (k.pages as u32) << 16 | (k.parents as u32) << 24,
+        u32::from_le_bytes([k.coarse, k.space, k.shader, k.tier]),
+    ]
+}
+
+pub fn kid_from(w: &[u32; 8]) -> ChildRef {
+    let [coarse, space, shader, tier] = w[7].to_le_bytes();
+    ChildRef {
+        bounds: std::array::from_fn(|i| (w[i / 2] >> (16 * (i % 2))) as u16 as i16),
+        group: w[3],
+        first_page: w[4],
+        error: f32::from_bits(w[5]),
+        tris: w[6] as u16,
+        pages: (w[6] >> 16) as u8,
+        parents: (w[6] >> 24) as u8,
+        coarse,
+        space,
+        shader,
+        tier,
+    }
+}
+
+/// Bytes from anywhere as a list of `T`, which they must fill exactly.
+fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
+    let mut out = vec![T::zeroed(); bytes.len() / size_of::<T>()];
+    cast_slice_mut(&mut out).copy_from_slice(bytes);
+    out
+}
+
+impl Facts {
+    /// Each part as its length in bytes and then its bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut put = |bytes: &[u8]| {
+            out.extend((bytes.len() as u32).to_le_bytes());
+            out.extend(bytes);
+        };
+        put(bytemuck::bytes_of(&self.head));
+        put(cast_slice(&self.spaces));
+        put(cast_slice(&self.skies));
+        put(cast_slice(&self.materials));
+        put(cast_slice(&self.looks));
+        put(cast_slice(&self.jobs));
+        put(cast_slice(&self.lamps));
+        put(cast_slice(&self.lamp_movers));
+        put(cast_slice(&self.movers));
+        put(cast_slice(&self.keys));
+        put(cast_slice(&self.live));
+        put(cast_slice(&self.models));
+        put(cast_slice(&self.parts));
+        put(cast_slice(&self.record));
+        out
+    }
+
+    /// Reads what `to_bytes` wrote, or nothing if it is something else.
+    pub fn from_bytes(mut bytes: &[u8]) -> Option<Facts> {
+        fn take<T: Pod>(from: &mut &[u8]) -> Option<Vec<T>> {
+            let (len, rest) = from.split_first_chunk::<4>()?;
+            let (part, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+            *from = rest;
+            part.len()
+                .is_multiple_of(size_of::<T>())
+                .then(|| words(part))
+        }
+        let b = &mut bytes;
+        Some(Facts {
+            head: *take::<Head>(b)?.first()?,
+            spaces: take(b)?,
+            skies: take(b)?,
+            materials: take(b)?,
+            looks: take(b)?,
+            jobs: take(b)?,
+            lamps: take(b)?,
+            lamp_movers: take(b)?,
+            movers: take(b)?,
+            keys: take(b)?,
+            live: take(b)?,
+            models: take(b)?,
+            parts: take(b)?,
+            record: take(b)?,
+        })
+    }
+}
+
+pub struct Zone {
+    shard: Shard<'static>,
+    real: RealZone,
+    limits: PageLimits,
+    /// By group number: the first of its parts, or `NONE` for the zone's own shape.
+    first_part: Vec<u32>,
+    decoder: Decoder,
+    /// Segment number and its pages, last used first.
+    kept: Vec<(u32, Vec<u32>)>,
+}
+
+impl Zone {
+    /// Reads a whole file. Also returns the facts, and the shader code of each job in them.
+    pub fn open(file: &[u8]) -> Result<(Zone, Facts, Vec<String>), String> {
+        let real = RealZone::read(file)?;
+        let mut words = vec![0u32; file.len().div_ceil(4)];
+        cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
+        // The worker keeps a zone's file until the page closes.
+        let bytes = &cast_slice::<u32, u8>(Box::leak(words.into_boxed_slice()))[..file.len()];
+        let shard = Shard::parse(bytes).map_err(|e| e.to_string())?;
+        let (mut facts, codes) = looks(&shard)?;
+        let (models, parts, first_part) = models(&shard);
+        let spawn = shard.spawns.first().copied().unwrap_or_default();
+        facts.head = Head {
+            bounds: real.info.bounds,
+            ground: real.ground,
+            pages: real.pages,
+            top: kid_words(&real.info.top),
+            far_pages: real.info.far_pages as u32,
+            shader_groups: real.info.shader_groups as u32,
+            spawn: spawn.pos,
+            facing: spawn.facing,
+        };
+        facts.spaces = shard.spaces.to_vec();
+        (facts.lamps, facts.lamp_movers) = lamps(&shard);
+        facts.movers = shard.movers.to_vec();
+        facts.keys = shard.clip_keys.to_vec();
+        facts.live = shard.live.iter().map(|l| l.value).collect();
+        (facts.models, facts.parts) = (models, parts);
+        facts.record = record_page(shard.far);
+        let limits = PageLimits {
+            groups: shard.tables.groups.len() as u32,
+            materials: shard.materials.len() as u32,
+            spaces: shard.spaces.len() as u32,
+            models: shard.tables.models.len() as u32,
+            movers: shard.movers.len() as u32,
+        };
+        let zone = Zone {
+            shard,
+            real,
+            limits,
+            first_part,
+            decoder: Decoder::new(),
+            kept: Vec::new(),
+        };
+        Ok((zone, facts, codes))
+    }
+
+    /// Everything the streamer wants when it asks for a group: see `PAGES_AT`.
+    pub fn answer(&mut self, group: u32) -> Result<Vec<u8>, String> {
+        let g = *self.shard.tables.groups.get(group).ok_or("no such group")?;
+        let kids = self.real.kids(group);
+        let mut out = vec![0u32; (PAGES_AT + g.page_count as usize * PAGE_SIZE) / 4];
+        out[0] = kids.len() as u32;
+        for (i, k) in kids.iter().enumerate() {
+            out[4 + i * 8..12 + i * 8].copy_from_slice(&kid_words(k));
+        }
+        for part in 0..g.page_count as u32 {
+            let number = g.first_page + part;
+            let entry = *self.shard.tables.pages.get(number).ok_or("no such page")?;
+            let at = (PAGES_AT + part as usize * PAGE_SIZE) / 4;
+            let to = &mut out[at..at + PAGE_SIZE / 4];
+            to.copy_from_slice(self.page(number, entry.segment)?);
+            format::check_page(cast_slice(to), number, &entry, &self.limits)
+                .map_err(|e| format!("page {number}: {e}"))?;
+            let first = self.first_part[group as usize];
+            let part = if first == NONE { NONE } else { first + part };
+            patch(to, group, part, self.real.kids(group), &self.first_part)
+                .map_err(|e| format!("page {number}: {e}"))?;
+        }
+        Ok(cast_slice(&out).to_vec())
+    }
+
+    /// One page as the file has it.
+    fn page(&mut self, number: u32, segment: u32) -> Result<&[u32], String> {
+        let s = *self
+            .shard
+            .tables
+            .segments
+            .get(segment)
+            .ok_or("no such segment")?;
+        if let Some(i) = self.kept.iter().position(|k| k.0 == segment) {
+            self.kept[..=i].rotate_right(1);
+        } else {
+            let stored = self.shard.segment_bytes(&s).map_err(|e| e.to_string())?;
+            let mut pages = if self.kept.len() == KEPT_SEGMENTS {
+                self.kept.pop().map(|k| k.1).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            pages.resize(s.raw as usize / 4, 0);
+            self.decoder
+                .decode(&s, stored, cast_slice_mut(&mut pages))
+                .map_err(|e| e.to_string())?;
+            self.kept.insert(0, (segment, pages));
+        }
+        let at = (number - s.first_page) as usize * PAGE_SIZE / 4;
+        self.kept[0]
+            .1
+            .get(at..at + PAGE_SIZE / 4)
+            .ok_or("a page outside its segment".into())
+    }
+}
+
+/// Changes a page so that it stands on its own:
+/// - its header says what it is for (`PageUse`) and, for a model, which part it is;
+/// - a cluster's `source` becomes its place in the group's list of finer groups, which is the
+///   number of its bit in `DrawEntry::hidden`;
+/// - its `group`, which we know, becomes the part that `source` was, for models;
+/// - clusters of other groups that share the page are marked with `SKIP`.
+fn patch(
+    page: &mut [u32],
+    group: u32,
+    part: u32,
+    kids: &[ChildRef],
+    first_part: &[u32],
+) -> Result<(), String> {
+    let (head, _) = page.split_at_mut(size_of::<PageHeader>() / 4);
+    let head: &mut PageHeader = &mut cast_slice_mut(head)[0];
+    let what = match head.kind {
+        page_kind::INSTANCES => PageUse::Copies,
+        page_kind::GEOMETRY if part == NONE => PageUse::Shape,
+        page_kind::GEOMETRY => PageUse::Model,
+        k => return Err(format!("a group has a page of kind {k}")),
+    };
+    head.stamp = U64([what as u32, part]);
+    if what == PageUse::Copies {
+        return Ok(());
+    }
+    let (at, count) = (head.cluster_offset as usize / 4, head.cluster_count);
+    let words = size_of::<Cluster>() / 4 * count as usize;
+    for c in cast_slice_mut::<u32, Cluster>(&mut page[at..at + words]) {
+        if c.group != group {
+            (c.source, c.triangle_count) = (SKIP, 0);
+            continue;
+        }
+        let finer = c.source;
+        c.group = NONE;
+        if what == PageUse::Model {
+            // Its copies say which space they stand in.
+            c.space = 0;
+        }
+        if finer != NONE {
+            let bit = kids.iter().position(|k| k.group == finer);
+            c.source =
+                bit.ok_or_else(|| format!("group {finer} isn't among its finer ones"))? as u32;
+            c.group = first_part[finer as usize];
+        }
+    }
+    Ok(())
+}
+
+/// Every model's parts, and the first part of each group.
+fn models(shard: &Shard) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>) {
+    let t = &shard.tables;
+    let mut first_part = vec![NONE; t.groups.len()];
+    let mut parts = Vec::new();
+    let models = t.models.iter().enumerate().map(|(m, model)| {
+        let first = parts.len();
+        // Groups are sorted coarse first. Model 0 is the zone itself, which isn't a model here.
+        for (i, g) in t.groups.iter().enumerate() {
+            if m > 0 && g.model as usize == m {
+                first_part[i] = parts.len() as u32;
+                parts.extend((0..g.page_count).map(|_| PartRow {
+                    sphere: g.sphere,
+                    error: g.error,
+                    ..Default::default()
+                }));
+            }
+        }
+        ModelRow {
+            first_part: first as u32,
+            parts: (parts.len() - first) as u32,
+            sphere: model.sphere,
+            ..Default::default()
+        }
+    });
+    let models = models.collect();
+    (models, parts, first_part)
+}
+
+fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
+    let row = |l: &format::Light| LampRow {
+        pos: l.pos,
+        range: l.range,
+        color: l.color,
+        live: l.live,
+        dir: l.cone_dir,
+        pulse_min: l.pulse_min,
+        cone: if l.cone_outer > 0.0 {
+            let outer = l.cone_outer.cos();
+            [l.cone_inner.cos().max(outer + 1e-3), outer]
+        } else {
+            LampRow::NO_CONE
+        },
+        pulse_rate: if l.pulse_period > 0.0 {
+            std::f32::consts::TAU / l.pulse_period
+        } else {
+            0.0
+        },
+        spare: 0.0,
+    };
+    let lamps = shard.lights;
+    (
+        lamps.iter().map(row).collect(),
+        lamps.iter().map(|l| l.mover).collect(),
+    )
+}
+
+/// Materials, and the pipelines they need. A group of shaders in the file can hold solid and
+/// see-through ones, which can't share a pipeline, so each kind that is used gets its own.
+fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
+    struct Plan {
+        group: u32,
+        kind: u32,
+        functions: Vec<u32>,
+    }
+    let mut plans: Vec<Plan> = Vec::new();
+    let mut facts = Facts::default();
+    let mut place = |function: u32, kind: u32| -> Result<(u32, u32), String> {
+        let f = shard
+            .shader_functions
+            .get(function as usize)
+            .ok_or("no such shader")?;
+        let found = plans
+            .iter()
+            .position(|p| (p.group, p.kind) == (f.group, kind));
+        let job = found.unwrap_or_else(|| {
+            plans.push(Plan {
+                group: f.group,
+                kind,
+                functions: Vec::new(),
+            });
+            plans.len() - 1
+        });
+        let list = &mut plans[job].functions;
+        let slot = list.iter().position(|&x| x == function).unwrap_or_else(|| {
+            list.push(function);
+            list.len() - 1
+        });
+        if slot >= GROUP_SIZE || (kind == SKY && slot > 0) {
+            return Err("too many shaders for one job".into());
+        }
+        Ok((job as u32, slot as u32))
+    };
+    for m in shard.materials {
+        let variant = m.alpha as u32 | (m.double_sided as u32) << 2;
+        let mut bits = 0;
+        let mut row = MaterialRow {
+            params: m.params,
+            textures: m.textures,
+        };
+        let mut job = NONE;
+        if m.shader != NONE {
+            let slot;
+            (job, slot) = place(m.shader, variant)?;
+            let moves = shard.shader_functions[m.shader as usize].flags & 1;
+            bits = PlacedRow::bits(slot, moves != 0, 0, 0);
+        } else if m.kind == 0 {
+            let [r, g, b] = m.color;
+            let [x, y, z] = m.emissive;
+            row.params[0] = [r, g, b, m.rough];
+            row.params[1] = [x, y, z, m.metal];
+            bits |= PlacedRow::STANDARD;
+        }
+        if m.alpha == format::alpha::MASK {
+            bits |= ((m.cutoff.clamp(0.0, 1.0) * 255.0) as u32) << 16;
+        }
+        if m.flags & material_flags::NO_FOG != 0 {
+            bits |= PlacedRow::NO_FOG;
+        }
+        if m.screen == 2 {
+            bits |= PlacedRow::MIRROR;
+        }
+        facts.materials.push(row);
+        facts.looks.push(Look { job, variant, bits });
+    }
+    for s in shard.spaces {
+        let shader = shard.materials.get(s.sky_material as usize);
+        let shader = shader.map_or(NONE, |m| m.shader);
+        let mut job = NONE;
+        if shader != NONE {
+            job = place(shader, SKY)?.0;
+        }
+        facts.skies.push(job);
+    }
+    let mut codes = Vec::new();
+    for p in &plans {
+        let g = shard
+            .shader_groups
+            .get(p.group as usize)
+            .ok_or("no such shader group")?;
+        let (from, to) = (
+            g.wgsl_offset as usize,
+            (g.wgsl_offset + g.wgsl_len) as usize,
+        );
+        let text = shard.wgsl.get(from..to).ok_or("shader text is cut short")?;
+        let shaders: Vec<ZoneShader> = p
+            .functions
+            .iter()
+            .enumerate()
+            .map(|(i, &f)| {
+                let f = &shard.shader_functions[f as usize];
+                let name = String::from_utf8_lossy(&f.name);
+                ZoneShader {
+                    name: name.trim_end_matches('\0').into(),
+                    // The text of the whole group goes in once.
+                    wgsl: if i == 0 { text.into() } else { String::new() },
+                    moves: f.flags & 1 != 0,
+                }
+            })
+            .collect();
+        let code = if p.kind == SKY {
+            wgsl::sky(shaders.first())
+        } else {
+            wgsl::group(&shaders, Variant::from_bits(p.kind as u8).alpha)
+        };
+        let hash = wgsl::content_hash(&code);
+        facts.jobs.push(Job {
+            kind: p.kind,
+            hash: [hash as u32, (hash >> 32) as u32],
+        });
+        codes.push(code);
+    }
+    Ok((facts, codes))
+}
+
+/// The far record as a page of ordinary clusters, so one shader draws near and far.
+fn record_page(far: &FarRecord) -> Vec<u32> {
+    use format::world::{FAR_TRI_FLAT, FAR_TRI_UNLIT, unpack_far_triangle};
+    struct Open {
+        key: (u32, u32),
+        used: Vec<u32>,
+        triangles: Vec<[u8; 4]>,
+    }
+    let mut open: Vec<Open> = Vec::new();
+    for &t in far.triangles() {
+        let (points, space) = unpack_far_triangle(t);
+        let flat = if t & FAR_TRI_FLAT != 0 {
+            cluster_flags::FLAT
+        } else {
+            0
+        };
+        let unlit = if t & FAR_TRI_UNLIT != 0 {
+            cluster_flags::UNLIT
+        } else {
+            0
+        };
+        let key = (space, flat | unlit);
+        let fits = |o: &Open| {
+            let new = points.iter().filter(|p| !o.used.contains(p)).count();
+            o.key == key
+                && o.used.len() + new <= MAX_CLUSTER_POINTS
+                && o.triangles.len() < MAX_CLUSTER_TRIANGLES
+        };
+        let at = open.iter().position(fits).unwrap_or_else(|| {
+            open.push(Open {
+                key,
+                used: Vec::new(),
+                triangles: Vec::new(),
+            });
+            open.len() - 1
+        });
+        let o = &mut open[at];
+        let corner = points.map(|p| {
+            let known = o.used.iter().position(|&u| u == p);
+            known.unwrap_or_else(|| {
+                o.used.push(p);
+                o.used.len() - 1
+            }) as u8
+        });
+        o.triangles.push([corner[0], corner[1], corner[2], 0]);
+    }
+    let all = far.points();
+    let h = &far.header;
+    let mut clusters = Vec::new();
+    let mut points: Vec<Point> = Vec::new();
+    let mut triangles: Vec<[u8; 4]> = Vec::new();
+    for o in &open {
+        clusters.push(Cluster {
+            center: [h.sphere[0], h.sphere[1], h.sphere[2]],
+            radius: h.sphere[3],
+            origin: h.origin,
+            grid_log2: h.grid_log2 as i8,
+            space: o.key.0 as u8,
+            cone: [0, 0, 0, 127],
+            first_point: points.len() as u16,
+            first_triangle: triangles.len() as u16,
+            point_count: o.used.len() as u8,
+            triangle_count: o.triangles.len() as u8,
+            material: BAKED,
+            group: NONE,
+            source: NONE,
+            flags: o.key.1,
+            ..Default::default()
+        });
+        points.extend(o.used.iter().map(|&p| all[p as usize]));
+        triangles.extend(&o.triangles);
+    }
+    let cluster_offset = size_of::<PageHeader>();
+    let point_offset = cluster_offset + size_of_val(&clusters[..]);
+    let triangle_offset = point_offset + size_of_val(&points[..]);
+    let head = PageHeader {
+        kind: page_kind::GEOMETRY,
+        page: NONE,
+        cluster_count: clusters.len() as u16,
+        cluster_offset: cluster_offset as u16,
+        point_offset: point_offset as u16,
+        triangle_offset: triangle_offset as u16,
+        point_count: points.len() as u16,
+        triangle_count: triangles.len() as u16,
+        mover: -1,
+        stamp: U64([PageUse::Shape as u32, NONE]),
+        ..Default::default()
+    };
+    let mut page = Vec::with_capacity(PAGE_SIZE);
+    page.extend(bytemuck::bytes_of(&head));
+    page.extend(cast_slice::<_, u8>(&clusters));
+    page.extend(cast_slice::<_, u8>(&points));
+    page.extend(cast_slice::<_, u8>(&triangles));
+    // At most 255 points and 255 triangles, so it always fits.
+    page.resize(PAGE_SIZE, 0);
+    words(&page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kid(group: u32) -> ChildRef {
+        ChildRef {
+            bounds: [-32, 0, 5, 32, 100, i16::MAX],
+            group,
+            first_page: 7,
+            error: 0.25,
+            tris: 60_000,
+            pages: 3,
+            parents: 2,
+            coarse: 127,
+            space: 4,
+            shader: 255,
+            tier: 9,
+        }
+    }
+
+    #[test]
+    fn a_child_survives_the_trip() {
+        assert_eq!(kid_from(&kid_words(&kid(12))), kid(12));
+    }
+
+    #[test]
+    fn facts_survive_the_trip() {
+        let facts = Facts {
+            skies: vec![3, NONE],
+            live: vec![0.25],
+            looks: vec![Look {
+                job: 1,
+                variant: 3,
+                bits: 77,
+            }],
+            jobs: vec![Job {
+                kind: SKY,
+                hash: [5, 6],
+            }],
+            lamp_movers: vec![-1, 4],
+            record: vec![9; 4096],
+            ..Default::default()
+        };
+        let bytes = facts.to_bytes();
+        assert_eq!(Facts::from_bytes(&bytes), Some(facts));
+        assert_eq!(Facts::from_bytes(&bytes[..bytes.len() - 1]), None);
+    }
+
+    fn page_with(clusters: &[Cluster]) -> Vec<u32> {
+        let mut page = vec![0u32; PAGE_SIZE / 4];
+        let head = PageHeader {
+            kind: page_kind::GEOMETRY,
+            cluster_offset: 64,
+            cluster_count: clusters.len() as u16,
+            ..Default::default()
+        };
+        page[..16].copy_from_slice(cast_slice(&[head]));
+        page[16..16 + clusters.len() * 16].copy_from_slice(cast_slice(clusters));
+        page
+    }
+
+    #[test]
+    fn pages_stand_on_their_own() {
+        let cluster = |group, source| Cluster {
+            group,
+            source,
+            triangle_count: 5,
+            space: 1,
+            ..Default::default()
+        };
+        let clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
+        let kids = [kid(8), kid(9)];
+        let mut first_part = vec![NONE; 10];
+        first_part[9] = 21;
+
+        let mut page = page_with(&clusters);
+        patch(&mut page, 4, 20, &kids, &first_part).unwrap();
+        let head: &PageHeader = &cast_slice(&page[..16])[0];
+        assert_eq!(head.stamp.0, [PageUse::Model as u32, 20]);
+        let c: &[Cluster] = cast_slice(&page[16..64]);
+        assert_eq!((c[0].source, c[0].group, c[0].triangle_count), (1, 21, 5));
+        assert_eq!((c[1].source, c[1].space), (NONE, 0));
+        assert_eq!((c[2].source, c[2].triangle_count), (SKIP, 0));
+
+        // A finer group nobody listed would never be hidden, so the page is refused.
+        assert!(patch(&mut page_with(&clusters), 4, NONE, &kids[..1], &first_part).is_err());
+    }
+
+    /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one.
+    #[test]
+    fn a_real_file_is_ready_to_draw() {
+        let Ok(path) = std::env::var("ZONE_FILE") else {
+            return;
+        };
+        let (mut zone, facts, codes) = Zone::open(&std::fs::read(path).unwrap()).unwrap();
+        for (code, job) in codes.iter().zip(&facts.jobs) {
+            let module = naga::front::wgsl::parse_str(code)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
+            naga::valid::Validator::new(Default::default(), naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("job {}: {}", job.kind, e.emit_to_string(code)));
+        }
+        let groups = zone.shard.tables.groups.len() as u32;
+        for g in 0..groups {
+            let answer = zone.answer(g).unwrap_or_else(|e| panic!("group {g}: {e}"));
+            assert!(answer.len() > PAGES_AT);
+        }
+        let record: Vec<u32> = facts.record.clone();
+        let p = format::Page::parse(cast_slice(&record)).unwrap();
+        assert_eq!(p.triangles.len(), zone.shard.far.triangles().len());
+        println!("{groups} groups, {} jobs", codes.len());
+    }
+}

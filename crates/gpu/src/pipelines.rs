@@ -50,6 +50,9 @@ struct Job {
 
 type Inbox = Rc<RefCell<Vec<Done>>>;
 
+/// Stands in for `Variant::bits` in the key of a sky.
+const SKY: u8 = 8;
+
 /// A pipeline descriptor that is used again and again, with only the module changed.
 pub(crate) struct WorldDescriptor {
     pub whole: js_sys::Object,
@@ -79,12 +82,27 @@ impl WorldDescriptor {
             Alpha::Add => target.push(("blend", add("src-alpha", "one"))),
         }
         let solid = matches!(variant.alpha, Alpha::Solid | Alpha::Mask);
+        let cull = if variant.double_sided { "none" } else { "back" };
+        Self::with(layout, target, cull, depth_state(solid, "greater"))
+    }
+
+    /// The sky covers whatever nothing else has.
+    pub fn sky(gpu: &Gpu, layout: &GpuPipelineLayout) -> Self {
+        let target = vec![("format", JsValue::from(gpu.light_format))];
+        Self::with(layout, target, "none", depth_state(false, "equal"))
+    }
+
+    fn with(
+        layout: &GpuPipelineLayout,
+        target: Vec<(&str, JsValue)>,
+        cull: &str,
+        depth: js_sys::Object,
+    ) -> Self {
         let vertex = obj(&[("entryPoint", "vs".into())]);
         let fragment = obj(&[
             ("entryPoint", "fs".into()),
             ("targets", list(&[&obj(&target)])),
         ]);
-        let cull = if variant.double_sided { "none" } else { "back" };
         let shape = obj(&[
             ("topology", "triangle-list".into()),
             ("cullMode", cull.into()),
@@ -94,7 +112,7 @@ impl WorldDescriptor {
             ("vertex", (&vertex).into()),
             ("fragment", (&fragment).into()),
             ("primitive", shape.into()),
-            ("depthStencil", depth_state(solid, "greater").into()),
+            ("depthStencil", depth.into()),
         ]);
         WorldDescriptor {
             whole,
@@ -123,7 +141,7 @@ pub(crate) fn depth_state(write: bool, compare: &str) -> js_sys::Object {
 /// Everything that belongs to one device, so losing it replaces all of this at once.
 struct Browser {
     device: web_sys::GpuDevice,
-    /// One for each `Variant::bits`.
+    /// One for each `Variant::bits`, then the sky's.
     descriptors: Vec<WorldDescriptor>,
     module_descriptor: js_sys::Object,
     jobs: Vec<Job>,
@@ -157,7 +175,10 @@ impl Browser {
         let descriptor = |bits| WorldDescriptor::new(gpu, layout, Variant::from_bits(bits));
         Browser {
             device: gpu.device.clone(),
-            descriptors: (0..8).map(descriptor).collect(),
+            descriptors: (0..SKY)
+                .map(descriptor)
+                .chain([WorldDescriptor::sky(gpu, layout)])
+                .collect(),
             module_descriptor: obj(&[]),
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
@@ -220,8 +241,28 @@ impl PipelineManager {
         code: &JsString,
         deadline: f64,
     ) -> Result<Handle, RequestError> {
-        let known = self.scheduler.find(content, variant.bits()).is_some();
-        let h = self.scheduler.request(content, variant.bits(), deadline)?;
+        self.request_as(content, variant.bits(), code, deadline)
+    }
+
+    /// The same for a sky, whose `code` is from `wgsl::sky`.
+    pub fn request_sky(
+        &mut self,
+        content: u64,
+        code: &JsString,
+        deadline: f64,
+    ) -> Result<Handle, RequestError> {
+        self.request_as(content, SKY, code, deadline)
+    }
+
+    fn request_as(
+        &mut self,
+        content: u64,
+        kind: u8,
+        code: &JsString,
+        deadline: f64,
+    ) -> Result<Handle, RequestError> {
+        let known = self.scheduler.find(content, kind).is_some();
+        let h = self.scheduler.request(content, kind, deadline)?;
         if !known {
             let i = h.index();
             self.pipelines[i] = None;

@@ -24,6 +24,7 @@ use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
+use crate::world::World;
 use crate::{alloc, scene, spawn_worker};
 
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
@@ -134,17 +135,15 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
     r.pools.write_live(0, &[0.0; 16]);
     let moves = |_: usize, function: usize| crate::shadergen::moves(function);
     let s = scene::build(&mut ToPools(&r.pools), p.pipelines, &moves, p.props, 1);
-    let lists: Vec<DrawList> = s
-        .list_triangles
+    let lists: Vec<DrawList> = groups
         .iter()
-        .zip(groups)
-        .map(|(&triangles, &group)| DrawList {
-            triangles,
+        .map(|&group| DrawList {
             group,
             variant: Variant::SOLID,
         })
         .collect();
-    r.set_lists(&lists, s.placed)?;
+    r.set_lists(&lists, s.warm)?;
+    r.show_placed(s.placed);
     Ok(s.triangles())
 }
 
@@ -154,7 +153,10 @@ struct App {
     params: Params,
     /// Empty while a new device is being opened.
     renderer: Option<Renderer>,
-    source: Source,
+    /// A real zone, in place of the made-up scene.
+    world: Option<World>,
+    /// Only if made-up shaders are wanted.
+    source: Option<Source>,
     groups: Vec<Option<Handle>>,
     /// Streamed groups that aren't on screen yet, oldest first.
     coming: VecDeque<Handle>,
@@ -188,6 +190,8 @@ struct App {
     /// Requests for a test mode, answered once a frame has been drawn that way.
     modes: Vec<u32>,
     told_errors: u32,
+    /// Clusters and copies that found a full list. Always 0 in a good run.
+    lost_rows: f64,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
 }
@@ -346,7 +350,7 @@ impl App {
         let asks = self.shared.load(In::Autopilot);
         if asks != self.autopilot_asks {
             self.autopilot_asks = asks;
-            self.autopilot = true;
+            self.autopilot = self.world.is_none();
         } else if input != Input::default() {
             self.autopilot = false;
         }
@@ -355,21 +359,28 @@ impl App {
             self.camera = route(self.route_time);
         } else {
             let at = self.camera.at;
-            self.camera
-                .step(input, dt, scene::height_above(at.cell, at.pos));
+            self.camera.step(input, dt, self.height_above(at));
+        }
+    }
+
+    /// Metres to the nearest surface, near enough for the camera's speed.
+    fn height_above(&self, at: WorldPos) -> f32 {
+        match &self.world {
+            Some(w) => w.surface(at),
+            None => scene::height_above(at.cell, at.pos),
         }
     }
 
     /// Asks for shaders, and puts ready ones on screen. Returns true on a first use.
     fn shaders(&mut self, now: f64) -> bool {
-        let Some(r) = &mut self.renderer else {
+        let (Some(r), Some(source)) = (&mut self.renderer, &self.source) else {
             return false;
         };
-        self.source.refill();
+        source.refill();
         let due = now / 1000.0 + DEADLINE;
         // First the ones the picture needs.
         if let Some(empty) = self.groups.iter().position(Option::is_none) {
-            if let Some(t) = self.source.take()
+            if let Some(t) = source.take()
                 && let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, &t.code, due)
             {
                 self.groups[empty] = Some(h);
@@ -390,7 +401,7 @@ impl App {
             if self.streamed < wanted
                 && room
                 && self.coming.len() < self.coming.capacity()
-                && let Some(t) = self.source.take()
+                && let Some(t) = source.take()
             {
                 self.streamed += 1;
                 if let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, &t.code, due) {
@@ -421,7 +432,7 @@ impl App {
     }
 
     /// Loading, then settling, then measuring, then done.
-    fn progress(&mut self, now: f64, baked_lists: u32) {
+    fn progress(&mut self, now: f64, all_ready: bool) {
         let resets = self.shared.load(In::Reset);
         if resets != self.resets {
             self.resets = resets;
@@ -430,7 +441,7 @@ impl App {
             self.settled_at = Some(now);
             self.put(Now::State, LOADING);
         }
-        if self.settled_at.is_none() && baked_lists == 0 {
+        if self.settled_at.is_none() && all_ready {
             self.settled_at = Some(now);
             tell(&self.scope, "ready", "yes");
         }
@@ -500,7 +511,20 @@ impl App {
         self.fly(raf, dt);
         let first_use = self.shaders(start);
 
+        let Some(r) = &mut self.renderer else {
+            return true;
+        };
+        if r.gpu.lost().is_some() {
+            return false;
+        }
+        if let Some(w) = &mut self.world
+            && r.has_room()
+        {
+            w.update(r, self.camera.at, raf / 1000.0, self.time);
+        }
         let far = self.params.live.unwrap_or(1e9);
+        let world = self.world.as_ref();
+        let cells = world.map_or(scene::CELLS, World::cells);
         let view = View {
             cell: self.camera.at.cell,
             pos: self.camera.at.pos,
@@ -508,19 +532,15 @@ impl App {
             fov_y: FOV_Y,
             near: NEAR,
             space: 0,
-            sky_material: 0,
+            sky_material: world.map_or(0, World::sky_material),
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
-            holes: self.show_holes.then_some(scene::CELLS),
+            holes: self.show_holes.then_some(cells),
+            reach: world.map_or(1.0, World::reach),
         };
-        let Some(r) = &mut self.renderer else {
-            return true;
-        };
-        if r.gpu.lost().is_some() {
-            return false;
-        }
         let report = r.draw(&view, self.sent + 1);
         self.sent += report.drawn as u32;
+        let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
         let errors = r.gpu.errors.borrow().count;
@@ -536,6 +556,7 @@ impl App {
         self.row_of_frame[number as usize % 64] = (number, self.rows);
         while let Some(s) = r.take_sample() {
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
+            self.lost_rows += s.lost as f64;
             if n == s.frame {
                 let at = (row % frame::ROWS * frame::COLUMNS) as u32;
                 for (c, v) in [
@@ -578,8 +599,8 @@ impl App {
             flags |= if on { bit } else { 0 };
         }
         self.write_now(report.baked_lists);
-        self.progress(start, report.baked_lists);
-        self.answer(report.drawn, report.baked_lists == 0);
+        self.progress(start, all_ready);
+        self.answer(report.drawn, all_ready);
         self.put(Now::Sent, self.sent as f64);
 
         let mut row = [0.0; frame::COLUMNS];
@@ -588,6 +609,7 @@ impl App {
         row[frame::GPU] = -1.0;
         row[frame::GPU_WARM] = -1.0;
         row[frame::FLAGS] = flags as f64;
+        row[frame::NUMBER] = if report.drawn { self.sent as f64 } else { 0.0 };
         row[frame::ALLOCS] = (alloc::count() - allocations) as f64;
         row[frame::CPU] = now_ms() - start;
         Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
@@ -628,11 +650,20 @@ impl App {
             (Now::Y, at.pos.y as f64),
             (Now::Z, at.pos.z as f64),
             (Now::Speed, self.camera.speed() as f64),
-            (
-                Now::HeightAbove,
-                scene::height_above(at.cell, at.pos) as f64,
-            ),
+            (Now::HeightAbove, self.height_above(at) as f64),
             (Now::Autopilot, self.autopilot as u8 as f64),
+            (Now::ListsFull, self.lost_rows),
+        ] {
+            self.put(n, v);
+        }
+        let Some(w) = &self.world else { return };
+        let s = w.stats();
+        for (n, v) in [
+            (Now::Pages, (s.pages_needed + s.pages_spare) as f64),
+            (Now::PagesCopied, s.copied_pages as f64),
+            (Now::PagesLate, s.late_pages as f64),
+            (Now::PagesWaiting, (s.queued + s.in_flight) as f64),
+            (Now::Loosened, s.quality_frames as f64),
         ] {
             self.put(n, v);
         }
@@ -675,7 +706,13 @@ async fn restart(app: Rc<RefCell<App>>) {
     let block = old.counter_block();
     let opened = old.reopen(blame).await;
     let mut a = app.borrow_mut();
-    let filled = opened.and_then(|mut r| fill(&mut r, &params, &groups).map(|_| r));
+    let filled = opened.and_then(|mut r| {
+        match &mut a.world {
+            Some(w) => w.refill(&mut r)?,
+            None => _ = fill(&mut r, &params, &groups)?,
+        }
+        Ok(r)
+    });
     match filled {
         Ok(r) => {
             a.renderer = Some(r);
@@ -706,7 +743,11 @@ async fn run(
     shared: &Shared,
     data: &JsValue,
 ) -> Result<(), String> {
-    let params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
+    let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
+    if params.zone.is_some() {
+        params.pipelines = 0;
+        params.swap = false; // streamed test shaders have no place in a real zone
+    }
     let seed = params
         .seed
         .unwrap_or_else(|| (js_sys::Math::random() * 2f64.powi(31)) as u32);
@@ -725,7 +766,17 @@ async fn run(
     let mut renderer = Renderer::open(canvas, sizes, limits, width, height, params.bloom).await?;
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
-    let triangles = fill(&mut renderer, &params, &groups)?;
+    let world = match &params.zone {
+        Some(name) => {
+            let url = format!("./data/{name}.wshard");
+            Some(World::open(&url, params.copies, &mut renderer).await?)
+        }
+        None => None,
+    };
+    let triangles = match world {
+        Some(_) => 0,
+        None => fill(&mut renderer, &params, &groups)?,
+    };
 
     let recipe = Recipe {
         fixed_seed: if params.cold {
@@ -738,14 +789,27 @@ async fn run(
         shaders: params.shaders as u32,
         ops: params.ops as u32,
     };
-    let source = Source::new(&recipe).map_err(|e| gpu::js::message(&e))?;
+    let source = if world.is_none() || params.mode == Mode::Compile {
+        Some(Source::new(&recipe).map_err(|e| gpu::js::message(&e))?)
+    } else {
+        None
+    };
+    let above = scene::ground(0.0, CELL_METRES as f64 * 0.4) + 12.0;
+    let camera = match &world {
+        Some(w) => w.start(),
+        None if params.autopilot => route(0.0),
+        None => {
+            let at = Vec3::new(0.0, above, CELL_METRES * 0.4);
+            Camera::new(WorldPos::new([0, 0], at), 0.0, 0.0)
+        }
+    };
     for (n, v) in [
         (Now::Width, width as f64),
         (Now::Height, height as f64),
         (Now::PoolBytes, sizes.bytes() as f64),
         (Now::TargetBytes, renderer.target_bytes() as f64),
         (Now::SceneTriangles, triangles as f64),
-        (Now::Lists, params.pipelines as f64),
+        (Now::Lists, renderer.lists() as f64),
         (Now::HasTimestamps, renderer.gpu.has_timestamps as u8 as f64),
     ] {
         shared.put(n, v);
@@ -759,21 +823,14 @@ async fn run(
         scope: scope.clone(),
         shared: shared.clone(),
         renderer: Some(renderer),
+        world,
         source,
         groups,
         coming: VecDeque::with_capacity(512),
         next_list: 0,
-        camera: if params.autopilot {
-            route(0.0)
-        } else {
-            let above = scene::ground(0.0, CELL_METRES as f64 * 0.4) + 12.0;
-            Camera::new(
-                WorldPos::new([0, 0], Vec3::new(0.0, above, CELL_METRES * 0.4)),
-                0.0,
-                0.0,
-            )
-        },
-        autopilot: params.autopilot,
+        camera,
+        // The autopilot's lap is round the made-up scene.
+        autopilot: params.autopilot && params.zone.is_none(),
         autopilot_asks: 0,
         resets: 0,
         time: 0.0,
@@ -796,6 +853,7 @@ async fn run(
         show_holes: false,
         modes: Vec::new(),
         told_errors: 0,
+        lost_rows: 0.0,
         most_pipelines: 0,
         on_frame: None,
         params,

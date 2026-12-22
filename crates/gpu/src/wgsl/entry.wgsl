@@ -1,3 +1,6 @@
+@group(0) @binding(3) var<storage, read> ws_seen: array<SeenRow>;
+@group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
+
 struct Varying {
   @builtin(position) clip: vec4f,
   @location(0) pos: vec3f,           // zone metres
@@ -9,6 +12,7 @@ struct Varying {
   @location(6) baked: vec4f,         // the baked colour x tint, and glow
   @location(7) light: vec2f,         // baked sun, baked sky
   @location(8) @interpolate(flat) ids: vec4u,   // space, material, bits | cluster flags << 24, instance
+  @location(9) @interpolate(flat) lamps: vec3u, // as in SeenRow
 }
 
 fn ws_oct(e: vec2f) -> vec3f {
@@ -17,30 +21,51 @@ fn ws_oct(e: vec2f) -> vec3f {
   return normalize(vec3f(n.xy - select(vec2f(-t), vec2f(t), n.xy >= vec2f(0.0)), n.z));
 }
 
-@vertex fn vs(@builtin(vertex_index) index: u32) -> Varying {
-  let placed = ws_placed[index >> 6u];
-  let c = ws_cluster(placed.cluster);
-  let inst = ws_instances[placed.instance];
-  let z = ws_zones[inst.space];
-  let m = ws_materials[placed.material];
-  let at = c.points_at + (index & 63u) * 5u;
+// One point's numbers, as stored. Positions are in grid steps.
+struct Stored { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, light: vec2f }
+fn ws_point(at: u32) -> Stored {
   let w0 = ws_pages[at];
   let w1 = ws_pages[at + 1u];
-  let w2 = ws_pages[at + 2u];
   let w3 = ws_pages[at + 3u];
+  let w4 = ws_pages[at + 4u];
+  let root = unpack4x8unorm(ws_pages[at + 2u]);
+  return Stored(vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu)),
+                ws_oct(unpack4x8snorm(w3).xy), vec2f(vec2u(w4 & 0xffffu, w4 >> 16u)),
+                vec4f(root.rgb * root.rgb, root.a * root.a * 16.0), unpack4x8unorm(w3).zw);
+}
+
+@vertex fn vs(@builtin(vertex_index) index: u32) -> Varying {
+  let placed = ws_seen[index >> 6u];
+  let c = ws_cluster(placed.cluster);
+  let inst = ws_instances[placed.instance];
+  let space = (inst.space & 0xffffu) + c.space;
+  let material = placed.material & 0xffffu;
+  let z = ws_zones[space];
+  let m = ws_materials[material];
+  let at = c.points_at + (index & 63u) * 5u;
+  var own = ws_point(at);
+  // Slide towards the coarser shape. Written so that a point that stays gives the same number
+  // at every weight, or neighbours at other weights would show a crack.
+  let weight = placed.material >> 16u;
+  if (weight != 65535u) {
+    let to = ws_point(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
+    let k = 1.0 - f32(weight) / 65535.0;
+    own.pos += (to.pos - own.pos) * k;
+    own.nrm = mix(own.nrm, to.nrm, k);
+    own.uv += (to.uv - own.uv) * k;
+    own.col = mix(own.col, to.col, k);
+    own.light = mix(own.light, to.light, k);
+  }
 
   var v: VertexIn;
-  let steps = vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu);
-  let local = vec4f(c.origin + vec3f(steps) * c.step, 1.0);
+  let local = vec4f(c.origin + own.pos * c.step, 1.0);
   v.pos = vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local));
-  let n = ws_oct(unpack4x8snorm(w3).xy);
+  let n = own.nrm;
   v.nrm = normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), n),
                           dot(cross(inst.r2.xyz, inst.r0.xyz), n),
                           dot(cross(inst.r0.xyz, inst.r1.xyz), n)));
-  let w4 = ws_pages[at + 4u];
-  v.uv = c.uv_offset + vec2f(vec2u(w4 & 0xffffu, w4 >> 16u)) * c.uv_step;
-  let stored = unpack4x8unorm(w2);           // square roots
-  let baked = vec4f(stored.rgb * stored.rgb * inst.tint.rgb, stored.a * stored.a * 16.0);
+  v.uv = c.uv_offset + own.uv * c.uv_step;
+  let baked = vec4f(own.col.rgb * inst.tint.rgb, own.col.a);
   v.col = vec4f(baked.rgb, inst.tint.a);
   let near = ws_near_page[placed.cluster / PAGE_WORDS];
   if (near != NONE) {
@@ -79,8 +104,11 @@ fn ws_oct(e: vec2f) -> vec3f {
   o.col = v.col;
   o.extra = v.extra;
   o.baked = baked;
-  o.light = unpack4x8unorm(w3).zw;
-  o.ids = vec4u(inst.space, placed.material, placed.bits | (c.flags << 24u), placed.instance);
+  o.light = own.light * unpack4x8unorm(inst.space).zw;
+  // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
+  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u);
+  o.ids = vec4u(space, material, bits | (c.flags << 24u), placed.instance);
+  o.lamps = vec3u(placed.lamps, placed.lamp_base);
   return o;
 }
 
@@ -108,6 +136,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];
   let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
+  ws_lamps_here = v.lamps;
 //@SCREEN
   var light = vec3f(0.0);
   var alpha = 1.0;

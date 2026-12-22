@@ -1,0 +1,15 @@
+// Small tables of the cut, in one buffer because a shader may only have eight.
+const CELLS_AT = 8200u;      // after the 8 baked lists and the bits of 8,192 materials
+const CELL_WORDS = 16u;
+const MODELS_AT = 113224u;   // after 6,564 cells
+struct Cell {
+  instance: u32, spaces: u32, materials: u32, models: u32,
+  parts: u32, movers: u32, lamps: u32, lamp_count: u32, record: u32,
+}
+
+fn ws_cell_row(row: u32) -> Cell {
+  let at = CELLS_AT + row * CELL_WORDS;
+  return Cell(ws_tables[at], ws_tables[at + 1u], ws_tables[at + 2u], ws_tables[at + 3u],
+              ws_tables[at + 4u], ws_tables[at + 5u], ws_tables[at + 6u], ws_tables[at + 7u],
+              ws_tables[at + 8u]);
+}

@@ -6,7 +6,7 @@ use bytemuck::Zeroable;
 use format::point::{encode_channel, encode_glow, encode_normal};
 use format::{Cluster, PAGE_SIZE, PageHeader, Point, page_kind};
 use glam::{DVec2, Mat3, Vec3};
-use gpu::rows::{CELL_METRES, InstanceRow, MaterialRow, NONE, PlacedRow, WARM_CLUSTERS, ZoneRow};
+use gpu::rows::{CELL_METRES, InstanceRow, MaterialRow, NONE, PlacedRow, ZoneRow};
 
 use crate::shadergen::Rng;
 
@@ -39,6 +39,8 @@ pub struct Summary {
     pub pages: u32,
     pub tiles: u32,
     pub placed: u32,
+    /// Any cluster, for the hidden first draws of new shaders.
+    pub warm: PlacedRow,
     /// Triangles each draw list could show.
     pub list_triangles: Vec<u32>,
 }
@@ -400,14 +402,10 @@ pub fn build(
     let props = props(&mut pages);
     let warm = PlacedRow {
         cluster: props[1].clusters[0].0,
+        material: PlacedRow::material(0),
         ..Default::default()
     };
-    let mut placed: Vec<PlacedRow> = (0..WARM_CLUSTERS)
-        .map(|f| PlacedRow {
-            bits: PlacedRow::bits(f, false, 0, 0),
-            ..warm
-        })
-        .collect();
+    let mut placed: Vec<PlacedRow> = Vec::new();
     let mut instances = Vec::new();
     let mut list_triangles = vec![0; lists];
 
@@ -420,7 +418,7 @@ pub fn build(
         placed.push(PlacedRow {
             cluster,
             instance: instance as u32,
-            material: (zone * 32 + shader % 32) as u32,
+            material: PlacedRow::material((zone * 32 + shader % 32) as u32),
             bits: PlacedRow::bits(function as u32, moves(list, function), list as u32, 0),
         });
     };
@@ -431,7 +429,7 @@ pub fn build(
             transform,
             tint,
             cell,
-            space: zone as u32 + 1,
+            space: InstanceRow::space(zone as u32 + 1, [255; 2]),
             seed,
         };
         let half = CELL_METRES / 2.0;
@@ -531,6 +529,7 @@ pub fn build(
         pages: slots,
         tiles: (TEXTURES * 6) as u32,
         placed: placed.len() as u32,
+        warm,
         list_triangles,
     }
 }
@@ -701,7 +700,7 @@ mod tests {
         assert_eq!(s.pages as usize, k.pages.len());
         assert_eq!(s.tiles as usize, k.tiles);
         let clusters = (ZONES * (GROUND_U * GROUND_V + 300)) as u32;
-        assert_eq!(s.placed, clusters + WARM_CLUSTERS);
+        assert_eq!(s.placed, clusters);
         assert_eq!(s.triangles(), clusters * 96);
         assert!(
             s.list_triangles.iter().all(|&t| t > 0),
@@ -721,7 +720,7 @@ mod tests {
             let (page, inside) = (p.cluster as usize / 4096, p.cluster as usize % 4096);
             assert!(page < k.pages.len() && inside >= 16 && (inside - 16) % 16 == 0);
             assert!((p.instance as usize) < k.instances.len());
-            assert!((p.material as usize) < k.materials);
+            assert!((p.material as usize & 0xffff) < k.materials);
         }
     }
 

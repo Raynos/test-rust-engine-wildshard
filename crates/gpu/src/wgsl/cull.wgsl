@@ -1,57 +1,90 @@
-// One workgroup looks at one placed cluster. If any of it can be seen, its triangles go
-// into its group's draw list. A list has room for all its clusters, so it can't overflow.
+// `cull` looks at one cluster that may be drawn. If any of it can be seen, it goes on the list
+// of seen ones and its triangles are counted for its draw list.
+@group(0) @binding(3) var<storage, read> ws_placed: array<PlacedRow>;
+@group(0) @binding(4) var<storage, read> ws_tables: array<u32>;
+@group(0) @binding(5) var<storage, read> ws_instances: array<InstanceRow>;
+@group(0) @binding(6) var<storage, read> ws_lamps: array<vec4f>;            // LampRow, 4 to a lamp
+@group(0) @binding(7) var<storage, read> ws_clusters_done: array<u32, 8>;
+@group(0) @binding(8) var<storage, read_write> ws_seen: array<SeenRow>;
+@group(0) @binding(9) var<storage, read_write> ws_lists: Lists;
 
-struct DrawArgs { count: atomic<u32>, instances: u32, first: u32, base: i32, first_instance: u32 }
+const BAKED = 0xffffu;
+const DOUBLE_SIDED = 1u;
 
-@group(0) @binding(5) var<storage, read_write> ws_indices: array<u32>;
-@group(0) @binding(6) var<storage, read_write> ws_args: array<DrawArgs>;
+// The draw list for a cluster with the baked look, by how it is blended and its sides.
+fn ws_baked_list(flags: u32) -> u32 {
+  var variant = select(0u, 1u, (flags & 8u) != 0u);
+  variant = select(variant, 2u, (flags & 16u) != 0u);
+  variant = select(variant, 3u, (flags & 32u) != 0u);
+  return ws_tables[variant + select(0u, 4u, (flags & DOUBLE_SIDED) != 0u)];
+}
 
-@group(0) @binding(7) var<uniform> ws_cull: vec4u;   // x = placed clusters
-
-var<workgroup> wg_at: u32;
-
-@compute @workgroup_size(32)
-fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) me: u32) {
-  let id = wg.x + wg.y * 65535u;
-  if (id >= ws_cull.x || id < WARM_CLUSTERS) { return; }
-  let placed = ws_placed[id];
+@compute @workgroup_size(64)
+fn cull(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= min(ws_clusters_done[3], arrayLength(&ws_placed))) { return; }
+  let placed = ws_placed[id.x];
   let c = ws_cluster(placed.cluster);
   let triangles = min(c.triangles, 96u);
-  if (me == 0u) {
-    let inst = ws_instances[placed.instance];
-    let centre = vec4f(c.center, 1.0);
-    let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
-    let at = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre))
-           + vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
-    let sx = vec3f(inst.r0.x, inst.r1.x, inst.r2.x);
-    let sy = vec3f(inst.r0.y, inst.r1.y, inst.r2.y);
-    let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
-    let grow = sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
-    let radius = c.radius * grow + select(0.0, 2.0, (placed.bits & 8u) != 0u);
-    var seen = true;
-    for (var i = 0; i < 5; i++) {
-      seen = seen && dot(ws_frame.planes[i], vec4f(at, 1.0)) > -radius;
-    }
-    // Turned away from the eye. The cone doesn't hold for clusters a shader moves.
-    if (c.cone.w < 1.0 && (placed.bits & 8u) == 0u) {
-      let axis = normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), c.cone.xyz),
-                                 dot(cross(inst.r2.xyz, inst.r0.xyz), c.cone.xyz),
-                                 dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));
-      seen = seen && dot(at, axis) < c.cone.w * length(at) + radius;
-    }
-    let list = (placed.bits >> 4u) & 0x3ffu;
-    wg_at = NONE;
-    if (seen) {
-      wg_at = ws_args[list].first + atomicAdd(&ws_args[list].count, triangles * 3u);
+  if (triangles == 0u) { return; }
+  let inst = ws_instances[placed.instance];
+
+  var bits = placed.bits;
+  var material = placed.material & 0xffffu;
+  var lamps_at = 0u;
+  var lamps = 0u;
+  if (bits == FROM_TABLE) {
+    let cell = ws_cell_row(material);
+    lamps_at = cell.lamps;
+    lamps = cell.lamp_count;
+    if (c.material == BAKED) {
+      bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & 8u) != 0u);
+      material = 0u;
+    } else {
+      material = cell.materials + c.material;
+      bits = ws_tables[8u + material];
     }
   }
-  let start = workgroupUniformLoad(&wg_at);
-  if (start == NONE) { return; }
-  for (var t = me; t < triangles; t += 32u) {
-    let tri = ws_pages[c.triangles_at + t];
-    let o = start + t * 3u;
-    ws_indices[o] = (id << 6u) | (tri & 63u);
-    ws_indices[o + 1u] = (id << 6u) | ((tri >> 8u) & 63u);
-    ws_indices[o + 2u] = (id << 6u) | ((tri >> 16u) & 63u);
+  let moves = (bits & 8u) != 0u;
+
+  let centre = vec4f(c.center, 1.0);
+  let stands = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre));
+  let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
+  let at = stands + vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
+  let sx = vec3f(inst.r0.x, inst.r1.x, inst.r2.x);
+  let sy = vec3f(inst.r0.y, inst.r1.y, inst.r2.y);
+  let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
+  let grow = sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
+  let radius = c.radius * grow + select(0.0, 2.0, moves);
+  for (var i = 0; i < 5; i++) {
+    if (dot(ws_frame.planes[i], vec4f(at, 1.0)) <= -radius) { return; }
   }
+  // Turned away from the eye. The cone doesn't hold for clusters a shader moves.
+  if (c.cone.w < 1.0 && !moves && (c.flags & DOUBLE_SIDED) == 0u) {
+    let axis = normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), c.cone.xyz),
+                               dot(cross(inst.r2.xyz, inst.r0.xyz), c.cone.xyz),
+                               dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));
+    if (dot(at, axis) >= c.cone.w * length(at) + radius) { return; }
+  }
+  // Past the blend its own shader would do nothing, so the cheap baked one draws it.
+  if (placed.bits == FROM_TABLE && c.material != BAKED && length(at) - radius > ws_frame.blend.y) {
+    bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
+  }
+
+  var near = vec2u(0u);
+  if ((c.flags & UNLIT) == 0u) {
+    var n = 0u;
+    for (var i = 0u; i < min(lamps, 255u) && n < 8u; i++) {
+      let lamp = ws_lamps[(lamps_at + i) * 4u];
+      let away = lamp.xyz - stands;
+      if (dot(away, away) < (lamp.w + radius) * (lamp.w + radius)) {
+        near[n >> 2u] |= (i + 1u) << ((n & 3u) * 8u);
+        n++;
+      }
+    }
+  }
+
+  let mine = WARM_CLUSTERS + atomicAdd(&ws_lists.seen, 1u);
+  if (mine >= arrayLength(&ws_seen)) { atomicAdd(&ws_lists.lost, 1u); return; }
+  atomicAdd(&ws_lists.rows[(bits >> 4u) & 0x3ffu], triangles * 3u);
+  ws_seen[mine] = SeenRow(placed.cluster, placed.instance, material | (placed.material & 0xffff0000u), bits, near, lamps_at, 0u);
 }

@@ -16,6 +16,7 @@ bytemuck = { workspace = true }
 format = { workspace = true }
 glam = { workspace = true }
 gpu = { workspace = true }
+stream = { workspace = true }
 
 [dev-dependencies]
 naga = { version = "31", features = ["wgsl-in"] }
@@ -28,7 +29,7 @@ web-sys = { workspace = true, features = [
   "AddEventListenerOptions", "DedicatedWorkerGlobalScope", "Document", "Element", "Event",
   "EventTarget", "GpuDevice", "HtmlCanvasElement", "HtmlElement", "ImageBitmap", "KeyboardEvent",
   "OffscreenCanvasRenderingContext2d",
-  "Location", "MessageEvent", "MouseEvent", "Navigator", "OffscreenCanvas", "Performance",
+  "Location", "MessageEvent", "MouseEvent", "Navigator", "OffscreenCanvas", "Performance", "Response",
   "ResizeObserver", "ResizeObserverBoxOptions", "ResizeObserverOptions", "WheelEvent",
   "Window", "Worker", "WorkerOptions", "WorkerType", "console",
 ] }

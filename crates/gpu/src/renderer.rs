@@ -15,10 +15,8 @@ use web_sys::{
 
 use crate::device::{ErrorLog, Gpu};
 use crate::js::{FrameQueue, get, list, message, now_ms, obj, set};
-use crate::pipelines::{
-    PipelineManager, Work, WorldDescriptor, blend_add, compile_messages, depth_state,
-};
-use crate::pools::{COPY_DST, Pools, UNIFORM, buffer};
+use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add, compile_messages};
+use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::rows::*;
 use crate::scheduler::{Handle, Limits};
 use crate::timers::{GpuSample, Pass, Timers};
@@ -39,8 +37,6 @@ const PANEL_FORMAT: &str = "rgba8unorm";
 /// One indirect draw: every visible cluster that shares a pipeline.
 #[derive(Clone, Copy, Debug)]
 pub struct DrawList {
-    /// Room for this many triangles. Give it every cluster it could ever show.
-    pub triangles: u32,
     /// The zone's shaders. Without them, or until they are ready, the baked look is drawn.
     pub group: Option<Handle>,
     pub variant: Variant,
@@ -76,7 +72,8 @@ struct GlowPass {
 
 struct Engine {
     pipeline_layout: GpuPipelineLayout,
-    cull: GpuComputePipeline,
+    /// One for each of `wgsl::cut_steps`.
+    cut: Vec<GpuComputePipeline>,
     /// The baked look, one for each `Variant::bits`.
     baked: Vec<GpuRenderPipeline>,
     sky: GpuRenderPipeline,
@@ -101,7 +98,11 @@ pub struct Renderer {
     targets: Targets,
     timers: Timers,
     lists: Vec<DrawList>,
-    placed: u32,
+    /// The sky shader of the space the camera is in.
+    sky: Option<Handle>,
+    /// Pages in the cut, or 0 while somebody else has placed the clusters.
+    entries: u32,
+    first_copy: u32,
     // Reused every frame.
     cull_pass: Object,
     tone_target: Object,
@@ -228,7 +229,9 @@ impl Renderer {
             targets,
             timers,
             lists: Vec::with_capacity(sizes.draw_lists as usize),
-            placed: 0,
+            sky: None,
+            entries: 0,
+            first_copy: 0,
             cull_pass,
             tone_target,
             tone_pass,
@@ -264,41 +267,57 @@ impl Renderer {
         Ok(())
     }
 
-    /// Which clusters exist, and how they are shared out between draws. Lists are drawn in
-    /// order: put solid ones first and see-through ones last. `placed` counts the rows
-    /// written with `Pools::write_placed`, including the first ones kept for warming.
-    pub fn set_lists(&mut self, lists: &[DrawList], placed: u32) -> Result<(), String> {
-        let sizes = &self.pools.sizes;
-        if lists.len() > sizes.draw_lists as usize || placed > sizes.placed {
-            return Err("too many draw lists or clusters for the pools".into());
+    /// How clusters are shared out between draws. Lists are drawn in order: put solid ones
+    /// first and see-through ones last. The graphics card gives each the room it needs.
+    ///
+    /// `warm` is any cluster that stays loaded: new shaders get their hidden first draw with
+    /// it.
+    pub fn set_lists(&mut self, lists: &[DrawList], warm: PlacedRow) -> Result<(), String> {
+        // The last row of the draws is where the graphics card leaves its counts.
+        if lists.len() >= self.pools.sizes.draw_lists as usize {
+            return Err("too many draw lists for the pools".into());
         }
-        let mut first = 0;
-        for (i, l) in lists.iter().enumerate() {
-            let args = DrawArgs {
-                count: 0,
-                instances: 1,
-                first,
-                base: 0,
-                first_instance: 0,
-            };
-            self.pools.write(&self.pools.args_reset, i as u32, &[args]);
-            first += l.triangles * 3;
-        }
-        // The last few indices belong to the hidden draws.
-        if first + WARM_CLUSTERS * 3 > sizes.indices {
-            return Err(format!("{first} indices don't fit in {}", sizes.indices));
-        }
-        let mut warm = [0u32; WARM_CLUSTERS as usize * 3];
-        for (i, w) in warm.iter_mut().enumerate() {
+        let hidden: [SeenRow; WARM_CLUSTERS as usize] = std::array::from_fn(|f| SeenRow {
+            cluster: warm.cluster,
+            instance: warm.instance,
+            material: warm.material,
+            bits: PlacedRow::bits(f as u32, false, 0, 0),
+            ..Default::default()
+        });
+        self.pools.write_seen(&hidden);
+        let mut indices = [0u32; WARM_CLUSTERS as usize * 3];
+        for (i, w) in indices.iter_mut().enumerate() {
             *w = ((i as u32 / 3) << 6) | (i as u32 % 3);
         }
         self.pools
-            .write(&self.pools.indices, self.warm_first(), &warm);
-        self.pools.write_cull_count(placed);
-        self.placed = placed;
+            .write(&self.pools.indices, self.warm_first(), &indices);
         self.lists.clear();
         self.lists.extend_from_slice(lists);
         Ok(())
+    }
+
+    /// Draws clusters that somebody has placed: the first `placed` rows of
+    /// `Pools::write_placed`.
+    pub fn show_placed(&mut self, placed: u32) {
+        self.entries = 0;
+        self.pools.write_fresh(placed);
+    }
+
+    /// Draws the streamer's cut: the first `entries` rows of `Pools::write_entries`. Copies of
+    /// models get their places in the instance rows from `first_copy` on.
+    pub fn show_cut(&mut self, entries: u32, first_copy: u32) {
+        (self.entries, self.first_copy) = (entries, first_copy);
+        self.pools.write_fresh(0);
+    }
+
+    pub fn set_sky(&mut self, sky: Option<Handle>) {
+        self.sky = sky;
+    }
+
+    /// False while the graphics card is too far behind to take another frame. Then nothing
+    /// should be uploaded either.
+    pub fn has_room(&self) -> bool {
+        self.in_flight() < MOST_IN_FLIGHT
     }
 
     /// For test tools: from now on, paints each frame's number in the top left corner as 16
@@ -357,6 +376,10 @@ impl Renderer {
         self.lists[list].group = group;
     }
 
+    pub fn lists(&self) -> usize {
+        self.lists.len()
+    }
+
     pub fn frame_number(&self) -> u64 {
         self.frame
     }
@@ -398,32 +421,17 @@ impl Renderer {
             work,
             ..Default::default()
         };
-        if self.in_flight() >= MOST_IN_FLIGHT {
+        if !self.has_room() {
             report.work.started = self.pipelines.start_one(frame);
             return report;
         }
-        let row = view.row(self.targets.width, self.targets.height);
+        let mut row = view.row(self.targets.width, self.targets.height);
+        row.counts = [frame as u32, self.entries, self.first_copy, 0];
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view.holes.is_some(), number);
 
         let encoder = self.gpu.device.create_command_encoder();
-        let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
-            &self.pools.args_reset,
-            0,
-            &self.pools.args,
-            0,
-            (self.lists.len().max(1) * ARGS) as u32,
-        );
-
-        let cull = encoder.begin_compute_pass_with_descriptor(self.cull_pass.unchecked_ref());
-        cull.set_pipeline(&self.engine.cull);
-        cull.set_bind_group(0, Some(&self.pools.cull));
-        cull.dispatch_workgroups_with_workgroup_count_y(
-            self.placed.min(65_535),
-            self.placed.div_ceil(65_535),
-        );
-        cull.end();
-
+        self.cut(&encoder);
         self.draw_world(&encoder, frame, &mut report);
         self.draw_glow(&encoder);
         self.draw_tone(&encoder);
@@ -450,6 +458,38 @@ impl Renderer {
         report
     }
 
+    /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
+    fn cut(&self, encoder: &web_sys::GpuCommandEncoder) {
+        let steps = &self.pools.steps;
+        for (i, to) in [&steps.spots, &steps.clusters].into_iter().enumerate() {
+            let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
+                &steps.fresh,
+                i as u32 * STEP_BYTES,
+                to,
+                0,
+                STEP_BYTES,
+            );
+        }
+        encoder.clear_buffer(&self.pools.lists);
+        let pass = encoder.begin_compute_pass_with_descriptor(self.cull_pass.unchecked_ref());
+        let cut = self.pools.cut.iter().zip(&self.engine.cut);
+        for (step, ((_, buffers), pipeline)) in cut.enumerate() {
+            if step < 2 && self.entries == 0 {
+                continue; // the clusters are already placed
+            }
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, Some(buffers));
+            match step {
+                0 => pass.dispatch_workgroups(self.entries.div_ceil(64)),
+                1 => pass.dispatch_workgroups_indirect_with_u32(&steps.spots, 0),
+                2 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
+                3 => pass.dispatch_workgroups(1),
+                _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
+            }
+        }
+        pass.end();
+    }
+
     fn draw_world(
         &mut self,
         encoder: &web_sys::GpuCommandEncoder,
@@ -461,10 +501,13 @@ impl Renderer {
         };
         main.set_bind_group(0, Some(&self.pools.world));
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
+        let own = self.sky.and_then(|h| self.pipelines.draw_with(h, frame));
+        report.baked_lists += (self.sky.is_some() && own.is_none()) as u32;
+        let sky = own.unwrap_or(&self.engine.sky).clone();
         let mut sky_done = false;
         for (i, l) in self.lists.iter().enumerate() {
             if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
-                main.set_pipeline(&self.engine.sky);
+                main.set_pipeline(&sky);
                 main.draw(3);
                 sky_done = true;
             }
@@ -472,13 +515,13 @@ impl Renderer {
                 Some(g) => self.pipelines.draw_with(g, frame),
                 None => None,
             };
-            report.baked_lists += ready.is_none() as u32;
+            report.baked_lists += (l.group.is_some() && ready.is_none()) as u32;
             let baked = &self.engine.baked[l.variant.bits() as usize];
             main.set_pipeline(ready.unwrap_or(baked));
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
         }
         if !sky_done {
-            main.set_pipeline(&self.engine.sky);
+            main.set_pipeline(&sky);
             main.draw(3);
         }
         main.end();
@@ -686,12 +729,20 @@ impl Engine {
         let pipeline_layout = layout_of(&pools.world_layout);
 
         // Start everything first, then wait, so the browser compiles side by side.
-        let cull_module = module(wgsl::cull());
-        let d = obj(&[
-            ("layout", layout_of(&pools.cull_layout).into()),
-            ("compute", obj(&[("module", (&cull_module).into())]).into()),
-        ]);
-        let cull = device.create_compute_pipeline_async(d.unchecked_ref());
+        let steps = wgsl::cut_steps(&pools.sizes);
+        let cut: Vec<_> = steps
+            .into_iter()
+            .zip(&pools.cut)
+            .map(|((name, code), (layout, _))| {
+                let m = module(code);
+                let d = obj(&[
+                    ("layout", layout_of(layout).into()),
+                    ("compute", obj(&[("module", (&m).into())]).into()),
+                ]);
+                let p = device.create_compute_pipeline_async(d.unchecked_ref());
+                (name, p, m)
+            })
+            .collect();
 
         let mut waiting = Vec::new();
         for bits in 0..8 {
@@ -717,9 +768,12 @@ impl Engine {
             ])
         };
         let m = module(wgsl::sky(None));
-        let d = simple(&m, &pipeline_layout, gpu.light_format);
-        set(&d, "depthStencil", &depth_state(false, "equal"));
-        waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
+        let d = WorldDescriptor::sky(gpu, &pipeline_layout);
+        d.set_module(&m);
+        waiting.push((
+            device.create_render_pipeline_async(d.whole.unchecked_ref()),
+            m,
+        ));
 
         let screen_layout = |parts: &[&str]| {
             let entries: Vec<Object> = parts
@@ -765,13 +819,16 @@ impl Engine {
         let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
         waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
 
-        let cull: GpuComputePipeline = match JsFuture::from(cull).await {
-            Ok(p) => p,
-            Err(e) => {
-                let detail = compile_messages(&cull_module).await;
-                return Err(format!("{}\n{detail}", message(&e)));
+        let mut steps: Vec<GpuComputePipeline> = Vec::new();
+        for (name, promise, module) in cut {
+            match JsFuture::from(promise).await {
+                Ok(p) => steps.push(p),
+                Err(e) => {
+                    let detail = compile_messages(&module).await;
+                    return Err(format!("the {name} step: {}\n{detail}", message(&e)));
+                }
             }
-        };
+        }
         let mut done = Vec::new();
         for (promise, module) in waiting {
             match JsFuture::from(promise).await {
@@ -793,7 +850,7 @@ impl Engine {
         let black = texture(gpu, "black", gpu.small_format, 1, 1, TEXTURE_BINDING)?;
         Ok(Engine {
             pipeline_layout,
-            cull,
+            cut: steps,
             baked: done,
             sky,
             tone,

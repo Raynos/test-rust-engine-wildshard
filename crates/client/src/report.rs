@@ -24,7 +24,9 @@ pub mod frame {
     pub const MAIN: usize = 9;
     pub const BLOOM: usize = 10;
     pub const TONE: usize = 11;
-    pub const COLUMNS: usize = 12;
+    /// Which picture this was, counting the ones sent; 0 if none was. Test mode paints it.
+    pub const NUMBER: usize = 12;
+    pub const COLUMNS: usize = 13;
     /// The last 18 minutes at 120 frames a second.
     pub const ROWS: usize = 1 << 17;
 }
@@ -98,6 +100,15 @@ pub enum Now {
     HeightAbove,
     HasTimestamps,
     Autopilot,
+    /// Clusters and copies left out because a list on the graphics card was full.
+    ListsFull,
+    /// Pages in graphics memory.
+    Pages,
+    PagesCopied,
+    PagesLate,
+    PagesWaiting,
+    /// Frames drawn with less detail than asked for.
+    Loosened,
     /// Frames sent to the screen since the page opened.
     Sent,
     Playing,
@@ -457,6 +468,18 @@ pub fn results(f: &Facts) -> String {
     j.key("draw_lists").number(now(Now::Lists));
     j.key("baked_lists").number(now(Now::BakedLists));
     j.close('}');
+    j.key("stream").open('{');
+    for (k, n) in [
+        ("pages", Now::Pages),
+        ("copied", Now::PagesCopied),
+        ("late", Now::PagesLate),
+        ("waiting", Now::PagesWaiting),
+        ("loosened_frames", Now::Loosened),
+        ("lists_full", Now::ListsFull),
+    ] {
+        j.key(k).number(now(n));
+    }
+    j.close('}');
     j.key("device_losses").number(now(Now::DeviceLosses));
     j.key("gpu_errors").number(now(Now::GpuErrors));
 
@@ -469,6 +492,7 @@ pub fn results(f: &Facts) -> String {
             ("gpu_ms", frame::GPU),
             ("triangles", frame::TRIANGLES),
             ("flags", frame::FLAGS),
+            ("number", frame::NUMBER),
         ] {
             j.numbers(name, column(c));
         }
@@ -500,7 +524,23 @@ mod tests {
     fn frames(times: &[f64]) -> Vec<FrameRow> {
         times
             .iter()
-            .map(|&t| [t, t + 0.5, 1.0, 2.0, 0.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+            .map(|&t| {
+                [
+                    t,
+                    t + 0.5,
+                    1.0,
+                    2.0,
+                    0.0,
+                    9.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                ]
+            })
             .collect()
     }
 

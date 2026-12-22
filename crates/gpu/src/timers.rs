@@ -36,6 +36,11 @@ pub struct GpuSample {
     pub tone: f32,
     pub warm: f32,
     pub triangles: u32,
+    /// Clusters in view, and clusters looked at.
+    pub seen: u32,
+    pub looked_at: u32,
+    /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
+    pub lost: u32,
 }
 
 const FREE: u8 = 0;
@@ -211,6 +216,10 @@ impl Timers {
             tone: span(Pass::Tone),
             warm,
             triangles: args.iter().map(|a| a.count / 3).sum(),
+            // The last row is a note from share.wgsl.
+            seen: args[self.lists - 1].instances,
+            lost: args[self.lists - 1].first,
+            looked_at: args[self.lists - 1].base as u32,
         })
     }
 

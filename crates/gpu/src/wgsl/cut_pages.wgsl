@@ -1,0 +1,59 @@
+@group(0) @binding(3) var<storage, read> ws_entries: array<Entry>;
+@group(0) @binding(4) var<storage, read> ws_tables: array<u32>;
+@group(0) @binding(5) var<storage, read_write> ws_parts: array<PartRow>;
+@group(0) @binding(6) var<storage, read_write> ws_placed: array<PlacedRow>;
+@group(0) @binding(7) var<storage, read_write> ws_spots: array<Spot>;
+@group(0) @binding(8) var<storage, read_write> ws_clusters_next: Steps;
+@group(0) @binding(9) var<storage, read_write> ws_spots_next: Steps;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= ws_frame.counts.y) { return; }
+  let e = ws_entries[id.x];
+  let kind = e.kind & 0xffu;
+  var slot = e.slot_morph & 0xffffu;
+  var morph = e.slot_morph >> 16u;
+  if (slot == NO_SLOT || kind > 1u) { return; }
+  let row = e.cell_space & 0xffffu;
+  let cell = ws_cell_row(row);
+  if (kind == 1u) {        // the zone's far record, which nothing slides into yet
+    slot = cell.record;
+    morph = 65535u;
+  }
+  let page = slot * PAGE_WORDS;
+  let what = ws_pages[page + 8u];
+  if (what == USE_MODEL) {
+    let part = cell.parts + ws_pages[page + 9u];
+    ws_parts[part].slot_morph = slot | (morph << 16u);
+    ws_parts[part].hidden = e.hidden;
+    ws_parts[part].frame = ws_frame.counts.x;
+    return;
+  }
+  let counts = ws_pages[page + 3u] >> 16u;        // clusters, or runs of copies
+  let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
+  if (what == USE_SHAPE) {
+    for (var i = 0u; i < counts; i++) {
+      let c = records + i * 16u;
+      let finer = ws_pages[c + 14u];
+      if (finer < 32u && ((e.hidden >> finer) & 1u) == 1u) { continue; }
+      ws_offer(c, cell.instance, row, morph);
+    }
+    return;
+  }
+  let copies = page + (ws_pages[page + 4u] >> 16u) / 4u;
+  let mover = bitcast<i32>(ws_pages[page + 7u]);
+  let carrier = select(cell.instance, cell.movers + bitcast<u32>(mover), mover >= 0);
+  for (var r = 0u; r < counts; r++) {
+    let run = records + r * 4u;
+    let first = ws_pages[run] >> 16u;
+    let count = ws_pages[run + 1u] & 0xffffu;
+    let at = atomicAdd(&ws_spots_next.items, count);
+    let end = min(at + count, arrayLength(&ws_spots));
+    if (at + count > end) { atomicAdd(&ws_spots_next.lost, at + count - end); }
+    if (end <= at) { continue; }
+    atomicMax(&ws_spots_next.x, (end - 1u) / THREADS + 1u);
+    for (var i = at; i < end; i++) {
+      ws_spots[i] = Spot(copies + (first + i - at) * 8u, run, carrier, row | (morph << 16u));
+    }
+  }
+}

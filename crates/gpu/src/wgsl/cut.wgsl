@@ -1,0 +1,40 @@
+// Turns the streamer's list of pages into clusters that may be drawn. `main` looks at one page
+// at a time, `place` at one copy of a model. Neither waits for the CPU, and neither sees a
+// single cluster out of view: cull.wgsl does that.
+
+// One page the streamer says is drawn: stream::DrawEntry.
+struct Entry { slot_morph: u32, cell_space: u32, hidden: u32, kind: u32 }
+// One page of a model's group, in one placed zone. The lower half is news from `main`, true
+// only while `frame` is this frame.
+struct PartRow { sphere: vec4f, error: f32, slot_morph: u32, hidden: u32, frame: u32 }
+// One copy of a model: where its record and its run are, what carries it, and its zone's row
+// in the cells table with the weight of the batch << 16.
+struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }
+// How many workgroups the next step needs, and how many items it has.
+struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32> }
+
+// For each draw list, the indices it needs, then where its next ones go.
+struct Lists { rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32> }
+
+const NO_SLOT = 0xffffu;
+const THREADS = 64u;
+// The second word of `ws_use`, which the loader writes into every page's header.
+const USE_SHAPE = 0u;    // part of the zone's own shape
+const USE_MODEL = 1u;    // part of a model: only ever drawn through its copies
+const USE_COPIES = 2u;   // copies of models
+const SKIP = 0xfffffffeu;
+
+// Is a ball in the zone's metres, carried by `inst`, in view?
+fn ws_in_view(inst: InstanceRow, centre: vec3f, radius: f32) -> bool {
+  let at = ws_from_eye(inst, centre);
+  for (var i = 0; i < 5; i++) {
+    if (dot(ws_frame.planes[i], vec4f(at, 1.0)) <= -radius) { return false; }
+  }
+  return true;
+}
+fn ws_from_eye(inst: InstanceRow, local: vec3f) -> vec3f {
+  let l = vec4f(local, 1.0);
+  let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
+  return vec3f(dot(inst.r0, l), dot(inst.r1, l), dot(inst.r2, l))
+       + vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
+}

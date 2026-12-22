@@ -12,7 +12,14 @@ const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 /// Noise and hashes. The shader tools run this same file, so their pictures match ours.
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 const SKY: &str = include_str!("wgsl/sky.wgsl");
+const CUT: &str = include_str!("wgsl/cut.wgsl");
+const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
+const OFFER: &str = include_str!("wgsl/offer.wgsl");
+const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
+const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
 const CULL: &str = include_str!("wgsl/cull.wgsl");
+const SHARE: &str = include_str!("wgsl/share.wgsl");
+const FILL: &str = include_str!("wgsl/fill.wgsl");
 pub const TONE: &str = include_str!("wgsl/tone.wgsl");
 pub const BLOOM: &str = include_str!("wgsl/bloom.wgsl");
 
@@ -76,11 +83,11 @@ pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     let mut moves = String::new();
     let mut surfaces = String::new();
     if shaders.is_empty() {
-        surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, p);\n  light = ws_shade(baked, p, z);\n");
+        surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
     } else {
         surfaces.push_str(
-            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, p);\n    \
+            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
              light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
              if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
              switch (v.ids.z & 7u) {\n",
@@ -102,7 +109,7 @@ pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
             }
         }
         surfaces.push_str(
-            "      default: { s = ws_baked(v.baked, v.col.a, unlit, p); }\n    }\n    \
+            "      default: { s = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p); }\n    }\n    \
              light = mix(light, ws_shade(s, p, z), keep);\n    \
              alpha = mix(alpha, s.alpha, keep);\n  }\n",
         );
@@ -136,7 +143,7 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
             "  let m = ws_materials[u32(ws_frame.blend.z)];\n  let eye = ws_frame.cam_pos.xyz;\n  \
              let p = PixelIn(eye, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, \
              ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), \
-             dpdx(d), dpdy(d), vec3f(0.0), true, v.clip.xy);\n  \
+             across, down, vec3f(0.0), true, v.clip.xy);\n  \
              let s = surface_{}(p, m, z);\n  let light = s.color + s.glow;\n",
             s.name
         ),
@@ -147,8 +154,26 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
     )
 }
 
-pub fn cull() -> String {
-    format!("{WORLD}{CULL}")
+/// The steps from the streamer's list of pages to the draws, in order. Each is one small
+/// compute shader: pages, copies of models, clusters, sizes of the draw lists, indices.
+pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 5] {
+    let sizes = format!(
+        "const INDICES = {}u;\nconst SEEN = {}u;\n",
+        sizes.indices, sizes.seen
+    );
+    [
+        (
+            "main",
+            format!("{WORLD}{CUT}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
+        ),
+        (
+            "place",
+            format!("{WORLD}{HELPERS}{CUT}{CELL_TABLE}{OFFER}{CUT_COPIES}"),
+        ),
+        ("cull", format!("{WORLD}{CUT}{CELL_TABLE}{CULL}")),
+        ("share", format!("{sizes}{WORLD}{CUT}{SHARE}")),
+        ("fill", format!("{sizes}{WORLD}{CUT}{FILL}")),
+    ]
 }
 
 fn uses_screen(shaders: &[ZoneShader]) -> bool {
@@ -183,6 +208,15 @@ pub fn content_hash(wgsl: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn module_info(module: &naga::Module) -> naga::valid::ModuleInfo {
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(module)
+        .unwrap()
+    }
 
     fn check(code: &str) -> naga::Module {
         let module = naga::front::wgsl::parse_str(code)
@@ -223,7 +257,19 @@ mod tests {
         }
         check(&sky(None));
         check(&sky(Some(&shader("dusk", false))));
-        check(&cull());
+        for (entry, code) in cut_steps(&crate::rows::PoolSizes::LAPTOP) {
+            let module = check(&code);
+            assert_eq!(module.entry_points[0].name, entry);
+            let stores = module
+                .global_variables
+                .iter()
+                .filter(|(i, v)| {
+                    matches!(v.space, naga::AddressSpace::Storage { .. })
+                        && !module_info(&module).get_entry_point(0)[*i].is_empty()
+                })
+                .count();
+            assert!(stores <= 8, "{entry} has {stores} storage buffers");
+        }
         check(TONE);
         check(BLOOM);
     }
@@ -288,6 +334,20 @@ mod tests {
         assert_eq!(size("MaterialRow"), size_of::<crate::rows::MaterialRow>());
         assert_eq!(size("InstanceRow"), size_of::<crate::rows::InstanceRow>());
         assert_eq!(size("PlacedRow"), size_of::<crate::rows::PlacedRow>());
+        assert_eq!(size("SeenRow"), size_of::<crate::rows::SeenRow>());
+        assert_eq!(size("LampRow"), size_of::<crate::rows::LampRow>());
+    }
+
+    #[test]
+    fn the_cut_agrees_on_its_tables() {
+        use crate::rows::*;
+        let has = |text: &str, line: String| assert!(text.contains(&line), "{line}");
+        has(CELL_TABLE, format!("CELLS_AT = {TABLE_CELLS}u"));
+        has(CELL_TABLE, format!("MODELS_AT = {TABLE_MODELS}u"));
+        has(CUT, format!("SKIP = {SKIP:#x}u"));
+        assert_eq!((size_of::<CellRow>(), size_of::<ModelRow>()), (64, 32));
+        assert_eq!(size_of::<PartRow>(), 32);
+        assert_eq!(TABLE_CELLS - TABLE_MATERIALS, PoolSizes::LAPTOP.materials);
     }
 
     /// `ws_cluster` in world.wgsl reads these by number.
@@ -310,6 +370,12 @@ mod tests {
         assert_eq!(offset_of!(Cluster, first_point), 44);
         assert_eq!(offset_of!(Cluster, first_triangle), 46);
         assert_eq!(offset_of!(Cluster, triangle_count), 49);
+        assert_eq!(offset_of!(Cluster, material), 50);
+        assert_eq!(offset_of!(Cluster, space), 31);
+        assert_eq!(offset_of!(Cluster, group), 52);
+        assert_eq!(offset_of!(Cluster, source), 56);
+        assert_eq!(offset_of!(PageHeader, mover), 28);
+        assert_eq!(offset_of!(PageHeader, stamp), 32);
         assert_eq!(offset_of!(Cluster, flags), 60);
         assert_eq!((size_of::<Point>(), size_of::<NearPoint>()), (20, 16));
         assert_eq!((cluster_flags::FLAT, cluster_flags::UNLIT), (2, 4));

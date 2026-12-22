@@ -10,16 +10,27 @@ struct Frame {
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's material
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
+  cut: vec4f,                // x = metres of reach for each metre of error
+  counts: vec4u,             // frame number, entries in the cut, first instance the cut may write
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
   sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f,
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
+// `space` is the first space of its zone, then baked sun and sky << 16 and << 24.
 struct InstanceRow { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, cell: vec2i, space: u32, seed: f32 }
-// A cluster in one place. `cluster` is the word in the page pool where its record starts.
+// A cluster in one place that may be drawn. `cluster` is the word in the page pool where its
+// record starts. `material` has the weight of its detail << 16, 65535 being its own shape.
 struct PlacedRow { cluster: u32, instance: u32, material: u32, bits: u32 }
-// bits: 0-2 function in the group, 3 moves, 4-13 draw list, 14 no fog, 15 mirror, 16-23 cut-out level
+// bits: 0-2 function in the group, 3 moves, 4-13 draw list, 14 no fog, 15 mirror, 16-23 cut-out level,
+//   27 has the numbers of a standard material. FROM_TABLE: `material` is a zone's row in the cells
+//   table instead, and the cluster's own record names its material.
+const FROM_TABLE = 0xffffffffu;
+const STANDARD = 0x8000000u;
+// A cluster that is drawn. `lamps`: up to eight lamps that reach it, a byte each, counted from 1
+// after `lamp_base`.
+struct SeenRow { cluster: u32, instance: u32, material: u32, bits: u32, lamps: vec2u, lamp_base: u32, spare: u32 }
 
 const CELL = 562.5;
 const NO_FOG = 0x4000u;
@@ -29,14 +40,13 @@ const NONE = 0xffffffffu;
 @group(0) @binding(0) var<uniform> ws_frame: Frame;
 @group(0) @binding(1) var<storage, read> ws_pages: array<u32>;
 @group(0) @binding(2) var<storage, read> ws_near_page: array<u32>;   // slot of a page's NEAR page
-@group(0) @binding(3) var<storage, read> ws_placed: array<PlacedRow>;
-@group(0) @binding(4) var<storage, read> ws_instances: array<InstanceRow>;
 
 // A cluster record and its page, as docs/format.md section 3 lays them out.
 struct Cluster {
   center: vec3f, radius: f32, origin: vec3f, step: f32,
   uv_offset: vec2f, uv_step: vec2f,
   cone: vec4f, first_point: u32, points_at: u32, triangles_at: u32, triangles: u32, flags: u32,
+  page_points: u32, space: u32, material: u32,
 }
 const PAGE_WORDS = 4096u;
 const WARM_CLUSTERS = 8u;   // the first placed clusters, for hidden first draws only
@@ -61,9 +71,12 @@ fn ws_cluster(at: u32) -> Cluster {
   c.uv_offset = vec2f(ws_f32(at + 8u), ws_f32(at + 9u));
   c.cone = unpack4x8snorm(ws_pages[at + 10u]);
   c.first_point = w11 & 0xffffu;
-  c.points_at = page + (offsets >> 16u) / 4u + c.first_point * 5u;
+  c.page_points = page + (offsets >> 16u) / 4u;
+  c.points_at = c.page_points + c.first_point * 5u;
   c.triangles_at = page + triangles / 4u + (w11 >> 16u);
   c.triangles = (w12 >> 8u) & 0xffu;
   c.flags = ws_pages[at + 15u];
+  c.space = w7 >> 24u;
+  c.material = w12 >> 16u;
   return c;
 }

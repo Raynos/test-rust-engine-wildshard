@@ -11,6 +11,10 @@ pub enum Mode {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
     pub mode: Mode,
+    /// A shard file under `/data/`, without `.wshard`. Without one, the made-up test world.
+    pub zone: Option<String>,
+    /// That zone stands `copies` x `copies` times.
+    pub copies: i32,
     /// How long to measure, in seconds; 0 goes on for ever.
     pub secs: f64,
     /// Time to settle after loading, before measuring.
@@ -47,6 +51,8 @@ impl Default for Params {
     fn default() -> Self {
         Params {
             mode: Mode::Scene,
+            zone: None,
+            copies: 1,
             secs: 0.0,
             warmup: 2.0,
             rate: 8.0,
@@ -76,11 +82,15 @@ impl Params {
     /// mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
         let mut p = Params::default();
-        for part in query
-            .trim_start_matches('?')
-            .split('&')
-            .filter(|s| !s.is_empty())
-        {
+        let parts = || {
+            let all = query.trim_start_matches('?').split('&');
+            all.filter(|s| !s.is_empty())
+        };
+        if parts().any(|s| s.starts_with("zone=")) {
+            // A real zone starts out as the contract says it should look.
+            (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
+        }
+        for part in parts() {
             let (name, value) = part.split_once('=').unwrap_or((part, "1"));
             p.set(name, value)
                 .ok_or_else(|| format!("can't use {name}={value}"))?;
@@ -105,6 +115,14 @@ impl Params {
                     _ => return None,
                 }
             }
+            "zone" => {
+                let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+                if value.is_empty() || value.starts_with('.') || !value.chars().all(plain) {
+                    return None;
+                }
+                self.zone = Some(value.into());
+            }
+            "copies" => self.copies = between(value, 1, 9)?,
             "secs" => self.secs = between(value, 0.0, 86_400.0)?,
             "warmup" => self.warmup = between(value, 0.0, 600.0)?,
             "rate" => self.rate = between(value, 0.0, 120.0)?,
@@ -157,6 +175,14 @@ mod tests {
     }
 
     #[test]
+    fn a_zone_brings_its_own_defaults() {
+        let p = Params::parse("?bloom=0&zone=glowfen.travel&copies=3").unwrap();
+        assert_eq!(p.zone.as_deref(), Some("glowfen.travel"));
+        assert_eq!((p.live, p.bloom, p.copies), (Some(240.0), false, 3));
+        assert!(!p.autopilot);
+    }
+
+    #[test]
     fn refuses_mistakes() {
         for bad in [
             "?mod=compile",
@@ -164,6 +190,8 @@ mod tests {
             "?rate=-1",
             "?shaders=9",
             "?secs=NaN",
+            "?zone=../x",
+            "?zone=",
         ] {
             assert!(Params::parse(bad).is_err(), "{bad}");
         }

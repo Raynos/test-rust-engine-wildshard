@@ -1,0 +1,31 @@
+// `share` gives each draw list its part of the index buffer, now that their sizes are known.
+struct DrawArgs { count: u32, instances: u32, first: u32, base: u32, first_instance: u32 }
+const LISTS = 255u;   // the last row of the draws is a note for the CPU
+
+@group(0) @binding(3) var<storage, read_write> ws_lists: Lists;
+@group(0) @binding(4) var<storage, read_write> ws_args: array<DrawArgs>;
+@group(0) @binding(5) var<storage, read_write> ws_fill_next: Steps;
+@group(0) @binding(6) var<storage, read> ws_clusters_done: array<u32, 8>;
+@group(0) @binding(7) var<storage, read> ws_spots_done: array<u32, 8>;
+
+
+@compute @workgroup_size(1)
+fn share() {
+  // The last few indices belong to the hidden first draws.
+  let room = INDICES - WARM_CLUSTERS * 3u;
+  var first = 0u;
+  var lost = atomicLoad(&ws_lists.lost) + ws_clusters_done[5] + ws_spots_done[5];
+  for (var i = 0u; i < LISTS; i++) {
+    var count = atomicLoad(&ws_lists.rows[i]);
+    if (first + count > room) {
+      lost += (first + count - room) / 3u;
+      count = room - first;
+    }
+    ws_args[i] = DrawArgs(count, 1u, first, 0u, 0u);
+    atomicStore(&ws_lists.rows[i], first);
+    first += count;
+  }
+  let seen = min(atomicLoad(&ws_lists.seen), SEEN - WARM_CLUSTERS);
+  atomicStore(&ws_fill_next.x, seen);
+  ws_args[LISTS] = DrawArgs(0u, seen, lost, ws_clusters_done[3], ws_clusters_done[4]);
+}

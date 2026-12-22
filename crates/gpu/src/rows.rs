@@ -29,6 +29,8 @@ pub struct FrameRow {
     pub up: [f32; 4],
     pub forward: [f32; 4],
     pub world: [f32; 4],
+    pub cut: [f32; 4],
+    pub counts: [u32; 4],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -65,8 +67,17 @@ pub struct InstanceRow {
     pub transform: [f32; 12],
     pub tint: [f32; 4],
     pub cell: [i32; 2],
+    /// See [`InstanceRow::space`].
     pub space: u32,
     pub seed: f32,
+}
+
+impl InstanceRow {
+    /// The first space of its zone, with how much sun and sky reach it.
+    pub fn space(first: u32, light: [u8; 2]) -> u32 {
+        debug_assert!(first < 1 << 16);
+        first | (light[0] as u32) << 16 | (light[1] as u32) << 24
+    }
 }
 
 #[repr(C)]
@@ -75,11 +86,18 @@ pub struct PlacedRow {
     /// Where the cluster's record starts in the page pool, in words.
     pub cluster: u32,
     pub instance: u32,
+    /// See [`PlacedRow::material`].
     pub material: u32,
     pub bits: u32,
 }
 
 impl PlacedRow {
+    /// A material's row, for a cluster that is wholly its own shape.
+    pub fn material(row: u32) -> u32 {
+        debug_assert!(row < 1 << 16);
+        row | 0xffff << 16
+    }
+
     /// The word where cluster `index` of the page in `slot` starts. `cluster_offset` comes
     /// from the page's header.
     pub fn cluster_word(slot: u32, cluster_offset: u32, index: u32) -> u32 {
@@ -90,11 +108,112 @@ impl PlacedRow {
     pub const MIRROR: u32 = 1 << 15;
     /// Add this for a material with `fog: false`.
     pub const NO_FOG: u32 = 1 << 14;
+    /// Add this for a standard material: `params[0].w` is how rough it is and `params[1].w`
+    /// how metallic.
+    pub const STANDARD: u32 = 1 << 27;
 
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
         debug_assert!(function < 8 && list < 1024);
         function | (moves as u32) << 3 | list << 4 | (cutoff as u32) << 16
     }
+}
+
+/// A cluster in view, as the GPU writes them. The first ones are ours, for hidden draws.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct SeenRow {
+    pub cluster: u32,
+    pub instance: u32,
+    pub material: u32,
+    pub bits: u32,
+    pub lamps: [u32; 2],
+    pub lamp_base: u32,
+    pub spare: u32,
+}
+
+/// One page of the cut. The same 16 bytes as `stream::DrawEntry`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct EntryRow(pub [u32; 4]);
+
+impl EntryRow {
+    /// An entry that draws nothing.
+    pub const NOTHING: EntryRow = EntryRow([0xffff, 0, 0, 0]);
+}
+
+/// What the cut needs to know about one placed zone. All of them are row numbers.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct CellRow {
+    /// The zone's own place.
+    pub instance: u32,
+    pub spaces: u32,
+    pub materials: u32,
+    pub models: u32,
+    /// Its own copy of the state of the zone's model groups.
+    pub parts: u32,
+    /// The first of its movers' poses, among the instances.
+    pub movers: u32,
+    pub lamps: u32,
+    pub lamp_count: u32,
+    /// The page slot of its far record.
+    pub record: u32,
+    pub spare: [u32; 7],
+}
+
+/// A model: which of its zone's parts it is made of, coarsest first, and a ball round it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct ModelRow {
+    pub first_part: u32,
+    pub parts: u32,
+    pub spare: [u32; 2],
+    pub sphere: [f32; 4],
+}
+
+/// One page of one group of a model. The GPU keeps this frame's news in the last three.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct PartRow {
+    pub sphere: [f32; 4],
+    pub error: f32,
+    pub slot_morph: u32,
+    pub hidden: u32,
+    pub frame: u32,
+}
+
+/// What a page is for: word 8 of its header, written when it is loaded. Words 9 to 13 are the
+/// part number, for a model's page, and the ball round the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum PageUse {
+    Shape = 0,
+    Model = 1,
+    Copies = 2,
+}
+/// In place of a cluster's finer group: the cluster belongs to another group, so it's left out.
+pub const SKIP: u32 = u32::MAX - 1;
+
+/// A lamp, in the metres of its zone.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct LampRow {
+    pub pos: [f32; 3],
+    pub range: f32,
+    pub color: [f32; 3],
+    /// The live value that multiplies the colour, or -1.
+    pub live: i32,
+    pub dir: [f32; 3],
+    pub pulse_min: f32,
+    /// Cosines of the inner and outer half angles. `NO_CONE` shines all round.
+    pub cone: [f32; 2],
+    /// Radians a second.
+    pub pulse_rate: f32,
+    pub spare: f32,
+}
+
+impl LampRow {
+    pub const NO_CONE: [f32; 2] = [-1.5, -2.0];
 }
 
 /// `drawIndexedIndirect` arguments.
@@ -113,7 +232,17 @@ pub struct DrawArgs {
 pub struct PoolSizes {
     pub pages: u32,
     pub tiles: u32,
+    /// Clusters that may be drawn, before culling.
     pub placed: u32,
+    /// Clusters in view. At most 65,535, which is the most workgroups in a row.
+    pub seen: u32,
+    /// Pages in the cut.
+    pub entries: u32,
+    /// Copies of models near enough to be looked at.
+    pub spots: u32,
+    pub parts: u32,
+    pub models: u32,
+    pub lamps: u32,
     pub instances: u32,
     pub spaces: u32,
     pub materials: u32,
@@ -123,12 +252,29 @@ pub struct PoolSizes {
     pub draw_lists: u32,
 }
 
+/// Words before the cells in the cut's tables: the eight baked draw lists, and the bits of every
+/// material. `wgsl/cells.wgsl` has the same numbers.
+pub const TABLE_MATERIALS: u32 = 8;
+pub const TABLE_CELLS: u32 = TABLE_MATERIALS + 8_192;
+pub const CELLS: u32 = 6_564;
+pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
+
 impl PoolSizes {
+    pub fn table_words(&self) -> u32 {
+        TABLE_MODELS + self.models * 8
+    }
+
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
         tiles: 16_384,
-        placed: 65_536,
+        placed: 131_072,
+        seen: 65_535,
+        entries: 98_304,
+        spots: 131_072,
+        parts: 16_384,
+        models: 4_096,
+        lamps: 4_096,
         instances: 65_536,
         spaces: 1_024,
         materials: 8_192,
@@ -150,6 +296,11 @@ impl PoolSizes {
             + n(self.tiles, TILE_BYTES as usize)
             + n(self.pages, 4)
             + n(self.placed, size_of::<PlacedRow>())
+            + n(self.seen, size_of::<SeenRow>())
+            + n(self.entries + self.spots, 16)
+            + n(self.parts, size_of::<PartRow>())
+            + n(self.lamps, size_of::<LampRow>())
+            + n(self.table_words(), 4)
             + n(self.instances, size_of::<InstanceRow>())
             + n(self.spaces, size_of::<ZoneRow>())
             + n(self.materials, size_of::<MaterialRow>())
@@ -179,6 +330,8 @@ pub struct View {
     /// For test tools: marks sky that shows through where there should be land. Holds the
     /// first and last cell of the land.
     pub holes: Option<([i32; 2], [i32; 2])>,
+    /// Metres of reach for each metre of error: how far off detail is still worth having.
+    pub reach: f32,
 }
 
 impl View {
@@ -230,6 +383,8 @@ impl View {
             up: axis(Vec3::Y, 1.0 / f),
             forward: axis(Vec3::NEG_Z, 1.0),
             world,
+            cut: [self.reach, 0.0, 0.0, 0.0],
+            counts: [0; 4],
         }
     }
 }
@@ -250,6 +405,7 @@ mod tests {
             time: 0.0,
             blend: (160.0, 240.0),
             holes: None,
+            reach: 1000.0,
         }
     }
 

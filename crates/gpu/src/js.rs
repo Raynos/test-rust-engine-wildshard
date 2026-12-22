@@ -48,6 +48,15 @@ extern "C" {
     pub fn submit_array(this: &FrameQueue, buffers: &Array);
     #[wasm_bindgen(method, js_name = onSubmittedWorkDone)]
     pub fn work_done(this: &FrameQueue) -> js_sys::Promise;
+    #[wasm_bindgen(method, js_name = writeBuffer)]
+    pub fn write_part(
+        this: &FrameQueue,
+        to: &web_sys::GpuBuffer,
+        at: f64,
+        from: &js_sys::Uint8Array,
+        first: u32,
+        size: u32,
+    );
     #[wasm_bindgen(method, catch, js_name = copyExternalImageToTexture)]
     pub fn copy_picture(
         this: &FrameQueue,

@@ -28,10 +28,17 @@ pub struct Pools {
     pub sizes: PoolSizes,
     queue: web_sys::GpuQueue,
     pub(crate) frame: GpuBuffer,
-    cull_info: GpuBuffer,
     pages: GpuBuffer,
     near_pages: GpuBuffer,
     placed: GpuBuffer,
+    seen: GpuBuffer,
+    entries: GpuBuffer,
+    tables: GpuBuffer,
+    parts: GpuBuffer,
+    spots: GpuBuffer,
+    lamps: GpuBuffer,
+    pub(crate) lists: GpuBuffer,
+    pub(crate) steps: Steps,
     instances: GpuBuffer,
     zones: GpuBuffer,
     materials: GpuBuffer,
@@ -39,7 +46,6 @@ pub struct Pools {
     tex_table: GpuBuffer,
     pub(crate) indices: GpuBuffer,
     pub(crate) args: GpuBuffer,
-    pub(crate) args_reset: GpuBuffer,
     tiles: GpuTexture,
     tile_to: GpuTexelCopyTextureInfo,
     tile_origin: js_sys::Object,
@@ -47,9 +53,22 @@ pub struct Pools {
     tile_size: GpuExtent3dDict,
     pub(crate) world_layout: GpuBindGroupLayout,
     pub(crate) world: GpuBindGroup,
-    pub(crate) cull_layout: GpuBindGroupLayout,
-    pub(crate) cull: GpuBindGroup,
+    /// Layout and buffers of each of `wgsl::cut_steps`.
+    pub(crate) cut: Vec<(GpuBindGroupLayout, GpuBindGroup)>,
 }
+
+/// How much work each step of the cut leaves for the next, the way an indirect dispatch
+/// wants it.
+pub(crate) struct Steps {
+    pub spots: GpuBuffer,
+    pub clusters: GpuBuffer,
+    pub fill: GpuBuffer,
+    /// What the first two start each frame with: `STEP_BYTES` for each.
+    pub fresh: GpuBuffer,
+}
+pub(crate) const STEP_BYTES: u32 = 32;
+/// Rows in `struct Lists` of wgsl/cut.wgsl.
+const LIST_WORDS: u32 = 258;
 
 pub(crate) fn buffer(gpu: &Gpu, label: &str, bytes: u64, usage: u32) -> Result<GpuBuffer, String> {
     let d = obj(&[
@@ -112,10 +131,23 @@ impl Pools {
             size_of::<FrameRow>() as u64,
             UNIFORM | COPY_DST,
         )?;
-        let cull_info = buffer(gpu, "cull", 16, UNIFORM | COPY_DST)?;
         let pages = store("pages", sizes.pages, PAGE_BYTES as usize, 0)?;
         let near_pages = store("near pages", sizes.pages, 4, 0)?;
         let placed = store("placed", sizes.placed, size_of::<PlacedRow>(), 0)?;
+        let seen = store("seen", sizes.seen, size_of::<SeenRow>(), 0)?;
+        let entries = store("cut", sizes.entries, size_of::<EntryRow>(), 0)?;
+        let tables = store("cut tables", sizes.table_words(), 4, 0)?;
+        let parts = store("model parts", sizes.parts, size_of::<PartRow>(), 0)?;
+        let spots = store("copies", sizes.spots, 16, 0)?;
+        let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
+        let lists = store("lists", LIST_WORDS, 4, 0)?;
+        let step = |label: &str| store(label, 1, STEP_BYTES as usize, INDIRECT);
+        let steps = Steps {
+            spots: step("copies step")?,
+            clusters: step("clusters step")?,
+            fill: step("fill step")?,
+            fresh: store("fresh steps", 2, STEP_BYTES as usize, COPY_SRC)?,
+        };
         let instances = store("instances", sizes.instances, size_of::<InstanceRow>(), 0)?;
         let zones = store("spaces", sizes.spaces, size_of::<ZoneRow>(), 0)?;
         let materials = store("materials", sizes.materials, size_of::<MaterialRow>(), 0)?;
@@ -127,12 +159,6 @@ impl Pools {
             sizes.draw_lists,
             size_of::<DrawArgs>(),
             INDIRECT | COPY_SRC,
-        )?;
-        let args_reset = store(
-            "empty draws",
-            sizes.draw_lists,
-            size_of::<DrawArgs>(),
-            COPY_SRC,
         )?;
 
         let layers = sizes.tiles.div_ceil(TILES_PER_LAYER);
@@ -197,6 +223,7 @@ impl Pools {
                 (11, f, "tiles"),
                 (12, f, "picture"),
                 (13, f, "picture"),
+                (14, f, ro),
             ],
         );
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
@@ -207,7 +234,7 @@ impl Pools {
                 (0, whole(&frame)),
                 (1, whole(&pages)),
                 (2, whole(&near_pages)),
-                (3, whole(&placed)),
+                (3, whole(&seen)),
                 (4, whole(&instances)),
                 (5, whole(&zones)),
                 (6, whole(&materials)),
@@ -218,36 +245,60 @@ impl Pools {
                 (11, tiles_srgb.into()),
                 (12, empty_picture.clone()),
                 (13, empty_picture),
+                (14, whole(&lamps)),
             ],
         );
-        let c = COMPUTE;
-        let cull_layout = layout(
-            gpu,
-            &[
-                (0, c, "uniform"),
-                (1, c, ro),
-                (2, c, ro),
-                (3, c, ro),
-                (4, c, ro),
-                (5, c, "storage"),
-                (6, c, "storage"),
-                (7, c, "uniform"),
-            ],
-        );
-        let cull = bind(
-            gpu,
-            &cull_layout,
-            &[
-                (0, whole(&frame)),
-                (1, whole(&pages)),
-                (2, whole(&near_pages)),
-                (3, whole(&placed)),
-                (4, whole(&instances)),
-                (5, whole(&indices)),
-                (6, whole(&args)),
-                (7, whole(&cull_info)),
-            ],
-        );
+        // What each step reads (`ro`) and writes, from binding 3 on; 0 and 1 are the frame
+        // and the pages. The buffer that says how much work a step has may only be read by it.
+        let rw = "storage";
+        let step = |parts: &[(&GpuBuffer, &str)]| {
+            let mut kinds = vec![(0, COMPUTE, "uniform"), (1, COMPUTE, ro)];
+            let mut buffers = vec![(0, whole(&frame)), (1, whole(&pages))];
+            for (i, &(b, kind)) in parts.iter().enumerate() {
+                kinds.push((i as u32 + 3, COMPUTE, kind));
+                buffers.push((i as u32 + 3, whole(b)));
+            }
+            let l = layout(gpu, &kinds);
+            let b = bind(gpu, &l, &buffers);
+            (l, b)
+        };
+        let cut = vec![
+            step(&[
+                (&entries, ro),
+                (&tables, ro),
+                (&parts, rw),
+                (&placed, rw),
+                (&spots, rw),
+                (&steps.clusters, rw),
+                (&steps.spots, rw),
+            ]),
+            step(&[
+                (&spots, ro),
+                (&tables, ro),
+                (&parts, ro),
+                (&placed, rw),
+                (&instances, rw),
+                (&steps.clusters, rw),
+                (&steps.spots, ro),
+            ]),
+            step(&[
+                (&placed, ro),
+                (&tables, ro),
+                (&instances, ro),
+                (&lamps, ro),
+                (&steps.clusters, ro),
+                (&seen, rw),
+                (&lists, rw),
+            ]),
+            step(&[
+                (&lists, rw),
+                (&args, rw),
+                (&steps.fill, rw),
+                (&steps.clusters, ro),
+                (&steps.spots, ro),
+            ]),
+            step(&[(&lists, rw), (&seen, ro), (&indices, rw)]),
+        ];
         let tile_origin = obj(&[("x", 0.into()), ("y", 0.into()), ("z", 0.into())]);
         let tile_to = obj(&[
             ("texture", (&tiles).into()),
@@ -259,10 +310,17 @@ impl Pools {
             sizes,
             queue: gpu.queue.clone(),
             frame,
-            cull_info,
             pages,
             near_pages,
             placed,
+            seen,
+            entries,
+            tables,
+            parts,
+            spots,
+            lamps,
+            lists,
+            steps,
             instances,
             zones,
             materials,
@@ -270,7 +328,6 @@ impl Pools {
             tex_table,
             indices,
             args,
-            args_reset,
             tiles,
             tile_to: tile_to.unchecked_into(),
             tile_origin,
@@ -278,8 +335,7 @@ impl Pools {
             tile_size: tile_size.unchecked_into(),
             world_layout,
             world,
-            cull_layout,
-            cull,
+            cut,
         })
     }
 
@@ -339,18 +395,77 @@ impl Pools {
     pub fn write_tex_table(&self, first: u32, words: &[u32]) {
         self.write(&self.tex_table, first, words);
     }
-    pub(crate) fn write_cull_count(&self, placed: u32) {
-        self.write(&self.cull_info, 0, &[placed, 0, 0, 0]);
+    pub fn write_lamps(&self, first: u32, rows: &[LampRow]) {
+        self.write(&self.lamps, first, rows);
+    }
+    pub fn write_entries(&self, first: u32, rows: &[EntryRow]) {
+        self.write(&self.entries, first, rows);
+    }
+    pub fn write_parts(&self, first: u32, rows: &[PartRow]) {
+        self.write(&self.parts, first, rows);
+    }
+    pub fn write_cells(&self, first: u32, rows: &[CellRow]) {
+        self.write_table(TABLE_CELLS + first * 16, bytemuck::cast_slice(rows));
+    }
+    pub fn write_models(&self, first: u32, rows: &[ModelRow]) {
+        self.write_table(TABLE_MODELS + first * 8, bytemuck::cast_slice(rows));
+    }
+    /// `PlacedRow::bits` of each material, for clusters that name their material themselves.
+    pub fn write_material_bits(&self, first: u32, bits: &[u32]) {
+        self.write_table(TABLE_MATERIALS + first, bits);
+    }
+    /// Which draw list each baked variant uses, by `Variant::bits`.
+    pub fn write_baked_lists(&self, lists: &[u32; 8]) {
+        self.write_table(0, lists);
+    }
+    fn write_table(&self, word: u32, words: &[u32]) {
+        self.write(&self.tables, word, words);
+    }
+
+    /// Copies one page, from byte `at` of a buffer JavaScript holds, straight to the graphics
+    /// card.
+    pub fn write_page_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+        assert!(slot < self.sizes.pages);
+        self.queue
+            .unchecked_ref::<crate::js::FrameQueue>()
+            .write_part(
+                &self.pages,
+                slot as f64 * PAGE_BYTES as f64,
+                from,
+                at,
+                PAGE_BYTES,
+            );
+    }
+
+    /// How the cut starts each frame: with nothing, or with `placed` clusters.
+    pub(crate) fn write_fresh(&self, placed: u32) {
+        let none = [0, 1, 1, 0, 0, 0, 0, 0u32];
+        let some = [placed.div_ceil(64), 1, 1, placed, 0, 0, 0, 0];
+        self.write(&self.steps.fresh, 0, &[none, some]);
+        self.write(&self.steps.fill, 0, &none);
+    }
+    pub(crate) fn write_seen(&self, rows: &[SeenRow]) {
+        self.write(&self.seen, 0, rows);
     }
 
     /// Gives the memory back at once, instead of when the browser gets round to it.
     pub fn destroy(&self) {
         for b in [
             &self.frame,
-            &self.cull_info,
             &self.pages,
             &self.near_pages,
             &self.placed,
+            &self.seen,
+            &self.entries,
+            &self.tables,
+            &self.parts,
+            &self.spots,
+            &self.lamps,
+            &self.lists,
+            &self.steps.spots,
+            &self.steps.clusters,
+            &self.steps.fill,
+            &self.steps.fresh,
             &self.instances,
             &self.zones,
             &self.materials,
@@ -358,7 +473,6 @@ impl Pools {
             &self.tex_table,
             &self.indices,
             &self.args,
-            &self.args_reset,
         ] {
             b.destroy();
         }

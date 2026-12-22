@@ -6,6 +6,12 @@
 @group(0) @binding(10) var ws_linear: sampler;
 @group(0) @binding(11) var ws_tiles_srgb: texture_2d_array<f32>;   // the same tiles, read as sRGB
 
+// A lamp, in the metres of its zone. `cone` holds the cosines of the inner and outer half angles;
+// an outer one of -2 means it shines all round.
+struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pulse_min: f32, cone: vec2f, pulse_rate: f32, spare: f32 }
+@group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
+var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
+
 struct VertexIn {
   pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
   origin: vec3f, seed: f32, time: f32, eye: vec3f,
@@ -84,32 +90,58 @@ fn ws_low_fog(eye_y: f32, y: f32, dist: f32, density: f32, height: f32) -> f32 {
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.dist - z.sun_dir.w);
   let low = ws_low_fog(p.pos.y + p.view.y * p.dist, p.pos.y, p.dist, z.sky_zenith.w, z.sky_horizon.w);
-  return mix(z.fog.rgb, color, exp(-depth * depth - low));
+  return mix(z.fog.rgb, color, max(exp(-depth * depth - low), z.amb_up.w));
 }
-// three.js light: diffuse is albedo / PI, highlights are GGX.
+// three.js light: diffuse is albedo / PI, highlights are GGX. `strength` arrives from `to`.
+fn ws_light_from(to: vec3f, strength: vec3f, s: Surface, view: vec3f) -> vec3f {
+  let ndl = dot(s.nrm, to);
+  if (ndl <= 0.0) { return vec3f(0.0); }
+  let h = normalize(to + view);
+  let ndv = max(dot(s.nrm, view), 1e-3);
+  let ndh = max(dot(s.nrm, h), 0.0);
+  let rough = max(s.rough, 0.05);
+  let a2 = rough * rough * rough * rough;
+  let d = ndh * ndh * (a2 - 1.0) + 1.0;
+  let vis = 0.5 / max(ndl * sqrt(a2 + (1.0 - a2) * ndv * ndv) + ndv * sqrt(a2 + (1.0 - a2) * ndl * ndl), 1e-5);
+  let f0 = mix(vec3f(0.04), s.color, s.metal);
+  let fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(view, h), 0.0), 5.0);
+  return strength * ndl * (s.color * (1.0 - s.metal) + fresnel * (vis * a2 / (d * d))) / PI;
+}
+// Falls off as 1 / d2, and smoothly to nothing at the lamp's range, as in three.js.
+fn ws_lamp(l: LampRow, s: Surface, p: PixelIn) -> vec3f {
+  let away = l.pos - p.pos;
+  let d2 = dot(away, away);
+  let near = d2 / (l.range * l.range);
+  if (near >= 1.0) { return vec3f(0.0); }
+  let to = away / sqrt(max(d2, 1e-6));
+  let edge = 1.0 - near * near;
+  var strength = l.color * (edge * edge / max(d2, 0.01));
+  strength *= smoothstep(l.cone.y, l.cone.x, dot(-to, l.dir));
+  strength *= mix(1.0, l.pulse_min, 0.5 - 0.5 * cos(p.time * l.pulse_rate));
+  if (l.live >= 0) { strength *= ws_live_values[l.live]; }
+  return ws_light_from(to, strength, s, p.view);
+}
 fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   if (s.lit >= 0.5) { return s.color + s.glow; }
-  let ndl = max(dot(s.nrm, z.sun_dir.xyz), 0.0);
-  let sun = z.sun_col.rgb * (ndl * p.sun);
   let ambient = mix(z.amb_down.rgb, z.amb_up.rgb, s.nrm.y * 0.5 + 0.5) * p.sky;
-  var light = s.color * (1.0 - s.metal) * (sun + ambient) / PI;
-  if (ndl > 0.0) {
-    let h = normalize(z.sun_dir.xyz + p.view);
-    let ndv = max(dot(s.nrm, p.view), 1e-3);
-    let ndh = max(dot(s.nrm, h), 0.0);
-    let rough = max(s.rough, 0.05);
-    let a2 = rough * rough * rough * rough;
-    let d = ndh * ndh * (a2 - 1.0) + 1.0;
-    let vis = 0.5 / max(ndl * sqrt(a2 + (1.0 - a2) * ndv * ndv) + ndv * sqrt(a2 + (1.0 - a2) * ndl * ndl), 1e-5);
-    let f0 = mix(vec3f(0.04), s.color, s.metal);
-    let fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(p.view, h), 0.0), 5.0);
-    light += sun * fresnel * (vis * a2 / (PI * d * d));
+  var light = s.color * (1.0 - s.metal) * ambient / PI;
+  light += ws_light_from(z.sun_dir.xyz, z.sun_col.rgb * p.sun, s, p.view);
+  for (var i = 0u; i < 8u; i++) {
+    let lamp = (ws_lamps_here[i >> 2u] >> ((i & 3u) * 8u)) & 255u;
+    if (lamp == 0u) { break; }
+    light += ws_lamp(ws_lamps[ws_lamps_here.z + lamp - 1u], s, p);
   }
   return light + s.glow;
 }
 // The baked look: what the build painted onto the points. `baked.a` is glow.
-fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, p: PixelIn) -> Surface {
+// `finish` is how rough and how metallic it is.
+fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
   let glow = baked.rgb * baked.a;
   if (unlit) { return Surface(glow, alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }
-  return Surface(baked.rgb, alpha, p.nrm, 0.9, glow, 0.0, 0.0);
+  return Surface(baked.rgb, alpha, p.nrm, finish.x, glow, finish.y, 0.0);
+}
+// A standard material keeps these two in its row; everything else gets a plain matt finish.
+fn ws_finish(ids: vec4u) -> vec2f {
+  if ((ids.z & 16u) == 0u) { return vec2f(0.9, 0.0); }
+  return vec2f(ws_materials[ids.y].p[0].w, ws_materials[ids.y].p[1].w);
 }

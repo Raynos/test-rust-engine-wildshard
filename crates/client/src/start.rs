@@ -23,6 +23,7 @@ pub async fn worker_main(data: JsValue) {
     report_panics();
     match get(&data, "role").as_string().as_deref() {
         Some("draw") => crate::draw::start(data).await,
+        Some("zone") => crate::loader::start(&data).await,
         Some("shaders") => crate::source::start(&data),
         _ => {}
     }
