@@ -22,6 +22,16 @@ fn run(args: &[String]) -> Result<(), String> {
             for w in fits.iter().flatten() {
                 println!("WARNING: {w}");
             }
+            // What it costs the page. A heavy zone may pass: lighter ones can make up for it.
+            match stream::sim::page::against_limits(&file) {
+                Ok((lines, fits)) => {
+                    // The first line is the verdict.
+                    for (i, l) in lines.iter().enumerate() {
+                        println!("{}{l}", if i == 0 && !fits { "WARNING: " } else { "  " });
+                    }
+                }
+                Err(e) => println!("WARNING: what it costs the page isn't known: {e}"),
+            }
             let proof = cook::prove::Prover::new(&file).and_then(|mut p| p.run(200, 1));
             if let (Err(e), Err(_)) = (&fits, &proof) {
                 println!("{e}");
