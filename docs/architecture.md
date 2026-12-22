@@ -270,6 +270,8 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
   `stash`, `checkout`, `reset`, `rebase`, `--amend` or a push: other lanes share this tree. If git
   says the index is locked, wait a few seconds and try again; never delete the lock. The tests
   you own pass first, or the message says what is broken. No packs, builds or secrets.
+  **The repo is public.** Leave out anything about the live game's servers, addresses or weak
+  spots. The lead looks at new commits and pushes them.
   Every message ends with these two lines:
   `Claude-Session: https://claude.ai/code/session_01RWPv9Kw29mpf65SMmf7uzw`
   `Assisted-by: Claude:claude-opus-5-6`

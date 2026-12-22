@@ -767,36 +767,20 @@ The benchmark never changes during a call, so a win is a real win.
 Astra's reviews: [version 1](../research/codex-plan-review.md) and
 [version 2](../research/codex-plan-review-2.md).
 
-## 13. Questions for Jake
+## 13. Decisions from Jake
 
-Answer in the chat by number, like "1 yes, private". The build carries on in the meantime.
+Nothing is open. All settled on 2026-12-22:
 
-### I need these two
-
-1. **Where should I push the code?** You said to commit and push often. It's being committed
-   on `main`, but this project has no remote yet. I can make a private GitHub repo for it.
-   *Until you answer: commits stay on this laptop.*
-2. **When can the laptop be quiet for the real 120 FPS test?** Other heavy work has to be
-   closed, and a Chrome window will open while it runs. The test page isn't ready yet, so a
-   rough time is enough. *Until then: every speed I give you is only rough.*
-
-### Only if you'd change something
-
-3. **Are these the right rides?** Roads and village: hoverboard. Sky Reach: flying ship. Pine
-   Hollow: elk. Cratefall: its own hoverboard. Signal Dunes: camel. Brasscap and Nalati: horse.
-   Driftwood: sailboat, and a manta under water. Mossgate: boar. Nine Dragon V1: neon
-   hoverboard. *If you say nothing: I build these.*
-4. **How calm should Sky Reach be?** The version on the grid gets two wide sky roads, bigger
-   and flatter islands, and only about a third of the small filler islands. The original
-   stays untouched, to compare. *If you say nothing: I build it like that.*
-5. **Should this page stay public?** Anyone with the link can read it. Only you can change
-   that, from the page's share menu. *If you say nothing: it stays public.*
-
-### Already settled
-
-**Settled on 2026-12-22:** each zone keeps its own light; Nine Dragon V1 is the nine
-stacked levels; every zone is fixed at its best time of day; the first demo is the eight
-rooms, the village and Nine Dragon V1; phone tests run on this Mac; build it all; commit on `main`, early and often.
+- **World:** each zone keeps its own light, fixed at its best time of day. Nine Dragon V1 is
+  the nine stacked levels. The first demo is the eight rooms, the village and Nine Dragon V1.
+- **Rides:** roads and village, hoverboard. Sky Reach, flying ship. Pine Hollow, elk. Cratefall,
+  its own hoverboard. Signal Dunes, camel. Brasscap and Nalati, horse. Driftwood, sailboat, and
+  a manta under water. Mossgate, boar. Nine Dragon V1, neon hoverboard.
+- **Sky Reach** on the grid gets two wide sky roads, bigger and flatter islands, and about a
+  third of the small filler islands. The original stays, to compare.
+- **Testing:** phone tests run on this Mac. For the real 120 FPS test, Claude finds a quiet
+  moment itself by asking the other agents on the Mac to hold their heavy work.
+- **Code:** commit and push on `main`, early and often. The repo and this page are public.
 
 ## 14. What changed while building
 
