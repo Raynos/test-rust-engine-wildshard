@@ -14,6 +14,7 @@
 //   --limit 240               seconds for one visit
 //   --until ready             fly: ends as soon as one can fly
 //   --judge                   fails when a goal isn't met
+//   --hold                    fails when a goal isn't met that was met before (HELD); publish.sh asks for that
 //   --no-card                 without a graphics card and out of turn: the engine stops soon, the download is judged
 //
 // It needs the real graphics card, so it stands in the shared line (out/flight/running). The page is served
@@ -34,12 +35,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   browser: { type: 'string', default: 'safari,chrome' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, slow: { type: 'string', default: '1' },
-  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, 'no-card': { type: 'boolean', default: false },
+  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, 'no-card': { type: 'boolean', default: false },
 } });
 const pages = positionals.flatMap((p, i) => (i % 2 ? [] : [[p, positionals[i + 1]!] as const]));
 if (!pages.length || positionals.length % 2) throw new Error('Usage: waterfall.ts <built page> <shard files> ... [options], see the top of the file');
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
+/** Goals that have been reached, and that no release may lose again. A busy Mac gets a quarter of a second. */
+const HELD: Record<string, (now: string) => boolean> = { 'World starts to come': (now) => parseFloat(now) <= 0.75, 'Downloaded twice': (now) => parseFloat(now) < 0.01 };
 const mbit = Number(o.mbit) || null, delay = Number(o.delay), slower = Number(o.slow), limit = Number(o.limit) * 1000;
 
 type Event = [kind: string, name: string, from: number, to: number | null, more: any];
@@ -207,7 +210,7 @@ mkdirSync(out, { recursive: true });
 const text: string[] = [`# The start, ${new Date().toISOString().slice(0, 16)}`, '', `Line ${mbit ?? 'without limit'}${mbit ? ' Mbit/s' : ''}, ${delay} ms delay, processor ${slower > 1 ? `${slower} times slower` : 'as it is'}.`, ''];
 const say = (part: string) => { text.push(part); console.log(part); writeFileSync(join(out, 'waterfall.md'), text.join('\n')); };
 const sites: Site[] = [], results: { page: number; visit: Visit; facts: Facts }[] = [];
-let bad = 0;
+let bad = 0, lost = 0;
 try {
   for (const [dist, data] of pages) sites.push(await serve(dist, data, join(root, 'out/start'), !o['no-card']));
   for (let said = ''; !o['no-card'];) {
@@ -222,6 +225,7 @@ try {
     for (const visit of await browse(browser, site, name)) {
       const facts = understand(visit), { site: _, ...all } = visit;
       results.push({ page: i, visit, facts });
+      for (const [goal, , now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) { lost++; say(`LOST in ${browser}: "${goal}" was met before, and is ${now} now.\n`); }
       bad += facts.marks.filter((m) => m[3] === false).length + (visit.why ? 1 : 0);
       writeFileSync(join(out, `${name}${visit.browser}-${visit.visit}.json`), JSON.stringify({ ...all, facts, filled: [...site.filled] }));
       say(`${sites.length > 1 ? `Page ${i + 1}, ${pages[i]![0]}\n\n` : ''}${told(visit, facts)}`);
@@ -236,4 +240,4 @@ try {
   }
 } finally { for (const site of sites) site.close(); }
 console.log(`${out}/waterfall.md`);
-process.exit(o.judge && bad ? 1 : 0);
+process.exit((o.judge && bad) || (o.hold && lost) ? 1 : 0);

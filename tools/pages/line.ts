@@ -48,8 +48,9 @@ export async function serve(dist: string, data: string, work: string, card = tru
   for (const [name, text] of Object.entries(pages)) add(name, join(dist, 'index.html'), Buffer.from(text.replace('<meta charset="utf-8">', (m) => `${m}\n<script>${ear}</script>`)));
   for (const [n, f] of files) if (/(worker|download)[^/]*\.js$/.test(n)) add(n, f.path!, Buffer.from(`${ear}\n${readFileSync(f.path!, 'utf8')}`));
   // Packing 700 MB takes half a minute, so what is packed stays for the next time.
+  // Without a card nobody gets as far as reading a zone.
   await Promise.all([...files].map(async ([name, f]) => {
-    if (AS_THEY_ARE.includes(extname(name))) return;
+    if (AS_THEY_ARE.includes(extname(name)) || (!card && name.endsWith('.wshard'))) return;
     const to = join(work, 'packed', `${name.replaceAll('/', '_') || 'index.html'}-${f.tag}.gz`);
     if (!existsSync(to) || f.text) {
       await pipeline(f.text ? [f.text] : createReadStream(f.path!), createGzip(), createWriteStream(`${to}.${process.pid}`));

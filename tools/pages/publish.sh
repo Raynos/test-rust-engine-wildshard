@@ -14,7 +14,8 @@
 # Before anything goes up, the page has to pass in Chrome, Safari's engine and Firefox, on a computer and in
 # phone sizes. That needs no graphics card, but Playwright: set PLAYWRIGHT to the folder of playwright-core
 # (tools/pages/browsers.ts says more). `loads.ts` counts how often the page loads itself, and `back.ts` comes
-# back to it: after the browser's cache has run out, and from the page that is online now.
+# back to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees
+# that the start doesn't get worse.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -76,6 +77,12 @@ if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null;
 fi
 node "$work/commit/tools/pages/back.ts" "$work/site" ${was:+"$was"} || {
   echo "Not uploaded: who comes back doesn't find the page. What is wrong stands above."
+  exit 1
+}
+# The start keeps what it has reached: when the download begins, and that nothing comes twice.
+node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt" || {
+  cat "$work/start.txt"
+  echo "Not uploaded: the start got worse. The waterfall stands above."
   exit 1
 }
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
