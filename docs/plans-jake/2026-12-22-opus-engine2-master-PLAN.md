@@ -791,6 +791,32 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, phones count from now on.** The plan put the iPhone after the laptop; Jake wants
+  it on an iPhone 17 Pro now. Safari broke on two things: it can't watch a canvas in device
+  pixels, and it refuses a script that our worker imports. Both are repaired, the menu fits a
+  phone both ways, and two thumbs fly. Phones start with the small size: 698 MB on the card,
+  39 to 40% land detail in tests. Not shown yet: that it runs on a real iPhone. An Android
+  phone with 128 MB for each storage buffer can't open it; the pages would have to be split.
+- **2026-12-22, whole worlds were missing.** The first ports left out what lies below the ground
+  and in the trees, and nobody told Jake. Mossgate has its underground again, Pine Hollow its
+  elven town, Nalati its barrow, Brasscap its lifts. The dwarves' mines, the hollow tree,
+  Cratefall's vault and three more places, and Signal Dunes' caves follow. Every one gets a way
+  in on foot.
+- **2026-12-22, the likely cause of the crash on the work Mac: timing the card.** Other projects
+  saw the same error on the same chip after asking for timestamps. The page no longer asks, and
+  it ran at 120 on that Mac by Jake's word. A stopped page now sends a report to a Cloudflare
+  database (`tools/reports`), without names or addresses.
+- **2026-12-22, a smaller size cost all detail.** To avoid the crash the page took the middle
+  size, where land ran out of room and everything looked like blocks. Computers start with the
+  large size again and go lower only after the card was really lost.
+- **2026-12-22, how small can the download be?** Copies kept as copies save 2 to 4%, a quarter
+  of the far triangles breaks roads and bridges, and the new coder reaches 293 MB for all ten
+  zones, not 250 yet (`docs/research/small-disk-opus.md`). The 170 MB below for shapes was too
+  hopeful: 212 to 225. The larger win is to fetch only what is in view: reckoned at about 110 MB
+  before flying with a coarser start.
+- **2026-12-22, streaming holds 1,000 kinds in a replay.** 26,000 page slots, detail 1.00 at
+  100 m/s, where the old order fell to 0.07 to 0.23. Weak still: slow lines close to the ground,
+  and the time to the first full picture. Off in the page until the card reports what it sees.
 - **2026-12-22, one world, and it is online.** Jake wants "only one world no fucking query
   params only 81x81". The plain address opens all 6,561 zones, made of ten kinds, with solid
   shapes in all of them. Test worlds are no longer in the menu.
