@@ -690,7 +690,7 @@ Each step has a mark to hit before the next one is trusted.
 | 5 | 6,561 different made-up zones | The long flight passes |
 | 6 | Sky Reach, Pine Hollow, Nalati, village | They look right; no pops |
 | 7 | All nine zones and the village | **First demo:** both runs pass |
-| 8 | Phone checks on this Mac | Passes in the Simulator and Safari |
+| 8 | Phone checks on this Mac | Passes in WebKit and slowed Chrome |
 | 9 | Other players, heroes, movement | Gets its own plan |
 
 - **Step 1** is two small tests: a steady picture at 120 from a worker, and the real
@@ -716,7 +716,7 @@ Each step has a mark to hit before the next one is trusted.
 
 | Step | State |
 | --- | --- |
-| 1 | Being built: renderer, test page, frame-measuring tool |
+| 1 | Page and measuring tool built. Real 120 FPS run not done yet |
 | 2 | Cook works; no cracks in tests or in Glowfen. Pops not tested |
 | 3 | SDK, shader tools and Glowfen's shard file done. Not drawn yet |
 | 4 | Started: Nine Dragon V1 |
@@ -787,6 +787,12 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, no phone checks in the Simulator.** Safari in the iOS Simulator (26.5 and
+  27.0) offers no WebGPU, so our page can't run there. Phone checks use desktop WebKit and
+  slowed Chrome. Neither shows what a real iPhone does.
+- **2026-12-22, far detail is too heavy.** Glowfen's 16 m step takes about 22 pages. If every
+  zone within 16 km were like it, that would need about 55,000 pages; the limit is 41,779.
+  The cook has to get a whole zone down to 1 to 3 pages at that distance. Being worked on.
 - **2026-12-22, the far look is baked by the real shaders.** The plan left open whether the
   cook needs its own evaluator. It runs each zone's compiled shaders on the graphics chip
   instead, so close and far can't drift apart. Old zone graphs convert too: 129 of 198 so far.

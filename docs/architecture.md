@@ -109,7 +109,7 @@ interface Texture { name: string; w: number; h: number; layers: number; srgb: bo
 interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3 } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number } };
-  halo: Vec3; exposure: number;
+  halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   box: [number, number, number, number, number, number] }
 interface Opening { from: number; to: number; quad: Vec3[] /*4*/ }
 interface Mover { name: string; kind: "track" | "switch" | "craft"; parent: number /*-1*/;
@@ -201,7 +201,8 @@ struct ZoneRow {            // one for each space
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
   sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f,   // fog: rgb, density
 }                           // sun_dir.w = fog start, sun_col.w = exposure,
-                            // sky_zenith.w and sky_horizon.w = low fog density and height, other w = 0
+                            // sky_zenith.w and sky_horizon.w = low fog density and height,
+                            // sky_ground.w = glow, other w = 0
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }     // params, texture ids
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
                   origin: vec3f, seed: f32, time: f32, eye: vec3f }  // pos, eye: zone metres
@@ -229,12 +230,14 @@ fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
 - **A sky shader** is an ordinary `surface_NAME`. `nrm` is the direction you look, so
   `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
   other, so it has params and textures. Fog and exposure: exposure only.
+  Its `ddx_pos` and `ddy_pos` are how the look direction changes across a pixel.
+- **Glow** is one pass over the finished picture, and only light brighter than white glows.
 - Helpers the engine supplies: `ws_noise2(vec2f)`, `ws_noise3(vec3f)`, `ws_hash2(vec2f)`,
   `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
   `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`.
 - `ws_screen(p: PixelIn, bend: vec2f) -> vec3f`, only for materials that declare `screen`.
   `"refract"` returns the solid picture behind the surface, `"mirror"` the reflected one.
-  `bend` shifts the lookup, in parts of the screen height. Where no picture exists (far away,
+  `bend` shifts the lookup, in parts of the screen height; positive y is up. Where no picture exists (far away,
   in the bake, or when one mirror is already in use) it returns the space's sky gradient in
   that direction, so a shader must look right with only that.
 - A module may define its own private helpers, prefixed with its name. No bindings, buffer
