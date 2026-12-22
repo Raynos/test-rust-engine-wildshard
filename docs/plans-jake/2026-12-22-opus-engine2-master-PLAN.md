@@ -902,6 +902,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, round crowns skip solid boughs.** Nalati's spruces are built from pieces of up to
   80 triangles, and the crown path takes flat cards only. Astra is widening it, with cones for
   conifers. Goal for Nalati: under 20,000 triangles at 8 m, from 300,590.
+- **2026-12-22, one zone fills the four-kind grid.** Nalati draws 77 to 89% of the triangle
+  groups of the land. From 8 km one Nalati costs 2,953 groups, one village 21. With the village's
+  file in Nalati's cells, detail is 1.00 at every height. The simulation doesn't count standing
+  copies yet, so its earlier numbers for four kinds were too good. Next: count them, then set
+  limits per zone and distance that `cook check` prints.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
