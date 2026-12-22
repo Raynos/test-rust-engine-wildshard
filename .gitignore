@@ -1,0 +1,9 @@
+/target/
+/target-*/
+/out/
+/dist/
+node_modules/
+*.wspack
+*.wshard
+*.wsworld
+.DS_Store

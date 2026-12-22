@@ -1,0 +1,3 @@
+# web-sys keeps WebGPU behind this flag; SIMD works on stable Rust.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg=web_sys_unstable_apis", "-Ctarget-feature=+simd128"]
