@@ -138,6 +138,9 @@ struct Work<'a> {
     /// Triangles around each position.
     around: Vec<Vec<u32>>,
     locked: Vec<bool>,
+    /// Places that other groups use too. The coarser shape must go on using them, or
+    /// nothing would tie this group to whatever moves them later.
+    shared: Vec<bool>,
     /// Places with a point that carries a picture.
     has_uv: Vec<bool>,
     shape: Vec<Quadric>,
@@ -316,6 +319,7 @@ impl<'a> Work<'a> {
             look: vec![LookQuadric::ZERO; n],
             values: vec![[0.0; ATTRS]; n],
             locked: keys.iter().map(|&k| locked(k)).collect(),
+            shared: keys.iter().map(|&k| locked(k)).collect(),
             has_uv: vec![false; at.len()],
             stamp: vec![0; at.len()],
             points_left: at.len(),
@@ -611,7 +615,25 @@ impl<'a> Work<'a> {
         true
     }
 
+    /// Whether a shared place would lose its last triangle.
+    fn lets_go(&self, p: usize, q: usize) -> bool {
+        let dies = |t: &u32| self.corners(*t).contains(&q);
+        self.around[p].iter().filter(|t| dies(t)).any(|&t| {
+            self.corners(t).into_iter().any(|k| {
+                self.shared[k]
+                    && self.around[k].iter().all(|&o| {
+                        let c = self.corners(o);
+                        c.contains(&p) && c.contains(&q)
+                    })
+                    // What p brings along keeps q in use.
+                    && !(k == q && self.around[p].iter().any(|o| !dies(o)))
+            })
+        })
+    }
     fn collapse(&mut self, p: usize, q: usize) -> bool {
+        if self.lets_go(p, q) {
+            return false;
+        }
         let mut moves = Vec::with_capacity(self.at[p].len());
         for &a in &self.at[p] {
             match self.partner(a, p, q) {
