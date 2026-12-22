@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { far, kind, shareRepeats, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
-import { sift } from './petty.ts';
+import { WIDE, sift, type Goes } from './petty.ts';
 import { travel, unmissed } from './travel.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
@@ -105,11 +105,11 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       if (!mesh.geometry.index!.count) continue;
       if (s === '1') kind(mesh, 'static'); const what = `${at === 'outside' ? 'built' : at} ${name}${many ? ', copies' : ''}`;
       // Of what is built in the open, small and thin pieces go their own way: by 500 m they are gone.
-      const { stays, goes } = at === 'outside' && s !== '1' && layer < 64 ? sift(mesh.geometry, many ? places.length : 0) : { stays: mesh.geometry, goes: [] };
-      for (const g of goes) {
+      const { stays, goes } = at === 'outside' && s !== '1' && layer < 64 ? sift(mesh.geometry, many ? places.length : 0) : { stays: mesh.geometry, goes: [] as Goes[] };
+      for (const { g, wide } of goes) {
         let small: Mesh; if (many) { const set = new InstancedMesh(g, mesh.material, many.count); set.instanceMatrix.copy(many.instanceMatrix); set.instanceColor = many.instanceColor; small = set; }
         else { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); small = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); small.position.copy(mid); }
-        small.name = `small ${mesh.name}`; far(small, 'none'); worlds[at].add(small); tell(`${what}, small`, g.index!.count / 3, places.length);
+        small.name = `small ${mesh.name}`; far(small, 'none', wide ? { gone: WIDE.gone, thin: WIDE.thin } : undefined); worlds[at].add(small); tell(`${what}, small`, g.index!.count / 3, places.length);
       }
       if (stays) { mesh.geometry = stays; worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
     }
@@ -147,12 +147,15 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   };
   /** The hoverboard, each point in the colour its slot of the palette has. */
   const dyed = (g: BufferGeometry, m: any): BufferGeometry => { const out = plain(g, new Color(1, 1, 1), ['aMRE']), S = g.attributes.aSlot, C = out.attributes.color as BufferAttribute; for (let i = 0; i < S.count; i++) { const p = Math.round(S.getX(i)) % 32 * 3, dye = m.palette.value; C.setXYZ(i, dye[p], dye[p + 1], dye[p + 2]); } return out; };
+  /** Loose stones and small plants lie on the ground in the open; far away nobody misses them. */
+  const LEAVES: Record<string, { gone: number; thin: number }> = { herbs: { gone: 500, thin: 250 }, stones: { gone: 500, thin: 250 } };
   const seen = new Set<BufferGeometry>();
   const put = (from: Mesh, at: Place, name: string, g: BufferGeometry, m: Material): void => {
     const im = from as InstancedMesh, copies = im.isInstancedMesh ? im.count : 1; if (!copies || !g.index!.count) return;
     let mesh: Mesh;
     if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(i, x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(i, c); many.setColorAt(i, c); } } mesh = many; }
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
+    if (travel.on && at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', LEAVES[name]);     // (herbs that are copies are firs, up to 11 m high)
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
   const walk = (o: Object3D, shown: boolean): void => {

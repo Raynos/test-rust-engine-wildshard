@@ -7,9 +7,12 @@ const SMALL = 1.5, THIN = .25;
 const BLOCK = 11;
 /** Each block costs the page a model, and a zone may have about a thousand. A block, or a thing with all its copies, with fewer triangles than this isn't worth one. */
 const WORTH = { block: 150, copies: 300 };
+/** Pieces that lie too thinly spread for such a block share one this wide. It leaves a little later: `gone` counts from its middle, up to 88 m from its pieces. */
+export const WIDE = { block: 125, gone: 600, thin: 250 };
+export interface Goes { g: BufferGeometry; wide: boolean }
 
 /** The triangles of a shape, sorted: `stays`, and what may go, in blocks unless it stands `many` times. What glows is seen from afar and stays. */
-export function sift(g: BufferGeometry, many: number): { stays: BufferGeometry | null; goes: BufferGeometry[] } {
+export function sift(g: BufferGeometry, many: number): { stays: BufferGeometry | null; goes: Goes[] } {
   const P = g.attributes.position, G = g.attributes.aGlow, I = g.index!.array, top = Int32Array.from({ length: P.count }, (_, i) => i), same = new Map<string, number>();
   const root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; }, join = (a: number, b: number): void => { a = root(a); b = root(b); top[Math.max(a, b)] = Math.min(a, b); };
   for (let i = 0; i < P.count; i++) { const k = `${Math.round(P.getX(i) * 500)} ${Math.round(P.getY(i) * 500)} ${Math.round(P.getZ(i) * 500)}`, j = same.get(k); if (j === undefined) same.set(k, i); else join(i, j); }
@@ -22,17 +25,22 @@ export function sift(g: BufferGeometry, many: number): { stays: BufferGeometry |
     for (let k = 0; k < 3; k++) if (G && G.getX(I[t + k]) !== 0) q.glows = true;
     b.sub(a); c.sub(a); b.cross(c).multiplyScalar(.5); q.area += b.length(); q.faces.add(b);
   }
-  const block = new Map<number, string>();
+  const block = new Map<number, string>(), wide = new Map<number, string>();
   for (const [r, q] of pieces) {
     // How thick it is: its skin over its length is the way round it, or the width of a sheet that faces one way.
     const long = q.hi.distanceTo(q.lo), round = q.area / Math.max(long, 1e-3), thick = q.faces.length() > q.area * .5 ? round : round / Math.PI;
-    if (!q.glows && (long < SMALL || thick < THIN)) { a.addVectors(q.lo, q.hi).multiplyScalar(.5 / BLOCK).floor(); block.set(r, many ? '' : `${a.x} ${a.y} ${a.z}`); }
+    if (!q.glows && (long < SMALL || thick < THIN)) { a.addVectors(q.lo, q.hi).multiplyScalar(.5 / BLOCK).floor(); block.set(r, many ? '' : `${a.x} ${a.y} ${a.z}`); a.addVectors(q.lo, q.hi).multiplyScalar(.5 / WIDE.block).floor(); wide.set(r, `wide ${a.x} ${a.z}`); }
   }
-  const size = new Map<string, number>(), least = many ? WORTH.copies / many : WORTH.block;
+  const size = new Map<string, number>(), least = many ? (block.size === pieces.size ? 0 : WORTH.copies / many) : WORTH.block;     // (a thing that is all small is a model of its own already: it goes whole)
   for (let t = 0; t < I.length; t += 3) { const k = block.get(root(I[t])); if (k !== undefined) size.set(k, (size.get(k) ?? 0) + 1); }
+  // What isn't worth a block of its own may still be worth a wide one.
+  if (!many) {
+    for (const [r, k] of block) if (size.get(k)! < least) block.set(r, wide.get(r)!);
+    for (let t = 0; t < I.length; t += 3) { const k = block.get(root(I[t])); if (k?.startsWith('wide')) size.set(k, (size.get(k) ?? 0) + 1); }
+  }
   const stays: number[] = [], goes = new Map<string, number[]>();
   for (let t = 0; t < I.length; t += 3) { const k = block.get(root(I[t])); let to = stays; if (k !== undefined && size.get(k)! >= least) { to = goes.get(k)!; if (!to) goes.set(k, (to = [])); } to.push(I[t], I[t + 1], I[t + 2]); }
-  return { stays: stays.length === I.length ? g : stays.length ? only(g, stays) : null, goes: [...goes.values()].map((i) => only(g, i)) };
+  return { stays: stays.length === I.length ? g : stays.length ? only(g, stays) : null, goes: [...goes].map(([k, i]) => ({ g: only(g, i), wide: k.startsWith('wide') })) };
 }
 
 /** A shape with only these triangles, and only the points they need. */

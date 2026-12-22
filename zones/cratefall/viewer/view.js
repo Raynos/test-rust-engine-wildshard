@@ -230,7 +230,10 @@ ${FULL}
   return vec4f(c * zone.sun_col.w, zone.sky_ground.w); }`, 'sky');
 const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: skyModule, entryPoint: 'vs' }, fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: LIGHT }] }, depthStencil: { format: DEPTH, depthCompare: 'greater-equal', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
 // ---- the engine's own glow: down through five sizes, then up again, adding
-const GLOW = 5, glowModule = await compile(await (await fetch('/bloom.wgsl')).text(), 'glow'), glowLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: {} }, { binding: 1, visibility: 2, sampler: {} }] });
+// The engine's glow, but for one place with one strength, which this viewer keeps in alpha; the engine looks it up in a table.
+const bloom = 'const LOOKS = 32u; fn ws_look_of(a: f32) -> u32 { return 0u; } fn ws_nearest_look(a: f32) -> u32 { return 0u; }\n' + (await (await fetch('/bloom.wgsl')).text())
+  .replace(/^.*var<uniform> ws_looks.*$/m, '').replace('ws_looks[number].y', 'c.a').replace('ws_looks[PICTURE].xy', 'textureDimensions(ws_from)');
+const GLOW = 5, glowModule = await compile(bloom, 'glow'), glowLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: {} }, { binding: 1, visibility: 2, sampler: {} }] });
 const glowPipe = Object.fromEntries(['first', 'down', 'up'].map((entryPoint) => [entryPoint, gpu.createRenderPipeline({ layout: gpu.createPipelineLayout({ bindGroupLayouts: [glowLayout] }), vertex: { module: glowModule }, fragment: { module: glowModule, entryPoint, targets: [{ format: LIGHT, ...(entryPoint === 'up' ? { blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } } : {}) }] } })]));
 const toneModule = await compile(`@group(0) @binding(0) var light: texture_2d<f32>;
 @group(0) @binding(1) var glow: texture_2d<f32>;
