@@ -77,7 +77,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
 
     let all = split_crowds(all);
     let (body, models): (Vec<&Set>, Vec<&Set>) =
-        all.iter().partition(|s| belongs_to_body(s, &src[s.mesh]));
+        all.iter().partition(|s| json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh]));
     let (min, max) = still_bounds(&all, &src);
     let grid = Grid::fit(min, max);
     let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
@@ -90,7 +90,11 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     for (s, parts) in models.iter().zip(&parts) {
         if parts.is_empty() {
             let grid = Grid::fit(src[s.mesh].min, src[s.mesh].max);
+            if json.meshes[s.mesh].leaves.is_some() && s.list.len() == 1 && s.mover.is_none() {
+                baker.crown_at = Some(s.list[0].to);
+            }
             shapes.push((grid, baker.shape(&[(s, &one[..])], grid, false)?));
+            baker.crown_at = None;
             continue;
         }
         let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
@@ -120,10 +124,30 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         .par_iter()
         .zip(&shapes)
         .map(|(set, (grid, shape))| {
-            let islands = json.meshes[set.mesh].leaves.as_ref().is_some_and(|l| l.each == 0);
+            let islands = json.meshes[set.mesh].leaves.is_some();
             build_model(set, *grid, shape, &surfaces, options, islands)
         })
         .collect::<Result<Vec<Built>>>()?;
+    let mut crown_notes = vec![];
+    for (set, b) in models.iter().zip(&built) {
+        let m = &json.meshes[set.mesh];
+        if m.leaves.is_none() || b.capped { continue; }
+        let count = src[set.mesh].tris.len();
+        let reason = if set.mover.is_some() {
+            "moves independently"
+        } else if set.far == Far::None || set.kind == Kind::Plant {
+            "set to thin out instead of merging"
+        } else if b.dag.top_group.is_none() {
+            "empty after simplification"
+        } else if count <= 4 {
+            "already as small as the cheapest shell"
+        } else {
+            "no cheaper whole-crown fit within the morph and page limits, check for separate trees"
+        };
+        crown_notes.push(format!(
+            "{} ({count} triangles, {:.1} m across): no fitted crown, {reason}", m.name, b.radius * 2.
+        ));
+    }
     let (parted, built) = part_crowds(&models, built);
     let models: Vec<&Set> = parted.iter().collect();
     lap("models");
@@ -243,6 +267,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let warnings = streamable(&file)?;
     lap("write and check");
     report.warn(warnings);
+    report.warn(crown_notes);
     report.warn(
         early
             .iter()
@@ -655,6 +680,8 @@ fn belongs_to_body(s: &Set, src: &Source) -> bool {
 
 #[derive(Clone)]
 struct Built {
+    capped: bool,
+    prelit: bool,
     dag: Dag,
     /// Largest scale among its placements.
     scale: f32,
@@ -696,15 +723,31 @@ fn build_model(
     finest.extend(clusterize_leaves(leaves.clone()));
     let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
     let mut capped = false;
-    let mut dag = loop {
+    let mut dag = 'fits: loop {
         let dag = builder.build(finest.clone(), vec![], vec![], last, false)?;
         let left: usize = dag.top_group.map_or(0, |g| dag.groups[g].triangles());
+        // Never hold a dense cloud until the shell when its own schedule
+        // already makes it cheaper near the eye. A wide spray that has not
+        // thinned yet can move straight from its original vertices.
+        // Oversized models can run past the requested step just to fit a
+        // group. Do not count such late reductions as early thinning.
+        let thinned = !leaves.is_empty()
+            && dag.groups.iter().any(|g| g.error * scale <= tier_error(BAKED_STEP - 1))
+            && left < finest.iter().map(|c| c.tris.len()).sum::<usize>();
+        if last == BAKED_STEP - 1 && islands && merges && !leaves.is_empty() && !thinned {
+            for middle in [true, false] {
+                let mut candidate = builder.whole_crown(finest.clone());
+                if builder.cap_crown(&mut candidate, middle) {
+                    capped = true;
+                    last = BAKED_STEP + 1;
+                    break 'fits candidate;
+                }
+            }
+        }
         // Try the shell only on expensive, independent tree crowns. A failed
         // fit returns to the unchanged merge and trim rules.
-        if last == BAKED_STEP - 1 && merges && set.kind == Kind::Tree
-            && (islands || mesh.tris.is_empty() && !leaves.is_empty()) && left * set.list.len() > 4_000
-        {
-            if islands {
+        if last == BAKED_STEP - 1 && merges && islands && left > 4 {
+            if !thinned {
                 // An open conifer gets separate, wider sprays before the solid shell.
                 let mut mid = builder.build(finest.clone(), vec![], vec![], BAKED_STEP - 2, false)?;
                 if builder.cap_crown(&mut mid, true) {
@@ -730,8 +773,8 @@ fn build_model(
         // triangles for each patch as large as the error.
         let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));
         let across = points.map(|v| grid.decode(v.pos));
-        let (min, max) = across
-            .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+        let (min, max) =
+            across.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
         if min.x <= max.x {
             let patches = (max - min).length() * scale as f64 / tier_error(last + 2) as f64;
             // Fewer triangles than its error allows would only make it merge further away.
@@ -747,21 +790,27 @@ fn build_model(
     });
     let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));
     let points = points.map(|v| grid.decode(v.pos));
-    let (min, max) =
-        points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+    let (min, max) = points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
     let size = if min.x > max.x { DVec3::ZERO } else { max - min };
     // At least the band it was made for: a model that couldn't get simpler shouldn't be
     // merged in full right next to the camera.
-    let error = (2.0002 * below * scale).max(tier_error(last + 1));
+    let error = if capped && dag.top_group.is_some_and(|g| dag.groups[g].triangles() <= 8) {
+        below * scale.max(half::decode(half::encode(scale)))
+    } else {
+        (2.0002 * below * scale).max(tier_error(last + 1))
+    };
     let merged = dag.top_group.map_or(0, |g| dag.groups[g].clusters.iter().map(Cluster::bytes).sum());
-    let batches = MAX_KIDS - dag.top_group.map_or(0, |g| {
-        let top = &dag.groups[g];
-        let mut from: Vec<u32> = top.clusters.iter().map(|c| c.source).collect();
-        from.sort_unstable();
-        from.dedup();
-        (from.len() + top.vanished.len()).min(MAX_KIDS - 1)
-    });
+    let batches = MAX_KIDS
+        - dag.top_group.map_or(0, |g| {
+            let top = &dag.groups[g];
+            let mut from: Vec<u32> = top.clusters.iter().map(|c| c.source).collect();
+            from.sort_unstable();
+            from.dedup();
+            (from.len() + top.vanished.len()).min(MAX_KIDS - 1)
+        });
     Ok(Built {
+        capped,
+        prelit: islands && set.list.len() == 1 && set.mover.is_none(),
         batches,
         merged,
         room: if merges { crate::dag::group_room(joins_at(error)) * 3 / 4 } else { usize::MAX },
@@ -801,7 +850,7 @@ fn place(
     let ms = sphere_around(&spheres);
     let c = p.to.transform_point3(Vec3::new(ms[0] as f32, ms[1] as f32, ms[2] as f32));
     // Light at its top: is this spot in the open?
-    let light = if set.mover.is_none() {
+    let light = if set.mover.is_none() && !built.prelit {
         let (mid, top) = ((src.min + src.max) / 2.0, src.max.y);
         let half = (src.max - src.min) / 2.0;
         let spots = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)].map(|(x, z)| {

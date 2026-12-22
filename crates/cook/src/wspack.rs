@@ -547,8 +547,8 @@ impl Pack {
         // Four leaves of the most points allowed fit a cluster.
         // An unscheduled crown of separate boughs, kept as ordinary geometry up close.
         if l.each == 0 && l.steps.is_empty() { return Ok(()); }
-        if l.each == 0 || l.each > 14 {
-            return bad(format!("{} triangles each; 1 to 14 allowed", l.each));
+        if l.each == 0 || l.each > 80 {
+            return bad(format!("{} triangles each; 1 to 80 allowed", l.each));
         }
         let count = indices / 3 / l.each as u64;
         if count * 3 * l.each as u64 != indices {

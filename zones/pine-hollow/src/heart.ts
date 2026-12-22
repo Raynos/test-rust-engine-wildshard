@@ -1,6 +1,6 @@
 // The giant tree in the middle: the room's own bark, roots, limbs and crown.
-import { Group, Mesh } from 'three';
-import { leaves, solid, type Zone } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
+import { leaves, solid, kind, type Zone } from '@engine2/sdk';
 import { boughMaterial, heartBarkMaterial } from '../shaders/tree.ts';
 import { pending, tex, texPair } from './cuts/gfx.ts';
 import { Heartpine } from './room/world/heartpine.ts';
@@ -24,8 +24,29 @@ export async function heart(zone: Zone): Promise<number> {
   await Promise.all(pending);
   bark.geometry.name = 'giant tree wood'; crown.geometry.name = 'giant tree boughs';
   const group = new Group(); group.name = 'giant tree'; group.position.copy(made.group.position);
-  group.add(solid(new Mesh(bark.geometry, heartBarkMaterial(old.map, old.nra)), { surface: 'wood' }), new Mesh(leaves(crown.geometry, { each: 4, last: 24 }), boughMaterial(boughs, STILL)));
-  group.children.forEach((c, i) => { c.name = i ? 'giant tree boughs' : 'giant tree wood'; });
+  const wood = solid(new Mesh(bark.geometry, heartBarkMaterial(old.map, old.nra)), { surface: 'wood' });
+  wood.name = bark.geometry.name;
+  group.add(wood);
+  const source = crown.geometry, material = boughMaterial(boughs, STILL);
+  // Cards have two segments. Keep their winding, colour, wind and exact position.
+  let first = 0;
+  for (const [index, end] of made.boughEnds.entries()) {
+    const part = new BufferGeometry();
+    for (const [name, attr] of Object.entries(source.attributes)) {
+      const { array, itemSize, normalized } = attr;
+      part.setAttribute(name, new BufferAttribute(array.slice(first * itemSize, end * itemSize), itemSize, normalized));
+    }
+    const indices = Array.from(source.index!.array.slice(first / 9 * 24, end / 9 * 24), i => i - first);
+    if (indices.some(i => i < 0 || i >= end - first)) throw new Error('Heartpine split a bough across two masses');
+    part.setIndex(indices);
+    part.name = 'giant tree boughs ' + index;
+    const mass = new Mesh(leaves(part, { each: 8, last: 24 }), material);
+    mass.name = part.name;
+    kind(mass, 'tree');
+    group.add(mass);
+    first = end;
+  }
+  if (first !== source.getAttribute('position').count) throw new Error('Heartpine has unassigned foliage');
   zone.add(group);
   return (bark.geometry.index!.count + crown.geometry.index!.count) / 3;
 }

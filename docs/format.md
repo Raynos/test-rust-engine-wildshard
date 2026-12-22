@@ -136,8 +136,10 @@ pinned, then falling tier. Pages and segments follow the same order.
   16 m one, and its copies merge that much further away.
 - A model's last form is made simpler once more before its copies merge, if that keeps it
   within its error, or strays at most 3 times past it.
-- A tree whose mesh says `leaves: {each: 0, steps: []}` has a crown of loose islands: its
-  last form may be a solid shell round them, in place of single leaves.
+- A mesh with `leaves` is one crown, and always a model, even if it stands only once. Its
+  last form may be a solid shell round the leaves; if none fits, the cook says why by name.
+  With 1 to 14 triangles `each` the leaves follow the author's steps. With up to 80, or with
+  `{each: 0, steps: []}` for islands of any size, they keep their geometry up close.
 
 ### Borders between cells
 

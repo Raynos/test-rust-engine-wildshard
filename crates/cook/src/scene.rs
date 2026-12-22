@@ -79,7 +79,7 @@ pub fn sources(pack: &Pack) -> Result<Vec<Source>> {
                 });
             let min = pos.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let max = pos.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-            let leaf = m.leaves.as_ref().filter(|l| l.each != 0).map(|l| l.each as usize);
+            let leaf = m.leaves.as_ref().filter(|l| l.each != 0 && l.each <= 14).map(|l| l.each as usize);
             Ok(Source { pos, nrm, uv, col, extra, tris, flat, leaf, min, max })
         })
         .collect()
@@ -199,6 +199,7 @@ pub struct Baker<'a> {
     pub shade: &'a Shade,
     pub surfaces: Surfaces,
     pub near: Vec<NearPoint>,
+    pub crown_at: Option<Affine3A>,
     near_index: FxHashMap<NearKey, u32>,
 }
 type NearKey = [u16; 8];
@@ -221,6 +222,7 @@ impl<'a> Baker<'a> {
             shade,
             surfaces: Surfaces::default(),
             near: Vec::new(),
+            crown_at: None,
             near_index: FxHashMap::default(),
         }
     }
@@ -393,7 +395,8 @@ impl<'a> Baker<'a> {
     /// The plan of a crown of loose leaves.
     fn plan(&mut self, mesh: usize) -> Option<u32> {
         let l = self.pack.json.meshes[mesh].leaves.as_ref()?;
-        if l.each == 0 { return None; }
+        // Bigger boughs keep their geometry. The leaf schedule is for small cards only.
+        if l.each == 0 || l.each > 14 { return None; }
         let plan = Plan::new(&l.steps);
         let plans = &mut self.surfaces.plans;
         let at = plans.iter().position(|p| *p == plan).unwrap_or_else(|| {
@@ -469,13 +472,20 @@ impl<'a> Baker<'a> {
                     uv_size = uv_size.max(uv.distance(r.uv));
                 }
                 let surface = &self.surfaces.list[r.surface as usize];
-                let light = if in_zone {
+                let light = if in_zone || self.crown_at.is_some() {
+                    // A single static crown has one known place. Sample the world there,
+                    // retaining the light of each leaf instead of the shadow at one height.
+                    let mut normal = normals[i];
+                    if let Some(to) = self.crown_at {
+                        for p in &mut spots { *p = to.transform_point3(*p); }
+                        normal = (Mat3::from(to.matrix3).inverse().transpose() * normal).normalize_or(Vec3::Y);
+                    }
                     let s = &self.pack.json.spaces[surface.space as usize];
                     let sun = s.sun.as_ref().map(|s| Vec3::from(s.dir));
-                    let l = self.shade.at(surface.space as usize, &spots, normals[i], sun);
+                    let l = self.shade.at(surface.space as usize, &spots, normal, sun);
                     if surface.flags & cluster_flags::DOUBLE_SIDED != 0 {
                         // Thin things are lit from whichever side is brighter.
-                        let b = self.shade.at(surface.space as usize, &spots, -normals[i], sun);
+                        let b = self.shade.at(surface.space as usize, &spots, -normal, sun);
                         [l[0].max(b[0]), l[1].max(b[1])]
                     } else {
                         l

@@ -121,6 +121,8 @@ export function heartRoots(rnd = mulberry32(4242),
 }
 
 export class Heartpine {
+  /** Ends of the foliage on each limb, before any cards are reordered. */
+  readonly boughEnds: number[] = [];
   readonly group = new THREE.Group();
   readonly leafMat: THREE.MeshStandardMaterial;
   readonly barkMat: THREE.MeshStandardMaterial;
@@ -193,6 +195,11 @@ export class Heartpine {
         if (inCup(q.x, q.y, q.z) || inCup(q.x + dir.x * s2, q.y + dir.y * s2, q.z + dir.z * s2)) continue;
         card(leaf, q, dir, side, { cell: CELL.spruce, len: s2, width: s2 * 0.8, bend: 0.25, segs: 2, nrm, tint, ao0: 0.45 * sh, ao1: sh, wind: 0.5 });
       }
+    };
+    // Keep the separate limbs and the dense masses by the rim apart. They share
+    // the trunk's coordinate system, so the paths through the crown stay open.
+    const endMass = () => {
+      if (leaf.count > (this.boughEnds.at(-1) ?? 0)) this.boughEnds.push(leaf.count);
     };
     const limbs = 22;
     for (let i = 0; i < limbs; i++) {
@@ -273,6 +280,7 @@ export class Heartpine {
           }
         }
       }
+      endMass();
       for (let k = 2; k <= 7; k++) {
         const u = k / 7;
         const size = lerp(15, 21, u) * (0.8 + rnd() * 0.4) * (rim && k <= 4 ? 0.5 : 1);   // (a rim limb's low foliage is its boughs, below)
@@ -287,10 +295,14 @@ export class Heartpine {
           (rim ? mass : cloud)(p1, size * 0.85, shade * 0.95, 5);
           (rim ? mass : cloud)(p0.clone().lerp(p1, 0.55), size * 0.7, shade * 0.85, 3);
         }
+        if (rim && k % 2 === 1) endMass();
       }
+      endMass();
     }
     cloud(new THREE.Vector3(0, HEART.top - 6, 0), 24, 1.05, 12);
     cloud(new THREE.Vector3(0, HEART.top - 20, 0), 22, 1.0, 10);
+
+    endMass();
 
     // --- materials -----------------------------------------------------------------------------
     const bp = texPair('bark_old');

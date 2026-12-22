@@ -746,3 +746,7 @@ fn bounds(c: &Cluster, targets: &[Vert], grid: Grid) -> ([f32; 4], [i8; 4]) {
 pub fn pinned_pages(pages: &[PageEntry]) -> usize {
     pages.iter().filter(|p| p.flags & page_flags::PINNED != 0).count()
 }
+
+pub(crate) fn crown_fits(g: &GroupOut, surfaces: &Surfaces) -> bool {
+    split(g, surfaces).len() <= stream::meta::MAX_PAGES
+}
