@@ -1,6 +1,6 @@
 // The building site: what every land uses to put things into a zone, and the count of what they cost.
 import { Group, Mesh, Vector3 } from 'three';
-import { kind, pixels, solid, type Motion, type Space, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, leaves, pixels, solid, type Leaving, type Motion, type Space, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import { blend, dim, Noise, sat, step, terrain, type Geo, type GroundPaint, type P3, type RGB, type Rng } from './core.ts';
 import { moodOf, paletteOf, type Mood, type Palette } from './palette.ts';
 import { Painter, tints } from './pictures.ts';
@@ -20,6 +20,10 @@ const MATERIALS: Partial<Record<Role, readonly [number, number, number]>> = { wa
 const FLAT: ReadonlySet<Role> = new Set<Role>(['ground', 'cliff', 'rock', 'leaf', 'crystal', 'water', 'grass']);
 
 export interface PutOptions { solid?: string | false; kind?: 'tree' | 'plant' | 'rock'; space?: Space }
+/** Trees whose lumps of leaves make a crown: far away the cook puts a plain shell in its place. */
+const CROWNED = new Set(['conifer', 'cypress', 'palm', 'acacia', 'blossom', 'round', 'birch']);
+/** Where a trunk leaves: under two pixels wide by then, below a crown that stays. */
+const TRUNK: Leaving = { thin: 180, gone: 500 };
 
 export class Site {
   readonly zone: Zone; readonly plan: Plan; readonly r: Rng; readonly n: Noise; readonly n2: Noise; readonly pal: Palette; readonly mood: Mood; readonly shaders: Shaders; readonly kit: Kit;
@@ -65,8 +69,16 @@ export class Site {
     if (o.solid !== false) solid(mesh, { surface: o.solid ?? 'stone' }); if (o.kind) kind(mesh, o.kind);
     (o.space ?? this.zone).add(mesh); return mesh;
   }
-  group(t: Thing): Group {
-    const g = new Group(); for (const [role, geo] of t.parts) if (geo.k) { const m = new Mesh(geo.geometry(FLAT.has(role)), this.material(role)); m.name = role; g.add(m); this.tris += geo.tris; } return g;
+  /** `copies`: it will stand in many places, so a tree gets a crown. Crowns are models of their own, and a zone has room for few.
+   *  `gone` is for small things: metres by which every copy has left. */
+  group(t: Thing, o: { copies?: boolean; gone?: number } = {}): Group {
+    const g = new Group(), { gone } = o, crown = o.copies === true && t.tree !== undefined && CROWNED.has(t.tree);
+    for (const [role, geo] of t.parts) if (geo.k) {
+      let shape = geo.geometry(FLAT.has(role)); if (crown && role === 'leaf') { shape.name = t.tree!; shape = leaves(shape, { islands: true }); }
+      const m = new Mesh(shape, this.material(role)); m.name = role; g.add(m); this.tris += geo.tris;
+      if (gone) far(m, 'none', { thin: gone * 0.35, gone }); else if (crown && role === 'bark') far(m, 'none', TRUNK);
+    }
+    return g;
   }
   /** A thing built once, standing at one place. */
   stand(name: string, t: Thing, x: number, y: number, z: number, yaw = 0, o: PutOptions & { scale?: number } = {}): Group {
@@ -76,12 +88,12 @@ export class Site {
     (o.space ?? this.zone).add(g); return g;
   }
   /** Copies of a few things. `place` gives x, y, z, yaw, scale, or null to skip one. */
-  scatter(name: string, things: readonly Thing[], count: number, place: (i: number) => readonly [number, number, number, number, number] | null, o: { kind?: 'tree' | 'plant' | 'rock'; solid?: boolean; tint?: number } = {}): number {
+  scatter(name: string, things: readonly Thing[], count: number, place: (i: number) => readonly [number, number, number, number, number] | null, o: { kind?: 'tree' | 'plant' | 'rock'; solid?: boolean; tint?: number; gone?: number } = {}): number {
     const r = this.r.fork(name); let made = 0;
     const spots = Array.from({ length: count }, (_, i) => place(i)).filter((s) => s !== null), by: (typeof spots)[] = things.map(() => []);
     for (const s of spots) by[r.int(0, things.length - 1)].push(s);
     things.forEach((t, k) => {
-      if (!by[k].length) return; const g = this.group(t), c = o.tint ?? 0; made += by[k].length;
+      if (!by[k].length) return; const g = this.group(t, { copies: true, gone: o.gone }), c = o.tint ?? 0; made += by[k].length;
       this.placed += [...t.parts.values()].reduce((n, q) => n + q.tris, 0) * by[k].length;
       this.zone.scatter(`${name} ${k}`, g, by[k].length, (at, i) => { const [x, y, z, yaw, scale] = by[k][i]; at.position.set(x, y, z); at.rotation.y = yaw; at.scale.set(scale * r.range(0.92, 1.08), scale * r.range(0.9, 1.12), scale * r.range(0.92, 1.08)); if (c) at.tint.setRGB(1 + r.range(-c, c), 1 + r.range(-c, c), 1 + r.range(-c, c)); }, { ...(o.kind ? { kind: o.kind } : {}), ...(o.solid ? { solid: { shape: 'mesh' as const, surface: 'stone' } } : {}) });
     });

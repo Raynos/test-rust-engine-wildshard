@@ -38,8 +38,8 @@ function spot(s: Site, r: Rng, h: H, wide: number, o: { reach?: number; steep?: 
   return null;
 }
 const lowest = (h: H, x: number, z: number, w: number): number => Math.min(...[h(x - w, z - w), h(x + w, z - w), h(x - w, z + w), h(x + w, z + w), h(x, z)].filter((y) => y > -1e6));
-function trees(s: Site, h: H, count: number, o: { kinds?: number; clump?: number; big?: number; line?: number; high?: number; steep?: number; tag?: string } = {}): void {
-  count = Math.round(count * { light: 0.75, middling: 1, heavy: 1.25 }[s.plan.tier]); const r = s.r.fork(`trees ${o.tag ?? ''}`), n = s.n, variety = Math.round((o.kinds ?? 5) * (s.plan.tier === 'light' ? 1 : s.plan.tier === 'middling' ? 2 : 4)), shapes = Array.from({ length: variety }, (_, i) => tree({ ...s.kit, fine: s.kit.fine * 0.7, r: r.fork(`shape ${i}`) }, s.pal.tree[i % s.pal.tree.length], o.big ?? 1)), w = 0.013 * r.range(0.8, 1.3), wet = wetLimit(s) + 0.6;
+function trees(s: Site, h: H, count: number, o: { clump?: number; big?: number; line?: number; high?: number; steep?: number; tag?: string } = {}): void {
+  count = Math.round(count * { light: 0.75, middling: 1, heavy: 1.25 }[s.plan.tier]); const r = s.r.fork(`trees ${o.tag ?? ''}`), n = s.n, variety = s.pal.tree.length * { light: 1, middling: 2, heavy: 3 }[s.plan.tier], shapes = Array.from({ length: variety }, (_, i) => tree({ ...s.kit, fine: s.kit.fine * 0.7, r: r.fork(`shape ${i}`) }, s.pal.tree[i % s.pal.tree.length], o.big ?? 1)), w = 0.013 * r.range(0.8, 1.3), wet = wetLimit(s) + 0.6;
   s.scatter(`trees${o.tag ?? ''}`, shapes, count, () => {
     for (let t = 0; t < 5; t++) { const x = r.range(-246, 246), z = r.range(-246, 246); if (n.at(x * w + 40, z * w) + 0.35 * s.n2.at(x * 0.05, z * 0.05) < (o.clump ?? 0.05) || !s.isFree(x, z)) continue; const y = h(x, z); if (y < wet || y > (o.high ?? 1e9) + 12 * n.at(x * 0.03, z * 0.03) || slope(h, x, z) > (o.steep ?? 0.75) || s.onPath(x, z) > 0.2) continue; return [x, y - 0.15, z, r.range(0, 6.28), r.range(0.65, 1.25)]; }
     return null;
@@ -47,7 +47,7 @@ function trees(s: Site, h: H, count: number, o: { kinds?: number; clump?: number
 }
 function rocks(s: Site, h: H, count: number, size: number, tag = ''): void {
   const r = s.r.fork(`rocks ${tag}`), shapes = Array.from({ length: s.plan.tier === 'light' ? 3 : 6 }, (_, i) => rock({ ...s.kit, r: r.fork(`${i}`) }, size, r.pick(['lump', 'cut', 'cut'])));
-  s.scatter(`rocks${tag}`, shapes, count, () => { for (let t = 0; t < 4; t++) { const x = r.range(-240, 240), z = r.range(-240, 240), y = h(x, z); if (y < -1e6 || !s.isFree(x, z) || r.next() > slope(h, x, z) * 2 + 0.25) continue; return [x, y - size * 0.12, z, r.range(0, 6.28), r.range(0.35, 1.1)]; } return null; }, { kind: 'rock', solid: true, tint: 0.08 });
+  s.scatter(`rocks${tag}`, shapes, count, () => { for (let t = 0; t < 4; t++) { const x = r.range(-240, 240), z = r.range(-240, 240), y = h(x, z); if (y < -1e6 || !s.isFree(x, z) || r.next() > slope(h, x, z) * 2 + 0.25) continue; return [x, y - size * 0.12, z, r.range(0, 6.28), r.range(0.35, 1.1)]; } return null; }, { kind: 'rock', solid: true, tint: 0.08, gone: 160 * size });
 }
 function village(s: Site, h: H, x: number, z: number, wide: number, count: number): void {
   const r = s.r.fork(`village ${x.toFixed(0)}`), hub: [number, number] = [x, z], arms = r.int(3, 5), turn = r.range(0, 6);
@@ -57,7 +57,7 @@ function village(s: Site, h: H, x: number, z: number, wide: number, count: numbe
     s.stand('house', t, p[0], lowest(h, p[0], p[2], 3) + 0.5, p[2], Math.atan2(x - p[0], z - p[2]) + r.range(-0.3, 0.3), { solid: 'wood' });
   }
   const l = lamp({ ...s.kit, r: r.fork('lamp') });
-  s.scatter(`lamps ${x.toFixed(0)}`, [l], arms * 6, (i) => { const p = s.paths[s.paths.length - 1 - (i % (arms * 4))], q = r.next(), px = p.a[0] + (p.b[0] - p.a[0]) * q + 2.6, pz = p.a[1] + (p.b[1] - p.a[1]) * q, y = h(px, pz); if (y < wetLimit(s)) return null; s.lamp([px, y + 3.8, pz], 0.7); return [px, y, pz, r.range(0, 6), 1]; });
+  s.scatter(`lamps ${x.toFixed(0)}`, [l], arms * 6, (i) => { const p = s.paths[s.paths.length - 1 - (i % (arms * 4))], q = r.next(), px = p.a[0] + (p.b[0] - p.a[0]) * q + 2.6, pz = p.a[1] + (p.b[1] - p.a[1]) * q, y = h(px, pz); if (y < wetLimit(s)) return null; s.lamp([px, y + 3.8, pz], 0.7); return [px, y, pz, r.range(0, 6), 1]; }, { gone: 350 });
 }
 const heroes = (s: Site, r: Rng, high: number): Thing => { const k = { ...s.kit, r: r.fork('hero') }; return r.pick([(): Thing => landmark(k, high), (): Thing => castle(k, high * 0.42), (): Thing => temple(k, high * 0.36, 5), (): Thing => landmark(k, high)])(); };
 function hero(s: Site, h: H, high: number, near?: readonly [number, number, number]): [number, number, number] | null {
@@ -119,7 +119,7 @@ const mountains = (s: Site): Ground => {
   const h = watered(s, (x, z) => { const m = s.inside(x, z, 150), w = 26 * n.at(x * 0.011, z * 0.011), k = step(205, 20, dist2(x, z, px, pz) + w), e = n.ridge(x / scale + 3, z / scale, 6), g = 0.35 * k + 0.65 * k * e ** sharp * 1.25; return 2.6 + s.rim(x, z) + m * (high * g + 7 * n.fbm(x / 60, z / 60, 4) * (1 - k * 0.4) + 1.6 * n2.at(x * 0.09, z * 0.09) * k); });
   s.land(h, s.paint({ snow: high * r.range(0.5, 0.68), bare: 0.1 })); village(s, h, px > 0 ? -165 : 165, pz > 0 ? -150 : 150, 55, r.int(9, 18));
   let peak: P3 = [0, -99, 0]; for (let z = -120; z <= 120; z += 6) for (let x = -120; x <= 120; x += 6) { const y = h(x, z); if (y > peak[1]) peak = [x, y, z]; } s.note(peak[0], peak[2], peak[1]); hero(s, h, r.range(26, 42), [-px * 2.4, -pz * 2.4, 70]);
-  trees(s, h, 3000, { clump: -0.16, high: high * 0.45, steep: 0.95, kinds: 5 }); rocks(s, h, 420, 4.4);
+  trees(s, h, 3000, { clump: -0.16, high: high * 0.45, steep: 0.95 }); rocks(s, h, 420, 4.4);
   return { height: h, lush: (x, z) => step(high * 0.4, high * 0.2, h(x, z)) * 0.9, rings: [{ x: px, z: pz, r: 150, y: high * 0.75, on: 'air' }], more: filler(s, h, [someRock(s, 10), someTree(s, 1.4), someHouse(s)]) };
 };
 
@@ -129,7 +129,7 @@ const forest = (s: Site): Ground => {
   const h = watered(s, (x, z) => { const m = s.inside(x, z); return 2.4 + s.rim(x, z) + m * (roll * (0.55 + n.fbm(x / 125, z / 125, 4)) * (0.35 + 0.65 * step(0.6, 1.8, open(x, z))) + 1.2 * n2.at(x * 0.06, z * 0.06)); });
   holes.forEach(([x, z, w], i) => { const k = { ...s.kit, r: r.fork(`clearing ${i}`) }, y = h(x, z); if (i) s.paths.push({ a: [holes[i - 1][0], holes[i - 1][1]], b: [x, z], w: 1.7 }); if (y < wetLimit(s)) return; if (i === 0) hero(s, h, r.range(36, 60), [x, z, 8]); else if (i === 1) village(s, h, x, z, w, 9); else { s.claim(x, z, w * 0.5, false); s.stand('ruin', i % 2 ? temple(k, 11, 3) : ruin(k, 15), x, y, z, r.range(0, 6)); } });
   for (let i = 0; i < r.int(5, 11); i++) { const p = spot(s, r, h, 9, { steep: 0.6 }); if (p) { const t = tree({ ...s.kit, fine: s.kit.fine * 3, r: r.fork(`giant ${i}`) }, r.pick(s.pal.tree), r.range(2.6, 4)); s.stand('giant tree', t, p[0], p[1] - 0.5, p[2], 0, { kind: 'tree', solid: 'wood' }); s.note(p[0], p[2], p[1] + t.high); } }
-  s.land(h, s.paint({ extra: (x, z, _y, c) => dim(c, 0.72 + 0.3 * step(1.3, 0.7, open(x, z))) })); trees(s, h, 6800, { clump: -0.55, kinds: 8, steep: 1.2 }); rocks(s, h, 260, 4);
+  s.land(h, s.paint({ extra: (x, z, _y, c) => dim(c, 0.72 + 0.3 * step(1.3, 0.7, open(x, z))) })); trees(s, h, 6800, { clump: -0.55, steep: 1.2 }); rocks(s, h, 260, 4);
   return { height: h, lush: (x, z) => 0.35 + 0.6 * step(1.2, 0.8, open(x, z)), rings: [{ x: 0, z: 0, r: 140, y: roll + 45, on: 'air' }], more: filler(s, h, [someTree(s, 1.5), someTree(s, 1.1), someRock(s, 7)]) };
 };
 
@@ -145,7 +145,7 @@ const city = (s: Site): Ground => {
     s.claim(mx, mz, Math.min(w, l) * 0.5, false); const cols = w > 34 ? r.int(1, kinds[0]) : r.int(1, 2), rows = l > 34 ? r.int(1, kinds[0]) : r.int(1, 2);
     for (let p = 0; p < cols; p++) for (let q = 0; q < rows; q++) { const lw = w / cols - 2.4, ll = l / rows - 2.4, bx = a + (p + 0.5) * (w / cols), bz = c + (q + 0.5) * (l / rows), peak = high * Math.exp(-far * ease) * r.range(0.45, 1.25), k = { ...s.kit, r: r.fork(`b ${count++}`) }, t = peak < 9 && r.chance(0.6) ? house(k, r.int(2, 3), Math.min(1.4, Math.min(lw, ll) / 11)) : skyscraper(k, lw * r.range(0.8, 1), ll * r.range(0.8, 1), Math.max(8, peak)); s.stand('building', t, bx, y + 0.35, bz, 0); s.note(bx, bz, t.high); }
   }
-  s.put('blocks', 'deck', slabs, { solid: 'stone' }); s.scatter('street lamps', [lit], posts.length, (i) => { if (i % 2) s.lamp([posts[i][0], posts[i][1] + 4, posts[i][2]], 1.2); return [...posts[i], r.range(0, 6), 1.2]; });
+  s.put('blocks', 'deck', slabs, { solid: 'stone' }); s.scatter('street lamps', [lit], posts.length, (i) => { if (i % 2) s.lamp([posts[i][0], posts[i][1] + 4, posts[i][2]], 1.2); return [...posts[i], r.range(0, 6), 1.2]; }, { gone: 400 });
   if (s.level !== null) for (const [list, along] of [[X, true], [Z, false]] as const) for (const at of list.slice(1, -1)) { let from: number | null = null, made = 0; for (let q = -230; q <= 230 && made < 2; q += 4) { const wet = (along ? h(at, q) : h(q, at)) < 1.4; if (wet && from === null) from = q - 6; if (!wet && from !== null) { if (from > -226 && q - from < 95) { const p = (v: number): P3 => (along ? [at, 3, v] : [v, 3, at]); s.stand('bridge', bridge({ ...s.kit, r: r.fork(`bridge ${at}`) }, p(from), p(q + 4), street * 0.7, h, 0.05), 0, 0, 0); made++; } from = null; } } }
   s.land(h, s.paint({ extra: (x, z, y, c) => (y > 6 || y < 1.6 ? c : blend(blend(c, road, step(232, 214, Math.max(Math.abs(x), Math.abs(z)) + 14 * n.at(x * 0.03, z * 0.03))), stone, step(0.2, 0.5, n.at(x * 0.05, z * 0.05)) * 0.12)) }));
   const kinds2 = Array.from({ length: 4 }, (_, i) => tree({ ...s.kit, r: r.fork(`park tree ${i}`) }, s.pal.tree[i % s.pal.tree.length], 0.8)); s.scatter('park trees', kinds2, parks.length * 24 + posts.length * 2, (i) => { if (i < parks.length * 24) { const [x, z, w, l] = parks[Math.floor(i / 24)], a = x + r.range(-0.45, 0.45) * w, b = z + r.range(-0.45, 0.45) * l; return dist2(a, b, x, z) < 9 ? null : [a, h(a, b) + 0.3, b, r.range(0, 6), r.range(0.6, 1)]; } const p = posts[(i - parks.length * 24) >> 1], v = r.range(3, 28), q = i & 1; return [p[0] + (q ? v : 0), p[1], p[2] + (q ? 0 : v), r.range(0, 6), r.range(0.4, 0.6)]; }, { kind: 'tree', tint: 0.1 });
@@ -200,6 +200,7 @@ const seacaves = (s: Site): Ground => {
 
 /** Floors above floors, each a garden or a quarter of a town, set off to one side so the lower ones see the sky. */
 const stacked = (s: Site): Ground => {
+  const gardens = s.pal.tree.map((q, k) => tree({ ...s.kit, r: s.r.fork(`garden ${k}`) }, q, 0.8));
   const { r, n, n2, pal } = s, floors = r.int(4, 7), rise = r.range(20, 29), spin = r.range(0.9, 2.2), start = r.range(0, 6.28), corners = r.pick([6, 8, 24, 5, 28]);
   const base = watered(s, (x, z) => 2.4 + s.rim(x, z) + s.inside(x, z) * 5 * (0.5 + n.fbm(x / 100, z / 100, 3)));
   const deck = Array.from({ length: floors }, (_, i) => { const a = start + i * spin, out = i ? r.range(34, 72) * (1 - i / (floors * 1.6)) : 0, w = 150 * (1 - 0.72 * (i / floors)) * r.range(0.88, 1.08); return { x: Math.cos(a) * out, z: Math.sin(a) * out, y: 12 + (i + 0.3) * rise, w, turn: r.range(0, 6.28), wave: r.range(0.02, 0.1), lobes: r.int(2, 5) }; });
@@ -221,7 +222,7 @@ const stacked = (s: Site): Ground => {
     const free = (x: number, z: number, w: number): boolean => { if (!isOn(d, x, z, w + 2)) return false; for (let q = i + 1; q < floors; q++) if (isOn(deck[q], x, z, -3)) return false; const key = `${i} ${Math.round(x / 9)} ${Math.round(z / 9)}`; if (taken.has(key)) return false; taken.add(key); return true; };
     const place = (w: number): readonly [number, number] | null => { for (let q = 0; q < 30; q++) { const a = r.range(0, 6.28), b = Math.sqrt(r.next()) * d.w, x = d.x + Math.cos(a) * b, z = d.z + Math.sin(a) * b; if (free(x, z, w)) return [x, z]; } return null; };
     for (let k = 0; k < (green ? 7 : 20); k++) { const p = place(6); if (!p) continue; const o = { ...s.kit, r: r.fork(`f ${i} ${k}`) }, b = o.r.chance(0.7) ? house(o, o.r.int(1, 3)) : o.r.chance(0.5) ? tower(o, r.range(9, 16), 6) : temple(o, 8, 3); s.stand('home', b, p[0], d.y, p[1], r.range(0, 6)); s.note(p[0], p[1], d.y + b.high); }
-    const kinds = Array.from({ length: 3 }, (_, k) => tree({ ...s.kit, r: r.fork(`t ${i} ${k}`) }, s.pal.tree[k % s.pal.tree.length], 0.8)); s.scatter(`garden ${i}`, kinds, green ? 160 : 50, () => { const p = place(1.5); return p ? [p[0], d.y, p[1], r.range(0, 6), r.range(0.5, 1)] : null; }, { kind: 'tree', tint: 0.12 });
+    s.scatter(`garden ${i}`, gardens, green ? 160 : 50, () => { const p = place(1.5); return p ? [p[0], d.y, p[1], r.range(0, 6), r.range(0.5, 1)] : null; }, { kind: 'tree', tint: 0.12 });
   });
   const last = deck[floors - 1], t = heroes(s, r, r.range(30, 48)); s.stand('landmark', t, last.x, last.y, last.z, r.range(0, 6)); s.note(last.x, last.z, last.y + t.high); village(s, base, deck[0].x > 0 ? -185 : 185, r.range(-120, 120), 45, 9); trees(s, (x, z) => (isOn(deck[0], x, z, -4) ? -1e9 : base(x, z)), 1100, { clump: -0.1 }); rocks(s, base, 120, 3.5);
   s.view = { from: [270, last.y + 95, 330], to: [0, last.y * 0.42, 0], degrees: 46 };

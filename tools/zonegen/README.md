@@ -43,7 +43,8 @@ node honest.ts world --size 27 --zones <folder>
 ```
 
 - **Shape:** every point moves by nought or one grid step (4 mm) along each axis, drawn from
-  where it is, so no crack can open and every promised error still holds. Points and corners
+  where it is, so no crack can open and every promised error still holds. Points on the zone's
+  border and on the line at 250 m stay, or the cook's proof can't see that line. Points and corners
   come in another order. To the eye the shape is the source's: a bend that one could see
   would break the errors, since long triangles can't follow it.
 - **Plants:** every plant of a field stands elsewhere, on a map with other numbers.
@@ -56,8 +57,8 @@ node honest.ts world --size 27 --zones <folder>
 What a variant can't stand for: its tree of detail is the source's (the same groups, pages
 and links), so 81 variants of a zone load in the same pattern. Its land, layout and most of
 its shaders' steps are the source's too. Not turned or mirrored: the page refuses turned
-cells, and nothing in the engine depends on which way a zone faces. Zones with solid
-shapes are refused.
+cells, and nothing in the engine depends on which way a zone faces. Solid
+shapes move by a step of their own grid (8 mm), like the drawn ones.
 
 ## What a seed decides
 
@@ -96,3 +97,42 @@ be smaller. The tests hand it copied zones, shaders, pictures and pages, which i
   glow round bright things or reflections.
 - **Size is an estimate:** a triangle counts 37 bytes, each copy of it 4, a texel 1.05,
   fitted to seven cooked zones.
+
+## How it stands (22 December 2026, paused)
+
+The honest run is step 5 of the plan: the real page over 81, 729 and 6,561 zones that share
+nothing. So far only 16 kinds have flown.
+
+| Kinds | On opening | In flight |
+|---:|---|---|
+| 16 | ready after 18 s, 130 shaders | none late, nothing left out, pages 48% |
+| 32 | never ready, seen twice | couldn't fly |
+
+That was with a page from the morning, before `gone` and solid shapes, at three flights:
+200 and 500 m/s and a dive. At 500 m/s 303 groups came late, all round sharp turns on the spot.
+
+**Limits the page meets**, which all come from loading every kind on opening. The first two
+were seen, the others counted from the code and the files:
+
+| What | Room | Full at about |
+|---|---|---:|
+| shaders kept, none can make way | 192 | 24 kinds |
+| the page waits for shaders that never come | - | 24 kinds |
+| draw lists | 256 | 34 kinds |
+| the shader queue's table | 512 | 63 kinds |
+| a list's number has 10 bits | 1,024 | 125 kinds |
+| the loading worker keeps whole files | 4 GB | 220 kinds |
+| maps of plants, in words | 12 Mi | 3 Nalatis |
+
+**Open, in this order:**
+1. Weigh the thinned-out shapes. Crowns of copied trees are leaves now, trunks, small rocks and
+   lamps leave. No zone has been cooked with them yet. Before, light zones took 58 to 247% of a
+   full grid's triangles (`cost --limits`); a grid of the usual mix should fit at 85%. Start with
+   seeds 4, 7 and 2 (forest, mountains, islands), then 5 (city). Heavy ones may stay heavy.
+2. Cook seeds 1 to 7 again, one variant of each, and `cook check` source and variant. They pass
+   if there is no crack and the variant's gaps at 250 m are its source's. The last seven did,
+   but for zone 4 past 4 m of error, where the source's figures weren't kept.
+3. Make 81 variants, prove them with `vary check`, make the world, fly 16 kinds with a page built
+   from main. 32 and more only once the first two limits are gone.
+4. 729 zones take some 15 GB as variants, 6,561 some 130 GB: ask before making those.
+5. Wild land doesn't meet its road ring at the same height (gaps up to 12 m): the generator's.

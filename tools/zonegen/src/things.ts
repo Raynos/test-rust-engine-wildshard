@@ -4,7 +4,7 @@ import { blend, carve, dim, Geo, mix, Noise, sat, type P3, type RGB, type Rng } 
 import type { Palette, TreeKind } from './palette.ts';
 import type { Role } from './shaders.ts';
 
-export interface Thing { parts: Map<Role, Geo>; high: number; wide: number; lamps: P3[] }
+export interface Thing { parts: Map<Role, Geo>; high: number; wide: number; lamps: P3[]; /** Which tree it is, for copies of it. */ tree?: TreeKind }
 /** What every maker gets: chance, colours, and how fine to build (1 is a light zone). */
 export interface Kit { r: Rng; n: Noise; pal: Palette; fine: number; lit: number }
 
@@ -17,7 +17,7 @@ export function tree(k: Kit, kind: TreeKind, big = 1): Thing {
   const { r, n, pal } = k, t = thing(), bark = part(t, 'bark', r), leaf = kind === 'crystal' ? part(t, 'crystal', r) : part(t, 'leaf', r), h = big * r.range(7, 12), c = r.pick(pal.leaf), c2 = r.pick(pal.leaf), wood = kind === 'birch' ? blend(pal.bark, [0.85, 0.83, 0.78], 0.8) : pal.bark, S = sides(k, 6);
   const crown = (x: number, y: number, z: number, w: number, tall: number, dents = 0.38): void => leaf.blob(x, y, z, w, tall, w * r.range(0.85, 1.15), sides(k, 7), n, dents, 1.6, (_x, _y, _z, up) => { const q = blend(c, c2, sat(up * 0.4 + 0.3)); return dim(q, 0.68 + 0.4 * sat(up * 0.6 + 0.5)); });
   const trunk = (top: number, w: number, lean = 0.08): P3[] => { const a = r.range(0, 6.28), line: P3[] = Array.from({ length: 6 }, (_, i) => { const q = i / 5; return [Math.cos(a) * top * lean * q * q + r.range(-1, 1) * w * 0.4 * q, top * q - 0.6, Math.sin(a) * top * lean * q * q + r.range(-1, 1) * w * 0.4 * q]; }); bark.tube(line, (q) => w * (1.35 - 0.9 * q), S, wood); return line; };
-  t.high = h; t.wide = h * 0.3;
+  t.high = h; t.wide = h * 0.3; t.tree = kind;
   switch (kind) {
     case 'conifer': {
       const w = h * r.range(0.2, 0.3), tiers = r.int(4, 7); trunk(h * 0.95, h * 0.028, 0.01);
