@@ -12,6 +12,7 @@ import type { Land } from './maps.ts';
 import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
 import { CELL } from './room/world/heights.ts';
+import { ways } from './ways.ts';
 import { apart, crownSkin, part, trunkAndCrown, unburied } from './small.ts';
 import { travel } from './travel.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y } from './room/world/layout.ts';
@@ -121,6 +122,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     for (const c of o.children) walk(c, here);
   };
   void ground;
+  const way = ways(w.H); scene.add(way.lid, way.down);
   scene.updateMatrixWorld(true);
   for (const c of scene.children) walk(c, '');
   // What was built again and again and then merged is stored once. Of the rest, small loose pieces leave with distance (nobody sees a pot from 500 m).
@@ -224,6 +226,10 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const hub = w.millWheel.position, wheel = new Group(); w.millWheel.updateMatrixWorld(true);
     w.millWheel.traverse((o: any) => { if (!o.isMesh) return; const paint = paintOf(o.material, 1), g = bake(shapeOf(o.geometry, paint).applyMatrix4(o.matrixWorld), false, true).translate(-hub.x, -hub.y, -hub.z); wheel.add(new Mesh(g, paint.m)); tell('mill wheel', g.index!.count / 3, 1); });
     wheel.position.set(hub.x, hub.y - HALF, hub.z); zone.mover('mill wheel', wheel, { seconds: Math.PI * 2 / .3, spin: { axis: [1, 0, 0], turns: -1 } });
+    // The root lift goes up and down by itself. It takes the light of the market, where it waits longest in the dark.
+    const { x, z, top, bottom } = way.lift, deck = new Group(); way.deck.position.set(x, bottom, z); way.deck.updateMatrixWorld(true);
+    way.deck.traverse((o: any) => { if (!o.isMesh) return; const paint = paintOf(o.material, 1), g = shapeOf(o.geometry, paint).applyMatrix4(o.matrixWorld); deck.add(new Mesh(('uMottle' in o.material.uniforms ? bake(g, false, true) : g).translate(-x, -bottom, -z), paint.m)); tell('root lift', g.index!.count / 3, 1); });
+    deck.position.set(x, bottom - HALF, z); zone.mover('root lift', deck, { seconds: 34, path: [[x, bottom - HALF, z], [x, top - HALF, z]], wait: 7, back: true });
     glowworms();
 
     /** What stands in the caves: gone by 220 m: no cave is that long. Copies are lit where the brightest of them stands, and each is dimmed to its own place. */

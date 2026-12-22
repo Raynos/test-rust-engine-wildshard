@@ -29,8 +29,8 @@ Open, most worth first:
    they were seen in the zone's own viewer and in a plain drawing.
 2. **The next pack:** the painted ranges have soft edges now (`src/heavens.ts`), which isn't in the pack yet.
 3. **The crowns' far skins** haven't been looked at in the engine yet.
-4. **The underground** is in (see "Under the hills"), but its shaders haven't been looked at beside the room,
-   and the root lift and the roots and fungus in the first shaft are still missing.
+4. **The underground** is in and was compared with the room in eight places. The pool at the mill is paler than the
+   room's, and the big mushrooms' stems have a sandy grain where the room's is streaked.
 5. **Lantern grain** waits until the engine draws it, and pen lines are to be an engine feature.
 
 The Walking Hill walks the room's own round in 90.7 s (`src/walking-hill.ts`). The zone sets his feet
@@ -44,8 +44,13 @@ Ways in, in the zone's own metres (x, y, z), all open:
 - **The barrow's mouth**: x -182, z 174, down stone steps to the King's Hall at x -140, y 8, z 120.
 - **Three shafts** to fall or fly down: x -170, z -28 into the Root Halls; x 146, z 186 into the Drowned Steps; and
   x -36.5, z 5.5, in the village, into the Lantern Market.
+- **The root lift** goes up and down that last shaft by itself, 10 s each way with 7 s at each end
+  (`src/ways.ts`). An engine that can't carry a walker on a mover yet lets you fall past it instead.
 
-Tunnels join the Root Halls, the market, the Glowworm Caves and the Drowned Steps with each other.
+Tunnels join the Root Halls, the market, the Glowworm Caves and the Drowned Steps with each other. All of
+it can be walked both ways, but the shafts only downwards. Two pitches of 53 degrees, which the room's hero
+climbs and the engine's walker can't, have a few steps that the room doesn't have: at the foot of the Long Stair
+and at the Updraft Hall.
 
 - **Light:** no fire down there goes out here, so the light is worked out while the zone is built and
   stored in the points' colours (`src/caves.ts`). A colour's alpha says how much of it is cave light and
