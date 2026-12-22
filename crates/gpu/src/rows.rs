@@ -48,6 +48,7 @@ pub struct ZoneRow {
     /// `w`: strength of the glow round things brighter than white. 0 means none.
     pub sky_ground: [f32; 4],
     pub amb_up: [f32; 4],
+    /// `w` is ours: 1 + the material row of the space's sky shader, for mirrors to show; or 0.
     pub amb_down: [f32; 4],
     /// `w`: density.
     pub fog: [f32; 4],

@@ -482,36 +482,45 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         }
         facts.skies.push(job);
     }
+    let part = |f: u32, wgsl: &str| -> ZoneShader {
+        let f = &shard.shader_functions[f as usize];
+        let name = String::from_utf8_lossy(&f.name);
+        ZoneShader {
+            name: name.trim_end_matches('\0').into(),
+            wgsl: wgsl.into(),
+            moves: f.flags & 1 != 0,
+        }
+    };
+    // Mirrors show the sky of the zone's first space.
+    let sky = facts.skies.first().and_then(|&j| plans.get(j as usize));
+    let sky = sky.map(|p| (p.group, p.functions[0]));
     let mut codes = Vec::new();
     for p in &plans {
         let g = shard
             .shader_groups
             .get(p.group as usize)
             .ok_or("no such shader group")?;
-        let (from, to) = (
-            g.wgsl_offset as usize,
-            (g.wgsl_offset + g.wgsl_len) as usize,
-        );
-        let text = shard.wgsl.get(from..to).ok_or("shader text is cut short")?;
+        let text = group_text(shard, g)?;
         let shaders: Vec<ZoneShader> = p
             .functions
             .iter()
             .enumerate()
-            .map(|(i, &f)| {
-                let f = &shard.shader_functions[f as usize];
-                let name = String::from_utf8_lossy(&f.name);
-                ZoneShader {
-                    name: name.trim_end_matches('\0').into(),
-                    // The text of the whole group goes in once.
-                    wgsl: if i == 0 { text.into() } else { String::new() },
-                    moves: f.flags & 1 != 0,
-                }
-            })
+            // The text of the whole group goes in once.
+            .map(|(i, &f)| part(f, if i == 0 { text } else { "" }))
             .collect();
         let code = if p.kind == SKY {
             wgsl::sky(shaders.first())
         } else {
-            wgsl::group(&shaders, Variant::from_bits(p.kind as u8).alpha)
+            let sky = match sky {
+                Some((group, f)) if group != p.group => {
+                    let g = &shard.shader_groups[group as usize];
+                    Some(part(f, group_text(shard, g)?))
+                }
+                Some((_, f)) => Some(part(f, "")), // its text is here already
+                None => None,
+            };
+            let alpha = Variant::from_bits(p.kind as u8).alpha;
+            wgsl::group_under(sky.as_ref(), &shaders, alpha)
         };
         let hash = wgsl::content_hash(&code);
         facts.jobs.push(Job {
@@ -521,6 +530,12 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         codes.push(code);
     }
     Ok((facts, codes))
+}
+
+fn group_text<'a>(shard: &Shard<'a>, g: &format::ShaderGroup) -> Result<&'a str, String> {
+    let (from, len) = (g.wgsl_offset as usize, g.wgsl_len as usize);
+    let text = shard.wgsl.get(from..from + len);
+    text.ok_or("shader text is cut short".into())
 }
 
 /// The far record as a page of ordinary clusters, so one shader draws near and far.

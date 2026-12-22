@@ -76,6 +76,11 @@ pub struct ZoneShader {
 
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
+    group_under(None, shaders, alpha)
+}
+
+/// A group whose mirrors show `sky`, the sky shader of its zone.
+pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alpha) -> String {
     assert!(
         shaders.len() <= GROUP_SIZE,
         "a group holds up to {GROUP_SIZE} shaders"
@@ -132,7 +137,7 @@ pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
         .replace("//@MOVES\n", &moves)
         .replace("//@SURFACES\n", &surfaces)
         .replace("//@ALPHA\n", cut);
-    join(shaders, &entry)
+    join(shaders, sky, &entry)
 }
 
 /// The sky: the engine's own gradient, or a zone's sky shader.
@@ -150,6 +155,7 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
     };
     join(
         shader.map_or(&[][..], std::slice::from_ref),
+        None,
         &SKY.replace("//@SKY\n", &body),
     )
 }
@@ -180,7 +186,27 @@ fn uses_screen(shaders: &[ZoneShader]) -> bool {
     shaders.iter().any(|s| s.wgsl.contains("ws_screen"))
 }
 
-fn join(shaders: &[ZoneShader], entry: &str) -> String {
+/// What a mirror shows where it has no picture: `sky`, or the engine's gradient.
+fn far_sky(sky: Option<&ZoneShader>) -> String {
+    let mut far = "fn ws_far_sky(d: vec3f, z: ZoneRow) -> vec3f {\n".to_string();
+    if let Some(s) = sky {
+        // A sky's derivatives only pick a mip. A mirror's are rough anyway, so a fixed size does.
+        write!(
+            far,
+            "  if (z.amb_down.w > 0.0) {{\n    let m = ws_materials[u32(z.amb_down.w) - 1u];\n    \
+             let p = PixelIn(ws_frame.cam_pos.xyz, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, \
+             1.0, 1.0, ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), vec3f(0.002), \
+             vec3f(0.002), vec3f(0.0), true, vec2f(0.0));\n    \
+             let s = surface_{}(p, m, z);\n    return s.color + s.glow;\n  }}\n",
+            s.name
+        )
+        .unwrap();
+    }
+    far.push_str("  return ws_space_sky(d, z);\n}\n");
+    far
+}
+
+fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String {
     let zone: usize = shaders.iter().map(|s| s.wgsl.len() + 1).sum();
     let ours = WORLD.len() + HELPERS.len() + SHADE.len() + SCREEN.len() + entry.len();
     let mut out = String::with_capacity(ours + zone);
@@ -189,6 +215,9 @@ fn join(shaders: &[ZoneShader], entry: &str) -> String {
     out.push_str(SHADE);
     if uses_screen(shaders) {
         out.push_str(SCREEN);
+        out.push_str(sky.map_or("", |s| &s.wgsl));
+        out.push('\n');
+        out.push_str(&far_sky(sky));
     }
     for s in shaders {
         out.push_str(&s.wgsl);
@@ -306,6 +335,14 @@ mod tests {
         water.wgsl = water
             .wgsl
             .replace("ws_live(0u)", "ws_screen(p, vec2f(0.1, 0.0)).x");
+        let night = ZoneShader {
+            name: "night".into(),
+            wgsl: "fn surface_night(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(p.nrm * m.p[0].x, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }".into(),
+            moves: false,
+        };
+        let under = group_under(Some(&night), std::slice::from_ref(&water), Alpha::Solid);
+        check(&under);
+        assert!(under.contains("surface_night(p, m, z)"));
         let code = group(&[water], Alpha::Blend);
         check(&code);
         assert!(code.contains("ws_mirrors = ") && code.contains("ws_solid_picture"));

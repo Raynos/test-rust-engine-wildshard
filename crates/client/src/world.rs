@@ -196,8 +196,17 @@ impl World {
         pools.write_near_pages(0, &none);
         let slot = self.record_slot();
         pools.write_page(slot, bytemuck::cast_slice(&f.record));
-        let spaces = f.spaces.iter().map(|s| -> ZoneRow {
-            bytemuck::pod_read_unaligned(&bytemuck::bytes_of(s)[..size_of::<ZoneRow>()])
+        let spaces = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
+            let bytes = &bytemuck::bytes_of(s)[..size_of::<ZoneRow>()];
+            let mut row: ZoneRow = bytemuck::pod_read_unaligned(bytes);
+            // Mirrors only know the first space's sky shader.
+            let known = sky != gpu::rows::NONE && sky == f.skies[0];
+            row.amb_down[3] = if known {
+                s.sky_material as f32 + 1.0
+            } else {
+                0.0
+            };
+            row
         });
         pools.write_spaces(0, &spaces.collect::<Vec<_>>());
         pools.write_materials(0, &f.materials);
