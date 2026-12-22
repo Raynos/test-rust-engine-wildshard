@@ -336,10 +336,13 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 8. **`stream` says who sits, `client` fetches and frees, `gpu` keeps the tables.** The draw
    worker sends a loader `open(turn, kind, rung)` and `close(kind, rung)`, and gets
    `tables(turn, kind, rung, bytes)`. Tiles without rung 1 are ignored, but for the ground's.
+   Far records come from the first loader: `records(turn, kinds)`, then `record(turn, kind, bytes)`
+   for each. An answer without bytes means broken for good; none yet means a slow line.
 9. **The cook refuses a zone that takes over a ninth of a budget,** so that 3 x 3 always sit, or
    over a quarter on rung 2: four meet at a corner.
-10. **Known gaps:** a zone without `.tables` is read whole into memory. With the disk refused, a
-    file's front may be downloaded twice. WebGPU can't destroy a pipeline, only let go of it.
+10. **Known gaps:** a zone without `.tables` is read whole into memory. Until the new files, rung 0
+    reads whole fronts and links, again and again from disk if many kinds are asked about. With
+    the disk refused, a front may be downloaded twice. WebGPU can only let go of a pipeline.
 
 | Hangs on the seat (*rung*, if not 1) | Budget | Most in a kind today |
 | --- | ---: | ---: |
