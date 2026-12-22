@@ -80,7 +80,7 @@ impl Config {
             page_limit: 41_779,
             tile_slots: 16_384,
             tile_limit: 13_926,
-            nodes: 57_344,
+            nodes: 73_728,
             entries: 81_920,
             kid_chunks: 98_304,
             tex_chunks: 32_768,
