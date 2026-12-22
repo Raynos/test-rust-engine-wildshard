@@ -9,7 +9,8 @@ import { Site } from './room/render/models/kit.ts';
 import { TraversalFx } from './room/render/traversalFx.ts';
 import { WorldFx } from './room/render/worldFx.ts';
 import { LIFT_SPOTS, RISER_SPOTS, VENT_SPOTS, ZIP_SPOTS } from './room/sim/quests/content/traversal.ts';
-import { MAELSTROM } from './room/world/layout.ts';
+import { moveOf } from './room/world/layout.ts';
+import { ROUND as SHORT, travel as easy } from './travel.ts';
 import type { GameWorld } from './room/world/world.ts';
 
 const v3 = (p: readonly number[]): Vector3 => new Vector3(p[0], p[1], p[2]);
@@ -20,8 +21,10 @@ export interface Ways { tubes: Tube[]; seam: BufferGeometry; timber: BufferGeome
 export function buildWays(world: GameWorld): Ways {
   const land = world.terrain, ends = (path: Vector3[]): number => path.slice(1).reduce((s, p, i) => s + p.distanceTo(path[i]), 0);
   const travel = {
-    risers: [...RISER_SPOTS.map((s) => ({ ...s, floorY: land.lowerAt(s.x, s.z), topY: s.water ? -6 : CEIL + 10 })), { x: MAELSTROM.x - 11, z: MAELSTROM.z, r: 2.5, floorY: -120, topY: 4 }].slice(0, RISER_SPOTS.length),
-    lifts: LIFT_SPOTS.map((s) => { const path = s.path.map(v3), a = path[0], b = path[path.length - 1]; a.y = land.lowerAt(a.x, a.z) + .05; b.y = land.upperAt(b.x, b.z) + .05; return { ...s, path, length: ends(path) }; }),
+    // (a riser that would run up into an island's root ends under it)
+    risers: RISER_SPOTS.map((s) => ({ ...s, floorY: land.lowerAt(s.x, s.z), topY: s.water ? -6 : land.upperRawAt(s.x, s.z) > CEIL + 1 ? CEIL : CEIL + 10 })),
+    // (a root lift hangs between a place in the Deep and the island over it: one whose island stepped aside is left out)
+    lifts: LIFT_SPOTS.filter((s) => moveOf(s.id as any).every((v) => !v)).map((s) => { const path = s.path.map(v3); if (easy.on) for (const p of path) if (p.y > -110) p.x = Math.min(p.x, -30); const a = path[0], b = path[path.length - 1]; a.y = land.lowerAt(a.x, a.z) + .05; b.y = land.upperAt(b.x, b.z) + .05; return { ...s, path, length: ends(path) }; }),
     zips: ZIP_SPOTS.map((s) => { const climb = s.climb ? s.climb.map(v3) : null, cable = s.cable.map(v3); if (climb) climb[0].y = land.upperAt(s.at[0], s.at[1]) + .05; return { ...s, climb, cable, to: cable[cable.length - 1] }; }),
     vents: VENT_SPOTS,
   };
@@ -41,7 +44,7 @@ export function buildWays(world: GameWorld): Ways {
 /** The Gull's round of the Crown Stones: 428 m at 6 m a second. */
 export const ROUND: readonly (readonly [number, number])[] = [[0, -56], [-20, -78], [-42, -100], [-30, -124], [-7, -109], [13, -88], [37, -78], [48, -52], [59, -27], [80, 5], [76, 32], [54, 30], [30, 16], [10, -6], [1, -32]];
 /** Where the ship is at `t` (0 to 1) of a lap, lifted, pitched and rolled by the waves under her and heeled by her turns. */
-export function sail(world: GameWorld, round = ROUND, speed = 6): { seconds: number; pose: (t: number, o: Object3D) => void } {
+export function sail(world: GameWorld, round = easy.on ? SHORT : ROUND, speed = 6): { seconds: number; pose: (t: number, o: Object3D) => void } {
   const line = new CatmullRomCurve3(round.map(([x, z]) => new Vector3(x, 0, z)), true, 'catmullrom', .5), length = line.getLength(), seconds = length / speed, sea = world.sea, p = new Vector3(), d = new Vector3();
   const height = (x: number, z: number, s: number): number => { world.env.time = s; const y = sea.surfaceAt(x, z); return Number.isFinite(y) ? y : world.env.tide; };
   // (the waves don't come round with the lap, so over its last eighth the sea of the next lap's start fades in)

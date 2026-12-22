@@ -2,6 +2,7 @@
 // (the room: sites.ts, kit/atlas.ts, tiles.ts, scatter.ts, veg.ts, leafCards.ts, shore.ts).
 import { DAY, DEEP, SEA, n, raw, shader, v3, type Place } from './common.ts';
 import { tiles, type TileName } from './land.ts';
+import { on } from '../src/room/world/layout.ts';
 
 /** The tiles a built thing may wear in each place. */
 export const WORN: Record<Place, readonly TileName[]> = {
@@ -11,7 +12,7 @@ export const WORN: Record<Place, readonly TileName[]> = {
 };
 /** The kit's look (the room: kit/bakeLook.ts). */
 const KIT = { floor: .42, cool: [.86, .9, 1], edge: .26, add: .015 } as const;
-const LIGHTHOUSE = { x: -125, z: -142 } as const;
+const [LX, LZ] = on('lighthouse', -125, -142), LIGHTHOUSE = { x: LX, z: LZ };
 
 /** Extra numbers: the tile and one (128 more when its rows run along z), how far over a stair's tread, and whether the kit's atlas shades it. */
 const built = (place: Place) => shader({
@@ -45,7 +46,7 @@ fn surface_built_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(vec3f(.932, .875, .772), vec3f(.807, .065, .042), smoothstep(.25 - a, .25 + a, b));
   }` : ''}${place !== 'deep' ? /* wgsl */ `
   // the Crown Stones: growth climbs each from the splash line, thinning upward
-  if (abs(length(p.pos.xz) - 50.0) < 5.0 && p.pos.y > -40.0 && !hot) {
+  if (abs(length(p.pos.xz) - 50.0) < 5.0 && abs(p.nrm.y) < .9 && !hot) {
     let h = p.pos.y - ${n(SEA)};
     let g = @N(m, p, .034, vec2f(p.pos.y * .012, p.pos.y * .019));
     c = mix(c, vec3f(.11, .27, .08) * (.8 + .6 * g.r), .85 * smoothstep(.5, .6, g.b + .3 * (1.0 - h / 8.0)) * (1.0 - smoothstep(5.0, 11.0, h)) * smoothstep(-.9, -.5, h));
@@ -54,9 +55,9 @@ fn surface_built_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let l = p.pos.xz - vec2f(-80.0, 95.0);
   let r = length(l);
   if (r < 9.75 && nn.y > .7 && u32(p.extra.x - .5) == ${WORN.deep.indexOf('deepstone')}u) {
-    let w = atan2(l.y, l.x) * 2.54648;
+    let w = atan2(l.y, l.x) * 1.27324;
     let rim = step(7.57, r);
-    c = vec3f(.196, .185, .503) * mix(mix(mix(.92, 1.07, floor(w) - 2.0 * floor(w * .5)), .86, rim), 1.1, 1.0 - step(1.32, r));
+    c = vec3f(.196, .185, .503) * mix(mix(select(.92, 1.07, fract(w) >= .5), .86, rim), 1.1, 1.0 - step(1.32, r));
   }`}
   let o = @cel(min(c, vec3f(1.0)), nn, p, m, .03, 0.0, .45);
   return @end(@veil(o, @glow(c, p), p, z), 1.0, nn);

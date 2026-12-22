@@ -12,6 +12,8 @@ import { buildSites } from './room/render/sites.ts';
 import { buildTerrainMeshes } from './room/render/terrainMesh.ts';
 import { GameWorld } from './room/world/world.ts';
 import { buildWays } from './ways.ts';
+import { buildCauseway } from './causeway.ts';
+import { travel } from './travel.ts';
 
 export async function buildRoom() {
   const chance = Math.random, clock = globalThis.setTimeout;
@@ -23,7 +25,7 @@ export async function buildRoom() {
     // a clear day, at the moment the falling tide passes its middle
     env.dayPhase = DAY_PHASE; for (env.tidePhase = .2; env.tide > SEA && env.tidePhase < .6;) env.tidePhase += .0005;
     await loadKit();
-    const sites = buildSites(land), scatter = new Scatter(land);
+    const sites = buildSites(land), causeway = travel.on ? buildCauseway(land) : null; if (causeway) sites.push(causeway.site as any); const scatter = new Scatter(land);
     const ground = { upper: (x: number, z: number) => land.upperAt(x, z), lower: (x: number, z: number) => land.lowerAt(x, z) };
     const lamps = bakeLampMap([...sites, { lights: scatter.lights.map((l) => ({ ...l, r: l.r * .7 })), layer: 'lower' }] as any, ground);
     const shore = buildShore(land), cliffs = buildCliffRocks(land), ways = buildWays(world), scene = new Group();
@@ -31,6 +33,6 @@ export async function buildRoom() {
     for (const s of sites) (s.layer === 'upper' ? terrain.upper : terrain.lower).add(s.mesh);
     terrain.upper.add(scatter.upper, shore, cliffs); terrain.lower.add(scatter.lower); terrain.roots.add(scatter.roots);
     scene.updateMatrixWorld(true);
-    return { world, terrain, sites, scatter, shore, cliffs, lamps, ways, scene };
+    return { world, terrain, sites, scatter, shore, cliffs, lamps, ways, causeway, scene };
   } finally { Math.random = chance; globalThis.setTimeout = clock; }
 }

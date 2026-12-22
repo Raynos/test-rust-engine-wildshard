@@ -4,6 +4,7 @@
 //  - lower: the Dry Deep floor, the full footprint.
 // Pure math (no three.js, no DOM): shared by rendering, physics, AI and tests.
 
+import { isNew, shape, travel } from '../../travel.ts';
 import { CEIL, CELL, CHART, DEEP_BOTTOM, EXTENT, GRID_N, ISLE_LIST, moveOf, MAELSTROM, PADS, THRONE, TRAILS, TRENCH } from './layout.ts';
 import type { ISLES, IsleId, TrailDef } from './layout.ts';
 import { clamp, fbm, hash2, lerp, ridged, saturate, smax, smin, smoothstep, vnoise } from './noise.ts';
@@ -556,6 +557,13 @@ export class Terrain {
       }
     }
     for (const t of TRAILS) this.cutTrail(t);
+    // (the travel version's sandbars and the beach round the zone: new sand is the Stepping Sands', and its root is ragged)
+    if (travel.on) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i, x = this.origin + i * CELL, z = this.origin + j * CELL, was = this.upper[k], h = shape(x, z, was);
+      if (h === was) continue; this.upper[k] = h; if (h <= CEIL) continue;
+      if (was <= CEIL) this.root[k] = Math.min(CEIL, Math.max(CEIL - 12 * ridged(x / 14, z / 14, 3, 777), this.lower[k] + 12));
+      if (isNew(h, was)) this.isle[k] = ISLE_LIST.findIndex((o) => o.id === 'sands');
+    }
   }
 
   /** The line of a trail with every y filled in (a missing y is the land's own height there). */

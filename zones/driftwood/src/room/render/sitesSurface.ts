@@ -10,6 +10,7 @@ import { ship } from './models/ship.ts';
 import { reefPlan } from './deepRocks.ts';
 import { layShoreRocks } from './cliffRocks.ts';
 import { ISLES, moveOf } from '../world/layout.ts';
+import { stone } from '../../travel.ts';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export type G = (x: number, z: number) => number;
@@ -418,9 +419,8 @@ export function corners(g: G): Site {
 export function crownStones(g: G): Site {
   const s = new Site('crown', 221);
   // nine standing stones in a ring over the Throne of Tides, each with one lit rune
-  const R = 50;
   for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * 6.283, x = Math.sin(a) * R, z = Math.cos(a) * R;
+    const { a, r } = stone(i), x = Math.sin(a) * r, z = Math.cos(a) * r;
     const gy = Math.max(-32, g(x, z)), hh = 15 + (i % 3) * 2.5, base = gy - 2;
     const M = T(x, base, z, Math.cos(a) * 0.05, -a, Math.sin(i * 2.1) * 0.05);
     // (kit: four dressed faces with pale chipped arrises, a diamond rune cut into the face toward the ring and the

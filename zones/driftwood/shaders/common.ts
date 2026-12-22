@@ -140,7 +140,7 @@ fn @cel(alb: vec3f, nn: vec3f, p: PixelIn, m: MaterialRow, wrap: f32, dab: f32, 
   sum: `
 fn @sum(alb: vec3f, nn: vec3f, p: PixelIn, lit: f32, sun: vec3f, amb: vec3f, low: vec3f) -> vec3f {
   let dim = 1.0 - clamp(lit, 0.0, 1.0);
-  let c = mix(alb, pow(alb, vec3f(1.32)) * 1.16, dim) * mix(vec3f(.94, .97, 1.05), vec3f(1.04, 1.015, .95), nn.y * .5 + .5) * (amb + sun * lit);
+  let c = mix(alb, pow(max(alb, vec3f(0.0)), vec3f(1.32)) * 1.16, dim) * mix(vec3f(.94, .97, 1.05), vec3f(1.04, 1.015, .95), nn.y * .5 + .5) * (amb + sun * lit);
   return c + low * (dim * exp(-14.0 * dot(c, vec3f(.3, .5, .2))));
 }
 fn @rim(alb: vec3f, nn: vec3f, p: PixelIn, ndl: f32, sh: f32) -> vec3f {

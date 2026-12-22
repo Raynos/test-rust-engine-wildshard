@@ -1,6 +1,6 @@
 // The islands' ground, the sea's bed, and the floor and roots of the Dry Deep (the room: terrainMesh.ts GROUND_PAINT, groundShade.ts, tiles.ts).
 // The point's extra numbers: the stone's colour and how much of the ground is stone. The point colour is the ground's own.
-import { PLACES } from '../src/room/world/layout.ts';
+import { on, PLACES } from '../src/room/world/layout.ts';
 import { DAY, DEEP, SEA, TRENCH, n, shader, v3 } from './common.ts';
 
 /** The layers a ground may wear, with the metres one painting covers and how hard it is laid on. */
@@ -44,13 +44,16 @@ fn @blocks(p: PixelIn, nn: vec3f, w: vec3f) -> f32 {
   return mix(.86, (.76 + .2 * smoothstep(.3, .36, l) + .1 * smoothstep(.62, .68, l) + .06 * step(.55, h)) * (1.0 - .2 * smoothstep(.455, .485, max(j.x, max(j.y, j.z)))), far);
 }`;
 
+/** An island's middle, where this version has it. */
+const at2 = (id: string): string => { const o = (PLACES as readonly { id: string; x: number; z: number }[]).find((e) => e.id === id)!; return `vec2f(${n(o.x)}, ${n(o.z)})`; };
 const AIR = ['sand', 'sandwet', 'grass', 'meadow', 'path', 'rock', 'cliff', 'paving'] as const;
 const at = (list: readonly TileName[], t: TileName): string => `${list.indexOf(t)}u`;
 /** Value noise from the room's picture: one of its cells to a unit. */
 const VN = `
 fn @vn(m: MaterialRow, p: PixelIn, s: f32, o: f32) -> f32 { return ws_tex(m, $noise, (p.pos.xz * s + o) / 32.0, p.ddx_pos.xz * s / 32.0, p.ddy_pos.xz * s / 32.0).b; }`;
 /** Port Barnacle's quay: a level pad on a wall of dressed stone (the room: tiles.ts QUAY). */
-const QUAY = { x: 0, z: -192, hx: 15.5, hz: 10.5, top: 3.7 };
+const [QX, QZ] = on('port', 0, -192), PORT = on('port', 0, -212);
+const QUAY = { x: QX, z: QZ, hx: 15.5, hz: 10.5, top: 3.7 };
 
 export const land = shader({
   name: 'land', place: 'air', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...AIR, 'noise', 'leaf', 'shade'],
@@ -80,7 +83,7 @@ fn @sand(m: MaterialRow, p: PixelIn, ny: f32, sea: f32, px: f32) -> vec3f {
   let damp = (1.0 - smoothstep(.44, 1.3, hh)) * (1.0 - wet);
   let line = smoothstep(.025, .08, slope) * smoothstep(.31, .4, hh) * (1.0 - smoothstep(.44, .49, hh));
   c *= mix(vec3f(1.0), mix(vec3f(.78, .73, .66), vec3f(.88, .85, .8), atoll), wet) * ((1.0 - .1 * damp) * (1.0 - .12 * line));
-  let dune = 1.0 - smoothstep(40.0, 66.0, min(length(q - vec2f(-131.0, 74.0)), length(q - vec2f(-172.0, 52.0))));
+  let dune = 1.0 - smoothstep(40.0, 66.0, min(length(q - ${at2('sands')}), length(q - ${at2('wreck')})));
   let field = max(.3, max(dune, .7 * atoll));
   let base = field * smoothstep(.72, .9, ny) * (1.0 - .6 * wet * (1.0 - field));
   let wind = normalize(mix(vec2f(.1, -.995), vec2f(-.88, -.47), dune));
@@ -133,7 +136,7 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let stone = rock > .5 || quay;
   let grass = !stone && own.g - max(own.r, own.b) > .08 + (@vn(m, p, .35, 0.0) - .5) * .06;
   let earth = lum < .36 || (own.g > .86 * own.r && lum < .6);
-  let paved = !stone && !grass && !earth && !(sea < 1.6 && lum < .6) && lum < .75 && own.r - own.b < .48 * own.r && length(p.pos.xz - vec2f(0.0, -212.0)) < 66.0;
+  let paved = !stone && !grass && !earth && !(sea < 1.6 && lum < .6) && lum < .75 && own.r - own.b < .48 * own.r && length(p.pos.xz - vec2f(${n(PORT[0])}, ${n(PORT[1])})) < 66.0;
   var t = select(${at(AIR, 'sand')}, ${at(AIR, 'sandwet')}, sea < .42);
   if (paved) { t = ${at(AIR, 'paving')}; }
   if (earth) { t = select(${at(AIR, 'path')}, ${at(AIR, 'sandwet')}, sea < 1.6); }

@@ -3,6 +3,7 @@
 // Mean sea level is y = 0. North is -z.
 
 import { MOVES } from './moves.ts';
+import { clear } from '../../travel.ts';
 
 export const HALF = 250;            // zone cube half-size
 export const EXTENT = 280;          // terrain is baked a little past the cube as scenery
@@ -194,6 +195,7 @@ const CLEARINGS: readonly (readonly [IsleId, number, number, number])[] = [
 /** Circles along every trail, and the clearings, that nothing is planted in (src/render/scatter.ts keeps clear of them). */
 export function trailClear(): { x: number; z: number; r: number; layer: 'upper' }[] {
   const out: { x: number; z: number; r: number; layer: 'upper' }[] = CLEARINGS.map(([isle, x, z, r]) => ({ ...onIsle(isle, { x, z }), r, layer: 'upper' }));
+  out.push(...clear());
   for (const t of TRAILS) for (let i = 0; i < t.pts.length - 1; i++) {
     const [ax, az] = t.pts[i], [bx, bz] = t.pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 1.5));
     for (let k = 0; k <= n; k++) out.push({ x: ax + ((bx - ax) * k) / n, z: az + ((bz - az) * k) / n, r: t.w + 1.2, layer: 'upper' });

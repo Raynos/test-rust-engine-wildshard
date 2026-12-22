@@ -54,7 +54,7 @@ const groups = pack.instances.map((g) => {
     const x = xf.subarray(i * 12, i * 12 + 12), s = Math.cbrt(Math.abs(x[0] * (x[5] * x[10] - x[6] * x[9]) - x[1] * (x[4] * x[10] - x[6] * x[8]) + x[2] * (x[4] * x[9] - x[5] * x[8]))) * 1.3;
     for (let j = 0; j < 3; j++) { const v = x[j * 4] * c[0] + x[j * 4 + 1] * c[1] + x[j * 4 + 2] * c[2] + x[j * 4 + 3]; lo[j] = Math.min(lo[j], v - s * me.radius); hi[j] = Math.max(hi[j], v + s * me.radius); }
   }
-  return { ...me, space: g.space ?? 0, sheet: me.radius > 200 ? 1 : 0, copies: g.xf.n, firstCopy: first, material: pack.materials[g.material], mover: g.mover ?? -1, plant: g.kind === 'plant', centre: lo.map((v, j) => (v + hi[j]) / 2), radius: Math.hypot(...lo.map((v, j) => (hi[j] - v) / 2)) + 2 };
+  return { ...me, space: g.space ?? 0, shade: g.shade, sheet: me.radius > 200 ? 1 : 0, copies: g.xf.n, firstCopy: first, material: pack.materials[g.material], mover: g.mover ?? -1, plant: g.kind === 'plant', centre: lo.map((v, j) => (v + hi[j]) / 2), radius: Math.hypot(...lo.map((v, j) => (hi[j] - v) / 2)) + 2 };
 });
 const store = (data, usage = 128) => { const b = gpu.createBuffer({ size: Math.max(80, data.byteLength), usage: usage | 8 }); if (data.byteLength) gpu.queue.writeBuffer(b, 0, data); return b; };
 const GROWN = 400_000, copyBuf = gpu.createBuffer({ size: (copies + GROWN) * 80, usage: 128 | 8 });
@@ -290,7 +290,7 @@ function draw(now) {
   suns.forEach((u, n) => u.boxes.forEach((b, k) => {
     const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: u.tex.createView({ dimension: '2d', baseArrayLayer: k, arrayLayerCount: 1 }), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
     pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
-    for (const g of groups) if (g.pipes.shade && !/^(roots|ceiling|sea|open sea|cliff rocks)|\/(roots|ceiling|sea|open sea|cliff rocks)/.test(pack.meshes[g.mesh].name) && sunOf[g.space ?? 0] === n && !g.field && !g.plant && (g.mover >= 0 || Math.abs(dot(u.sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(u.sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setBindGroup(0, spaces[g.space ?? 0].shade); pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
+    for (const g of groups) if (g.pipes.shade && g.shade !== false && sunOf[g.space ?? 0] === n && !g.field && !g.plant && (g.mover >= 0 || Math.abs(dot(u.sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(u.sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setBindGroup(0, spaces[g.space ?? 0].shade); pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
     pass.end();
   }));
   calls = triangles = 0;
