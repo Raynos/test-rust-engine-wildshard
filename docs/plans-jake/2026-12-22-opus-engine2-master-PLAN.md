@@ -925,6 +925,14 @@ Newest first. Each line says what the plan said, what happened, and what replace
   the world, a later idea. Conveyors, ziplines and ladders wait for the walking stage.
 - **2026-12-22, Nalati with the new trees** costs 2,129, 640 and 103 triangle groups from 4, 8
   and 16 km, against 7,530, 2,953 and 1,000. Its trees go in first; its land is looked at apart.
+- **2026-12-22, copies were judged by another model's numbers.** The page added a model's place
+  in the parts list twice, in every zone, for every model but the first. Far tree shapes showed
+  inside near trees. Astra found it; one line fixes it. The crack check tests files, so it can't
+  see this: a test that compares the card's choice with the processor's is being added. Times
+  near the ground have to be measured again.
+- **2026-12-22, Nalati's new trees are approved.** 218 cuts clean, pointed skyline kept, 21%
+  less flicker at 1 and 2 km. Follow-up: more air between far trees, light on their boughs,
+  blunt tops for round trees.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
