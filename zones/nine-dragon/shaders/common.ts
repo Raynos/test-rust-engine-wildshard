@@ -32,7 +32,7 @@ export const far = eyeDistance.smoothstep(NEAR, FAR);
 
 // ---- the city's own air
 /** How much of the view is inside the city. Its mist ends at its walls, or it would be a dark slab from next door.
- *  The engine's `airDistance` stops at the surface's own space, which here is one level: the wells would clear up. */
+ *  This is what `airDistance` gives. Switch to it once the renderer and the cook have it: it saves 15 nodes a shader. */
 const inCity = wgslFn<'float'>(`
 fn city_air(pos: vec3f, view: vec3f, dist: f32) -> f32 {
   let way = select(view, vec3f(1e-6), abs(view) < vec3f(1e-6));
