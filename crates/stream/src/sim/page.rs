@@ -866,6 +866,100 @@ impl Costs {
     }
 }
 
+/// A sphere cuts the vertical camera path in one interval. Find its *actual* first
+/// and last active f32, including grazing hits and cameras below a high deck.
+fn interval((lo, hi): (u32, u32), y: f32, active: impl Fn(f32) -> bool) -> (u32, u32) {
+    if lo >= hi { return (lo, lo); }
+    let mid = y.clamp(f32::from_bits(lo), f32::from_bits(hi - 1)).to_bits();
+    if !active(f32::from_bits(mid)) { return (lo, lo); }
+    let edge = |mut a: u32, mut b: u32, left| {
+        while a < b {
+            let m = a + (b - a) / 2;
+            if active(f32::from_bits(m)) == left { b = m; } else { a = m + 1; }
+        }
+        a
+    };
+    (edge(lo, mid, true), edge(mid + 1, hi, false))
+}
+
+impl PageFile {
+    /// Count a cluster from the moment its group is on and its source is off.
+    /// Sweep the changes together. Recounting a forest for each copy's switch
+    /// would be quadratic. Distances here are positive, so bits sort in order.
+    fn sweep(&self, mut sample: impl FnMut(f32, Cost)) {
+        use format::lod::K_OVER_LIMIT;
+        let low = LIMITS[0].0;
+        let high = LIMITS[LIMITS.len() - 1].0;
+        let span = (low.to_bits(), high.to_bits() + 1);
+        let soft = Softness { all: 1.0, far: 0.0, start: 1.0 };
+        let mut spans = vec![span; self.groups.len()];
+        for (g, s) in self.groups.iter().zip(&mut spans) {
+            if g.model == 0 && g.error < NEVER {
+                *s = interval(span, g.sphere[1], |d|
+                    format::lod::distance(g.sphere, [0.0, d, 0.0]) < g.error * K_OVER_LIMIT);
+            }
+        }
+        let mut events = std::collections::BTreeMap::<u32, [i64; 3]>::new();
+        for d in (low as u32..=high as u32).step_by(250) {
+            events.entry((d as f32).to_bits()).or_default();
+        }
+        let mut add = |id: usize, spans: &[(u32, u32)]| {
+            let g = &self.groups[id];
+            let (a, b) = spans[id];
+            if a >= b { return; }
+            let mut change = |start: u32, end: u32, n: i64, tris: u32| {
+                if start >= end { return; }
+                for (d, sign) in [(start, n), (end, -n)] {
+                    let delta = events.entry(d).or_default();
+                    delta[usize::from(g.model != 0)] += sign;
+                    delta[2] += sign * i64::from(tris);
+                }
+            };
+            for k in &g.clusters {
+                change(a, b, 1, k.triangles);
+                if k.source != NONE {
+                    let (x, y) = spans[k.source as usize];
+                    change(a.max(x), b.min(y), -1, k.triangles);
+                }
+            }
+        };
+        for (id, g) in self.groups.iter().enumerate().filter(|(_, g)| g.model == 0) {
+            add(id, &spans);
+            for i in &g.copies {
+                let mut span = spans[id];
+                if i.gone_at > 0.0 {
+                    span = interval(span, i.rows[1][3], |d| {
+                        let far = len([i.rows[0][3], i.rows[1][3] - d, i.rows[2][3]]);
+                        ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0) * 1.1 > i.rank
+                    });
+                }
+                if span.0 >= span.1 { continue; }
+                let parts = &self.models[i.model as usize].1;
+                for &q in parts {
+                    let g = &self.groups[q as usize];
+                    let y = carry(&i.rows, [g.sphere[0], g.sphere[1], g.sphere[2]])[1];
+                    spans[q as usize] = interval(span, y, |d|
+                        wanted(g, &i.rows, [0.0, -d, 0.0], i.big, K_OVER_LIMIT, &soft));
+                }
+                for &q in parts { add(q as usize, &spans); }
+            }
+        }
+        let record = self.record.iter().map(|k| k.triangles as f32).sum::<f32>();
+        let mut at = |d, [land, copies, tris]: [i64; 3]| {
+            let mut c = Cost { land: land as f32, copies: copies as f32, triangles: tris as f32 };
+            if land == 0 { c.land = self.record.len() as f32; c.triangles += record; }
+            sample(f32::from_bits(d), c);
+        };
+        let mut total = [0; 3];
+        for (d, delta) in events {
+            if d > span.0 { at(d - 1, total); }
+            for k in 0..3 { total[k] += delta[k]; }
+            if d < span.1 { at(d, total); }
+        }
+    }
+}
+
+
 /// What a file costs, for `cook check`: lines to print, the first of them the sentence an
 /// author needs, and whether a grid of 81 x 81 zones
 /// like it keeps full detail from 400 m up and 0.8 of it on the ground.
@@ -880,14 +974,27 @@ pub fn against_limits(file: &[u8]) -> Result<(Vec<String>, bool), String> {
         let verdict = if share <= 1.0 { "fits".to_owned() } else { format!("{share:.2} times too heavy") };
         lines.push(format!("a grid of zones like this from {name}: {:.0}% of the clusters, {:.0}% of the triangles, 85% is the goal: {verdict}", clusters * 100.0, triangles * 100.0));
     }
-    let mut worst = (0.0f32, 0.0f32, "");
-    for (metres, clusters, triangles) in LIMITS {
+    // The guide falls by a constant factor per doubling within each band.
+    // Between switches cost is constant, so the largest ratio is at an end.
+    let mut peaks = [(0.0f32, 0.0f32, ""); LIMITS.len()-1];
+    zone.sweep(|d, c| {
+        for (peak, band) in peaks.iter_mut().zip(LIMITS.windows(2)) {
+            let (a, ca, ta) = band[0];
+            let (b, cb, tb) = band[1];
+            if !(a..=b).contains(&d) { continue; }
+            let t = (d/a).log2()/(b/a).log2();
+            let guide = |x: f32, y: f32| x * (y/x).powf(t);
+            let clusters = c.clusters()/guide(ca, cb);
+            let triangles = c.triangles/guide(ta, tb);
+            if clusters.max(triangles) > peak.0 {
+                *peak = (clusters.max(triangles), d, if clusters > triangles { "clusters" } else { "triangles" });
+            }
+        }
+    });
+    for (index, (metres, clusters, triangles)) in LIMITS.into_iter().enumerate() {
         let c = zone.cost(metres);
         let (by_clusters, by_triangles) = (c.clusters() / clusters, c.triangles / triangles);
         let over = by_clusters.max(by_triangles);
-        if over > worst.0 {
-            worst = (over, metres, if by_clusters > by_triangles { "clusters" } else { "triangles" });
-        }
         lines.push(format!(
             "{:4} km: clusters {:6.0} ({:.0} of them copies), guide {clusters:5.0}; thousand triangles {:6.1}, guide {:5.1}; {:.1} times the guide",
             metres / 1000.0,
@@ -897,12 +1004,16 @@ pub fn against_limits(file: &[u8]) -> Result<(Vec<String>, bool), String> {
             triangles / 1000.0,
             over
         ));
+        if let Some(&(ratio, d, what)) = peaks.get(index) {
+            let end = LIMITS[index+1].0;
+            lines.push(format!("  {metres} to {end} m: worst {ratio:.2} times the guide in {what} at {d} m"));
+        }
     }
-    let (over, metres, what) = worst;
+    let (over, metres, what) = peaks.into_iter().max_by(|a,b| a.0.total_cmp(&b.0)).unwrap();
     lines.insert(0, if good {
-        format!("light enough for a full grid; it weighs most at {} km, {over:.1} times the guide in {what}", metres / 1000.0)
+        format!("light enough for a full grid; it weighs most at {metres} m, {over:.2} times the guide in {what}")
     } else {
-        format!("TOO HEAVY for a full grid, most of all at {} km: {over:.1} times the guide in {what}", metres / 1000.0)
+        format!("TOO HEAVY for a full grid, most of all at {metres} m: {over:.2} times the guide in {what}")
     });
     Ok((lines, good))
 }
@@ -939,6 +1050,39 @@ pub fn over_grid(high: f32, aspect: f32, cost: &dyn Fn(f32) -> f32) -> f32 {
 mod tests {
     use super::*;
     use crate::view;
+
+#[test]
+    fn range_counts_both_sides_of_each_switch() {
+        let cluster = |source, triangles| Cluster {
+            centre: [0.0; 3], radius: 0.0, cone: [0.0; 4], source, triangles, moves: false,
+        };
+        let copy = |rank| Copy {
+            model: 1, rows: STILL, big: 1.0, rank, thin_from: 1200.0, gone_at: 1700.0,
+        };
+        let file = PageFile {
+            groups: vec![
+                Group { error: 2.0, copies: vec![copy(0.0), copy(0.7)], ..Group::default() },
+                Group { error: 8.0, sphere: [40.0, 64.0, 0.0, 220.0],
+                    clusters: vec![cluster(0, 17)], ..Group::default() },
+                Group { model: 1, error: 0.19, sphere: [0.0, 870.0, 0.0, 0.0],
+                    clusters: vec![cluster(NONE, 23)], ..Group::default() },
+                Group { model: 1, error: NEVER, clusters: vec![cluster(2, 9)], ..Group::default() },
+            ],
+            models: vec![([0.0; 4], vec![0, 1]), ([0.0; 4], vec![2, 3])],
+            record: vec![cluster(NONE, 3)], meadows: vec![], parts: 0, part_groups: vec![],
+            first_part: vec![], model_part: vec![],
+        };
+        let mut sampled = vec![];
+        file.sweep(|d, c| {
+            assert_eq!(c, file.cost(d), "at {d} m");
+            sampled.push(d);
+        });
+        for d in [679.905, 1060.095, 1381.82, 1700.0, 2001.0, 8287.9] {
+            assert!(sampled.windows(2).any(|w| (w[0]-d).abs() < 0.02
+                && w[1] == w[0].next_up() && file.cost(w[0]) != file.cost(w[1])), "missing {d}");
+        }
+    }
+
 
     fn eye(yaw: f32, pitch: f32) -> Eye {
         Eye { at: WorldPos::new(0, 0, [0.0; 3]), yaw, pitch, aspect: 1.547 }
