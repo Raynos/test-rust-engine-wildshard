@@ -852,6 +852,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, one merge setting does not fit all zones.** Astra's village setting made
   Brasscap heavier near the ground, 679,000 groups instead of 424,000, so it stays out. The
   rounder tree crowns go in as a change of their own.
+- **2026-12-22, the made-up purple forest really had gaps.** The crack check was right: one
+  group dropped its last triangle at a shared corner, so the next group could move that corner.
+  Fixed in the cook in commit 3246495. The check stays as strict as it was, with a test that
+  holds it there. Files made by the older cook have to be checked again or cooked again.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
