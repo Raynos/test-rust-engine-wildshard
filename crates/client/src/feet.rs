@@ -58,6 +58,9 @@ fn ask_of(ticket: u32) -> Ask {
     }
 }
 
+/// About two seconds.
+const MOST_WAITS: u32 = 120;
+
 #[derive(Default)]
 pub struct Feet {
     /// 32 MB, made when it is first needed and kept from then on.
@@ -75,6 +78,8 @@ pub struct Feet {
     /// It is inside something, and moves freely until it is out.
     free: bool,
     under_way: u32,
+    /// Frames on end in which the flying camera waited for what is ahead of it.
+    waits: u32,
     /// Times it was held for want of ground, and put back after a fall, on earlier walks.
     held: u32,
     rescued: u32,
@@ -108,7 +113,7 @@ impl Feet {
             .as_ref()
             .map_or_else(Stats::default, |t| t.stats())
     }
-    /// Steps held for want of ground, and falls ended by putting it back.
+    /// Steps and frames held for want of ground, and falls ended by putting it back.
     pub fn counts(&self) -> [u32; 2] {
         let now = self.walker.map(|w| w.counts).unwrap_or_default();
         [self.held + now.held, self.rescued + now.rescued]
@@ -220,7 +225,20 @@ impl Feet {
     pub fn fly(&mut self, at: WorldPos, way: Vec3) -> Vec3 {
         let mut by = way;
         if let (Way::Solid, false, Some(touch)) = (self.way, self.free, &self.touch) {
-            by = touch.slide(&self.near[..self.count], &BALL, at.pos, way).to - at.pos;
+            let near = &self.near[..self.count];
+            // At full speed it can be faster than the loader, and would fly through what isn't
+            // there yet. An answer that never comes mustn't hold it for ever.
+            let there = touch.ready(near, at.pos + way * 0.5, 1.0 + way.length() * 0.5, 0.0);
+            if !there && self.waits < MOST_WAITS {
+                self.waits += 1;
+                self.held += 1;
+                by = Vec3::ZERO;
+            } else {
+                if there {
+                    self.waits = 0;
+                }
+                by = touch.slide(near, &BALL, at.pos, way).to - at.pos;
+            }
         }
         self.left_at = Some(at.moved(by));
         by

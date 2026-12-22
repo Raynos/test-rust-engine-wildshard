@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn half_a_kilometre_at_a_metre_a_sample_wastes_little() {
         assert_eq!(blocks([501, 501]), 32);
-        assert!(32 * FIELD_BLOCK_WORDS < 501 * 501 * 2 * 105 / 100);
+        const { assert!(32 * FIELD_BLOCK_WORDS < 501 * 501 * 2 * 105 / 100) };
         assert_eq!((blocks([1, 9]), blocks([0, 0])), (0, 0));
     }
 }

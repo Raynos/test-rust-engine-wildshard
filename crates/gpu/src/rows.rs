@@ -460,7 +460,7 @@ impl PoolSizes {
         indices: 24 * 1024 * 1024,
         ..Self::LAPTOP
     };
-    /// For machines with 8 GB, or a card that refused more.
+    /// For phones, for less than 8 GB, or for a card that refused more.
     pub const SMALL: PoolSizes = PoolSizes {
         pages: 24_000,
         tiles: 8_192,
@@ -473,6 +473,13 @@ impl PoolSizes {
         tiles: 1_024,
         ..Self::SMALL
     };
+
+    /// Rows of pixels for which these pages hold about half the detail of the one world, or more. A
+    /// phone held upright has far more of them, and so small that nobody sees a coarser shape; with
+    /// detail for all of them the land would fall to a few percent, which looks like lumps.
+    pub fn rows(&self) -> f32 {
+        self.pages as f32 / 25.0
+    }
 
     /// Triangles in view. The index buffer holds a few more.
     pub fn triangles(&self) -> u32 {

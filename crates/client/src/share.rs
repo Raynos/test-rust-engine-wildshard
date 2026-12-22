@@ -8,9 +8,7 @@
 use gpu::rows::{PoolSizes, Setup};
 
 /// The most pixels a canvas gets with each, beside the pools: four samples and their depth take
-/// 48 bytes for each pixel. Fewer pixels also want fewer pages: with 1,300 rows of them 30,000 hold
-/// half the detail of the one world, with 1,000 rows 24,000. A tenth less, and detail falls to a
-/// tenth: a soft picture looks far better than lumps.
+/// 48 bytes for each pixel. How much detail they get is up to `PoolSizes::rows`.
 const PIXELS: [f64; 4] = [f64::INFINITY, 3.0e6, 1.5e6, f64::INFINITY];
 
 /// The largest first. The names are for the address, `?pools=`, and for the numbers on screen.
@@ -156,11 +154,20 @@ impl Share {
     /// `memory`: the gigabytes the browser owns up to. It rounds them and stops at a number of its
     /// own, so they only ever speak for a smaller size. The smaller ones have far less detail, so
     /// everybody else starts with the large one, and only a loss leads away from it.
+    /// `phone`: a phone's browser ends a page that takes too much, and may say nothing of its memory.
     /// `known`: the size that earlier visits ended up with, or ran well with.
     /// `died`: the size with which the last visit ended before its picture was there.
-    pub fn fitting(memory: Option<f64>, known: Option<&str>, died: Option<&str>) -> Share {
+    pub fn fitting(
+        memory: Option<f64>,
+        phone: bool,
+        known: Option<&str>,
+        died: Option<&str>,
+    ) -> Share {
         let by_memory = match memory {
-            Some(gb) if gb <= 8.0 => 2,
+            _ if phone => 2,
+            Some(gb) if gb < 8.0 => 2,
+            // An older browser says 8 for all that have more, too.
+            Some(8.0) => 1,
             _ => 0,
         };
         let known = known.and_then(Share::remembered);
@@ -214,27 +221,30 @@ mod tests {
 
     #[test]
     fn memory_only_speaks_for_less() {
-        let name = |gb| Share::fitting(gb, None, None).name();
+        let name = |gb| Share::fitting(gb, false, None, None).name();
         assert_eq!(name(Some(32.0)), "large");
         assert_eq!(name(Some(16.0)), "large");
         assert_eq!(name(None), "large");
-        assert_eq!(name(Some(8.0)), "small");
+        assert_eq!(Share::fitting(None, true, None, None).name(), "small");
+        assert_eq!(name(Some(8.0)), "middle");
+        assert_eq!(name(Some(4.0)), "small");
         assert_eq!(name(Some(0.5)), "small");
     }
 
     #[test]
     fn a_visit_that_died_starts_smaller() {
-        let name = |gb, died| Share::fitting(gb, None, Some(died)).name();
+        let name = |gb, died| Share::fitting(gb, false, None, Some(died)).name();
         assert_eq!(name(Some(32.0), "large"), "middle");
         assert_eq!(name(Some(32.0), "middle"), "small");
-        assert_eq!(name(Some(8.0), "large"), "small");
+        assert_eq!(name(Some(8.0), "large"), "middle");
+        assert_eq!(name(Some(8.0), "middle"), "small");
         assert_eq!(name(Some(32.0), "small"), "small");
         assert_eq!(name(Some(32.0), "nonsense"), "large");
     }
 
     #[test]
     fn goes_by_what_earlier_visits_found_out() {
-        let name = |known, died| Share::fitting(Some(32.0), Some(known), died).name();
+        let name = |known, died| Share::fitting(Some(32.0), false, Some(known), died).name();
         assert_eq!(name("large", None), "large");
         assert_eq!(name("small", None), "small");
         assert_eq!(name("large", Some("large")), "middle");

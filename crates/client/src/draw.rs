@@ -36,6 +36,9 @@ pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
 /// Error in metres of the first shapes without a live look: `BAKED_STEP` in crates/cook, and a
 /// little less.
 const PAINTED: f32 = 0.24;
+/// The painted look never comes nearer than this, in metres. It has no holes, so grass and ferns
+/// on cards would stand there as dark boards. A change of look that shows is the lesser evil.
+const PAINTED_FROM: f32 = 40.0;
 const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
 /// so nobody sees the shape of one.
@@ -817,7 +820,7 @@ impl App {
         // and the live look has to be gone by then, or the change would show.
         let mut far = self.params.live.unwrap_or(1e9);
         if let Some(w) = world.as_deref().filter(|_| self.params.live.is_some()) {
-            far = far.min(PAINTED * w.reach() * land.min(copies));
+            far = far.min((PAINTED * w.reach() * land.min(copies)).max(PAINTED_FROM));
         }
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
@@ -1283,11 +1286,12 @@ async fn run(
     tell(scope, "seed", &seed.to_string());
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
     let memory = get(&get(scope, "navigator"), "deviceMemory").as_f64();
+    let phone = get(data, "phone").is_truthy();
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
     let share = params
         .pools
-        .unwrap_or_else(|| Share::fitting(memory, known.as_deref(), died.as_deref()));
+        .unwrap_or_else(|| Share::fitting(memory, phone, known.as_deref(), died.as_deref()));
     let mut taken = Taken::new(share, params.clock, known.as_deref());
     let limits = Limits {
         live: params.cap,

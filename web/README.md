@@ -92,8 +92,8 @@ twice, or when the last visit died while loading, and the next visit starts with
 | Size     | Card memory | Taken when                            |
 | -------- | ----------: | ------------------------------------- |
 | `large`  |    1,382 MB | nothing is known                      |
-| `middle` |      965 MB | `large` was refused or lost           |
-| `small`  |      723 MB | the browser says 8 GB or less         |
+| `middle` |      965 MB | `large` was lost, or there are 8 GB   |
+| `small`  |      723 MB | a phone, or less than 8 GB            |
 | `tiny`   |      287 MB | never by itself, for quick checks     |
 
 When the card goes away the page waits 1.5 s, opens it again (`crates/client/src/loss.rs`) and
@@ -113,7 +113,14 @@ within a minute was the last: then it stops with a message (`Page::again` in
 With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.
 
-The canvas has at most 4.26 million pixels with `middle` and 2.4 million with `small`. With those
+Detail follows what the pages hold, at most one row of pixels for every 25 of them
+(`PoolSizes::rows`): 960 rows with `small`. A phone held upright has more rows than that, and so
+small that nobody sees the coarser shapes.
+
+With noclip off the flying camera waits up to about two seconds where the solid shapes ahead of it
+aren't loaded yet. `held` in the numbers counts those frames, and the steps on foot.
+
+The canvas has at most 3 million pixels with `middle` and 1.5 million with `small`. With those
 two it also shrinks when the smallest picture (0.7) still takes too long for three seconds: then
 the canvas gets as small as that picture was, which nobody sees, and frees half its memory. It
 never grows again until the page is opened anew. A size in the address (`w`, `h`) stands.

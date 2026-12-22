@@ -102,12 +102,16 @@ impl Page {
     }
 
     fn send_panel(&self, panel: &Panel, text: &str) {
-        let (Ok(picture), Some(worker)) = (panel.picture(text), &*self.worker.borrow()) else {
+        let window = self.window.inner_width().ok().and_then(|w| w.as_f64());
+        let width = self.shared.get(Now::Width);
+        let scale = panel.scale(width, window.unwrap_or(width));
+        let (Ok(picture), Some(worker)) = (panel.picture(text, scale), &*self.worker.borrow())
+        else {
             return;
         };
         // Without an edge it isn't drawn.
         let shown = self.numbers.get() as u8 as f64;
-        let edge = (Panel::EDGE * panel.ratio).round() * shown;
+        let edge = (Panel::EDGE * scale).round() * shown;
         let message = obj(&[("panel", (&picture).into()), ("edge", edge.into())]);
         let _ = worker.post_message_with_transfer(&message, &Array::of1(&picture));
     }
@@ -604,17 +608,32 @@ fn watch_size(window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) -> R
     let observer = web_sys::ResizeObserver::new(on_size.as_ref().unchecked_ref())?;
     let options = web_sys::ResizeObserverOptions::new();
     options.set_box(web_sys::ResizeObserverBoxOptions::DevicePixelContentBox);
-    observer.observe_with_options(canvas, &options);
+    // Safari knows no exact size, and throws at the question.
+    let observe: Function = get(&observer, "observe").unchecked_into();
+    if observe.call2(&observer, canvas, &options).is_err() {
+        observer.observe(canvas);
+    }
     on_size.forget();
     Ok(())
+}
+
+/// Phones and tablets. An iPad says that it's a Mac, but no Mac has a touch screen.
+fn is_phone(window: &Window) -> bool {
+    let navigator = window.navigator();
+    let name = navigator.user_agent().unwrap_or_default();
+    let named = |n: &str| name.contains(n);
+    ["iPhone", "iPad", "Android"].into_iter().any(named)
+        || (named("Macintosh") && navigator.max_touch_points() > 1)
 }
 
 /// Draws the overlay's text into a picture for the engine to paint. While flying, nothing
 /// in the page itself changes: measured on 2026-12-22, each change of page text could make
 /// one frame late, over and over, depending on when in a frame its timer fell.
+const TELL_OFF: u32 = 10;
 struct Panel {
     canvas: OffscreenCanvas,
     context: OffscreenCanvasRenderingContext2d,
+    /// Pixels of a screen for each of the page's own.
     ratio: f64,
     /// The page's own text is out of the way.
     hid: Cell<bool>,
@@ -643,11 +662,19 @@ impl Panel {
         })
     }
 
-    fn picture(&self, text: &str) -> Result<ImageBitmap, JsValue> {
+    /// How large it's drawn on a canvas `width` pixels wide in a window of `window`: as large as the
+    /// page's text, but never wider than half the picture.
+    fn scale(&self, width: f64, window: f64) -> f64 {
+        let half = width * 0.5 / (Self::SIZE[0] + Self::EDGE);
+        (width / window.max(1.0)).min(half).clamp(0.25, self.ratio)
+    }
+
+    fn picture(&self, text: &str, scale: f64) -> Result<ImageBitmap, JsValue> {
         let c = &self.context;
         let [w, h] = Self::SIZE;
-        c.set_transform(self.ratio, 0.0, 0.0, self.ratio, 0.0, 0.0)?;
-        c.clear_rect(0.0, 0.0, w, h);
+        c.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)?;
+        c.clear_rect(0.0, 0.0, w * self.ratio, h * self.ratio);
+        c.set_transform(scale, 0.0, 0.0, scale, 0.0, 0.0)?;
         c.set_fill_style_str("#000a");
         c.fill_rect(
             0.0,
@@ -915,6 +942,7 @@ pub fn start() -> Result<(), JsValue> {
             ("steps", steps.unwrap_or_default()),
             ("died", died),
             ("known", known),
+            ("phone", is_phone(&window).into()),
         ],
         &passed,
     )?;
@@ -1018,19 +1046,21 @@ pub fn start() -> Result<(), JsValue> {
     let show = Params::parse(&query).map_or(true, |p| p.overlay);
     if show {
         let panel = Panel::new(&window)?;
-        let shown = Cell::new(true);
+        // How often the picture is still told to lose them. Once isn't enough: what is said before
+        // the engine draws, or while it starts again, is lost.
+        let tell_off = Cell::new(TELL_OFF);
         let tick = Closure::<dyn FnMut()>::new(move || {
             let on = page.numbers.get();
-            // Once more after they were switched off, so that the picture loses them.
-            if !shown.replace(on) && !on {
-                return;
-            }
-            let text = page.overlay_text();
             if !on {
                 overlay.set_hidden(true);
-                page.send_panel(&panel, &text); // now without an edge, so it goes
+                if tell_off.get() > 0 && page.flying() {
+                    tell_off.set(tell_off.get() - 1);
+                    page.send_panel(&panel, ""); // now without an edge, so it goes
+                }
                 return;
             }
+            tell_off.set(TELL_OFF);
+            let text = page.overlay_text();
             if page.flying() {
                 if panel.hid.replace(true) {
                     page.send_panel(&panel, &text);

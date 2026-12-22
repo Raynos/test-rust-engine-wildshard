@@ -220,6 +220,8 @@ pub struct World {
     layout: Layout,
     source: Source,
     brain: Brain,
+    /// Rows of pixels the pools hold detail for.
+    most_rows: f32,
     /// Each has every so-many-th kind of zone: see `loader_of`.
     workers: Vec<Worker>,
     inbox: Inbox,
@@ -471,6 +473,7 @@ impl World {
             layout,
             source,
             brain,
+            most_rows: r.pools.sizes.rows(),
             workers,
             inbox,
             solid_inbox,
@@ -498,7 +501,7 @@ impl World {
 
     /// The canvas has another size.
     pub fn resized(&mut self, size: (u32, u32)) {
-        set_picture(&mut self.brain, size);
+        set_picture(&mut self.brain, size, self.most_rows);
     }
 
     /// Starts again on a new device, with nothing loaded.
@@ -509,6 +512,7 @@ impl World {
         self.solid_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.kinds, &self.layout);
         self.brain = new_brain(&self.source, &self.kinds, r, shapes, self.detail)?;
+        self.most_rows = r.pools.sizes.rows();
         self.showed.fill(NO_ENTRY);
         self.pages_on.fill([0; 4]);
         self.opens.fill(NO_ENTRY);
@@ -1724,9 +1728,9 @@ fn content(job: &Job) -> u64 {
 }
 
 /// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
-/// than the largest canvas the zones are planned for get no more detail.
-fn set_picture(brain: &mut Brain, (width, height): (u32, u32)) {
-    let rows = (height as f32).min(Config::laptop().rows);
+/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail.
+fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32) {
+    let rows = (height as f32).min(Config::laptop().rows).min(most);
     brain.set_picture(rows, width as f32 / height.max(1) as f32);
 }
 
@@ -1764,7 +1768,7 @@ fn new_brain(
         let costs = Costs::from_words(&k.facts.costs).ok_or("a zone's costs make no sense")?;
         brain.set_costs(i as u32, costs);
     }
-    set_picture(&mut brain, r.size());
+    set_picture(&mut brain, r.size(), sizes.rows());
     if brain.entries().len() > sizes.entries as usize {
         return Err("more pages in the cut than the pools have room for".into());
     }

@@ -4,19 +4,6 @@
 // imports when a service worker sets up the shared memory, as on GitHub Pages.
 import { initSync, worker_main } from "./client.js";
 
-// On some newer Macs, timing the graphics card's work makes Metal fail the picture with "Insufficient
-// Memory", although little is held. So for visitors the engine doesn't learn that the card can be
-// timed. On this computer it does, because our tests need the times.
-if (typeof GPUAdapter === "function" && !["127.0.0.1", "localhost"].includes(self.location.hostname)) {
-  const { get } = Object.getOwnPropertyDescriptor(GPUAdapter.prototype, "features");
-  Object.defineProperty(GPUAdapter.prototype, "features", {
-    configurable: true,
-    get() {
-      return new Set([...get.call(this)].filter((name) => name !== "timestamp-query"));
-    },
-  });
-}
-
 // Safari says only "Type error". So outside Chrome, whatever the graphics card's functions throw or
 // refuse says which function it was, and with what: a report from a phone is all we get to see of it.
 if (!("userAgentData" in navigator)) {

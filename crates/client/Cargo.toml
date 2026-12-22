@@ -17,7 +17,7 @@ format = { workspace = true }
 glam = { workspace = true }
 gpu = { workspace = true }
 stream = { workspace = true }
-touch = { workspace = true }
+touch = { package = "physics", path = "../physics" }
 
 [dev-dependencies]
 pollster = "1.0.3"
