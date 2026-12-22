@@ -7,16 +7,14 @@ use crate::half;
 use crate::light::{Caster, Shade};
 use crate::look::{Looks, Spot};
 use crate::dag::Surfaces;
-use crate::mesh::{Grid, Mesh, Surface, UV_LOG2, Vert, grid_vec, pack_normal, pos_key};
+use crate::mesh::{Grid, Leaf, Mesh, Piece, Plan, Surface, UV_LOG2, Vert, grid_vec, pack_normal, pos_key};
 use crate::wspack::{Alpha, Far, Kind, Pack, Result, Side};
 use format::point::{decode_channel, encode_channel, encode_glow};
 use format::types::{NearPoint, cluster_flags};
-use format::{NONE, PageEntry};
+use format::NONE;
 use glam::{Affine3A, DVec3, Mat3, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-
-const _: usize = size_of::<PageEntry>();
 
 /// A pack mesh, unpacked.
 pub struct Source {
@@ -28,6 +26,8 @@ pub struct Source {
     pub tris: Vec<[u32; 3]>,
     /// Every triangle has its own flat normal, as low-poly art does.
     pub flat: bool,
+    /// Triangles in each loose leaf, if it is a crown of them.
+    pub leaf: Option<usize>,
     pub min: Vec3,
     pub max: Vec3,
 }
@@ -79,7 +79,8 @@ pub fn sources(pack: &Pack) -> Result<Vec<Source>> {
                 });
             let min = pos.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let max = pos.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-            Ok(Source { pos, nrm, uv, col, extra, tris, flat, min, max })
+            let leaf = m.leaves.as_ref().map(|l| l.each as usize);
+            Ok(Source { pos, nrm, uv, col, extra, tris, flat, leaf, min, max })
         })
         .collect()
 }
@@ -218,7 +219,14 @@ impl<'a> Baker<'a> {
         }
     }
 
-    fn surface(&mut self, material: usize, space: usize, flat: bool, has_uv: bool) -> u32 {
+    fn surface(
+        &mut self,
+        material: usize,
+        space: usize,
+        flat: bool,
+        has_uv: bool,
+        loose: bool,
+    ) -> u32 {
         use cluster_flags::*;
         let m = &self.pack.json.materials[material];
         let mut flags = match m.alpha {
@@ -233,6 +241,9 @@ impl<'a> Baker<'a> {
         if flat {
             flags |= FLAT;
         }
+        if loose {
+            flags |= LOOSE;
+        }
         if has_uv {
             flags |= HAS_UV;
         }
@@ -244,14 +255,18 @@ impl<'a> Baker<'a> {
 
     /// Builds one shape out of placed meshes. `in_zone` is false for models, whose points
     /// only shade themselves.
-    pub fn shape(&mut self, parts: &[(&Set, &[Placement])], grid: Grid, in_zone: bool) -> Mesh {
+    pub fn shape(&mut self, parts: &[(&Set, &[Placement])], grid: Grid, in_zone: bool) -> (Mesh, Vec<Piece>) {
         let mut raws: Vec<Raw> = Vec::new();
         let mut index: FxHashMap<[u32; 21], u32> = FxHashMap::default();
         let mut tris: Vec<[u32; 3]> = Vec::new();
+        // Triangles of loose leaves, with the plan and number of their leaf.
+        let mut loose: Vec<[u32; 3]> = Vec::new();
+        let mut leaf_of: Vec<(u32, u32)> = Vec::new();
         for (set, list) in parts {
             let src = &self.sources[set.mesh];
+            let plan = self.plan(set.mesh);
             let uses_uv = !src.uv.is_empty() && self.looks.needs_uv(set.material);
-            let surface = self.surface(set.material, set.space, src.flat, uses_uv);
+            let surface = self.surface(set.material, set.space, src.flat, uses_uv, plan.is_some());
             for p in *list {
                 let turn = Mat3::from(p.to.matrix3).inverse().transpose();
                 let ids: Vec<u32> = (0..src.pos.len())
@@ -278,11 +293,17 @@ impl<'a> Baker<'a> {
                         })
                     })
                     .collect();
-                for t in &src.tris {
+                for (k, t) in src.tris.iter().enumerate() {
                     let t = t.map(|v| ids[v as usize]);
                     let p = t.map(|v| raws[v as usize].pos);
                     if p[0] != p[1] && p[1] != p[2] && p[2] != p[0] {
-                        tris.push(t);
+                        match (plan, src.leaf) {
+                            (Some(plan), Some(each)) => {
+                                loose.push(t);
+                                leaf_of.push((plan, (k / each) as u32));
+                            }
+                            _ => tris.push(t),
+                        }
                     }
                 }
             }
@@ -291,7 +312,8 @@ impl<'a> Baker<'a> {
 
         let mut done: Vec<([u8; 4], [u8; 2])> = Vec::new();
         for round in 0..=EDGE_ROUNDS {
-            self.bake(&mut raws, &tris, grid, in_zone, &mut done);
+            let all: Vec<_> = tris.iter().chain(&loose).copied().collect();
+            self.bake(&mut raws, &all, grid, in_zone, &mut done);
             if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, grid, in_zone, &done) {
                 break;
             }
@@ -332,7 +354,42 @@ impl<'a> Baker<'a> {
                 }
             })
             .collect();
-        Mesh::build(tris.iter().map(|t| t.map(|v| verts[v as usize])))
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut last = None;
+        for (t, &(plan, index)) in loose.iter().zip(&leaf_of) {
+            // Copies of one crown follow each other, so a leaf's triangles are together.
+            if last != Some((plan, index)) {
+                last = Some((plan, index));
+                pieces.push(Piece {
+                    leaf: Leaf { plan, index, step: 0, verts: 0, tris: 0 },
+                    verts: vec![],
+                    tris: vec![],
+                });
+            }
+            let Some(p) = pieces.last_mut() else { continue };
+            let ids = t.map(|v| {
+                let v = verts[v as usize];
+                p.verts.iter().position(|o| *o == v).unwrap_or_else(|| {
+                    p.verts.push(v);
+                    p.verts.len() - 1
+                }) as u8
+            });
+            p.tris.push(ids);
+            (p.leaf.verts, p.leaf.tris) = (p.verts.len() as u8, p.tris.len() as u8);
+        }
+        (Mesh::build(tris.iter().map(|t| t.map(|v| verts[v as usize]))), pieces)
+    }
+
+    /// The plan of a crown of loose leaves.
+    fn plan(&mut self, mesh: usize) -> Option<u32> {
+        let l = self.pack.json.meshes[mesh].leaves.as_ref()?;
+        let plan = Plan::new(&l.steps);
+        let plans = &mut self.surfaces.plans;
+        let at = plans.iter().position(|p| *p == plan).unwrap_or_else(|| {
+            plans.push(plan);
+            plans.len() - 1
+        });
+        Some(at as u32)
     }
 
     /// Fills in light and look for points that don't have them yet, and one normal for

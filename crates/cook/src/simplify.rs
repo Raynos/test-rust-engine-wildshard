@@ -167,6 +167,7 @@ pub fn simplify(
             *l |= e;
         }
         w.run(true);
+        w.vanish();
         if goal.target.is_some() && !w.reached_target() {
             w.run(false);
         }
@@ -696,6 +697,70 @@ impl<'a> Work<'a> {
             }
         }
         self.worst_look = self.worst_look.min(budget2);
+    }
+
+    /// Shrinks whole pieces to a point where that moves nothing further than half the
+    /// budget. Sliding along edges alone can't: the last four faces of a closed piece
+    /// would have to turn over.
+    fn vanish(&mut self) {
+        let mut root: Vec<usize> = (0..self.at.len()).collect();
+        fn find(root: &mut [usize], mut i: usize) -> usize {
+            while root[i] != i {
+                root[i] = root[root[i]];
+                i = root[i];
+            }
+            i
+        }
+        for t in 0..self.tris.len() {
+            if self.alive[t] {
+                let c = self.corners(t as u32);
+                for k in 1..3 {
+                    let (a, b) = (find(&mut root, c[0]), find(&mut root, c[k]));
+                    root[a.max(b)] = a.min(b);
+                }
+            }
+        }
+        let mut pieces: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
+        for (p, around) in self.around.iter().enumerate() {
+            if !around.is_empty() {
+                pieces.entry(find(&mut root, p)).or_default().push(p);
+            }
+        }
+        let mut pieces: Vec<_> = pieces.into_values().collect();
+        pieces.sort_unstable();
+        for list in pieces {
+            if list.iter().any(|&p| self.locked[p]) {
+                continue;
+            }
+            let middle = list.iter().map(|&p| self.pos[p]).sum::<DVec3>() / list.len() as f64;
+            let Some(&c) = list.iter().min_by(|&&a, &&b| {
+                let d = |p: usize| self.pos[p].distance_squared(middle);
+                d(a).total_cmp(&d(b)).then(a.cmp(&b))
+            }) else {
+                continue;
+            };
+            let reach = list.iter().map(|&p| self.pos[p].distance(self.pos[c])).fold(0.0, f64::max);
+            if reach > self.goal.budget * 0.5 {
+                continue;
+            }
+            for &p in &list {
+                for t in std::mem::take(&mut self.around[p]) {
+                    if std::mem::take(&mut self.alive[t as usize]) {
+                        self.left -= 1;
+                    }
+                }
+                self.stamp[p] += 1;
+                if p == c {
+                    continue;
+                }
+                self.points_left -= 1;
+                for a in self.at[p].clone() {
+                    let surface = self.mesh.verts[a as usize].surface;
+                    let same = |b: &&u32| self.mesh.verts[**b as usize].surface == surface;
+                    self.to[a as usize] = *self.at[c].iter().find(same).unwrap_or(&self.at[c][0]);
+                }
+            }
+        }
     }
 
     fn finish(&self) -> Simplified {

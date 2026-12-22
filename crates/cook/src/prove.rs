@@ -31,6 +31,8 @@ struct P {
     look: [u32; 2],
     to_look: [u32; 2],
     group: u32,
+    /// Belongs to a loose leaf.
+    loose: bool,
 }
 
 struct C {
@@ -181,7 +183,7 @@ impl Prover {
                 let p = far.points[v as usize];
                 let look = [p.0[2], p.0[3]];
                 let (own, to) = (p.pos(), p.pos());
-                tree.points.push(P { own, to, look, to_look: look, group: FAR });
+                tree.points.push(P { own, to, look, to_look: look, group: FAR, loose: false });
             }
         }
         for (page, e) in bytes.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(s.tables.pages.iter())
@@ -207,6 +209,7 @@ impl Prover {
                         look: [q.0[2], q.0[3]],
                         to_look: [t.0[2], t.0[3]],
                         group: c.group,
+                        loose: c.flags & cluster_flags::LOOSE != 0,
                     });
                 }
                 let at = c.first_triangle as usize;
@@ -494,7 +497,9 @@ impl Tree {
         // several groups: resolve in order of group.
         let mut by_place: FxHashMap<(u32, u64), Vec<u32>> = FxHashMap::default();
         for c in &self.clusters {
-            if c.source == NONE {
+            // Loose leaves are followed one triangle at a time, below.
+            let loose = self.points[c.first as usize].loose;
+            if c.source == NONE || loose {
                 continue;
             }
             for v in 0..c.tris.iter().flatten().max().map_or(0, |m| *m as u32 + 1) {
@@ -506,10 +511,41 @@ impl Tree {
                 l.push(i);
             }
         }
+        // Each leaf is a closed piece of its own: two that touch may part.
+        let mut by_triangle: FxHashMap<(u32, Tri), Vec<[u32; 3]>> = FxHashMap::default();
+        let turned = |c: &C, t: &[u8; 3], at: &dyn Fn(&P) -> Corner| {
+            let ids = t.map(|v| c.first + v as u32);
+            let p = ids.map(|i| at(&self.points[i as usize]));
+            let k = canonical(p)?;
+            let s = p.iter().position(|v| *v == k[0])?;
+            Some((k, [ids[s], ids[(s + 1) % 3], ids[(s + 2) % 3]]))
+        };
+        for c in self.clusters.iter().filter(|c| c.source != NONE).rev() {
+            for t in c.tris.iter().rev() {
+                if let Some((k, ids)) = turned(c, t, &|p| p.own) {
+                    by_triangle.entry((c.source, k)).or_default().push(ids);
+                }
+            }
+        }
+        let mut leaf_next: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
+        for c in self.clusters.iter().filter(|c| c.flags & cluster_flags::LOOSE != 0) {
+            for t in &c.tris {
+                if let Some((k, ids)) = turned(c, t, &|p| p.to)
+                    && let Some(to) = by_triangle.get_mut(&(c.group, k)).and_then(Vec::pop)
+                {
+                    for (a, b) in ids.into_iter().zip(to) {
+                        leaf_next.entry(a).or_default().push(b);
+                    }
+                }
+            }
+        }
         self.next = self
             .points
             .iter()
-            .map(|p| by_place.get(&(p.group, pos_key(p.to))).cloned().unwrap_or_default())
+            .enumerate()
+            .map(|(i, p)| if p.loose {
+                leaf_next.remove(&(i as u32)).unwrap_or_default()
+            } else { by_place.get(&(p.group, pos_key(p.to))).cloned().unwrap_or_default() })
             .collect();
     }
 
@@ -581,7 +617,7 @@ impl Tree {
             let tri = |t: &[u8; 3]| t.map(|v| now[c.first as usize + v as usize]);
             if starts {
                 for t in &c.tris {
-                    for v in t {
+                    for v in t.iter().filter(|_| c.flags & cluster_flags::LOOSE == 0) {
                         let i = c.first as usize + *v as usize;
                         let was = self.points[i].own;
                         if *place.entry(was).or_insert(now[i]) != now[i] {

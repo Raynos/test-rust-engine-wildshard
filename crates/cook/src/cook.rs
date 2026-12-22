@@ -1,10 +1,10 @@
 //! The whole way from a scene pack to a shard file.
 
-use crate::cluster::clusterize;
+use crate::cluster::{clusterize, clusterize_leaves};
 use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options, Surfaces};
 use crate::light::Shade;
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, Mesh, Vert, morton, pack_normal, sphere_around};
+use crate::mesh::{Cluster, Grid, Mesh, Piece, Vert, morton, pack_normal, sphere_around};
 use crate::pages::{BATCH_INSTANCES, BATCH_RUNS, Batch, pack, segments};
 use crate::report::Report;
 use crate::scene::{Baker, Placement, Set, Source, sets, shade, sources};
@@ -50,7 +50,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let grid = Grid::fit(min, max);
     let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
     let parts: Vec<(&Set, &[Placement])> = body.iter().map(|s| (*s, &s.list[..])).collect();
-    let body_mesh = baker.shape(&parts, grid, true);
+    let (body_mesh, body_leaves) = baker.shape(&parts, grid, true);
     let mut shapes = Vec::new();
     for s in &models {
         let m = &src[s.mesh];
@@ -62,11 +62,12 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     lap("light and look");
 
     let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0 };
-    let finest = zone.finest(&body_mesh);
+    let mut finest = zone.finest(&body_mesh);
+    finest.extend(clusterize_leaves(body_leaves));
     let built: Vec<Built> = models
         .par_iter()
         .zip(&shapes)
-        .map(|(set, (grid, mesh))| build_model(set, *grid, mesh, &surfaces, options))
+        .map(|(set, (grid, shape))| build_model(set, *grid, shape, &surfaces, options))
         .collect();
     lap("models");
 
@@ -244,7 +245,7 @@ fn scales(p: &Placement) -> Vec3 {
 fn build_model(
     set: &Set,
     grid: Grid,
-    mesh: &Mesh,
+    (mesh, leaves): &(Mesh, Vec<Piece>),
     surfaces: &Surfaces,
     options: &Options,
 ) -> Built {
@@ -252,7 +253,8 @@ fn build_model(
     let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
     let builder = Builder { grid, surfaces, options, scale };
-    let finest = builder.finest(mesh);
+    let mut finest = builder.finest(mesh);
+    finest.extend(clusterize_leaves(leaves.clone()));
     let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
     let dag = loop {
         let dag = builder.build(finest.clone(), vec![], vec![], last, false);
@@ -265,10 +267,11 @@ fn build_model(
     let below = dag.top_group.map_or(0.0, |g| {
         dag.groups[g].clusters.iter().map(|c| c.source_error).fold(0.0, f32::max)
     });
-    let points = mesh.verts.iter().map(|v| grid.decode(v.pos));
+    let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));
+    let points = points.map(|v| grid.decode(v.pos));
     let (min, max) =
         points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
-    let size = if mesh.verts.is_empty() { DVec3::ZERO } else { max - min };
+    let size = if min.x > max.x { DVec3::ZERO } else { max - min };
     Built {
         // At least the band it was made for: a model that couldn't get simpler shouldn't
         // be merged in full right next to the camera.
@@ -478,6 +481,7 @@ fn make_batch(
 
     let mut own_error = 0f32;
     let mut corners: Vec<[Vert; 3]> = Vec::new();
+    let mut leaves: Vec<Piece> = Vec::new();
     for p in list {
         let b = &built[p.model];
         let Some(top) = b.dag.top_group.map(|g| &b.dag.groups[g]) else { continue };
@@ -500,13 +504,18 @@ fn make_batch(
                     Vert { pos: grid.encode(at.as_dvec3()), color, normal: pack_normal(n), light, ..*v }
                 })
                 .collect();
-            corners.extend(c.tris.iter().map(|t| t.map(|v| verts[v as usize])));
+            if c.leaves.is_empty() {
+                corners.extend(c.tris.iter().map(|t| t.map(|v| verts[v as usize])));
+            } else {
+                leaves.extend(Cluster { verts, ..c.clone() }.pieces());
+            }
         }
     }
     // Rounding to the zone's grid moves points by up to a step.
     own_error += 2.0 * grid.step() as f32;
     let clusters: Vec<Cluster> = clusterize(&Mesh::build(corners.into_iter()))
         .into_iter()
+        .chain(clusterize_leaves(leaves))
         .map(|c| Cluster { source: id, source_error: error, source_sphere: sphere, own_error, ..c })
         .collect();
     let step = (0..=LAST_TIER)

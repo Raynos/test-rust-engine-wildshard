@@ -91,7 +91,11 @@ json! {
         col: Option<Ref>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         extra: Option<Vec<Extra>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leaves: Option<Leaves>,
     }
+    Leaves { each: u32, steps: Vec<(u32, f64)>, }
+    LowFog { density: f32, height: f32, }
     Extra { name: String, size: u32, data: Ref, }
     Instances {
         mesh: usize,
@@ -170,7 +174,13 @@ json! {
         shader: Option<usize>,
     }
     Ambient { up: V3, down: V3, }
-    Fog { color: V3, density: f32, start: f32, }
+    Fog {
+        color: V3,
+        density: f32,
+        start: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        low: Option<LowFog>,
+    }
     Opening { from: usize, to: usize, quad: Vec<V3>, }
     Mover {
         name: String,
@@ -337,6 +347,9 @@ impl Pack {
                 }
             }
             let mut total = 0;
+            if let Some(l) = &m.leaves {
+                self.check_leaves(l, m.idx.n, &what)?;
+            }
             for e in m.extra.iter().flatten() {
                 if !(1..=4).contains(&e.size) || e.data.n != m.pos.n {
                     return Err(format!("{what}.extra {}: wrong size or count", e.name));
@@ -500,6 +513,30 @@ impl Pack {
         Ok(())
     }
 
+    fn check_leaves(&self, l: &Leaves, indices: u64, what: &str) -> Result<()> {
+        let bad = |why: String| Err(format!("{what}.leaves: {why}"));
+        // Four leaves of the most points allowed fit a cluster.
+        if l.each == 0 || l.each > 14 {
+            return bad(format!("{} triangles each; 1 to 14 allowed", l.each));
+        }
+        let count = indices / 3 / l.each as u64;
+        if count * 3 * l.each as u64 != indices {
+            return bad(format!("{indices} indices aren't whole leaves of {}", l.each));
+        }
+        if l.steps.first() != Some(&(count as u32, 1.0)) {
+            return bad(format!("step 0 must be all {count} leaves at scale 1"));
+        }
+        if l.steps.len() > 60 {
+            return bad(format!("{} steps; at most 60 allowed", l.steps.len()));
+        }
+        for w in l.steps.windows(2) {
+            if w[1].0 > w[0].0 || w[1].0 == 0 || !w[1].1.is_finite() || w[1].1 < w[0].1 {
+                return bad("each step must keep fewer leaves and make them larger".into());
+            }
+        }
+        Ok(())
+    }
+
     /// What the author's scene had that the pack couldn't hold.
     pub fn losses(&self) -> String {
         let mut s = String::new();
@@ -559,7 +596,7 @@ impl PackBuilder {
                     shader: None,
                 },
                 ambient: Ambient { up: [0.6, 0.7, 0.9], down: [0.2; 3] },
-                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0 },
+                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None },
                 halo: [0.5, 0.6, 0.8],
                 exposure: 1.0,
                 bounds,
@@ -605,6 +642,7 @@ impl PackBuilder {
             uv: None,
             col,
             extra: None,
+            leaves: None,
         });
         self.json.meshes.len() - 1
     }

@@ -1,6 +1,6 @@
 //! Cuts shapes into clusters, and gathers clusters into groups that fill a page.
 
-use crate::mesh::{Cluster, Mesh, grid_vec, morton};
+use crate::mesh::{Cluster, Mesh, Piece, grid_vec, morton};
 use format::{MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES};
 use glam::DVec3;
 use rustc_hash::FxHashMap;
@@ -118,9 +118,42 @@ pub fn clusterize(mesh: &Mesh) -> Vec<Cluster> {
             source_error: 0.0,
             source_sphere: [0.0; 4],
             own_error: 0.0,
+            leaves: vec![],
         });
     }
     merge_small(&mut out);
+    out
+}
+
+/// Clusters of whole leaves that are close together.
+pub fn clusterize_leaves(mut list: Vec<Piece>) -> Vec<Cluster> {
+    list.sort_by_cached_key(|p| (p.verts[0].surface, morton(p.middle()), p.leaf));
+    let mut out: Vec<Cluster> = Vec::new();
+    for p in list {
+        let surface = p.verts[0].surface;
+        let fits = out.last().is_some_and(|c| {
+            c.surface == surface
+                && c.verts.len() + p.verts.len() <= MAX_CLUSTER_POINTS
+                && c.tris.len() + p.tris.len() <= MAX_CLUSTER_TRIANGLES
+        });
+        if !fits {
+            out.push(Cluster {
+                verts: vec![],
+                tris: vec![],
+                surface,
+                source: format::NONE,
+                source_error: 0.0,
+                source_sphere: [0.0; 4],
+                own_error: 0.0,
+                leaves: vec![],
+            });
+        }
+        let Some(c) = out.last_mut() else { continue };
+        let first = c.verts.len() as u8;
+        c.verts.extend(&p.verts);
+        c.tris.extend(p.tris.iter().map(|t| t.map(|v| v + first)));
+        c.leaves.push(p.leaf);
+    }
     out
 }
 

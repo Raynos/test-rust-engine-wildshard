@@ -41,12 +41,27 @@ impl<'a> Looks<'a> {
     }
     pub fn needs_uv(&self, material: usize) -> bool {
         let m = &self.pack.json.materials[material];
-        m.surface.is_some()
+        self.shader_reads(material, &["uv", "ddx_uv", "ddy_uv"])
             || m.standard.as_ref().is_some_and(|s| s.map.is_some() || s.normal.is_some())
     }
     /// Whether its shader reads the author's colour or extra values.
     pub fn needs_near(&self, material: usize) -> bool {
-        self.pack.json.materials[material].surface.is_some()
+        self.shader_reads(material, &["col", "extra"])
+    }
+    /// Whether the material's shader, or anything in its module, touches one of these
+    /// inputs. Input names are fixed by the contract, so looking for `.name` is enough: a
+    /// field of the same name elsewhere only costs some bytes.
+    fn shader_reads(&self, material: usize, names: &[&str]) -> bool {
+        let Some(s) = &self.pack.json.materials[material].surface else {
+            return false;
+        };
+        let text = &self.pack.json.shaders[s.shader].wgsl;
+        names.iter().any(|n| {
+            text.match_indices(&format!(".{n}")).any(|(at, m)| {
+                let after = text.as_bytes().get(at + m.len());
+                !after.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+            })
+        })
     }
     pub fn at(&self, material: usize, s: &Spot) -> Look {
         let m = &self.pack.json.materials[material];

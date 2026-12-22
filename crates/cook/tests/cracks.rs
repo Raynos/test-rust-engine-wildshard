@@ -194,6 +194,66 @@ fn everything_with_rocks() {
     prove("all", &[island(60), cave(50), ground(90)], 400, 160);
 }
 
+/// Crowns of loose leaves, some one of a kind and some placed many times, over a field of
+/// small closed stones that must vanish without leaving anything behind.
+#[test]
+fn crowns_and_pebbles() {
+    let mut b = PackBuilder::new("crowns", [-160.0, -30.0, -160.0, 160.0, 90.0, 160.0]);
+    let (pos, tris, col) = ground(60);
+    let m = b.mesh("ground", &pos, &tris, &col);
+    b.place(m, 0, Kind::Static, &[IDENTITY]);
+    let mut rng = Rng(77);
+    let crown = |rng: &mut Rng, leaves: u32| {
+        let (mut pos, mut tris, mut col) = (vec![], vec![], vec![]);
+        for i in 0..leaves {
+            let mut dir = || {
+                let v = Vec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
+                v.normalize_or(Vec3::Y)
+            };
+            let (at, a, b) = (dir() * 3.0 + Vec3::Y * 7.0, dir() * 0.2, dir() * 0.15);
+            pos.extend([at - a, at - b, at + a, at + b].map(|p| p.to_array()));
+            tris.extend([[0, 1, 2], [0, 2, 3]].map(|t: [u32; 3]| t.map(|v| v + i * 4)));
+            col.extend([[0.1, rng.range(0.2, 0.6), 0.05, 1.0]; 4]);
+        }
+        (pos, tris, col)
+    };
+    for k in 0..4 {
+        let (pos, tris, col) = crown(&mut rng, 1500);
+        let m = b.mesh(&format!("crown{k}"), &pos, &tris, &col);
+        b.json.meshes[m].leaves = Some(::cook::wspack::Leaves {
+            each: 2,
+            steps: vec![(1500, 1.0), (750, 1.4), (300, 2.2), (100, 3.8)],
+        });
+        let copies = if k < 2 { 1 } else { 120 };
+        let list: Vec<[f32; 12]> = (0..copies)
+            .map(|_| {
+                let (x, z) = (rng.range(-140.0, 140.0), rng.range(-140.0, 140.0));
+                [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]
+            })
+            .collect();
+        b.place(m, 0, Kind::Tree, &list);
+    }
+    let (p, t, c) = ball(4, |d| d * 0.4);
+    let (mut pos, mut tris, mut col) = (vec![], vec![], vec![]);
+    for _ in 0..600 {
+        let first = pos.len() as u32;
+        let at = Vec3::new(rng.range(-140.0, 140.0), 1.0, rng.range(-140.0, 140.0));
+        pos.extend(p.iter().map(|p| (Vec3::from(*p) + at).to_array()));
+        tris.extend(t.iter().map(|t| t.map(|v| v + first)));
+        col.extend(&c);
+    }
+    let m = b.mesh("pebbles", &pos, &tris, &col);
+    b.place(m, 0, Kind::Static, &[IDENTITY]);
+    let cooked = cook_pack(&b.finish(), &Options::default()).expect("cook");
+    println!("{}", cooked.report.text);
+    let mut p = Prover::new(&cooked.file).expect("prover");
+    println!("crowns: {}", p.run(200, 5).expect("whole"));
+    let s = format::Shard::parse(&cooked.file).expect("shard");
+    let pinned = s.tables.pages.iter().filter(|p| p.flags & format::page_flags::PINNED != 0);
+    let pinned = pinned.count();
+    assert!(pinned <= 4, "{pinned} pages can never leave memory");
+}
+
 /// A flight in small steps, down and back up, so that every group morphs both ways.
 #[test]
 fn moving_camera() {

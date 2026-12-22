@@ -146,9 +146,77 @@ pub struct Cluster {
     pub source_sphere: [f64; 4],
     /// Metres between this shape and the source.
     pub own_error: f32,
+    /// Set if it is made of loose leaves: whose points and triangles come one after
+    /// another, in this order.
+    pub leaves: Vec<Leaf>,
+}
+
+/// One leaf of a crown that brings its own levels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Leaf {
+    /// Number of its crown's plan.
+    pub plan: u32,
+    /// Its place in the crown's fixed random order. Low numbers stay longest.
+    pub index: u32,
+    pub step: u8,
+    pub verts: u8,
+    pub tris: u8,
+}
+
+/// A leaf with its shape. Triangles count from its own first point.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub leaf: Leaf,
+    pub verts: Vec<Vert>,
+    pub tris: Vec<[u8; 3]>,
+}
+impl Piece {
+    pub fn middle(&self) -> DVec3 {
+        self.verts.iter().map(|v| grid_vec(v.pos)).sum::<DVec3>() / self.verts.len() as f64
+    }
+}
+
+/// How a crown gets simpler: at step `k` the first `keep` leaves are left, `scale` times
+/// their first size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub steps: Vec<(u32, f64)>,
+}
+impl Plan {
+    /// The author's steps, then more of the same kind until nothing is left.
+    pub fn new(author: &[(u32, f64)]) -> Self {
+        let mut steps = author.to_vec();
+        while let Some(&(keep, scale)) = steps.last()
+            && keep > 3
+            && steps.len() < 200
+        {
+            let next = (keep / 2).max(1);
+            steps.push((next, scale * (keep as f64 / next as f64).sqrt()));
+        }
+        if let Some(&(_, scale)) = steps.last() {
+            steps.push((0, scale));
+        }
+        Self { steps }
+    }
 }
 
 impl Cluster {
+    pub fn pieces(&self) -> Vec<Piece> {
+        let (mut v, mut t) = (0, 0);
+        self.leaves
+            .iter()
+            .map(|&leaf| {
+                let (nv, nt) = (leaf.verts as usize, leaf.tris as usize);
+                let piece = Piece {
+                    leaf,
+                    verts: self.verts[v..v + nv].to_vec(),
+                    tris: self.tris[t..t + nt].iter().map(|t| t.map(|i| i - v as u8)).collect(),
+                };
+                (v, t) = (v + nv, t + nt);
+                piece
+            })
+            .collect()
+    }
     pub fn bytes(&self) -> usize {
         size_of::<format::Cluster>() + self.verts.len() * 20 + self.tris.len() * 4
     }

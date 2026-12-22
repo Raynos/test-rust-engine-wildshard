@@ -127,8 +127,8 @@ pub fn fill(
         out.spaces.push(Space {
             sun_dir: with(dir, s.fog.start),
             sun_col: with(color, s.exposure),
-            sky_zenith: with(s.sky.zenith, 0.0),
-            sky_horizon: with(s.sky.horizon, 0.0),
+            sky_zenith: with(s.sky.zenith, s.fog.low.as_ref().map_or(0.0, |l| l.density)),
+            sky_horizon: with(s.sky.horizon, s.fog.low.as_ref().map_or(0.0, |l| l.height)),
             sky_ground: with(s.sky.ground, 0.0),
             amb_up: with(s.ambient.up, 0.0),
             amb_down: with(s.ambient.down, 0.0),

@@ -81,6 +81,9 @@ pub mod cluster_flags {
     pub const ADD: u32 = 32;
     /// The points have UVs.
     pub const HAS_UV: u32 = 64;
+    /// Loose leaves: no triangle shares an edge with anything but its own leaf. Between
+    /// levels each one shrinks to its middle or grows about it.
+    pub const LOOSE: u32 = 128;
 }
 pub mod alpha {
     pub const OPAQUE: u8 = 0;
