@@ -200,7 +200,10 @@ export function placeKit(g: THREE.BufferGeometry, placed: readonly KitPlace[], f
   if (N0) nor.set(N0);
   let o = P0.length;
   const v = new THREE.Vector3(), nm = new THREE.Matrix3(), tc = new THREE.Color();
+  // (the zone places a prop that stands in several places as copies: here is which triangles are which prop)
+  const ranges: { name: string; tint?: number; m: THREE.Matrix4; from: number; to: number }[] = [];
   for (const { p, k } of list) {
+    ranges.push({ name: p.name, tint: p.tint, m: p.m, from: o / 3, to: (o + k.pos.length) / 3 });
     nm.getNormalMatrix(p.m);
     if (p.tint !== undefined) tc.set(p.tint); else tc.setRGB(1, 1, 1);
     const flip = p.m.determinant() < 0;
@@ -226,6 +229,7 @@ export function placeKit(g: THREE.BufferGeometry, placed: readonly KitPlace[], f
   out.setAttribute('aTile', new THREE.BufferAttribute(tile, 1));
   if (kit) out.setAttribute('aKit', new THREE.BufferAttribute(kit, 3));
   if (!N0) out.computeVertexNormals();
+  out.userData.kit = ranges;
   let proxied = 0;
   for (const { p, k } of list) if (p.proxy) proxied += k.pos.length / 3;
   if (proxied && !far) out.userData.castTo = n / 3 - proxied;

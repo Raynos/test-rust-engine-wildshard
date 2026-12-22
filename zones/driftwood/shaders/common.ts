@@ -94,7 +94,7 @@ fn @net(m: MaterialRow, p: PixelIn, q: vec2f, s: f32, t: f32) -> vec2f {
   cel_air: `
 fn @cel(alb: vec3f, nn: vec3f, p: PixelIn, m: MaterialRow, wrap: f32, dab: f32, rim: f32) -> vec3f {
   let ndl = dot(nn, ${v3(DAY.towards)}) + dab;
-  let e = clamp(.018 + p.dist * .0004, .018, .1);
+  let e = min(.018 + p.dist * .0004, .1);
   let sh = smoothstep(.3, .7, p.sun);
   return @sum(alb, nn, p, smoothstep(wrap - e, wrap + e, ndl) * sh * (.8 + .2 * smoothstep(.05, .85, ndl)), ${v3(DAY.sun)},
     ${v3(DAY.ambSky)} * (.84 + .16 * nn.y) + ${v3(DAY.ambGround)} * (.5 - .5 * nn.y), ${v3(DAY.floor)}) + @rim(alb, nn, p, ndl, sh) * ${v3(DAY.rim)} * rim;
@@ -102,7 +102,7 @@ fn @cel(alb: vec3f, nn: vec3f, p: PixelIn, m: MaterialRow, wrap: f32, dab: f32, 
   cel_sea: `
 fn @cel(alb: vec3f, nn: vec3f, p: PixelIn, m: MaterialRow, wrap: f32, dab: f32, rim: f32) -> vec3f {
   let ndl = dot(nn, ${v3(DAY.towards)}) + dab;
-  let e = clamp(.018 + p.dist * .0004, .018, .1);
+  let e = min(.018 + p.dist * .0004, .1);
   let sh = smoothstep(.3, .7, p.sun);
   let deep = max(${n(SEA)} - p.pos.y, 0.0);
   let sn = @net(m, p, (p.pos.xz + p.pos.y * vec2f(.13, .09)) / 8.5, .1176, p.time * .7);
@@ -127,7 +127,7 @@ fn @lamp(m: MaterialRow, p: PixelIn, ny: f32) -> vec4f {
 }
 fn @cel(alb: vec3f, nn: vec3f, p: PixelIn, m: MaterialRow, wrap: f32, dab: f32, rim: f32) -> vec3f {
   let ndl = dot(nn, ${v3(DEEP.towards)}) + dab;
-  let e = clamp(.018 + p.dist * .0004, .018, .1);
+  let e = min(.018 + p.dist * .0004, .1);
   let sh = mix(1.0, smoothstep(.3, .7, p.sun), .65);
   let side = .5 + .5 * dot(nn.xz / max(length(nn.xz), .001), vec2f(.8, .6));
   let amb = ${v3(DEEP.ambSky)} * (.84 + .16 * nn.y) + ${v3(DEEP.ambGround)} * (.5 - .5 * nn.y) + mix(vec3f(.3, .16, .5), vec3f(.1, .4, .48), smoothstep(.25, .75, side)) * ((1.0 - abs(nn.y)) * .85);
@@ -140,7 +140,7 @@ fn @cel(alb: vec3f, nn: vec3f, p: PixelIn, m: MaterialRow, wrap: f32, dab: f32, 
   sum: `
 fn @sum(alb: vec3f, nn: vec3f, p: PixelIn, lit: f32, sun: vec3f, amb: vec3f, low: vec3f) -> vec3f {
   let dim = 1.0 - clamp(lit, 0.0, 1.0);
-  let c = mix(alb, pow(max(alb, vec3f(0.0)), vec3f(1.32)) * 1.16, dim) * mix(vec3f(.94, .97, 1.05), vec3f(1.04, 1.015, .95), nn.y * .5 + .5) * (amb + sun * lit);
+  let c = mix(alb, pow(alb, vec3f(1.32)) * 1.16, dim) * mix(vec3f(.94, .97, 1.05), vec3f(1.04, 1.015, .95), nn.y * .5 + .5) * (amb + sun * lit);
   return c + low * (dim * exp(-14.0 * dot(c, vec3f(.3, .5, .2))));
 }
 fn @rim(alb: vec3f, nn: vec3f, p: PixelIn, ndl: f32, sh: f32) -> vec3f {

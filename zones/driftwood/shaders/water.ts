@@ -301,8 +301,10 @@ fn surface_column(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let braid = max(foot, strand * torn * mix(.41 + .34 * smoothstep(.35, .6, n2), .75 + .25 * smoothstep(.35, .6, n2), falls));
   let white = mix(braid, max(smoothstep(th + .075 - e, th + .075 + e, n1), smoothstep(.6 - e, .6 + e, n2) * (1.0 - .6 * down)), burns);
   let rag = @n(m, p, vec2f(k * 3.0, len * .07), vec2f(0.0, -run * .02)).b - .5;
-  let whole = smoothstep(0.0, .62, face + rag * .5) * select(.45, 1.0, p.front);
-  let thin = smoothstep(.08, .95, face + rag * .9) * select(.3, 1.0, p.front) * (1.0 - .8 * smoothstep(.1, .9, down)) * smoothstep(2.0, 16.0, p.dist);
+  // (both walls are in the shape; the normal says which one this is)
+  let near = dot(p.nrm, p.view) > 0.0;
+  let whole = smoothstep(0.0, .62, face + rag * .5) * select(.45, 1.0, near);
+  let thin = smoothstep(.08, .95, face + rag * .9) * select(.3, 1.0, near) * (1.0 - .8 * smoothstep(.1, .9, down)) * smoothstep(2.0, 16.0, p.dist);
   let body = select(whole, thin, way > .5 && way < 1.5);
   let rise = (1.0 - falls) * (1.0 - smoothstep(0.0, .07, down));
   let base = 1.0 - falls * smoothstep(.965, 1.0, down);

@@ -17,7 +17,6 @@ import { PT } from '../../cuts/vfx.ts';
 import type { Vfx } from '../../cuts/types.ts';
 import { columnMat } from './worldFx.ts';
 import type { WorldFx } from './worldFx.ts';
-import { splitByCell } from './cells.ts';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -104,6 +103,7 @@ function seamGeometry(T: { upperAt(x: number, z: number): number }, vents: reado
 
 export class TraversalFx {
   readonly group = new THREE.Group();
+  timber: THREE.BufferGeometry;
   private mats: THREE.ShaderMaterial[] = [];
   private manta = new THREE.Group();
   private wingL: THREE.Mesh; private wingR: THREE.Mesh; private tail: THREE.Mesh;
@@ -212,11 +212,8 @@ export class TraversalFx {
       }
     }
     // (the lifts, lines and chimneys span the zone: in cells, so only what is in view draws, and casts)
-    for (const g of splitByCell(placeKit(st.build(), kit), 80)) {
-      const stat = new THREE.Mesh(g, mat);
-      stat.castShadow = true;
-      this.group.add(stat);
-    }
+    // (the zone cuts them itself: ways.ts)
+    this.timber = placeKit(st.build(), kit);
 
     // ---- the pod that carries you along a root
     this.pod = new THREE.Mesh(new Builder(82).lathe([[0.001, -0.25], [0.75, -0.05], [0.95, 0.35], [0.8, 0.5]], 7, (p) => mixc(0x3f7a4a, 0x7ac85a, p.y + 0.3), T(), { jitter: 0.05 })

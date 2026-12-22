@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room has one world and swaps its light as the player goes down; here the air,
 // the sea, the Trench and the Dry Deep are four spaces, so every shape is cut at the still water and given to the space it lies in.
-import { BufferAttribute, BufferGeometry, Mesh, Quaternion, Vector3, type Matrix4, type Material, type Texture } from 'three';
-import { surface, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
+import { shareRepeats, surface, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -43,6 +43,8 @@ export class Soup {
     }
     return this;
   }
+  /** The same triangles again, facing the other way: for a sheet seen from both sides among things that aren't. */
+  backs(): this { const n = this.n, W = this.width; for (let t = 0; t < n; t += 3) for (const k of [0, 2, 1]) this.row(this.data.slice((t + k) * W, (t + k + 1) * W)); return this; }
   inside(): this { return this.cut(0, HALF, -1).cut(0, -HALF, 1).cut(2, HALF, -1).cut(2, -HALF, 1); }
   geometry(): BufferGeometry {
     const W = this.width, size = 1 << Math.ceil(Math.log2(Math.max(16, this.n * 2))), heads = new Int32Array(size).fill(-1), rows: number[] = [], index = new Uint32Array(this.n), bits = new Uint32Array(this.data.buffer, this.data.byteOffset, this.n * W); let used = 0;
@@ -75,20 +77,23 @@ export function maker(T: Record<string, Texture>): Maker {
   };
 }
 /** What each kind of scattered plant is drawn with (the room: scatter.ts, its materials). */
-const PLANTS: Record<string, { shader: 'built' | 'plant' | 'leaf'; set: Look; double: boolean }> = {
-  solid: { shader: 'built', set: {}, double: false }, sway: { shader: 'plant', set: { sway: .012, rim: .5 }, double: true }, swayGrass: { shader: 'plant', set: { sway: .16, rim: .3 }, double: true }, swaySea: { shader: 'plant', set: { sway: .11, rim: .4 }, double: true },
-  leaf: { shader: 'leaf', set: { wind: .002 }, double: true }, leafMid: { shader: 'leaf', set: { wind: .012 }, double: true }, leafLow: { shader: 'leaf', set: { wind: .03 }, double: true }, blade: { shader: 'plant', set: { wind: .16, wrap: -.6, rim: .2, dab: .9 }, double: true },
+const PLANTS: Record<string, { shader: 'built' | 'plant' | 'leaf'; set: Look }> = {
+  solid: { shader: 'built', set: {} }, sway: { shader: 'plant', set: { sway: .012, rim: .5 } }, swayGrass: { shader: 'plant', set: { sway: .16, rim: .3 } }, swaySea: { shader: 'plant', set: { sway: .11, rim: .4 } },
+  leaf: { shader: 'leaf', set: { wind: .002 } }, leafMid: { shader: 'leaf', set: { wind: .012 } }, leafLow: { shader: 'leaf', set: { wind: .03 } }, blade: { shader: 'plant', set: { wind: .16, wrap: -.6, rim: .2, dab: .9 } },
 };
+/** What is built or grows is drawn from both sides: with one state for all of it, the engine needs fewer groups of shaders. */
+const BOTH: Look = { side: 'double' };
 const TREES = /palm|tree|kelpTree|shroomTall|banana/i, ROCKS = /rock|coralBrain|crystal/i;
 
 /** Rows made for one place, made to wear another's tiles. */
 function retile(part: Soup, from: Place, to: Place): void { if (from === to) return; const W = part.width, o = 11; for (let i = 0; i < part.n; i++) { const t = part.data[i * W + o]; if (t) part.data[i * W + o] = worn(TILE[things.WORN[from][(t & 127) - 1]] + 1 + (t > 128 ? 128 : 0), to); } }
 
 /** A shape of the room as loose rows for the shader that will draw it. */
-function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kitHigh: number): Soup {
+function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kitHigh: number, only?: { from: number; to: number }, without: readonly (readonly [number, number])[] = []): Soup {
   const P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, A = g.attributes.aTile, K = g.attributes.aKit, E = g.attributes.aNose, L = g.attributes.aLeaf, out = new Soup(as === 'built' ? BUILT : as === 'leaf' ? LEAF : PLACE);
-  const from = Number.isFinite(g.drawRange.start) ? g.drawRange.start : 0, count = g.index ? g.index.count : P.count, to = Math.min(count, from + g.drawRange.count);
+  const count = g.index ? g.index.count : P.count, from = only?.from ?? (Number.isFinite(g.drawRange.start) ? g.drawRange.start : 0), to = only?.to ?? Math.min(count, from + g.drawRange.count), skip = [...without].sort((a, b) => a[0] - b[0]); let next = 0;
   for (let k = from; k < to; k++) {
+    while (next < skip.length && k >= skip[next][0]) k = skip[next++][1]; if (k >= to) break;
     const i = g.index ? g.index.getX(k) : k, l = Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1, n = [N.getX(i) / l, N.getY(i) / l, N.getZ(i) / l], pos = [P.getX(i), P.getY(i), P.getZ(i)], col = C ? [C.getX(i), C.getY(i), C.getZ(i)] : [1, 1, 1];
     if (as === 'plant') { out.row([...pos, ...n, ...col]); continue; }
     if (as === 'built') { const has = K ? K.getZ(i) : 0; out.row([...pos, ...n, ...col, ...(has > .5 ? kitPlace(K.getX(i), K.getY(i), Math.floor(has - .5), kitHigh) : [0, 0]), worn(A ? A.getX(i) : 0, p), E ? E.getX(i) : 0, has > .5 ? 1 : 0]); continue; }
@@ -100,8 +105,8 @@ function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kit
   return out;
 }
 
-export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number, calm?: (x: number, z: number) => number): { report: Report; solids: Mesh[]; gull: Mesh } {
-  const report: Report = {}, solids: Mesh[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
+export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number, calm?: (x: number, z: number) => number): { report: Report; solids: Object3D[]; gull: Mesh } {
+  const report: Report = {}, solids: Object3D[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   const add = (what: string, where: Where, g: BufferGeometry, m: Material, solid = false): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); mesh.name = what; spaces[where].add(mesh); tell(`${what}, ${where}`, g.index!.count / 3, 1); if (solid) solids.push(mesh); return mesh; };
   /** Deals out loose triangles to the places they lie in, cut at the still water. */
@@ -125,19 +130,36 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     add('roots', 'deep', all.inside().geometry(), make(land.roots));
   }
 
+  // ---- the kit's props. One that stands in several places is stored once and leaves the shapes it was built into; one that a level of water or
+  // the zone's edge cuts through stays there, and so does one too small to be worth a copy of its own
+  const props = new Map<string, { shape: BufferGeometry; lower: boolean; at: { m: Matrix4; from: number; to: number; of: BufferGeometry; where: Where }[] }>(), gone = new Map<BufferGeometry, [number, number][]>();
+  for (const [g, lower] of [...room.sites.map((s) => [s.mesh.geometry, s.layer === 'lower'] as const), [room.ways.timber, false] as const]) for (const r of (g.userData.kit ?? []) as { name: string; tint?: number; m: Matrix4; from: number; to: number }[]) {
+    const P = g.attributes.position, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = r.from; i < r.to; i++) { const q = [P.getX(i), P.getY(i), P.getZ(i)]; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); } }
+    if (r.to - r.from < 48 * 3 || lo[0] < -HALF || lo[2] < -HALF || hi[0] > HALF || hi[2] > HALF || [SEA, CEIL].some((y) => lo[1] < y && hi[1] > y)) continue;
+    const where = whereOf((lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2), key = `${r.name} ${r.tint ?? ''} ${lit(where)} ${lower}`; let p = props.get(key); if (!p) props.set(key, (p = { shape: g, lower, at: [] })); p.at.push({ m: r.m, from: r.from, to: r.to, of: g, where });
+  }
+  for (const [key, p] of props) {
+    if (p.at.length < 2) continue; const w = lit(p.at[0].where), rows = rowsOf(p.at[0].of, 'built', p.lower ? 'deep' : 'air', kitHigh, p.at[0]), back = p.at[0].m.clone().invert(), W = rows.width, turn = new Matrix3().getNormalMatrix(back);
+    for (let i = 0; i < rows.n; i++) { v.fromArray(rows.data, i * W).applyMatrix4(back).toArray(rows.data, i * W); v.fromArray(rows.data, i * W + 3).applyMatrix3(turn).normalize().toArray(rows.data, i * W + 3); }
+    if (back.determinant() < 0) for (let t = 0; t < rows.n; t += 3) { const a = rows.data.slice((t + 1) * W, (t + 2) * W); rows.data.copyWithin((t + 1) * W, (t + 2) * W, (t + 3) * W); rows.data.set(a, (t + 2) * W); }
+    retile(rows, p.lower ? 'deep' : 'air', w); const g = rows.geometry(), look = make(things.BUILT[w], {}, BOTH), by = new Map<Where, Matrix4[]>();
+    for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
+    for (const [where, list] of by) { const many = new InstancedMesh(g, look, list.length); many.name = `kit/${key.split(' ')[0]}`; list.forEach((m, i) => many.setMatrixAt(i, m)); spaces[where].add(many); solids.push(many); tell(`props of the kit, ${where}`, g.index!.count / 3, list.length); }
+  }
+
   // ---- what is built, and the stones laid by hand
-  const built = (g: BufferGeometry, lower: boolean, what: string, look: Look): void => {
+  const built = (g: BufferGeometry, lower: boolean, what: string): void => {
     // (a tile's number depends on the place, so each place reads the shape itself)
-    const parts = deal(rowsOf(g, 'built', lower ? 'deep' : 'air', kitHigh), lower);
+    const parts = deal(rowsOf(g, 'built', lower ? 'deep' : 'air', kitHigh, undefined, gone.get(g)), lower);
     for (const [w, part] of Object.entries(parts) as [Where, Soup][]) {
       retile(part, lower ? 'deep' : 'air', lit(w));
-      add(what, w, part.geometry(), make(things.BUILT[lit(w)], {}, look), true);
+      add(what, w, part.geometry(), make(things.BUILT[lit(w)], {}, BOTH), true);
     }
   };
-  for (const site of room.sites) built(site.mesh.geometry, site.layer === 'lower', 'buildings and props', { side: 'double' });
-  for (const o of room.cliffs.children as Mesh[]) if (o.geometry) built(o.geometry, false, 'cliff rocks', {});
+  for (const site of room.sites) built(site.mesh.geometry, site.layer === 'lower', 'buildings and props');
+  for (const o of room.cliffs.children as Mesh[]) if (o.geometry) built(o.geometry, false, 'cliff rocks');
   room.shore.traverse((o: any) => {
-    if (!o.isMesh) return; if (o.material.type !== 'ShaderMaterial') return built(o.geometry, false, 'shore', {});
+    if (!o.isMesh) return; if (o.material.type !== 'ShaderMaterial') return built(o.geometry, false, 'shore');
     const { air } = deal(rowsOf(o.geometry, 'plant', 'air', kitHigh), false); if (air) add('prints in the sand', 'air', air.geometry(), make(things.print, {}, { alpha: 'blend', fog: false }));
   });
 
@@ -152,7 +174,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   for (const b of bins.values()) {
     const td = room.scatter.types[b.type], how = PLANTS[td.mat], p = lit(b.where), id = `${b.type} ${b.variant} ${how.shader === 'built' ? p : ''}`; let g = shapes.get(id);
     if (!g) shapes.set(id, (g = rowsOf(td.geos[b.variant], how.shader, p, kitHigh).geometry()));
-    const shader = how.shader === 'built' ? things.BUILT[p] : how.shader === 'plant' ? things.PLANT[p] : things.LEAF[p === 'deep' ? 'deep' : 'air'], mesh = new Mesh(g, make(shader, how.set, { ...(how.double ? { side: 'double' } : {}), ...(how.shader === 'leaf' ? { alpha: 'mask', cutoff: .5 } : {}) })); mesh.name = b.type;
+    const shader = how.shader === 'built' ? things.BUILT[p] : how.shader === 'plant' ? things.PLANT[p] : things.LEAF[p === 'deep' ? 'deep' : 'air'], mesh = new Mesh(g, make(shader, how.set, { ...BOTH, ...(how.shader === 'leaf' ? { alpha: 'mask', cutoff: .5 } : {}) })); mesh.name = b.type;
     const options: ScatterOptions = TREES.test(b.type) ? { kind: 'tree' } : ROCKS.test(b.type) ? { kind: 'rock' } : how.shader === 'built' ? {} : { kind: 'plant' };
     spaces[b.where].scatter(b.type, mesh, b.at.length, (at, i) => {
       b.at[i].m.decompose(v, q, s); at.position.copy(v); at.quaternion.copy(q); at.scale.copy(s); const c = b.at[i].c; at.tint.setRGB(c.r, c.g, c.b); at.alpha = how.shader === 'leaf' ? s.x : how.shader === 'plant' ? s.x / s.y : 1;
@@ -168,18 +190,23 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   for (const t of room.ways.tubes) {
     const g = t.shape.index ? t.shape.toNonIndexed() : t.shape, P = g.attributes.position, U = g.attributes.uv, all = new Soup(TUBE);
     for (let i = 0; i < P.count; i++) { const l = Math.hypot(P.getX(i), P.getZ(i)) || 1; all.row([P.getX(i) + t.at.x, P.getY(i) + t.at.y, P.getZ(i) + t.at.z, P.getX(i) / l, 0, P.getZ(i) / l, ...HUE[t.way], U.getX(i), U.getY(i), t.long, t.way]); }
-    for (const [w, part] of Object.entries(through(all)) as [Where, Soup][]) if (part.n) { const g2 = part.geometry(), c = g2.attributes.color, rgba = new Float32Array(c.count * 4); for (let i = 0; i < c.count; i++) rgba.set([c.getX(i), c.getY(i), c.getZ(i), THICK[t.way]], i * 4); g2.setAttribute('color', new BufferAttribute(rgba, 4)); add(t.way < 0 ? 'falls' : t.way > 1 ? 'hot air' : 'risers', w, g2, make(sheets.column, {}, { alpha: 'blend', side: 'double', fog: false })); }
+    all.backs(); for (const [w, part] of Object.entries(through(all)) as [Where, Soup][]) if (part.n) { const g2 = part.geometry(), c = g2.attributes.color, rgba = new Float32Array(c.count * 4); for (let i = 0; i < c.count; i++) rgba.set([c.getX(i), c.getY(i), c.getZ(i), THICK[t.way]], i * 4); g2.setAttribute('color', new BufferAttribute(rgba, 4)); add(t.way < 0 ? 'falls' : t.way > 1 ? 'hot air' : 'risers', w, g2, make(sheets.column, {}, { alpha: 'blend', fog: false })); }
   }
   { const g = room.ways.seam.toNonIndexed(), P = g.attributes.position, U = g.attributes.uv, E = g.attributes.aEnd, all = new Soup([...PLACE, ['uv', 2], ['aEnd', 1]]);
     for (let i = 0; i < P.count; i++) all.row([P.getX(i), P.getY(i), P.getZ(i), 0, 1, 0, 1, 1, 1, U.getX(i), U.getY(i), E.getX(i)]);
-    add('molten seam', 'air', all.inside().geometry(), make(sheets.seam, {}, { alpha: 'blend', side: 'double' })); }
-  for (const g of room.ways.timber) for (const [w, part] of Object.entries(through(rowsOf(g, 'built', 'air', kitHigh))) as [Where, Soup][]) if (part.n) { retile(part, 'air', lit(w)); add('lifts and lines', w, part.geometry(), make(things.BUILT[lit(w)], {}, { side: 'double' })); }
+    all.backs(); add('molten seam', 'air', all.inside().geometry(), make(sheets.seam, {}, { alpha: 'blend' })); }
+  for (const [w, part] of Object.entries(through(rowsOf(room.ways.timber, 'built', 'air', kitHigh, undefined, gone.get(room.ways.timber)))) as [Where, Soup][]) if (part.n) { retile(part, 'air', lit(w)); add('lifts and lines', w, part.geometry(), make(things.BUILT[lit(w)], {}, BOTH)); }
 
   // ---- the water. (Only the sea from above is seen through. The other sheets must be solid, or they would be drawn over what stands before them;
   // they should throw no shade, which the pack can't say yet: README.md, "What it needs".)
   const w = water(room.world, shore, calm);
   add('sea', 'air', w.above, make(sheets.sea, {}, { alpha: 'blend' })); add('sea from below', 'sea', w.below, make(sheets.under));
   add('open sea floor', 'sea', w.floor, make(sheets.abyss)); add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling));
-  const gull = new Mesh(rowsOf(room.ways.gull, 'built', 'air', kitHigh).geometry(), make(things.BUILT.air, {}, { side: 'double' })); gull.name = 'the Grinning Gull'; tell('the pirate ship', gull.geometry.index!.count / 3, 1);
+  const gull = new Mesh(rowsOf(room.ways.gull, 'built', 'air', kitHigh).geometry(), make(things.BUILT.air, {}, BOTH)); gull.name = 'the Grinning Gull'; tell('the pirate ship', gull.geometry.index!.count / 3, 1);
+  // what the code built plank by plank, and the parts inside a prop: whole things that stand in three places or more are stored once
+  for (const [where, s] of Object.entries(spaces)) {
+    const own = new Group(); own.name = 'built'; for (const o of [...s.scene.children]) if (/^(buildings|shore|cliff|lifts)/.test(o.name)) { own.add(o); const i = solids.indexOf(o as Mesh); if (i >= 0) solids.splice(i, 1); }
+    s.add(own); solids.push(own); const found = shareRepeats(own, { least: 150 }); report[`shared again, ${where}`] = { shapes: found.things, copies: found.copies, stored: found.after - found.before, placed: 0 };
+  }
   return { report, solids, gull };
 }

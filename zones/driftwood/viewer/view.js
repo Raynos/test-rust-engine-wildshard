@@ -290,7 +290,7 @@ function draw(now) {
   suns.forEach((u, n) => u.boxes.forEach((b, k) => {
     const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: u.tex.createView({ dimension: '2d', baseArrayLayer: k, arrayLayerCount: 1 }), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
     pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
-    for (const g of groups) if (g.pipes.shade && sunOf[g.space ?? 0] === n && !g.field && !g.plant && (g.mover >= 0 || Math.abs(dot(u.sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(u.sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setBindGroup(0, spaces[g.space ?? 0].shade); pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
+    for (const g of groups) if (g.pipes.shade && !/^(roots|ceiling|sea|open sea|cliff rocks)|\/(roots|ceiling|sea|open sea|cliff rocks)/.test(pack.meshes[g.mesh].name) && sunOf[g.space ?? 0] === n && !g.field && !g.plant && (g.mover >= 0 || Math.abs(dot(u.sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(u.sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setBindGroup(0, spaces[g.space ?? 0].shade); pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
     pass.end();
   }));
   calls = triangles = 0;
