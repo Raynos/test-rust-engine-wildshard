@@ -2,7 +2,7 @@
 // 51 steps each. A zone's sky may read no textures and loop 16 times at most, so here:
 //   high cloud   two layers of stretched noise, as in the room
 //   far towers   three painted rings of cumulus at real distances, so they slide as you fly
-//   cloud sea    a rolling height field found by a short march from the eye's true place
+//   cloud sea    soft billows on a rolling height, met from the eye's true place
 import { shader } from './common.ts';
 
 export const sky = shader({
@@ -30,12 +30,13 @@ fn @lamp(sun: f32, top: f32, sa: f32, edge: f32, day: vec3f) -> vec3f {
   return mix(ambient, deep + ambient * .84, .76 * sa) + vec3f(.17, .09, .062) * sqrt(sun) + key * (sun * (.5 + top * .79))
     + vec3f(.146, .127, .125) * top + day * (rim * (.148 + 3.88 * sun) + pow(sa, 40.0) * (.03 + .16 * edge) * (.25 + .84 * sun));
 }
+// How thick the sea of cloud is at a place, 0 to 1: soft heaps with gaps between them.
 fn @sea(q: vec2f) -> f32 {
-  let w = ws_noise2(q * .011) * 1.7;
-  let a = abs(ws_noise2(q * vec2f(.0125, .019) + w) * 2.0 - 1.0);
-  let b = abs(ws_noise2(q * vec2f(.036, .047) + w) * 2.0 - 1.0);
-  let c = ws_noise2(q * .115);
-  return 22.0 - a * 19.0 - b * 7.5 - c * 3.2;
+  let w = vec2f(ws_noise2(q * .014 + 7.0), ws_noise2(q * .014 + 31.0)) - .5;
+  let a = ws_noise2(q * .0095 + w * .5);
+  let b = ws_noise2(q * .027 + w * .7);
+  let c = ws_noise2(q * .071 + 3.0);
+  return a * .46 + b * .33 + c * .21;
 }
 fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d = p.nrm;
@@ -59,10 +60,9 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     col = mix(col, high, smoothstep(.5, .78, n) * .77 * smoothstep(.04, .28, h));
     col += vec3f(.31, .18, .15) * (smoothstep(.56, .84, ws_noise2(q * vec2f(3.0, 21.0) + warp * 2.0)) * smoothstep(.14, .5, h) * .6);
   }
-  col += day * (.135 * pow(sa, 3.6) + .21 * pow(sa, 17.0) + .44 * pow(sa, 91.0));
+  col += day * (.07 * pow(sa, 3.6) + .13 * pow(sa, 17.0) + .34 * pow(sa, 91.0));
   let mist = haze + vec3f(.149, .101, .117) + day * (pow(sa, 7.0) * .28);
   col = mix(col, mist, smoothstep(0.0, .095, -d.y));
-  var clear = 1.0;
   let flat = max(length(d.xz), .02);
   let way = d.xz / flat;
   if (d.y < .62 && d.y > -.3) {
@@ -77,45 +77,34 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       let x = far * (atan2(turn, front) + 3.1416) + p.time * (.6 + k);
       let at = vec2f(x, eye.y + d.y / flat * reach - 12.0);
       let here = @bank(at, k);
-      let body = smoothstep(0.0, .34, here) * smoothstep(-140.0, 30.0, at.y);
+      let body = smoothstep(-.1, 1.15, here) * smoothstep(-140.0, 30.0, at.y);
       if (body > .002) {
         let toward = vec2f(select(-1.0, 1.0, turn < 0.0) * min(1.0, abs(turn) * 1.4) * 46.0, 30.0);
         let ahead = @bank(at + toward, k);
         let open = @bank(at + vec2f(0.0, 80.0), k);
         let sun = exp(-1.25 * max(0.0, ahead)) * (.35 + .65 * smoothstep(-.9, .5, here - ahead + .3));
         let top = exp(-.62 * max(0.0, open));
-        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .5, here), day), mist, .16 + .34 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
+        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .9, here), day), mist, .22 + .34 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
         col = mix(col, c, body * .97);
       }
     }
   }
   if (d.y < -.004) {
-    let t0 = max(0.0, (24.0 - eye.y) / d.y);
-    let step0 = min(26.0 / -d.y, 260.0 + t0 * .4) / 12.0;
     let drift = vec2f(.96, .41) * p.time;
-    var t = t0;
-    var above = 0.0;
-    var hit = 0.0;
-    for (var i = 0; i < 12; i++) {
-      let q = eye + d * t;
-      let gap = q.y - @sea(q.xz - drift);
-      if (gap < 0.0) { t += step0 * gap / max(.001, above - gap); hit = 1.0; break; }
-      above = gap;
-      t += step0;
-    }
-    let q = eye + d * t;
-    let spot = q.xz - drift;
-    let wide = 4.0 + t * .006;
-    let y = @sea(spot);
-    let ahead = @sea(spot + along * wide);
-    let further = @sea(spot + along * wide * 3.6);
-    let sun = clamp(.62 + (y - ahead) / wide * 1.15 + min(0.0, y + 3.0 - further) * .06, 0.0, 1.0);
-    let top = smoothstep(-6.0, 21.0, y);
-    let c = @lamp(sun * (.35 + .65 * top), .25 + .75 * top, sa, (1.0 - top) * .3, day);
-    col = mix(col, mix(c, mist, 1.0 - exp(-.00128 * max(t - 26.0, 0.0))), max(hit, .85) * smoothstep(.004, .03, -d.y));
-  } else {
-    col += day * (smoothstep(.99964, .99977, sa) * 8.1 + 1.64 * pow(sa, 520.0) + 1.34 * pow(sa, 2230.0)) * clear;
+    var h0 = 12.0;
+    for (var i = 0; i < 3; i++) { let q = eye.xz + d.xz * max(0.0, (h0 - eye.y) / d.y); h0 = mix(h0, @sea(q - drift) * 30.0 - 3.0, .7); }
+    let t = max(0.0, (h0 - eye.y) / d.y);
+    let q = eye.xz + d.xz * t - drift;
+    let near = exp(-t * .0036);
+    let fine = (ws_noise2(q * .19) - .5) * near * .15 + (ws_noise2(q * .47 + 9.0) - .5) * near * near * .1;
+    let y = @sea(q) + fine;
+    let sun = clamp(.5 + (y - @sea(q + along * 13.0) - fine * .4) * 2.6, 0.0, 1.0);
+    let top = smoothstep(.36, .62, y);
+    let c = mix(vec3f(.34, .275, .52), mix(vec3f(.62, .47, .66), vec3f(1.12, .76, .60), .35 + .65 * sun), top)
+      + mix(vec3f(0.0), vec3f(.42, .17, .03), sa * sa) * top + day * (pow(sa, 9.0) * .22 * top);
+    col = mix(col, mix(c, mist, min(.81, 1.0 - exp(-.00128 * max(t - 26.0, 0.0)))), smoothstep(.004, .03, -d.y));
   }
-  return Surface(@grade(col) / z.sun_col.w, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
+  let disc = smoothstep(.99964, .99977, sa) * 3.0 + .5 * pow(sa, 520.0) + .9 * pow(sa, 2230.0);
+  return Surface((@grade(col) + vec3f(1.0, .86, .62) * disc) / z.sun_col.w, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

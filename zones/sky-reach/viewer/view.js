@@ -2,7 +2,7 @@
 // WGSL, movers by the clock, the pack's sun with a two-step shadow map for p.sun, the engine's fog
 // and its ACES curve. It stands in for the engine, so a zone can be looked at before the cook exists.
 // Not here: lamps, screen materials, p.sky (always 1), far shapes.
-//   /?pack=sky-reach[&eye=x,y,z&at=x,y,z&fov=56&time=0]   drag to look, WASD QE to fly, shift = fast
+//   /?pack=sky-reach[&eye=x,y,z&at=x,y,z&fov=56&time=0&fresh]   drag to look, WASD QE to fly, shift = fast
 const q = new URLSearchParams(location.search), say = document.getElementById('say'), canvas = document.getElementById('c');
 const list = (name, or) => (q.get(name)?.split(',').map(Number) ?? or);
 const fail = (e) => { window.__error = String(e?.stack ?? e); say.textContent = window.__error; throw e; };
@@ -11,6 +11,7 @@ addEventListener('unhandledrejection', (e) => fail(e.reason));
 const buf = await (await fetch(`/out/${q.get('pack') ?? 'sky-reach'}.wspack`)).arrayBuffer();
 const jsonBytes = new DataView(buf).getUint32(8, true), pack = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 16, jsonBytes)));
 const base = 16 + Math.ceil(jsonBytes / 16) * 16;
+if (q.has('fresh')) { const now = await (await fetch('/shaders.json')).json(); for (const s of pack.shaders) s.wgsl = now[s.name] ?? s.wgsl; }
 const floats = (r, per) => new Float32Array(buf, base + r.at, r.n * per), ints = (r) => new Uint32Array(buf, base + r.at, r.n);
 
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });

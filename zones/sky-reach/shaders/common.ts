@@ -31,9 +31,10 @@ fn @fog(col: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
 }`;
 const GRADE = /* wgsl */ `
 fn @grade(c: vec3f) -> vec3f {
-  let g = c * (.70962 * c + .85373) / (1.06879 * c + 1.0);
-  return max(vec3f(dot(g, vec3f(1.376, -.1878, -.07712)) + .02411, dot(g, vec3f(-.16179, 1.28756, -.05228)) + .02233,
-    dot(g, vec3f(-.10139, -.20051, 1.20824)) + .0378), vec3f(0.0));
+  let k = max(c.r, max(c.g, c.b));
+  let g = c * ((1.41071 * k + .67471) / (k * (.51266 * k + 1.35155) + 1.0));
+  return max(vec3f(dot(g, vec3f(1.39936, -.0642, -.00731)) + .01818, dot(g, vec3f(-.11776, 1.26517, -.01344)) + .02876,
+    dot(g, vec3f(-.06811, -.16494, 1.21816)) + .04247), vec3f(0.0));
 }`;
 const END = /* wgsl */ `
 fn @end(col: vec3f, alpha: f32, n: vec3f, p: PixelIn, z: ZoneRow) -> Surface {
