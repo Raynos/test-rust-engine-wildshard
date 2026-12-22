@@ -83,7 +83,7 @@ impl Config {
             tile_slots: 16_384,
             tile_limit: 13_926,
             nodes: 73_728,
-            entries: 81_920,
+            entries: 114_688,
             kid_chunks: 98_304,
             tex_chunks: 32_768,
             frame_bytes: 512 * 1024,
