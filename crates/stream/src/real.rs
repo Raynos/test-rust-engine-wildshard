@@ -253,6 +253,19 @@ impl RealZone {
     pub fn kids(&self, group: u32) -> &[ChildRef] {
         &self.kids[group as usize]
     }
+    /// For each step: how many groups, their triangles counted as full clusters, and the least
+    /// and most error of what they replace.
+    pub fn steps(&self) -> [(u32, u32, f32, f32); 12] {
+        let mut out = [(0, 0, f32::MAX, 0.0f32); 12];
+        let mut seen = vec![false; self.kids.len()];
+        for k in self.kids.iter().flatten() {
+            if !std::mem::replace(&mut seen[k.group as usize], true) {
+                let s = &mut out[usize::from(k.tier.min(11))];
+                *s = (s.0 + 1, s.1 + u32::from(k.tris), s.2.min(k.error), s.3.max(k.error));
+            }
+        }
+        out
+    }
     pub fn tex(&self, group: u32) -> &[TexRef] {
         &self.tex[group as usize]
     }

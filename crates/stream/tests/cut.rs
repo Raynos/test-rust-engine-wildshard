@@ -135,6 +135,30 @@ fn quality_finds_its_level_at_once_and_stays() {
 }
 
 #[test]
+fn a_limit_that_moves_with_the_picture_makes_no_pulse() {
+    // The renderer sets the limit from what it could really draw, so finer detail can lower it.
+    let world = small_world(8);
+    let mut free = Rig::new(Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, ..Config::laptop() }, Net::local(), &world, 1);
+    let at = WorldPos::new(0, 0, [20.0, 40.0, 20.0]);
+    free.settle(at, 60.0);
+    let room = free.brain.stats.view_tris * 0.3;
+    let mut rig = Rig::new(Config { view_tris: room * 0.75, ..free.brain.cfg }, Net::local(), &world, 1);
+    rig.settle(at, 10.0);
+    let too_fine = rig.brain.stats.quality * 1.08;
+    let mut q = Vec::new();
+    for _ in 0..120 * 60 {
+        rig.brain.cfg.view_tris = if rig.brain.stats.quality > too_fine { room * 0.75 } else { room };
+        rig.frame(at, [0.0; 3], false, &mut |work| work());
+        q.push(rig.brain.stats.quality);
+    }
+    let changes: Vec<_> = q.windows(2).enumerate().filter(|(_, w)| w[0] != w[1]).map(|(i, w)| (i / 120, w[1])).collect();
+    println!("{changes:.3?}");
+    let late = &q[120 * 30..];
+    let (low, high) = late.iter().fold((f32::MAX, 0.0f32), |(l, h), &v| (l.min(v), h.max(v)));
+    assert!(high / low < 1.1, "still going from {low} to {high} after half a minute");
+}
+
+#[test]
 fn spare_pages_never_cost_quality() {
     // Slots for everything, but lists for only part of it: the spare pages must give way.
     let world = small_world(4);

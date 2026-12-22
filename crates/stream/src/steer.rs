@@ -11,7 +11,7 @@
 
 use crate::brain::{BLOCK_TRIS, Brain, Config, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NO_SLOT, ON, USED, ZONE_TRIS, key};
 use crate::pool::State;
-use crate::pos::{Box3, V3, box_dist, len, scale};
+use crate::pos::{Box3, V3, WorldPos, box_dist, len, scale};
 use crate::view::{PerView, VIEWS, Views, add, worst};
 use crate::wheel::NONE;
 use std::cell::Cell;
@@ -35,9 +35,14 @@ const POOLS_GOAL: f32 = 0.92;
 const AHEAD_S: f32 = 0.7;
 /// Halvings to take back at once. What lies beyond isn't known until this has loaded.
 const RAISE: f32 = 1.0;
+/// Each time it had to go again, the next try is half as big, down to this, and stays under the
+/// level that failed. So a world right at its limit comes to rest, and doesn't pulse.
+const RAISE_LEAST: f32 = 1.0 / 16.0;
 
 /// Detail that must go again within this many seconds came back too soon.
 const TAKEN_BACK: f64 = 6.0;
+/// Metres of flight after which that says nothing any more.
+const ELSEWHERE: f32 = 200.0;
 
 /// Something that takes room, counted at the lowest quality level it needs.
 type Levels = [f32; LEVELS];
@@ -91,6 +96,13 @@ pub(crate) struct Sizes {
     raised_at: f64,
     /// Seconds to wait before taking detail back. Doubles each time it had to go again soon.
     patience: f64,
+    /// Halvings to take back at the next try, at most, and how many the last one took.
+    raise: f32,
+    raised_by: f32,
+    /// The halvings of the last try that failed. The next ones stay coarser.
+    barred: f32,
+    /// Where the camera was when it had to go again.
+    taken_at: WorldPos,
 }
 
 /// Turns "needs level x or finer" into "in use at level x".
@@ -136,6 +148,10 @@ impl Sizes {
             changed_at: 0.0,
             raised_at: f64::MIN,
             patience: 0.0,
+            raise: RAISE,
+            raised_by: 0.0,
+            barred: 0.0,
+            taken_at: WorldPos::default(),
         }
     }
     /// After a jump a whole new place can come in at once, before a sweep has seen any of it.
@@ -321,9 +337,11 @@ impl Brain {
 
     /// Carries the sweep on a little. Ends with the sizes at every quality.
     pub(crate) fn measure(&mut self) {
+        if self.jump || len(self.cam.rel(&self.sizes.taken_at)) > ELSEWHERE {
+            (self.sizes.patience, self.sizes.raise, self.sizes.barred) = (0.0, RAISE, 0.0);
+        }
         if self.jump {
             let now = self.now;
-            self.sizes.patience = 0.0;
             // It might all be in one view.
             self.sizes.seen = 1.0;
             self.sizes.restart(now);
@@ -451,14 +469,20 @@ impl Brain {
             new = fit(&all, GOAL).max(halvings);
             if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
                 self.sizes.patience = (self.sizes.patience * 2.0).clamp(2.0, 30.0);
-                self.sizes.raised_at = f64::MIN;
+                self.sizes.raise = (self.sizes.raised_by * 0.5).max(RAISE_LEAST);
+                self.sizes.barred = halvings + RAISE_LEAST * 0.5;
+                (self.sizes.raised_at, self.sizes.taken_at) = (f64::MIN, self.cam);
             }
         } else if halvings > 0.0 && at(&all, halvings) < ROOMY && z.begun >= z.changed_at + z.patience.max(0.05) {
             // Wait until most of what is wanted now has told what it leads to.
             let known = at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32;
             if known {
-                new = fit(&all, RAISE_TO).clamp(halvings - RAISE, halvings).max(0.0);
-                self.sizes.raised_at = self.now;
+                if at(&all, halvings) < 0.6 {
+                    // So much room can't be the limit it ran into.
+                    (self.sizes.raise, self.sizes.barred) = (RAISE, 0.0);
+                }
+                new = fit(&all, RAISE_TO).clamp(halvings - self.sizes.raise, halvings).max(self.sizes.barred.min(halvings));
+                (self.sizes.raised_at, self.sizes.raised_by) = (self.now, halvings - new);
             }
         } else if pools < 0.85 && m < 1.0 && halvings == 0.0 && self.now - z.changed_at > 0.25 {
             new_m = (m * 1.1).min(1.0);

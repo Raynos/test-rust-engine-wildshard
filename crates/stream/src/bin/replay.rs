@@ -3,6 +3,9 @@
 //! `replay [--world nine|copies|different|files] [--files a,b] [--shared] [--swap kind=file] [--net local|internet] [--flight text]
 //!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s] [--shader-ahead s] [--seed n]
 //!   [--half cells] [--far-first share] [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
+//!
+//! `replay --layout world.json --stand metres_up [--cell-z n] [--z m] [--rows n] [--seconds n] [--stay] [--trace]` stands
+//! where a picture was taken, in the page's own world, and prints which steps are drawn.
 
 use std::collections::VecDeque;
 use stream::real::RealZone;
@@ -84,6 +87,12 @@ fn main() {
         list.split(',').map(|p| read(p).unwrap_or_else(|e| panic!("{p}: {e}"))).collect()
     };
     let mut world = match world_name {
+        _ if args.has("--layout") => {
+            let path = std::path::Path::new(args.text("--layout").expect("--layout world.json"));
+            let (shards, cells) = layout(&std::fs::read_to_string(path).expect("the layout"));
+            let read = |s: &String| RealZone::read(&std::fs::read(path.with_file_name(s)).expect("a shard")).expect("a good shard");
+            World::from_layout(shards.iter().map(read).collect(), &cells)
+        }
         "files" => World::from_files(args.num("--half", 40), 81, files(args.text("--files").expect("--files a.wshard,b.wshard")), args.has("--shared")),
         "nine" => World::nine_kinds(40, 81, true, tris),
         "copies" => World::nine_kinds(40, 81, false, tris),
@@ -107,6 +116,8 @@ fn main() {
     cfg.far_first = args.num("--far-first", cfg.far_first);
     cfg.frame_bytes = args.num("--frame-kb", cfg.frame_bytes / 1024) * 1024;
     cfg.view_tris = args.num("--view-tris", cfg.view_tris);
+    cfg.rows = args.num("--rows", cfg.rows);
+    cfg.aspect = args.num("--aspect", cfg.aspect);
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
     if args.has("--measure-only") {
         // See the true need, with nothing pushing back.
@@ -125,6 +136,10 @@ fn main() {
         cfg.lead_s,
         cfg.page_ahead_s
     );
+    if args.has("--stand") {
+        stand(&world, net, cfg, &args);
+        return;
+    }
     if args.has("--probe") {
         probe(&world, net, cfg, &args);
         return;
@@ -135,6 +150,76 @@ fn main() {
     }
     if failed {
         std::process::exit(1);
+    }
+}
+
+/// The shard names and the cells of a layout file, as `tools/world` writes it.
+fn layout(text: &str) -> (Vec<String>, Vec<u32>) {
+    let list = text.split("\"shards\":").nth(1).and_then(|t| t.split(']').next()).expect("a list of shards");
+    let shards = list.split('"').skip(1).step_by(2).map(str::to_owned).collect();
+    let number = |t: &str| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok();
+    let cells = text.split("\"shard\":").skip(1).map(|t| number(t).expect("a shard's number")).collect();
+    (shards, cells)
+}
+
+/// Stands still high over the middle and prints what is drawn there, step by step.
+fn stand(world: &World, net: Net, cfg: Config, args: &Args) {
+    let mut rig = Rig::new(cfg, net, world, 7);
+    let high = args.num("--stand", 2000.0f32);
+    let cam = WorldPos::new(args.num("--cell-x", 0), args.num("--cell-z", 0), [args.num("--x", 0.0), high, args.num("--z", 0.0)]);
+    let (mut now, mut quiet, mut level) = (0.0, 0, Vec::new());
+    const QUIET: i32 = 60;
+    while (quiet < QUIET || args.has("--stay")) && now < args.num("--seconds", 60.0) {
+        rig.frame(cam, [0.0; 3], now == 0.0, &mut |f| f());
+        let s = &rig.brain.stats;
+        let busy = s.queued + s.in_flight + s.easing + s.cut_left + s.want_left;
+        quiet = if busy == 0 { quiet + 1 } else { 0 };
+        now += FRAME;
+        level.push(s.quality);
+        if args.has("--trace") && level.len() % 30 == 0 {
+            println!("    {now:5.2} s quality {:.3} full {:.2} waiting {} sliding {}", s.quality, s.full[6], s.queued + s.in_flight, s.easing);
+        }
+    }
+    let s = rig.brain.stats;
+    let end = level.iter().rposition(|&q| (q / s.quality - 1.0).abs() > 0.02).map_or(0, |i| i + 1);
+    println!(
+        "{high} m up, {} rows, list {:.0} clusters: quality {:.3} (level after {:.2} s), margin {:.2}; {}",
+        rig.brain.cfg.rows,
+        rig.brain.cfg.view_tris / 96.0,
+        s.quality,
+        end as f64 * FRAME,
+        s.margin,
+        if quiet < QUIET { format!("NOT settled after {now:.1} s") } else { format!("settled after {:.1} s", now - f64::from(QUIET) * FRAME) }
+    );
+    println!(
+        "  clusters in the worst view {:.0}; pages needed {}, spare {}, copied {}; nodes {}, entries {}; full {:.2?}; picture {:?}",
+        s.view_tris / 96.0,
+        s.pages_needed,
+        s.pages_spare,
+        s.copied_pages,
+        s.nodes,
+        s.entries,
+        s.full,
+        rig.check()
+    );
+    for (content, z) in world.real.iter().enumerate() {
+        let steps = z.steps();
+        println!("  file {content}: how far each step has slid in, by distance to the zone's middle");
+        for (t, (n, tris, low, top)) in steps.iter().enumerate().filter(|(_, s)| s.0 > 0) {
+            println!("    step {t}: {n} groups, {} clusters, comes in at {low:.2} to {top:.2} m of error", tris / 96);
+        }
+        for band in 0..24 {
+            let at = band as f32 * 500.0;
+            let (zones, on) = check::steps_near(&rig.brain, cam, content as u32, at..at + 500.0);
+            if zones > 0 {
+                let share = |(t, s): (usize, &(u32, u32, f32, f32))| match s.0 {
+                    0 => "    -".to_owned(),
+                    n => format!("{:5.2}", on[t] / (n * zones) as f32),
+                };
+                let row: String = steps.iter().enumerate().map(share).collect();
+                println!("    {:4.1} to {:4.1} km, {zones:3} zones:{row}", at / 1e3, at / 1e3 + 0.5);
+            }
+        }
     }
 }
 

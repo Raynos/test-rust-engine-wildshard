@@ -451,6 +451,20 @@ impl World {
         Self { places, zones, real: files }
     }
 
+    /// Shared cooked files, laid out as a world file says: which file stands in each cell of
+    /// a square grid, row by row.
+    pub fn from_layout(files: Vec<RealZone>, cells: &[u32]) -> Self {
+        let side = cells.len().isqrt() as i32;
+        assert_eq!((side * side) as usize, cells.len(), "the grid is not square");
+        let place = |(i, &content): (usize, &u32)| {
+            let (x, z) = (i as i32 % side - side / 2, i as i32 / side - side / 2);
+            Placement { origin: WorldPos::new(x, z, [0.0; 3]), content }
+        };
+        let places = cells.iter().enumerate().map(place).collect();
+        let zones = (0..files.len() as u32).map(|r| Self::cooked(&files, r)).collect();
+        Self { places, zones, real: files }
+    }
+
     fn cooked(files: &[RealZone], r: u32) -> Zone {
         let b = files[r as usize].info.bounds;
         let half = b[3].max(b[5]).max(-b[0]).max(-b[2]);

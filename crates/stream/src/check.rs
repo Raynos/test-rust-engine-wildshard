@@ -5,6 +5,7 @@ use crate::brain::{BLOCK_RECORD, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, P
 use crate::layout::mix;
 use crate::meta::NEAR;
 use crate::pool::State;
+use crate::pos::{WorldPos, len};
 use crate::sim::host::{Gpu, Held};
 use crate::sim::model::{RECORD_TIER, World};
 use std::collections::HashMap;
@@ -297,4 +298,19 @@ pub fn by_kind(b: &Brain, world: &World) -> std::collections::BTreeMap<&'static 
         *out.entry(world.zones[content as usize].kind.label).or_default() += u32::from(n.pages);
     }
     out
+}
+
+/// How much of each step of detail is drawn round a place: for one file and one band of
+/// distances, the zones there, and the groups of each step that are on in all of them, one
+/// that is still sliding in counting for as much as it has slid.
+pub fn steps_near(b: &Brain, cam: WorldPos, content: u32, band: std::ops::Range<f32>) -> (u32, [f32; 12]) {
+    let mut out = [0.0; 12];
+    let inside = |cell: usize| {
+        let p = &b.places[cell];
+        p.content == content && band.contains(&len(cam.rel(&p.origin)))
+    };
+    for n in b.nodes.iter().filter(|n| n.is(ON) && !n.is(FIXED) && inside(n.cell as usize)) {
+        out[usize::from(n.tier.min(11))] += n.w;
+    }
+    ((0..b.places.len()).filter(|&c| inside(c)).count() as u32, out)
 }
