@@ -810,6 +810,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   times probably were too.
   The one that stands: 10.9 ms inside the village, with detail turned down, on a busy Mac. A
   frame has 8.3 ms. The page will now report where the camera was while it measured.
+- **2026-12-22, the far world becomes merged triangles.** [Astra](../research/codex-far-speed.md)
+  made the blocks 1.8 times faster with no pixel changed, and 6,094 pages smaller. The worst
+  view still takes 9.7 ms on a busy Mac, and our limit is 4. So ground, rock, roofs and walls
+  become merged triangles. Blocks may still draw far leaves and thin things in front of them:
+  we build that if it costs 2 ms or less, and drop it above 4.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
