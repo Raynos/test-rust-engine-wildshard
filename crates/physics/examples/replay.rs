@@ -1,10 +1,10 @@
 //! Native recorder and bare wasm worker benchmark. See replay.mjs.
 use format::solid::SLOT;
 use glam::Vec3;
-#[cfg(feature="touch-baseline")]
-use touch as physics;
 use physics::{Ask, Body, EYES, Near, Touch, Walker, Wish};
 use std::cell::RefCell;
+#[cfg(feature = "touch-baseline")]
+use touch as physics;
 
 const FRAMES: usize = 900;
 const CELL: f32 = format::GROUND_CELL;
@@ -65,6 +65,7 @@ pub fn load() -> usize {
     let down = -Vec3::Y * 650.;
     let h = r.pool.sweep(&near, &Body::ball(0.3), top, down).unwrap();
     r.start = top + down * h.part + Vec3::Y * EYES;
+    while r.fetch(&near, r.start, Vec3::ZERO) > 0 {}
     let bytes = r.pool.bytes();
     RUN.set(Some(r));
     bytes

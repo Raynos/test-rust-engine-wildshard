@@ -59,3 +59,10 @@ Update: all 26 inherited movement and walk tests now pass in release,
 plus a new partial-overlap test for the flying ball. Vertical movement
 sweeps the leading cap. This stops a noisy side normal from blocking
 the step-up cast on a 48 cm riser. Clear paths skip ground manifolds.
+
+Flight check with the optional flight-test feature: four minutes per
+speed over village, using the travel pack and drawn-triangle oracle.
+Measured zero crossings, zero inside and zero missing at 5, 50 and
+500 m/s. The first dense replay spent most time repeating blocked
+moves. Holding sub-0.1 mm stationary results brought the native mean on
+Cratefall from 134 to 41 us per frame. Follow-up run in progress.

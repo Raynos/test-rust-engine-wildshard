@@ -431,13 +431,25 @@ impl Walker {
             self.feet.y -= h.part * down - SKIN / support.y;
             velocity.y = 0.;
         }
-        if movement.touched.is_some() {
-            self.feet += touch.out_of(near, &body(), middle(self.feet));
+        // A snap or a newly loaded surface may overlap even without a
+        // controller impact. Stop a correction from pushing us through
+        // a thin wall if the previous position was already clear.
+        let out = touch.out_of(near, &body(), middle(self.feet));
+        if out.length_squared() > 0.01 * 0.01
+            && touch.out_of(near, &body(), middle(start)) == Vec3::ZERO
+        {
+            self.feet = start;
+            self.ground = face;
+        } else {
+            self.feet += out;
         }
         if face.is_some() {
             let most = self.lag.abs().max(CLIMB);
             self.lag = (self.lag - (self.feet.y - start.y - way.y)).clamp(-most, most);
-            if self.feet.distance(start) < 0.0001 {
+            // Two opposite contacts can leave a few micrometres of
+            // solver noise. Reuse only a stationary, supported result.
+            if self.feet.distance(start) < 0.0001 && self.ground.is_some() {
+                self.feet = start;
                 velocity = Vec3::ZERO;
             }
         } else {
