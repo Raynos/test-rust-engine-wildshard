@@ -174,8 +174,10 @@ pub fn pack(
             let mut tiers: Vec<u8> = dag.groups.iter().map(|g| tier_of(g.error * dag.scale)).collect();
             for (i, g) in dag.groups.iter().enumerate() {
                 if g.error == NEVER {
-                    let below = g.clusters.iter().filter(|c| c.source != NONE);
-                    tiers[i] = below.map(|c| tiers[c.source as usize] + 1).max().unwrap_or(0);
+                    // What vanished hangs from it too, and may be coarser than its own shape.
+                    let below = g.clusters.iter().filter(|c| c.source != NONE).map(|c| c.source as usize);
+                    let below = below.chain(g.vanished.iter().copied());
+                    tiers[i] = below.map(|b| tiers[b] + 1).max().unwrap_or(0);
                 }
             }
             dag.groups.iter().enumerate().map(move |(index, group)| {
