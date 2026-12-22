@@ -37,7 +37,9 @@ interface Band { from: [number, number]; to: [number, number]; open: boolean }
  */
 export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
   const [axis, sign] = AXIS[side], out: Wall[] = [];
-  const stops = [...new Set([-MIDDLE, MIDDLE, ...cuts.flatMap((c) => [c.a[0], c.b[0]]), ...Array.from({ length: 81 }, (_, i) => i * WIDE - MIDDLE)].map((v) => Math.round(v * 1e4) / 1e4))].sort((a, b) => a - b).filter((v, i, l) => !i || v - l[i - 1] > 2e-3);
+  // The sections' own borders always stay: a cut that ends just before one must not take its place, or a slit is left there.
+  const grid = Array.from({ length: 81 }, (_, i) => i * WIDE - MIDDLE), ends = cuts.flatMap((c) => [c.a[0], c.b[0]]).map((v) => Math.round(v * 1e4) / 1e4).filter((v) => Math.abs(v - (Math.round((v + MIDDLE) / WIDE) * WIDE - MIDDLE)) > 2e-3);
+  const stops = [...new Set([...grid, ...ends])].sort((a, b) => a - b).filter((v, i, l) => !i || v - l[i - 1] > 2e-3);
   const high = (c: Cut, s: number): number => c.a[1] + (c.b[1] - c.a[1]) * Math.min(1, Math.max(0, (s - c.a[0]) / (c.b[0] - c.a[0])));
   for (const mouth of [false, true]) for (let part = 0; part < (2 * MIDDLE) / SECTION; part++) {
     const w: Wall = { points: [], index: [], mouth }, known = new Map<string, number>(); out.push(w);
