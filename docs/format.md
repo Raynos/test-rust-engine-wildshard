@@ -540,8 +540,8 @@ itself, with `Front::unpack`. There is no `.tables` beside the file.
 | 8 | `MORE`, `FELD` | what only the game needs; fields of plants |
 | 9 | `DATA` 5 to 0, tiles, solid pages | those packs |
 
-So parts 1 to 4 are one range: the whole zone from afar. `CODE` is kept for the tables of a later
-packer (below); it would follow `LOOK`. A part whose tag a reader doesn't know is left alone.
+So parts 1 to 4 are one range: the whole zone from afar. A part whose tag a reader doesn't know is
+left alone.
 
 `TABL` and `MORE` are bundles: the number of tables, then tag, bytes a record and number of
 records for each, then the records. The records are those of section 1. New is `REAC`, a `Reach`
@@ -566,9 +566,13 @@ of 20 bits), and where every 256th pack starts
 - **Checksum:** the first 4 bytes of the BLAKE3 of the pack's number (u32) and its bytes. With the
   number in it, a pack from another place is noticed.
 - **No pack is over 1,048,575 bytes**, and nearly all are under 45,000. The largest so far has 66,423.
-- **Way of packing:** 0 plain, 1 zstd, 2 a solid page as in section 9, 3 is kept for a coder with
-  tables of its own (`CODE`). A reader refuses a number it doesn't know, so a new packer is a new
-  number and no new format. A near part of kind 3 will need its group's base opened first.
+- **Way of packing:** 0 plain, 1 zstd, 2 a solid page as in section 9, 3 the coder of
+  [coder.rs](../crates/format/src/coder.rs), for groups and near parts. A solid page by that coder
+  has 3 as its first byte. A reader refuses a number it doesn't know, so a new packer is a new number
+  and no new format.
+- **The coder's tables are in the reader**, not in the file: how often each number occurs, learnt once
+  from all zones. New tables or new guesses need a new number as soon as a file with 3 is online; until
+  then the files are cooked again. A near part can only be opened with its group's shape.
 - **Textures** say how their tiles are stored in `Texture::form`. 0 is ASTC 4 x 4 in tiles of
   128 x 128.
 

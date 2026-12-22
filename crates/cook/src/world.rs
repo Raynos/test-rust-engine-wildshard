@@ -433,7 +433,7 @@ fn load_color_new(z: &ZoneFile, id: i32) -> Result<Option<[f32; 3]>, format::Err
     tops.sort_unstable();
     tops.dedup();
     for g in tops {
-        group.read_line(z.group(g, false, &mut u)?)?;
+        z.read_group(g, None, &mut u, &mut group)?;
         for c in group.clusters.iter().filter(|c| c.parts & parts::COLOR != 0) {
             let bright = |v: u8| (v as f32 / 63.0).powi(2);
             colors.extend(group.points_of(c).iter().map(|p| [0, 1, 2].map(|k| bright(p.color[k]))));

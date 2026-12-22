@@ -2,7 +2,8 @@
 //!
 //! In a file it is two optional chunks. `SOLI` has the tables: a [`SolidHead`], the pages,
 //! the shapes of models, and which pages the copies on a page need. `SOLD` has the pages,
-//! one zstd frame each, so that each can be read on its own.
+//! one zstd frame each, or a pack with tables ([`crate::coder::solid`]), so that each can be read on its
+//! own.
 //!
 //! There are three kinds of page. [`LAND`] has triangles where they stand. [`SHAPES`] has
 //! triangles of models, each model's round its own origin. [`COPIES`] says where models
@@ -266,6 +267,11 @@ impl<'a> Solid<'a> {
         let p = self.pages.get(page).ok_or(Error::Bad("a solid page's number"))?;
         if stored.len() != p.stored as usize || hash8(stored) != p.hash {
             return Err(Error::Hash("a solid page"));
+        }
+        if stored.first() == Some(&crate::coder::solid::MARK) {
+            out.fill(0);
+            let len = crate::coder::solid::read(crate::coder::Tables::ours(), stored, cast_slice_mut(&mut out[..]))?;
+            return self.finish(page, len, out);
         }
         let mut packed = vec![0; 4 * SLOT];
         let got = ruzstd::decoding::FrameDecoder::new()

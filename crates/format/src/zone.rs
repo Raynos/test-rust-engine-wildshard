@@ -5,8 +5,9 @@
 //! was fetched. Groups, near parts, texture tiles and solid pages are packs, one each: [`Entries`] says
 //! where they lie. [`ZoneFile`] does it all for a whole file, for tools and tests.
 
-use crate::group::{BANK, MAX_GROUP_SLOTS, MAX_LINE, OWN, Slot};
+use crate::group::{BANK, Group, MAX_GROUP_SLOTS, MAX_LINE, OWN, Slot};
 use crate::read::{Bundle, Error, Result, Things, cast, finite, slice};
+use crate::solid::Solid;
 use crate::types::*;
 use crate::world::FarRecord;
 use crate::{NEVER, hash16};
@@ -58,7 +59,8 @@ pub mod packing {
     pub const ZSTD: u8 = 1;
     /// A solid page, as `solid::Solid::unpack` takes it.
     pub const SOLID: u8 = 2;
-    /// Kept for a coder with tables of its own, which would lie in a part `CODE`. Refused until it is here.
+    /// A group or a near part by [`crate::coder`], whose tables are part of the reader. Whoever changes its
+    /// guesses or its tables takes the next free number, and files with this one are cooked again.
     pub const TABLES: u8 = 3;
 }
 /// `Texture::form`.
@@ -246,14 +248,18 @@ impl Unpacker {
         }
     }
     /// Checks and opens a pack: the line form of a group, of a near part or of placements, or a tile.
+    /// Refuses `packing::TABLES`, which has no line form: see [`Unpacker::group`].
     pub fn pack<'a>(&'a mut self, number: u32, e: &Entry, stored: &'a [u8]) -> Result<&'a [u8]> {
-        if stored.len() != e.len as usize {
-            return Err(Error::Short("pack"));
-        }
-        if pack_check(number, stored) != e.check {
-            return Err(Error::Hash("pack"));
-        }
+        e.check(number, stored)?;
         self.open(e.packing, stored, MAX_LINE)
+    }
+    /// Checks and reads a group, however it is packed. For a near part `base` is its group.
+    pub fn group(&mut self, number: u32, e: &Entry, stored: &[u8], base: Option<&Group>, to: &mut Group) -> Result<()> {
+        if e.packing == packing::TABLES {
+            e.check(number, stored)?;
+            return crate::coder::Tables::ours().read(stored, base, to);
+        }
+        to.read_line(self.pack(number, e, stored)?)
     }
 }
 
@@ -398,6 +404,17 @@ pub struct Entry {
 }
 fn long((low, how): (&u16, &u8)) -> u32 {
     *low as u32 | (*how as u32 >> 4) << 16
+}
+impl Entry {
+    fn check(&self, number: u32, stored: &[u8]) -> Result<()> {
+        if stored.len() != self.len as usize {
+            return Err(Error::Short("pack"));
+        }
+        if pack_check(number, stored) != self.check {
+            return Err(Error::Hash("pack"));
+        }
+        Ok(())
+    }
 }
 /// Where the packs of one step lie. 7 bytes each.
 #[derive(Clone, Copy, Debug)]
@@ -594,6 +611,11 @@ impl<'a> ZoneFile<'a> {
     fn bundle(&self) -> Result<Bundle<'_>> {
         Bundle::parse(cast_slice(&self.tables))
     }
+    /// The tables of what is solid, if anything is. Its pages are the packs of `SOLIDS`.
+    pub fn solid(&self) -> Result<Option<Solid<'_>>> {
+        let bytes: &[u8] = self.bundle()?.get(tag::SOLI)?;
+        if bytes.is_empty() { Ok(None) } else { Solid::trusted(bytes).map(Some) }
+    }
     pub fn models(&self) -> Result<&[Model]> {
         self.bundle()?.get(tag::MODL)
     }
@@ -617,8 +639,20 @@ impl<'a> ZoneFile<'a> {
         let e = list.get(i).ok_or(Error::Bad("number of a pack"))?;
         u.pack(list.first + i as u32, &e, slice(self.bytes, e.offset, e.len as u64, "pack")?)
     }
-    /// The line form of a group, or of its near part.
+    /// The line form of a group, or of its near part. Not for `packing::TABLES`.
     pub fn group<'b>(&'b self, group: u32, near: bool, u: &'b mut Unpacker) -> Result<&'b [u8]> {
+        let (step, i) = self.place(group, near)?;
+        self.pack(step, i, u)
+    }
+    /// Reads a group however it is packed, or its near part if `base` is there: the group itself.
+    pub fn read_group(&self, group: u32, base: Option<&Group>, u: &mut Unpacker, to: &mut Group) -> Result<()> {
+        let (step, i) = self.place(group, base.is_some())?;
+        let list = self.entries(step).ok_or(Error::Bad("step"))?;
+        let e = list.get(i).ok_or(Error::Bad("number of a pack"))?;
+        u.group(list.first + i as u32, &e, slice(self.bytes, e.offset, e.len as u64, "pack")?, base, to)
+    }
+    /// The step whose packs hold it, and which of them it is.
+    fn place(&self, group: u32, near: bool) -> Result<(u8, usize)> {
         let r = self.groups.records.get(group as usize).ok_or(Error::Bad("number of a group"))?;
         let p = self.front.find(part::GRUP, r.step).ok_or(Error::Bad("step"))?;
         let i = match near {
@@ -626,7 +660,7 @@ impl<'a> ZoneFile<'a> {
             true if r.near == NO_NEAR => return Err(Error::Bad("a near part that isn't there")),
             true => p.count + r.near as u32,
         };
-        self.pack(r.step, i as usize, u)
+        Ok((r.step, i as usize))
     }
 }
 

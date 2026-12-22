@@ -4,9 +4,12 @@
 
 use crate::half;
 use format::batch::Batch;
+use format::coder::write::Written;
+use format::coder::{self, Loss};
 use format::group::{self, Cluster, Group, Kind, NO_AIM, NO_SOURCE, OWN, Point, Worn, aim, aim_parts, parts};
 use format::point::{decode_channel, decode_glow, decode_normal};
 use format::read::{Things, write_bundle};
+use format::solid::{SLOT, Solid, SolidPage};
 use format::types::{cluster_flags, group_flags, page_kind};
 use format::zone::{
     GroupPacks, Look, Pack, Reach, Record, ZoneFile, ZoneHead, ZoneParts, packing, record_flags, slot_for, table,
@@ -787,6 +790,44 @@ fn pack(raw: &[u8]) -> Pack {
     }
 }
 
+/// A group, or a near part if `base` is there, by whichever packer makes it shorter. `line` is its line form.
+fn pack_group(g: &Group, base: Option<&Group>, line: &[u8]) -> Result<Pack, String> {
+    let zipped = pack(line);
+    let tables = Written::group(g, base, Loss::default()).map_err(|e| e.to_string())?;
+    // An error here says that it is too long for that packer.
+    Ok(match tables.pack_group(coder::Tables::ours()) {
+        Ok(stored) if stored.len() < zipped.stored.len() => Pack { packing: packing::TABLES, stored },
+        _ => zipped,
+    })
+}
+
+/// The solid pages by whichever packer makes them shorter, and the tables that say so.
+fn solids(s: &Shard<'_>) -> format::read::Result<(Vec<Pack>, Vec<u8>)> {
+    if s.solid.is_empty() {
+        return Ok((vec![], vec![]));
+    }
+    let t = Solid::parse(s.solid, s.solid_pages.len() as u64)?;
+    let one = |(i, p): (usize, &SolidPage)| {
+        let old = &s.solid_pages[p.offset as usize..][..p.stored as usize];
+        let mut page = Box::new([0; SLOT]);
+        t.unpack(i, old, &mut page)?;
+        let Some(tris) = coder::solid::triangles(&page[..]) else { return Ok(old.to_vec()) };
+        let new = Written::solid(&tris)?.pack_solid(coder::Tables::ours())?;
+        Ok(if new.len() < old.len() { new } else { old.to_vec() })
+    };
+    let stored: Vec<Vec<u8>> = t.pages.par_iter().enumerate().map(one).collect::<format::read::Result<_>>()?;
+    let (mut pages, mut offset) = (t.pages.to_vec(), 0);
+    for (p, new) in pages.iter_mut().zip(&stored) {
+        (p.offset, p.stored, p.hash) = (offset, new.len() as u32, format::solid::hash8(new));
+        offset += p.stored;
+    }
+    let tables = format::solid::write_tables(t.head.error, &pages, t.shapes, t.needs);
+    let room = aligned(&tables);
+    let t = Solid::parse(&bytemuck::cast_slice(&room)[..tables.len()], offset as u64)?;
+    stored.par_iter().enumerate().try_for_each(|(i, p)| t.unpack(i, p, &mut Box::new([0; SLOT])))?;
+    Ok((stored.into_iter().map(|stored| Pack { packing: packing::SOLID, stored }).collect(), tables))
+}
+
 type Box3 = [f32; 6];
 
 /// The box that each group draws in, in the metres of its model, before it grows: its points, and where
@@ -945,13 +986,13 @@ pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
             record.triangles = base.triangles().min(u16::MAX as usize) as u16;
             base.write_line(&mut line).map_err(|e| format!("group {g}: {e}"))?;
             record.kb = kb(base.write_card(g as u16, &mut card).map_err(text)?)?;
-            let packed = pack(&line);
+            let packed = pack_group(&base, None, &line)?;
             let near = near.map(|near| {
                 line.clear();
                 card.clear();
                 near.write_line(&mut line).map_err(|e| format!("near part of group {g}: {e}"))?;
                 record.near_kb = kb(near.write_card(g as u16, &mut card).map_err(text)?)?;
-                Ok::<_, String>(pack(&line))
+                pack_group(&near, Some(&base), &line)
             });
             let near = near.transpose()?;
             (sums.kb, sums.near_kb) = (record.kb as usize, record.near_kb as usize);
@@ -964,7 +1005,7 @@ pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
 
     let tiles = s.decode_all_tiles().map_err(text)?;
     let tiles: Vec<Pack> = tiles.par_chunks(PAGE_SIZE).map(pack).collect();
-    let solids = solid_packs(s)?;
+    let (solids, solid_tables) = solids(s).map_err(text)?;
 
     let mut models = s.tables.models.to_vec();
     let mut roots: Vec<u32> = Vec::new();
@@ -992,7 +1033,7 @@ pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
         table(tag::LIVE, s.live),
         table(tag::GRAD, s.grades),
         table(tag::WGSL, s.wgsl.as_bytes()),
-        table(tag::SOLI, s.solid),
+        table(tag::SOLI, &solid_tables),
     ]);
     let whole = |tag, size: usize| -> Result<([u8; 4], usize, Vec<u8>), String> {
         let bytes = match s.root.find(tag, 0) {
@@ -1090,16 +1131,16 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
     }
     let reach = z.reaches().map_err(text)?;
     // All groups at once: an aim leads into another one.
-    let read = |g: u32, near: bool| -> Result<Group, String> {
+    let read = |g: u32, base: Option<&Group>| -> Result<Group, String> {
         let mut out = Group::default();
         let mut u = format::zone::Unpacker::default();
-        out.read_line(z.group(g, near, &mut u).map_err(text)?).map_err(|e| format!("group {g}: {e}"))?;
+        z.read_group(g, base, &mut u, &mut out).map_err(|e| format!("group {g}: {e}"))?;
         Ok(out)
     };
     let shaped = |g: &u32| src.groups[*g as usize].flags & group_flags::BATCH == 0;
     let groups: Vec<Option<Group>> = (0..src.groups.len() as u32)
         .into_par_iter()
-        .map(|g| shaped(&g).then(|| read(g, false)).transpose())
+        .map(|g| shaped(&g).then(|| read(g, None)).transpose())
         .collect::<Result<_, _>>()?;
     let counts: Vec<[usize; 2]> = (0..src.groups.len() as u32)
         .into_par_iter()
@@ -1127,7 +1168,7 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
                 let (runs, list) = Page::parse_instances(src.batches[&g]).map_err(text)?;
                 return if b.runs == runs && b.list == list { Ok([0, 0]) } else { bad("other placements") };
             };
-            let near = if r.near != format::zone::NO_NEAR { Some(read(g, true)?) } else { None };
+            let near = if r.near != format::zone::NO_NEAR { Some(read(g, Some(group))?) } else { None };
             compare(&src, &groups, g, group, near.as_ref(), &b).or_else(|e| bad(&e))
         })
         .collect::<Result<_, String>>()?;
@@ -1138,12 +1179,7 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
             return Err(format!("texture tile {i} is another"));
         }
     }
-    let shapes = solid_packs(&src.s)?;
-    for (i, page) in shapes.iter().enumerate() {
-        if z.pack(format::zone::SOLIDS, i, &mut u).map_err(text)? != page.stored {
-            return Err(format!("solid page {i} is another"));
-        }
-    }
+    let solid_pages = same_solids(&src.s, &z)?;
     // The streamer keeps a bit for each group above and below another one of the same model.
     let model = |g: usize| z.groups.records[g].model;
     let above = |g: usize| z.groups.parents(g as u32).iter().map(|&p| p as usize).filter(move |&p| model(p) == model(g));
@@ -1157,23 +1193,62 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
          A group has at most {} coarser ones above it and {} finer ones below.",
         counts.len(),
         tiles.len() / PAGE_SIZE,
-        shapes.len(),
+        solid_pages,
         most[0],
         most[1]
     ))
 }
 
-/// The solid pages of an old file, as the new form keeps them.
-fn solid_packs(s: &Shard) -> Result<Vec<Pack>, String> {
+/// Compares what is solid. A packer may number a page's points anew and turn triangles inside their leaf,
+/// so it compares each leaf's triangles by their places. Returns how many pages there are.
+fn same_solids(s: &Shard, z: &ZoneFile) -> Result<usize, String> {
+    let text = |e: format::Error| e.to_string();
+    let b = z.solid().map_err(text)?;
     if s.solid.is_empty() {
-        return Ok(vec![]);
+        return if b.is_none() { Ok(0) } else { Err("solid shapes that the shard doesn't have".into()) };
     }
-    let t = format::solid::Solid::parse(s.solid, s.solid_pages.len() as u64).map_err(|e| e.to_string())?;
-    let page = |p: &format::solid::SolidPage| Pack {
-        packing: packing::SOLID,
-        stored: s.solid_pages[p.offset as usize..][..p.stored as usize].to_vec(),
+    let a = Solid::parse(s.solid, s.solid_pages.len() as u64).map_err(text)?;
+    let b = b.ok_or("the solid shapes are missing")?;
+    let row = |p: &SolidPage| SolidPage { offset: 0, stored: 0, hash: Default::default(), ..*p };
+    let rows = |s: &Solid| s.pages.iter().flat_map(|p| bytemuck::bytes_of(&row(p)).to_vec()).collect::<Vec<u8>>();
+    let bytes = bytemuck::cast_slice::<format::solid::SolidShape, u8>;
+    if a.head.error != b.head.error || rows(&a) != rows(&b) || bytes(a.shapes) != bytes(b.shapes) || a.needs != b.needs
+    {
+        return Err("the tables of the solid shapes are others".into());
+    }
+    let leaves = |t: &coder::solid::Triangles| -> Vec<Vec<([[u16; 3]; 3], u8)>> {
+        let (list, points): (Vec<_>, _) = (t.tris.iter().zip(&t.kinds).collect(), &t.points);
+        let leaf = |l: &[(&[u16; 3], &u8)]| {
+            let real = l.iter().filter(|t| !coder::solid::empty(t.0));
+            let mut l: Vec<_> = real
+                .map(|(t, kind)| {
+                    // Turned so that the lowest place comes first: the same triangle, and the same side.
+                    let mut at = t.map(|v| points[v as usize]);
+                    let low = (0..3).min_by_key(|&i| at[i]).unwrap_or(0);
+                    at.rotate_left(low);
+                    (at, **kind)
+                })
+                .collect();
+            l.sort_unstable();
+            l
+        };
+        list.chunks(format::solid::LEAF).map(leaf).collect()
     };
-    Ok(t.pages.iter().map(page).collect())
+    (0..a.pages.len()).into_par_iter().try_for_each(|i| {
+        let (mut old, mut new) = (Box::new([0; SLOT]), Box::new([0; SLOT]));
+        let p = &a.pages[i];
+        a.unpack(i, &s.solid_pages[p.offset as usize..][..p.stored as usize], &mut old).map_err(text)?;
+        let mut u = format::zone::Unpacker::default();
+        b.unpack(i, z.pack(format::zone::SOLIDS, i, &mut u).map_err(text)?, &mut new).map_err(text)?;
+        let same = match (coder::solid::triangles(&old[..]), coder::solid::triangles(&new[..])) {
+            (Some(a), Some(b)) => {
+                (a.kind, a.origin, a.step) == (b.kind, b.origin, b.step) && leaves(&a) == leaves(&b)
+            }
+            _ => old == new,
+        };
+        if same { Ok(()) } else { Err(format!("solid page {i} is another")) }
+    })?;
+    Ok(a.pages.len())
 }
 
 type Place = [f64; 3];

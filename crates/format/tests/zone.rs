@@ -1,5 +1,7 @@
 //! A whole zone file: written, read back, and damaged in every way that a test can think of.
 
+use format::coder::write::Written;
+use format::coder::{Loss, Tables};
 use format::group::*;
 use format::read::write_bundle;
 use format::types::{Model, Space, group_flags, tag};
@@ -189,6 +191,46 @@ fn unknown_ways_of_packing_are_refused_by_name() {
     let mut u = Unpacker::default();
     assert!(z.pack(TILES, 0, &mut u).is_ok());
     assert!(matches!(z.pack(TILES, 1, &mut u), Err(Error::Decode(_))));
+}
+
+#[test]
+fn groups_with_tables_are_read_like_the_others() {
+    let mut parts = zone(1);
+    // A near part's clusters say no more than what is in them.
+    let bare = |step: u8| {
+        let mut g = group(step, true);
+        g.clusters[0] = Cluster { points: 3, parts: parts::COLOR, ..Default::default() };
+        g
+    };
+    assert!(Written::group(&group(5, true), Some(&group(5, false)), Loss::default()).is_err());
+    for (i, g) in parts.groups.iter_mut().enumerate().filter(|g| g.1.record.flags & group_flags::BATCH == 0) {
+        let (step, base) = (g.record.step, group(g.record.step, false));
+        let pack = |g: &Group, base: Option<&Group>| Pack {
+            packing: packing::TABLES,
+            stored: Written::group(g, base, Loss::default()).unwrap().pack_group(Tables::ours()).unwrap(),
+        };
+        // Both ways in one file, and in one group.
+        if i % 3 > 0 {
+            g.base = pack(&base, None);
+        }
+        if i % 2 > 0 && g.near.is_some() {
+            g.near = Some(pack(&bare(step), Some(&base)));
+        }
+    }
+    let file = parts.write(&zstd_off).unwrap();
+    let room = aligned(&file);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..file.len()]).unwrap();
+    let (mut u, mut base, mut near) = (Unpacker::default(), Group::default(), Group::default());
+    for (i, g) in (0..).zip(&parts.groups).filter(|g| g.1.record.flags & group_flags::BATCH == 0) {
+        z.read_group(i, None, &mut u, &mut base).unwrap();
+        assert!(base == group(g.record.step, false));
+        assert_eq!(z.read_group(i, Some(&base), &mut u, &mut near).is_ok(), g.near.is_some());
+        let tables = g.near.as_ref().map(|n| n.packing == packing::TABLES);
+        let of = |tables: bool| if tables { bare(g.record.step) } else { group(g.record.step, true) };
+        assert!(tables.is_none_or(|t| near == of(t)));
+        // It has no line form.
+        assert_eq!(z.group(i, false, &mut u).is_ok(), g.base.packing != packing::TABLES);
+    }
 }
 
 #[test]

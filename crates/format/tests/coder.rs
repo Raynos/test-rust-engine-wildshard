@@ -1,0 +1,328 @@
+//! Packs with tables: what goes in comes out, and nothing broken gets in or runs on.
+//!
+//! The checksum of a pack is left out here on purpose: a wrong writer would pass it.
+
+mod groups;
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+use format::coder::write::Written;
+use format::coder::{Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, model, solid};
+use format::group::{Group, Kind, NO_CONE, NO_SOURCE, Cluster, Point, parts};
+use format::solid::{LAND, LEAF};
+use groups::{Rng, any};
+
+/// Counts what this thread holds, and the most it held.
+struct Counting;
+thread_local! {
+    static HELD: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
+}
+fn held(more: usize, less: usize) {
+    let _ = HELD.try_with(|h| {
+        let now = (h.get()[0] + more).saturating_sub(less);
+        h.set([now, h.get()[1].max(now)]);
+    });
+}
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        held(l.size(), 0);
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        held(0, l.size());
+        unsafe { System.dealloc(p, l) }
+    }
+}
+#[global_allocator]
+static COUNTING: Counting = Counting;
+/// The most memory that `f` takes on top of what is held before it.
+fn most<T>(f: impl FnOnce() -> T) -> usize {
+    let before = HELD.get()[0];
+    HELD.set([before; 2]);
+    drop(f());
+    HELD.get()[1] - before
+}
+
+fn pack(g: &Group, base: Option<&Group>) -> Vec<u8> {
+    Written::group(g, base, Loss::default()).unwrap().pack_group(Tables::ours()).unwrap()
+}
+/// Small groups, since a pack holds no more than 64 KB of plain bits.
+fn small(rng: &mut Rng, kind: Kind) -> Group {
+    loop {
+        let g = any(rng, kind);
+        if g.clusters.len() < 9 {
+            return g;
+        }
+    }
+}
+/// A near part that belongs to `base`: values of some clusters.
+fn near_of(rng: &mut Rng, base: &Group) -> Group {
+    let mut g = Group { kind: Kind::Near, ..Default::default() };
+    for c in &base.clusters {
+        let parts = if rng.below(3) == 0 { 0 } else { rng.below(256) as u8 & !parts::AIM };
+        let points = if parts == 0 { 0 } else { c.points };
+        g.clusters.push(Cluster { first_point: g.points.len() as u32, points, parts, uv_unit: -9, ..Default::default() });
+        g.points.extend((0..points).map(|_| {
+            let mut p = Point::default();
+            if parts & parts::NORMAL != 0 { p.normal = [rng.below(127) as i8 - 63, 5] }
+            if parts & parts::LIGHT != 0 { p.light = [rng.below(32) as u8, 31] }
+            if parts & parts::UV != 0 { p.uv = [rng.next() as i32, 7] }
+            if parts & parts::COLOR != 0 { p.color = [rng.below(64) as u8; 4] }
+            if parts & parts::LIT != 0 { p.lit = [rng.below(64) as u8; 4] }
+            if parts & parts::AUTHOR != 0 { p.author = [rng.below(256) as u8; 4] }
+            if parts & parts::EXTRA != 0 { p.extra = [rng.below(1024) as u16; 4] }
+            p
+        }));
+        if parts & (parts::AUTHOR | parts::EXTRA) != 0 {
+            g.ranges = [[-1.5, 2.5]; 8];
+        }
+    }
+    g.check().unwrap();
+    g
+}
+/// A strip of ground, as real groups are: neighbours, twins at the seams, pictures, aims.
+fn ground(rng: &mut Rng) -> Group {
+    let mut g = Group::default();
+    let parts = parts::NORMAL | parts::LIGHT | parts::UV | parts::AIM | parts::COLOR;
+    for k in 0..6 {
+        let first = Cluster { first_point: g.points.len() as u32, first_corner: g.corners.len() as u32, ..Default::default() };
+        let height = |x: i32, z: i32| (x * 7 + z * z) % 11 * 40;
+        for z in 0..6 {
+            for x in 0..7 {
+                let at = x + k * 6;
+                g.points.push(Point {
+                    place: [at * 256, height(at, z), z * 256],
+                    normal: [3, 4],
+                    light: [31, 20],
+                    uv: [at * 512, z * 512 + rng.below(2) as i32],
+                    color: [20 + at as u8, 30, 9, 0],
+                    aim: format::group::aim(0, k as u16, rng.below(40) as u16),
+                    ..Default::default()
+                });
+            }
+        }
+        for z in 0..5u8 {
+            for x in 0..6u8 {
+                let a = z * 7 + x;
+                g.corners.extend([a, a + 7, a + 8, a, a + 8, a + 1]);
+            }
+        }
+        g.clusters.push(Cluster { points: 42, triangles: 60, parts, source: NO_SOURCE, unit: -8, uv_unit: -10, cone: [0, 0, NO_CONE], ..first });
+    }
+    g.slots = vec![format::group::Slot { group: 12, bank: 0 }];
+    g.check().unwrap();
+    g
+}
+fn page(rng: &mut Rng) -> solid::Triangles {
+    let n = 1 + rng.below(30) as usize * LEAF;
+    let (mut points, mut tris, mut kinds) = (vec![], vec![], vec![]);
+    for i in 0..n {
+        let fresh = |points: &mut Vec<[u16; 3]>, rng: &mut Rng| {
+            points.push([0; 3].map(|_| rng.next() as u16 >> rng.below(12)));
+            points.len() as u16 - 1
+        };
+        let mut corner = |rng: &mut Rng| if points.len() > 3 && rng.below(3) > 0 { rng.below(points.len() as u64) as u16 } else { fresh(&mut points, rng) };
+        tris.push([corner(rng), corner(rng), corner(rng)]);
+        kinds.push((i / 9) as u8);
+    }
+    // Every shape fills up its last leaf.
+    tris.resize(n.next_multiple_of(LEAF), [0; 3]);
+    kinds.resize(tris.len(), 0);
+    solid::Triangles { kind: LAND, origin: [1.0, -2.5, 3.0], step: 0.01, points, tris, kinds }
+}
+fn leaves(p: &solid::Triangles) -> Vec<Vec<([[u16; 3]; 3], u8)>> {
+    let one = |(t, kind): (&[u16; 3], &u8)| {
+        let t = t.map(|v| p.points[v as usize]);
+        ((0..3).map(|by| [t[by], t[(by + 1) % 3], t[(by + 2) % 3]]).min().unwrap(), *kind)
+    };
+    let list = p.tris.chunks(LEAF).zip(p.kinds.chunks(LEAF));
+    list.map(|(t, k)| {
+        let mut l: Vec<_> = t.iter().zip(k).filter(|t| !solid::empty(t.0)).map(one).collect();
+        l.sort_unstable();
+        l
+    })
+    .collect()
+}
+
+/// Whoever makes new tables has to come by here. A file that is online can only be read with the tables it
+/// was written with, so they get a new number in `packing`, and with it a new `VERSION`.
+#[test]
+fn tables_belong_to_their_version() {
+    assert_eq!(TABLES_FILE[..4], [VERSION, 0, 0, 0]);
+    let hash = format::hash16(TABLES_FILE).map(|b| format!("{b:02x}")).concat();
+    assert_eq!((VERSION, hash.as_str()), (3, TABLES_HASH), "new tables need a new number in `packing`");
+}
+
+#[test]
+fn groups_and_near_parts_come_back_as_they_were() {
+    let (mut rng, mut back) = (Rng(31), Group::default());
+    for round in 0..300 {
+        let g = if round % 3 == 0 { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        Tables::ours().read(&pack(&g, None), None, &mut back).unwrap();
+        assert!(back == g, "round {round}: a group differs");
+        let near = near_of(&mut rng, &g);
+        Tables::ours().read(&pack(&near, Some(&g)), Some(&g), &mut back).unwrap();
+        assert!(back == near, "round {round}: a near part differs");
+    }
+}
+
+#[test]
+fn a_lossy_writer_stays_within_its_loss() {
+    let mut rng = Rng(8);
+    let loss = Loss { color: 1, author: 2, normal: 1 };
+    for round in 0..300 {
+        let g = if round % 2 == 0 { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        let near = near_of(&mut rng, &g);
+        let base = model::as_read(&g, None, loss).unwrap();
+        let near_read = model::as_read(&near, Some(&base), loss).unwrap();
+        for (s, r, of) in [(&g, &base, None), (&near, &near_read, Some(&base))] {
+            let bytes = Written::group(s, of, loss).unwrap().pack_group(Tables::ours()).unwrap();
+            let mut back = Group::default();
+            Tables::ours().read(&bytes, of, &mut back).unwrap();
+            assert!(back == *r, "round {round}: `as_read` promises something else");
+            assert!(back.clusters == s.clusters && back.corners == s.corners && back.ranges == s.ranges);
+            for (a, b) in s.points.iter().zip(&back.points) {
+                let four = |a: [u8; 4], b: [u8; 4], by: u8| (0..4).all(|k| a[k].abs_diff(b[k]) <= by);
+                assert!(four(a.color, b.color, 1) && four(a.lit, b.lit, 1) && four(a.author, b.author, 2));
+                assert!((0..2).all(|k| a.normal[k].abs_diff(b.normal[k]) <= 1));
+                let rest = |p: &Point| Point { color: [0; 4], lit: [0; 4], author: [0; 4], normal: [0; 2], ..*p };
+                assert_eq!(rest(a), rest(b));
+            }
+        }
+    }
+}
+
+#[test]
+fn solid_pages_keep_their_leaves() {
+    let mut rng = Rng(4);
+    for _ in 0..300 {
+        let p = page(&mut rng);
+        let bytes = Written::solid(&p).unwrap().pack_solid(Tables::ours()).unwrap();
+        let back = solid::unpack(Tables::ours(), &bytes).unwrap();
+        assert!(leaves(&back) == leaves(&p));
+        assert_eq!((back.kind, back.origin, back.step), (p.kind, p.origin, p.step));
+    }
+}
+
+/// Reads bytes as each kind of pack. What it lets through must be good to draw.
+fn read_all(bytes: &[u8], base: &Group, to: &mut Group, run: &mut Vec<u32>) -> [bool; 3] {
+    let one = Tables::ours().read(bytes, None, to).is_ok();
+    if one {
+        assert!(to.check().is_ok());
+        run.clear();
+        let _ = to.write_card(1, run);
+    }
+    let two = Tables::ours().read(bytes, Some(base), to).is_ok();
+    if two {
+        assert!(to.check().is_ok() && to.clusters.len() == base.clusters.len());
+        run.clear();
+        let _ = to.write_card(1, run);
+    }
+    // No buffer grows past what a group may hold.
+    assert!(to.points.capacity() <= 2 * 252 * 64 && to.corners.capacity() <= 2 * 252 * 96 * 3);
+    [one, two, solid::unpack(Tables::ours(), bytes).is_ok()]
+}
+
+#[test]
+fn every_cut_is_refused() {
+    let mut rng = Rng(12);
+    let (mut to, mut run) = (Group::default(), vec![]);
+    for round in 0..12 {
+        let g = if round % 2 == 0 { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        let near = near_of(&mut rng, &g);
+        let solid = Written::solid(&page(&mut rng)).unwrap().pack_solid(Tables::ours()).unwrap();
+        for bytes in [pack(&g, None), pack(&near, Some(&g)), solid] {
+            for len in 0..bytes.len() {
+                assert_eq!(read_all(&bytes[..len], &g, &mut to, &mut run), [false; 3], "cut to {len} of {}", bytes.len());
+            }
+            let longer = [&bytes[..], &[0]].concat();
+            assert_eq!(read_all(&longer, &g, &mut to, &mut run), [false; 3], "a byte too many");
+        }
+    }
+}
+
+/// Every byte of a pack of each kind, changed in three ways, and read into empty hands: a wrong length in it
+/// must not ask for more memory than the largest group needs.
+#[test]
+fn every_changed_byte_is_harmless() {
+    let mut rng = Rng(77);
+    // 252 clusters of 64 points and 96 triangles, twice over for lists that grow.
+    let limit = 2 * (252 * (64 * size_of::<Point>() + 96 * 3 + size_of::<Cluster>())) + (1 << 16);
+    let (mut to, mut run) = (Group::default(), vec![]);
+    let mut tried = [0; 3];
+    Tables::ours();
+    for round in 0..6 {
+        let g = if round % 2 == 0 { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        let near = near_of(&mut rng, &g);
+        let solid = Written::solid(&page(&mut rng)).unwrap().pack_solid(Tables::ours()).unwrap();
+        for (kind, bytes) in [pack(&g, None), pack(&near, Some(&g)), solid].into_iter().enumerate() {
+            let mut bad = bytes.clone();
+            for at in 0..bytes.len() {
+                for by in [1 << rng.below(8), 0xff, 1 + rng.below(255) as u8] {
+                    bad[at] = bytes[at] ^ by;
+                    read_all(&bad, &g, &mut to, &mut run);
+                    let took = most(|| match kind {
+                        0 => Tables::ours().read(&bad, None, &mut Group::default()).is_ok(),
+                        1 => Tables::ours().read(&bad, Some(&g), &mut Group::default()).is_ok(),
+                        _ => solid::unpack(Tables::ours(), &bad).is_ok(),
+                    });
+                    assert!(took < limit, "byte {at} of kind {kind}: {took} bytes of memory");
+                    tried[kind] += 1;
+                }
+                bad[at] = bytes[at];
+            }
+        }
+    }
+    println!("{tried:?} changed packs, at most {limit} bytes each");
+    assert!(tried.iter().all(|n| *n > 3000), "{tried:?}");
+}
+
+/// Behind the checksum a damaged pack is an error, or a group that is good to draw. A changed plain bit is a
+/// changed number, which nothing here can know. Elsewhere the two states end wrong, unless the change turned
+/// a token into one with just the same share: 3% of the time with the noise in these groups.
+#[test]
+fn changed_bits_and_noise_never_crash() {
+    let mut rng = Rng(99);
+    let (mut to, mut run) = (Group::default(), vec![]);
+    let (mut refused, mut taken, mut by_chance) = (0, 0, 0);
+    for round in 0..40 {
+        let g = if round % 2 == 0 { ground(&mut rng) } else { small(&mut rng, Kind::Base) };
+        let near = near_of(&mut rng, &g);
+        let solid = Written::solid(&page(&mut rng)).unwrap().pack_solid(Tables::ours()).unwrap();
+        for (kind, bytes) in [pack(&g, None), pack(&near, Some(&g)), solid].into_iter().enumerate() {
+            let side = if kind == 2 { 2 } else { 5 };
+            let plain = u16::from_le_bytes([bytes[side], bytes[side + 1]]) as usize;
+            let plain = side + 2..side + 2 + plain;
+            for _ in 0..150 {
+                let bit = rng.below(bytes.len() as u64 * 8) as usize;
+                let mut bad = bytes.clone();
+                bad[bit / 8] ^= 1 << (bit % 8);
+                if !read_all(&bad, &g, &mut to, &mut run)[kind] {
+                    refused += 1;
+                    continue;
+                }
+                taken += 1;
+                by_chance += !(plain.contains(&(bit / 8)) || bit / 8 < side) as u32;
+            }
+            for _ in 0..150 {
+                let mut bad = bytes.clone();
+                for _ in 0..1 + rng.below(6) {
+                    let at = if rng.below(2) == 0 { rng.below(12.min(bad.len() as u64)) } else { rng.below(bad.len() as u64) };
+                    bad[at as usize] = rng.next() as u8;
+                }
+                read_all(&bad, &g, &mut to, &mut run);
+            }
+        }
+        for _ in 0..300 {
+            // Often with a short stretch of plain bits, so that reading gets past the head.
+            let mut noise: Vec<u8> = (0..rng.below(4000)).map(|_| rng.next() as u8).collect();
+            if noise.len() > 8 {
+                noise[6] = 0;
+                noise[0] = if rng.below(2) == 0 { solid::MARK } else { noise[0] };
+            }
+            assert_eq!(read_all(&noise, &g, &mut to, &mut run), [false; 3]);
+        }
+    }
+    assert!(refused > 5000 && taken > 50 && by_chance < 1000, "{refused} refused, {taken} taken, {by_chance}");
+}

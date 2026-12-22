@@ -1,0 +1,281 @@
+//! Packs with tables that lie outside them (`packing::TABLES`). zstd meets each group knowing nothing.
+//! Here the reader brings along how often each number occurs, learnt once from all zones.
+//!
+//! [`model`] and [`solid`] say what a number is guessed from, and in which context the difference is
+//! written. One description serves the writer, the counter and the reader, so they can't disagree. This
+//! file turns those differences into bits: a token by rANS, and the lower bits of large ones as they are.
+//!
+//! - **The guesses are part of the format.** Whoever changes one takes a new number in `packing`.
+//! - **Every machine must guess alike.** So nothing here may use `exp`, `ln`, `log2`, `powf`, `sin` or a
+//!   fused multiply and add: they differ in the last bit. `+ - * /`, `sqrt` and `round` don't.
+
+pub mod model;
+pub mod solid;
+pub mod write;
+
+use crate::group::Group;
+use crate::read::{Error, Result};
+use std::sync::OnceLock;
+
+/// How many contexts the numbers of one kind have. A pack picks a set of tables for each kind.
+/// Groups: triangles, places, normals, baked colours, light, uv, aims, author's values, heads, finished
+/// light. Then solid pages: triangles, places.
+pub const FAMILIES: [usize; 12] = [24, 18, 9, 22, 14, 22, 18, 38, 34, 22, 16, 10];
+pub const OF_GROUPS: std::ops::Range<usize> = 0..10;
+pub const OF_SOLIDS: std::ops::Range<usize> = 10..12;
+/// The first context of a kind.
+pub const fn first(family: usize) -> usize {
+    let (mut i, mut sum) = (0, 0);
+    while i < family {
+        sum += FAMILIES[i];
+        i += 1;
+    }
+    sum
+}
+pub const CONTEXTS: usize = first(FAMILIES.len());
+/// Sets of tables for each kind.
+pub const SETS: usize = 16;
+pub const TOKENS: usize = 72;
+const BITS: u32 = 11;
+/// The shares of a table's tokens add up to this.
+pub const SCALE: u32 = 1 << BITS;
+
+const BAD: Error = Error::Decode("a pack with tables");
+
+/// Takes a number and gives back what the reader will see.
+pub trait Coder {
+    /// False for one that only walks over a group that is known.
+    const HEADS: bool = true;
+    fn token(&mut self, context: usize, v: u32) -> u32;
+    /// `n` is 16 at most.
+    fn bits(&mut self, v: u32, n: u32) -> u32;
+    fn loss(&self) -> Loss {
+        Loss::default()
+    }
+
+    /// 0 to 15 are tokens. A larger one is its length and second bit, then the rest as plain bits.
+    #[inline(always)]
+    fn number(&mut self, context: usize, v: u32) -> u32 {
+        let t = if v < 16 {
+            v
+        } else {
+            let e = 31 - v.leading_zeros();
+            16 + (e - 4) * 2 + (v >> (e - 1) & 1)
+        };
+        let t = self.token(context, t);
+        if t < 16 {
+            return t;
+        }
+        // Tokens end at 71, so this is 30 at most.
+        let n = 3 + (t - 16) / 2;
+        let low = n.min(16);
+        let mut rest = self.bits(v & ((1 << low) - 1), low);
+        if n > 16 {
+            rest |= self.bits(v >> 16 & ((1 << (n - 16)) - 1), n - 16) << 16;
+        }
+        (2 | t & 1) << n | rest
+    }
+    #[inline(always)]
+    fn signed(&mut self, context: usize, v: i32) -> i32 {
+        let z = self.number(context, ((v << 1) ^ (v >> 31)) as u32);
+        (z >> 1) as i32 ^ -((z & 1) as i32)
+    }
+    /// 32 bits as they are.
+    fn word(&mut self, v: u32) -> u32 {
+        self.bits(v & 0xffff, 16) | self.bits(v >> 16, 16) << 16
+    }
+}
+
+/// How far the writer may let a look be from the truth, if a guess is that near. Zero loses nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Loss {
+    /// Baked colours and finished light, in 63rds.
+    pub color: u8,
+    /// The author's colours, in 255ths.
+    pub author: u8,
+    /// Either number of a normal, in 63rds.
+    pub normal: u8,
+}
+
+/// Hands every number back.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Echo(pub Loss);
+impl Coder for Echo {
+    fn token(&mut self, _: usize, v: u32) -> u32 {
+        v
+    }
+    fn bits(&mut self, v: u32, _: u32) -> u32 {
+        v
+    }
+    fn loss(&self) -> Loss {
+        self.0
+    }
+}
+
+/// Which token a slot belongs to, and of each token its share and where it starts.
+#[derive(Clone)]
+struct Table {
+    slot: [u8; SCALE as usize],
+    token: [u32; 128],
+}
+
+/// The tables, ready to read with. About 2.6 KB for each different one.
+pub struct Tables {
+    /// By set and context: which of `different`.
+    of: Vec<u16>,
+    different: Vec<Table>,
+}
+
+/// The version of the guesses and of the tables, which start with it: the number in `packing` that stands
+/// for them. Solid pages have it as their first byte.
+pub const VERSION: u8 = crate::zone::packing::TABLES;
+/// Start of the blake3 of the tables of that version. New tables need a new number once a file with these is online.
+pub const TABLES_HASH: &str = "a7cfaef0b0d0dfb17156461e8dbb2913";
+pub const TABLES_FILE: &[u8] = include_bytes!("coder/tables.bin");
+
+impl Tables {
+    /// Those that the numbers in `packing` stand for.
+    pub fn ours() -> &'static Self {
+        static OURS: OnceLock<Tables> = OnceLock::new();
+        OURS.get_or_init(|| Self::parse(TABLES_FILE).expect("tested"))
+    }
+
+    /// A file of tables: the version of the coder, then zstd of all shares as u16s, by set and context.
+    pub fn parse(file: &[u8]) -> Result<Self> {
+        const COUNT: usize = SETS * CONTEXTS * TOKENS;
+        let (version, packed) = file.split_at_checked(4).ok_or(BAD)?;
+        if version != [VERSION, 0, 0, 0] {
+            return Err(BAD);
+        }
+        let mut raw = vec![0; COUNT * 2];
+        let n = ruzstd::decoding::FrameDecoder::new().decode_all(packed, &mut raw).map_err(|_| BAD)?;
+        if n != raw.len() {
+            return Err(BAD);
+        }
+        let shares: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+        Self::from_shares(shares.as_chunks::<TOKENS>().0)
+    }
+
+    pub fn from_shares(shares: &[[u16; TOKENS]]) -> Result<Self> {
+        if shares.len() != SETS * CONTEXTS {
+            return Err(BAD);
+        }
+        let mut known = std::collections::HashMap::new();
+        let (mut of, mut different) = (Vec::with_capacity(shares.len()), Vec::new());
+        for s in shares {
+            if s.contains(&0) || s.iter().map(|v| *v as u32).sum::<u32>() != SCALE {
+                return Err(BAD);
+            }
+            let n = *known.entry(s).or_insert_with(|| {
+                let mut t = Table { slot: [0; SCALE as usize], token: [0; 128] };
+                let mut at = 0;
+                for (i, n) in s.iter().map(|n| *n as usize).enumerate() {
+                    t.slot[at..at + n].fill(i as u8);
+                    t.token[i] = n as u32 | (at as u32) << 16;
+                    at += n;
+                }
+                different.push(t);
+                different.len() - 1
+            });
+            of.push(n as u16);
+        }
+        Ok(Self { of, different })
+    }
+
+    fn table(&self, set: u8, context: usize) -> &Table {
+        &self.different[self.of[set as usize * CONTEXTS + context] as usize]
+    }
+
+    /// Reads a group, or a near part if `base` is there: the group whose near part it is, which
+    /// [`Group::check`] has passed. `to` is empty or half full after an error.
+    pub fn read(&self, pack: &[u8], base: Option<&Group>, to: &mut Group) -> Result<()> {
+        let mut d = Decoder::new(self, pack, OF_GROUPS)?;
+        match base {
+            None => model::group(&mut d, None, to)?,
+            Some(b) => model::near(&mut d, None, b, to)?,
+        }
+        d.end()?;
+        to.check()
+    }
+}
+
+/// Bytes before the plain bits: a set for each kind, 4 bits each, then how many bytes of plain bits.
+const fn side(families: &std::ops::Range<usize>) -> usize {
+    (families.end - families.start).div_ceil(2) + 2
+}
+
+/// Two states take turns, so that the processor can work on both at once. Reading past the end gives
+/// zeros, and [`Decoder::end`] notices it. So whoever reads needs a limit on every count.
+struct Decoder<'a> {
+    state: [u32; 2],
+    tables: [&'a Table; CONTEXTS],
+    /// The words that the states take in.
+    words: &'a [u8],
+    at: usize,
+    plain: &'a [u8],
+    plain_at: usize,
+    held: u64,
+    n: u32,
+}
+impl<'a> Decoder<'a> {
+    fn new(t: &'a Tables, pack: &'a [u8], families: std::ops::Range<usize>) -> Result<Self> {
+        let (head, rest) = pack.split_at_checked(side(&families)).ok_or(BAD)?;
+        let (sets, len) = head.split_at(head.len() - 2);
+        let (plain, rest) = rest.split_at_checked(u16::from_le_bytes([len[0], len[1]]) as usize).ok_or(BAD)?;
+        let (states, words) = rest.split_at_checked(8).ok_or(BAD)?;
+        let word = |i: usize| u32::from_le_bytes([states[i], states[i + 1], states[i + 2], states[i + 3]]);
+        let mut tables = [&t.different[0]; CONTEXTS];
+        for (i, f) in families.enumerate() {
+            let set = sets[i / 2] >> (i % 2 * 4) & 15;
+            for (c, to) in tables.iter_mut().enumerate().skip(first(f)).take(FAMILIES[f]) {
+                *to = t.table(set, c);
+            }
+        }
+        Ok(Self { state: [word(0), word(4)], tables, words, at: 0, plain, plain_at: 0, held: 0, n: 0 })
+    }
+    /// All was read, and no more: a writer starts with these states and fills up with zeros. This finds
+    /// packs that were cut, and most changes, but only the checksum of a pack finds them all.
+    fn end(&self) -> Result<()> {
+        let read = (self.plain_at * 8).checked_sub(self.n as usize).ok_or(BAD)?;
+        let good = self.state == [1 << 16; 2]
+            && self.at == self.words.len()
+            && read.div_ceil(8) == self.plain.len()
+            && self.held == 0;
+        if good { Ok(()) } else { Err(BAD) }
+    }
+}
+impl Coder for Decoder<'_> {
+    #[inline(always)]
+    fn token(&mut self, context: usize, _: u32) -> u32 {
+        let t = self.tables[context];
+        let x = self.state[0];
+        let s = x & (SCALE - 1);
+        let v = t.slot[s as usize];
+        let of = t.token[v as usize & 127];
+        let y = (of & 0xffff).wrapping_mul(x >> BITS).wrapping_add(s).wrapping_sub(of >> 16);
+        // The next word is read whether it is needed or not, so there is no branch to guess wrong.
+        let w = self.words.get(self.at..self.at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32);
+        let need = y < 1 << 16;
+        self.at += need as usize * 2;
+        self.state = [self.state[1], if need { y << 16 | w } else { y }];
+        v as u32
+    }
+    #[inline(always)]
+    fn bits(&mut self, _: u32, n: u32) -> u32 {
+        if self.n < n && let Some(b) = self.plain.get(self.plain_at..self.plain_at + 4) {
+            self.held |= (u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64) << self.n;
+            self.plain_at += 4;
+            self.n += 32;
+        }
+        while self.n < n {
+            let b = self.plain.get(self.plain_at).copied().unwrap_or(0);
+            self.held |= (b as u64) << self.n;
+            self.plain_at += 1;
+            self.n += 8;
+        }
+        let v = (self.held & ((1 << n) - 1)) as u32;
+        self.held >>= n;
+        self.n -= n;
+        v
+    }
+}

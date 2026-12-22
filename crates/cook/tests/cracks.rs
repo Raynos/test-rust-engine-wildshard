@@ -1408,4 +1408,26 @@ fn the_new_form_holds_the_same() {
         let e = parts.write().map_err(|e| e.to_string()).and_then(|f| same(&f, &new)).expect_err("another solid page");
         println!("another solid page: {e}");
     }
+    // The first solid page packed again by the other packer: as it was, then with one triangle turned over.
+    use format::solid::{SLOT, Solid, hash8, write_tables};
+    let t = Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("solid shapes");
+    let first = t.pages[0];
+    let mut page = Box::new([0; SLOT]);
+    t.unpack(0, &shard.solid_pages[..first.stored as usize], &mut page).expect("a page");
+    let mut tris = format::coder::solid::triangles(&page[..]).expect("triangles");
+    let packed = |tris: &format::coder::solid::Triangles| {
+        let mut parts = ShardParts::of(&shard).expect("parts");
+        let stored = format::coder::write::Written::solid(tris).unwrap().pack_solid(format::coder::Tables::ours()).unwrap();
+        let (mut pages, less) = (t.pages.to_vec(), first.stored - stored.len() as u32);
+        (pages[0].stored, pages[0].hash) = (stored.len() as u32, hash8(&stored));
+        pages[1..].iter_mut().for_each(|p| p.offset -= less);
+        parts.solid = write_tables(t.head.error, &pages, t.shapes, t.needs);
+        parts.solid_pages.splice(..first.stored as usize, stored);
+        same(&parts.write().expect("file"), &new)
+    };
+    packed(&tris).expect("the same triangles from another packer");
+    let real = tris.tris.iter().position(|t| !format::coder::solid::empty(t)).expect("a triangle");
+    tris.tris[real].swap(1, 2);
+    let e = packed(&tris).expect_err("a triangle turned over");
+    assert!(e.contains("solid page 0"), "{e}");
 }
