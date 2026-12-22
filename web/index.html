@@ -163,6 +163,10 @@
     position: fixed; right: 12px; bottom: 10px; padding: 5px 10px; font: 12px/1.45 ui-monospace, Menlo, monospace;
     color: #e8f4fa; background: #0009; pointer-events: none;
   }
+  /* On a phone the thumbs are at the lower edge, and MENU is at the top on the left. */
+  @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px), (max-height: 500px) and (min-aspect-ratio: 1/1) {
+    #sharpening { top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); bottom: auto; max-width: calc(100vw - 130px); box-sizing: border-box; font-size: 11px; }
+  }
   /* Over the menu, the loading screen and the picture, so that a screenshot always tells the version. */
   #version {
     position: fixed; right: 10px; top: 8px; z-index: 40; padding: 3px 8px; font: 11px/1.45 ui-monospace, Menlo, monospace;
@@ -187,8 +191,13 @@
 <a id="version" target="_blank" rel="noopener" tabindex="-1" title="The version of this page. Opens its commit."></a>
 <script>
   {
-    const [commit, at = ""] = document.querySelector("meta[name=build]").content.split(", "), a = document.getElementById("version");
-    a.textContent = `${commit} · ${at}`;
+    // "page 1a2b3c4 · engine 63b65eb · 22 Dec 18:40". The page and the engine are built apart.
+    const meta = (name) => (document.querySelector(`meta[name=${name}]`)?.content ?? "").replace(/@\w+@/, "unknown");
+    const [commit, at = ""] = meta("build").split(", "), engine = meta("engine"), a = document.getElementById("version");
+    const [, month, day, time] = at.match(/^\d+-(\d+)-(\d+) (\S+)/) ?? [];
+    const when = month ? `${Number(day)} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[month - 1]} ${time}` : at;
+    a.textContent = [`page ${commit}`, engine && `engine ${engine.split(" ")[0]}`, when].filter(Boolean).join(" · ");
+    if (engine) a.title += ` Engine: ${engine}.`;
     if (/^[0-9a-f]{7,}$/.test(commit)) a.href = `https://github.com/Raynos/test-rust-engine-wildshard/commit/${commit}`;
   }
 </script>
