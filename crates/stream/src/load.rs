@@ -430,6 +430,8 @@ impl Brain {
     fn finish(&mut self, h: u32) {
         self.unlist(h, true);
         self.close_ticket(h);
+        // The stored deadline can be old, from before the camera or the quality changed.
+        self.rescore(h);
         let now = self.now;
         let a = self.asset_mut(h);
         a.state = State::Live;

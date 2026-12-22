@@ -38,6 +38,8 @@ pub struct Config {
     pub tile_limit: u32,
     /// Groups wanted at once, counting each copy of a zone separately.
     pub nodes: u32,
+    /// Pages drawn at once, again for each copy. A group of several pages takes several.
+    pub entries: u32,
     pub kid_chunks: u32,
     pub tex_chunks: u32,
     /// Bytes copied to the GPU in one frame, poses included.
@@ -79,6 +81,7 @@ impl Config {
             tile_slots: 16_384,
             tile_limit: 13_926,
             nodes: 57_344,
+            entries: 81_920,
             kid_chunks: 98_304,
             tex_chunks: 32_768,
             frame_bytes: 512 * 1024,
@@ -305,9 +308,9 @@ pub struct Stats {
     pub late_px: f32,
     pub quality_frames: u32,
     pub quality_min: f32,
-    /// How full each thing is, 1 being its limit: pages, tiles, nodes, lists of finer
-    /// groups, lists of textures, and the triangle list in the worst view.
-    pub full: [f32; 6],
+    /// How full each thing is, 1 being its limit: pages, tiles, nodes, draw entries, lists
+    /// of finer groups, lists of textures, and the triangle list in the worst view.
+    pub full: [f32; 7],
     pub margin_min: f32,
     pub asked: u32,
     pub copied_pages: u32,
@@ -439,7 +442,7 @@ impl Brain {
             (origin.unwrap_or(0), bx)
         };
         let mut nodes = vec![Node::EMPTY; fixed + cfg.nodes as usize];
-        let entries_n = fixed + places.len() + cfg.nodes as usize;
+        let entries_n = fixed + places.len() + cfg.entries as usize;
         let mut entries = vec![NOTHING; entries_n];
         let (mut members, mut super_blocks) = (Vec::new(), Vec::new());
         for (s, m) in tree.values().enumerate() {
@@ -684,12 +687,13 @@ impl Brain {
             part(self.pages.needed, c.page_limit),
             part(self.tiles.needed, c.tile_limit),
             part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32),
+            part(c.entries - self.free_entries.len() as u32, c.entries - c.entries / 32),
             part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
             part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
         ];
         let pools = parts.into_iter().fold(0.0, f32::max);
         let view = self.views.worst / c.view_tris;
-        self.stats.full = [parts[0], parts[1], parts[2], parts[3], parts[4], view];
+        self.stats.full = [parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], view];
         let load = pools.max(view);
         let (q, m) = (self.stats.quality, self.stats.margin);
         self.stats.quality_frames += u32::from(q < 1.0);

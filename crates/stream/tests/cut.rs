@@ -117,6 +117,19 @@ fn spare_pages_never_cost_quality() {
 }
 
 #[test]
+fn a_full_draw_list_gets_coarser_too() {
+    // Groups refused for want of entries would hang back at any size of error, unseen.
+    let world = small_world(4);
+    let mut rig = Rig::new(Config { entries: 700, ..small() }, Net::local(), &world, 1);
+    let at = [0.0, 25.0, 0.0];
+    rig.settle(WorldPos::from_metres(at), 60.0);
+    rig.check().unwrap();
+    let s = rig.brain.stats;
+    assert!(s.quality < 1.0 && s.full[3] <= 1.0, "{s:?}");
+    assert_eq!(s.cut_left, 0, "nothing is left waiting for room");
+}
+
+#[test]
 fn how_you_got_there_does_not_matter() {
     // Detail depends on distance alone, so two routes to one spot end the same.
     let world = small_world(3);
