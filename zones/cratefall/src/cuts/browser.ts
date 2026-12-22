@@ -2,7 +2,7 @@
 // Here they are files (src/files.ts). Import this before any of the room's code.
 import { createCanvas, loadImage, Path2D, type Canvas } from '@napi-rs/canvas';
 import { resolveObjectURL } from 'node:buffer';
-import { fileOf } from '../files.ts';
+import { fileOf, UNUSED } from '../files.ts';
 
 const SITE = 'http://room/';
 /** Every file the room asked for, and those it asked for that aren't here. */
@@ -15,7 +15,7 @@ async function bytesOf(url: string): Promise<Buffer | null> {
   if (url.startsWith('blob:')) { const b = resolveObjectURL(url); return b ? Buffer.from(await b.arrayBuffer()) : null; }
   if (url.startsWith('data:')) return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
   const path = decodeURIComponent(new URL(url, SITE).pathname).slice(1); asked.add(path);
-  const b = fileOf(path); if (!b) missing.add(path); return b;
+  const b = fileOf(path); if (!b && !UNUSED.includes(path)) missing.add(path); return b;
 }
 /** What the room calls instead of fetch(), which is refused while a zone builds. */
 export async function fetchFile(from: string | { url: string }): Promise<Response> {

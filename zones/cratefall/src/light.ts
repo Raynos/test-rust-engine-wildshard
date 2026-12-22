@@ -15,6 +15,9 @@ export interface SkyLook { sunDir: V3; zenith: V3; horizon: V3; haze: V3; sunCol
 const rgb = (c: Color): V3 => [c.r, c.g, c.b], xyz = (v: Vector3): V3 => [v.x, v.y, v.z], times = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k], add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mix = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], clamp = (v: number): number => Math.min(1, Math.max(0, v)), smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 
+/** Light on matt things from above and below in the halls the room took pictures of, which light them in place of the sky (tools/hall-light.ts). */
+const HALLS: Record<string, { up: V3; down: V3 }> = { vault: { up: [.124, .099, .075], down: [.424, .346, .253] }, arena: { up: [.298, .382, .452], down: [.35, .299, .217] } };
+
 export function lightOf(game: Record<string, any>, looks: Record<string, any>): { spaces: Record<string, Look>; sky: SkyLook } {
   const env = game.env, camera = new PerspectiveCamera(60, 16 / 9, .3, 840), at = new Vector3(-30, 1, 6), spaces: Record<string, Look> = {};
   camera.position.set(-30, 3, 6);
@@ -26,13 +29,13 @@ export function lightOf(game: Record<string, any>, looks: Record<string, any>): 
     for (let i = 0; i < 400; i++) env.update(.1, camera, at, { quality: { shadowFarEvery: 1, shadowDist: 120, shadowSize: 2048 }, post, gl: null });
     if (!sky) { const u = env.sky.u, c = (n: string): V3 => rgb(u[n].value); sky = { sunDir: xyz(u.uSunDir.value), zenith: c('uZenith'), horizon: c('uHorizon'), haze: c('uHaze'), sunColor: c('uSunColor'), sunGlow: u.uSunGlow.value, sunset: u.uSunset.value, cover: u.uCover.value, cloudLit: c('uCloudLit'), cloudDark: c('uCloudDark'), ridge: c('uRidge'), key: xyz(u.uKey.value), cirrus: u.uCirrus.value, under: c('uUnder') }; }
     // What the room's sky probe adds: its light on matt things, worked out from the sky itself; indoors the room uses a picture of the hall.
-    const seen = place === 'outside' ? .42 : .36, probe = irradiance(sky), f = env.fog;
+    const hall = HALLS[place], seen = place === 'outside' ? .42 : hall ? .9 : .36, probe = hall ?? irradiance(sky), f = env.fog;
     const up = add(times(rgb(env.hemi.color), env.hemi.intensity), times(probe.up, seen)), down = add(times(rgb(env.hemi.groundColor), env.hemi.intensity), times(probe.down, seen));
     spaces[place] = {
       sun: times(rgb(env.sun.color), env.sun.intensity), towards: xyz(env.lightDir), up, down,
       fog: rgb(f.color), fogDensity: f.density, fogFall: FOGX[0].w, fogEven: FOGX[2].z, fogSun: [FOGX[1].x, FOGX[1].y, FOGX[1].z], deep: [FOGX[3].x, FOGX[3].y, FOGX[3].z], exposure: post.exposure,
       lift: post.floor, vibrance: post.vibrance, saturation: post.saturation, contrast: post.contrast, shadowTint: rgb(post.shadowTint), highTint: rgb(post.highTint),
-      lamps: YARD[8], glow: GU.uEmitBoost.value, zenith: times(sky.zenith, seen), horizon: times(sky.horizon, seen), ground: times(sky.haze, seen),
+      lamps: YARD[8], glow: GU.uEmitBoost.value, ...(hall ? { zenith: times(hall.up, seen / Math.PI), horizon: times(add(hall.up, hall.down), seen / 2 / Math.PI), ground: times(hall.down, seen / Math.PI) } : { zenith: times(sky.zenith, seen), horizon: times(sky.horizon, seen), ground: times(sky.haze, seen) }),
     };
   }
   env.interior = null;

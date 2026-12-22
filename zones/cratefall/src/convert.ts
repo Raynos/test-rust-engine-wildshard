@@ -29,6 +29,9 @@ const PAINT: Record<number, [Shader, Record<string, number>?]> = {
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
 
+/** Part of a place the room shows only to those who go in: what of it isn't in there waits, unplaced, at the zone's middle. */
+const indoors = (o: Object3D | null): boolean => !!o && (!!o.userData.indoors || indoors(o.parent));
+
 export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>): { report: Report; land: Mesh[]; loose: Map<Object3D, Object3D>; dress: (g: BufferGeometry, at: Place) => Mesh[]; material: (s: Shader, settings?: Record<string, any>, look?: object) => SurfaceMaterial; picture: (t: Texture | null) => Texture; board: () => Object3D } {
   const report: Report = {}, tell = (what: string, tris: number, copies: number, fresh = true): void => { const r = (report[what] ??= { stored: 0, placed: 0, shapes: 0 }); if (fresh) { r.stored += tris; r.shapes++; } r.placed += tris * copies; };
   const terrain = room.terrain as any, made = new Map<string, SurfaceMaterial>(), light = room.light.spaces;
@@ -153,7 +156,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     const g = o.geometry, m = (Array.isArray(o.material) ? o.material[0] : o.material) as any; if (!g.attributes.position?.count) return;
     if (!g.boundingBox) g.computeBoundingBox(); g.boundingBox!.getCenter(box).applyMatrix4(o.matrixWorld);
     if ((o as InstancedMesh).isInstancedMesh) { const x = new Matrix4(); if (!(o as InstancedMesh).count) return; (o as InstancedMesh).getMatrixAt(0, x); box.setFromMatrixPosition(x.premultiply(o.matrixWorld)); }
-    const at = placeOf(box.x, box.y, box.z); if (!shown && at === 'outside') return;
+    const at = placeOf(box.x, box.y, box.z); if (!shown || (at === 'outside' && indoors(o))) return;
     if (Math.max(Math.abs(box.x), Math.abs(box.z)) > 252 || m.isMeshDepthMaterial) return;
     const key = String(m.customProgramCacheKey?.() ?? '');
     if (g.attributes.aLayer) { const basic = m.type === 'MeshBasicMaterial'; for (const s of split(g)) put(o, at, basic ? 'glow' : 'parts', s.g, basic ? material(things.glow, { base: maps.base(s.layer) }) : paint(s.layer, at, m.side === 2 ? 2 : 1, false)); return; }

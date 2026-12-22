@@ -78,9 +78,9 @@ export async function buildRoom() {
       mobs: answering({ list: [], camps: [], inCombat: 0 }), renderer: answering({ frame: answering({ water: new Scene() }), quality: { name: 'high', shadowDist: 120, shadowSize: 2048, shadowFarEvery: 1, grass: 1 } }),
     };
     const game = answering(parts);
-    // Asked to go indoors, the room says how that place is lit. Each is noted, and nobody goes.
+    // Asked to go indoors, the room says how that place is lit, and sets it out as a visitor finds it. The vault's doors stay shut: they are switches.
     const looks: Record<string, any> = {};
-    parts.travel = (o: { interior: string | null; look?: unknown }) => { if (o.interior && o.look) looks[o.interior] = o.look; };
+    parts.travel = (o: { interior: string | null; look?: unknown; onArrive?: () => void }) => { if (!o.interior || !o.look) return; looks[o.interior] = o.look; if (o.interior !== 'vault') run(`arrive in the ${o.interior}`, o.onArrive); };
     parts.addSystem = (s: unknown) => { parts.systems.push(s); return s; };
     parts.groundY = (x: number, z: number, y: number) => { for (const f of parts.floors) { const h = f(x, z, y); if (h !== null) return h; } return parts.terrain.h(x, z); };
     const physics = (parts.physics = await Physics.init()), terrain = (parts.terrain = new Terrain());
@@ -100,7 +100,7 @@ export async function buildRoom() {
     await placeEscarpments(game);
     run('start east', () => { parts.east = new east.East(game); });
     for (const [name, p] of starts) run(`start ${name}`, () => p.start?.(game));
-    for (const s of parts.systems) if (typeof s.enter === 'function') run('look indoors', () => s.enter());
+    for (const s of parts.systems) if (typeof s.enter === 'function') { if (s.group && !s.group.visible) s.group.userData.indoors = true; run('look indoors', () => s.enter()); if (s.group) s.group.visible = true; }
     await refinePaint(); for (let n = -1; n !== waiting.length;) { n = waiting.length; await Promise.all(waiting); }
     // the range's targets lie flat until somebody comes: here they stand, as you find them
     parts.scene.traverse((o: any) => { if (o.isMesh && o.rotation.order === 'YXZ' && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6 && o.position.z < -98 && o.position.z > -120 && o.position.x < -50) o.rotation.x = 0; });

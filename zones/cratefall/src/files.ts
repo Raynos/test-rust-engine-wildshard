@@ -10,6 +10,9 @@ export const ROOM = process.env.CRATEFALL_ROOM ?? fileURLToPath(new URL(`../../$
 /** Files whose origin the room doesn't state. They are not copied into this repository. */
 export const UNSTATED = ['models/world/kit.glb', ...['foundry-standards', 'highland-flags', 'highland-herbs', 'highland-tracery', 'quarry-limestone', 'quarry-pines'].flatMap((n) => [`tex/${n}.webp`, `tex/preview/${n}.webp`])];
 
+/** Asked for and not needed: the view through the arena's windows, which show this zone's own sky. */
+export const UNUSED = ['tex/titan-yard-horizon.webp'];
+
 /** One file of the room as it was in the pinned commit, or null if it had none by that name. */
 export function fromRoom(path: string): Buffer | null {
   const git = (...a: string[]): Buffer => execFileSync('git', ['-C', ROOM, ...a], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
