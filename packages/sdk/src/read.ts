@@ -39,7 +39,7 @@ const PACK: Shape = {
   zone: { slug: 'string', name: 'string', variant: ['full', 'travel'], seed: 'number', source: 'string', bounds: 'box', ground: 'number' },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) } }),
   materials: list({
-    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'],
+    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean',
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
   }),
@@ -47,7 +47,7 @@ const PACK: Shape = {
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
   instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card'], 'mover?': 'whole' }),
   spaces: list({
-    name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3' } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'shader?': 'whole' },
+    name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3' } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
     ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' } }, halo: 'vec3', exposure: 'number', box: 'box',
   }),
   openings: list({ from: 'whole', to: 'whole', quad: list('vec3') }),
@@ -167,7 +167,9 @@ export function checkPack(open: OpenPack): string[] {
     });
     p.spaces.forEach((s, i) => {
       if (s.sun && Math.abs(Math.hypot(...s.sun.dir) - 1) > 1e-3) say(`spaces[${i}] ${s.name} has a sun direction that is not one long`);
-      link(`spaces[${i}] sky shader`, s.sky.shader, p.shaders);
+      link(`spaces[${i}] sky material`, s.sky.material, p.materials);
+      const above = s.sky.material === undefined ? undefined : p.materials[s.sky.material];
+      if (above && (!above.surface || above.alpha !== 'opaque' || above.screen)) say(`spaces[${i}] ${s.name} has a sky material that is not an opaque surface shader`);
       if (!(s.exposure > 0) || s.fog.density < 0 || (s.fog.low && !(s.fog.low.density >= 0 && s.fog.low.height > 0))) say(`spaces[${i}] ${s.name} has a wrong exposure or fog`);
     });
     p.openings.forEach((o, i) => { link(`openings[${i}] from`, o.from, p.spaces); link(`openings[${i}] to`, o.to, p.spaces); if (o.quad.length !== 4 || o.from === o.to) say(`openings[${i}] should join two spaces with four corners`); });

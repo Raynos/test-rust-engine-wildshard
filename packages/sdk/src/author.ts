@@ -45,7 +45,7 @@ export interface SunOptions {
   towards?: Point;
   colour?: ColorRepresentation; intensity?: number;
 }
-export interface SkyOptions { zenith: ColorRepresentation; horizon: ColorRepresentation; ground: ColorRepresentation; /** A surface() that paints the sky; it has no settings. */ shader?: SurfaceMaterial }
+export interface SkyOptions { zenith: ColorRepresentation; horizon: ColorRepresentation; ground: ColorRepresentation; /** A surface() that paints the sky: `p.nrm` is the way you look, and it returns finished light. */ shader?: SurfaceMaterial }
 export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ density?: number; /** Metres of clear air first. */ start?: number; /** Instead of density: where it is almost solid. */ end?: number;
   /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
 }

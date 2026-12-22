@@ -107,6 +107,8 @@ export interface SurfaceOptions {
   cutoff?: number;
   /** Declares water and glass: 'refract' reads the picture behind it, 'mirror' is a flat mirror. */
   screen?: 'refract' | 'mirror';
+  /** The shader does its own fog, so the engine adds none. */
+  fog?: false;
 }
 
 /** A three.js material that carries one of the zone's own shaders. */

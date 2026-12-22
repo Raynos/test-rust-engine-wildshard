@@ -237,7 +237,8 @@ export function drawPicture(open: OpenPack, options: ViewOptions = {}): Buffer {
     p.look?.shade?.(P);
     const dot = sun ? Math.max(0, P.nx * sun.dir[0] + P.ny * sun.dir[1] + P.nz * sun.dir[2]) * P.sun : 0, up = P.ny * 0.5 + 0.5;
     let fog = far && air.density > 0.001 ? 0 : 1 - Math.exp(-((air.density * Math.max(0, dist - air.start)) ** 2));
-    if (air.low) { const a = P.y / air.low.height, e = eye[1] / air.low.height, k = a - e; fog = 1 - (1 - fog) * Math.exp(-air.low.density * dist * (Math.abs(k) < 1e-4 ? Math.exp(-a) : (Math.exp(-e) - Math.exp(-a)) / k)); }
+    if (p.m.fog === false) fog = 0;
+    if (air.low && p.m.fog !== false) { const a = P.y / air.low.height, e = eye[1] / air.low.height, k = a - e; fog = 1 - (1 - fog) * Math.exp(-air.low.density * dist * (Math.abs(k) < 1e-4 ? Math.exp(-a) : (Math.exp(-e) - Math.exp(-a)) / k)); }
     const colour = [P.r, P.g, P.b], glow = [P.glowR, P.glowG, P.glowB];
     for (let k = 0; k < 3; k++) {
       let e = (sun?.color[k] ?? 0) * dot + (space.ambient.down[k] + (space.ambient.up[k] - space.ambient.down[k]) * up) * P.sky;

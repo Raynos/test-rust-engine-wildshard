@@ -31,6 +31,7 @@ export interface Standard { color: Vec3; rough: number; metal: number; emissive:
 export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
   screen?: 'refract' | 'mirror';
+  fog?: false;
   standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
 }
 export interface ShaderModule {
@@ -39,7 +40,7 @@ export interface ShaderModule {
 export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref }
 export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3 } | null;
-  sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; shader?: number };
+  sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number } };
   halo: Vec3; exposure: number; box: Box;
 }

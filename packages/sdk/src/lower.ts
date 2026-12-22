@@ -295,15 +295,17 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
       name: space.name, sun: sun ? { dir: sun.dir, color: sun.color } : null,
       sky: {
         zenith: sky ? linear(sky.zenith) : plain, horizon: sky ? linear(sky.horizon) : plain, ground: sky ? linear(sky.ground) : plain,
-        ...(sky?.shader ? { shader: skyShader(sky.shader, space.name) } : {}),
+        ...(sky?.shader ? { material: skyMaterial(sky.shader, space.name) } : {}),
       },
       ambient: { up: add(ambient[i].up, extra.up), down: add(ambient[i].down, extra.down) }, fog,
       halo: space.options.halo !== undefined ? linear(space.options.halo) : fog.color, exposure: space.options.exposure ?? 1, box: space.options.box ?? boxOf(spaceBox[i]),
     };
   });
-  function skyShader(material: NonNullable<NonNullable<Space['skyOptions']>['shader']>, name: string): number {
-    if (material.values.length || material.pictures.length) throw new ZoneError(`${name} sky`, 'a sky shader has no settings or textures', 'write them as constants in its code');
-    return table.shader(material.shader.module);
+  function skyMaterial(material: NonNullable<NonNullable<Space['skyOptions']>['shader']>, name: string): number {
+    const who = `${name} sky`, { alpha, screen } = material.look, { module } = material.shader;
+    if ((alpha && alpha !== 'opaque') || screen) throw new ZoneError(who, `its material asks for ${screen ? `screen '${screen}'` : `alpha '${alpha}'`}, and nothing lies behind the sky`, 'leave that out of surface()');
+    if (module.maxOffset > 0 || module.usesExtra.length) throw new ZoneError(who, `its shader ${module.maxOffset > 0 ? 'moves points' : 'reads extra point data'}, and a sky has no points`, 'use only the direction, p.nrm');
+    return table.add(material, who).index;
   }
 
   const spaceNamed = (name: string): number => {

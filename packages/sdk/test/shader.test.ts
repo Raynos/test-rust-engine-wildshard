@@ -66,3 +66,18 @@ test('unported three.js shaders stop the build, or go grey with --rough; swapMat
   const lava = surface(wgsl({ name: 'lava', code: body('lava') })), ported = await build((z) => { z.add(box('pool', old), box('gone', patched)); z.swapMaterials((m) => (m === old ? lava : null)); });
   assert.equal(ported.pack.instances.length, 1); assert.equal(ported.pack.shaders[0].name, 'lava'); assert.deepEqual(ported.pack.losses, []);
 });
+
+test('a sky is a material with settings and textures, and what makes no sense for a sky is refused', async () => {
+  const dome = wgsl({ name: 'dome', params: { cover: 0.5 }, textures: ['stars'], code: body('dome', 'let q = ws_tex(m, $stars, p.nrm.xz * $cover, vec2f(0.0), vec2f(0.0));') }), grey = { zenith: '#000000', horizon: '#111111', ground: '#222222' };
+  const open = await build((zone) => { zone.add(box('b', new THREE.MeshStandardMaterial())); zone.sky({ ...grey, shader: surface(dome, { cover: 0.25, stars: paint(2, 2, () => [1, 2, 3]) }) }); });
+  const row = open.pack.materials[open.pack.spaces[0].sky.material!];
+  assert.deepEqual([row.surface!.params, row.surface!.textures, open.pack.shaders[row.surface!.shader].name], [[0.25], [0], 'dome']);
+  await refuses((zone) => zone.sky({ ...grey, shader: surface(dome, { stars: paint(2, 2, () => [1, 2, 3]) }, { alpha: 'blend' }) }), /outside sky/, /alpha 'blend'/);
+});
+
+test('fog can be left off, on a shader and on an ordinary material', async () => {
+  const own = wgsl({ name: 'own', code: body('own') });
+  const open = await build((zone) => zone.add(box('a', surface(own, {}, { fog: false })), box('b', new THREE.MeshStandardMaterial({ fog: false })), box('c', new THREE.MeshStandardMaterial())));
+  assert.deepEqual(open.pack.materials.map((m) => m.fog), [false, false, undefined]);
+  assert.deepEqual(open.pack.losses, []);
+});

@@ -74,7 +74,6 @@ export class MaterialTable {
     for (const name of LOST_NUMBERS) if (typeof m[name] === 'number' && m[name] > 0) this.#lose(who, `material '${m.name || m.type}' loses its ${name}`);
     if (m.wireframe) this.#lose(who, `material '${m.name || m.type}' is drawn solid, not as wires`);
     if (m.isMeshToonMaterial || m.isMeshPhongMaterial) this.#lose(who, `material '${m.name || m.type}' loses its ${m.isMeshToonMaterial ? 'cartoon steps' : 'shine'} and becomes matte`);
-    if (m.fog === false) this.#lose(who, `material '${m.name || m.type}' gets fog like everything else`);
     if (m.normalMap && m.normalScale && (m.normalScale.x !== 1 || m.normalScale.y !== 1)) this.#lose(who, `material '${m.name || m.type}' has its normalMap at full strength`);
 
     const color: Vec3 = known && m.color ? [m.color.r, m.color.g, m.color.b] : [0.18, 0.18, 0.18];
@@ -87,7 +86,7 @@ export class MaterialTable {
 
     const opacity = m.transparent ? m.opacity : 1;
     const index = this.#push({
-      name: m.name || `${m.type}-${this.materials.length}`, side: m.side === DoubleSide ? 'double' : 'front', ...this.#alpha(m, who),
+      name: m.name || `${m.type}-${this.materials.length}`, side: m.side === DoubleSide ? 'double' : 'front', ...this.#alpha(m, who), ...(m.fog === false ? { fog: false as const } : {}),
       standard: {
         color: unlit ? [0, 0, 0] : color, rough: standard ? m.roughness! : 1, metal: standard ? m.metalness! : 0, emissive: unlit ? color : emissive,
         ...(map ? { map: this.#texture(map, label) } : {}), ...(normal ? { normal: this.#texture(normal, label) } : {}), vertexColor: known === true && m.vertexColors,
@@ -109,7 +108,7 @@ export class MaterialTable {
     const { module } = m.shader, look = m.look, alpha = look.alpha ?? 'opaque';
     const index = this.#push({
       name: m.name, side: look.side === 'double' ? 'double' : 'front', alpha, ...(alpha === 'mask' ? { cutoff: look.cutoff ?? 0.5 } : {}),
-      ...(look.screen ? { screen: look.screen } : {}),
+      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}),
       surface: { shader: this.shader(module), params: m.values, textures: m.pictures.map((t) => this.#texture(t, label)) },
     });
     return { index, opacity: 1, need: { flat: false, back: look.side === 'back', uv: { channel: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, extra: module.usesExtra } };
