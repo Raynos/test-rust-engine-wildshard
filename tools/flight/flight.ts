@@ -245,7 +245,8 @@ async function main(): Promise<number> {
     const r = await flySwaps(page, spots().filter((s) => !only || only.some((o) => s.name.includes(o))), { folder, steps, worst: number("worst", v.worst) ?? 6, mode: [v.bare && "bare: true", v.mode].filter(Boolean).join(", "), leaves: !!v.leaves }).finally(() => page.close());
     for (const s of r.spots) console.log(`${s.name}: ${s.swaps} changes; land ${s.detail}, copies ${s.copies}${s.full ? `; FAILED: lists full in ${s.full} pictures, up to ${s.leftOut} left out` : ""}`);
     console.log(join(folder, "swaps.md"));
-    return r.swaps.length || r.spots.some((s) => s.full) ? 1 : 0;
+    for (const s of r.spots) if (s.late.length) console.log(`${s.name}: ${s.late.length} things came late, though the page had said it was settled`);
+    return r.swaps.length || r.spots.some((s) => s.full || s.late.length) ? 1 : 0;
   }
   if (command === "load") {
     const { loads, told } = await import("./src/load.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);

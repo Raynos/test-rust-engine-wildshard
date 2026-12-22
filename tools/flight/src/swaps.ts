@@ -85,7 +85,7 @@ const same = (a: Swap["box"], b: Swap["box"]) => {
   return w > 0 && h > 0 && w * h > 0.5 * Math.min(area(a), area(b));
 };
 
-export interface SwapReport { url: string; build: string; size: string; load: number; spots: { name: string; swaps: number; full: number; leftOut: number; detail: number | null; copies: number | null }[]; swaps: Swap[] }
+export interface SwapReport { url: string; build: string; size: string; load: number; spots: { name: string; swaps: number; full: number; leftOut: number; detail: number | null; copies: number | null; /** What changed before anything moved. */ late: Swap[] }[]; swaps: Swap[] }
 
 export async function flySwaps(page: Page, spots: Spot[], o: { folder: string; steps: Steps; worst: number; mode: string; leaves: boolean }): Promise<SwapReport> {
   mkdirSync(o.folder, { recursive: true });
@@ -100,6 +100,15 @@ export async function flySwaps(page: Page, spots: Spot[], o: { folder: string; s
     const film = join(o.folder, "film"), streams: Record<string, unknown>[] = [];
     mkdirSync(film, { recursive: true });
     let before: Picture | null = null, found = 0;
+    // The page has said that it is settled. What still changes now, with nothing moving, came late; it is no swap.
+    const late: Swap[] = [];
+    let first: Picture | null = null;
+    for (let k = 0; k < 30; k++) {
+      if (k % 10 && k < 29) { await page.steps.step(1000 / 60, false); continue; }
+      const now = await page.steps.step(1000 / 60, true);
+      if (first) for (const c of changes(first, now)) { late.push({ spot: s.name, step: k, from: along(0), metres: null, ...c }); writeFileSync(join(o.folder, `late-${s.name.replaceAll(/[^a-z0-9]+/gi, "-")}-${late.length}.png`), encodePng(closeUp(first, now, c.box))); }
+      first = now;
+    }
     for (let k = 0; k <= s.steps; k++) {
       await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call(`{ ${bare}${eye(k)} }`)}`));
       const now = await page.steps.step(1000 / 60, true);
@@ -128,14 +137,15 @@ export async function flySwaps(page: Page, spots: Spot[], o: { folder: string; s
     const apart = s.y > 200 ? 10 : s.y > 30 ? 3 : 1, here = await names(0), side = await names(apart);
     for (const x of kept) if (x.spot === s.name) x.metres = distance(here, side, x.box, apart);
     const c = counted(streams), of = (n: string) => streams.map((x) => x[n]).filter((x) => typeof x === "number") as number[];
-    report.spots.push({ name: s.name, swaps: found, full: c.full, leftOut: c.leftOut, detail: Math.min(...of("detail")), copies: Math.min(...of("copy_detail")) });
+    report.spots.push({ name: s.name, swaps: found, full: c.full, leftOut: c.leftOut, detail: Math.min(...of("detail")), copies: Math.min(...of("copy_detail")), late });
     const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", "30", "-i", join(film, "%04d.png"), "-threads", "2", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", join(o.folder, `${s.name.replaceAll(/[^a-z0-9]+/gi, "-")}.mp4`)], { encoding: "utf8" });
     if (r.status) o.steps.say(`no movie: ${r.stderr.slice(0, 200)}`);
     rmSync(film, { recursive: true, force: true });
     o.steps.say(`${s.name}: ${found} changes, lists full in ${c.full} pictures`);
   }
   kept.sort((x, y) => y.score - x.score);
-  const lines = ["# What changes when only detail moves", "", `\`${page.url}\`, build ${page.build}, ${page.size}. The camera stands still in each view.${o.mode ? ` testMode: ${o.mode}.` : ""}${o.leaves ? "" : " Changes that are mostly green are left out."} Strength is the mean change of the worst patch of 16 x 16 pixels, 0 to 255.`, ""];
+  const lines = ["# What changes when only detail moves", "", `\`${page.url}\`, build ${page.build}, ${page.size}. The camera stands still in each view.${o.mode ? ` testMode: ${o.mode}.` : ""}${o.leaves ? "" : " Changes that are mostly green are left out."} Strength is the mean change of the worst patch of 16 x 16 pixels, 0 to 255.`, "",
+    ...report.spots.flatMap((s) => s.late.map((x) => `- **Late** in ${s.name}: box ${x.box.join(",")}, strength ${x.strength.toFixed(0)}, by picture ${x.step} after the page said it was settled, with nothing moving.`)), ""];
   for (const [i, { a, b, camera, ...x }] of kept.entries()) {
     const file = `swap-${String(i + 1).padStart(2, "0")}.png`;
     writeFileSync(join(o.folder, file), encodePng(closeUp(a, b, x.box)));
