@@ -5,6 +5,7 @@
 const q = new URLSearchParams(location.search), W = Number(q.get('w') ?? 3456), H = Number(q.get('h') ?? 2234), FOCAL = H / 2 / Math.tan(Math.PI / 6), PITCH = 562.5, SIDE = Number(q.get('side') ?? 81);
 import { loadFar, PAGE } from '/far.js';
 addEventListener('unhandledrejection', (e) => { window.__error = String(e.reason?.stack ?? e.reason); });
+addEventListener('error', (e) => { window.__error ??= String(e.error?.stack ?? e.message); });
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), gpu = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'], requiredLimits: { maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } });
 gpu.addEventListener('uncapturederror', (e) => { window.__error ??= e.error.message; });
 const ROOM = Number(q.get('room') ?? 65536), tree = await loadFar(gpu, q.get('tree') ?? 'village', FOCAL, { pixels: Number(q.get('pixels') ?? 0) || undefined, room: ROOM, set: true }), trace = await tree.wgsl(1);
@@ -14,7 +15,7 @@ struct View { eye: vec4f, right: vec4f, up: vec4f, forward: vec4f, fog: vec4f, m
 ${trace}
 @group(0) @binding(1) var<storage, read> zones: array<u32>;   // the first page of each
 const PITCH = ${PITCH}; const SIDE = ${SIDE};
-fn world(at: vec2f, start: f32) -> Got {
+fn world(at: vec2f, start: f32, most: f32) -> Got {
   let d0 = normalize(view.forward.xyz + view.right.xyz * at.x + view.up.xyz * at.y);
   let d = select(d0, vec3f(1e-6), abs(d0) < vec3f(1e-6));
   var got = Got(vec3f(0.0), 1.0, -1.0, 0u);
@@ -23,7 +24,7 @@ fn world(at: vec2f, start: f32) -> Got {
   let edge = f32(SIDE) * .5 * PITCH;
   let xa = (vec2f(-edge) - view.eye.xz) / d.xz; let xb = (vec2f(edge) - view.eye.xz) / d.xz;
   var t = max(max(start, min(ya, yb)), max(min(xa.x, xb.x), min(xa.y, xb.y)));
-  let end = min(max(ya, yb), min(max(xa.x, xb.x), max(xa.y, xb.y)));
+  let end = min(most, min(max(ya, yb), min(max(xa.x, xb.x), max(xa.y, xb.y))));
   if (end <= t) { return got; }
   var c = clamp(vec2i(floor((view.eye.xz + d.xz * t) / PITCH + f32(SIDE) * .5)), vec2i(0), vec2i(SIDE - 1));
   let go = vec2i(sign(d.xz));
@@ -31,7 +32,7 @@ fn world(at: vec2f, start: f32) -> Got {
     let middle = (vec2f(c) - f32(SIDE / 2)) * PITCH;
     let side = (middle + .5 * PITCH * sign(d.xz) - view.eye.xz) / d.xz;
     let next = min(side.x, side.y);
-    if (any(abs(middle - view.eye.xz) > vec2f(view.more.x))) { through(zones[c.y * SIDE + c.x], view.eye.xyz, d, vec3f(middle.x, 0.0, middle.y), &got); }
+    if (any(abs(middle - view.eye.xz) > vec2f(view.more.x))) { through(zones[c.y * SIDE + c.x], view.eye.xyz, d, vec3f(middle.x, 0.0, middle.y), most, &got); }
     if (got.left < .02 || next >= end) { break; }
     c += select(vec2i(0, go.y), vec2i(go.x, 0), side.x < side.y);
     if (any(c < vec2i(0)) || any(c >= vec2i(SIDE))) { break; }
@@ -41,10 +42,10 @@ fn world(at: vec2f, start: f32) -> Got {
 const FULL = `struct S { @builtin(position) clip: vec4f, @location(0) at: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> S { let at = vec2f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0); return S(vec4f(at, 0.0, 1.0), at); }`;
 const compile = async (code) => { const module = gpu.createShaderModule({ code }), bad = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error'); if (bad.length) throw new Error(bad.slice(0, 3).map((m) => `${m.message} at ${code.split('\n')[m.lineNum - 1]}`).join('\n')); return module; };
-const viewLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, buffer: {} }, { binding: 1, visibility: 2, buffer: { type: 'read-only-storage' } }] }), layout = gpu.createPipelineLayout({ bindGroupLayouts: [viewLayout, tree.layout] });
+const viewLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 1 | 2, buffer: {} }, { binding: 1, visibility: 2, buffer: { type: 'read-only-storage' } }] }), layout = gpu.createPipelineLayout({ bindGroupLayouts: [viewLayout, tree.layout] });
 const main = await compile(`${VIEW}\n${FULL}
 @fragment fn fs(v: S) -> @location(0) vec4f {
-  var got = world(v.at, 0.0);
+  var got = world(v.at, 0.0, 1e9);
   // The walk stops when next to nothing gets through. What is left then is not a chink of bright sky.
   if (got.left < .02) { got.light /= 1.0 - got.left; got.left = 0.0; }
   if (view.more.y > .5) { return vec4f(vec3f(f32(got.steps) / 128.0), 1.0); }
@@ -101,4 +102,5 @@ window.__run = async ({ eye, way, near = 0, steps = 0, times = 1, show = false, 
   }
   return { own: out, same };
 };
+if (q.has('solid')) { const { both } = await import('/both.js'); await both({ gpu, q, tree, VIEW, FULL, compile, viewLayout, layout, viewBind, view, target, W, H, PITCH, SIDE, FOCAL, context, tonePipe, toneBind }); }
 window.__ready = true;

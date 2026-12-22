@@ -25,12 +25,11 @@ struct T { @builtin(position) clip: vec4f, @location(0) pos: vec3f, @location(1)
   if (view.more.y > .5) { return vec4f(vec3f(f32(got.steps) / 128.0), 0.0); }
   return vec4f(mix(view.fog.rgb * (1.0 - got.left), got.light, exp(-got.first * .5 * view.fog.w)), got.left);
 }`);
-  const solidLayout = gpu.createPipelineLayout({ bindGroupLayouts: [viewLayout] }), leafLayout = gpu.createPipelineLayout({ bindGroupLayouts: [viewLayout, tree.layout, depthLayout] }), FORMAT = 'rgba16float';
+  const leafLayout = gpu.createPipelineLayout({ bindGroupLayouts: [viewLayout, tree.layout, depthLayout] }), FORMAT = 'rgba16float';
   // The solid shader holds the walk's bindings too, unused, so it needs the full layout.
   const solidPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: solid, entryPoint: 'vs', buffers: [{ arrayStride: 24, attributes: [{ format: 'float32x3', offset: 0, shaderLocation: 0 }, { format: 'float32x3', offset: 12, shaderLocation: 1 }] }, { arrayStride: 8, stepMode: 'instance', attributes: [{ format: 'float32x2', offset: 0, shaderLocation: 2 }] }] }, fragment: { module: solid, entryPoint: 'fs', targets: [{ format: FORMAT }] }, primitive: { cullMode: 'none' }, depthStencil: { format: 'depth32float', depthCompare: 'greater', depthWriteEnabled: true } });
   const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: solid, entryPoint: 'vs_sky' }, fragment: { module: solid, entryPoint: 'fs_sky', targets: [{ format: FORMAT }] }, depthStencil: { format: 'depth32float', depthCompare: 'greater-equal', depthWriteEnabled: false } });
   const leafPipe = await gpu.createRenderPipelineAsync({ layout: leafLayout, vertex: { module: leaves }, fragment: { module: leaves, targets: [{ format: FORMAT, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }] } });
-  void solidLayout;
   const clock = gpu.createQuerySet({ type: 'timestamp', count: 4 }), ticks = gpu.createBuffer({ size: 32, usage: 512 | 4 }), read = gpu.createBuffer({ size: 32, usage: 1 | 8 });
   const unit = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   window.__both = async ({ eye, way, near = 0, steps = 0, times = 1, show = false }) => {

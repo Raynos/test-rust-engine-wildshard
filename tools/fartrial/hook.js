@@ -46,14 +46,17 @@ struct Ask { pos: vec4f, nrm: vec4f, uv: vec4f, col: vec4f, extra: vec4f, duv: v
 };
 if (q.has('tree')) {
   const { loadFar } = await import('/far.js'), tree = await loadFar(gpu, q.get('tree'), Number(q.get('focal') ?? 1934.7), { pixels: Number(q.get('pixels') ?? 0) || undefined });
-  const farLayout = gpu.createPipelineLayout({ bindGroupLayouts: [frameLayout, tree.layout] });
+  const depthLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: { sampleType: 'depth', multisampled: true } }] }), farLayout = gpu.createPipelineLayout({ bindGroupLayouts: [frameLayout, tree.layout, depthLayout] });
   const module = await compile(`${SHELL.replace(/@group\(1\).*\n/, '')}\n${AIR}\n${await tree.wgsl(1)}
+@group(2) @binding(0) var solid: texture_depth_multisampled_2d;
 struct S { @builtin(position) clip: vec4f, @location(0) at: vec2f }
 ${FULL}
 @fragment fn fs(v: S) -> @location(0) vec4f {
   let d = normalize(frame.forward.xyz + frame.right.xyz * v.at.x + frame.up.xyz * v.at.y);
   var got = Got(vec3f(0.0), 1.0, -1.0, 0u);
-  through(0u, frame.eye.xyz, d, vec3f(0.0), &got);
+  // Depth is the near plane over the distance ahead, 0 where nothing was drawn.
+  let z = textureLoad(solid, vec2u(v.clip.xy), 0);
+  through(0u, frame.eye.xyz, d, vec3f(0.0), select(1e9, .1 / max(z, 1e-9) / dot(d, normalize(frame.forward.xyz)), z > 0.0), &got);
   if (got.first < 0.0) { discard; }
   // The walk stops when next to nothing gets through. What is left then is not a chink of bright sky.
   if (got.left < .02) { got.light /= 1.0 - got.left; got.left = 0.0; }
@@ -62,6 +65,7 @@ ${FULL}
 }`, 'far');
   const pipe = await gpu.createRenderPipelineAsync({ layout: farLayout, vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: LIGHT, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }] }, depthStencil: { format: DEPTH, depthCompare: 'always', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
   window.__detail = tree.detail;
-  cam.far = q.has('far');
-  window.__far = (pass) => { pass.setBindGroup(0, frameBinds[0]); pass.setBindGroup(1, tree.bind); pass.setPipeline(pipe); pass.draw(3); };
+  cam.far = q.get('far') === 'leaves' ? 'leaves' : q.has('far');
+  groups.forEach((g, i) => { const m = pack.materials[pack.instances[i].material]; g.thin = pack.instances[i].kind === 'tree' || m.side === 'double'; });
+  window.__far = (pass, depth) => { pass.setBindGroup(2, gpu.createBindGroup({ layout: depthLayout, entries: [{ binding: 0, resource: depth }] })); pass.setBindGroup(0, frameBinds[0]); pass.setBindGroup(1, tree.bind); pass.setPipeline(pipe); pass.draw(3); };
 }

@@ -4,6 +4,23 @@ A trial of step 1 in `docs/research/codex-far-detail.md`. It is not part of the
 engine. It bakes a placed pack into a sparse tree, draws the tree by walking a
 ray per pixel, and puts the result beside the triangles.
 
+## What came of it
+
+Stopped on 2026-12-22: it looks right and costs too much. The aim was 4 ms for
+the whole far world, then 2 ms for leaves alone. Worst view, 1 km up looking
+ahead, 6,561 villages, 3456 x 2234, best of 24 runs with the middle in brackets:
+
+| Drawn                                   | GPU ms       | Mac load |
+|-----------------------------------------|--------------|----------|
+| Everything from the tree                | 9.6 (14.0)   | 31       |
+| Leaves and thin things, up to the solid | 6.3 (8.1)    | 49       |
+| The same, octants up to 2.2 px          | 3.8 (5.5)    | about 48 |
+| The same, octants up to 4.5 px          | 2.7 (3.5)    | about 48 |
+| Solid things as simplified triangles    | 0.2 (0.7)    | 49       |
+
+`flight.ts` and `shimmer.py` work on any two ways of drawing, so they can judge
+what is built instead.
+
 ## Run it
 
 Needs `out/<zone>.travel.wspack`, Google Chrome and rustup's `rustc`.
@@ -12,6 +29,13 @@ Needs `out/<zone>.travel.wspack`, Google Chrome and rustup's `rustc`.
     node tools/fartrial/shoot.ts village    # triangles and tree, same cameras
     node tools/fartrial/time.ts village     # GPU time for a world of villages
     node tools/fartrial/serve.ts            # fly round; drop &far for triangles
+
+Leaves from the tree over solid triangles, after a full bake of the zone:
+
+    THIN=1 node tools/fartrial/bake.ts village
+    node tools/fartrial/solid.ts village
+    THIN=1 node tools/fartrial/time.ts village
+    THIN=1 node tools/fartrial/shoot.ts village
 
 Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 
@@ -42,6 +66,8 @@ Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 | `shimmer.py`  | what flickers in that flight, and a film of it      |
 | `compare.py`  | both pictures in numbers: filled pixels and colours |
 | `world.js`    | 81 x 81 zones, 562.5 m apart, and the GPU's clock   |
+| `solid.ts`    | the solid part as triangles, at six error steps     |
+| `both.js`     | times triangles, then leaves up to their depth      |
 | `shots.json`  | cameras: metres from the zone's edge, by direction  |
 
 ## What is in a word

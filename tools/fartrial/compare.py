@@ -1,11 +1,12 @@
-"""Triangles against tree, in numbers: python3 -I compare.py <pictures> <zone> <shot,...>
+"""Triangles against tree, in numbers: python3 -I compare.py <pictures> <zone> <shot,...> [leaves]
 Colours are screen values, 0 to 255, averaged over blocks of 6 pixels where both pictures show scenery."""
 import sys
 import numpy as np
 from PIL import Image
 folder, zone, shots = sys.argv[1:4]
+other = sys.argv[4] if len(sys.argv) > 4 else "tree"
 for shot in shots.split(","):
-    a, b = (np.asarray(Image.open(f"{folder}/{zone}-{shot}-{k}.png").convert("RGB")).astype(float) for k in ("triangles", "tree"))
+    a, b = (np.asarray(Image.open(f"{folder}/{zone}-{shot}-{k}.png").convert("RGB")).astype(float) for k in ("triangles", other))
     if a.shape != b.shape:  # drawn larger, for a truth without shimmer
         n = a.shape[0] // b.shape[0]; a = a.reshape(b.shape[0], n, b.shape[1], n, 3).mean((1, 3))
     # The sky changes slowly, so whatever differs from its column's top or bottom pixel by more than 12 is scenery.

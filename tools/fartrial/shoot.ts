@@ -13,16 +13,16 @@ const { port, close } = await serve(), chrome = await Chrome.start({ headed: fal
 try {
   const size = (deviceScaleFactor: number) => chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor, mobile: false });
   await size(1);
-  await chrome.goto(`http://127.0.0.1:${port}/?zone=${zone}&pack=${zone}.travel&tree=${zone}&still&time=10&pixels=${process.env.PIXELS ?? 0}${process.env.BOTH ? '&both' : ''}`);
+  await chrome.goto(`http://127.0.0.1:${port}/?zone=${zone}&pack=${zone}.travel&tree=${zone}${process.env.THIN ? '-leaves' : ''}&still&time=10&pixels=${process.env.PIXELS ?? 0}${process.env.BOTH ? '&both' : ''}`);
   if (!await chrome.waitFor('!!window.__ready || !!window.__error', 300_000)) throw new Error('the viewer did not start: ' + JSON.stringify(chrome.console));
   const error = await chrome.evaluate('window.__error ?? ""'); if (error) throw new Error(String(error));
   for (const [name, c] of Object.entries(shots)) {
     if (only !== 'all' && !only.split(',').includes(name)) continue;
-    for (const far of [false, true]) {
+    for (const far of [false, process.env.THIN ? 'leaves' as const : true]) {
       await size(far ? 1 : big);
       await chrome.evaluate(`(async () => { Object.assign(__cam, ${JSON.stringify({ ...c, fov, far })}); await __draw(); await __draw(); })()`);
       const { data } = await chrome.send('Page.captureScreenshot', { format: 'png' });
-      writeFileSync(join(out, `${zone}-${name}-${far ? 'tree' : 'triangles'}.png`), Buffer.from(data, 'base64'));
+      writeFileSync(join(out, `${zone}-${name}-${far === 'leaves' ? 'leaves' : far ? 'tree' : 'triangles'}.png`), Buffer.from(data, 'base64'));
     }
     console.log(name, await chrome.evaluate('window.__error ?? "ok"'));
   }

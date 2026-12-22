@@ -202,12 +202,12 @@ fn walk(root: u32, start: vec3f, d: vec3f, len: f32, before: f32, got: ptr<funct
     level = 5 - high;
   }
 }
-// One zone whose middle stands at `at`, metres.
-fn through(root: u32, eye: vec3f, d: vec3f, at: vec3f, got: ptr<function, Got>) {
+// One zone whose middle stands at `at`, no further than `most`, metres.
+fn through(root: u32, eye: vec3f, d: vec3f, at: vec3f, most: f32, got: ptr<function, Got>) {
   let a = (far.low.xyz + at - eye) / d;
   let b = (far.high.xyz + at - eye) / d;
   let near = max(0.0, max(min(a.x, b.x), max(min(a.y, b.y), min(a.z, b.z))));
-  let end = min(max(a.x, b.x), min(max(a.y, b.y), max(a.z, b.z)));
+  let end = min(most, min(max(a.x, b.x), min(max(a.y, b.y), max(a.z, b.z))));
   if (end <= near) { return; }
   let corner = floor(far.low.xyz / 32.0) * 32.0;
   walk(root, (eye - at - corner + d * near) * 2.0, d, (end - near) * 2.0, near * 2.0, got);

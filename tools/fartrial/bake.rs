@@ -397,7 +397,7 @@ fn choose(list: &[[f32; 6]], c: &[f32; 6], at: [i32; 3]) -> usize {
         let (mut along, mut len) = (0f32, 0f32);
         for i in 0..6 { let d = to[i] - list[a][i]; along += d * (c[i] - list[a][i]); len += d * d; }
         // Not between two that are far apart: that would be noise.
-        if len > 0.02 { continue; }
+        if len > 0.004 { continue; }
         let t = (along / len.max(1e-9)).clamp(0.0, 0.5);
         let off = (0..6).map(|i| { let d = list[a][i] + (to[i] - list[a][i]) * t - c[i]; d * d }).sum::<f32>();
         if off < best.0 { best = (off, b, t); }
