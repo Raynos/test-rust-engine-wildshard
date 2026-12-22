@@ -719,8 +719,8 @@ Each step has a mark to hit before the next one is trusted.
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | Started: 25 cells, two kinds of zone. Big zones being cooked again |
-| 6 | Village, Sky Reach, Nine Dragon V1 built; Pine Hollow, Nalati begun |
+| 4 | Village, Glowfen and roads draw as one world. Far detail too heavy |
+| 6 | Three built; Pine Hollow, Nalati well on; Brasscap started |
 | 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
