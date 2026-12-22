@@ -360,7 +360,9 @@ records! {
         box_max: [f32; 3],
         /// Material whose shader draws the sky, or NONE.
         sky_material: u32,
-        reserved: [f32; 20],
+        /// Its table of final colours in GRAD, counted from 1. 0 for the engine's own curve.
+        grade: u32,
+        reserved: [f32; 19],
     }
 
     Opening = 64 {
@@ -546,10 +548,20 @@ records! {
 }
 
 /// Chunk tags.
+/// Entries on a side of a table of final colours.
+pub const GRADE_SIDE: usize = 32;
+/// 32 x 32 x 32 finished sRGB colours, red fastest, then green, then blue. Entry i stands
+/// for light `exp2(i / 31 * 16 - 10) - exp2(-10)`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct GradeTable(pub [[u8; 4]; GRADE_SIDE * GRADE_SIDE * GRADE_SIDE]);
+
 pub mod tag {
     pub const WRLD: [u8; 4] = *b"WRLD";
     pub const SPAC: [u8; 4] = *b"SPAC";
     pub const OPEN: [u8; 4] = *b"OPEN";
+    /// Tables of final colours. Only needed near the zone.
+    pub const GRAD: [u8; 4] = *b"GRAD";
     pub const MATL: [u8; 4] = *b"MATL";
     pub const MODL: [u8; 4] = *b"MODL";
     pub const GRUP: [u8; 4] = *b"GRUP";

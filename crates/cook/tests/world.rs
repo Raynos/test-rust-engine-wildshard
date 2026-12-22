@@ -59,10 +59,11 @@ fn whole_world_fits_and_reads_back() {
     assert!(w.header.resident_bytes as usize <= WORLD_BUDGET);
     assert_eq!(w.cells[40 * 81 + 40].shard, 3);
     // No zone is lost in the coarse pictures: there is as much land as before.
-    for (list, cells) in [(w.blocks, 9.0), (w.super_blocks, 81.0)] {
-        let share = area(&list[list.len() / 2]) / (cells * 500.0 * 500.0);
+    // The largest blocks are one sheet, roads and all.
+    for (list, cells, wide) in [(w.blocks, 9.0, 500.0), (w.super_blocks, 81.0, 562.5)] {
+        let share = area(&list[list.len() / 2]) / (cells * wide * wide);
         println!("blocks of {cells} cells keep {:.1}% of the land", share * 100.0);
-        assert!((share - 1.0).abs() < 0.1);
+        assert!((share - 1.0).abs() < 0.01);
     }
     assert!(cook_world(&l, &files).expect("world").file == made.file, "other bytes");
 }

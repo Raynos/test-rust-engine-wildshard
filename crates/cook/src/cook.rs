@@ -5,7 +5,7 @@ use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options
 use crate::light::Shade;
 use crate::look::Looks;
 use crate::mesh::{Cluster, Grid, Mesh, Piece, Vert, morton, pack_normal, sphere_around};
-use crate::pages::{BATCH_INSTANCES, BATCH_RUNS, Batch, pack, segments};
+use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
 use crate::scene::{Baker, Placement, Set, Source, sets, shade, sources};
 use crate::texture::Pictures;
@@ -21,6 +21,7 @@ use glam::{Affine3A, DVec3, Mat3, Quat, Vec3, Vec4};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::time::Instant;
+use stream::meta::{MAX_KIDS, MAX_PARENTS};
 
 pub struct Cooked {
     pub file: Vec<u8>,
@@ -34,7 +35,14 @@ const MERGED_TRIANGLES: usize = 60_000;
 pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let start = Instant::now();
     let mut clock = Vec::new();
-    let mut lap = |name: &str| clock.push((name.to_string(), start.elapsed().as_secs_f64()));
+    // Said as it goes, so that a slow cook can be told from a stuck one.
+    let mut lap = |name: &str| {
+        let at = start.elapsed().as_secs_f64();
+        if options.progress {
+            eprintln!("cook: {at:>6.1} s  {name} done");
+        }
+        clock.push((name.to_string(), at));
+    };
     let pack_file = Pack::read(bytes)?;
     let json = &pack_file.json;
     let src = sources(&pack_file)?;
@@ -44,6 +52,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let looks = Looks::new(&pack_file, &pictures)?;
     lap("read");
 
+    let all = split_crowds(all);
     let (body, models): (Vec<&Set>, Vec<&Set>) =
         all.iter().partition(|s| belongs_to_body(s, &src[s.mesh]));
     let (min, max) = still_bounds(&all, &src);
@@ -157,6 +166,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     lap("textures and records");
     let file = shard.write().map_err(|e| format!("the cook made a file it can't read: {e}"))?;
     check_all_pages(&file, &packed.bytes)?;
+    // What the streamer would refuse must not leave the cook.
+    stream::real::RealZone::read(&file).map_err(|e| format!("the streamer can't use it: {e}"))?;
     lap("write and check");
     report.finish(&shard, &file, clock);
     Ok(Cooked { file, report })
@@ -235,6 +246,16 @@ struct Built {
     /// Metres, at the largest scale.
     radius: f32,
     height: f32,
+    /// Bytes of its coarsest form, and of such forms in one group of the zone.
+    merged: usize,
+    room: usize,
+    /// Batches that may place it.
+    batches: usize,
+}
+
+/// The step at which copies that merge at this error become part of the zone's shape.
+fn joins_at(error: f32) -> u8 {
+    (0..=LAST_TIER).find(|&t| tier_error(t + 1) >= 2.0002 * error).unwrap_or(LAST_TIER + 1)
 }
 
 fn scales(p: &Placement) -> Vec3 {
@@ -274,10 +295,22 @@ fn build_model(
     let (min, max) =
         points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
     let size = if min.x > max.x { DVec3::ZERO } else { max - min };
+    // At least the band it was made for: a model that couldn't get simpler shouldn't be
+    // merged in full right next to the camera.
+    let error = (2.0002 * below * scale).max(tier_error(last + 1));
+    let merged = dag.top_group.map_or(0, |g| dag.groups[g].clusters.iter().map(Cluster::bytes).sum());
+    let batches = MAX_KIDS - dag.top_group.map_or(0, |g| {
+        let top = &dag.groups[g];
+        let mut from: Vec<u32> = top.clusters.iter().map(|c| c.source).collect();
+        from.sort_unstable();
+        from.dedup();
+        (from.len() + top.vanished.len()).min(MAX_KIDS - 1)
+    });
     Built {
-        // At least the band it was made for: a model that couldn't get simpler shouldn't
-        // be merged in full right next to the camera.
-        error: (2.0002 * below * scale).max(tier_error(last + 1)),
+        batches,
+        merged,
+        room: if merges { crate::dag::group_room(joins_at(error)) * 3 / 4 } else { usize::MAX },
+        error,
         radius: (size.length() / 2.0) as f32 * scale,
         height: size.y as f32 * scale,
         dag,
@@ -362,12 +395,86 @@ fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Pl
     kinds.sort_unstable_by_key(|k| k.0);
     let mut out = Vec::new();
     for (key, list) in kinds {
-        cut(list, if key.1 { 45.0 } else { 140.0 }, &mut out);
+        let mut mixed = Vec::new();
+        cut(list, built, if key.1 { 45.0 } else { 140.0 }, &mut mixed);
+        // A model that ended up in too many batches gets batches of its own, as full as
+        // they can be.
+        let mut seen: FxHashMap<usize, usize> = FxHashMap::default();
+        for b in &mixed {
+            let mut kinds: Vec<usize> = b.iter().map(|p| p.model).collect();
+            kinds.sort_unstable();
+            kinds.dedup();
+            for k in kinds {
+                *seen.entry(k).or_default() += 1;
+            }
+        }
+        let mut apart: std::collections::BTreeMap<usize, Vec<Placed>> = Default::default();
+        for b in mixed {
+            let (stay, go): (Vec<Placed>, Vec<Placed>) =
+                b.into_iter().partition(|p| seen[&p.model] <= built[p.model].batches);
+            for p in go {
+                apart.entry(p.model).or_default().push(p);
+            }
+            if !stay.is_empty() {
+                out.push(stay);
+            }
+        }
+        for (model, list) in apart {
+            let b = &built[model];
+            let room = b.room.saturating_mul(MAX_PARENTS - 1);
+            let parts = list.len().div_ceil(BATCH_INSTANCES).max((list.len() * b.merged).div_ceil(room));
+            share(list, parts, &mut out);
+        }
     }
     out
 }
 
-fn cut(mut list: Vec<Placed>, limit: f64, out: &mut Vec<Vec<Placed>>) {
+/// Kinds of model in a batch that merges. The streamer ties a batch to the last group of each
+/// and to the groups that hold its merged form, to 8 groups in all.
+const BATCH_KINDS: usize = MAX_PARENTS / 2;
+/// Copies of one model at most. More are cut into several models, so that few enough batches
+/// place each.
+const CROWD: usize = 6_000;
+
+fn split_crowds(sets: Vec<Set>) -> Vec<Set> {
+    let mut out = Vec::new();
+    for mut s in sets {
+        let list = std::mem::take(&mut s.list);
+        let size = list.len().div_ceil(list.len().div_ceil(CROWD).max(1)).max(1);
+        if list.is_empty() {
+            out.push(s);
+            continue;
+        }
+        out.extend(list.chunks(size).map(|part| Set { list: part.to_vec(), ..s.clone() }));
+    }
+    out
+}
+
+/// Cuts a list into so many parts, each as compact as can be.
+fn share(mut list: Vec<Placed>, parts: usize, out: &mut Vec<Vec<Placed>>) {
+    if parts <= 1 || list.len() <= 1 {
+        out.push(list);
+        return;
+    }
+    sort_along(&mut list);
+    let first = parts / 2;
+    let rest = list.split_off((list.len() * first).div_ceil(parts));
+    share(list, first, out);
+    share(rest, parts - first, out);
+}
+
+/// Sorts along the longest side of the box around them.
+fn sort_along(list: &mut [Placed]) {
+    let at = |p: &Placed| DVec3::new(p.sphere[0], p.sphere[1], p.sphere[2]);
+    let (min, max) = list
+        .iter()
+        .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(at(p)), b.max(at(p))));
+    let axis = (max - min).max_position();
+    let tie = |p: &Placed| (p.model, p.instance.pos.map(f32::to_bits));
+    list.sort_by(|a, b| at(a)[axis].total_cmp(&at(b)[axis]).then_with(|| tie(a).cmp(&tie(b))));
+}
+
+fn cut(mut list: Vec<Placed>, built: &[Built], limit: f64, out: &mut Vec<Vec<Placed>>) {
     let at = |p: &Placed| DVec3::new(p.sphere[0], p.sphere[1], p.sphere[2]);
     let (min, max) = list
         .iter()
@@ -377,22 +484,19 @@ fn cut(mut list: Vec<Placed>, limit: f64, out: &mut Vec<Vec<Placed>>) {
     kinds.sort_unstable();
     kinds.dedup();
     let wide = size.length() / 2.0 > limit && list.len() > BATCH_INSTANCES / 4;
-    if list.len() <= BATCH_INSTANCES && kinds.len() <= BATCH_RUNS && !wide {
+    // The merged form has to fit in the few groups that may take it over.
+    let bytes: usize = list.iter().map(|p| built[p.model].merged).sum();
+    let room = built[list[0].model].room;
+    let heavy = list.len() > 1 && bytes > room.saturating_mul(BATCH_KINDS);
+    let many = if room == usize::MAX { MAX_PARENTS } else { BATCH_KINDS };
+    if !heavy && list.len() <= BATCH_INSTANCES && kinds.len() <= many && !wide {
         out.push(list);
         return;
     }
-    let axis = if size.x >= size.y && size.x >= size.z {
-        0
-    } else if size.y >= size.z {
-        1
-    } else {
-        2
-    };
-    let tie = |p: &Placed| (p.model, p.instance.pos.map(f32::to_bits));
-    list.sort_by(|a, b| at(a)[axis].total_cmp(&at(b)[axis]).then_with(|| tie(a).cmp(&tie(b))));
+    sort_along(&mut list);
     let rest = list.split_off(list.len() / 2);
-    cut(list, limit, out);
-    cut(rest, limit, out);
+    cut(list, built, limit, out);
+    cut(rest, built, limit, out);
 }
 
 fn fades(set: &Set) -> bool {
@@ -521,10 +625,9 @@ fn make_batch(
         .chain(clusterize_leaves(leaves))
         .map(|c| Cluster { source: id, source_error: error, source_sphere: sphere, own_error, ..c })
         .collect();
-    let step = (0..=LAST_TIER)
-        .find(|&t| tier_error(t + 1) >= 2.0002 * error)
-        .unwrap_or(LAST_TIER + 1);
-    (batch, group, Some(Joining { step, clusters }))
+    let step = joins_at(error);
+    let most = MAX_PARENTS - batch.runs.len().min(MAX_PARENTS - 1);
+    (batch, group, Some(Joining { most, step, clusters }))
 }
 
 fn far_record(dag: &Dag, surfaces: &Surfaces) -> FarRecord {

@@ -339,6 +339,33 @@ fn every_order_of_arrival() {
     }
 }
 
+/// Rocks so fine that their last level still comes from many groups, and so many that one
+/// batch of them would spread over many groups of the zone. The streamer has a place for 32
+/// finer and 8 coarser groups, and the cook refuses what the streamer would.
+#[test]
+fn groups_keep_to_the_streamers_limits() {
+    let mut b = PackBuilder::new("limits", [-260.0, -30.0, -260.0, 260.0, 90.0, 260.0]);
+    let (pos, tris, col) = ball(150, |d| d * (9.0 + noise(d * 40.0) * 2.0));
+    let rock = b.mesh("boulder", &pos, &tris, &col);
+    let mut rng = Rng(11);
+    let list: Vec<[f32; 12]> = (0..400)
+        .map(|_| {
+            let (x, z) = (rng.range(-240.0, 240.0), rng.range(-240.0, 240.0));
+            [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]
+        })
+        .collect();
+    b.place(rock, 0, Kind::Rock, &list);
+    let cooked = cook_pack(&b.finish(), &Options::default()).expect("limits");
+    let zone = stream::real::RealZone::read(&cooked.file).expect("the streamer takes it");
+    let most = |n: &dyn Fn(usize) -> usize| (0..zone.parents.len()).map(n).max();
+    let coarser = most(&|g| zone.parents[g].len());
+    let finer = most(&|g| zone.kids(g as u32).len());
+    println!("limits: at most {finer:?} finer and {coarser:?} coarser groups");
+    assert!(finer <= Some(32) && coarser <= Some(8));
+    let mut p = Prover::new(&cooked.file).expect("prover");
+    p.run(60, 5).expect("no crack");
+}
+
 /// The proof is worth something only if it can fail.
 #[test]
 fn broken_rules_are_noticed() {

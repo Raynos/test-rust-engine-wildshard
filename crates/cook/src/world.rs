@@ -5,7 +5,7 @@
 
 use crate::mesh::{Grid, Mesh, NO_NEAR, Surface, Vert, sphere_around};
 use crate::simplify::{Goal, simplify};
-use format::point::{Point, decode_channel, decode_normal, encode_normal};
+use format::point::{Point, decode_channel, decode_normal, encode_channel, encode_normal};
 use format::types::{Mover, model_kind, page_flags, page_kind};
 use format::world::*;
 use format::{NONE, Page, Shard};
@@ -76,6 +76,8 @@ struct Zone {
     far: FarRecord,
     morph: FarMorph,
     small: Shape,
+    /// Mean height, by area seen from above.
+    level: f32,
     movers: Vec<BigMover>,
     lights: Vec<BigLight>,
 }
@@ -212,6 +214,45 @@ impl Shape {
     }
 }
 
+/// 9 x 9 cells as one sheet. Apart, that many zones need more points than a block has.
+fn sheet<'a>(cell: impl Fn(usize, usize) -> Option<(&'a Zone, f32)>) -> Shape {
+    const N: usize = 16;
+    let mut s = Shape::default();
+    let mut number = [u32::MAX; N * N];
+    let over = |v: f64| ((v * 9.0 / (N - 1) as f64) as usize).min(8);
+    for (z, x) in (0..N - 1).flat_map(|z| (0..N - 1).map(move |x| (z, x))) {
+        if cell(over(x as f64 + 0.5), over(z as f64 + 0.5)).is_none() {
+            continue;
+        }
+        let [a, b, c, d] = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dz)| {
+            let (px, pz) = (x + dx, z + dz);
+            let n = &mut number[pz * N + px];
+            if *n == u32::MAX {
+                *n = s.points.len() as u32;
+                let near = cell(over(px as f64), over(pz as f64));
+                let near = near.or_else(|| cell(over(x as f64 + 0.5), over(z as f64 + 0.5)));
+                let mut p = Point::default();
+                let mut y = 0.0;
+                if let Some((zone, lift)) = near {
+                    let c = zone.far.header.average.map(encode_channel);
+                    p.set_color([c[0], c[1], c[2], 0]);
+                    y = (zone.level + lift) as f64;
+                    let (low, high) = (zone.entry.bounds_min[1], zone.entry.bounds_max[1]);
+                    s.error = s.error.max(high - zone.level).max(zone.level - low);
+                }
+                p.set_normal(encode_normal([0.0, 1.0, 0.0]));
+                p.set_light([255, 255]);
+                let at = |v: usize| (v as f64 / (N - 1) as f64 - 0.5) * 9.0 * PITCH as f64;
+                s.points.push((DVec3::new(at(px), y, at(pz)), p));
+            }
+            *n
+        });
+        s.tris.push(([a, c, d], 0));
+        s.tris.push(([a, d, b], 0));
+    }
+    s
+}
+
 fn shape_of(far: &FarRecord) -> Shape {
     let points = far.points().iter().map(|p| (Vec3::from(far.position(p)).as_dvec3(), *p));
     let flags = FAR_TRI_FLAT | FAR_TRI_UNLIT;
@@ -247,7 +288,15 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
         flags: h.flags,
         reserved: [0; 2],
     };
-    Ok(Zone { entry, far, morph, small, movers: big_movers(&s)?, lights: big_lights(&s) })
+    let (mut area, mut sum) = (0.0, 0.0);
+    for (t, _) in &small.tris {
+        let p = t.map(|v| small.points[v as usize].0);
+        let a = (p[1] - p[0]).cross(p[2] - p[0]).y.abs();
+        area += a;
+        sum += a * (p[0].y + p[1].y + p[2].y) / 3.0;
+    }
+    let level = if area > 0.0 { (sum / area) as f32 } else { h.ground };
+    Ok(Zone { entry, far, morph, small, level, movers: big_movers(&s)?, lights: big_lights(&s) })
 }
 
 /// The lights that reach furthest and shine brightest. Those on movers or that go on and
@@ -449,7 +498,7 @@ pub fn cook_world(layout: &Layout, files: &[Vec<u8>]) -> Result<CookedWorld, Str
         return Err(format!("{} and {} overlap by {:.2} m", name(o.a), name(o.b), o.metres));
     }
 
-    // Blocks of 3 x 3 cells, then blocks of 3 x 3 blocks. Each is in metres from the middle
+    // Blocks of 3 x 3 cells, then of 9 x 9. Each is in metres from the middle
     // of its middle cell, even where that cell is past the edge.
     let wide = side.div_ceil(3);
     let blocks: Vec<Shape> = (0..wide * wide)
@@ -470,13 +519,13 @@ pub fn cook_world(layout: &Layout, files: &[Vec<u8>]) -> Result<CookedWorld, Str
     let supers: Vec<Shape> = (0..wider * wider)
         .into_par_iter()
         .map(|b| {
-            let mut s = Shape::default();
-            for (i, by) in nine(wide, b % wider, b / wider, PITCH as f64 * 3.0) {
-                s.add(&blocks[i], 0, by);
-            }
-            Ok(s.reduced(BLOCK_POINTS, BLOCK_TRIANGLES)?.0)
+            sheet(|x, z| {
+                let (x, z) = (b % wider * 9 + x, b / wider * 9 + z);
+                let c = (x < side && z < side).then(|| list[z * side + x])?;
+                Some((zones.get(c.shard as usize)?, c.height))
+            })
         })
-        .collect::<Result<_, String>>()?;
+        .collect();
     w.blocks = blocks.iter().map(Shape::block).collect::<Result<_, _>>()?;
     w.super_blocks = supers.iter().map(Shape::block).collect::<Result<_, _>>()?;
 

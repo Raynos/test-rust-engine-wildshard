@@ -45,7 +45,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Largest header plus chunk table a reader accepts.
 pub const MAX_ROOT: usize = 16_384;
 
-const KNOWN: [([u8; 4], usize); 28] = [
+const KNOWN: [([u8; 4], usize); 29] = [
+    (tag::GRAD, size_of::<GradeTable>()),
     (tag::WRLD, crate::world::FAR_RECORD_SIZE),
     (tag::SPAC, size_of::<Space>()),
     (tag::OPEN, size_of::<Opening>()),
@@ -495,6 +496,7 @@ pub struct Shard<'a> {
     pub tables: Tables<'a>,
     pub far: &'a crate::world::FarRecord,
     pub spaces: &'a [Space],
+    pub grades: &'a [GradeTable],
     pub openings: &'a [Opening],
     pub materials: &'a [Material],
     pub shader_groups: &'a [ShaderGroup],
@@ -541,6 +543,7 @@ impl<'a> Shard<'a> {
             tables,
             far: far.first().ok_or(Error::MissingChunk(tag::WRLD))?,
             spaces: root.chunk_in_file(tag::SPAC, 0, file)?,
+            grades: root.chunk_in_file(tag::GRAD, 0, file)?,
             openings: root.chunk_in_file(tag::OPEN, 0, file)?,
             materials: root.chunk_in_file(tag::MATL, 0, file)?,
             shader_groups: root.chunk_in_file(tag::SHDR, 0, file)?,
@@ -572,6 +575,9 @@ impl<'a> Shard<'a> {
                 && self.materials.get(s.sky_material as usize).is_none_or(|m| m.shader == NONE)
         }) {
             return bad("sky material");
+        }
+        if self.spaces.iter().any(|s| s.grade as usize > self.grades.len()) {
+            return bad("space grade");
         }
         for m in self.materials {
             if m.shader != NONE && m.shader as usize >= self.shader_functions.len() {

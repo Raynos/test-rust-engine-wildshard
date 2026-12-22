@@ -4,7 +4,8 @@
 //! shares with another, simplify the inside, cut the result into new clusters, and go
 //! again. Groups are different each time, so what was locked once is free the next time.
 
-use crate::cluster::{clusterize, clusterize_leaves, gather};
+use stream::meta::{MAX_KIDS, MAX_PARENTS};
+use crate::cluster::{GROUP_BYTES, GROUP_VANISHED, Spread, clusterize, clusterize_leaves, gather};
 use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, sphere_around};
 use crate::simplify::{Goal, gathered_colors, simplify};
 use format::lod::tier_error;
@@ -28,9 +29,11 @@ const GATHER_STEP: u8 = 3;
 pub const LAST_TIER: u8 = 9;
 /// A model or zone bigger than this at 16 km gets more steps before its far record.
 const FAR_SHAPE_TRIANGLES: usize = 4_500;
+/// Finer groups that a model's last group has at most, besides the batches that place it.
+pub const MODEL_SOURCES: usize = 10;
 /// Bytes in a group, by step. Points that groups share are locked, so larger groups get
 /// simpler by more. Far zones change detail as a whole anyway.
-fn group_room(step: u8) -> usize {
+pub fn group_room(step: u8) -> usize {
     PAGE_ROOM * match step {
         0..=3 => 1,
         4 | 5 => 2,
@@ -45,10 +48,12 @@ pub struct Options {
     pub source_error: f32,
     /// Colour change (0..1) that counts as a full detail error.
     pub color_tolerance: f64,
+    /// Print a line as each stage finishes.
+    pub progress: bool,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12 }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false }
     }
 }
 
@@ -100,6 +105,8 @@ pub struct Dag {
 
 /// Merged copies of placements that join the zone's shape at step `step`.
 pub struct Joining {
+    /// Groups that may share it. The streamer also ties a batch to each model it places.
+    pub most: usize,
     pub step: u8,
     pub clusters: Vec<Cluster>,
 }
@@ -176,6 +183,16 @@ struct Step {
     target: Option<(usize, usize)>,
     /// See `Surfaces::joined`.
     join: u8,
+    /// Halve every group whatever the error, to have fewer of them.
+    halve: bool,
+}
+
+/// What is still open between steps.
+#[derive(Default)]
+struct Open {
+    /// Groups that vanished and hang from nothing yet.
+    orphans: Vec<usize>,
+    spread: Spread,
 }
 
 struct Result_ {
@@ -200,11 +217,12 @@ impl Builder<'_> {
             baked: false,
             target: None,
             join: 0,
+            halve: false,
         };
         let mut pending = clusters;
         for _ in 0..2 {
             let before: usize = pending.iter().map(|c| c.tris.len()).sum();
-            let (done, mut rest) = self.simplify_all(pending, &step);
+            let (done, mut rest) = self.simplify_all(pending, &step, &Spread::default());
             for (_, _, r) in done {
                 rest.extend(r.coarse);
             }
@@ -233,12 +251,13 @@ impl Builder<'_> {
         let mut source = if far_record { pending.clone() } else { vec![] };
         let mut pending = pending;
         let mut step = 0;
-        let mut orphans: Vec<usize> = Vec::new();
+        let mut open = Open::default();
         loop {
             for j in joining.iter_mut().filter(|j| j.step <= step) {
                 if far_record {
                     source.extend(j.clusters.iter().cloned());
                 }
+                open.spread.open(&j.clusters, j.most);
                 pending.append(&mut j.clusters);
             }
             let tris: usize = pending.iter().map(|c| c.tris.len()).sum();
@@ -247,7 +266,7 @@ impl Builder<'_> {
                 break;
             }
             let kept = (pending.len() <= 64).then(|| pending.clone());
-            let (had, had_orphans) = (groups.len(), orphans.clone());
+            let (had, had_orphans) = (groups.len(), open.orphans.clone());
             pending = self.step(pending, &mut groups, &Step {
                 tier: step,
                 error: tier_error(step + 1) / self.scale,
@@ -255,7 +274,8 @@ impl Builder<'_> {
                 baked: step >= BAKED_STEP,
                 target: None,
                 join: (step >= JOIN_STEP) as u8,
-            }, &mut orphans);
+                halve: false,
+            }, &mut open);
             let more = joining.iter().any(|j| !j.clusters.is_empty());
             if let Some(kept) = kept
                 && pending.is_empty()
@@ -264,11 +284,33 @@ impl Builder<'_> {
             {
                 // Something must be left to stand for it.
                 groups.truncate(had);
-                (pending, orphans) = (kept, had_orphans);
+                (pending, open.orphans) = (kept, had_orphans);
                 break;
             }
             step += 1;
         }
+        // The last group takes all that is left, so there must be little enough of it. A
+        // model's is tied to every batch that places it, too.
+        let most = if far_record { MAX_KIDS } else { MODEL_SOURCES };
+        for _ in 0..8 {
+            let mut from: Vec<u32> = pending.iter().map(|c| c.source).collect();
+            from.sort_unstable();
+            from.dedup();
+            let bytes: usize = pending.iter().map(Cluster::bytes).sum();
+            if from.len() + open.orphans.len() <= most && bytes <= GROUP_BYTES {
+                break;
+            }
+            pending = self.step(pending, &mut groups, &Step {
+                tier: LAST_TIER,
+                error: f32::INFINITY,
+                least: 0.0,
+                baked: last_step >= BAKED_STEP,
+                target: None,
+                join: 0,
+                halve: true,
+            }, &mut open);
+        }
+        let Open { orphans, .. } = open;
         let top_group = (!pending.is_empty()).then_some(groups.len());
         if far_record {
             pending = self.finish(pending, &mut groups, orphans, &source);
@@ -312,6 +354,7 @@ impl Builder<'_> {
             baked: true,
             target: Some((FAR_POINTS, FAR_TRIANGLES)),
             join: 0,
+            halve: false,
         };
         let all: Vec<&Cluster> = pending.iter().collect();
         let fits = |r: &Result_| {
@@ -433,10 +476,10 @@ impl Builder<'_> {
         pending: Vec<Cluster>,
         groups: &mut Vec<GroupOut>,
         step: &Step,
-        orphans: &mut Vec<usize>,
+        open: &mut Open,
     ) -> Vec<Cluster> {
         let before = count(&pending);
-        let (done, mut rest) = self.simplify_all(pending, step);
+        let (done, mut rest) = self.simplify_all(pending, step, &open.spread);
         if std::env::var_os("COOK_TRACE").is_some() && self.scale == 1.0 {
             let fine: usize = done.iter().map(|d| count(&d.0)).sum();
             let coarse: usize = done.iter().map(|d| count(&d.2.coarse)).sum();
@@ -449,7 +492,7 @@ impl Builder<'_> {
         }
         // Groups that vanished hang from the nearest group that is at least twice as coarse.
         let mut below: Vec<Vec<usize>> = vec![Vec::new(); done.len()];
-        orphans.retain(|&o| {
+        open.orphans.retain(|&o| {
             let g = &groups[o];
             if 2.0002 * g.error > step.error {
                 return true;
@@ -461,7 +504,7 @@ impl Builder<'_> {
                 .enumerate()
                 .filter(|(_, d)| !d.2.coarse.is_empty())
                 .map(|(i, d)| (out(&d.1), i))
-                .filter(|(far, i)| *far <= done[*i].1[3] * 0.25 && below[*i].len() < 8)
+                .filter(|(far, i)| *far <= done[*i].1[3] * 0.25 && below[*i].len() < GROUP_VANISHED)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             match near {
                 Some((_, i)) => below[i].push(o),
@@ -472,10 +515,12 @@ impl Builder<'_> {
         for ((members, sphere, r), vanished) in done.into_iter().zip(below) {
             let id = groups.len() as u32;
             if r.coarse.is_empty() {
-                orphans.push(id as usize);
+                open.orphans.push(id as usize);
             }
             let sphere = around(sphere, &vanished, groups);
             let error = vanished.iter().map(|&o| groups[o].error * 2.0002).fold(r.error, f32::max);
+            open.spread.take(&members);
+            open.spread.open(&r.coarse.iter().map(|c| Cluster { source: id, ..c.clone() }).collect::<Vec<_>>(), MAX_PARENTS);
             groups.push(GroupOut {
                 own_error: members.iter().map(|c| c.own_error).fold(0.0, f32::max),
                 clusters: members,
@@ -502,13 +547,15 @@ impl Builder<'_> {
         &self,
         pending: Vec<Cluster>,
         step: &Step,
+        spread: &Spread,
     ) -> (Vec<(Vec<Cluster>, [f64; 4], Result_)>, Vec<Cluster>) {
         let (loose, pending): (Vec<_>, Vec<_>) =
-            pending.into_iter().partition(|c| !c.leaves.is_empty());
+            pending.into_iter().partition(|c| !c.leaves.is_empty() && !step.halve);
         // Some room for points that exist only as targets.
         let room = group_room(step.tier);
         let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
-        let sets = gather(&pending, room, step.tier);
+        let mut sets = gather(&pending, room, step.tier);
+        spread.settle(&pending, &mut sets);
         let locked = shared_places(&pending, &sets);
         let results: Vec<_> = sets
             .par_iter()
@@ -532,7 +579,8 @@ impl Builder<'_> {
         }
         // Leaves share nothing, so nothing is locked. Most of their targets are extra
         // points, which need room.
-        let sets = gather(&loose, group_room(step.tier) * 6 / 10, step.tier);
+        let mut sets = gather(&loose, group_room(step.tier) * 6 / 10, step.tier);
+        spread.settle(&loose, &mut sets);
         let results: Vec<_> = sets
             .par_iter()
             .map(|set| {
@@ -681,7 +729,7 @@ impl Builder<'_> {
                     let mut v = *v;
                     if step.baked {
                         let mut s = self.surfaces.joined(v.surface, step.join);
-                        if step.target.is_some() {
+                        if step.target.is_some() || step.halve {
                             s = self.surfaces.solid[s as usize];
                         }
                         if s != v.surface {
@@ -700,14 +748,20 @@ impl Builder<'_> {
         let grid = self.grid.step();
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
-        let budget = (step.error - own) as f64 / grid;
-        if step.target.is_none() && (budget <= 0.0 || 2.0 * before > step.error * 1.0001) {
+        let target = if step.halve {
+            Some((mesh.verts.len() / 2, mesh.tris.len() / 2))
+        } else {
+            step.target
+        };
+        let nominal = if step.halve { 2.0002 * before } else { step.error };
+        let budget = (nominal - own) as f64 / grid;
+        if target.is_none() && (budget <= 0.0 || 2.0 * before > step.error * 1.0001) {
             return None;
         }
         let goal = Goal {
             budget: budget.max(1e-3),
             color_tolerance: self.options.color_tolerance,
-            target: step.target,
+            target,
             enough: 0,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
@@ -730,7 +784,7 @@ impl Builder<'_> {
         let fine_bytes = bytes(&mut members.iter().map(|c| c.bytes()));
         let coarse_bytes = bytes(&mut coarse.iter().map(Cluster::bytes));
         // Not worth a page of its own: wait for a larger error.
-        if step.target.is_none() && coarse_bytes * 100 > fine_bytes * 78 {
+        if target.is_none() && coarse_bytes * 100 > fine_bytes * 78 {
             return None;
         }
         let moved = (s.error * grid) as f32;
@@ -742,7 +796,7 @@ impl Builder<'_> {
                 .map(|ids| ids.iter().map(|&v| verts[s.to[v as usize] as usize]).collect())
                 .collect(),
             coarse,
-            error: if step.target.is_none() { error.min(step.error) } else { error },
+            error: if target.is_none() { error.min(step.error) } else { error },
             own_error,
         })
     }

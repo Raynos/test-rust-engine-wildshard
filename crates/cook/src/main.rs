@@ -15,6 +15,7 @@ fn run(args: &[String]) -> Result<(), String> {
     match args {
         [cmd, path] if cmd == "check" => {
             let file = read(path)?;
+            stream::real::RealZone::read(&file).map_err(|e| format!("the streamer can't use it: {e}"))?;
             let mut p = cook::prove::Prover::new(&file)?;
             println!("{}", p.run(200, 1)?);
             Ok(())
@@ -30,7 +31,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         [input, output] => {
-            let cooked = cook::cook(&read(input)?, &cook::Options::default())?;
+            let cooked = cook::cook(&read(input)?, &cook::Options { progress: true, ..Default::default() })?;
             write(output, &cooked.file)?;
             println!("{}", cooked.report.text);
             Ok(())

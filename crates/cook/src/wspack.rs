@@ -1,6 +1,7 @@
 //! The scene pack. Unknown fields, bad references and numbers out of range are errors,
 //! with the field's name, so that nothing an author made is dropped quietly.
 
+use format::types::GRADE_SIDE;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -167,6 +168,8 @@ json! {
         exposure: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         glow: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grade: Option<Ref>,
         #[serde(rename = "box")]
         bounds: [f32; 6],
     }
@@ -446,6 +449,12 @@ impl Pack {
                 s.ambient.down, s.fog.color, [s.fog.density, s.fog.start, s.exposure], s.halo,
             ];
             finite(&all.concat(), format!("spaces[{i}]"))?;
+            if let Some(r) = s.grade {
+                let n = self.texels(r, &format!("spaces[{i}].grade"))?.len();
+                if n != GRADE_SIDE.pow(3) {
+                    return Err(format!("spaces[{i}].grade has {n} entries, not 32 x 32 x 32"));
+                }
+            }
             for (what, v) in [("fog.most", s.fog.most), ("glow", s.glow)] {
                 if v.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
                     return Err(format!("spaces[{i}].{what} must be 0 to 1"));
@@ -618,6 +627,7 @@ impl PackBuilder {
                 halo: [0.5, 0.6, 0.8],
                 exposure: 1.0,
                 glow: None,
+                grade: None,
                 bounds,
             }],
             openings: vec![],

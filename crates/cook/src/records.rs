@@ -140,6 +140,17 @@ pub fn fill(
     let shaders = group_shaders(pack, out)?;
     for s in &j.spaces {
         let r = zone_row(s);
+        let mut grade = 0;
+        if let Some(table) = s.grade {
+            let mut t: GradeTable = bytemuck::Zeroable::zeroed();
+            t.0.copy_from_slice(pack.texels(table, "grade")?);
+            // Spaces often share one.
+            let same = out.grades.iter().position(|o| *o == t);
+            grade = same.unwrap_or(out.grades.len()) as u32 + 1;
+            if same.is_none() {
+                out.grades.push(t);
+            }
+        }
         out.spaces.push(Space {
             sun_dir: r[0],
             sun_col: r[1],
@@ -154,7 +165,8 @@ pub fn fill(
             name: name_hash(&s.name),
             box_max: [s.bounds[3], s.bounds[4], s.bounds[5]],
             sky_material: opt(s.sky.material),
-            reserved: [0.0; 20],
+            grade,
+            reserved: [0.0; 19],
         });
     }
     for o in &j.openings {

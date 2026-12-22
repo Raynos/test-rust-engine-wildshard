@@ -240,12 +240,104 @@ fn merge_small(list: &mut Vec<Cluster>) {
     }
 }
 
+/// The most finer groups that one group is made from. The rest of what the streamer allows
+/// is for groups that vanished.
+pub const GROUP_SOURCES: usize = stream::meta::MAX_KIDS - GROUP_VANISHED;
+pub const GROUP_VANISHED: usize = 8;
+/// Bytes in a group at most, with room to spare for points that are only targets.
+pub const GROUP_BYTES: usize = 12 * format::PAGE_SIZE;
+
+/// How many more groups may take a part of each group's coarser form. The streamer has room
+/// for a few, and parts of one form can end up in groups made at different steps.
+#[derive(Default)]
+pub struct Spread(FxHashMap<(u32, bool), usize>);
+
+impl Spread {
+    fn key(c: &Cluster) -> (u32, bool) {
+        (c.source, !c.leaves.is_empty())
+    }
+    /// Notes clusters that are the whole coarser form of their sources, which at most
+    /// `most` groups may share.
+    pub fn open(&mut self, new: &[Cluster], most: usize) {
+        for c in new.iter().filter(|c| c.source != format::NONE) {
+            let (source, loose) = Self::key(c);
+            // Leaves and the rest are grouped apart, so each gets half.
+            let share = if self.0.contains_key(&(source, !loose)) { (most / 2).max(1) } else { most };
+            if self.0.insert((source, loose), share).is_none() && share < most {
+                self.0.insert((source, !loose), share);
+            }
+        }
+    }
+    /// Moves clusters between sets until no form is in more sets than it may be.
+    pub fn settle(&self, clusters: &[Cluster], sets: &mut Vec<Vec<u32>>) {
+        let mut bytes: Vec<usize> = Vec::new();
+        let mut parts: FxHashMap<(u32, bool), Vec<(usize, usize)>> = FxHashMap::default();
+        for (i, set) in sets.iter().enumerate() {
+            bytes.push(set.iter().map(|&c| clusters[c as usize].bytes()).sum());
+            for c in set.iter().map(|&c| &clusters[c as usize]) {
+                let list = parts.entry(Self::key(c)).or_default();
+                match list.last_mut().filter(|l| l.0 == i) {
+                    Some(l) => l.1 += c.bytes(),
+                    None => list.push((i, c.bytes())),
+                }
+            }
+        }
+        let over = |(key, list): &(&(u32, bool), &Vec<(usize, usize)>)| {
+            self.0.get(key).is_some_and(|&most| list.len() > most)
+        };
+        let mut over: Vec<_> = parts.iter().filter(over).collect();
+        over.sort_unstable();
+        for (key, list) in over {
+            let mut list = list.clone();
+            list.sort_by_key(|&(i, b)| (std::cmp::Reverse(b), i));
+            let (stay, go) = list.split_at(self.0[key].max(1));
+            for &(from, _) in go {
+                let set = std::mem::take(&mut sets[from]);
+                let (moved, rest): (Vec<u32>, Vec<u32>) =
+                    set.into_iter().partition(|&c| Self::key(&clusters[c as usize]) == *key);
+                sets[from] = rest;
+                for c in moved {
+                    let (size, at) = (clusters[c as usize].bytes(), clusters[c as usize].center());
+                    bytes[from] -= size;
+                    let far = |i: usize| {
+                        let near = sets[i].iter().map(|&o| clusters[o as usize].center().distance(at));
+                        near.fold(f64::INFINITY, f64::min)
+                    };
+                    let to = stay
+                        .iter()
+                        .map(|s| s.0)
+                        .min_by(|&a, &b| {
+                            let full = |i: usize| bytes[i] + size > GROUP_BYTES;
+                            (full(a).cmp(&full(b))).then(far(a).total_cmp(&far(b))).then(a.cmp(&b))
+                        })
+                        .unwrap_or(from);
+                    sets[to].push(c);
+                    bytes[to] += size;
+                }
+            }
+        }
+        sets.retain(|s| !s.is_empty());
+    }
+    /// Notes a finished group.
+    pub fn take(&mut self, members: &[Cluster]) {
+        let mut keys: Vec<_> = members.iter().map(Self::key).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        for k in keys {
+            if let Some(n) = self.0.get_mut(&k) {
+                *n = n.saturating_sub(1);
+            }
+        }
+    }
+}
+
 /// Splits clusters into groups of at most `room` bytes, each as compact and as well joined
 /// as it can be. Edges that were locked last time count extra, so that they end up inside
 /// a group and can be simplified now.
 ///
 /// Many clusters are split into blocks by place first. `turn` moves the blocks, so that
 /// what lies on the edge of one now lies inside another next time.
+/// A group is the coarser form of few enough groups, too: see `GROUP_SOURCES`.
 pub fn gather(clusters: &[Cluster], room: usize, turn: u8) -> Vec<Vec<u32>> {
     let n = clusters.len();
     if n <= BLOCK_CLUSTERS * 2 {
@@ -348,7 +440,14 @@ fn gather_block(all: &[Cluster], ids: &[u32], room: usize) -> Vec<Vec<u32>> {
                 }
             }
             frontier.retain(|&o| !taken[o as usize]);
-            let fits = |o: u32| bytes + clusters[o as usize].bytes() <= room;
+            let source = |o: u32| clusters[o as usize].source;
+            let mut from: Vec<u32> = group.iter().map(|&g| source(g)).collect();
+            from.sort_unstable();
+            from.dedup();
+            let fits = |o: u32| {
+                bytes + clusters[o as usize].bytes() <= room
+                    && (from.len() < GROUP_SOURCES || from.binary_search(&source(o)).is_ok())
+            };
             let spread = group
                 .iter()
                 .map(|&g| centers[g as usize].distance(middle))

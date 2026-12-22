@@ -279,7 +279,11 @@ mod tests {
         let rgba: Vec<[u8; 4]> = (0..w * h)
             .map(|i| {
                 let (x, y) = (i % w, i / w);
-                [(x * 255 / w) as u8, (y * 255 / h) as u8, ((x + y) / 4) as u8, 255]
+                // Up and down again, so that it doesn't jump where it wraps.
+                let wave = |v: usize, n: usize| 255 - (2 * v + 1).abs_diff(n) * 255 / n;
+                // One mix of two colours, since a block can only hold colours on one line.
+                let v = ((wave(x, w) + wave(y, h)) / 2) as u8;
+                [v, 60 + v / 2, 255 - v, 255]
             })
             .collect();
         b.texture("ramp", w as u32, h as u32, &rgba);
@@ -300,33 +304,42 @@ mod tests {
         assert_eq!(t.mips, 9);
         for k in 0..t.mips as usize {
             let m = out.texture_mips[t.first_mip as usize + k];
-            // Two texels past each edge too: the gutter must continue the picture.
-            for y in -2..m.height as i64 + 2 {
-                for x in -2..m.width as i64 + 2 {
-                    let (cx, cy) =
-                        (x.clamp(0, m.width as i64 - 1), y.clamp(0, m.height as i64 - 1));
-                    let (tx, ty) = (cx as usize / USEFUL, cy as usize / USEFUL);
-                    let tile = m.first_tile as usize + ty * m.tiles_x as usize + tx;
-                    let px = (m.x as i64 + x - (tx * USEFUL) as i64) as usize;
-                    let py = (m.y as i64 + y - (ty * USEFUL) as i64) as usize;
-                    let at = tile * format::PAGE_SIZE + (py / 4 * 32 + px / 4) * 16;
-                    let block: [u8; 16] = raw[at..at + 16].try_into().expect("16 bytes");
-                    let mut got = [0; 4];
-                    let four = astc_decode::Footprint::new(4, 4);
-                    astc_decode::astc_decode_block(&block, four, |bx, by, c| {
-                        if (bx as usize, by as usize) == (px % 4, py % 4) {
-                            got = c;
-                        }
+            let mip = &pictures.0[0].mips[k];
+            let (mut blocks, mut worst) = (0, 0f32);
+            for tile in 0..m.tiles_x as usize * m.tiles_y as usize {
+                let first = [tile % m.tiles_x as usize, tile / m.tiles_x as usize];
+                let first = first.map(|v| v * USEFUL);
+                let size = [(mip.w - first[0]).min(USEFUL), (mip.h - first[1]).min(USEFUL)];
+                let size = size.map(|v| v + 2 * GUTTER);
+                // Whole blocks, gutter included: it must continue the picture.
+                for (by, bx) in (0..size[1] / 4).flat_map(|y| (0..size[0] / 4).map(move |x| (y, x))) {
+                    let want: [[u8; 4]; 16] = std::array::from_fn(|i| {
+                        let x = (first[0] + bx * 4 + i % 4) as i64 - GUTTER as i64;
+                        let y = (first[1] + by * 4 + i / 4) as i64 - GUTTER as i64;
+                        let t = pictures.0[0].texel(k, 0, x, y);
+                        let c = [to_srgb(t.x), to_srgb(t.y), to_srgb(t.z), t.w];
+                        c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
                     });
-                    let want = pictures.0[0].texel(k, 0, x, y);
-                    for c in 0..3 {
-                        let off = (to_srgb(want[c]) * 255.0 - got[c] as f32).abs();
-                        // Small mips change fast from texel to texel.
-                        let limit = if k < 3 { 6.0 } else { 60.0 };
-                        assert!(off <= limit, "mip {k} ({x}, {y}): off by {off}");
+                    let (px, py) = (m.x as usize - GUTTER + bx * 4, m.y as usize - GUTTER + by * 4);
+                    let at = (m.first_tile as usize + tile) * format::PAGE_SIZE
+                        + (py / 4 * 32 + px / 4) * 16;
+                    let block: [u8; 16] = raw[at..at + 16].try_into().expect("16 bytes");
+                    assert!(block == crate::astc::encode(&want), "mip {k}: block {bx}, {by} is another's");
+                    blocks += 1;
+                    // Smaller mips change too fast from texel to texel.
+                    if k < 3 {
+                        let four = astc_decode::Footprint::new(4, 4);
+                        astc_decode::astc_decode_block(&block, four, |x, y, c| {
+                            let want = want[(y * 4 + x) as usize];
+                            for (a, b) in c.iter().zip(want) {
+                                worst = worst.max(a.abs_diff(b) as f32);
+                            }
+                        });
                     }
                 }
             }
+            println!("mip {k}: {blocks} blocks where they belong, off by at most {worst}");
+            assert!(worst <= 8.0, "mip {k}: off by {worst}");
         }
     }
 }
