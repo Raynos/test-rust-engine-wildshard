@@ -178,5 +178,5 @@
 }
 /* The loading screen's last line, in the corner under the cards: the menu says the same itself. */
 #menu:not([hidden]) ~ #sharpening { display: none; }
-/* Nor the numbers, which the engine takes away a moment later. */
-html:has(#menu:not([hidden])) #overlay { visibility: hidden; }
+/* Nor the numbers. And before the world is whole they are only the word "loading". */
+html:has(#menu:not([hidden])) #overlay, html:has(#menu:not([data-ready])) #overlay { visibility: hidden; }
