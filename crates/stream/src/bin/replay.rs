@@ -70,6 +70,7 @@ struct Peaks {
     queued: u32,
     entry_bytes: u32,
     left: u32,
+    full: [f32; 6],
 }
 
 fn main() {
@@ -178,6 +179,7 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
         p.tris = p.tris.max(s.view_tris);
         p.queued = p.queued.max(s.queued);
         p.entry_bytes = p.entry_bytes.max(s.entry_bytes);
+        (0..6).for_each(|k| p.full[k] = p.full[k].max(s.full[k]));
         p.left = p.left.max(s.cut_left + s.want_left);
         windows.iter_mut().for_each(|w| w.add(f64::from(s.copied_bytes) / 1024.0));
         wire.add(rig.host.wire_bytes - before);
@@ -195,7 +197,7 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
         }
         if args.has("--timeline") && frames.is_multiple_of(120) {
             println!(
-                "    {:5.0} s  high {:6.0}  pages {:6}  tiles {:5}  copied/s {:6.1} MB  late {:4}  quality {:.2}  view {:.2}M  cuts {:5}  entry KB {:4}",
+                "    {:5.0} s  high {:6.0}  pages {:6}  tiles {:5}  copied/s {:6.1} MB  late {:4}  quality {:.2}  view {:.2}M  cuts {:5}  entry KB {:4}  full {:.2?}",
                 f64::from(frames) * FRAME,
                 surface,
                 s.pages_needed,
@@ -205,7 +207,8 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
                 s.quality,
                 s.view_tris / 1e6,
                 s.cut_checks,
-                s.entry_bytes / 1024
+                s.entry_bytes / 1024,
+                s.full
             );
         }
     }
@@ -236,6 +239,7 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
         steps.iter().enumerate().for_each(|(t, [a, b])| print!(" T{t} {a}/{b}"));
         println!("\n    by kind: {kinds:?}");
     }
+    println!("  most full (pages, tiles, nodes, finer lists, texture lists, triangles): {:.2?}", p.full);
     println!("  tiles {} ({:.0}% of 16,384); triangles in the worst view {:.2}M", p.tiles, f64::from(p.tiles) / 163.84, p.tris / 1e6);
     println!(
         "  copied KB a frame: peak {:.0}, over 2 {:.0}, over 16 {:.0}, over 120 {:.0}; entries peak {} KB",

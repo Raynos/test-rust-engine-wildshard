@@ -11,3 +11,7 @@ workspace = true
 [dependencies]
 format.workspace = true
 bytemuck.workspace = true
+
+[[example]]
+name = "wasm_time"
+crate-type = ["cdylib"]

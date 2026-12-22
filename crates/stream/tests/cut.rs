@@ -103,6 +103,20 @@ fn a_pool_far_too_small_gets_coarser_and_recovers() {
 }
 
 #[test]
+fn spare_pages_never_cost_quality() {
+    // Slots for everything, but lists for only part of it: the spare pages must give way.
+    let world = small_world(4);
+    let cfg = Config { page_slots: 60_000, page_limit: 59_000, tex_chunks: 7000, ..small() };
+    let mut rig = Rig::new(cfg, Net::local(), &world, 1);
+    let ring = [[-1500.0, -1500.0], [1500.0, -1500.0], [1500.0, 1500.0], [-1500.0, 1500.0], [-1500.0, -1500.0]];
+    let stops = ring.map(|[x, z]| Stop { at: [x, 25.0, z], cap: 300.0, jump: false }).to_vec();
+    fly(&mut rig, &Flight { name: "round", stops, laps: 1 }, 6000).unwrap();
+    let s = rig.brain.stats;
+    println!("{:?}, {} spare, margin {}", s.full, s.pages_spare, s.margin_min);
+    assert_eq!(s.quality_frames, 0, "{s:?}");
+}
+
+#[test]
 fn how_you_got_there_does_not_matter() {
     // Detail depends on distance alone, so two routes to one spot end the same.
     let world = small_world(3);

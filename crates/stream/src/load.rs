@@ -350,7 +350,7 @@ impl Brain {
             for _ in 0..256 {
                 let p = self.pool(h);
                 let ready = (p.slots.free() + p.slots.waiting()) as u32;
-                let short = p.needed + p.spare > limit || ready < p.promised + low;
+                let short = p.needed + p.spare > limit || ready < p.promised + low || (h == 0 && self.lists_short());
                 let Some(id) = p.oldest().filter(|_| short) else { break };
                 // Tiles keep no record of when they were drawn, so assume the last frame.
                 let drawn = if h == 0 { p.assets[id as usize].drawn } else { self.frame - 1 };
@@ -358,6 +358,11 @@ impl Brain {
                 self.unload(id | h, Some(drawn));
             }
         }
+    }
+
+    /// Spare pages keep their lists too, so those can run short long before the slots do.
+    fn lists_short(&self) -> bool {
+        self.kid_lists.left() < self.cfg.kid_chunks as usize / 8 || self.tex_lists.left() < self.cfg.tex_chunks as usize / 8
     }
 
     // ---- The order of loading ----

@@ -108,7 +108,7 @@ impl Config {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct FrameInput {
     pub cam: WorldPos,
     /// Metres a second.
@@ -305,6 +305,9 @@ pub struct Stats {
     pub late_px: f32,
     pub quality_frames: u32,
     pub quality_min: f32,
+    /// How full each thing is, 1 being its limit: pages, tiles, nodes, lists of finer
+    /// groups, lists of textures, and the triangle list in the worst view.
+    pub full: [f32; 6],
     pub margin_min: f32,
     pub asked: u32,
     pub copied_pages: u32,
@@ -677,12 +680,17 @@ impl Brain {
     fn steer(&mut self) {
         let part = |used: u32, limit: u32| used as f32 / limit.max(1) as f32;
         let c = &self.cfg;
-        let pools = part(self.pages.needed, c.page_limit)
-            .max(part(self.tiles.needed, c.tile_limit))
-            .max(part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32))
-            .max(part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32))
-            .max(part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32));
-        let load = pools.max(self.views.worst / c.view_tris);
+        let parts = [
+            part(self.pages.needed, c.page_limit),
+            part(self.tiles.needed, c.tile_limit),
+            part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32),
+            part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
+            part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
+        ];
+        let pools = parts.into_iter().fold(0.0, f32::max);
+        let view = self.views.worst / c.view_tris;
+        self.stats.full = [parts[0], parts[1], parts[2], parts[3], parts[4], view];
+        let load = pools.max(view);
         let (q, m) = (self.stats.quality, self.stats.margin);
         self.stats.quality_frames += u32::from(q < 1.0);
         self.stats.quality_min = self.stats.quality_min.min(q);
