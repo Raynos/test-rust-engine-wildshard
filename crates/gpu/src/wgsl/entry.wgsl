@@ -56,7 +56,18 @@ fn ws_point(at: u32) -> Stored {
   if (weight != 65535u) {
     let to = ws_point(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
     let k = 1.0 - f32(weight) / 65535.0;
-    own.pos += (to.pos - own.pos) * k;
+    var slide = k;
+    let stride = (c.flags >> 8u) & 255u;
+    if ((c.flags & 128u) != 0u && stride >= 3u) {
+      // Dropped leaves send every corner to one point. Kept ones scale
+      // about their centre. Interpolate area, then recover the width.
+      let first = c.points_at + ((index & 63u) / stride) * stride * 5u;
+      let gone = (ws_pages[first + 1u] >> 22u) == (ws_pages[first + 6u] >> 22u);
+      let s = select(f32(c.flags >> 16u) / 4096.0, 0.0, gone);
+      // (sqrt(mix(1, s*s, k)) - 1) / (s - 1), stable even at s = 1.
+      slide = k * (1.0 + s) / (1.0 + sqrt(mix(1.0, s * s, k)));
+    }
+    own.pos += (to.pos - own.pos) * slide;
     own.nrm = mix(own.nrm, to.nrm, k);
     own.uv += (to.uv - own.uv) * k;
     own.col = mix(own.col, to.col, k);

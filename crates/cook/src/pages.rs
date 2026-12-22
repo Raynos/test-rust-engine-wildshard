@@ -663,7 +663,7 @@ impl Writer<'_> {
             material: s.material,
             group: numbers[i.index],
             source: if cl.source == NONE { NONE } else { numbers[cl.source as usize] },
-            flags: s.flags,
+            flags: s.flags | leaf_slide(cl, &i.group.targets[c], i.group.error),
         }
     }
 }
@@ -705,6 +705,45 @@ impl<'a> Frames<'a> {
             (((d + ((1 << f.shift) >> 1)) >> f.shift).clamp(0, u16::MAX as i64)) as u16
         })
     }
+}
+
+/// Only independent leaves scaling about their centres. A crown fitted
+/// from the same points is a different kind of morph. Leave it alone.
+fn leaf_slide(c: &Cluster, targets: &[Vert], error: f32) -> u32 {
+    let Some(first) = c.leaves.first() else { return 0 };
+    let n = usize::from(first.verts);
+    if n < 3 || c.source_error * 2.0 > error || c.leaves.iter().any(|l| l.verts != first.verts) {
+        return 0;
+    }
+    let pos = |v: &Vert| DVec3::from_array(v.pos.map(f64::from));
+    let mut growth = 0.0f64;
+    let mut changed = false;
+    for (a, b) in c.verts.chunks_exact(n).zip(targets.chunks_exact(n)) {
+        let mid = a.iter().map(pos).sum::<DVec3>() / n as f64;
+        if b.iter().all(|p| p.pos == b[0].pos) {
+            if pos(&b[0]).distance_squared(mid) > 1.0 { return 0; }
+            changed = true;
+            continue;
+        }
+        let mut xx = 0.;
+        let mut xy = 0.;
+        for (p, q) in a.iter().zip(b) {
+            let d = pos(p) - mid;
+            xx += d.length_squared();
+            xy += d.dot(pos(q) - mid);
+        }
+        let ratio = xy / xx;
+        if !(0.95..16.0).contains(&ratio) || growth > 0. && (ratio - growth).abs() > 0.04 {
+            return 0;
+        }
+        if a.iter().zip(b).any(|(p, q)| mid.lerp(pos(p), ratio).distance_squared(pos(q)) > 2.) {
+            return 0;
+        }
+        growth = ratio;
+        changed |= ratio > 1.05;
+    }
+    if !changed { return 0; }
+    (n as u32) << 8 | ((growth * 4096.).round().min(65535.) as u32) << 16
 }
 
 /// Sphere and facing cone that hold at every morph weight.

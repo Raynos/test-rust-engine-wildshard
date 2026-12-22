@@ -11,13 +11,13 @@
 // the group's ball carried to where the copy stands. `grow` undoes its shrinking away.
 fn ws_wanted(part: u32, inst: InstanceRow, big: f32, grow: f32) -> f32 {
   let sphere = ws_parts[part].sphere;
-  if (ws_parts[part].error > 1e30) { return 1.0; }   // nothing coarser replaces it
+  if (ws_parts[part].error > 1e30) { return 4.0; }   // nothing coarser replaces it
   let full = ws_parts[part].error * big * ws_frame.cut.x;
   // `stream::Softness`: what is seen from far away gives way more.
   let soft = ws_frame.soft;
   let reach = full * soft.x * exp2(-min(soft.y, 0.5 * log2(max(full / soft.z, 1.0))));
   let far = max(length(ws_from_eye(inst, sphere.xyz / grow) - ws_frame.detail.xyz) - sphere.w * big, 0.0);
-  return clamp((reach - far) / max(reach * 0.25, 1e-6), 0.0, 1.0);
+  return (reach - far) / max(reach, 1e-6);
 }
 
 @compute @workgroup_size(64)
@@ -35,8 +35,8 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
   for (var i = first; i <= first + (chore.parts >> 24u); i++) {
     if (ws_parts[i].frame != ws_frame.counts.x) { continue; }
     let news = ws_parts[i].slot_morph;
-    let weight = min(ws_wanted(i, inst, chore.big, grow), f32(news >> 16u) / 65535.0);
-    if (weight <= 0.0) { continue; }
+    let weight = ws_wanted(i, inst, chore.big, grow);
+    if (weight <= 0.0 || (news >> 16u) == 0u) { continue; }
     let page = (news & 0xffffu) * PAGE_WORDS;
     let clusters = ws_pages[page + 3u] >> 16u;
     let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
@@ -48,7 +48,16 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
         let by = zone_parts + ws_pages[c + 13u];   // counted over all models of its zone
         if (ws_wanted(by, inst, chore.big, grow) > 0.0) { continue; }
       }
-      ws_offer(c, chore.instance, row, u32(round(weight * 65535.0)));
+      // Leaf children have at most half the reach. Leave room for the
+      // change in that ratio when distant detail softens. The cut itself
+      // and the amount of geometry drawn are unchanged.
+      let flags = ws_pages[c + 15u];
+      var band = 0.25;
+      if ((flags & 128u) != 0u && (flags & 0xff00u) != 0u) {
+        band = min(0.445, 1.0 - 0.5 * exp2(min(0.5, ws_frame.soft.y)));
+      }
+      let slide = min(weight / band, f32(news >> 16u) / 65535.0);
+      ws_offer(c, chore.instance, row, u32(round(slide * 65535.0)));
       offered++;
       triangles += (ws_pages[c + 12u] >> 8u) & 0xffu;
     }

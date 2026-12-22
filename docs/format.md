@@ -219,6 +219,10 @@ the cluster, and a zero), then zeros.
   colour. `NO_FOG` means the engine leaves its result alone. `LOOSE` on a cluster means
   leaves: each is a closed piece of its own, and one that a coarser level leaves out
   shrinks to its middle while those that stay grow.
+- **Leaves that all scale alike:** then bits 8 to 15 of a `LOOSE` cluster's flags give the
+  points of each leaf (at least 3), and bits 16 to 31 how much wider those that stay get,
+  x 4096. The page lets their area change evenly, not their width: a crown keeps its cover
+  while it changes. 0 in bits 8 to 15 means the plain way, as in older files.
 - `center`, `radius` and `cone` hold at every weight. Hide a cluster when
   `dot(normalize(center - eye), cone.xyz / 127) >= cone.w / 127 + radius / distance`. A
   `cone.w` of 127 means never.
