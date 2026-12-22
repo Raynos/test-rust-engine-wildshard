@@ -69,8 +69,11 @@ pub(crate) struct Steps {
     pub fill: GpuBuffer,
     /// What the first three start each frame with: `STEP_BYTES` for each.
     pub fresh: GpuBuffer,
+    /// Work for the second round, for pages and for plants. None if the first was enough.
+    pub again: GpuBuffer,
 }
-pub(crate) const STEP_BYTES: u32 = 32;
+/// Eight numbers, and then what each rank wanted: see `Steps` in cut.wgsl.
+pub(crate) const STEP_BYTES: u32 = 32 + 128 * 4;
 /// Rows in `struct Lists` of wgsl/cut.wgsl.
 const LIST_WORDS: u32 = 258;
 
@@ -155,6 +158,7 @@ impl Pools {
             clusters: step("clusters step")?,
             fill: step("fill step")?,
             fresh: store("fresh steps", 3, STEP_BYTES as usize, COPY_SRC)?,
+            again: store("second round", 1, 32, INDIRECT)?,
         };
         let instances = store("instances", sizes.instances, size_of::<InstanceRow>(), 0)?;
         let zones = store("spaces", sizes.spaces, size_of::<ZoneRow>(), 0)?;
@@ -315,6 +319,13 @@ impl Pools {
                 (&steps.clusters, ro),
                 (&seen, rw),
                 (&lists, rw),
+            ]),
+            step(&[
+                (&lists, rw),
+                (&steps.again, rw),
+                (&steps.spots, rw),
+                (&steps.chores, rw),
+                (&steps.clusters, rw),
             ]),
             step(&[
                 (&lists, rw),
@@ -504,10 +515,12 @@ impl Pools {
 
     /// How the cut starts each frame: with nothing, or with `placed` clusters.
     pub(crate) fn write_fresh(&self, placed: u32) {
-        let none = [0, 1, 1, 0, 0, 0, 0, 0u32];
-        let some = [placed.div_ceil(64), 1, 1, placed, 0, 0, 0, 0];
+        let mut none = [0u32; STEP_BYTES as usize / 4];
+        (none[1], none[2]) = (1, 1);
+        let mut some = none;
+        (some[0], some[3]) = (placed.div_ceil(64), placed);
         self.write(&self.steps.fresh, 0, &[none, none, some]);
-        self.write(&self.steps.fill, 0, &none);
+        self.write(&self.steps.fill, 0, &[none]);
     }
     pub(crate) fn write_seen(&self, rows: &[SeenRow]) {
         self.write(&self.seen, 0, rows);
@@ -533,6 +546,7 @@ impl Pools {
             &self.steps.clusters,
             &self.steps.fill,
             &self.steps.fresh,
+            &self.steps.again,
             &self.instances,
             &self.zones,
             &self.materials,

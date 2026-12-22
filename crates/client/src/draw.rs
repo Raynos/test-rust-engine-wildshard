@@ -208,6 +208,8 @@ struct App {
     told_errors: u32,
     /// Clusters and copies that found a full list. Always 0 in a good run.
     lost_rows: f64,
+    /// Frames in which far zones had to go short.
+    crowded: f64,
     pace: Pace,
     /// `View::test`, and whether fields go without plants.
     test: (u32, u32),
@@ -220,6 +222,8 @@ struct App {
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
+    /// Where the camera looked in the last frame.
+    looked: Vec3,
     fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
@@ -274,6 +278,9 @@ impl App {
             self.end_play(false);
         } else if let Some(mode) = n("mode") {
             let mode = mode as u32;
+            if let Some(w) = &mut self.world {
+                w.forget_late();
+            }
             self.show_holes = mode & 2 != 0;
             self.test = (mode >> 2 & 3, mode >> 5 & 127);
             self.bare = mode & 16 != 0;
@@ -495,6 +502,9 @@ impl App {
             self.done = false;
             self.measuring_since = None;
             self.settled_at = Some(now);
+            if let Some(w) = &mut self.world {
+                w.forget_late();
+            }
             self.put(Now::State, LOADING);
         }
         if self.settled_at.is_none() && all_ready {
@@ -605,6 +615,13 @@ impl App {
         let (skies, sky_look) = world.as_deref().map_or(one, World::skies);
         let here = self.camera.at;
         let detail_from = self.detail_from.map_or(Vec3::ZERO, |eye| eye.from(here));
+        // Somewhere else, or a view from the side of the last one: more than 3 degrees in a frame.
+        let looks = self.camera.rotation() * Vec3::NEG_Z;
+        let turned = self.looked.dot(looks) < 0.9986;
+        self.looked = looks;
+        if turned || world.as_deref().is_some_and(|w| w.jumped) {
+            self.hiding.jumped();
+        }
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && !self.show_hidden && pays;
@@ -655,13 +672,16 @@ impl App {
         while let Some(s) = r.take_sample() {
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
             self.lost_rows += s.lost as f64;
+            self.crowded += (s.short > 0) as u32 as f64;
+            self.shared.put(Now::CrowdedFrom, s.short_from() as f64);
             let counted = self.world.as_ref().and_then(World::counted);
             self.pace.frame(s.total, s.triangles as f32);
             let full = s.full(&r.pools.sizes, self.pace.triangles as u32);
             self.shared
                 .put(Now::TrianglesMost, self.pace.triangles as f64);
             let of_copies = s.of_copies as f32 / s.looked_at.max(1) as f32;
-            self.hiding.counted(s.frame, s.hidden, s.hidden_copies);
+            self.hiding
+                .counted(s.frame, s.hidden, s.hidden_copies, full);
             if !self.still {
                 self.fit
                     .measured(s.frame, number + 1, full, of_copies, counted);
@@ -791,6 +811,7 @@ impl App {
             (Now::HeightAbove, self.height_above(at) as f64),
             (Now::Autopilot, self.autopilot as u8 as f64),
             (Now::ListsFull, self.lost_rows),
+            (Now::Crowded, self.crowded),
         ] {
             self.put(n, v);
         }
@@ -800,6 +821,8 @@ impl App {
             (Now::Pages, (s.pages_needed + s.pages_spare) as f64),
             (Now::PagesCopied, s.copied_pages as f64),
             (Now::PagesLate, s.late_pages as f64),
+            (Now::LateAfter, s.late_after as f64),
+            (Now::LatePx, s.late_px as f64),
             (Now::PagesWaiting, (s.queued + s.in_flight) as f64),
             (Now::Margin, s.margin as f64),
             (Now::ViewTris, s.view_tris as f64),
@@ -819,6 +842,8 @@ impl App {
             (Now::PlantBlocksLost, w.plants_lost as f64),
             (Now::ModelRooms, w.rooms_used() as f64),
             (Now::ModelRoomsShort, w.no_room as f64),
+            (Now::ModelParts, w.rooms_rows()[0] as f64),
+            (Now::ModelMovers, w.rooms_rows()[1] as f64),
             (Now::Loosened, s.quality_frames as f64),
             (Now::Quality, s.quality as f64),
             (Now::LimitPages, s.full[0] as f64),
@@ -1033,6 +1058,7 @@ async fn run(
         modes: Vec::new(),
         told_errors: 0,
         lost_rows: 0.0,
+        crowded: 0.0,
         fit: Fit::default(),
         pace: Pace::new(params.ms),
         test: (params.hide, params.within),
@@ -1042,6 +1068,7 @@ async fn run(
         names: false,
         detail_from: None,
         hiding: Hiding::default(),
+        looked: Vec3::ZERO,
         most_pipelines: 0,
         on_frame: None,
         params,

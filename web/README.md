@@ -151,6 +151,12 @@ interface Results1 {
   stream: { pages: number; copied: number; late: number; waiting: number;
             loosened_frames: number;     // drawn with less detail than asked for
             lists_full: number;          // left out because some list was full; must be 0
+            // frames in which not all fitted, so that zones from `crowded_from` metres on (in the
+            // last frame; 0: none) went without their copies, or showed only their far shape.
+            // Nearer things and the ground are never left out
+            crowded: number; crowded_from: number;
+            late_after: number;          // the streamer's count
+            late_px: number;             // the worst since the last reset() or testMode()
             // the last frame measured; the lists hold 262,144, 262,140 and 262,144
             clusters_looked_at: number; clusters_seen: number; copies_seen: number;
             copies_looked_at: number;    // near enough to be tested, of 131,072 at most
@@ -170,6 +176,8 @@ interface Results1 {
             triangles_most: number;   // what a frame may draw now, steered by `ms`
             // zones that show models, and those that found no room for them (0 in a good run)
             model_rooms: number; model_rooms_short: number;
+            // rows of parts and of movers that those zones hold
+            model_parts: number; model_movers: number;
             // the streamer's own numbers, named as in crates/stream's Stats and Config
             brain: Record<string, number> };
   series?: {                     // one entry a frame, skipped frames too

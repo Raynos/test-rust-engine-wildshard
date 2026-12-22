@@ -56,9 +56,23 @@ pub struct GpuSample {
     pub hiders: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
     pub lost: u32,
+    /// 0 if all found room. Otherwise the first rank left out (see `ws_rank` in cut.wgsl): from
+    /// there on zones show only their far shapes.
+    pub short: u32,
 }
 
 impl GpuSample {
+    /// How far off zones begin to go without their copies, or without their ground, in metres.
+    /// 0 if none has to.
+    pub fn short_from(&self) -> f32 {
+        let step = self.short / 2;
+        if self.short == 0 {
+            0.0
+        } else {
+            ((step as f32 / 4.0).exp2() - 1.0).max(0.01) * 100.0
+        }
+    }
+
     /// How much of the fullest list this frame asked for, or of the triangles it may draw: over 1
     /// is too much.
     pub fn full(&self, sizes: &PoolSizes, triangles: u32) -> f32 {
@@ -68,8 +82,12 @@ impl GpuSample {
             .max(part(self.copies, sizes.instances))
             .max(part(self.copies_looked_at, sizes.spots))
             .max(part(self.triangles, triangles));
-        // A full list hides how much there was.
-        if self.lost > 0 { most.max(1.25) } else { most }
+        // A full list, or one that had to go short, hides how much there was.
+        if self.lost > 0 || self.short > 0 {
+            most.max(1.25)
+        } else {
+            most
+        }
     }
 }
 
@@ -262,6 +280,7 @@ impl Timers {
             hidden: args[self.lists - NOTES].instances,
             hidden_copies: args[self.lists - NOTES].first,
             hiders: args[self.lists - NOTES].base as u32,
+            short: args[self.lists - NOTES].first_instance,
             copies_looked_at: args[self.lists - 1].count,
             seen: args[self.lists - 1].instances,
             lost: args[self.lists - 1].first,

@@ -12,6 +12,9 @@ const ROOMY: f32 = 0.75;
 /// How much finer in one step. Slow enough that nobody sees it.
 const FINER: f32 = 1.03;
 const COARSEST: f32 = 0.02;
+/// When the list fills up although detail stays the same, it will be this many frames further on
+/// before a change shows.
+const AHEAD: f32 = 4.0;
 /// When copies are this coarse, the ground must give way too, until there is room for them to
 /// come back.
 const GROUND_NEXT: f32 = 0.5;
@@ -41,6 +44,10 @@ pub struct Fit {
     pub ground: f32,
     /// Frames numbered below this were drawn before the last change, so say nothing about it.
     since: u64,
+    /// The last frame measured, and how full it was.
+    last: (u64, f32),
+    /// The detail of the last frames, by number.
+    drawn: [f32; 64],
 }
 
 impl Default for Fit {
@@ -50,6 +57,8 @@ impl Default for Fit {
             lowest: 1.0,
             ground: GROUND_FIRST,
             since: 0,
+            last: (0, 1.0),
+            drawn: [1.0; 64],
         }
     }
 }
@@ -90,9 +99,19 @@ impl Fit {
             };
             self.ground = ground.clamp(GROUND_LEAST, GROUND_MOST);
         }
+        let (before, was) = std::mem::replace(&mut self.last, (frame, full));
+        self.drawn[(next % 64) as usize] = self.detail;
         if frame < self.since {
             return;
         }
+        // Flying towards something heavy, it must give way before the list is full, not after.
+        let same = self.drawn[(before % 64) as usize] == self.drawn[(frame % 64) as usize];
+        let grows = if same && before < frame {
+            (full - was).max(0.0) / (frame - before) as f32
+        } else {
+            0.0
+        };
+        let full = full + grows * AHEAD;
         let step = if full > GOAL {
             // Half the distance is at least half the clusters. Never more than that at once:
             // a full list hides how much there really was.
@@ -103,6 +122,7 @@ impl Fit {
             return;
         };
         self.detail = (self.detail * step).clamp(COARSEST, 1.0);
+        self.drawn[(next % 64) as usize] = self.detail;
         self.lowest = self.lowest.min(self.detail);
         if step < 1.0 {
             self.since = next;
@@ -242,6 +262,21 @@ mod tests {
         let mut fit = Fit::default();
         run(&mut fit, 0..100, |d| 0.7 * d);
         assert_eq!((fit.detail, fit.lowest), (1.0, 1.0));
+    }
+
+    /// Three seconds of flying towards something that would fill the list three times over.
+    #[test]
+    fn it_gives_way_before_the_list_is_full() {
+        let mut fit = Fit::default();
+        let mut asked = Vec::new();
+        for n in 0..600u64 {
+            asked.push((0.2 + 3.0 * (n as f32 / 360.0).min(1.0)) * fit.detail * fit.detail);
+            if n >= 3 {
+                fit.measured(n - 3, n + 1, asked[n as usize - 3], 1.0, None);
+            }
+        }
+        assert!(asked.iter().all(|&a| a < 0.95), "{asked:?}");
+        assert!(asked[400..].iter().all(|&a| a > 0.7));
     }
 
     #[test]

@@ -13,9 +13,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let kind = e.kind & 0xffu;
   var slot = e.slot_morph & 0xffffu;
   var morph = e.slot_morph >> 16u;
-  if (slot == NO_SLOT || kind > 1u) { return; }
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
+  // The second time round: what ranks from here on found no room.
+  let end = atomicLoad(&ws_spots_next.of_copies);
+  let rank = ws_rank(cell.cell, false);
+  // A zone whose ground has to go shows its far shape instead.
+  let instead = end != 0u && rank >= end && cell.open == 1u;
+  if (kind > 1u || (slot == NO_SLOT && !(instead && kind == 1u))) { return; }
   let test = u32(ws_frame.cut.w);      // `FrameView::test`
   if (test > 3u) {
     let away = abs(cell.cell - ws_frame.cam_cell.xy);
@@ -29,7 +34,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let what = ws_pages[page + 8u];
   if ((test & select(2u, 1u, what == USE_SHAPE)) != 0u) { return; }
   if (what != USE_SHAPE && cell.parts == 0xffffffffu) { return; }   // no room for its models
+  if (instead && kind == 0u && what == USE_SHAPE) { return; }
   if (what == USE_MODEL) {
+    if (ws_pages[page + 9u] >= cell.part_count) { return; }
     let part = cell.parts + ws_pages[page + 9u];
     ws_parts[part].slot_morph = slot | (morph << 16u);
     ws_parts[part].hidden = e.hidden;
@@ -43,6 +50,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // for what can be seen.
     let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
     let stands = vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
+    var offered = vec2u(0u);
     for (var i = 0u; i < counts; i++) {
       let c = records + i * 16u;
       let finer = ws_pages[c + 14u];
@@ -52,9 +60,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (!ws_ball_in_view(at, ball.w + 2.0)) { continue; }   // a shader may move a point 2 m
       if (ws_hidden(at, ball.w + 2.0)) { atomicAdd(&ws_clusters_next.hidden, 1u); continue; }
       ws_offer(c, cell.instance, row, morph);
+      offered += vec2u(1u, (ws_pages[c + 12u] >> 8u) & 0xffu);
     }
+    atomicAdd(&ws_clusters_next.wanted[rank], offered.x);
+    atomicAdd(&ws_clusters_next.wanted[RANKS + rank], offered.y);
     return;
   }
+  if (end != 0u && rank + 1u >= end) { return; }   // copies rank right after their land
   let copies = page + (ws_pages[page + 4u] >> 16u) / 4u;
   let mover = bitcast<i32>(ws_pages[page + 7u]);
   if (mover < 0) {
@@ -69,6 +81,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let run = records + r * 4u;
     let first = ws_pages[run] >> 16u;
     let count = ws_pages[run + 1u] & 0xffffu;
+    atomicAdd(&ws_spots_next.wanted[rank + 1u], count);
     let at = atomicAdd(&ws_spots_next.items, count);
     let end = min(at + count, arrayLength(&ws_spots));
     if (at + count > end) { atomicAdd(&ws_spots_next.lost, min(at + count - end, count)); }

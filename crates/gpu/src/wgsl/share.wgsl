@@ -27,6 +27,6 @@ fn share() {
   }
   let seen = min(atomicLoad(&ws_lists.seen), SEEN - WARM_CLUSTERS);
   atomicStore(&ws_fill_next.x, (seen + 3u) / 4u);
-  ws_args[LISTS] = DrawArgs(ws_clusters_done[6], ws_clusters_done[7], ws_chores_done[7], 0u, 0u);
+  ws_args[LISTS] = DrawArgs(ws_clusters_done[6], ws_clusters_done[7], ws_chores_done[7], 0u, ws_spots_done[6]);
   ws_args[LISTS + 1u] = DrawArgs(ws_spots_done[3], atomicLoad(&ws_lists.seen), lost, ws_clusters_done[3], ws_chores_done[4]);
 }

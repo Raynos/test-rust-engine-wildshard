@@ -511,7 +511,7 @@ impl Renderer {
             return report;
         }
         let mut row = view.row(self.targets.width, self.targets.height);
-        row.counts = [frame as u32, self.entries, self.first_copy, 0];
+        row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
         let hiding = view.hiding && self.entries > 0;
         row.soft[3] = hiding as u32 as f32;
         self.pools.write(&self.pools.frame, 0, &[row]);
@@ -568,20 +568,38 @@ impl Renderer {
         }
         let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
         pass.set_bind_group(1, Some(&self.targets.cover.seen));
-        let cut = self.pools.cut.iter().zip(&self.engine.cut);
-        for (step, ((_, buffers), pipeline)) in cut.enumerate() {
-            if step < 3 && self.entries == 0 || step == 3 && self.jobs == 0 {
+        // The first five again, for the frame in which not everything fitted: `crowd` says so.
+        const ORDER: [(usize, bool); 13] = [
+            (0, false),
+            (1, false),
+            (2, false),
+            (3, false),
+            (4, false),
+            (5, false),
+            (0, true),
+            (1, true),
+            (2, true),
+            (3, true),
+            (4, true),
+            (6, false),
+            (7, false),
+        ];
+        for (step, again) in ORDER {
+            let placed = self.entries == 0 && (step < 3 || step == 5 || again);
+            if placed || step == 3 && self.jobs == 0 {
                 continue; // the clusters are already placed, or nothing grows here
             }
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, Some(buffers));
+            pass.set_pipeline(&self.engine.cut[step]);
+            pass.set_bind_group(0, Some(&self.pools.cut[step].1));
             match step {
+                0 if again => pass.dispatch_workgroups_indirect_with_u32(&steps.again, 0),
+                3 if again => pass.dispatch_workgroups_indirect_with_u32(&steps.again, 16),
                 0 => pass.dispatch_workgroups(self.entries.div_ceil(64)),
                 1 => pass.dispatch_workgroups_indirect_with_u32(&steps.spots, 0),
                 2 => pass.dispatch_workgroups_indirect_with_u32(&steps.chores, 0),
                 3 => pass.dispatch_workgroups(self.jobs),
                 4 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
-                5 => pass.dispatch_workgroups(1),
+                5 | 6 => pass.dispatch_workgroups(1),
                 _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
             }
         }

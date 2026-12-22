@@ -15,7 +15,8 @@ struct Frame {
                              // fields; y = how much further out than usual all of them stand
   soft: vec4f,               // when not all fits: see ws_wanted in cut_parts.wgsl; w = 1 while hidden
                              // things are left out
-  counts: vec4u,             // frame number, entries in the cut, first instance the cut may write
+  counts: vec4u,             // frame number, entries in the cut, first instance the cut may write,
+                             // blocks of plants
   detail: vec4f,             // from the camera to where detail is judged from: 0, but for tests
   skies: array<vec4f, 4>,    // space, material, and x and z of the zone's middle in the camera's cell
 }

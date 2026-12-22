@@ -258,7 +258,11 @@ pub struct CellRow {
     /// Where the zone is. Its instance says so too, but the step that lists the ground has no
     /// room for another buffer. A turned zone will need its turn here as well.
     pub cell: [i32; 2],
-    pub spare: [u32; 5],
+    /// How many parts it has room for: those of the models that can be seen from here.
+    pub part_count: u32,
+    /// 1 while it shows more than its far shape.
+    pub open: u32,
+    pub spare: [u32; 3],
 }
 
 /// A model: which of its zone's parts it is made of, coarsest first, and a ball round it.
@@ -416,7 +420,8 @@ impl PoolSizes {
         chores: 131_072,
         // Of 900 zones at once, high up. The village has 1,617.
         parts: 1_310_720,
-        models: 4_096,
+        // Each counted once, however many zones of its kind there are.
+        models: 16_384,
         lamps: 4_096,
         instances: 262_144,
         spaces: 1_024,

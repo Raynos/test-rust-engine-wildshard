@@ -94,7 +94,10 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
             near: &[],
         },
     };
-    let (models, mut parts, first_part) = models(&tables);
+    // Models that are seen from furthest away get the first parts, whatever their numbers.
+    let far = [0.0, 1.0, 3.0, 2.0];
+    let errors = tables.groups.iter().map(|g| far[g.model as usize]);
+    let (models, mut parts, first_part, _) = models(&tables, &errors.collect::<Vec<_>>());
 
     // A page for every group: a cluster that nothing replaces, and one for each finer group.
     let mut pages = vec![0u32; (own + 1) * PAGE];
@@ -160,6 +163,7 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
     let cell = CellRow {
         models: FIRST_MODEL,
         parts: FIRST_PART,
+        part_count: parts.len() as u32,
         ..Default::default()
     };
     words[TABLE_CELLS as usize..][..16].copy_from_slice(cast_slice(&[cell]));
@@ -236,10 +240,10 @@ fn on_the_card(
     let placed = store(&vec![0; MOST * 16]);
     let instances = vec![still; FIRST_COPY as usize + spots.len()];
     let instances = store(cast_slice(&instances));
-    let next = store(&[0; 32]);
+    let next = store(&[0; 32 + 128 * 4]);
     let done = [0, 0, 0, spots.len() as u32, 0, 0, 0, 0];
     let uniform = wgpu::BufferUsages::UNIFORM;
-    let (chores, chores_next) = (store(&vec![0; MOST * 16]), store(&[0; 32]));
+    let (chores, chores_next) = (store(&vec![0; MOST * 16]), store(&[0; 32 + 128 * 4]));
     let frame = buffer(bytemuck::bytes_of(&frame), uniform);
     let pages_there = store(cast_slice(pages));
     let (tables, parts) = (store(cast_slice(tables)), store(cast_slice(parts)));

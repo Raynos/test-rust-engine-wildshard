@@ -15,7 +15,18 @@ struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }
 struct Chore { instance: u32, parts: u32, cell_grow: u32, big: f32 }
 const CHORE = 16u;
 // How many workgroups the next step needs, and how many items it has.
-struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32> }
+struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32>, wanted: array<atomic<u32>, 128> }
+
+// When a list is full, the furthest things go, and never the ground: see crowd.wgsl. Things rank
+// by how far their zone is, in steps that grow with it, and in each step land comes before copies.
+// For each rank `Steps::wanted` counts the items, and 64 further on their triangles.
+const RANKS = 64u;
+fn ws_rank(cell: vec2i, copies: bool) -> u32 {
+  let off = vec2f(cell - ws_frame.cam_cell.xy) * CELL - ws_frame.cam_pos.xz;
+  let away = max(abs(off) - vec2f(0.5 * CELL), vec2f(0.0));
+  let far = length(vec3f(away.x, max(ws_frame.cam_pos.y, 0.0), away.y));
+  return min(u32(4.0 * log2(1.0 + far / 100.0)), RANKS / 2u - 1u) * 2u + select(0u, 1u, copies);
+}
 
 // For each draw list, the indices it needs, then where its next ones go.
 struct Lists { rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32> }

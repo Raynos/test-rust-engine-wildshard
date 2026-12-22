@@ -31,12 +31,13 @@ use crate::layout::{Layout, Place};
 use crate::mover::{Pose, pose};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
-use crate::rooms::{Room, Rooms};
+use crate::rooms::{Room, Rooms, Rows};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::zone::{Facts, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
 
 /// Where a page's header says what it is for.
+/// Its use, and then for a model's page its part.
 const PAGE_USE_AT: u32 = std::mem::offset_of!(format::PageHeader, stamp) as u32;
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 /// Words in a table of final colours.
@@ -49,8 +50,6 @@ const GAP: u32 = 16;
 /// seconds, and fewer groups than this are sliding.
 const STEADY: f64 = 0.5;
 const STILL_EASING: u32 = 64;
-/// Most zones that can have pages loaded at once.
-const MOST_ROOMS: u32 = 2_048;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
@@ -59,6 +58,11 @@ const CALM: f64 = 0.3;
 /// Seconds without a single page, while some are missing, before the page says so.
 const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
+/// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
+const NEARLY: f32 = 0.7;
+const NO_PART: u32 = u32::MAX;
+/// Copies stand in for no part. Their models' pages are always on before they are.
+const COPIES: u32 = 0;
 const NO_SLOT: u16 = u16::MAX;
 /// `DrawEntry::kind`.
 const PAGE: u8 = 0;
@@ -122,14 +126,6 @@ struct Kind {
     poses: Vec<Pose>,
 }
 
-/// Where the poses of placed zones' movers are, among the instances.
-#[derive(Clone, Copy, Debug, Default)]
-struct Movers {
-    /// For each zone.
-    each: u32,
-    first: u32,
-}
-
 pub struct World {
     kinds: Vec<Kind>,
     layout: Layout,
@@ -145,21 +141,29 @@ pub struct World {
     moved: Vec<InstanceRow>,
     /// Zones, 3 x 3 blocks, and all blocks.
     block_counts: (u32, u32, u32),
-    /// For each entry, the place whose page it showed, or `NO_ENTRY`.
+    /// For each entry, the place whose page it showed and its step << 14, or `NO_ENTRY`.
     showed: Vec<u16>,
-    /// For each place, how many of its pages are on.
-    pages_on: Vec<u16>,
+    /// For each place, how many of its pages are on that need the parts up to each of
+    /// `Head::part_steps`.
+    pages_on: Vec<[u16; 4]>,
+    /// For each entry, the place it shows any page of, or `NO_ENTRY`, and how many each has.
+    opens: Vec<u16>,
+    opened: Vec<u16>,
     rooms: Rooms,
-    movers: Movers,
+    /// Where the poses of all placed zones' movers are, among the instances.
+    poses: Rows,
     turn_of_far: usize,
     /// Zones without room for their models right now: those show no models. 0 in a good run.
     pub no_room: u32,
+    warnings: Vec<String>,
+    /// The camera has just been put somewhere else.
+    pub jumped: bool,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
     stuck_for: f32,
-    /// What each page slot holds, as in `PageUse`.
-    page_use: Vec<u8>,
+    /// What each page slot holds: the part it is of a model, `COPIES` or `NO_PART`.
+    page_part: Vec<u32>,
     /// `Params::detail`.
     detail: f32,
     grades: Grades,
@@ -303,15 +307,19 @@ impl World {
             looks: Looks::default(),
             still: false,
             showed: vec![NO_ENTRY; entries],
-            pages_on: vec![0; layout.places.len()],
-            rooms: Rooms::new(0, 0, 0),
-            movers: Movers::default(),
+            pages_on: vec![[0; 4]; layout.places.len()],
+            opens: vec![NO_ENTRY; entries],
+            opened: vec![0; layout.places.len()],
+            rooms: Rooms::new(0, Rows::default(), Rows::default()),
+            poses: Rows::default(),
             turn_of_far: 0,
             no_room: 0,
+            warnings: Vec::new(),
+            jumped: false,
             pose_bytes: 0,
             stuck_for: 0.0,
             detail: p.detail,
-            page_use: vec![0; brain.cfg.page_slots as usize],
+            page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -349,7 +357,9 @@ impl World {
         let shapes = shape_slots(&self.kinds, &self.layout);
         self.brain = new_brain(&self.source, r, shapes, self.detail)?;
         self.showed.fill(NO_ENTRY);
-        self.pages_on.fill(0);
+        self.pages_on.fill([0; 4]);
+        self.opens.fill(NO_ENTRY);
+        self.opened.fill(0);
         self.last_at = None;
         self.fill(r)
     }
@@ -555,11 +565,21 @@ impl World {
         }
         let (places, _, blocks) = self.block_counts;
         let stills = places + blocks;
-        self.rooms = Rooms::new(places as usize, sizes.parts, MOST_ROOMS);
-        self.movers = Movers {
-            each: movers,
+        // What every zone in the world would need, but at most what copies leave.
+        let all = self.layout.places.iter();
+        let all = all.map(|p| self.kinds[p.kind as usize].facts.movers.len() as u32);
+        self.poses = Rows {
             first: stills,
+            len: all
+                .sum::<u32>()
+                .min((sizes.instances / 2).saturating_sub(stills)),
         };
+        let all = Rows {
+            first: 0,
+            len: sizes.parts,
+        };
+        self.rooms = Rooms::new(places as usize, all, self.poses);
+        self.warnings = self.brain.warnings().to_vec();
         for (what, have, most) in [
             ("spaces", next.spaces + 2, sizes.spaces),
             ("materials", next.materials, sizes.materials),
@@ -572,10 +592,14 @@ impl World {
             ("fields of plants", next.fields, FIELD_ROWS),
             ("shapes of plants", next.plant_shapes, PLANT_SHAPES),
             ("words of field maps", next.field_maps, sizes.field_words),
-            ("movers", stills + MOST_ROOMS * movers, sizes.instances / 2),
+            ("movers", stills + movers, sizes.instances / 2),
         ] {
             if have > most {
                 return Err(format!("{have} {what}, and there is room for {most}"));
+            }
+            if have as f32 > NEARLY * most as f32 {
+                let text = format!("{have} {what} of the {most} there is room for");
+                self.warnings.push(text);
             }
         }
         Ok(())
@@ -616,8 +640,10 @@ impl World {
             spaces: k.base.spaces,
             materials: k.base.materials,
             models: k.base.models,
-            parts: room.map_or(NONE, |r| r.parts),
-            movers: room.map_or(NONE, |r| self.poses_of(r)),
+            parts: room.map_or(NONE, |r| r.parts.first),
+            part_count: room.map_or(0, |r| r.parts.len),
+            open: (self.opened[place] > 0) as u32,
+            movers: room.map_or(NONE, |r| r.poses.first),
             lamps: k.base.lamps,
             lamp_count: k.facts.lamps.len() as u32,
             record: self.brain.cfg.page_slots + kind,
@@ -694,7 +720,7 @@ impl World {
             ..Default::default()
         };
         r.set_lists(&lists, warm)?;
-        let copies = self.movers.first + MOST_ROOMS * self.movers.each;
+        let copies = self.poses.first + self.poses.len;
         r.show_cut(self.brain.entries().len() as u32, copies);
         Ok(())
     }
@@ -818,12 +844,23 @@ impl World {
 
     /// What the streamer let in although a full world wouldn't, in plain words.
     pub fn warnings(&self) -> &[String] {
-        self.brain.warnings()
+        &self.warnings
     }
 
     /// Zones that show models or their copies right now.
     pub fn rooms_used(&self) -> usize {
         self.rooms.used()
+    }
+
+    /// Rows of parts and of movers that they hold.
+    pub fn rooms_rows(&self) -> [u32; 2] {
+        let sum = |[a, b]: [u32; 2], (_, r): (usize, Room)| [a + r.parts.len, b + r.poses.len];
+        self.rooms.all().fold([0; 2], sum)
+    }
+
+    /// The worst that came late is counted from now on.
+    pub fn forget_late(&mut self) {
+        self.brain.stats.late_px = 0.0;
     }
 
     pub fn stats(&self) -> &stream::Stats {
@@ -857,6 +894,7 @@ impl World {
         let step = self.last_eye.map_or(glam::Vec3::ZERO, |l| eye.from(l));
         // Further than any flight could take it: somebody has put the camera elsewhere.
         let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
+        self.jumped = jump;
         let vel = if jump || dt <= 0.0 {
             glam::Vec3::ZERO
         } else {
@@ -923,7 +961,15 @@ impl World {
             } else {
                 let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
                 r.pools.write_page_from(c.slot as u32, bytes, from);
-                self.page_use[c.slot as usize] = bytes.get_index(from + PAGE_USE_AT);
+                let mut stamp = [0; 8];
+                let at = from + PAGE_USE_AT;
+                bytes.subarray(at, at + 8).copy_to(&mut stamp);
+                let [what, part] = bytemuck::cast::<_, [u32; 2]>(stamp);
+                self.page_part[c.slot as usize] = match what {
+                    w if w == PageUse::Model as u32 => part,
+                    w if w == PageUse::Copies as u32 => COPIES,
+                    _ => NO_PART,
+                };
             }
             if c.last {
                 *place = None;
@@ -1070,29 +1116,55 @@ impl World {
         self.changed.sort_unstable();
         for &id in &self.changed {
             let e = self.brain.entries()[id as usize];
+            let shows = e.kind == PAGE && e.slot != NO_SLOT;
+            let new = if shows { e.cell } else { NO_ENTRY };
+            let old = std::mem::replace(&mut self.opens[id as usize], new);
+            for (place, more) in [(new, true), (old, false)] {
+                if new == old || place == NO_ENTRY {
+                    continue;
+                }
+                let n = &mut self.opened[place as usize];
+                let was = *n;
+                *n = if more { was + 1 } else { was - 1 };
+                if was == 0 || *n == 0 {
+                    r.pools
+                        .write_cells(place as u32, &[self.cell_row(place as usize)]);
+                }
+            }
             // Only models and their copies need a room. Hundreds of zones show, and nearly all
             // of them are one far shape.
-            let shows = e.kind == PAGE
-                && e.slot != NO_SLOT
-                && self.page_use[e.slot as usize] != PageUse::Shape as u8;
-            let new = if shows { e.cell } else { NO_ENTRY };
+            let part = match shows {
+                true => self.page_part[e.slot as usize],
+                false => NO_PART,
+            };
+            let new = if part == NO_PART {
+                NO_ENTRY
+            } else {
+                e.cell | (self.step_of(e.cell as usize, part) as u16) << 14
+            };
             let old = std::mem::replace(&mut self.showed[id as usize], new);
+            let on = |n: u16| ((n & 0x3fff) as usize, (n >> 14) as usize);
             if old != NO_ENTRY {
-                self.pages_on[old as usize] -= 1;
+                let (place, step) = on(old);
+                self.pages_on[place][step] -= 1;
             }
             if new != NO_ENTRY {
-                self.pages_on[new as usize] += 1;
+                let (place, step) = on(new);
+                self.pages_on[place][step] += 1;
             }
         }
         for i in 0..self.pages_on.len() {
-            if self.pages_on[i] == 0 && self.rooms.of(i).is_some() {
+            if self.parts_wanted(i).is_none() && self.rooms.of(i).is_some() {
                 self.leave_room(r, i);
             }
         }
         self.no_room = 0;
         for i in 0..self.pages_on.len() {
-            if self.pages_on[i] > 0 && self.rooms.of(i).is_none() {
-                self.no_room += !self.take_room(r, i) as u32;
+            let Some(want) = self.parts_wanted(i) else {
+                continue;
+            };
+            if self.rooms.of(i).is_none_or(|room| room.parts.len < want) {
+                self.no_room += !self.take_room(r, i, want) as u32;
             }
         }
         let (places, threes, blocks) = self.block_counts;
@@ -1112,13 +1184,39 @@ impl World {
         }
     }
 
-    /// If there's no space left, zones further away give theirs up.
-    fn take_room(&mut self, r: &Renderer, place: usize) -> bool {
-        let kind = self.layout.places[place].kind as usize;
-        let need = self.kinds[kind].facts.parts.len() as u32;
+    fn facts_of(&self, place: usize) -> &Facts {
+        &self.kinds[self.layout.places[place].kind as usize].facts
+    }
+
+    /// The first of the zone's `part_steps` that has this part.
+    fn step_of(&self, place: usize, part: u32) -> usize {
+        let steps = self.facts_of(place).head.part_steps;
+        steps.iter().position(|&s| part < s).unwrap_or(0)
+    }
+
+    /// How many parts the pages that are on need, or `None` without any.
+    fn parts_wanted(&self, place: usize) -> Option<u32> {
+        let step = self.pages_on[place].iter().rposition(|&n| n > 0)?;
+        Some(self.facts_of(place).head.part_steps[step])
+    }
+
+    /// Gives a zone room for so many parts, or more than it had. If there's no space left, all
+    /// give up what they no longer need, and then zones further away give up theirs.
+    fn take_room(&mut self, r: &Renderer, place: usize, parts: u32) -> bool {
+        let movers = self.facts_of(place).movers.len() as u32;
+        let mut tidy = false;
         let room = loop {
-            if let Some(room) = self.rooms.take(place, need) {
+            if let Some(room) = self.rooms.take(place, parts, movers) {
                 break room;
+            }
+            if !std::mem::replace(&mut tidy, true) {
+                for i in 0..self.pages_on.len() {
+                    let want = self.parts_wanted(i).unwrap_or(0);
+                    if i != place && self.rooms.shrink(i, want) {
+                        r.pools.write_cells(i as u32, &[self.cell_row(i)]);
+                    }
+                }
+                continue;
             }
             let held = self.rooms.all().map(|(i, _)| i);
             match held.max_by_key(|&i| self.cells_away(i)) {
@@ -1127,8 +1225,9 @@ impl World {
             }
         };
         r.pools.write_cells(place as u32, &[self.cell_row(place)]);
-        let parts: &[PartRow] = &self.kinds[kind].facts.parts;
-        r.pools.write_parts(room.parts, parts);
+        let rows: &[PartRow] = &self.facts_of(place).parts;
+        r.pools
+            .write_parts(room.parts.first, &rows[..parts as usize]);
         self.pose_movers(r, place, room);
         true
     }
@@ -1146,10 +1245,6 @@ impl World {
         (a[0] - b[0]).abs().max((a[1] - b[1]).abs())
     }
 
-    fn poses_of(&self, room: Room) -> u32 {
-        self.movers.first + room.number * self.movers.each
-    }
-
     fn pose_movers(&mut self, r: &Renderer, place: usize, room: Room) {
         let p = &self.layout.places[place];
         let k = &self.kinds[p.kind as usize];
@@ -1162,7 +1257,7 @@ impl World {
             ..still(p.cell, k.base.spaces)
         }));
         self.pose_bytes += size_of_val(&self.moved[..]) as u32;
-        r.pools.write_instances(self.poses_of(room), &self.moved);
+        r.pools.write_instances(room.poses.first, &self.moved);
     }
 
     /// Movers, and the lamps they carry.
@@ -1248,6 +1343,8 @@ fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<
         limit_px: usual.limit_px / detail,
         // The rest is for the zones' records and what comes and goes.
         entries: sizes.entries / 8 * 7,
+        // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.
+        tex_chunks: 131_072,
         ..usual
     };
     let brain = Brain::new(config, source)?;

@@ -298,6 +298,22 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | Shader groups kept | 192 |
 | Camera speed | 0.3 x height a second, 100 to 2,000 m/s |
 
+### What every kind of zone takes, near or far
+
+The page holds the models, parts, materials, lamps and field maps of every kind of zone in the
+world, from the first frame on. That is fine for ten kinds and impossible for thousands, so it
+will go, and nobody should build on it. **Later they will stream like pages.** A kind's models
+and their parts will lie in the file in blocks of one page. A block will load together with the
+first batch of copies that needs it, take slots of the same pool, and leave with the last one.
+Copies will name a block and a place in it, not a number that counts through the whole zone,
+and a zone will hold the state of a block's parts only while it shows them. Materials, lamps and
+field maps will come and go with their kind. Until then:
+
+- A model's number, a part's or a material's means something only inside its own file.
+- No code may expect that a kind of zone is in memory because the world contains it.
+- A zone already keeps the state only of the models that can be seen from where the camera is.
+  So a model that isn't seen from afar should say so with a small error.
+
 ## 8. Working together
 
 - Several agents share this working tree. **Edit only your own folders.**

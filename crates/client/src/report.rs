@@ -139,6 +139,11 @@ pub enum Now {
     Seen,
     Copies,
     LeftOut,
+    /// Frames in which far zones went short because a list was full, and from how far off.
+    Crowded,
+    CrowdedFrom,
+    LateAfter,
+    LatePx,
     /// How far copies of models keep their detail, of the distance they should: now, and at
     /// its lowest.
     CopyDetail,
@@ -165,6 +170,8 @@ pub enum Now {
     /// Zones that show models, and those that should but found no room for them.
     ModelRooms,
     ModelRoomsShort,
+    ModelParts,
+    ModelMovers,
     /// Pages in graphics memory.
     Pages,
     PagesCopied,
@@ -579,6 +586,10 @@ pub fn results(f: &Facts) -> String {
         ("copies_hidden", Now::HiddenCopies),
         ("hiders", Now::Hiders),
         ("left_out", Now::LeftOut),
+        ("crowded", Now::Crowded),
+        ("crowded_from", Now::CrowdedFrom),
+        ("late_after", Now::LateAfter),
+        ("late_px", Now::LatePx),
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),
         ("copy_detail_lowest", Now::CopyDetailLowest),
@@ -587,6 +598,8 @@ pub fn results(f: &Facts) -> String {
         ("plant_blocks_lost", Now::PlantBlocksLost),
         ("model_rooms", Now::ModelRooms),
         ("model_rooms_short", Now::ModelRoomsShort),
+        ("model_parts", Now::ModelParts),
+        ("model_movers", Now::ModelMovers),
     ] {
         j.key(k).number(now(n));
     }

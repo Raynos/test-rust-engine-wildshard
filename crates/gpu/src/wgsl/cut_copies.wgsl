@@ -17,6 +17,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let model = MODELS_AT + (cell.models + (ws_pages[spot.run] & 0xffffu)) * 8u;
   let first_part = cell.parts + ws_tables[model];
   let parts = ws_tables[model + 1u];
+  if (ws_tables[model] + parts > cell.part_count) { return; }
   let r = spot.record;
   let pos = vec3f(ws_f32(r), ws_f32(r + 1u), ws_f32(r + 2u));
   let turn_rank = vec2u(ws_pages[r + 4u], ws_pages[r + 3u]);
@@ -79,6 +80,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   }
   // Shared out in even portions, or all threads would wait for the one with the nearest tree.
   let chores = (few + CHORE - 1u) / CHORE;
+  atomicAdd(&ws_chores_next.wanted[ws_rank(cell.cell, true)], chores);
   let start = atomicAdd(&ws_chores_next.items, chores);
   let end = min(start + chores, arrayLength(&ws_chores));
   if (start + chores > end) { atomicAdd(&ws_chores_next.lost, min(start + chores - end, chores)); }

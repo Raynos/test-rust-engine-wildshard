@@ -14,10 +14,11 @@ use format::world::{
 use format::{
     BAKED, ClipKey, Cluster, GROUND_MIPS, Instance, InstanceRun, MAX_CLUSTER_POINTS,
     MAX_CLUSTER_TRIANGLES, Model, Mover, NONE, PAGE_SIZE, PageHeader, PageLimits, Point, Segment,
-    Shard, Space, Tables, U64, cluster_flags, material_flags, page_kind,
+    Shard, Space, Tables, U64, cluster_flags, group_flags, material_flags, page_kind,
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
+use stream::meta::BAND;
 use stream::meta::MAX_TEX;
 use stream::real::RealZone;
 use stream::{ChildRef, TexRef, ZoneInfo};
@@ -109,6 +110,8 @@ pub struct Head {
     pub picture: [u32; 3],
     /// That picture's row, which follows the zone's tiles in the texture table: `ground_row`.
     pub picture_row: [u32; 4],
+    /// How many of its parts belong to models that can be seen from so far away: see `STEPS`.
+    pub part_steps: [u32; STEPS.len() + 1],
 }
 
 impl Head {
@@ -232,12 +235,40 @@ impl Facts {
     }
 }
 
+/// The share of its full distance out to which a zone's ground and buildings keep each step of
+/// detail. In pictures at 3456 x 2234 nobody can tell it from 1. Copies of models keep all of
+/// theirs: from above, a tree's next step turns its leaves into a ball.
+const LAND: f32 = 0.85;
+
+/// Every group's error for the streamer. `links` are a coarser group and a finer one each, and
+/// `own` says which groups are the zone's ground and buildings.
+fn errors(top: &ChildRef, mut links: Vec<(u32, &ChildRef)>, own: &[bool]) -> Vec<f32> {
+    let mut whole = vec![f32::INFINITY; own.len()];
+    whole[top.group as usize] = top.error;
+    for (_, k) in &links {
+        whole[k.group as usize] = k.error;
+    }
+    let share = |(&error, &own): (&f32, &bool)| if own { error * LAND } else { error };
+    let mut errors: Vec<f32> = whole.iter().zip(own).map(share).collect();
+    // The streamer relies on `BAND` between a group and each coarser one. Those have larger
+    // errors, so in this order each is settled before it is used.
+    links.sort_by(|a, b| whole[b.0 as usize].total_cmp(&whole[a.0 as usize]));
+    for (coarser, k) in links {
+        let most = errors[coarser as usize] * BAND;
+        let mine = &mut errors[k.group as usize];
+        *mine = mine.min(most);
+    }
+    errors
+}
+
 pub struct Zone {
     shard: Shard<'static>,
     real: RealZone,
     limits: PageLimits,
     /// By group number: the first of its parts, or `NONE` for the zone's own shape.
     first_part: Vec<u32>,
+    /// By group number, for the streamer.
+    errors: Vec<f32>,
     decoder: Decoder,
     /// Segment number and its pages, last used first. Texture segments have `TILES` added.
     kept: Vec<(u32, Vec<u32>)>,
@@ -255,7 +286,12 @@ impl Zone {
         let bytes = &cast_slice::<u32, u8>(Box::leak(words.into_boxed_slice()))[..file.len()];
         let shard = Shard::parse(bytes).map_err(|e| e.to_string())?;
         let (mut facts, codes) = looks(&shard)?;
-        let (models, parts, first_part) = models(&shard.tables);
+        let own = shard.tables.groups.iter();
+        let own = own.map(|g| g.model == 0 && g.flags & group_flags::BATCH == 0);
+        let own: Vec<_> = own.collect();
+        let links = (0..own.len() as u32).flat_map(|g| real.kids(g).iter().map(move |k| (g, k)));
+        let errors = errors(&real.info.top, links.collect(), &own);
+        let (models, parts, first_part, part_steps) = models(&shard.tables, &errors);
         let spawn = shard.spawns.first().copied().unwrap_or_default();
         facts.head = Head {
             bounds: real.info.bounds,
@@ -269,6 +305,7 @@ impl Zone {
             tiles: real.tiles,
             picture: real.picture.unwrap_or([NONE; 3]),
             picture_row: ground_row(&shard)?.unwrap_or_default(),
+            part_steps,
         };
         facts.spaces = shard.spaces.to_vec();
         facts.grades = self::words(cast_slice(shard.grades));
@@ -292,6 +329,7 @@ impl Zone {
             real,
             limits,
             first_part,
+            errors,
             decoder: Decoder::new(),
             kept: Vec::new(),
         };
@@ -310,7 +348,11 @@ impl Zone {
         let mut out = vec![0u32; (PAGES_AT + g.page_count as usize * PAGE_SIZE) / 4];
         out[0] = kids.len() as u32;
         for (i, k) in kids.iter().enumerate() {
-            out[4 + i * 8..12 + i * 8].copy_from_slice(&kid_words(k));
+            let kid = ChildRef {
+                error: self.errors[k.group as usize],
+                ..*k
+            };
+            out[4 + i * 8..12 + i * 8].copy_from_slice(&kid_words(&kid));
         }
         let tex: &[TexRef] = self.real.tex(group);
         out[1] = tex.len() as u32;
@@ -507,18 +549,42 @@ fn note_ball(page: &mut [u32], models: &[Model]) {
     page[at..at + 4].copy_from_slice(&centre.extend(radius).to_array().map(f32::to_bits));
 }
 
+/// Metres of error of a model that is seen from about 2 km, 1 km and 500 m. A zone keeps the
+/// state only of the models that can be seen, so one with thousands of small ones takes little
+/// room from afar.
+const STEPS: [f32; 3] = [1.8, 0.9, 0.45];
+
 /// Every model's parts, and the first part of each group, both counted from the zone's first.
-fn models(t: &Tables) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>) {
+/// Then how many parts the models up to each of `STEPS` have, and all. `errors` are the
+/// streamer's.
+#[allow(clippy::type_complexity)]
+fn models(t: &Tables, errors: &[f32]) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>, [u32; 4]) {
+    // How far off a model is still seen, as the error that its coarsest groups have.
+    let mut far = vec![0f32; t.models.len()];
+    for (g, &error) in t.groups.iter().zip(errors) {
+        if error.is_finite() {
+            let far = &mut far[g.model as usize];
+            *far = far.max(error);
+        }
+    }
+    let mut order: Vec<usize> = (0..t.models.len()).collect();
+    order.sort_by(|&a, &b| far[b].total_cmp(&far[a]));
+    let mut groups = vec![Vec::new(); t.models.len()];
+    for (i, g) in t.groups.iter().enumerate() {
+        groups[g.model as usize].push((i, g));
+    }
+    let mut steps = [0; 4];
+    let mut rows = vec![ModelRow::default(); t.models.len()];
     let mut first_part = vec![NONE; t.groups.len()];
     let mut parts = Vec::new();
-    let models = t.models.iter().enumerate().map(|(m, model)| {
+    for m in order {
         let first = parts.len();
         // Model 0 is the zone itself, which isn't a model here. The largest error comes first:
         // `cut_copies.wgsl` stops at the first part that is too fine for a copy.
-        let own = t.groups.iter().enumerate();
-        let mut own: Vec<_> = own
-            .filter(|(_, g)| m > 0 && g.model as usize == m)
-            .collect();
+        let mut own = std::mem::take(&mut groups[m]);
+        if m == 0 {
+            own.clear();
+        }
         own.sort_by(|a, b| b.1.error.total_cmp(&a.1.error));
         for (i, g) in own {
             first_part[i] = parts.len() as u32;
@@ -528,15 +594,19 @@ fn models(t: &Tables) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>) {
                 ..Default::default()
             }));
         }
-        ModelRow {
+        rows[m] = ModelRow {
             first_part: first as u32,
             parts: (parts.len() - first) as u32,
-            sphere: model.sphere,
+            sphere: t.models[m].sphere,
             ..Default::default()
+        };
+        for (step, least) in steps.iter_mut().zip(STEPS.into_iter().chain([0.0])) {
+            if far[m] >= least {
+                *step = parts.len() as u32;
+            }
         }
-    });
-    let models = models.collect();
-    (models, parts, first_part)
+    }
+    (rows, parts, first_part, steps)
 }
 
 fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
@@ -876,6 +946,19 @@ mod tests {
             shader: 255,
             tier: 9,
         }
+    }
+
+    /// Ground 0 has finer ground 1 and a batch of trees 2, whose finer trees are 3.
+    #[test]
+    fn land_gives_up_detail_and_trees_only_what_they_must() {
+        let kid = |group, error| ChildRef {
+            error,
+            ..kid(group)
+        };
+        let (top, ground, near, far) = (kid(0, 8.0), kid(1, 4.0), kid(2, 6.0), kid(3, 1.0));
+        let links = vec![(2, &far), (0, &ground), (0, &near)];
+        let got = errors(&top, links, &[true, true, false, false]);
+        assert_eq!(got, [8.0 * LAND, 4.0 * LAND, 8.0 * LAND * BAND, 1.0]);
     }
 
     #[test]
