@@ -6,7 +6,7 @@
 import { shader } from './common.ts';
 
 export const sky = shader({
-  name: 'sky', uses: ['haze', 'grade'],
+  name: 'sky', uses: ['haze'],
   code: /* wgsl */ `
 fn @puffs(q: vec2f) -> f32 {
   let warp = vec2f(ws_noise2(q * .5 + 3.1), ws_noise2(q * .5 + 41.7)) - .5;
@@ -106,6 +106,6 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     }
   }
   let disc = smoothstep(.99964, .99977, sa) * 3.0 + .5 * pow(sa, 520.0) + .9 * pow(sa, 2230.0) + 1.3 * smoothstep(.9976, .9996, sa);
-  return Surface(@grade(col + vec3f(1.0, .86, .62) * (disc * 2.2)) / z.sun_col.w, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface((col + vec3f(1.0, .86, .62) * (disc * 2.2)) / z.sun_col.w, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

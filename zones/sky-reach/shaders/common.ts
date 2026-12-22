@@ -29,26 +29,16 @@ fn @fog(col: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   c = mix(c, vec3f(.44, .37, .59), smoothstep(14.0, 95.0, d) * (1.0 - smoothstep(120.0, 290.0, d)) * .72);
   return mix(col, c, f);
 }`;
-/** The room's last colour step, fitted on 1,790 pixels: one curve on the brightest channel, then a small mix of the three. */
+/** The room's last colour step, for zone.grade: fitted on 1,790 pixels: one curve on the brightest channel, then a small mix of the three. */
 export function roomGrade(c: readonly number[]): [number, number, number] {
   const k = Math.max(c[0], c[1], c[2]), s = (1.41071 * k + .67471) / (k * (.51266 * k + 1.35155) + 1), [r, g, b] = c.map((v) => v * s);
   return [Math.max(0, 1.39936 * r - .0642 * g - .00731 * b + .01818), Math.max(0, -.11776 * r + 1.26517 * g - .01344 * b + .02876), Math.max(0, -.06811 * r - .16494 * g + 1.21816 * b + .04247)];
 }
-/** The cook refuses a pack with a grade so far (22 December), so every shader does this step itself. SKY_REACH_GRADE=table
- * hands it to zone.grade instead and looks the same. Make that the only way once the engine reads it. */
-export const GRADE_IN_SHADER = process.env.SKY_REACH_GRADE !== 'table';
-const GRADE = !GRADE_IN_SHADER ? 'fn @grade(c: vec3f) -> vec3f { return c; }' : /* wgsl */ `
-fn @grade(c: vec3f) -> vec3f {
-  let k = max(c.r, max(c.g, c.b));
-  let g = c * ((1.41071 * k + .67471) / (k * (.51266 * k + 1.35155) + 1.0));
-  return max(vec3f(dot(g, vec3f(1.39936, -.0642, -.00731)) + .01818, dot(g, vec3f(-.11776, 1.26517, -.01344)) + .02876,
-    dot(g, vec3f(-.06811, -.16494, 1.21816)) + .04247), vec3f(0.0));
-}`;
 const END = /* wgsl */ `
 fn @end(col: vec3f, alpha: f32, n: vec3f, p: PixelIn, z: ZoneRow) -> Surface {
   let k = z.fog.w * max(0.0, p.dist - z.sun_dir.w);
   let e = max(exp(-k * k), .05);
-  let c = (@grade(@fog(col, p, z)) / z.sun_col.w - z.fog.rgb * (1.0 - e)) / e;
+  let c = (@fog(col, p, z) / z.sun_col.w - z.fog.rgb * (1.0 - e)) / e;
   return Surface(max(c, vec3f(0.0)), alpha, n, .9, vec3f(0.0), 0.0, 1.0);
 }`;
 const AMBIENT = /* wgsl */ `
@@ -111,7 +101,7 @@ fn @facet(p: PixelIn) -> vec3f {
   let c = cross(p.ddx_pos, p.ddy_pos);
   return normalize(c) * select(-1.0, 1.0, dot(c, p.view) >= 0.0);
 }`;
-const PIECES = { facet: FACET, haze: HAZE, grade: GRADE, air: AIR + GRADE + END, amb: AMBIENT, toon: TOON, gloss: GLOSS, sway: SWAY };
+const PIECES = { facet: FACET, haze: HAZE, air: AIR + END, amb: AMBIENT, toon: TOON, gloss: GLOSS, sway: SWAY };
 export type Piece = keyof typeof PIECES;
 
 /** A shader whose code may use `@` for its own prefix, and any of the shared pieces. */

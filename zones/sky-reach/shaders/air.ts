@@ -192,6 +192,6 @@ fn surface_storm(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let alpha = edge * .9 * (.55 + .45 * cloud) * (.75 + .25 * step(layer, .5)) * (.55 + .45 * smoothstep(.3, .62, n3));
   let k = z.fog.w * max(0.0, p.dist - z.sun_dir.w);
   let e = max(exp(-k * k), .05);
-  return Surface(max((@grade(c) / z.sun_col.w - z.fog.rgb * (1.0 - e)) / e, vec3f(0.0)), alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(max((c / z.sun_col.w - z.fog.rgb * (1.0 - e)) / e, vec3f(0.0)), alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
