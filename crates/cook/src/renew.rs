@@ -30,16 +30,16 @@ const LEAST_DETAIL: f32 = 1.0 / 16.0;
 const STRETCH: f64 = 2.0;
 
 /// A cluster of the old file, with the points of its page.
-struct Old<'a> {
-    c: &'a format::Cluster,
-    points: &'a [format::Point],
+pub(crate) struct Old<'a> {
+    pub c: &'a format::Cluster,
+    pub points: &'a [format::Point],
     near: Option<&'a [NearPoint]>,
-    tris: &'a [[u8; 4]],
+    pub tris: &'a [[u8; 4]],
     /// Nothing coarser takes its group's place, so its points never move.
     still: bool,
 }
 impl<'a> Old<'a> {
-    fn own(&self) -> &'a [format::Point] {
+    pub fn own(&self) -> &'a [format::Point] {
         &self.points[self.c.first_point as usize..][..self.c.point_count as usize]
     }
     /// What an own point becomes: its number among all points of the page.
@@ -62,12 +62,12 @@ impl<'a> Old<'a> {
 }
 
 /// Everything of the old file, with its pages unpacked.
-struct Source<'a> {
+pub(crate) struct Source<'a> {
     s: Shard<'a>,
-    groups: Vec<format::Group>,
-    by_group: Vec<Vec<Old<'a>>>,
+    pub groups: Vec<format::Group>,
+    pub by_group: Vec<Vec<Old<'a>>>,
     /// Pages of placements, by group.
-    batches: FxHashMap<u32, &'a [u8]>,
+    pub batches: FxHashMap<u32, &'a [u8]>,
     /// By model.
     reach: Vec<Reach>,
     /// Coarser groups as the old file has them, then the top groups of the models that a batch places.
@@ -75,7 +75,7 @@ struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    fn new(file: &'a [u8], pages: &'a [u8]) -> Result<Self, String> {
+    pub fn new(file: &'a [u8], pages: &'a [u8]) -> Result<Self, String> {
         let s = Shard::parse(file).map_err(|e| e.to_string())?;
         let t = &s.tables;
         let groups: Vec<format::Group> = t.groups.iter().copied().collect();
@@ -1067,7 +1067,7 @@ fn report(new: &[u8], sums: &Sums) -> format::read::Result<String> {
     Ok(out)
 }
 
-fn aligned(file: &[u8]) -> Vec<u128> {
+pub(crate) fn aligned(file: &[u8]) -> Vec<u128> {
     let mut words = vec![0u128; file.len().div_ceil(16)];
     bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..file.len()].copy_from_slice(file);
     words

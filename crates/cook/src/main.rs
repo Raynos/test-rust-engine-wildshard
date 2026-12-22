@@ -66,6 +66,21 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}{}", cook::renew::same(&old, &new)?);
             write(output, &new)
         }
+        [cmd, input, more @ ..] if cmd == "size" && more.len() < 2 => {
+            // A pack alone is cooked first. With its finished shard beside it that isn't needed.
+            let first = read(input)?;
+            let pack = cook::wspack::Pack::read(&first).ok();
+            let file = match more {
+                [shard] => read(shard)?,
+                [] if pack.is_some() => {
+                    let options = cook::Options { rounded: true, ..Default::default() };
+                    cook::cook(&first, &options)?.file
+                }
+                _ => first.clone(),
+            };
+            print!("{input}: {}", cook::size::size(&file, pack.as_ref())?);
+            Ok(())
+        }
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =
                 serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
@@ -85,7 +100,8 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] | cook check <file.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
-                  | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard>".into()),
+                  | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> \
+                  | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),
     }
 }
 

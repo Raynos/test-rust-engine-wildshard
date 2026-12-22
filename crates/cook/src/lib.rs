@@ -24,6 +24,7 @@ pub mod round;
 pub mod scene;
 pub mod shader;
 pub mod simplify;
+pub mod size;
 pub mod solid;
 pub mod tables;
 pub mod texture;
