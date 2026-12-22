@@ -208,14 +208,18 @@
 
   const reading = () => zones.find((z) => z.state !== "done");
   const got = () => zones.reduce((sum, z) => sum + z.got, 0);
-  const total = () => zones.reduce((sum, z) => sum + z.size, 0);
+  /** Nothing until the size of every file is known: a part must never pass for the whole. */
+  const total = () => (zones.every((z) => z.size) ? zones.reduce((sum, z) => sum + z.size, 0) : 0);
   const partOf = (v) => (v.of ? `${count(v.n)} of ${count(v.of)}` : v.n ? count(v.n) : "");
 
   /** Learns the sizes before the files come, so that the bars have an end. */
   async function measure(zone) {
-    const answer = await fetch(`./data/${zone.file}.wshard`, { method: "HEAD" }).catch(() => null);
-    // A packed answer's length is not the file's.
-    if (answer?.ok && !answer.headers.get("content-encoding")) zone.size = Math.max(zone.size, Number(answer.headers.get("content-length")));
+    // Some servers pack files for the way, and then name the packed length. Never when a part is asked for.
+    const ask = { method: "HEAD", headers: { Range: "bytes=0-0" }, cache: "no-store" };
+    const answer = await fetch(`./data/${zone.file}.wshard`, ask).catch(() => null);
+    const head = answer?.ok && answer.headers;
+    const size = head && Number(head.get("content-range")?.split("/")[1] ?? head.get("content-length"));
+    if (!zone.size && size >= zone.got && size > 1 && !head.get("content-encoding")) zone.size = size;
   }
 
   /** The zone loader, on a port of its own: the drawing worker may be busy. */
@@ -235,7 +239,7 @@
     bytes(bytes, zone) {
       if (!zone) return;
       zone.got = bytes;
-      zone.size = Math.max(zone.size, bytes);
+      if (bytes > zone.size) zone.size = 0;
       zone.wire = clock() - zone.from;
       zone.trouble = "";
       news = clock();
@@ -407,12 +411,12 @@
     if (!real) return (share(first) + share(last)) / 2;
     if (!zones.length) return share(first) * FILES_FROM;
     if (zones.every((z) => z.state === "done")) return FILES_TO + (1 - FILES_TO) * (0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part);
-    return FILES_FROM + (FILES_TO - FILES_FROM) * (total() ? got() / total() : 0);
+    return FILES_FROM + (FILES_TO - FILES_FROM) * (total() ? got() / total() : share(zones));
   }
 
   /** Milliseconds left, or nothing while there is too little to judge by. */
   function left(now) {
-    if (!real || !zones.length || !zones.every((z) => z.size)) return null;
+    if (!real || !total()) return null;
     const zone = reading();
     if (zone) {
       // By all the time the files took so far, with the unpacking.
@@ -438,7 +442,7 @@
     set(el("share"), (Math.floor(shown * 1000) / 10).toFixed(1));
     const tenths = Math.floor(now / 100);
     set(el("clock"), `${String(Math.floor(tenths / 600)).padStart(2, "0")}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`);
-    if (total()) set(el("bytes"), `${(got() / 1e6).toFixed(1)} of ${count(total() / 1e6)} MB`);
+    if (zones.length) set(el("bytes"), `${(got() / 1e6).toFixed(1)}${total() ? ` of ${count(total() / 1e6)}` : ""} MB`);
     const zone = reading(), fast = zone ? speed() : 0;
     if (zones.length) set(el("speed"), !zone ? "all here" : zone.unpacks ? "unpacking" : rate(fast || (now - zone.from < 1000 ? topRate : 0)));
     if (fast) topRate = fast;
