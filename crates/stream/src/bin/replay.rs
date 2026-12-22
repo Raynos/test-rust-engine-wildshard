@@ -1,0 +1,265 @@
+//! Flies the brain over a whole world and prints what it needed.
+//!
+//! `replay [--world nine|copies|different] [--net local|internet] [--flight text]
+//!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s]
+//!   [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
+
+use std::collections::VecDeque;
+use stream::sim::flight::{self, Camera, FRAME, Flight, Rig};
+use stream::sim::host::Net;
+use stream::sim::model::World;
+use stream::{Config, check};
+
+/// Processor time of this thread, so other work on a shared Mac doesn't count.
+fn cpu_ns() -> u64 {
+    unsafe extern "C" {
+        fn clock_gettime_nsec_np(clock: u32) -> u64;
+    }
+    const THREAD_CPUTIME: u32 = 16;
+    // SAFETY: a plain macOS call that takes a clock number and returns a count.
+    unsafe { clock_gettime_nsec_np(THREAD_CPUTIME) }
+}
+
+struct Args(Vec<String>);
+
+impl Args {
+    fn has(&self, name: &str) -> bool {
+        self.0.iter().any(|a| a == name)
+    }
+    fn text(&self, name: &str) -> Option<&str> {
+        let i = self.0.iter().position(|a| a == name)?;
+        self.0.get(i + 1).map(String::as_str)
+    }
+    fn num<T: std::str::FromStr>(&self, name: &str, or: T) -> T {
+        self.text(name).map_or(or, |t| t.parse().unwrap_or_else(|_| panic!("{name} needs a number")))
+    }
+}
+
+/// Peak sum over any `n` frames in a row.
+struct Window {
+    n: usize,
+    items: VecDeque<f64>,
+    sum: f64,
+    peak: f64,
+}
+
+impl Window {
+    fn new(n: usize) -> Self {
+        Self { n, items: VecDeque::new(), sum: 0.0, peak: 0.0 }
+    }
+    fn add(&mut self, v: f64) {
+        self.items.push_back(v);
+        self.sum += v;
+        if self.items.len() > self.n {
+            self.sum -= self.items.pop_front().unwrap_or(0.0);
+        }
+        self.peak = self.peak.max(self.sum);
+    }
+}
+
+#[derive(Default)]
+struct Peaks {
+    pages: u32,
+    resident: u32,
+    tiles: u32,
+    nodes: u32,
+    entries: u32,
+    easing: u32,
+    tris: f32,
+    queued: u32,
+    entry_bytes: u32,
+    left: u32,
+}
+
+fn main() {
+    let args = Args(std::env::args().skip(1).collect());
+    let tris = args.num("--tris", 650);
+    let world_name = args.text("--world").unwrap_or("different");
+    let world = match world_name {
+        "nine" => World::nine_kinds(40, 81, true, tris),
+        "copies" => World::nine_kinds(40, 81, false, tris),
+        "different" => World::all_different(40, 81, tris),
+        w => panic!("no world called {w}"),
+    };
+    let mut net = if args.text("--net") == Some("internet") { Net::internet() } else { Net::local() };
+    net.segment = args.num("--segment", net.segment);
+    let mut cfg = Config::laptop();
+    cfg.lead_mul = args.num("--lead-mul", cfg.lead_mul);
+    cfg.lead_s = args.num("--lead", cfg.lead_s);
+    cfg.tile_lead_s = args.num("--tile-lead", cfg.tile_lead_s);
+    cfg.page_ahead_s = args.num("--ahead", cfg.page_ahead_s);
+    cfg.frame_bytes = args.num("--frame-kb", cfg.frame_bytes / 1024) * 1024;
+    cfg.view_tris = args.num("--view-tris", cfg.view_tris);
+    cfg.morph_step = args.num("--morph-step", cfg.morph_step);
+    if args.has("--measure-only") {
+        // See the true need, with nothing pushing back.
+        (cfg.page_slots, cfg.page_limit, cfg.nodes) = (65_000, 65_000, 100_000);
+        (cfg.tile_slots, cfg.tile_limit, cfg.view_tris) = (65_000, 65_000, 1.0e9);
+        (cfg.kid_chunks, cfg.tex_chunks) = (200_000, 80_000);
+    }
+    let every: u32 = args.num("--check", 60);
+    let total: u64 = world.zones.iter().map(|z| u64::from(z.pages())).sum();
+    println!(
+        "world {world_name}: {} zones, {} files, {:.1} GB of pages; {tris} triangles a page; lead {:.2}x + {:.1} s; ahead {:.2} s",
+        world.places.len(),
+        world.zones.len(),
+        total as f64 * 16_384.0 / 1e9,
+        cfg.lead_mul,
+        cfg.lead_s,
+        cfg.page_ahead_s
+    );
+    let mut failed = false;
+    for f in flight::all().iter().filter(|f| args.text("--flight").is_none_or(|t| f.name.contains(t))) {
+        failed |= !fly(f, &world, net, cfg, every, &args);
+    }
+    if failed {
+        std::process::exit(1);
+    }
+}
+
+fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args) -> bool {
+    let mut rig = Rig::new(cfg, net, world, 7);
+    rig.pose_bytes = args.num("--poses", 24_000);
+    let mut cam = Camera::new(f);
+    let warm = rig.settle(cam.pos, 60.0);
+    if f.name.starts_with("long") {
+        println!("  brain's own memory {:.1} MiB; better far shapes {} pages", rig.brain.bytes() as f64 / 1048576.0, rig.brain.far_shape_pages());
+    }
+    rig.brain.forget_history();
+    let wire0 = rig.host.wire_bytes;
+    let seg0 = rig.host.segment_pages;
+    let compiled0 = rig.host.compiled;
+    let mut p = Peaks::default();
+    let mut windows = [Window::new(1), Window::new(2), Window::new(16), Window::new(120)];
+    let mut wire = Window::new(120);
+    let mut times: Vec<u32> = Vec::with_capacity(200_000);
+    let mut holes = 0;
+    let mut checked = 0;
+    let mut laps = Vec::new();
+    let (mut lap_peak, mut lap, mut frames) = (0, 0, 0u32);
+    let mut fault = None;
+    let (mut split_at, mut split) = (0, None);
+    while !cam.done {
+        let surface = world.surface(&cam.pos);
+        cam.step(surface);
+        let before = rig.host.wire_bytes;
+        let mut ns = 0;
+        rig.frame(cam.pos, cam.vel, cam.jumped, &mut |work| {
+            let t = cpu_ns();
+            work();
+            ns = cpu_ns() - t;
+        });
+        times.push(ns as u32);
+        frames += 1;
+        let s = rig.brain.stats;
+        if s.pages_needed > split_at + 200 {
+            split_at = s.pages_needed;
+            split = Some((check::by_step(&rig.brain), check::by_kind(&rig.brain, world), f64::from(frames) * FRAME, surface));
+        }
+        p.pages = p.pages.max(s.pages_needed);
+        p.resident = p.resident.max(s.pages_needed + s.pages_spare);
+        p.tiles = p.tiles.max(s.tiles_needed);
+        p.nodes = p.nodes.max(s.nodes);
+        p.entries = p.entries.max(s.entries);
+        p.easing = p.easing.max(s.easing);
+        p.tris = p.tris.max(s.view_tris);
+        p.queued = p.queued.max(s.queued);
+        p.entry_bytes = p.entry_bytes.max(s.entry_bytes);
+        p.left = p.left.max(s.cut_left + s.want_left);
+        windows.iter_mut().for_each(|w| w.add(f64::from(s.copied_bytes) / 1024.0));
+        wire.add(rig.host.wire_bytes - before);
+        lap_peak = lap_peak.max(s.pages_needed);
+        if cam.lap != lap {
+            lap = cam.lap;
+            laps.push(std::mem::take(&mut lap_peak));
+        }
+        if frames.is_multiple_of(every) {
+            checked += 1;
+            if let Err(e) = rig.check().and_then(|()| check::books(&rig.brain)) {
+                holes += 1;
+                fault.get_or_insert(e);
+            }
+        }
+        if args.has("--timeline") && frames.is_multiple_of(120) {
+            println!(
+                "    {:5.0} s  high {:6.0}  pages {:6}  tiles {:5}  copied/s {:6.1} MB  late {:4}  quality {:.2}  view {:.2}M  cuts {:5}  entry KB {:4}",
+                f64::from(frames) * FRAME,
+                surface,
+                s.pages_needed,
+                s.tiles_needed,
+                windows[3].sum / 1024.0,
+                s.late_pages,
+                s.quality,
+                s.view_tris / 1e6,
+                s.cut_checks,
+                s.entry_bytes / 1024
+            );
+        }
+    }
+    times.sort_unstable();
+    let at = |q: f64| f64::from(times[((times.len() - 1) as f64 * q) as usize]) / 1000.0;
+    let mean = times.iter().map(|&t| f64::from(t)).sum::<f64>() / times.len() as f64 / 1000.0;
+    let s = rig.brain.stats;
+    let sh = rig.brain.shaders.stats;
+    let secs = f64::from(frames) * FRAME;
+    // Two separate measures of the same thing: a page copied after its deadline, and a group
+    // that came on late. If only the first ever fires, the second is broken.
+    if s.overdue_pages > 200 && s.late_pages == 0 {
+        println!("  WARNING: {} pages were overdue but no group counted as late; don't trust the late count", s.overdue_pages);
+    }
+    let ok = holes == 0 && s.late_pages == 0 && s.quality_frames == 0 && sh.late + sh.refused == 0 && p.pages <= 41_779;
+    println!("\n{} — {}", f.name, if ok { "PASS" } else { "FAIL" });
+    println!("  {secs:.0} s, {frames} frames; first fill {warm:.1} s");
+    println!(
+        "  pages needed {} ({:.0}% of 41,779), resident {}; nodes {}, entries {}",
+        p.pages,
+        f64::from(p.pages) / 417.79,
+        p.resident,
+        p.nodes,
+        p.entries
+    );
+    if let Some((steps, kinds, when, high)) = split {
+        print!("    at {when:.0} s, {high:.0} m from a surface, wanted/drawn:");
+        steps.iter().enumerate().for_each(|(t, [a, b])| print!(" T{t} {a}/{b}"));
+        println!("\n    by kind: {kinds:?}");
+    }
+    println!("  tiles {} ({:.0}% of 16,384); triangles in the worst view {:.2}M", p.tiles, f64::from(p.tiles) / 163.84, p.tris / 1e6);
+    println!(
+        "  copied KB a frame: peak {:.0}, over 2 {:.0}, over 16 {:.0}, over 120 {:.0}; entries peak {} KB",
+        windows[0].peak,
+        windows[1].peak / 2.0,
+        windows[2].peak / 16.0,
+        windows[3].peak / 120.0,
+        p.entry_bytes / 1024
+    );
+    println!(
+        "  wire {:.1} MB/s, peak second {:.1}; unpacked {:.2}x what was used; asked-to-copied mean {:.0} ms, worst {:.0} ms; least slack {:.2} s; queue {}",
+        (rig.host.wire_bytes - wire0) / 1e6 / secs,
+        wire.peak / 1e6,
+        (rig.host.segment_pages - seg0) as f64 / f64::from((s.copied_pages + s.copied_tiles).max(1)),
+        s.delay_sum * 1000.0 / f64::from((s.copied_pages + s.copied_tiles).max(1)),
+        s.delay_max * 1000.0,
+        s.slack_min,
+        p.queued
+    );
+    println!(
+        "  late: {} pages copied overdue; {} groups for want of pages, {} behind others, {} tiles; worst {:.1} px; margin down to {:.2}; quality down to {:.2} for {} frames",
+        s.overdue_pages, s.late_pages, s.late_after, s.late_tiles, s.late_px, s.margin_min, s.quality_min, s.quality_frames
+    );
+    println!(
+        "  shaders: {} compiled, {} late, {} refused, {} kept, {} live, {} waiting, {} no room",
+        rig.host.compiled - compiled0,
+        sh.late,
+        sh.refused,
+        sh.peak_kept,
+        sh.peak_live,
+        sh.peak_waiting,
+        sh.full
+    );
+    println!("  missing land: {holes} of {checked} frames checked{}", fault.map_or(String::new(), |e| format!(" — {e}")));
+    println!("  CPU us a frame: mean {mean:.0}, p99 {:.0}, p99.9 {:.0}, worst {:.0}; most work put off {}", at(0.99), at(0.999), at(1.0), p.left);
+    if laps.len() > 1 {
+        println!("  peak pages by lap: {laps:?}");
+    }
+    ok
+}

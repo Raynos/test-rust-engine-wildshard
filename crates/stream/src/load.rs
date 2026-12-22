@@ -1,0 +1,517 @@
+//! What to have loaded, in what order, and where it goes.
+
+use crate::brain::{Ask, Brain, CopyIn, Node, ON, PAGE_BYTES, TICKETS, Ticket, USED, FIXED, key};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Record, TexRef};
+use crate::pool::{Asset, Pool, State};
+use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
+use crate::wheel::NONE;
+
+/// Marks a texture block among page groups.
+pub(crate) const TILE: u32 = 1 << 31;
+/// Shapes come before sharpness when both are due at once.
+const TILE_WAITS: f64 = 0.1;
+/// How long to ignore something that nothing but a wake-up can change.
+const LONG: f32 = 4096.0;
+
+impl Brain {
+    pub(crate) fn pool(&self, h: u32) -> &Pool {
+        if h & TILE == 0 { &self.pages } else { &self.tiles }
+    }
+    fn pool_mut(&mut self, h: u32) -> &mut Pool {
+        if h & TILE == 0 { &mut self.pages } else { &mut self.tiles }
+    }
+    fn asset(&self, h: u32) -> &Asset {
+        &self.pool(h).assets[(h & !TILE) as usize]
+    }
+    fn asset_mut(&mut self, h: u32) -> &mut Asset {
+        &mut self.pool_mut(h).assets[(h & !TILE) as usize]
+    }
+    fn number(&self, ticket: u32) -> u32 {
+        self.tickets[ticket as usize].serial * TICKETS as u32 + ticket
+    }
+
+    // ---- The answer to an `Ask` ----
+
+    /// `None` means lost or damaged. It is asked for again after a pause; the coarser
+    /// version stays on screen meanwhile. Answers to old tickets are ignored.
+    pub fn arrived(&mut self, ticket: u32, record: Option<Record>) {
+        let i = ticket % TICKETS as u32;
+        let t = self.tickets[i as usize];
+        if !t.open || self.number(i) != ticket || self.asset(t.asset).state != State::Sent {
+            return;
+        }
+        let h = t.asset;
+        let Some((kids, tex, kids_n, tex_n)) = record.and_then(|r| self.store_record(&r)) else {
+            self.stats.retries += 1;
+            self.ask_again(h);
+            return;
+        };
+        let at = self.held.len() as u32;
+        let a = self.asset_mut(h);
+        a.state = State::Held;
+        a.has_record = true;
+        (a.kids, a.tex, a.kids_n, a.tex_n) = (kids, tex, kids_n, tex_n);
+        a.list_at = at;
+        let mut user = a.users;
+        self.held.push(h);
+        // What it leads to can be asked for before it is even on the GPU.
+        while user != NONE {
+            self.want_due.push(user);
+            user = self.nodes[user as usize].same_next;
+        }
+    }
+
+    fn store_record(&mut self, r: &Record) -> Option<(u32, u32, u8, u8)> {
+        // Refuse anything that would break the cut later, whatever the file says.
+        let good_kid = |k: &ChildRef| {
+            (1..=MAX_PAGES).contains(&usize::from(k.pages))
+                && (1..=MAX_PARENTS).contains(&usize::from(k.parents))
+                && k.error.is_finite()
+                && k.error >= 0.0
+                && (0..3).all(|i| k.bounds[i] <= k.bounds[i + 3])
+        };
+        let good_tex = |t: &TexRef| (1..=MAX_PAGES as u32).contains(&t.tiles) && t.reach.is_finite();
+        if r.kids.len() > MAX_KIDS || r.tex.len() > MAX_TEX || !r.kids.iter().all(good_kid) || !r.tex.iter().all(good_tex) {
+            return None;
+        }
+        let kids = self.kid_lists.store(r.kids)?;
+        let Some(tex) = self.tex_lists.store(r.tex) else {
+            self.kid_lists.drop_list(kids);
+            return None;
+        };
+        Some((kids, tex, r.kids.len() as u8, r.tex.len() as u8))
+    }
+
+    fn ask_again(&mut self, h: u32) {
+        self.close_ticket(h);
+        let (now, at) = (self.now, self.queued.len() as u32);
+        let a = self.asset_mut(h);
+        a.tries = (a.tries + 1).min(6);
+        a.not_before = now + 0.125 * f64::from(1u32 << a.tries);
+        a.state = State::Queued;
+        a.list_at = at;
+        self.queued.push(h);
+    }
+
+    fn close_ticket(&mut self, h: u32) {
+        let a = *self.asset(h);
+        self.pool_mut(h).promised -= u32::from(a.n - a.copied);
+        self.ring_used -= u32::from(a.n);
+        self.tickets[a.ticket as usize].open = false;
+        self.free_tickets.push(a.ticket);
+        self.asset_mut(h).ticket = NONE;
+    }
+
+    // ---- What is wanted ----
+
+    /// Is something with this box and reach worth having, and how far can the camera (or
+    /// the end of its path) move before the answer could change?
+    fn wanted(&self, at: V3, bx: &Box3, reach: f32, lead_s: f32, have: bool) -> (bool, f32) {
+        let reach = reach * self.stats.quality;
+        let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
+        let all_round = box_dist(at, bx) - (reach * self.cfg.lead_mul + lead_s * self.stats.margin * self.top + keep);
+        let on_path = path_dist(at, self.path, bx).0 - (reach + keep);
+        let gap = all_round.min(on_path);
+        (gap <= 0.0, gap.abs())
+    }
+
+    pub(crate) fn check_want(&mut self, id: u32) {
+        let n = self.nodes[id as usize];
+        if !n.is(USED) || id < self.supers {
+            return;
+        }
+        let mut slack = LONG;
+        if n.is(FIXED) {
+            let b = (id - self.supers) as usize;
+            for bit in 0..self.members[b].len() {
+                let cell = self.members[b][bit];
+                let top = self.zones[self.places[cell as usize].content as usize].top;
+                if n.kids >> bit & 1 == 0 && top.pages > 0 {
+                    slack = slack.min(self.consider(id, bit as u32, cell, &top));
+                }
+            }
+            self.want_wheel.sleep(id, slack);
+            return;
+        }
+        let at = self.local(n.cell);
+        let (want, s) = self.wanted(at, &n.bx, n.reach, self.cfg.lead_s, true);
+        if want {
+            slack = slack.min(s);
+        } else if n.kids == 0 && !n.is(ON) {
+            self.remove(id);
+            return;
+        } // else losing its last finer group, or turning off, wakes it
+        let a = &self.pages.assets[n.asset as usize];
+        if a.has_record {
+            let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));
+            for bit in 0..kids_n {
+                let k = self.kid_lists.step(&mut kid, bit);
+                if n.kids >> bit & 1 == 0 {
+                    slack = slack.min(self.consider(id, bit as u32, n.cell, &k));
+                }
+            }
+            for i in 0..tex_n {
+                let t = self.tex_lists.step(&mut tex, i);
+                let have = n.tex_on >> i & 1 == 1;
+                // Nothing needs a texture before the group that wears it is drawn.
+                let (want, s) = self.wanted(at, &n.bx, t.reach.min(n.reach), self.cfg.tile_lead_s, have);
+                if want != have {
+                    self.use_tiles(id, i, &t, want);
+                }
+                slack = slack.min(if want != have { 1.0 } else { s });
+            }
+        }
+        self.want_wheel.sleep(id, slack);
+    }
+
+    /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
+    fn consider(&mut self, parent: u32, bit: u32, cell: u32, k: &ChildRef) -> f32 {
+        let bx = k.bounds();
+        // Never let a file's mistake put a finer group ahead of its coarser one.
+        let reach = (k.error * self.reach).min(self.nodes[parent as usize].reach * BAND);
+        let (want, slack) = self.wanted(self.local(cell), &bx, reach, self.cfg.lead_s, false);
+        if !want {
+            return slack;
+        }
+        let Some(id) = self.by_key.get(key(cell, k.group)).or_else(|| self.create(cell, k, bx, reach)) else {
+            return 2.0; // no room: try again soon
+        };
+        let n = &mut self.nodes[id as usize];
+        if n.linked == n.need {
+            return LONG; // the file is wrong about its parents; stay coarse
+        }
+        n.parents[usize::from(n.linked)] = parent << 5 | bit;
+        n.linked += 1;
+        n.reach = n.reach.min(reach);
+        self.nodes[parent as usize].kids |= 1 << bit;
+        self.cut_due.push(id);
+        LONG
+    }
+
+    fn create(&mut self, cell: u32, k: &ChildRef, bx: Box3, reach: f32) -> Option<u32> {
+        let content = self.places[cell as usize].content;
+        let id = *self.free_nodes.last()?;
+        let have = self.pages.table.get(key(content, k.group));
+        let asset = have.or_else(|| self.pages.add(key(content, k.group), k.first_page, k.pages))?;
+        self.free_nodes.pop();
+        let first = std::mem::replace(&mut self.pages.assets[asset as usize].users, id);
+        if first != NONE {
+            self.nodes[first as usize].same_prev = id;
+        }
+        self.nodes[id as usize] = Node {
+            bx,
+            reach,
+            cell,
+            group: k.group,
+            asset,
+            same_next: first,
+            coarse: k.coarse_tris() as f32,
+            tris: k.tris,
+            flags: USED,
+            tier: k.tier,
+            need: k.parents,
+            space: k.space,
+            shader: k.shader,
+            pages: k.pages,
+            ..Node::EMPTY
+        };
+        self.by_key.insert(key(cell, k.group), id);
+        self.acquire(asset, have.is_none(), id, reach);
+        self.want_due.push(id);
+        Some(id)
+    }
+
+    fn remove(&mut self, id: u32) {
+        let n = self.nodes[id as usize];
+        if n.tex_on != 0 {
+            let a = &self.pages.assets[n.asset as usize];
+            let (mut at, count) = (a.tex, usize::from(a.tex_n));
+            for i in 0..count {
+                let t = self.tex_lists.step(&mut at, i);
+                if n.tex_on >> i & 1 == 1 {
+                    self.use_tiles(id, i, &t, false);
+                }
+            }
+        }
+        for &p in n.parents() {
+            self.nodes[(p >> 5) as usize].kids &= !(1 << (p & 31));
+            self.want_due.push(p >> 5);
+        }
+        if n.same_prev == NONE {
+            self.pages.assets[n.asset as usize].users = n.same_next;
+        } else {
+            self.nodes[n.same_prev as usize].same_next = n.same_next;
+        }
+        if n.same_next != NONE {
+            self.nodes[n.same_next as usize].same_prev = n.same_prev;
+        }
+        self.by_key.remove(key(n.cell, n.group));
+        self.cut_wheel.remove(id);
+        self.want_wheel.remove(id);
+        self.nodes[id as usize] = Node::EMPTY;
+        self.free_nodes.push(id);
+        self.release(n.asset);
+    }
+
+    fn use_tiles(&mut self, id: u32, i: usize, t: &TexRef, want: bool) {
+        let content = self.places[self.nodes[id as usize].cell as usize].content;
+        let have = self.tiles.table.get(key(content, t.block));
+        if want {
+            let Some(a) = have.or_else(|| self.tiles.add(key(content, t.block), t.block, t.tiles as u8)) else { return };
+            self.nodes[id as usize].tex_on |= 1 << i;
+            self.acquire(a | TILE, have.is_none(), id, t.reach.min(self.nodes[id as usize].reach));
+        } else if let Some(a) = have {
+            self.nodes[id as usize].tex_on &= !(1 << i);
+            self.release(a | TILE);
+        }
+    }
+
+    fn acquire(&mut self, h: u32, new: bool, who: u32, reach: f32) {
+        let need_at = self.need_at(who, reach);
+        let a = self.asset_mut(h);
+        a.refs += 1;
+        let first = a.refs == 1;
+        if first || need_at < a.need_at {
+            (a.who, a.reach, a.need_at) = (who, reach, need_at);
+        }
+        let n = u32::from(a.n);
+        if first {
+            self.pool_mut(h).needed += n;
+        }
+        if new {
+            self.asset_mut(h).list_at = self.queued.len() as u32;
+            self.queued.push(h);
+        } else if first {
+            self.pool_mut(h).unpark(h & !TILE); // it was loaded but spare
+        }
+    }
+
+    fn release(&mut self, h: u32) {
+        let a = self.asset_mut(h);
+        a.refs -= 1;
+        if a.refs > 0 {
+            return;
+        }
+        let a = *a;
+        self.pool_mut(h).needed -= u32::from(a.n);
+        match a.state {
+            State::Live => self.pool_mut(h).park(h & !TILE),
+            State::Queued => {
+                self.unlist(h, false);
+                self.pool_mut(h).forget(h & !TILE);
+            }
+            State::Sent | State::Held => {
+                self.drops.push(self.number(a.ticket));
+                self.stats.cancelled += 1;
+                if a.state == State::Held {
+                    self.unlist(h, true);
+                }
+                self.close_ticket(h);
+                self.unload(h, None);
+            }
+            State::Free => {}
+        }
+    }
+
+    /// Takes an asset out of `queued` or `held`.
+    fn unlist(&mut self, h: u32, held: bool) {
+        let at = self.asset(h).list_at as usize;
+        let list = if held { &mut self.held } else { &mut self.queued };
+        list.swap_remove(at);
+        if let Some(&moved) = list.get(at) {
+            self.asset_mut(moved).list_at = at as u32;
+        }
+    }
+
+    /// Gives back an asset's slots and lists, and forgets it. `drawn` is the last frame
+    /// that may have used it.
+    fn unload(&mut self, h: u32, drawn: Option<u32>) {
+        let a = *self.asset(h);
+        if a.has_record {
+            self.kid_lists.drop_list(a.kids);
+            self.tex_lists.drop_list(a.tex);
+        }
+        let pool = self.pool_mut(h);
+        for &s in &a.slots[..usize::from(a.copied)] {
+            match drawn {
+                Some(frame) => pool.slots.give(s, frame),
+                None => pool.slots.give_now(s),
+            }
+        }
+        pool.forget(h & !TILE);
+    }
+
+    /// Drops spare things, oldest first, so that new ones always find a slot. Nothing with a
+    /// finer group loaded is ever spare: that group's node keeps it wanted.
+    pub(crate) fn make_room(&mut self) {
+        for h in [0, TILE] {
+            let limit = if h == 0 { self.cfg.page_limit } else { self.cfg.tile_limit };
+            let low = (limit / 64).clamp(MAX_PAGES as u32 * 2, 256);
+            for _ in 0..256 {
+                let p = self.pool(h);
+                let ready = (p.slots.free() + p.slots.waiting()) as u32;
+                let short = p.needed + p.spare > limit || ready < p.promised + low;
+                let Some(id) = p.oldest().filter(|_| short) else { break };
+                // Tiles keep no record of when they were drawn, so assume the last frame.
+                let drawn = if h == 0 { p.assets[id as usize].drawn } else { self.frame - 1 };
+                self.pool_mut(h).unpark(id);
+                self.unload(id | h, Some(drawn));
+            }
+        }
+    }
+
+    // ---- The order of loading ----
+
+    /// The earliest moment this could be wanted: at top speed straight at it, or sooner
+    /// along the path being flown. Overdue coarse things come out earliest of all.
+    fn need_at(&self, who: u32, reach: f32) -> f64 {
+        let n = &self.nodes[who as usize];
+        let at = self.local(n.cell);
+        let reach = reach * self.stats.quality;
+        let mut t = (box_dist(at, &n.bx) - reach) / self.top;
+        if t > 0.0 {
+            let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);
+            let ahead = dot(to, self.path) / (len(to) * len(self.path)).max(1.0);
+            let soonest = t;
+            t *= 1.25 - 0.25 * ahead;
+            let (dp, along) = path_dist(at, self.path, &n.bx);
+            if dp < reach {
+                let back = (reach * reach - dp * dp).sqrt();
+                t = t.min(((along * len(self.path) - back) / self.speed.max(1.0)).max(soonest));
+            }
+        }
+        self.now + f64::from(t)
+    }
+
+    fn rescore(&mut self, h: u32) {
+        let (who, reach) = (self.asset(h).who, self.asset(h).reach);
+        if self.nodes[who as usize].is(USED) {
+            self.asset_mut(h).need_at = self.need_at(who, reach);
+        }
+    }
+
+    fn rank(&self, h: u32) -> f64 {
+        let a = self.asset(h);
+        // Finish what was started.
+        if a.copied > 0 { f64::MIN } else { a.need_at + if h & TILE == 0 { 0.0 } else { TILE_WAITS } }
+    }
+
+    pub(crate) fn copy_in(&mut self, pose_bytes: u32) {
+        let mut room = self.cfg.frame_bytes.saturating_sub(pose_bytes) / PAGE_BYTES;
+        for k in 0..self.held.len() {
+            self.rescore(self.held[k]);
+        }
+        while room > 0 {
+            let Some(h) = self.held.iter().copied().min_by(|&a, &b| self.rank(a).total_cmp(&self.rank(b))) else { return };
+            let mut last = false;
+            while room > 0 && !last {
+                let Some(slot) = self.pool_mut(h).slots.take() else { return };
+                self.pool_mut(h).promised -= 1;
+                let a = self.asset_mut(h);
+                let part = a.copied;
+                a.slots[usize::from(part)] = slot;
+                a.copied += 1;
+                last = a.copied == a.n;
+                let ticket = a.ticket;
+                self.copies.push(CopyIn { ticket: self.number(ticket), tiles: h & TILE != 0, part, slot, last });
+                room -= 1;
+            }
+            if last {
+                self.finish(h);
+            }
+        }
+    }
+
+    fn finish(&mut self, h: u32) {
+        self.unlist(h, true);
+        self.close_ticket(h);
+        let now = self.now;
+        let a = self.asset_mut(h);
+        a.state = State::Live;
+        a.tries = 0;
+        let (delay, slack, n) = ((now - a.asked_at) as f32, (a.need_at - now) as f32, u32::from(a.n));
+        a.late = slack < 0.0;
+        a.sharp_from = now;
+        let mut user = a.users;
+        let s = &mut self.stats;
+        s.delay_max = s.delay_max.max(delay);
+        s.delay_sum += f64::from(delay) * f64::from(n);
+        if h & TILE == 0 {
+            s.slack_min = s.slack_min.min(slack);
+            s.copied_pages += n;
+            s.overdue_pages += if slack < 0.0 { n } else { 0 };
+        } else {
+            s.copied_tiles += n;
+            s.late_tiles += if slack < 0.0 { n } else { 0 };
+        }
+        while user != NONE {
+            self.cut_due.push(user);
+            user = self.nodes[user as usize].same_next;
+        }
+    }
+
+    pub(crate) fn ask(&mut self) {
+        // Deadlines drift slowly, so refresh a few each frame.
+        for _ in 0..self.queued.len().min(192) {
+            self.rescore = (self.rescore + 1) % self.queued.len();
+            self.rescore(self.queued[self.rescore]);
+        }
+        const PICK: usize = 32;
+        let mut best = [(f64::MAX, NONE); PICK];
+        for &h in &self.queued {
+            let at = self.rank(h);
+            if at < best[PICK - 1].0 && self.asset(h).not_before <= self.now {
+                let mut i = PICK - 1;
+                while i > 0 && best[i - 1].0 > at {
+                    best[i] = best[i - 1];
+                    i -= 1;
+                }
+                best[i] = (at, h);
+            }
+        }
+        for (_, h) in best {
+            if h == NONE {
+                break;
+            }
+            self.send(h);
+        }
+        for _ in 0..16 {
+            self.timeout_at = (self.timeout_at + 1) % TICKETS;
+            let t = self.tickets[self.timeout_at];
+            if t.open && self.asset(t.asset).state == State::Sent && self.now - self.asset(t.asset).asked_at > self.cfg.timeout_s {
+                self.drops.push(self.number(self.timeout_at as u32));
+                self.stats.timeouts += 1;
+                self.ask_again(t.asset);
+            }
+        }
+    }
+
+    fn send(&mut self, h: u32) {
+        let a = *self.asset(h);
+        let (p, n) = (self.pool(h), u32::from(a.n));
+        let room = (p.slots.free() + p.slots.waiting()) as u32 + p.spare;
+        if self.ring_used + n > self.cfg.ring_pages || room < p.promised + n {
+            return;
+        }
+        let Some(ticket) = self.free_tickets.pop() else { return };
+        let t = &mut self.tickets[ticket as usize];
+        // Serials wrap long after any answer could still be on its way.
+        *t = Ticket { asset: h, serial: (t.serial + 1) % (u32::MAX / TICKETS as u32), open: true };
+        self.unlist(h, false);
+        self.ring_used += n;
+        self.pool_mut(h).promised += n;
+        let now = self.now;
+        let x = self.asset_mut(h);
+        (x.state, x.ticket, x.asked_at) = (State::Sent, ticket, now);
+        self.stats.asked += 1;
+        self.asks.push(Ask {
+            ticket: self.number(ticket),
+            tiles: h & TILE != 0,
+            content: (a.key >> 32) as u32,
+            what: a.key as u32,
+            first_page: a.first,
+            pages: a.n,
+            due_in: (a.need_at - now) as f32,
+        });
+    }
+}

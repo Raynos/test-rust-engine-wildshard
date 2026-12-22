@@ -1,0 +1,1036 @@
+//! The per-frame decisions: the frame's order of work, and the cut. Loading is in `load`.
+//! See the crate notes for the rule that keeps the cut whole.
+
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
+use crate::pool::{Chunks, Pool, State, Table};
+use crate::pos::{Box3, V3, WorldPos, box_dist, len, scale, top_speed, travel};
+use crate::shaders::{ShaderInput, Shaders};
+use crate::view::Views;
+use crate::wheel::{Due, NONE, Wheel};
+use std::collections::BTreeMap;
+
+pub const PAGE_BYTES: u32 = 16_384;
+pub(crate) const TICKETS: usize = 1024;
+
+/// Rules a test can switch off, to prove the checks notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Sabotage {
+    #[default]
+    None,
+    /// Start sliding before the coarser groups have settled.
+    DontWaitForParents,
+    /// Let a coarser group slide back while finer ones are still drawn over it.
+    DontWaitForKids,
+    /// Tell only one of the coarser groups that it has been replaced.
+    TellOneParent,
+    /// Reuse a slot without waiting for the GPU.
+    IgnoreGpu,
+    /// Draw a group before its pages have been copied.
+    DrawBeforeCopy,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Config {
+    pub page_slots: u32,
+    /// Above this many needed pages, quality drops and the run has failed.
+    pub page_limit: u32,
+    pub tile_slots: u32,
+    pub tile_limit: u32,
+    /// Groups wanted at once, counting each copy of a zone separately.
+    pub nodes: u32,
+    pub kid_chunks: u32,
+    pub tex_chunks: u32,
+    /// Bytes copied to the GPU in one frame, poses included.
+    pub frame_bytes: u32,
+    /// Pages that may be asked for and not yet copied: the download and unpack memory.
+    pub ring_pages: u32,
+    pub rows: f32,
+    pub aspect: f32,
+    pub fov_y: f32,
+    pub limit_px: f32,
+    /// Load out to `lead_mul` x the distance needed, plus `lead_s` seconds at top speed.
+    pub lead_mul: f32,
+    pub lead_s: f32,
+    /// The same margin for texture tiles.
+    pub tile_lead_s: f32,
+    /// How far ahead along the flight path to look for shaders, which are slow to compile.
+    pub ahead_s: f32,
+    /// The same for pages and tiles. The margin all round nearly always covers them.
+    pub page_ahead_s: f32,
+    /// A late group slides in over this long.
+    pub ease_s: f32,
+    /// The smallest slide worth sending to the GPU. 1/32 is a twentieth of a pixel.
+    pub morph_step: f32,
+    pub cut_budget: u32,
+    pub want_budget: u32,
+    /// What the renderer's list can hold for one view, before culling. Detail drops before
+    /// any view could overflow it. The default is 128k clusters of 96 triangles.
+    pub view_tris: f32,
+    /// Ask again when an answer takes longer.
+    pub timeout_s: f64,
+    pub sabotage: Sabotage,
+}
+
+impl Config {
+    pub fn laptop() -> Self {
+        Self {
+            page_slots: 49_152,
+            page_limit: 41_779,
+            tile_slots: 16_384,
+            tile_limit: 13_926,
+            nodes: 57_344,
+            kid_chunks: 98_304,
+            tex_chunks: 32_768,
+            frame_bytes: 512 * 1024,
+            ring_pages: 2048,
+            rows: 1964.0,
+            aspect: 3024.0 / 1964.0,
+            fov_y: 60f32.to_radians(),
+            limit_px: 1.7,
+            lead_mul: 1.0,
+            lead_s: 1.0,
+            tile_lead_s: 1.0,
+            ahead_s: 5.35,
+            page_ahead_s: 0.0,
+            ease_s: 0.4,
+            morph_step: 1.0 / 32.0,
+            cut_budget: 12_288,
+            want_budget: 3072,
+            view_tris: 12_582_912.0,
+            timeout_s: 4.0,
+            sabotage: Sabotage::None,
+        }
+    }
+    /// Metres of reach for each metre of error.
+    pub fn reach(&self) -> f32 {
+        self.rows / (2.0 * (self.fov_y * 0.5).tan()) / self.limit_px
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FrameInput {
+    pub cam: WorldPos,
+    /// Metres a second.
+    pub vel: V3,
+    /// Metres to the nearest surface.
+    pub surface: f32,
+    pub now: f64,
+    /// The last frame (as numbered by `Brain::frame`) the GPU has finished.
+    pub gpu_done: u32,
+    /// Bytes of mover poses the renderer will copy this frame.
+    pub pose_bytes: u32,
+    /// The picture is about to change completely anyway, so nothing needs to slide.
+    pub jump: bool,
+}
+
+pub const PAGE: u8 = 0;
+pub const ZONE_RECORD: u8 = 1;
+pub const BLOCK_RECORD: u8 = 2;
+pub const SUPER_RECORD: u8 = 3;
+pub const NO_SLOT: u16 = u16::MAX;
+
+/// One thing the GPU may draw. Entries stay in place; only changed ones are listed in
+/// [`Brain::changed`]. A cluster is drawn when bit `finer` of `hidden` is clear, where
+/// `finer` is the number of the finer group it is the coarse form of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct DrawEntry {
+    /// Page slot; `NO_SLOT` means skip this entry. For a zone record it is the first slot
+    /// of its better far shape, or 0 if it has none.
+    pub slot: u16,
+    /// 0: exactly the coarser shape. 65,535: its own.
+    pub morph: u16,
+    /// Which placed zone; the block's number for block records.
+    pub cell: u16,
+    pub space: u8,
+    /// The zone's own shader group. Look up the live one in `Brain::shaders.live`.
+    pub shader: u8,
+    pub hidden: u32,
+    pub kind: u8,
+    pub far_pages: u8,
+    pub spare: u16,
+}
+
+const _: () = assert!(size_of::<DrawEntry>() == 16);
+
+pub(crate) const NOTHING: DrawEntry =
+    DrawEntry { slot: NO_SLOT, morph: 0, cell: 0, space: 0, shader: 255, hidden: 0, kind: PAGE, far_pages: 0, spare: 0 };
+
+/// Please fetch and unpack this. Answer with [`Brain::arrived`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ask {
+    pub ticket: u32,
+    pub tiles: bool,
+    pub content: u32,
+    /// Group number, or texture block number.
+    pub what: u32,
+    pub first_page: u32,
+    pub pages: u8,
+    /// Seconds until it is needed.
+    pub due_in: f32,
+}
+
+/// Copy one 16 KiB page or tile into its slot, before drawing this frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CopyIn {
+    pub ticket: u32,
+    pub tiles: bool,
+    pub part: u8,
+    pub slot: u16,
+    /// The last part: the ticket and its memory can be reused.
+    pub last: bool,
+}
+
+pub(crate) const ON: u8 = 1;
+pub(crate) const EASING: u8 = 2;
+/// Part of the always-loaded world.
+pub(crate) const FIXED: u8 = 4;
+/// Was needed before its pages were there.
+pub(crate) const WAITED: u8 = 8;
+pub(crate) const USED: u8 = 16;
+
+/// One group of pages in one placed zone, wanted now.
+#[derive(Clone, Copy)]
+pub(crate) struct Node {
+    pub bx: Box3,
+    /// Metres within which it is drawn.
+    pub reach: f32,
+    /// 0: coarser shape. 1: its own.
+    pub w: f32,
+    pub cell: u32,
+    pub group: u32,
+    pub asset: u32,
+    /// Finer groups that have a node, and those that are on. Bits match the record's order.
+    pub kids: u32,
+    pub kids_on: u32,
+    pub entry: u32,
+    pub same_next: u32,
+    pub same_prev: u32,
+    pub ease_at: u32,
+    pub eased: f64,
+    /// Triangles drawn now, less what finer groups replace.
+    pub net: f32,
+    pub coarse: f32,
+    /// Coarser groups: node number times 32, plus this node's bit there.
+    pub parents: [u32; MAX_PARENTS],
+    pub tris: u16,
+    pub flags: u8,
+    pub tier: u8,
+    pub need: u8,
+    pub linked: u8,
+    pub space: u8,
+    pub shader: u8,
+    pub pages: u8,
+    pub tex_on: u8,
+}
+
+impl Node {
+    pub const EMPTY: Node = Node {
+        bx: [0.0; 6],
+        reach: 0.0,
+        w: 0.0,
+        cell: 0,
+        group: 0,
+        asset: NONE,
+        kids: 0,
+        kids_on: 0,
+        entry: NONE,
+        same_next: NONE,
+        same_prev: NONE,
+        ease_at: NONE,
+        eased: 0.0,
+        net: 0.0,
+        coarse: 0.0,
+        parents: [NONE; MAX_PARENTS],
+        tris: 0,
+        flags: 0,
+        tier: 0,
+        need: 0,
+        linked: 0,
+        space: 0,
+        shader: 255,
+        pages: 0,
+        tex_on: 0,
+    };
+    #[inline]
+    pub fn is(&self, flag: u8) -> bool {
+        self.flags & flag != 0
+    }
+    pub fn parents(&self) -> &[u32] {
+        &self.parents[..usize::from(self.linked)]
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Ticket {
+    pub asset: u32,
+    pub serial: u32,
+    pub open: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+    pub pages_needed: u32,
+    pub pages_spare: u32,
+    pub tiles_needed: u32,
+    pub tiles_spare: u32,
+    pub nodes: u32,
+    pub entries: u32,
+    pub easing: u32,
+    pub queued: u32,
+    pub in_flight: u32,
+    pub cut_checks: u32,
+    pub want_checks: u32,
+    pub cut_left: u32,
+    pub want_left: u32,
+    pub copied_bytes: u32,
+    /// Changed entries, each sent as 4 bytes of position and 16 of entry.
+    pub entry_bytes: u32,
+    /// Triangles before culling, in the worst view direction.
+    pub view_tris: f32,
+    /// 1, or less while loading less far ahead to save room.
+    pub margin: f32,
+    /// 1, or less while the last resort is in use.
+    pub quality: f32,
+    // Totals since the last `forget_history`.
+    /// Pages copied after the moment they could first have been needed. Not all of them were.
+    pub overdue_pages: u32,
+    /// Groups that came on late because their pages weren't there.
+    pub late_pages: u32,
+    /// Groups that came on late only because a coarser one was late or work was put off.
+    pub late_after: u32,
+    pub late_tiles: u32,
+    /// The most pixels anything was wrong by when it finally came on.
+    pub late_px: f32,
+    pub quality_frames: u32,
+    pub quality_min: f32,
+    pub margin_min: f32,
+    pub asked: u32,
+    pub copied_pages: u32,
+    pub copied_tiles: u32,
+    pub retries: u32,
+    pub timeouts: u32,
+    pub cancelled: u32,
+    /// Seconds from asking to copying, worst and total.
+    pub delay_max: f32,
+    pub delay_sum: f64,
+    /// Least time to spare when a page was copied.
+    pub slack_min: f32,
+}
+
+pub struct Brain {
+    pub cfg: Config,
+    pub frame: u32,
+    pub stats: Stats,
+    pub shaders: Shaders,
+    pub(crate) places: Vec<Placement>,
+    pub(crate) zones: Vec<ZoneInfo>,
+    pub(crate) nodes: Vec<Node>,
+    pub(crate) free_nodes: Vec<u32>,
+    pub(crate) by_key: Table,
+    pub(crate) pages: Pool,
+    pub(crate) tiles: Pool,
+    pub(crate) kid_lists: Chunks<ChildRef>,
+    pub(crate) tex_lists: Chunks<TexRef>,
+    pub(crate) entries: Vec<DrawEntry>,
+    pub(crate) entry_next: Vec<u32>,
+    free_entries: Vec<u32>,
+    changed: Vec<u32>,
+    changed_in: Vec<u32>,
+    /// Waiting to be asked for, and waiting to be copied. The top bit marks tiles.
+    pub(crate) queued: Vec<u32>,
+    pub(crate) held: Vec<u32>,
+    pub(crate) rescore: usize,
+    pub(crate) tickets: Vec<Ticket>,
+    pub(crate) free_tickets: Vec<u32>,
+    pub(crate) timeout_at: usize,
+    pub(crate) ring_used: u32,
+    pub(crate) easing: Vec<u32>,
+    pub(crate) cut_wheel: Wheel,
+    pub(crate) want_wheel: Wheel,
+    pub(crate) cut_due: Due,
+    pub(crate) want_due: Due,
+    /// Nodes 0 to `supers` are the 9 x 9 blocks, then come the 3 x 3 `blocks`.
+    pub(crate) supers: u32,
+    pub(crate) blocks: u32,
+    /// Block nodes of each 9 x 9 block, and placed zones of each 3 x 3 block, by bit.
+    pub(crate) super_blocks: Vec<Vec<u32>>,
+    pub(crate) members: Vec<Vec<u32>>,
+    far_slot: Vec<u16>,
+    fixed_pages: u32,
+    views: Views,
+    pub(crate) asks: Vec<Ask>,
+    pub(crate) copies: Vec<CopyIn>,
+    pub(crate) drops: Vec<u32>,
+    // This frame.
+    pub(crate) cam: WorldPos,
+    last_cam: Option<WorldPos>,
+    moved: f32,
+    /// From the camera to where it will be in `ahead_s` and `page_ahead_s` seconds.
+    far_path: V3,
+    pub(crate) path: V3,
+    surface: f32,
+    closing: f32,
+    pub(crate) speed: f32,
+    pub(crate) top: f32,
+    pub(crate) now: f64,
+    jump: bool,
+    steer_at: f64,
+    /// Metres of reach for each metre of error.
+    pub(crate) reach: f32,
+}
+
+pub(crate) fn key(a: u32, b: u32) -> u64 {
+    u64::from(a) << 32 | u64::from(b)
+}
+
+const NO_BOX: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
+/// The loading margin never shrinks below this share.
+const MARGIN_MIN: f32 = 0.4;
+const BLOCK_ERROR: f32 = 32.0;
+const SUPER_ERROR: f32 = 128.0;
+const ZONE_TRIS: f32 = 224.0;
+const FAR_PAGE_TRIS: f32 = 700.0;
+const BLOCK_TRIS: f32 = 448.0;
+
+impl Brain {
+    pub fn new(cfg: Config, world: &dyn WorldSource) -> Result<Self, String> {
+        let places = world.placements().to_vec();
+        let zones: Vec<ZoneInfo> = (0..world.contents()).map(|c| world.zone(c)).collect();
+        if places.is_empty() || places.len() > 50_000 {
+            return Err(format!("{} zones; 1 to 50,000 are possible", places.len()));
+        }
+        for (c, z) in zones.iter().enumerate() {
+            let t = &z.top;
+            if t.pages > 0 && (usize::from(t.pages) > MAX_PAGES || t.parents != 1 || t.error > BLOCK_ERROR * BAND) {
+                return Err(format!("zone {c}: the top group needs 1 parent, at most {MAX_PAGES} pages and 24 m of error"));
+            }
+        }
+        // Blocks of 3 x 3 and 9 x 9 cells, in a fixed order.
+        let low = [0, 1].map(|k| places.iter().map(|p| p.origin.cell[k]).min().unwrap_or(0));
+        let mut tree: BTreeMap<(i32, i32), BTreeMap<(i32, i32), Vec<u32>>> = BTreeMap::new();
+        for (i, p) in places.iter().enumerate() {
+            let at = |size: i32| ((p.origin.cell[1] - low[1]) / size, (p.origin.cell[0] - low[0]) / size);
+            tree.entry(at(9)).or_default().entry(at(3)).or_default().push(i as u32);
+        }
+        let supers = tree.len() as u32;
+        let blocks: u32 = tree.values().map(|m| m.len() as u32).sum();
+        let fixed = (supers + blocks) as usize;
+        let bounds_of = |cells: &mut dyn Iterator<Item = u32>| {
+            let mut bx = NO_BOX;
+            let mut origin = None;
+            for c in cells {
+                let p = &places[c as usize];
+                let shift = p.origin.rel(&places[*origin.get_or_insert(c) as usize].origin);
+                let z = &zones[p.content as usize];
+                for b in [z.bounds, z.top.bounds()] {
+                    for k in 0..3 {
+                        bx[k] = bx[k].min(b[k] + shift[k]);
+                        bx[k + 3] = bx[k + 3].max(b[k + 3] + shift[k]);
+                    }
+                }
+            }
+            (origin.unwrap_or(0), bx)
+        };
+        let mut nodes = vec![Node::EMPTY; fixed + cfg.nodes as usize];
+        let entries_n = fixed + places.len() + cfg.nodes as usize;
+        let mut entries = vec![NOTHING; entries_n];
+        let (mut members, mut super_blocks) = (Vec::new(), Vec::new());
+        for (s, m) in tree.values().enumerate() {
+            let (cell, bx) = bounds_of(&mut m.values().flatten().copied());
+            let mut list = Vec::new();
+            for (bit, cells) in m.values().enumerate() {
+                if cells.len() > MAX_KIDS {
+                    return Err("more than 32 zones in one 3 x 3 block".into());
+                }
+                let id = supers as usize + members.len();
+                let (cell, bx) = bounds_of(&mut cells.iter().copied());
+                let mut parents = [NONE; MAX_PARENTS];
+                parents[0] = (s << 5 | bit) as u32;
+                let reach = BLOCK_ERROR * cfg.reach();
+                nodes[id] = Node { cell, bx, reach, parents, flags: FIXED | USED, need: 1, linked: 1, tier: 10, ..Node::EMPTY };
+                entries[id] = DrawEntry { cell: members.len() as u16, kind: BLOCK_RECORD, ..NOTHING };
+                list.push(id as u32);
+                members.push(cells.clone());
+            }
+            let kids = (1u32 << list.len()) - 1;
+            nodes[s] = Node { cell, bx, kids, reach: SUPER_ERROR * cfg.reach(), flags: FIXED | USED, tier: 11, ..Node::EMPTY };
+            entries[s] = DrawEntry { slot: 0, cell: s as u16, kind: SUPER_RECORD, ..NOTHING };
+            super_blocks.push(list);
+        }
+        for (c, p) in places.iter().enumerate() {
+            let far_pages = zones[p.content as usize].far_pages;
+            entries[fixed + c] = DrawEntry { cell: c as u16, kind: ZONE_RECORD, far_pages, ..NOTHING };
+        }
+        // Better far shapes take their slots now and keep them.
+        let mut pages = Pool::new(cfg.page_slots);
+        let mut far_slot = vec![0u16; zones.len()];
+        for (z, at) in zones.iter().zip(&mut far_slot) {
+            for k in 0..z.far_pages {
+                let slot = pages.slots.take().ok_or("better far shapes alone fill the page pool")?;
+                *at = if k == 0 { slot } else { *at };
+                pages.needed += 1;
+            }
+        }
+        let count = nodes.len();
+        let mut b = Self {
+            cfg,
+            frame: 0,
+            stats: Stats { slack_min: f32::MAX, quality: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
+            shaders: Shaders::new(places.len()),
+            nodes,
+            free_nodes: (fixed as u32..count as u32).rev().collect(),
+            by_key: Table::new(cfg.nodes as usize),
+            fixed_pages: pages.needed,
+            pages,
+            tiles: Pool::new(cfg.tile_slots),
+            kid_lists: Chunks::new(cfg.kid_chunks as usize),
+            tex_lists: Chunks::new(cfg.tex_chunks as usize),
+            entry_next: vec![NONE; entries_n],
+            free_entries: ((fixed + places.len()) as u32..entries_n as u32).rev().collect(),
+            changed: Vec::with_capacity(entries_n),
+            changed_in: vec![0; entries_n],
+            entries,
+            queued: Vec::with_capacity((cfg.page_slots + cfg.tile_slots + 32_768) as usize),
+            held: Vec::with_capacity(TICKETS),
+            rescore: 0,
+            tickets: vec![Ticket::default(); TICKETS],
+            free_tickets: (0..TICKETS as u32).rev().collect(),
+            timeout_at: 0,
+            ring_used: 0,
+            easing: Vec::with_capacity(count),
+            cut_wheel: Wheel::new(count),
+            want_wheel: Wheel::new(count),
+            cut_due: Due::new(count),
+            want_due: Due::new(count),
+            supers,
+            blocks,
+            super_blocks,
+            members,
+            far_slot,
+            views: Views::new(cfg.aspect, cfg.fov_y),
+            asks: Vec::with_capacity(TICKETS),
+            copies: Vec::with_capacity(256),
+            drops: Vec::with_capacity(TICKETS * 2),
+            places,
+            zones,
+            cam: WorldPos::default(),
+            last_cam: None,
+            moved: 0.0,
+            far_path: [0.0; 3],
+            path: [0.0; 3],
+            surface: 0.0,
+            closing: 0.0,
+            speed: 0.0,
+            top: 100.0,
+            now: 0.0,
+            jump: false,
+            steer_at: 0.0,
+            reach: cfg.reach(),
+        };
+        for n in 0..fixed as u32 {
+            b.cut_due.push(n);
+            b.want_due.push(n);
+        }
+        Ok(b)
+    }
+
+    // ---- What the host reads after `update` ----
+
+    /// Every entry. Copy them all once at the start, then only [`Brain::changed`].
+    pub fn entries(&self) -> &[DrawEntry] {
+        &self.entries
+    }
+    pub fn changed(&self) -> &[u32] {
+        &self.changed
+    }
+    pub fn asks(&self) -> &[Ask] {
+        &self.asks
+    }
+    pub fn copies(&self) -> &[CopyIn] {
+        &self.copies
+    }
+    /// Tickets no longer wanted: stop the download, free the memory, don't answer.
+    pub fn drops(&self) -> &[u32] {
+        &self.drops
+    }
+    /// Pages of better far shapes, to copy before the first frame: content, first slot, count.
+    pub fn far_shapes(&self) -> impl Iterator<Item = (u32, u16, u8)> + '_ {
+        self.zones.iter().enumerate().filter(|(_, z)| z.far_pages > 0).map(|(c, z)| (c as u32, self.far_slot[c], z.far_pages))
+    }
+    pub fn far_shape_pages(&self) -> u32 {
+        self.fixed_pages
+    }
+    /// The slots of a loaded texture block and how sharp it is, for the texture table.
+    pub fn tile_block(&self, content: u32, block: u32) -> Option<(&[u16], f32)> {
+        let a = &self.tiles.assets[self.tiles.table.get(key(content, block))? as usize];
+        let sharp = ((self.now - a.sharp_from) as f32 / self.cfg.ease_s).clamp(0.0, 1.0);
+        (a.state == State::Live).then(|| (&a.slots[..usize::from(a.n)], if a.late { sharp } else { 1.0 }))
+    }
+    pub fn forget_history(&mut self) {
+        let (quality, margin) = (self.stats.quality, self.stats.margin);
+        self.stats = Stats { slack_min: f32::MAX, quality, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        self.shaders.stats = Default::default();
+    }
+    /// Main memory taken by `new`. There is never any more.
+    pub fn bytes(&self) -> usize {
+        self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (10 + 5))
+            + (self.cfg.nodes as usize * 2).next_power_of_two() * 12
+            + self.pages.bytes()
+            + self.tiles.bytes()
+            + self.kid_lists.bytes()
+            + self.tex_lists.bytes()
+            + self.entries.len() * (size_of::<DrawEntry>() + 16)
+            + self.queued.capacity() * 4
+            + self.places.len() * size_of::<Placement>()
+            + self.zones.len() * (size_of::<ZoneInfo>() + 2)
+    }
+
+    // ---- The frame ----
+
+    pub fn update(&mut self, i: &FrameInput) {
+        self.frame += 1;
+        self.changed.clear();
+        self.asks.clear();
+        self.copies.clear();
+        self.drops.clear();
+        self.begin(i);
+        let done = if self.cfg.sabotage == Sabotage::IgnoreGpu { u32::MAX } else { i.gpu_done };
+        self.pages.slots.reclaim(done);
+        self.tiles.slots.reclaim(done);
+        self.steer();
+        self.make_room();
+        // Changed entries share the budget; last frame's count is a good guess at this one's.
+        self.copy_in(i.pose_bytes + self.stats.entry_bytes);
+        for k in 0..self.easing.len() {
+            self.cut_due.push(self.easing[k]);
+        }
+        let mut cuts = 0;
+        while cuts < self.cfg.cut_budget {
+            let Some(n) = self.cut_due.pop() else { break };
+            self.check_cut(n);
+            cuts += 1;
+        }
+        let mut wants = 0;
+        while wants < self.cfg.want_budget {
+            let Some(n) = self.want_due.pop() else { break };
+            self.check_want(n);
+            wants += 1;
+        }
+        self.ask();
+        self.sweep_views();
+        self.shaders.update(&ShaderInput {
+            frame: self.frame,
+            now: self.now,
+            cam: self.cam,
+            path: self.far_path,
+            speed: self.speed,
+            top_speed: self.top,
+            places: &self.places,
+            zones: &self.zones,
+        });
+        self.report(cuts, wants);
+    }
+
+    fn begin(&mut self, i: &FrameInput) {
+        let step = self.last_cam.map_or([0.0; 3], |l| i.cam.rel(&l));
+        self.moved = len(step);
+        let first = self.last_cam.is_none();
+        let dt = if first { 0.0 } else { (i.now - self.now) as f32 };
+        self.now = i.now;
+        self.jump = i.jump || first;
+        self.cam = i.cam;
+        // How fast the nearest surface is coming, for each metre flown.
+        if self.jump || self.moved > 500.0 {
+            self.closing = 0.0;
+        } else if self.moved > 0.01 {
+            let c = ((self.surface - i.surface) / self.moved).clamp(-1.0, 1.0);
+            self.closing += (c - self.closing) * 0.2;
+        }
+        self.last_cam = Some(i.cam);
+        self.surface = i.surface;
+        self.speed = len(i.vel);
+        let old_top = std::mem::replace(&mut self.top, top_speed(i.surface));
+        let old_path = self.path;
+        let share = (self.speed / self.top).min(1.0);
+        let closing = self.closing.max(0.0);
+        let reach = |seconds: f32| travel(i.surface, share, closing, seconds) / self.speed.max(1.0);
+        let (far, near) = (reach(self.cfg.ahead_s), reach(self.cfg.page_ahead_s));
+        // Swing round quickly but not at once, so a turn doesn't wake everything.
+        let swing = if self.jump { 1.0 } else { (dt * 6.0).min(1.0) };
+        for (path, by) in [(&mut self.far_path, far), (&mut self.path, near)] {
+            for k in 0..3 {
+                path[k] += (i.vel[k] * by - path[k]) * swing;
+            }
+        }
+        let end = len(std::array::from_fn(|k| self.path[k] - old_path[k] + step[k]));
+        let grew = (self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s);
+        self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
+        self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
+    }
+
+    /// When a pool runs short, first load less far ahead. Only when that isn't enough does
+    /// everything get coarser together, by one number: the last resort, and a failed run.
+    fn steer(&mut self) {
+        let part = |used: u32, limit: u32| used as f32 / limit.max(1) as f32;
+        let c = &self.cfg;
+        let pools = part(self.pages.needed, c.page_limit)
+            .max(part(self.tiles.needed, c.tile_limit))
+            .max(part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32))
+            .max(part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32))
+            .max(part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32));
+        let load = pools.max(self.views.worst / c.view_tris);
+        let (q, m) = (self.stats.quality, self.stats.margin);
+        self.stats.quality_frames += u32::from(q < 1.0);
+        self.stats.quality_min = self.stats.quality_min.min(q);
+        self.stats.margin_min = self.stats.margin_min.min(m);
+        if self.now < self.steer_at {
+            return;
+        }
+        let (mut new_q, mut new_m) = (q, m);
+        if pools > 0.96 && m > MARGIN_MIN {
+            new_m = (m * 0.8).max(MARGIN_MIN);
+        } else if load > 1.0 {
+            new_q = (q * (1.0 / load).sqrt().clamp(0.85, 0.98)).max(1.0 / 64.0);
+        } else if load < 0.92 && q < 1.0 {
+            new_q = (q * 1.01).min(1.0);
+        } else if pools < 0.85 && m < 1.0 && q == 1.0 {
+            new_m = (m * 1.05).min(1.0);
+        }
+        if (new_q, new_m) == (q, m) {
+            return;
+        }
+        (self.stats.quality, self.stats.margin) = (new_q, new_m);
+        self.steer_at = self.now + 0.25;
+        // Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
+        for n in 0..self.nodes.len() as u32 {
+            if self.nodes[n as usize].is(USED) {
+                self.want_due.push(n);
+                if new_q != q {
+                    self.cut_due.push(n);
+                }
+            }
+        }
+    }
+
+    // ---- The cut ----
+
+    /// The camera, seen from a placed zone's origin.
+    #[inline]
+    pub(crate) fn local(&self, cell: u32) -> V3 {
+        self.cam.rel(&self.places[cell as usize].origin)
+    }
+
+    fn check_cut(&mut self, id: u32) {
+        let n = self.nodes[id as usize];
+        if !n.is(USED) {
+            return;
+        }
+        let reach = n.reach * self.stats.quality;
+        let d = box_dist(self.local(n.cell), &n.bx);
+        let band = (reach * (1.0 - BAND)).max(1.0e-6);
+        // Where distance alone says the slide should be.
+        let t = ((reach - d) / band).clamp(0.0, 1.0);
+        // What honest movement could have changed since the last look.
+        let follow = self.cfg.morph_step * 1.5 + 1.5 * self.moved / band;
+        if n.is(ON) {
+            self.slide(id, t, reach, d, follow);
+        } else if t > 0.0 {
+            self.try_on(id, t, reach, d, follow);
+        }
+        let n = &self.nodes[id as usize];
+        if n.is(EASING) {
+            self.cut_wheel.remove(id); // looked at every frame anyway
+            return;
+        }
+        let edge = if t == 0.0 {
+            d - reach
+        } else if !n.is(ON) {
+            reach - d // blocked; whatever blocks it wakes it
+        } else if t == 1.0 {
+            reach * BAND - d
+        } else {
+            (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
+        };
+        self.cut_wheel.sleep(id, edge);
+    }
+
+    fn try_on(&mut self, id: u32, t: f32, reach: f32, d: f32, follow: f32) {
+        let n = self.nodes[id as usize];
+        let loaded = n.is(FIXED) || self.pages.assets[n.asset as usize].state == State::Live;
+        if !loaded && self.cfg.sabotage != Sabotage::DrawBeforeCopy {
+            self.nodes[id as usize].flags |= WAITED;
+            return; // copying it wakes this node
+        }
+        if n.linked != n.need {
+            return; // linking wakes it
+        }
+        let settled = n.parents().iter().all(|&p| {
+            let p = &self.nodes[(p >> 5) as usize];
+            p.is(ON) && p.w == 1.0
+        });
+        if !settled && self.cfg.sabotage != Sabotage::DontWaitForParents {
+            return; // a coarser group wakes it on settling
+        }
+        if !n.is(FIXED) && !self.give_entries(id) {
+            self.cut_due.push(id);
+            return;
+        }
+        let node = &mut self.nodes[id as usize];
+        node.flags = node.flags & !WAITED | ON;
+        node.net = f32::from(n.tris);
+        if t <= follow || self.jump {
+            node.w = t;
+        } else {
+            node.w = 0.0;
+            self.start_easing(id);
+            let px = self.cfg.limit_px * reach / d.max(0.05);
+            self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
+            if n.is(WAITED) {
+                self.stats.late_pages += 1;
+            } else {
+                self.stats.late_after += 1;
+            }
+        }
+        let tell = if self.cfg.sabotage == Sabotage::TellOneParent { 1 } else { MAX_PARENTS };
+        for &p in n.parents().iter().take(tell) {
+            let q = &mut self.nodes[(p >> 5) as usize];
+            q.kids_on |= 1 << (p & 31);
+            q.net -= n.coarse / f32::from(n.linked);
+            self.show(p >> 5);
+        }
+        self.show(id);
+        if self.nodes[id as usize].w == 1.0 {
+            self.wake_kids(id);
+        }
+    }
+
+    fn slide(&mut self, id: u32, t: f32, reach: f32, d: f32, follow: f32) {
+        let n = self.nodes[id as usize];
+        let hold = n.kids_on != 0 && self.cfg.sabotage != Sabotage::DontWaitForKids;
+        let goal = if hold { 1.0 } else { t };
+        let mut w = n.w;
+        if n.is(EASING) {
+            let step = ((self.now - n.eased) as f32 / self.cfg.ease_s).min(0.1);
+            self.nodes[id as usize].eased = self.now;
+            if (goal - w).abs() <= step || self.jump {
+                w = goal;
+                self.stop_easing(id);
+            } else {
+                w += step.copysign(goal - w);
+            }
+        } else if (goal - w).abs() <= follow || self.jump || (goal < w && reach < 0.15 * d) {
+            // The last case: the whole slide is under a quarter of a pixel.
+            w = goal;
+        } else {
+            self.start_easing(id);
+        }
+        self.nodes[id as usize].w = w;
+        if w == 0.0 && t == 0.0 && n.kids_on == 0 {
+            self.turn_off(id);
+        } else if w != n.w {
+            self.show(id);
+            if w == 1.0 {
+                self.wake_kids(id);
+            }
+        }
+    }
+
+    fn turn_off(&mut self, id: u32) {
+        if self.nodes[id as usize].is(EASING) {
+            self.stop_easing(id);
+        }
+        self.nodes[id as usize].flags &= !ON;
+        let n = self.nodes[id as usize];
+        for &p in n.parents() {
+            let q = &mut self.nodes[(p >> 5) as usize];
+            if q.kids_on >> (p & 31) & 1 == 1 {
+                q.kids_on &= !(1 << (p & 31));
+                q.net += n.coarse / f32::from(n.linked);
+            }
+            self.show(p >> 5);
+            self.cut_due.push(p >> 5);
+        }
+        self.show(id);
+        if !n.is(FIXED) {
+            let a = &mut self.pages.assets[n.asset as usize];
+            a.drawn = a.drawn.max(self.frame - 1);
+            let mut e = n.entry;
+            while e != NONE {
+                self.free_entries.push(e);
+                e = self.entry_next[e as usize];
+            }
+            self.nodes[id as usize].entry = NONE;
+            self.want_due.push(id);
+        }
+    }
+
+    fn give_entries(&mut self, id: u32) -> bool {
+        let n = self.nodes[id as usize];
+        if self.free_entries.len() < usize::from(n.pages) {
+            return false;
+        }
+        let mut first = NONE;
+        for k in (0..usize::from(n.pages)).rev() {
+            let Some(e) = self.free_entries.pop() else { return false };
+            let slot = self.pages.assets[n.asset as usize].slots[k];
+            self.entries[e as usize] = DrawEntry { slot, cell: n.cell as u16, space: n.space, shader: n.shader, ..NOTHING };
+            self.entry_next[e as usize] = first;
+            first = e;
+        }
+        self.nodes[id as usize].entry = first;
+        true
+    }
+
+    fn touch(&mut self, e: u32) {
+        if std::mem::replace(&mut self.changed_in[e as usize], self.frame) != self.frame {
+            self.changed.push(e);
+        }
+    }
+
+    /// Writes a node's state into its entries, or into the records it governs.
+    fn show(&mut self, id: u32) {
+        let n = self.nodes[id as usize];
+        let on = n.is(ON);
+        let morph = (n.w * 65_535.0).round() as u16;
+        if !n.is(FIXED) {
+            let mut e = n.entry;
+            while e != NONE {
+                let x = &mut self.entries[e as usize];
+                x.slot = if on { x.slot } else { NO_SLOT };
+                x.morph = morph;
+                x.hidden = n.kids_on;
+                self.touch(e);
+                e = self.entry_next[e as usize];
+            }
+        } else if id < self.supers {
+            // A 9 x 9 record shows while its group is off, a 3 x 3 record while its group is
+            // on and not replaced.
+            self.show_record(id, !on, 0, 0);
+            for bit in 0..self.super_blocks[id as usize].len() {
+                self.show_record(self.super_blocks[id as usize][bit], on && n.kids_on >> bit & 1 == 0, 0, morph);
+            }
+        } else {
+            let b = (id - self.supers) as usize;
+            for bit in 0..self.members[b].len() {
+                let c = self.members[b][bit];
+                let far = self.far_slot[self.places[c as usize].content as usize];
+                self.show_record(self.supers + self.blocks + c, on && n.kids_on >> bit & 1 == 0, far, morph);
+            }
+        }
+    }
+
+    fn show_record(&mut self, e: u32, seen: bool, slot: u16, morph: u16) {
+        let x = &mut self.entries[e as usize];
+        let old = *x;
+        if seen {
+            (x.slot, x.morph) = (slot, morph);
+        } else {
+            x.slot = NO_SLOT;
+        }
+        if *x != old {
+            self.touch(e);
+        }
+    }
+
+    fn wake_kids(&mut self, id: u32) {
+        let n = self.nodes[id as usize];
+        if id < self.supers {
+            for k in 0..self.super_blocks[id as usize].len() {
+                self.cut_due.push(self.super_blocks[id as usize][k]);
+            }
+        } else if n.is(FIXED) {
+            for bit in 0..self.members[(id - self.supers) as usize].len() {
+                let cell = self.members[(id - self.supers) as usize][bit];
+                let top = self.zones[self.places[cell as usize].content as usize].top.group;
+                if n.kids >> bit & 1 == 1 && let Some(k) = self.by_key.get(key(cell, top)) {
+                    self.cut_due.push(k);
+                }
+            }
+        } else if n.kids != 0 {
+            let a = &self.pages.assets[n.asset as usize];
+            let (mut at, count) = (a.kids, usize::from(a.kids_n));
+            for bit in 0..count {
+                let kid = self.kid_lists.step(&mut at, bit);
+                if n.kids >> bit & 1 == 1 && let Some(k) = self.by_key.get(key(n.cell, kid.group)) {
+                    self.cut_due.push(k);
+                }
+            }
+        }
+    }
+
+    fn start_easing(&mut self, id: u32) {
+        let n = &mut self.nodes[id as usize];
+        if !n.is(EASING) {
+            n.flags |= EASING;
+            n.eased = self.now;
+            n.ease_at = self.easing.len() as u32;
+            self.easing.push(id);
+        }
+    }
+
+    fn stop_easing(&mut self, id: u32) {
+        let at = self.nodes[id as usize].ease_at;
+        self.nodes[id as usize].flags &= !EASING;
+        self.easing.swap_remove(at as usize);
+        if let Some(&moved) = self.easing.get(at as usize) {
+            self.nodes[moved as usize].ease_at = at;
+        }
+    }
+
+    // ---- Reports ----
+
+    fn sweep_views(&mut self) {
+        let (cells, blocks) = (self.places.len(), self.blocks as usize);
+        let first_entry = (self.supers + self.blocks) as usize;
+        let (mut looks, mut adds) = (2048, 256);
+        while looks > 0 && adds > 0 {
+            looks -= 1;
+            let i = self.views.at;
+            self.views.at += 1;
+            if i < cells + blocks {
+                let (e, cell, tris) = if i < cells {
+                    let e = &self.entries[first_entry + i];
+                    (e, i, ZONE_TRIS + FAR_PAGE_TRIS * f32::from(e.far_pages))
+                } else {
+                    (&self.entries[self.supers as usize + i - cells], self.members[i - cells][0] as usize, BLOCK_TRIS)
+                };
+                if e.slot != NO_SLOT {
+                    self.views.add(scale(self.local(cell as u32), -1.0), 500.0, tris);
+                    adds -= 1;
+                }
+            } else if let Some(n) = self.nodes.get(i - cells - blocks) {
+                if n.is(ON) && !n.is(FIXED) && n.net > 0.0 {
+                    let at = self.local(n.cell);
+                    let c = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
+                    let r = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
+                    self.views.add(c, r, n.net);
+                    adds -= 1;
+                }
+            } else {
+                self.views.finish();
+                break;
+            }
+        }
+    }
+
+    fn report(&mut self, cuts: u32, wants: u32) {
+        let s = &mut self.stats;
+        s.pages_needed = self.pages.needed;
+        s.pages_spare = self.pages.spare;
+        s.tiles_needed = self.tiles.needed;
+        s.tiles_spare = self.tiles.spare;
+        s.nodes = self.cfg.nodes - self.free_nodes.len() as u32;
+        s.entries = (self.entries.len() - self.free_entries.len()) as u32 - self.supers - self.blocks - self.places.len() as u32;
+        s.easing = self.easing.len() as u32;
+        s.queued = self.queued.len() as u32;
+        s.in_flight = self.ring_used;
+        s.cut_checks = cuts;
+        s.want_checks = wants;
+        s.cut_left = self.cut_due.len() as u32;
+        s.want_left = self.want_due.len() as u32;
+        s.copied_bytes = self.copies.len() as u32 * PAGE_BYTES;
+        s.entry_bytes = self.changed.len() as u32 * 20;
+        s.view_tris = self.views.worst;
+    }
+}

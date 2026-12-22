@@ -1,0 +1,100 @@
+//! What the brain needs to know about zones. `crates/format` supplies it from real files;
+//! `sim` makes it up from the measured statistics.
+
+use crate::pos::{Box3, WorldPos};
+
+pub const MAX_PAGES: usize = 16;
+pub const MAX_PARENTS: usize = 8;
+pub const MAX_KIDS: usize = 32;
+pub const MAX_TEX: usize = 8;
+/// A finer group must carry at most this share of its coarser group's error. Then the
+/// coarser one has always finished sliding before the finer one starts.
+pub const BAND: f32 = 0.75;
+
+/// One finer group, as described inside each coarser group it replaces part of. 32 bytes.
+///
+/// The cook must keep three promises:
+/// 1. `bounds` lies inside the bounds of every coarser group that lists it;
+/// 2. `error` is at most [`BAND`] times the error of every coarser group that lists it;
+/// 3. `parents` is the number of coarser groups that list it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct ChildRef {
+    /// Zone metres times 32, rounded outwards. Reaches 1,023 m from the zone's origin.
+    pub bounds: [i16; 6],
+    pub group: u32,
+    pub first_page: u32,
+    /// Metres wrong if the coarser version is shown instead.
+    pub error: f32,
+    pub tris: u16,
+    pub pages: u8,
+    pub parents: u8,
+    /// Triangles, in 1/255 of `tris`, that this group's coarser version has.
+    pub coarse: u8,
+    pub space: u8,
+    /// The zone's own shader group, 0 to 7, or 255 for none.
+    pub shader: u8,
+    pub tier: u8,
+}
+
+const _: () = assert!(size_of::<ChildRef>() == 32);
+
+impl ChildRef {
+    pub fn pack_bounds(b: &Box3) -> [i16; 6] {
+        std::array::from_fn(|i| {
+            let v = b[i] * 32.0;
+            (if i < 3 { v.floor() } else { v.ceil() }) as i16
+        })
+    }
+    #[inline]
+    pub fn bounds(&self) -> Box3 {
+        std::array::from_fn(|i| f32::from(self.bounds[i]) / 32.0)
+    }
+    #[inline]
+    pub fn coarse_tris(&self) -> u32 {
+        u32::from(self.tris) * u32::from(self.coarse) / 255
+    }
+}
+
+/// Up to 16 texture tiles that load together: one sharpness step of one texture, or a
+/// 4 x 4 piece of a big one. 12 bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct TexRef {
+    pub block: u32,
+    /// Metres within which this sharpness can be seen.
+    pub reach: f32,
+    pub tiles: u32,
+}
+
+/// Arrives with a group's pages: what can replace them, and the textures they use.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Record<'a> {
+    pub kids: &'a [ChildRef],
+    pub tex: &'a [TexRef],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ZoneInfo {
+    /// Everything solid, in zone metres.
+    pub bounds: Box3,
+    /// The single group that replaces the zone's always-loaded record. `parents` is 1.
+    pub top: ChildRef,
+    /// Pages of a better far shape that never unload. 0 for most zones.
+    pub far_pages: u8,
+    pub shader_groups: u8,
+}
+
+/// One zone standing somewhere. `content` names the file.
+#[derive(Clone, Copy, Debug)]
+pub struct Placement {
+    pub origin: WorldPos,
+    pub content: u32,
+}
+
+/// The always-loaded facts, from the world file. Only read by `Brain::new`.
+pub trait WorldSource {
+    fn placements(&self) -> &[Placement];
+    fn contents(&self) -> u32;
+    fn zone(&self, content: u32) -> ZoneInfo;
+}

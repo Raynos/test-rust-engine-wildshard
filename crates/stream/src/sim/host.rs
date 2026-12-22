@@ -1,0 +1,232 @@
+//! Everything around the brain, imitated: the network, the unpacking worker, the shader
+//! compiler, and a GPU that only knows what it was sent.
+
+use super::model::{Lists, World};
+use crate::brain::{Brain, DrawEntry, FrameInput, NO_SLOT, PAGE};
+use crate::layout::Rng;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Net {
+    pub latency_s: f64,
+    /// Up to this much more, at random, so answers come out of order.
+    pub jitter_s: f64,
+    /// On the wire.
+    pub bytes_per_s: f64,
+    pub unpack_per_s: f64,
+    /// Neighbouring pages that are fetched and unpacked together.
+    pub segment: u32,
+    pub page_wire: f64,
+    pub tile_wire: f64,
+    /// Chance that an answer never comes, or comes damaged.
+    pub lost: f32,
+    pub broken: f32,
+    pub gpu_delay: u32,
+    pub compile_s: f64,
+    pub compile_at_once: usize,
+    pub shader_fetch_s: f64,
+}
+
+impl Net {
+    /// The laptop's own server.
+    pub fn local() -> Self {
+        Self {
+            latency_s: 0.004,
+            jitter_s: 0.004,
+            bytes_per_s: 400.0e6,
+            unpack_per_s: 300.0e6,
+            segment: 16,
+            page_wire: 0.41,
+            tile_wire: 0.6,
+            lost: 0.0,
+            broken: 0.0,
+            gpu_delay: 2,
+            compile_s: 1.1,
+            compile_at_once: 16,
+            shader_fetch_s: 0.25,
+        }
+    }
+    /// 100 Mbit/s with 60 ms to answer.
+    pub fn internet() -> Self {
+        Self { latency_s: 0.06, jitter_s: 0.04, bytes_per_s: 12.5e6, ..Self::local() }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+struct Time(f64);
+impl Eq for Time {}
+impl Ord for Time {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&o.0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Answer {
+    ticket: u32,
+    content: u32,
+    what: u32,
+    tiles: bool,
+    good: bool,
+}
+
+/// What a page slot on the imitation GPU holds.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Held {
+    pub content: u32,
+    pub group: u32,
+    pub part: u8,
+    pub full: bool,
+}
+
+/// The GPU's side: a copy of the entries, kept only from `changed`, and what each slot holds.
+pub struct Gpu {
+    pub entries: Vec<DrawEntry>,
+    pub slots: Vec<Held>,
+    users: Vec<u16>,
+    last_drawn: Vec<u32>,
+    /// Slots overwritten while a frame on its way to the screen still used them.
+    pub overwrites: u32,
+}
+
+pub struct Host {
+    pub net: Net,
+    pub gpu: Gpu,
+    rng: Rng,
+    answers: BinaryHeap<Reverse<(Time, Answer)>>,
+    /// By place in the ticket table: the full number, the file and the group.
+    asked: Vec<[u32; 3]>,
+    segments: HashMap<(u32, u32, bool), f64>,
+    line_free: f64,
+    unpack_free: f64,
+    compiling: Vec<(f64, u32, u32)>,
+    lists: Lists,
+    pub wire_bytes: f64,
+    pub segment_pages: u64,
+    pub compiled: u32,
+}
+
+impl Host {
+    pub fn new(net: Net, brain: &Brain, seed: u64) -> Self {
+        Self {
+            net,
+            gpu: Gpu {
+                entries: brain.entries().to_vec(),
+                slots: vec![Held::default(); brain.cfg.page_slots as usize],
+                users: vec![0; brain.cfg.page_slots as usize],
+                last_drawn: vec![0; brain.cfg.page_slots as usize],
+                overwrites: 0,
+            },
+            rng: Rng(seed),
+            answers: BinaryHeap::new(),
+            asked: vec![[u32::MAX; 3]; 1024],
+            segments: HashMap::new(),
+            line_free: 0.0,
+            unpack_free: 0.0,
+            compiling: Vec::new(),
+            lists: Lists::default(),
+            wire_bytes: 0.0,
+            segment_pages: 0,
+            compiled: 0,
+        }
+    }
+
+    /// Hands over whatever has arrived by `now`.
+    pub fn deliver(&mut self, brain: &mut Brain, world: &World, now: f64) {
+        while let Some(&Reverse((t, a))) = self.answers.peek()
+            && t.0 <= now
+        {
+            self.answers.pop();
+            let record = if a.tiles {
+                Default::default()
+            } else {
+                world.zones[a.content as usize].record(a.what, &mut self.lists)
+            };
+            brain.arrived(a.ticket, a.good.then_some(record));
+        }
+        let mut k = 0;
+        while k < self.compiling.len() {
+            if self.compiling[k].0 <= now {
+                let (_, id, turn) = self.compiling.swap_remove(k);
+                brain.shaders.ready(id, turn);
+                self.compiled += 1;
+            } else {
+                k += 1;
+            }
+        }
+    }
+
+    /// The last frame the GPU has finished when frame `frame` is being decided.
+    pub fn gpu_done(&self, frame: u32) -> u32 {
+        frame.saturating_sub(self.net.gpu_delay + 1)
+    }
+
+    /// Carries out what the brain decided, in the order the renderer must.
+    pub fn obey(&mut self, brain: &mut Brain, input: &FrameInput) {
+        let now = input.now;
+        for c in brain.copies().iter().filter(|c| !c.tiles) {
+            let s = usize::from(c.slot);
+            let g = &mut self.gpu;
+            // Whatever still points here was drawn last frame.
+            let last = if g.users[s] > 0 { brain.frame - 1 } else { g.last_drawn[s] };
+            g.overwrites += u32::from(last > input.gpu_done);
+            let [number, content, group] = self.asked[c.ticket as usize % 1024];
+            assert_eq!(number, c.ticket, "copying something nobody asked for");
+            g.slots[s] = Held { content, group, part: c.part, full: true };
+        }
+        for &e in brain.changed() {
+            let new = brain.entries()[e as usize];
+            let old = std::mem::replace(&mut self.gpu.entries[e as usize], new);
+            for (x, step) in [(old, -1i32), (new, 1)] {
+                if x.kind == PAGE && x.slot != NO_SLOT {
+                    let s = usize::from(x.slot);
+                    self.gpu.users[s] = (i32::from(self.gpu.users[s]) + step) as u16;
+                    if step < 0 {
+                        self.gpu.last_drawn[s] = brain.frame - 1;
+                    }
+                }
+            }
+        }
+        for a in brain.asks() {
+            let mut ready = 0.0f64;
+            let n = self.net;
+            let seg = |p: u32| if a.tiles { a.what } else { p / n.segment };
+            for s in seg(a.first_page)..=seg(a.first_page + if a.tiles { 0 } else { u32::from(a.pages) - 1 }) {
+                let key = (a.content, s, a.tiles);
+                let have = self.segments.get(&key).copied();
+                let t = have.unwrap_or_else(|| {
+                    let pages = if a.tiles { f64::from(a.pages) } else { f64::from(n.segment) };
+                    let raw = pages * 16_384.0;
+                    let wire = raw * if a.tiles { n.tile_wire } else { n.page_wire };
+                    self.wire_bytes += wire;
+                    self.segment_pages += pages as u64;
+                    self.line_free = self.line_free.max(now) + wire / n.bytes_per_s;
+                    let got = self.line_free + n.latency_s + n.jitter_s * f64::from(self.rng.unit());
+                    self.unpack_free = self.unpack_free.max(got) + raw / n.unpack_per_s;
+                    self.unpack_free
+                });
+                self.segments.insert(key, t);
+                ready = ready.max(t);
+            }
+            self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, a.what];
+            if self.rng.unit() >= n.lost {
+                let good = self.rng.unit() >= n.broken;
+                let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, good };
+                self.answers.push(Reverse((Time(ready.max(now)), answer)));
+            }
+        }
+        // Unpacked segments stay in memory for a second, then are gone.
+        if brain.frame % 60 == 0 {
+            self.segments.retain(|_, t| *t + 1.0 > now);
+        }
+        // One compile starts each frame, soonest needed first.
+        if self.compiling.len() < self.net.compile_at_once
+            && let Some(w) = brain.shaders.wishes().first().copied()
+        {
+            brain.shaders.started(w.id, w.turn);
+            let took = self.net.shader_fetch_s + self.net.compile_s * (0.8 + 0.4 * f64::from(self.rng.unit()));
+            self.compiling.push((now + took, w.id, w.turn));
+        }
+    }
+}

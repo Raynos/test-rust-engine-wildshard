@@ -1,0 +1,226 @@
+//! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
+//! notes, so a mistake in the brain can't hide itself.
+
+use crate::brain::{BLOCK_RECORD, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD};
+use crate::layout::mix;
+use crate::pool::State;
+use crate::sim::host::Gpu;
+use crate::sim::model::{RECORD_TIER, World};
+
+/// One drawn piece of a zone's line, and the group it belongs to.
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    lo: f64,
+    hi: f64,
+    group: (f64, f64),
+    tier: u8,
+    morph: u16,
+}
+
+impl Piece {
+    /// How far off its true place this group draws the edge point at `u`. A group's own
+    /// border never moves. A point inside it does, until the group has fully slid.
+    fn offset(&self, u: f64) -> f32 {
+        if u == self.group.0 || u == self.group.1 {
+            return 0.0;
+        }
+        let height = 1.0 + (mix(u.to_bits() ^ u64::from(self.tier)) % 100) as f32;
+        height * (1.0 - f32::from(self.morph) / 65_535.0)
+    }
+}
+
+/// Reused between checks.
+#[derive(Default)]
+pub struct Checker {
+    pieces: Vec<Vec<Piece>>,
+    records: Vec<Option<DrawEntry>>,
+    covered: Vec<u8>,
+}
+
+impl Checker {
+    /// Every zone must be covered exactly once, with no crack where two pieces meet.
+    pub fn picture(&mut self, brain: &Brain, gpu: &Gpu, world: &World) -> Result<(), String> {
+        if gpu.overwrites > 0 {
+            return Err(format!("{} slots overwritten while in use", gpu.overwrites));
+        }
+        let n = world.places.len();
+        self.pieces.resize(n, Vec::new());
+        self.pieces.iter_mut().for_each(Vec::clear);
+        self.records.clear();
+        self.records.resize(n, None);
+        self.covered.clear();
+        self.covered.resize(n, 0);
+        for (i, (mine, theirs)) in gpu.entries.iter().zip(brain.entries()).enumerate() {
+            if mine != theirs {
+                return Err(format!("entry {i} changed without being listed: GPU has {mine:?}, brain has {theirs:?}"));
+            }
+        }
+        for e in gpu.entries.iter().filter(|e| e.slot != NO_SLOT) {
+            let c = usize::from(e.cell);
+            match e.kind {
+                SUPER_RECORD => {
+                    for &b in &brain.super_blocks[c] {
+                        self.block(brain, (b - brain.supers) as usize);
+                    }
+                }
+                BLOCK_RECORD => self.block(brain, c),
+                ZONE_RECORD => self.pieces[c].push(Piece { lo: 0.0, hi: 1.0, group: (0.0, 1.0), tier: RECORD_TIER, morph: e.morph }),
+                PAGE => self.page(e, gpu, world)?,
+                k => return Err(format!("unknown kind {k}")),
+            }
+        }
+        for c in 0..n {
+            let p = &mut self.pieces[c];
+            if self.covered[c] > 0 {
+                if self.covered[c] > 1 || !p.is_empty() {
+                    return Err(format!("zone {c} is drawn by a block and again by itself"));
+                }
+                continue;
+            }
+            p.sort_by(|a, b| a.lo.total_cmp(&b.lo));
+            let ends = p.first().zip(p.last());
+            if ends.is_none_or(|(a, b)| a.lo != 0.0 || b.hi != 1.0) {
+                return Err(format!("hole in zone {c}: {} pieces, ends {ends:?}", p.len()));
+            }
+            for w in p.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                if a.hi != b.lo {
+                    let what = if a.hi < b.lo { "hole" } else { "drawn twice" };
+                    return Err(format!("{what} in zone {c}: {a:?} then {b:?}"));
+                }
+                let (x, y) = (a.offset(a.hi), b.offset(b.lo));
+                if (x - y).abs() > 1.0e-3 {
+                    return Err(format!("crack of {} in zone {c}: {a:?} then {b:?}", (x - y).abs()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn block(&mut self, brain: &Brain, b: usize) {
+        for &c in &brain.members[b] {
+            self.covered[c as usize] += 1;
+        }
+    }
+
+    fn page(&mut self, e: &DrawEntry, gpu: &Gpu, world: &World) -> Result<(), String> {
+        let c = usize::from(e.cell);
+        let content = world.places[c].content;
+        let zone = &world.zones[content as usize];
+        let h = gpu.slots[usize::from(e.slot)];
+        if !h.full || h.content != content {
+            return Err(format!("zone {c} (file {content}) draws slot {}, which holds {h:?}", e.slot));
+        }
+        let (t, i) = zone.place_of(h.group);
+        let group = zone.stretch(t, i);
+        let pages = if h.group == 0 { f64::from(zone.top_pages) } else { 1.0 };
+        let part = f64::from(h.part);
+        let (lo, hi) = (group.0 + (group.1 - group.0) * part / pages, group.0 + (group.1 - group.0) * (part + 1.0) / pages);
+        let mut add = |lo: f64, hi: f64| {
+            if lo < hi {
+                self.pieces[c].push(Piece { lo, hi, group, tier: t as u8, morph: e.morph });
+            }
+        };
+        if t == 0 {
+            add(lo, hi);
+        } else {
+            for (bit, k) in zone.overlapping(t, i, t - 1).enumerate() {
+                if e.hidden >> bit & 1 == 0 {
+                    let k = zone.stretch(t - 1, k);
+                    add(k.0.max(lo), k.1.min(hi));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The brain's own books must balance.
+pub fn books(b: &Brain) -> Result<(), String> {
+    let mut refs = vec![0u32; b.pages.assets.len()];
+    let mut tile_refs = 0u32;
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED)) {
+        let bad = |why: &str| Err(format!("node {id} of step {}, zone {}, group {}: {why}", n.tier, n.cell, n.group));
+        if n.is(EASING) != (b.easing.get(n.ease_at as usize) == Some(&(id as u32)) && n.ease_at != u32::MAX && n.is(EASING)) {
+            return bad("easing list is wrong");
+        }
+        if n.kids_on & !n.kids != 0 {
+            return bad("a finer group is on but unknown");
+        }
+        if n.kids_on != 0 && !(n.is(ON) && n.w == 1.0) {
+            return bad("replaced while off or not settled");
+        }
+        if !n.is(FIXED) {
+            let a = &b.pages.assets[n.asset as usize];
+            refs[n.asset as usize] += 1;
+            tile_refs += n.tex_on.count_ones();
+            if n.is(ON) && a.state != State::Live {
+                return bad("on, but its pages aren't loaded");
+            }
+            if a.key != u64::from(b.places[n.cell as usize].content) << 32 | u64::from(n.group) {
+                return bad("points at someone else's pages");
+            }
+        }
+        if n.is(ON) && n.linked != n.need {
+            return bad("on without knowing all its coarser groups");
+        }
+        for &p in n.parents() {
+            let q = &b.nodes[(p >> 5) as usize];
+            if !q.is(USED) || q.kids >> (p & 31) & 1 == 0 {
+                return bad("a coarser group it depends on was dropped");
+            }
+            if n.is(ON) != (q.kids_on >> (p & 31) & 1 == 1) {
+                return bad("a coarser group disagrees about whether it is on");
+            }
+        }
+    }
+    for (what, pool) in [("page", &b.pages), ("tile", &b.tiles)] {
+        let (mut needed, mut spare, mut slots) = (0, 0, 0);
+        for (i, a) in pool.assets.iter().enumerate().filter(|(_, a)| a.state != State::Free) {
+            if what == "page" && a.refs != refs[i] {
+                return Err(format!("page group {i} counts {} users, has {}", a.refs, refs[i]));
+            }
+            if what == "tile" {
+                tile_refs -= a.refs;
+            }
+            if a.refs > 0 { needed += u32::from(a.n) } else { spare += u32::from(a.n) }
+            slots += usize::from(a.copied);
+        }
+        if what == "page" {
+            needed += b.far_shape_pages();
+            slots += b.far_shape_pages() as usize;
+        }
+        if (needed, spare) != (pool.needed, pool.spare) {
+            return Err(format!("{what}s: needed {needed} and spare {spare}, but counted {} and {}", pool.needed, pool.spare));
+        }
+        let all = if what == "page" { b.cfg.page_slots } else { b.cfg.tile_slots } as usize;
+        if slots + pool.slots.free() + pool.slots.waiting() != all {
+            return Err(format!("{what} slots leaked: {slots} used, {} free, {} waiting", pool.slots.free(), pool.slots.waiting()));
+        }
+    }
+    if tile_refs != 0 {
+        return Err(format!("texture users don't add up: {tile_refs} over"));
+    }
+    Ok(())
+}
+
+/// Pages wanted now, by step of detail: all of them, and those being drawn.
+pub fn by_step(b: &Brain) -> [[u32; 2]; 10] {
+    let mut out = [[0; 2]; 10];
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let row = &mut out[usize::from(n.tier.min(9))];
+        row[0] += u32::from(n.pages);
+        row[1] += if n.is(ON) { u32::from(n.pages) } else { 0 };
+    }
+    out
+}
+
+/// Pages wanted now, by kind of zone.
+pub fn by_kind(b: &Brain, world: &World) -> std::collections::BTreeMap<&'static str, u32> {
+    let mut out = std::collections::BTreeMap::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let content = b.places[n.cell as usize].content;
+        *out.entry(world.zones[content as usize].kind.label).or_default() += u32::from(n.pages);
+    }
+    out
+}
