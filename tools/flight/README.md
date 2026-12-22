@@ -467,6 +467,8 @@ a line of its own for every world:
   Nalati, each with as many materials (136), lamps (550), shaders (8) and words of plant maps (4.0
   million) as the most that a real zone has. What was added is listed and compiled, but no ground
   wears it. Their models (81) and textures (15) are Nalati's own: Brasscap has 3,523 models.
+- **Shaders the page refuses** are told in the line of the picture, but not judged: what wears them is drawn
+  with the shared look.
 - **The .tables have to be of the page's build**, or the page works them out itself, which visitors
   never see. Give `kinds.ts --tables` the `tables` program that was built with the page.
 - **A world that isn't there, isn't ready after 120 s or breaks off fails all its lines**, with the

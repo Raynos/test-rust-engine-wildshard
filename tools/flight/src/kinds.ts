@@ -35,9 +35,9 @@ export interface Flown {
   /** Bytes that came from the site until one could fly, and in all. */ until: number | null; came: number | null;
   /** What lies round the start, and along the start and the whole flight. */ start: Met | null; route: Met | null;
   /** The disk, every two seconds. */ kept: Look[];
-  drew: Drew[]; errors: number; load: number; build: string;
+  drew: Drew[]; errors: number; /** Shaders the page gave up on: what wears them is drawn with the shared look. */ refused: number; load: number; build: string;
 }
-const nothing = (kinds: number, again: boolean): Flown => ({ kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, load: loadavg()[0], build: "" });
+const nothing = (kinds: number, again: boolean): Flown => ({ kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const size = (b: number | null) => (b === null ? "-" : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`);
 const mb = (b: Bytes | null) => size(b && total(b));
@@ -101,7 +101,7 @@ export function judgeKinds(flown: Flown[], asked: number[]): Mark[] {
         // Memory saved by drawing less isn't saved.
         const of = (g: Flown, k: keyof Drew) => middle(g.drew.map((x) => x[k])), sorts = ["detail", "copies", "triangles"] as const, poorer = sorts.some((k) => !(of(f, k) >= of(base, k) * (1 - LIMITS.poorer)));
         const out = Math.max(...f.drew.map((x) => x.leftOut));
-        add(name("the picture"), !poorer && !out && !f.errors, `${sorts.map((k) => `${k} ${+of(f, k).toFixed(2)} against ${+of(base, k).toFixed(2)}`).join(", ")}; at most ${out} left out, ${f.errors} errors of the card`);
+        add(name("the picture"), !poorer && !out && !f.errors, `${sorts.map((k) => `${k} ${+of(f, k).toFixed(2)} against ${+of(base, k).toFixed(2)}`).join(", ")}; at most ${out} left out, ${f.errors} errors of the card${f.refused ? `; ${f.refused} shaders refused, so some of it wears the shared look (not judged)` : ""}`);
       }
     }
 
@@ -230,11 +230,12 @@ async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<F
     while (!said && !chrome.crashed && Date.now() - began < (s.lapSeconds * s.laps + 60) * 1000) { await sleep(250); said = await look<string>("window.__flown"); }
     const end = Date.now();
     await finish();
-    const last = await look<{ rows: Drew[]; errors: number; lost: number; error: string }>(`(() => { clearInterval(window.__drewing); const r = engine2.results(true); return { rows: window.__drew, errors: r.gpu_errors, lost: r.device_losses, error: r.error }; })()`);
+    const last = await look<{ rows: Drew[]; errors: number; refused: number; lost: number; error: string }>(`(() => { clearInterval(window.__drewing); const r = engine2.results(true); return { rows: window.__drew, errors: r.gpu_errors, refused: r.compile.refused_ever, lost: r.device_losses, error: r.error }; })()`);
     f.flying = usual(meter.samples, end - END * 1000, end);
     f.peak = most(meter.samples, from, end);
     f.drew = last?.rows ?? [];
     f.errors = last?.errors ?? 0;
+    f.refused = last?.refused ?? 0;
     f.cpu = await look<number>(`(() => { const s = engine2.results().series, end = s.start_ms.at(-1), a = s.cpu_ms.filter((_, i) => s.start_ms[i] > end - ${END * 1000}).sort((x, y) => x - y); return a.length > 100 ? a[a.length >> 1] : null; })()`);
     // Only the drawing worker has drawn anything.
     f.draws = Math.max(0, ...(await inside<number>(`globalThis.__drawn?.(${END * 1000}) ?? 0`)).map((n) => n ?? 0)) || null;
