@@ -172,7 +172,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     const g = o.geometry, P = g.attributes.position, F = g.attributes.flow, u = (o.material as any).uniforms, box = u.uBed.value, bed = u.tBed.value.image as { data: Uint8Array; width: number; height: number }, rgba = new Uint8Array(bed.width * bed.height * 4).fill(255);
     for (let i = 0; i < bed.data.length; i++) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = bed.data[i];
     const s = new Shape([...PLACE, ['uv', 2], ['aFlow', 2], ['aSky', 1]]), I = g.index!.array;
-    for (const i of I) s.index.push(s.point(String(i), () => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return [x - MIDDLE, y - MIDDLE, z - MIDDLE, 0, 1, 0, (x - box.x) * box.z, (z - box.y) * box.w, F.getX(i), F.getY(i), sky(x, y, z)]; }));
+    // (the room draws it from both sides, and its triangles look down)
+    for (const i of Array.from(I, (_, k) => I[k - (k % 3) + [0, 2, 1][k % 3]])) s.index.push(s.point(String(i), () => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return [x - MIDDLE, y - MIDDLE, z - MIDDLE, 0, 1, 0, (x - box.x) * box.z, (z - box.y) * box.w, F.getX(i), F.getY(i), sky(x, y, z)]; }));
     add('river', s.clip().geometry(), material(things.river, { bed: table(rgba, bed.width, bed.height, 'bed') }, { alpha: 'blend' }));
   }
   return { report, rock };

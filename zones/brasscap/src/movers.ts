@@ -3,6 +3,7 @@
 import { BufferAttribute, BufferGeometry, Euler, Group, Matrix4, Mesh, Quaternion, Vector3, type Material, type Object3D } from 'three';
 import type { Zone } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
+import { plume } from './fires.ts';
 import { CAGE_H, DOOR, cage, cart, chain, doorLeaf, handcar, trolley } from './rides.ts';
 import { HOUSES } from './room/world/houses.ts';
 import { trackPath } from './room/world/layout.ts';
@@ -51,6 +52,7 @@ export function movers(zone: Zone, look: Material, heightAt: (x: number, z: numb
       const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz) || 1;
       o.position.set(p[0] - dx / l * za - MIDDLE, (p[1] + q[1]) / 2 - MIDDLE, p[2] - dz / l * za - MIDDLE); o.rotation.set(0, Math.atan2(dx, dz), 0);
     } });
+    if (m.stack) { const over = plume(); over.position.set(...m.stack); car.add(over); }
     // the drivers turn as fast as they roll, and the side rods go round on their pins
     for (const [k, d] of m.drivers.entries()) {
       const wheel = mesh(`driver ${k + 1}`, .82, [d.mesh.geometry]); wheel.position.copy(d.mesh.position); car.add(wheel);

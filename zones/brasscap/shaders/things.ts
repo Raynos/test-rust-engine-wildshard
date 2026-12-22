@@ -18,11 +18,12 @@ fn @rim(p: PixelIn, sky: f32, much: f32) -> vec3f {
 }`;
 /** Timber grain and masonry cracks. \`uv\` is metres on the face: along and across the piece for timber, plainly laid for the rest. */
 const BUILT = /* wgsl */ `
-fn @built(m: MaterialRow, uv: vec2f, kind: f32, dull: f32, upright: f32, g: f32) -> f32 {
+fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32, upright: f32, g: f32) -> f32 {
   if (kind > .01) {
-    let streak = ws_tex(m, $cloud, uv * vec2f(.23, 6.1), vec2f(0.0, g * 3.0), vec2f(g * .23, 0.0)).r - .5;
-    let f = fract(ws_tex(m, $cloud, uv * vec2f(.1, 3.3) + vec2f(.37, .21), vec2f(0.0, g * 1.6), vec2f(g * .1, 0.0)).b * 6.0);
-    let line = (1.0 - smoothstep(.04, .13, min(f, 1.0 - f))) * (1.0 - smoothstep(.02, .08, g));
+    let streak = ws_tex(m, $cloud, uv * vec2f(.23, 6.1), dx * vec2f(.23, 6.1), dy * vec2f(.23, 6.1)).r - .5;
+    let f = fract(ws_tex(m, $cloud, uv * vec2f(.1, 3.3) + vec2f(.37, .21), dx * vec2f(.1, 3.3), dy * vec2f(.1, 3.3)).b * 6.0);
+    // (a line is 3 mm wide: the room blends many frames, and here a line thinner than a pixel becomes its average)
+    let line = mix(1.0 - smoothstep(.04, .13, min(f, 1.0 - f)), .17, smoothstep(.0012, .006, length(vec2f(dx.y, dy.y))));
     return mix(1.0, (1.0 + streak * .62) * (1.0 - line * .32), min(kind, 1.0) * dull);
   }
   let runs = (@c(m, uv * vec2f(.8, .06), g * .4).b - .5) * upright;
@@ -40,7 +41,7 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${air}
   let g = max(length(p.ddx_pos), length(p.ddy_pos));
   let gloss = clamp(p.col.a, 0.0, 1.0);
-  let alb = @pale(p.col.rgb) * (@mottle(m, at, g) * @built(m, p.uv, p.extra.x, 1.0 - smoothstep(.12, .4, gloss), select(.2, 0.0, abs(p.nrm.y) > .7), g));
+  let alb = @pale(p.col.rgb) * (@mottle(m, at, g) * @built(m, p.uv, p.ddx_uv, p.ddy_uv, p.extra.x, 1.0 - smoothstep(.12, .4, gloss), select(.2, 0.0, abs(p.nrm.y) > .7), g));
   let n = p.nrm;
   let light = @ambient(n, n, sky, 0.0) + @sun(n, p.sun, shade, sky, @clouds(p, m)) + lamp;
   return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * 5.0 + @rim(p, sky, .25), 1.0, n, p, z);

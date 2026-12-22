@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { arch, bridges } from './src/bridges.ts';
+import { fires } from './src/fires.ts';
 import { roomGrade } from './src/grade.ts';
 import { steed } from './src/steed.ts';
 import { HALF_WAY, HUB, ROAD_Y, WAYS, travel } from './src/travel.ts';
@@ -25,6 +26,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.sky({ zenith: plain(SKY.zenith), horizon: plain(SKY.horizon), ground: plain(SKY.fog), shader: surface(sky, { cloud: T.cloud }) });
   zone.fog({ colour: plain(SKY.fog), density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most });
   zone.exposure(SKY.exposure);
+  zone.glow(.22);
   zone.halo(plain(SKY.horizon));
   zone.grade((c) => roomGrade(c));
   zone.add(world);
@@ -33,9 +35,10 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   solids(zone, room.physics.solids);
   const moving = surface(mover, { cloud: T.cloud, air: T.air } as any);
   movers(zone, moving, (x, z) => room.terrain.heightAt(x, z));
+  fires(zone, room.world.dresser.fires);
   zone.loss('people, riders, beasts, enemies and quest things the game puts in the zone');
   zone.loss('the eye that adapts, sun shafts, vignette, grain and screen shading in creases');
-  zone.loss('flames, smoke and dust; lamps that flicker, and the light the train and the lifts carry with them');
+  zone.loss('dust in the air and the steam at the cylinders; lamps that flicker, and the light the train and the lifts carry with them');
   zone.spawn([-22, room.terrain.heightAt(228, 36) - MIDDLE + .1, -214], Math.PI);
   if (zone.travel) {
     const list = bridges((x, z) => room.terrain.heightAt(x, z)), hide = surface(mover, { cloud: T.cloud, air: T.air } as any);
