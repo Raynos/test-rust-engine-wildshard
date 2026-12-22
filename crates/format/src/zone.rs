@@ -351,29 +351,33 @@ impl<'a> Front<'a> {
 
     /// Checks and opens a part that was fetched. `out` gets its bytes and nothing else.
     pub fn unpack(&self, p: &Part, stored: &[u8], u: &mut Unpacker, out: &mut Vec<u32>) -> Result<()> {
-        if stored.len() != p.stored as usize {
-            return Err(Error::Short("part"));
-        }
-        if hash16(stored) != p.hash {
-            return Err(Error::Hash("part"));
-        }
-        const BAD: Error = Error::Bad("length of a part");
-        let raw = u.open(p.packing, stored, p.raw as usize)?;
-        if raw.len() != p.raw as usize || !raw.len().is_multiple_of(4) {
-            return Err(BAD);
-        }
-        out.clear();
-        out.resize(raw.len() / 4, 0);
-        let to: &mut [u8] = cast_slice_mut(out);
-        if p.lanes == 0 {
-            to.copy_from_slice(raw);
-            return Ok(());
-        }
-        let first = (p.count as usize).checked_mul(p.lanes as usize).filter(|n| *n <= raw.len()).ok_or(BAD)?;
-        join_lanes(&raw[..first], p.lanes as usize, &mut to[..first]);
-        join_lanes(&raw[first..], 2, &mut to[first..]);
-        Ok(())
+        unpack_part(p, stored, u, out)
     }
+}
+
+pub(crate) fn unpack_part(p: &Part, stored: &[u8], u: &mut Unpacker, out: &mut Vec<u32>) -> Result<()> {
+    if stored.len() != p.stored as usize {
+        return Err(Error::Short("part"));
+    }
+    if hash16(stored) != p.hash {
+        return Err(Error::Hash("part"));
+    }
+    const BAD: Error = Error::Bad("length of a part");
+    let raw = u.open(p.packing, stored, p.raw as usize)?;
+    if raw.len() != p.raw as usize || !raw.len().is_multiple_of(4) {
+        return Err(BAD);
+    }
+    out.clear();
+    out.resize(raw.len() / 4, 0);
+    let to: &mut [u8] = cast_slice_mut(out);
+    if p.lanes == 0 {
+        to.copy_from_slice(raw);
+        return Ok(());
+    }
+    let first = (p.count as usize).checked_mul(p.lanes as usize).filter(|n| *n <= raw.len()).ok_or(BAD)?;
+    join_lanes(&raw[..first], p.lanes as usize, &mut to[..first]);
+    join_lanes(&raw[first..], 2, &mut to[first..]);
+    Ok(())
 }
 
 fn root_hash(head: &ZoneHead, table: &[u8]) -> [u8; 32] {
@@ -407,7 +411,9 @@ impl<'a> Entries<'a> {
     /// `raw` is the unpacked `PACK` part of a step.
     pub fn parse(front: &Front<'_>, step: u8, raw: &'a [u32]) -> Result<Self> {
         let part = |tag| front.find(tag, step).ok_or(Error::MissingChunk(tag));
-        let (p, data) = (part(part::PACK)?, part(part::DATA)?);
+        Self::of(part(part::PACK)?, part(part::DATA)?, raw)
+    }
+    pub(crate) fn of(p: &Part, data: &Part, raw: &'a [u32]) -> Result<Self> {
         let n = p.count as usize;
         let sizes = [n.div_ceil(2), n, n.div_ceil(4), n.div_ceil(STRIDE)];
         if raw.len() != sizes.iter().sum::<usize>() {
@@ -649,10 +655,10 @@ pub struct ZoneParts {
     pub fields: Vec<u8>,
 }
 
-type Made = (Part, Vec<u8>);
+pub(crate) type Made = (Part, Vec<u8>);
 
 /// Packs a part, if that makes it smaller.
-fn made(p: Part, raw: &[u8], zstd: &dyn Fn(&[u8]) -> Vec<u8>) -> Made {
+pub(crate) fn made(p: Part, raw: &[u8], zstd: &dyn Fn(&[u8]) -> Vec<u8>) -> Made {
     let mut plain = raw.to_vec();
     plain.resize(raw.len().next_multiple_of(4), 0);
     let len = plain.len() as u32;
@@ -671,7 +677,7 @@ fn made(p: Part, raw: &[u8], zstd: &dyn Fn(&[u8]) -> Vec<u8>) -> Made {
 }
 
 /// The entries of a step's packs, and the packs.
-fn entries(step: u8, first: u32, list: &[&Pack], zstd: &dyn Fn(&[u8]) -> Vec<u8>) -> Result<[Made; 2]> {
+pub(crate) fn entries(step: u8, first: u32, list: &[&Pack], zstd: &dyn Fn(&[u8]) -> Vec<u8>) -> Result<[Made; 2]> {
     let (mut lengths, mut checks, mut hows) = (vec![], vec![], vec![]);
     let (mut starts, mut data) = (vec![], vec![]);
     for (i, p) in list.iter().enumerate() {

@@ -19,6 +19,7 @@ pub mod solid;
 pub mod types;
 pub mod world;
 pub mod write;
+pub mod worldfile;
 pub mod zone;
 
 pub use check::{PageLimits, check_page};

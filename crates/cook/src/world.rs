@@ -6,9 +6,14 @@
 use crate::cook::HALF_CELL;
 use crate::mesh::{Grid, Mesh, NO_NEAR, Surface, Vert, sphere_around};
 use crate::simplify::{Goal, simplify};
+use format::batch::Batch;
+use format::group::{Group, parts};
 use format::point::{Point, decode_channel, decode_normal, encode_channel, encode_normal};
-use format::types::{Mover, model_kind, page_flags, page_kind};
+use format::types::{Mover, group_flags, model_kind, page_flags, page_kind};
 use format::world::*;
+use format::worldfile::{Kind, Piece, WorldFileParts, WorldFront};
+use format::zone::{Front, Look, Unpacker, ZoneFile};
+use format::read::Things;
 use format::{NONE, Page, Shard};
 use glam::{DVec3, Vec3};
 use rayon::prelude::*;
@@ -81,6 +86,8 @@ struct Zone {
     level: f32,
     movers: Vec<BigMover>,
     lights: Vec<BigLight>,
+    /// For zones in the new form: what stands in for them, and what they need of a seat.
+    look: Option<(Box<Look>, [u32; 13])>,
 }
 
 fn turned(p: DVec3, turn: u8) -> DVec3 {
@@ -265,9 +272,41 @@ fn shape_of(far: &FarRecord) -> Shape {
 }
 
 fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
-    let s = Shard::parse(file).map_err(|e| e.to_string())?;
+    let say = |e: format::Error| e.to_string();
+    if !matches!(Front::parse(file), Err(format::Error::Version { .. })) {
+        let z = ZoneFile::read(file).map_err(say)?;
+        let h = z.front.head;
+        let mut needs = [0; 13];
+        needs.copy_from_slice(&h.needs[..13]);
+        let entry = WorldShard {
+            root_hash: h.root_hash,
+            bounds_min: h.bounds_min,
+            bounds_max: h.bounds_max,
+            ground: h.ground,
+            flags: h.flags,
+            ..Default::default()
+        };
+        let zone = seen(name, file.len(), entry, z.look.far, &z.things().map_err(say)?, &|m| load_color_new(&z, m).map_err(say))?;
+        return Ok(Zone { look: Some((z.look, needs)), ..zone });
+    }
+    let s = Shard::parse(file).map_err(say)?;
     let h = &s.root.header;
-    let far = *s.far;
+    let pinned = s.tables.pages.iter().take_while(|p| p.flags & page_flags::PINNED != 0).count();
+    let entry = WorldShard {
+        root_hash: h.root_hash,
+        bounds_min: h.bounds_min,
+        bounds_max: h.bounds_max,
+        ground: h.ground,
+        pinned_pages: pinned as u32,
+        page_count: h.page_count,
+        flags: h.flags,
+        ..Default::default()
+    };
+    seen(name, file.len(), entry, *s.far, &s.things, &|m| load_color(&s, m).map_err(say))
+}
+
+/// What the world shows of a zone from afar.
+fn seen(name: &str, len: usize, entry: WorldShard, far: FarRecord, s: &Things, color: LoadColor) -> Result<Zone, String> {
     let (small, to) = shape_of(&far).reduced(CELL_POINTS, CELL_TRIANGLES, HALF_CELL)?;
     let mut morph = FarMorph([0; 160]);
     for (m, t) in morph.0.iter_mut().zip(&to) {
@@ -279,19 +318,7 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
     }
     let mut short = [0; 40];
     short[..n].copy_from_slice(&name.as_bytes()[..n]);
-    let pinned = s.tables.pages.iter().take_while(|p| p.flags & page_flags::PINNED != 0).count();
-    let entry = WorldShard {
-        root_hash: h.root_hash,
-        file_len: format::types::U64::new(file.len() as u64),
-        name: short,
-        bounds_min: h.bounds_min,
-        bounds_max: h.bounds_max,
-        ground: h.ground,
-        pinned_pages: pinned as u32,
-        page_count: h.page_count,
-        flags: h.flags,
-        reserved: [0; 2],
-    };
+    let entry = WorldShard { file_len: format::types::U64::new(len as u64), name: short, ..entry };
     let (mut area, mut sum) = (0.0, 0.0);
     for (t, _) in &small.tris {
         let p = t.map(|v| small.points[v as usize].0);
@@ -299,13 +326,13 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
         area += a;
         sum += a * (p[0].y + p[1].y + p[2].y) / 3.0;
     }
-    let level = if area > 0.0 { (sum / area) as f32 } else { h.ground };
-    Ok(Zone { entry, far, morph, small, level, movers: big_movers(&s)?, lights: big_lights(&s) })
+    let level = if area > 0.0 { (sum / area) as f32 } else { entry.ground };
+    Ok(Zone { entry, far, morph, small, level, movers: big_movers(s, color)?, lights: big_lights(s), look: None })
 }
 
 /// The lights that reach furthest and shine brightest. Those on movers or that go on and
 /// off stay with their zone.
-fn big_lights(s: &Shard) -> Vec<BigLight> {
+fn big_lights(s: &Things) -> Vec<BigLight> {
     let power = |l: &BigLight| (l.color[0] + l.color[1] + l.color[2]) * l.range * l.range;
     let still = s.lights.iter().filter(|l| l.mover < 0 && l.live < 0);
     let mut list: Vec<BigLight> = still
@@ -317,8 +344,11 @@ fn big_lights(s: &Shard) -> Vec<BigLight> {
     list
 }
 
+/// The colour of what mover number so and so carries.
+type LoadColor<'a> = &'a dyn Fn(i32) -> Result<Option<[f32; 3]>, String>;
+
 /// Movers on a loop of their own that are large enough to see from afar.
-fn big_movers(s: &Shard) -> Result<Vec<BigMover>, String> {
+fn big_movers(s: &Things, color: LoadColor) -> Result<Vec<BigMover>, String> {
     let spot = |m: &Mover, u: f32| -> Vec3 {
         let keys = &s.clip_keys[m.first_key as usize..(m.first_key + m.key_count) as usize];
         let keys: Vec<[f32; 8]> = keys.iter().map(|k| bytemuck::cast(*k)).collect();
@@ -351,41 +381,65 @@ fn big_movers(s: &Shard) -> Result<Vec<BigMover>, String> {
     }
     found.sort_by(|a, b| b.1.half_size.total_cmp(&a.1.half_size).then(a.0.cmp(&b.0)));
     found.truncate(CELL_MOVERS);
-    if found.is_empty() {
-        return Ok(vec![]);
+    for (id, mover) in &mut found {
+        if let Some(c) = color(*id)? {
+            mover.color = c;
+        }
     }
-    // Their colour is the mean of the coarsest shapes they carry.
-    let bytes = s.decode_all_pages().map_err(|e| e.to_string())?;
+    Ok(found.into_iter().map(|f| f.1).collect())
+}
+
+fn mean(colors: impl Iterator<Item = [f32; 3]>) -> Option<[f32; 3]> {
+    let (sum, count) = colors.fold((Vec3::ZERO, 0.0), |(s, n), c| (s + Vec3::from(c), n + 1.0));
+    (count > 0.0).then(|| (sum / count).to_array())
+}
+/// What a mover looks like from afar: the mean of the coarsest shapes that it carries.
+fn load_color(s: &Shard, id: i32) -> Result<Option<[f32; 3]>, format::Error> {
+    let bytes = s.decode_all_pages()?;
     let pages = bytes.as_chunks::<{ format::PAGE_SIZE }>().0;
     let of_kind = |kind: u8| {
         pages.iter().zip(s.tables.pages.iter()).filter(move |(_, e)| e.kind == kind).map(|p| p.0)
     };
-    for (id, mover) in &mut found {
-        let mut tops: Vec<u32> = Vec::new();
-        for p in of_kind(page_kind::INSTANCES) {
-            if Page::header(p).map_err(|e| e.to_string())?.mover == *id {
-                let (runs, _) = Page::parse_instances(p).map_err(|e| e.to_string())?;
-                let models = runs.iter().filter_map(|r| s.tables.models.get(r.model as usize));
-                tops.extend(models.filter(|m| m.kind != model_kind::ZONE).map(|m| m.top));
-            }
-        }
-        let (mut sum, mut count) = (Vec3::ZERO, 0.0);
-        for p in of_kind(page_kind::GEOMETRY) {
-            let p = Page::parse(p).map_err(|e| e.to_string())?;
-            for c in p.clusters.iter().filter(|c| tops.contains(&c.group)) {
-                let at = c.first_point as usize;
-                for q in &p.points[at..at + c.point_count as usize] {
-                    let c = q.color();
-                    sum += Vec3::from([0, 1, 2].map(|k| decode_channel(c[k])));
-                    count += 1.0;
-                }
-            }
-        }
-        if count > 0.0 {
-            mover.color = (sum / count).to_array();
+    let mut tops: Vec<u32> = Vec::new();
+    for p in of_kind(page_kind::INSTANCES) {
+        if Page::header(p)?.mover == id {
+            let (runs, _) = Page::parse_instances(p)?;
+            let models = runs.iter().filter_map(|r| s.tables.models.get(r.model as usize));
+            tops.extend(models.filter(|m| m.kind != model_kind::ZONE).map(|m| m.top));
         }
     }
-    Ok(found.into_iter().map(|f| f.1).collect())
+    let mut colors = Vec::new();
+    for p in of_kind(page_kind::GEOMETRY) {
+        let p = Page::parse(p)?;
+        for c in p.clusters.iter().filter(|c| tops.contains(&c.group)) {
+            let points = &p.points[c.first_point as usize..][..c.point_count as usize];
+            colors.extend(points.iter().map(|q| [0, 1, 2].map(|k| decode_channel(q.color()[k]))));
+        }
+    }
+    Ok(mean(colors.into_iter()))
+}
+fn load_color_new(z: &ZoneFile, id: i32) -> Result<Option<[f32; 3]>, format::Error> {
+    let mut u = Unpacker::default();
+    let models = z.models()?;
+    let (mut batch, mut tops) = (Batch::default(), Vec::new());
+    for (g, _) in (0..).zip(&z.groups.records).filter(|(_, r)| r.flags & group_flags::BATCH != 0) {
+        batch.read_line(z.group(g, false, &mut u)?)?;
+        if batch.mover == id {
+            let carried = batch.runs.iter().filter_map(|r| models.get(r.model as usize));
+            tops.extend(carried.filter(|m| m.kind != model_kind::ZONE && m.top != NONE).map(|m| m.top));
+        }
+    }
+    let (mut group, mut colors) = (Group::default(), Vec::new());
+    tops.sort_unstable();
+    tops.dedup();
+    for g in tops {
+        group.read_line(z.group(g, false, &mut u)?)?;
+        for c in group.clusters.iter().filter(|c| c.parts & parts::COLOR != 0) {
+            let bright = |v: u8| (v as f32 / 63.0).powi(2);
+            colors.extend(group.points_of(c).iter().map(|p| [0, 1, 2].map(|k| bright(p.color[k]))));
+        }
+    }
+    Ok(mean(colors.into_iter()))
 }
 
 /// Which shard stands in each cell, and how that was decided.
@@ -534,10 +588,87 @@ pub fn cook_world(layout: &Layout, files: &[Vec<u8>]) -> Result<CookedWorld, Str
     w.super_blocks = supers.iter().map(Shape::block).collect::<Result<_, _>>()?;
 
     let report = report(&w, &zones, &how);
+    if zones.iter().any(|z| z.look.is_some()) {
+        return new_form(w, &zones, layout, report);
+    }
     let file = w.write().map_err(|e| format!("{e}\n{report}"))?;
     World::parse(&file).map_err(|e| format!("the cook made a world it can't read: {e}"))?;
     let report = format!("{report}  the file itself: {} bytes\n", file.len());
     Ok(CookedWorld { file, report })
+}
+
+/// The same world, for zones in the new form.
+fn new_form(w: WorldParts, zones: &[Zone], layout: &Layout, report: String) -> Result<CookedWorld, String> {
+    let mut parts = WorldFileParts { side: w.side, pitch: w.pitch, seed: w.seed, ..Default::default() };
+    for (z, name) in zones.iter().zip(&layout.shards) {
+        let (look, needs) = z.look.as_ref().ok_or_else(|| format!("{name} is in the old form, and others aren't"))?;
+        let e = &z.entry;
+        parts.kinds.push(Kind {
+            root_hash: e.root_hash,
+            file_len: u32::try_from(e.file_len.get()).map_err(|_| format!("{name} is over 4 GB"))?,
+            flags: e.flags,
+            bounds_min: e.bounds_min,
+            bounds_max: e.bounds_max,
+            ground: e.ground,
+            needs: *needs,
+            ..Default::default()
+        });
+        parts.names.push(String::from_utf8_lossy(&e.name).trim_end_matches('\0').to_string());
+        parts.pieces.push(Piece { look: **look, morph: z.morph });
+    }
+    // Kinds in the order in which a curve through all cells first meets them.
+    let mut order: Vec<(u32, u32)> = vec![(u32::MAX, 0); zones.len()];
+    order.iter_mut().zip(0..).for_each(|(o, k)| o.1 = k);
+    for (i, c) in w.cells.iter().enumerate().filter(|(_, c)| c.shard != NONE) {
+        let at = curve((i % w.side as usize) as u32, (i / w.side as usize) as u32);
+        let first = &mut order[c.shard as usize].0;
+        *first = at.min(*first);
+    }
+    order.sort_unstable();
+    parts.near = order.into_iter().map(|o| o.1).collect();
+    (parts.cells, parts.blocks, parts.super_blocks) = (w.cells, w.blocks, w.super_blocks);
+    (parts.movers, parts.lights) = (w.movers, w.lights);
+    let file = parts.write(&|b| zstd::bulk::compress(b, 19).expect("zstd into memory")).map_err(|e| e.to_string())?;
+
+    // Read back, as a page would.
+    let mut words = vec![0u32; file.len().div_ceil(4)];
+    bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(&file);
+    let bytes: &[u8] = bytemuck::cast_slice(&words);
+    let broken = |e: format::Error| format!("the cook made a world it can't read: {e}");
+    let front = WorldFront::read(bytes).map_err(broken)?;
+    let mut u = Unpacker::default();
+    for (k, p) in parts.pieces.iter().enumerate() {
+        let e = front.entries().map_err(broken)?.get(front.kinds[k].piece as usize).ok_or("a kind without a piece")?;
+        let back = front.piece(k, &file[e.offset as usize..][..e.len as usize], &mut u).map_err(broken)?;
+        if *back != *p {
+            return Err(format!("the piece of {} changed on its way through the file", parts.names[k]));
+        }
+    }
+    let pieces = file.len() - front.head.front_len as usize;
+    let report = format!(
+        "{report}  the file itself: {} bytes. {} of them are needed at the start; the other {pieces} are what stands \
+         in for zones without a seat, {} bytes for each kind on average\n",
+        file.len(),
+        front.head.front_len,
+        pieces / zones.len()
+    );
+    Ok(CookedWorld { file, report })
+}
+
+/// The place of a cell along a Hilbert curve through 1024 x 1024 cells.
+fn curve(mut x: u32, mut z: u32) -> u32 {
+    let mut at = 0;
+    for bit in (0..10).rev() {
+        let (a, b) = (x >> bit & 1, z >> bit & 1);
+        at = at << 2 | (3 * a) ^ b;
+        if b == 0 {
+            if a == 1 {
+                (x, z) = (!x & 1023, !z & 1023);
+            }
+            (x, z) = (z, x);
+        }
+    }
+    at
 }
 
 fn report(w: &WorldParts, zones: &[Zone], how: &str) -> String {

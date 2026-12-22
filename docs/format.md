@@ -376,6 +376,8 @@ early enough to be there where its band begins on the way in.
 
 ## 7. The world file
 
+> For zones of version 2. Zones in the new form go into the world file of section 13.
+
 A 128-byte header, up to 16 KiB of root, then the chunks listed in `world.rs`. Cell (x, z)
 is number `(z + 40) * 81 + (x + 40)`.
 
@@ -678,6 +680,10 @@ and is the model for the shader. The cook uses the same writer, so both count th
 | 8 | where its words start 16, words of heads 11, bits of `fine` 5 |
 | 9 | flags |
 
+**No address here is one of the card's.** Words count from the start of the run, and other groups are
+named by number. So runs may lie in as many buffers as a device needs: some phones bind no more than
+128 MB at once. The page keeps the table that says which buffer and which KB a group is in.
+
 Then the ranges, then each cluster's words: a head for each part, then the bits, from the low end
 of each word: corners, places, `fine` (one bit a point, then the numbers of those that have it),
 parts. All numbers of one part lie side by side.
@@ -689,3 +695,28 @@ parts. All numbers of one part lie side by side.
 - The step of u and v is a word of its own behind their head.
 - **Near run:** the same head, then one word a cluster: where its words start 16, words of heads
   16, 0 for none. The first of those words has its parts and points.
+
+## 13. World files: the new form
+
+> Since 2026-12-22. `cook world` writes it when the layout's zones are in the new form, and refuses
+> old and new ones together. Same magic, version 2. The code is
+> [worldfile.rs](../crates/format/src/worldfile.rs).
+
+```text
+0      128  WorldHead    magic, version, side, pitch, number of kinds, `front_len`
+128    48n  Part table   as in a zone file; head + table = the root, at most 16 KiB
+.      .    the front    KIND CELL BLK2 BLK1 BMOV BLIT NAME PACK, up to `front_len`
+.      .    DATA         one piece for each kind of zone
+```
+
+**The front** is what a page needs at the start, in one range: `WorldFront::read` checks and opens
+it. Its records are those of section 7, but for `Kind`: the zone's root hash, length, bounds, and
+the first 13 of its `needs`, so that a page knows before it fetches a zone whether it has room.
+
+**A piece** stands in for a zone without a seat: its far shape, first space and ground picture
+(`Look`, the same as in the zone file), and what each far point becomes in the block of 3 x 3
+cells. It is a pack like those of a zone, so each is fetched, checked and opened by itself, and a
+page keeps only the pieces of kinds that are near. Kinds that first meet along a curve through the
+cells (Hilbert's) lie one after another, so that neighbours are often one range.
+
+Six kinds in 81 x 81 cells are 223,007 bytes: 203,851 of front and about 3.2 KB for each kind.

@@ -92,3 +92,38 @@ fn bad_worlds_are_refused() {
         let _ = World::parse(&bad);
     }
 }
+
+/// With zones in the new form the world comes in a front and one piece for each kind.
+#[test]
+fn a_world_of_new_zones_comes_in_pieces() {
+    use format::worldfile::WorldFront;
+    let old = [zone("a", 500.0, [0.5; 4]), zone("b", 500.0, [0.1, 0.6, 0.2, 1.0])];
+    let new = old.each_ref().map(|f| ::cook::renew::renew(f).expect("new form").0);
+    let l = layout(1, 2, "");
+    let file = cook_world(&l, &new).expect("world").file;
+    assert!(file == cook_world(&l, &new).expect("again").file, "other bytes");
+    let was = cook_world(&l, &old).expect("the old form").file;
+    let was = format::world::World::parse(&was).expect("old world");
+
+    let front = WorldFront::read(&file[..WorldFront::read(&file).expect("front").head.front_len as usize]).expect("front alone");
+    assert_eq!((front.cells.as_slice(), front.blocks.as_slice()), (was.cells, was.blocks));
+    let mut u = format::zone::Unpacker::default();
+    for k in 0..2 {
+        let zone = format::zone::ZoneFile::read(&new[k]).expect("zone");
+        assert_eq!(front.kinds[k].root_hash, zone.front.head.root_hash);
+        assert_eq!(front.kinds[k].needs[..], zone.front.head.needs[..13]);
+        let e = front.entries().unwrap().get(front.kinds[k].piece as usize).expect("piece");
+        let stored = &file[e.offset as usize..][..e.len as usize];
+        let piece = front.piece(k, stored, &mut u).expect("piece");
+        assert!(piece.look == *zone.look && piece.look.far == was.far[k]);
+        assert!(front.piece(1 - k, stored, &mut u).is_err(), "another kind's piece");
+    }
+    // Any changed bit in the front is noticed, and none makes the reader panic.
+    for i in 0..400usize {
+        let mut bad = file.clone();
+        let at = i * 7919 % front.head.front_len as usize;
+        bad[at] ^= 1 << (i % 8);
+        assert!(WorldFront::read(&bad).is_err(), "byte {at}");
+    }
+    assert!(cook_world(&l, &[old[0].clone(), new[1].clone()]).is_err(), "old and new together");
+}
