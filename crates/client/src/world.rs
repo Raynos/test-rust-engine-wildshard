@@ -332,8 +332,11 @@ impl World {
         }
 
         let (places, threes, blocks) = self.block_counts;
-        let stills = self.source.places.iter().map(|p| still(p.origin.cell));
-        let stills = stills.chain(self.layout.blocks.iter().map(|b| still(b.cell)));
+        let zones = self.layout.places.iter();
+        let zones = zones.map(|p| still(p.cell, self.kinds[p.kind as usize].base.spaces));
+        let shared = self.shared_space();
+        let blocks_at = self.layout.blocks.iter().map(|b| still(b.cell, shared));
+        let stills = zones.chain(blocks_at);
         pools.write_instances(0, &stills.collect::<Vec<_>>());
         let mut cells: Vec<CellRow> = Vec::new();
         for i in 0..places as usize {
@@ -799,7 +802,7 @@ impl World {
             self.moved.clear();
             self.moved.extend(k.poses.iter().map(|pose| InstanceRow {
                 transform: pose.rows(),
-                ..still(p.cell)
+                ..still(p.cell, k.base.spaces)
             }));
             let first = self.rooms.first_mover + room * self.rooms.movers;
             r.pools.write_instances(first, &self.moved);
@@ -826,13 +829,13 @@ fn new_brain(source: &Source, r: &Renderer, shapes: u32) -> Result<Brain, String
     Ok(brain)
 }
 
-/// Something in its zone's own metres.
-fn still(cell: [i32; 2]) -> InstanceRow {
+/// Something in its zone's own metres, lit by that zone, whose first space is row `space`.
+fn still(cell: [i32; 2], space: u32) -> InstanceRow {
     InstanceRow {
         transform: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
         tint: [1.0; 4],
         cell,
-        space: InstanceRow::space(0, [255; 2]),
+        space: InstanceRow::space(space, [255; 2]),
         seed: 0.5,
     }
 }
