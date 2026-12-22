@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
 import { type Line, openLine } from "./line.ts";
 import { LoadMeter, type LoadSample } from "./mac.ts";
+import { kindsOf } from "./memory.ts";
 import { helper } from "./native.ts";
 import type { Mark } from "./ride.ts";
 import { loadScenario } from "./scenario.ts";
@@ -28,7 +29,7 @@ export interface Phase { name: string; from_ms: number; to_ms: number }
 /** What a page may take, from the plan of 2026-12-22 (performance): megabytes and seconds. Told, not judged yet. */
 export const GOALS = { until: 60, all: 300, local: 5, line: 12, memory: 1500, small: 1000 };
 /** Memory of the whole page, without what Chrome took before it. Bytes. */
-export interface WholePage { /** Chrome and the probe before the page was opened. */ before: Bytes; loading: Bytes; rest: Bytes | null; flying: Bytes | null; after: Bytes | null }
+export interface WholePage { /** Chrome and the probe before the page was opened. */ before: Bytes; loading: Bytes; rest: Bytes | null; flying: Bytes | null; after: Bytes | null; /** What each process has at rest, by macOS's names. */ kinds: { of: string; kinds: Record<string, number> }[] }
 /** How the Mac was made to look smaller. Megabits a second; milliseconds until the first byte; every n-th file
  *  answered with 503 at first, 0 for none; times slower. */
 export interface Small { mbit: number | null; latency: number; busy: number; slower: number }
@@ -155,6 +156,11 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
       load.push(s);
       all.push({ from, to: Date.now(), up, seconds: ((came || Date.now()) - from) / 1000, state, why: up ? "" : why, pids: [was, await gpu()], until, all: line ? line.bytes() - came0 : null, console: chrome.console.slice(told).map((l) => `${l.level}: ${l.text}`), gpuBusy: s.gpuBusy, phases });
     }
+    const kinds: WholePage["kinds"] = [];
+    if (all.at(-1)?.up) for (const [of, pids] of [["graphics process", whole.pids.gpu], ["page", whole.pids.page]] as const) for (const pid of pids) {
+      const k = await kindsOf(pid);
+      if (Object.values(k).reduce((a, b) => a + b, 0) > 50e6) kinds.push({ of, kinds: k });
+    }
     if (o.flight && all.at(-1)?.up) {
       const s = loadScenario(o.flight), from = Date.now(), came0 = line?.bytes() ?? 0;
       steps.say(`flying ${s.name}, ${s.lapSeconds} s`);
@@ -170,7 +176,7 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
     await whole.stop();
     const mem = (b: Bytes | null) => b && less(b, before), up = all.filter((l) => l.up), last = all.at(-1)!;
     const wholePage: WholePage = { before, loading: mem(most(whole.samples, all[0].from, last.to))!, rest: up.length ? mem(usual(whole.samples, last.to - 2500, last.to)) : null,
-      flying: flown && mem(most(whole.samples, flown.from, flown.to)), after: flown && mem(usual(whole.samples, flown.to + 2500, Infinity)) };
+      flying: flown && mem(most(whole.samples, flown.from, flown.to)), after: flown && mem(usual(whole.samples, flown.to + 2500, Infinity)), kinds };
     writeFileSync(join(o.folder, "memory.json"), JSON.stringify(whole.samples));
     const heard = await hear(), thread = longest(heard.thread, all), card = longest(heard.card, all);
     const own = { watchdog, loads: all.map((l, i) => { const of = (a: Asked[]) => ({ ...longest(a, [l]), load: i + 1 }); return { ...l, thread: of(heard.thread), card: of(heard.card) }; }), thread, card, heard };
@@ -202,6 +208,7 @@ export function goals(r: Pick<LoadReport, "loads" | "whole" | "small" | "flight"
     row("Memory, most while loading", "MB", m(w?.loading), goal), row("Memory at rest", "MB", m(w?.rest), goal),
     row("Memory, most in flight", "MB", m(w?.flying), goal), row("Memory at rest after it", "MB", m(w?.after), goal), "",
     ...(w ? ["Memory in MB, every process of that Chrome, less what it took before the page was opened:", "",
+      ...w.kinds.map(({ of, kinds }) => `- at rest, ${of}, by macOS's names: ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => `${k} ${(v / 1e6).toFixed(0)}`).join(", ")}`),
       `- while loading: ${parts(w.loading)}`, `- at rest: ${parts(w.rest)}`, `- in flight: ${parts(w.flying)}`, `- after it: ${parts(w.after)}`, `- before the page: ${parts(w.before)}`] : [])];
 }
 

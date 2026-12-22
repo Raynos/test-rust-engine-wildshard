@@ -43,7 +43,7 @@ test("memory: the most, the usual, and what Chrome took before", () => {
 test("the goals stand beside the numbers, and what nobody measured isn't met", () => {
   const load = (seconds: number, until: number | null) => ({ from: 0, to: 0, up: true, seconds, state: "running", why: "", pids: [1, 1] as [number, number], console: [], gpuBusy: 0, phases: [], until, all: until });
   const b = (n: number) => ({ gpu: n * 1e6, page: 0, rest: 0 }), empty = { ms: 0, at: 0, load: 1 };
-  const r = { loads: [load(4, 50e6), load(6, 40e6)].map((l) => ({ ...l, thread: empty, card: empty })), small: { mbit: null, latency: 0, busy: 0, slower: 1 }, flight: "", whole: { before: b(9), loading: b(1600), rest: b(1400), flying: null, after: null } } satisfies Pick<LoadReport, "loads" | "small" | "flight" | "whole">;
+  const r = { loads: [load(4, 50e6), load(6, 40e6)].map((l) => ({ ...l, thread: empty, card: empty })), small: { mbit: null, latency: 0, busy: 0, slower: 1 }, flight: "", whole: { before: b(9), loading: b(1600), rest: b(1400), flying: null, after: null, kinds: [] } } satisfies Pick<LoadReport, "loads" | "small" | "flight" | "whole">;
   const row = (rows: string[], what: string) => rows.find((l) => l.includes(what))!.replaceAll(/\s+/g, " ");
   const now = goals(r);
   assert.match(row(now, "until you fly"), /50 MB \| 60 MB \| yes/);

@@ -30,6 +30,8 @@ export class WholeMeter {
   readonly samples: WholeSample[] = [];
   /** Page processes that aren't the page's. */
   readonly not = new Set<number>();
+  /** The processes at the last look. */
+  pids: { gpu: number[]; page: number[] } = { gpu: [], page: [] };
   /** Told of the processes at each look. */
   onLook: (pids: { gpu: number[]; page: number[] }) => void = () => {};
   constructor(chrome: Chrome) { this.#chrome = chrome; }
@@ -38,7 +40,7 @@ export class WholeMeter {
     const all = await this.#chrome.processes();
     const kind = new Map(all.map((p) => [p.id, p.type === "GPU" ? "gpu" : p.type === "renderer" && !this.not.has(p.id) ? "page" : "rest"] as const));
     const of = (k: string) => [...kind].filter(([, x]) => x === k).map(([id]) => id);
-    this.onLook({ gpu: of("gpu"), page: of("page") });
+    this.onLook(this.pids = { gpu: of("gpu"), page: of("page") });
     const at = Date.now(), text = await new Promise<string>((r) => execFile(helper("ru"), [...kind.keys()].map(String), { encoding: "utf8", timeout: 5000 }, (_, out) => r(out ?? "")));
     const s: WholeSample = { at, gpu: 0, page: 0, rest: 0 };
     for (const l of text.trim().split("\n")) { const [pid, now] = l.split(" ").map(Number), k = kind.get(pid); if (k && now) s[k] += now; }

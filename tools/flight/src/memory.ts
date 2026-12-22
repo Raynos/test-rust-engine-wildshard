@@ -36,16 +36,17 @@ export class MemoryMeter {
   }
   /** The biggest kinds of memory in each process, in bytes. */
   async breakdown(): Promise<Record<"gpu" | "renderer", Record<string, number>>> {
-    const one = async (pid: number) => {
-      const out: Record<string, number> = {};
-      for (const l of (await exec("footprint", ["-f", "bytes", "-p", String(pid)])).split("\n")) {
-        const m = l.match(/^\s*(\d+) B\s+\d+ B\s+\d+ B\s+\d+\s+(.+?)\s*$/);
-        if (m && +m[1] > 4e6) out[m[2]] = +m[1];
-      }
-      return out;
-    };
-    return { gpu: await one(this.gpuPid), renderer: await one(this.rendererPid) };
+    return { gpu: await kindsOf(this.gpuPid), renderer: await kindsOf(this.rendererPid) };
   }
+}
+/** The biggest kinds of memory of one process, in bytes. Walks the whole process, so it is slow. */
+export async function kindsOf(pid: number): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  for (const l of (await exec("footprint", ["-f", "bytes", "-p", String(pid)])).split("\n")) {
+    const m = l.match(/^\s*(\d+) B\s+\d+ B\s+\d+ B\s+\d+\s+(.+?)\s*$/);
+    if (m && +m[1] > 4e6) out[m[2]] = +m[1];
+  }
+  return out;
 }
 
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
