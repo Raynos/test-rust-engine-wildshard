@@ -147,7 +147,10 @@ export function convert(root: Object3D, zone: Zone): Report {
       const ix: number[] = []; lines.forEach((from, l) => { const last = (lines[l + 1] ?? n) - 2; if (keep(l)) for (let a = from; a < last;) { const b = Math.min(last, a + step * 2); ix.push(a, a + 1, b, a + 1, b + 1, b); a = b; } });
       const g2 = out.clone(); g2.setIndex(ix); return g2;
     };
-    place(mesh, strip((l) => l % 8 === 3, 4), look, 'wind'); leavesEarly(place(mesh, strip((l) => l % 8 !== 3, 1), look, 'wind up close'));
+    place(mesh, strip((l) => l % 8 === 3, 4), look, 'wind');
+    // In parts of about 800 triangles: the cook simplifies a bigger thing until it fits one group, here to 35 m of error.
+    let part = 0, size = 0; const parts = lines.map((from, l) => { if (l % 8 === 3) return -1; const more = (lines[l + 1] ?? n) - from; if (size && size + more > 800) { part++; size = 0; } size += more; return part; });
+    for (let k = 0; k <= part; k++) leavesEarly(place(mesh, strip((l) => parts[l] === k, 1), look, 'wind up close'));
   };
   const glowGeo = (g: Geo, colour: (i: number) => number[], uv: (i: number) => number[], extra: (i: number) => number[]): Geo => {
     const n = g.attributes.position.count, out = trimmed(g), c = f32(n * 3), t = f32(n * 2), e = f32(n * 3);
@@ -157,7 +160,11 @@ export function convert(root: Object3D, zone: Zone): Report {
     return out;
   };
   const light = (): SurfaceMaterial => material(air.glow, true, { fades: travel.on ? 1 : 0 }, { alpha: 'add', fog: false });
-  const soft = (mesh: Mesh): Mesh => (travel.on ? far(mesh, 'none') : mesh);
+  /** Its shader has faded it out by 240 m; `gone` counts from its middle, so what is wide goes later. */
+  const soft = (mesh: Mesh, gone: number): Mesh => {
+    let moves = false; mesh.traverseAncestors((o) => { moves ||= o.userData.moves === true; });     // the engine decides when those leave
+    return !travel.on ? mesh : moves ? far(mesh, 'none') : far(mesh, 'none', { gone, thin: gone * .8 });
+  };
   const orb = new IcosahedronGeometry(1, travel.on ? 1 : 2);
   { const n = orb.attributes.position.count; orb.setAttribute('normal', orb.attributes.position.clone()); orb.setIndex([...Array(n).keys()]); orb.setAttribute('aGlow', new BufferAttribute(f32(n * 3), 3));
     orb.setAttribute('color', new BufferAttribute(f32(n * 3).fill(BRIGHT), 3)); }     // some shine above 1, and a copy's tint can't
@@ -168,7 +175,7 @@ export function convert(root: Object3D, zone: Zone): Report {
       copies.setMatrixAt(i, m.makeScale(s, s, s).setPosition(c[i * 12], c[i * 12 + 1], c[i * 12 + 2]));
       copies.setColorAt(i, tint.setRGB(k[i * 16], k[i * 16 + 1], k[i * 16 + 2]).multiplyScalar(1 / BRIGHT));
     }
-    copies.name = 'halos'; mesh.parent!.add(soft(copies)); count('glow', n * orb.index!.count / 3);     // the shader fades them out
+    copies.name = 'halos'; mesh.parent!.add(copies); soft(copies, 300); count('glow', n * orb.index!.count / 3);     // the shader fades them out
   };
 
   const water = (mesh: Mesh): void => {
@@ -185,7 +192,7 @@ export function convert(root: Object3D, zone: Zone): Report {
     // From 240 m on the baked look has the clearness of the copy alone: here none, or the storm would be a purple drum.
     const group = zone.scatter('storm', shell, 1, (spot) => { spot.alpha = 0; }), clear = group.children[0];
     group.removeFromParent(); shell.parent!.add(clear); shell.removeFromParent();
-    soft(clear as Mesh);     // the copy already holds the shell's own place
+    soft(clear as Mesh, 420);     // the copy already holds the shell's own place
   };
   const whale = (mesh: Mesh): void => {
     const g = simplified(mesh.geometry, .03, ['aBody']), n = g.attributes.position.count, p = g.attributes.position.array, body = g.attributes.aBody.array, uv = f32(n * 2), c = f32(n * 3);
@@ -222,12 +229,12 @@ export function convert(root: Object3D, zone: Zone): Report {
       else if (u.uThin) storm(mesh);
       else if (u.uAlong) {
         const t = mesh.geometry.attributes.aUv, along = u.uAlong.value > 0 ? 1 : 0;
-        soft(place(mesh, glowGeo(mesh.geometry, () => [.5, 1.6, 1.9], (i) => [t.getX(i), t.getY(i)], (i) => [3, t.getZ(i), along]), light(), 'bridge of light')).visible = true;
+        soft(place(mesh, glowGeo(mesh.geometry, () => [.5, 1.6, 1.9], (i) => [t.getX(i), t.getY(i)], (i) => [3, t.getZ(i), along]), light(), 'bridge of light'), 400).visible = true;
       } else if (mesh.geometry.attributes.contour) place(mesh, flameShape(mesh.geometry), material(air.flame, false, {}, { alpha: 'blend' }), 'flame');
       else if (mesh.geometry.attributes.aCorner) halos(mesh);
       else if (mesh.geometry.attributes.aColor) {
         const c = mesh.geometry.attributes.aColor, t = mesh.geometry.attributes.aUv;
-        soft(place(mesh, glowGeo(mesh.geometry, (i) => [c.getX(i), c.getY(i), c.getZ(i)], (i) => [t.getX(i), t.getY(i)], (i) => [c.getW(i) > .5 ? 2 : 1, 0, 0]), light(), 'soft light'));
+        soft(place(mesh, glowGeo(mesh.geometry, (i) => [c.getX(i), c.getY(i), c.getZ(i)], (i) => [t.getX(i), t.getY(i)], (i) => [c.getW(i) > .5 ? 2 : 1, 0, 0]), light(), 'soft light'), 400);
       } else if (u.uStrength) drop("the Bellwing's silver thread, a quest's hint");
       else throw new Error(`sky-reach: no shader here stands in for ${mesh.name || hold.name || 'a mesh'} (${Object.keys(u).join(' ')})`);
     }
