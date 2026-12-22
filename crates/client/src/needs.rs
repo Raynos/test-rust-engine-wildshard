@@ -1,0 +1,159 @@
+//! What a kind of zone takes of every table that has a budget. The numbers are those of "One seat for
+//! each kind of zone" in `docs/architecture.md`; the streamer adds them up and says who sits.
+
+use format::field::FieldRow;
+use stream::seats::{MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
+
+use crate::maps;
+use crate::zone::{Facts, SKY};
+
+const PAGE_WORDS: usize = gpu::rows::PAGE_BYTES as usize / 4;
+
+/// Kinds that may sit on each rung. On the last two the budgets say how many really do.
+pub const SEATS: [u32; RUNGS] = [640, 24, 16, 96, 24];
+
+/// On `TABLES`.
+pub const MATERIALS: usize = 0;
+pub const SPACES: usize = 1;
+pub const LAMPS: usize = 2;
+pub const LIVE: usize = 3;
+pub const TEX_WORDS: usize = 4;
+pub const KEPT: usize = 5;
+/// On `PLANTS`.
+pub const FIELDS: usize = 0;
+pub const PLANT_SHAPES: usize = 1;
+pub const PLANT_PAGES: usize = 2;
+pub const MAP_BLOCKS: usize = 3;
+pub const SKIES: usize = 4;
+
+pub const BUDGETS: Needs = [
+    [0; 8],
+    [8_192, 1_024, 8_192, 1_024, 131_072, 32 << 20, 0, 0],
+    [128, 2_048, 128, 767, 12, 0, 0, 0],
+    [65_536, 0, 0, 0, 0, 0, 0, 0],
+    [80, 0, 0, 0, 0, 0, 0, 0],
+];
+
+/// `code`: bytes of the zone's own shaders.
+pub fn of(f: &Facts, code: usize) -> Needs {
+    let n = |len: usize| len as u32;
+    let mut needs = Needs::default();
+    let t = &mut needs[TABLES];
+    t[MATERIALS] = n(f.materials.len());
+    t[SPACES] = n(f.spaces.len());
+    t[LAMPS] = n(f.lamps.len());
+    t[LIVE] = n(f.live.len());
+    // The last four are the row of the ground's picture.
+    t[TEX_WORDS] = n((f.textures.len() + f.mips.len()) * 4) + f.head.tiles + 4;
+    t[KEPT] = n(kept(f) + code);
+    let p = &mut needs[PLANTS];
+    p[FIELDS] = n(f.fields.len());
+    p[PLANT_SHAPES] = n(f.plant_shapes.len());
+    p[PLANT_PAGES] = n(f.plant_pages.len() / PAGE_WORDS);
+    p[MAP_BLOCKS] = f.fields.iter().map(blocks).sum();
+    p[SKIES] = n(f.jobs.iter().filter(|j| j.kind == SKY).count());
+    needs[MODELS][0] = n(f.models.len());
+    needs[SHADERS][0] = n(f.jobs.iter().filter(|j| j.kind != SKY).count());
+    needs
+}
+
+fn blocks(f: &FieldRow) -> u32 {
+    maps::blocks([f.w, f.h])
+}
+
+/// Bytes that stay in main memory while a kind sits: what a frame looks at, and what goes to the card
+/// again when a zone gets room for its models.
+fn kept(f: &Facts) -> usize {
+    size_of_val(&f.head)
+        + size_of_val(&f.spaces[..])
+        + size_of_val(&f.grades[..])
+        + size_of_val(&f.skies[..])
+        + size_of_val(&f.looks[..])
+        + size_of_val(&f.jobs[..])
+        + size_of_val(&f.lamps[..])
+        + size_of_val(&f.lamp_movers[..])
+        + size_of_val(&f.movers[..])
+        + size_of_val(&f.keys[..])
+        + size_of_val(&f.parts[..])
+        + size_of_val(&f.fields[..])
+        + size_of_val(&f.field_tiles[..])
+        + size_of_val(&f.field_blocks[..])
+        + size_of_val(&f.costs[..])
+}
+
+/// Which budget a zone takes too much of, in plain words: over a ninth, so that 3 x 3 zones always sit,
+/// or over a quarter where four at a corner are enough.
+pub fn too_much(needs: &Needs) -> Vec<String> {
+    let mut out = Vec::new();
+    for (rung, (needs, budgets)) in needs.iter().zip(&BUDGETS).enumerate() {
+        let part = if matches!(rung, PLANTS | SHADERS) {
+            4
+        } else {
+            9
+        };
+        for (what, (&need, &budget)) in needs.iter().zip(budgets).enumerate() {
+            if budget > 0 && need > budget / part {
+                out.push(format!(
+                    "{need} {}, and a zone may have {}",
+                    NAMES[rung][what],
+                    budget / part
+                ));
+            }
+        }
+    }
+    out
+}
+
+const NAMES: [[&str; 8]; RUNGS] = [
+    [""; 8],
+    [
+        "materials",
+        "spaces",
+        "lamps",
+        "live values",
+        "words about textures",
+        "bytes of facts",
+        "",
+        "",
+    ],
+    [
+        "fields of plants",
+        "shapes of plants",
+        "pages of plants",
+        "blocks of field maps",
+        "skies",
+        "",
+        "",
+        "",
+    ],
+    ["models", "", "", "", "", "", "", ""],
+    ["shaders", "", "", "", "", "", "", ""],
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zone_as_heavy_as_nalati_is_named_for_its_maps_only() {
+        let map = FieldRow {
+            w: 501,
+            h: 501,
+            ..Default::default()
+        };
+        let mut f = Facts {
+            fields: vec![map; 8],
+            ..Default::default()
+        };
+        f.materials.resize(136, bytemuck::Zeroable::zeroed());
+        f.lamps.resize(550, bytemuck::Zeroable::zeroed());
+        let needs = of(&f, 500_000);
+        assert_eq!(needs[PLANTS][MAP_BLOCKS], 256);
+        assert_eq!(
+            too_much(&needs),
+            ["256 blocks of field maps, and a zone may have 191"]
+        );
+        f.fields.truncate(5);
+        assert!(too_much(&of(&f, 500_000)).is_empty());
+    }
+}
