@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collapses, fastest, judgeDrawing, judgeRide, moves, type PageSays } from "../src/ride.ts";
+import { became, collapses, fastest, judgeDrawing, judgeRide, moves, type PageSays } from "../src/ride.ts";
 
 test("how detail moves: how far, how often, and how often it turns back", () => {
   const still = moves([1, 1, 1], 1);
@@ -40,4 +40,11 @@ test("a page that stops drawing, or loses the card, fails", () => {
   assert.deepEqual(ok(t, t.filter((x) => x < 5 || x > 7)), [false, true]);
   assert.deepEqual(ok([], t), [false, true]);
   assert.deepEqual(ok(t, t, { device_losses: 1 }), [true, false]);
+});
+test("a graphics process with another number has ended, whatever the page believes", () => {
+  assert.equal(became(12, 12), "");
+  assert.match(became(12, 40), /ended: it was 12 and is 40 now/);
+  assert.match(became(12, 0), /doesn't name/);
+  const says: PageSays = { state: "running", error: "", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "visible", crashed: null, graphics: became(12, 40), console: [] };
+  assert.deepEqual(judgeDrawing([0.5, 1], [0.5, 1], 1.2, says).map((m) => m.ok), [true, false]);
 });
