@@ -1,5 +1,5 @@
 //! How much sun and sky reach a point, by casting rays on the processor. Every space has
-//! its own sun. Movers cast nothing, since they won't stay where they are.
+//! its own sun, and only what stands in a space shades it. Movers cast nothing, since they won't stay where they are.
 
 use crate::bvh::Bvh;
 use glam::{Affine3A, Vec3};
@@ -12,11 +12,31 @@ struct Placed {
 /// Every still thing that casts a shadow.
 pub struct Shade {
     meshes: Vec<Bvh>,
+    spaces: Vec<Stand>,
+    sky: Vec<Vec3>,
+}
+
+/// What stands in one space.
+struct Stand {
     placed: Vec<Placed>,
     /// A box tree over the placements, as two-triangle stand-ins for their boxes.
     nodes: Vec<Node>,
     order: Vec<u32>,
-    sky: Vec<Vec3>,
+}
+
+impl Stand {
+    fn new(casters: &[Caster]) -> Self {
+        let mut order: Vec<u32> = (0..casters.len() as u32).collect();
+        let mut nodes = Vec::new();
+        if !order.is_empty() {
+            build(casters, &mut order, 0, &mut nodes);
+        }
+        let placed = casters
+            .iter()
+            .map(|c| Placed { mesh: c.mesh, to_local: c.to_zone.inverse() })
+            .collect();
+        Self { placed, nodes, order }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -39,16 +59,9 @@ pub struct Caster {
 }
 
 impl Shade {
-    pub fn new(meshes: Vec<Bvh>, casters: &[Caster]) -> Self {
-        let mut order: Vec<u32> = (0..casters.len() as u32).collect();
-        let mut nodes = Vec::new();
-        if !order.is_empty() {
-            build(casters, &mut order, 0, &mut nodes);
-        }
-        let placed = casters
-            .iter()
-            .map(|c| Placed { mesh: c.mesh, to_local: c.to_zone.inverse() })
-            .collect();
+    /// `casters` holds a list for each space.
+    pub fn new(meshes: Vec<Bvh>, casters: &[Vec<Caster>]) -> Self {
+        let spaces = casters.iter().map(|c| Stand::new(c)).collect();
         // Evenly spread directions, the same at every point: smooth, never speckled.
         let sky = (0..SKY_RAYS)
             .map(|i| {
@@ -58,25 +71,26 @@ impl Shade {
                 Vec3::new(r * a.cos(), y, r * a.sin())
             })
             .collect();
-        Self { meshes, placed, nodes, order, sky }
+        Self { meshes, spaces, sky }
     }
 
-    pub fn blocked(&self, origin: Vec3, dir: Vec3, far: f32) -> bool {
+    pub fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, far: f32) -> bool {
+        let Some(s) = self.spaces.get(space) else { return false };
         let inv = dir.recip();
         let mut stack = [0u32; 64];
-        let mut top = usize::from(!self.nodes.is_empty());
+        let mut top = usize::from(!s.nodes.is_empty());
         while top > 0 {
             top -= 1;
             let i = stack[top];
-            let n = &self.nodes[i as usize];
+            let n = &s.nodes[i as usize];
             let (a, b) = ((n.min - origin) * inv, (n.max - origin) * inv);
             let enter = a.min(b).max_element().max(0.0);
             if enter > a.max(b).min_element().min(far) {
                 continue;
             }
             if n.count > 0 {
-                for &p in &self.order[n.at as usize..(n.at + n.count) as usize] {
-                    let p = &self.placed[p as usize];
+                for &p in &s.order[n.at as usize..(n.at + n.count) as usize] {
+                    let p = &s.placed[p as usize];
                     // Not made unit length, so distances along the ray stay the same.
                     let o = p.to_local.transform_point3(origin);
                     let d = p.to_local.transform_vector3(dir);
@@ -95,7 +109,7 @@ impl Shade {
 
     /// Sun and sky visibility, 0 to 1. `spots` are places just around the point, on its
     /// surface: using several keeps one buried corner from turning a whole wall black.
-    pub fn at(&self, spots: &[Vec3], normal: Vec3, sun: Option<Vec3>) -> [f32; 2] {
+    pub fn at(&self, space: usize, spots: &[Vec3], normal: Vec3, sun: Option<Vec3>) -> [f32; 2] {
         if spots.is_empty() {
             return [1.0; 2];
         }
@@ -109,7 +123,7 @@ impl Shade {
             for k in 0..n {
                 let a = k as f32 * 2.4;
                 let d = (sun + (side * a.cos() + up * a.sin()) * 0.012).normalize();
-                if !self.blocked(spots[k % spots.len()] + lift, d, SUN_REACH) {
+                if !self.blocked(space, spots[k % spots.len()] + lift, d, SUN_REACH) {
                     lit += 1.0 / n as f32;
                 }
             }
@@ -119,7 +133,7 @@ impl Shade {
             let w = d.dot(normal);
             if w > 0.05 {
                 all += w;
-                if !self.blocked(spots[k % spots.len()] + lift, d, SKY_REACH) {
+                if !self.blocked(space, spots[k % spots.len()] + lift, d, SKY_REACH) {
                     open += w;
                 }
             }

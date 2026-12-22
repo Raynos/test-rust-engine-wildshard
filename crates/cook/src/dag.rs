@@ -199,6 +199,10 @@ struct Step {
     join: u8,
     /// Halve every group whatever the error, to have fewer of them.
     halve: bool,
+    /// Lines to keep to instead of the builder's.
+    squares: Option<Squares>,
+    /// See `Goal::whole`.
+    whole: bool,
 }
 
 /// What is still open between steps.
@@ -234,6 +238,8 @@ impl Builder<'_> {
             of: 0,
             join: 0,
             halve: false,
+            squares: None,
+            whole: false,
         };
         let mut pending = clusters;
         for _ in 0..2 {
@@ -263,7 +269,7 @@ impl Builder<'_> {
         mut groups: Vec<GroupOut>,
         last_step: u8,
         far_record: bool,
-    ) -> Dag {
+    ) -> Result<Dag, String> {
         let mut source = if far_record { pending.clone() } else { vec![] };
         let mut pending = pending;
         let mut step = 0;
@@ -292,6 +298,8 @@ impl Builder<'_> {
                 of,
                 join: (step >= JOIN_STEP) as u8,
                 halve: false,
+                squares: None,
+                whole: false,
             }, &mut open);
             let more = joining.iter().any(|j| !j.clusters.is_empty());
             if let Some(kept) = kept
@@ -330,12 +338,14 @@ impl Builder<'_> {
                 of,
                 join: 0,
                 halve: true,
+                squares: None,
+                whole: false,
             }, &mut open);
         }
         let Open { orphans, .. } = open;
         let top_group = (!pending.is_empty()).then_some(groups.len());
         if far_record {
-            pending = self.finish(pending, &mut groups, orphans, &source);
+            pending = self.finish(pending, &mut groups, orphans, &source)?;
         } else if !pending.is_empty() {
             let least = pending.iter().map(|c| c.source_error).fold(0.0, f32::max);
             let own_error = pending.iter().map(|c| c.own_error).fold(0.0, f32::max);
@@ -353,7 +363,7 @@ impl Builder<'_> {
                 vanished: orphans,
             });
         }
-        Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale }
+        Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale })
     }
 
     /// Makes the last form of a model simpler still: down to about so many triangles, if that
@@ -375,6 +385,8 @@ impl Builder<'_> {
             of: 0,
             join: 1,
             halve: false,
+            squares: None,
+            whole: false,
         };
         // Leaves and the rest get simpler apart, and stay together where they touch.
         let joined: Vec<Cluster> = parts.iter().flatten().cloned().collect();
@@ -447,6 +459,29 @@ impl Builder<'_> {
         true
     }
 
+    /// Why the far record can't be made: what the border of the cell holds.
+    fn too_full(&self, all: &[&Cluster]) -> String {
+        let mut on: [Vec<u64>; 4] = Default::default();
+        for v in all.iter().flat_map(|c| &c.verts) {
+            if let Some([x, z]) = self.squares[0] {
+                let sides = [v.pos[0] == x[0], v.pos[0] == x[1], v.pos[2] == z[0], v.pos[2] == z[1]];
+                on.iter_mut().zip(sides).filter(|s| s.1).for_each(|s| s.0.push(v.key()));
+            }
+        }
+        let counts = on.map(|mut l| {
+            l.sort_unstable();
+            l.dedup();
+            l.len()
+        });
+        format!(
+            "the zone's far record can't be brought down to {FAR_POINTS} points and {FAR_TRIANGLES} \
+             triangles. Its last step has {} triangles, and points on the border of its cell: {} west, \
+             {} east, {} north, {} south",
+            all.iter().map(|c| c.tris.len()).sum::<usize>(),
+            counts[0], counts[1], counts[2], counts[3]
+        )
+    }
+
     /// Brings everything down to one far record. All of it moves together, so nothing
     /// has to be locked.
     fn finish(
@@ -455,9 +490,9 @@ impl Builder<'_> {
         groups: &mut Vec<GroupOut>,
         orphans: Vec<usize>,
         source: &[Cluster],
-    ) -> Vec<Cluster> {
+    ) -> Result<Vec<Cluster>, String> {
         if pending.is_empty() {
-            return pending;
+            return Ok(pending);
         }
         let last = tier_error(LAST_TIER + 1);
         let step = Step {
@@ -470,6 +505,8 @@ impl Builder<'_> {
             of: 0,
             join: 0,
             halve: false,
+            squares: None,
+            whole: false,
         };
         let all: Vec<&Cluster> = pending.iter().collect();
         let fits = |r: &Result_| {
@@ -485,13 +522,15 @@ impl Builder<'_> {
                 && r.coarse.iter().map(|c| c.tris.len()).sum::<usize>() <= FAR_TRIANGLES
         };
         // Points can't leave their surface, so many surfaces can stand in the way. Then
-        // they are joined: first the ways of shading, then the spaces.
-        let r = (1..4)
-            .filter_map(|join| {
-                self.simplify_group(&all, &[], &Step { join, ..step })
-            })
+        // they are joined: first the ways of shading, then the spaces. Next goes the line
+        // where the road ring begins, but never the cell's border.
+        let squares = [self.squares, [self.squares[0], None]];
+        let r = squares
+            .iter()
+            .flat_map(|&s| (1..4).map(move |join| (s, join)))
+            .filter_map(|(s, join)| self.simplify_group(&all, &[], &Step { join, squares: Some(s), whole: true, ..step }))
             .find(fits)
-            .expect("one surface can always be made this simple");
+            .ok_or_else(|| self.too_full(&all))?;
         let id = groups.len() as u32;
         let sphere = around(self.sphere(&all), &orphans, groups);
         // Errors add up on the way here, though shapes stray to and fro. This one is worth
@@ -524,16 +563,14 @@ impl Builder<'_> {
             clusters: pending,
             batch: None,
         });
-        r.coarse
-            .into_iter()
-            .map(|c| Cluster {
-                source: id,
-                source_error: error,
-                source_sphere: sphere,
-                own_error,
-                ..c
-            })
-            .collect()
+        let last = r.coarse.into_iter().map(|c| Cluster {
+            source: id,
+            source_error: error,
+            source_sphere: sphere,
+            own_error,
+            ..c
+        });
+        Ok(last.collect())
     }
 
     /// Largest distance from a coarse shape to the source and, if asked, back.
@@ -1165,8 +1202,9 @@ impl Builder<'_> {
             reach: if step.tier >= REACH_STEP { 0.6 * budget.max(1e-3) } else { 0.0 },
             aim: if step.halve { 0 } else { (mesh.tris.len() * step.aim).div_ceil(step.of.max(1)) },
             stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
-            squares: self.squares,
-            carry: true,
+            squares: step.squares.unwrap_or(self.squares),
+            whole: step.whole,
+            carry: !step.whole,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         let s = simplify(&mesh, &self.surfaces.list, &is_locked, goal)?;

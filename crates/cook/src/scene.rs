@@ -467,10 +467,10 @@ impl<'a> Baker<'a> {
                 let light = if in_zone {
                     let s = &self.pack.json.spaces[surface.space as usize];
                     let sun = s.sun.as_ref().map(|s| Vec3::from(s.dir));
-                    let l = self.shade.at(&spots, normals[i], sun);
+                    let l = self.shade.at(surface.space as usize, &spots, normals[i], sun);
                     if surface.flags & cluster_flags::DOUBLE_SIDED != 0 {
                         // Thin things are lit from whichever side is brighter.
-                        let b = self.shade.at(&spots, -normals[i], sun);
+                        let b = self.shade.at(surface.space as usize, &spots, -normals[i], sun);
                         [l[0].max(b[0]), l[1].max(b[1])]
                     } else {
                         l
@@ -541,7 +541,7 @@ impl<'a> Baker<'a> {
                 let s = &self.surfaces.list[m.surface as usize];
                 let light = if in_zone {
                     let sun = self.pack.json.spaces[s.space as usize].sun.as_ref();
-                    self.shade.at(&[p], m.nrm, sun.map(|s| Vec3::from(s.dir)))
+                    self.shade.at(s.space as usize, &[p], m.nrm, sun.map(|s| Vec3::from(s.dir)))
                 } else {
                     [1.0; 2]
                 };
@@ -662,7 +662,8 @@ fn split(
     }
 }
 
-/// Everything still in the zone, for shadows. Plants and see-through things are left out:
+/// Everything still in the zone, for shadows, by space: islands don't darken the sea floor
+/// below them, which has a light of its own. Plants and see-through things are left out:
 /// they are too fine for light on points.
 pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
     let trees: Vec<Bvh> = sources
@@ -672,7 +673,7 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
             Bvh::new(&t)
         })
         .collect();
-    let mut casters = Vec::new();
+    let mut casters: Vec<Vec<Caster>> = pack.json.spaces.iter().map(|_| Vec::new()).collect();
     for s in sets {
         let m = &pack.json.materials[s.material];
         if s.mover.is_some() || s.kind == Kind::Plant || matches!(m.alpha, Alpha::Blend | Alpha::Add)
@@ -688,7 +689,7 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
                 min = min.min(c);
                 max = max.max(c);
             }
-            casters.push(Caster { mesh: s.mesh, to_zone: p.to, min, max });
+            casters[s.space].push(Caster { mesh: s.mesh, to_zone: p.to, min, max });
         }
     }
     Shade::new(trees, &casters)

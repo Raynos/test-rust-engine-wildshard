@@ -40,6 +40,8 @@ pub struct Goal {
     /// cell, where the next cell starts, and the line inside it where the road ring meets the
     /// land. Outlines of the shape that lie on one must stay on it from end to end.
     pub squares: Squares,
+    /// This is the whole shape: ends of outlines that stand above one another may join.
+    pub whole: bool,
     /// A point that slides onto one that faces another way may stay a point of its own there.
     pub carry: bool,
 }
@@ -392,33 +394,140 @@ impl<'a> Work<'a> {
         sides
     }
 
-    /// Marks the places on the squares, from the open edges that lie on them. The corners
+    /// Marks the places on the squares, from the edges that lie on them: open ones, and those
+    /// of a wall that stands on the line and is joined to what lies on both sides. The corners
     /// stay for good, and so does whatever isn't between two such edges.
     fn hold_border(&mut self, edges: &[(usize, usize)]) {
-        let mut ends = vec![[0u32; 8]; self.at.len()];
-        for &(a, b) in edges {
-            let both = self.on_sides(a) & self.on_sides(b);
-            for p in [a, b] {
-                self.sides[p] |= both;
-                for (side, n) in ends[p].iter_mut().enumerate() {
-                    *n += u32::from(both >> side & 1);
+        let ends = self.hold(edges);
+        if !self.goal.whole {
+            return;
+        }
+        // One place for all ends that stand above one another.
+        let mut above: Vec<(u32, u32, usize)> = Vec::new();
+        for (p, ends) in ends.iter().enumerate() {
+            let at = self.mesh.verts[self.at[p][0] as usize].pos;
+            for side in (0..8).filter(|&s| ends[s] != 0 && (ends[s] != 2 || self.locked[p])) {
+                above.push((side as u32, at[if side % 4 < 2 { 2 } else { 0 }], p));
+            }
+        }
+        above.sort_unstable();
+        let mut last: Option<(u32, u32, usize)> = None;
+        for (side, along, p) in above {
+            match last {
+                Some((s, a, q)) if (s, a) == (side, along) && p != q => {
+                    // Skipped if an end on two sides has gone already.
+                    if !self.around[p].is_empty() && !self.around[q].is_empty() {
+                        self.collapse(p, q);
+                    }
                 }
+                _ => last = Some((side, along, p)),
+            }
+        }
+        let mut lines: Vec<(usize, usize)> = Vec::new();
+        for t in (0..self.tris.len()).filter(|&t| self.alive[t]) {
+            let c = self.corners(t as u32);
+            let edges = [0, 1, 2].map(|k| (c[k].min(c[(k + 1) % 3]), c[k].max(c[(k + 1) % 3])));
+            lines.extend(edges.iter().filter(|e| self.on_sides(e.0) & self.on_sides(e.1) != 0));
+        }
+        lines.sort_unstable();
+        lines.dedup();
+        self.sides.fill(0);
+        self.locked.clone_from(&self.shared);
+        self.hold(&lines);
+    }
+
+    /// Of the edges that lie on a side, those that are needed to cover it: an island's edge
+    /// above the road's adds nothing.
+    fn needed(&self, edges: &[(usize, usize)], side: usize) -> Vec<(usize, usize)> {
+        let axis = if side % 4 < 2 { 2 } else { 0 };
+        let along = |p: usize| self.mesh.verts[self.at[p][0] as usize].pos[axis];
+        let on: Vec<(usize, usize)> = edges
+            .iter()
+            .copied()
+            .filter(|&(a, b)| (self.on_sides(a) & self.on_sides(b)) >> side & 1 != 0)
+            .collect();
+        // Edges that hang together.
+        let mut root: FxHashMap<usize, usize> = on.iter().flat_map(|&(a, b)| [(a, a), (b, b)]).collect();
+        fn find(root: &FxHashMap<usize, usize>, mut i: usize) -> usize {
+            while root[&i] != i {
+                i = root[&i];
+            }
+            i
+        }
+        for &(a, b) in &on {
+            let (a, b) = (find(&root, a), find(&root, b));
+            root.insert(a.max(b), a.min(b));
+        }
+        let mut chains: std::collections::BTreeMap<usize, Vec<(usize, usize)>> = Default::default();
+        for &e in &on {
+            chains.entry(find(&root, e.0)).or_default().push(e);
+        }
+        let spans = |c: &[(usize, usize)]| -> Vec<(u32, u32)> {
+            c.iter().map(|&(a, b)| (along(a).min(along(b)), along(a).max(along(b)))).collect()
+        };
+        // Its length, its spans, its edges.
+        type Chain = (u32, Vec<(u32, u32)>, Vec<(usize, usize)>);
+        let mut chains: Vec<Chain> = chains
+            .into_values()
+            .map(|c| {
+                let s = spans(&c);
+                let (lo, hi) = s.iter().fold((u32::MAX, 0), |(a, b), s| (a.min(s.0), b.max(s.1)));
+                (hi - lo, s, c)
+            })
+            .collect();
+        chains.sort_unstable();
+        let mut kept = vec![true; chains.len()];
+        for i in 0..chains.len() {
+            kept[i] = false;
+            let mut rest: Vec<(u32, u32)> =
+                (0..chains.len()).filter(|&k| kept[k]).flat_map(|k| chains[k].1.iter().copied()).collect();
+            rest.sort_unstable();
+            let covered = |&(lo, hi): &(u32, u32)| {
+                let mut end = lo;
+                for &(a, b) in rest.iter().take_while(|s| s.0 < hi) {
+                    if a > end {
+                        break;
+                    }
+                    end = end.max(b);
+                }
+                end >= hi
+            };
+            kept[i] = !chains[i].1.iter().all(covered);
+        }
+        // Where kerbs have grown into the road's edge there are several ways along. One will do.
+        chains.iter().zip(kept).filter(|c| c.1).flat_map(|c| way_along(&c.0.2, &along)).collect()
+    }
+
+    /// Gives for each place how many needed edges end there, by side.
+    fn hold(&mut self, edges: &[(usize, usize)]) -> Vec<[u32; 8]> {
+        let mut ends = vec![[0u32; 8]; self.at.len()];
+        let needed: Vec<_> = (0..8).map(|side| self.needed(edges, side)).collect();
+        for (side, e) in needed.iter().enumerate().flat_map(|(s, l)| l.iter().map(move |e| (s, e))) {
+            for p in [e.0, e.1] {
+                self.sides[p] |= 1 << side;
+                ends[p][side] += 1;
             }
         }
         for (p, ends) in ends.iter().enumerate() {
             self.locked[p] |= self.sides[p].count_ones() > 1 || ends.iter().any(|&n| n != 0 && n != 2);
         }
+        ends
     }
 
-    /// Whether a triangle would go that alone holds a piece of such an outline.
+    /// Whether a triangle would go that alone holds a piece of such an outline: after `p` has
+    /// become `q`, no other triangle would have the edge from there to its third corner.
     fn opens_border(&self, p: usize, q: usize) -> bool {
         self.around[p].iter().any(|&t| {
             let c = self.corners(t);
             let Some(&r) = c.iter().find(|&&k| k != p && k != q).filter(|_| c.contains(&q)) else {
                 return false;
             };
-            self.sides[q] & self.sides[r] & !self.sides[p] != 0
-                && !self.around[p].iter().any(|&o| o != t && self.corners(o).contains(&r))
+            let holds = |&o: &u32| {
+                let c = self.corners(o);
+                c.contains(&r) && c.contains(&p) != c.contains(&q)
+            };
+            self.sides[q] & self.sides[r] != 0
+                && !self.around[p].iter().chain(&self.around[q]).any(holds)
         })
     }
 
@@ -492,11 +601,14 @@ impl<'a> Work<'a> {
                     != self.mesh.verts[t[0] as usize].surface;
             }
         }
-        let mut open = Vec::new();
+        let mut lines = Vec::new();
         // Fixed order, since the sums depend on it in the last bits.
         let mut edges: Vec<_> = edges.into_iter().collect();
         edges.sort_unstable();
         for ((a, b), (net, t, mixed)) in edges {
+            if self.on_sides(a as usize) & self.on_sides(b as usize) != 0 {
+                lines.push((a as usize, b as usize));
+            }
             if net == 0 && !mixed {
                 continue;
             }
@@ -506,11 +618,8 @@ impl<'a> Work<'a> {
             let q = Quadric::plane(side, -side.dot(pa), w);
             self.shape[a as usize].add(&q);
             self.shape[b as usize].add(&q);
-            if net != 0 && self.goal.squares.iter().any(Option::is_some) {
-                open.push((a as usize, b as usize));
-            }
         }
-        self.hold_border(&open);
+        self.hold_border(&lines);
     }
 
     fn look_quadric(&self, t: &[u32; 3], p: [usize; 3], w: f64) -> LookQuadric {
@@ -985,6 +1094,37 @@ impl<'a> Work<'a> {
             error: 0.0,
         }
     }
+}
+
+/// The fewest of these edges, which hang together, that lead from the first place along a side
+/// to the last.
+fn way_along(edges: &[(usize, usize)], along: &dyn Fn(usize) -> u32) -> Vec<(usize, usize)> {
+    let mut next: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for &(a, b) in edges {
+        next.entry(a).or_default().push(b);
+        next.entry(b).or_default().push(a);
+    }
+    let ends = |a: &&usize, b: &&usize| along(**a).cmp(&along(**b)).then(b.cmp(a));
+    let (Some(&first), Some(&last)) = (next.keys().min_by(ends), next.keys().max_by(ends)) else {
+        return vec![];
+    };
+    let mut from: FxHashMap<usize, usize> = [(first, first)].into_iter().collect();
+    let mut queue = std::collections::VecDeque::from([first]);
+    while let Some(p) = queue.pop_front().filter(|&p| p != last) {
+        for &q in &next[&p] {
+            from.entry(q).or_insert_with(|| {
+                queue.push_back(q);
+                p
+            });
+        }
+    }
+    let mut way = Vec::new();
+    let mut at = last;
+    while at != first {
+        way.push((from[&at], at));
+        at = from[&at];
+    }
+    way
 }
 
 fn cross(pos: &[DVec3], t: [usize; 3]) -> DVec3 {

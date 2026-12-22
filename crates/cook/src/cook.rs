@@ -113,11 +113,11 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
-    let built: Vec<Built> = models
+    let built = models
         .par_iter()
         .zip(&shapes)
         .map(|(set, (grid, shape))| build_model(set, *grid, shape, &surfaces, options))
-        .collect();
+        .collect::<Result<Vec<Built>>>()?;
     let (parted, built) = part_crowds(&models, built);
     let models: Vec<&Set> = parted.iter().collect();
     lap("models");
@@ -151,7 +151,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let instance_count = batches.iter().map(|b| b.instances.len()).sum::<usize>();
     lap("placements");
 
-    let mut zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true);
+    let mut zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true)?;
     // What ends far away hangs from the zone's last group, together with the models it places,
     // so it has to end well within that group's reach. Larger movers are in the world file.
     if let Some(top) = zone_dag.top_group {
@@ -653,7 +653,7 @@ fn build_model(
     (mesh, leaves): &(Mesh, Vec<Piece>),
     surfaces: &Surfaces,
     options: &Options,
-) -> Built {
+) -> Result<Built> {
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
@@ -663,14 +663,14 @@ fn build_model(
     let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
     let mut capped = false;
     let mut dag = loop {
-        let dag = builder.build(finest.clone(), vec![], vec![], last, false);
+        let dag = builder.build(finest.clone(), vec![], vec![], last, false)?;
         let left: usize = dag.top_group.map_or(0, |g| dag.groups[g].triangles());
         // Try the shell only on expensive, independent tree crowns. A failed
         // fit returns to the unchanged merge and trim rules.
         if last == BAKED_STEP - 1 && merges && set.kind == Kind::Tree
             && mesh.tris.is_empty() && !leaves.is_empty() && left * set.list.len() > 4_000
         {
-            let mut crown = builder.build(finest.clone(), vec![], vec![], BAKED_STEP, false);
+            let mut crown = builder.build(finest.clone(), vec![], vec![], BAKED_STEP, false)?;
             if builder.cap_crown(&mut crown) {
                 capped = true;
                 last = BAKED_STEP + 1;
@@ -718,7 +718,7 @@ fn build_model(
         from.dedup();
         (from.len() + top.vanished.len()).min(MAX_KIDS - 1)
     });
-    Built {
+    Ok(Built {
         batches,
         merged,
         room: if merges { crate::dag::group_room(joins_at(error)) * 3 / 4 } else { usize::MAX },
@@ -727,7 +727,7 @@ fn build_model(
         height: size.y as f32 * scale,
         dag,
         scale,
-    }
+    })
 }
 
 struct Placed {
@@ -766,7 +766,7 @@ fn place(
             p.to.transform_point3(at) + Vec3::Y * 0.1
         });
         let sun = json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
-        shadows.at(&spots, Vec3::Y, sun)
+        shadows.at(set.space, &spots, Vec3::Y, sun)
     } else {
         [1.0, 1.0]
     };

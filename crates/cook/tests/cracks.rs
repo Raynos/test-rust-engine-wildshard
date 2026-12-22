@@ -263,6 +263,93 @@ fn neighbouring_cells_meet() {
     assert!(::cook::prove::outline(&drawn, 281.25).is_err());
 }
 
+/// An island with a sky of its own doesn't darken the sea floor far below it.
+#[test]
+fn only_what_stands_in_a_space_shades_it() {
+    use ::cook::scene::{sets, shade, sources};
+    let light = |space_of_roof: usize| {
+        let mut b = PackBuilder::new("spaces", [-50.0, 0.0, -50.0, 50.0, 40.0, 50.0]);
+        let mut below = PackBuilder::new("spaces", [0.0; 6]).json.spaces;
+        b.json.spaces.append(&mut below);
+        let square = |y: f32| [[-50.0, y, -50.0], [50.0, y, -50.0], [50.0, y, 50.0], [-50.0, y, 50.0]];
+        for (name, y, space) in [("floor", 0.0, 0), ("roof", 5.0, space_of_roof)] {
+            let m = b.mesh(name, &square(y), &[[0, 2, 1], [0, 3, 2]], &[]);
+            let i = b.place(m, 0, Kind::Static, &[IDENTITY]);
+            b.json.instances[i].space = space;
+        }
+        let bytes = b.finish();
+        let pack = Pack::read(&bytes).expect("pack");
+        let (src, all) = (sources(&pack).expect("meshes"), sets(&pack).expect("sets"));
+        let sun = pack.json.spaces[0].sun.as_ref().map(|s| Vec3::from(s.dir));
+        shade(&pack, &src, &all).at(0, &[Vec3::ZERO], Vec3::Y, sun)
+    };
+    let (under, apart) = (light(0), light(1));
+    assert!(under[0] == 0.0 && under[1] < 0.1, "a roof in the same space: {under:?}");
+    assert_eq!(apart, [1.0, 1.0], "a roof in another space");
+}
+
+/// Kerbs, posts and slabs of all heights along the whole border, some with gaps between
+/// them, on ground that reaches it. The far record has 156 points for all of it.
+#[test]
+fn a_busy_border_still_fits() {
+    let (mut pos, mut tris, mut col) = cell();
+    let mut rng = Rng(77);
+    let half = 281.25;
+    for i in 0..1200 {
+        let (a, w) = (rng.range(-half, half - 6.0), rng.range(0.4, 6.0));
+        let (y, h, d) = (rng.range(0.0, 0.3), rng.range(0.1, 2.5), rng.range(0.3, 5.0));
+        let first = pos.len() as u32;
+        // A top and an inner side, open towards the border.
+        for (along, up, inward) in
+            [(a, h, 0.0), (a + w, h, 0.0), (a, h, d), (a + w, h, d), (a, y - 1.0, d), (a + w, y - 1.0, d)]
+        {
+            pos.push(match i % 4 {
+                0 => [along, y + up, half - inward],
+                1 => [along, y + up, inward - half],
+                2 => [half - inward, y + up, along],
+                _ => [inward - half, y + up, along],
+            });
+            col.push([0.4, 0.4, 0.42, 1.0]);
+        }
+        let turned = [1, 2].contains(&(i % 4));
+        for t in [[0, 1, 3], [0, 3, 2], [2, 3, 5], [2, 5, 4]] {
+            let t = if turned { [t[0], t[2], t[1]] } else { t };
+            tris.push(t.map(|v| v + first));
+        }
+    }
+    // A wall that stands exactly on each side of the land, joined to a shelf outside at its top
+    // and to a sheet inside at its foot, so that no edge on the line is open.
+    for side in 0..4 {
+        let first = pos.len() as u32;
+        let n = 500;
+        for i in 0..=n {
+            let a = (i as f32 / n as f32 * 2.0 - 1.0) * 250.0;
+            let (top, foot) = (0.3, rng.range(-3.0, -0.6));
+            for (out, y) in [(2.0, top), (0.0, top), (0.0, foot), (-1.0, foot)] {
+                let away = 250.0 + out;
+                pos.push(match side {
+                    0 => [a, y, away],
+                    1 => [a, y, -away],
+                    2 => [away, y, a],
+                    _ => [-away, y, a],
+                });
+                col.push([0.3, 0.3, 0.3, 1.0]);
+            }
+        }
+        for i in 0..n as u32 {
+            for k in 0..3 {
+                let v = first + i * 4 + k;
+                tris.extend([[v, v + 4, v + 5], [v, v + 5, v + 1]]);
+            }
+        }
+    }
+    let cooked = cook_pack(&pack(&[(pos, tris, col)], 0), &Options::default()).expect("busy");
+    let mut p = Prover::new(&cooked.file).expect("busy");
+    let said = p.run(40, 3).expect("busy");
+    assert!(said.contains("end to end"), "the border wasn't checked: {said}");
+    assert!(said.contains("inner edge"), "the wall wasn't checked: {said}");
+}
+
 /// Ground that takes on the normal of a wall it slid onto turns dark over its whole width.
 #[test]
 fn ground_keeps_its_own_normal() {

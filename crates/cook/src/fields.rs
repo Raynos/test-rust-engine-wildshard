@@ -274,7 +274,7 @@ fn map(pack: &Pack, f: &Field, shade: &Shade, what: &str) -> Result<(Vec<Sample>
             let (x, z) = ((i % w) as f32, (i / w) as f32);
             let at =
                 Vec3::new(f.origin[0] + x * f.step, height[i] + LIFT, f.origin[1] + z * f.step);
-            let [sun, sky] = shade.at(&[at], Vec3::Y, sun).map(|v| (v * 15.0).round() as u8);
+            let [sun, sky] = shade.at(f.space, &[at], Vec3::Y, sun).map(|v| (v * 15.0).round() as u8);
             Sample {
                 height: ((height[i] - low) / range.max(1e-9) * 65535.0).round() as u16,
                 density: density[i],
