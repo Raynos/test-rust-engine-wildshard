@@ -12,7 +12,7 @@ impl Rng {
         mix(self.0)
     }
     pub fn below(&mut self, n: u32) -> u32 {
-        ((self.next_u64() >> 32) * u64::from(n) >> 32) as u32
+        (((self.next_u64() >> 32) * u64::from(n)) >> 32) as u32
     }
     /// 0 up to, not including, 1.
     pub fn unit(&mut self) -> f32 {

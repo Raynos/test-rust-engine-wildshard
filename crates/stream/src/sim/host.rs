@@ -53,9 +53,14 @@ impl Net {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, PartialEq)]
 struct Time(f64);
 impl Eq for Time {}
+impl PartialOrd for Time {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
 impl Ord for Time {
     fn cmp(&self, o: &Self) -> std::cmp::Ordering {
         self.0.total_cmp(&o.0)
@@ -105,6 +110,8 @@ pub struct Host {
     pub wire_bytes: f64,
     pub segment_pages: u64,
     pub compiled: u32,
+    /// Wraps each hand-over to the brain, so a test can watch it.
+    pub watch_arrivals: Option<fn(&mut dyn FnMut())>,
 }
 
 impl Host {
@@ -129,6 +136,7 @@ impl Host {
             wire_bytes: 0.0,
             segment_pages: 0,
             compiled: 0,
+            watch_arrivals: None,
         }
     }
 
@@ -143,7 +151,11 @@ impl Host {
             } else {
                 world.zones[a.content as usize].record(a.what, &mut self.lists)
             };
-            brain.arrived(a.ticket, a.good.then_some(record));
+            let mut give = || brain.arrived(a.ticket, a.good.then_some(record));
+            match self.watch_arrivals {
+                Some(watch) => watch(&mut give),
+                None => give(),
+            }
         }
         let mut k = 0;
         while k < self.compiling.len() {
@@ -217,7 +229,7 @@ impl Host {
             }
         }
         // Unpacked segments stay in memory for a second, then are gone.
-        if brain.frame % 60 == 0 {
+        if brain.frame.is_multiple_of(60) {
             self.segments.retain(|_, t| *t + 1.0 > now);
         }
         // One compile starts each frame, soonest needed first.

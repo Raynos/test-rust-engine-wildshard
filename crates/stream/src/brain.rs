@@ -408,7 +408,8 @@ impl Brain {
         }
         // Blocks of 3 x 3 and 9 x 9 cells, in a fixed order.
         let low = [0, 1].map(|k| places.iter().map(|p| p.origin.cell[k]).min().unwrap_or(0));
-        let mut tree: BTreeMap<(i32, i32), BTreeMap<(i32, i32), Vec<u32>>> = BTreeMap::new();
+        type Blocks = BTreeMap<(i32, i32), Vec<u32>>;
+        let mut tree: BTreeMap<(i32, i32), Blocks> = BTreeMap::new();
         for (i, p) in places.iter().enumerate() {
             let at = |size: i32| ((p.origin.cell[1] - low[1]) / size, (p.origin.cell[0] - low[0]) / size);
             tree.entry(at(9)).or_default().entry(at(3)).or_default().push(i as u32);

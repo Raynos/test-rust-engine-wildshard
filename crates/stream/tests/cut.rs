@@ -1,0 +1,197 @@
+//! The picture must be whole after every single frame, whatever goes wrong. And each rule is
+//! switched off once, to prove the checks would notice.
+
+use stream::layout::{Rng, mix};
+use stream::meta::Placement;
+use stream::pos::WorldPos;
+use stream::sim::flight::{Camera, Flight, Rig, Stop, jumpy};
+use stream::sim::host::Net;
+use stream::sim::model::{LIGHT, MIDDLING, World, Zone};
+use stream::{Config, Sabotage, check};
+
+/// Step counts chosen so groups have up to seven coarser ones, unlike the tidy real mix.
+const AWKWARD: [[u32; 10]; 3] = [
+    [400, 60, 300, 50, 200, 40, 100, 20, 30, 1],
+    [97, 89, 83, 13, 71, 11, 7, 31, 5, 1],
+    [640, 320, 160, 80, 40, 20, 10, 5, 2, 1],
+];
+
+fn small_world(half: i32) -> World {
+    let mut zones = Vec::new();
+    let mut places = Vec::new();
+    for z in -half..=half {
+        for x in -half..=half {
+            let c = zones.len();
+            let kind = if c % 3 == 0 { MIDDLING[0] } else { LIGHT[0] };
+            zones.push(Zone::exact(kind, mix(c as u64), AWKWARD[c % 3], 1 + (c % 5) as u8, 650));
+            places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: c as u32 });
+        }
+    }
+    World { places, zones }
+}
+
+fn small() -> Config {
+    Config { page_slots: 12_000, page_limit: 11_000, tile_slots: 6000, tile_limit: 5500, nodes: 14_000, kid_chunks: 30_000, tex_chunks: 12_000, ..Config::laptop() }
+}
+
+fn rough() -> Net {
+    Net { latency_s: 0.02, jitter_s: 0.6, lost: 0.03, broken: 0.05, ..Net::local() }
+}
+
+/// Flies, checking after every frame. Returns the first fault and the frame it was seen.
+fn fly(rig: &mut Rig, flight: &Flight, most: u32) -> Result<(), String> {
+    let mut cam = Camera::new(flight);
+    for f in 0..most {
+        cam.step(rig.world.surface(&cam.pos));
+        rig.frame(cam.pos, cam.vel, false, &mut |work| work());
+        rig.check().map_err(|e| format!("frame {f}: {e}"))?;
+        if f % 16 == 0 {
+            check::books(&rig.brain).map_err(|e| format!("frame {f}, books: {e}"))?;
+        }
+        if cam.done {
+            break;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn whole_through_jumps_losses_and_damage() {
+    let world = small_world(4);
+    for seed in 0..3 {
+        let mut rig = Rig::new(Config { timeout_s: 1.0, ..small() }, rough(), &world, seed);
+        fly(&mut rig, &jumpy(seed, 60, 4), 4000).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        let s = rig.brain.stats;
+        assert!(s.retries > 20 && s.timeouts > 5 && s.cancelled > 20, "the rough parts were flown: {s:?}");
+        assert!(s.late_pages > 100);
+    }
+}
+
+#[test]
+fn whole_when_reversing_in_the_middle_of_a_slide() {
+    let world = small_world(2);
+    let mut rng = Rng(8);
+    let mut at = [0.0, 40.0, 0.0];
+    let stops = (0..400)
+        .map(|_| {
+            // Hops of a few metres to a few hundred, there and back.
+            let far = f64::from(10f32.powf(rng.unit() * 2.2));
+            at = [0, 1, 2].map(|k| if k == 1 { f64::from(5.0 + rng.unit() * 500.0) } else { at[k] * 0.5 + far * f64::from(rng.unit() * 2.0 - 1.0) });
+            Stop { at, cap: 1.0e9, jump: false }
+        })
+        .collect();
+    let mut rig = Rig::new(small(), Net { jitter_s: 0.3, ..Net::local() }, &world, 1);
+    fly(&mut rig, &Flight { name: "to and fro", stops, laps: 1 }, 5000).unwrap();
+}
+
+#[test]
+fn a_pool_far_too_small_gets_coarser_and_recovers() {
+    let world = small_world(4);
+    let cfg = Config { page_slots: 700, page_limit: 600, nodes: 2000, tile_slots: 200, tile_limit: 170, kid_chunks: 1500, tex_chunks: 900, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, Net::local(), &world, 1);
+    let stops = [[0.0, 3000.0, 0.0], [0.0, 20.0, 0.0], [1500.0, 20.0, 0.0], [1500.0, 30_000.0, 0.0]];
+    let stops = stops.map(|at| Stop { at, cap: 1.0e9, jump: false }).to_vec();
+    fly(&mut rig, &Flight { name: "squeeze", stops, laps: 1 }, 6000).unwrap();
+    assert!(rig.brain.stats.quality_min < 0.8, "{:?}", rig.brain.stats);
+    let top = WorldPos::from_metres([1500.0, 30_000.0, 0.0]);
+    rig.settle(top, 60.0);
+    for _ in 0..12_000 {
+        rig.frame(top, [0.0; 3], false, &mut |work| work());
+    }
+    assert_eq!(rig.brain.stats.quality, 1.0, "quality comes back");
+    rig.check().unwrap();
+}
+
+#[test]
+fn how_you_got_there_does_not_matter() {
+    // Detail depends on distance alone, so two routes to one spot end the same.
+    let world = small_world(3);
+    let end = [130.0, 35.0, -220.0];
+    let picture = |from: [f64; 3], seed| {
+        let mut rig = Rig::new(small(), rough(), &world, seed);
+        let stops = vec![Stop { at: from, cap: 1.0e9, jump: false }, Stop { at: end, cap: 1.0e9, jump: false }];
+        fly(&mut rig, &Flight { name: "to the spot", stops, laps: 1 }, 3000).unwrap();
+        rig.settle(WorldPos::from_metres(end), 60.0);
+        let gpu = &rig.host.gpu;
+        let mut seen: Vec<_> = gpu
+            .entries
+            .iter()
+            .filter(|e| e.slot != u16::MAX && e.kind == 0)
+            .map(|e| (e.cell, gpu.slots[usize::from(e.slot)].group, gpu.slots[usize::from(e.slot)].part, e.morph / 2100, e.hidden))
+            .collect();
+        seen.sort_unstable();
+        seen
+    };
+    let (a, b) = (picture([-1500.0, 25.0, 900.0], 1), picture([200.0, 9000.0, 0.0], 2));
+    assert!(a.len() > 300);
+    let same = |x: &(u16, u32, u8, u16, u32), y: &(u16, u32, u8, u16, u32)| {
+        (x.0, x.1, x.2, x.4) == (y.0, y.1, y.2, y.4) && x.3.abs_diff(y.3) <= 1
+    };
+    assert_eq!(a.len(), b.len());
+    assert!(a.iter().zip(&b).all(|(x, y)| same(x, y)));
+}
+
+#[test]
+fn a_calm_flight_is_never_late() {
+    let world = small_world(4);
+    let start = [-900.0, 30.0, -900.0];
+    let mut rig = Rig::new(small(), Net::local(), &world, 1);
+    rig.settle(WorldPos::from_metres(start), 60.0);
+    rig.brain.forget_history();
+    let stops = vec![Stop { at: start, cap: 1.0e9, jump: false }, Stop { at: [900.0, 30.0, 900.0], cap: 1.0e9, jump: false }];
+    fly(&mut rig, &Flight { name: "calm", stops, laps: 1 }, 3000).unwrap();
+    let s = rig.brain.stats;
+    assert_eq!((s.late_pages, s.late_after, s.overdue_pages, s.quality_frames), (0, 0, 0, 0), "{s:?}");
+}
+
+#[test]
+fn the_late_count_works() {
+    // The same calm flight with a hopeless network must be called late by both measures.
+    let world = small_world(4);
+    let start = [-900.0, 30.0, -900.0];
+    let mut rig = Rig::new(small(), Net { bytes_per_s: 1.5e6, latency_s: 0.5, ..Net::local() }, &world, 1);
+    let stops = vec![Stop { at: start, cap: 1.0e9, jump: false }, Stop { at: [900.0, 30.0, 900.0], cap: 1.0e9, jump: false }];
+    fly(&mut rig, &Flight { name: "starved", stops, laps: 1 }, 3000).unwrap();
+    let s = rig.brain.stats;
+    assert!(s.late_pages > 50 && s.overdue_pages > 50, "{s:?}");
+}
+
+#[test]
+fn every_check_can_fail() {
+    let world = small_world(3);
+    for (sabotage, expect) in [
+        (Sabotage::None, ""),
+        (Sabotage::DontWaitForParents, "crack"),
+        (Sabotage::DontWaitForKids, "crack"),
+        (Sabotage::TellOneParent, "drawn twice"),
+        (Sabotage::IgnoreGpu, "overwritten"),
+        (Sabotage::DrawBeforeCopy, "hole"),
+    ] {
+        let mut found = None;
+        for seed in 0..4 {
+            // A tight pool and a slow GPU, so slots are wanted again before it has finished.
+            let tight = Config { page_slots: 700, page_limit: 600, sabotage, ..small() };
+            let mut rig = Rig::new(tight, Net { gpu_delay: 12, ..rough() }, &world, seed);
+            let flight = jumpy(seed + 40, 60, 3);
+            let mut cam = Camera::new(&flight);
+            for _ in 0..3000 {
+                cam.step(world.surface(&cam.pos));
+                rig.frame(cam.pos, cam.vel, false, &mut |work| work());
+                if let Err(e) = rig.check() {
+                    found = Some(e);
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        if sabotage == Sabotage::None {
+            assert_eq!(found, None, "nothing was broken");
+            continue;
+        }
+        let e = found.unwrap_or_else(|| panic!("{sabotage:?} went unnoticed"));
+        println!("{sabotage:?}: {e}");
+        assert!(e.contains(expect), "{sabotage:?} should give '{expect}', gave: {e}");
+    }
+}

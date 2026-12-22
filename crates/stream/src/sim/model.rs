@@ -388,7 +388,7 @@ impl World {
                 LIGHT[which % 3]
             } else if pick < 95 {
                 MIDDLING[which % 2]
-            } else if which % 3 == 0 && !floors_near && x.abs().max(z.abs()) > 2 {
+            } else if which.is_multiple_of(3) && !floors_near && x.abs().max(z.abs()) > 2 {
                 last_heavy.push((x, z));
                 HEAVY[0]
             } else {
