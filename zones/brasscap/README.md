@@ -17,6 +17,7 @@ clean room at the commit in `source.json`; the room's code is in `src/room`.
 - **Light from afar**: `src/convert.ts` cuts small and thin pieces (under 1 m, or thinner than 20 cm) and the
   mines, where they see no sky, into blocks marked `far: none`: they are gone by 500 m, one after another.
   Glowing pieces and the bridges' decks stay.
-- **The zone's edge**: `src/edge.ts` closes the cut rock with one joined wall, 2 cm inside the line. The road
+- **The zone's edge**: `src/edge.ts` closes the cut rock with one joined wall. Its edges
+  lie on the rock's own points on the line, the rest of it off the line. The road
   ring sees it and builds no cliff there.
 - **Pictures**: `node tools/shoot-zone.ts brasscap <folder>`, or `brasscap.travel`.

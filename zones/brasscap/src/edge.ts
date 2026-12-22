@@ -4,7 +4,8 @@ import { MIDDLE } from '../shaders/common.ts';
 
 /** A road's bank climbs or falls this much at most, so nothing further from 0 is hidden by it (zones/roads/bend.ts). */
 export const BANK = 12;
-/** The walls end this far inside the cut, tucked under the land's own edge: the cook holds everything that lies on the zone's border in place, however far away. */
+/** Where a wall meets the rock it lies on the rock's own points on the border, so that both are one edge and can't part when detail changes.
+ *  The rest of it keeps this far off the border: the cook holds everything on it in place, however far away. */
 const TUCK = .02;
 const TALL = 7, OUT = 1.1, SECTION = 125, WIDE = 6.25;
 /** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. */
@@ -48,7 +49,7 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
     // It starts at the ground above and swells a little below, so it stands before the plain cliff of the road's own bank.
     const point = (s: number, y: number, low: number, top: number): number => {
       const key = `${s} ${y.toFixed(2)}`; let j = known.get(key); if (j !== undefined) return j;
-      const d = sign * (MIDDLE - TUCK + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
+      const meets = !mouth && (y > top - 2e-3 || y < low + 2e-3), d = sign * (meets ? MIDDLE : MIDDLE - TUCK + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
       known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d])); return j;
     };
     const face = (a: number, b: number, c: number): void => { if (a !== b && b !== c && c !== a) w.index.push(...(flip ? [a, c, b] : [a, b, c])); };
