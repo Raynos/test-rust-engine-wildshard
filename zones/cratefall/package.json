@@ -1,0 +1,25 @@
+{
+  "name": "@engine2/zone-cratefall",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.18"
+  },
+  "scripts": {
+    "build": "wshard build .",
+    "check": "wshard check .",
+    "typecheck": "tsc -p .",
+    "import-room": "node tools/import-room.ts"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@engine2/sdk": "workspace:*",
+    "@napi-rs/canvas": "^1.2.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/three": "0.187.0",
+    "typescript": "^6 || ^5"
+  }
+}

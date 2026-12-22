@@ -1,0 +1,21 @@
+// Written by tools/import-room.ts: names of types whose modules stayed behind.
+export type ActionSlot = any;
+export type Btn = any;
+export type FolkDef = any;
+export type Game = any;
+export type HitInfo = any;
+export type Hittable = any;
+export type Interactable = any;
+export type Mob = any;
+export type MoveMode = any;
+export type Player = any;
+export type QuestDef = any;
+export type RainCover = any;
+export type Renderer = any;
+export type Reward = any;
+export type RobotAction = any;
+export type RobotKind = any;
+export type RobotVariant = any;
+export type System = any;
+export type Target = any;
+export type TrickId = any;
