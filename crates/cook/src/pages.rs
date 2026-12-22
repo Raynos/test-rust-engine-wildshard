@@ -66,9 +66,9 @@ struct Part {
 }
 
 /// The look of a point: what must match for it to serve as a target.
-type Look = (u64, [u8; 4], [i8; 2], [u8; 2]);
+type Look = (u64, [u8; 4], [i8; 2], [u8; 2], i32);
 fn look(v: &Vert) -> Look {
-    (v.key(), v.color, v.normal, v.light)
+    (v.key(), v.color, v.normal, v.light, v.uv[0])
 }
 
 /// Finds or adds the points that a set of clusters needs as targets.
@@ -101,7 +101,8 @@ impl<'a> Targets<'a> {
     }
     fn find(&self, target: &Vert, surfaces: &Surfaces) -> Option<u32> {
         if surfaces.list[target.surface as usize].material == BAKED {
-            // No UVs or extra values out there, so any point that looks the same will do.
+            // Out there a point's only UV is how much it is ground, the same number for every
+            // surface. So any point that looks the same and has that number will do.
             self.looks.get(&look(target)).copied()
         } else {
             self.exact.get(target).copied()
@@ -511,7 +512,7 @@ impl Writer<'_> {
             .iter()
             .flat_map(|i| i.parts[part].clusters.iter().map(|&c| i.group.clusters[c].verts.len()))
             .sum();
-        let mut frames = Frames::default();
+        let mut frames = Frames::new(self.surfaces);
         for i in list {
             for &c in &i.parts[part].clusters {
                 for v in i.group.clusters[c].verts.iter().chain(&i.group.targets[c]) {
@@ -635,7 +636,7 @@ impl Writer<'_> {
         &self,
         i: &Item,
         c: usize,
-        frames: &Frames,
+        frames: &Frames<'_>,
         first_point: usize,
         first_triangle: usize,
     ) -> format::Cluster {
@@ -666,16 +667,22 @@ impl Writer<'_> {
 }
 
 /// How the UVs of each surface on a page are stored.
-#[derive(Default)]
-struct Frames(FxHashMap<u32, Frame>);
+struct Frames<'a>(FxHashMap<u32, Frame>, &'a Surfaces);
 #[derive(Clone, Copy)]
 struct Frame {
     min: [i32; 2],
     max: [i32; 2],
     shift: u32,
 }
-impl Frames {
+impl<'a> Frames<'a> {
+    fn new(surfaces: &'a Surfaces) -> Self {
+        Self(FxHashMap::default(), surfaces)
+    }
     fn add(&mut self, v: &Vert) {
+        // All baked surfaces share one frame that never changes, since they share targets too.
+        if self.1.list[v.surface as usize].material == BAKED {
+            return;
+        }
         let f = self.0.entry(v.surface).or_insert(Frame { min: v.uv, max: v.uv, shift: 0 });
         for k in 0..2 {
             f.min[k] = f.min[k].min(v.uv[k]);

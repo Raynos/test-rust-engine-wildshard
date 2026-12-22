@@ -10,7 +10,8 @@ use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, sph
 use crate::simplify::{Goal, gathered_looks, Squares, simplify};
 use format::lod::tier_error;
 use format::world::{FAR_POINTS, FAR_TRIANGLES};
-use format::{NEVER, NONE, PAGE_SIZE};
+use crate::ground::Ground;
+use format::{BAKED, NEVER, NONE, PAGE_SIZE};
 use glam::DVec3;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -128,6 +129,8 @@ pub struct Builder<'a> {
     pub scale: f32,
     /// For a zone's own shape: lines that its outlines keep to, see `Goal`.
     pub squares: Squares,
+    /// The zone's ground, for its own shape. Models have none.
+    pub ground: Option<&'a Ground>,
 }
 
 /// The surfaces of a zone, each followed by its baked twin.
@@ -1408,7 +1411,14 @@ impl Builder<'_> {
                     if step.baked {
                         let s = self.surfaces.joined(v.surface, step.join);
                         if s != v.surface {
-                            v = Vert { surface: s, uv: [0; 2], near: NONE, ..v };
+                            // Asked once, before the point joins with others. After that it is
+                            // averaged like the colour.
+                            let uv = if self.surfaces.list[v.surface as usize].material == BAKED {
+                                v.uv
+                            } else {
+                                Ground::uv(self.ground, &self.grid, &v)
+                            };
+                            v = Vert { surface: s, uv, near: NONE, ..v };
                         }
                     }
                     // What comes out here is one mesh, never loose leaves.
@@ -1461,7 +1471,14 @@ impl Builder<'_> {
             for (i, c) in gathered_looks(&mesh, &s.to).into_iter().enumerate() {
                 let v = &mut verts[i];
                 let differs = |a: &[u8], b: &[u8]| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 5);
-                if let Some((color, light)) = c
+                if let Some((.., ground)) = c
+                    && self.surfaces.list[v.surface as usize].material == BAKED
+                    && locked.binary_search(&v.key()).is_err()
+                    && ground.abs_diff(v.uv[0]) > 80
+                {
+                    v.uv[0] = ground;
+                }
+                if let Some((color, light, _)) = c
                     && locked.binary_search(&v.key()).is_err()
                     && (differs(&color, &v.color) || differs(&light, &v.light))
                 {

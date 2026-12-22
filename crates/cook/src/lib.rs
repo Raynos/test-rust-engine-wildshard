@@ -7,6 +7,7 @@ pub mod cook;
 pub mod dag;
 pub mod evaluate;
 pub mod fields;
+pub mod ground;
 pub mod half;
 pub mod light;
 pub mod look;

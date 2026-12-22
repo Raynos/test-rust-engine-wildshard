@@ -2,9 +2,10 @@
 
 use crate::cluster::{clusterize, clusterize_leaves, width};
 use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options, Surfaces};
+use crate::ground::Ground;
 use crate::light::Shade;
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, Mesh, Piece, Vert, morton, pack_normal, pos_key, sphere_around};
+use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
 use crate::scene::{Baker, Placement, Set, Source, sets, shade, sources};
@@ -110,7 +111,9 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     }
 
     let squares = [HALF_CELL, HALF_LAND].map(|half| grid.square(half));
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares };
+    let ground = Ground::find(&pack_file, &src, &all, &looks);
+    lap("ground");
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref() };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let built = models
@@ -224,6 +227,10 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         ..Default::default()
     };
     records::fill(&pack_file, &pictures, &swept, &mut shard)?;
+    if let Some(g) = &ground {
+        g.paint(&pack_file, &src, &all, &looks)?.add(&mut shard)?;
+    }
+    lap("picture of the ground");
     shard.fields = crate::fields::fields(&pack_file, &src, &looks, &shadows, options)?;
     let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
     shard.groups = packed.groups;
@@ -678,7 +685,7 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2] };
+    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], ground: None };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
@@ -1177,6 +1184,8 @@ fn far_record(dag: &Dag, surfaces: &Surfaces) -> FarRecord {
     }
     for (i, v) in verts.iter().enumerate() {
         r.points[i] = v.point();
+        // How much it is ground, 65535 for all of it.
+        r.points[i].set_uv([((v.uv[0] as f64 / (1 << UV_LOG2) as f64).clamp(0.0, 1.0) * 65535.0).round() as u16, 0]);
         r.points[i].set_target(i as u32);
     }
     r.header = FarHeader {

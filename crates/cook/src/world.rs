@@ -187,6 +187,8 @@ impl Shape {
             let mut p = *p;
             p.set_pos(grid.encode(*at));
             p.set_target(i as u32);
+            // A block has no picture of its ground.
+            p.set_uv([0; 2]);
             b.points[i] = p;
             let q = grid.decode(p.pos());
             spots.push([q.x, q.y, q.z, 0.0]);
