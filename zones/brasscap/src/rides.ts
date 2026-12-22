@@ -46,17 +46,6 @@ export function cage(x: number, open: number, rope: number): BufferGeometry {
   m.cyl(0, H + 0.9, H + 0.9 + rope, 0, 0.035, 0.035, 5, 0x8a7a5a, 0);
   return m.geometry();
 }
-/** The red chain round a landing while the cage is away. */
-export function chain(): BufferGeometry {
-  const HW = CAGE_HW, c = new MeshBuilder();
-  for (const s of [-1, 1]) {
-    c.box(0, 0.95, s * (HW + 0.22), 2 * HW + 0.5, 0.05, 0.05, 0xb53a2a, 0.2);
-    c.box(s * (HW + 0.22), 0.95, 0, 0.05, 0.05, 2 * HW + 0.5, 0xb53a2a, 0.2);
-    for (const t of [-1, 1]) c.box(s * (HW + 0.22), 0.5, t * (HW + 0.22), 0.07, 1.0, 0.07, IRON, 0.3);
-  }
-  return c.geometry();
-}
-
 /** The ore cart's tub and one of its wheels. */
 export function cart(): { tub: BufferGeometry; wheel: BufferGeometry } {
   const RUST: Col = 0x6e4534;

@@ -1,10 +1,10 @@
-// What moves in the zone: the Brasscap & Sorrow goes round its loop as the room runs it; the lifts and the mission's door
-// wait for somebody, and the carts, the handcar and the trolleys for a rider.
+// What moves in the zone: the Brasscap & Sorrow goes round its loop as the room runs it; the lifts run by a
+// timetable, the mission's door stands open, and the carts, the handcar and the trolleys wait for a rider.
 import { BufferAttribute, BufferGeometry, Euler, Group, Matrix4, Mesh, Quaternion, Vector3, type Material, type Object3D } from 'three';
 import type { Zone } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import { plume } from './fires.ts';
-import { CAGE_H, DOOR, cage, cart, chain, doorLeaf, handcar, trolley } from './rides.ts';
+import { CAGE_H, DOOR, cage, cart, doorLeaf, handcar, trolley } from './rides.ts';
 import { HOUSES } from './room/world/houses.ts';
 import { trackPath } from './room/world/layout.ts';
 import { SHAFTS, galleryPath } from './room/world/mines.ts';
@@ -14,6 +14,8 @@ import { poi } from './room/world/pois.ts';
 import { buildBoxcar, buildCaboose, buildCoach, buildFlatcar, buildLoco, buildTender, type VehicleModel } from './room/world/props/rolling.ts';
 
 type P3 = [number, number, number];
+/** Seconds: how long a lift waits at a landing, and what setting off and stopping add to each ride. */
+const LIFT_WAIT = 8, LIFT_EASE = 3;
 const at = (x = 0, y = 0, z = 0, pitch = 0, yaw = 0): Matrix4 => new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(pitch, yaw, 0, 'YXZ')), new Vector3(1, 1, 1));
 const mirrored = (m: Matrix4): Matrix4 => m.multiply(new Matrix4().makeScale(-1, 1, 1));
 
@@ -66,24 +68,29 @@ export function movers(zone: Zone, look: Material, heightAt: (x: number, z: numb
     }
   });
 
-  // ---- the lifts: each cage at the stop where a new game finds it, and a chain round every other landing
+  // ---- the lifts, on a timetable: down with a wait at every landing, up again without one between. In the room they
+  // come when called, and a chain hangs across every landing where the cage isn't; here nobody could take it down.
   const lifts = [
     { name: 'the Long Drop', x: LONG_DROP.x, z: LONG_DROP.z, stops: [LONG_DROP.top, LONG_DROP.bottom], open: -1, speed: 17, head: 7.2 },
     { name: 'the Powder Hoist', x: HOUSES.hoist.x, z: HOUSES.hoist.z, stops: [HOUSES.hoist.top, HOUSES.hoist.bottom], open: -1, speed: 15, head: HOUSES.hoist.head as number },
     ...SHAFTS.map((s) => ({ name: s.name, x: s.x, z: s.z, stops: [...s.stops].reverse(), open: 0, speed: s.speed, head: s.open ? 9.2 : 4.6 })),
   ];
   for (const l of lifts) {
-    const drop = l.stops[0]! - l.stops.at(-1)!, body = new Group(); body.add(mesh('cage', RIDE, [cage(l.x, l.open, l.head - CAGE_H - .9)]));
+    const body = new Group(); body.add(mesh('cage', RIDE, [cage(l.x, l.open, l.head - CAGE_H - .9)]));
     body.position.set(l.x - MIDDLE, l.stops[0]! - MIDDLE, l.z - MIDDLE);
-    zone.mover(`lift ${l.name}`, body, { kind: 'switch', seconds: drop / l.speed + 3, ease: 'smooth', stops: l.stops.map((y) => ({ position: [l.x - MIDDLE, y - MIDDLE, l.z - MIDDLE] as const })) });
-    for (const y of l.stops.slice(1)) zone.add(holder(mesh('landing chain', RIDE, [chain()]), l.x, y, l.z));
+    const way: { at: number; y: number }[] = []; let time = 0;
+    const wait = (y: number, long: number): void => { way.push({ at: time, y }); time += long; way.push({ at: time, y }); };
+    const ride = (a: number, b: number): void => { time += Math.abs(a - b) / l.speed + LIFT_EASE; };
+    l.stops.forEach((y, k) => { if (k > 0) ride(l.stops[k - 1]!, y); wait(y, LIFT_WAIT); });
+    ride(l.stops.at(-1)!, l.stops[0]!); way.push({ at: time, y: l.stops[0]! });
+    zone.mover(`lift ${l.name}`, body, { seconds: time, ease: 'smooth', keys: way.map((k) => ({ at: k.at / time, position: [l.x - MIDDLE, k.y - MIDDLE, l.z - MIDDLE] as const })) });
   }
 
-  // ---- the mission's door, shut: two leaves that meet in the middle
+  // ---- the mission's door, two leaves. It rests open: the only way up to the mission goes through it
   for (const side of [-1, 1]) {
     const leaf = new Group(), turned = at(0, 0, 0, 0, Math.PI / 2); leaf.add(mesh('door leaf', RIDE, [doorLeaf(), side > 0 ? mirrored(turned) : turned]));
-    leaf.position.set(DOOR.x - MIDDLE, DOOR.y - MIDDLE, DOOR.z - side * DOOR.half - MIDDLE);
-    zone.mover(`mission door ${side < 0 ? 'left' : 'right'}`, leaf, { kind: 'switch', seconds: 2.4, ease: 'smooth', stops: [{ rotation: [0, 0, 0] }, { rotation: [0, side * 1.75, 0] }] });
+    leaf.position.set(DOOR.x - MIDDLE, DOOR.y - MIDDLE, DOOR.z - side * DOOR.half - MIDDLE); leaf.rotation.y = side * 1.75;
+    zone.mover(`mission door ${side < 0 ? 'left' : 'right'}`, leaf, { kind: 'switch', seconds: 2.4, ease: 'smooth', stops: [{ rotation: [0, side * 1.75, 0] }, { rotation: [0, 0, 0] }] });
   }
 
   // ---- the ore cart at the top of its line, the handcar set off beside the rails, a trolley at the top of each wire

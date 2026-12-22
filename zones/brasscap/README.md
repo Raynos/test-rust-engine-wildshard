@@ -12,8 +12,10 @@ clean room at the commit in `source.json`; the room's code is in `src/room`.
   `src/travel.ts` into it and `node tools/import-rock.ts <folder>` keeps the pieces that changed.
 - **Travel version**: four wire bridges meet on the Widow (`src/bridges.ts`), with a horse at every gate and in
   the middle. What stood on the roads is swept away in `src/room/world/dress.ts`.
-- **Movers**: `src/movers.ts`. The train goes round by itself. Lifts and the mission's door wait at their first
-  stop; the ore cart, the handcar and the trolleys wait for a rider.
+- **Movers**: `src/movers.ts`. The train goes round by itself. The five lifts run by a timetable: 8 s at every
+  landing on the way down, then straight up again. The room's chains across empty landings are left out, since
+  nobody could take them down. The mission's door stands open: its stair is the only way up. The ore cart, the
+  handcar and the trolleys wait for a rider.
 - **Light from afar**: `src/convert.ts` cuts small and thin pieces (under 1 m, or thinner than 20 cm) and the
   mines, where they see no sky, into blocks marked `far: none`: they are gone by 500 m, one after another.
   Glowing pieces and the bridges' decks stay.
