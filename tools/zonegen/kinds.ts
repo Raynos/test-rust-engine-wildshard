@@ -15,7 +15,7 @@ const mod = (a: number, n: number): number => ((a % n) + n) % n;
 /** Which source lies in a cell. No two that touch at a side are the same. */
 export const sourceAt = (x: number, z: number): number => mod(x + 2 * z, SOURCES.length);
 export type Kind = 'light' | 'heavy';
-export const worldOf = (kinds: number, set: Kind = 'light'): string => `${set === 'heavy' ? 'heavy' : 'kinds'}-${kinds}`;
+export const worldOf = (kinds: number, set: Kind = 'light', size = 33): string => `${set === 'heavy' ? 'heavy' : 'kinds'}-${kinds}${size === 33 ? '' : `-in-${size}`}`;
 export const fileOf = (kind: number, set: Kind = 'light'): string => set === 'heavy' ? `heavy-zone-${String(kind + 1).padStart(4, '0')}.wshard` : `kind-${SOURCES[kind % SOURCES.length]}-${String(Math.floor(kind / SOURCES.length) + 1).padStart(4, '0')}.wshard`;
 /** The cells row by row, as numbers of kinds. Those along the flight, which goes north between two columns, get
  *  theirs first, so it meets as many as there are: from 100 kinds on another one in each cell. */
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   await Promise.all(Array.from({ length: 4 }, async () => { for (let k = next++; k < most; k = next++) if ((await run(tables, [join(out, fileOf(k, set))])).includes('still fits')) fit++; }));
   console.log(`${most - fit} new tables, ${fit} still fit, in ${((Date.now() - since) / 1000).toFixed(0)} s`);
   for (const kinds of list) {
-    const files = Array.from({ length: kinds }, (_, k) => fileOf(k, set)), name = worldOf(kinds, set), layout = join(out, `${name}.json`);
+    const files = Array.from({ length: kinds }, (_, k) => fileOf(k, set)), name = worldOf(kinds, set, size), layout = join(out, `${name}.json`);
     writeFileSync(layout, `${JSON.stringify({ seed: size, half: (size - 1) / 2, shards: files, cells: cellsOf(kinds, size).map((shard) => ({ shard })) })}\n`);
     console.log((await run(join(bin, 'cook'), ['world', layout, join(out, `${name}.wsworld`)])).trim());
     console.log(`${name}: ${size} x ${size} cells, ${(files.reduce((s, f) => s + statSync(join(out, f)).size, 0) / 1e9).toFixed(2)} GB`);

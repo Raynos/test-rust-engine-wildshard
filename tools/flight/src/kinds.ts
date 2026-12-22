@@ -27,7 +27,7 @@ export interface Drew { detail: number; copies: number; triangles: number; leftO
 /** Different zones within one cell of a place or a way, and the size of their whole files. */
 export interface Met { zones: number; bytes: number }
 export interface Flown {
-  kinds: number; again: boolean; /** Why it never got ready, or didn't fly to its end. */ failed: string; seconds: number;
+  /** What tells the worlds apart: the kinds in it, or its cells each way. */ kinds: number; /** Different zones in it. */ zones: number; again: boolean; /** Why it never got ready, or didn't fly to its end. */ failed: string; seconds: number;
   /** One could fly; the .tables beside the zones are of this build. */ started: boolean; tables: boolean | null;
   /** Bytes of the whole browser. */ empty: Bytes; rest: Bytes | null; flying: Bytes | null; peak: Bytes | null;
   /** The graphics process at its highest, loading included. */ card: number | null;
@@ -37,7 +37,7 @@ export interface Flown {
   /** The disk, every two seconds. */ kept: Look[];
   drew: Drew[]; errors: number; /** Shaders the page gave up on: what wears them is drawn with the shared look. */ refused: number; load: number; build: string;
 }
-const nothing = (kinds: number, again: boolean): Flown => ({ kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
+const nothing = (kinds: number, again: boolean): Flown => ({ kinds, zones: kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const size = (b: number | null) => (b === null ? "-" : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`);
 const mb = (b: Bytes | null) => size(b && total(b));
@@ -56,8 +56,9 @@ const MEASURES: Measure[] = [
   { name: "free page slots", of: (f) => [least(f.drew.map((x) => x.spare))], told: (f, d) => `${least(f.drew.map((x) => x.spare))} at the fewest, ${percent(d[0])}`, less: true },
 ];
 
-/** `asked`: the worlds that have to be there, the one to compare with first. Each rule is a line of its own. */
-export function judgeKinds(flown: Flown[], asked: number[]): Mark[] {
+/** `asked`: the worlds that have to be there, the one to compare with first. Each rule is a line of its own.
+ *  `unit`: what they differ in. */
+export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mark[] {
   const marks: Mark[] = [], add = (name: string, ok: boolean, detail: string) => marks.push({ name, ok, detail });
   const good = (f?: Flown): f is Flown => !!f && !f.failed && !!f.rest && !!f.flying && !!f.card && f.drew.length > 0;
   const why = (f?: Flown) => f?.failed || "it wasn't measured";
@@ -66,14 +67,14 @@ export function judgeKinds(flown: Flown[], asked: number[]): Mark[] {
   const apart = (m: Measure, a: Flown, b: Flown) => { const [x, y] = [m.of(a), m.of(b)], d = x.map((v, i) => (v === null || !y[i] ? NaN : v / y[i]! - 1)); return d.every(Number.isFinite) ? d : null; };
 
   const sure = new Set<Measure>();
-  if (!good(base) || !good(twin)) add(`${asked[0]} kinds, flown twice`, false, `nothing to compare with: ${why(good(base) ? twin : base)}`);
+  if (!good(base) || !good(twin)) add(`${asked[0]} ${unit}, flown twice`, false, `nothing to compare with: ${why(good(base) ? twin : base)}`);
   else {
     const told = MEASURES.map((m) => {
       const d = apart(m, twin, base);
       if (d?.every((x) => Math.abs(x) <= LIMITS.more)) sure.add(m);
       return `${m.name} ${d ? d.map(percent).join(" and ") : "not measured"}${sure.has(m) ? "" : " (can't be judged)"}`;
     });
-    add(`${asked[0]} kinds, flown twice`, sure.size === MEASURES.length, told.join(", "));
+    add(`${asked[0]} ${unit}, flown twice`, sure.size === MEASURES.length, told.join(", "));
   }
 
   // The disk is compared among the worlds that fill it: a small one may have less to keep than there is room for.
@@ -83,7 +84,7 @@ export function judgeKinds(flown: Flown[], asked: number[]): Mark[] {
   const meets = Math.max(0, ...worlds.map((f) => f?.route?.zones ?? 0)), wide = worlds.find((f) => f?.route && f.route.zones === meets);
 
   for (const [i, kinds] of asked.entries()) {
-    const f = worlds[i], name = (what: string) => `${kinds} kinds: ${what}`;
+    const f = worlds[i], name = (what: string) => `${kinds} ${unit}: ${what}`;
     // A page that refuses a world, or that works out for itself what visitors get ready-made, isn't the page they see.
     add(name("starts"), !!f?.started && f.tables === true, !f?.started ? why(f) : f.tables ? `ready after ${f.seconds.toFixed(0)} s` : "it got ready, but with .tables that are missing or made for another build: make them again");
     if (i) {
@@ -111,17 +112,17 @@ export function judgeKinds(flown: Flown[], asked: number[]): Mark[] {
     else if (kept < 1e6) add(name("disk"), true, `keeps nothing to speak of (${size(kept)})`);
     else if (!isFull(f)) {
       // Not full is right only where all the zones there are would fit.
-      const fits = !!f.route && f.route.zones >= kinds && f.route.bytes <= LIMITS.disk;
+      const fits = !!f.route && f.route.zones >= f.zones && f.route.bytes <= LIMITS.disk;
       add(name("disk"), fits, `${size(kept)} kept (at most ${size(LIMITS.disk)})${fits ? "; all its zones fit" : ", but it never got full, so nobody knows how far it grows"}`);
     } else {
       const d = kept / mostKept(disk!.kept) - 1;
-      add(name("disk"), d <= LIMITS.more, `${size(kept)} kept when full (at most ${size(LIMITS.disk)})${f === disk ? "" : `, ${percent(d)} against ${disk!.kinds} kinds (${MORE})`}`);
+      add(name("disk"), d <= LIMITS.more, `${size(kept)} kept when full (at most ${size(LIMITS.disk)})${f === disk ? "" : `, ${percent(d)} against ${disk!.kinds} ${unit} (${MORE})`}`);
     }
 
     for (const [what, bytes, near, of] of [["download until you fly", f?.until ?? null, f?.start ?? null, (g?: Flown) => g?.until ?? null], ["download in all", f?.came ?? null, f?.route ?? null, (g?: Flown) => g?.came ?? null]] as const) {
       if (!good(f) || bytes === null || !near || !f.route) { add(name(what), false, `${good(f) ? "it wasn't counted" : why(f)}${f?.came ? `; ${size(f.came)} had come by then` : ""}`); continue; }
       const room = near.bytes * (1 + LIMITS.more), than = of(wide), compared = f !== wide && f.route.zones === meets, same = !compared || (good(wide) && than !== null && bytes <= than * (1 + LIMITS.more));
-      add(name(what), bytes <= room && same, `${size(bytes)}; the ${near.zones} different zones ${what === "download in all" ? "along the way" : "round the start"} are ${size(near.bytes)} as whole files${!compared ? "" : good(wide) && than !== null ? `; ${percent(bytes / than - 1)} against ${wide.kinds} kinds on the same way (${MORE})` : `; nothing to compare with, as ${wide?.kinds} kinds failed`}`);
+      add(name(what), bytes <= room && same, `${size(bytes)}; the ${near.zones} different zones ${what === "download in all" ? "along the way" : "round the start"} are ${size(near.bytes)} as whole files${!compared ? "" : good(wide) && than !== null ? `; ${percent(bytes / than - 1)} against ${wide.kinds} ${unit} on the same way (${MORE})` : `; nothing to compare with, as ${wide?.kinds} ${unit} failed`}`);
     }
   }
   return marks;
@@ -166,15 +167,17 @@ export const COUNT = `(() => {
 const WHY = `(() => { const r = engine2.results(true), c = r.compile, s = r.stream, b = s?.brain ?? {}; return [r.error, r.device_lost, "shaders " + c.ready + " ready, " + c.queued + " queued, " + c.compiling + " compiling", "waiting for " + (s?.waiting ?? "?") + " pages, " + (b.queued ?? "?") + " queued", ...(r.warnings ?? [])].filter(Boolean).join("; "); })()`;
 const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setInterval(() => { const r = engine2.results(true), s = r.stream; rows.push({ detail: s.detail, copies: s.copy_detail, triangles: r.frames.triangles.p50 ?? 0, leftOut: s.left_out, waiting: s.waiting, spare: s.brain.pages_spare }); }, 500); })()`;
 
-export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** Which zones, and the cells of a world each way. */ set: Kind; cells: number }
+export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** Which zones. */ set: Kind;
+  /** The cells of each world each way. More than one: then `kinds` has one number, and the worlds differ in size. */ cells: number[] }
 
-async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<Flown> {
-  const { steps, scenario: s } = o, f = nothing(kinds, again), site = new URL(o.url);
-  site.searchParams.set("world", worldOf(kinds, o.set));
+async function flyOne(o: KindsOptions, kinds: number, size: number, again: boolean): Promise<Flown> {
+  const { steps, scenario: s } = o, f = nothing(o.cells.length > 1 ? size : kinds, again), world = worldOf(kinds, o.set, size), site = new URL(o.url);
+  f.zones = kinds;
+  site.searchParams.set("world", world);
   const weigh = async (file: string) => { const r = await fetch(new URL(`data/${file}`, site), { method: "HEAD" }).catch(() => null); return r?.ok ? Number(r.headers.get("content-length")) : null; };
-  if (await weigh(`${worldOf(kinds, o.set)}.wsworld`) === null) { f.failed = `the world ${worldOf(kinds, o.set)} isn't there`; return f; }
-  const cells = cellsOf(kinds, o.cells), met = async (start: boolean): Promise<Met | null> => {
-    const zones = [...new Set(along(o.cells, s.poses, start).map((i) => cells[i]))], bytes = await Promise.all(zones.map((k) => weigh(fileOf(k, o.set))));
+  if (await weigh(`${world}.wsworld`) === null) { f.failed = `the world ${world} isn't there`; return f; }
+  const cells = cellsOf(kinds, size), met = async (start: boolean): Promise<Met | null> => {
+    const zones = [...new Set(along(size, s.poses, start).map((i) => cells[i]))], bytes = await Promise.all(zones.map((k) => weigh(fileOf(k, o.set))));
     return bytes.some((b) => !b) ? null : { zones: zones.length, bytes: bytes.reduce<number>((a, b) => a + b!, 0) };
   };
   f.start = await met(true);
@@ -192,7 +195,7 @@ async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<F
     const had = storedIn(chrome.profile).all;
     meter.start();
     const from = Date.now(), look = <T>(what: string) => chrome.evaluate<T>(what, 10_000).catch(() => null);
-    steps.say(`${kinds} kinds: ${url}`);
+    steps.say(`${world}: ${url}`);
     const read = async () => {
       const told = await look<number | null>("navigator.storage?.estimate().then((e) => e.usage ?? null) ?? null");
       f.kept.push({ at: (Date.now() - from) / 1000, disk: Math.max(0, storedIn(chrome.profile).all - had), told, came: line.bytes() });
@@ -244,7 +247,7 @@ async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<F
   } finally {
     clearInterval(reading);
     await meter.stop();
-    writeFileSync(join(o.folder, `memory-${kinds}${again ? "-again" : ""}.json`), JSON.stringify(meter.samples));
+    writeFileSync(join(o.folder, `memory-${world}${again ? "-again" : ""}.json`), JSON.stringify(meter.samples));
     await steps.within("closing Chrome", 15, () => chrome.close(), true);
     line.close();
   }
@@ -255,12 +258,13 @@ export async function flyKinds(o: KindsOptions): Promise<KindsReport> {
   mkdirSync(o.folder, { recursive: true });
   const flown: Flown[] = [];
   // The second time comes last, so that a Mac that grows busier on the way shows in it.
-  for (const [i, kinds] of [...o.kinds, o.kinds[0]].entries()) {
-    const f = await flyOne(o, kinds, i === o.kinds.length).catch((e: Error): Flown => ({ ...nothing(kinds, i === o.kinds.length), failed: `the measuring broke off: ${e.message}` }));
+  const worlds = o.cells.length > 1 ? o.cells.map((size) => ({ kinds: o.kinds[0], size, id: size })) : o.kinds.map((kinds) => ({ kinds, size: o.cells[0], id: kinds })), unit = o.cells.length > 1 ? "cells each way" : "kinds";
+  for (const [i, w] of [...worlds, worlds[0]].entries()) {
+    const again = i === worlds.length, f = await flyOne(o, w.kinds, w.size, again).catch((e: Error): Flown => ({ ...nothing(w.id, again), failed: `the measuring broke off: ${e.message}` }));
     flown.push(f);
-    o.steps.say(`${kinds} kinds: ${f.failed || `${mb(f.rest)} at rest, ${mb(f.flying)} in flight, ${mb(f.peak)} at most`}`);
+    o.steps.say(`${w.id} ${unit}: ${f.failed || `${mb(f.rest)} at rest, ${mb(f.flying)} in flight, ${mb(f.peak)} at most`}`);
   }
-  const report = { url: o.url, scenario: o.scenario.name, size: `${o.width}x${o.height}`, flown, verdict: judgeKinds(flown, o.kinds) };
+  const report = { url: o.url, scenario: o.scenario.name, size: `${o.width}x${o.height}`, flown, verdict: judgeKinds(flown, worlds.map((w) => w.id), unit) };
   writeFileSync(join(o.folder, "kinds.json"), JSON.stringify(report));
   writeFileSync(join(o.folder, "kinds.md"), toldKinds(report));
   return report;
@@ -271,7 +275,7 @@ export function toldKinds(r: KindsReport): string {
   const short = (b: number | null) => (b === null ? "-" : (b / 1e6).toFixed(0));
   return [`# Memory, disk and download by the number of different zones: ${r.verdict.length && r.verdict.every((m) => m.ok) ? "PASS" : "FAIL"}`, "", `${r.url}, ${r.scenario}, ${r.size}, headless, builds ${[...new Set(r.flown.map((f) => f.build).filter(Boolean))].join(", ") || "not known"}. The whole browser by the kernel's ledger. In flight: the median of the last ${END} s. The site lets the browser keep files, as GitHub Pages does.`, "",
     ...r.verdict.map((m) => `- ${m.ok ? "ok  " : "FAIL"} ${m.name}: ${m.detail}`), "",
-    row("Kinds", "Ready", "Flying", "Card", "Disk", "Until", "In all"), `|${"-".repeat(12)}|${Array(6).fill("-".repeat(9)).join("|")}|`,
+    row("World", "Ready", "Flying", "Card", "Disk", "Until", "In all"), `|${"-".repeat(12)}|${Array(6).fill("-".repeat(9)).join("|")}|`,
     ...r.flown.map((f) => row(`${f.kinds}${f.again ? " again" : ""}`, f.failed.startsWith("never") || !f.seconds ? "never" : `${f.seconds.toFixed(0)} s`, short(f.flying && total(f.flying)), short(f.card), short(f.kept.length ? mostKept(f.kept) : null), short(f.until), short(f.came))), "",
     "Megabytes: the whole browser in flight; the graphics process at its highest; kept on disk; downloaded until one can fly; downloaded in all."].join("\n") + "\n";
 }

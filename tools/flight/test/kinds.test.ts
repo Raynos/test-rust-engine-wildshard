@@ -20,7 +20,7 @@ const kept = (most: number, speed = 10): Look[] => Array.from({ length: 50 }, (_
 /** What a good page does: 9 kinds fit on the disk, from 32 on it is full at 240 MB, and the way decides the download. */
 const flown = (kinds: number, mb: number, o: Partial<Flown> = {}): Flown => {
   const zones = Math.min(kinds, 30);
-  return { kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
+  return { kinds, zones: kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
     start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
 };
 const WORLDS = [9, 32, 100, 1000];
@@ -53,6 +53,14 @@ test("a frame's work: the drawing worker's time and its draws may not grow with 
   assert.deepEqual(failed(all({ 32: { draws: null }, 100: { cpu: null } })), ["32 kinds: draws a frame", "100 kinds: processor time a frame"]);
   // A busy Mac: the same world twice takes 1.5 and 2 ms, so nobody's time is judged, but the draws are.
   assert.deepEqual(failed(all({}, { cpu: 2 })), ["9 kinds, flown twice", "32 kinds: processor time a frame", "100 kinds: processor time a frame", "1000 kinds: processor time a frame"]);
+});
+test("worlds of another size are judged alike, and the flight meets the same zones in both", () => {
+  const world = (size: number, o: Partial<Flown> = {}) => flown(32, 1000, { kinds: size, ...o }), judge = (o: Partial<Flown>) => failed(judgeKinds([world(33), world(81, o), world(33, { again: true })], [33, 81], "cells each way"));
+  assert.deepEqual(judge({}), []);
+  assert.deepEqual(judge({ cpu: 1.7, flying: bytes(1100) }), ["81 cells each way: memory", "81 cells each way: processor time a frame"]);
+  const met = (size: number) => { const cells = cellsOf(32, size); return along(size, loadScenario("kinds").poses).map((i) => cells[i]); };
+  assert.deepEqual(met(81), met(33));
+  assert.deepEqual([worldOf(32), worldOf(32, "light", 81), worldOf(9, "heavy")], ["kinds-32", "kinds-32-in-81", "heavy-9"]);
 });
 test("room for pages: the fewest free slots of the flight, and fewer is worse", () => {
   assert.deepEqual(failed(all({ 1000: { drew: [drew(), drew({ spare: 4700 }), drew()] } })), ["1000 kinds: free page slots"]);

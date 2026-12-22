@@ -463,6 +463,8 @@ a line of its own for every world:
 | fly                | start, or over 5% more than in a smaller world          |
 | download in all    | the same for the zones along the way                    |
 
+- **Larger worlds.** `--cells 33,81 --only 32` flies the same 32 zones in 33 x 33 and in 81 x 81 cells, under the
+  same rules. The world comes from `kinds.ts --kinds 32 --size 81`, and the way meets the same zones in both.
 - **Two sets of zones.** The usual ones are 16 MB each. `--set heavy` flies 9 and 32 zones made from
   Nalati, each with as many materials (136), lamps (550), shaders (8) and words of plant maps (4.0
   million) as the most that a real zone has. What was added is listed and compiled, but no ground
