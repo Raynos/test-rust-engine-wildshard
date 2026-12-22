@@ -20,7 +20,7 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
-  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000;
+  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
 
@@ -319,7 +319,8 @@
   async function untilItSteers() {
     if (steers()) return;
     const note = say("The rest of the world is still coming.");
-    while (!steers() && mode !== "gone") await sleep(POLL_MS);
+    // Never for good: the engine keeps what it is asked for, and does it later.
+    for (const began = performance.now(); !steers() && mode !== "gone" && performance.now() - began < STEERS_MOST_MS;) await sleep(POLL_MS);
     note.remove();
   }
 
@@ -689,6 +690,8 @@
       if (mode === "title") watchLoading();
       await sleep(POLL_MS);
     }
+    // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
+    steers();
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
     root.dataset.flies = "";
     set(comeText, whole() ? "Ready to fly" : "Ready to fly. Finer detail is still arriving.");
