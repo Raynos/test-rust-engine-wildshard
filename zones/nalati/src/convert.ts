@@ -67,13 +67,12 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
       const e = at[i].elements, a = hash(e[12] * .37, e[14] * .37), b = hash(e[14] * .91 + 3, e[12] * .91 + 3), v = 1 + (a - .5) * .34, q = (b - .5) * .5;
       return c.setRGB(v * (1 + .12 * q), v, v * (1 - .2 * q));
     };
-    const crown = plain(leaf, 'aColor', ['uv', 'aTree']);
+    const crown = leaves(plain(leaf, 'aColor', ['uv', 'aTree']), { islands: true });
     const m = copies('leaves', crown, material(plants.leaf, { base: cut[tree.atlas], detail: map(`${tree.atlas}_nrm`), bend, ...(conifer ? { thin: .3, wrap: .45, limb: .05, flutter: .012, snowy: 1 } : { thin: .75, wrap: .5, limb: .09, flutter: .03 }) }, { side: 'double', alpha: 'mask', cutoff: .42 }), at, tint);
     if (m) kind(m, 'tree');
     const b = copies('wood', plain(wood, 'aColor', ['uv', 'aTree']), material(plants.bark, { base: map(`bark_${tree.bark}_base`), detail: map(`bark_${tree.bark}_nrm`), bend, limb: conifer ? .05 : .09 }), at, tint);
     if (b) kind(b, 'tree');
   });
-  void leaves;
   // ---- reeds and lying rocks ----
   copies('reeds', plain((S[6].chunks[0].hi[0] ?? S[6].chunks[0].lo[0]).geometry, 'aColor', ['aData']), material(things.paint, { sway: .16, wrap: .7, sheen: .35, brush: 0 }, { side: 'double' }), matrices(S[6]));
   const kit = rockKit()!, stone = material(land.rock), rocky = new Map<string, BufferGeometry>();

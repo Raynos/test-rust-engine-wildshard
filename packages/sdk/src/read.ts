@@ -114,7 +114,7 @@ export function checkPack(open: OpenPack): string[] {
       if (m.col) floats(`${at} col`, m.col, 4, n);
       for (const e of m.extra ?? []) { if (e.size < 1 || e.size > 4) say(`${at} ${e.name} has size ${e.size}`); else floats(`${at} ${e.name}`, e.data, e.size, n); }
       if (idx.length === 0 || idx.length % 3 !== 0) say(`${at} has ${idx.length} indices, not whole triangles`);
-      if (m.leaves) {
+      if (m.leaves && !(m.leaves.each === 0 && m.leaves.steps.length === 0)) {
         const { each, steps } = m.leaves, count = idx.length / 3 / each;
         if (!(each >= 1) || steps[0]?.[0] !== count || steps[0][1] !== 1) say(`${at} has leaves whose first step is not all ${count} of them at scale 1`);
         // The area of the first leaves, measured, since leaves of one crown differ in size.

@@ -116,7 +116,10 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let built = models
         .par_iter()
         .zip(&shapes)
-        .map(|(set, (grid, shape))| build_model(set, *grid, shape, &surfaces, options))
+        .map(|(set, (grid, shape))| {
+            let islands = json.meshes[set.mesh].leaves.as_ref().is_some_and(|l| l.each == 0);
+            build_model(set, *grid, shape, &surfaces, options, islands)
+        })
         .collect::<Result<Vec<Built>>>()?;
     let (parted, built) = part_crowds(&models, built);
     let models: Vec<&Set> = parted.iter().collect();
@@ -670,6 +673,7 @@ fn build_model(
     (mesh, leaves): &(Mesh, Vec<Piece>),
     surfaces: &Surfaces,
     options: &Options,
+    islands: bool,
 ) -> Result<Built> {
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
@@ -685,7 +689,7 @@ fn build_model(
         // Try the shell only on expensive, independent tree crowns. A failed
         // fit returns to the unchanged merge and trim rules.
         if last == BAKED_STEP - 1 && merges && set.kind == Kind::Tree
-            && mesh.tris.is_empty() && !leaves.is_empty() && left * set.list.len() > 4_000
+            && (islands || mesh.tris.is_empty() && !leaves.is_empty()) && left * set.list.len() > 4_000
         {
             let mut crown = builder.build(finest.clone(), vec![], vec![], BAKED_STEP, false)?;
             if builder.cap_crown(&mut crown) {

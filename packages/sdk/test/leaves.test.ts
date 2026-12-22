@@ -37,6 +37,16 @@ test('a crown keeps every leaf, and any first part of it covers it evenly', asyn
   assert.equal(new Set(Array.from({ length: 2000 }, (_, l) => idx[l * 6])).size, 2000, 'no leaf is lost or doubled');
 });
 
+test('mixed boughs keep their geometry and have no card schedule', async () => {
+  const g = crown(20), idx = [...g.index!.array].slice(0, -3);
+  g.setIndex(idx);
+  const open = await build((zone) => { zone.add(new THREE.Mesh(leaves(g, { islands: true }), new THREE.MeshStandardMaterial())); });
+  const m = open.pack.meshes[0];
+  assert.deepEqual(m.leaves, { each: 0, steps: [] });
+  assert.deepEqual([...open.u32(m.idx)], idx);
+  assert.throws(() => leaves(g, { islands: true, each: 2 }), /schedule/);
+});
+
 test('leaves that are not alike, or have several materials, are refused with a reason', () => {
   const odd = crown(20); odd.setIndex([...odd.index!.array].slice(0, -3));
   assert.throws(() => leaves(odd), /leaves 'crown'.*same number of triangles/s);

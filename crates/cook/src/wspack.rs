@@ -545,6 +545,8 @@ impl Pack {
     fn check_leaves(&self, l: &Leaves, indices: u64, what: &str) -> Result<()> {
         let bad = |why: String| Err(format!("{what}.leaves: {why}"));
         // Four leaves of the most points allowed fit a cluster.
+        // An unscheduled crown of separate boughs, kept as ordinary geometry up close.
+        if l.each == 0 && l.steps.is_empty() { return Ok(()); }
         if l.each == 0 || l.each > 14 {
             return bad(format!("{} triangles each; 1 to 14 allowed", l.each));
         }

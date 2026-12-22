@@ -3,6 +3,8 @@ import { BufferAttribute, type BufferGeometry } from 'three';
 import { ZoneError } from './errors.ts';
 
 export interface LeafOptions {
+  /** Separate boughs of mixed sizes. Keep the original mesh and let the cook fit the far crown. */
+  islands?: boolean;
   /** Triangles in one leaf. Found by itself when the leaves of an indexed geometry share no points. */
   each?: number;
   /** About how many leaves the last step keeps. */
@@ -22,6 +24,11 @@ export function leaves<T extends BufferGeometry>(geometry: T, options: LeafOptio
   const who = `leaves '${geometry.name}'`, { last = 120, ratio = 0.5 } = options, p = geometry.getAttribute('position');
   const idx = geometry.index ? Uint32Array.from({ length: geometry.index.count }, (_, i) => geometry.index!.getX(i)) : Uint32Array.from({ length: p.count }, (_, i) => i);
   if (geometry.groups.length > 1) throw new ZoneError(who, 'it has several material groups', 'make one geometry for each material');
+  if (options.islands) {
+    if (options.each != null || options.last != null || options.ratio != null) throw new ZoneError(who, 'boughs cannot use a leaf schedule', 'use islands alone');
+    LEAVES.set(geometry, { each: 0, steps: [] });
+    return geometry;
+  }
   if (!(ratio > 0.1 && ratio < 0.95) || !(last >= 1)) throw new ZoneError(who, `ratio ${ratio} or last ${last} is out of range`, 'use a ratio from 0.1 to 0.95 and keep at least one leaf');
   const each = options.each ?? partSize(idx, p.count), n = idx.length / 3 / (each || 1);
   if (!each || !Number.isInteger(n)) throw new ZoneError(who, 'its leaves are not all made of the same number of triangles', 'make them alike, and give `each` if they share points');

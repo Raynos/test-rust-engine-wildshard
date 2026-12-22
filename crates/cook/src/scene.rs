@@ -79,7 +79,7 @@ pub fn sources(pack: &Pack) -> Result<Vec<Source>> {
                 });
             let min = pos.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let max = pos.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-            let leaf = m.leaves.as_ref().map(|l| l.each as usize);
+            let leaf = m.leaves.as_ref().filter(|l| l.each != 0).map(|l| l.each as usize);
             Ok(Source { pos, nrm, uv, col, extra, tris, flat, leaf, min, max })
         })
         .collect()
@@ -393,6 +393,7 @@ impl<'a> Baker<'a> {
     /// The plan of a crown of loose leaves.
     fn plan(&mut self, mesh: usize) -> Option<u32> {
         let l = self.pack.json.meshes[mesh].leaves.as_ref()?;
+        if l.each == 0 { return None; }
         let plan = Plan::new(&l.steps);
         let plans = &mut self.surfaces.plans;
         let at = plans.iter().position(|p| *p == plan).unwrap_or_else(|| {

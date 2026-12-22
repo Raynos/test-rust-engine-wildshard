@@ -925,22 +925,260 @@ impl Builder<'_> {
         })
     }
 
+    /// A foliage mesh can mix quads, curved sprays and an entire leader.
+    /// Leave its live levels to ordinary edge collapse. Only the last model group
+    /// moves together. One open edge of one island supplies each shell triangle.
+    fn island_shell(&self, pending: &[Cluster], error: f32) -> Option<(Result_, Result_)> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let first = pending.first()?;
+        if pending.iter().any(|c| {
+            self.surfaces.joined(c.surface, 1) != self.surfaces.joined(first.surface, 1)
+                || 2.0002 * c.source_error > error
+        }) || pending.iter().map(Cluster::room).sum::<usize>() > GROUP_BYTES
+        {
+            return None;
+        }
+        let surface = self.surfaces.solid[self.surfaces.joined(first.surface, 1) as usize];
+        let mut ids = BTreeMap::new();
+        let mut v = Vec::new();
+        let mut tris = Vec::new();
+        let mut adj = Vec::<Vec<usize>>::new();
+        let mut edges = BTreeMap::new();
+        for c in pending {
+            let map: Vec<_> = c
+                .verts
+                .iter()
+                .map(|&a| {
+                    *ids.entry(a.pos).or_insert_with(|| {
+                        v.push(a);
+                        adj.push(Vec::new());
+                        v.len() - 1
+                    })
+                })
+                .collect();
+            for t in &c.tris {
+                let t = t.map(|i| map[i as usize]);
+                tris.push(t);
+                for i in 0..3 {
+                    let (a, b) = (t[i], t[(i + 1) % 3]);
+                    adj[a].push(b);
+                    adj[b].push(a);
+                    *edges.entry((a.min(b), a.max(b))).or_insert(0u32) += 1;
+                }
+            }
+        }
+        let pos = |i: usize| grid_vec(v[i].pos);
+        let mut islands = Vec::new();
+        let mut seen = BTreeSet::new();
+        for i in 0..v.len() {
+            if !seen.insert(i) {
+                continue;
+            }
+            let mut list = vec![i];
+            let mut k = 0;
+            let mut boundary = None;
+            while k < list.len() {
+                let a = list[k];
+                k += 1;
+                for &b in &adj[a] {
+                    if seen.insert(b) {
+                        list.push(b)
+                    }
+                    if edges[&(a.min(b), a.max(b))] == 1 {
+                        boundary = Some((a, b))
+                    }
+                }
+            }
+            let mid = list.iter().map(|&a| pos(a)).sum::<DVec3>() / list.len() as f64;
+            islands.push((mid, list, boundary));
+        }
+        let (lo, hi) = v.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(l, h), p| {
+            let a = grid_vec(p.pos);
+            (l.min(a), h.max(a))
+        });
+        let center = (hi + lo) * 0.5;
+        let extent = (hi - lo) * 0.5;
+        if extent.min_element() < 1. {
+            return None;
+        }
+        let height = |p: DVec3| (p.y - lo.y) / (hi.y - lo.y);
+        let radial = |p: DVec3| {
+            let d = (p - center) / extent;
+            DVec3::new(d.x, 0., d.z).length()
+        };
+        let radius = |h: f64| {
+            let mut r: Vec<_> =
+                (0..v.len()).map(pos).filter(|&p| (height(p) - h).abs() < 0.13).map(radial).collect();
+            r.sort_by(f64::total_cmp);
+            r.get(r.len() * 9 / 10).copied().unwrap_or(0.5).clamp(0.1, 1.1)
+        };
+        let pointed = radius(0.67) < 0.8 * radius(0.12) && extent.y > extent.x.max(extent.z);
+        let rows = if pointed { [0.12, 0.37, 0.67] } else { [0.18, 0.51, 0.83] };
+        const N: usize = 6;
+        let mut shell = Vec::new();
+        let mut faces = Vec::new();
+        let mut area = vec![0.; v.len()];
+        for t in tris {
+            let [a, b, c] = t.map(pos);
+            let w = (b - a).cross(c - a).length();
+            for k in t {
+                area[k] += w
+            }
+        }
+        let mut add = |p: DVec3| {
+            let mut q = Vec::new();
+            let h = height(p);
+            for (i, &w) in area.iter().enumerate() {
+                if (height(pos(i)) - h).abs() < 0.19 {
+                    q.push((i, w))
+                }
+            }
+            let mut a = v[0];
+            a.surface = surface;
+            a.near = NONE;
+            a.uv = [0; 2];
+            a.pos = p.round().as_uvec3().to_array();
+            let weight = q.iter().map(|t| t.1).sum::<f64>().max(1.);
+            for k in 0..4 {
+                a.color[k] = (q.iter().map(|&(i, w)| w * (v[i].color[k] as f64).powi(2)).sum::<f64>()
+                    / weight)
+                    .sqrt()
+                    .round() as u8;
+            }
+            for k in 0..2 {
+                a.light[k] =
+                    (q.iter().map(|&(i, w)| w * v[i].light[k] as f64).sum::<f64>() / weight).round() as u8;
+            }
+            a.normal = crate::mesh::pack_normal(
+                (((p - center) / extent) * DVec3::new(-1., 1., -1.) + DVec3::Y * 0.35)
+                    .normalize_or_zero()
+                    .as_vec3(),
+            );
+            shell.push(a);
+        };
+        for (j, h) in rows.into_iter().enumerate() {
+            let r = radius(h) * 0.96;
+            for i in 0..N {
+                let angle = (i as f64 + 0.35 * (j % 2) as f64) * std::f64::consts::TAU / N as f64;
+                let d = DVec3::new(angle.cos() * r, 2. * h - 1., angle.sin() * r);
+                add(center + extent * d);
+                let a = j * N + i;
+                let b = j * N + (i + 1) % N;
+                if j == 0 {
+                    faces.push([3 * N, a, b]);
+                }
+                if j == 2 {
+                    faces.push([3 * N + 1, b, a]);
+                } else {
+                    faces.extend([[a, b, a + N], [b, b + N, a + N]]);
+                }
+            }
+        }
+        add(center - extent * DVec3::Y);
+        add(center + extent * DVec3::Y);
+        let mut dest = vec![shell[0]; v.len()];
+        for &(mid, ref list, _) in &islands {
+            for &a in list {
+                dest[a].pos = mid.round().as_uvec3().to_array();
+            }
+        }
+        for f in &faces {
+            let corners = f.map(|i| shell[i]);
+            let mid = corners.iter().map(|a| grid_vec(a.pos)).sum::<DVec3>() / 3.;
+            let (i, _) =
+                islands.iter().enumerate().filter(|(_, r)| r.2.is_some()).min_by(|(_, a), (_, b)| {
+                    a.0.distance_squared(mid).total_cmp(&b.0.distance_squared(mid))
+                })?;
+            let (_, ref list, ref mut edge) = islands[i];
+            let (a, b) = edge.take()?;
+            for &p in list {
+                dest[p] = corners[2];
+            }
+            dest[a] = corners[0];
+            dest[b] = corners[1];
+        }
+        let targets: Vec<Vec<Vert>> =
+            pending.iter().map(|c| c.verts.iter().map(|a| dest[ids[&a.pos]]).collect()).collect();
+        let m = Mesh::build(
+            pending
+                .iter()
+                .zip(&targets)
+                .flat_map(|(c, to)| c.tris.iter().map(move |t| t.map(|i| to[i as usize]))),
+        );
+        if m.tris.len() != faces.len() {
+            return None;
+        }
+        let mut coarse = clusterize(&m, self.wide(error));
+        for c in &mut coarse {
+            c.crown = true;
+        }
+        let own_error =
+            self.far_from(&coarse, pending, true) + pending.iter().map(|c| c.own_error).fold(0f32, f32::max);
+        // A single triangle in plan with the tip still at full height. Each pair
+        // of adjoining ring corners shares one target. The side strips shrink to
+        // lines and only three sides and the bottom are left.
+        let mut foot = [shell[0]; 3];
+        for (i, a) in foot.iter_mut().enumerate() {
+            let angle = (2. * i as f64 + 0.75) * std::f64::consts::TAU / N as f64;
+            let r = radius(0.23) * 1.21;
+            let d = DVec3::new(angle.cos() * r, -0.61, angle.sin() * r);
+            *a = shell[i * 2 + N];
+            a.pos = (center + d * extent).round().as_uvec3().to_array();
+        }
+        let mut next = Vec::new();
+        for c in &coarse {
+            let mut corners = Vec::new();
+            for a in &c.verts {
+                let i = shell.iter().position(|b| b == a)?;
+                corners.push(if i == 3 * N + 1 { *a } else { foot[i % N / 2] });
+            }
+            next.push(corners);
+        }
+        let t = Mesh::build(
+            coarse
+                .iter()
+                .zip(&next)
+                .flat_map(|(c, to)| c.tris.iter().map(move |t| t.map(|i| to[i as usize]))),
+        );
+        if t.tris.len() != 4 {
+            return None;
+        }
+        let mut tiny = clusterize(&t, self.wide(error * 2.));
+        for c in &mut tiny {
+            c.crown = true;
+        }
+        let second = Result_ {
+            own_error: self.far_from(&tiny, pending, true)
+                + pending.iter().map(|c| c.own_error).fold(0f32, f32::max),
+            targets: next,
+            coarse: tiny,
+            error: 2.0002 * error,
+        };
+        Some((Result_ { targets, coarse, error, own_error }, second))
+    }
+
     /// One more step on a whole crown. Nothing else shares its loose leaf corners.
     pub fn cap_crown(&self, dag: &mut Dag) -> bool {
         let Some(top) = dag.top_group else { return false };
         // Leave room for the batch handoff to be 2.0002 times the shell error.
         let error = tier_error(6) * 0.9997 / self.scale;
-        if dag.groups[top]
-            .vanished
-            .iter()
-            .any(|&id| 2.0002 * dag.groups[id].error > error)
-        {
+        if dag.groups[top].vanished.iter().any(|&id| 2.0002 * dag.groups[id].error > error) {
             return false;
         }
+        let c = &dag.groups[top].clusters;
+        if c.iter().all(|c| c.leaves.is_empty()) {
+            let Some((a, b)) = self.island_shell(c, error) else { return false };
+            Self::add_shell(dag, top, a);
+            Self::add_shell(dag, dag.top_group.unwrap(), b);
+        } else {
+            let Some(a) = self.shell(c, error) else { return false };
+            Self::add_shell(dag, top, a);
+        }
+        true
+    }
+    fn add_shell(dag: &mut Dag, top: usize, mut shell: Result_) {
+        let error = shell.error;
         let g = &mut dag.groups[top];
-        let Some(mut shell) = self.shell(&g.clusters, error) else {
-            return false;
-        };
         let sphere = g.sphere;
         g.targets = shell.targets;
         g.error = error;
@@ -960,7 +1198,6 @@ impl Builder<'_> {
             batch: None,
             vanished: vec![],
         });
-        true
     }
 
     /// Groups that got simpler, and the clusters of those that didn't.

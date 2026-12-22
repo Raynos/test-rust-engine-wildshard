@@ -183,7 +183,7 @@ export function drawPicture(open: OpenPack, options: ViewOptions = {}): Buffer {
   const drawAll = (clear: boolean): void => {
     for (const p of placed) {
       if (p.clear !== clear) continue;
-      const { g, xf, tint } = p, leaves = pack.meshes[g.mesh].leaves, whole = shape(g.mesh), leaf = leaves ? Math.sqrt(leafArea(whole, leaves.each)) : 0;
+      const { g, xf, tint } = p, leaves = pack.meshes[g.mesh].leaves, whole = shape(g.mesh), leaf = leaves?.each ? Math.sqrt(leafArea(whole, leaves.each)) : 0;
       for (let k = 0; k < g.xf.n; k++) {
         const o = k * 12, scale = Math.max(Math.hypot(xf[o], xf[o + 4], xf[o + 8]), Math.hypot(xf[o + 1], xf[o + 5], xf[o + 9]), Math.hypot(xf[o + 2], xf[o + 6], xf[o + 10])), d = inView(whole, xf, o, scale);
         if (d < 0) continue;
