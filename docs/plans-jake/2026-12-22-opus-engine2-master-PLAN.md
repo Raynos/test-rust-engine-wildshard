@@ -667,12 +667,12 @@ and Chrome slowed down to act like a phone.
 
 | Tool | What it can tell us |
 | --- | --- |
-| iOS Simulator, iPhone 17 Pro | It loads, draws and streams in iOS Safari |
+| iOS Simulator | Nothing: its Safari has no WebGPU (tried on 26.5, 27.0) |
 | Safari on this Mac | WebKit's own limits and faults |
 | Chrome with a slowed processor | Our code fits a phone's 3 ms |
 | Phone mode in the engine | It fits a phone's memory and triangle limits |
 
-**What none of them can prove:** the Simulator draws with this Mac's graphics chip. So
+**What none of them can prove:** they all draw with this Mac's graphics chip. So
 a real phone's graphics speed, heat, memory limit and true 120 FPS stay unknown until
 someone opens the demo on one. The plan says "ready for the phone", not "120 on the
 phone", until then.
