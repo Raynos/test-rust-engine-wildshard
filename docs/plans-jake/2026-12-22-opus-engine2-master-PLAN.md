@@ -1035,6 +1035,14 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, why Nine Dragon is big:** small groups of copies go straight into the finest
   shape, 4.7 million triangles of them. The cook will count all copies of a mesh together. At
   most 24% of its area is hidden from outside, so leaving that out isn't the next step.
+- **2026-12-22, first cooks.** Times too heavy for a full grid from 400 m: Signal Dunes 2.34
+  (71.5 MB, clean; one sleeping giant is 70% of it at 16 km), Cratefall 2.71 (110.7 MB, clean),
+  Driftwood 5.54 (129.2 MB, refused: a far shape is 204.7 m off). Places nobody outside can
+  see, like Driftwood's Dry Deep, get marked gone by about 500 m.
+- **2026-12-22, one round of cooks for everything lighter:** Pine Hollow's forest (corrected and
+  accepted), a lighter road ring without double walls, joined edge walls.
+- **2026-12-22, Nine Dragon's house fronts are all different, its bays aren't:** 72,484 bays come
+  down to 504. Tried on level 5 first.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
