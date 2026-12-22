@@ -51,6 +51,9 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | --- | --- |
 | `zone.part(name, (group) => ...)` | A named piece of the zone |
 | `zone.ground(height, { material, ... })` | Solid ground from `(x, z) => y` |
+| `zone.heightAt(x, z)` | Height of that ground |
+| `zone.road(name, { points, width, ... })` | A road laid into the ground |
+| `zone.field(name, shapes, options)` | Grass and crops, grown from a map |
 | `zone.scatter(name, thing, n, place)` | Copies; return `false` to skip one |
 | `zone.sun / sky / ambient / fog` | The light and air |
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
@@ -74,6 +77,29 @@ A space has the same calls as the zone, from `part` to `mover`.
 objects too, so you can give a complex thing a simple shape. `shape` is `'mesh'`, `'box'`
 or `'none'`.
 
+**Roads.** Lay them before `zone.ground`, which then bends the land to meet them. With `from`
+and `to` a road is a route between gates too.
+
+```ts
+const road = zone.road('north-south', { points: [[0, 0, -250], [0, 2, 0], [0, 0, 250]], width: 12, verge: 2, slope: 8, from: 'north', to: 'south' });
+road.place(40, 5);      // x, y, z, facing: 40 m along, 5 m to the right
+road.beside(50, 1.5);   // every 50 m on both sides, 1.5 m out: lamps, posts
+road.slab(stone);       // a solid deck, for `bridges: [[from, to]]`, where the land is left alone
+```
+
+**Fields** are for plants by the thousand. Give one to four small shapes about a metre tall. The
+engine grows them near the camera. `build` and `inspect` say how many there are.
+
+```ts
+zone.field('grass', [tuft, tuftB], { density: (x) => (Math.abs(x) < 8 ? 0 : 1), perM2: 40, size: [0.3, 0.9], tint: (x, z) => '#7f9a3a', reach: 160 });
+```
+
+**Trees:** `leaves(geometry, { last: 120, ratio: 0.5 })` lets a crown of separate, equal leaves
+get fewer and bigger ones further away. It puts the leaves in a new order.
+
+**Low haze:** `zone.fog({ colour, density, start, low: { density, height } })`. The low part is
+that thick at y 0 and thins by e with every `height` metres up. It has no clear start.
+
 **Movers.** The motion sets the object's position and rotation, inside its own group. A mover
 inside a mover rides on it.
 
@@ -95,7 +121,8 @@ canvas painting, add `@napi-rs/canvas` to the zone and use `canvasTexture` from
 
 ## The zone's own shaders
 
-Until `packages/shader` is ready, write WGSL (architecture.md, section 5):
+Use the graphs of [packages/shader](../shader/README.md), or write WGSL (architecture.md,
+section 5):
 
 ```ts
 const moss = wgsl({
@@ -113,6 +140,9 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 - `move_<name>` moves points; set `maxOffset`, at most 2 m.
 - Water and glass say `screen: 'mirror'` or `'refract'` in the last argument of `surface()`, and
   read that picture with `ws_screen(p, bend)`.
+- A sky is a surface too: `zone.sky({ zenith, horizon, ground, shader: surface(sky, settings) })`.
+  `p.nrm` is the way you look, and the colour is finished light.
+- `fog: false` in the last argument of `surface()` leaves the haze off.
 - Data that differs for each copy goes in the copy's tint, which arrives as `p.col`.
 - A graph compiler only has to return the `Shader` type, and `surface()` takes it. It also
   takes a bare `ShaderModule`, with `{ params: [...], textures: [...] }`.
@@ -133,6 +163,13 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 
 **The same input gives the same bytes.** Maths functions are replaced by fixed ones.
 `Math.random`, the current date and the network throw. `performance.now()` returns 0.
+
+## Pictures from code
+
+`drawPicture` in `@engine2/sdk/picture` draws a pack without the engine: sun, shadows, haze,
+textures and fields. It can't run WGSL, so pass a stand-in per shader or material name as
+`looks`. `zones/village/looks.ts` and `zones/village/tools/compare.ts` show how. Use it to check
+a zone, not to judge the engine.
 
 ## Tests
 
