@@ -55,3 +55,11 @@ export function simplified(g: BufferGeometry, error: number, keep: readonly stri
   for (const k of keep) out.setAttribute(k, g.attributes[k]);
   return out;
 }
+
+/** A solid shape with fewer triangles: nobody feels 5 cm underfoot on a hillside. Unused points are dropped. */
+export function coarser(verts: Float32Array, index: Uint32Array, error: number): { verts: Float32Array; index: Uint32Array } {
+  if (!SLIM || index.length < 600) return { verts, index };
+  const less = Simplifier.simplify(index, verts, 3, 0, error, ['ErrorAbsolute'] as never)[0], to = new Int32Array(verts.length / 3).fill(-1), kept: number[] = [];
+  const out = less.map((i) => { if (to[i] < 0) { to[i] = kept.length / 3; kept.push(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]); } return to[i]; });
+  return { verts: Float32Array.from(kept), index: out };
+}

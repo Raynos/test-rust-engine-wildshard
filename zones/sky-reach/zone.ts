@@ -9,6 +9,7 @@ import { convert, lamps } from './src/convert.ts';
 import { G, type Physics } from './src/cuts/solids.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Motions } from './src/motion.ts';
+import { coarser } from './src/slim.ts';
 import { boats } from './src/sky-roads.ts';
 import { line, ROADS, travel, WIDTH } from './src/travel.ts';
 import { ROAD } from './shaders/common.ts';
@@ -60,7 +61,8 @@ function solids(from: Physics, world: Object3D): void {
     if (s.gone || s.group === G.GLOW) continue;     // the bridges of light are only solid once a quest lights them
     const key = `${s.surface} ${s.mover ?? ''}`; let g = groups.get(key);
     if (!g) groups.set(key, (g = { surface: s.surface, on: s.mover ? from.platforms.get(s.mover)!.object : world, verts: [], index: [] }));
-    const base = g.verts.length / 3; for (const v of s.verts) g.verts.push(v); for (const i of s.index) g.index.push(base + i);
+    const { verts, index } = s.kind === 'mesh' ? coarser(s.verts, s.index, s.surface === 'grass' ? .06 : .02) : s;
+    const base = g.verts.length / 3; for (const v of verts) g.verts.push(v); for (const i of index) g.index.push(base + i);
   }
   for (const [key, g] of groups) {
     const geometry = new BufferGeometry(); geometry.setAttribute('position', new BufferAttribute(Float32Array.from(g.verts), 3)); geometry.setIndex(g.index); geometry.computeVertexNormals();
