@@ -66,3 +66,8 @@ Measured zero crossings, zero inside and zero missing at 5, 50 and
 500 m/s. The first dense replay spent most time repeating blocked
 moves. Holding sub-0.1 mm stationary results brought the native mean on
 Cratefall from 134 to 41 us per frame. Follow-up run in progress.
+
+The separate platform example uses Rapier kinematic friction. It moves
+a box with a rigid body, updates one leaf and checks the rider stays
+within 2 mm. Measured 2.22 us/tick over 30 m, median of 21 rides. There
+is no moving-floor ID or velocity in the current static zone format.
