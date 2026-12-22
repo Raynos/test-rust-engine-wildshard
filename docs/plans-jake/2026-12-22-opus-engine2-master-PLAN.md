@@ -789,7 +789,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
 
 - **2026-12-22, painted detail is lost past 240 m.** The plan had baked pictures for the far
   look. The cook stores one colour per point, so rows of windows, signs and ground patterns
-  fade away with distance. Astra is choosing the fix. Zones shouldn't have to work around it.
+  fade away with distance. The fix ([Astra's design](../research/codex-far-look.md)): better
+  averaged point colours everywhere, and small baked pictures only for surfaces that need
+  them, signs first, then bright walls. They fade out between 320 and 480 m. Zones do nothing.
 - **2026-12-22, 25 zones at once.** A shuffled 5 x 5 grid draws in the engine, all Glowfen:
   0.79 ms on the graphics chip at 1600 x 900. The big zones are refused for now, because a
   group may have 32 finer groups and the cook made 35.
