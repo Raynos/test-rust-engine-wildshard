@@ -3,6 +3,7 @@
 // x,z ∈ [-250,250], y ∈ [0,500]. The four gates sit at y = 250.
 import { fbm, hash2, segDist, smoothstep } from '../core/math.ts';
 import type { ZoneId } from '../data/roster.ts';
+import { HALF_ROAD, isWide, openRing, travel, wideRoad, widen } from '../../travel.ts';
 
 export const HALF = 250;
 export const GATE_Y = 250;
@@ -111,7 +112,7 @@ export function zoneWeights(x: number, z: number, out: Record<string, number>): 
 // spur, which the Quarry Run is built on). `ford: false`: a road near the stream that does not cross it, so the
 // stream keeps its own banks beside it (no wide, low ford banks cut round it). `ys`: a bench, a road with its own
 // height at every point, cut into the rock and built up off it to those heights (and not eased toward the land).
-export const ROADS: { pts: V2[]; w: number; grade?: number; profile?: false; ford?: false; ys?: number[] }[] = [
+const ROOM_ROADS: { pts: V2[]; w: number; grade?: number; profile?: false; ford?: false; ys?: number[] }[] = [
   { w: 3.2, pts: [[0, -9], [0, -34], [6, -84], [16, -128], [14, -176], [6, -214], [0, -244]] }, // north road, through the pass
   { w: 3.2, pts: [[0, 22], [0, 36], [10, 84], [12, 132], [4, 190], [0, 244]] }, // south road
   { w: 3.2, pts: [[15, 5], [36, 1.4], [84, 8], [128, 4], [180, -8], [244, 0]] }, // east road (past the mill pond turning; clear of the well-house wall)
@@ -151,6 +152,7 @@ export const ROADS: { pts: V2[]; w: number; grade?: number; profile?: false; for
     ys: [212, 225.0, 235.8, 247.2, 254.5, 270.0, 271.0, 271.8, 272.7, 273.6, 274.6, 283.1, 283.1, 286],
   },
 ];
+export const ROADS = widen(ROOM_ROADS);   // travel
 /** The quarry ramp and the Tor path, by name. */
 export const QUARRY_RAMP = ROADS[ROADS.length - 2], TOR_PATH = ROADS[ROADS.length - 1];
 
@@ -446,7 +448,7 @@ export function roadProfiles(): RoadProfile[] {
       if (q.profile === false) continue;
       for (let i = 0; i < q.pts.length - 1; i++) {
         const [d, t] = segDist(x, z, q.pts[i][0], q.pts[i][1], q.pts[i + 1][0], q.pts[i + 1][1]);
-        if (d > 1.5) continue;
+        if (d > (isWide(q) ? HALF_ROAD + 1 : 1.5)) continue;   // travel
         const s = p.cum[i] + (p.cum[i + 1] - p.cum[i]) * t, f = (s / p.cum[p.cum.length - 1]) * (p.ys.length - 1), j = Math.min(p.ys.length - 2, Math.floor(f));
         return p.ys[j] + (p.ys[j + 1] - p.ys[j]) * (f - j);
       }
@@ -473,11 +475,14 @@ export function roadProfiles(): RoadProfile[] {
       // (only the branch sets off gently: the road it leaves keeps its own line)
       const fork = Math.min(1e9, ...forks.filter((e) => e === r.pts[0] || e === r.pts[r.pts.length - 1]).map((e) => Math.hypot(x - e[0], z - e[1])));
       lim[i] = (len / (n - 1)) * (fork < FORK_RUN ? FORK_GRADE : r.grade ?? ROAD_GRADE);
+      if (isWide(r) && r !== ROADS[4] && s < 19) lim[i] *= .1;   // travel: it leaves the ring level, and climbs from past the ring's bank
+      if (isWide(r)) { if (i === 0 || i === n - 1 || Math.max(Math.abs(x), Math.abs(z)) > 234) pin[i] = 1; continue; }   // travel: it is held only at its ends and the gates
       if (i === 0 || i === n - 1 || FLAT_KEEP.some(([cx, cz, rr]) => Math.hypot(x - cx, z - cz) < rr) || ends.some((e) => Math.hypot(x - e[0], z - e[1]) < 1.2)) pin[i] = 1;
     }
     // a path that leaves a road in a cutting sets off from that road's own level, not the land's above it
     // (and as the ford's wide banks lie on that road, not under its profile)
-    if (r.ford === false) for (const [i, e] of [[0, r.pts[0]], [n - 1, r.pts[r.pts.length - 1]]] as [number, V2][]) {
+    if (r.ford === false || (travel.on && !isWide(r))) for (const [i, e] of   // travel: so does every branch
+      [[0, r.pts[0]], [n - 1, r.pts[r.pts.length - 1]]] as [number, V2][]) {
       const y = onEarlier(e[0], e[1]);
       if (y === undefined) continue;
       ys[i] = base[i] = streamCut(y, e[0], e[1], 1);
@@ -507,8 +512,8 @@ export function roadProfiles(): RoadProfile[] {
     // where it is cut or banked the road is laid level across; it comes to that over 12 m either side, not all at once
     const near = new Float32Array(n);
     for (let i = 0; i < n; i++) { let m = 0; for (let j = Math.max(0, i - 12); j <= Math.min(n - 1, i + 12); j++) m = Math.max(m, lay[j] * (1 - Math.abs(j - i) / 13)); near[i] = m; }
-    for (let i = 0; i < n; i++) lay[i] = smoothstep(0, 1, near[i]);
-    const prof = { cum, ys, dev, lift, lay, forkEnds: forks.filter((e) => e === r.pts[0] || e === r.pts[r.pts.length - 1]) };
+    for (let i = 0; i < n; i++) lay[i] = isWide(r) ? 1 : smoothstep(0, 1, near[i]);   // travel: a wide road is level across all the way
+    const prof = { cum, ys, dev, lift, lay, forkEnds: r === ROADS[4] && isWide(r) ? [] : forks.filter((e) => e === r.pts[0] || e === r.pts[r.pts.length - 1]) };
     done.push(prof);
     return prof;
   });
@@ -529,6 +534,7 @@ function roadProfileEase(h: number, x: number, z: number, late = false): number 
   // (a path laid last leaves the road it sets off from as it is)
   const keep = late ? smoothstep(-0.6, 1.0, roadDist(x, z, true)) : 1;
   if (keep <= 0) return h;
+  const branch = travel.on ? smoothstep(-1, 6, wideRoad(x, z).d - HALF_ROAD) : 1;   // travel: a branch has no say on a wide road
   for (let k = 0; k < ROADS.length; k++) {
     const r = ROADS[k];
     if (r.profile === false || (r.ford === false) !== late) continue;
@@ -538,22 +544,24 @@ function roadProfileEase(h: number, x: number, z: number, late = false): number 
     // a shoulder a little past the painted edge stays at the road's level, so a bank never starts under your feet
     if (best >= 40) continue;
     // how far along: from every leg near the nearest, softly, so the inside of a bend does not jump a step
-    let ss = 0, sws = 0;
+    let ss = 0, sws = 0, from = 0; const loop = r === ROADS[4] && isWide(r) ? p.cum[p.cum.length - 1] : 0;
     for (let i = 0; i < r.pts.length - 1; i++) {
       const [d, t] = segDist(x, z, r.pts[i][0], r.pts[i][1], r.pts[i + 1][0], r.pts[i + 1][1]);
       const q = Math.exp(-(d - r.w - best) * 2.5);
       if (q < 1e-4) continue;
-      ss += (p.cum[i] + (p.cum[i + 1] - p.cum[i]) * t) * q; sws += q;
+      let along = p.cum[i] + (p.cum[i + 1] - p.cum[i]) * t;
+      if (loop) { if (sws === 0) from = along; else if (along - from > loop / 2) along -= loop; else if (from - along > loop / 2) along += loop; }   // travel: the ring's end is its start
+      ss += along * q; sws += q;
     }
-    const s = ss / sws;
+    const s = loop ? (ss / sws + loop) % loop : ss / sws;
     const len = p.cum[p.cum.length - 1], f = (s / len) * (p.ys.length - 1), j = Math.min(p.ys.length - 2, Math.floor(f));
     const lerp1 = (a: Float32Array) => a[j] + (a[j + 1] - a[j]) * (f - j);
     const lift = lerp1(p.lift), dev = lerp1(p.dev), y = lerp1(p.ys);
     // the bank out to the land: 6 m, or up to 12 m where the road runs in a deep cutting or up on a bank (a deep
     // cutting has steep sides: it is a sunken way, and the land a dozen metres off is left as it was)
-    const bank = Math.min(12, Math.max(6.3, dev * 1.8));
+    const bank = isWide(r) ? Math.min(30, Math.max(8, dev * 1.9)) : Math.min(12, Math.max(6.3, dev * 1.8));   // travel
     if (best >= 1.2 + bank) continue;
-    let w = (1 - smoothstep(1.2, 1.2 + bank, best)) * keep;
+    let w = (1 - smoothstep(1.2, 1.2 + bank, best)) * keep * (!isWide(r) ? branch : r === ROADS[4] ? openRing(x, z, best) : 1);
     // (and comes in over its first 8 m, so the ground round the fork is that road's)
     if (late) for (const e of p.forkEnds) w *= smoothstep(1, 8, Math.hypot(x - e[0], z - e[1]));
     // past a fork end (out beyond where the branch leaves its road) the branch fades out over 3 m

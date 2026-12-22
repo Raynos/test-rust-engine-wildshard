@@ -120,12 +120,15 @@ fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 /** Meadow flowers, as fields. The field's tint is the petal. aPart: petal, heart, tone. */
 export const flower = shader({
-  name: 'flower', uses: ['paint', 'end'], extra: ['aPart'], maxOffset: .4,
+  name: 'flower', uses: ['paint', 'end'], extra: ['aPart'], maxOffset: 1.4, params: { close: 0 },
   code: /* wgsl */ `
 fn move_flower(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  // the flat heads are kept smaller beside the eye, and what stands right under it folds away
+  let far = distance(v.origin, v.eye);
+  let slim = (v.origin - v.pos) * (1.0 - (1.0 - $close * (1.0 - smoothstep(5.0, 17.0, far))) * smoothstep(.9, 3.1, far));
   let up = v.pos.y - v.origin.y;
   let k = ((ws_noise2(v.origin.xz * .07 - vec2f(.8, .6) * (v.time * .33)) - .35) * 1.2 + sin(v.time * 2.3 + v.seed * 30.0) * .15) * up * .25;
-  return vec3f(.8 * k, 0.0, .6 * k);
+  return vec3f(.8 * k, 0.0, .6 * k) + slim;
 }
 fn surface_flower(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let alb = mix(mix(${hex(0x5f8f45)} * .85, p.col.rgb, p.extra.x), vec3f(1.0, .72, .12), p.extra.y);

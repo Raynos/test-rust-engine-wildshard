@@ -6,12 +6,15 @@ import { ground } from './shaders/land.ts';
 import { sky } from './shaders/sky.ts';
 import source from './source.json' with { type: 'json' };
 import { roomGrade } from './src/grade.ts';
+import { HALF_ROAD, RING, WIDE, travel } from './src/travel.ts';
 
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multiplyScalar(Math.PI);
 const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
+  // The room lays its roads out while its modules load, so they load after the switch is set.
+  travel.on = zone.travel;
   const [{ buildRoom }, { convert }, { landMaps }, { heavens }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts')]);
   const room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
   // The room's gates stand at 250 m, the zone's at 0.
@@ -27,7 +30,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   const earth = surface(ground, land.textures as any);
   zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
   zone.add(world);
-  const report = convert(room, zone, land, earth, world);
+  const { report, boar } = convert(room, zone, land, earth, world);
   solids();
   zone.loss('everything under the hills, for now');
   zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
@@ -36,6 +39,20 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.loss('the hills and woods beyond the square as solid land: the far ones are painted in the sky');
   zone.loss('the banks and the village mirrored in the ponds');
   zone.spawn([3, H.h(3, 236) - UP + .1, 236], 0);
+  if (zone.travel) {
+    const y = (x: number, z: number): number => H.h(x, z) - UP, turn = RING.length - 1;
+    /** Part of the ring, from one of its points to another: it starts in the east and goes round by the south. */
+    const round = (from: number, to: number): (readonly [number, number])[] => { const out: (readonly [number, number])[] = [], step = Math.sign(to - from); for (let i = from; i !== to + step; i += step) out.push(RING[((i % turn) + turn) % turn]); return out; };
+    const cut = (l: readonly (readonly [number, number])[]): (readonly [number, number])[] => l.map(([x, z]) => [Math.max(-250, Math.min(250, x)), Math.max(-250, Math.min(250, z))] as const);
+    // A point every 2 m, so the line keeps to the land.
+    const line = (l: (readonly [number, number])[]): (readonly [number, number, number])[] => l.flatMap(([x, z], i) => { if (!i) return [[x, y(x, z), z] as const]; const [ax, az] = l[i - 1], n = Math.max(1, Math.ceil(Math.hypot(x - ax, z - az) / 2)); return Array.from({ length: n }, (_, k) => { const t = (k + 1) / n, px = ax + (x - ax) * t, pz = az + (z - az) * t; return [px, y(px, pz), pz] as const; }); });
+    const width = HALF_ROAD * 2 - 1, back = <T>(l: readonly T[]): T[] => [...l].reverse();
+    zone.route('the north and south road', { from: 'north', to: 'south', width, points: line([...back(cut(WIDE.north)), ...round(turn * .75, turn * 1.25).slice(1, -1), ...cut(WIDE.south)]) });
+    zone.route('the east and west road', { from: 'east', to: 'west', width, points: line([...back(cut(WIDE.east)), ...round(0, turn / 2).slice(1, -1), ...cut(WIDE.west)]) });
+    // One at each gate, 26 m in and at the road's side, and one on the ring by the village's south gap.
+    const spots = [['south', 3.5, 224, 0], ['north', -3.5, -224, Math.PI], ['east', 224, 3.5, Math.PI / 2], ['west', -224, -3.5, -Math.PI / 2], ['middle', -6, 41, .5]] as const;
+    for (const [name, x, z, facing] of spots) { const craft = new Group(); craft.add(boar()); zone.ride(`boar ${name}`, { kind: 'animal', at: [x, y(x, z), z], facing, cruise: 25, boost: 40, craft }); }
+  }
   if (process.env.MOSSGATE_TELL) console.table(report);
 
   /** What the room's people stand on and walk into, as hidden shapes: boxes, posts and slopes. */

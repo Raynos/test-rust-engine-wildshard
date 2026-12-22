@@ -91,6 +91,10 @@ Reach. A second room pays mostly for shaders and colour.
 - Read what the game changes while it runs (weather, wind, time) from the running room, not from the
   starting value in the code. Nalati's clouds are 0.4 in the code and 0.62 to 0.66 in the room's
   pictures, and at 0.4 the sky was almost empty. `tools/room-pictures.ts` prints such values.
+- `Math.random()` is refused during a build, also in the room's own code. Search the imported files for
+  it and put in a fixed number.
+- A room's `dist/` can be older than the commit you pinned. Build that commit in a scratch folder before
+  taking reference pictures.
 - `fetch()` is refused during a build. Nalati's importer points it at files in `assets/` instead.
 - The game's solids can stand for things only the game draws (archery targets). Without the picture
   they are unseen walls, so leave them out.
@@ -137,7 +141,17 @@ Reach. A second room pays mostly for shaders and colour.
   rim. Fill them with the colour of the leaves beside them (`bled` in Nalati's `src/maps.ts`). This one
   step made the broadleaf trees match.
 - A `DataTexture` from a room starts at the bottom row. The SDK turns pictures over as three.js does,
-  so set `flipY = false` on maps you made from numbers. Look at a road map first: it shows at once.
+  so set `flipY = false` on every data picture made in code: land masks, noise, leaf strokes, skies, not
+  only road maps. Look at a road map first, because there it shows at once.
+- Check which way water and other flat sheets face. The room may draw both sides, and a sheet facing
+  down simply disappears. Nalati's stream and Brasscap's river were both invisible for hours.
+- Lines thinner than a pixel need fading to their average, because rooms often smooth them over several
+  frames.
+- Work out what never changes and store it as pictures. With the hour fixed, Mossgate's ground colours
+  are five pictures of 1024 x 1024 and its clouds and far hills one of 4096 x 1024. Its 12 shaders come to
+  2,681 steps, against 6,604 for Sky Reach, and its sky is 44.
+- Read what the room does to a shape by distance. Mossgate swells its flower spikes by 1.4 from about
+  7 m; without that they looked half as many.
 - Mountains round a valley can be one picture in the sky, worked out from the room's own height
   function. Sample the same coarse mesh the room draws. The raw function gave jagged bars.
 - What a room works out at every pixel from its height map (how deep is this water?) needs points where
@@ -261,5 +275,13 @@ What Nalati added:
 - **Look at your zone from its ring road.** Run `node tools/world/world.ts ring <pack> <out>` and put
   cameras at 275 m. The ring closes high edges with cliffs, so an open edge is fine and rocks that lean
   out past 250 m are hidden in them.
+- **When the middle is full, go round it.** Mossgate's pond and cottages leave 8 m free, so its two roads
+  meet in a wide ring outside the village wall and the village stays as it is. Let the ring's bank give
+  way where a road leaves it, or each road starts with a bump.
+- **Change the road's grade with its width.** The room lets walkers climb 37 degrees. Give the wide roads
+  their own limit (18 here), hold them only at the gates and the ring, and let side paths start from the
+  wide road's height.
+- **One rule for what stands beside the road.** The room's prop placer asks `aside(x, z)`, so a signpost
+  steps out to the wide road's edge with everything in it. Nobody moves things by hand.
 - **Set the switch before the room's modules load** if they lay out roads as they load: set it in
   `zone.ts`, then `await import(...)` the room.

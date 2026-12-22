@@ -8,6 +8,7 @@ import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
 import type { Land } from './maps.ts';
+import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
 import { CELL } from './room/world/heights.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y } from './room/world/layout.ts';
@@ -33,7 +34,7 @@ function plain(g: BufferGeometry, tint: Color | null, keep: Record<string, numbe
 /** Every triangle on its own points, lit flat. */
 const faceted = (g: BufferGeometry): BufferGeometry => { const f = g.toNonIndexed(); f.computeVertexNormals(); f.setIndex([...Array(f.attributes.position.count).keys()]); return f; };
 
-export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMaterial, world: Object3D): Report {
+export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMaterial, world: Object3D): { report: Report; boar: () => Mesh } {
   const { scene, world: w } = room as any, T = land.textures as Record<string, Texture>, report: Report = {};
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, triangles: 0 }); r.shapes++; r.copies += copies; r.triangles += tris * copies; };
   const made = new Map<string, SurfaceMaterial>(), pictures = new Map<Texture, Texture>();
@@ -95,7 +96,13 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   for (const c of scene.children) walk(c, '');
 
   water(); fires(); meadow();
-  return report;
+  return { report, boar };
+
+  /** The room's saddled boar, standing at rest. Its nose looks to +z there, and to -z here. */
+  function boar(): Mesh {
+    const from = new Boar(true).rig.mesh, paint = paintOf(from.material as unknown as ShaderMaterial), m = new Mesh(shapeOf(from.geometry, paint).rotateY(Math.PI), paint.m);
+    m.name = 'boar'; m.geometry.name = 'boar'; return m;
+  }
 
   /** Water on the land's own grid, only where it is wet, so its depth is right at every point. The mill stream is the room's ribbon, eight strips wide. */
   function water(): void {
@@ -143,7 +150,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const [tuft, ...heads] = w.grass.group.children as Mesh[], at = new Group(); void at;
     const g = tuft.geometry, n = g.attributes.position.count, extra = new Float32Array(n * 4), blade = plain(g, new Color(1 / 3, 1 / 3, 1 / 3));
     // (its height sets a tuft's size here; the room keeps short grass broader: .42 + half its height)
-    for (let i = 0; i < n; i++) { const t = g.attributes.aBlade.getX(i), side = g.attributes.aFold.getX(i), way = g.attributes.aFold.getY(i), wide = 1.72; extra.set([t, g.attributes.aBlade.getY(i), side, way], i * 4); blade.attributes.position.setXYZ(i, g.attributes.position.getX(i) * wide + Math.cos(0) * .22 * t * t, g.attributes.position.getY(i) * (1 - .06 * t * t), g.attributes.position.getZ(i) * wide); }
+    for (let i = 0; i < n; i++) { const t = g.attributes.aBlade.getX(i), side = g.attributes.aFold.getX(i), way = g.attributes.aFold.getY(i), wide = 1.5; extra.set([t, g.attributes.aBlade.getY(i), side, way], i * 4); blade.attributes.position.setXYZ(i, g.attributes.position.getX(i) * wide + Math.cos(0) * .22 * t * t, g.attributes.position.getY(i) * (1 - .06 * t * t), g.attributes.position.getZ(i) * wide); }
     // The normal of a blade says which way its flat side looks, for the two tones of its fold.
     for (let i = 0; i < n; i++) { const way = extra[i * 4 + 3]; blade.attributes.normal.setXYZ(i, -Math.sin(way) * .7, .714, Math.cos(way) * .7); }
     blade.setAttribute('aBlade', new BufferAttribute(extra, 4));
@@ -153,12 +160,13 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       tall: (x, z) => top(.35 * (.75 + land.grass(x, z).lush * .4)) + .5 * (((x * 12.9898 + z * 78.233) % 1 + 1) % 1 - .5), height: (x, z) => w.H.h(x, z) - 250.03,
     });
     heads.forEach((h, k) => {
-      const from = h.geometry, part = from.attributes.aPart, count = part.count, g2 = plain(from, new Color(1, 1, 1)), parts = new Float32Array(count * 3), index = from.index!.array, keep: number[] = [];
+      const from = h.geometry, part = from.attributes.aPart, count = part.count, g2 = plain(from, new Color(1, 1, 1)), parts = new Float32Array(count * 3), kindOf = from.attributes.aKind;
       for (let i = 0; i < count; i++) { parts.set([part.getY(i), part.getZ(i), from.attributes.aKind.getZ(i)], i * 3); g2.attributes.normal.setXYZ(i, 0, 1, 0); }
-      for (let i = 0; i < index.length; i += 3) if (Math.max(part.getX(index[i]), part.getX(index[i + 1]), part.getX(index[i + 2])) < 1.5) keep.push(index[i], index[i + 1], index[i + 2]);      // (the rest widens a spike far off)
-      g2.setAttribute('aPart', new BufferAttribute(parts, 3)); g2.setIndex(keep);
+      // From about 7 m off the room swells a spike's bells by 1.4 round their middles and fills the gaps between them. Nearly every spike you see stands further, so they all have it.
+      if (k === 2) for (let i = 0; i < count; i++) if (part.getX(i) > .9) { const p = g2.attributes.position, mid = kindOf.getY(i); p.setXYZ(i, p.getX(i) * 1.4, mid + (p.getY(i) - mid) * 1.4, p.getZ(i) * 1.4); }
+      g2.setAttribute('aPart', new BufferAttribute(parts, 3));
       const what = ['daisies', 'umbels', 'spikes'][k];
-      zone.field(what, name(new Mesh(g2, material(plants.flower, {}, { side: 'double' })), what), {
+      zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
         perM2: 1.43, reach: 60, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
         tall: (x, z) => ((.82 + .54 * (((x * 41.3 + z * 17.7) % 1 + 1) % 1)) * (1 + .47 * land.flowers(x, z).big) - .82) / 1.18, height: (x, z) => w.H.h(x, z) - 250.02,
       });

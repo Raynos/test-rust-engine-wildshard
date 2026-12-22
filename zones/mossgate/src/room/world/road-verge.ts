@@ -1,4 +1,5 @@
 // Flint, worn flag fragments and tufts exposed along the shoulders of the cart tracks.
+import { HALF_ROAD, wideRoad } from '../../travel.ts';
 import * as THREE from 'three';
 import { fbm, mulberry32 } from '../core/math.ts';
 import { toon } from '../render/toon.ts';
@@ -118,7 +119,7 @@ export function roadVerge(heights: Heights, maps: Pick<Maps, 'mask'>): THREE.Gro
       const px = cx + along * ux - across * uz;
       const pz = cz + along * uz + across * ux;
       const size = (j === 0 ? 0.28 : 0.10) + dice() * (j === 0 ? 0.29 : 0.20);
-      if (!supportsPatch(px, pz, size + 0.65)) continue;
+      if (!supportsPatch(px, pz, size + 0.65) || wideRoad(px, pz).d < HALF_ROAD - .4) continue;   // travel: no loose stones on the wide roads
       const first = batch.indices.length;
       // Ochre sandstone and pale flint break up the cooler local aggregate.
       const ore = dice();
