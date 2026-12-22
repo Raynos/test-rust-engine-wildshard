@@ -61,7 +61,7 @@ What does **not** work for a canvas drawn in a worker, in Chrome 159:
 - `DroppedFrame` and `DrawFrame` events. Ten stalls on purpose gave none at all.
 - Counting `Display::FrameDisplayed`. Text over the canvas makes those too, and two can
   carry the same time.
-- The frame ids in the trace. Chrome writes 64-bit ids as rounded numbers, so hundreds of
+- The frame ids in the trace. Chrome writes 64-bit ids as rounded numbers, so dozens of
   frames share one.
 - `requestAnimationFrame` times. They miss frames that were drawn and then replaced.
 
@@ -70,16 +70,16 @@ camera would show it.
 
 ## Text over the canvas
 
-Page text that changes every frame made the canvas wait for the page: frames arrived a
-refresh later (19 ms instead of 11 ms) and blocking the page's main thread cost the canvas
-a frame. Measure with the overlay off, or change it a few times a second at most.
+Page text that changes ties the canvas to the page. In the one run with text changing
+every frame, blocking the page's main thread for 80 ms cost the canvas a frame; in the
+runs without text it cost none. Measure with the overlay off.
 
 ## Memory
 
 macOS charges WebGPU memory to Chrome's GPU process, in the kernel's own count
 (`phys_footprint`, what Activity Monitor shows). `native/ru.c` reads it every two seconds
 and costs the page nothing. `footprint` walks the whole process, so it only runs before and
-after, for the breakdown. A buffer that was never written to isn't charged yet. The page's
+after, for the breakdown. The page's
 process is found by a mark in the trace, since Chrome runs several and doesn't name them.
 
 ## Phone checks
@@ -165,7 +165,7 @@ interface Results {
   frames: number;        // canvas frames submitted during play
   picture: { width: number; height: number; fovDegrees: number };  // physical pixels
   adapter: string;       // the graphics chip, from GPUAdapter.info
-  late: { shaders: number; pages: number; textures: number };      // things drawn before ready
+  late: { shaders: number; pages: number; textures: number };   // drawn before ready
   detailLoosened: number;    // frames where the error limit was above 1.7 pixels
   pools: { name: string; peak: number; failAbove: number }[];      // in slots
   streamed: { pages: number; bytes: number };                      // loaded during play

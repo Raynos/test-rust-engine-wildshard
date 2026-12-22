@@ -85,7 +85,7 @@ function leak(now) {
   if (kind === "js") W.kept.push(Array.from({ length: bytes / 8 }, (_, i) => i + 0.5));
   if (kind === "gpu") {
     const b = W.device.createBuffer({ size: Math.ceil(bytes / 4) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    W.device.queue.writeBuffer(b, 0, new Uint8Array(Math.ceil(bytes / 4) * 4).fill(7));   // unwritten memory isn't charged
+    W.device.queue.writeBuffer(b, 0, new Uint8Array(Math.ceil(bytes / 4) * 4).fill(7));
     W.kept.push(b);
   }
 }
