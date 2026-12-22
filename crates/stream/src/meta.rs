@@ -14,7 +14,8 @@ pub const BAND: f32 = 0.75;
 /// One finer group, as described inside each coarser group it replaces part of. 32 bytes.
 ///
 /// The cook must keep three promises:
-/// 1. `bounds` lies inside the bounds of every coarser group that lists it;
+/// 1. wherever this group is within reach, so is every coarser group that lists it, and [`BAND`]
+///    times nearer. Its `bounds` needn't lie inside theirs: they reach further;
 /// 2. `error` is at most [`BAND`] times the error of every coarser group that lists it;
 /// 3. `parents` is the number of coarser groups that list it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

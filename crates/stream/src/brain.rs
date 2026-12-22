@@ -427,6 +427,8 @@ pub struct Stats {
     pub late_tiles: u32,
     /// The most pixels anything was wrong by when it finally came on.
     pub late_px: f32,
+    /// How many of the late ones were in view.
+    pub late_seen: u32,
     /// The share of their distances that textures keep their sharpness out to, and the least it was.
     pub sharp: f32,
     pub sharp_min: f32,
@@ -1136,6 +1138,7 @@ impl Brain {
         if self.sizes.in_view(middle, radius) {
             let px = self.cfg.limit_px * reach / d.max(0.5 * len(middle)).max(0.05);
             self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
+            self.stats.late_seen += 1;
         }
         if n.is(WAITED) {
             self.stats.late_pages += 1;

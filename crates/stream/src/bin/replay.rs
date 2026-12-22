@@ -192,7 +192,7 @@ fn page_files(args: &Args) -> Vec<PageFile> {
 fn layout(text: &str) -> (Vec<String>, Vec<u32>) {
     let list = text.split("\"shards\":").nth(1).and_then(|t| t.split(']').next()).expect("a list of shards");
     let shards = list.split('"').skip(1).step_by(2).map(str::to_owned).collect();
-    let number = |t: &str| t.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok();
+    let number = |t: &str| t.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok();
     let cells = text.split("\"shard\":").skip(1).map(|t| number(t).expect("a shard's number")).collect();
     (shards, cells)
 }
@@ -769,6 +769,7 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     rig.pose_bytes = args.num("--poses", 24_000);
     let every: u64 = args.num("--count", 4);
     let mut before = first.0;
+    let (line, mut needed) = (rig.host.wire_bytes, 0);
     // Per frame: land, copies, the fullest list, what the brain says it is.
     let mut all: Vec<[f32; 5]> = Vec::new();
     let mut cpu = Vec::new();
@@ -794,6 +795,7 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         }
         let s = rig.brain.stats;
         most = [most[0].max(s.cut_checks), most[1].max(s.cut_left), most[2].max(s.want_left)];
+        needed = needed.max(s.pages_needed);
         if n as f64 * step < 2.0 {
             continue;
         }
@@ -839,6 +841,10 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         "  fullest list {:.2}; too full in {:.1}% of frames; over 0.9: {lists:?}; {holes} bad pictures; {} groups late for want of pages, {} behind others; CPU mean {:.2} ms, worst {:.2} ms",
         all.iter().map(|a| a[2]).fold(0.0, f32::max), 100.0 * over as f64 / all.len() as f64, rig.brain.stats.late_pages, rig.brain.stats.late_after,
         cpu.iter().sum::<u64>() as f64 / cpu.len() as f64 / 1e6, cpu[cpu.len() - 1] as f64 / 1e6
+    );
+    println!(
+        "  line {:.1} MB in flight; {} of the late ones in view, at most {:.1} px wrong; most pages needed {needed}",
+        (rig.host.wire_bytes - line) / 1e6, rig.brain.stats.late_seen, rig.brain.stats.late_px
     );
     if change(0) > 0.0505 || change(1) > 0.0505 || over > 0 || holes > 0 || least(1) < 0.5 {
         println!("  FAIL");

@@ -88,6 +88,46 @@ struct Use {
     error: f32,
 }
 
+const NOTHING: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
+
+/// The metres from which a metre of error is seen, at the least detail that [`needed`] is exact for:
+/// 27 pixels wrong on the large canvas, as on the ladder in `load.rs`. Coarser than that, a few groups
+/// wait for a coarser one that isn't wanted yet, and the picture stays coarser there.
+const LEAST_REACH: f32 = 63.0;
+
+/// How far each side of `b` lies outside `a`, and the distance from `a` to the farthest corner of `b`.
+fn over(a: &Box3, b: &Box3) -> ([f32; 6], f32) {
+    let o: [f32; 6] = std::array::from_fn(|k| if k < 3 { a[k] - b[k] } else { b[k] - a[k] }.max(0.0));
+    let far = (0..3).map(|k| o[k].max(o[k + 3]).powi(2)).sum::<f32>().sqrt();
+    (o, far)
+}
+
+/// The box that says when a group is needed: round its own shape, and only as much wider as its
+/// finer groups need. A coarser group must be there, and done sliding, before a finer one starts. But
+/// it also reaches further, so a finer group may stick out by nearly the difference. Boxes round
+/// all that is finer would load up to twice as much. `own` is empty for what keeps its box: copies,
+/// and the zone's last group.
+fn needed(p: &mut [Piece], kids: &[Vec<u32>], own: &[Box3]) {
+    for (g, own) in p.iter_mut().zip(own).filter(|(_, own)| own[0] <= own[3]) {
+        g.bx = std::array::from_fn(|k| if k < 3 { own[k].max(g.bx[k]) } else { own[k].min(g.bx[k]) });
+    }
+    let mut order: Vec<usize> = (0..p.len()).collect();
+    order.sort_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
+    for i in order {
+        let mut bx = p[i].bx;
+        for k in kids[i].iter().map(|&k| &p[k as usize]) {
+            // The tables round every box to 1/32 m.
+            let may = ((p[i].error * BAND - k.error) * LEAST_REACH - 0.125).max(0.0);
+            let (out, far) = over(&bx, &k.bx);
+            if far > may {
+                let part = 1.0 - may / far;
+                bx = std::array::from_fn(|k| if k < 3 { bx[k] - out[k] * part } else { bx[k] + out[k] * part });
+            }
+        }
+        p[i].bx = bx;
+    }
+}
+
 /// Ties every group to coarser ones, and checks the promises the brain relies on. Returns
 /// each group's finer groups, and how many pieces had to be hung somewhere.
 fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u32>>, u32), String> {
@@ -113,6 +153,16 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
             kids.get_mut(q as usize).ok_or("a coarser group that isn't there")?.push(i as u32);
         }
     }
+    // Homes are found by the boxes round all that is finer: a home must cover what hangs there.
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
+    let mut hull: Vec<Box3> = p.iter().map(|g| g.bx).collect();
+    for i in order {
+        for &k in &kids[i] {
+            let k = hull[k as usize];
+            join(&mut hull[i], &k);
+        }
+    }
     let mut hung = 0;
     for i in 0..n {
         if i == top || !p[i].parents.is_empty() || unused(&p[i]) {
@@ -120,7 +170,7 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
         }
         let fits = |q: usize| {
             q != i && p[q].model == 0 && !p[q].batch && kids[q].len() < MAX_KIDS
-                && p[i].error <= p[q].error * BAND && inside(&p[i].bx, &p[q].bx)
+                && p[i].error <= p[q].error * BAND && inside(&hull[i], &hull[q])
         };
         // The smallest error that will do: it then isn't looked at until it's close.
         let home = (0..n).filter(|&q| fits(q)).min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
@@ -139,8 +189,8 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
         }
         for &k in &kids[i] {
             let k = &p[k as usize];
-            if k.error > g.error * BAND || !inside(&k.bx, &g.bx) {
-                return Err(format!("a group with error {} isn't nested in group {i}, with error {}", k.error, g.error));
+            if k.error > g.error * BAND {
+                return Err(format!("a group with error {} is finer than group {i}, with error {}", k.error, g.error));
             }
         }
     }
@@ -170,6 +220,8 @@ struct Inside {
     finer: Vec<Vec<u32>>,
     /// By group: the texture blocks that its own clusters wear.
     wears: Vec<Blocks>,
+    /// By group: the box round its own clusters, wherever they slide to. Empty for batches.
+    own: Vec<Box3>,
 }
 
 impl Inside {
@@ -184,6 +236,7 @@ impl Inside {
             coarser: vec![0; pieces.len()],
             finer: vec![Vec::new(); pieces.len()],
             wears: vec![Blocks::new(); pieces.len()],
+            own: vec![NOTHING; pieces.len()],
         };
         let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
         let mut entries = t.pages.iter();
@@ -234,6 +287,8 @@ impl Inside {
             if !finer.contains(&c.source) {
                 finer.push(c.source);
             }
+            // The ball round a cluster holds at every weight.
+            join(&mut self.own[c.group as usize], &sphere_box([c.center[0], c.center[1], c.center[2], c.radius]));
             if c.source != NONE {
                 *self.coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += 1;
             }
@@ -290,8 +345,11 @@ impl RealZone {
             })
             .collect();
 
-        let Inside { uses, coarser, finer, wears } = Inside::read(shard, &mut pieces)?;
+        let Inside { uses, coarser, finer, wears, mut own } = Inside::read(shard, &mut pieces)?;
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
+        // The top group holds the ground picture, plants and skies of the whole zone.
+        own.iter_mut().enumerate().filter(|(i, _)| *i == top as usize || pieces[*i].model > 0).for_each(|(_, b)| *b = NOTHING);
+        needed(&mut pieces, &kids, &own);
         let (mut tex, mut unlisted) = spread(&pieces, wears);
         let mut picture = None;
         if let Some(g) = shard.ground {
@@ -528,8 +586,7 @@ const CLUSTER_TRIS: u32 = 96;
 /// One place in each list is for the group's near pages.
 const MOST_BLOCKS: usize = MAX_TEX - 1;
 
-/// Lists each block on as few groups as possible. A coarser group is never further away and
-/// is always loaded first, so it can hold a block for all the finer ones that wear it. It
+/// Lists each block on as few groups as possible. A coarser group is always loaded first, so it can hold a block for all the finer ones that wear it. It
 /// shouldn't be far coarser, or it would hold the block for land that is nowhere near. But a
 /// block that finds no room goes up all the same.
 fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
@@ -549,6 +606,8 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
             let to = &wears[up as usize];
             let suits = above <= 4.0 * seen && to.len() < MOST_BLOCKS;
             let home = if full || suits || to.contains_key(&block) { up as usize } else { i };
+            // The coarser one may be that much further away.
+            let seen = if home == i { seen } else { seen + over(&p[home].bx, &p[i].bx).1 };
             let b = wears[home].entry(block).or_insert((0, 0.0));
             *b = (b.0.max(n), b.1.max(seen));
         }
@@ -647,6 +706,44 @@ mod tests {
         Piece { bx, error, parents: parents.to_vec(), model, batch, pages: 1 }
     }
 
+    #[test]
+    fn a_coarser_group_is_needed_wherever_a_finer_one_is() {
+        let mut rng = crate::layout::Rng(5);
+        // Four steps of 16 groups each, scattered so that boxes stick out of each other.
+        let mut p = vec![piece(400.0, 40.0, &[], 0, false)];
+        let mut kids = vec![Vec::new(); 65];
+        let mut own = vec![NOTHING; 65];
+        for (i, own) in own.iter_mut().enumerate().skip(1) {
+            let step = (i - 1) / 16;
+            let half = [60.0, 25.0, 10.0, 4.0][step];
+            let c: [f32; 3] = std::array::from_fn(|_| (rng.unit() - 0.5) * 300.0);
+            *own = std::array::from_fn(|k| c[k % 3] + if k < 3 { -half } else { half });
+            let up = if step == 0 { vec![0] } else { vec![(i - 16) as u32, ((i - 1) % 16 + 1) as u32 / 2 + 16 * (step as u32 - 1) + 1] };
+            let mut up: Vec<u32> = up.into_iter().filter(|&u| u == 0 || (u as usize - 1) / 16 + 1 == step).collect();
+            up.dedup();
+            up.iter().for_each(|&u| kids[u as usize].push(i as u32));
+            let mut g = piece(400.0, [12.0, 3.0, 1.0, 0.2][step], &up, 0, false);
+            g.bx = piece(400.0, 0.0, &[], 0, false).bx;
+            p.push(g);
+        }
+        needed(&mut p, &kids, &own);
+        let ungrown = own[1..].iter().zip(&p[1..]).filter(|(o, g)| **o == g.bx).count();
+        assert!(ungrown >= 16, "every box grew");
+        let mut used = 0;
+        for _ in 0..200_000 {
+            let at: [f32; 3] = std::array::from_fn(|_| (rng.unit() - 0.5) * 900.0);
+            let reach = LEAST_REACH * 2f32.powf(rng.unit() * 5.0);
+            for (g, kids) in p.iter().zip(&kids) {
+                for k in kids.iter().map(|&k| &p[k as usize]).filter(|k| crate::pos::box_dist(at, &k.bx) <= k.error * reach) {
+                    used += usize::from(!inside(&k.bx, &g.bx));
+                    let d = crate::pos::box_dist(at, &g.bx);
+                    assert!(d <= g.error * BAND * reach, "a coarser group {d} m away reaches {}", g.error * BAND * reach);
+                }
+            }
+        }
+        assert!(used > 1000, "only {used} times did a finer box stick out");
+    }
+
     /// Top, two steps below it, a piece that vanishes, a batch, and its model in two steps.
     fn zone() -> (Vec<Piece>, Vec<Option<Use>>) {
         let p = vec![
@@ -693,8 +790,7 @@ mod tests {
             change(&mut p);
             link(&mut p, 0, &uses).expect_err("must be refused")
         };
-        assert!(refuse(&|p| p[2].error = 13.0).contains("isn't nested"), "too little error between steps");
-        assert!(refuse(&|p| p[2].bx[3] = 201.0).contains("isn't nested"), "sticks out");
+        assert!(refuse(&|p| p[2].error = 13.0).contains("is finer than"), "too little error between steps");
         assert!(refuse(&|p| p[1].pages = 17).contains("17 pages"));
         assert!(refuse(&|p| p[3].bx[3] = 400.0).contains("vanishes"), "nothing encloses it");
         assert!(refuse(&|p| p.extend(vec![piece(9.0, 0.1, &[2], 0, false); 32])).contains("finer groups"));

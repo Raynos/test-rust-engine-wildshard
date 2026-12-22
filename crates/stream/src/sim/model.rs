@@ -42,6 +42,8 @@ pub struct Kind {
     pub picture: bool,
     /// It has a field of plants with a texture of their own: see [`PLANTS`].
     pub plants: bool,
+    /// Boxes that break promise 1 of [`ChildRef`]: each holds only a corner of its group.
+    pub crooked: bool,
 }
 
 /// The made-up texture of plants: its first tile, and as far as the last plant stands.
@@ -64,6 +66,7 @@ const PLAIN: Kind = Kind {
     near: false,
     picture: false,
     plants: false,
+    crooked: false,
 };
 
 // Measured counts (docs/research/shard-format.md section 3.2).
@@ -103,6 +106,7 @@ pub const FLOOR_STACK: Kind = Kind {
     near: false,
     picture: false,
     plants: false,
+    crooked: false,
 };
 pub const ISLAND_SET: Kind = Kind {
     label: "islands",
@@ -247,8 +251,17 @@ impl Zone {
         assert!(parents <= MAX_PARENTS);
         let pages = if top { self.top_pages } else { 1 };
         let left = if top { 224.0 / (self.tris_per_page * u32::from(pages)) as f32 } else { self.count[t + 1] as f32 / self.count[t] as f32 };
+        let mut bx = self.bounds(t, i);
+        if self.kind.crooked && !top {
+            let mut rng = Rng(mix(self.seed ^ u64::from(self.first[t] + i) << 8));
+            for k in 0..3 {
+                let wide = bx[k + 3] - bx[k];
+                bx[k] += wide * 0.8 * rng.unit();
+                bx[k + 3] = bx[k] + wide * 0.2;
+            }
+        }
         ChildRef {
-            bounds: ChildRef::pack_bounds(&self.bounds(t, i)),
+            bounds: ChildRef::pack_bounds(&bx),
             group: self.first[t] + i,
             first_page: if top { 0 } else { u32::from(self.top_pages) + self.first[t] + i - 1 },
             error: (1 << t) as f32 / 32.0 * vary,

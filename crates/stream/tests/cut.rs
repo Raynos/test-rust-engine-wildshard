@@ -68,6 +68,33 @@ fn whole_through_jumps_losses_and_damage() {
     }
 }
 
+/// A group may be wanted through one coarser group while another one it needs is out of reach. Then
+/// it waits, on the way in and on the way out, and the picture stays coarser there but whole.
+#[test]
+fn whole_when_a_coarser_group_is_out_of_reach() {
+    let mut world = small_world(3);
+    world.zones.iter_mut().for_each(|z| z.kind.crooked = true);
+    let mut waited = 0;
+    let mut drawn = 0;
+    for seed in 0..3 {
+        let mut rig = Rig::new(small(), rough(), &world, seed);
+        let flight = jumpy(seed + 70, 60, 3);
+        let mut cam = Camera::new(&flight);
+        for f in 0..3000 {
+            cam.step(world.surface(&cam.pos));
+            rig.frame(cam.pos, cam.vel, false, &mut |work| work());
+            rig.check().unwrap_or_else(|e| panic!("frame {f}: {e}"));
+            if f % 16 == 0 {
+                check::books(&rig.brain).unwrap_or_else(|e| panic!("frame {f}, books: {e}"));
+            }
+            waited = waited.max(check::without_parents(&rig.brain));
+            drawn = drawn.max(rig.brain.stats.entries);
+        }
+    }
+    println!("at most {waited} groups waited for a coarser one out of reach, with {drawn} drawn");
+    assert!(waited > 20 && drawn > 500, "{waited} waited and {drawn} were drawn: the test must try it");
+}
+
 #[test]
 fn whole_when_reversing_in_the_middle_of_a_slide() {
     let world = small_world(2);

@@ -372,3 +372,8 @@ pub fn costs(b: &Brain) -> Vec<Cost> {
     }
     out
 }
+
+/// Groups that are wanted while a coarser one that they need isn't. They wait.
+pub fn without_parents(b: &Brain) -> usize {
+    b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.linked < n.need).count()
+}
