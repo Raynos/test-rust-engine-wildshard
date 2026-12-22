@@ -789,8 +789,13 @@ Newest first. Each line says what the plan said, what happened, and what replace
 
 - **2026-12-22, far detail is about 30 times too heavy.** Measured on the real village: at 8 m
   of error it needs 1,260 pages, where about 10 would fit. 6,561 different villages would need
-  1.2 million pages and we have 41,779. Copies share memory, so the first demo needs far less.
-  Astra is designing the fix. Until then, small test worlds may load a zone that is too heavy.
+  1.2 million pages and we have 41,779. Copies share memory, but each one still has to be drawn,
+  so the first demo needs the fix too. The cause: every far tree and house keeps its own
+  triangles. [Astra's design](../research/codex-far-detail.md): past about 650 m, static
+  scenery becomes a sparse 3D grid of small coloured blocks that know how much light passes.
+  Estimate: 8 pages instead of 1,260. A trial comes first, with a picture and a frame time; the
+  fallback is triangles rebuilt from the same grid. Until then, small test worlds may load a
+  zone that is too heavy.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
