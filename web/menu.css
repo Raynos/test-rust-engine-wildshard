@@ -76,9 +76,9 @@
 #menu[data-mode=arriving] .page, #menu[data-mode=arriving] .shade { opacity: 0; }
 #menu[data-mode=arriving] { pointer-events: none; }
 #menu .page, #menu .shade { transition: opacity .25s ease; }
-#menu[data-ready] .come .bar { visibility: hidden; }
-#menu[data-ready] .come { height: 30px; padding-top: 0; }
-#menu[data-ready] .come span { color: var(--cyan); }
+#menu[data-flies] .come .bar { visibility: hidden; }
+#menu[data-flies] .come { height: 30px; padding-top: 0; }
+#menu[data-flies] .come span { color: var(--cyan); }
 
 /* The pause: the picture is what counts, so the name steps back. */
 #menu[data-mode=paused] .art { display: none; }
@@ -181,3 +181,5 @@
 @media (prefers-reduced-motion: reduce) {
   #menu *, #menu { animation: none !important; transition: none !important; }
 }
+/* The loading screen's last line, in the corner under the cards: the menu says the same itself. */
+#menu:not([hidden]) ~ #sharpening { display: none; }

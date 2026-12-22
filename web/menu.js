@@ -46,6 +46,8 @@
   const count = (n) => Math.round(n).toLocaleString("en");
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const option = (name) => new URLSearchParams(location.search).get(name);
+  /** Until one picture has faded into the next. Before `data-ready` nothing fades, it cuts. */
+  const fade = () => sleep(root.dataset.ready === undefined ? 0 : SWAP_MS);
   /** `81-four-pine-hollow` in the world `81-four`, and `all-pine-hollow`, are `pine-hollow`. */
   const kindOf = (file, world) => (file.startsWith(`${world}-`) ? file.slice(world.length + 1) : file).replace(/\.travel$/, "");
   const nameOf = (kind) => kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
@@ -233,7 +235,7 @@
     if (art.firstChild) root.classList.remove("live");
     await still(kind);
     if (mine !== turn || !canFly()) return;
-    await sleep(SWAP_MS);
+    await fade();
     if (mine !== turn || mode !== "title") return;
     const settled = kinds.size ? engine().pose(spot(kind)) : Promise.resolve();
     await Promise.race([settled.catch(() => {}), sleep(COVER_MOST_MS)]);
@@ -260,8 +262,8 @@
     if (!crossOriginIsolated) try { sessionStorage.setItem(PLAYED, chosen); } catch { /* no storage */ }
     if (!canFly()) {
       // PLAY is also the loading screen's "Start now", as soon as there is a picture to fly in. Only
-      // for the place where the engine starts: it takes no other camera before its world is whole.
-      if (chosen === HOME) window.loadingScreen?.begin?.();
+      // for the place where the engine starts, as long as it takes no other camera.
+      if (chosen === HOME || steers()) window.loadingScreen?.begin?.();
       return setMode("waiting");
     }
     turn++;
@@ -302,7 +304,7 @@
     setMode("arriving");
     root.classList.remove("live");
     await still(kind);
-    await sleep(SWAP_MS);
+    await fade();
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
@@ -310,7 +312,7 @@
     await Promise.race([settled.catch(() => {}), sleep(COVER_MOST_MS)]);
     if (mine !== turn) return;
     root.classList.add("live");
-    await sleep(SWAP_MS);
+    await fade();
     if (mine === turn) fly();
   }
 
@@ -358,7 +360,7 @@
     setMode("arriving");
     root.classList.remove("live");
     await still([...kinds].find(([, at]) => at.some(([x, z]) => x === from[1] && z === from[2]))?.[0] ?? HOME);
-    await sleep(SWAP_MS);
+    await fade();
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
@@ -366,7 +368,7 @@
     if (mine !== turn) return;
     engine().play(way).catch(() => {}).then(() => { if (mine === turn && mode === "touring") setMode("flying"); });
     root.classList.add("live");
-    await sleep(SWAP_MS);
+    await fade();
     if (mine !== turn) return;
     setMode("touring");
     document.activeElement?.blur();
@@ -634,7 +636,7 @@
   function watchLoading() {
     const now = window.loadingScreen?.progress?.();
     if (now?.trouble) set(comeText, now.trouble);
-    else if (now?.early && chosen === HOME) set(comeText, `You can fly already. ${Math.floor(now.share * 100)}% is here.`);
+    else if (now?.early && (chosen === HOME || steers())) set(comeText, `You can fly already. ${Math.floor(now.share * 100)}% is here.`);
     else if (now?.total) set(comeText, `Loading ${Math.floor(now.share * 100)}%, ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB`);
     else if (now) set(comeText, `Loading ${Math.floor(now.share * 100)}%`);
     if (now) bar.style.transform = `scaleX(${now.share.toFixed(4)})`;
@@ -663,9 +665,14 @@
       await sleep(POLL_MS);
     }
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
+    root.dataset.flies = "";
+    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Finer detail is still arriving.");
     // Until all of the world is there, nothing may fade: see `menu.css`.
-    void (async () => { while (!whole() && mode !== "gone") await sleep(POLL_MS); root.dataset.ready = ""; })();
-    set(comeText, "Ready to fly");
+    void (async () => {
+      while (!whole() && mode !== "gone") await sleep(POLL_MS);
+      root.dataset.ready = "";
+      set(comeText, "Ready to fly");
+    })();
     if (later && mode === "waiting") {
       setMode("title");
       void later();
