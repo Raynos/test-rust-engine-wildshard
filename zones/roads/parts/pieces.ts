@@ -70,9 +70,11 @@ export function round(part: Object3D): void {
   const road = new Mesh(tar.geometry('ring'), flat); road.name = 'ring'; part.add(solid(road, { surface: 'asphalt' }));
   kerbs(part, kerb, flat);
 
-  const dome = new Sheet((x, z) => 0.25 * Math.max(0, 1 - (x * x + z * z) / (rim * rim))), unit = circle(1).slice(0, -1);
-  for (const [a, b] of [[0, 2], [2, 4], [4, rim]]) unit.forEach((c, k) => { const d = unit[(k + 1) % 32], P = (p: Spot, r: number): Spot => [p[0] * r, p[1] * r]; if (a) dome.tri(P(c, a), P(d, a), P(d, b)); dome.tri(P(c, a), P(d, b), P(c, b)); });
-  const island = new Mesh(dome.geometry('island'), new MeshStandardMaterial({ name: 'island', color: new Color(0.13, 0.15, 0.045), roughness: 0.95 })); island.name = 'island'; part.add(solid(island, { surface: 'grass' }));
+  // Flat, like all that lies on the line between two zones: coarse steps draw a straight line from
+  // the top of any hill there far out along the road, and the neighbour's road lies lower.
+  const lawn = new Sheet(), unit = circle(1).slice(0, -1);
+  unit.forEach((c, k) => { const d = unit[(k + 1) % 32], P = ([x, z]: Spot): Spot => [x * rim, z * rim]; lawn.tri([0, 0], P(d), P(c)); });
+  const island = new Mesh(lawn.geometry('island'), new MeshStandardMaterial({ name: 'island', color: new Color(0.13, 0.15, 0.045), roughness: 0.95 })); island.name = 'island'; part.add(solid(island, { surface: 'grass' }));
 
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const sheet = new Sheet(), name = `verge ${sz < 0 ? 'north' : 'south'}-${sx < 0 ? 'west' : 'east'}`;
