@@ -860,7 +860,8 @@ impl Costs {
     }
 }
 
-/// What a file costs, for `cook check`: lines to print, and whether a grid of 81 x 81 zones
+/// What a file costs, for `cook check`: lines to print, the first of them the sentence an
+/// author needs, and whether a grid of 81 x 81 zones
 /// like it keeps full detail from 400 m up and 0.8 of it on the ground.
 pub fn against_limits(file: &[u8]) -> Result<(Vec<String>, bool), String> {
     let zone = PageFile::read(file)?;
@@ -873,8 +874,14 @@ pub fn against_limits(file: &[u8]) -> Result<(Vec<String>, bool), String> {
         let verdict = if share <= 1.0 { "fits".to_owned() } else { format!("{share:.2} times too heavy") };
         lines.push(format!("a grid of zones like this from {name}: {:.0}% of the clusters, {:.0}% of the triangles, 85% is the goal: {verdict}", clusters * 100.0, triangles * 100.0));
     }
+    let mut worst = (0.0f32, 0.0f32, "");
     for (metres, clusters, triangles) in LIMITS {
         let c = zone.cost(metres);
+        let (by_clusters, by_triangles) = (c.clusters() / clusters, c.triangles / triangles);
+        let over = by_clusters.max(by_triangles);
+        if over > worst.0 {
+            worst = (over, metres, if by_clusters > by_triangles { "clusters" } else { "triangles" });
+        }
         lines.push(format!(
             "{:4} km: clusters {:6.0} ({:.0} of them copies), guide {clusters:5.0}; thousand triangles {:6.1}, guide {:5.1}; {:.1} times the guide",
             metres / 1000.0,
@@ -882,9 +889,15 @@ pub fn against_limits(file: &[u8]) -> Result<(Vec<String>, bool), String> {
             c.copies,
             c.triangles / 1000.0,
             triangles / 1000.0,
-            (c.clusters() / clusters).max(c.triangles / triangles)
+            over
         ));
     }
+    let (over, metres, what) = worst;
+    lines.insert(0, if good {
+        format!("light enough for a full grid; it weighs most at {} km, {over:.1} times the guide in {what}", metres / 1000.0)
+    } else {
+        format!("TOO HEAVY for a full grid, most of all at {} km: {over:.1} times the guide in {what}", metres / 1000.0)
+    });
     Ok((lines, good))
 }
 
