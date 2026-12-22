@@ -13,6 +13,8 @@ export type { Craft, Motion, Point, Pose, Switch, Track, Turn } from './movers.t
 export type { ShaderModule, Variant, Vec3 } from './pack.ts';
 export { Noise, Random } from './random.ts';
 export { apart } from './materials.ts';
+export { shareRepeats } from './repeats.ts';
+export type { RepeatOptions, RepeatReport } from './repeats.ts';
 export { outsideRoads, Road } from './road.ts';
 export type { RoadOptions, RoadSpot } from './road.ts';
 export { LiveValue, surface, SurfaceMaterial, wgsl } from './shader.ts';

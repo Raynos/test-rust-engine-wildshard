@@ -196,6 +196,28 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 **The same input gives the same bytes.** Maths functions are replaced by fixed ones.
 `Math.random`, the current date and the network throw. `performance.now()` returns 0.
 
+## Things merged again and again
+
+A room often builds its props straight into a few large shapes. The cook then can't see that
+a hundred lamps are the same lamp. `shareRepeats(root, options)` finds such things in merged
+meshes and turns them back into copies:
+
+```ts
+const found = shareRepeats(zone.scene);   // { things, copies, before, after }: triangles
+```
+
+- It matches things that are moved, turned, sized alike in all directions, or tinted. Points
+  may lie 4 mm off (`error`) and colours a tenth (`shade`). Mirrored things don't match.
+- The points of one thing must follow each other in the merged shape, in the same order each
+  time. That is so when a builder writes prop after prop.
+- Things under 48 triangles (`least`) or in fewer than 3 places (`copies`) stay merged.
+- All point data must agree. Name what may differ in `ignore`: most often `uv`, when it is
+  the place in metres. A copy then shows the first one's.
+- It runs before you turn on movement: it swaps each mesh's geometry, and hangs the copies
+  beside the mesh, on the same parent. Meshes already instanced or skinned are left alone.
+- If you still have the parts and their places, don't merge them: an `InstancedMesh`, or
+  `zone.scatter`, is simpler and exact.
+
 ## Pictures from code
 
 `drawPicture` in `@engine2/sdk/picture` draws a pack without the engine: sun, shadows, haze,
