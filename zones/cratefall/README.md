@@ -25,23 +25,30 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 ## How it stands (2026-12-22)
 
 The four places under the yard are in, with stairs to each. This version isn't online yet. Measured on the travel version
-with its road ring, one build before this one (cook with the line about the last group):
+with its road ring, pack dad5ddfe51670947:
 
-- **File**: 95.4 MB; it was 101.5 MB without the four places.
-- **Weight**: 1.54 times the goal for a full grid from 400 m up (131 % of the triangles, 85 % is the goal), 1.24 times from
-  the ground. Against the guide 1.1 times at 0.5 km, 1.6 at 1 km, 1.8 at 2 km, 1.5 at 4 km, 2.8 at 8 km, 3.7 at 16 km.
-- **The last group**: after the cook's step 8 there are 8,919 triangles. It is full at about 11,000, and then the far shape
-  takes over at 32 km instead of 16. Keep it at 9,500 or fewer.
+- **File**: 100.6 MB; it was 101.5 MB without the four places.
+- **Weight**: a full grid from 400 m up holds 101 % of the triangles (85 % is the goal; it was 135 %) and 112 % of the
+  clusters, 1.32 times too heavy. From the ground 79 % and 103 %, 1.21 times. Against the guide 1.2 times at 0.5 km, 1.5 at
+  1 km, 1.8 at 2 km, 1.6 at 4 km, 3.0 at 8 km, 2.9 at 16 km.
+- **The last group**: after the cook's step 8 there are 4,438 triangles; it was 10,304. It is full at about 11,000, and then
+  the far shape takes over at 32 km instead of 16. Keep it at 9,500 or fewer.
+- **Why it got lighter**: a leaf crown is loose cards, and the cook drops small loose pieces only if they are closed. So every
+  card stayed as far as 16 km. The crowns now go through the SDK's `leaves()`, which gives them steps of their own.
+
+Nothing in the yard has a rule of its own to leave with distance. The heaviest from 400 m are the land (7 % of the triangles),
+the freestone and the metal (5 % each).
+
+**Walked** with the engine's walker on that cook: all four stairs, all tunnels, the lock, the bilge and the dock, both of the
+Ascent's stairs, the Winding Room's stair, the benches up to the Crown, and the arena. 17 walks, all arrive.
+
+**Not done yet** with the four places in: the check for cracks and heights, a flight past it, and pictures with the zone's own
+shaders. The full version was last built with the source before this one.
 
 Open, by worth:
 
-1. **What leaves with distance** (`src/away.ts`): things up to 13 m wide go when about ten pixels of them are left. That can be
-   seen in flight. It is to become two pixels, with a simple shape in between, and the numbers above will change.
-2. Walks: all four stairs and all tunnels were walked both ways. Five places stopped the walker: a crate at the Locks' gate, two
-   gaps at the Ascent's stairs, the pontoon, and two crates at a stair's foot. They are changed here and not walked again yet.
-3. Not done yet with the four places in: the full version's build, the check of the roads, the check of heights, pictures with
-   the zone's own shaders.
-4. Its weight, and the movers that need code of their own, listed below.
+1. The far crowns of the pines (material `bough`) show as crossed rectangles past about 200 m. The SDK is to cure that.
+2. Its weight, and the movers that need code of their own, listed below.
 
 ## The travel version
 

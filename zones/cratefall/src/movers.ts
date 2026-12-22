@@ -104,8 +104,8 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   air(zone, room, dress, told);
   return told;
 }
-/** What moves but is no more than 3 m across is gone by 500 m, like all small things here. */
-function minor(group: Object3D): void { group.updateMatrixWorld(true); const b = new Box3().setFromObject(group); if (!b.isEmpty() && b.max.distanceTo(b.min) < (travel.on ? 4.5 : 3)) far(group, 'none'); }
+/** What moves can't be told where to leave: it goes by 500 m or stays. So in the travel version only what is two pixels wide by then goes. */
+function minor(group: Object3D): void { group.updateMatrixWorld(true); const b = new Box3().setFromObject(group); if (!b.isEmpty() && b.max.distanceTo(b.min) < (travel.on ? .6 : 3)) far(group, 'none'); }
 const find = (from: Object3D, is: (o: Object3D) => boolean): Object3D => { let hit: Object3D | null = null; from.traverse((o) => { if (!hit && is(o)) hit = o; }); if (!hit) throw new Error('cratefall: a moving part is gone'); return hit; };
 /** The four pairs of ropes as two sets: the upper half stays with the trolley, the lower rides with the load, and they overlap a little. */
 function halves(ropes: Mesh): [Mesh, Mesh] {

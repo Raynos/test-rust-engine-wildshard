@@ -147,7 +147,7 @@ export function build(game: any): void {
   if (OPEN.includes('locks')) { tunnel(game, 'locks', [[98, -57.6, 102], [98, -57.6, 94.5], [64, -57.6, 94.5], [64, -57.6, 98.2]]); doorway(game, 'locks', 64, -57.6, 98, 3.2, 2.7); }
   if (OPEN.includes('workings')) { const y = WORKINGS.y; tunnel(game, 'workings', [[148, y, 100], [148, y, 106], [WORKINGS.x, y, 106], [WORKINGS.x, y, 101.2]]);
     // in the room a hoist goes up to the Winding Room's gallery: here a stair along the east wall does
-    const w: Geo = game.chunks.named('workings_way'), x = WORKINGS.x + 9.55; w.at(x, y + 7, 76.9, -Math.PI / 2, () => flight(w, 9.8, 7, 1.9, 0x8e6e4c)); rail(w, [x - 1, y + 7, 76.9], [x - 1, y, 86.7]);
+    const w: Geo = game.chunks.named('workings_way'), x = WORKINGS.x + 9.55; w.at(x, y + 7, 76.65, -Math.PI / 2, () => flight(w, 10.05, 7, 1.9, 0x8e6e4c)); rail(w, [x - 1, y + 7, 76.65], [x - 1, y, 86.7]);
   }
   if (OPEN.includes('arena')) {
     // out from under the yard, down beside the hall's round wall, and into its passage from the south

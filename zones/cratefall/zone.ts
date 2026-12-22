@@ -6,7 +6,6 @@ import { roomGrade } from './src/grade.ts';
 import { HAZE, HAZE_COLOUR } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
 import { grass } from './shaders/things.ts';
-import { away } from './src/away.ts';
 import { OPEN, travel, ROUTES, WIDTH } from './src/travel.ts';
 
 /** Takes whatever is hung in a place that is left out. */
@@ -38,7 +37,6 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   zone.halo(plain(room.light.sky.horizon));
   const { report, land, loose, dress, material, picture, board } = convert(room, maps, worlds);
   const moving = movers(zone, spaces, room, loose, dress);
-  if (zone.travel) moving.push(`${away(worlds.outside)} triangles of repeated things leave by the size they are seen at`);
   meadow(zone, room, maps.world.noise, material(grass, { base: picture(room.tufts) }, { side: 'double', alpha: 'mask', cutoff: .36 }));
   for (const m of land) solid(m, { surface: 'ground' });
   const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics);

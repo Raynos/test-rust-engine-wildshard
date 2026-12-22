@@ -1,6 +1,6 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
-import { far, kind, shareRepeats, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { WIDE, sift, type Goes } from './petty.ts';
 import { OPEN, travel, unmissed } from './travel.ts';
 import { cut, inWay } from './ways.ts';
@@ -116,6 +116,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
         else { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); small = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); small.position.copy(mid); }
         small.name = `small ${mesh.name}`; far(small, 'none', wide ? { gone: WIDE.gone, thin: WIDE.thin } : undefined); worlds[at].add(small); tell(`${what}, small`, g.index!.count / 3, places.length);
       }
+      // A crown is loose cards. The cook drops only what is closed, so without steps of their own every card would stay as far as 16 km.
+      if (stays && layer >= 100) { const cards = stays.index!.count / 6; if (cards >= 8) leaves(stays, { each: 2, last: many ? 5 : Math.max(8, Math.round(cards / 40)) }); }
       if (stays) { mesh.geometry = stays; if (travel.on && at !== 'outside') far(mesh, 'none', INDOORS); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
     }
     if (process.env.CRATEFALL_TELL && found.before > 9000) console.log(`${at} ${name}: ${found.before} triangles, ${found.things} things in ${found.copies} copies, ${found.after} stored`);
