@@ -1,0 +1,9 @@
+{
+  "room": "../../../mossgate-clean-room",
+  "commit": "0fe2272868dd0178786f9551be57cda956f583db",
+  "src": "src",
+  "entries": ["game/world.ts", "art/mounts.ts", "game/data/rigs.ts", "game/data/population.ts"],
+  "keep": ["world/", "render/", "art/", "core/", "data/", "game/world.ts", "game/data/", "game/updraftride.ts"],
+  "cut": { "render/engine.ts": "engine.ts" },
+  "optional": []
+}
