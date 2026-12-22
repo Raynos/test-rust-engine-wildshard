@@ -1379,19 +1379,33 @@ fn the_new_form_holds_the_same() {
     println!("{}", same(&file, &new).expect("the same"));
 
     let shard = format::Shard::parse(&file).expect("file");
-    let mut parts = ShardParts::of(&shard).expect("parts");
-    let mut pages = shard.decode_all_pages().expect("pages");
-    let which = parts.pages.iter().rposition(|p| p.kind == format::page_kind::GEOMETRY).expect("a page");
-    let page = &mut pages[which * format::PAGE_SIZE..][..format::PAGE_SIZE];
-    let at = format::Page::header(page).expect("page").point_offset as usize;
-    page[at] ^= 1; // one step to the side
-    let s = parts.pages[which].segment as usize;
-    let mut raw = vec![];
-    for i in parts.pages.iter().enumerate().filter(|p| p.1.segment as usize == s).map(|p| p.0) {
-        format::codec::filter_page(&pages[i * format::PAGE_SIZE..][..format::PAGE_SIZE], &mut raw);
-    }
-    parts.segments[s].stored = zstd::bulk::compress(&raw, 17).unwrap();
-    let moved = parts.write().expect("file");
-    let e = same(&moved, &new).expect_err("a point has moved");
+    let finest = ShardParts::of(&shard).expect("parts").pages;
+    let which = finest.iter().rposition(|p| p.kind == format::page_kind::GEOMETRY).expect("a page");
+    // The first point of the finest page, changed at one of its bytes: what `same` says then.
+    let changed = |byte: usize, bits: u8| {
+        let mut parts = ShardParts::of(&shard).expect("parts");
+        let mut pages = shard.decode_all_pages().expect("pages");
+        let page = &mut pages[which * format::PAGE_SIZE..][..format::PAGE_SIZE];
+        let at = format::Page::header(page).expect("page").point_offset as usize;
+        page[at + byte] ^= bits;
+        let s = parts.pages[which].segment as usize;
+        let mut raw = vec![];
+        for i in parts.pages.iter().enumerate().filter(|p| p.1.segment as usize == s).map(|p| p.0) {
+            format::codec::filter_page(&pages[i * format::PAGE_SIZE..][..format::PAGE_SIZE], &mut raw);
+        }
+        parts.segments[s].stored = zstd::bulk::compress(&raw, 17).unwrap();
+        same(&parts.write().expect("file"), &new)
+    };
+    changed(0, 0).expect("nothing has changed");
+    let e = changed(0, 1).expect_err("a point one step to the side");
     assert!(e.contains("triangles") || e.contains("place"), "{e}");
+    for (what, byte, bits) in [("colour", 8, 0x40), ("normal", 12, 0x20), ("light", 14, 0x40), ("aim", 7, 1)] {
+        println!("another {what}: {}", changed(byte, bits).expect_err(what));
+    }
+    let mut parts = ShardParts::of(&shard).expect("parts");
+    if let Some(b) = parts.solid_pages.last_mut() {
+        *b ^= 1;
+        let e = parts.write().map_err(|e| e.to_string()).and_then(|f| same(&f, &new)).expect_err("another solid page");
+        println!("another solid page: {e}");
+    }
 }

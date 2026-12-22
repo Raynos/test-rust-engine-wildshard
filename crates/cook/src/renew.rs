@@ -964,16 +964,7 @@ pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
 
     let tiles = s.decode_all_tiles().map_err(text)?;
     let tiles: Vec<Pack> = tiles.par_chunks(PAGE_SIZE).map(pack).collect();
-    let solids = if s.solid.is_empty() {
-        vec![]
-    } else {
-        let t = format::solid::Solid::parse(s.solid, s.solid_pages.len() as u64).map_err(text)?;
-        let page = |p: &format::solid::SolidPage| Pack {
-            packing: packing::SOLID,
-            stored: s.solid_pages[p.offset as usize..][..p.stored as usize].to_vec(),
-        };
-        t.pages.iter().map(page).collect()
-    };
+    let solids = solid_packs(&s)?;
 
     let mut models = s.tables.models.to_vec();
     let mut roots: Vec<u32> = Vec::new();
@@ -1147,6 +1138,12 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
             return Err(format!("texture tile {i} is another"));
         }
     }
+    let shapes = solid_packs(&src.s)?;
+    for (i, page) in shapes.iter().enumerate() {
+        if z.pack(format::zone::SOLIDS, i, &mut u).map_err(text)? != page.stored {
+            return Err(format!("solid page {i} is another"));
+        }
+    }
     // The streamer keeps a bit for each group above and below another one of the same model.
     let model = |g: usize| z.groups.records[g].model;
     let above = |g: usize| z.groups.parents(g as u32).iter().map(|&p| p as usize).filter(move |&p| model(p) == model(g));
@@ -1156,13 +1153,27 @@ pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
     let [triangles, points] = counts.iter().fold([0, 0], |a, b| [a[0] + b[0], a[1] + b[1]]);
     Ok(format!(
         "The zone file holds the same as the shard: {} groups, {triangles} triangles and {points} points at both ends \
-         of their change, {} texture tiles. No finer group is wanted without its coarser ones. \
+         of their change, {} texture tiles, {} solid pages. No finer group is wanted without its coarser ones. \
          A group has at most {} coarser ones above it and {} finer ones below.",
         counts.len(),
         tiles.len() / PAGE_SIZE,
+        shapes.len(),
         most[0],
         most[1]
     ))
+}
+
+/// The solid pages of an old file, as the new form keeps them.
+fn solid_packs(s: &Shard) -> Result<Vec<Pack>, String> {
+    if s.solid.is_empty() {
+        return Ok(vec![]);
+    }
+    let t = format::solid::Solid::parse(s.solid, s.solid_pages.len() as u64).map_err(|e| e.to_string())?;
+    let page = |p: &format::solid::SolidPage| Pack {
+        packing: packing::SOLID,
+        stored: s.solid_pages[p.offset as usize..][..p.stored as usize].to_vec(),
+    };
+    Ok(t.pages.iter().map(page).collect())
 }
 
 type Place = [f64; 3];
