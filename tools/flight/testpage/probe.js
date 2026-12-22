@@ -35,7 +35,10 @@ setInterval(() => {
   time("card", device.queue.onSubmittedWorkDone());
 }, EVERY);
 
-onmessage = () => {
-  const t = now(), all = (k) => [...asked[k], ...[...open[k].values()].map((at) => [at, t - at])];
+onmessage = (e) => {
+  const t = now();
+  // How long the oldest question to the main thread has been waiting.
+  if (e.data === "silent") return postMessage(open.thread.size ? t - Math.min(...open.thread.values()) : 0);
+  const all = (k) => [...asked[k], ...[...open[k].values()].map((at) => [at, t - at])];
   postMessage({ thread: all("thread"), card: all("card"), lost, late, answers, now: t });
 };

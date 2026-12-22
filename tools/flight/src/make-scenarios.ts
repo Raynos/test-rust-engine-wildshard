@@ -183,3 +183,17 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   lines("by-hand", "At eye height, 60 m and 400 m, each at 10, 50 and 200 m/s and then at rest, looking about, as a person flies.", ...points);
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "by-hand.json"), JSON.stringify(legs));
 }
+
+// The benchmark's minute, for any world: north along one line at three heights, 18 s each, looking about, with
+// 3 s of climbing between them. web/benchmark.js flies the same.
+{
+  const heights = [8, 60, 400], speeds = [30, 70, 110], pitches = [-0.02, -0.12, -0.3], points: Point[] = [];
+  let z = 2385;
+  for (let i = 0; i <= 600; i++) {
+    const t = i / 10, leg = Math.min(2, Math.floor(t / 21)), k = Math.min(1, Math.max(0, (t - leg * 21 - 18) / 3)), next = Math.min(2, leg + 1), s = k * k * (3 - 2 * k);
+    const mix = (a: number[]) => a[leg] + (a[next] - a[leg]) * s;
+    if (i) z -= mix(speeds) / 10;
+    points.push([t, edge, mix(heights), z, 0.5 * Math.sin(0.7 * t), mix(pitches)]);
+  }
+  lines("bench", "The benchmark's minute: north over the world at 8, 60 and 400 m, 18 s each, looking about.", ...points);
+}

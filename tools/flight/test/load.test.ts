@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Heard, judgeLoads, longest, type OneLoad, slow } from "../src/load.ts";
 
-const one = (from: number, more: Partial<OneLoad> = {}): OneLoad => ({ from, to: from + 10_000, up: true, seconds: 5, state: "running", why: "", pids: [7, 7], console: [], gpuBusy: 0.1, phases: [], ...more });
+const one = (from: number, more: Partial<OneLoad> = {}): OneLoad => ({ from, to: from + 10_000, up: true, seconds: 5, state: "running", why: "", pids: [7, 7], console: [], gpuBusy: 0.1, phases: [], until: null, all: null, ...more });
 const heard = (more: Partial<Heard> = {}): Heard => ({ thread: [[1000, 20]], card: [[1000, 30]], lost: [], late: { ms: 60, at: 0 }, answers: 100, now: 0, ...more });
 const quiet = { ms: 20, at: 0, load: 1 };
 const wrong = (o: { loads?: OneLoad[]; heard?: Heard; thread?: number; card?: number; watchdog?: boolean }) =>

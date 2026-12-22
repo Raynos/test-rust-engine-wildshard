@@ -67,7 +67,15 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight load <url>                 load it five times by reload (--times), without a window,
                                     and tell the longest time Chrome's graphics process gave
                                     no answer, and whether the page came up each time
-                                    (--size 3456x2234; --seconds 180 for each load)
+                                    (--size 3456x2234; --seconds 180 for each load). Also
+                                    bytes, time and memory beside the plan's goals
+      --flight <name>               fly this after the last load, and measure memory again
+      --line <Mbit/s>               as over the internet
+      --first <s>                   seconds until the first byte of each answer (0.03)
+      --busy <n>                    every n-th file is answered with 503 the first time
+      --slower <n>                  page and graphics process n times slower
+      --small                       50 Mbit/s and 4 times slower; add pools=small yourself
+      --poor                        4 Mbit/s, 2 s until the first byte, every 5th file 503
   flight load-prove                 stalls of known length, and pages that don't come up
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
@@ -86,7 +94,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -250,7 +258,9 @@ async function main(): Promise<number> {
   }
   if (command === "load") {
     const { loads, told } = await import("./src/load.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
-    const r = await loads({ url: await address(), times: number("times", v.times) ?? 5, folder, steps: new Steps(), width, height, limit: number("seconds", v.seconds) ?? undefined });
+    const r = await loads({ url: await address(), times: number("times", v.times) ?? 5, folder, steps: new Steps(), width, height, limit: number("seconds", v.seconds) ?? undefined, flight: v.flight,
+      small: { mbit: number("line", v.line) ?? (v.poor ? 4 : v.small ? 50 : null), latency: 1000 * (number("first", v.first) ?? (v.poor ? 2 : v.line || v.small ? 0.03 : 0)),
+        busy: number("busy", v.busy) ?? (v.poor ? 5 : 0), slower: number("slower", v.slower) ?? (v.small ? 4 : 1) } });
     console.log(`\n${told(r)}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }
