@@ -7,3 +7,4 @@ node_modules/
 *.wshard
 *.wsworld
 .DS_Store
+.wrangler/
