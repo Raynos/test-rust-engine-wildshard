@@ -1,0 +1,172 @@
+// The ground and the water.
+import { DAY, UP, hex, num, shader, v3 } from './common.ts';
+
+/** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour. */
+export const ground = shader({
+  name: 'ground', ground: true, uses: ['nz', 'luma', 'paint', 'under', 'end'], textures: ['turf', 'far', 'lay', 'low', 'earth'], params: { granite: 0 },
+  code: /* wgsl */ `
+fn @map(m: MaterialRow, p: PixelIn) -> array<vec4f, 2> {
+  let uv = p.pos.xz * .002 + .5;
+  return array<vec4f, 2>(ws_tex(m, $lay, uv, p.ddx_pos.xz * .002, p.ddy_pos.xz * .002), ws_tex(m, $low, uv, p.ddx_pos.xz * .002, p.ddy_pos.xz * .002));
+}
+/** Split stone within reach of the eye: tilted beds, joints between them, a pale lip, and mineral stains. */
+fn @face(m: MaterialRow, w: vec3f, f: f32, r1: f32, r2: f32, bedding: f32) -> vec3f {
+  let warp = (r2 - .5) * .28 + (r1 - .5) * .08;
+  let dip = dot(w, vec3f(.38, 1.51, -.27)) + warp + .17 * sin(dot(w.xz, vec2f(.19, .13)));
+  let bed = floor(dip);
+  let crack = dot(w, vec3f(-.89, .23, .66)) + warp * 1.4 + .74 * ws_hash2(vec2f(bed, 57.0));
+  let slab = ws_hash2(vec2f(bed, floor(crack)));
+  let e = fract(dip);
+  let px = clamp(f * 1.6, .002, .11);
+  let open = max((1.0 - smoothstep(.015, .072 + px, e)) * smoothstep(.25, .68, r2 + .17 * slab) * .95,
+    (1.0 - smoothstep(.008, .035 + px, abs(fract(crack + .5) - .5))) * smoothstep(.59, .82, slab + r1 * .13) * smoothstep(.03, .2, e));
+  let lip = smoothstep(.82, .92, e) * (1.0 - smoothstep(.94, 1.0, e)) * smoothstep(.36, .66, r1 + (slab - .5) * .37);
+  let q = vec2f(dot(w, vec3f(.65, .34, -.32)), dot(w, vec3f(-.27, .82, .51)));
+  let g = @nz(m, q * .37 + vec2f(r1, r2) * .12, f * .37);
+  var c = mix(vec3f(.105, .128, .139), vec3f(.29, .246, .167), smoothstep(.28, .75, .48 * r2 + .29 * bedding + .23 * g.r));
+  c *= (.94 + .16 * (slab - .5)) * (.9 + .2 * smoothstep(.5, .62, g.r));
+  c = mix(c, vec3f(.22, .119, .065), .32 * smoothstep(.54, .69, g.g) * (1.0 - smoothstep(.06, .39, e)));
+  return mix(c, vec3f(.062, .081, .094), .74 * open) + vec3f(.092, .082, .055) * lip;
+}
+fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
+  let n = p.nrm;
+  let sh = p.sun;
+  let slope = 1.0 - n.y;
+  let f = @foot(p);
+  let maps = @map(m, p);
+  let lay = maps[0];
+  let low = maps[1];
+  let uv = p.pos.xz * .002 + .5;
+  let dx = p.ddx_pos.xz * .002;
+  let dy = p.ddy_pos.xz * .002;
+  let far = smoothstep(12.0, 84.0, p.dist);
+  let rp = w.xz + w.y * vec2f(.58, .81);
+  let n2 = @nz(m, w.xz * .063, f * .063).g;
+  let n3 = @nz(m, w.xz * .41, f * .41).ba;
+  let r1 = @nz(m, rp * .37, f * .37).b;
+  let rr = @nz(m, rp * .072, f * .072).rg;
+  let n1 = low.a;
+  let wash = low.r;
+  let turf = mix(ws_tex(m, $turf, uv, dx, dy).rgb, ws_tex(m, $far, uv, dx, dy).rgb, far) * (.93 + n3.x * .14);
+
+  let bare = max(smoothstep(.24, .4, slope + (rr.y - .5) * .12), $granite);
+  let slab = smoothstep(.4, .58, rr.y * .72 + rr.x * .28 + n.z * .16);
+  var rock = mix(${hex(0x7c7f74)} * (.92 + r1 * .16), mix(${hex(0x6b6f69)} * vec3f(.72, .85, 1.02), ${hex(0xb3a88c)} * vec3f(1.04, 1.01, .83), slab), .75);
+  let ledge = smoothstep(.7, .77, fract(w.y * .3 + n1 * 1.5 + (w.x - w.z) * .014) + (rr.y - .5) * .6 + (r1 - .5) * .16) * (1.0 - smoothstep(.4, .7, slope)) * (1.0 - $granite);
+  rock = mix(rock, mix(${hex(0x5d7f3f)}, turf, .5) * (.85 + n2 * .3), ledge * .9);
+
+  // a road frays into the turf: roots bite its shoulders and tongues of grass reach in
+  let shoulder = 1.0 - smoothstep(.57, .98, lay.r);
+  let tongue = smoothstep(.37, .61, n2 * .65 + n1 * .35 + (n3.x - .5) * .22);
+  var road = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .1);
+  road = smoothstep(.26, .78, road + shoulder * (n2 - .5) * .86) * (1.0 - shoulder * (.29 * smoothstep(.42, .66, n3.x * .43 + n2 * .57) + .67 * tongue));
+  var dirt = ws_tex(m, $earth, uv, dx, dy).rgb * (.94 + .12 * n3.x) * mix(vec3f(1.0), vec3f(.83, .79, .84), shoulder * (1.0 - tongue));
+  let pc = w.xz * 2.1;
+  let ph = ws_hash2(floor(pc));
+  let pd = fract(pc) - (vec2f(fract(ph * 7.3), fract(ph * 13.7)) * .6 + .2);
+  let size = .05 + .1 * fract(ph * 29.0);
+  let pebble = (1.0 - smoothstep(size * .55, size, length(pd * vec2f(1.0, 1.5)))) * step(.45, ph) * (1.0 - smoothstep(16.0, 42.0, p.dist));
+  dirt *= mix(vec3f(1.0), mix(vec3f(1.38, 1.34, 1.26), vec3f(.6, .58, .62), step(.84, ph)), pebble);
+
+  var alb = mix(turf, dirt, road * .94);
+  let mud = smoothstep(.25, .8, lay.g);
+  alb = mix(alb, ${hex(0x4b4630)} * (.8 + n2 * .5), mud * .85);
+  alb = mix(alb, rock, bare);
+  let flank = select(w.xy, w.zy, abs(n.x) > abs(n.z));
+  let bedding = @nz(m, flank * .043, f * .043).r;
+  let close = smoothstep(.28, .46, slope) * (1.0 - road) * (1.0 - mud) * (1.0 - smoothstep(13.0, 42.0, p.dist)) * .88;
+  alb = mix(alb, @face(m, w, f, r1, rr.x, bedding), close);
+  var c = @paint(alb, n, sh, p, z);
+
+  // the lie of the land: a cool lee and a warm sunny side
+  let ndl = dot(n, z.sun_dir.xyz);
+  let open = (1.0 - bare) * (1.0 - lay.g) * (1.0 - road);
+  let key = smoothstep(.085, .27, ndl + (wash - .5) * .11) * smoothstep(.25, .83, sh);
+  c = mix(c, c * mix(vec3f(.33, .43, .7), vec3f(1.025, .982, .8), key), .9 * open);
+  let sunny = .9 * open * smoothstep(.64, .91, n.y) * key;
+  let litter = smoothstep(.08, .75, lay.b + (wash - .5) * .09);
+  let gap = (1.0 - lay.a) * key * .6;
+  let swath = smoothstep(.35, .63, wash + .16 * (n2 - .5));
+  c += turf * vec3f(.59, .37, .075) * (sunny * (1.0 - litter * (1.0 - gap)) * (.23 + .77 * swath));
+  c *= 1.0 + vec3f(.16, .095, -.06) * (litter * gap * sunny * (.25 + .75 * swath));
+  c = @under(c, litter * (1.0 - gap) * open * mix(.15, 1.0, key));
+  let earth = road * (1.0 - bare);
+  c *= mix(vec3f(1.0), vec3f(.78, .83, .94), (1.0 - sh) * earth * .9);
+  c += dirt * vec3f(.19, .105, .041) * ((1.0 - smoothstep(33.0, 57.0, length(w.xz))) * earth);
+  c = mix(c, mix(c, vec3f(@luma(c)) * vec3f(1.06, .91, 1.12), .56) * vec3f(.6, .64, .79), (1.0 - key) * earth * (1.0 - lay.g) * .9);
+
+  // cliffs: big jointed blocks that turn from slate to straw with the sun
+  var j = flank * vec2f(.18, .31);
+  j.y += .13 * j.x + .66 * @nz(m, flank * .012, f * .012).r;
+  j.x += .18 * j.y + ws_hash2(vec2f(floor(j.y), 3.0));
+  let block = ws_hash2(floor(j));
+  let e = min(fract(j), 1.0 - fract(j));
+  let lip = (1.0 - smoothstep(.015, .1, e.y)) * smoothstep(.35, .65, bedding);
+  let split = (1.0 - smoothstep(.012, .044, e.x)) * smoothstep(.52, .7, bedding);
+  var cliff = mix(vec3f(.1, .13, .15), vec3f(.29, .27, .2), smoothstep(-.39, .63, ndl + (block - .5) * .38 + (bedding - .5) * .24));
+  cliff *= (.88 + .2 * block - .2 * lip - .16 * split);
+  cliff *= ${v3(DAY.sky.map((v) => v * .74))} + ${v3(DAY.sun)} * (.25 + .38 * smoothstep(-.35, .5, ndl));
+  c = mix(c, cliff, smoothstep(.23, .57, slope) * .83 * (1.0 - close));
+
+  // the marsh lies in a cut of blue slate, and its foot sees little sky
+  let marsh = low.g * smoothstep(.17, .43, slope) * (1.0 - road) * .9;
+  let back = max(dot(n, normalize(vec3f(${num(-DAY.towards[0])}, .7, ${num(-DAY.towards[2])}))), 0.0);
+  let shelf = smoothstep(.13, .61, n.y * .38 + back * .48 + (rr.y - .5) * .27);
+  let st = fract(dot(w, vec3f(.027, .19, -.043)) + rr.x * .39);
+  let bed = smoothstep(.51, .64, st) * (1.0 - smoothstep(.79, .96, st));
+  let slate = dot(c, vec3f(.25, .6, .15)) * mix(vec3f(.38, .55, .73), vec3f(.66, .83, .97), smoothstep(-.03, .67, ndl) * sh)
+    + ${v3([DAY.sky[0] * .1, DAY.sky[1] * .16, DAY.sky[2] * .205])} * ((.2 + .8 * shelf) * (.48 + .33 * rr.y + .26 * bed));
+  c = mix(c, slate, marsh * .91);
+  c *= mix(vec3f(1.0), vec3f(.37, .52, .69), low.g * smoothstep(.03, .34, low.b) * .9 * (1.0 - .55 * marsh * shelf));
+  return @end(c, 1.0, n, p, z);
+}`,
+});
+
+/** Ponds, the bog and the mill stream. uv: metres along and across the current. aDepth: how deep, murk (0 pond, 1 bog), speed. */
+export const water = shader({
+  name: 'water', uses: ['nz', 'end'], extra: ['aDepth'],
+  code: /* wgsl */ `
+fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let f = @foot(p);
+  let depth = p.extra.x;
+  let murk = p.extra.y;
+  let speed = p.extra.z;
+  let run = vec2f(p.time * speed, 0.0);
+  let a = @nz(m, p.uv * .13 - run * .11 + vec2f(p.time * .012, p.time * .007), f * .13).rgb;
+  let b = @nz(m, p.uv * .31 - run * .19 - vec2f(p.time * .017, p.time * -.011), f * .31).rgb;
+  let rip = (a.rg - .5) * .7 + (b.gb - .5) * .5;
+  let n = normalize(vec3f(rip.x * (.26 + speed * .25), 1.0 + p.dist * .035, rip.y * (.26 + speed * .25)));
+  let light = ${v3(DAY.sky.map((v, i) => v * .9 + DAY.ground[i] * .1))} + ${v3(DAY.sun.map((v) => v * DAY.towards[1] * .8))} * p.sun;
+  let e = 1.0 - clamp(dot(n, p.view), 0.0, 1.0);
+  let fres = e * e * e;
+  let r = reflect(-p.view, n);
+  let sky = mix(${v3(DAY.fog)}, ${v3(DAY.sky.map((v) => v * 1.25))}, smoothstep(0.0, .6, r.y));
+  let far = @nz(m, vec2f(atan2(p.view.x, p.view.z) * 3.82, p.dist * .48) + rip * .14, f * .5).r;
+  let gleam = smoothstep(.55, .6, far) * smoothstep(.41, .56, a.r);
+  // a clear pond: a pale shelf, then a deep blue body, with level strokes of sky on it
+  let shelf = smoothstep(.32, .75, depth + (a.r - .5) * .24);
+  var pond = mix(${hex(0x58c2b4)} * vec3f(.33, .8, .96), ${hex(0x1d5f86)} * vec3f(.78, 1.26, 1.54), shelf) * light;
+  pond += sky * (.11 + gleam * .33 + .16 * fres);
+  pond = mix(pond, sky, .18 * (.62 + .28 * far) + .4 * fres);
+  // the bog: peat water, open channels of blue, and rafts of duckweed
+  let dz = smoothstep(0.0, .7, depth);
+  let weed = smoothstep(.56, .62, @nz(m, p.pos.xz * .045 + p.time * .0015, f * .045).r + (b.r - .5) * .12);
+  let leafy = @nz(m, p.pos.xz * .83 + rip * .03, f * .83).g;
+  var bog = mix(vec3f(.09, .16, .10), vec3f(.018, .117, .169), dz) * light;
+  bog = mix(bog, ${hex(0x7fae3c)} * light * vec3f(.62, .56, .6) * (.8 + .3 * smoothstep(.56, .72, leafy)), weed * .85 * (1.0 - .72 * (1.0 - smoothstep(.27, .36, leafy))));
+  bog = mix(bog, sky * .82, fres * .5 * (1.0 - weed));
+  let channel = smoothstep(.06, .62, depth) * (1.0 - weed);
+  bog = mix(bog, bog * vec3f(.82, .94, 1.0) + ${v3([DAY.sky[0] * .055, DAY.sky[1] * .23, DAY.sky[2] * .39])}, channel * (.49 + .32 * fres));
+  var c = mix(pond, bog, murk);
+  let sp = pow(max(dot(r, z.sun_dir.xyz), 0.0), 220.0);
+  c += ${v3(DAY.sun.map((v) => v * 1.3))} * (smoothstep(.35, .5, sp + (a.b - .5) * .5 * step(.02, sp)) * p.sun * (1.0 - weed * murk));
+  let rim = depth + (a.r - .5) * .14;
+  var foam = 1.0 - smoothstep(.05, .16, rim) + (1.0 - smoothstep(.3, .34, rim)) * smoothstep(.22, .26, rim) * .5;
+  foam += smoothstep(.62, .7, b.r * .6 + a.g * .5) * smoothstep(.8, 2.4, speed);
+  foam = clamp(foam, 0.0, 1.0) * (1.0 - murk * .94);
+  c = mix(c, vec3f(.95, .98, 1.0) * light, foam * .85);
+  let alpha = max(max(mix(.5, .94, smoothstep(0.0, mix(1.7, .7, murk), depth)), foam), max(weed * murk, fres * .8));
+  return @end(c, alpha * smoothstep(-.02, .03, depth), n, p, z);
+}`,
+});
