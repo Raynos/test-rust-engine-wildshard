@@ -30,19 +30,19 @@ export function generate(seed: number, force: Partial<Plan> = {}): { zone: ZoneD
   return { zone, stats: () => { if (!stats) throw new Error('the zone is not built yet'); return stats; } };
 }
 
-/** Solid things that stand past the zone's edge at 250 m, up to 308 m; the neighbour begins at 312.5 m. */
+/** Solid things that stand past the zone's edge at 250 m, up to 280 m: over its own half of the road, which ends at 281.25 m. */
 function overhang(s: Site, g: Ground): void {
   if (!s.plan.overhang) return; const r = s.r.fork('overhang'), sides = r.shuffle([0, 1, 2, 3]).slice(0, r.int(2, 3));
   for (const k of sides) {
     let along = r.range(-170, 170); for (let i = 0; i < 20 && g.height(...on(k, along, 236)) < -1e6; i++) along = r.range(-200, 200);
     const [ex, ez] = on(k, along, 238), floor = g.height(ex, ez), low = Number.isFinite(floor) ? floor : 20;
     if (s.plan.overhang === 1) { // a shelf of rock that leans out
-      const top = Math.max(low, (s.level ?? 0) + 3) + r.range(5, 16), long = r.range(40, 58), wide = r.range(16, 30), n = s.n, sign = k % 2 ? -1 : 1, outs = [222 * sign, 308.5 * sign].sort((p, q) => p - q), reach = [along - wide - 9, along + wide + 9], [bx, bz] = k < 2 ? [outs, reach] : [reach, outs];
+      const top = Math.max(low, (s.level ?? 0) + 3) + r.range(5, 16), long = r.range(22, 28.5), wide = r.range(16, 30), n = s.n, sign = k % 2 ? -1 : 1, outs = [222 * sign, 281 * sign].sort((p, q) => p - q), reach = [along - wide - 9, along + wide + 9], [bx, bz] = k < 2 ? [outs, reach] : [reach, outs];
       const geo = carve(r.fork(`shelf ${k}`), (x, y, z) => { const out = (k < 2 ? x : z) * sign - 250, side = (k < 2 ? z : x) - along, q = sat((out + 26) / (long + 26)); return Math.min(top + 1.4 * n.at(x * 0.07, z * 0.07) - y, y - (top - 5 - (1 - q) * (top - low + 6)) + 2.5 * n.at3(x * 0.09, y * 0.12, z * 0.09), (wide * (1 - 0.45 * q) - Math.abs(side) + 4 * n.at(x * 0.05 + 9, z * 0.05)) * 0.8, long - out - 3 + 3 * n.at(side * 0.1, k)); }, [bx[0], low - 8, bz[0], bx[1], top + 4, bz[1]], Math.min(1.6, s.cell), (x, y, z, up) => (up > 0.7 ? s.pal.grass[0] : dim(blend(s.pal.rock[0], s.pal.rock[1] ?? s.pal.dirt, Math.sin(y * 0.8) * 0.5 + 0.5), 0.8 + 0.2 * up)));
       s.put('shelf', 'cliff', geo, { solid: 'stone' });
-    } else { // a pier on legs, with something to look from at its end
-      const y = Math.max(low, (s.level ?? 0) + 1.5) + r.range(1, 4), far = r.range(292, 303), geo = new Geo(r.fork(`pier ${k}`)), col = r.pick([s.pal.bark, s.pal.rock[0]]), w = r.range(4, 7), [hx, hz] = on(k, along, (228 + far) / 2), L = far - 228, turn = k < 2 ? Math.PI / 2 : 0;
-      geo.box(hx, y - 0.7, hz, w, 0.7, L, col, turn); for (let q = 234; q < far; q += 11) for (const d of [-1, 1]) { const [px, pz] = on(k, along + d * w * 0.38, q); geo.box(px, y - 13, pz, 0.8, 12.4, 0.8, dim(col, 0.8), 0); }
+    } else { // a pier on legs, with something to look from at its end; higher than the land is deep, or the road's verge would climb to it
+      const y = Math.max((s.level ?? 0) + 1.5, 5.5, Math.abs(low)) + r.range(1, 4), leg = Number.isFinite(floor) ? y - floor + 0.6 : 12.4, far = r.range(271, 277), geo = new Geo(r.fork(`pier ${k}`)), col = r.pick([s.pal.bark, s.pal.rock[0]]), w = r.range(4, 7), [hx, hz] = on(k, along, (228 + far) / 2), L = far - 228, turn = k < 2 ? Math.PI / 2 : 0;
+      geo.box(hx, y - 0.7, hz, w, 0.7, L, col, turn); for (let q = 234; q < 268; q += 11) for (const d of [-1, 1]) { const [px, pz] = on(k, along + d * w * 0.38, q); geo.box(px, y - 0.6 - leg, pz, 0.8, leg, 0.8, dim(col, 0.8), 0); }
       s.put('pier', 'deck', geo, { solid: 'wood' }); const [tx, tz] = on(k, along, far - 4), kit = { ...s.kit, r: r.fork(`end ${k}`) }; s.stand('pier end', r.chance(0.5) ? tower(kit, r.range(9, 15), 4) : temple(kit, 3.6, 2), tx, y, tz, r.range(0, 6));
     }
   }

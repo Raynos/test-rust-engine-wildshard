@@ -15,6 +15,18 @@ expected to weigh, and how long it took. The same seed always gives the same byt
 `--land`, `--size` and `--set water=2,grass=0` choose instead of the seed, for blocks of the
 worst zones side by side. More than 81 zones need `--many`.
 
+## A world of them
+
+```sh
+node honest.ts make --seeds 1-81 --out ../../out/honest    # makes, rings with roads, cooks
+node honest.ts sum                                         # time and disk, and for 6,561
+node honest.ts world --size 9 --heavy 2,2                  # the nine heaviest side by side
+node fly.ts "http://127.0.0.1:8260/?world=honest-81" --out ../../out/honest/fly --heavy 2,2
+```
+
+`make` cooks one zone at a time on four threads and goes on where it stopped. `fly` runs
+headless and writes down ten times a second how full everything in the page is.
+
 ## What a seed decides
 
 - **Land:** plain, islands (in a sea or in the sky), canyon, forest, city, dunes,
@@ -25,8 +37,8 @@ worst zones side by side. More than 81 zones need `--many`.
 - **Nine features at three levels each:** water, movers, spaces, overhang, high edges,
   grass, pictures, shaders and light. Any 81 seeds in a row, starting at 1, 82 and so on,
   have every pair of them.
-- **Overhang** is something solid past the edge at 250 m, up to 308 m. The neighbour starts
-  at 312.5 m.
+- **Overhang** is something solid past the edge at 250 m, up to 280 m. The zone's own half of
+  the road ends at 281.25 m, and the cook refuses a world where a zone goes past that.
 
 Colours come from 12 palettes and 9 kinds of light, chosen by hand and moved a little.
 
@@ -46,7 +58,8 @@ be smaller. The tests hand it copied zones, shaders, pictures and pages, which i
 
 - **At most 64 shaders in a zone:** the format allows 8 groups of 8. The biggest sample
   zone had 80.
-- **No roads between zones.** Paths and bridges stay inside a zone.
+- **Roads run round the zones, not through them.** `tools/world` gives each zone its half of the
+  ring; no gate is level enough to drive in. The ring's kit is the one thing that zones share.
 - **The preview is not the engine:** it runs each shader's own steps, but has no waves,
   glow round bright things or reflections.
 - **Size is an estimate:** a triangle counts 37 bytes, each copy of it 4, a texel 1.05,

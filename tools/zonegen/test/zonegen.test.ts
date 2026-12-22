@@ -35,8 +35,8 @@ test('a seed always gives the same zone; two seeds share nothing, even with the 
   // One shared picture, one shared shader, and a few shared pages out of thousands.
   assert.equal(faults(a, { ...b, pictures: [...b.pictures, a.pictures[0]] }).length, 1); assert.equal(faults(a, { ...b, shaders: [...b.shaders, a.shaders[0]] }).length, 1);
   const pages = Buffer.concat([b.content, a.content.subarray(2_000_000, 2_000_000 + 16384 * 20)]); assert.match(faults(a, { ...b, samples: samplesOf(pages) }).join(), /content/);
-  for (const z of [a, b]) for (const i of [0, 2]) { assert.ok(z.shape.bounds[i] > -310 && z.shape.bounds[i + 3] < 310, 'nothing reaches the neighbour'); }
-  assert.ok([a, b].every((z) => Math.max(...z.shape.bounds.map(Math.abs)) > 270), 'but something stands past the edge');
+  for (const z of [a, b]) for (const i of [0, 2]) { assert.ok(z.shape.bounds[i] > -281 && z.shape.bounds[i + 3] < 281, 'nothing reaches the neighbour\'s half of the road'); }
+  assert.ok([a, b].every((z) => Math.max(...z.shape.bounds.map(Math.abs)) > 262), 'but something stands past the edge');
 });
 
 test('a shader with other colours and numbers is still the same shader', () => {

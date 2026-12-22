@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+// Builds the world of the honest run, where every zone is another one. See README.md.
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
+import { join, resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { parseArgs } from 'node:util';
+
+const HELP = `honest: a world where every zone is another one
+
+  node honest.ts make  --seeds 1-81 --out <folder> [--cook <program>] [--jobs 1] [--no-roads] [--again]
+      Makes each zone, gives it its half of the roads and cooks it: <folder>/zones/gen-<seed>.wshard, and a .made.json
+      with sizes and times. Zones that are there already are left alone. Four threads, at the lowest priority.
+  node honest.ts world --size 9 --out <folder> [--cook <program>] [--seeds 1-81] [--heavy x,z] [--name <name>]
+      Every zone once in a grid of so many cells each way. --heavy puts the nine largest files round one cell.
+  node honest.ts sum   --out <folder>
+      What the zones took and weigh, and what more of them would.`;
+
+const ROOT = resolve(import.meta.dirname, '../..'), { values: v, positionals: [command] } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, out: { type: 'string' }, cook: { type: 'string' }, jobs: { type: 'string' }, size: { type: 'string' }, heavy: { type: 'string' }, name: { type: 'string' }, 'no-roads': { type: 'boolean' }, again: { type: 'boolean' } } });
+const slugOf = (seed: number): string => `gen-${String(seed).padStart(5, '0')}`, sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16);
+const seedsOf = (text: string): number[] => { const [a, b = a] = text.split('-').map(Number); if (!(a >= 1 && b >= a)) throw new Error('--seeds is a range such as 1-81'); return Array.from({ length: b - a + 1 }, (_, i) => a + i); };
+
+export interface Record { seed: number; land: string; tier: string; triangles: number; shaders: number; materials: number; packBytes: number; packHash: string; roads: string; bytes: number; cook: string; ms: { build: number; roads: number; cook: number; cookCpu: number }; cookPeakMB: number; load: number; report: string[] }
+
+/** Runs a program at the lowest priority. Gives its words, how long it took, and what `time -l` says of its processor time and memory. */
+function run(program: string, args: string[]): Promise<{ text: string; code: number; ms: number; cpu: number; peakMB: number }> {
+  const t0 = performance.now();
+  return new Promise((done) => execFile('/usr/bin/time', ['-l', 'nice', '-n', '20', program, ...args], { maxBuffer: 1 << 28, env: { ...process.env, COOK_THREADS: '4' } }, (error, out, err) => {
+    const [, user = 0, sys = 0] = /([\d.]+) real\s+([\d.]+) user\s+([\d.]+) sys/.exec(err)?.slice(1).map(Number) ?? [], peak = /(\d+)\s+maximum resident set size/.exec(err)?.[1];
+    done({ text: out + err.replace(/\n\s+[\d.]+ real[\s\S]*$/, ''), code: error ? 1 : 0, ms: performance.now() - t0, cpu: (user + sys) * 1000, peakMB: Number(peak ?? 0) / 1e6 });
+  }));
+}
+
+async function make(out: string, cook: string): Promise<void> {
+  const packs = join(out, 'packs'), zones = join(out, 'zones'), left = seedsOf(v.seeds ?? '1-81'), failed: string[] = []; for (const f of [packs, zones]) mkdirSync(f, { recursive: true });
+  const cookHash = sha(cook);
+  const one = async (seed: number): Promise<void> => {
+    const slug = slugOf(seed), pack = join(packs, `${slug}.wspack`), ringed = join(zones, `${slug}.wspack`), shard = join(zones, `${slug}.wshard`), note = join(zones, `${slug}.made.json`);
+    if (!v.again && existsSync(shard) && existsSync(note)) return;
+    const say = (what: string, text: string): void => { failed.push(`${slug}: ${what}`); writeFileSync(join(zones, `${slug}.failed.txt`), text); console.log(`${slug}  FAILED: ${what}\n${text.trim().split('\n').slice(-6).join('\n')}`); };
+    const made = await run(process.execPath, [join(import.meta.dirname, 'zonegen.ts'), '--seed', String(seed), '--out', packs]); if (made.code) return say('the generator', made.text);
+    // The road tool leaves a pack it finds fault with under another name. A slit beside a road doesn't matter here, so it is used all the same, and noted.
+    let roads = 'none', roadMs = 0; if (v['no-roads']) copyFileSync(pack, ringed);
+    else { const r = await run(process.execPath, [join(ROOT, 'tools/world/world.ts'), 'ring', pack, ringed, '--anyway']); roadMs = r.ms; if (r.code) return say('its roads', r.text); const bad = /: (\d+) places where the ring/.exec(r.text)?.[1]; roads = bad ? `${bad} places don't fit` : 'fit'; }
+    const c = await run(cook, [ringed, shard]); if (c.code) return say('the cook', c.text);
+    const s = JSON.parse(readFileSync(join(packs, `${slug}.json`), 'utf8')) as { plan: { land: string; tier: string }; packTriangles: number; shaders: number };
+    const record: Record = { seed, land: s.plan.land, tier: s.plan.tier, triangles: s.packTriangles, shaders: s.shaders, materials: 0, packBytes: statSync(ringed).size, packHash: sha(ringed), roads, bytes: statSync(shard).size, cook: cookHash, ms: { build: made.ms, roads: roadMs, cook: c.ms, cookCpu: c.cpu }, cookPeakMB: c.peakMB, load: loadavg()[0], report: c.text.trim().split('\n') };
+    writeFileSync(`${note}.part`, JSON.stringify(record, null, 1)); renameSync(`${note}.part`, note); rmSync(join(zones, `${slug}.failed.txt`), { force: true });
+    console.log(`${slug}  ${record.land.padEnd(9)} ${record.tier.padEnd(8)} ${(record.triangles / 1e6).toFixed(2)}M triangles, ${(record.bytes / 1e6).toFixed(1)} MB, cooked in ${(c.ms / 1000).toFixed(0)} s (${(c.cpu / 1000).toFixed(0)} s of processor, ${c.peakMB.toFixed(0)} MB), roads ${roads}`);
+  };
+  const next = async (): Promise<void> => { for (let s = left.shift(); s !== undefined; s = left.shift()) await one(s); };
+  await Promise.all(Array.from({ length: Math.min(2, Number(v.jobs ?? 1)) }, next)); if (failed.length) { console.log(`${failed.length} failed:\n  ${failed.join('\n  ')}`); process.exitCode = 1; }
+}
+
+const records = (out: string, seeds: number[]): Record[] => seeds.flatMap((s) => { const f = join(out, 'zones', `${slugOf(s)}.made.json`); return existsSync(f) ? [JSON.parse(readFileSync(f, 'utf8')) as Record] : []; });
+
+async function world(out: string, cook: string): Promise<void> {
+  const size = Number(v.size ?? 9), half = (size - 1) / 2, need = size * size; if (!Number.isInteger(half)) throw new Error('--size is odd');
+  const all = records(out, v.seeds ? seedsOf(v.seeds) : Array.from({ length: need * 2 }, (_, i) => i + 1)); if (all.length < need) throw new Error(`${need} zones are needed, and ${all.length} are cooked`);
+  const list = all.slice(0, need), cells = new Array<number>(need).fill(-1), order = list.map((_, i) => i);
+  if (v.heavy) { const [x, z] = v.heavy.split(',').map(Number), nine = [...order].sort((a, b) => list[b].bytes - list[a].bytes).slice(0, 9); nine.forEach((n, i) => { cells[(z + half + Math.floor(i / 3) - 1) * size + x + half + (i % 3) - 1] = n; }); for (const n of nine) order.splice(order.indexOf(n), 1); console.log(`round cell ${x}, ${z}: ${nine.map((n) => `${slugOf(list[n].seed)} (${list[n].land}, ${(list[n].bytes / 1e6).toFixed(0)} MB)`).join(', ')}`); }
+  for (let i = 0; i < need; i++) if (cells[i] < 0) cells[i] = order.shift()!;
+  const name = v.name ?? `honest-${need}`, layout = join(out, 'zones', `${name}.json`);
+  writeFileSync(layout, `${JSON.stringify({ seed: size, half, shards: list.map((r) => `${slugOf(r.seed)}.wshard`), cells: cells.map((shard) => ({ shard })) })}\n`);
+  const c = await run(cook, ['world', layout, join(out, 'zones', `${name}.wsworld`)]); console.log(c.text.trim()); console.log(`${name}: ${need} zones, ${(list.reduce((s, r) => s + r.bytes, 0) / 1e9).toFixed(2)} GB, made in ${(c.ms / 1000).toFixed(0)} s with ${c.peakMB.toFixed(0)} MB`); process.exitCode = c.code;
+}
+
+function sum(out: string): void {
+  const all = records(out, Array.from({ length: 6561 }, (_, i) => i + 1)), mean = (list: Record[], f: (r: Record) => number): number => list.reduce((s, r) => s + f(r), 0) / list.length, one = (r: Record): number => (r.ms.build + r.ms.roads + r.ms.cook) / 1000;
+  const row = (name: string, list: Record[]): string => `${name.padEnd(9)} ${String(list.length).padStart(4)}  ${(mean(list, (r) => r.bytes) / 1e6).toFixed(1).padStart(6)} MB (${(Math.max(...list.map((r) => r.bytes)) / 1e6).toFixed(0)} at most)  ${mean(list, one).toFixed(0).padStart(5)} s  ${(mean(list, (r) => r.ms.cookCpu) / 1000).toFixed(0).padStart(5)} s of processor  ${mean(list, (r) => r.cookPeakMB).toFixed(0).padStart(5)} MB`;
+  for (const t of ['light', 'middling', 'heavy']) { const list = all.filter((r) => r.tier === t); if (list.length) console.log(row(t, list)); } console.log(row('all', all));
+  for (const n of [81, 729, 6561]) console.log(`${String(n).padStart(5)} zones: ${((mean(all, (r) => r.bytes) * n) / 1e9).toFixed(1)} GB cooked, ${((mean(all, (r) => r.packBytes) * n) / 1e9).toFixed(1)} GB of packs, ${((mean(all, one) * n) / 3600).toFixed(1)} hours one at a time`);
+}
+
+const out = resolve(v.out ?? join(ROOT, 'out/honest')), cook = resolve(v.cook ?? join(ROOT, 'target-honest/release/cook'));
+if (command === 'make') await make(out, cook); else if (command === 'world') await world(out, cook); else if (command === 'sum') sum(out); else { console.log(HELP); process.exitCode = 1; }
