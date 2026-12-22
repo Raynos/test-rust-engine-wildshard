@@ -462,8 +462,13 @@ a line of its own for every world:
 | frame              | takes over 5% more, by the page's own clock             |
 | draws a frame      | over 5% more, counted in the worker from outside        |
 | free page slots    | over 5% fewer at the fewest, by the page's own report   |
-| rows visited       | over 5% more at the most, by the page's own report, or  |
-|                    | a page that doesn't say                                 |
+| rows visited       | over 5% more for the zones that show something, by the  |
+|                    | page's own report, or a page that doesn't say. A row    |
+|                    | for each open file and each kind with plants is told    |
+|                    | but not judged: those have their seats                  |
+| seats              | more than 640 open files, 24 tables, 16 kinds with      |
+|                    | plants, 96 with models or 24 with shaders; in every     |
+|                    | world, the first too                                    |
 | the picture        | over 5% fewer triangles or coarser detail, anything     |
 |                    | left out, or errors of the card                         |
 | disk               | over 250 MB are kept; or, once full, over 5% more than  |

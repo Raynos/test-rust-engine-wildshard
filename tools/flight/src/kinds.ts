@@ -23,7 +23,7 @@ export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 2
 const STAND = 10, END = 30;
 
 /** What the engine drew, twice a second. */
-export interface Drew { detail: number; copies: number; triangles: number; leftOut: number; waiting: number; /** Free page slots. */ spare: number; /** Rows of the cells' tables that the frame walked through; null from a page that doesn't say. */ rows: number | null }
+export interface Drew { detail: number; copies: number; triangles: number; leftOut: number; waiting: number; /** Free page slots. */ spare: number; /** Rows of the cells' tables that the frame walked through; null from a page that doesn't say. */ rows: number | null; /** Kinds with a seat, for each sort of seat; empty from a page that doesn't say. */ seats: Record<string, number> }
 /** Different zones within one cell of a place or a way, and the size of their whole files. */
 export interface Met { zones: number; bytes: number }
 export interface Flown {
@@ -35,9 +35,9 @@ export interface Flown {
   /** Bytes that came from the site until one could fly, and in all. */ until: number | null; came: number | null;
   /** What lies round the start, and along the start and the whole flight. */ start: Met | null; route: Met | null;
   /** The disk, every two seconds. */ kept: Look[];
-  drew: Drew[]; errors: number; /** Shaders the page gave up on: what wears them is drawn with the shared look. */ refused: number; /** Kinds with a seat, for each sort of seat, as the page says it at the end. */ seats: Record<string, number>; load: number; build: string;
+  drew: Drew[]; errors: number; /** Shaders the page gave up on: what wears them is drawn with the shared look. */ refused: number; load: number; build: string;
 }
-const nothing = (kinds: number, again: boolean): Flown => ({ kinds, zones: kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, refused: 0, seats: {}, load: loadavg()[0], build: "" });
+const nothing = (kinds: number, again: boolean): Flown => ({ kinds, zones: kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const size = (b: number | null) => (b === null ? "-" : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`);
 const mb = (b: Bytes | null) => size(b && total(b));
@@ -55,8 +55,13 @@ const MEASURES: Measure[] = [
   { name: "processor time a frame", of: (f) => [f.cpu], told: (f, d) => `${f.cpu!.toFixed(2)} ms in the drawing worker, ${percent(d[0])}` },
   { name: "draws a frame", of: (f) => [f.draws], told: (f, d) => `${f.draws}, ${percent(d[0])}` },
   { name: "free page slots", of: (f) => [least(f.drew.map((x) => x.spare))], told: (f, d) => `${least(f.drew.map((x) => x.spare))} at the fewest, ${percent(d[0])}`, less: true },
-  { name: "rows visited a frame", of: (f) => [highest(f.drew.map((x) => x.rows))], told: (f, d) => `${highest(f.drew.map((x) => x.rows))} at the most, ${percent(d[0])}` },
+  { name: "rows visited a frame", of: (f) => [highest(f.drew.map(zoneRows))], told: (f, d) => `${highest(f.drew.map(zoneRows))} at the most for the zones that show something, ${percent(d[0])}; ${highest(f.drew.map((x) => x.rows))} with the rows of open files and plants, which grow with the kinds up to their seats` },
 ];
+
+/** Kinds that may have a seat at once. However many there are in the world, no more than these. */
+export const SEATS: Record<string, number> = { seats_file: 640, seats_tables: 24, seats_plants: 16, seats_models: 96, seats_shaders: 24 };
+/** The rows for zones that show something. The others are one for each kind with an open file or with plants. */
+export const zoneRows = (d: Drew) => (d.rows === null || d.seats.seats_file === undefined || d.seats.seats_plants === undefined ? null : d.rows - d.seats.seats_file - d.seats.seats_plants);
 
 /** `asked`: the worlds that have to be there, the one to compare with first. Each rule is a line of its own.
  *  `unit`: what they differ in. */
@@ -89,6 +94,8 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
     const f = worlds[i], name = (what: string) => `${kinds} ${unit}: ${what}`;
     // A page that refuses a world, or that works out for itself what visitors get ready-made, isn't the page they see.
     add(name("starts"), !!f?.started && f.tables === true, !f?.started ? why(f) : f.tables ? `ready after ${f.seconds.toFixed(0)} s` : "it got ready, but with .tables that are missing or made for another build: make them again");
+    const seats = Object.entries(SEATS).map(([k, room]) => ({ k: k.slice(6), room, most: good(f) ? highest(f.drew.map((x) => x.seats[k] ?? null)) : null }));
+    add(name("seats"), seats.every((s) => s.most !== null && s.most <= s.room), !good(f) ? why(f) : seats.map((s) => `${s.k} ${s.most ?? "not measured"} of ${s.room}`).join(", "));
     if (i) {
       const compare = good(f) && good(base);
       add(name("time until you fly"), compare && f.seconds <= base.seconds * (1 + LIMITS.more) + LIMITS.slower, !good(f) ? why(f) : `${f.seconds.toFixed(1)} s${good(base) ? ` against ${base.seconds.toFixed(1)} s (at most +${100 * LIMITS.more}% and ${LIMITS.slower} s)` : ", with nothing to compare with"}`);
@@ -167,7 +174,7 @@ export const COUNT = `(() => {
 
 /** What a page that isn't ready is waiting for, in words. */
 const WHY = `(() => { const r = engine2.results(true), c = r.compile, s = r.stream, b = s?.brain ?? {}; return [r.error, r.device_lost, "shaders " + c.ready + " ready, " + c.queued + " queued, " + c.compiling + " compiling", "waiting for " + (s?.waiting ?? "?") + " pages, " + (b.queued ?? "?") + " queued", ...(r.warnings ?? [])].filter(Boolean).join("; "); })()`;
-const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setInterval(() => { const r = engine2.results(true), s = r.stream; rows.push({ detail: s.detail, copies: s.copy_detail, triangles: r.frames.triangles.p50 ?? 0, leftOut: s.left_out, waiting: s.waiting, spare: s.brain.pages_spare, rows: s.rows_visited ?? null }); }, 500); })()`;
+const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setInterval(() => { const r = engine2.results(true), s = r.stream; rows.push({ detail: s.detail, copies: s.copy_detail, triangles: r.frames.triangles.p50 ?? 0, leftOut: s.left_out, waiting: s.waiting, spare: s.brain.pages_spare, rows: s.rows_visited ?? null, seats: Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith("seats_"))) }); }, 500); })()`;
 
 export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** Which zones. */ set: Kind;
   /** The cells of each world each way. More than one: then `kinds` has one number, and the worlds differ in size. */ cells: number[] }
@@ -235,13 +242,12 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
     while (!said && !chrome.crashed && Date.now() - began < (s.lapSeconds * s.laps + 60) * 1000) { await sleep(250); said = await look<string>("window.__flown"); }
     const end = Date.now();
     await finish();
-    const last = await look<{ rows: Drew[]; errors: number; refused: number; seats: Record<string, number>; lost: number; error: string }>(`(() => { clearInterval(window.__drewing); const r = engine2.results(true); return { rows: window.__drew, errors: r.gpu_errors, refused: r.compile.refused_ever, seats: Object.fromEntries(Object.entries(r.stream).filter(([k]) => k.startsWith("seats_"))), lost: r.device_losses, error: r.error }; })()`);
+    const last = await look<{ rows: Drew[]; errors: number; refused: number; lost: number; error: string }>(`(() => { clearInterval(window.__drewing); const r = engine2.results(true); return { rows: window.__drew, errors: r.gpu_errors, refused: r.compile.refused_ever, lost: r.device_losses, error: r.error }; })()`);
     f.flying = usual(meter.samples, end - END * 1000, end);
     f.peak = most(meter.samples, from, end);
     f.drew = last?.rows ?? [];
     f.errors = last?.errors ?? 0;
     f.refused = last?.refused ?? 0;
-    f.seats = last?.seats ?? {};
     f.cpu = await look<number>(`(() => { const s = engine2.results().series, end = s.start_ms.at(-1), a = s.cpu_ms.filter((_, i) => s.start_ms[i] > end - ${END * 1000}).sort((x, y) => x - y); return a.length > 100 ? a[a.length >> 1] : null; })()`);
     // Only the drawing worker has drawn anything.
     f.draws = Math.max(0, ...(await inside<number>(`globalThis.__drawn?.(${END * 1000}) ?? 0`)).map((n) => n ?? 0)) || null;
@@ -280,6 +286,5 @@ export function toldKinds(r: KindsReport): string {
     ...r.verdict.map((m) => `- ${m.ok ? "ok  " : "FAIL"} ${m.name}: ${m.detail}`), "",
     row("World", "Ready", "Flying", "Card", "Disk", "Until", "In all"), `|${"-".repeat(12)}|${Array(6).fill("-".repeat(9)).join("|")}|`,
     ...r.flown.map((f) => row(`${f.kinds}${f.again ? " again" : ""}`, f.failed.startsWith("never") || !f.seconds ? "never" : `${f.seconds.toFixed(0)} s`, short(f.flying && total(f.flying)), short(f.card), short(f.kept.length ? mostKept(f.kept) : null), short(f.until), short(f.came))), "",
-    ...r.flown.filter((f) => Object.keys(f.seats).length).map((f) => `Seats at the end, ${f.kinds}${f.again ? " again" : ""}: ${Object.entries(f.seats).map(([k, v]) => `${k.slice(6)} ${v}`).join(", ")}.`), "",
     "Megabytes: the whole browser in flight; the graphics process at its highest; kept on disk; downloaded until one can fly; downloaded in all."].join("\n") + "\n";
 }
