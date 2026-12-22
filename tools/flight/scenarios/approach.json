@@ -1,0 +1,11 @@
+{
+  "name": "approach",
+  "about": "Slowly towards the middle village, from 2 km to 50 m.",
+  "laps": 1,
+  "lapSeconds": 40,
+  "loop": false,
+  "poses": [
+    [0,-4,0,200.0,120,0.0,-1.5708,-0.05],
+    [40,0,0,-50.0,25,0.0,-1.5708,-0.05]
+  ]
+}

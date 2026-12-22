@@ -11,7 +11,7 @@ for (const name of scenarioNames()) test(`${name} can be flown`, () => {
     assert.ok(Math.abs(b[6] - a[6]) / dt < 12.1, `${b[0]} s: turns too fast`);
   }
 });
-test("the four asked for are there", () => assert.deepEqual(scenarioNames(), ["corner-dive", "diagonal", "long-flight", "reversals"]));
+test("the ones asked for are there", () => assert.deepEqual(scenarioNames(), ["approach", "climb", "corner-dive", "diagonal", "fly-by", "high-dive", "long-flight", "reversals", "road", "turn"]));
 test("the long flight reaches far corners, 24 km up and the ground", () => {
   const p = loadScenario("long-flight").poses;
   assert.ok(Math.max(...p.map((x) => x[4])) > 20_000 && Math.min(...p.map((x) => x[4])) < 5);

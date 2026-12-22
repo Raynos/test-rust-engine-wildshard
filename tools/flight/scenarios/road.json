@@ -1,0 +1,11 @@
+{
+  "name": "road",
+  "about": "Along a road at 40 m/s, 8 m up, past four villages on one side and four Glowfens on the other.",
+  "laps": 1,
+  "lapSeconds": 56.25,
+  "loop": false,
+  "poses": [
+    [0,0,2,281.25,8,0.0,0,-0.02],
+    [56.25,0,-2,281.25,8,0.0,0,-0.02]
+  ]
+}

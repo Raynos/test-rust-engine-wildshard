@@ -150,6 +150,9 @@ export class Chrome {
     }
   }
 
+  /** The sessions of the workers, for running something inside one. */
+  get workers(): string[] { return [...this.#workers]; }
+
   /** JS heap in use, page and workers together. */
   async jsHeap(): Promise<number | null> {
     const all = await Promise.all([this.session, ...this.#workers].map((s) =>
