@@ -1,5 +1,12 @@
 # Nalati crowns, first handoff
 
+> **Read the km table with care.** It used an older measurement that allows one error for the
+> whole zone, so its distances are only labels. The control and the trial can be compared with
+> each other. For real distances use `cost --limits`, with the eye straight above the middle:
+> Nalati with these crowns costs 111,930 groups at 0.5 km, 31,213 at 1, 16,438 at 2, 5,731 at 4,
+> 789 at 8 and 103 at 16. With the later spruces for 300 to 1,000 m the first two are 53,246
+> and 30,695.
+
 Apply change.patch at the repo root. The GPU lookup correction is separate. The full-resolution comparisons in fixed use that correction in both halves. Left is the control. Right is the trial. The s views are from the ground, the a views from 20° above. Distances are metres to the focal point. Five-way check shows the original bug, copies with shells suppressed, no zone geometry, only standing shells, then the corrected cut.
 
 Paired scratch builds use the same Nalati geometry and kerb-fix cook revision with diagnostic logging. The trial pack adds the SDK marker to the six world/leaves meshes. Only the five repeated crowns qualify. Boughs remain ordinary geometry through 0.5 m, outside the card-size rules. Each large crown becomes 36 triangles and then 4, each one cluster. At the largest copy, the nominal switch distances to the group sphere are about 1, 2 and 4 km including the final fold into the zone. Smaller copies reach the first two earlier. The shell is a coverage approximation, not a bound on each needle’s displacement.

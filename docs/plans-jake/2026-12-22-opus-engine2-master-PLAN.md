@@ -982,6 +982,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, all seven simulated flights pass** on the full grid of villages and Glowfens,
   standing copies included: no land missing in 3,357 frames, nothing late, land at full detail
   throughout. Trees and props drop to 0.60 at the lowest. Pages fill a quarter of their pool.
+- **2026-12-22, correction: Nalati is still 3 to 6 times over its budget.** The earlier counts
+  by distance came from a measurement whose distances were only labels. Measured as the budget
+  is, Nalati with all its new trees costs 30,695 groups at 1 km, 16,438 at 2 and 5,731 at 4,
+  where 8,600, 2,950 and 1,100 are its share. Loose rocks and plants are next.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
