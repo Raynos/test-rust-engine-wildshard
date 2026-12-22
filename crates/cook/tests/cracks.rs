@@ -256,11 +256,11 @@ fn neighbouring_cells_meet() {
     assert!(said.contains("end to end"), "the border wasn't checked: {said}");
     // A shape that moved in by a hand's breadth at one place is noticed.
     let mut drawn = p.check(&vec![0.0; p.group_count()]).expect("far record");
-    assert_eq!(::cook::prove::outline(&drawn), Ok(()));
+    assert_eq!(::cook::prove::outline(&drawn, 281.25), Ok(()));
     let east = |v: &Vec3| v.x == 281.25 && v.z.abs() < 281.0;
     let place = drawn.iter().flat_map(|d| d.0).find(east).expect("a point on the border");
     drawn.iter_mut().flat_map(|d| &mut d.0).filter(|v| **v == place).for_each(|v| v.x -= 0.1);
-    assert!(::cook::prove::outline(&drawn).is_err());
+    assert!(::cook::prove::outline(&drawn, 281.25).is_err());
 }
 
 /// Ground that takes on the normal of a wall it slid onto turns dark over its whole width.

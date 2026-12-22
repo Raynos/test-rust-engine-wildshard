@@ -7,7 +7,7 @@
 use stream::meta::{MAX_KIDS, MAX_PARENTS};
 use crate::cluster::{GROUP_BYTES, GROUP_VANISHED, Spread, clusterize, clusterize_leaves, gather};
 use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, sphere_around};
-use crate::simplify::{Goal, gathered_looks, simplify};
+use crate::simplify::{Goal, gathered_looks, Squares, simplify};
 use format::lod::tier_error;
 use format::world::{FAR_POINTS, FAR_TRIANGLES};
 use format::{NEVER, NONE, PAGE_SIZE};
@@ -129,8 +129,8 @@ pub struct Builder<'a> {
     /// Largest scale the shape is placed at. Error limits apply at that size; the errors
     /// that come out are for size 1.
     pub scale: f32,
-    /// For a zone's own shape: the border of its cell, see `Goal`.
-    pub cell: Option<[[u32; 2]; 2]>,
+    /// For a zone's own shape: lines that its outlines keep to, see `Goal`.
+    pub squares: Squares,
 }
 
 /// The surfaces of a zone, each followed by its baked twin.
@@ -666,6 +666,261 @@ impl Builder<'_> {
         rest
     }
 
+    // Only a single model of independent leaf quads. Every output face is the
+    // exact endpoint of an input triangle. Its other half shrinks to an edge.
+    fn shell(&self, pending: &[Cluster], error: f32) -> Option<Result_> {
+        if pending.is_empty()
+            || pending
+                .iter()
+                .any(|c| c.leaves.is_empty() || c.surface != pending[0].surface)
+            || pending.iter().map(Cluster::room).sum::<usize>() > GROUP_BYTES
+        {
+            return None;
+        }
+        let pieces: Vec<_> = pending.iter().flat_map(Cluster::pieces).collect();
+        if pieces.len() < 96 || pieces.iter().any(|p| p.verts.len() != 4 || p.tris.len() != 2) {
+            return None;
+        }
+        let before = pending.iter().map(|c| c.source_error).fold(0f32, f32::max);
+        if 2. * before > error {
+            return None;
+        }
+        let mut ends = Vec::new();
+        let src: Vec<_> = pieces.iter().flat_map(|p| &p.verts).collect();
+        let pos = |v: &Vert| grid_vec(v.pos);
+        let (lo, hi) = src
+            .iter()
+            .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), v| {
+                (a.min(pos(v)), b.max(pos(v)))
+            });
+        let center = (lo + hi) * 0.5;
+        let extent = (hi - lo) * 0.5;
+        if extent.min_element() < 1. {
+            return None;
+        }
+        let mut vertices = Vec::new();
+        let surface = self.surfaces.solid[self.surfaces.joined(pending[0].surface, 1) as usize];
+        // Three staggered rings. Mix support points with regular directions to
+        // follow the outer leaves but avoid turning their longest tips into spikes.
+        const N: usize = 8;
+        let mut faces = Vec::new();
+        for i in 0..N {
+            let j = (i + 1) % N;
+            faces.extend([
+                [3 * N, j, i],
+                [i, j, N + i],
+                [j, N + j, N + i],
+                [N + i, N + j, 2 * N + j],
+                [N + i, 2 * N + j, 2 * N + i],
+                [3 * N + 1, 2 * N + i, 2 * N + j],
+            ]);
+        }
+        let energy = |v: &Vert, k: usize| (v.color[k] as f64).powi(2);
+        for i in 0..3 * N + 2 {
+            let d = if i == 3 * N {
+                DVec3::Y
+            } else if i == 3 * N + 1 {
+                -DVec3::Y
+            } else {
+                let a = (i as f64 + if i / N == 1 { 0.5 } else { 0. }) * std::f64::consts::TAU / N as f64;
+                DVec3::new(a.cos(), [0.85, 0., -0.85][i / N], a.sin()).normalize()
+            };
+            let mut vs = src.clone();
+            let score = |v: &Vert| ((pos(v) - center) / extent).dot(d);
+            vs.sort_by(|u, v| score(v).total_cmp(&score(u)));
+            let n = (vs.len() / 64).clamp(4, 24);
+            let best = &vs[..n];
+            let support = best.iter().map(|v| pos(v)).sum::<DVec3>() / n as f64;
+            let mut point = support * 0.66 + (center + extent * d) * 0.34;
+            point = center + (point - center) * (0.93 + 0.065 * ((i * 17 + 5) as f64).cos());
+            if i == 3 * N {
+                point.y = hi.y;
+            }
+            if i == 3 * N + 1 {
+                point.y = lo.y;
+            }
+            // A leaf transmits light from behind. Turn the horizontal component
+            // inward, keeping up for the top and down for the underside.
+            let radial = ((point - center) / extent).normalize();
+            let normal =
+                crate::mesh::pack_normal((radial * DVec3::new(-1., 1., -1.) + DVec3::Y * 0.28).as_vec3());
+            let mut v = Vert {
+                pos: point.round().as_uvec3().to_array(),
+                surface,
+                normal,
+                near: NONE,
+                uv: [0, 0],
+                ..*best[0]
+            };
+            for k in 0..4 {
+                v.color[k] = (best.iter().map(|v| energy(v, k)).sum::<f64>() / n as f64)
+                    .sqrt()
+                    .round() as u8;
+            }
+            for k in 0..2 {
+                v.light[k] = (best.iter().map(|v| v.light[k] as usize).sum::<usize>() / n) as u8;
+            }
+            v.light[0] = (v.light[0] as f64 * 0.42).round() as u8;
+            vertices.push(v);
+        }
+        // Retain the mean linear colour while giving the top and underside their
+        // own values. Each corner is weighted by the area of its incident faces.
+        let mut areas = vec![0.; vertices.len()];
+        for f in &faces {
+            let [a, b, c] = f.map(|i| pos(&vertices[i]));
+            let area = (b - a).cross(c - a).length();
+            for &i in f {
+                areas[i] += area;
+            }
+        }
+        let total = areas.iter().sum::<f64>();
+        if total <= 0. {
+            return None;
+        }
+        for k in 0..3 {
+            let mean = src.iter().map(|v| energy(v, k)).sum::<f64>() / src.len() as f64;
+            let weighted: Vec<_> = vertices
+                .iter()
+                .map(|v| {
+                    let h = (pos(v).y - center.y) / extent.y;
+                    energy(v, k) * (1. + 0.22 * h)
+                })
+                .collect();
+            let scale = mean * total
+                / weighted
+                    .iter()
+                    .zip(&areas)
+                    .map(|(c, a)| c * a)
+                    .sum::<f64>()
+                    .max(1.);
+            for (v, c) in vertices.iter_mut().zip(weighted) {
+                v.color[k] = (c * scale).sqrt().round() as u8;
+            }
+        }
+        let mut used = vec![false; pieces.len()];
+        for p in &pieces {
+            let v = Vert {
+                pos: p.middle().round().as_uvec3().to_array(),
+                surface,
+                near: NONE,
+                uv: [0, 0],
+                ..p.verts[0]
+            };
+            ends.push([v; 4]);
+        }
+        for mut f in faces {
+            let [a, b, c] = f.map(|i| pos(&vertices[i]));
+            if (b - a).cross(c - a).dot((a + b + c) / 3. - center) < 0. {
+                f.swap(1, 2);
+            }
+            let mut best = (f64::INFINITY, 0, [vertices[0]; 4]);
+            for (k, p) in pieces.iter().enumerate().filter(|(k, _)| !used[*k]) {
+                let a = p.tris[0].map(|v| v as usize);
+                let b = p.tris[1].map(|v| v as usize);
+                let s = *a.iter().find(|v| b.contains(v))?;
+                let m = *b.iter().find(|v| !a.contains(v))?;
+                for t in 0..3 {
+                    let mut dest = [vertices[0]; 4];
+                    for r in 0..3 {
+                        dest[a[r]] = vertices[f[(t + r) % 3]];
+                    }
+                    dest[m] = dest[s];
+                    let cost = (0..4)
+                        .map(|v| pos(&dest[v]).distance_squared(pos(&p.verts[v])))
+                        .sum::<f64>();
+                    if cost < best.0 {
+                        best = (cost, k, dest)
+                    }
+                }
+            }
+            used[best.1] = true;
+            ends[best.1] = best.2;
+        }
+        // Retain sixteen outer leaf quads. Their original endpoints keep the fringe
+        // irregular through the morph, without a second draw or a random fade.
+        for i in 0..2 * N {
+            let a = (i as f64 + 0.25 + 0.33 * (i / N) as f64) * std::f64::consts::TAU / N as f64;
+            let d = DVec3::new(a.cos(), [1.15, 0.0][i / N], a.sin());
+            let score = |k: usize| ((pieces[k].middle() - center) / extent).dot(d);
+            let k = (0..pieces.len())
+                .filter(|&k| !used[k])
+                .max_by(|&a, &b| score(a).total_cmp(&score(b)))?;
+            used[k] = true;
+            for (dst, &v) in ends[k].iter_mut().zip(&pieces[k].verts) {
+                *dst = Vert {
+                    surface,
+                    uv: [0, 0],
+                    near: NONE,
+                    ..v
+                };
+            }
+        }
+        let mut v = ends.into_iter().flatten();
+        let targets: Vec<Vec<Vert>> = pending
+            .iter()
+            .map(|c| v.by_ref().take(c.verts.len()).collect())
+            .collect();
+        let m = Mesh::build(
+            pending
+                .iter()
+                .zip(&targets)
+                .flat_map(|(c, to)| c.tris.iter().map(move |t| t.map(|i| to[i as usize]))),
+        );
+        if m.tris.len() != 10 * N {
+            return None;
+        }
+        let mut coarse = clusterize(&m, self.wide(error));
+        for c in &mut coarse {
+            c.crown = true;
+        }
+        let own_error =
+            self.far_from(&coarse, pending, true) + pending.iter().map(|c| c.own_error).fold(0f32, f32::max);
+        Some(Result_ {
+            targets,
+            coarse,
+            error,
+            own_error,
+        })
+    }
+
+    /// One more step on a whole crown. Nothing else shares its loose leaf corners.
+    pub fn cap_crown(&self, dag: &mut Dag) -> bool {
+        let Some(top) = dag.top_group else { return false };
+        // Leave room for the batch handoff to be 2.0002 times the shell error.
+        let error = tier_error(6) * 0.9997 / self.scale;
+        if dag.groups[top]
+            .vanished
+            .iter()
+            .any(|&id| 2.0002 * dag.groups[id].error > error)
+        {
+            return false;
+        }
+        let g = &mut dag.groups[top];
+        let Some(mut shell) = self.shell(&g.clusters, error) else {
+            return false;
+        };
+        let sphere = g.sphere;
+        g.targets = shell.targets;
+        g.error = error;
+        for c in &mut shell.coarse {
+            c.source = top as u32;
+            c.source_error = error;
+            c.source_sphere = sphere;
+            c.own_error = shell.own_error;
+        }
+        dag.top_group = Some(dag.groups.len());
+        dag.groups.push(GroupOut {
+            sphere,
+            targets: shell.coarse.iter().map(|c| c.verts.clone()).collect(),
+            clusters: shell.coarse,
+            error: NEVER,
+            own_error: shell.own_error,
+            batch: None,
+            vanished: vec![],
+        });
+        true
+    }
+
     /// Groups that got simpler, and the clusters of those that didn't.
     #[allow(clippy::type_complexity)]
     fn simplify_all(
@@ -919,7 +1174,7 @@ impl Builder<'_> {
             reach: if step.tier >= REACH_STEP { 0.6 * budget.max(1e-3) } else { 0.0 },
             aim: if step.halve { 0 } else { (mesh.tris.len() * step.aim).div_ceil(step.of.max(1)) },
             stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
-            cell: self.cell,
+            squares: self.squares,
             carry: true,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();

@@ -109,8 +109,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         return Err("stopped after light and look, as asked".into());
     }
 
-    let cell = grid.square(HALF_CELL);
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, cell };
+    let squares = [HALF_CELL, HALF_LAND].map(|half| grid.square(half));
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let built: Vec<Built> = models
@@ -557,6 +557,8 @@ fn still_bounds(all: &[Set], src: &[Source]) -> (Vec3, Vec3) {
 
 /// Metres from the middle of a zone's cell to its sides.
 pub const HALF_CELL: f64 = stream::pos::PITCH as f64 / 2.0;
+/// And to where its own land ends and the road ring begins.
+pub const HALF_LAND: f64 = 250.0;
 
 /// Metres. What moves and is this large never fades early.
 const LANDMARK: f32 = 16.0;
@@ -655,19 +657,32 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale, cell: None };
+    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2] };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
+    let mut capped = false;
     let mut dag = loop {
         let dag = builder.build(finest.clone(), vec![], vec![], last, false);
         let left: usize = dag.top_group.map_or(0, |g| dag.groups[g].triangles());
+        // Try the shell only on expensive, independent tree crowns. A failed
+        // fit returns to the unchanged merge and trim rules.
+        if last == BAKED_STEP - 1 && merges && set.kind == Kind::Tree
+            && mesh.tris.is_empty() && !leaves.is_empty() && left * set.list.len() > 4_000
+        {
+            let mut crown = builder.build(finest.clone(), vec![], vec![], BAKED_STEP, false);
+            if builder.cap_crown(&mut crown) {
+                capped = true;
+                last = BAKED_STEP + 1;
+                break crown;
+            }
+        }
         if !merges || left * set.list.len() <= MERGED_TRIANGLES || last >= 6 {
             break dag;
         }
         last += 1;
     };
-    if merges && last >= BAKED_STEP {
+    if merges && last >= BAKED_STEP && !capped {
         // What its copies need to look right at the distance where they merge: a handful of
         // triangles for each patch as large as the error.
         let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));

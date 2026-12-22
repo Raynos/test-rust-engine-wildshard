@@ -110,8 +110,8 @@ pub struct Prover {
     pages: Vec<(u32, u32)>,
     trees: Vec<Tree>,
     page_count: usize,
-    /// The source fills its cell, so every cut has to cover the cell's border.
-    whole_cell: bool,
+    /// Squares that the source has edges all along, so that every cut must have them too.
+    whole: Vec<f32>,
     pub sabotage: Sabotage,
     pub stats: Stats,
 }
@@ -253,7 +253,7 @@ impl Prover {
             page_count: s.root.header.page_count as usize,
             sabotage: Sabotage::None,
             stats: Stats::default(),
-            whole_cell: false,
+            whole: vec![],
         };
         p.check_ends()?;
         p.stats = Stats::default();
@@ -390,8 +390,8 @@ impl Prover {
                 zone = drawn;
             }
         }
-        if self.whole_cell {
-            outline(&zone)?;
+        for &half in &self.whole {
+            outline(&zone, half)?;
         }
         self.stats.cuts += 1;
         self.stats.morphing += cut.iter().filter(|&&w| w > 0.0 && w < 1.0).count();
@@ -476,10 +476,11 @@ impl Prover {
             self.camera_cut([g[0], g[1] + away, g[2]], &|_| true, &|_| 1.0)
         }));
         steps.push(vec![0.0; self.groups.len()]);
-        self.whole_cell = false;
+        self.whole.clear();
         let source = self.check(&steps[0]).map_err(|e| format!("the source: {e}"))?;
-        let border = outline(&source);
-        self.whole_cell = border.is_ok();
+        let [cell, land] = [crate::cook::HALF_CELL, crate::cook::HALF_LAND].map(|v| v as f32);
+        let border = outline(&source, cell);
+        self.whole = [cell, land].into_iter().filter(|&h| outline(&source, h).is_ok()).collect();
         for (i, cut) in steps.iter().enumerate() {
             self.check(cut).map_err(|e| format!("step cut {i}: {e}"))?;
         }
@@ -503,6 +504,9 @@ impl Prover {
             Ok(()) => write!(out, " The outline covers the cell's border from end to end at every step and cut."),
             Err(e) => write!(out, " Border not checked, the source doesn't fill its cell: {e}."),
         };
+        if self.whole.contains(&land) {
+            let _ = write!(out, " So does the ring's inner edge, at {land} m.");
+        }
         if s.apart.places > 0 {
             let _ = write!(
                 out,
@@ -545,10 +549,9 @@ impl Prover {
     }
 }
 
-/// Whether triangles have edges along the whole border of a zone's cell. Where they don't,
-/// the sky shows between it and the next cell.
-pub fn outline(drawn: &[Drawn]) -> Result<(), String> {
-    let half = crate::cook::HALF_CELL as f32;
+/// Whether triangles have edges along the whole of a square around the middle, `half` metres
+/// to each side. Where they don't, the sky shows between them and what comes next.
+pub fn outline(drawn: &[Drawn], half: f32) -> Result<(), String> {
     for (side, (axis, at)) in [(0, -half), (0, half), (2, -half), (2, half)].into_iter().enumerate() {
         let along = 2 - axis;
         let mut spans: Vec<(f32, f32)> = Vec::new();
@@ -563,9 +566,10 @@ pub fn outline(drawn: &[Drawn]) -> Result<(), String> {
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut end = -half;
         for (a, b) in spans.into_iter().chain([(half, half)]) {
-            if a > end + 1e-3 {
+            // What lies on the same line past the square's corner isn't part of it.
+            if a > end + 1e-3 && end < half {
                 let side = ["west", "east", "north", "south"][side];
-                return Err(format!("the {side} border is open from {end} to {a} m"));
+                return Err(format!("the {side} border at {half} m is open from {end} to {a} m"));
             }
             end = end.max(b);
         }

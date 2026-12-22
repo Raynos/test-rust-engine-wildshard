@@ -17,6 +17,8 @@ use std::collections::BinaryHeap;
 
 const ATTRS: usize = 11;
 
+pub type Squares = [Option<[[u32; 2]; 2]>; 2];
+
 #[derive(Clone, Copy, Debug)]
 pub struct Goal {
     /// How far the shape may move, in grid steps.
@@ -34,9 +36,10 @@ pub struct Goal {
     /// many are left, but to no more than `stretch` times the budget. 0 for no such limit.
     pub aim: usize,
     pub stretch: f64,
-    /// The outer border of the zone's cell in grid steps: least and most x, then z. The next
-    /// cell starts there, so the shape's outline must stay on it from end to end.
-    pub cell: Option<[[u32; 2]; 2]>,
+    /// Squares in grid steps, each its least and most x, then z: the border of the zone's
+    /// cell, where the next cell starts, and the line inside it where the road ring meets the
+    /// land. Outlines of the shape that lie on one must stay on it from end to end.
+    pub squares: Squares,
     /// A point that slides onto one that faces another way may stay a point of its own there.
     pub carry: bool,
 }
@@ -155,7 +158,7 @@ struct Work<'a> {
     /// Places that other groups use too. The coarser shape must go on using them, or
     /// nothing would tie this group to whatever moves them later.
     shared: Vec<bool>,
-    /// Which sides of the cell the outline of the shape follows at each place, as bits.
+    /// Which sides of the squares the outline of the shape follows at each place, as bits.
     sides: Vec<u8>,
     /// Places with a point that carries a picture.
     has_uv: Vec<bool>,
@@ -375,18 +378,24 @@ impl<'a> Work<'a> {
         w
     }
 
-    /// The sides of the cell that a place lies on.
+    /// The sides of the squares that a place lies on, four bits for each square.
     fn on_sides(&self, p: usize) -> u8 {
-        let Some(cell) = self.goal.cell else { return 0 };
         let at = self.mesh.verts[self.at[p][0] as usize].pos;
-        let on = [at[0] == cell[0][0], at[0] == cell[0][1], at[2] == cell[1][0], at[2] == cell[1][1]];
-        on.iter().enumerate().map(|(i, &on)| u8::from(on) << i).sum()
+        let mut sides = 0;
+        for (k, [x, z]) in self.goal.squares.iter().enumerate().filter_map(|(k, s)| Some((k, (*s)?))) {
+            let within = |s: [u32; 2], v: u32| s[0] <= v && v <= s[1];
+            if within(x, at[0]) && within(z, at[2]) {
+                let on = [at[0] == x[0], at[0] == x[1], at[2] == z[0], at[2] == z[1]];
+                sides |= on.iter().enumerate().map(|(i, &on)| u8::from(on) << (4 * k + i)).sum::<u8>();
+            }
+        }
+        sides
     }
 
-    /// Marks the places on the cell's border, from the open edges that lie on it. The cell's
-    /// corners stay for good, and so does whatever isn't between two such edges.
+    /// Marks the places on the squares, from the open edges that lie on them. The corners
+    /// stay for good, and so does whatever isn't between two such edges.
     fn hold_border(&mut self, edges: &[(usize, usize)]) {
-        let mut ends = vec![[0u32; 4]; self.at.len()];
+        let mut ends = vec![[0u32; 8]; self.at.len()];
         for &(a, b) in edges {
             let both = self.on_sides(a) & self.on_sides(b);
             for p in [a, b] {
@@ -401,7 +410,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Whether a triangle would go that alone holds a piece of the cell's border.
+    /// Whether a triangle would go that alone holds a piece of such an outline.
     fn opens_border(&self, p: usize, q: usize) -> bool {
         self.around[p].iter().any(|&t| {
             let c = self.corners(t);
@@ -497,7 +506,7 @@ impl<'a> Work<'a> {
             let q = Quadric::plane(side, -side.dot(pa), w);
             self.shape[a as usize].add(&q);
             self.shape[b as usize].add(&q);
-            if net != 0 && self.goal.cell.is_some() {
+            if net != 0 && self.goal.squares.iter().any(Option::is_some) {
                 open.push((a as usize, b as usize));
             }
         }
