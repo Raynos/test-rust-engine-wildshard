@@ -837,21 +837,35 @@ impl Outline {
 /// how much more.
 fn shut(slits: &[f32], finest: &[f32], most: f32, half: f32) -> Result<(), String> {
     let over: Vec<f32> = slits.iter().zip(finest).map(|(s, f)| if s - f > most { s - f } else { 0.0 }).collect();
-    let (at, worst) = over.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
-    if worst == 0.0 {
+    // The highest places, each away from those before it: one known opening must not hide others.
+    let n = slits.len() / 4;
+    let mut order: Vec<usize> = (0..over.len()).filter(|&i| over[i] > 0.0).collect();
+    order.sort_by(|&a, &b| over[b].total_cmp(&over[a]).then(a.cmp(&b)));
+    let mut places: Vec<usize> = vec![];
+    for i in order {
+        let apart = |&p: &usize| p / n != i / n || (p % n).abs_diff(i % n) as f32 * SPOTS >= PLACES_APART;
+        if places.len() < 3 && places.iter().all(apart) {
+            places.push(i);
+        }
+    }
+    if places.is_empty() {
         return Ok(());
     }
-    let n = slits.len() / 4;
     let length = over.iter().filter(|v| **v > 0.0).count() as f32 * SPOTS;
+    let named = places.iter().map(|&at| {
+        let known = if finest[at] >= 0.01 { format!(" (and {:.2} m in the finest shape)", finest[at]) } else { String::new() };
+        let side = ["west", "east", "north", "south"][at / n];
+        format!("{:.2} m high on the {side} side at {:.0} m{known}", over[at], (at % n) as f32 * SPOTS - half)
+    });
     Err(format!(
-        "at {half} m, up to {worst:.2} m high on the {} side at {:.0} m, where {most:.2} m is allowed{}; \
-         {length:.0} m of the line in all, {:.0} m2",
-        ["west", "east", "north", "south"][at / n],
-        (at % n) as f32 * SPOTS - half,
-        if finest[at] >= 0.01 { format!(" (and {:.2} m in the finest shape)", finest[at]) } else { String::new() },
+        "at {half} m, up to {}, where {most:.2} m is allowed; {length:.0} m of the line in all, {:.0} m2",
+        named.collect::<Vec<_>>().join(", "),
         over.iter().sum::<f32>() * SPOTS
     ))
 }
+
+/// Metres between two open places that are named each on their own.
+const PLACES_APART: f32 = 20.0;
 
 impl Tree {
     fn link(&mut self) {
