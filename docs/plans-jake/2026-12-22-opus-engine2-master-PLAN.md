@@ -788,6 +788,32 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, it is online too.** The plan ran only on Jake's laptop. The nine-zone world is
+  now on [GitHub Pages](https://raynos.github.io/test-rust-engine-wildshard/), so an unloaded
+  Mac can try it. The files (637 MB) come from a release, because one is over git's 100 MB
+  limit. `tools/pages/publish.sh` puts a new version up. Checked in headless Chrome: 189 s from
+  opening to running, most of it download.
+- **2026-12-22, a full graphics card can end Chrome's graphics process.** It happened to Jake
+  twice while the page loaded. The second report shows Chrome waiting for the card to finish a
+  picture, until its watchdog gave up. Not proven: that the card was full. Another project's
+  program can take 40 GB of it. Headless Chrome has no watchdog, so no test of ours could show
+  it. New: the page loads in small pieces and waits for each, shows nothing before its memory
+  has been used once, and starts again after a loss. `flight.ts load` has the watchdog on and
+  is the gate for every new page.
+- **2026-12-22, a real loading screen.** The plan had none, because flying never loads. The
+  first start does: hundreds of megabytes, shaders and memory. It gets the live game's look,
+  every phase with real numbers, and a test that something changes at least once a second.
+- **2026-12-22, one detail number for land and models.** Models visibly swapped quality in
+  flight: land and copies fought over the same lists, 11 crashes of detail in 76 s. First aid
+  is live (slow changes, a floor of 60% for models). Next: one number, reckoned ahead of the
+  flight.
+- **2026-12-22, noclip and walking come forward.** Jake asked for both in the first demo: N
+  turns noclip off, F walks. Built and tested; it needs zones cooked with their solid shapes.
+- **2026-12-22, variants keep their shape.** The 6,561 different zones were to have new shapes
+  each. Bending shapes broke the crack proof, and cooking them all would take nine days. Now 81
+  cooked zones each become 81 with their own colours, sky, pictures and shaders. Points move
+  4 mm at most, and a program checks that nothing is shared.
+
 - **2026-12-22, far detail is about 30 times too heavy.** Measured on the real village: at 8 m
   of error it needs 1,260 pages, where about 10 would fit. 6,561 different villages would need
   1.2 million pages and we have 41,779. Copies share memory, but each one still has to be drawn,

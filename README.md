@@ -53,6 +53,11 @@ the first demo. No character, movement or physics. It must feel like magic:
 - a great render distance, with the neighbouring zones and the ones beyond them
   always visible.
 
+**Try it online:** <https://raynos.github.io/test-rust-engine-wildshard/>. Nine
+kinds of zone in a 9 x 9 world. It needs an Apple-chip Mac and an up-to-date
+Chrome, and the first visit downloads 637 MB. W, A, S, D fly, Q is down, E is
+up, the wheel changes speed, P flies by itself.
+
 It runs on Jake's laptop, in the browser. The VPS comes later, and so do the
 spirit, the heroes, the hoverboard and the rest of the movement.
 
