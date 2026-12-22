@@ -1171,8 +1171,8 @@ impl Builder<'_> {
                         uv: [0; 2],
                         ..v[n]
                     };
-                    for k in 0..3 {
-                        a.color[k] = (a.color[k] as f64 * f).round() as u8;
+                    for channel in &mut a.color[..3] {
+                        *channel = (*channel as f64 * f).round() as u8;
                     }
                     shell.push(a);
                 };
@@ -1612,9 +1612,7 @@ impl Builder<'_> {
                 break 'section;
             }
         }
-        let Some((targets, m)) = fit else {
-            return None;
-        };
+        let (targets, m) = fit?;
         let uid = leaf.groups.len();
         let mut trunk = clusterize(&m, f64::INFINITY);
         let mut both = top.clusters.clone();
