@@ -101,7 +101,8 @@ export async function buildRoom() {
     for (const [name, p] of [...world, ...west]) { run(`build ${name}`, () => p.build?.(game)); chunks.flush(); }
     for (const k of [[92, -11, 13], [46, 152, 11], [206, 174, 13], [166, 14, 24], [205, -126, 24], [56, -160, 17], [-148, 25, 10], [-104, -156, 7], [22, -38, 5]] as [number, number, number][]) FLORA_KEEPOUT.push(k);
     scatterFlora(chunks, terrain); chunks.flush(); const ours = chunks.parts.length; run('build the ways down', () => ways.build(game)); chunks.flush();
-    if (travel.on) (chunks as any).parts = chunks.parts.filter((p: any, i: number) => i >= ours || p.name || !p.st || !ways.inWay(p.st.P[p.st.I[p.from] * 3], p.st.P[p.st.I[p.from] * 3 + 2]) || p.size > 5);     // (nothing of the yard's stands over a shaft) chunks.build(physics); parts.scene.add(chunks.group);
+    if (travel.on) (chunks as any).parts = chunks.parts.filter((p: any, i: number) => i >= ours || p.name || !p.st || !ways.inWay(p.st.P[p.st.I[p.from] * 3], p.st.P[p.st.I[p.from] * 3 + 2]) || p.size > 5);     // (nothing of the yard's stands over a shaft)
+    chunks.build(physics); parts.scene.add(chunks.group);
     await placeEscarpments(game);
     run('start east', () => { parts.east = new east.East(game); });
     for (const [name, p] of starts) run(`start ${name}`, () => p.start?.(game));

@@ -25,7 +25,8 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 ## How it stands (2026-12-22)
 
 The four places under the yard are in, with stairs to each. This version isn't online yet. Measured on the travel version
-with its road ring, pack dad5ddfe51670947:
+with its road ring, pack dad5ddfe51670947. **That pack lacked the lamps' light and the yard's own solid shapes**, by a slip
+since mended, so the numbers will change:
 
 - **File**: 100.6 MB; it was 101.5 MB without the four places.
 - **Weight**: a full grid from 400 m up holds 101 % of the triangles (85 % is the goal; it was 135 %) and 112 % of the

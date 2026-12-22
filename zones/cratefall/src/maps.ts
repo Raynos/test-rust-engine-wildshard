@@ -66,6 +66,7 @@ export function pictures(room: Room): Maps {
   yards(painted, ground.width, raw(GU.uNoise.value as Texture), t.colorMap.colorSpace === SRGBColorSpace);
   const L = lampTex.image.data as Uint8Array, R = lampTex.image.width, lamp = (layer: number): Texture => {
     const d = new Uint8Array(R * R * 8), n = R * R * 4; d.set(L.subarray(layer * n, (layer + 1) * n)); d.set(L.subarray((layer + 3) * n, (layer + 4) * n), n);
+    if (!L.subarray(layer * n, (layer + 1) * n).some((v) => v > 0)) throw new Error(`no lamp shines in the map 'lamps ${layer}': the room's chunks.build() bakes them, so it has to run`);
     return pixels(d, R, R * 2, { name: `lamps ${layer}`, srgb: false, wrap: 'clamp' });
   };
   const lamps = [lamp(0), lamp(1), lamp(2)];
