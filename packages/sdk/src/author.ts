@@ -48,6 +48,7 @@ export interface SunOptions {
 export interface SkyOptions { zenith: ColorRepresentation; horizon: ColorRepresentation; ground: ColorRepresentation; /** A surface() that paints the sky: `p.nrm` is the way you look, and it returns finished light. */ shader?: SurfaceMaterial }
 export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ density?: number; /** Metres of clear air first. */ start?: number; /** Instead of density: where it is almost solid. */ end?: number;
   /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
+  /** The haze never hides more than this share, 0 to 1, so far lights still show. */ most?: number;
 }
 export interface LightOptions {
   at: Point; colour?: ColorRepresentation; /** Candela, as in three.js. */ intensity?: number; /** Metres it reaches. */ range: number;
@@ -61,7 +62,7 @@ export interface GroundOptions {
 }
 export interface Placement { position: Vector3; rotation: Euler; quaternion: Quaternion; scale: Vector3; /** Multiplies its colour. */ tint: Color; /** Free for a shader, or opacity. */ alpha: number }
 export interface ScatterOptions { kind?: Kind; far?: Far; solid?: SolidOptions }
-export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation }
+export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number }
 export type OpeningOptions = { from: string; to: string } & ({ quad: readonly Point[] } | { at: Point; size: readonly [number, number]; /** Radians, as rotation.y. */ facing?: number });
 export interface RideOptions {
   kind: Ride['kind']; at: Point; facing?: number; cruise?: number; boost?: number;
@@ -94,6 +95,10 @@ export interface FieldOptions {
 }
 
 export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
+export const share = (who: string, name: string, v: number): number => {
+  if (!(v >= 0 && v <= 1)) throw new ZoneError(who, `${name} is ${v}`, 'give a number from 0 to 1');
+  return v;
+};
 const number = (who: string, name: string, v: number): number => {
   if (!Number.isFinite(v)) throw new ZoneError(who, `${name} is ${v}`, 'give an ordinary number');
   return v;
@@ -233,6 +238,8 @@ export class Space {
     this.ambientExtra = { up: [a.up[0] + u[0], a.up[1] + u[1], a.up[2] + u[2]], down: [a.down[0] + d[0], a.down[1] + d[1], a.down[2] + d[2]] };
   }
   exposure(value: number): void { this.options.exposure = number(this.name, 'exposure', value); }
+  /** Bloom: how strongly light brighter than white glows, 0 to 1. Without this call there is none. */
+  glow(strength: number): void { this.options.glow = share(this.name, 'glow', strength); }
   /** The glow round the zone when seen from far away. */
   halo(colour: ColorRepresentation): void { this.options.halo = colour; }
 

@@ -48,7 +48,7 @@ const PACK: Shape = {
   instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card'], 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3' } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
-    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' } }, halo: 'vec3', exposure: 'number', box: 'box',
+    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number' }, halo: 'vec3', exposure: 'number', 'glow?': 'number', box: 'box',
   }),
   openings: list({ from: 'whole', to: 'whole', quad: list('vec3') }),
   movers: list({
@@ -170,6 +170,7 @@ export function checkPack(open: OpenPack): string[] {
       link(`spaces[${i}] sky material`, s.sky.material, p.materials);
       const above = s.sky.material === undefined ? undefined : p.materials[s.sky.material];
       if (above && (!above.surface || above.alpha !== 'opaque' || above.screen)) say(`spaces[${i}] ${s.name} has a sky material that is not an opaque surface shader`);
+      for (const [what, v] of [['fog.most', s.fog.most], ['glow', s.glow]] as const) if (v !== undefined && !(v >= 0 && v <= 1)) say(`spaces[${i}] ${s.name} has ${what} ${v}, not 0 to 1`);
       if (!(s.exposure > 0) || s.fog.density < 0 || (s.fog.low && !(s.fog.low.density >= 0 && s.fog.low.height > 0))) say(`spaces[${i}] ${s.name} has a wrong exposure or fog`);
     });
     p.openings.forEach((o, i) => { link(`openings[${i}] from`, o.from, p.spaces); link(`openings[${i}] to`, o.to, p.spaces); if (o.quad.length !== 4 || o.from === o.to) say(`openings[${i}] should join two spaces with four corners`); });

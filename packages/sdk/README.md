@@ -57,6 +57,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.scatter(name, thing, n, place)` | Copies; return `false` to skip one |
 | `zone.sun / sky / ambient / fog` | The light and air |
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
+| `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
 | `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value |
 | `zone.space(name, options, build)` | An interior or level with its own light |
 | `zone.opening({ from, to, at, size })` | A hole from one space to another |
@@ -98,7 +99,8 @@ zone.field('grass', [tuft, tuftB], { density: (x) => (Math.abs(x) < 8 ? 0 : 1), 
 get fewer and bigger ones further away. It puts the leaves in a new order.
 
 **Low haze:** `zone.fog({ colour, density, start, low: { density, height } })`. The low part is
-that thick at y 0 and thins by e with every `height` metres up. It has no clear start.
+that thick at y 0 and thins by e with every `height` metres up. It has no clear start. `most: 0.9` keeps all the haze together
+from hiding more than nine tenths, so far lights still show.
 
 **Movers.** The motion sets the object's position and rotation, inside its own group. A mover
 inside a mover rides on it.

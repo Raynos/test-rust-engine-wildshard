@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { leaves } from '../src/index.ts';
 import { drawPicture } from '../src/picture.ts';
 import { checkPack } from '../src/read.ts';
-import { build } from './helpers.ts';
+import { build, refuses } from './helpers.ts';
 
 /** n diamonds of two triangles in a ball, in a plain order that runs from the bottom up. */
 function crown(n: number): THREE.BufferGeometry {
@@ -60,4 +60,20 @@ test('low haze is stored, and is thicker low down', async () => {
   assert.deepEqual(checkPack(open), []);
   const [{ decodePng }] = [await import('../src/png.ts')], grey = (y: number): number => { const { data, width, height } = decodePng(drawPicture(open, { from: [0, y, 0], to: [0, y, -100], width: 32, height: 18, shadows: false })); return data[((height / 2) * width + width / 2) * 4]; };
   assert.ok(grey(0) > grey(80) + 60, `${grey(0)} low, ${grey(80)} high`);
+});
+
+test('fog can stop short of hiding things, and each space has its own glow', async () => {
+  const wall = (most?: number) => build((zone) => {
+    zone.fog({ colour: '#ffffff', density: 1, ...(most === undefined ? {} : { most }) }); zone.sun(null); zone.glow(0.8);
+    zone.space('cave', { glow: 0.25 }, (cave) => { cave.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(30, 30, 1), new THREE.MeshStandardMaterial({ color: '#000000' })); m.position.z = -50; zone.add(m);
+  });
+  const half = await wall(0.3), all = await wall();
+  assert.equal(half.pack.spaces[0].fog.most, 0.3); assert.deepEqual(half.pack.spaces.map((s) => s.glow), [0.8, 0.25]);
+  assert.equal('most' in all.pack.spaces[0].fog, false, 'nothing is written unless asked');
+  const { decodePng } = await import('../src/png.ts'), grey = (o: typeof all): number => { const { data, width, height } = decodePng(drawPicture(o, { from: [0, 0, 0], to: [0, 0, -50], width: 32, height: 18, shadows: false })); return data[((height / 2) * width + width / 2) * 4]; };
+  assert.ok(grey(half) < grey(all) - 40, `${grey(half)} held back, ${grey(all)} full`);
+  half.pack.spaces[0].glow = 2; assert.match(checkPack(half).join('\n'), /glow 2, not 0 to 1/);
+  await refuses((zone) => { zone.fog({ colour: '#ffffff', density: 1, most: 1.2 }); }, /./, /fog most is 1\.2/);
+  await refuses((zone) => { zone.glow(-1); }, /./, /glow is -1/);
 });

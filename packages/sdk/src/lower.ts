@@ -5,7 +5,7 @@ import {
   type AmbientLight, type BufferGeometry, type ColorRepresentation, type DirectionalLight, type FogExp2, type Fog, type HemisphereLight, type Material as ThreeMaterial, type Mesh as ThreeMesh,
   type Object3D, type PointLight, type SkinnedMesh, type SpotLight,
 } from 'three';
-import { marksOf, TINTS, triple, type Marks, type Space, type Zone, type ZoneIdentity } from './author.ts';
+import { marksOf, share, TINTS, triple, type Marks, type Space, type Zone, type ZoneIdentity } from './author.ts';
 import { linear } from './colour.ts';
 import { ZoneError } from './errors.ts';
 import { extract, needKey, type Need, type RawMesh } from './geometry.ts';
@@ -298,7 +298,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         ...(sky?.shader ? { material: skyMaterial(sky.shader, space.name) } : {}),
       },
       ambient: { up: add(ambient[i].up, extra.up), down: add(ambient[i].down, extra.down) }, fog,
-      halo: space.options.halo !== undefined ? linear(space.options.halo) : fog.color, exposure: space.options.exposure ?? 1, box: space.options.box ?? boxOf(spaceBox[i]),
+      halo: space.options.halo !== undefined ? linear(space.options.halo) : fog.color, exposure: space.options.exposure ?? 1, ...(space.options.glow !== undefined ? { glow: share(space.name, 'glow', space.options.glow) } : {}), box: space.options.box ?? boxOf(spaceBox[i]),
     };
   });
   function skyMaterial(material: NonNullable<NonNullable<Space['skyOptions']>['shader']>, name: string): number {
@@ -357,7 +357,7 @@ function fogOf(space: Space): PackSpace['fog'] {
   const o = space.fogOptions, f = space.scene.fog as (FogExp2 & Fog) | null;
   // Linear fog matches where both are half thick; the curve is then 94% at the far end.
   const fit = (near: number, far: number): number => (2 * Math.sqrt(Math.LN2)) / Math.max(1e-3, far - near);
-  if (o) return { color: linear(o.colour), density: o.density ?? (o.end !== undefined ? fit(o.start ?? 0, o.end) : 0), start: o.start ?? 0, ...(o.low ? { low: { density: o.low.density, height: o.low.height } } : {}) };
+  if (o) return { color: linear(o.colour), density: o.density ?? (o.end !== undefined ? fit(o.start ?? 0, o.end) : 0), start: o.start ?? 0, ...(o.low ? { low: { density: o.low.density, height: o.low.height } } : {}), ...(o.most !== undefined ? { most: share(space.name, 'fog most', o.most) } : {}) };
   if (!f) return { color: [0, 0, 0], density: 0, start: 0 };
   return (f as FogExp2).isFogExp2 ? { color: linear(f.color), density: f.density, start: 0 } : { color: linear(f.color), density: fit(f.near, f.far), start: f.near };
 }

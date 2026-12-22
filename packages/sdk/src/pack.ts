@@ -41,8 +41,8 @@ export interface Texture { name: string; w: number; h: number; layers: number; s
 export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3 } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number };
-  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number } };
-  halo: Vec3; exposure: number; box: Box;
+  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number }; most?: number };
+  halo: Vec3; exposure: number; glow?: number; box: Box;
 }
 export interface Opening { from: number; to: number; quad: Vec3[] }
 export interface Mover {
