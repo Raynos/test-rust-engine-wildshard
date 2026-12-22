@@ -1,5 +1,6 @@
 // report.json for programs, report.md for people.
 import { mkdirSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import { join } from "node:path";
 import { judge, MEANING, type Check, type Group } from "./judge.ts";
 import { SERIES, SERIES_NAME } from "./memory.ts";
@@ -25,6 +26,18 @@ function checkTable(checks: Check[]): string {
 }
 
 export interface Meta { url: string; scenario: string; when: string; command: string }
+
+/** A run that broke off still leaves a report: why, how far it got, how busy the Mac was. */
+export function writeBroken(folder: string, meta: Meta, error: Error, said: string[]) {
+  mkdirSync(folder, { recursive: true });
+  const verdict = error.constructor.name === "Unfit" ? "UNFIT" : "BROKE OFF", load = os.loadavg(), cores = os.cpus().length;
+  writeFileSync(join(folder, "report.json"), JSON.stringify({ version: 1, ...meta, verdict, error: error.message, load, cores, steps: said }, null, 1));
+  writeFileSync(join(folder, "report.md"), [`# Flight: ${verdict}`, "", `Nothing was judged: ${error.message}`, "",
+    `- Page: ${meta.url}`, `- Command: \`flight ${meta.command}\``, `- When: ${meta.when}`,
+    `- Load average when it ended: ${load.map((x) => x.toFixed(0)).join(", ")} (1, 5 and 15 minutes) on ${cores} cores`,
+    "", "## How far it got", "", "```", ...said, "```", ""].join("\n"));
+  return verdict;
+}
 
 export function writeReport(folder: string, o: Outcome, meta: Meta, wanted?: Group[]) {
   mkdirSync(folder, { recursive: true });

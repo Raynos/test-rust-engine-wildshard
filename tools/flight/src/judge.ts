@@ -51,6 +51,8 @@ export interface Facts {
   holes: HoleFacts | null;
   /** Why holes could not be looked for, when it was tried. */
   noHoles?: string | null;
+  /** The longest the page took to answer a question during the flight, in ms. */
+  slowestAnswer?: number;
   crashed: string | null;
   consoleErrors: string[];
 }
@@ -147,6 +149,8 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
     const sent = f.frames.reduce((n, p) => n + p.submitted, 0);
     fit("The page's own count", Math.abs(sent - f.page.frames) <= 12 + f.page.frames * 0.02, `${f.page.frames} frames`, `the page says it sent ${f.page.frames} frames; ${sent} were recorded`);
   }
+
+  if (f.slowestAnswer) add("conditions", "Page answered", "note", `within ${(f.slowestAnswer / 1000).toFixed(2)} s at worst`);
 
   // Frame rate.
   if (!s.refreshes) add("frames", "120 FPS", "fail", "no new frame ever reached the screen");

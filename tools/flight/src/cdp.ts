@@ -20,6 +20,7 @@ export class Cdp {
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve();
       ws.onerror = () => reject(new Error(`cannot connect to ${url}`));
+      setTimeout(() => reject(new Error(`no connection to ${url} in 30 s`)), 30_000).unref();
     });
     const cdp = new Cdp(ws);
     cdp.url = url;

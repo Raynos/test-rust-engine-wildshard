@@ -3,7 +3,7 @@ import { execFile, execFileSync } from "node:child_process";
 import os from "node:os";
 
 const run = (cmd: string, args: string[], timeout = 15_000) => new Promise<string>((resolve) => {
-  execFile(cmd, args, { encoding: "utf8", timeout, maxBuffer: 1e8 }, (_, out) => resolve(out ?? ""));
+  execFile(cmd, args, { encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 1e8 }, (_, out) => resolve(out ?? ""));
 });
 
 export interface Screen { x: number; y: number; w: number; h: number; scale: number; refreshHz: number; maxHz: number }
@@ -67,7 +67,7 @@ export async function desk(pid: number): Promise<Desk> {
 }
 
 export function onMainsPower(): boolean {
-  return /AC Power/.test(execFileSync("pmset", ["-g", "batt"], { encoding: "utf8" }).split("\n")[0]);
+  return /AC Power/.test(execFileSync("pmset", ["-g", "batt"], { encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL" }).split("\n")[0]);
 }
 
 export interface LoadSample { at: number; load1: number; cpuBusy: number; gpuBusy: number | null; top: { cpu: number; name: string; pid: number }[] }

@@ -28,6 +28,11 @@ Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for progr
 | UNFIT      |    2 | Hidden window, wrong display speed, battery, lost record |
 | INCOMPLETE |    3 | Nothing failed, but something was not checked            |
 | UNRELIABLE |    4 | The Mac was too busy to trust frame rates, good or bad   |
+| BROKE OFF  |    5 | The page or Chrome stopped answering, or never started   |
+
+Every wait has a time limit, and a line every ten seconds says what is being waited for. A
+run that breaks off still writes a report: why, how far it got, and how busy the Mac was.
+Only one flight runs at a time; a second one refuses to start.
 
 **A check that could not be made is never a pass.** `--checks frames` judges only frames,
 and says so beside the verdict. Leaks and holes are FAIL even on a busy Mac.
@@ -115,10 +120,9 @@ contract's camera speed. Any other file of the same shape works: `--scenario my.
 
 ## The hook: what the page gives us
 
-**Today** (2026-12-22) the page in `crates/client` offers only `state()`, `results(brief)`
-and `reset()`. `flight` can watch such a page fly itself and judge its frames by the trace.
-It can't steer it, count holes, compare laps or use the better ruler. For those it needs
-the hook below.
+The page's side is in [web/README.md](../../web/README.md), and it offers all of this. A
+page with only `state()` and `results()` can still be watched while it flies itself, but
+its frames are judged by the trace, and there are no holes or laps.
 
 **For whoever builds `web/` and `crates/client`.** The page sets `window.engine2` on the
 main thread as early as it can. Everything is plain JSON data.

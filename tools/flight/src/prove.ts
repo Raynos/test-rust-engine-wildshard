@@ -1,5 +1,6 @@
 // Checks the rulers: a page stalls on purpose at known times, and each ruler must show
 // those stalls and no others.
+import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import { Chrome, sleep } from "./chrome.ts";
 import { analyseFrames, markTime, type FrameWindow, type Miss, type TraceEvent } from "./frames.ts";
@@ -94,13 +95,15 @@ export function showProof(r: Awaited<ReturnType<typeof prove>>): { text: string;
     out.push("", `${name}: ${x.window.refreshes} refreshes at ${(1000 / x.window.refreshMs).toFixed(1)} Hz, ${x.window.refreshes - x.window.onTime} missed`);
     if (x.window.problems.length) out.push(`  PROBLEM ${x.window.problems.join("; ")}`);
     for (const m of x.matched) out.push(`  ${m.ok ? "found " : "WRONG "} ${sec(m.at).padStart(5)} s  ${`${m.stall.kind} ${m.stall.ms ?? m.stall.n}`.padEnd(11)} missed ${String(m.found).padStart(2)}, expected ${m.expected[0]} to ${m.expected[1]}`);
-    out.push(`  not planned: ${x.extra.length ? x.extra.map((m) => `${sec(m.at)} s (${m.missed})`).join(", ") : "none"}`);
+    out.push(`  not planned: ${x.extra.length ? `${x.extra.length} times: ${x.extra.slice(0, 10).map((m) => `${sec(m.at)} s (${m.missed})`).join(", ")}${x.extra.length > 10 ? ", ..." : ""}` : "none"}`);
   }
   out.push("", `Chrome's own DroppedFrame events for all of this: ${r.pageEvents.dropped}`);
   const best = r.screen ?? r.trace;
   // Every stall found, with the right length, and next to nothing that wasn't planned.
-  const ok = r.done === r.planned && !best.window.problems.length && best.matched.every((m) => m.ok) && best.extra.reduce((n, m) => n + m.missed, 0) <= best.window.refreshes * 0.005;
-  out.push(ok ? "PROVED: every planned stall was found, and at most 0.5% was not planned" : "NOT PROVED");
+  const found = r.done === r.planned && !best.window.problems.length && best.matched.every((m) => m.ok);
+  const ok = found && best.extra.reduce((n, m) => n + m.missed, 0) <= best.window.refreshes * 0.005;
+  out.push(`Load average ${loadavg()[0].toFixed(0)} on ${cpus().length} cores`);
+  out.push(ok ? "PROVED: every planned stall was found, and at most 0.5% was not planned" : found ? "NOT PROVED: every planned stall was found, but so were others. Try again when the Mac is quiet" : "NOT PROVED");
   if (!r.screen) out.push("Without a window there is no real display: this only checks the trace reader.");
   return { text: out.join("\n"), ok };
 }

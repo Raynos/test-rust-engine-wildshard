@@ -127,7 +127,13 @@ export class Chrome {
 
   /** Runs an expression in the page and returns its (JSON) value. Waits for promises. */
   async evaluate<T = unknown>(expression: string, timeoutMs?: number): Promise<T> {
-    const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, timeoutMs);
+    const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, timeoutMs).catch(async (e: Error) => {
+      if (/no answer in/.test(e.message)) {     // is it the page, or all of Chrome?
+        const chrome = await this.cdp.send("Browser.getVersion", {}, undefined, 5000).then(() => "Chrome itself still answers", () => "Chrome itself doesn't answer either");
+        e.message = `the page gave ${e.message.replace("Runtime.evaluate: ", "")} to ${expression.replace(/\s+/g, " ").slice(0, 60)}; ${chrome}`;
+      }
+      throw e;
+    });
     if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
     return r.result.value;
   }

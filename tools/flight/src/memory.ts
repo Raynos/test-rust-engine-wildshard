@@ -16,7 +16,7 @@ export const SERIES = ["gpu", "renderer", "wasm", "jsHeap"] as const;
 export type Series = (typeof SERIES)[number];
 export const SERIES_NAME: Record<Series, string> = { gpu: "GPU process", renderer: "Page process", wasm: "WASM memory", jsHeap: "JS heap" };
 
-const exec = (cmd: string, args: string[]) => new Promise<string>((r) => execFile(cmd, args, { encoding: "utf8", timeout: 30_000, maxBuffer: 1e8 }, (_, out) => r(out ?? "")));
+const exec = (cmd: string, args: string[]) => new Promise<string>((r) => execFile(cmd, args, { encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", maxBuffer: 1e8 }, (_, out) => r(out ?? "")));
 
 export class MemoryMeter {
   #chrome: Chrome;

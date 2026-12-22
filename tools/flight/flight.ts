@@ -6,6 +6,7 @@ import { EXIT, type Group } from "./src/judge.ts";
 import { OUT } from "./src/native.ts";
 import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
 import { loadScenario, scenarioNames } from "./src/scenario.ts";
+import { Steps, takeTurn } from "./src/steps.ts";
 
 const HELP = `flight: does Engine 2 really hold 120 FPS?
 
@@ -33,7 +34,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
 
 An address of "test" is the tool's own pretend engine; "test?hole=1&leak=gpu:20" makes it
 misbehave (testpage/engine.js lists how).
-Reports go to out/flight/<time>/. Exit: 0 pass, 1 fail, 2 unfit, 3 incomplete, 4 unreliable.`;
+Reports go to out/flight/<time>/. Exit: 0 pass, 1 fail, 2 unfit, 3 incomplete, 4 unreliable,
+5 broke off or did not start. Only one flight runs at a time.`;
 
 const { values: v, positionals } = parseArgs({
   allowPositionals: true,
@@ -68,9 +70,13 @@ function scenario() {
 
 async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
+  if (["run", "prove", "shoot", "phone"].includes(command)) {
+    const busy = takeTurn(join(OUT, "running"));
+    if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
+  }
   if (command === "run") {
     const { fly } = await import("./src/run.ts");
-    const { writeReport } = await import("./src/report.ts");
+    const { writeBroken, writeReport } = await import("./src/report.ts");
     const url = await address();
     const groups = v.checks?.split(",") as Group[] | undefined;
     for (const g of groups ?? []) if (!["frames", "memory", "world", "holes"].includes(g)) throw new Error(`--checks: no such check as ${g}`);
@@ -78,12 +84,16 @@ async function main(): Promise<number> {
     const [width, height] = (v.size ?? "1280x800").split("x").map(Number);
     if (!(width > 200 && height > 200)) throw new Error("--size looks like 1280x800");
     mkdirSync(folder, { recursive: true });
-    const s = scenario(), when = new Date().toISOString();
+    const s = scenario(), steps = new Steps();
+    const meta = { url, scenario: s.name, when: new Date().toISOString(), command: process.argv.slice(2).join(" ") };
     const outcome = await fly({
       url, scenario: s, seconds: number("seconds", v.seconds), headed: !!v.headed, fullscreen: v.fullscreen, width, height,
-      holes: v.holes, traceOnly: v["trace-only"], anyway: v.anyway, folder, log: (l) => console.log(l),
+      holes: v.holes, traceOnly: v["trace-only"], anyway: v.anyway, folder, steps, checks: groups,
+    }).catch((e: Error) => {
+      console.log(`\n${writeBroken(folder, meta, e, steps.lines)}\n${join(folder, "report.md")}`);
+      throw e;
     });
-    const j = writeReport(folder, outcome, { url, scenario: s.name, when, command: process.argv.slice(2).join(" ") }, groups);
+    const j = writeReport(folder, outcome, meta, groups);
     console.log(`\n${j.verdict}${groups ? ` (${groups.join(", ")} only)` : ""}`);
     for (const c of j.checks) if (c.status !== "pass") console.log(`  ${c.status.padEnd(8)} ${c.name}: ${c.detail}`);
     if (j.load.length) console.log(`  busy     ${j.load.join("; ")}`);
@@ -93,7 +103,7 @@ async function main(): Promise<number> {
   if (command === "prove") {
     const { prove, showProof } = await import("./src/prove.ts");
     mkdirSync(folder, { recursive: true });
-    const r = await prove({ headed: !!v.headed, glass: !!v.headed, overlay: v.overlay });
+    const r = await new Steps().within("stalling on purpose", 180, () => prove({ headed: !!v.headed, glass: !!v.headed, overlay: v.overlay }));
     writeFileSync(join(folder, "prove.json"), JSON.stringify(r));
     const { text, ok } = showProof(r);
     console.log(text);
@@ -103,7 +113,8 @@ async function main(): Promise<number> {
     const { shoot } = await import("./src/shoot.ts");
     const s = scenario(), times = need("--at", v.at).split(",").map(Number);
     if (times.some((t) => !(t >= 0 && t <= s.lapSeconds))) throw new Error(`--at takes seconds from 0 to ${s.lapSeconds}`);
-    const shots = await shoot({ url: await address(), scenario: s, times, holes: !!v.holes, folder, size: v.size ?? "1280x800" });
+    const target = await address();
+    const shots = await new Steps().within("taking pictures", 120 + 65 * times.length, () => shoot({ url: target, scenario: s, times, holes: !!v.holes, folder, size: v.size ?? "1280x800" }));
     for (const x of shots) console.log(`${x.file}${v.holes ? `  ${x.holes} magenta pixels${x.box ? ` in ${x.box.join(",")}` : ""}` : ""}`);
     return v.holes && shots.some((x) => x.holes) ? 1 : 0;
   }
@@ -124,9 +135,10 @@ async function main(): Promise<number> {
     const { phone } = await import("./src/phone.ts");
     mkdirSync(folder, { recursive: true });
     const only = v.only?.split(",");
-    return phone({ url: await address(), scenario: scenario(), seconds: number("seconds", v.seconds) ?? 20, only, folder, log: (l) => console.log(l) });
+    const target = await address(), seconds = number("seconds", v.seconds) ?? 20;
+    return new Steps().within("trying the page on other browsers", 600 + 4 * seconds, () => phone({ url: target, scenario: scenario(), seconds, only, folder, log: (l) => console.log(l) }));
   }
   throw new Error(`no such command: ${command}; try: flight help`);
 }
 
-main().then((code) => process.exit(code), (e) => { console.error(`flight: ${e.message}`); process.exit(e.constructor.name === "Unfit" ? EXIT.UNFIT : 1); });
+main().then((code) => process.exit(code), (e) => { console.error(`flight: ${e.message}`); process.exit(e.constructor.name === "Unfit" ? EXIT.UNFIT : 5); });

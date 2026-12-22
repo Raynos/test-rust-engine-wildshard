@@ -25,15 +25,16 @@ export class Glass {
   static async start(chrome: Chrome, holesFolder?: string): Promise<Glass> {
     const [x, y, w, h, scale] = await chrome.evaluate<number[]>("[screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight, innerWidth, innerHeight, devicePixelRatio]");
     const args = [holesFolder ? "holes" : "counter", String(chrome.pid), String(x), String(y), ...(holesFolder ? [String(w), String(h), String(scale), holesFolder] : [])];
-    // macOS's screen recorder sometimes doesn't answer the first time.
+    // The first pictures can come before "ready", so it isn't always the first line.
+    const ready = (g: Glass) => /^ready$/m.test(g.#text);
     for (let attempt = 1; ; attempt++) {
       const glass = new Glass(spawn(helper("glass"), args, { stdio: ["pipe", "pipe", "pipe"] }));
       const until = Date.now() + 20_000;
       let code: number | null | undefined;
-      while (!glass.#text.startsWith("ready") && code === undefined && Date.now() < until) {
+      while (!ready(glass) && code === undefined && Date.now() < until) {
         code = await Promise.race([glass.#ended, new Promise<undefined>((r) => setTimeout(r, 50))]);
       }
-      if (glass.#text.startsWith("ready")) return glass;
+      if (ready(glass)) return glass;
       glass.kill();
       if (code !== undefined || attempt === 2) throw new Error(glass.#err.trim() || "macOS's screen recorder did not answer");
     }
@@ -43,9 +44,13 @@ export class Glass {
     const code = await Promise.race([this.#ended, new Promise<string>((r) => setTimeout(() => r("time out"), 10_000))]);
     this.kill();
     if (code !== 0) throw new Error(`the screen watcher ended badly (${code}): ${this.#err.trim()}`);
-    return this.#text.trim().split("\n").slice(1).map((l) => { const [t, n] = l.split(" ").map(Number); return [t / 1000, n]; });
+    return readSeen(this.#text);
   }
   kill() { this.#child.kill("SIGKILL"); }
+}
+
+export function readSeen(text: string): Seen {
+  return text.split("\n").filter((l) => /^\d+ \d+$/.test(l)).map((l) => { const [t, n] = l.split(" ").map(Number); return [t / 1000, n]; });
 }
 
 /** From a holes flight: pictures between two times, and those with magenta in them. */
