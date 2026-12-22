@@ -15,9 +15,9 @@ test("five good loads pass, and each fault fails by its name", () => {
   assert.deepEqual(wrong({ loads: [one(0), one(20_000, { pids: [7, 8] })] }), ["The graphics process lived"]);
   assert.deepEqual(wrong({ loads: [one(0, { pids: [7, 0] }), one(20_000)] }), ["The graphics process lived"]);
   assert.deepEqual(wrong({ heard: heard({ lost: [{ at: 5, why: "unknown" }] }) }), ["The graphics process lived"]);
-  assert.deepEqual(wrong({ thread: 5001 }), ["Its main thread answered"]);
-  assert.deepEqual(wrong({ card: 5001 }), ["The card answered"]);
-  assert.deepEqual(wrong({ heard: heard({ late: { ms: 1500, at: 0 } }) }), ["The probe kept asking"]);
+  assert.deepEqual(wrong({ thread: 1001 }), ["Its main thread answered"]);
+  assert.deepEqual(wrong({ card: 1001 }), ["The card answered"]);
+  assert.deepEqual(wrong({ heard: heard({ late: { ms: 600, at: 0 } }) }), ["The probe kept asking"]);
   assert.deepEqual(wrong({ heard: heard({ answers: 0 }) }), ["The probe kept asking"]);
   assert.deepEqual(wrong({ watchdog: false }), ["Chrome's watchdog was on"]);
 });

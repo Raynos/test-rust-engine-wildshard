@@ -12,9 +12,10 @@ import type { Steps } from "./steps.ts";
 
 /** What Chrome's watchdog allows on macOS. */
 export const WATCHDOG = 25;
-/** Milliseconds. A fifth of what Chrome allows, since other tabs and a slower Mac need their share; and how far
- *  apart the probe's questions may be before a silence could have hidden between two of them. */
-export const LIMITS = { silent: 1000 * WATCHDOG / 5, between: 1000 };
+/** Milliseconds. Far below what Chrome allows, since other tabs and a slower Mac need their share, and a good
+ *  build has stayed under 250; and how far apart the probe's questions may be before a silence could have
+ *  hidden between two of them. */
+export const LIMITS = { silent: 1000, between: 500 };
 
 type Asked = [at: number, ms: number];
 export interface Heard { thread: Asked[]; card: Asked[]; lost: { at: number; why: string }[]; late: { ms: number; at: number }; answers: number; now: number }
