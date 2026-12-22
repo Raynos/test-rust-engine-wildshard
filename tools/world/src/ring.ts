@@ -5,7 +5,7 @@
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { cornerOf, edgeAt, GAP, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
-import { bankFor, GATE, IN } from './bank.ts';
+import { bankFor, GATE, IN, LEAN } from './bank.ts';
 import { cutLand, Rim, type Seg } from './rim.ts';
 import { Border, gateHeight, SIDES, type Side } from './solid.ts';
 import { Curtain } from './curtain.ts';
@@ -44,7 +44,9 @@ const BEHIND = 0.4;
 /** The readings of the land's edge are off by a few centimetres. Walls are looked for this much below it. */
 const UNDER_EDGE = 0.1;
 /** Only so many readings in a row lean out to the land's edge, and only from so far behind it. */
-const LEANS = 4, REACHES = 3;
+const LEANS = 10, REACHES = 3;
+/** Where the land falls away behind its edge, the leaning part is this much taller than the land needs to cover it, and takes at most this share of the cliff. */
+const STEEPER = 3.0, SHARE = 0.7;
 /**
  * The cliffs of a side, by reading: how high each ends, and how far in it stands. One is needed where the verge ends away from
  * the land and the zone has no closed wall of its own; it goes on to the next reading either way, so it leaves no gap beside one.
@@ -167,12 +169,23 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   const rocks = pieces.cliff.pack, rock = cliffs.length ? lay(pieces.cliff, [])[rocks.instances[0].material] : -1;
   const add = (name: string, points: number[], uvs: number[], tris: number[], nrm: Float32Array): number => pack.meshes.push({ name, pos: data.add(Float32Array.from(points), 3), idx: data.add(Uint32Array.from(tris), 1), nrm: data.add(nrm, 3), uv: data.add(Float32Array.from(uvs), 2) }) - 1;
   const rims = {} as Record<Side, [number, number, (number | null)?][]>, wanted = new Map<Seg, Set<number>>();
+  // How tall the leaning part has to be, to stay under land that falls away behind its edge.
+  const neckAt = (s: Side, along: number, back: number, top: number): number | null => {
+    let tall = LEAN;
+    for (let d = 0.1; d <= back + 0.05; d += 0.1) for (const e of [-0.6, 0, 0.6]) {
+      const a = Math.max(0.02 - SIDE, Math.min(SIDE - 0.02, along + e)), at = (SIDE - d) * (s === 'west' || s === 'north' ? -1 : 1), g = s === 'west' || s === 'east' ? land.ground(at, a) : land.ground(a, at), edge = land.rim.height(s, a, top);
+      if (g === null || edge === null) return null;
+      tall = Math.max(tall, (edge - g) * back / d * STEEPER + 0.5);
+    }
+    return tall;
+  };
   // A short stretch that stands back between two that end in the land leans out to it, or it would be the one place that comes apart.
   const leans = Object.fromEntries(SIDES.map((s) => {
     const l = stand[s], yes = new Set<number>(), joins = (k: number): boolean => { const c = l[k], y = c && land.rim.height(s, k * COLUMN - SIDE, c.top); return !!c && y !== null && Math.abs(y - c.top) <= TOP; }, held = (k: number): boolean => !!l[k] && l[k].back > IN;
-    // Behind the edge the land stays level or climbs away from the leaning face, and never lies along it.
+    // Behind the edge the land stays level or climbs away from the leaning face, and never lies along it. Or it falls, and the face falls faster.
     const steady = (k: number): boolean => [0.5, 1].every((part) => [-1, 0, 1].every((e) => { const c = l[k]!, a = k * COLUMN - SIDE + e * COLUMN, d = (SIDE - c.back * part) * (s === 'west' || s === 'north' ? -1 : 1), g = s === 'west' || s === 'east' ? land.ground(d, a) : land.ground(a, d), y = land.rim.height(s, a, edgeAt(land.edges[s], a)); return g !== null && y !== null && Math.abs(g - y) < 0.4 * part + (g > y ? 2 : 0); }));
-    for (let k = 1; k < l.length - 1; k++) if (held(k) && !held(k - 1)) { let e = k; while (e + 1 < l.length && held(e + 1)) e++; const run = Array.from({ length: e - k + 1 }, (_, i) => k + i); if (run.length <= LEANS && [k - 1, ...run, e + 1].every((q) => q < l.length && joins(q)) && run.every((q) => l[q]!.back <= REACHES && steady(q))) run.forEach((q) => yes.add(q)); k = e; }
+    const falls = (k: number): boolean => [-1, -0.5, 0, 0.5, 1].every((e) => { const a = k * COLUMN - SIDE + e * COLUMN, foot = vergeAt(land.edges[s], endsOf(land, s), a), top = land.rim.height(s, a, edgeAt(land.edges[s], a)), neck = top === null ? null : neckAt(s, a, l[k]!.back, top); return neck !== null && neck <= SHARE * (top! - foot); });
+    for (let k = 1; k < l.length - 1; k++) if (held(k) && !held(k - 1)) { let e = k; while (e + 1 < l.length && held(e + 1)) e++; const run = Array.from({ length: e - k + 1 }, (_, i) => k + i); if (run.length <= LEANS && [k - 1, ...run, e + 1].every((q) => q < l.length && joins(q)) && run.every((q) => l[q]!.back <= REACHES && (steady(q) || falls(q)))) run.forEach((q) => yes.add(q)); k = e; }
     return [s, yes];
   })) as Record<Side, Set<number>>;
   const cliffAt = (s: Side, along: number): { top: number; back: number; leans: boolean } | null => {
@@ -208,7 +221,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     edge.forEach((e, i) => { if (!kept[i] && Math.abs(e[0]) < SIDE - 1e-3) { e[1] = before.get(e[0])!; e[2] = null; } });
     for (let i = 1; i < edge.length; i++) { const [a, b] = [edge[i - 1], edge[i]], seg = a[2] != null && b[2] != null ? land.rim.between(s, [a[0], a[2]], [b[0], b[2]]) : null; if (seg) { const l = wanted.get(seg) ?? new Set(); l.add(a[0]); l.add(b[0]); wanted.set(seg, l); } }
     const bank = bankFor(s, edge, {
-      ground: land.ground, wall: (along, y) => land.curtain.meets(s, along, y).some((m) => m.out && Math.abs(m.inwards) < 0.5), below: (along, y, most) => land.curtain.below(s, along, y, most), cliff: (along) => cliffAt(s, along),
+      ground: land.ground, wall: (along, y) => land.curtain.meets(s, along, y).some((m) => m.out && Math.abs(m.inwards) < 0.5), below: (along, y, most) => land.curtain.below(s, along, y, most), cliff: (along) => { const c = cliffAt(s, along); return c && { ...c, neck: c.leans && c.back > IN ? neckAt(s, along, c.back, land.rim.height(s, along, c.top) ?? c.top) ?? LEAN : LEAN }; },
     }, joined);
     for (const g of grounds) {
       splitEdge(g, (i) => on(g.points, i), 2 - c, bank.stops);

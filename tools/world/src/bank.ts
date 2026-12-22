@@ -29,7 +29,7 @@ const SHORT = 0.3;
 const ROW = 1.5, ROWS = 8, BULGE = 4;
 
 /** A cliff that stands back behind a rock leans out to the land's edge over its last metres. */
-const LEAN = 1.5;
+export const LEAN = 1.5;
 
 export interface Sheet { pos: number[]; uv: number[]; tris: number[] }
 export interface Bank { stops: number[]; cliff: Sheet; lip: Sheet }
@@ -38,8 +38,8 @@ export interface Bank { stops: number[]; cliff: Sheet; lip: Sheet }
 export interface Beside {
   /** The top of the land at a place in the zone. */
   ground: (x: number, z: number) => number | null;
-  /** The height a cliff ends at, and how far in from the border it stands; null where there is none. */
-  cliff: (along: number) => { top: number; back: number } | null;
+  /** The height a cliff ends at, how far in from the border it stands, and how tall its part is that leans out to the land's edge; null where there is none. */
+  cliff: (along: number) => { top: number; back: number; neck?: number } | null;
   /** Whether the zone has a wall of its own at a place on its border, seen from the road. */
   wall: (along: number, y: number) => boolean;
   /** Where the zone's own wall takes over below a place on its border, if it has one that faces the zone. */
@@ -57,8 +57,8 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
   const land = (along: number, inwards: number): number | null => { const [x, z] = place(held(along), Math.max(0.02, inwards)); return ground(x, z); };
 
   // The edge's points, and more where the land bends or crosses the ring.
-  const stops: { s: number; ring: number; top: number; back: number; own: boolean; body: number }[] = [], stop = (s: number, ring: number, shared: number | null = null): void => {
-    if (shared !== null) { const b = cliff(s)?.back ?? 0; stops.push({ s, ring, top: shared, back: 0, own: true, body: b > IN && Math.abs(shared - ring) > LEAN ? b : 0 }); return; } // A reading is the middle one of five, and a cliff has to end at the land's very edge.
+  const stops: { s: number; ring: number; top: number; back: number; own: boolean; body: number; neck?: number }[] = [], stop = (s: number, ring: number, shared: number | null = null): void => {
+    if (shared !== null) { const c = cliff(s), b = c?.back ?? 0, neck = c?.neck ?? LEAN; stops.push({ s, ring, top: shared, back: 0, own: true, body: b > IN && Math.abs(shared - ring) > neck ? b : 0, neck }); return; } // A reading is the middle one of five, and a cliff has to end at the land's very edge.
     const c = cliff(s), own = c && land(s, 0); if (c && own !== null && Math.abs(own - c.top) < SPIKE && (own - ring) * (c.top - ring) > 0) c.top = own;
     stops.push({ s, ring, ...(c && Math.abs(c.top - ring) > 1e-3 ? c : { top: ring, back: 0 }), own: false, body: 0 }); };
   const span = (a: readonly [number, number, (number | null)?], b: readonly [number, number, (number | null)?], more: number): void => {
@@ -95,13 +95,13 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
 
   // Cliffs: up or down from the verge, with as many rows as they are tall, filled between columns of unlike length.
   let last: number[] | null = null;
-  stops.forEach(({ s, ring, top, back, body }, i) => {
+  stops.forEach(({ s, ring, top, back, body, neck: leaning = LEAN }, i) => {
     const stands = (k: number): boolean => k >= 0 && k < stops.length && Math.abs(stops[k].top - stops[k].ring) > 1e-6, here = stands(i);
     if (!here && !stands(i - 1) && !stands(i + 1)) { last = null; return; }
     const tall = Math.abs(top - ring), rows = Math.max(1, stops[i].own ? 2 : 1, Math.min(ROWS, Math.round(tall / ROW)));
     // Behind a wall of the zone's own it stands straight, on a ledge of its own depth.
     // It leans out at the top where the land's own edge is on the line, and ends in that edge's point.
-    const neck = top - Math.sign(top - ring) * LEAN, column = here && body ? [point(out.cliff, s, 0, ring, [s, 0]), ...Array.from({ length: rows }, (_, k) => point(out.cliff, s, body, ring + (neck - ring) * k / (rows - 1), [s, k / rows])), point(out.cliff, s, 0, top, [s, 1])] : here ? [...(back > IN ? [point(out.cliff, s, 0, ring, [s, 0])] : []), ...Array.from({ length: rows + 1 }, (_, k) => {
+    const neck = top - Math.sign(top - ring) * leaning, column = here && body ? [point(out.cliff, s, 0, ring, [s, 0]), ...Array.from({ length: rows }, (_, k) => point(out.cliff, s, body, ring + (neck - ring) * k / (rows - 1), [s, k / rows])), point(out.cliff, s, 0, top, [s, 1])] : here ? [...(back > IN ? [point(out.cliff, s, 0, ring, [s, 0])] : []), ...Array.from({ length: rows + 1 }, (_, k) => {
       const t = k / rows, rough = back > IN ? 0 : Math.sin(Math.PI * t) * Math.min(1, (SIDE - Math.abs(s)) / 5) * Math.min(1, tall / BULGE);
       return point(out.cliff, s, (back > IN || k === rows ? back : k ? -IN : 0) - rough * Math.abs(0.7 * Math.sin(s * 0.9 + t * 9) + 0.5 * Math.sin(s * 0.37 - t * 17)), ring + (top - ring) * t, [s, t]);
     })] : [point(out.cliff, s, 0, ring, [s, 0])];

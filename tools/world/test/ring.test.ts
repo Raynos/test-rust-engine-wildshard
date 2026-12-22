@@ -10,6 +10,7 @@ import { addRing, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from 
 import { GATE_STEP, SIDES } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
 import { Rim } from '../src/rim.ts';
+import { bankFor } from '../src/bank.ts';
 import { Curtain } from '../src/curtain.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../out'), has = (f: string): boolean => existsSync(join(OUT, f));
@@ -211,4 +212,16 @@ test('a cliff that stands back behind a rock still ends in the land\'s own edge'
   const all = Array.from({ length: p.length / 3 }, (_, i) => [...p.subarray(i * 3, i * 3 + 3)]).filter((v) => Math.abs(v[2]) > 30), tops = all.filter((v) => Math.abs(v[1] - 60) < 1e-3);
   assert.ok(tops.length > 50 && tops.every((v) => v[0] === SIDE)); const behind = all.filter((v) => v[2] >= 101 && v[2] <= 104 && v[1] > 12.1 && v[1] < 58.4);
   assert.ok(behind.length && behind.every((v) => SIDE - v[0] > 0.3));
+});
+
+test('A cliff that stands back leans out to the land\'s edge, and as steeply as the land behind it falls', () => {
+  const edge = [-10, -7.5, -5].map((s): [number, number, number] => [s, 12, 60]);
+  const lean = (neck?: number): number => {
+    const bank = bankFor('east', edge, { ground: () => 60, cliff: () => ({ top: 60, back: 1, neck }), wall: () => false, below: () => null }, () => true), p = bank.cliff.pos;
+    const rows = Array.from({ length: p.length / 3 }, (_, i) => [p[i * 3], p[i * 3 + 1]]);
+    assert.ok(rows.some(([x, y]) => x === SIDE && y === 60), 'it ends in the land\'s own point');
+    return 60 - Math.max(...rows.filter(([x]) => x === SIDE - 1).map(([, y]) => y));
+  };
+  assert.equal(lean(), 1.5);
+  assert.equal(lean(6), 6);
 });
