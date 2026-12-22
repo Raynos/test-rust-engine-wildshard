@@ -976,6 +976,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, spruces for 300 to 1,000 m.** All 1,583 at 500 m: 66,646 groups to 8,888.
   They look better than the originals from there. Full cook and proof still running.
 - **2026-12-22, Pine Hollow cooks,** 92.5 MB, 218 cuts clean, as a trial.
+- **2026-12-22, Cratefall and Driftwood are finished as zones** and wait for the cook. All
+  1.98 million triangles of Driftwood's land and buildings match the room exactly. One agent
+  now runs the cook's queue, so the one who writes the cook can keep to the code.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
