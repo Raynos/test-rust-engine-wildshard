@@ -27,3 +27,20 @@ I rounded 29,990 signs and 40,580 walls to four-texel blocks, added four texels 
 4. **Shade once.** In `wgsl/entry.wgsl` and both paths of `wgsl.rs::group_under`, mix shaded points, chart and live light by distance before common fog, respecting `NO_FOG`. Keep one coverage decision. Trilinear costs two bilinear reads per charted fragment, 15.44M per fullscreen layer. Keep movers. Fit shared clock-driven sway and glow where possible, otherwise fade to the temporal mean. Nine Dragon embeds flicker in finished RGB with zero explicit glow. Static charts cannot preserve arbitrary time or view dependence.
 
 **First rejection test.** Force live, points and decoded charts at identical poses on a neon sign and wall. Pause, reverse through both fades and replace a parent. Reject lost lettering or window contrast, seams, flashes or over 2% mean luminance drift. Prefetch all directions before first chart weight and pin both mips through reversal. Replay a 100 m/s turn and dive among nine heavy neighbours in the unique grid. Fail on late tiles or exceeding 16,384 combined tiles, 41,779 pages or 4 ms GPU. No render or residency pass is claimed.
+
+## Corrected measurement (Opus agent, 03:50)
+
+This replaces the probe numbers quoted in section 1. Pixel size, distance and coverage are fixed,
+and the engine's fog is in. Share of area more than 10, 25 and 50 of 255 off at 240 m, with every
+edge over 3 m halved, so the real cook is a little worse.
+
+| Surface | 1000 m2 | 240 m | 1,000 m |
+| --- | ---: | ---: | ---: |
+| Nine Dragon, signs | 197 | 95, 72, 33 % | 81, 42, 8 % |
+| Nine Dragon, walls | 6,260 | 11, 3, 1 % | 9, 2, 1 % |
+| Nine Dragon, ground | 2,559 | 5, 0, 0 % | 5, 0, 0 % |
+| Sky Reach, canopy | 162 | 75, 52, 40 % | 51, 32, 21 % |
+| Sky Reach, ground | 1,138 | 15, 2, 0 % | 3, 0, 0 % |
+| Village, ground | 277 | 14, 4, 1 % | 10, 2, 0 % |
+
+Most of the canopy's error is its shape, not its colour. Hidden surfaces are counted too.
