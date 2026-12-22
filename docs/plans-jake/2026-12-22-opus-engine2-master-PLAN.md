@@ -815,6 +815,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   view still takes 9.7 ms on a busy Mac, and our limit is 4. So ground, rock, roofs and walls
   become merged triangles. Blocks may still draw far leaves and thin things in front of them:
   we build that if it costs 2 ms or less, and drop it above 4.
+- **2026-12-22, no blocks at all.** Leaves as blocks cost 5.7 ms at best in the worst view,
+  over our 4 ms line, so far leaves become merged leaf cards. The same test drew the solid part
+  of 6,561 villages in about 0.2 ms as merged triangles, though all shared one plain-coloured
+  mesh. New worry: full-detail triangles flicker far more than the blocks did in a 100 m/s
+  flight, so merged leaf cards must pass that flicker test (`tools/fartrial`).
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
