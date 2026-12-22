@@ -1,0 +1,39 @@
+# Puts the demo online. tools/pages/publish.sh uploads the files to the release "online-demo"
+# and then starts this by hand.
+name: Online demo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Fetch the page and the zones
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p site/data files
+          gh release download online-demo --dir files
+          tar -xzf files/site.tar.gz -C site
+          while read -r name; do mv "files/$name" "site/data/$name"; done < site/files.txt
+          du -sh site
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
