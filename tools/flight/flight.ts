@@ -49,7 +49,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight pops-prove <url>           a still scene, a turn, and pops made on purpose
   flight twin <url> --scenario <name>
                                     fly it with the skipping of hidden things and without,
-                                    and compare every picture (--per-second, --size, --fault)
+                                    and compare every picture (--per-second, --size, --fault);
+                                    --mode "within: 1" sets testMode for all of them
   flight light <url> --scenario <a,b>
                                     how evenly the brightness changes (--per-second, --moving)
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
@@ -69,7 +70,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -176,7 +177,9 @@ async function main(): Promise<number> {
     console.log(`\n${r.pops} pops that stay, ${r.flashes} flickers, ${r.unsteady} changes at unsteady things (${r.edges} of all these at the edge) in ${r.frames} pictures`);
     for (const p of r.found) if (!p.cause || p.cause.real || p.kind === "unsteady") console.log(`  ${p.t.toFixed(3)} s ${p.kind.padEnd(8)}  strength ${p.most.toFixed(0).padStart(3)}, ${String(p.patches.length).padStart(4)} patches at ${p.box.join(",")}  ${p.cause?.words ?? ""}`);
     console.log(join(folder, "pops.md"));
-    return r.pops ? 1 : 0;
+    const c = r.counted;
+    console.log(`${c.full ? `FAILED: lists were full in ${c.full} pictures, up to ${c.leftOut} things left out` : "nothing left out for want of room"}; ${c.late} late groups${c.after === null ? "" : ` and ${c.after} after others`}, worst ${c.px === null ? "unknown" : `${c.px.toFixed(1)} pixels`}`);
+    return r.pops || c.full ? 1 : 0;
   }
   if (command === "twin") {
     const { Page } = await import("./src/popfly.ts"), { flyTwins, told } = await import("./src/twin.ts"), steps = new Steps();
@@ -185,8 +188,8 @@ async function main(): Promise<number> {
     let bad = 0;
     try {
       for (const name of need("--scenario", v.scenario).split(",")) {
-        const r = await flyTwins(page, { scenario: loadScenario(name), perSecond: number("per-second", v["per-second"]) ?? 60, folder: join(folder, name), steps, faults });
-        if (r.differs.length) bad = 1;
+        const r = await flyTwins(page, { scenario: loadScenario(name), perSecond: number("per-second", v["per-second"]) ?? 60, folder: join(folder, name), steps, faults, base: v.mode });
+        if (r.differs.length || r.room.on.full) bad = 1;
         console.log(`\n${name}, build ${r.build}: ${told(r)}\n${join(folder, name, "twin.md")}`);
       }
     } finally { await page.close(); }

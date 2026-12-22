@@ -51,8 +51,27 @@ export interface PopReport {
   hidden: number;
   /** So many of the strongest were flown again. */
   lookedAt: number; all: (Pick<Pop, "frame" | "box" | "most" | "kind" | "edge"> & { patches: number })[];
-  unseen: number; load: [number, number]; engine: string[];
+  counted: Counted; unseen: number; load: [number, number]; engine: string[];
   series: Frame[];
+}
+
+/** What the engine's own counts say over a flight. Those that only go up count from its first picture. */
+export interface Counted {
+  /** Pictures in which something didn't fit in the engine's lists and wasn't drawn. Must be 0. */ full: number;
+  /** Most things left out of one picture for that. */ leftOut: number;
+  /** Groups of triangles that came on late, for want of their pages and because of another late one. */ late: number; after: number | null;
+  /** The worst of them was so many pixels off; null if this build doesn't tell. */ px: number | null;
+}
+export function counted(streams: Stream[]): Counted {
+  const of = (s: Stream, name: string) => (typeof s[name] === "number" ? s[name] as number : null), first = streams[0], last = streams.at(-1)!;
+  const up = (name: string) => { const a = of(first, name), b = of(last, name); return a === null || b === null ? null : b - a; };
+  // A build without these counts can't be said to have drawn everything.
+  if (of(first, "lists_full") === null || of(first, "left_out") === null) throw new Error("the page doesn't count what its lists leave out");
+  const px = streams.map((s) => of(s, "late_px")).filter((x) => x !== null);
+  return {
+    full: streams.filter((s, i) => of(s, "left_out")! > 0 || i > 0 && of(s, "lists_full")! > of(streams[i - 1], "lists_full")!).length,
+    leftOut: Math.max(...streams.map((s) => of(s, "left_out")!)), late: up("late") ?? 0, after: up("late_after"), px: px.length ? Math.max(...px) : null,
+  };
 }
 
 /** The pose at a time, as the page's own `play` works it out: straight lines, by the clock. */
@@ -182,6 +201,7 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
     const count = (kind: Pop["kind"]) => all.filter((p) => p.kind === kind).length;
     const report: PopReport = {
       delivery, url: page.url, build: page.build, scenario: s.name, perSecond: o.perSecond, size: page.size, seconds: length, frames, pops: count("step"), flashes: count("flash"), unsteady: count("unsteady"), edges: all.filter((p) => p.edge).length, all, found: out, lookedAt: 0, hidden: finder.hidden, unseen: finder.unseen,
+      counted: counted(series.map((f) => f.stream)),
       noise: finder.noise.reduce((x, y) => x + (y ?? 0), 0) / frames, load: [load0, loadavg()[0]], engine: chrome.console.map((l) => l.text), series,
     };
     writePops(o.folder, report);
@@ -286,6 +306,8 @@ const place = (p: Pop, size: string) => {
 export function writePops(folder: string, r: PopReport) {
   const lines = [
     `# Pops in ${r.scenario}`, "", `\`${r.url}\`, build ${r.build}`, "",
+    r.counted.full ? `- **FAILED: in ${r.counted.full} pictures things were left out because a list was full, up to ${r.counted.leftOut} in one.**` : "- Nothing was left out for want of room in a list.",
+    `- Late groups of triangles: ${r.counted.late} for want of their pages${r.counted.after === null ? "" : `, ${r.counted.after} because of another`}; the worst was off by ${r.counted.px === null ? "an unknown number of pixels (this build doesn't tell)" : `${r.counted.px.toFixed(1)} pixels`}.`,
     r.delivery ? `- Files came at ${r.delivery.wire / 1e6} MB/s and were unpacked at ${r.delivery.unpack / 1e6} MB/s, by the engine's clock. In all ${(r.series.reduce((n, f) => n + f.came.reduce((m, p) => m + p.bytes, 0), 0) / 1e6).toFixed(1)} MB unpacked; at most ${(Math.max(...r.series.map((f) => f.coming)) / 1e6).toFixed(1)} MB were on their way at once; the slowest piece took ${Math.max(0, ...r.series.flatMap((f) => f.came.map((p) => p.came - p.asked))).toFixed(0)} ms.` : "- Files were there at once: no pop of late loading can show.",
     `- Flown: ${r.seconds.toFixed(1)} s in ${r.frames} pictures of ${r.size}, ${r.perSecond} for each second. The engine's clock moved one step a picture, so the Mac's load (${r.load.map((l) => l.toFixed(0)).join(" to ")}) can't make or hide a pop, except through \`ms\`.`,
     `- **${r.pops} pops** that stay, ${r.flashes} flickers of one frame, and ${r.unsteady} changes at things that change again and again. ${r.edges} of all these lie along the edge of the picture, where the glow of a lamp comes and goes with the lamp; those aren't shown below. Something near that moves fast can look like a pop at ${r.perSecond} pictures a second, so the strongest ${r.lookedAt} were flown again in quarter steps, and only what is a jump then too is shown. Another ${r.hidden} were only things that hide each other as they move. Left over on average that movement doesn't explain: ${r.noise.toFixed(2)} of 255.`,

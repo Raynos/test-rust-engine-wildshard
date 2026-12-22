@@ -206,6 +206,11 @@ a shader was still being compiled; many small steps in a row at one place, which
 it counts as unsteady and not as pops; and a thin thing that changes right among others that sweep
 past close by.
 
+**Room.** Every flight fails when the engine leaves something out because a list is full: `run`,
+`series`, `pops` and `twin` all read `results(true).stream.lists_full`, which only goes up, and
+`left_out`. A page that doesn't count them can't pass. `pops` also tells how many groups of
+triangles came on late, and by how many pixels the worst was off if the page has `late_px`.
+
 ## Hiding, and even light
 
 `flight twin <url> --scenario jumps,house-corner,woods` flies each path four times in fixed steps:

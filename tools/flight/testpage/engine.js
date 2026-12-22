@@ -67,4 +67,6 @@ if (!flag("nohook")) window.engine2 = {
   pose: (pose) => ask("pose", pose),
   testMode: (mode) => ask("testMode", mode),
   progress: () => progress,
+  // What the lists of a real engine left out; "full" makes this one leave out something.
+  results: () => ({ stream: { lists_full: flag("full") ? Math.floor(performance.now()) : 0, left_out: 0 } }),
 };

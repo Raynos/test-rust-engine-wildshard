@@ -122,6 +122,9 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     }
     if (noScreen) steps.say(`judging by Chrome's trace alone: ${noScreen}`);
 
+    // Counts from the page's start, so what the flight itself added is the difference.
+    const full = () => chrome.evaluate<number | null>("window.engine2?.results?.(true)?.stream?.lists_full ?? null", 15_000).catch(() => null), fullBefore = await full();
+
     // Everything is loaded and watching. Fly.
     const recorder = tracer = new Tracer(chrome), traced = o.trace || !glass;
     const clock = await steps.within("joining the page's clock to the Mac's", 60, () => joinClocks(chrome));
@@ -196,6 +199,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
       finished = await chrome.waitFor("window.__flight.results ?? (window.__flight.error ? { failed: window.__flight.error } : null)", 5000);
     }
     const own: any = hook === "basic" && !chrome.crashed ? await chrome.evaluate("engine2.results(true)") : null;
+    const fullAfter = chrome.crashed ? null : await full(), leftOut = fullBefore === null || fullAfter === null ? null : Math.max(0, fullAfter - fullBefore);
     if (cutShort) problems.push(cutShort);
     const flownTo = finished?.finished && o.scenario ? whole : wanted;
     loads.push(await meter.sample((Date.now() - began) / 1000));
@@ -270,7 +274,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         headed: o.headed, seconds, desks, mainsPower, visible, before, loads, cores: CORES,
         ruler: screen ? "screen" : "trace", frames, trace: screen && traced ? parts : null, clockMoved, explained, retried,
         memory: lapsDone || hook === "full" ? SERIES.map((s) => memoryTrend(memorySamples, s, lapsDone)) : null,
-        page, picture, holes, noHoles, slowestAnswer: slowest, control, crashed: chrome.crashed,
+        page, picture, holes, leftOut, noHoles, slowestAnswer: slowest, control, crashed: chrome.crashed,
         consoleErrors: chrome.console.slice(said).filter((c) => c.level !== "warning" && !/favicon\.ico/.test(c.text)).map((c) => c.text),
       },
     };

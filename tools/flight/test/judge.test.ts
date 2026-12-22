@@ -28,7 +28,7 @@ function facts(d: Partial<Facts> = {}): Facts {
   return {
     headed: true, seconds: 600, desks: [desk()], mainsPower: [true], visible: [true, true], before: load(), loads: [load()], cores: 18,
     ruler: "screen", frames: f, trace: f, memory: [steady("gpu")], page: page({ frames: f.reduce((n, p) => n + p.submitted, 0) }),
-    picture: { flatness: 0.1, follows: 0.6 }, holes: { framesSeen: 72_000, framesShown: 72_000, framesWithHoles: 0, worstPixels: 0, firstAt: null },
+    picture: { flatness: 0.1, follows: 0.6 }, holes: { framesSeen: 72_000, framesShown: 72_000, framesWithHoles: 0, worstPixels: 0, firstAt: null }, leftOut: 0,
     control: { before: control(), after: control() }, crashed: null, consoleErrors: [], ...d,
   };
 }
@@ -212,4 +212,11 @@ test("without a trace, the clocks and the page's own count have to back up the r
   assert.equal(verdict({ ...alone, clockMoved: null }), "UNFIT");
   assert.equal(verdict({ ...alone, page: page({ frames: 0 }) }), "UNFIT");
   assert.equal(verdict({ ...alone, explained: { reasons: [], matched: 50, shown: 100 } }), "UNFIT");
+});
+
+test("things left out of the picture fail every flight, and a page that doesn't count them can't pass", () => {
+  assert.equal(verdict(), "PASS");
+  assert.equal(verdict({ leftOut: 1 }), "FAIL");
+  assert.equal(verdict({ leftOut: null }), "INCOMPLETE");
+  assert.equal(judge(facts({ leftOut: 1 }), 0, ["frames"]).verdict, "FAIL");
 });

@@ -57,6 +57,8 @@ export interface Facts {
   page: PageResults | null;
   picture: { flatness: number; follows: number | null } | null;
   holes: HoleFacts | null;
+  /** Things the engine left out during the flight because a list was full; null when the page doesn't say. */
+  leftOut: number | null;
   /** Why holes could not be looked for, when it was tried. */
   noHoles?: string | null;
   /** Our almost empty page, flown before and after in the same window. Null: it was not flown. */
@@ -221,6 +223,10 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
     add("conditions", name, status, detail);
   }
   if (f.slowestAnswer) add("conditions", "Page answered", "note", `within ${(f.slowestAnswer / 1000).toFixed(2)} s at worst`);
+
+  // A picture with things missing is no frame rate worth having, so every flight is held to this.
+  add(wanted.includes("frames") ? "frames" : "world", "Everything was drawn", f.leftOut === null ? "missing" : f.leftOut ? "fail" : "pass",
+    f.leftOut === null ? "the page doesn't say what its lists leave out" : f.leftOut ? `${f.leftOut} things were left out because a list was full` : "no list was full");
 
   // Frame rate.
   if (!s.refreshes) add("frames", "120 FPS", "fail", "no new frame ever reached the screen");
