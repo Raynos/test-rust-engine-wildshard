@@ -1,9 +1,12 @@
-//! `turn files..`: what a sudden turn and a step from behind a wall ask of the inner loop.
+//! `turn files.. [metres..]`: what a sudden turn and a step from behind a wall ask of the inner loop. With heights in
+//! metres: only the turn, at those heights.
 use probe::draw::*;
 use std::collections::{HashMap, HashSet};
 type Set = HashMap<(usize, u32), u32>;
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).filter(|x| x.ends_with(".wshard")).collect();
+    let own: Vec<f32> = std::env::args().skip(1).filter_map(|x| x.parse().ok()).collect();
+    let heights = if own.is_empty() { vec![2.0, 30.0, 100.0, 400.0, 1667.0] } else { own.clone() };
     let w = World::new(&a);
     let ground = |x: f32, z: f32| {
         w.files[w.cells
@@ -33,7 +36,7 @@ fn main() {
     );
     let spots =
         [(40.0f32, 25.0f32, 0.3f32), (1700.0, -1100.0, 2.4), (-2240.0, 2820.0, 4.0), (900.0, 1500.0, 1.1)];
-    for high in [2.0f32, 30.0, 100.0, 400.0, 1667.0] {
+    for high in heights {
         for &(x, z, yaw) in &spots[..if high > 200.0 { 1 } else { 3 }] {
             let at = [x, ground(x, z) + high, z];
             let pitch = if high < 10.0 {
@@ -64,6 +67,9 @@ fn main() {
             }
             println!("{high:5.0} | {} {:.1} MB | {} {:.1} MB |{row}", full.0, full.1, fresh.0, fresh.1);
         }
+    }
+    if !own.is_empty() {
+        return;
     }
     println!(
         "\nOUT FROM BEHIND A WALL: share of the picture's pixels whose group hadn't been seen, after so many frames of 1/120 s"
