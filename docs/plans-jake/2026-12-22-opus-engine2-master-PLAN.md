@@ -944,6 +944,13 @@ Newest first. Each line says what the plan said, what happened, and what replace
   boat needs 17 to 18 s from gate to gate at boost, a manta 23 s.
 - **2026-12-22, giants lost half their leaves in the cook.** Pine Hollow's cook refused its own
   file. Models too large for one group now go on in ordinary steps until they fit.
+- **2026-12-22, next for speed: don't draw what's hidden.** At eye height the page draws 8.8
+  million triangles; about 6 million come from villages further away, most of them probably
+  behind houses, trees and hills. Two passes with a depth pyramid, at most 0.6 ms, and the
+  picture has to stay the same pixel for pixel, also right after a turn.
+- **2026-12-22, the copies' fix is live** (8eeced8), with a test on the real card. The
+  simulation now matches the page within 0.1% in triangles at all four heights. Detail also
+  follows measured time now, aiming at 6 ms.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
