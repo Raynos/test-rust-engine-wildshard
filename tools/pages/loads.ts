@@ -22,6 +22,8 @@ const site = join(work, 'site'), data = join(work, 'data');
 mkdirSync(data);
 cpSync(process.argv[2] ?? join(here, '../../web'), site, { recursive: true });
 writeFileSync(join(site, 'client.js'), 'export default async () => {};\nexport const page_main = () => { window.engine2 = { state: () => "loading", overlay() {} }; };\n');
+writeFileSync(join(site, 'client_bg.wasm'), '');
+writeFileSync(join(site, 'worker.js'), 'postMessage({ here: true });\n');
 /** A port that nobody uses just now. */
 const port = await new Promise<number>((got) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => got(port)); }); });
 const server = spawn(process.execPath, [join(here, 'like.ts'), String(port), site, data], { stdio: ['ignore', 'pipe', 'inherit'] });

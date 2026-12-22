@@ -4,13 +4,12 @@
 //
 // `<out>/site` is the page, `<out>/data` the big files. They travel apart, because git takes no
 // file over 100 MB: tools/pages/publish.sh puts the big ones in a release.
-import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { online } from './online.ts';
 
 const [dist, data, world, out] = process.argv.slice(2);
 if (!dist || !data || !world || !out) throw new Error('Usage: prepare.ts <built page> <shard files> <world> <out>');
-const here = dirname(fileURLToPath(import.meta.url));
 
 for (const folder of ['site', 'data']) {
   rmSync(join(out, folder), { recursive: true, force: true });
@@ -18,15 +17,7 @@ for (const folder of ['site', 'data']) {
 }
 
 cpSync(dist, join(out, 'site'), { recursive: true });
-copyFileSync(join(here, 'isolate.js'), join(out, 'site', 'isolate.js'));
-
-const page = join(out, 'site', 'index.html');
-const html = readFileSync(page, 'utf8');
-const start = '<script type="module">';
-if (html.split(start).length !== 2) throw new Error(`index.html should have exactly one ${start}`);
-// Until the page is isolated it waits: isolate.js is about to load it again.
-writeFileSync(page, html.replace(start,
-  `<script src="isolate.js"></script>\n${start}\n  if (!crossOriginIsolated) await new Promise(() => {});`));
+for (const [name, text] of Object.entries(online(dist, data))) writeFileSync(join(out, 'site', name), text);
 
 const names = [`${world}.wsworld`];
 const file = readFileSync(join(data, names[0]!)).toString('latin1');
@@ -34,6 +25,28 @@ for (const name of readdirSync(data)) {
   // The whole name: "all-glowfen" doesn't name "glowfen".
   const whole = new RegExp(`(?<![\\w-])${name.slice(0, -'.wshard'.length)}(?![\\w-])`);
   if (name.endsWith('.wshard') && whole.test(file)) names.push(name);
+  // What is needed first, all in one file.
+  if (/^begin\..*\.bin$/.test(name)) names.push(name);
+}
+// Without its tables the page works them out itself, seconds for each zone. It takes them only if its own code
+// made them, for exactly this zone. Tables that don't fit would be loaded for nothing, so they stop it here.
+const wasm = readFileSync(join(dist, 'client_bg.wasm'));
+/** A number as it stands in the code: `crates/client/build.rs` puts the fingerprint there. */
+function inCode(n: bigint): Buffer {
+  const bytes: number[] = [];
+  for (let v = BigInt.asIntN(64, n); ; v >>= 7n) {
+    const low = Number(v & 127n), last = (v >> 7n) === (low & 64 ? -1n : 0n);
+    bytes.push(last ? low : low | 128);
+    if (last) return Buffer.from(bytes);
+  }
+}
+for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
+  const name = zone.replace('.wshard', '.tables');
+  if (!existsSync(join(data, name))) { console.log(`no ${name}: the page has to work it out itself`); continue; }
+  const tables = readFileSync(join(data, name)), hash = tables.subarray(16, 48);
+  if (!wasm.includes(inCode(tables.readBigUInt64LE(8)))) throw new Error(`${name} was made by other code than this page's: make it again with this build's program tables`);
+  if (!file.includes(hash.toString('latin1'))) throw new Error(`${name} is of another ${zone} than the one in ${names[0]}`);
+  names.push(name);
 }
 if (names.length < 2) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;

@@ -1,0 +1,84 @@
+// Who was here before and comes back: does the page still open, with its menu and its worker?
+//
+//   PLAYWRIGHT=/path/to/playwright-core node tools/pages/back.ts <site> [the site that is online now]
+//
+// Both are folders as `prepare.ts` leaves them (<out>/site). In Chrome, Safari's engine and Firefox:
+// - the page is opened and loaded again when the browser's cache has run out, so that the server answers
+//   "not changed". Safari's workers once never started then, without a word;
+// - somebody was on the page that is online now, with its service worker, and comes back to the new one;
+// - and the other way round, for the day when a release has to be taken back.
+// A stand-in takes the engine's place, so it needs no world and no graphics card.
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { createServer as listen, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+
+const [now, was] = process.argv.slice(2);
+if (!now) throw new Error('Usage: back.ts <site> [the site that is online now]');
+const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.webp': 'image/webp' };
+/** Like the engine: takes the worker that the page has started, or starts it. `said` is what became of it. */
+const ENGINE = `export default async () => {};
+export const page_main = () => {
+  window.engine2 = { state: () => "loading", overlay() {}, progress: () => ({}) };
+  if (window.begun?.draw) return void (window.said = "runs");
+  const worker = new Worker("./worker.js", { type: "module", name: "draw" });
+  worker.onmessage = () => { window.said = "runs"; };
+  worker.onerror = (e) => { window.said = "doesn't start: " + (e.message || "the browser gives no reason"); };
+};
+`;
+const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'postMessage({ here: true });', 'client_bg.wasm': '' };
+const BROWSERS = [['chrome', 'chromium', { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', '--disable-gpu'] }], ['safari', 'webkit', {}], ['firefox', 'firefox', {}]] as const;
+
+let bad = 0;
+for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loaded again', [now, now, now]], ...(was ? [['from the page that is online now', [was, now, now]], ['back to the page that is online now', [now, was, was]]] : [])] as [string, string[]][]) {
+  let site = sites[0]!;
+  const server = createServer((ask, answer) => {
+    const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file);
+    if (!existsSync(path) || statSync(path).isDirectory()) return void answer.writeHead(404).end('no such file');
+    const s = statSync(path), tag = `W/"${s.mtimeMs.toString(16)}-${s.size.toString(16)}"`;
+    // One second of cache: what GitHub's ten minutes are to somebody who comes back later.
+    const head = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'max-age=1', etag: tag, 'last-modified': s.mtime.toUTCString() };
+    if (ask.headers['if-none-match'] === tag) return void answer.writeHead(304, head).end();
+    const body = STAND_IN[file] !== undefined ? Buffer.from(STAND_IN[file]!) : file.endsWith('.wshard') ? Buffer.alloc(1000) : readFileSync(path);
+    answer.writeHead(200, { ...head, 'content-length': body.length }).end(body);
+  });
+  const port = await new Promise<number>((got) => { const s = listen().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => got(port)); }); });
+  await new Promise<void>((up) => server.listen(port, '127.0.0.1', up));
+  const profile = mkdtempSync(join(tmpdir(), 'back-')), wrong: string[] = [];
+  const context = await pw[engine].launchPersistentContext(profile, { headless: true, ...how });
+  try {
+    // Like a person's browser, or there is no menu.
+    await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });`);
+    const p = await context.newPage();
+    let loads = 0;
+    p.on('request', (q: any) => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) loads++; });
+    for (const [i, one] of sites.entries()) {
+      site = one;
+      loads = 0;
+      const began = Date.now();
+      if (i) await p.reload().catch(() => {}); else await p.goto(`http://127.0.0.1:${port}/`).catch(() => {});
+      let there: any = null;
+      const fine = () => there?.isolated && there.said === 'runs' && there.zones === 10;
+      while (!fine() && Date.now() - began < 12_000) {
+        await sleep(300);
+        there = await p.evaluate(`({ isolated: crossOriginIsolated, said: window.said ?? 'no engine', zones: document.querySelectorAll('#menu .card').length })`).catch(() => null);
+      }
+      const visit = ['first visit', 'second visit', 'third visit'][i], most = i ? 1 : 2;
+      if (!fine()) wrong.push(`${visit}: ${there ? `shared memory ${there.isolated ? 'yes' : 'no'}, ${there.zones} of 10 zones in the menu, worker ${there.said}` : 'the page gives no answer'}`);
+      await sleep(1500);                         // a page that loads itself once more, and the cache runs out
+      if (loads > most) wrong.push(`${visit}: ${loads} loads`);
+    }
+  } finally {
+    await context.close();
+    server.close();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  }
+  if (wrong.length) bad++;
+  console.log(`${wrong.length ? 'WRONG' : 'ok   '} ${name}, ${what}${wrong.map((w) => `\n        ${w}`).join('')}`);
+}
+console.log(bad ? `${bad} wrong` : 'All right: whoever comes back finds the page.');
+process.exit(bad ? 1 : 0);

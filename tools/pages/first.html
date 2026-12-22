@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wildshard Engine 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<style>html { background: #0d1a26; }</style>
+<script>
+// The first page of a first visit online. It only starts the service worker (isolate.js), which gives the real
+// page, page.html, the shared memory that GitHub Pages can't. Then the same address loads once more, and from
+// then on the service worker answers it with the real page. The download is under way by then.
+(() => {
+  // There is one world, and the engine opens it by itself. Links from before name one: that is only
+  // taken away, and without a load. `loads.ts` checks that no address loads the page more than twice.
+  const link = new URL(location.href);
+  if (link.searchParams.has("world")) {
+    link.searchParams.delete("world");
+    history.replaceState(history.state, "", link);
+  }
+  // Once only, so a browser that refuses doesn't reload for ever. Where storage is refused, the window's
+  // name lives through a load as well.
+  const tried = "isolated-by-reload";
+  const mark = {
+    get: () => { try { return !!sessionStorage.getItem(tried); } catch { return window.name === tried; } },
+    set: () => { try { sessionStorage.setItem(tried, "1"); } catch { window.name = tried; } },
+    clear: () => { try { sessionStorage.removeItem(tried); } catch { if (window.name === tried) window.name = ""; } },
+  };
+  /** Puts the real page here without another load. If there is no shared memory, its loading screen says so. */
+  const here = async (why) => {
+    mark.clear();
+    const html = await (await fetch("page.html")).text();
+    document.open();
+    document.write(html);
+    document.close();
+    if (!why) return;
+    const say = setInterval(() => {
+      if (!window.loadingScreen?.fail) return;
+      clearInterval(say);
+      window.loadingScreen.fail(`this browser gives no shared memory: ${why}`);
+    }, 50);
+  };
+  // A service worker from before this page was split gives shared memory, but doesn't know page.html.
+  if (crossOriginIsolated) return void here();
+  if (!navigator.serviceWorker) return void here("it has no service workers");
+  if (mark.get()) return void here("loading the page again didn't help");
+  navigator.serviceWorker.register("isolate.js").then((there) => {
+    const worker = there.installing ?? there.waiting ?? there.active;
+    if (!worker) return here("its service worker didn't start");
+    // Keeps the worker alive while it downloads, also while no page is there.
+    if (there.installing) worker.postMessage("begin");
+    const look = () => {
+      if (worker.state === "activated") { mark.set(); location.reload(); }
+      else if (worker.state === "redundant") here("its service worker didn't start");
+    };
+    worker.addEventListener("statechange", look);
+    look();
+  }).catch((e) => here(String(e?.message ?? e)));
+})();
+</script>
+</head>
+<body></body>
+</html>

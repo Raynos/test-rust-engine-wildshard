@@ -2,7 +2,7 @@
 //
 //   node tools/pages/like.ts <port> <built page> <shard files>
 //
-// Like there: no isolation headers (isolate.js sets them up with a reload), ten minutes of cache, files
+// Like there: no isolation headers (online.ts, isolate.js set them up with a reload), ten minutes of cache, files
 // packed with gzip for browsers but never a part of one, tags, and ranges. Files are packed once, at the
 // start. It is as fast as the disk; for a slow line, a wait before each answer and a 503 now and then:
 //
@@ -12,14 +12,13 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath } from 'node:url';
 import { createGzip } from 'node:zlib';
+import { online } from './online.ts';
 
 const [port, dist, data] = process.argv.slice(2);
 if (!port || !dist || !data) throw new Error('Usage: like.ts <port> <built page> <shard files>');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const AS_THEY_ARE = ['.webp', '.png', '.jpg'];
-const START = '<script type="module">';
 
 /** By address: the file, the same packed, or a page that was changed on the way. */
 interface Served { file?: string; text?: Buffer; packed?: string; size: number; tag: string; changed: string }
@@ -34,14 +33,9 @@ function add(address: string, file: string): void {
   served.set(address, { file, size: s.size, tag: `${Math.floor(s.mtimeMs / 1000).toString(16)}-${s.size.toString(16)}`, changed: s.mtime.toUTCString() });
 }
 for (const n of readdirSync(dist)) add(`/${n}`, join(dist, n));
-for (const n of readdirSync(data)) if (/\.(wshard|wsworld|tables|json)$/.test(n)) add(`/data/${n}`, join(data, n));
-add('/isolate.js', join(fileURLToPath(new URL('.', import.meta.url)), 'isolate.js'));
-// The same change as in prepare.ts.
-const html = readFileSync(join(dist, 'index.html'), 'utf8');
-if (html.split(START).length !== 2) throw new Error(`index.html should have exactly one ${START}`);
-const text = Buffer.from(html.replace(START, `<script src="isolate.js"></script>\n${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`));
-const page = { ...served.get('/index.html')!, file: undefined, text, size: text.length };
-served.set('/', page).set('/index.html', page);
+for (const n of readdirSync(data)) if (/\.(wshard|wsworld|tables|json|bin)$/.test(n)) add(`/data/${n}`, join(data, n));
+for (const [name, text] of Object.entries(online(dist, data))) served.set(`/${name}`, { ...served.get('/index.html')!, file: undefined, text: Buffer.from(text), size: Buffer.byteLength(text) });
+served.set('/', served.get('/index.html')!);
 
 let count = 0;
 await Promise.all([...served].map(async ([address, s]) => {

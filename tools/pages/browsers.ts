@@ -92,6 +92,9 @@ if (!card) {
   mkdirSync(data);
   cpSync(folder ?? join(root, 'web'), page, { recursive: true });
   writeFileSync(join(page, 'client.js'), STAND_IN);
+  // index.html asks for these two itself.
+  writeFileSync(join(page, 'client_bg.wasm'), '');
+  writeFileSync(join(page, 'worker.js'), 'postMessage({ here: true });\n');
   writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
   writeFileSync(join(data, 'world.wsworld'), world(['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'], 9));
 }
@@ -264,7 +267,7 @@ async function noStorage({ p, say, until, errors }: Visit) {
 }
 async function noWorker({ p, say, until, check }: Visit) {
   await p.goto(base);
-  const said = await until(`/shared memory/.test(document.querySelector('#loading .fault h1')?.textContent ?? '')`, 5000);
+  const said = await until(`/shared memory/.test(document.querySelector('#loading .fault h1')?.textContent ?? '') && document.querySelector('#loading .mark').checkVisibility()`, 5000);
   say('service worker refused', said ? [] : ['nothing is said within 5 s']);
   await check('error, service worker refused', ['#loading .mark', '#loading .fault h1'], []);
 }
