@@ -12,4 +12,4 @@ for r in sorted(right.glob('*.jpg')):
     both = Image.new('RGB', (w * 2 + 8, h), 'black'); both.paste(a, (0, 0)); both.paste(b.resize((w, h)), (w + 8, 0))
     pen = ImageDraw.Draw(both)
     for x, n in ((10, names[0]), (w + 18, names[1])): pen.text((x + 1, 9), n, 'black'); pen.text((x, 8), n, 'white')
-    both.save(out / f'{r.stem}.jpg', quality=88); print(out / f'{r.stem}.jpg')
+    both.resize((1800, round(1800 * both.height / both.width)), Image.LANCZOS).save(out / f'{r.stem}.jpg', quality=82); print(out / f'{r.stem}.jpg')

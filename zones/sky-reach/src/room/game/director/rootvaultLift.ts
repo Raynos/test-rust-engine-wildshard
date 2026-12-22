@@ -72,7 +72,7 @@ export function installRootvaultLift(zone: Zone): void {
     path: [bottom, top, shore.pos], open,
   });
 
-  physics.onBeforeStep((dt) => {
+  physics.onBeforeStep((dt: number) => {
     const ctx = zone.ctx;
     if (!ctx) return;
     if (state !== ctx.rpg.core.state) {

@@ -371,7 +371,7 @@ function skiffs(z: Zone): void {
     // A charter calls this particular boat back to the outside of the
     // east pier. The second boat and both free moorings stay usable.
     if (kestrel) z.onBind.push(({rpg}) => {
-      z.onDispose(rpg.core.bus.on('serviceBought', ({service, shopId}) => {
+      z.onDispose(rpg.core.bus.on('serviceBought', ({service, shopId}: any) => {
         if (shopId !== 'corwin' || service !== 'skiff') return;
         home = false;
         idle = 0;

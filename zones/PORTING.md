@@ -101,10 +101,10 @@ Reach. A second room pays mostly for shaders and colour.
 
 - three.js r155+ and most rooms leave out 1/pi in different places. Fix it once, in `zone.ts`: a room
   whose shaders multiply colour by light directly needs its sun and ambient times pi.
-- Rooms grade the picture at the end; the engine has its own tone curve. Fit one curve on 1,500 or
-  so pixels of the *same* view from both sides. A curve for each channel turned the sky yellow
-  and the rock red. One curve on the brightest channel, which keeps the hue, was right (error 5.1 of
-  255, from 8.1).
+- Rooms grade the picture at the end. Give that step to `zone.grade(fn)`, not to every shader. If you
+  can read the room's own function, port it. If not, fit one curve on 1,500 or so pixels of the *same*
+  view from both sides. A curve for each channel turned the sky yellow and the rock red. One curve on
+  the brightest channel, which keeps the hue, was right (error 5.1 of 255, from 8.1).
 - Pass real `Color` objects. An array for a colour was silently read as white.
 
 **Shaders**
@@ -112,8 +112,12 @@ Reach. A second room pays mostly for shaders and colour.
 - Point data costs more than triangles. Four extra numbers on every point were 151 MB of the pack.
   If a number only feeds a fixed colour, work the colour out in the converter and drop the number.
   Sky Reach went from 688 to 565 MB that way.
-- Past 240 m the engine draws the *point colour*, not your shader. Make `color` the look from afar.
-- A material with `fog: false` gets no fog from afar either. Use it only for things that glow.
+- Far away (blending in from 160 to 240 m) the engine draws one stored colour a point. The cook makes
+  it by running your shader at each point, as if from 400 m. Detail painted onto big faces, such as
+  windows and lettering, is lost or blurred there. Don't add points to work round it: an engine fix is
+  being chosen. A plain viewer that runs the whole shader at every distance hides this.
+- A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
+  everything if your shader makes its own mist and stops using distance beyond 240 m.
 - A shader may move a point 2 m. Anything bigger has to be a mover or a gentler movement.
 - 600 steps is the limit for one shader (1,200 for one ground shader). Count as you write.
 - The room's noise isn't the engine's. The pattern differs; match its size and contrast instead.
@@ -126,7 +130,41 @@ Reach. A second room pays mostly for shaders and colour.
   functions that every prop uses (`src/slim.ts` answers "how many sides for this radius?").
 - Most parts are under 50 cm. Those are what to thin out, not the land.
 
-**Working on this Mac**
+## Giving repeats back as copies
+
+From the Nine Dragon port. Some rooms build the same lantern 10,000 times and merge everything. Nine
+Dragon had 22.3 M triangles and almost no copies. Now it has 2.06 M of its own and places 16.6 M, in
+363,000 copies.
+
+1. **Do it in the code, not on the finished mesh.** Count triangles by the function that asked for
+   them. In Nine Dragon the repeats were in about 20 helper functions of one file.
+2. **Add one call to the room's own builder:** `place(name, spot, make, tint)`. The first use of a name
+   builds the shape at the origin; every use stores a spot. The rest of the room's code stays as it
+   is. See `zones/nine-dragon/src/room/world/geo.ts`.
+3. **Put everything that changes the shape in the name:** size class, number of shelves, colour. If
+   you forget one, two different things silently become the same.
+4. **Keep the dice in the same order.** Throw every random number the old code threw, even if you
+   don't use it, or everything after it moves. Give a shape's own details separate dice, seeded by
+   its name.
+5. **Have few variants.** Stretch one shape to fit, and round what you can't stretch. Roofs went to
+   three ridge lengths and a few heights. The cook merges a shape that has fewer than 3 copies.
+6. **Colour:** a copy's tint has 8 bits a channel, too few for dark colours. Keep the colour in the
+   shape and use the tint only to dim it.
+7. **A copy may be stretched unevenly, but not sheared.**
+8. **Shapes inside shapes:** build the inner one into the outer. A street lamp with its lanterns is
+   one shape.
+9. **Leaving out hidden faces needs proof.** Add a switch that puts them all back, photograph every
+   camera both ways, and count the pixels that differ. Nine Dragon had missed the backs of shops that
+   stand free of their wall: 115,936 pixels in one view, now 143. See its `tools/faces.py`.
+10. **To leave things out of the travel version, mute the builder** instead of skipping the code. The
+    dice still fall the same, so everything else stays where it was.
+11. **Compare with the whole original loaded.** Nine Dragon draws cheap stand-ins for levels that
+    aren't loaded, and for a while the port was compared with those.
+
+When it isn't worth it: in Sky Reach exact repeats are at most 22% of the prop triangles, spread over
+some 2,200 shapes. `tools/repeats.ts` counts them. We left those merged.
+
+## Working on this Mac
 
 - The command guard reads `${...}` and `Set<string>()` inside a heredoc as shell and blocks it. Write
   scripts to a file, then run the file.
@@ -140,8 +178,7 @@ Most wanted first.
    same cameras, same clock, both pictures in one file. Now copied into each zone.
 2. **The motion recorder** in the SDK: `zone.record(scene, step)`. Nothing in it knows Sky Reach.
 3. **The importer and the "is it still the room?" check** in the SDK, driven by `room.json`.
-4. **A colour fit**: given two sets of pictures, print the curve. And a grade for each zone in the
-   contract, so it isn't repeated in all of a zone's shaders.
+4. **A colour fit**: given two sets of pictures, print the curve for `zone.grade`.
 5. **A first draft of each shader**: `packages/shader` can turn GLSL into WGSL. A person still
    merges look-alikes and chooses what to bake.
 6. **A point-data report** at build time: for each material, megabytes of extra data and whether the
@@ -165,3 +202,16 @@ are built of). The room's own code asks `travel.on` in a few marked places.
 3. Small bridges that would cut across a road at its height are left out: the road replaces them.
 4. Record the movement again, build with `--variant travel`, run `wshard check --variant travel`.
 5. Look from each gate and from the air. One glance has to say where to go.
+
+What made Sky Reach calm, in order of effect:
+
+- **Roads in one strong colour each,** on a pale deck. Brown boards with a gold stripe looked fine from
+  the gate and vanished from the air. Cream with a red or a teal stripe reads from 500 m.
+- **Open sky over the crossing.** Four designed islands hung above it, so they moved aside. Thinning
+  the small stuff helped less than moving those four.
+- **Fewer moving bright things.** The wind ribbons shine half as strongly, so they no longer pull the
+  eye away from the roads.
+- **Clearer air:** about 40% less fog, so the far gate shows from the near one.
+- **Check what flies.** After moving islands, compare each long flight path with them. The whale went
+  through one of ours.
+- **Leave the ride where the player looks,** about 27 m in from the gate, facing along the road.

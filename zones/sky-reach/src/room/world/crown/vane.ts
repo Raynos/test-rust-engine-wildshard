@@ -60,7 +60,7 @@ export function crownVane(z:Zone,k:Kit,center:Vector3):void {
   z.ticks.push((dt,{combat,rpg,player})=>{
     if (player.pos.distanceToSquared(center)>151**2) return;
     const ready=combat.canUseArenaAction('crown_gale_vane',wheel.position);
-    const harrow=combat.enemies.find(e=>e.kind==='vane' && e.alive);
+    const harrow=combat.enemies.find((e: any)=>e.kind==='vane' && e.alive);
     const turned=harrow ? !!harrow.fx.galeTurned : rpg.crownCheckpoint.galeTurned;
     const goal=turned ? -5.219 : ready ? 8.391 : 0.324;
     speed+=(goal-speed)*Math.min(1,dt*7.311);

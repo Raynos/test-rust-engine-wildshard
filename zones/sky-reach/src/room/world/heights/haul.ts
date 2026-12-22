@@ -262,7 +262,7 @@ export function nestHaul(z: Zone) {
       pos.y < node.position.y - 0.311 && Math.abs(pos.x - low.x) < half + 0.52 && Math.abs(pos.z - low.z) < width + 0.583
     );
   };
-  const canUse = () => direction === 0 && z.ctx?.player.platform === platform && !!z.ctx.player.grounded;
+  const canUse = () => direction === 0 && z.ctx?.player.platform === platform && !!z.ctx?.player.grounded;
   let direction = 0,
     phase = 0,
     away = 0,
@@ -293,7 +293,7 @@ export function nestHaul(z: Zone) {
     platform.sync(1/60, false);
     lever.verb = 'Ride up';
   }));
-  physics.onBeforeStep((dt) => {
+  physics.onBeforeStep((dt: number) => {
     const ctx = z.ctx;
     if (!ctx) return;
     if (!direction) {

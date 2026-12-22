@@ -51,9 +51,9 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var band = 0.0;
   var rough = .43;
   if (part < .5) {
-    let chest = 1.0 - smoothstep(-.19, .035, lat + .19 + .062 * cos(.134 * along) + .16 * noise + .06 * pore);
-    let brow = smoothstep(.31, 1.36, lat + noise * .65);
-    c = mix(ink, river, .2 + .45 * smoothstep(.32, .77, mottled + .19 * pore) + .33 * brow);
+    let chest = 1.0 - smoothstep(-.19, .035, lat + .19 + .16 * noise + .06 * pore);
+    let brow = smoothstep(.31, 1.36, lat);
+    c = mix(ink, river, .2 + .45 * smoothstep(.32, .77, mottled) + .33 * brow);
     c = mix(c, ivory * (.84 + noise * .27), chest);
     let smile = -.411 + .132 * sin(min(1.0, s / .205) * 3.14159) + .058 * smoothstep(.13, .2, s);
     let lip = (lat - smile) * 15.0;
@@ -63,8 +63,8 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(c, vec3f(.021, .008, .023), mouth);
     ao *= 1.0 - mouth * .73;
     let face = smoothstep(.17, .24, s);
-    let y = lat + .09 * sin(along * .153) - .12 + .044 * pore;
-    let phase = .213 * along + .91 * cos(.076 * along) + .42 * sin(.147 * along);
+    let y = lat + .09 * sin(along * .153) - .12;
+    let phase = .213 * along + .91 * cos(.076 * along);
     let braid = sin(phase);
     let rune = @line(y - .13 * braid, .013, px * .1) * smoothstep(-.91, -.12, cos(.52 * phase));
     let island = 1.0 - smoothstep(.73, 1.24, abs(y));
@@ -88,7 +88,6 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let edge = smoothstep(.77, .94, rim);
     c = mix(mix(ink, river, .24 + .72 * t + .36 * noise), mix(vec3f(.11, .41, .47), ivory, .83 * t), (1.0 - smoothstep(-.09, .38, lat)) * .78);
     c = mix(mix(c, vec3f(.64, .81, .74), ribs * .46 * t), ivory, .77 * edge);
-    c = mix(c, gilt, smoothstep(.91, .987, rim) * .86);
     stars = @marks(vec2f(t * 24.0, lat * 3.6), .196) * (1.0 - edge) * smoothstep(.15, .47, t);
     if (part > 4.5) { c = mix(c, gilt, .74 * t); band = ribs * .46; }
     flesh = .22 + .47 * t;

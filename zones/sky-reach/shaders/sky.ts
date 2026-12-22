@@ -65,30 +65,6 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   col = mix(col, mist, smoothstep(0.0, .095, -d.y));
   let flat = max(length(d.xz), .02);
   let way = d.xz / flat;
-  if (d.y < .62 && d.y > -.3) {
-    for (var i = 0; i < 3; i++) {
-      let k = 1.0 - f32(i) * .5;
-      let far = 640.0 + 520.0 * k;
-      let b = dot(eye.xz, way);
-      let reach = -b + sqrt(max(0.0, b * b - dot(eye.xz, eye.xz) + far * far));
-      let spot = eye.xz + way * reach;
-      let turn = dot(spot, vec2f(-along.y, along.x)) / far;
-      let front = dot(spot, along) / far;
-      let x = far * (atan2(turn, front) + 3.1416) + p.time * (.6 + k);
-      let at = vec2f(x, eye.y + d.y / flat * reach - 12.0);
-      let here = @bank(at, k);
-      let body = smoothstep(-.1, .62, here) * smoothstep(-140.0, 30.0, at.y) * (1.0 - .8 * smoothstep(.72, .97, sa));
-      if (body > .002) {
-        let toward = vec2f(select(-1.0, 1.0, turn < 0.0) * min(1.0, abs(turn) * 1.4) * 46.0, 30.0);
-        let ahead = @bank(at + toward, k);
-        let open = @bank(at + vec2f(0.0, 80.0), k);
-        let sun = exp(-1.25 * max(0.0, ahead)) * (.35 + .65 * smoothstep(-.9, .5, here - ahead + .3));
-        let top = exp(-.62 * max(0.0, open));
-        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .6, here), day), mist, .1 + .2 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
-        col = mix(col, c, body * .97);
-      }
-    }
-  }
   if (d.y < -.004) {
     let drift = vec2f(.96, .41) * p.time;
     var h0 = 12.0;
@@ -104,7 +80,32 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       + mix(vec3f(0.0), vec3f(.42, .17, .03), sa * sa) * top + day * (pow(sa, 9.0) * .22 * top);
     col = mix(col, mix(c, mist, min(.81, 1.0 - exp(-.00128 * max(t - 26.0, 0.0)))), smoothstep(.004, .03, -d.y));
   }
+  if (d.y < .62 && d.y > -.72) {
+    for (var i = 0; i < 3; i++) {
+      let k = 1.0 - f32(i) * .5;
+      let far = 640.0 + 520.0 * k;
+      let b = dot(eye.xz, way);
+      let reach = -b + sqrt(max(0.0, b * b - dot(eye.xz, eye.xz) + far * far));
+      let spot = eye.xz + way * reach;
+      let turn = dot(spot, vec2f(-along.y, along.x)) / far;
+      let front = dot(spot, along) / far;
+      let round = atan2(turn, front);
+      let x = far * (round + 3.1416) + p.time * (.6 + k);
+      let at = vec2f(x, eye.y + d.y / flat * reach - 12.0);
+      let here = @bank(at, k) - 4.0 * smoothstep(2.6, 3.1, abs(round));     // the banks sink where the ring's ends meet
+      let body = smoothstep(-.1, .62, here) * smoothstep(mix(-140.0, 4.0, step(d.y, -.01)), 60.0, at.y) * (1.0 - .8 * smoothstep(.72, .97, sa));
+      if (body > .002) {
+        let toward = vec2f(select(-1.0, 1.0, turn < 0.0) * min(1.0, abs(turn) * 1.4) * 46.0, 30.0);
+        let ahead = @bank(at + toward, k);
+        let open = @bank(at + vec2f(0.0, 80.0), k);
+        let sun = exp(-1.25 * max(0.0, ahead)) * (.35 + .65 * smoothstep(-.9, .5, here - ahead + .3));
+        let top = exp(-.62 * max(0.0, open));
+        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .6, here), day), mist, .1 + .2 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
+        col = mix(col, c, body * .97);
+      }
+    }
+  }
   let disc = smoothstep(.99964, .99977, sa) * 3.0 + .5 * pow(sa, 520.0) + .9 * pow(sa, 2230.0) + 1.3 * smoothstep(.9976, .9996, sa);
-  return Surface((@grade(col) + vec3f(1.0, .86, .62) * disc) / z.sun_col.w, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(@grade(col + vec3f(1.0, .86, .62) * (disc * 2.2)) / z.sun_col.w, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

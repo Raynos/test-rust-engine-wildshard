@@ -546,7 +546,7 @@ export class Zone {
   }
 
   listen<K extends keyof GameEvents>(type: K, fn: (event: GameEvents[K]) => void): void {
-    this.disposers.push(bus.on(type, fn));
+    this.disposers.push(bus.on(type as string, fn));
   }
 
   onDispose(release: () => void): void {

@@ -109,7 +109,7 @@ export function installMerchantVoyage(zone: Zone): void {
   }
 
   tuckAway(1 / 60);
-  physics.onBeforeStep((dt) => {
+  physics.onBeforeStep((dt: number) => {
     const ctx = zone.ctx;
     if (!ctx) return;
     const { rpg, player } = ctx;

@@ -245,7 +245,7 @@ function drive(z: Zone, c: Control, moving: Group, lit: Group): void {
     let ready = false;
     if (c === heart) {
       if (moving.position.distanceToSquared(player.pos) > 45 ** 2) return;
-      reversed = combat.enemies.some(e => e.state === 'stagger' && e.attackId === 'rootvault_turn_wind');
+      reversed = combat.enemies.some((e: any) => e.state === 'stagger' && e.attackId === 'rootvault_turn_wind');
       ready = combat.canUseArenaAction('rootvault_turn_wind', moving.position);
     } else {
       reversed = !!rpg.flag(c.flag) || !!rpg.flag(c.site);

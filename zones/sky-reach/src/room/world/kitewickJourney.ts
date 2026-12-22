@@ -127,7 +127,7 @@ export class KitewickJourney {
       const local = this.node.worldToLocal(TEMP.copy(p));
       return Math.abs(local.x) <= 25.2 && Math.abs(local.z) <= 18.2 && local.y >= -0.22 && local.y <= 31;
     });
-    physics.onBeforeStep((dt) => this.update(dt));
+    physics.onBeforeStep((dt: number) => this.update(dt));
   }
 
   launch(variant: LaunchVariant = 'handoff', route: KitewickRoute = 'high', voyage: CrewVoyage | null = null): boolean {

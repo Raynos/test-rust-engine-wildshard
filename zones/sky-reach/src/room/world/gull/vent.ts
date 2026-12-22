@@ -96,7 +96,7 @@ export function returnVent(z: Zone, ship: Group, platform: MovingPlatform) {
   let cue = 0, raised = 0;
   return (lift: number, dt: number) => {
     const grask = lift > 0 && lift < 1 || (z.ctx?.rpg.flag('grask_anchor_caught') && !z.ctx?.rpg.flag('boss_defeated:grask'))
-      ? z.ctx?.combat.enemies.find(e=>e.kind==='grask'&&e.alive&&e.fx.anchorCaught) : undefined;
+      ? z.ctx?.combat.enemies.find((e: any)=>e.kind==='grask'&&e.alive&&e.fx.anchorCaught) : undefined;
     raised = Math.max(0, Math.min(1, raised + (grask?dt*15:-dt*3.1)));
     const jolt=grask ? Math.sin(grask.stateTime*23.8)*Math.exp(-grask.stateTime*4.6) : 0;
     ring.rotation.x = -lift * (1.514-1.17*raised) + .474*jolt;

@@ -1,6 +1,6 @@
 // Sky Reach: floating islands over a cloud sea, at the end of a golden afternoon.
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh, Quaternion, type Object3D } from 'three';
-import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
+import { defineZone, solid, surface, tone, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import motionsFull from './src/motion.json' with { type: 'json' };
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { applyMotions, type Motions } from './src/motion.ts';
 import { coarser } from './src/slim.ts';
 import { boats } from './src/sky-roads.ts';
 import { line, ROADS, travel, WIDTH } from './src/travel.ts';
-import { ROAD } from './shaders/common.ts';
+import { GRADE_IN_SHADER, ROAD, roomGrade } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
 
 const SUN = [1, .25, -.185] as const;
@@ -40,7 +40,8 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.sky({ zenith: '#5a7fc8', horizon: '#f0b48c', ground: '#c08a9c', shader: surface(sky) });
   zone.ambient(light(.244, .263, .456), light(.296, .161, .239));
   // Travel looks a third further, so the far gate shows from the near one. The shaders' own air follows this number.
-  zone.fog({ colour: '#d9a08f', density: zone.travel ? .00066 : .0011, start: 40 });
+  if (!GRADE_IN_SHADER) zone.grade((light) => tone.srgb(tone.aces(roomGrade(light))));
+  zone.fog({ colour: GRADE_IN_SHADER ? '#d9a08f' : new Color(.46, .34, .46), density: zone.travel ? .00066 : .0011, start: 40 });
   zone.halo('#ffb070');
   zone.spawn([-227, 1, 0], -Math.PI / 2);
   for (const [why, n] of report.dropped) zone.loss(`${n} meshes left out: ${why}`);

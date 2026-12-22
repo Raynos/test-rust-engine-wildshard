@@ -28,7 +28,7 @@ try {
     while (Date.now() < until) { await chrome.evaluate(`(() => { const g = __dbg.game, p = g.player; p.pos.set(${x},${y},${z}); p.vel.set(0,0,0); if (p.root) p.root.visible = false; if (p.viewmodel) p.viewmodel.visible = false; })()`); await sleep(40); }
     const seen = await chrome.evaluate(`(() => { const c = __dbg.game.engine.camera; return JSON.stringify({ time: __dbg.game.engine.time, at: c.position.toArray().map(v => +v.toFixed(1)), fov: +c.fov.toFixed(1), ...__dbg.stats() }); })()`);
     const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
-    writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); clock[name] = JSON.parse(seen).time; console.log(name, seen);
+    writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); clock[name] = JSON.parse(seen as string).time; console.log(name, seen);
   }
   writeFileSync(times, JSON.stringify(clock, null, 1) + '\n'); // the room's clock at each picture, so ours can show the same moment
   if (chrome.console.length) console.log(chrome.console.slice(0, 5));

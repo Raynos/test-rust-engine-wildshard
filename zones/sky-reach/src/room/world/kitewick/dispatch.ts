@@ -111,7 +111,7 @@ export function dispatchBoard(z: Zone, x: number, y: number, depth: number): voi
   roller.position.copy(k.world(0, 1.809, 0.193));
   roller.rotation.set(0, PI, 0, 'YXZ');
   function turn(dt: number, { rpg }: ZoneCtx) {
-    const target = -faceOf[rpg.ferry.status] * TAU / labels.length;
+    const target = -faceOf[rpg.ferry.status as keyof typeof faceOf] * TAU / labels.length;
     roller.rotation.x = !dt ? target : roller.rotation.x + Math.max(-7 * dt, Math.min(7 * dt, target - roller.rotation.x));
   }
   z.onBind.push(ctx => turn(0, ctx));

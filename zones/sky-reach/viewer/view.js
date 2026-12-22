@@ -189,13 +189,21 @@ ${FULL}
   ${skyShader ? `let s = surface_${skyShader.name}(PixelIn(frame.eye.xyz, d, zero, vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, frame.eye.w, 0.0, zero, zero, vec3f(0.0), vec3f(0.0), vec3f(0.0), true, v.clip.xy), material, zone); let c = s.color + s.glow;` : 'let c = ws_sky(zone.sky_zenith.rgb, zone.sky_horizon.rgb, zone.sky_ground.rgb, d);'}
   return vec4f(c * zone.sun_col.w, 1.0); }`, 'sky');
 const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: skyModule, entryPoint: 'vs' }, fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: LIGHT }] }, depthStencil: { format: DEPTH, depthCompare: 'greater-equal', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
+// The last colour step: the space's own table when it has one, or ACES.
+const table = space.grade ? ints(space.grade) : null;
+const LAST = table ? `@group(0) @binding(1) var<storage, read> grade: array<u32>;
+fn entry(p: vec3u) -> vec3f { return unpack4x8unorm(grade[p.x + 32u * (p.y + 32u * p.z)]).rgb; }
+fn last(c: vec3f) -> vec3f { let p = clamp((log2(max(c, vec3f(0.0)) + 0.0009765625) + 10.0) / 16.0 * 31.0, vec3f(0.0), vec3f(31.0)); let lo = min(vec3u(p), vec3u(30u)); let f = p - vec3f(lo); let o = vec2u(0u, 1u);
+  return mix(mix(mix(entry(lo), entry(lo + o.yxx), f.x), mix(entry(lo + o.xyx), entry(lo + o.yyx), f.x), f.y), mix(mix(entry(lo + o.xxy), entry(lo + o.yxy), f.x), mix(entry(lo + o.xyy), entry(lo + o.yyy), f.x), f.y), f.z); }` : `
+fn aces(c: vec3f) -> vec3f { let a = mat3x3f(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777); let b = mat3x3f(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
+  let v = a * (c / .6); return clamp(b * ((v * (v + .0245786) - .000090537) / (v * (.983729 * v + .4329510) + .238081)), vec3f(0.0), vec3f(1.0)); }
+fn last(light: vec3f) -> vec3f { let c = aces(light); return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - .055, c * 12.92, c <= vec3f(.0031308)); }`;
 const toneModule = await compile(`@group(0) @binding(0) var light: texture_2d<f32>;
 struct S { @builtin(position) clip: vec4f, @location(0) at: vec2f }
 ${FULL}
-fn aces(c: vec3f) -> vec3f { let a = mat3x3f(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777); let b = mat3x3f(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
-  let v = a * (c / .6); return clamp(b * ((v * (v + .0245786) - .000090537) / (v * (.983729 * v + .4329510) + .238081)), vec3f(0.0), vec3f(1.0)); }
-@fragment fn fs(v: S) -> @location(0) vec4f { let c = aces(textureLoad(light, vec2u(v.clip.xy), 0).rgb); return vec4f(select(1.055 * pow(c, vec3f(1.0 / 2.4)) - .055, c * 12.92, c <= vec3f(.0031308)), 1.0); }`, 'tone');
-const tonePipe = gpu.createRenderPipeline({ layout: 'auto', vertex: { module: toneModule }, fragment: { module: toneModule, targets: [{ format: screenFormat }] } });
+${LAST}
+@fragment fn fs(v: S) -> @location(0) vec4f { return vec4f(last(textureLoad(light, vec2u(v.clip.xy), 0).rgb), 1.0); }`, 'tone');
+const tonePipe = gpu.createRenderPipeline({ layout: 'auto', vertex: { module: toneModule }, fragment: { module: toneModule, targets: [{ format: screenFormat }] } }), gradeBuf = table ? store(table, 128) : null;
 await Promise.all(wait);
 
 const z = new Float32Array(32);
@@ -229,7 +237,7 @@ const cam = window.__cam = { eye: list('eye', pack.spawns[0] ? [pack.spawns[0].p
 let targets = null;
 function draw(now) {
   const w = canvas.width = innerWidth * devicePixelRatio | 0, h = canvas.height = innerHeight * devicePixelRatio | 0, time = cam.time ?? now / 1000;
-  if (targets?.w !== w || targets.h !== h) { const t = (format, usage, sampleCount = 1) => gpu.createTexture({ size: [w, h], format, usage, sampleCount }).createView(); const light = t(LIGHT, 16 | 4); targets = { w, h, many: t(LIGHT, 16, SAMPLES), depth: t(DEPTH, 16, SAMPLES), light, bind: gpu.createBindGroup({ layout: tonePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: light }] }) }; }
+  if (targets?.w !== w || targets.h !== h) { const t = (format, usage, sampleCount = 1) => gpu.createTexture({ size: [w, h], format, usage, sampleCount }).createView(); const light = t(LIGHT, 16 | 4); targets = { w, h, many: t(LIGHT, 16, SAMPLES), depth: t(DEPTH, 16, SAMPLES), light, bind: gpu.createBindGroup({ layout: tonePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: light }, ...(gradeBuf ? [{ binding: 1, resource: { buffer: gradeBuf } }] : [])] }) }; }
   moveAll(time);
   const fwd = unit(sub(cam.at, cam.eye)), right = unit(cross(fwd, [0, 1, 0])), up = cross(right, fwd), ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * w / h, near = .1, f = new Float32Array(80), e = cam.eye;
   const rowsVP = [[...right.map((v) => v / tx), -dot(right, e) / tx], [...up.map((v) => v / ty), -dot(up, e) / ty], [0, 0, 0, near], [...fwd, -dot(fwd, e)]];
