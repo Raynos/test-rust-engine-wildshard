@@ -198,19 +198,26 @@ impl FieldRow {
         let share = near / d.max(near);
         let end = ((self.reach - d) / (0.2 * self.reach)).clamp(0.0, 1.0);
         let keep = share * share * end;
-        Thin { keep, wide: (1.0 / keep.max(1e-6).sqrt()).min(WIDEST) }
+        Thin { keep }
     }
 }
 
-/// The widest a plant gets to stand in for those that have gone.
-pub const WIDEST: f32 = 3.0;
+/// The widest plant in a field, in units of the original width.
+pub const WIDEST: f32 = 1.65;
+
+impl Plant {
+    /// Longer-lived tufts start broader. Widening a whole fan as the eye moves
+    /// sweeps its tips sideways. For uniform ranks, min(M, a/sqrt(rank)) has
+    /// mean 2a - a²/M, so 0.615 gives unit mean width to within 0.1%.
+    pub fn width(&self) -> f32 {
+        (0.615 / self.rank.sqrt()).min(WIDEST)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thin {
     /// The share of plants still there.
     pub keep: f32,
-    /// How much wider each is, sideways only.
-    pub wide: f32,
 }
 
 impl Thin {
@@ -484,15 +491,30 @@ mod tests {
     }
 
     #[test]
+    fn longest_lived_plants_are_widest_without_changing_mean_width() {
+        let f = field();
+        let n = 1024;
+        let mut last = WIDEST;
+        let mut sum = 0.0;
+        for i in 0..n {
+            let w = f.plant(17, i, n).width();
+            assert!(w > 0.0 && w <= last);
+            last = w;
+            sum += w;
+        }
+        assert!((sum / n as f32 - 1.0).abs() < 0.001);
+    }
+
+    #[test]
     fn plants_go_one_by_one_and_never_jump() {
         let f = field();
         let near = f.thin(10.0);
-        assert_eq!((near.keep, near.wide, near.grown(0.999)), (1.0, 1.0, 1.0));
+        assert_eq!((near.keep, near.grown(0.999)), (1.0, 1.0));
         assert_eq!(f.thin(160.0).grown(0.0001), 0.0);
         let mut before = near;
         for d in 200..1600 {
             let now = f.thin(d as f32 / 10.0);
-            assert!(now.keep <= before.keep && (1.0..=WIDEST).contains(&now.wide));
+            assert!(now.keep <= before.keep);
             for rank in [0.01, 0.1, 0.5, 0.9] {
                 assert!((before.grown(rank) - now.grown(rank)).abs() < 0.15);
             }

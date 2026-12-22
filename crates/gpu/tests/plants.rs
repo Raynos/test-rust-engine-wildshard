@@ -30,7 +30,7 @@ fn on_the_card(asks: &[[u32; 4]], thin: &[[f32; 4]]) -> Option<Vec<[u32; 12]>> {
           let start = ws_tile_start(a.x, bitcast<vec2i>(a.zw));
           let p = ws_plant(start, a.y & 0xffffu, a.y >> 16u, 1u + a.y % 4u);
           let d = thin[id.x];
-          let t = ws_thin(d.x, d.y, d.z);
+          let t = ws_thin(d.x, d.y, d.z, p.rank);
           out[id.x] = Out(p.at, p.chance, p.turn, p.tall, p.shape, p.rank, start, t.x, t.y,
                           ws_grown(t.x, d.w), 0u);
         }}",
@@ -147,7 +147,7 @@ fn the_shader_and_the_cook_agree_on_every_plant() {
         for (what, a, b) in [
             ("rank", f(6), p.rank),
             ("keep", f(8), t.keep),
-            ("wide", f(9), t.wide),
+            ("wide", f(9), p.width()),
             ("grown", f(10), grown),
         ] {
             assert!((a - b).abs() < 1e-4, "{what} of plant {k}: {a} and {b}");

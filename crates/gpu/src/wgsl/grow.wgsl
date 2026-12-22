@@ -49,7 +49,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
   let from_eye = pos + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
   let far = length(from_eye - ws_frame.detail.xyz);
-  let thin = ws_thin(far, reach, ws_frame.cut.y);
+  let thin = ws_thin(far, reach, ws_frame.cut.y, plant.rank);
   let grown = ws_grown(thin.x, plant.rank);
   if (grown <= 0.0) { return; }
   let tall = select(plant.tall, dot(vec4f(a >> vec4u(24u)), mixed) / 255.0, (ws_fields[f + 6u] & TALL) != 0u);
@@ -64,7 +64,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
     // Not all at one distance, or a line would run over the field.
     if (ws_ff(shape + s * 4u + 2u) * size * ws_frame.cut.z * (0.8 + 0.4 * plant.tall) < far) { chosen = shape + s * 4u; }
   }
-  let radius = ws_ff(chosen + 3u) * size * thin.y + 0.5;
+  let radius = ws_ff(chosen + 3u) * size * max(1.0, thin.y) + 0.5;
   if (!ws_ball_in_view(from_eye, radius)) { return; }
   if (ws_hidden(from_eye, radius)) { atomicAdd(&ws_chores_next.hidden, 1u); return; }
 

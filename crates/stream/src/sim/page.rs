@@ -624,7 +624,7 @@ impl Meadow {
                     let steps = &self.shapes[(p.shape * f.steps) as usize..][..f.steps as usize];
                     let far_enough = |s: &&Shape| s.row.error * size * reach * (0.8 + 0.4 * p.tall) < far;
                     let chosen = steps[1..].iter().rfind(far_enough).unwrap_or(&steps[0]);
-                    if in_view(planes, from_eye, chosen.row.radius * size * thin.wide + 0.5) {
+                    if in_view(planes, from_eye, chosen.row.radius * size * p.width().max(1.0) + 0.5) {
                         d.plants += 1;
                         d.of_plants += chosen.triangles.len() as u32;
                         // All of a plant is about as near the edge of the picture.
