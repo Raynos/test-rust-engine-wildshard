@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { writePack, type Variant, type Vec3 } from './pack.ts';
+import { checkPack, checkTravel, countPack, plantsIn, readPack, type OpenPack } from './read.ts';
+import { buildZone, findZone, repoRoot, reopen } from './run.ts';
+import { drawPicture } from './picture.ts';
+import { toGlb } from './view.ts';
+
+const HELP = `wshard new <slug>       makes a small working zone in zones/<slug>
+wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
+wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
+wshard inspect <pack>   lists what a pack holds
+
+build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
+               --rough            draw shaders that aren't ported yet in grey
+build          --out <file>  --no-cook
+inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>`;
+// In `--from -40,8,10` the value starts with a dash, which parseArgs would take for another flag, so join the two.
+const given: string[] = [];
+for (const word of process.argv.slice(2)) {
+  if (/^-[\d.]/.test(word) && given.at(-1)?.startsWith('--')) given.push(`${given.pop()}=${word}`);
+  else given.push(word);
+}
+const { values: flags, positionals } = parseArgs({
+  args: given,
+  allowPositionals: true,
+  options: {
+    variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false },
+    png: { type: 'string' }, glb: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+  },
+});
+const [command, target] = positionals, now = performance.now.bind(performance);
+const thousands = (n: number): string => Math.round(n).toLocaleString('en-US'), mb = (n: number): string => `${(n / 1e6).toFixed(2)} MB`;
+const print = (title: string, lines: readonly string[]): void => { if (lines.length) console.log(`${title}\n${lines.map((l) => `  - ${l}`).join('\n')}`); };
+
+function describe(open: OpenPack): void {
+  const { pack: p, bytes } = open, c = countPack(p);
+  console.log(`${p.zone.name} (${p.zone.slug}, ${p.zone.variant}), from ${p.zone.source}, ${mb(bytes)}`);
+  console.log(`  ${thousands(c.triangles)} triangles in ${p.meshes.length} meshes; ${thousands(c.placed)} placed in ${thousands(c.copies)} copies, ${p.instances.length} groups`);
+  console.log(`  ${p.materials.length} materials, ${p.shaders.length} shaders, ${p.textures.length} textures, ${p.lights.length} lamps, ${p.movers.length} movers, ${p.colliders.length} solids`);
+  console.log(`  ${p.spaces.length} spaces, ${p.openings.length} openings, ${p.live.length} live values, ${p.spawns.length} spawns, ${p.rides.length} rides, ${p.routes.length} routes`);
+  for (const f of p.fields) console.log(`  field ${f.name}: about ${thousands(plantsIn(open, f))} plants, ${f.w} x ${f.h} samples ${f.step} m apart, gone at ${f.reach} m`);
+  console.log(`  bounds ${p.zone.bounds.map((v) => v.toFixed(1)).join(', ')}`);
+}
+
+async function build(): Promise<number> {
+  const { folder, file } = findZone(target), start = now(), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough }), ran = now();
+  const { pack, data, notes } = built, root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.wspack`));
+  const faults = checkPack(reopen(built));
+  if (faults.length) { print('The SDK made a pack that breaks the contract. This is a fault in the SDK:', faults); return 1; }
+  const { hash } = writePack(out, pack, data);
+  describe(readPack(out));
+  console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
+  print('Notes', notes);
+  print(`Losses (${pack.losses.length})`, pack.losses);
+  return flags['no-cook'] ? 0 : cook(root, out);
+}
+
+/** The Rust cook, once it is built. Set WSHARD_COOK to choose one. */
+function cook(root: string, pack: string): number {
+  const tool = [process.env.WSHARD_COOK, ...['target-cook', 'target'].map((t) => join(root, t, 'release', 'cook'))].find((p) => p && existsSync(p));
+  if (!tool) { console.log('  not cooked: there is no cook at target-cook/release/cook yet'); return 0; }
+  const run = spawnSync(tool, [pack, pack.replace(/\.wspack$/, '.wshard')], { stdio: 'inherit' });
+  if (run.status !== 0) console.error(`The cook failed (${run.error?.message ?? `exit ${run.status}`}): ${tool}`);
+  return run.status ?? 1;
+}
+
+function check(): number {
+  const { folder, file } = findZone(target), dir = mkdtempSync(join(tmpdir(), 'wshard-check-')), faults: string[] = [];
+  try {
+    // Fresh processes in different time zones and folders, one after the other, so nothing is carried over.
+    const hashes = [['a', 'UTC', folder], ['b', 'Asia/Tokyo', dir]].map(([name, TZ, cwd]) => {
+      const out = join(dir, `${name}.wspack`), args = [fileURLToPath(import.meta.url), 'build', file, '--no-cook', '--out', out, '--variant', flags.variant!, ...(flags.rough ? ['--rough'] : [])];
+      const run = spawnSync(process.execPath, args, { cwd, env: { ...process.env, TZ }, encoding: 'utf8' });
+      if (run.status !== 0) throw new Error(`The build failed:\n${run.stdout}${run.stderr}`);
+      if (name === 'a') console.log(run.stdout.trimEnd());
+      return createHash('sha256').update(readFileSync(out)).digest('hex');
+    });
+    if (hashes[0] === hashes[1]) console.log(`Same bytes twice: ${hashes[0].slice(0, 16)}`);
+    else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
+    const open = readPack(join(dir, 'a.wspack'));
+    faults.push(...checkPack(open));
+    if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  print('Faults', faults);
+  return faults.length ? 1 : 0;
+}
+
+function difference(a: OpenPack, b: OpenPack): string {
+  for (const key of Object.keys(a.pack) as (keyof OpenPack['pack'])[]) {
+    const x = a.pack[key], y = b.pack[key];
+    if (JSON.stringify(x) === JSON.stringify(y)) continue;
+    if (!Array.isArray(x) || !Array.isArray(y)) return `First difference: ${key}`;
+    const i = x.findIndex((v, k) => JSON.stringify(v) !== JSON.stringify(y[k])), row = x[i] as { name?: string } | undefined;
+    return `First difference: ${key}[${i}] ${row?.name ?? ''}`;
+  }
+  return 'The tables match, so the difference is inside the raw numbers';
+}
+
+function inspect(): number {
+  const open = readPack(resolve(target)), { pack: p } = open, faults = checkPack(open);
+  describe(open);
+  const heavy = p.instances.map((g) => ({ name: p.meshes[g.mesh].name, material: p.materials[g.material].name, copies: g.xf.n, placed: (g.xf.n * p.meshes[g.mesh].idx.n) / 3 })).sort((a, b) => b.placed - a.placed).slice(0, 15);
+  print('Heaviest', heavy.map((h) => `${thousands(h.placed)} triangles: ${h.name}, ${h.material}, ${thousands(h.copies)} ${h.copies === 1 ? 'copy' : 'copies'}`));
+  print('Shaders', p.shaders.map((s) => `${s.name}: ${s.nodes} steps, ${s.textures} textures${s.maxOffset ? `, moves points ${s.maxOffset} m` : ''}${s.animated ? ', animated' : ''}`));
+  print('Movers', p.movers.map((m) => `${m.name}: ${m.kind}, ${m.period} s, ${m.keys.n} keys${m.parent >= 0 ? `, on ${p.movers[m.parent].name}` : ''}`));
+  print(`Losses (${p.losses.length})`, p.losses);
+  print('Faults', faults);
+  const vec = (text?: string): Vec3 | undefined => text?.split(',').map(Number) as Vec3 | undefined, [width, height] = (flags.size ?? '960x540').split('x').map(Number);
+  const save = (path: string, bytes: Uint8Array): void => { mkdirSync(dirname(resolve(path)), { recursive: true }); writeFileSync(path, bytes); console.log(`Wrote ${resolve(path)}, ${mb(bytes.length)}`); };
+  if (flags.png) save(flags.png, drawPicture(open, { width, height, seconds: Number(flags.seconds ?? 0), exposure: Number(flags.exposure ?? 1), ...(flags.from ? { from: vec(flags.from) } : {}), ...(flags.to ? { to: vec(flags.to) } : {}) }));
+  if (flags.glb) save(flags.glb, toGlb(open));
+  return faults.length ? 1 : 0;
+}
+
+function create(): number {
+  if (!/^[a-z][a-z0-9-]*$/.test(target)) throw new Error(`'${target}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
+  const root = repoRoot(process.cwd()), folder = join(root, 'zones', target), template = fileURLToPath(new URL('../template/', import.meta.url));
+  if (existsSync(folder)) throw new Error(`${folder} is already there.\n  Fix: choose another slug`);
+  mkdirSync(folder, { recursive: true });
+  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
+  console.log(`Made ${folder}\nNext: pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build`);
+  return 0;
+}
+
+// `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect };
+try {
+  const run = commands[command ?? ''];
+  if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }
+  else if (flags.variant !== 'full' && flags.variant !== 'travel') throw new Error(`There is no variant '${flags.variant}'.\n  Fix: use full or travel`);
+  else process.exitCode = await run();
+} catch (error) {
+  // Mistakes in the zone read as plain sentences; anything unexpected keeps its stack.
+  const e = error as Error;
+  console.error(e.message.includes('\n  Fix: ') ? `${e.message}\n${(e.stack ?? '').split('\n').filter((l) => /\/zones\//.test(l) && !/node_modules/.test(l)).slice(0, 3).join('\n')}`.trimEnd() : e.stack);
+  process.exitCode = 1;
+}

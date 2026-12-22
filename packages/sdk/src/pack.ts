@@ -1,0 +1,123 @@
+// The scene pack, exactly as docs/architecture.md section 4 says. The cook reads this; a field that isn't here is an error.
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, openSync, renameSync, writeSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+export type Vec3 = [number, number, number];
+export type Box = [number, number, number, number, number, number];
+/** Bytes from the start of the data, and how many elements. */
+export interface Ref { at: number; n: number }
+export type Variant = 'full' | 'travel';
+export type Gate = 'north' | 'south' | 'east' | 'west' | 'middle';
+
+export interface Pack {
+  zone: { slug: string; name: string; variant: Variant; seed: number; source: string; bounds: Box; ground: number };
+  meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
+  instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
+  lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
+  fields: Field[];
+  rides: Ride[]; routes: Route[];
+  losses: string[];
+}
+export interface Mesh {
+  name: string; pos: Ref; idx: Ref; nrm?: Ref; uv?: Ref; col?: Ref;
+  extra?: { name: string; size: 1 | 2 | 3 | 4; data: Ref }[];
+  leaves?: { each: number; steps: [keep: number, scale: number][] };
+}
+export type Kind = 'static' | 'plant' | 'tree' | 'rock';
+export type Far = 'auto' | 'none' | 'card';
+export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; mover?: number }
+export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
+export interface Material {
+  name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
+  screen?: 'refract' | 'mirror';
+  standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
+}
+export interface ShaderModule {
+  name: string; wgsl: string; hash: string; nodes: number; textures: number; maxOffset: number; usesExtra: string[]; animated: boolean;
+}
+export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref }
+export interface Space {
+  name: string; sun: { dir: Vec3; color: Vec3 } | null;
+  sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; shader?: number };
+  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number } };
+  halo: Vec3; exposure: number; box: Box;
+}
+export interface Opening { from: number; to: number; quad: Vec3[] }
+export interface Mover {
+  name: string; kind: 'track' | 'switch' | 'craft'; parent: number; period: number; phase: number;
+  keys: Ref; ease: 'linear' | 'smooth';
+  spin?: { axis: Vec3; turnsPerPeriod: number }; wave?: { axis: Vec3; metres: number; times: number };
+}
+export interface Light {
+  space: number; pos: Vec3; color: Vec3; range: number;
+  cone?: { dir: Vec3; inner: number; outer: number }; pulse?: { period: number; min: number };
+  mover?: number; live?: number;
+}
+export interface Live { name: string; value: number }
+export interface Collider { mesh: number; instances?: number; mover?: number; surface: string }
+export interface Spawn { pos: Vec3; facing: number }
+export interface Field {
+  name: string; meshes: number[]; material: number; space: number;
+  origin: [number, number]; step: number; w: number; h: number;
+  height: Ref; density: Ref; tint?: Ref; tall?: Ref;
+  perM2: number; size: [number, number]; upright: number; reach: number;
+}
+export interface Ride {
+  name: string; kind: 'board' | 'animal' | 'boat' | 'flyer' | 'swimmer'; pos: Vec3; facing: number; mover: number; cruise: number; boost: number;
+}
+export interface Route { name: string; pts: Ref; width: number; from: Gate; to: Gate }
+
+export const MAGIC = 'WSPACK1\n';
+const up16 = (n: number): number => Math.ceil(n / 16) * 16;
+const bytesOf = (a: Float32Array | Uint32Array | Uint8Array): Uint8Array => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+
+/** The raw arrays behind the JSON. The same bytes are stored once. */
+export class PackData {
+  readonly chunks: Uint8Array[] = [];
+  length = 0;
+  #seen = new Map<string, number>();
+
+  /** Adds an array whose elements are `per` numbers each. */
+  add(array: Float32Array | Uint32Array | Uint8Array, per: number): Ref {
+    if (array.length % per !== 0) throw new Error(`PackData.add: ${array.length} numbers do not divide by ${per}`);
+    const n = array.length / per, bytes = bytesOf(array);
+    if (bytes.length === 0) return { at: 0, n: 0 };
+    const key = createHash('sha256').update(bytes).digest('hex');
+    let at = this.#seen.get(key);
+    if (at === undefined) {
+      at = this.length;
+      this.#seen.set(key, at);
+      this.chunks.push(bytes);
+      const pad = up16(bytes.length) - bytes.length;
+      if (pad > 0) this.chunks.push(new Uint8Array(pad));
+      this.length += up16(bytes.length);
+    }
+    return { at, n };
+  }
+}
+
+/** The whole file as a list of pieces, so a big zone never needs one huge buffer. */
+export function encodePack(pack: Pack, data: PackData): Uint8Array[] {
+  const json = Buffer.from(JSON.stringify(pack), 'utf8');
+  const head = Buffer.alloc(16);
+  head.write(MAGIC, 0, 'latin1');
+  head.writeUInt32LE(json.length, 8);
+  return [head, json, new Uint8Array(up16(json.length) - json.length), ...data.chunks];
+}
+
+/** Writes beside the target and then renames, so a reader never sees half a file. Returns its size and sha256. */
+export function writePack(file: string, pack: Pack, data: PackData): { bytes: number; hash: string } {
+  mkdirSync(dirname(file), { recursive: true });
+  const hash = createHash('sha256'), part = `${file}.${process.pid}.part`, fd = openSync(part, 'w');
+  let bytes = 0;
+  try {
+    for (const chunk of encodePack(pack, data)) {
+      hash.update(chunk);
+      for (let at = 0; at < chunk.length;) at += writeSync(fd, chunk, at, chunk.length - at);
+      bytes += chunk.length;
+    }
+  } finally { closeSync(fd); }
+  renameSync(part, file);
+  return { bytes, hash: hash.digest('hex') };
+}

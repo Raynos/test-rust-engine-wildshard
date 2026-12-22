@@ -1,0 +1,342 @@
+// What a zone's code sees. It only records; lower.ts reads it all afterwards.
+import {
+  Color, Euler, Group, InstancedMesh, Matrix4, Mesh, Object3D, PlaneGeometry, PointLight, Quaternion, Scene, SpotLight, Vector3,
+  BufferAttribute, type BufferGeometry, type ColorRepresentation, type Material,
+} from 'three';
+import { linear } from './colour.ts';
+import { ZoneError } from './errors.ts';
+import type { Motion, Point } from './movers.ts';
+import type { Box, Far, Gate, Kind, Ride, Variant, Vec3 } from './pack.ts';
+import { Noise, Random } from './random.ts';
+import { cutGrid, layGround, Road, withRoads, type RoadOptions } from './road.ts';
+import { LiveValue, type SurfaceMaterial } from './shader.ts';
+
+// ---- Marks an author puts on three.js objects ----
+
+export interface SolidOptions {
+  /** 'mesh' uses the drawn triangles, 'box' the box round them, and 'none' lets people through. */
+  shape?: 'mesh' | 'box' | 'none';
+  /** What it is made of, for footsteps and grip: 'stone', 'wood', 'ice' and so on. */
+  surface?: string;
+}
+export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
+export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+const MARKS = new WeakMap<Object3D, Marks>();
+export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
+const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
+
+/** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. */
+export function solid<T extends Object3D>(object: T, options: SolidOptions = {}): T {
+  return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default' } });
+}
+/** Says what something is, so far copies can thin out: plants and trees do, static things never. */
+export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
+/** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. */
+export const far = <T extends Object3D>(object: T, how: Far): T => mark(object, { far: how });
+/** Makes a point or spot light waver. */
+export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T { mark(light as Object3D, { pulse: how }); return light; }
+
+// ---- Options ----
+
+export interface SunOptions {
+  /** Degrees clockwise from north (-z), and up from the horizon. */
+  azimuth?: number; elevation?: number;
+  /** Or simply the way towards the sun. */
+  towards?: Point;
+  colour?: ColorRepresentation; intensity?: number;
+}
+export interface SkyOptions { zenith: ColorRepresentation; horizon: ColorRepresentation; ground: ColorRepresentation; /** A surface() that paints the sky; it has no settings. */ shader?: SurfaceMaterial }
+export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ density?: number; /** Metres of clear air first. */ start?: number; /** Instead of density: where it is almost solid. */ end?: number;
+  /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
+}
+export interface LightOptions {
+  at: Point; colour?: ColorRepresentation; /** Candela, as in three.js. */ intensity?: number; /** Metres it reaches. */ range: number;
+  /** Half angles in degrees; it shines towards `to`. */
+  cone?: { to: Point; outer: number; inner?: number };
+  pulse?: Pulse; /** A live value that multiplies its brightness. */ live?: LiveValue; name?: string;
+}
+export interface GroundOptions {
+  material: Material; /** Metres across; 500 fills the zone. */ size?: number; /** Metres between points. */ step?: number; centre?: readonly [number, number];
+  colour?: (x: number, z: number, y: number) => ColorRepresentation | readonly number[]; surface?: string; name?: string;
+}
+export interface Placement { position: Vector3; rotation: Euler; quaternion: Quaternion; scale: Vector3; /** Multiplies its colour. */ tint: Color; /** Free for a shader, or opacity. */ alpha: number }
+export interface ScatterOptions { kind?: Kind; far?: Far; solid?: SolidOptions }
+export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation }
+export type OpeningOptions = { from: string; to: string } & ({ quad: readonly Point[] } | { at: Point; size: readonly [number, number]; /** Radians, as rotation.y. */ facing?: number });
+export interface RideOptions {
+  kind: Ride['kind']; at: Point; facing?: number; cruise?: number; boost?: number;
+  /** What it looks like, built round its own origin and looking to -z. */
+  craft?: Object3D;
+}
+export interface RouteOptions { from: Gate; to: Gate; width: number; points: readonly Point[] }
+
+export interface FieldOptions {
+  /** How thick it grows at each place, 0 to 1. */
+  density: (x: number, z: number, y: number) => number;
+  /** Plants on a square metre where density is 1. */
+  perM2: number;
+  /** The smallest and biggest scale of a plant. A shape one metre tall makes these metres. */
+  size: readonly [number, number];
+  /** Where in `size` the plants are, 0 to 1. Left to chance without it. */
+  tall?: (x: number, z: number, y: number) => number;
+  /** Multiplies the plant's colour. */
+  tint?: (x: number, z: number, y: number) => ColorRepresentation | readonly number[];
+  /** The land it stands on; the ground() of this space if left out. */
+  height?: (x: number, z: number) => number;
+  /** Metres between samples of the map. */
+  step?: number;
+  /** The piece of land to look at; the empty parts are cut away anyway. */
+  area?: { centre: readonly [number, number]; size: readonly [number, number] };
+  /** 1 grows straight up, 0 at right angles to the slope. */
+  upright?: number;
+  /** Metres at which the last plant is gone. */
+  reach: number;
+}
+
+export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
+const number = (who: string, name: string, v: number): number => {
+  if (!Number.isFinite(v)) throw new ZoneError(who, `${name} is ${v}`, 'give an ordinary number');
+  return v;
+};
+
+// ---- A space: a place with its own light ----
+
+export class Space {
+  readonly name: string;
+  /** An ordinary three.js scene. Add anything to it; `part` only keeps things tidy. */
+  readonly scene = new Scene();
+  readonly options: SpaceOptions;
+  sunOptions: { dir: Vec3; color: Vec3 } | null | undefined;
+  skyOptions: SkyOptions | undefined;
+  fogOptions: FogOptions | undefined;
+  ambientExtra: { up: Vec3; down: Vec3 } | undefined;
+  readonly roads: Road[] = [];
+  readonly fields: { name: string; shapes: Mesh[]; options: FieldOptions; height: (x: number, z: number) => number }[] = [];
+  #land: ((x: number, z: number) => number) | null = null;
+  constructor(name: string, options: SpaceOptions) { this.name = name; this.options = { ...options }; }
+
+  /** A named piece of the zone. Reports list size and cost by part. */
+  part(name: string, build?: (part: Group) => void): Group {
+    const group = new Group();
+    group.name = name;
+    build?.(group);
+    this.scene.add(group);
+    return group;
+  }
+  add(...objects: Object3D[]): void { this.scene.add(...objects); }
+
+  /** A road along a line. Lay roads before ground(): the ground then follows their height and is cut to their edges. */
+  road(name: string, options: RoadOptions): Road {
+    if (this.#land) throw new ZoneError(`road '${name}'`, 'the ground was made before it', 'call road() before ground()');
+    if (this.roads.length === 16) throw new ZoneError(`road '${name}'`, 'a space holds 16 roads', 'join some of them into one line');
+    const road = new Road(name, options);
+    this.roads.push(road);
+    return road;
+  }
+  /** The height of the ground, roads included. */
+  heightAt(x: number, z: number): number {
+    if (!this.#land) throw new ZoneError(this.name, 'heightAt was asked before there is a ground', 'call ground() first');
+    return this.#land(x, z);
+  }
+  /** Grass, crops, flowers: too many plants to place one by one. The engine grows them from this map. Up to four shapes, 1 plant each. */
+  field(name: string, shapes: Mesh | readonly Mesh[], options: FieldOptions): void {
+    const list = Array.isArray(shapes) ? [...shapes as Mesh[]] : [shapes as Mesh], who = `field '${name}'`;
+    if (list.length < 1 || list.length > 4) throw new ZoneError(who, `it has ${list.length} shapes`, 'give one to four');
+    if (list.some((m) => m.material !== list[0].material)) throw new ZoneError(who, 'its shapes have different materials', 'give them all the same one');
+    for (const [what, v] of [['perM2', options.perM2], ['reach', options.reach], ['size', options.size[0]], ['size', options.size[1]]] as const) if (!(v > 0)) throw new ZoneError(who, `its ${what} is ${v}`, 'give a number above zero');
+    if (this.fields.some((f) => f.name === name)) throw new ZoneError(who, 'there is already one with this name', 'choose another');
+    this.fields.push({ name, shapes: list, options, height: options.height ?? ((x, z) => this.heightAt(x, z)) });
+  }
+
+  /** Solid ground from a height for each place. It has soft normals and UVs in metres. Roads laid before it are part of it. */
+  ground(natural: (x: number, z: number) => number, options: GroundOptions): Mesh {
+    const { size = 500, step = 2, centre = [0, 0], name = 'ground' } = options, cells = Math.max(1, Math.round(size / step));
+    const height = withRoads(natural, this.roads);
+    this.#land = height;
+    if (this.roads.length) {
+      let first: Mesh | undefined;
+      for (const piece of layGround(name, cutGrid(size, cells, centre, this.roads), this.roads, { height, step: size / cells, material: options.material, surface: options.surface ?? 'ground', ...(options.colour ? { colour: options.colour } : {}) })) {
+        const mesh = new Mesh(piece.geometry, piece.material);
+        mesh.name = piece.name;
+        this.scene.add(solid(mesh, { surface: piece.surface }));
+        if (piece.name === name) first = mesh;
+      }
+      return first!;
+    }
+    const geometry: BufferGeometry = new PlaneGeometry(size, size, cells, cells).rotateX(-Math.PI / 2).translate(centre[0], 0, centre[1]);
+    const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal'), uv = geometry.getAttribute('uv'), h = size / cells;
+    const colours = options.colour ? new Float32Array(p.count * 3) : null, normal = new Vector3();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), y = height(x, z);
+      if (!Number.isFinite(y)) throw new ZoneError(name, `its height at x ${x}, z ${z} is ${y}`, 'return an ordinary number for every place');
+      p.setY(i, y);
+      normal.set(height(x - h, z) - height(x + h, z), 2 * h, height(x, z - h) - height(x, z + h)).normalize();
+      n.setXYZ(i, normal.x, normal.y, normal.z);
+      uv.setXY(i, x, z);
+      if (colours) { const c = options.colour!(x, z, y); colours.set(Array.isArray(c) ? c : linear(c as ColorRepresentation), i * 3); }
+    }
+    if (colours) geometry.setAttribute('color', new BufferAttribute(colours, 3));
+    const mesh = new Mesh(geometry, options.material);
+    mesh.name = name;
+    this.scene.add(solid(mesh, { surface: options.surface ?? 'ground' }));
+    return mesh;
+  }
+
+  /** Many copies of one thing. `place` puts each copy; return false to skip one. The shape is stored once. */
+  scatter(name: string, thing: Object3D, count: number, place: (at: Placement, i: number) => boolean | void, options: ScatterOptions = {}): Group {
+    const group = new Group(), at = new Object3D(), matrices: Matrix4[] = [], tints: number[] = [];
+    group.name = name;
+    let tinted = false;
+    for (let i = 0; i < count; i++) {
+      at.position.set(0, 0, 0); at.rotation.set(0, 0, 0); at.scale.set(1, 1, 1);
+      const spot: Placement = { position: at.position, rotation: at.rotation, quaternion: at.quaternion, scale: at.scale, tint: new Color(1, 1, 1), alpha: 1 };
+      if (place(spot, i) === false) continue;
+      at.updateMatrix();
+      matrices.push(at.matrix.clone());
+      const t = [spot.tint.r, spot.tint.g, spot.tint.b, spot.alpha];
+      tints.push(...t); tinted ||= t.some((v) => v !== 1);
+    }
+    thing.updateMatrixWorld(true);
+    const root = thing.matrix.clone().multiply(new Matrix4().copy(thing.matrixWorld).invert());     // `thing` may sit under a parent
+    thing.traverseVisible((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      if ((o as InstancedMesh).isInstancedMesh) throw new ZoneError(name, 'the thing to copy already holds copies', 'scatter ordinary meshes');
+      const copies = new InstancedMesh(mesh.geometry, mesh.material, matrices.length), local = root.clone().multiply(mesh.matrixWorld);
+      copies.name = mesh.name;
+      matrices.forEach((m, i) => copies.setMatrixAt(i, m.clone().multiply(local)));
+      if (tinted) TINTS.set(copies, new Float32Array(tints));
+      group.add(copies);
+    });
+    if (options.kind) kind(group, options.kind);
+    if (options.far) far(group, options.far);
+    if (options.solid) solid(group, options.solid);
+    this.scene.add(group);
+    return group;
+  }
+
+  /** The one sun or moon. `null` means none. Without this call, the brightest DirectionalLight in the scene is used. */
+  sun(options: SunOptions | null): void {
+    if (!options) { this.sunOptions = null; return; }
+    const { azimuth = 180, elevation = 45, colour = '#ffffff', intensity = 1 } = options, a = (azimuth * Math.PI) / 180, e = (elevation * Math.PI) / 180;
+    const d = options.towards ? new Vector3(...triple(options.towards)) : new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
+    if (!(d.length() > 0)) throw new ZoneError(`${this.name} sun`, 'its direction has no length', 'point it somewhere');
+    d.normalize();
+    this.sunOptions = { dir: [d.x, d.y, d.z], color: linear(colour, number('sun', 'intensity', intensity)) };
+  }
+  sky(options: SkyOptions): void { this.skyOptions = options; }
+  /** Without this call, `scene.fog` is used. */
+  fog(options: FogOptions): void { this.fogOptions = options; }
+  /** Light from above and below, on top of any HemisphereLight and AmbientLight. The values are colour times intensity. */
+  ambient(up: ColorRepresentation, down: ColorRepresentation = up, intensity = 1): void {
+    const a = this.ambientExtra ?? { up: [0, 0, 0], down: [0, 0, 0] }, u = linear(up, intensity), d = linear(down, intensity);
+    this.ambientExtra = { up: [a.up[0] + u[0], a.up[1] + u[1], a.up[2] + u[2]], down: [a.down[0] + d[0], a.down[1] + d[1], a.down[2] + d[2]] };
+  }
+  exposure(value: number): void { this.options.exposure = number(this.name, 'exposure', value); }
+  /** The glow round the zone when seen from far away. */
+  halo(colour: ColorRepresentation): void { this.options.halo = colour; }
+
+  /** A lamp. A PointLight or SpotLight added to the scene works as well. */
+  light(options: LightOptions): PointLight | SpotLight {
+    const { at, colour = '#ffffff', intensity = 1, range, cone } = options, position = new Vector3(...triple(at));
+    let lamp: PointLight | SpotLight;
+    if (cone) {
+      const outer = (cone.outer * Math.PI) / 180;
+      const spot = new SpotLight(colour, intensity, range, outer, 1 - (cone.inner ?? cone.outer * 0.8) / cone.outer, 2);
+      spot.target.position.set(...triple(cone.to));
+      this.scene.add(spot.target);
+      lamp = spot;
+    } else lamp = new PointLight(colour, intensity, range, 2);
+    lamp.position.copy(position);
+    lamp.name = options.name ?? '';
+    this.scene.add(mark(lamp, { ...(options.pulse ? { pulse: options.pulse } : {}), ...(options.live ? { live: options.live } : {}) }));
+    return lamp;
+  }
+
+  /** Makes an object move. Its position and rotation come from the motion, inside whatever group it sits in. */
+  mover<T extends Object3D>(name: string, object: T, motion: Motion): T {
+    object.name = name;
+    if (!object.parent) this.scene.add(object);
+    return mark(object, { motion });
+  }
+}
+
+/** Tints from scatter keep their fourth number, which InstancedMesh colours can't. */
+export const TINTS = new WeakMap<Object3D, Float32Array>();
+
+export type Swap = (material: Material, object: Object3D) => Material | null | undefined | void;
+
+/** The zone itself, which is also its outside space. */
+export class Zone extends Space {
+  readonly slug: string;
+  readonly seed: number;
+  /** 'full', or 'travel' for the easy-to-cross version (docs/crossing-zones.md). */
+  readonly variant: Variant;
+  readonly spaces: Space[] = [this];
+  readonly openings: OpeningOptions[] = [];
+  readonly lives: LiveValue[] = [];
+  readonly spawns: { pos: Vec3; facing: number }[] = [];
+  readonly rides: { name: string; options: RideOptions }[] = [];
+  readonly routes: { name: string; options: RouteOptions }[] = [];
+  readonly losses: string[] = [];
+  swaps: Swap[] = [];
+  constructor(slug: string, seed: number, variant: Variant) { super('outside', {}); this.slug = slug; this.seed = seed; this.variant = variant; }
+
+  get travel(): boolean { return this.variant === 'travel'; }
+  random(name: string): Random { return new Random(this.seed, name); }
+  noise(name: string): Noise { return new Noise(this.seed, name); }
+
+  /** An interior or a stacked level: the same coordinates, but its own sun, sky, fog and lamps. */
+  space(name: string, options: SpaceOptions = {}, build?: (space: Space) => void): Space {
+    if (this.spaces.some((s) => s.name === name)) throw new ZoneError(`space '${name}'`, 'there is already one with this name', 'choose another; the zone itself is called outside');
+    const space = new Space(name, options);
+    this.spaces.push(space);
+    build?.(space);
+    return space;
+  }
+  /** A hole you can see and walk through, from one space to another. */
+  opening(options: OpeningOptions): void { this.openings.push(options); }
+  /** A number the running game can change, such as a tide. Give it to a shader setting or a light. */
+  live(name: string, value: number): LiveValue {
+    if (this.lives.some((l) => l.name === name)) throw new ZoneError(`live value '${name}'`, 'it is declared twice', 'declare it once and pass it round');
+    const live = new LiveValue(name, number(name, 'its value', value), this.lives.length);
+    this.lives.push(live);
+    return live;
+  }
+  spawn(at: Point, facing = 0): void { this.spawns.push({ pos: triple(at), facing }); }
+  /** Something to ride, waiting for anyone. */
+  ride(name: string, options: RideOptions): void {
+    if (options.craft) {
+      options.craft.position.set(...triple(options.at));
+      options.craft.rotation.set(0, options.facing ?? 0, 0);
+      this.mover(name, options.craft, { kind: 'craft' });
+    }
+    this.rides.push({ name, options });
+  }
+  /** As in any space; with `from` and `to` it is a route between gates as well. */
+  override road(name: string, options: RoadOptions): Road {
+    const road = super.road(name, options), { from, to, width } = options;
+    if (from && to) this.route(name, { from, to, width, points: road.line });
+    return road;
+  }
+  /** The centre line of a road or crossing, for the travel checks and the map. It draws nothing. */
+  route(name: string, options: RouteOptions): void { this.routes.push({ name, options }); }
+  /** Replaces materials while the scene is read. Handy for porting a room's shaders in one place. */
+  swapMaterials(swap: Swap): void { this.swaps.push(swap); }
+  /** Records something the source had and this zone doesn't. */
+  loss(text: string): void { this.losses.push(text); }
+}
+
+export interface ZoneIdentity {
+  /** Small letters, digits and dashes; also the file's name. */
+  slug: string; name?: string; seed?: number;
+  /** The commit this zone was ported from; a hash of the zone's own files if left out. */
+  source?: string;
+  /** Height of the main ground; the road is at 0. */
+  ground?: number;
+}
+export interface ZoneDefinition { identity: ZoneIdentity; build: (zone: Zone) => void | Promise<void> }
+export function defineZone(identity: ZoneIdentity, build: ZoneDefinition['build']): ZoneDefinition {
+  if (!/^[a-z][a-z0-9-]*$/.test(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'its slug is not usable as a file name', 'use small letters, digits and dashes, starting with a letter');
+  return { identity, build };
+}
