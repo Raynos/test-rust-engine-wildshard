@@ -63,6 +63,8 @@ fn main() {
                 Vec3::new(n[0], n[1], n[2])
             })
             .collect();
+        // TRACE=1 writes down every step.
+        let trace = std::env::var_os("TRACE").is_some();
         for way in ["there", "back"] {
             if way == "back" {
                 points.reverse();
@@ -92,6 +94,9 @@ fn main() {
                     (best, since) = (far, 0.0);
                 }
                 since += DT;
+                if trace {
+                    println!("    {to} {since:.2} at {:.2}, {far:.2} m to go", w.feet());
+                }
                 if since > 12.0 {
                     fault = Some("stuck");
                     break;

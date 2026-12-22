@@ -19,6 +19,10 @@ node --test 'test/*.test.ts'
 
 Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for programs.
 
+A script that starts a server of its own: ask the system for a free port (`listen(0)`), never take a
+fixed one or one made from the process number, and check with a HEAD request that the zone file is
+served before the page opens. Another server may already hold the port.
+
 ## Several pages in one quiet moment
 
 ```sh
