@@ -9,6 +9,7 @@ import { SUN_COLOR, SUN_DIR, texPair, pending } from './src/cuts/gfx.ts';
 import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
+import { water } from './src/water.ts';
 // The treetop town clears its own gaps in the crowns when it loads.
 import './src/room/world/canopy.ts';
 import { Terrain } from './src/room/world/terrain.ts';
@@ -36,6 +37,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
     material: groundMaterial({ needA: maps.need.map, needN: maps.need.nra, mossA: maps.moss.map, mossN: maps.moss.nra, dirtA: maps.dirt.map, dirtN: maps.dirt.nra, rockA: maps.rock.map, rockN: maps.rock.nra }),
   });
   dress(land.geometry);
+  water(zone);
   const giant = await heart(zone), told = await forest(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
 
