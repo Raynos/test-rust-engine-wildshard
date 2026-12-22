@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { became, collapses, fastest, judgeDrawing, judgeRide, moves, type PageSays } from "../src/ride.ts";
+import { became, collapses, fastest, judgeDrawing, judgeRide, lastBeats, moves, type PageSays } from "../src/ride.ts";
 
 test("how detail moves: how far, how often, and how often it turns back", () => {
   const still = moves([1, 1, 1], 1);
@@ -47,4 +47,8 @@ test("a graphics process with another number has ended, whatever the page believ
   assert.match(became(12, 0), /doesn't name/);
   const says: PageSays = { state: "running", error: "", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "visible", crashed: null, graphics: became(12, 40), console: [] };
   assert.deepEqual(judgeDrawing([0.5, 1], [0.5, 1], 1.2, says).map((m) => m.ok), [true, false]);
+});
+test("a page that went away leaves behind which frames had stopped", () => {
+  assert.match(lastBeats([[0, 0, 0], [10, 600, 600], [10.5, 630, 612], [11, 660, 612]]), /last 1\.0 s .*: 30\/12, 30\/0$/);
+  assert.match(lastBeats([]), /never answered/);
 });

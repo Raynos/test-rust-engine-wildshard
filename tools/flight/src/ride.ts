@@ -21,8 +21,18 @@ export interface RideReport { url: string; build: string; scenario: string; size
 interface Frame { t: number; gpu: number; triangles: number | null }
 
 /** What the page says about itself at the end, so that a ride that stops drawing can be explained. */
-export interface PageSays { state: string; error: string; device_lost: string; device_losses: number; gpu_errors: number; times_hidden: number; visible: string; crashed: string | null; /** What became of Chrome's graphics process during the ride; empty if it is still the same one. */ graphics?: string; console: string[] }
+export interface PageSays { state: string; error: string; device_lost: string; device_losses: number; gpu_errors: number; times_hidden: number; visible: string; crashed: string | null; /** What became of Chrome's graphics process during the ride; empty if it is still the same one. */ graphics?: string; /** The last answers of a page that went away, twice a second. */ before?: string; console: string[] }
 const SAYS = `(() => { const r = engine2.results(true); return { state: engine2.state?.() ?? "", error: r.error ?? "", device_lost: r.device_lost ?? "", device_losses: r.device_losses ?? 0, gpu_errors: r.gpu_errors ?? 0, times_hidden: r.times_hidden ?? 0, visible: document.visibilityState }; })()`;
+
+/** The page's clock in seconds, its own frames until then, and the engine's. */
+export type Beat = [number, number, number];
+/** Which of the two stood still at the end of a ride that broke off: the page's own frames or only the engine's. */
+export function lastBeats(seen: Beat[], seconds = 8): string {
+  const end = seen.at(-1);
+  if (!end) return "the page never answered during the ride";
+  const late = seen.filter((b) => b[0] >= end[0] - seconds);
+  return `the last ${(end[0] - late[0][0]).toFixed(1)} s it answered, frames of the page / of the engine: ${late.slice(1).map((b, i) => `${b[1] - late[i][1]}/${b[2] - late[i][2]}`).join(", ")}`;
+}
 
 /** Whether pictures kept coming: by the engine's own frames, and by the page's. */
 /** The page can only guess whether the graphics process ended. Its number tells. */
@@ -127,9 +137,10 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; mo
     await chrome.evaluate(HOW);
     const start = await chrome.evaluate<number>(`(() => { window.__rideDone = null; const t = performance.now(); engine2.play(${JSON.stringify(o.scenario)}).then(() => { window.__rideDone = "done"; }, (e) => { window.__rideDone = String(e); }); return t; })()`);
     const graphics = async () => (await chrome.processes().catch(() => [])).find((p) => p.type === "GPU")?.id ?? 0, had = await graphics();
-    // A page that loads itself again has forgotten the ride.
-    const done = await steps.within("riding", o.scenario.lapSeconds + 60, () => chrome.waitFor<string>(`window.__rideDone === undefined ? "the page loaded itself again" : window.__rideDone`, (o.scenario.lapSeconds + 40) * 1000, 500));
-    const says: PageSays = { state: "?", error: "the page doesn't answer", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "?", ...await chrome.evaluate<Partial<PageSays>>(SAYS, 15_000).catch(() => ({})), crashed: chrome.crashed, graphics: became(had, await graphics()), console: chrome.console.map((l) => `${l.level}: ${l.text}`) };
+    // A page that loads itself again has forgotten the ride, so its last answers are kept here.
+    const seen: Beat[] = [], watch = setInterval(() => void chrome.evaluate<Beat | null>(`window.__ride ? (() => { const f = engine2.results(true).frames; return [performance.now() / 1000, __ride.length, f.first + f.count]; })() : null`, 5000).then((b) => { if (b) seen.push(b); }, () => {}), 500);
+    const done = await steps.within("riding", o.scenario.lapSeconds + 60, () => chrome.waitFor<string>(`window.__rideDone === undefined ? "the page loaded itself again" : window.__rideDone`, (o.scenario.lapSeconds + 40) * 1000, 500)).finally(() => clearInterval(watch));
+    const says: PageSays = { state: "?", error: "the page doesn't answer", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "?", ...await chrome.evaluate<Partial<PageSays>>(SAYS, 15_000).catch(() => ({})), crashed: chrome.crashed, graphics: became(had, await graphics()), ...(done === "done" ? {} : { before: lastBeats(seen) }), console: chrome.console.map((l) => `${l.level}: ${l.text}`) };
     writeFileSync(join(o.folder, "page.json"), JSON.stringify(says, null, 1));
     if (done !== "done") throw new Error(`the ride broke off: ${done}; the page said ${JSON.stringify(says).slice(0, 600)}`);
     if (o.movie) await chrome.send("Page.stopScreencast");
