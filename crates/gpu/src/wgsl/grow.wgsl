@@ -48,7 +48,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let cell = ws_cell_row(job.cell);
   let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
   let from_eye = pos + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
-  let far = length(from_eye);
+  let far = length(from_eye - ws_frame.detail.xyz);
   let thin = ws_thin(far, reach, ws_frame.cut.y);
   let grown = ws_grown(thin.x, plant.rank);
   if (grown <= 0.0) { return; }

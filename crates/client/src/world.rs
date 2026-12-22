@@ -179,6 +179,7 @@ pub struct World {
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
     last_at: Option<WorldPos>,
+    last_eye: Option<WorldPos>,
     last_time: f64,
     /// When something was last on its way.
     busy_at: f64,
@@ -329,6 +330,7 @@ impl World {
             moved: Vec::with_capacity(gpu::rows::CELLS as usize),
             block_counts: (0, 0, 0),
             last_at: None,
+            last_eye: None,
             last_time: 0.0,
             busy_at: 0.0,
             quality: 1.0,
@@ -373,6 +375,9 @@ impl World {
             pools.write_page(first_shape + i as u32, bytemuck::cast_slice(&f.record));
             let spaces = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
                 let mut row = space_row(s, &f.head.bounds);
+                if f.head.picture[0] != NONE {
+                    row.box_min[3] = (b.tiles + f.head.tiles + 1) as f32;
+                }
                 // Mirrors only know the first space's sky shader.
                 let known = sky != NONE && sky == f.skies[0];
                 row.amb_down[3] =
@@ -409,6 +414,9 @@ impl World {
             let mips = mips.map(|&[tile, a, c, d]| [b.tiles + tile, a, c, d]);
             pools.write_tex_table(b.mips, mips.collect::<Vec<_>>().as_flattened());
             pools.write_tex_table(b.tiles, &vec![NONE; f.head.tiles as usize]);
+            let mut row = f.head.picture_row;
+            row[0] += b.tiles;
+            pools.write_tex_table(b.tiles + f.head.tiles, &row);
             write_fields(pools, f, b);
         }
 
@@ -537,7 +545,7 @@ impl World {
             next.live += f.live.len() as u32;
             next.textures += f.textures.len() as u32;
             next.mips += f.mips.len() as u32 * 4;
-            next.tiles += f.head.tiles;
+            next.tiles += f.head.tiles + 4; // and the row of the ground's picture
             next.fields += f.fields.len() as u32;
             next.plant_shapes += f.plant_shapes.len() as u32;
             next.plant_pages += (f.plant_pages.len() / PAGE_WORDS) as u32;
@@ -841,12 +849,14 @@ impl World {
     /// frames against the graphics card's.
     ///
     /// `now` is the real clock and `time` the world's, both in seconds.
-    pub fn update(&mut self, r: &mut Renderer, at: WorldPos, now: f64, time: f64) {
+    ///
+    /// `eye` is where detail is judged from: the camera, but for tests.
+    pub fn update(&mut self, r: &mut Renderer, at: WorldPos, eye: WorldPos, now: f64, time: f64) {
         self.take_answers();
         let dt = (now - self.last_time) as f32;
-        let step = self.last_at.map_or(glam::Vec3::ZERO, |l| at.from(l));
+        let step = self.last_eye.map_or(glam::Vec3::ZERO, |l| eye.from(l));
         // Further than any flight could take it: somebody has put the camera elsewhere.
-        let jump = self.last_at.is_none() || step.length() > 2500.0 * dt.max(0.004);
+        let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
         let vel = if jump || dt <= 0.0 {
             glam::Vec3::ZERO
         } else {
@@ -863,12 +873,12 @@ impl World {
         if self.grades_wait {
             self.load_grade(r);
         }
-        (self.last_at, self.last_time) = (Some(at), now);
+        (self.last_at, self.last_eye, self.last_time) = (Some(at), Some(eye), now);
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
         self.brain.update(&FrameInput {
-            cam: stream_pos(at),
+            cam: stream_pos(eye),
             vel: vel.into(),
-            surface: self.surface(at),
+            surface: self.surface(eye),
             now,
             gpu_done: done,
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
@@ -927,6 +937,17 @@ impl World {
             let first = self.kinds[t.content as usize].base.tiles + t.first;
             r.pools.write_tex_table(first, &slots[..t.count as usize]);
         }
+        for (i, k) in self.kinds.iter_mut().enumerate() {
+            let mips = k.facts.head.picture;
+            if mips[0] == NONE {
+                continue;
+            }
+            let shows = self.brain.picture(i as u32, mips);
+            if k.spaces.iter().any(|s| s.box_max[3] != shows) {
+                k.spaces.iter_mut().for_each(|s| s.box_max[3] = shows);
+                r.pools.write_spaces(k.base.spaces, &k.spaces);
+            }
+        }
         for n in self.brain.near_changes() {
             let near = if n.near == NO_SLOT {
                 NONE
@@ -955,7 +976,15 @@ impl World {
     }
 
     /// Names the plants near the camera for the next frame. `planes` as in `FrameRow`.
-    pub fn grow(&mut self, r: &mut Renderer, at: WorldPos, planes: [[f32; 4]; 5], more: f32) {
+    /// `detail` is where detail is judged from, as in `View::detail_from`.
+    pub fn grow(
+        &mut self,
+        r: &mut Renderer,
+        at: WorldPos,
+        detail: glam::Vec3,
+        planes: [[f32; 4]; 5],
+        more: f32,
+    ) {
         self.jobs.clear();
         self.plants_lost = 0;
         for (i, p) in self.layout.places.iter().enumerate() {
@@ -966,7 +995,12 @@ impl World {
             let k = &self.kinds[p.kind as usize];
             let moved = glam::Vec3::new(away[0] as f32, 0.0, away[1] as f32) * CELL_METRES;
             let at = at.pos + moved;
-            let eye = Eye { at, planes, more };
+            let eye = Eye {
+                at,
+                detail,
+                planes,
+                more,
+            };
             let mut first = 0;
             for (n, f) in k.facts.fields.iter().enumerate() {
                 let (_, size) = plants::grid(f);

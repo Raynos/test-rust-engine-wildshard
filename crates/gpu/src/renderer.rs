@@ -405,10 +405,10 @@ impl Renderer {
     }
 
     /// Tells the tone pass what to paint over the picture, when that changes.
-    fn write_test(&mut self, holes: bool, number: u32) {
+    fn write_test(&mut self, holes: bool, names: bool, number: u32) {
         let counting = self.counter > 0;
         let row = [
-            counting as u32 | (holes as u32) << 1,
+            counting as u32 | (holes as u32) << 1 | (names as u32) << 2,
             if counting { number } else { 0 },
             self.counter,
             if counting { 0 } else { self.panel_edge },
@@ -515,7 +515,7 @@ impl Renderer {
         let hiding = view.hiding && self.entries > 0;
         row.soft[3] = hiding as u32 as f32;
         self.pools.write(&self.pools.frame, 0, &[row]);
-        self.write_test(view.holes.is_some(), number);
+        self.write_test(view.holes.is_some(), view.names, number);
 
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);

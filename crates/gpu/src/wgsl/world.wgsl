@@ -5,7 +5,7 @@ struct Frame {
   view_proj: mat4x4f,        // from metres relative to the camera
   planes: array<vec4f, 5>,   // the view's sides and front, relative to the camera
   cam_pos: vec4f,            // metres inside the camera's cell; w = time in seconds
-  cam_cell: vec4i,           // xy = cell; w = 1 while looking for holes
+  cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w = 1 while looking for holes
   screen: vec4f,             // width, height, 1/width, 1/height
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
@@ -16,12 +16,15 @@ struct Frame {
   soft: vec4f,               // when not all fits: see ws_wanted in cut_parts.wgsl; w = 1 while hidden
                              // things are left out
   counts: vec4u,             // frame number, entries in the cut, first instance the cut may write
+  detail: vec4f,             // from the camera to where detail is judged from: 0, but for tests
   skies: array<vec4f, 4>,    // space, material, and x and z of the zone's middle in the camera's cell
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
   sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f,
-  box_min: vec4f, box_max: vec4f,   // the engine's own; zones don't know of them
+  // The engine's own; zones don't know of them. The `w`s are for the picture of the ground:
+  // 1 + where its row starts in the texture table, or 0, and how much of it shows.
+  box_min: vec4f, box_max: vec4f,
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24.

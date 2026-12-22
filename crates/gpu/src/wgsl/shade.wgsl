@@ -79,6 +79,46 @@ fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f
   return mix(a, ws_tile(first_mip, mips, flags, at, low + 1u), between);
 }
 
+// ---- the picture of the ground: docs/format.md section 6 ----
+
+var<private> ws_ground_seen: vec4f;    // its colour here, and how much it covers the points' own
+var<private> ws_ground_light: vec3f;   // what light does to it where a surface lights itself
+
+// Its mips are always the same: 60 texels in one tile, then 120 in one, then 240 in 2 x 2. Knowing
+// that saves the five chained reads that `ws_tile` needs to look it up.
+fn ws_ground_mip(tiles: u32, at: vec2f, want: u32) -> vec3f {
+  for (var mip = want; mip < 3u; mip++) {
+    let texel = at * f32(240u >> mip);
+    let tile = min(vec2u(texel) / 120u, vec2u(select(0u, 1u, mip == 0u)));
+    let slot = ws_tex_table[tiles + 2u - mip + tile.y * 2u + tile.x];
+    if (slot != NONE) {
+      let place = vec2f(f32(slot & 3u), f32((slot >> 2u) & 1u)) * 128.0;
+      let spot = (place + 4.0 + texel - vec2f(tile * 120u)) / vec2f(512.0, 256.0);
+      return textureSampleLevel(ws_tiles_srgb, ws_linear, spot, slot >> 3u, 0.0).rgb;
+    }
+  }
+  return vec3f(0.0);   // never seen: `box_max.w` is 0 while no mip is there
+}
+
+// `weight` is how much this spot is ground, `at` its place in the picture. Reads nothing where
+// the picture doesn't show.
+fn ws_ground(weight: f32, at: vec2f, dist: f32, z: ZoneRow) {
+  ws_ground_seen = vec4f(0.0);
+  let s = weight * smoothstep(3000.0, 4000.0, dist) * z.box_max.w;
+  if (s <= 0.0) { return; }
+  // Its row in the table: where the entries of its tiles start, then that light.
+  let row = u32(z.box_min.w) - 1u;
+  let tiles = ws_tex_table[row];
+  ws_ground_light = bitcast<vec3f>(vec3u(ws_tex_table[row + 1u], ws_tex_table[row + 2u], ws_tex_table[row + 3u]));
+  // 0 to 2, and whole nearly everywhere, so one read does.
+  let mip = smoothstep(9000.0, 12000.0, dist) + smoothstep(18000.0, 23000.0, dist);
+  let spot = clamp(at, vec2f(0.0), vec2f(1.0));
+  let low = u32(mip);
+  var color = ws_ground_mip(tiles, spot, low);
+  if (fract(mip) > 0.0) { color = mix(color, ws_ground_mip(tiles, spot, low + 1u), fract(mip)); }
+  ws_ground_seen = vec4f(color, min(s, 1.0));
+}
+
 // ---- light, fog and sky ----
 
 fn ws_space_sky(dir: vec3f, z: ZoneRow) -> vec3f {
@@ -157,8 +197,12 @@ fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
 // `finish` is how rough and how metallic it is.
 fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) -> Surface {
   let glow = baked.rgb * baked.a;
-  if (unlit) { return Surface(glow, alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }
-  return Surface(baked.rgb, alpha, p.nrm, finish.x, glow, finish.y, 0.0);
+  let ground = ws_ground_seen;
+  if (unlit) {
+    let seen = mix(glow, ground.rgb * ws_ground_light, ground.a);
+    return Surface(seen, alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  }
+  return Surface(mix(baked.rgb, ground.rgb, ground.a), alpha, p.nrm, finish.x, glow, finish.y, 0.0);
 }
 // A standard material keeps these two in its row; everything else gets a plain matt finish.
 fn ws_finish(ids: vec4u) -> vec2f {

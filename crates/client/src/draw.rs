@@ -216,6 +216,9 @@ struct App {
     still: bool,
     /// Draw also what is hidden.
     show_hidden: bool,
+    names: bool,
+    /// Judge detail from here and not from the camera.
+    detail_from: Option<WorldPos>,
     hiding: Hiding,
     fit: Fit,
     most_pipelines: u32,
@@ -276,6 +279,10 @@ impl App {
             self.bare = mode & 16 != 0;
             self.still = mode >> 12 & 1 != 0;
             self.show_hidden = mode >> 13 & 1 != 0;
+            self.names = mode >> 14 & 1 != 0;
+            let from: Float64Array = get(data, "detailFrom").unchecked_into();
+            let from = from.to_vec();
+            self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
@@ -576,7 +583,8 @@ impl App {
             && r.has_room()
         {
             w.still = self.still;
-            w.update(r, self.camera.at, raf / 1000.0, self.time);
+            let eye = self.detail_from.unwrap_or(self.camera.at);
+            w.update(r, self.camera.at, eye, raf / 1000.0, self.time);
         }
         let far = self.params.live.unwrap_or(1e9);
         let mut world = self.world.as_mut();
@@ -595,6 +603,8 @@ impl App {
             0.0,
         );
         let (skies, sky_look) = world.as_deref().map_or(one, World::skies);
+        let here = self.camera.at;
+        let detail_from = self.detail_from.map_or(Vec3::ZERO, |eye| eye.from(here));
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && !self.show_hidden && pays;
@@ -612,6 +622,8 @@ impl App {
             reach: world.as_deref().map_or(1.0, World::reach) * self.fit.detail,
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             test: self.test,
+            names: self.names,
+            detail_from,
             hiding,
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
@@ -621,7 +633,7 @@ impl App {
         if let Some(w) = &mut world {
             let (width, height) = r.size();
             let planes = view.row(width, height).planes;
-            w.grow(r, self.camera.at, planes, view.plants.1);
+            w.grow(r, self.camera.at, detail_from, planes, view.plants.1);
         }
         let world = self.world.as_ref();
         let report = r.draw(&view, self.sent + 1);
@@ -1027,6 +1039,8 @@ async fn run(
         bare: false,
         still: false,
         show_hidden: false,
+        names: false,
+        detail_from: None,
         hiding: Hiding::default(),
         most_pipelines: 0,
         on_frame: None,

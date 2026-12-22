@@ -33,7 +33,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let gone_at = ws_f32(spot.run + 3u);
   if (gone_at > 0.0) {
     let thin_from = ws_f32(spot.run + 2u);
-    let far = length(ws_from_eye(carrier, pos));
+    let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz);
     let share = min((gone_at - far) / max(gone_at - thin_from, 1e-3), batch);
     grow = clamp((share * 1.1 - rank) * 10.0, 0.0, 1.0);
     if (grow <= 0.0) { return; }
@@ -66,7 +66,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   ws_instances[mine] = small;
   // Parts come with the largest error first, and no part of it is nearer than this: the first few
   // are all it can want.
-  let nearest = length(at) - ball.w * big;
+  let nearest = length(at - ws_frame.detail.xyz) - ball.w * big;
   var few = 0u;
   var most = parts;
   while (few < most) {

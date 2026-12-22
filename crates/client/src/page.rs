@@ -467,10 +467,21 @@ fn publish(page: &Rc<Page>) {
             | on("bare") << 4
             | n("within").min(80) << 5
             | on("still") << 12
-            | on("showHidden") << 13;
+            | on("showHidden") << 13
+            | on("names") << 14;
+        let from = get(&mode, "detailFrom");
+        let from = if from.is_object() {
+            Array::from(&from)
+        } else {
+            Array::new()
+        };
         p.ask(
             String::new(),
-            &[("mode", bits.into()), ("block", block.round().into())],
+            &[
+                ("mode", bits.into()),
+                ("block", block.round().into()),
+                ("detailFrom", Float64Array::new(&from).into()),
+            ],
         )
     });
     set(&api, "testMode", mode.as_ref());

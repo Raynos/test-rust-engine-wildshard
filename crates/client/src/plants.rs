@@ -71,6 +71,8 @@ pub fn tiles(f: &FieldRow, map: &[Sample]) -> Vec<Tile> {
 #[derive(Clone, Copy, Debug)]
 pub struct Eye {
     pub at: Vec3,
+    /// From there to where detail is judged from.
+    pub detail: Vec3,
     /// As in `FrameRow`: relative to the camera, facing in.
     pub planes: [[f32; 4]; 5],
     /// How much further out than usual all plants stand.
@@ -89,8 +91,9 @@ pub fn blocks(
     let (first, size) = grid(f);
     let n = f.plants();
     let mut lost = 0;
+    let from = eye.at + eye.detail;
     let range = |i: usize| {
-        let at = |side: f32| ((eye.at[i * 2] + side * f.reach) / TILE).floor() as i32 - first[i];
+        let at = |side: f32| ((from[i * 2] + side * f.reach) / TILE).floor() as i32 - first[i];
         at(-1.0).max(0)..(at(1.0) + 1).min(size[i] as i32)
     };
     for z in range(1) {
@@ -102,7 +105,7 @@ pub fn blocks(
             let tile = [first[0] + x, first[1] + z];
             let min = Vec3::new(tile[0] as f32 * TILE, t.low, tile[1] as f32 * TILE);
             let max = Vec3::new(min.x + TILE, t.high, min.z + TILE);
-            let away = (eye.at - eye.at.clamp(min, max)).length();
+            let away = (from - from.clamp(min, max)).length();
             // A plant stands while its rank is below this.
             let rank = f.thin_more(away, eye.more).keep * 1.1;
             if rank <= 0.0 {
@@ -193,6 +196,7 @@ mod tests {
         let east = [1.0, 0.0, 0.0, 0.0];
         let eye = Eye {
             at,
+            detail: Vec3::ZERO,
             planes: [east; 5],
             more: 1.0,
         };
@@ -242,6 +246,7 @@ mod tests {
         let t = tiles(&f, &map);
         let eye = Eye {
             at: Vec3::new(30.0, 2.0, 0.0),
+            detail: Vec3::ZERO,
             planes: ALL_ROUND,
             more: 1.0,
         };

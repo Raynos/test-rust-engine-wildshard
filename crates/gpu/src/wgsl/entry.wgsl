@@ -23,6 +23,9 @@ fn ws_oct(e: vec2f) -> vec3f {
   return normalize(vec3f(n.xy - select(vec2f(-t), vec2f(t), n.xy >= vec2f(0.0)), n.z));
 }
 
+const BAKED = 0xffffu;   // the material number of the engine's own look
+const HAS_UV = 64u;      // a cluster whose points keep a texture's u and v
+
 // One point's numbers, as stored. Positions are in grid steps.
 struct Stored { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, light: vec2f }
 fn ws_point(at: u32) -> Stored {
@@ -113,10 +116,31 @@ fn ws_point(at: u32) -> Stored {
   o.extra = v.extra;
   o.baked = baked;
   o.light = own.light * unpack4x8unorm(inst.space).zw;
+  // The baked look has no use for `uv` and `extra`, and a cluster that never had another look keeps
+  // in its u how much it is ground. So `uv` becomes the place in the picture of the ground, `extra.x`
+  // that weight, and the material's number says so. The place is taken before the cell's turn, since
+  // the picture lies in the zone's own metres.
+  var look = material;
+  if (z.box_min.w > 0.0 && c.material == BAKED && (c.flags & HAS_UV) == 0u) {
+    look = BAKED;
+    o.extra.x = v.uv.x;
+    // Only a far record counts in steps this fine. It slides into a block of zones, which can't
+    // wear a picture, so the picture goes as the block comes.
+    if (c.uv_step.x < 2e-5) { o.extra.x *= f32(weight) / 65535.0; }
+    o.uv = local.xz / CELL + 0.5;
+  }
   // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
   let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u);
-  o.ids = vec4u(space, material, bits | (c.flags << 24u), placed.instance);
+  o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
   o.lamps = vec3u(placed.lamps, placed.lamp_base);
+  if (ws_frame.cam_cell.z != 0) {
+    // For test tools: a colour for this cluster of this copy, the same in every frame.
+    let page = placed.cluster & ~(PAGE_WORDS - 1u);
+    let shape = ws_pcg(ws_pages[page + 1u] * 1024u + (placed.cluster - page) / 16u + (space << 25u));
+    let name = ws_pcg(shape ^ ws_pcg(bitcast<u32>(inst.r0.w) ^ ws_pcg(bitcast<u32>(inst.r2.w)))
+                      ^ (u32(inst.cell.x * 4096 + inst.cell.y) * 0x9e3779b1u));
+    o.baked = vec4f(vec3f((vec3u(name) >> vec3u(0u, 8u, 16u)) & vec3u(255u)) / 255.0, 1.0);
+  }
   return o;
 }
 
@@ -147,11 +171,13 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   ws_first_live = ws_own(z).x;
   let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
   ws_lamps_here = v.lamps;
+  ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
 //@SCREEN
   var light = vec3f(0.0);
   var alpha = 1.0;
 //@SURFACES
 //@ALPHA
+  if (ws_frame.cam_cell.z != 0) { return vec4f(v.baked.rgb, 1.0); }
   if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
   return vec4f(light * z.sun_col.w, alpha);
 }

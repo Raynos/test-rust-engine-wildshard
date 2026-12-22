@@ -12,9 +12,9 @@ use format::world::{
     unpack_triangle,
 };
 use format::{
-    BAKED, ClipKey, Cluster, Instance, InstanceRun, MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES,
-    Model, Mover, NONE, PAGE_SIZE, PageHeader, PageLimits, Point, Segment, Shard, Space, Tables,
-    U64, cluster_flags, material_flags, page_kind,
+    BAKED, ClipKey, Cluster, GROUND_MIPS, Instance, InstanceRun, MAX_CLUSTER_POINTS,
+    MAX_CLUSTER_TRIANGLES, Model, Mover, NONE, PAGE_SIZE, PageHeader, PageLimits, Point, Segment,
+    Shard, Space, Tables, U64, cluster_flags, material_flags, page_kind,
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
@@ -105,6 +105,10 @@ pub struct Head {
     pub facing: f32,
     /// Texture tiles in the file.
     pub tiles: u32,
+    /// The first tile of each mip of the picture of its ground, or `NONE`s.
+    pub picture: [u32; 3],
+    /// That picture's row, which follows the zone's tiles in the texture table: `ground_row`.
+    pub picture_row: [u32; 4],
 }
 
 impl Head {
@@ -263,6 +267,8 @@ impl Zone {
             spawn: spawn.pos,
             facing: spawn.facing,
             tiles: real.tiles,
+            picture: real.picture.unwrap_or([NONE; 3]),
+            picture_row: ground_row(&shard)?.unwrap_or_default(),
         };
         facts.spaces = shard.spaces.to_vec();
         facts.grades = self::words(cast_slice(shard.grades));
@@ -702,6 +708,29 @@ fn textures(shard: &Shard) -> (Vec<[u32; 4]>, Vec<[u32; 4]>) {
     (rows.collect(), mips.collect())
 }
 
+/// The picture of the zone's ground: its first tile, and the light on it as bits, for
+/// `ws_ground`. That one knows by heart where the other tiles and their texels are.
+fn ground_row(shard: &Shard) -> Result<Option<[u32; 4]>, String> {
+    let Some(g) = shard.ground else {
+        return Ok(None);
+    };
+    let first = shard.textures[g.texture as usize].first_mip as usize;
+    let mips = &shard.texture_mips[first..first + GROUND_MIPS.len()];
+    let tile = mips[2].first_tile;
+    let found = mips
+        .iter()
+        .map(|m| (m.first_tile, m.tiles_x, m.tiles_y, m.x, m.y));
+    if !found.eq([
+        (tile + 2, 2, 2, 4, 4),
+        (tile + 1, 1, 1, 4, 4),
+        (tile, 1, 1, 4, 4),
+    ]) {
+        return Err("the ground picture's tiles aren't where the shader looks for them".into());
+    }
+    let [r, green, b] = g.light.map(f32::to_bits);
+    Ok(Some([tile, r, green, b]))
+}
+
 fn group_text<'a>(shard: &Shard<'a>, g: &format::ShaderGroup) -> Result<&'a str, String> {
     let (from, len) = (g.wgsl_offset as usize, g.wgsl_len as usize);
     let text = shard.wgsl.get(from..from + len);
@@ -781,6 +810,8 @@ fn far_page(
             radius: h.sphere[3],
             origin: h.origin,
             grid_log2: h.grid_log2 as i8,
+            // How much a point is ground, in 65536ths: docs/format.md section 6.
+            uv_log2: [16; 2],
             space: o.key.0 as u8,
             cone: [0, 0, 0, 127],
             first_point: points.len() as u16,
@@ -850,6 +881,23 @@ mod tests {
     #[test]
     fn a_child_survives_the_trip() {
         assert_eq!(kid_from(&kid_words(&kid(12))), kid(12));
+    }
+
+    /// `ws_ground` takes the u of a baked point for how much it is ground.
+    #[test]
+    fn a_far_point_that_is_all_ground_reads_as_one() {
+        let point = |u: u16| Point([0, 0, 0, 0, u as u32]);
+        let all = [point(0), point(u16::MAX), point(0x8000)];
+        let page = far_page(&FarHeader::default(), &all, [([0, 1, 2], 0, 0)].into_iter()).unwrap();
+        let (head, c): (&PageHeader, &Cluster) =
+            (&cast_slice(&page[..16])[0], &cast_slice(&page[16..32])[0]);
+        assert_eq!((c.material, c.flags & cluster_flags::HAS_UV), (BAKED, 0));
+        let from = head.point_offset as usize / 4;
+        let points: &[Point] = cast_slice(&page[from..from + 3 * size_of::<Point>() / 4]);
+        let weight = |p: &Point| c.uv_offset[0] + p.uv()[0] as f32 * (-c.uv_log2[0] as f32).exp2();
+        for (p, want) in points.iter().zip([0.0, 1.0, 0.5]) {
+            assert!((weight(p) - want).abs() < 1e-4);
+        }
     }
 
     #[test]

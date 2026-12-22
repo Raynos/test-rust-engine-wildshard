@@ -27,5 +27,6 @@ struct SkyVarying {
     if (all(hit > ws_frame.world.xy) && all(hit < ws_frame.world.zw)) { return HOLE; }
   }
 //@SKY
+  if (ws_frame.cam_cell.z != 0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   return vec4f(light * z.sun_col.w, ws_frame.blend.z);
 }

@@ -32,6 +32,7 @@ pub struct FrameRow {
     pub cut: [f32; 4],
     pub soft: [f32; 4],
     pub counts: [u32; 4],
+    pub detail: [f32; 4],
     pub skies: [[f32; 4]; SKIES],
 }
 
@@ -55,7 +56,10 @@ pub struct ZoneRow {
     /// `w`: density.
     pub fog: [f32; 4],
     /// The box round the whole zone, in its metres; its fog fills this and nothing else.
+    /// `w` is ours: 1 + the word in the texture table where the row of the ground's picture
+    /// starts, or 0 without one. `ws_ground` in shade.wgsl reads it.
     pub box_min: [f32; 4],
+    /// `w` is ours: how much of that picture shows, 0 to 1.
     pub box_max: [f32; 4],
 }
 
@@ -499,6 +503,10 @@ pub struct View {
     /// To find out what costs what: 1 hides the zones' own shapes, 2 the copies of models, 3 both.
     /// Then how many zones away anything may be, 0 for all.
     pub test: (u32, u32),
+    /// For test tools: every pixel gets a colour that names its shape, instead of its light.
+    pub names: bool,
+    /// For test tools: how far from the camera detail is judged from, in metres.
+    pub detail_from: Vec3,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
 }
@@ -535,7 +543,12 @@ impl View {
             view_proj: view_proj.to_cols_array_2d(),
             planes,
             cam_pos: self.pos.extend(self.time).into(),
-            cam_cell: [self.cell[0], self.cell[1], 0, self.holes.is_some() as i32],
+            cam_cell: [
+                self.cell[0],
+                self.cell[1],
+                self.names as i32,
+                self.holes.is_some() as i32,
+            ],
             screen: [
                 width as f32,
                 height as f32,
@@ -555,6 +568,7 @@ impl View {
             ],
             soft: [self.soft[0], self.soft[1], self.soft[2], 0.0],
             counts: [0; 4],
+            detail: self.detail_from.extend(0.0).into(),
             skies: self
                 .skies
                 .map(|s| [s.space as f32, s.material as f32, s.from[0], s.from[1]]),
@@ -582,7 +596,30 @@ mod tests {
             soft: [1.0, 0.0, 1.0],
             plants: (1000.0, 1.0),
             test: (0, 0),
+            names: false,
+            detail_from: Vec3::ZERO,
             hiding: true,
+        }
+    }
+
+    #[test]
+    fn the_picture_of_the_ground_is_read_as_the_format_says() {
+        use format::types::{GROUND_BANDS, GROUND_CELL, cluster_flags};
+        let shade = include_str!("wgsl/shade.wgsl");
+        for [from, to] in GROUND_BANDS {
+            let step = format!("smoothstep({from:.1}, {to:.1}, dist)");
+            assert_eq!(shade.matches(&step).count(), 1, "{step}");
+        }
+        let code = concat!(
+            include_str!("wgsl/world.wgsl"),
+            include_str!("wgsl/entry.wgsl")
+        );
+        for line in [
+            format!("const HAS_UV = {}u;", cluster_flags::HAS_UV),
+            format!("const BAKED = {:#x}u;", format::BAKED),
+            format!("const CELL = {GROUND_CELL};"),
+        ] {
+            assert!(code.contains(&line), "{line}");
         }
     }
 
