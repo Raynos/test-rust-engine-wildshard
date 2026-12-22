@@ -1,10 +1,13 @@
-// One thread that compares pairs of pictures for the pop finder.
+// One thread that compares pictures for the pop finder.
 import { parentPort } from "node:worker_threads";
+import { jumpAt } from "./hidden.ts";
 import { PATCH, residual, type Hints, type Ready } from "./pops.ts";
 
 let hints: Hints | undefined;
-parentPort!.on("message", ({ id, a, b }: { id: number; a: Ready; b: Ready }) => {
-  const n = Math.floor(b.width / PATCH) * Math.floor(b.height / PATCH);
+type Job = { id: number } & ({ a: Ready; b: Ready } | { frames: Ready[]; j: number; patches: number[] });
+parentPort!.on("message", (job: Job) => {
+  if ("frames" in job) return parentPort!.postMessage({ id: job.id, result: jumpAt(job.frames, job.j, job.patches) });
+  const n = Math.floor(job.b.width / PATCH) * Math.floor(job.b.height / PATCH);
   if (hints?.w.length !== n) hints = { w: new Float32Array(n), level: new Uint8Array(n) };
-  parentPort!.postMessage({ id, row: residual(a, b, undefined, hints) });
+  parentPort!.postMessage({ id: job.id, result: residual(job.a, job.b, undefined, hints) });
 });

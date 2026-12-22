@@ -5,7 +5,8 @@ import { loadavg } from "node:os";
 import { join } from "node:path";
 import { Chrome } from "./chrome.ts";
 import { encodePng, type Picture } from "./picture.ts";
-import { Comparers, Finder, PATCH, ready, residual, type Look, type Pop } from "./pops.ts";
+import { Comparers, Finder, PATCH, ready, type Ready, type Look, type Pop } from "./pops.ts";
+import { BEFORE } from "./hidden.ts";
 import { CELL, type Pose, type Scenario } from "./scenario.ts";
 import type { Steps } from "./steps.ts";
 import { Stepper } from "./stepper.ts";
@@ -40,6 +41,8 @@ export interface PopReport {
   /** Pops in a strip along the edge of the picture. They are counted, but not among the worst: most are the
    *  glow of a lamp that comes in or goes out. */
   edges: number;
+  /** Changes left out: one thing hid or showed another. */
+  hidden: number;
   /** So many of the strongest were flown again. */
   lookedAt: number; all: (Pick<Pop, "frame" | "box" | "most" | "kind" | "edge"> & { patches: number })[];
   unseen: number; load: [number, number]; engine: string[];
@@ -135,7 +138,7 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
     const from = o.from ?? 0, length = Math.min(o.seconds ?? Infinity, s.lapSeconds * s.laps - from), frames = Math.round(length * o.perSecond) + 1;
     await steps.within("loading the first view", 125, () => page.settle(from));
 
-    const finder = new Finder(threads.compare), series: Frame[] = [], drawn0 = await sent(chrome);
+    const finder = new Finder(threads), series: Frame[] = [], drawn0 = await sent(chrome);
     let found: (Pop & { a: Look; b: Look })[] = [], all: PopReport["all"] = [], said = Date.now();
     const keep = (p: Pop, a: Look, b: Look) => {
       // The way back from a flicker is the same flicker.
@@ -168,7 +171,7 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
     }
     const count = (kind: Pop["kind"]) => all.filter((p) => p.kind === kind).length;
     const report: PopReport = {
-      url: page.url, build: page.build, scenario: s.name, perSecond: o.perSecond, size: page.size, seconds: length, frames, pops: count("step"), flashes: count("flash"), unsteady: count("unsteady"), edges: all.filter((p) => p.edge).length, all, found: out, lookedAt: 0, unseen: finder.unseen,
+      url: page.url, build: page.build, scenario: s.name, perSecond: o.perSecond, size: page.size, seconds: length, frames, pops: count("step"), flashes: count("flash"), unsteady: count("unsteady"), edges: all.filter((p) => p.edge).length, all, found: out, lookedAt: 0, hidden: finder.hidden, unseen: finder.unseen,
       noise: finder.noise.reduce((x, y) => x + (y ?? 0), 0) / frames, load: [load0, loadavg()[0]], engine: chrome.console.map((l) => l.text), series,
     };
     writePops(o.folder, report);
@@ -177,7 +180,7 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
     if (!proof) for (const [i, p] of out.entries()) {
       if (p.kind === "step" && real >= o.worst) continue;
       report.lookedAt++;
-      p.cause = await steps.within(`flying change ${i + 1} of ${out.length} again`, 400, () => cause(page, p, ms));
+      p.cause = await steps.within(`flying change ${i + 1} of ${out.length} again`, 400, () => cause(page, threads, p, ms));
       steps.say(`${p.t.toFixed(3)} s, strength ${p.most.toFixed(0)}, ${p.patches.length} patches, ${p.kind}: ${p.cause.words}`);
       if (p.cause.real && p.kind === "step") real++;
       writePops(o.folder, report);
@@ -204,21 +207,19 @@ function worst<T extends Pop>(all: T[], n: number): T[] {
   return [...of("step", n), ...of("flash", Math.ceil(n / 3)), ...of("unsteady", 3)];
 }
 
-async function cause(page: Page, p: Found, ms: number): Promise<Cause> {
+async function cause(page: Page, threads: Comparers, p: Found, ms: number): Promise<Cause> {
   const back = Math.min(p.t, Math.round(RUN_UP * 1000 / ms) * ms / 1000), n = Math.round(back * 1000 / ms);
   /** The greatest change over the pop's patches while flying from the picture before it to the one that has it. */
   const again = async (mode: string, parts: number) => {
     await page.steps.release();
     await page.mode(mode);
     await page.settle(p.t - back);
-    let last: ReturnType<typeof ready> | null = null, most = 0;
-    // One picture more, in case the change comes a step later this time.
-    await page.fly(p.t - back, (n + 1) * parts + 1, ms / parts, (look, i) => {
-      if (i < (n - 2) * parts) return;
-      const now = ready(look);
-      if (last) most = Math.max(most, sum(residual(last, now, p.patches).left, p.patches));
-      last = now;
-    });
+    // One step more, in case the change comes later this time, and the pictures needed to judge that one.
+    const from = Math.max(1, (n - 1) * parts), to = (n + 1) * parts, frames: Ready[] = [];
+    await page.fly(p.t - back, to + BEFORE, ms / parts, (look, i) => { if (i >= from - BEFORE) frames.push(ready(look)); });
+    let most = 0;
+    const first = Math.max(0, from - BEFORE);
+    for (let i = from; i <= to; i++) most = Math.max(most, (await threads.jump(frames, i - first, p.patches)).reduce((s, v) => s + Math.max(0, v), 0));
     return most / Math.max(1, p.score);
   };
   const share = (x: number) => Math.round(x * 100) / 100;
@@ -230,11 +231,10 @@ async function cause(page: Page, p: Found, ms: number): Promise<Cause> {
   const c = { again: share(full), sharp: share(full ? sharp / full : 0), without, real };
   return { ...c, words: words(c) };
 }
-const sum = (r: Float32Array, at: number[]) => at.reduce((s, i) => s + Math.max(0, r[i]), 0);
 
 export function words(c: Omit<Cause, "words">): string {
   if (c.again <= 0.3) return "It doesn't come back once everything there has loaded: something arrived late, or detail was still catching up.";
-  const how = c.sharp > 0.6 ? "It is a jump" : c.sharp > 0.4 ? "It takes several frames at 120 a second" : "It is a slide, or something near that moves fast: no jump at 120 frames a second";
+  const how = c.sharp > 0.6 ? "It is a jump" : c.sharp > 0.4 ? "It takes several frames at 120 a second" : "It is a slide: no jump at 120 frames a second";
   if (!c.real) return `${how}.`;
   const gone = Object.entries(c.without).filter(([, v]) => v < 0.4 * c.again).map(([k]) => k);
   return `${how}. ${gone.length ? `It goes away without the ${gone.join(", or without the ")}.` : "It stays whichever layer is left out: light, sky, or several layers at once."}`;
@@ -265,7 +265,7 @@ export function writePops(folder: string, r: PopReport) {
   const lines = [
     `# Pops in ${r.scenario}`, "", `\`${r.url}\`, build ${r.build}`, "",
     `- Flown: ${r.seconds.toFixed(1)} s in ${r.frames} pictures of ${r.size}, ${r.perSecond} for each second. The engine's clock moved one step a picture, so the Mac's load (${r.load.map((l) => l.toFixed(0)).join(" to ")}) can't make or hide a pop, except through \`ms\`.`,
-    `- **${r.pops} pops** that stay, ${r.flashes} flickers of one frame, and ${r.unsteady} changes at things that change again and again. ${r.edges} of all these lie along the edge of the picture, where the glow of a lamp comes and goes with the lamp; those aren't shown below. Something near that moves fast can look like a pop at ${r.perSecond} pictures a second, so the strongest ${r.lookedAt} were flown again in quarter steps, and only what is a jump then too is shown. Left over on average that movement doesn't explain: ${r.noise.toFixed(2)} of 255.`,
+    `- **${r.pops} pops** that stay, ${r.flashes} flickers of one frame, and ${r.unsteady} changes at things that change again and again. ${r.edges} of all these lie along the edge of the picture, where the glow of a lamp comes and goes with the lamp; those aren't shown below. Something near that moves fast can look like a pop at ${r.perSecond} pictures a second, so the strongest ${r.lookedAt} were flown again in quarter steps, and only what is a jump then too is shown. Another ${r.hidden} were only things that hide each other as they move. Left over on average that movement doesn't explain: ${r.noise.toFixed(2)} of 255.`,
     ...(r.engine.length ? [`- The page said: ${r.engine.slice(0, 5).join("; ")}`] : []), "",
     "Strength is the change of the worst patch, 0 to 255. Size counts patches of 16 x 16 pixels.", "",
   ];

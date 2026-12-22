@@ -179,6 +179,11 @@ own movement explains. This runs without a window and needs no quiet Mac.
   (as a wall, and as a floor) and works out where the known camera movement brings it from. What
   still differs is change that no movement makes. Pictures are smoothed over 3 x 3 pixels first.
 - **Wind, water and light stand still** (`testMode({still: true})`), unless `--moving` is given.
+- **Hiding** is no pop. A lamp post that sweeps past covers land and uncovers it. So a patch may be put
+  together from three distances, each found in most of the four pictures before that could show it;
+  and what was there before must be in the four pictures after in the same way. Only what is left
+  then, 6 of 255 or more, counts. At 30 pictures a second things near the road still slip through;
+  flying again in quarter steps sorts those out.
 - **A pop** differs by 4 of 255 or more, and by 2.5 times what the same thing shows in the five
   frames before and after. `step` stays, `flash` goes back in the next frame, `unsteady` changes
   several times within those frames.
@@ -191,7 +196,8 @@ own movement explains. This runs without a window and needs no quiet Mac.
 **What it can't see:** changes smaller than a patch can show at 1152 x 745 (`--size` makes it
 larger); detail that arrives late because the line or the Mac was slow, since in fixed steps files
 have more real time to arrive than in a real flight; many small steps in a row at one place, which
-it counts as unsteady and not as pops.
+it counts as unsteady and not as pops; and a thin thing that changes right among others that sweep
+past close by.
 
 ## Scenarios
 

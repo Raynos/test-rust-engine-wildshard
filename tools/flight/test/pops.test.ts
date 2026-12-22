@@ -5,7 +5,7 @@ import { AROUND, Comparers, Finder, PATCH, popsAt, ready, residual, type Look, t
 import type { Pose } from "../src/scenario.ts";
 
 const W = 320, H = 208, F = H / 2 / Math.tan(Math.PI / 6);
-interface World { box?: number; light?: number; wall?: number }
+interface World { box?: number; light?: number; posts?: boolean; noPost?: boolean }
 
 /** A small ray tracer: a floor with a pattern at height 0, a far wall, and a box in between. */
 function draw(p: Pose, world: World = {}): Look {
@@ -22,6 +22,14 @@ function draw(p: Pose, world: World = {}): Look {
     if (at(wall)[1] < 30) hit(wall, () => { const [u, v] = at(wall); return pattern(u / 2, v / 2 + 9) * 0.8; });
     const box = (-30 - p[5]) / d[2], [u, v] = at(box), size = world.box ?? 3;
     if (Math.abs(u - 4) < size && v > 0 && v < 2 * size) hit(box, () => 60 + (world.light ?? 0) + 25 * Math.sin(u * 2) * Math.sin(v * 2));
+    // Thin posts beside the way, 4 m apart, as when driving along a road.
+    if (world.posts) for (let k = 0; k < 12; k++) {
+      const t = (-6 - k * 4 - p[5]) / d[2], [px, py] = at(t);
+      if (Math.abs(px + 2) < 0.12 && py < 7.5) hit(t, () => 20);
+    }
+    // One more, on the other side.
+    const one = (-14 - p[5]) / d[2], [ox, oy] = at(one);
+    if (world.posts && !world.noPost && Math.abs(ox - 5) < 0.12 && oy < 7.5) hit(one, () => 20);
     rgba.set([c, c * 0.9, c * 0.7, 255], (y * W + x) * 4);
   }
   return { pose: p, picture: { width: W, height: H, rgba } as Picture };
@@ -55,6 +63,13 @@ test("a box that changes size in flight is found, at its frame and its place", a
   // The box stands 30 m off, 4 m to the right.
   const [x0, y0, x1, y1] = pops[0].box;
   assert.ok(x0 < 215 && x1 > 150 && y0 < 130 && y1 > 60, pops[0].box.join());
+});
+
+test("posts that sweep past are no pops, but one across the way that goes out is", async () => {
+  const along = (k: number): Pose => [k / 120, 0, 0, 0, 6, -k * 0.33, 0, -0.05];   // 40 m/s, as when flown again
+  assert.deepEqual((await find(16, along, () => ({ posts: true }))).map((p) => [p.frame, p.box, p.most]), []);
+  const pops = await find(16, along, (k) => ({ posts: true, noPost: k >= 8 }));
+  assert.ok(pops.length && pops.every((p) => p.frame === 8), JSON.stringify(pops.map((p) => [p.frame, p.box])));
 });
 
 test("a change of light is found too, though nothing moves in it", async () => {
