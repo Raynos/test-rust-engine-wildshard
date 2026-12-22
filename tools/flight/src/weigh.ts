@@ -11,7 +11,7 @@ import { type Bytes, less, total, usual, WholeMeter } from "./whole.ts";
 
 /** Notes every buffer and texture of WebGPU, and everything written, in the scope it runs in. */
 const HOOK = `(() => {
-  const g = self.__gpu = { all: new Map(), written: 0, modules: 0, code: 0, pipelines: 0, copies: 0 }, D = self.GPUDevice?.prototype;
+  const g = self.__gpu = { all: new Map(), written: 0, modules: 0, halves: 0, code: 0, pipelines: 0, copies: 0 }, D = self.GPUDevice?.prototype;
   if (!D) return;
   let n = 0;
   const per = (f) => /astc-4x4|bc[2357]|bc6h/.test(f) ? 1 : /bc1|bc4|etc2-rgb8unorm/.test(f) ? 0.5 : /astc/.test(f) ? 16 / f.match(/(\\d+)x(\\d+)/).slice(1).reduce((a, b) => a * b) : /rgba32/.test(f) ? 16 : /rgba16|rg32/.test(f) ? 8 : /depth32float-stencil8/.test(f) ? 5 : /^r8|stencil8$/.test(f) && !/depth24/.test(f) ? 1 : /^r16|^rg8|depth16/.test(f) ? 2 : 4;
@@ -20,7 +20,7 @@ const HOOK = `(() => {
   const note = (name, kind, bytes) => { const make = D[name]; D[name] = function (d) { const o = make.call(this, d), id = ++n, end = o.destroy; g.all.set(id, { kind, label: d.label || "", bytes: bytes(d), about: kind === "texture" ? d.format + " " + JSON.stringify(Array.isArray(d.size) || d.size[Symbol.iterator] ? [...d.size] : Object.values(d.size)) + " x" + (d.sampleCount ?? 1) : "usage " + d.usage });
     o.destroy = function () { g.all.delete(id); return end.call(o); }; return o; }; };
   note("createBuffer", "buffer", (d) => d.size); note("createTexture", "texture", size);
-  const module = D.createShaderModule; D.createShaderModule = function (d) { g.modules++; g.code += d.code.length; return module.call(this, d); };
+  const module = D.createShaderModule; D.createShaderModule = function (d) { g.modules++; if (/^\\s*enable f16;/.test(d.code)) g.halves++; g.code += d.code.length; return module.call(this, d); };
   for (const p of ["createRenderPipeline", "createRenderPipelineAsync", "createComputePipeline", "createComputePipelineAsync"]) { const make = D[p]; D[p] = function (d) { g.pipelines++; return make.call(this, d); }; }
   const Q = self.GPUQueue.prototype, write = Q.writeBuffer, paint = Q.writeTexture;
   Q.writeBuffer = function (b, o, data, from, size) { g.written += size === undefined ? data.byteLength : size * (data.BYTES_PER_ELEMENT ?? 1); return write.apply(this, arguments); };
@@ -29,7 +29,7 @@ const HOOK = `(() => {
 const HOOKED = `(() => { const g = self.__gpu; return g ? { ...g, all: [...g.all.values()] } : null; })()`;
 
 interface Made { kind: string; label: string; bytes: number; about: string }
-interface Hooked { all: Made[]; written: number; modules: number; code: number; pipelines: number }
+interface Hooked { all: Made[]; written: number; modules: number; /** Shaders that count in half floats. */ halves: number; code: number; pipelines: number }
 /** One thread of the page: bytes. */
 export interface Thread { name: string; heap: number; wasm: number[]; buffers: number[]; shared: number[]; gpu: Hooked | null }
 export interface Weight { url: string; /** The start of the sha256 of its WebAssembly, and what the page calls itself. */ build: string; size: string; chrome: string; load: number; before: Bytes; rest: Bytes; tidy: Bytes; kinds: { of: string; kinds: Record<string, number> }[]; infra: { of: string; parts: Record<string, number> }[]; threads: Thread[]; engine: Record<string, number> | null }
@@ -129,7 +129,7 @@ export function weightOf(w: Weight): string {
   for (const t of w.threads) if (t.gpu?.all.length) {
     const g = t.gpu, group = new Map<string, { n: number; bytes: number; about: string }>();
     for (const m of g.all) { const k = `${m.kind} ${m.label || `(${m.about})`}`, x = group.get(k) ?? { n: 0, bytes: 0, about: m.about }; x.n++; x.bytes += m.bytes; group.set(k, x); }
-    lines.push("", `## What ${t.name} holds on the card`, "", `In all ${mb(sum(g.all.map((m) => m.bytes)))}: buffers ${mb(sum(g.all.filter((m) => m.kind === "buffer").map((m) => m.bytes)))}, textures ${mb(sum(g.all.filter((m) => m.kind === "texture").map((m) => m.bytes)))}. Written to it so far: ${mb(g.written)}. ${g.modules} shader modules of ${mb(g.code)} text, ${g.pipelines} pipelines.`, "",
+    lines.push("", `## What ${t.name} holds on the card`, "", `In all ${mb(sum(g.all.map((m) => m.bytes)))}: buffers ${mb(sum(g.all.filter((m) => m.kind === "buffer").map((m) => m.bytes)))}, textures ${mb(sum(g.all.filter((m) => m.kind === "texture").map((m) => m.bytes)))}. Written to it so far: ${mb(g.written)}. ${g.modules} shader modules (${g.halves} in half floats) of ${mb(g.code)} text, ${g.pipelines} pipelines.`, "",
       ...[...group].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 30).map(([k, x]) => `- ${k}: ${mb(x.bytes)}${x.n > 1 ? ` in ${x.n}` : ""}${k.includes(x.about) ? "" : ` (${x.about})`}`));
   }
   for (const [title, what] of [["macOS's kinds of memory", w.kinds.map((k) => ({ of: k.of, r: k.kinds }))], ["Chrome's own list, after tidying", w.infra.map((k) => ({ of: k.of, r: k.parts }))]] as const) {
