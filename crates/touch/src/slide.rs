@@ -42,7 +42,7 @@ impl Touch {
         let mut left = way;
         let mut walls = [Vec3::ZERO; 6];
         for n in 0..walls.len() {
-            let Some(hit) = self.sweep_close(near, &close, body, out.to, left) else {
+            let Some(hit) = self.sweep_close(near, &close, body, out.to, left, 0.0) else {
                 out.to += left;
                 corner(out.to);
                 break;

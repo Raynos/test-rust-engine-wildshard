@@ -287,3 +287,69 @@ fn scrambles_out_of_a_pit_but_only_a_small_one() {
         }
     }
 }
+
+#[test]
+fn gets_out_of_a_hole_it_can_stand_in_but_not_up_a_wall() {
+    // Steep walls all round a bottom one metre wide, 1.1 m down.
+    let hole = |high: f32| {
+        let mut list = floor(0.0);
+        for k in 0..4 {
+            let turn = glam::Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_2);
+            let p = |x: f32, y: f32, z: f32| turn * Vec3::new(x, y, z);
+            let (a, b) = (p(0.5, 0.0, -0.5), p(0.5, 0.0, 0.5));
+            let lean = 0.5 + high * 0.3;
+            let (c, d) = (p(lean, high, -lean), p(lean, high, lean));
+            let (e, f) = (p(50.0, high, -50.0), p(50.0, high, 50.0));
+            list.extend([[a, b, d], [a, d, c], [c, d, f], [c, f, e]]);
+        }
+        land(&list, false)
+    };
+    for (high, out) in [(1.1, true), (3.0, false)] {
+        let t = hole(high);
+        let mut w = on(Vec3::Y * 0.1);
+        go(&t, &mut w, walk(Vec3::X), 4.0);
+        assert_eq!(w.feet().y > high - 0.01, out, "{high}: {w:?}");
+    }
+    // The same wall with the way back open stays a wall.
+    let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+    let (a, b) = (p(3.0, 0.0, -50.0), p(3.0, 0.0, 50.0));
+    let (c, d) = (p(3.33, 1.1, -50.0), p(3.33, 1.1, 50.0));
+    let t = land(&[floor(0.0), vec![[a, b, d], [a, d, c]]].concat(), false);
+    let mut w = on(Vec3::ZERO);
+    go(&t, &mut w, walk(Vec3::X), 4.0);
+    assert!(w.feet().y < 0.1 && w.feet().x < 3.0, "{w:?}");
+}
+
+#[test]
+fn steps_up_only_where_there_is_room_above() {
+    for (room, up) in [(1.84, false), (2.0, true)] {
+        let bench = block(Vec3::new(2.0, -1.0, -9.0), Vec3::new(9.0, 0.45, 9.0));
+        let roof = block(Vec3::new(1.0, 0.45 + room, -9.0), Vec3::new(9.0, 5.0, 9.0));
+        let t = land(&[floor(0.0), bench, roof].concat(), false);
+        let mut w = on(Vec3::ZERO);
+        go(&t, &mut w, walk(Vec3::X), 1.5);
+        assert_eq!(w.feet().y > 0.4, up, "{room}: {w:?}");
+        go(&t, &mut w, walk(-Vec3::X), 1.5);
+        assert!(w.feet().x < 1.0 && w.feet().y < 0.01, "{room}: {w:?}");
+    }
+}
+
+#[test]
+fn a_well_does_not_keep_it_for_good() {
+    // A shaft 1.5 m wide and 3 m deep in level ground.
+    let mut list = vec![];
+    for (min, max) in [([-50., -50.], [0., 50.]), ([1.5, -50.], [50., 50.]), ([0., -50.], [1.5, -0.7]), ([0., 0.7], [1.5, 50.])] {
+        list.extend(block(Vec3::new(min[0], -4.0, min[1]), Vec3::new(max[0], 0.0, max[1])));
+    }
+    let t = land(&[list, floor(-3.0)].concat(), false);
+    let mut w = on(Vec3::new(-5.0, 0.0, 0.0));
+    go(&t, &mut w, walk(Vec3::X), 2.0);
+    assert!(w.feet().y < -2.9, "{w:?}");
+    let mut secs = 0.0;
+    while w.counts.freed == 0 {
+        go(&t, &mut w, walk(Vec3::X), DT);
+        secs += DT;
+        assert!(secs < 3.0, "{w:?}");
+    }
+    assert!(w.feet().y > -0.1 && w.feet().x < -0.3, "{w:?}");
+}

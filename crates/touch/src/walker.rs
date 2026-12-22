@@ -38,10 +38,16 @@ const LOST: f32 = 5.0;
 const WEDGED: f32 = 0.25;
 /// Out of a pit whose sides are all too steep it scrambles: up what is less steep than this,
 /// so far to the side, no higher than a jump, and at this part of its speed.
-const SCRAMBLES: f32 = 0.25;
+const SCRAMBLES: f32 = 0.1;
 const SCRAMBLE_WIDE: f32 = 2.0;
 const SCRAMBLE_HIGH: f32 = 1.2;
 const SCRAMBLE_SPEED: f32 = 0.4;
+/// Seconds of pushing without getting on, after which it looks whether it is in a pit.
+const LEANS: f32 = 0.4;
+/// So many times in one place, and it goes back to the ground it came from.
+const TRIES: u8 = 6;
+/// Room that a step up must leave above the head: else it gets in where it can't get out.
+const HEADROOM: f32 = 0.08;
 
 /// What the keys ask for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -59,6 +65,8 @@ pub struct Counts {
     pub held: u32,
     /// Times it was put back after falling below everything.
     pub rescued: u32,
+    /// Times it was put back after getting nowhere in a hole.
+    pub freed: u32,
 }
 
 /// All places are its feet, in metres from the same point as `Near::at`.
@@ -83,6 +91,11 @@ pub struct Walker {
     /// For so many seconds it has fallen without getting away from here.
     wedged: f32,
     hangs: Vec3,
+    /// For so many seconds it has pushed without getting on.
+    leans: f32,
+    tries: u8,
+    /// Two places where it stood firmly, 1.5 m apart, the later one first.
+    trail: [Option<Vec3>; 2],
     /// The pit it is getting out of.
     pit: Option<Vec3>,
     /// Where it last found no step to climb, and which way it went.
@@ -118,6 +131,9 @@ impl Walker {
             rest: 0.0,
             wedged: 0.0,
             hangs: feet,
+            leans: 0.0,
+            tries: 0,
+            trail: [None; 2],
             pit: None,
             no_step: None,
             nowhere: None,
@@ -149,6 +165,7 @@ impl Walker {
         self.firm = self.firm.map(|f| f - by);
         self.hangs -= by;
         self.pit = self.pit.map(|p| p - by);
+        self.trail = self.trail.map(|t| t.map(|p| p - by));
         (self.no_step, self.nowhere) = (None, None);
     }
 
@@ -170,18 +187,27 @@ impl Walker {
     fn stand(&mut self, face: Vec3, on: &Hit) {
         (self.ground, self.kind) = (Some(face), on.kind);
         self.settled = on.normal.dot(face) > 0.95 && face.y >= STANDS;
-        if self.settled {
-            self.pit = None;
-        }
+    }
+
+    /// Whether it could stand up straight there, with a little to spare.
+    fn headroom(&self, touch: &Touch, near: &[Near], few: &Few, feet: Vec3) -> bool {
+        let up = Vec3::Y * (HEADROOM + SKIN);
+        touch.sweep_few(near, few, &body(), middle(feet + Vec3::Y * SKIN), up, 0.0).is_none()
+    }
+
+    /// Whether there is no way out on any side, not even up a step.
+    fn in_a_pit(&self, touch: &Touch, near: &[Near]) -> bool {
+        let from = middle(self.feet) + Vec3::Y * CLIMB;
+        (0..8).all(|k| {
+            let a = k as f32 * std::f32::consts::FRAC_PI_4;
+            let way = Vec3::new(a.cos(), 0.0, a.sin());
+            touch.sweep(near, &body(), from, way).is_some()
+        })
     }
 
     /// The least that ground may face up to be walked on.
     fn stands(&self) -> f32 {
-        let out = |p: Vec3| {
-            let d = self.feet - p;
-            d.with_y(0.0).length() < SCRAMBLE_WIDE && (-0.5..SCRAMBLE_HIGH).contains(&d.y)
-        };
-        if self.pit.is_some_and(out) { SCRAMBLES } else { STANDS }
+        if self.pit.is_some() { SCRAMBLES } else { STANDS }
     }
 
     /// Lifts it to what is on top here, if it stands in the middle of something.
@@ -213,8 +239,13 @@ impl Walker {
         if wish.jump {
             self.jump();
         }
+        let near_pit = |p: &Vec3| {
+            let d = self.feet - *p;
+            d.with_y(0.0).length() < SCRAMBLE_WIDE && (-0.5..SCRAMBLE_HIGH).contains(&d.y)
+        };
+        self.pit = self.pit.filter(near_pit);
         let mut top = if wish.run { RUN } else { WALK };
-        if self.stands() < STANDS {
+        if self.ground.is_some_and(|face| face.y < STANDS) {
             top *= SCRAMBLE_SPEED;
         }
         let want = Vec3::new(wish.way.x, 0.0, wish.way.z).clamp_length_max(1.0) * top;
@@ -225,7 +256,26 @@ impl Walker {
                 v = Vec3::ZERO;
             }
             self.velocity = v;
+            let start = self.feet;
             self.walk(touch, near, v, face);
+            let got = (self.feet - start).dot(want) > 0.05 * STEP * want.length_squared();
+            self.leans = if want == Vec3::ZERO || got { 0.0 } else { self.leans + STEP };
+            if self.leans > LEANS {
+                self.leans = 0.0;
+                if self.in_a_pit(touch, near) {
+                    let again = self.pit.is_some_and(|p| p.distance(self.feet) < 0.3);
+                    self.tries = if again { self.tries + 1 } else { 1 };
+                    if self.tries >= TRIES
+                        && let Some(back) = self.trail[1]
+                    {
+                        let counts = Counts { freed: self.counts.freed + 1, ..self.counts };
+                        let there = Self::new(back + Vec3::Y * EYES, Vec3::ZERO);
+                        *self = Self { counts, firm: Some(back), ..there };
+                        return;
+                    }
+                    (self.pit, self.no_step, self.nowhere) = (Some(self.feet), None, None);
+                }
+            }
         } else {
             let v = level + (want - level) * (1.0 - (-STEP / AIR).exp());
             let fall = (self.velocity.y - GRAVITY * STEP).max(-FALL);
@@ -236,6 +286,9 @@ impl Walker {
             self.wedged = 0.0;
             if self.settled {
                 self.firm = Some(self.feet);
+                if self.trail[0].is_none_or(|p| p.distance(self.feet) > 1.5) {
+                    self.trail = [self.firm, self.trail[0]];
+                }
             }
         }
         if let Some(low) = touch.lowest(near)
@@ -265,7 +318,9 @@ impl Walker {
         feet: Vec3,
         down: f32,
     ) -> Option<(f32, Hit, Vec3)> {
-        let hit = touch.sweep_few(near, few, &body(), middle(feet), Vec3::Y * -down)?;
+        // What its side brushes against doesn't carry it.
+        let way = Vec3::Y * -down;
+        let hit = touch.sweep_few(near, few, &body(), middle(feet), way, SCRAMBLES)?;
         // On an edge the way out of it may be steep though the ground beside it is level.
         let face = touch.flattest(near, hit.point).unwrap_or(hit.normal);
         (face.y >= self.stands()).then_some((hit.part * down, hit, face))
@@ -273,7 +328,7 @@ impl Walker {
 
     fn walk(&mut self, touch: &Touch, near: &[Near], v: Vec3, face: Vec3) {
         let start = self.feet;
-        let way = v * STEP;
+        let mut way = v * STEP;
         // Pushing at a wall, or standing: as long as nothing changes, neither does the answer.
         let (now, pages) = ([start, v, face], touch.changes());
         let same = |(old, n): ([Vec3; 3], u32)| {
@@ -292,7 +347,13 @@ impl Walker {
         let few = &touch.few(near, start - wide + low, start + wide + high);
         let mut at = start;
         // How it rises along the ground.
-        let up = -(face.x * way.x + face.z * way.z) / face.y.max(level);
+        let mut up = -(face.x * way.x + face.z * way.z) / face.y.max(level);
+        let mut slower = 1.0;
+        if face.y < STANDS && way != Vec3::ZERO {
+            // Scrambling it is no faster upwards than along.
+            slower = way.length() / way.length().hypot(up);
+            (way, up) = (way * slower, up * slower);
+        }
         if way != Vec3::ZERO {
             // Along the ground, as fast over it as on the level.
             at = self.along(touch, near, few, start, Vec3::new(way.x, up, way.z), level);
@@ -303,13 +364,14 @@ impl Walker {
                 self.no_step = Some([start, way]);
                 // Up, on, and down again: a step.
                 let lift = Vec3::Y * CLIMB;
-                let part = touch.sweep_few(near, few, &body(), middle(start), lift).map_or(1.0, |h| h.part);
+                let part = touch.sweep_few(near, few, &body(), middle(start), lift, 0.0).map_or(1.0, |h| h.part);
                 let raised = start + lift * (part - SKIN / CLIMB).max(0.0);
                 let over = self.along(touch, near, few, raised, way, 1.0);
                 let down = raised.y - start.y + 0.02;
                 if got(over) > got(at) + 0.01
                     && let Some((far, hit, _)) = self.ground_below(touch, near, few, over, down)
                     && hit.point.y - start.y < CLIMB + 0.02
+                    && self.headroom(touch, near, few, over.with_y(hit.point.y))
                 {
                     at = over - Vec3::Y * (far - SKIN).max(0.0);
                     self.no_step = None;
@@ -336,7 +398,7 @@ impl Walker {
         self.feet = at;
         if way != Vec3::ZERO {
             // Running against a wall uses up the speed.
-            let real = (at - start).with_y(0.0) / STEP;
+            let real = (at - start).with_y(0.0) / (STEP * slower);
             self.velocity = real.clamp_length_max(v.length());
         }
     }
@@ -356,7 +418,7 @@ impl Walker {
         let (mut at, mut left) = (from, way);
         let mut walls = [Vec3::ZERO; 4];
         for n in 0..walls.len() {
-            let Some(hit) = touch.sweep_few(near, few, &body(), middle(at), left) else {
+            let Some(hit) = touch.sweep_few(near, few, &body(), middle(at), left, 0.0) else {
                 return at + left;
             };
             let into = -left.dot(hit.normal);
@@ -364,7 +426,8 @@ impl Walker {
             at += left * part;
             left *= 1.0 - part;
             let flat = hit.normal.with_y(0.0).normalize_or_zero();
-            let steep = hit.normal.y < level && flat != Vec3::ZERO;
+            // What leans over it pushes it down: so it comes out from under low eaves.
+            let steep = (-0.02..level).contains(&hit.normal.y) && flat != Vec3::ZERO;
             walls[n] = if steep { flat } else { hit.normal };
             left = crate::slide::along(left, &walls[..=n]);
             if steep && left.dot(hit.normal) < 0.0 {

@@ -304,8 +304,14 @@ fn walk(
                 });
                 if bent {
                     through += 1;
-                    if through <= 5 {
-                        println!("    walked through something at {before}, by {leg}");
+                    let met = (0..drawn.len()).filter(|&i| front(i as u32)).filter_map(|i| {
+                        touch::ray(before, leg, drawn[i].0).map(|h| (h.0, i))
+                    });
+                    if through <= 5
+                        && let Some((_, i)) = met.min_by(|a, b| a.0.total_cmp(&b.0))
+                    {
+                        let (t, double, part) = drawn[i];
+                        println!("    walked through {t:?}, double {double}, part {part}, at {before}, by {leg}");
                     }
                 }
             }

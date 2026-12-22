@@ -97,13 +97,16 @@ impl Few {
     pub const ELSEWHERE: Self = Self::NONE;
 }
 
-/// Puts a triangle into `best` if it is met sooner than that.
+/// Puts a triangle into `best` if it is met sooner than that, and no less squarely than
+/// `square`: 0 is along it, 1 is head on.
 #[inline]
+#[allow(clippy::too_many_arguments, reason = "the inner loop of every sweep")]
 fn nearer(
     body: &Body,
     from: Vec3,
     way: Vec3,
     wide: Vec3,
+    square: f32,
     (tri, double, kind): Tri,
     most: &mut f32,
     best: &mut Option<Hit>,
@@ -116,6 +119,9 @@ fn nearer(
         return;
     }
     if let Some(h) = against(body, from, way, *most, tri, double, kind) {
+        if square > 0.0 && -way.dot(h.normal) < square * way.length() {
+            return;
+        }
         // Of two at once, the one that is more in the way.
         let first = best.is_none_or(|b| {
             h.part < b.part || (h.part == b.part && way.dot(h.normal) < way.dot(b.normal))
@@ -482,11 +488,12 @@ impl Touch {
         body: &Body,
         from: Vec3,
         way: Vec3,
+        square: f32,
     ) -> Option<Hit> {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
         let mut best: Option<Hit> = None;
         self.triangles(near, close, &Line { from, way, wide }, &mut |tri, most| {
-            nearer(body, from, way, wide, tri, most, &mut best);
+            nearer(body, from, way, wide, square, tri, most, &mut best);
         });
         best
     }
@@ -495,7 +502,7 @@ impl Touch {
     pub fn sweep(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Option<Hit> {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
         let close = self.close(near, &Line { from, way, wide });
-        self.sweep_close(near, &close, body, from, way)
+        self.sweep_close(near, &close, body, from, way, 0.0)
     }
 
     /// What there is between two corners, for several sweeps in there.
@@ -519,7 +526,8 @@ impl Touch {
         few
     }
 
-    /// `sweep` among those, if it stays there and they aren't too many.
+    /// `sweep` among those, if it stays there and they aren't too many. What is met less
+    /// squarely than `square` doesn't count.
     pub(crate) fn sweep_few(
         &self,
         near: &[Near],
@@ -527,15 +535,17 @@ impl Touch {
         body: &Body,
         from: Vec3,
         way: Vec3,
+        square: f32,
     ) -> Option<Hit> {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
         let (low, high) = (from.min(from + way) - wide, from.max(from + way) + wide);
         if few.full || low.cmplt(few.low).any() || high.cmpgt(few.high).any() {
-            return self.sweep(near, body, from, way);
+            let close = self.close(near, &Line { from, way, wide });
+            return self.sweep_close(near, &close, body, from, way, square);
         }
         let (mut best, mut most) = (None, 1.0);
         for &tri in &few.list[..few.count] {
-            nearer(body, from, way, wide, tri, &mut most, &mut best);
+            nearer(body, from, way, wide, square, tri, &mut most, &mut best);
         }
         best
     }
