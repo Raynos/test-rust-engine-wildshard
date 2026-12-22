@@ -17,7 +17,7 @@
 //! What it can't know is what hills hide, and plants. So the graphics card's own count, a few
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
-use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NO_SLOT, ON, UNSEEN, USED, ZONE_TRIS, key};
+use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key, whole_near};
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::costs::{Clump, cost};
@@ -361,6 +361,9 @@ impl Brain {
         if cap == NO_CAP {
             return land_gives(own);
         }
+        if d < whole_near(reach) {
+            return COARSEST;
+        }
         let land = self.falls_at(cap, d);
         models_give(own).min(if land < 0.0 { land } else { land_gives(land) })
     }
@@ -581,6 +584,7 @@ impl Brain {
     fn count_copies(&mut self, content: usize, first: u32, clumps: u16, at: V3, level: Option<usize>, now: bool) -> u32 {
         let costs = &self.costs[content];
         let start = (self.reach * NEAR_ERROR).log2();
+        let whole = WHOLE_WITHIN.log2();
         let per_error = self.reach.log2();
         let far_first = self.cfg.far_first;
         let shown = self.soft.models;
@@ -600,6 +604,8 @@ impl Brain {
                 for (copies, d) in copies.iter().zip(logs) {
                     let own = d - all;
                     let full = if own > start { (2.0 * own - start).min(own + far) } else { own };
+                    // Near by nothing goes: `whole_near`, the other way round.
+                    let full = full.min(if d > whole { whole + (d - whole) / NEAR_POWER } else { d });
                     let [clusters, triangles] = cost(curve, full - per_error - c.big);
                     sum = [sum[0] + copies * clusters * 96.0, sum[1] + copies * triangles];
                 }
@@ -923,24 +929,34 @@ impl Brain {
     /// Lets detail follow the size of the canvas. All distances go by the same share, so what is
     /// coarser still reaches further.
     fn slide_rows(&mut self) {
+        self.follow_line();
         let [at, to] = self.rows;
-        if at == to && self.cfg.rows == to {
+        let line = (-self.follow.down).exp2();
+        if at == to && self.cfg.rows == to * line {
             return;
         }
         let by = if to < at { self.cfg.coarser_per_s } else { self.cfg.finer_per_s };
         let step = if self.settling { f32::MAX } else { 1.0 + by * self.dt };
         self.rows[0] = to.clamp(at / step, at * step);
-        let share = self.rows[0] / self.cfg.rows;
-        if self.rows[0] != to && share.log2().abs() < SHOWN {
+        let want = self.rows[0] * line;
+        let share = want / self.cfg.rows;
+        let step = if self.settling { SHOWN * 8.0 } else { SHOWN };
+        if (self.rows[0] != to || self.follow.down > 0.0) && share.log2().abs() < step {
             return;
         }
-        self.cfg.rows = self.rows[0];
+        let blunter = line / self.line_share;
+        self.line_share = line;
+        self.cfg.rows = want;
         self.reach = self.cfg.reach();
         for n in &mut self.nodes {
             (n.reach, n.cap) = (n.reach * share, if n.cap == NO_CAP { NO_CAP } else { n.cap * share });
         }
         for a in &mut self.pages.assets {
             a.reach *= share;
+        }
+        // Textures are made for one size of picture, but they follow the line. Skies have no reach.
+        for a in self.tiles.assets.iter_mut().filter(|a| a.reach > 0.0) {
+            a.reach *= blunter;
         }
         self.sizes.changed_at = self.now;
         if self.settling {

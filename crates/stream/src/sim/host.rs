@@ -135,6 +135,8 @@ pub struct Host {
     pub table_bytes: [f64; RUNGS],
     pub tables_came: u32,
     pub wire_bytes: f64,
+    /// Those of texture tiles.
+    pub tile_bytes: f64,
     /// By file and page: the number of its near page. Left empty, a group's near pages are taken
     /// to lie by themselves.
     pub near_pages: Vec<Vec<u32>>,
@@ -175,6 +177,7 @@ impl Host {
             table_bytes: [150.0e3, 200.0e3, 100.0e3, 120.0e3, 30.0e3],
             tables_came: 0,
             wire_bytes: 0.0,
+            tile_bytes: 0.0,
             near_pages: Vec::new(),
             segment_pages: 0,
             compiled: 0,
@@ -335,6 +338,7 @@ impl Host {
                     self.segment_pages += pages as u64;
                     let got = if self.on_disk.insert(place) {
                         self.wire_bytes += wire;
+                        self.tile_bytes += if a.tiles { wire } else { 0.0 };
                         self.line_free = self.line_free.max(now) + wire / n.bytes_per_s;
                         self.line_free + n.latency_s + n.jitter_s * f64::from(self.rng.unit())
                     } else {

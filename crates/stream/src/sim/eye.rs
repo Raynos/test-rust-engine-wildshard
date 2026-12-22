@@ -33,6 +33,8 @@ pub struct Look {
     /// See [`WRONG_PX`], and the worst.
     pub wrong: [f32; 4],
     pub worst: f32,
+    /// The cell and the group that should have been there.
+    pub missing: [u32; 2],
 }
 
 struct Lens {
@@ -138,6 +140,7 @@ impl Look {
             drawn: Drawn::default(),
             wrong: [0.0; 4],
             worst: 0.0,
+            missing: [NONE; 2],
         }
     }
 
@@ -216,7 +219,7 @@ impl Look {
         self.hits.clear();
         self.wrong = [0.0; 4];
         self.worst = 0.0;
-        let pixels = b.cfg.reach() * b.cfg.limit_px;
+        let pixels = b.whole(b.cfg.reach()) * b.cfg.limit_px;
         for at in 0..self.solid.len() {
             let (solid, soft) = (self.solid[at], self.soft[at]);
             for (h, first) in [(soft, true), (solid, soft.of == NONE)] {
@@ -228,7 +231,9 @@ impl Look {
                     let side = [(x as f32 + 0.5 - lens.middle[0]) / lens.scale[0], (y as f32 + 0.5 - lens.middle[1]) / lens.scale[1], 1.0];
                     let big = s.copy.map_or(1.0, |(batch, k)| files[f].groups[batch as usize].copies[k as usize].big);
                     let px = files[f].groups[c.source as usize].error * big * pixels * h.near / len(side);
-                    self.worst = self.worst.max(px);
+                    if px > self.worst {
+                        (self.worst, self.missing) = (px, [s.cell, c.source]);
+                    }
                     for (w, most) in self.wrong.iter_mut().zip(WRONG_PX) {
                         *w += f32::from(u8::from(px > most));
                     }

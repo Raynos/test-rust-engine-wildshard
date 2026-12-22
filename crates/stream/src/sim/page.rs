@@ -6,7 +6,7 @@
 //! Left out: movers stand at the start of their path, and nothing is hidden behind a hill,
 //! which the page doesn't do either.
 
-use crate::brain::{Brain, FIXED, NO_SLOT, ON, Softness, USED};
+use crate::brain::{Brain, FIXED, NO_SLOT, ON, Softness, USED, whole_near};
 use crate::costs::{Rows, STILL, carry, chain, stands, turned};
 use crate::pos::{V3, WorldPos, dot, len};
 use crate::meta::NEAR;
@@ -170,6 +170,10 @@ fn cross(a: V3, b: V3) -> V3 {
 }
 
 impl PageFile {
+    /// Where all the copies of models stand, in zone metres.
+    pub fn stands(&self) -> Vec<V3> {
+        self.groups.iter().flat_map(|g| &g.copies).map(|c| std::array::from_fn(|k| c.rows[k][3])).collect()
+    }
     pub fn read(file: &[u8]) -> Result<Self, String> {
         Self::read_with(file, false)
     }
@@ -346,6 +350,12 @@ fn far_clusters(far: &format::world::FarRecord) -> Vec<Cluster> {
     open.into_iter().map(ball).collect()
 }
 
+/// The four sides of the view.
+pub fn edges(eye: &Eye) -> [V3; 4] {
+    let [a, b, c, d, _] = planes(eye);
+    [a, b, c, d]
+}
+
 /// The five planes of `View::row` in crates/gpu/src/rows.rs. All pass through the eye.
 pub(super) fn planes(eye: &Eye) -> [V3; 5] {
     let ((sy, cy), (sp, cp)) = (eye.yaw.sin_cos(), eye.pitch.sin_cos());
@@ -373,6 +383,7 @@ fn wanted(g: &Group, rows: &Rows, stands: V3, big: f32, reach: f32, soft: &Softn
     }
     let full = g.error * big * reach;
     let reach = full * soft.all * (-soft.far.min(0.5 * (full / soft.start).max(1.0).log2())).exp2();
+    let reach = reach.max(whole_near(full));
     let c = carry(rows, [g.sphere[0], g.sphere[1], g.sphere[2]]);
     let far = (len(std::array::from_fn(|k| c[k] + stands[k])) - g.sphere[3] * big).max(0.0);
     reach > far

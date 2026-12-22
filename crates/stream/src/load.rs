@@ -5,7 +5,7 @@ use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
-use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
+use crate::pos::{Box3, PITCH, V3, box_dist, dot, len, path_dist, sub};
 use crate::wheel::NONE;
 
 /// Marks a texture block among page groups.
@@ -23,11 +23,16 @@ pub(crate) const LADDER_PX: f32 = 27.0;
 /// soonest. Whatever is needed only later, and isn't the ladder, comes last.
 const LADDER: f64 = -4.0 * STEP;
 const IN_VIEW: f64 = -3.0 * STEP;
+/// The ladder outside the first picture, until that is good enough to fly.
+const LADDER_LATER: f64 = -2.5 * STEP;
 const LADDER_SOON: f64 = -2.0 * STEP;
 const BEHIND: f64 = -STEP;
 /// More than there can be doublings of a pixel, or seconds to wait.
 const STEP: f64 = 32.0;
-/// Moments ahead that count as in view.
+/// How much a missing texture counts for beside a shape: a coarser mip is there already.
+const BLUR_COUNTS: f32 = 0.125;
+/// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
+const SKY_PX: [f32; 2] = [16.0, 4.0];
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
 
@@ -62,7 +67,9 @@ impl Line {
     }
 
     /// `queue_s`: seconds of work that may wait in the line.
-    fn room(&mut self, now: f64, queue_s: f32) -> u32 {
+    /// `line`: what the page says must be under way to keep the line busy, in pages. It still counts when
+    /// the quickest answers come from the disk.
+    fn room(&mut self, now: f64, queue_s: f32, line: f32) -> u32 {
         let over = (now - self.since) as f32;
         if over >= 0.1 {
             let rate = self.came as f32 / over;
@@ -73,7 +80,7 @@ impl Line {
             (self.quickest, self.turned_at) = ([f32::MAX, self.quickest[0]], now);
         }
         let quickest = self.quickest[0].min(self.quickest[1]).min(1.0);
-        (self.rate * (quickest + queue_s) * 1.5).max(Self::LEAST) as u32
+        (self.rate * (quickest + queue_s) * 1.5).max(Self::LEAST).max(line) as u32
     }
 }
 
@@ -283,7 +290,7 @@ impl Brain {
         let sure = self.sure(&n);
         // What hangs on a zone's top group, plants and skies, can't do without.
         let top = self.zones[self.places[n.cell as usize].content as usize].top.group;
-        let sharp = if n.group == top { 1.0 } else { self.stats.sharp };
+        let sharp = if n.group == top { 1.0 } else { self.stats.sharp * self.line_share };
         let a = &self.pages.assets[n.asset as usize];
         if a.has_record {
             let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));
@@ -302,7 +309,9 @@ impl Brain {
                 } else if t.tiles & SKY != 0 {
                     let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
                     let gap = at[0].abs().max(at[2].abs()) - t.reach - more;
-                    (gap <= 0.0, gap.abs())
+                    // The sharper ones wait until the picture is that good.
+                    let due = have || t.reach > PITCH || self.wanted_px() < SKY_PX[1];
+                    if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
                 } else {
                     self.wanted(at, &n.bx, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
                 };
@@ -337,7 +346,7 @@ impl Brain {
         let (reach, cap) = self.reach_of(k, up.reach, up.cap);
         let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
         let there = self.by_key.get(key(cell, k.group));
-        let seen = there.map_or_else(|| self.kid_seen(up, sure, bit, &bx), |id| !self.nodes[id as usize].is(UNSEEN));
+        let seen = self.kid_seen(up, sure, bit, &bx) || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
         let (want, slack) = self.wanted(self.local(cell), &bx, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             return slack;
@@ -359,6 +368,10 @@ impl Brain {
         n.tight = n.tight.min(tight);
         self.nodes[parent as usize].kids |= 1 << bit;
         self.cut_due.push(id);
+        if seen {
+            // Until now only a coarser group that nobody sees may have listed it.
+            self.see(id, true);
+        }
         LONG
     }
 
@@ -438,7 +451,13 @@ impl Brain {
             let Some(a) = have.or_else(|| pool.add(key(content, t.block), first, t.count() as u8)) else { return };
             pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
             self.nodes[id as usize].tex_on |= 1 << i;
-            let reach = if t.is_near() { LIVE_AT } else { t.reach };
+            let reach = if t.is_near() {
+                LIVE_AT * self.line_share
+            } else if t.tiles & SKY != 0 {
+                -SKY_PX[usize::from(t.reach < PITCH)]
+            } else {
+                t.reach * self.line_share
+            };
             self.acquire(a | flag, have.is_none(), id, reach.min(self.nodes[id as usize].reach));
         } else if let Some(a) = have {
             self.nodes[id as usize].tex_on &= !(1 << i);
@@ -447,7 +466,7 @@ impl Brain {
     }
 
     fn acquire(&mut self, h: u32, new: bool, who: u32, reach: f32) {
-        let (need_at, rank, off) = self.score(who, reach, self.is_shape(h));
+        let (need_at, rank, off) = self.score(who, reach, [self.is_shape(h), h & TILE != 0]);
         let a = self.asset_mut(h);
         a.refs += 1;
         let first = a.refs == 1;
@@ -597,24 +616,33 @@ impl Brain {
     }
 
     /// When it's needed, its place in the order of loading, and what its absence costs near by.
-    /// `shape`: its absence leaves a shape wrong, and not just a surface plain.
-    pub(crate) fn score(&self, who: u32, reach: f32, shape: bool) -> (f64, f64, f32) {
-        let need_at = self.need_at(who, reach);
+    /// `shape`: its absence leaves a shape wrong, and not just a surface plain. `tile`: only blurred.
+    /// A sky has minus its pixels for a reach: it shows from its own cell, at any height.
+    pub(crate) fn score(&self, who: u32, reach: f32, [shape, tile]: [bool; 2]) -> (f64, f64, f32) {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
+        if reach < 0.0 {
+            let to = at[0].abs().max(at[2].abs()) - PITCH * 0.5;
+            let need_at = self.now + f64::from(to / self.top);
+            return if to > 0.0 { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from((-reach).log2()), -reach) };
+        }
+        let need_at = self.need_at(who, reach);
         let away = box_dist(at, &n.bx);
-        let px = self.cfg.limit_px * reach / away.max(AT_LEAST);
+        let px = self.cfg.limit_px * self.whole(reach) / away.max(AT_LEAST) * if tile { BLUR_COUNTS } else { 1.0 };
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
-        let seen = self.in_view_soon(middle, radius);
+        // In the picture and not behind something, as far as the card has said.
+        // What something seen waits for counts as seen, wherever it lies.
+        let called = self.winners.on && self.winners.fresh(n.called);
+        let seen = called || !n.is(UNSEEN) && self.in_view_soon(middle, radius);
         // A coarser group always hurts more than the finer ones inside it, so the way down to what
         // is at one's feet comes in the right order.
         let missing = need_at <= self.now;
         let worst = -f64::from(px.max(1.0).log2());
-        let ladder = reach * self.cfg.limit_px / LADDER_PX;
+        let ladder = self.ladder(reach);
         let soon = f64::from((away - ladder) / self.top);
         let rank = if missing && shape && px >= LADDER_PX {
-            LADDER + worst
+            if seen || !self.winners.on || !self.opening() { LADDER + worst } else { LADDER_LATER + worst }
         } else if missing && seen {
             IN_VIEW + worst
         } else if shape && soon < f64::from(self.cfg.lead_s) {
@@ -635,7 +663,7 @@ impl Brain {
     fn rescore(&mut self, h: u32) {
         let (who, reach) = (self.asset(h).who, self.asset(h).reach);
         if self.nodes[who as usize].is(USED) {
-            let (need_at, rank, off) = self.score(who, reach, self.is_shape(h));
+            let (need_at, rank, off) = self.score(who, reach, [self.is_shape(h), h & TILE != 0]);
             let a = self.asset_mut(h);
             (a.need_at, a.rank, a.off) = (need_at, rank, off);
         }
@@ -719,6 +747,16 @@ impl Brain {
         }
     }
 
+    /// Counts what the line still has to bring.
+    fn wait_for(&mut self, h: u32) {
+        let a = self.asset(h);
+        let (n, soon) = (u32::from(a.n), a.need_at < self.now + f64::from(self.cfg.lead_s));
+        let view = a.rank < LADDER_LATER;
+        let w = &mut self.follow.waiting;
+        w[0] += if view { n } else { 0 };
+        w[1] += if view || soon { n } else { 0 };
+    }
+
     fn miss(&mut self, h: u32) {
         let (off, kind) = (self.asset(h).off, usize::from(h & TILE != 0 || self.is_near(h)));
         self.missing[0][kind] = self.missing[0][kind].max(off);
@@ -737,17 +775,23 @@ impl Brain {
         let n = if self.opening() { most.len() } else { self.paced(PICK as u32) as usize };
         let best = &mut most[..n];
         self.missing = [[0.0; 2]; 2];
+        self.follow.waiting = [0; 2];
         for i in 0..self.held.len() {
             self.miss(self.held[i]);
         }
         for i in 0..TICKETS {
             if self.tickets[i].open {
-                self.miss(self.tickets[i].asset);
+                let h = self.tickets[i].asset;
+                self.miss(h);
+                if self.asset(h).state == State::Sent {
+                    self.wait_for(h);
+                }
             }
         }
         for i in 0..self.queued.len() {
             let h = self.queued[i];
             self.miss(h);
+            self.wait_for(h);
             let at = self.rank(h);
             if at < best[n - 1].0 && self.asset(h).not_before <= self.now {
                 let mut i = n - 1;
@@ -758,7 +802,7 @@ impl Brain {
                 best[i] = (at, h);
             }
         }
-        let room = self.line.room(self.now, self.cfg.queue_s).min(self.cfg.ring_pages);
+        let room = self.line.room(self.now, self.cfg.queue_s, self.follow.under_way()).min(self.cfg.ring_pages);
         // Without room for one, smaller ones that matter less must not take what comes free. But a
         // full pool of tiles keeps no page waiting, nor the other way round.
         let mut shut = [false; 2];
@@ -767,7 +811,10 @@ impl Brain {
             if h == NONE || shut == [true; 2] {
                 break;
             }
-            if !shut[pool] && !self.send(h, room) {
+            // What nobody sees yet only fills up the line. A long queue of it would hold up every step
+            // on the way down to what is in view.
+            let full = if self.follow.rate == 0.0 || self.asset(h).rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
+            if !shut[pool] && !self.send(h, full) {
                 shut[pool] = true;
                 self.line.pressed = true;
             }

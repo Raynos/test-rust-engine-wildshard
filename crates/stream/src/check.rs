@@ -390,7 +390,7 @@ pub fn without_parents(b: &Brain) -> usize {
 pub fn missing(b: &Brain) -> (f32, usize) {
     let on_way = b.tickets.iter().filter(|t| t.open).map(|t| t.asset);
     let all = b.queued.iter().chain(&b.held).copied().chain(on_way).filter(|&h| b.is_shape(h));
-    let px = all.map(|h| b.score(b.asset(h).who, b.asset(h).reach, true).2.abs()).filter(|&px| px > 0.0);
+    let px = all.map(|h| b.score(b.asset(h).who, b.asset(h).reach, [true, false]).2.abs()).filter(|&px| px > 0.0);
     px.fold((0.0, 0), |(most, n), px| (px.max(most), n + 1))
 }
 
@@ -460,4 +460,91 @@ pub fn tiles_by_step(b: &Brain) -> [[u32; 3]; 13] {
     let mut out = [[0; 3]; 13];
     of.into_iter().for_each(|(h, (tier, class))| out[tier][class] += u32::from(b.tiles.assets[h as usize].n));
     out
+}
+
+/// Texture tiles that groups wear which won a pixel lately: how many aren't there yet, and how many are.
+pub fn tiles_of_winners(b: &Brain) -> [u32; 2] {
+    let mut all = std::collections::HashSet::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && n.looked + 1 >= b.winners.epoch) {
+        let content = b.places[n.cell as usize].content;
+        let a = &b.pages.assets[n.asset as usize];
+        let mut at = a.tex;
+        for i in 0..usize::from(a.tex_n) {
+            let t = b.tex_lists.step(&mut at, i);
+            if !t.is_near() && n.tex_on >> i & 1 == 1 {
+                all.extend(b.tiles.table.get(crate::brain::key(content, t.block)));
+            }
+        }
+    }
+    all.into_iter().fold([0; 2], |mut sum, h| {
+        let a = &b.tiles.assets[h as usize];
+        sum[usize::from(a.state == State::Live)] += u32::from(a.n);
+        sum
+    })
+}
+
+/// What the pools hold, for [`Brain::won`]: pages of groups that won a pixel lately, of other seen
+/// ones, of the ladder; near pages; pages that nothing needs. Then tiles: pictures, skies, those that
+/// winners, other seen groups and the ladder wear, and those that nothing needs.
+pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
+    let class = |n: &crate::brain::Node| {
+        if n.is(crate::brain::UNSEEN) { 2 } else if n.is(ON) && n.looked + 1 >= b.winners.epoch { 0 } else { 1 }
+    };
+    let (mut pages, mut tiles) = ([0; 5], [0; 6]);
+    let mut of: HashMap<u32, usize> = HashMap::new();
+    let mut shape = vec![4usize; b.pages.assets.len()];
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let a = &b.pages.assets[n.asset as usize];
+        let s = &mut shape[n.asset as usize];
+        *s = (*s).min(class(n));
+        let content = b.places[n.cell as usize].content;
+        let mut at = a.tex;
+        for i in 0..usize::from(a.tex_n) {
+            let t = b.tex_lists.step(&mut at, i);
+            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
+            let c = if t.tiles & crate::meta::PICTURE != 0 { 0 } else if t.tiles & crate::meta::SKY != 0 { 1 } else { 2 + class(n) };
+            let old = of.entry(h).or_insert(c);
+            *old = (*old).min(c);
+        }
+    }
+    for (i, a) in b.pages.assets.iter().enumerate().filter(|(_, a)| a.state == State::Live) {
+        let near = a.key as u32 & NEAR != 0;
+        pages[if a.refs == 0 { 4 } else if near { 3 } else { shape[i] }] += u32::from(a.n);
+    }
+    for (i, a) in b.tiles.assets.iter().enumerate().filter(|(_, a)| a.state == State::Live) {
+        tiles[of.get(&(i as u32)).copied().unwrap_or(5)] += u32::from(a.n);
+    }
+    (pages, tiles)
+}
+
+/// For looking into a slow start: why a group isn't drawn, and all the coarser ones it waits for.
+pub fn why_not(b: &Brain, cell: u32, group: u32) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut due = vec![b.by_key.get(crate::brain::key(cell, group))];
+    while let Some(id) = due.pop() {
+        let Some(id) = id else {
+            all.push(format!("cell {cell} group {group} is unknown"));
+            continue;
+        };
+        let n = &b.nodes[id as usize];
+        if n.is(ON) || n.is(FIXED) || all.len() > 24 {
+            continue;
+        }
+        let px = b.cfg.limit_px * b.whole(n.reach) / crate::pos::box_dist(b.local(n.cell), &n.bx).max(1.5);
+        let a = &b.pages.assets[n.asset as usize];
+        let old = b.winners.epoch;
+        all.push(format!(
+            "group {} tier {}: {px:.0} px, {:?} rank {:.1}, called {} epochs ago, unseen {}, seen {}, linked {} of {}, ups {}, flags {:b}",
+            n.group, n.tier, a.state, a.rank, old - n.called, n.is(crate::brain::UNSEEN), b.is_seen(id), n.linked, n.need, a.ups_n, n.flags
+        ));
+        for &p in n.parents() {
+            let up = &b.nodes[(p >> 5) as usize];
+            all.push(format!(
+                "  parent {} fixed {} on {} since {} frames, unseen {}, won {:b} was {:b} of epoch {} now {}, bit {}, looked {}",
+                up.group, up.is(FIXED), up.is(ON), b.frame.saturating_sub(up.on_at), up.is(crate::brain::UNSEEN), up.won, up.was, up.epoch, old, p & 31, up.looked
+            ));
+        }
+        due.extend(n.parents().iter().map(|&p| Some(p >> 5)));
+    }
+    all
 }

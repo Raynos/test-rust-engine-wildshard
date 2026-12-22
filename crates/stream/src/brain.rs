@@ -471,6 +471,10 @@ pub struct Stats {
     /// The share of their distances that textures keep their sharpness out to, and the least it was.
     pub sharp: f32,
     pub sharp_min: f32,
+    /// The share of the picture that isn't as fine as it should be, because something hasn't come yet:
+    /// a shape or a texture. Twice a second, roughly, by balls round the groups. Hills hide nothing, and
+    /// the parts of models that are drawn in copies don't count.
+    pub rough: f32,
     pub quality_frames: u32,
     pub quality_min: f32,
     /// How full each thing is, 1 being its limit: pages, tiles, nodes, draw entries, lists
@@ -616,6 +620,9 @@ pub struct Brain {
     pub(crate) glide: f32,
     /// Rows of the canvas: how far detail has come towards them, and what they are.
     pub(crate) rows: [f32; 2],
+    pub(crate) follow: crate::follow::Follow,
+    /// The share of all distances that the line leaves, as put to use.
+    pub(crate) line_share: f32,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -645,6 +652,19 @@ pub(crate) fn key(a: u32, b: u32) -> u64 {
 }
 
 const NO_BOX: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
+/// Copies of models keep all detail that is seen within so many metres, at any quality: one leaf of the
+/// tree in front can fill a good part of the picture.
+pub const WHOLE_WITHIN: f32 = 15.0;
+/// Further away they lose it bit by bit. For twice the reach it leaves 4/3 of the distance, so that a finer
+/// step starts where the change to the coarser one has ended.
+pub const NEAR_POWER: f32 = 0.415;
+
+/// The least that is left of a copy's reach. The renderer's shader has the same.
+#[inline]
+pub(crate) fn whole_near(reach: f32) -> f32 {
+    if reach <= WHOLE_WITHIN { reach } else { WHOLE_WITHIN * (reach / WHOLE_WITHIN).powf(NEAR_POWER) }
+}
+
 /// Metres of error that far detail starts from, seen about 500 m away.
 pub(crate) const NEAR_ERROR: f32 = 0.5;
 /// The loading margin never shrinks below this share.
@@ -848,6 +868,8 @@ impl Brain {
             dt: 0.0,
             glide: 0.0,
             rows: [cfg.rows; 2],
+            follow: Default::default(),
+            line_share: 1.0,
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -961,8 +983,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, .. } = self.stats;
-        self.stats = Stats { near_px, seen_px, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, rough, .. } = self.stats;
+        self.stats = Stats { near_px, seen_px, rough, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.
@@ -1044,6 +1066,7 @@ impl Brain {
             places: &self.places,
             zones: &self.zones,
         });
+        self.judge();
         self.report(cuts, wants);
     }
 
@@ -1079,6 +1102,7 @@ impl Brain {
         if self.jump {
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
+            self.start_coarse();
         }
         self.snap = i.now < self.snap_until;
         self.cam = i.cam;
@@ -1122,7 +1146,7 @@ impl Brain {
         if cap == NO_CAP {
             return self.by(soft.land, reach);
         }
-        self.by(soft.models, reach).min(self.by(soft.land, cap))
+        self.by(soft.models, reach).min(self.by(soft.land, cap)).max(whole_near(reach))
     }
     #[inline]
     fn by(&self, soft: [f32; 2], reach: f32) -> f32 {
@@ -1185,7 +1209,7 @@ impl Brain {
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
         if self.sizes.in_view(middle, radius) {
-            let px = self.cfg.limit_px * reach / d.max(0.5 * len(middle)).max(0.05);
+            let px = self.cfg.limit_px * self.whole(reach) / d.max(0.5 * len(middle)).max(0.05);
             self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
             self.stats.late_seen += 1;
         }

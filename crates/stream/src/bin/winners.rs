@@ -38,6 +38,8 @@ struct Card<'a> {
     every: u32,
     delay: u32,
     aspect: f32,
+    /// Without a card: everything in the view counts as seen, and a margin round it.
+    in_view: bool,
     n: u32,
 }
 
@@ -54,7 +56,19 @@ impl Card<'_> {
         }
         while self.late.front().is_some_and(|l| l.0 <= self.n) {
             let Some((_, frame, hits)) = self.late.pop_front() else { break };
-            rig.brain.won(frame, &hits);
+            if self.in_view {
+                let edges = stream::sim::page::edges(&eye);
+                let sees = |cell: u32, b: &stream::pos::Box3| {
+                    let o = self.world.places[cell as usize].origin.rel(&at);
+                    let c: [f32; 3] = std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 + o[k]);
+                    let r = 0.5 * stream::pos::len(std::array::from_fn(|k| b[k + 3] - b[k]));
+                    stream::view::sees(&edges, c, r + 0.15 * stream::pos::len(c))
+                };
+                let all = stream::check::answer(&rig.brain, &sees);
+                rig.brain.won(rig.brain.frame, &all);
+            } else {
+                rig.brain.won(frame, &hits);
+            }
             for _ in 0..self.every {
                 rig.brain.drawn(self.look.drawn.looked_at() as f32, self.look.drawn.triangles as f32, false);
             }
@@ -98,6 +112,9 @@ fn main() {
     cfg.winners = !args.has("--off");
     let mut net = Net::local();
     net.bytes_per_s = args.num("--mb-s", net.bytes_per_s / 1.0e6) * 1.0e6;
+    net.latency_s = args.num("--answer", net.latency_s);
+    // 16 for today's files; 1 for the new ones, where each group is packed by itself.
+    net.segment = args.num("--segment", net.segment);
     let (high, speed): (f32, f32) = (args.num("--high", 30.0), args.num("--speed", 100.0));
     println!("{} kinds from {} files, {} slots, {} rows, {high} m up, {speed} m/s, winners {}", world.zones.len(), names.len(), cfg.page_slots, cfg.rows, if args.has("--off") { "OFF" } else { "on" });
 
@@ -111,21 +128,42 @@ fn main() {
         every: args.num("--every", 2),
         delay: args.num("--delay", 4),
         aspect: cfg.aspect,
+        in_view: args.has("--in-view"),
         n: 0,
     };
     let ground = |at: &WorldPos| world.zones[world.places[((at.cell[1] + 40) * 81 + at.cell[0] + 40) as usize].content as usize].kind.base;
     let mut at = WorldPos::new(args.num("--cell-x", 0), args.num("--cell-z", 0), [30.0, 0.0, 20.0]);
-    at.m[1] = ground(&at) + high;
+    // Or the nearest zone made of this file.
+    if let Some(name) = args.text("--zone") {
+        let of = |p: &stream::meta::Placement| names[world.zones[p.content as usize].real.expect("a real file") as usize].contains(name);
+        let near = world.places.iter().filter(|p| of(p)).min_by_key(|p| p.origin.cell[0].abs().max(p.origin.cell[1].abs())).expect("a file with that name");
+        at.cell = near.origin.cell;
+        // Three metres from one of its copies of models, by its number of a thousand.
+        if let Some(n) = args.text("--beside") {
+            let all = files[world.zones[near.content as usize].real.expect("a real file") as usize].stands();
+            let s = all[n.parse::<usize>().expect("a number") * all.len() / 1000];
+            at.m = [s[0] + 3.0, s[1] + 2.0, s[2]];
+        }
+    }
+    if !args.has("--beside") {
+        at.m[1] = ground(&at) + high;
+    }
     let (yaw, pitch) = (args.num("--yaw", -1.4f32), args.num("--pitch", -0.1f32));
     let say = |rig: &Rig, card: &Card| {
         let s = &rig.brain.stats;
         format!(
-            "pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2}, sharp {:.2}, waiting {:4}, cancelled {:5}, nodes {:5}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
+            "want {:.1} px{}, rough {:.1} %, near {:.0?} seen {:.0?}; pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2} and {:.2}, sharp {:.2}, waiting {:4}, cancelled {:5}, nodes {:5}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
+            rig.brain.wanted_px(),
+            if rig.brain.fit_to_fly() { ", fit" } else { "" },
+            s.rough * 100.0,
+            s.near_px,
+            s.seen_px,
             s.pages_needed,
             s.pages_needed as f32 / rig.brain.cfg.page_limit as f32 * 100.0,
             s.tiles_needed,
             [s.pages_spare, s.tiles_spare],
             s.quality,
+            s.models,
             s.sharp,
             s.queued + s.in_flight,
             s.cancelled,
@@ -134,22 +172,46 @@ fn main() {
             card.look.worst
         )
     };
+    if args.has("--follow") {
+        rig.brain.line_brings(net.bytes_per_s as f32, (net.latency_s + net.jitter_s) as f32);
+    }
     let trace = args.has("--trace");
     let settle = |rig: &mut Rig, card: &mut Card, yaw: f32, most: f64| {
         let (from, mut quiet, mut looked) = (rig.now, 0, 0);
+        // The megabytes after which the picture never got worse than so again.
+        let mut good = [f64::INFINITY; 5];
+        let mut fit = None;
         while rig.now - from < most && quiet < 90 {
             looked += u32::from(card.frame(rig, at, yaw, pitch));
+            if looked > 1 {
+                let [missing, _] = stream::check::tiles_of_winners(&rig.brain);
+                for (k, g) in good.iter_mut().enumerate() {
+                    let fine = if k < 4 { card.look.wrong[k] < 0.01 } else { missing == 0 };
+                    *g = if fine { g.min(rig.host.wire_bytes / 1e6) } else { f64::INFINITY };
+                }
+            }
+            if fit.is_none() && rig.brain.fit_to_fly() {
+                let look = &card.look;
+                fit = Some(format!("fit to fly after {:.1} s and {:.0} MB, with {} % wrong, worst {:.0} px", rig.now - from, rig.host.wire_bytes / 1e6, percent(look.wrong), look.worst));
+            }
             rig.frame(at, [0.0; 3], looked == 0 && quiet == 0 && rig.now == from, &mut |f| f());
             let s = &rig.brain.stats;
-            if trace && (((rig.now - from) / rig.step) as u32).is_multiple_of(60) {
+            if trace && (((rig.now - from) / rig.step) as u32).is_multiple_of(args.num("--each", 60)) {
                 println!("  {:4.1} s, frame: {}", rig.now - from, say(rig, card));
+                if args.has("--wanting") {
+                    let [cell, group] = card.look.missing;
+                    stream::check::why_not(&rig.brain, cell, group).iter().for_each(|l| println!("    frame: {l}"));
+                }
+                println!("    frame: {:.1} MB so far; pages of winners, other seen, ladder, near, spare; tiles of pictures, skies, winners, other seen, ladder, spare: {:?}", rig.host.wire_bytes / 1e6, stream::check::held_for(&rig.brain));
             }
             quiet = if s.queued + s.in_flight + s.easing + s.cut_left + s.want_left == 0 { quiet + 1 } else { 0 };
         }
+        println!("  frame: {}", fit.unwrap_or_default());
+        println!("  frame: less than 1% of the picture over {WRONG_PX:?} px wrong after {:.0?} MB, and all its textures there after {:.0}", &good[..4], good[4]);
         rig.now - from
     };
     let took = settle(&mut rig, &mut card, yaw, args.num("--settle", 30.0));
-    println!("still for {took:.1} s: {}; {:.1} MB came; {} hits", say(&rig, &card), rig.host.wire_bytes / 1e6, card.look.hits.len());
+    println!("still for {took:.1} s: {}; {:.1} MB came, {:.1} of it tiles, for {} pages; {} hits", say(&rig, &card), rig.host.wire_bytes / 1e6, rig.host.tile_bytes / 1e6, rig.brain.stats.copied_pages, card.look.hits.len());
     if let Err(e) = rig.check() {
         println!("  BAD PICTURE: {e}");
     }

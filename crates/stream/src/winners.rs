@@ -37,7 +37,7 @@ impl Winners {
     pub fn new(on: bool, entries: usize) -> Self {
         Self { on, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries] }
     }
-    fn fresh(&self, epoch: u32) -> bool {
+    pub(crate) fn fresh(&self, epoch: u32) -> bool {
         epoch + 1 >= self.epoch
     }
     fn bits(&self, n: &Node) -> u32 {
@@ -113,7 +113,7 @@ impl Brain {
             self.want_due.push(id);
         }
         if n.is(FIXED) {
-            for bit in (0..self.members[(id - self.supers) as usize].len()).filter(|bit| new & n.kids >> bit & 1 == 1) {
+            for bit in (0..self.members[(id - self.supers) as usize].len()).filter(|bit| (new & n.kids) >> bit & 1 == 1) {
                 let cell = self.members[(id - self.supers) as usize][bit];
                 let top = self.zones[self.places[cell as usize].content as usize].top.group;
                 if let Some(k) = self.by_key.get(crate::brain::key(cell, top)) {
@@ -125,7 +125,7 @@ impl Brain {
             let (mut at, count) = (a.kids, usize::from(a.kids_n));
             for bit in 0..count {
                 let k = self.kid_lists.step(&mut at, bit);
-                if new & n.kids >> bit & 1 == 1 && let Some(k) = self.by_key.get(crate::brain::key(n.cell, k.group)) {
+                if (new & n.kids) >> bit & 1 == 1 && let Some(k) = self.by_key.get(crate::brain::key(n.cell, k.group)) {
                     self.see(k, true);
                 }
             }
@@ -133,7 +133,7 @@ impl Brain {
         news
     }
 
-    fn see(&mut self, id: u32, seen: bool) {
+    pub(crate) fn see(&mut self, id: u32, seen: bool) {
         let n = &mut self.nodes[id as usize];
         if n.is(UNSEEN) == seen {
             n.flags ^= UNSEEN;
@@ -156,7 +156,7 @@ impl Brain {
     }
 
     fn guessed(&self, n: &Node, sure: bool, bx: &Box3) -> bool {
-        if n.is(FIXED) || !self.unanswered(n) || !(sure || self.settling) {
+        if n.is(FIXED) || !self.unanswered(n) || !sure {
             return false;
         }
         let at = self.local(n.cell);
@@ -193,7 +193,7 @@ impl Brain {
     /// The distance within which something is loaded and drawn that nobody sees.
     #[inline]
     pub(crate) fn ladder(&self, reach: f32) -> f32 {
-        reach * self.cfg.limit_px / LADDER_PX
+        self.whole(reach) * self.cfg.limit_px / LADDER_PX
     }
 
     /// The distance within which something is loaded or drawn, by who sees it. The ladder gives way to
