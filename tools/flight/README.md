@@ -486,3 +486,14 @@ a line of its own for every world:
 - **Not counted:** what a page loads from another address than its own.
 
 It can't tell whether the picture is right, only how much was drawn. `--only` is for trials.
+
+    node flight.ts tours <url> --only 32 [--most 100]
+
+asks whether the page gives back what it took. One Chrome opens the world of 9 kinds, then the one
+asked for, looks at the home view, visits a zone of every kind (up to 100, spread evenly), comes home,
+and does it all again. It fails if
+
+- the whole browser takes over 5% more after the second tour than after the first,
+- the disk ever holds over 250 MB, with both worlds on it, or
+- the home view, half of it sky, differs after a tour: the worst of 24 x 24 patches may change by 4 of
+  255 more than it does between two pictures of one visit.

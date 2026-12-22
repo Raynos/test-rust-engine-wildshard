@@ -79,6 +79,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight weigh <url>                what the page's memory consists of (--size 3456x2234)
   flight kinds <url>                fails if 32, 100 or 1,000 different zones take more memory, disk or download
                                     (worlds from tools/zonegen/kinds.ts, --only 9,32 for a trial, --set heavy for heavy zones)
+  flight tours <url> --only 32      visits a zone of every kind twice, after another world: memory, disk and the view
+                                    at home may not change (--most 100 zones)
   flight load-prove                 stalls of known length, and pages that don't come up
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
@@ -97,7 +99,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -126,7 +128,7 @@ async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
   if (v["jake-agreed"]) allowWindows();
   if (v.headed) needWindows();
-  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh", "kinds"].includes(command)) {
+  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh", "kinds", "tours"].includes(command)) {
     let busy = takeTurn(join(OUT, "running"));
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
     while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(join(OUT, "running")); }
@@ -276,6 +278,12 @@ async function main(): Promise<number> {
     const set = v.set === "heavy" ? "heavy" : "light", { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
     const r = await flyKinds({ url: await address(), folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds: v.only?.split(",").map(Number) ?? (set === "heavy" ? [9, 32] : KINDS), set, cells: 33 });
     console.log(`\n${toldKinds(r)}\n${folder}`);
+    return r.verdict.some((m) => !m.ok) ? 1 : 0;
+  }
+  if (command === "tours") {
+    const { flyTours } = await import("./src/tours.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
+    const r = await flyTours({ url: await address(), folder, steps: new Steps(), width, height, kinds: number("only", v.only) ?? 32, set: v.set === "heavy" ? "heavy" : "light", cells: 33, most: number("most", v.most) ?? 100 });
+    console.log(`\n${r.verdict.map((m) => `${m.ok ? "ok  " : "FAIL"} ${m.name}: ${m.detail}`).join("\n")}\nbuild ${r.toured.build}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }
   if (command === "load-prove") {
