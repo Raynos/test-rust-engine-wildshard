@@ -10,10 +10,7 @@ use std::rc::Rc;
 use glam::{Quat, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
-use gpu::rows::{
-    CELL_METRES, InstanceRow, Looks, MOST_TRIANGLES, MaterialRow, PlacedRow, PoolSizes, SkyView,
-    View, ZoneRow,
-};
+use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
 use gpu::scheduler::{Handle, Limits, State};
 use gpu::wgsl::Variant;
 use js_sys::{Array, Float64Array, JsString};
@@ -23,11 +20,13 @@ use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCa
 
 use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::feet::{Feet, Known, Way};
-use crate::fit::Pace;
+use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hiding::Hiding;
+use crate::loss;
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
+use crate::share::Share;
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
 use crate::world::{Loading, World};
@@ -51,7 +50,7 @@ const RESIZE_AFTER: u32 = 12;
 const LOADING: f64 = 0.0;
 const RUNNING: f64 = 1.0;
 const DONE: f64 = 2.0;
-const FAILED: f64 = 3.0;
+pub const FAILED: f64 = 3.0;
 const RESTARTING: f64 = 4.0;
 
 struct Text {
@@ -168,6 +167,14 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
 
 struct App {
     scope: DedicatedWorkerGlobalScope,
+    share: Share,
+    /// For the report of a lost card: the last frames sent, the newest first, what had been written
+    /// to the card by then, and the triangles in the newest frame that it has measured.
+    last_sent: [loss::Sent; 3],
+    written: f64,
+    triangles: u32,
+    /// This size of the pools has run well, and the next visit knows.
+    proven: bool,
     shared: Shared,
     params: Params,
     /// Empty while a new device is being opened.
@@ -233,6 +240,8 @@ struct App {
     crowded: f64,
     copies_lowest: f32,
     pace: Pace,
+    /// The canvas gets no more pixels than this.
+    most_pixels: f64,
     /// `View::test`, and whether fields go without plants.
     test: (u32, u32),
     bare: bool,
@@ -250,6 +259,8 @@ struct App {
     looked: Vec3,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
+    /// Frames from the browser so far, and when the last one came.
+    beat: (f64, f64),
 }
 
 /// A scenario being flown for a test tool.
@@ -612,6 +623,11 @@ impl App {
     }
 
     fn progress(&mut self, now: f64, all_ready: bool) {
+        let fit = match (&mut self.world, &self.renderer) {
+            (Some(w), Some(r)) => w.fit_to_fly(r),
+            _ => all_ready,
+        };
+        self.put(Now::CanFly, fit as u8 as f64);
         let resets = self.shared.load(In::Reset);
         if resets != self.resets {
             self.resets = resets;
@@ -627,9 +643,12 @@ impl App {
             let ready = ("ready", "yes".into());
             if all_ready {
                 self.settled_at = Some(now);
+                if let Some(r) = &mut self.renderer {
+                    r.most_in_flight = self.params.ahead.min(self.share.ahead());
+                }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
-            } else if !self.flies && self.world.as_ref().is_some_and(World::fit_to_fly) {
+            } else if !self.flies && fit {
                 self.flies = true;
                 self.put(Now::FliesAt, now);
                 let _ = self
@@ -640,6 +659,10 @@ impl App {
         let Some(settled) = self.settled_at else {
             return;
         };
+        if !self.proven && self.losses == 0 && now - settled > WELL_MS {
+            self.proven = true;
+            tell(&self.scope, "known", &self.share.to_remember());
+        }
         match self.measuring_since {
             None if now - settled >= self.params.warmup * 1000.0 => {
                 self.measuring_since = Some(now);
@@ -668,12 +691,20 @@ impl App {
 
     fn resize(&mut self) {
         let Some(r) = &mut self.renderer else { return };
-        let size = wanted_size(&self.shared, &self.params);
+        let (width, height) = r.size();
+        let fewer = self.pace.canvas(width as f64 * height as f64);
+        // With the largest share there is memory enough, and a busy Mac shouldn't cost sharpness.
+        let shrinks = fewer.is_some() && self.share.pixels().is_finite();
+        if let (true, Some(fewer)) = (shrinks, fewer) {
+            self.most_pixels = fewer;
+            self.size_held = RESIZE_AFTER;
+        }
+        let size = wanted_size(&self.shared, &self.params, self.most_pixels);
         if size == r.size() {
             self.size_held = 0;
             return;
         }
-        self.size_held = if size == self.new_size {
+        self.size_held = if shrinks || size == self.new_size {
             self.size_held + 1
         } else {
             0
@@ -683,6 +714,9 @@ impl App {
             self.size_held = 0;
             if let Err(e) = r.resize(size.0, size.1) {
                 r.gpu.errors.borrow_mut().add(e);
+            }
+            if shrinks {
+                self.pace.starts_over(r.frame_number() + 1);
             }
             if let Some(w) = &mut self.world {
                 w.resized(size);
@@ -822,7 +856,8 @@ impl App {
             self.crowded += (s.short > 0) as u32 as f64;
             self.shared.put(Now::CrowdedFrom, s.short_from() as f64);
             self.pace.took(s.frame, s.total);
-            let full = s.full(&r.pools.sizes, MOST_TRIANGLES);
+            self.triangles = s.triangles;
+            let full = s.full(&r.pools.sizes, r.pools.sizes.triangles());
             self.hiding
                 .counted(s.frame, s.hidden, s.hidden_copies, full);
             newest = Some(s);
@@ -874,6 +909,15 @@ impl App {
         }
         if report.drawn {
             self.row_of_submit[report.submit as usize % 64] = self.rows;
+            let written = r.pools.written();
+            self.last_sent.rotate_right(1);
+            self.last_sent[0] = loss::Sent {
+                submit: report.submit,
+                bytes: written - self.written,
+                warmed: report.warmed,
+                triangles: self.triangles,
+            };
+            self.written = written;
         }
         while let Some(j) = r.pipelines.next_record() {
             let mut row = [0.0; job::COLUMNS];
@@ -949,7 +993,7 @@ impl App {
             (Now::Late, t.late as f64),
             (Now::Refused, t.refused as f64),
             (Now::BakedLists, baked_lists as f64),
-            (Now::TrianglesMost, MOST_TRIANGLES as f64),
+            (Now::TrianglesMost, r.pools.sizes.triangles() as f64),
             (Now::GpuErrors, r.gpu.errors.borrow().count as f64),
             (Now::WasmBytes, alloc::memory_bytes() as f64),
             (Now::CellX, at.cell[0] as f64),
@@ -1035,11 +1079,17 @@ impl App {
     }
 }
 
-fn wanted_size(shared: &Shared, p: &Params) -> (u32, u32) {
+/// The window's size in real pixels, but no more than `most` of them. A size from the address
+/// stands as it is.
+fn wanted_size(shared: &Shared, p: &Params, most: f64) -> (u32, u32) {
     let size = |fixed: Option<u32>, place| {
         fixed.unwrap_or((shared.load(place).max(16) as f32 * p.scale) as u32)
     };
-    (size(p.width, In::Width), size(p.height, In::Height))
+    let all = (size(p.width, In::Width), size(p.height, In::Height));
+    match (p.width, p.height) {
+        (None, None) => within(all, most),
+        _ => all,
+    }
 }
 
 fn tell(scope: &DedicatedWorkerGlobalScope, name: &str, text: &str) {
@@ -1051,9 +1101,15 @@ fn fail(scope: &DedicatedWorkerGlobalScope, shared: &Shared, text: &str) {
     shared.put(Now::State, FAILED);
 }
 
+/// So long with everything in and no loss means that the card can hold it.
+const WELL_MS: f64 = 60_000.0;
+
 /// So many losses in so many milliseconds are too many to go on.
 const MANY_LOSSES: usize = 4;
 const LOSSES_MS: f64 = 60_000.0;
+
+/// Without a frame for this long, the worker counts itself asleep.
+const ASLEEP_MS: f64 = 500.0;
 
 /// The page is being left: gives the graphics card back in good order, and says when that's done.
 async fn leave(app: Rc<RefCell<App>>) {
@@ -1074,11 +1130,21 @@ async fn restart(app: Rc<RefCell<App>>) {
         return;
     };
     let reason = old.gpu.lost().unwrap_or_default();
-    // "destroyed" means we did it on purpose, so no shader is to blame.
-    let blame = !reason.starts_with("destroyed");
-    let (state, params, groups) = {
+    let on_purpose = loss::on_purpose(&reason);
+    let (state, params, groups, blame) = {
         let mut a = app.borrow_mut();
+        let loading = a.settled_at.is_none();
+        let blame = loss::blame(&reason, loading, a.losses);
         a.losses += 1;
+        let busy = match &a.world {
+            Some(w) => w.busy_shaders(&old),
+            None => Vec::new(),
+        };
+        let doing = if loading { "loading" } else { "flying" };
+        let sent = loss::last_sent(&a.last_sent, old.submits_done());
+        let doing = format!("{doing}, pools {}, {sent}", a.share.name());
+        (a.last_sent, a.written) = (Default::default(), 0.0);
+        let reason = loss::says(&reason, a.losses, now_ms() / 1000.0, &doing, &busy);
         let (now, slot) = (now_ms(), a.losses as usize % MANY_LOSSES);
         let first = std::mem::replace(&mut a.lost_at[slot], now);
         if now - first < LOSSES_MS {
@@ -1090,18 +1156,38 @@ async fn restart(app: Rc<RefCell<App>>) {
         let state = a.shared.get(Now::State);
         a.put(Now::State, RESTARTING);
         tell(&a.scope, "lost", &reason);
-        (state, a.params.clone(), a.groups.clone())
+        (state, a.params.clone(), a.groups.clone(), blame)
+    };
+    // A card that goes away by itself may have had too little memory, so take less.
+    let (sizes, size, samples) = {
+        let mut a = app.borrow_mut();
+        if let (false, Some(less)) = (on_purpose, a.share.less()) {
+            a.share = less;
+            a.most_pixels = a.most_pixels.min(less.pixels());
+            tell(&a.scope, "pools", less.name());
+            tell(&a.scope, "known", &less.to_remember());
+        }
+        let sizes = a.share.sizes();
+        let size = wanted_size(&a.shared, &a.params, a.most_pixels);
+        a.put(Now::PoolBytes, sizes.bytes() as f64);
+        a.put(Now::Width, size.0 as f64);
+        a.put(Now::Height, size.1 as f64);
+        (sizes, size, a.params.aa.min(a.share.samples()))
     };
     let block = old.counter_block();
     // Taken out meanwhile, because messages and frames go on arriving.
     let mut world = app.borrow_mut().world.take();
     let filled = async {
-        let mut r = old.reopen(blame).await?;
-        match &mut world {
-            Some(w) => w.refill(&mut r).await?,
-            None => _ = fill(&mut r, &params, &groups)?,
+        let mut r = old.reopen(blame, !on_purpose, sizes, size, samples).await?;
+        let filled = match &mut world {
+            Some(w) => w.refill(&mut r).await,
+            None => fill(&mut r, &params, &groups).map(|_| ()),
+        };
+        match filled {
+            Err(e) if r.gpu.lost().is_none() => Err(e),
+            // Lost once more on the way. The next frame sees that, and all this starts again.
+            _ => Ok(r),
         }
-        Ok::<_, String>(r)
     };
     let filled = filled.await;
     let mut a = app.borrow_mut();
@@ -1114,8 +1200,11 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.renderer = Some(r);
             a.feet.forget();
             a.done_seen = 0; // it counts its submits from 1 again
+            let loading = a.settled_at.is_none();
+            let most_in_flight = a.params.ahead.min(a.share.ahead());
             if let Some(r) = &mut a.renderer {
                 r.show_counter(block);
+                r.most_in_flight = if loading { 1 } else { most_in_flight };
             }
             a.put(Now::State, state);
         }
@@ -1147,36 +1236,60 @@ async fn run(
         .unwrap_or_else(|| (js_sys::Math::random() * 2f64.powi(31)) as u32);
     tell(scope, "seed", &seed.to_string());
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
-    let sizes = if params.small_pools {
-        PoolSizes::SMALL
-    } else {
-        PoolSizes::LAPTOP
-    };
+    let memory = get(&get(scope, "navigator"), "deviceMemory").as_f64();
+    let known = get(data, "known").as_string();
+    let died = get(data, "died").as_string();
+    let mut share = params
+        .pools
+        .unwrap_or_else(|| Share::fitting(memory, known.as_deref(), died.as_deref()));
     let limits = Limits {
         live: params.cap,
         ..Limits::default()
     };
-    let size = wanted_size(shared, &params);
     // The files come in while the card gets ready.
     let loading = params
         .real()
         .then(|| Loading::start(&params, &get(data, "steps")))
         .transpose()?;
-    let mut renderer = Renderer::open(
-        canvas,
-        sizes,
-        limits,
-        size,
-        params.bloom,
-        params.real(),
-        params.aa,
-    )
-    .await?;
-    renderer.most_in_flight = params.ahead;
+    let mut size;
+    let mut renderer = loop {
+        tell(scope, "pools", share.name());
+        size = wanted_size(shared, &params, share.pixels());
+        let (canvas, sizes) = (canvas.clone(), share.sizes());
+        let (bloom, grades) = (params.bloom, params.real());
+        let samples = params.aa.min(share.samples());
+        match Renderer::open(canvas, sizes, limits, size, bloom, grades, samples).await {
+            Ok(r) => break r,
+            Err(e) => match share.less() {
+                Some(less) if gpu::device::too_large(&e) => share = less,
+                _ => return Err(e),
+            },
+        }
+    };
+    renderer.most_in_flight = 1; // until everything is in, see `progress`
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {
-        let world = World::open(&params, &mut renderer, loading).await?;
+        let world = match World::open(&params, &mut renderer, loading).await {
+            Ok(w) => w,
+            Err(e) => {
+                let Some(why) = renderer.gpu.lost() else {
+                    return Err(e);
+                };
+                // There's no picture yet that could be carried on, so the page starts again.
+                if let Some(less) = share.less() {
+                    tell(scope, "known", &less.to_remember());
+                }
+                let doing = format!("opening, pools {}", share.name());
+                tell(
+                    scope,
+                    "lost",
+                    &loss::says(&why, 1, now_ms() / 1000.0, &doing, &[]),
+                );
+                tell(scope, "again", &why);
+                return Ok(());
+            }
+        };
         for w in world.warnings() {
             tell(scope, "warning", w);
         }
@@ -1218,7 +1331,7 @@ async fn run(
     for (n, v) in [
         (Now::Width, size.0 as f64),
         (Now::Height, size.1 as f64),
-        (Now::PoolBytes, sizes.bytes() as f64),
+        (Now::PoolBytes, share.sizes().bytes() as f64),
         (Now::TargetBytes, renderer.target_bytes() as f64),
         (Now::SceneTriangles, triangles as f64),
         (Now::Lists, renderer.lists() as f64),
@@ -1234,6 +1347,11 @@ async fn run(
 
     let app = Rc::new(RefCell::new(App {
         scope: scope.clone(),
+        share,
+        last_sent: Default::default(),
+        written: 0.0,
+        triangles: 0,
+        proven: false,
         shared: shared.clone(),
         renderer: Some(renderer),
         world,
@@ -1281,6 +1399,7 @@ async fn run(
         crowded: 0.0,
         copies_lowest: 1.0,
         pace: Pace::new(params.ms),
+        most_pixels: share.pixels(),
         test: (params.hide, params.within),
         bare: false,
         still: false,
@@ -1292,6 +1411,7 @@ async fn run(
         looked: Vec3::ZERO,
         most_pipelines: 0,
         on_frame: None,
+        beat: (0.0, 0.0),
         params,
     }));
 
@@ -1299,14 +1419,22 @@ async fn run(
     let on_frame = Closure::<dyn FnMut(f64)>::new(move |raf: f64| {
         let start = now_ms();
         let mut a = again.borrow_mut();
+        a.beat = (a.beat.0 + 1.0, start);
+        a.put(Now::Beat, a.beat.0);
         a.ask_for_frame();
         if let (Some(after), Some(since)) = (a.lose, a.measuring_since)
             && raf - since >= after * 1000.0
         {
             a.lose = None;
-            if let Some(r) = &a.renderer {
-                r.gpu.device.destroy();
-            }
+            a.lose_card();
+        }
+        if a.params
+            .lose_at
+            .first()
+            .is_some_and(|s| start >= s * 1000.0)
+        {
+            a.params.lose_at.remove(0);
+            a.lose_card();
         }
         if !a.frame(raf, start) {
             drop(a);
@@ -1317,6 +1445,14 @@ async fn run(
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
         if get(&e.data(), "leave").is_truthy() {
             return wasm_bindgen_futures::spawn_local(leave(asked.clone()));
+        }
+        if get(&e.data(), "awake").is_truthy() {
+            let a = asked.borrow();
+            if now_ms() - a.beat.1 > ASLEEP_MS {
+                let n = a.shared.get(Now::Asleep);
+                a.put(Now::Asleep, n + 1.0);
+            }
+            return;
         }
         asked.borrow_mut().message(&e.data());
     });
@@ -1330,6 +1466,13 @@ async fn run(
 }
 
 impl App {
+    /// For tests.
+    fn lose_card(&self) {
+        if let Some(r) = &self.renderer {
+            r.gpu.lose(self.params.lose_why.as_deref());
+        }
+    }
+
     fn ask_for_frame(&self) {
         if let Some(f) = &self.on_frame {
             let _ = self

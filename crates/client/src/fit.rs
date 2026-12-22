@@ -9,8 +9,22 @@ pub const SMALLEST: f32 = 0.7;
 /// The most that its size changes at once, down and up. Once a second.
 const SMALLER: f32 = 0.05;
 const LARGER: f32 = 0.02;
+/// Seconds that the smallest picture may take too long before the canvas itself gets smaller.
+const STUCK: u32 = 3;
+/// No canvas gets smaller than so many pixels because of time.
+const FEWEST_PIXELS: f64 = 1_000_000.0;
 /// So many frames are judged together.
 const FRAMES: u32 = 60;
+
+/// The window's size, or one of the same shape with at most so many pixels.
+pub fn within((width, height): (u32, u32), pixels: f64) -> (u32, u32) {
+    let part = (pixels / (width as f64 * height as f64)).sqrt();
+    if part >= 1.0 {
+        return (width, height);
+    }
+    let less = |n: u32| ((n as f64 * part) as u32).max(1);
+    (less(width), less(height))
+}
 
 /// Steers by the time that frames take on the card. Many are judged together, by the quickest:
 /// other programs share the card, and a frame that waits for them says nothing about what we draw.
@@ -24,6 +38,8 @@ pub struct Pace {
     quickest: f32,
     frames: u32,
     seconds: f32,
+    /// Seconds in a row that the smallest picture took too long.
+    stuck: u32,
     /// Frames numbered below this were drawn before the last change.
     since: u64,
 }
@@ -37,6 +53,7 @@ impl Pace {
             quickest: f32::INFINITY,
             frames: 0,
             seconds: 0.0,
+            stuck: 0,
             since: 0,
         }
     }
@@ -50,6 +67,11 @@ impl Pace {
         let over = self.quickest / self.aim;
         (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
         let was = self.part;
+        self.stuck = if over > 1.15 && was == SMALLEST {
+            self.stuck + 1
+        } else {
+            0
+        };
         if over > 1.05 {
             // Not every part of a frame shrinks with the picture, so this never goes too far.
             let fits = self.part * (1.0 / over).sqrt();
@@ -64,6 +86,20 @@ impl Pace {
         if was != self.part {
             self.since = next;
         }
+    }
+
+    /// The smallest picture still takes too long on a canvas of so many pixels: how many the canvas
+    /// should have instead. That is as many as the picture has now, so nobody sees the change, and
+    /// the picture can give way again. Call `starts_over` with the new canvas.
+    pub fn canvas(&self, pixels: f64) -> Option<f64> {
+        let fewer = pixels * (SMALLEST * SMALLEST) as f64;
+        (self.stuck >= STUCK && fewer >= FEWEST_PIXELS).then_some(fewer)
+    }
+
+    /// All of a new canvas is drawn. `next` is the number of the first frame on it.
+    pub fn starts_over(&mut self, next: u64) {
+        (self.part, self.stuck, self.since) = (1.0, 0, next);
+        (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
     }
 
     /// The card's time for a frame, in milliseconds.
@@ -117,6 +153,30 @@ mod tests {
         assert_eq!(pace.part, SMALLEST);
         assert_eq!(paced(&mut pace, 90, 1.0, 2.0)[5399], 1.0);
         assert_eq!(pace.smallest, SMALLEST);
+    }
+
+    #[test]
+    fn a_canvas_that_is_too_much_gets_as_small_as_its_picture() {
+        let full = 2940.0 * 1912.0;
+        let mut pace = Pace::new(6.0);
+        assert_eq!(pace.canvas(full), None);
+        paced(&mut pace, 30, 4.0, 12.0);
+        let fewer = pace.canvas(full).unwrap();
+        assert!((fewer / full - 0.49).abs() < 1e-3);
+        pace.starts_over(1800);
+        assert_eq!((pace.part, pace.canvas(full)), (1.0, None));
+        // No canvas goes below a million pixels.
+        let mut pace = Pace::new(6.0);
+        paced(&mut pace, 30, 40.0, 1.0);
+        assert_eq!(pace.canvas(1.5e6), None);
+    }
+
+    #[test]
+    fn a_canvas_keeps_its_shape() {
+        assert_eq!(within((1728, 1117), 4e6), (1728, 1117));
+        let (w, h) = within((2940, 1912), 2.4e6);
+        assert!(w * h <= 2_400_000 && w * h > 2_390_000);
+        assert!((w as f32 / h as f32 - 2940.0 / 1912.0).abs() < 2e-3);
     }
 
     #[test]

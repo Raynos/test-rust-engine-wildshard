@@ -1,5 +1,7 @@
 //! The options in the page's address. `web/README.md` lists them.
 
+use crate::share::Share;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Only the moving picture.
@@ -39,7 +41,8 @@ pub struct Params {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub scale: f32,
-    pub small_pools: bool,
+    /// How much of the card to take. `None`: what fits the machine.
+    pub pools: Option<Share>,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
     pub cap: usize,
@@ -69,6 +72,10 @@ pub struct Params {
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
     pub lose: Option<f64>,
+    /// The same, in seconds since the page was opened.
+    pub lose_at: Vec<f64>,
+    /// As if for this reason; by itself the browser says that we did it.
+    pub lose_why: Option<String>,
 }
 
 impl Default for Params {
@@ -92,7 +99,7 @@ impl Default for Params {
             width: None,
             height: None,
             scale: 1.0,
-            small_pools: false,
+            pools: None,
             ahead: 4,
             cap: 192,
             autopilot: true,
@@ -109,6 +116,8 @@ impl Default for Params {
             within: 0,
             bloom: false,
             lose: None,
+            lose_at: Vec::new(),
+            lose_why: None,
         }
     }
 }
@@ -177,13 +186,7 @@ impl Params {
             "w" => self.width = Some(between(value, 16, 8192)?),
             "h" => self.height = Some(between(value, 16, 8192)?),
             "scale" => self.scale = between(value, 0.1, 2.0)?,
-            "pools" => {
-                self.small_pools = match value {
-                    "laptop" => false,
-                    "small" => true,
-                    _ => return None,
-                }
-            }
+            "pools" => self.pools = Some(Share::named(value)?),
             "cap" => self.cap = between(value, 48, 192)?,
             "cam" => {
                 self.autopilot = match value {
@@ -207,6 +210,17 @@ impl Params {
             "within" => self.within = between(value, 0, 80)?,
             "bloom" => self.bloom = on()?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
+            "lose_at" => {
+                let all = value.split(',').map(|v| between(v, 0.0, 86_400.0));
+                self.lose_at = all.collect::<Option<_>>()?;
+            }
+            "lose_why" => {
+                self.lose_why = Some(match value {
+                    "memory" => "unknown: made up for a test: Insufficient Memory".into(),
+                    "unknown" => "unknown: made up for a test".into(),
+                    _ => return None,
+                })
+            }
             _ => return None,
         }
         Some(())

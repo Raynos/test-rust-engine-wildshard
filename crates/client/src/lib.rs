@@ -15,6 +15,7 @@ pub mod grade;
 pub mod hiding;
 pub mod layout;
 pub mod links;
+pub mod loss;
 pub mod mover;
 pub mod params;
 pub mod plants;
@@ -22,6 +23,7 @@ pub mod report;
 pub mod rooms;
 pub mod scene;
 pub mod shadergen;
+pub mod share;
 pub mod skies;
 pub mod steps;
 #[cfg(target_arch = "wasm32")]

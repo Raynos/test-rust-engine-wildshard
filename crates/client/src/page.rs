@@ -18,6 +18,10 @@ use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
 use crate::shared::{In, Shared};
 use crate::spawn_worker;
 
+/// How often the page looks whether the worker still gets frames, and how many such looks without
+/// one mean that it doesn't.
+const LOOK_MS: i32 = 250;
+const ASLEEP_LOOKS: u32 = 4;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
 const LEAVE_MS: f64 = 250.0;
@@ -30,6 +34,8 @@ struct Page {
     card: RefCell<String>,
     /// What the browser says about the machine, a line for each fact.
     machine: RefCell<String>,
+    /// The size of the pools, by name.
+    pools: RefCell<String>,
     /// The names of the kinds of zone, a line for each.
     zones: RefCell<String>,
     error: RefCell<String>,
@@ -119,6 +125,39 @@ impl Page {
         }
     }
 
+    /// Loads the page once more, because it can't go on. Too often in a minute, and it says so.
+    fn again(&self, why: &str) {
+        let now = js_sys::Date::now();
+        let before = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
+        let mut times: Vec<f64> = before
+            .as_string()
+            .unwrap_or_default()
+            .split(' ')
+            .filter_map(|t| t.parse().ok())
+            .filter(|t| now - t < AGAIN_MS)
+            .collect();
+        if times.len() < MANY_AGAIN {
+            times.push(now);
+            let times: Vec<String> = times.iter().map(f64::to_string).collect();
+            let with = [AGAIN_MARK, &times.join(" ")];
+            store(&self.window, "sessionStorage", "setItem", &with);
+            web_sys::console::warn_1(&format!("Loading the page again: {why}").into());
+            let _ = self.window.location().reload();
+            return;
+        }
+        let text = format!(
+            "The graphics card was lost {} times in a minute: {why}. Please close other programs \
+             and tabs, and load the page again.",
+            times.len() + 1
+        );
+        if let Ok(loading) = get(&self.window, "loadingScreen").dyn_into::<Function>() {
+            let _ = loading.call1(&JsValue::NULL, &obj(&[("error", text.as_str().into())]));
+        }
+        self.shared.put(Now::State, crate::draw::FAILED);
+        self.error.replace(text.clone());
+        self.fail(&text);
+    }
+
     /// The worker's answer to a request.
     fn answered(&self, id: u32, data: &JsValue) {
         let Some(o) = self.take_open(id) else { return };
@@ -188,6 +227,7 @@ impl Page {
                 ("seed", self.seed.borrow().clone()),
                 ("card", self.card.borrow().clone()),
                 ("machine", self.machine.borrow().clone()),
+                ("pools", self.pools.borrow().clone()),
                 (
                     "browser",
                     self.window.navigator().user_agent().unwrap_or_default(),
@@ -408,17 +448,74 @@ fn key_bit(code: &str) -> i32 {
     }
 }
 
+/// Tells the player when a key could change nothing: a zone may have no solid shapes.
+fn say_why(window: &Window, shared: &Shared) {
+    let (w, shared) = (window.clone(), shared.clone());
+    let look = move || {
+        let is = |n: Now| shared.get(n) as u32;
+        let text = match (is(Now::Way), is(Now::SolidHere)) {
+            _ if is(Now::WalkRefused) == 1 => {
+                "This zone has no solid shapes yet. You can't walk here."
+            }
+            (1, 1) => "This zone has no solid shapes yet. You still fly through everything.",
+            (1 | 2, 0) => "The solid shapes of this zone are still loading.",
+            _ => return,
+        };
+        note(&w, text);
+    };
+    // By then the drawing worker has taken the key, and has said what came of it.
+    later(window, 150, look);
+}
+
+fn later(window: &Window, ms: i32, f: impl FnOnce() + 'static) {
+    let f = Closure::once_into_js(f);
+    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(f.unchecked_ref(), ms);
+}
+
+/// A line on the screen for a few seconds.
+fn note(window: &Window, text: &str) {
+    const ID: &str = "note";
+    let Some(document) = window.document() else {
+        return;
+    };
+    if let Some(old) = document.get_element_by_id(ID) {
+        old.remove();
+    }
+    let Ok(line) = document.create_element("div") else {
+        return;
+    };
+    line.set_id(ID);
+    line.set_text_content(Some(text));
+    let _ = line.set_attribute("role", "status");
+    let _ = line.set_attribute(
+        "style",
+        "position:fixed;left:50%;bottom:12%;transform:translateX(-50%);padding:10px 18px;\
+         font:15px/1.4 ui-monospace,Menlo,monospace;color:#fff;background:#000c;\
+         border-radius:4px;pointer-events:none;z-index:15",
+    );
+    if let Some(body) = document.body() {
+        let _ = body.append_child(&line);
+    }
+    later(window, 5000, move || line.remove());
+}
+
 fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) {
     let held = Rc::new(Cell::new(0));
-    let (h, s) = (held.clone(), shared.clone());
+    let (h, s, w) = (held.clone(), shared.clone(), window.clone());
     listen(window, "keydown", move |e: KeyboardEvent| {
         if e.meta_key() || e.ctrl_key() || e.alt_key() || e.repeat() {
             return;
         }
         match e.code().as_str() {
             "KeyP" => s.add(In::Autopilot, 1),
-            "KeyN" => s.add(In::Noclip, 1),
-            "KeyF" => s.add(In::Walk, 1),
+            "KeyN" => {
+                s.add(In::Noclip, 1);
+                say_why(&w, &s);
+            }
+            "KeyF" => {
+                s.add(In::Walk, 1);
+                say_why(&w, &s);
+            }
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();
@@ -603,7 +700,8 @@ fn publish(page: &Rc<Page>) {
     set(&api, "overlay", overlay.as_ref());
     overlay.forget();
     let p = page.clone();
-    let can_fly = Closure::<dyn FnMut() -> bool>::new(move || p.flying());
+    let can_fly =
+        Closure::<dyn FnMut() -> bool>::new(move || p.flying() && p.shared.get(Now::CanFly) == 1.0);
     set(&api, "canFly", can_fly.as_ref());
     can_fly.forget();
     let p = page.clone();
@@ -716,6 +814,31 @@ fn publish(page: &Rc<Page>) {
     set(&page.window, "engine2", &api);
 }
 
+/// Holds the size of the pools while a page starts. A page whose memory runs out can't take it away.
+const START_MARK: &str = "engine2.starting";
+/// Holds the size that a lost card left us with, or that has run well for a while.
+const KNOWN_MARK: &str = "engine2.pools";
+/// When this tab loaded itself again, and how often within how many milliseconds is enough.
+const AGAIN_MARK: &str = "engine2.again";
+const MANY_AGAIN: usize = 3;
+const AGAIN_MS: f64 = 60_000.0;
+
+/// Calls the browser's small store for this address. Some pages may not have one, and then nothing
+/// is remembered.
+fn marks(window: &Window, call: &str, with: &[&str]) -> JsValue {
+    store(window, "localStorage", call, with)
+}
+
+fn store(window: &Window, which: &str, call: &str, with: &[&str]) -> JsValue {
+    let Ok(store) = js_sys::Reflect::get(window, &which.into()) else {
+        return JsValue::NULL;
+    };
+    let with: Array = with.iter().map(|t| JsValue::from(*t)).collect();
+    let call = get(&store, call).dyn_into::<js_sys::Function>();
+    call.and_then(|f| f.apply(&store, &with))
+        .unwrap_or(JsValue::NULL)
+}
+
 pub fn start() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
@@ -737,6 +860,7 @@ pub fn start() -> Result<(), JsValue> {
         seed: RefCell::default(),
         card: RefCell::default(),
         machine: RefCell::default(),
+        pools: RefCell::default(),
         error: RefCell::default(),
         zones: RefCell::default(),
         lost: RefCell::default(),
@@ -763,6 +887,9 @@ pub fn start() -> Result<(), JsValue> {
         p.hidden.set(p.hidden.get() + d.hidden() as u32);
     });
 
+    // Still there: the last visit ended before its picture was finished, and not by being left.
+    let died = marks(&window, "getItem", &[START_MARK]);
+    let known = marks(&window, "getItem", &[KNOWN_MARK]);
     let off = canvas.transfer_control_to_offscreen()?;
     let loading = page.loading();
     let steps = loading.as_ref().map(|l| get(l, "port"));
@@ -777,6 +904,8 @@ pub fn start() -> Result<(), JsValue> {
             ("shared", shared.to_js()),
             ("query", query.as_str().into()),
             ("steps", steps.unwrap_or_default()),
+            ("died", died),
+            ("known", known),
         ],
         &passed,
     )?;
@@ -808,19 +937,38 @@ pub fn start() -> Result<(), JsValue> {
         if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) {
             p.answered(0, &JsValue::UNDEFINED);
         }
+        if let Some(name) = text("known") {
+            marks(&p.window, "setItem", &[KNOWN_MARK, &name]);
+        }
+        if let Some(name) = text("pools") {
+            marks(&p.window, "setItem", &[START_MARK, &name]);
+        }
+        if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) || text("error").is_some() {
+            marks(&p.window, "removeItem", &[START_MARK]);
+        }
         if let Some(why) = text("error") {
             p.fail(&why);
+        }
+        if let Some(why) = text("again") {
+            p.again(&why);
         }
         for (name, place) in [
             ("seed", &p.seed),
             ("card", &p.card),
             ("machine", &p.machine),
+            ("pools", &p.pools),
             ("zones", &p.zones),
             ("error", &p.error),
             ("lost", &p.lost),
         ] {
             if let Some(t) = text(name) {
-                *place.borrow_mut() = t;
+                let mut place = place.borrow_mut();
+                if name == "lost" && !place.is_empty() {
+                    *place += "\n";
+                    *place += &t;
+                } else {
+                    *place = t;
+                }
             }
         }
     });
@@ -828,6 +976,7 @@ pub fn start() -> Result<(), JsValue> {
     // the drawing worker gives that back first.
     let (gone, p) = (worker.clone(), page.clone());
     listen(&window, "pagehide", move |_: web_sys::Event| {
+        marks(&p.window, "removeItem", &[START_MARK]);
         let _ = gone.post_message(&obj(&[("leave", true.into())]));
         let until = now_ms() + LEAVE_MS;
         while p.shared.get(Now::Gone) == 0.0 && now_ms() < until {}
@@ -852,6 +1001,7 @@ pub fn start() -> Result<(), JsValue> {
         p.shared.put(Now::State, 3.0);
     });
 
+    watch_frames(&window, &document, &page)?;
     let show = Params::parse(&query).map_or(true, |p| p.overlay);
     if show {
         let panel = Panel::new(&window)?;
@@ -890,5 +1040,35 @@ pub fn start() -> Result<(), JsValue> {
     } else {
         overlay.remove();
     }
+    Ok(())
+}
+
+/// When its graphics process has died, Chrome may never give the drawing worker a frame again, nor
+/// show what it draws, while the page itself goes on. Only a new page helps then.
+fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result<(), JsValue> {
+    let (d, p) = (document.clone(), page.clone());
+    let (last, still, asleep) = (Cell::new(0.0), Cell::new(0), Cell::new(0.0));
+    let ask: JsValue = obj(&[("awake", true.into())]).into();
+    let look = Closure::<dyn FnMut()>::new(move || {
+        let (beat, says) = (p.shared.get(Now::Beat), p.shared.get(Now::Asleep));
+        let stands = last.replace(beat) == beat && beat > 0.0 && !d.hidden();
+        still.set(if stands { still.get() + 1 } else { 0 });
+        if still.get() < ASLEEP_LOOKS {
+            return asleep.set(says);
+        }
+        // A worker that is only busy doesn't answer. One that does and has no frames is lost.
+        if let Some(w) = &*p.worker.borrow() {
+            let _ = w.post_message(&ask);
+        }
+        if says >= asleep.get() + ASLEEP_LOOKS as f64 {
+            asleep.set(f64::INFINITY);
+            p.again("Chrome's graphics process ended, and the page gets no pictures any more");
+        }
+    });
+    window.set_interval_with_callback_and_timeout_and_arguments_0(
+        look.as_ref().unchecked_ref(),
+        LOOK_MS,
+    )?;
+    look.forget(); // lives as long as the page
     Ok(())
 }

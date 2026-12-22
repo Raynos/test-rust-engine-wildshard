@@ -439,16 +439,20 @@ impl PipelineManager {
         self.warming.push((ticket, submit));
     }
 
-    /// Moves to a new device. Groups that were new when the old one died stay off if
-    /// `blame` is set; the rest compile again.
+    /// Moves to a new device. Groups to `blame` stay off, and the rest compile again: one after
+    /// another if the last device went away by itself.
     pub(crate) fn change_device(
         &mut self,
         gpu: &Gpu,
         layout: &GpuPipelineLayout,
         frame: u64,
-        blame: bool,
+        blame: Blame,
+        gently: bool,
     ) -> usize {
         let off = self.scheduler.lose_device(frame, blame);
+        if gently {
+            self.scheduler.set_outstanding(1);
+        }
         let fresh = Browser::new(gpu, layout, self.scheduler.limits().outstanding);
         std::mem::replace(&mut self.browser, fresh).abandon();
         self.warming.clear();

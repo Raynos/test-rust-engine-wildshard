@@ -36,6 +36,12 @@ pub struct Handle {
 }
 
 impl Handle {
+    /// Stands for a group that was refused. It's `Dropped` for ever, so it draws as baked.
+    pub const NONE: Handle = Handle {
+        index: 0,
+        epoch: u32::MAX,
+    };
+
     pub fn index(self) -> usize {
         self.index as usize
     }
@@ -75,6 +81,16 @@ pub enum RequestError {
     Full,
     /// This group was in use when a device was lost, so it stays switched off.
     Blocked,
+}
+
+/// Which groups stay switched off after a device was lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blame {
+    Nobody,
+    /// Those whose first draw was on its way.
+    Warming,
+    /// Those too that became ready not long before.
+    New,
 }
 
 /// What to do about a finished compile.
@@ -144,7 +160,7 @@ const FREE: Entry = Entry {
 };
 
 const BLOCK_LIST: usize = 64;
-/// A group that became ready within this many frames of a device loss is a suspect.
+/// A group that became ready within this many frames of a device loss is new.
 const SUSPECT_FRAMES: u64 = 240;
 
 pub struct Scheduler {
@@ -180,6 +196,18 @@ impl Scheduler {
 
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// So many compiles at once from now on. Only between two devices.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn set_outstanding(&mut self, n: usize) {
+        self.limits.outstanding = n;
+    }
+
+    /// The groups the browser is busy with: their content.
+    pub fn busy(&self) -> impl Iterator<Item = u64> + '_ {
+        let busy = |e: &&Entry| matches!(e.state, State::Compiling | State::Warming);
+        self.entries.iter().filter(busy).map(|e| e.key.content)
     }
 
     pub fn generation(&self) -> u32 {
@@ -437,24 +465,25 @@ impl Scheduler {
         true
     }
 
-    /// The device is gone, and every pipeline with it. Groups that were being drawn for
-    /// the first time, or were new, are switched off when `blame` is set. All others go
-    /// back in the queue for the new device. Returns how many were switched off.
-    pub fn lose_device(&mut self, frame: u64, blame: bool) -> usize {
+    /// The device is gone, and every pipeline with it. Groups to blame are switched off, and
+    /// all others go back in the queue for the new device. Returns how many were switched off.
+    pub fn lose_device(&mut self, frame: u64, blame: Blame) -> usize {
         self.generation = self.generation.wrapping_add(1);
         self.in_browser = 0;
         let mut off = 0;
         for i in 0..self.entries.len() {
             let e = self.entries[i];
             let suspect = match e.state {
-                State::Warming => e.warm_sent,
-                State::Ready => frame.saturating_sub(e.ready_at) < SUSPECT_FRAMES,
+                State::Warming => e.warm_sent && blame != Blame::Nobody,
+                State::Ready => {
+                    blame == Blame::New && frame.saturating_sub(e.ready_at) < SUSPECT_FRAMES
+                }
                 _ => false,
             };
             if e.state == State::Dropped {
                 continue;
             }
-            if suspect && blame {
+            if suspect {
                 self.block(e.key.content, e.key.variant);
                 self.entries[i].state = State::Dropped;
                 off += 1;
@@ -708,7 +737,7 @@ mod tests {
         let new = make_ready(&mut s, 2, 5000);
         let compiling = s.request(3, 0, 1.0).unwrap();
         let t = s.next_start(5001).unwrap().ticket;
-        assert_eq!(s.lose_device(5002, true), 1);
+        assert_eq!(s.lose_device(5002, Blame::New), 1);
         assert_eq!(s.state(old), State::Queued);
         assert_eq!(s.state(new), State::Dropped);
         assert_eq!(s.state(compiling), State::Queued);
@@ -725,7 +754,22 @@ mod tests {
     fn a_planned_restart_blames_nobody() {
         let mut s = Scheduler::new(Limits::default());
         let h = make_ready(&mut s, 1, 10);
-        assert_eq!(s.lose_device(11, false), 0);
+        assert_eq!(s.lose_device(11, Blame::Nobody), 0);
         assert_eq!(s.state(h), State::Queued);
+    }
+
+    #[test]
+    fn a_loss_while_loading_blames_only_first_draws() {
+        let mut s = Scheduler::new(Limits::default());
+        let ready = make_ready(&mut s, 1, 10);
+        let warming = s.request(2, 0, 1.0).unwrap();
+        let t = s.next_start(11).unwrap().ticket;
+        assert_eq!(s.busy().collect::<Vec<_>>(), [2]);
+        s.finish(t, true);
+        assert!(s.next_warm().is_some());
+        assert_eq!(s.lose_device(12, Blame::Warming), 1);
+        assert_eq!(s.state(ready), State::Queued);
+        assert_eq!(s.state(warming), State::Dropped);
+        assert_eq!(s.state(Handle::NONE), State::Dropped);
     }
 }

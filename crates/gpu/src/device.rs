@@ -23,6 +23,12 @@ pub const NO_CARD: &str = "no graphics card is available. Either the browser's g
 
 /// How the error begins when the card has too little memory.
 pub const NO_ROOM: &str = "the graphics card has no room for the pools";
+const NEED: &str = "the pools need ";
+
+/// Whether smaller pools may help against this error.
+pub fn too_large(error: &str) -> bool {
+    error.contains(NO_ROOM) || error.contains(NEED)
+}
 
 /// Errors the browser reported, newest dropped once a few are kept.
 #[derive(Default)]
@@ -159,9 +165,7 @@ impl Gpu {
         for (name, need) in needs {
             let have = get(&adapter.limits(), name).as_f64().unwrap_or(0.0);
             if have < need {
-                return Err(format!(
-                    "the pools need {name} of {need}, but it is {have} here"
-                ));
+                return Err(format!("{NEED}{name} of {need}, but it is {have} here"));
             }
             // Never ask for less than the default, or other limits could trip over it.
             let default: f64 = if name == "maxTextureArrayLayers" {
@@ -187,7 +191,9 @@ impl Gpu {
         let lost_reason = Rc::new(RefCell::new(String::new()));
         let (l, r) = (lost.clone(), lost_reason.clone());
         let on_lost = Closure::once_into_js(move |info: JsValue| {
-            l.set(true);
+            if l.replace(true) {
+                return; // a test said why already
+            }
             let reason = get(&info, "reason").as_string().unwrap_or_default();
             *r.borrow_mut() = format!("{reason}: {}", message(&info));
         });
@@ -260,6 +266,15 @@ impl Gpu {
             Some(why) => Err(format!("the graphics card was lost: {why}")),
             None => Ok(ms),
         }
+    }
+
+    /// For tests: the device goes away, as if for this reason.
+    pub fn lose(&self, reason: Option<&str>) {
+        if let Some(reason) = reason {
+            *self.lost_reason.borrow_mut() = reason.into();
+            self.lost.set(true);
+        }
+        self.device.destroy();
     }
 
     /// Why the graphics card went away, if it did.

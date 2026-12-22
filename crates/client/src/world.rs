@@ -13,8 +13,8 @@ use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks,
-    MOST_TRIANGLES, MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow,
-    PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
+    MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow, PlacedRow,
+    PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -38,7 +38,8 @@ use crate::plants::{self, Eye, Tile};
 use crate::rooms::{Room, Rooms, Rows};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
-use crate::zone::{Facts, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
+use crate::steps::group_name;
+use crate::zone::{Facts, Job, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
 
 /// Where a page's header says what it is for.
 /// Its use, and then for a model's page its part.
@@ -53,6 +54,9 @@ const GAP: u32 = 16;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
+/// When nothing has been on its way for so many seconds although something is missing, it has no
+/// room. Then what is there is all there will be: one can fly, and the view is complete.
+const NO_MORE: [f32; 2] = [1.0, 3.0];
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
 /// The most pixels that anything may be off by when a player is let in: what is near, and what is
@@ -233,10 +237,15 @@ pub struct World {
     warnings: Vec<String>,
     /// The camera has just been put somewhere else.
     pub jumped: bool,
+    /// Frames since the camera was put where it is, and whether one could fly there since.
+    frames_here: u32,
+    fit_here: bool,
     /// What the poses of movers took of the last frame's uploads.
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
     stuck_for: f32,
+    /// Seconds since something was last on its way or was copied.
+    idle_for: f32,
     /// What each page slot holds: the part it is of a model, `COPIES` or `NO_PART`.
     page_part: Vec<u32>,
     /// `Params::detail`.
@@ -411,8 +420,11 @@ impl World {
             no_room: 0,
             warnings: Vec::new(),
             jumped: false,
+            frames_here: 0,
+            fit_here: false,
             pose_bytes: 0,
             stuck_for: 0.0,
+            idle_for: 0.0,
             detail: p.detail,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             grades: Grades::default(),
@@ -467,6 +479,7 @@ impl World {
         self.opens.fill(NO_ENTRY);
         self.opened.fill(0);
         self.last_at = None;
+        (self.fit_here, self.frames_here, self.idle_for) = (false, 0, 0.0);
         self.fill(r).await
     }
 
@@ -584,7 +597,7 @@ impl World {
         }
         self.write_spaces(r);
         r.lot("world", of, of, true).await?;
-        self.request_shaders(r)?;
+        self.request_shaders(r);
         self.lists(r)
     }
 
@@ -769,25 +782,41 @@ impl World {
         }
     }
 
-    /// Asks for every shader, those of the zone we start in first.
-    fn request_shaders(&mut self, r: &mut Renderer) -> Result<(), String> {
+    /// The shaders that are being made just now, by zone and name.
+    pub fn busy_shaders(&self, r: &Renderer) -> Vec<String> {
+        let mut busy: Vec<_> = r.pipelines.scheduler().busy().collect();
+        busy.dedup();
+        let mut names = Vec::new();
+        for k in &self.kinds {
+            for (job, code) in k.facts.jobs.iter().zip(&k.codes) {
+                if busy.contains(&content(job)) {
+                    let code = code.as_string().unwrap_or_default();
+                    names.push(format!("{}: {}", k.name, group_name(&code)));
+                }
+            }
+        }
+        names
+    }
+
+    /// Asks for every shader, those of the zone we start in first. One that is refused, because it
+    /// was blamed for a lost card or because the list is full, draws as baked.
+    fn request_shaders(&mut self, r: &mut Renderer) {
         let now = gpu::js::now_ms() / 1000.0;
         let here = self.layout.places[self.here].kind as usize;
         for (i, k) in self.kinds.iter_mut().enumerate() {
             let due = now + if i == here { 0.0 } else { 1.0 + i as f64 };
             k.jobs.clear();
             for (job, code) in k.facts.jobs.iter().zip(&k.codes) {
-                let hash = job.hash[0] as u64 | (job.hash[1] as u64) << 32;
+                let hash = content(job);
                 let handle = if job.kind == SKY {
                     r.pipelines.request_sky(hash, code, due)
                 } else {
                     let variant = Variant::from_bits(job.kind as u8);
                     r.pipelines.request(hash, variant, code, due)
                 };
-                k.jobs.push(handle.map_err(|e| format!("{e:?}"))?);
+                k.jobs.push(handle.unwrap_or(Handle::NONE));
             }
         }
-        Ok(())
     }
 
     /// Solid things first, then what you can see through. In each half the engine's own
@@ -1043,21 +1072,27 @@ impl World {
         s.queued + s.in_flight + s.easing + s.cut_left + s.want_left
     }
 
-    /// Good enough to fly: every zone shows its shape from the first frame on, and by now nothing in
-    /// view is far off. The rest gets sharp in flight.
-    pub fn fit_to_fly(&self) -> bool {
+    /// Good enough to fly at the place where the camera was last put: every shader is there and
+    /// nothing in view is far off. The rest gets sharp in flight. True once, it stays so until the
+    /// camera is put elsewhere.
+    pub fn fit_to_fly(&mut self, r: &Renderer) -> bool {
         let s = &self.brain.stats;
         let most = |px: [f32; 2]| px[0].max(px[1]);
-        self.brain.frame > 2 && most(s.near_px) < FLY_PX[0] && most(s.seen_px) < FLY_PX[1]
+        let good = most(s.near_px) < FLY_PX[0] && most(s.seen_px) < FLY_PX[1];
+        self.fit_here = self.fit_here
+            || self.frames_here > 3 && (good || self.idle_for > NO_MORE[0]) && self.has_shaders(r);
+        self.fit_here
+    }
+
+    fn has_shaders(&self, r: &Renderer) -> bool {
+        let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
+        self.kinds.iter().all(|k| k.jobs.iter().all(done))
     }
 
     /// True once nothing more is on its way for this view, and that for a while: after a jump
     /// the streamer needs a few frames to ask for everything, and its steering comes in steps.
     pub fn settled(&self, r: &Renderer) -> bool {
-        let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        self.last_time - self.busy_at >= CALM
-            && self.brain.frame > 2
-            && self.kinds.iter().all(|k| k.jobs.iter().all(done))
+        self.last_time - self.busy_at >= CALM && self.frames_here > 3 && self.has_shaders(r)
     }
 
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
@@ -1073,6 +1108,8 @@ impl World {
         // Further than any flight could take it: somebody has put the camera elsewhere.
         let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
         self.jumped = jump;
+        self.frames_here = if jump { 0 } else { self.frames_here + 1 };
+        self.fit_here &= !jump;
         let vel = if jump || dt <= 0.0 {
             glam::Vec3::ZERO
         } else {
@@ -1100,7 +1137,13 @@ impl World {
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
         });
-        if jump || self.unsettled() > 0 {
+        let idle = self.brain.stats.in_flight == 0 && self.brain.copies().is_empty();
+        self.idle_for = if idle && !jump {
+            self.idle_for + dt.clamp(0.0, 0.1)
+        } else {
+            0.0
+        };
+        if jump || self.unsettled() > 0 && self.idle_for < NO_MORE[1] {
             self.busy_at = now;
         }
         let s = &self.brain.stats;
@@ -1118,7 +1161,11 @@ impl World {
         }
         // A hair more or less is still the same picture.
         for &t in self.brain.drops() {
-            self.held[t as usize % TICKETS] = None;
+            // The place may have gone to a newer ticket already.
+            let place = &mut self.held[t as usize % TICKETS];
+            if place.as_ref().is_some_and(|h| h.0 == t) {
+                *place = None;
+            }
         }
         for c in self.brain.copies() {
             let place = &mut self.held[c.ticket as usize % TICKETS];
@@ -1269,6 +1316,14 @@ impl World {
                 continue;
             };
             let place = a.ticket as usize % TICKETS;
+            // The workers overtake each other, so this may be for a ticket that was given up while
+            // the answer to the next one with its place is here already.
+            if self.held[place]
+                .as_ref()
+                .is_some_and(|h| newer(h.0, a.ticket))
+            {
+                continue;
+            }
             let is_tiles = bytes.byte_length().is_multiple_of(TILE_BYTES);
             if is_tiles {
                 self.held[place] = Some((a.ticket, bytes));
@@ -1527,6 +1582,16 @@ fn write_fields(pools: &Pools, f: &Facts, b: Base, spread: &[f32]) {
     }
 }
 
+/// Whether ticket `a` was given out after `b`. Their numbers go round.
+fn newer(a: u32, b: u32) -> bool {
+    a != b && a.wrapping_sub(b) < 1 << 31
+}
+
+/// The scheduler's name for a shader group.
+fn content(job: &Job) -> u64 {
+    job.hash[0] as u64 | (job.hash[1] as u64) << 32
+}
+
 /// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
 /// than the largest canvas the zones are planned for get no more detail.
 fn set_picture(brain: &mut Brain, (width, height): (u32, u32)) {
@@ -1555,7 +1620,7 @@ fn new_brain(
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
         // farthest things by themselves.
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
-        seen_tris: 0.9 * MOST_TRIANGLES as f32,
+        seen_tris: 0.9 * sizes.triangles() as f32,
         lists_drop: true,
         // The rest is for the zones' records and what comes and goes.
         entries: sizes.entries / 8 * 7,

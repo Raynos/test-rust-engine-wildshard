@@ -173,6 +173,12 @@ pub enum Now {
     LongestWait,
     /// When one could fly, on the drawing worker's clock in milliseconds. 0 before that.
     FliesAt,
+    /// Whether the picture is good enough to fly where the camera was last put.
+    CanFly,
+    /// Frames the browser gave the drawing worker, and how often it was asked for one in vain,
+    /// see `page::watch_frames`.
+    Beat,
+    Asleep,
     /// Pixels that missing things are off by, near by and anywhere in view.
     NearPx,
     SeenPx,

@@ -54,7 +54,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `live`          | `all`    | Metres at which real shaders fade out          |
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
-| `pools`         | `laptop` | `small` takes 136 MB in place of 1,080 MB      |
+| `pools`         | fits     | `large`, `middle`, `small` or `tiny`, below    |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
@@ -65,6 +65,8 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `cold`          | 0        | 1 makes the first 48 groups new as well        |
 | `seed`          | random   | Seed of the new groups; the results name it    |
 | `lose`          | none     | Kills the graphics device after these seconds  |
+| `lose_at`       | none     | The same, since the page was opened: `8,12`    |
+| `lose_why`      | none     | As if by itself: `memory` or `unknown`         |
 | `zone`          | none     | Shard files from `/data/`: `glowfen,village`   |
 | `copies`        | 1        | Those zones fill this many cells each way      |
 | `world`         | none     | A world file from `/data/`, without `.wsworld` |
@@ -77,6 +79,38 @@ the picture, so that anybody can say where something is wrong.
 `live=240` is the contract's distance. `all` runs the real shaders everywhere, which is
 harder than the engine will ever ask for. The first 48 groups are the same every time, so
 Chrome may remember them. The streamed ones are new in every run.
+
+Without `pools` the page takes a share of the graphics card that fits the machine
+(`crates/client/src/share.rs`). It goes one down when the card refuses it, when the card is lost,
+or when the last visit died while loading, and the next visit starts with what was left
+(`engine2.pools` in localStorage). A release that needs less memory gets a fresh try: raise
+`EDITION` in share.rs.
+`results().pools` has its name.
+
+| Size     | Card memory | Taken when                            |
+| -------- | ----------: | ------------------------------------- |
+| `large`  |    1,382 MB | it has run well here for a minute     |
+| `middle` |      871 MB | nothing is known                      |
+| `small`  |      567 MB | the browser says 8 GB or less         |
+| `tiny`   |      287 MB | never by itself, for quick checks     |
+
+When the card goes away the page opens it again (`crates/client/src/loss.rs`) and compiles one
+shader at a time from then on. While loading, the first loss blames no shader, and one for want of
+memory never does. A shader that was blamed, or refused, draws in its baked look.
+`results().device_lost` has a line for each loss: why, when, and what was being made.
+
+When Chrome's whole graphics process has died, the drawing worker may get no frames any more, and
+nothing it draws is shown. The page notices within about 2 s and loads itself again. The third time
+within a minute was the last: then it stops with a message (`Page::again` in
+`crates/client/src/page.rs`). `device_losses` starts at 0 again with each load.
+
+With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
+sample for each pixel instead of four, whatever `ahead` and `aa` say.
+
+The canvas has at most 4.26 million pixels with `middle` and 2.4 million with `small`. With those
+two it also shrinks when the smallest picture (0.7) still takes too long for three seconds: then
+the canvas gets as small as that picture was, which nobody sees, and frees half its memory. It
+never grows again until the page is opened anew. A size in the address (`w`, `h`) stands.
 
 Beside each `name.wshard` there may be a `name.tables`, made by
 `cargo run --release -p client --bin tables -- <files.wshard>`. It holds what the page would
@@ -197,7 +231,8 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
-canFly(): boolean                    // the player may fly, though more detail may still arrive
+canFly(): boolean                    // good enough to fly, though more detail may still arrive;
+                                     // false again after a pose far away, until it is so there
 ```
 
 With a real zone the player is let in as soon as nothing within 60 m is 4 pixels off and nothing

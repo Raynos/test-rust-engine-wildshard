@@ -331,9 +331,6 @@ pub struct DrawArgs {
     pub first_instance: u32,
 }
 
-/// Triangles in view. The index buffer holds a few more.
-pub const MOST_TRIANGLES: u32 = 13_500_000;
-
 /// How many of everything. Taken once at the start, never grown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoolSizes {
@@ -433,12 +430,33 @@ impl PoolSizes {
         jobs: 16_384,
         field_words: 12 * 1024 * 1024,
     };
-    /// Same shape, small enough for a quick check or a phone.
-    pub const SMALL: PoolSizes = PoolSizes {
-        pages: 4_096,
-        tiles: 1_024,
+    /// Where nothing is known. Nine zones at 1,330 rows of pixels want 34,000 pages, and 7,250 tiles
+    /// at any detail: too few tiles take detail away as well, and that gains nothing.
+    pub const MIDDLE: PoolSizes = PoolSizes {
+        pages: 26_000,
+        tiles: 12_288,
+        indices: 24 * 1024 * 1024,
         ..Self::LAPTOP
     };
+    /// For machines with 8 GB, or a card that refused more. Nine zones at 1,030 rows of pixels want
+    /// 5,050 tiles, and 9,400 pages at their very coarsest.
+    pub const SMALL: PoolSizes = PoolSizes {
+        pages: 14_000,
+        tiles: 8_192,
+        indices: 14 * 1024 * 1024,
+        ..Self::LAPTOP
+    };
+    /// Same shape, small enough for a quick check.
+    pub const TINY: PoolSizes = PoolSizes {
+        pages: 4_096,
+        tiles: 1_024,
+        ..Self::SMALL
+    };
+
+    /// Triangles in view. The index buffer holds a few more.
+    pub fn triangles(&self) -> u32 {
+        self.indices / 3 - 131_072
+    }
 
     pub fn bytes(&self) -> u64 {
         let n = |count: u32, size: usize| count as u64 * size as u64;

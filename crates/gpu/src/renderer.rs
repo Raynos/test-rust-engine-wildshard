@@ -20,7 +20,7 @@ use crate::js::{FrameQueue, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::rows::*;
-use crate::scheduler::{Handle, Limits};
+use crate::scheduler::{Blame, Handle, Limits};
 use crate::timers::{GpuSample, NOTES, Pass, Timers};
 use crate::wgsl::{self, Alpha, Variant};
 
@@ -186,31 +186,31 @@ impl Renderer {
 
     /// Starts again on a new device after a loss. The caller must fill the pools and set
     /// the draw lists again. Groups that were new are switched off if `blame` is set.
-    pub async fn reopen(self, blame: bool) -> Result<Renderer, String> {
-        let (width, height) = self.size();
+    /// `sizes`, `size` and `samples`: smaller pools, a smaller canvas and fewer samples than before,
+    /// perhaps. `gently`: with one compile at a time.
+    pub async fn reopen(
+        self,
+        blame: Blame,
+        gently: bool,
+        sizes: PoolSizes,
+        size: (u32, u32),
+        samples: u32,
+    ) -> Result<Renderer, String> {
         self.timers.abandon();
         self.on_done.forget();
         self.pools.destroy();
         self.cover.destroy();
-        let sizes = self.pools.sizes;
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
-        let gpu = Gpu::open(&sizes, errors, alpha, self.gpu.samples).await?;
-        let mut fresh = Self::build(
-            self.canvas,
-            gpu,
-            sizes,
-            (width, height),
-            bloom,
-            |gpu, layout| {
-                pipelines.change_device(gpu, layout, frame, blame);
-                pipelines
-            },
-        )
+        let gpu = Gpu::open(&sizes, errors, alpha, samples).await?;
+        let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, |gpu, layout| {
+            pipelines.change_device(gpu, layout, frame, blame, gently);
+            pipelines
+        })
         .await?;
         fresh.frame = frame;
         fresh.most_in_flight = ahead;
@@ -226,7 +226,14 @@ impl Renderer {
         manager: impl FnOnce(&Gpu, &GpuPipelineLayout) -> PipelineManager,
     ) -> Result<Renderer, String> {
         crate::js::step("card", gpu.name.as_str().into());
-        let pools = Pools::new(&gpu, sizes).await?;
+        let pools = match Pools::new(&gpu, sizes).await {
+            Ok(pools) => pools,
+            Err(e) => {
+                // Gives back what did fit, so that smaller ones can be tried.
+                gpu.device.destroy();
+                return Err(e);
+            }
+        };
         crate::js::step("memory", (sizes.bytes() as f64).into());
         let engine = Engine::new(&gpu, &pools, bloom).await?;
         let timers = Timers::new(&gpu, sizes.draw_lists)?;
