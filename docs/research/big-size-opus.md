@@ -262,6 +262,10 @@ Each step makes the live page better alone.
 
 ## 8. The contract: the one change of the files
 
+> **Built and corrected on 2026-12-22.** The exact layout, byte by byte, is section 12 of
+> [format.md](../format.md); where the two differ, that page is right. What changed against the first
+> text, and why, is in 8.7.
+
 For whoever builds it. Little-endian, 4-byte alignment. "Bits" are filled from the low end of each u32. The prototypes are `size/src/bits.rs` (card) and `size/src/plain.rs` (line); where this text adds something they lack, it says **new**.
 
 ### 8.1 Points, the same in both forms
@@ -272,51 +276,58 @@ Step t has the error e = 2^(t+1) / 64 m. T3 is 1/4 m, T4 is 1/2 m.
 | --- | --- | --- |
 | Place | all | i32 x 3, in units of e / 16, never finer than 1/1024 m |
 | Place, extra bits | borders | `fb` bits an axis below the unit |
-| Aim | all with parents | place and look of a point of a parent |
+| Aim | all with parents | slot 4, cluster 6, point 6 |
 | Normal | T0 to T3 | 2 x 7 bits, octahedral |
-| Colour, baked | T0 to T2, no own shader | 4 x 6 bits |
-| Colour, author's shader | T0 to T3 | 4 channels, square root x 255 |
+| Colour, baked | T0 to T3, no own shader | 4 x 6 bits |
+| Colour, author's shader | T0 to T3 | 4 x 8 bits over the group's range |
 | Extra values | T0 to T3 | 4 x 10 bits over the group's range |
 | Light: sun, sky | T0 to T3 | 2 x 5 bits |
-| **Finished light** | T3 and up | 3 x 6 bits, `sqrt(v / (1 + v)) x 63` |
-| How much is ground | T3 and up | 0 to 30 in `u` |
+| **Finished light** | T3 up, stands once | 3 x 6, `sqrt(v / (1 + v)) x 63` |
+| How much is ground | with finished light | 6 bits |
 | uv | T0 to T3 | in steps the size of the point's error |
 | All of T0 to T3's live values | T4 and up | in the **near part** |
 
 - `v` is colour x (sun x cosine x sun's share + sky x sky's share) / pi + glow, as `shade.wgsl` has it, times the exposure, **before fog**. Take it from the shader, not from my `reduce.rs`: that copy was made by hand and never compared in a picture. Fog, haze and the far colour stay in the shader. A cluster that is `UNLIT` is `v` = colour x glow.
+- **Only what stands once has finished light.** A model with many copies is lit in as many ways as it has copies, so its live values (normal, light, baked colour) stay in the base at every step, and it is lit on the card.
+- **Lamps** that stand still and burn steadily are in the finished light. One that pulses counts with its mean, a live one with its first value; a mover's lamp is left out. Highlights are left out, since they follow the eye.
 - **T3 holds both**, and so does every cluster with a near part. Both blend from live to finished between 160 and 240 m, as today; on a smaller canvas these distances shrink with K.
 - **Who gets a near part:** from T4 up, each cluster that can be drawn within 240 m: `source` is none, or the source's error x 1000.5 is under 240. So wherever a fine point morphs within 240 m, its aim has live values too. This matters: 40% of the groups below T3 have a parent from T4 up [m]. The proof compares normals exactly there, on both sides, and nowhere else.
 - **Rounding comes before the proof.** Order in the cook: simplify, choose what stays, round, drop triangles of no area, then measure `own_error` with the rounding in it, then prove. The largest rounding is 1/32 of e an axis.
-- **Border rule.** A place used by several groups of which none is above another keeps the finest unit among them; it may only get coarser one step later, inside the coarser form. On the lines at 250 and 281.25 m the place keeps every bit it has.
+- **The unit goes by where a cluster first appears**, so e is the error of that step: an eighth of the error of the finer group it takes the place of. A cluster that stays through several steps keeps its places, so nothing moves without a morph.
+- **Border rule.** Places that can be drawn side by side keep the finest unit among them. On the lines at 250 and 281.25 m the place keeps every bit it has.
+- **Two places never become one.** That holds for the ends of a morph too: where a piece ends that has no point of the coarser form there, it may not land on one.
+- **No point goes further than its group's error**, measured to the coarser surface after rounding.
 
 ### 8.2 Card form of a group: one run of whole KB
 
-First the rows, then the words of each cluster. Today's `Cluster` of 64 bytes becomes a row of 36:
+First a head of 12 words (counts, the group's number, its slots, the place of its ranges), then the rows, then the words of each cluster. Today's `Cluster` of 64 bytes becomes a row of 40:
 
 | Word | Bits |
 | ---: | --- |
 | 0 | points 7, triangles 7, bits of x, y, z 3 x 5, bits of a corner 3 |
-| 1 to 3 | lowest x, y, z of the cluster, i32 in the step's unit |
+| 1 to 3 | lowest x, y, z of the cluster, i32 in the cluster's unit |
 | 4 | group 16, source 16 (65,535: none), numbers in the zone |
-| 5 | material 16, flags 16 |
+| 5 | material 16, space 8, log2 of unit 8 |
 | 6 | ball: centre in the box 3 x 8, radius 8 (rounded up) |
-| 7 | cone 3 x 8, `fb` 4, spare 4 |
-| 8 | **new:** place of its words in the run 16, parts 8, log2 of unit 8 |
+| 7 | cone 3 x 8, parts 8 |
+| 8 | place of its words 16, length of the heads 11, `fb` 5 |
+| 9 | flags 32 |
 
-"Parts" says which parts follow, one bit each in the order below. The prototype keeps word 8's content in 4 and 6; the row costs 3 MB more over all ten zones than my sums [r]. The ball must enclose the cluster at every weight of the morph, as `Cluster::center` does now.
+"Parts" says which parts follow, one bit each in the order below. The ball must enclose the cluster at every weight of the morph, as `Cluster::center` does now.
 
 A cluster's words: one head per part, in this order, then the bits.
 
 | Part | Numbers | Head |
 | --- | ---: | --- |
 | normal, light, uv, aim | 2, 2, 2, 1 | kind, widths, lowest values |
-| colour or finished light | 4 | the same, or a line of colours |
+| colour or finished light | 4 | the same |
 | author's colour; extra values | 4; 4 | the same |
 
 - The order is normal, colour, light, uv, aim, author's colour, extra.
-- **Head word:** kind 2 bits, then 4 widths of 5 bits. Kind 0: two words with the lowest value of each number follow (i16 x 4; uv: i32 x 2), and each point has its differences. Kind 1, a palette: 5 bits width of the index, bit 21 for wide entries of 4 x 16 bits, 10 bits count; the entries follow, and each point has an index. Kind 2, colour only: two colours follow, and each point has 4 bits for its place between them, `(a (15 - t) + b t + 7) / 15`. The cook takes the smallest, and kind 2 only if no channel ends more than one step off.
+- **Head word:** kind 2 bits, then for kind 0 four widths of 5 bits. Kind 0: two words with the lowest value of each number follow (16 bits each; uv: 32 bits each), and each point has its differences. Kind 1, a palette: 5 bits width of the index, 7 bits count; the entries follow, and each point has an index. The cook takes the smaller. Kind 2 of the prototype, a line between two colours, is left out: it isn't exact.
 - **Bits:** corners (3 a triangle), places, then if `fb` > 0 one bit a point and the extra bits of the points that have it, then the parts. Points of one part lie side by side, so a corner finds its value by multiplying. The extra bits need a count of ones before the point: at most two words, `countOneBits`.
-- **The aim, new:** 16 bits: parent 3, cluster in it 7, point 6. The shader finds the parent's run by the group's record. The cook splits a group of over 128 clusters; today there are 4 in 57,345 [m]. The parent is always there, by the rule. A point that doesn't move has no aim: all ones.
+- **The aim, new:** 16 bits: slot 4, cluster 6, point 6. A slot in the head names a group and a bank of 63 clusters in it, so groups of up to 252 clusters need no splitting. Slot 15 is the group itself: many aims lead to points that stay. The parent is always there, by the rule. A point that doesn't move has no aim: all ones.
+- **Clusters without triangles** at the end of a group hold places that no other point has: the far record's, which is no group, and the spots where pieces that vanish shrink to.
 - **Triangle list:** cluster 17 bits, triangle 7, as in `big-streaming-opus.md` 2.9.
 - **Memory:** runs of whole KB from one buffer of 150 MB, a free list by size. Groups take 6 KB in the middle, 9 at 90%, 21 at 99%, 63 at most [r].
 
@@ -326,34 +337,39 @@ A frame holds **one** group; one alone costs 6% more than four together [m, vill
 
 | Part, in this order | Bytes |
 | --- | --- |
-| Head: clusters u16, parents u8, children u8, textures u8, spare | 8 |
-| Parents, then children: group numbers in the zone | 2 each |
-| Textures: number u16, finest mip that can show u8, spare | 4 each |
-| Cluster: points, triangles, material u16, source, step + bits | 6 each |
-| **New:** flags u16, ball 4, cone 3, spare 1 | 10 each |
+| Head: kind, flags and slots, counts | 12 |
+| Ranges of author's colour and extra values, if there are any | 64 |
+| Textures: number, finest mip that can show | 4 each |
+| Slots: group, bank | 4 each |
+| Clusters, each byte a column | 21 each |
 | Corners: how far below the next new point | 1 each |
-| 26 columns of numbers, one after the other | see below |
+| 32 columns of numbers, one after the other | see below |
 
-- `source` is a place in the list of children, plus 1. "Step and bits": step 5, has near data 1, has uv 1, has aims 1.
-- **Columns:** place 3, extra bits 3, `fb`, normal 2, colour 4, light 2, uv 2, aim, near data 8. Each number is the difference from the point before, across clusters, zigzag. A column starts with a byte that says how many bytes a number takes (0 to 4); then come all lowest bytes, all second ones, and so on. A column of zeros is one byte.
-- **Near part, new:** a frame of its own with the same columns, places and aims left out, for those clusters only. In the head: their numbers in the group, u8 each. On the card it is a run of its own: one u32 a cluster of the group (where its words start, 0: none), then the parts normal, light, uv, author's colour, extra.
+- Parents stand in the record (8.4), since the streamer needs them before it loads the group.
+- **Columns:** place 3, extra bits 3, `fb`, normal 2, colour 4, light 2, uv 2, aim, then the values of the table in 8.1. Each number is the difference from the point before, across clusters, zigzag. A column starts with a byte that says how many bytes a number takes (0 to 4); then come all lowest bytes, all second ones, and so on. A column of zeros is one byte.
+- **Near part, new:** a frame of its own: all clusters of the group in the same order, without places, corners and aims; those that have no live values are empty. On the card it is a run of its own: the head, one u32 a cluster (where its words start 16, length of its heads 16, 0: none), then the parts.
 - Points are in the order in which triangles first use them. The cook orders triangles so that neighbours follow each other (`brick::order`).
-- Check: the first 8 bytes of the sha256 of the frame, in the group's record. The reader never trusts a number: every count is checked before a write.
+- Check: the first 4 bytes of the BLAKE3 of the pack's number and its bytes, in the list of packs. The reader never trusts a number: every count is checked before a write.
 
 ### 8.4 The group's record, and the file
 
-One record of 32 bytes a group, all of a zone's at once, stored by column as differences, then zstd:
+One record of 36 bytes a group, all of a step's at once, as differences, then zstd (about 23 bytes):
 
 | Field | Bytes |
 | --- | ---: |
-| Ball around it and all that is finer | 16 |
-| Error; own error (f16, rounded up) | 4 + 2 |
-| Step, flags (as `group_flags`) | 1 + 1 |
-| Place in the file, in 16 bytes; the near part follows at once | 4 |
-| Length on the line in 16 bytes; on the card in KB, up to 255 | 2 + 1 |
-| Clusters (up to 255) | 1 |
+| Box, 6 x 16 bits in the frame of its model | 12 |
+| Error; own error (f16) | 4 + 2 |
+| Model; step; flags | 2 + 1 + 1 |
+| First parent; number of parents | 4 + 1 |
+| Triangles; clusters; how many it replaces | 2 + 1 + 1 |
+| Which near part of its step (65,535: none) | 2 |
+| KB on the card: base; near part; spare | 1 + 1 + 1 |
 
-- A second column gives the near part's two lengths (2 + 1), 0 if there is none. The checks (8 bytes for each part) stand in columns of their own.
+- **The box is the group's own, grown by the cook only where a finer group sticks out too far.** For a parent g and a child k, k's box may stick out of g's by `room = (error g - error k) x 1000.5 / 16` m; the cook adds what is past that to g's box, finer groups first. Then no finer group is ever wanted without all above it down to 27 pixels of error, the streamer keeps its plain walk, and nothing passes up each frame. **`cook check` tests this for every parent and child.** At finer detail a few groups wait for their parents.
+- **Parents: all of a group's parents are loaded before it is drawn, and stay while it is.** That is a rule for the streamer. Aims lead there, so a missing one would tear the picture. At most 8 above and 24 below a group, of its own model.
+- **Packs:** each group, near part, texture tile and page of solid shapes is a pack by itself, with 7 bytes in a list for the loader: length u16, check u32, way of packing u8; and the start of every 256th. No pack is over 65,535 bytes.
+- **Way of packing** is a number: 0 plain, 1 zstd, 2 solid page, 3 kept for a coder with fixed tables, which would stand in a part `CODE` behind the far shape. So a new packer needs no new format. Textures have a number for their form too.
+- **Order of the file:** root (all in the first 16 KB), far shape, records and lists and packs of steps 11 to 6, tables, the same for steps 5 to 0, tiles, solid shapes. So a zone from afar is one range from the start.
 - **Links** to other zones and to a zone's parts are those of `big-streaming-opus.md` 2.6, 40 bytes each. Inside a zone the record is the link.
 - Groups lie coarse first; within a step along a Hilbert curve over x and z, so that neighbours come in one request.
 - Placements are groups as today (`BATCH`), 16 bytes each on the card: place 3 x 16 bits in the group's box, turn 3 x 16, size 16, rank 16. **New**, my sums use that size but no prototype writes it. Uneven sizes need 4 bytes more.
@@ -363,12 +379,13 @@ One record of 32 bytes a group, all of a zone's at once, stored by column as dif
 | Ring | Step | Cook refuses a zone over | Picture of the ground |
 | --- | ---: | ---: | --- |
 | 0.5 to 1 km | 2 m | 2,000 KB | none, points carry it |
-| 1 to 2 km | 4 m | 800 KB | none |
+| 1 to 2 km | 4 m | 800 KB | 512 x 512, 64 KB |
 | 2 to 4 km | 8 m | 160 KB | 256 x 256, 16 KB |
 | 4 to 8 km | 16 m | 32 KB | 128 x 128, 4 KB |
 
 - The limits are 2.5 times today's mean, in card form with all coarser steps. All ten zones pass; Driftwood (31 KB at 16 m) and Sky Reach (1,637 at 2 m) are closest.
-- Pictures are ASTC 8 x 8, 2 bits a texel, one layer a zone and no gutter. A texel is 2.2 or 4.4 m, about 2 pixels at each ring's near edge. Both rings: 4 MB [r], instead of 96 KB a zone. **How ASTC looks at 2 bits here is not tested**; 4 x 4 blocks would cost 15 MB.
+- **Pictures of the ground from 1 km on**, wherever the step is 4 m or coarser. ASTC 8 x 8, 2 bits a texel, one layer a zone and no gutter. A texel is 1.1, 2.2 or 4.4 m. All rings together: 7.0 MB [r]. With 256 x 256 in the first ring it would be 5.0.
+- **The ladder goes down to your feet.** The steps in the table are for whole rings; inside your own zone too, a coarse group is drawn wherever a finer one is still missing or too much. The limits above stay as they are.
 - Beyond 8 km the far record of nodes takes over, as in `big-streaming-opus.md` 2.6.
 
 ### 8.6 Which crate, in which order
@@ -384,3 +401,24 @@ One record of 32 bytes a group, all of a zone's at once, stored by column as dif
 - `format` keeps the reader of old files until all ten zones are cooked anew. The new kind gets a new number in the header, so an old page refuses it by name.
 - In `format`, the writer of the card form is shared: the cook uses it for its limits, the client on arrival. So both always count the same bytes.
 - **Before 2 is finished, do a small 5:** one zone in card form, timed on the card. It is the only part that could still turn the design over.
+
+### 8.7 What changed since the first text, and what it costs
+
+| Change | Why |
+| --- | --- |
+| Finished light only for what stands once | copies differ in light |
+| Unit by where a cluster first appears | else places jump with no morph |
+| Two places never become one | tore pieces that vanish |
+| Aim 4 + 6 + 6, slots, own group | groups over 128; points that stay |
+| Row 40 bytes, flags 32 bits | flags above bit 8 are in use |
+| Range of author's colour by group | values above 1 would be cut |
+| BLAKE3, 4 bytes, with the number | already in the engine; finds swaps |
+| Box instead of ball, grown | a plain walk is enough |
+| Parents in the record | the streamer needs them first |
+| Pictures of the ground from 1 km | 4 m triangles lose the paths |
+| Ways of packing numbered | a new packer without a new format |
+
+- Live values for copies: 4.2 MB more on the line and 4.1 on the card for all ten zones, 1.2 less in near parts [m].
+- Rows of 40 bytes instead of 36: 2 to 4 MB on the card for all ten zones [r].
+- Pictures of the ground: 3 MB more than the 4 MB of the first text [r].
+- **In files** [m]: Glowfen 5.10 to 3.51 MB, Mossgate 44.7 to 32.1, Nalati 53.3 to 40.4, the village 42.7 to 33.1, Pine Hollow 61.9 to 55.3 (41 of them textures). Rounding and the new form together, with zstd.
