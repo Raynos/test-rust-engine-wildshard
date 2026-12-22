@@ -17,6 +17,8 @@ export { shareRepeats } from './repeats.ts';
 export type { RepeatOptions, RepeatReport } from './repeats.ts';
 export { outsideRoads, Road } from './road.ts';
 export type { RoadOptions, RoadSpot } from './road.ts';
+export { keepShade } from './shade.ts';
+export type { ShadeOptions, ShadeReport } from './shade.ts';
 export { LiveValue, surface, SurfaceMaterial, wgsl } from './shader.ts';
 export type { ParamSlot, ParamValue, Shader, SurfaceOptions, WgslOptions } from './shader.ts';
 export { image, paint, pixels } from './texture.ts';

@@ -214,6 +214,23 @@ welded and, copy by copy, the share of its surface that would be too bright or t
 parts, and `weldedAs` gives the welded ones a material that leaves that shade out. What you weld costs
 its bytes again, so read the report: if most copies go, leave the thing welded.
 
+## Copies in the shade
+
+A shape that stands once gets its sun and sky point by point. A copy gets one light for all of it,
+measured over its top. A statue with the edge of a shadow across it is dark at its feet as one shape,
+and fully lit as a copy. `keepShade` lights every copy both ways and welds those that would show it:
+
+```ts
+const report = keepShade(zone);   // last of all, once everything stands
+```
+
+Whenever something welded becomes copies, call this. The report gives, for each name, how many were
+welded and, copy by copy, the share of its surface that would be too bright or too dark. More than
+`share` (0.12) is welded. Surface under the ground does not count, and plants are left alone.
+`only` picks the copies to look at. `carries` is for copies whose points bring the shade of their own
+parts, and `weldedAs` gives the welded ones a material that leaves that shade out. What you weld costs
+its bytes again, so read the report: if most copies go, leave the thing welded.
+
 ## Land with fewer triangles
 
 `zone.ground()` makes a grid with the same small triangles everywhere. `thinLand` leaves them
