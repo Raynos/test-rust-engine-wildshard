@@ -1,6 +1,8 @@
 // Every built thing in the world: camps, docks, towns, towers, ruins. Each site is one
 // static mesh plus a collision mesh, light points and anchors.
 
+import { trenchDescent } from './deep/descent.ts';
+import { greatShapes, waysideFinds } from './deep/regions.ts';
 import * as THREE from 'three';
 import { T, mixc } from './geo.ts';
 import { Site, WOOD, STONE } from './models/kit.ts';
@@ -209,6 +211,7 @@ export function buildSites(terrain: Terrain): BuiltSite[] {
     [DP.lanternroot(gL, gR), 'lower'], [DP.throne(gL), 'lower'], [DP.keep(gL), 'lower'], [DP.bonefields(gL), 'lower'], [DP.forge(gL, gR), 'lower'], [DP.fleet(gL), 'lower'],
     [DP.palace(gL), 'lower'], [DP.beacons(gL, gR), 'lower'], [DP.shellDunes(gL), 'lower'], [DP.quarry(gL), 'lower'], [DP.hollow(gL), 'lower'], [DP.fallsPools(gL), 'lower'],
     [onIsle('ember', SF.emberpeak), 'upper'], [onIsle('atoll', SF.atoll), 'upper'], [onIsle('hermit', SF.hermit), 'upper'], [onIsle('mossback', SF.mossback), 'upper'], [SF.corners(gU), 'upper'], [SF.crownStones(gU), 'upper'], [onIsle('stiltwick', SF.westRoad), 'upper'], [trails(terrain), 'upper'], [channel(terrain), 'upper'],
+    ...[...greatShapes(gL), ...waysideFinds(gL), trenchDescent()].map((s): [Site, 'lower'] => [s, 'lower']),
   ];
   // posts, timbers and rails the boom passes through dissolve before the lens (walls stop the boom)
   const mat = toonMaterial({ rim: 0.45, side: THREE.DoubleSide, screenDoor: true, tiles: 'site', ...KIT_ATLAS_MAT }); // (KIT_ATLAS_MAT: the kit's baked atlas, render/kit/atlas.ts)
@@ -217,6 +220,7 @@ export function buildSites(terrain: Terrain): BuiltSite[] {
     const codeVerts = s.b.pos.length / 3; // the code-built part: Blender kit pieces are appended after it and keep their own bake
     const { geometry, collision, solids, far } = s.build();
     tagSiteTiles(geometry, layer === 'lower', (geometry.userData.codeVerts as number | undefined) ?? codeVerts);
+    s.untile(geometry, (geometry.userData.shadowOnly as number | undefined) ?? 0);
     geometry.computeBoundingSphere();
     const mesh = new THREE.Mesh(geometry, mat);
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;

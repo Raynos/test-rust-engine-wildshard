@@ -3,6 +3,11 @@
 The room is `driftwood-clean-room` at commit `aaaeff5`. Its world code is copied
 into `src/room` by `tools/import-room.ts`; `source.json` lists every file.
 
+The Deep's newer places are from the room's commit `e07dcadb`: the files in
+`src/room/render/deep`, and the lines that call them in `sites.ts`,
+`sitesDeep.ts`, `scatter.ts` and `models/kit.ts`. They were copied by hand, so
+running `import-room.ts` again would undo those lines.
+
 ## Files kept here (`assets/`, same paths as in the room)
 
 | Files | Origin, as the room states it |

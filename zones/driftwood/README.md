@@ -2,6 +2,7 @@
 
 > Written by: Claude. A clean room as an Engine 2 zone, built in Node from its own code.
 > Source: `driftwood-clean-room` at `aaaeff5`, imported into `src/room/`. Its files: SOURCES.md.
+> The Deep's newer places are from `e07dcadb`: `src/room/render/deep/`.
 
 Islands on a bright sea, and under the sea, held up by nothing, a second world: the Dry Deep.
 It is always mid-morning on a clear day, with the tide at its middle.
@@ -21,18 +22,24 @@ Counted by the build itself.
 
 | | Full | Travel |
 | --- | ---: | ---: |
-| Triangles stored | 1.65 M | 1.78 M |
-| Triangles placed | 6.02 M | 6.59 M |
-| Copies | 46,304 | 50,489 |
+| Triangles stored | 1.77 M | 1.89 M |
+| Triangles placed | 6.03 M | 6.60 M |
+| Copies | 45,075 | 49,259 |
 | Shaders, and groups of them | 21 in 8 | 21 in 8 |
 | Things that move | 1 | 11 |
 
 - **The same shapes as the room.** `tools/prove.ts` builds both worlds with the same chance.
-  All 1,983,069 triangles of land, buildings, shore and cliffs, and all 49,008 scattered copies,
-  are the same in both, number for number. The conversion then changes a few of them so that the
+  Against `aaaeff5` all of its land, roots, shore and cliffs and 1,141,077 of 1,141,989 triangles
+  of its buildings are the same, number for number. The Deep's newer places add 142,936 triangles
+  and replace 912, and 8,188 of 49,008 scattered copies stand elsewhere to keep clear of them.
+  The conversion then changes a few of them so that the
   zone stays light far away: see "What leaves with distance".
 - **Four spaces.** The air, the sea, the Trench and the Dry Deep each have their own light and fog.
   Every shape is cut at the still water (-1.25 m) and at the Deep's ceiling (-80 m).
+- **The Deep's newer places:** a great shape at eight of them (a lantern tree, the mother kelp, the
+  smith's hammer, a gate of bone and more), 90 finds along the ways, the Drowned Court, a crew's
+  yard at the Keep, and down the Trench a chain of lit things between stone crowns and kings.
+  Plants and loose stones keep clear of them.
 - **Water sheets.** Only the sea from above is seen through. The other three are solid, because
   see-through things are drawn after everything else. They are marked `throwsShade(sheet, false)`.
 - **The pirate ship** sails the room's own round, lifted by the room's own waves.
@@ -93,6 +100,9 @@ At the zone's edge: the rock walls stand 2 cm inside the line, and jetties end 1
 - **The sea ends in a hard line** at the zone's edge in the full version's pictures from the air,
   with plain sky colour beyond. That is expected: neighbours stand there in the grid. In the travel
   version the beach closes the sea.
+- Left out of the Deep's newer parts: what the story switches (the ring round the Throne, the great
+  lanterns that lift the sky, the crown), the rainbow and the small lights under the ceiling, and
+  the ramps out of the Throne's bowl. The room has them since `e07dcadb`.
 - Left out: people, beasts, enemies, quest things, small moored boats, bubbles and embers.
 - Left out because they need zone code: storm fronts, waterspouts, rain.
 - The net of light doesn't fall on built things in the Deep, only on its floor. It would need a

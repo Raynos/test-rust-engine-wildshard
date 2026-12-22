@@ -34,7 +34,18 @@ export class Site {
   private readonly shadowB = new Builder(1);
 
   readonly name: string;
+  /** vertex ranges ([start, end)) of the code-built part that wear no painted tile: cloth, skin, gilding */
+  readonly bare: [number, number][] = [];
   constructor(name: string, seed = 1) { this.name = name; this.b = new Builder(seed); }
+
+  /** What `draw` lays stays plain colour: the tile rule reads a gold robe as boards (tiles.ts siteTileOf). */
+  plain(draw: () => void): this { const a = this.b.pos.length / 3; draw(); this.bare.push([a, this.b.pos.length / 3]); return this; }
+  /** ranges that wear a tile of the caller's choosing (tiles.ts TILE), or keep the rule's */
+  private readonly worn: [number, number, number][] = [];
+  /** What `draw` lays wears `tile` whatever its colour: a teal hull is boards and a red hammock is cloth, where the rule reads any bright slope as a roof. */
+  wear(tile: number, draw: () => void): this { const a = this.b.pos.length / 3; draw(); this.worn.push([a, this.b.pos.length / 3, tile]); return this; }
+  /** Take the tiles off those ranges; `at`: where the code-built part starts in `g`. */
+  untile(g: THREE.BufferGeometry, at = 0): void { for (const n of ['aTile', 'aNose']) { const t = g.getAttribute(n); if (t) for (const [a, b] of this.bare) (t.array as Uint8Array).fill(0, at + a, at + b); if (t) for (const [a, b, k] of this.worn) (t.array as Uint8Array).fill(n === 'aTile' ? 1 + k : 0, at + a, at + b); } }
 
   /** Solid box: visual + collider. Centre at the matrix origin. */
   box(w: number, h: number, d: number, color: ColorSpec, m: THREE.Matrix4, jitter = 0.06, solid = true): this {

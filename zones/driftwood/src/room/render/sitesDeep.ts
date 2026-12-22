@@ -1,5 +1,7 @@
 // The Dry Deep: settlements and landmarks under the held-up sea. Each function returns one Site.
 
+import { drownedCourt } from './deep/court.ts';
+import { mawsCourtyard } from './deep/descent.ts';
 import * as THREE from 'three';
 import { T, mixc } from './geo.ts';
 import { LOOK_NEW } from './look.ts';
@@ -299,6 +301,7 @@ export function keep(g: G): Site {
   // courtyard braziers and cannon racks along the wall
   for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + 0.2, x = cx + Math.sin(a) * 15.5, z = cz + Math.cos(a) * 15.5; s.b.cyl(0.45, 0.3, 1.2, 6, K2, T(x, y0, z), { jitter: 0.06 }).cone(0.5, 1.1, 5, glowc(0xff8a3a, 1.2), T(x, y0 + 1.2, z)); s.solidCyl(0.5, 1.4, T(x, y0, z), 6); s.light(x, y0 + 1.8, z, 0xff9a4a, 11, true); }
   s.crate(1.0, T(cx - 12, y0, cz + 9, 0, 0.5, 0), 0x5a5068).crate(0.8, T(cx - 13.2, y0, cz + 7.6, 0, 0.2, 0), 0x5a5068).barrel(T(cx - 10.6, y0, cz + 10.4), 0x4a4058).barrel(T(cx + 13, y0, cz + 8), 0x4a4058);
+  mawsCourtyard(s, cx, cz, y0);
   // a stone quay outside the main gate, where the Maelstrom sets boats down
   const ga = P(7).lerp(P(8), 0.5), out = V(ga.x - cx, 0, ga.z - cz).normalize();
   s.anchors.gate = ga.clone();
@@ -447,14 +450,8 @@ export function palace(g: G): Site {
   s.solid(11, 9, 1.2, AM.clone().multiply(T(0, 4.5, -3.4)));
   s.box(2.6, 1.0, 2.0, PB, AM.clone().multiply(T(0, 1.55, -1.2)), 0.04); s.b.box(2.6, 4.4, 0.5, PA, AM.clone().multiply(T(0, 3.3, -2.2)), { jitter: 0.04 }); s.b.octa(0.5, glowc(0xffc83a, 1.2), AM.clone().multiply(T(0, 5.9, -2.0, 0, 0, 0, 1, 1.5, 0.5)));
   const al = V(0, 5, 1).applyMatrix4(AM); s.light(al.x, al.y, al.z, 0xffd8f0, 20, false);
-  // the drowned kings, still holding court along both sides
-  for (let i = 0; i < 6; i++) {
-    const a = (i < 3 ? -0.5 - i * 0.62 : 2.1 + (i - 3) * 0.62) + 0.785, x = cx + Math.sin(a) * 11.6, z = cz + Math.cos(a) * 11.6, KM = T(x, y0 + 0.1, z, 0, face(x, z, cx, cz), 0);
-    s.box(1.8, 0.8, 1.6, PB, KM.clone().multiply(T(0, 0.4, 0)), 0.04); s.b.box(1.8, 3.2, 0.4, PA, KM.clone().multiply(T(0, 2.0, -0.7)), { jitter: 0.04 });
-    s.b.box(1.0, 1.2, 0.7, 0x8a82b8, KM.clone().multiply(T(0, 1.4, -0.1)), { jitter: 0.05 }).box(1.1, 0.4, 1.0, 0x8a82b8, KM.clone().multiply(T(0, 0.95, 0.4)), { jitter: 0.05 }).ico(0.42, 1, 0x9a92c8, KM.clone().multiply(T(0, 2.4, -0.05, 0.2, 0, i % 2 ? 0.2 : -0.1)), { jitter: 0.05 });
-    s.b.cyl(0.42, 0.36, 0.26, 6, glowc(0xffc83a, 0.8), KM.clone().multiply(T(0, 2.82, -0.05, 0.2, 0, i % 2 ? 0.2 : -0.1)));
-    s.solid(1.8, 3.4, 1.6, KM.clone().multiply(T(0, 1.7, -0.1)));
-  }
+  // the ones who held the sea before her (deep/court.ts)
+  drownedCourt(s, cx, cz, y0, (x, z) => face(x, z, cx, cz));
   // giant pearls in open clams light the way in
   for (let i = 0; i < 5; i++) { const x = cx - 13 - i * 6.5, z = cz - 13 - i * 5.5 + (i % 2 ? 3 : -3), gy = g(x, z); s.b.ico(1, 1, 0xb9a7c9, T(x, gy + 0.2, z, 0, i, 0, 1.6, 0.45, 1.3), { jitter: 0.06 }).ico(1, 1, 0xd8c8e8, T(x, gy + 1.0, z - 0.9, -0.9, i, 0, 1.6, 0.4, 1.3), { jitter: 0.06 }).ico(0.5, 1, glowc(0xffe8f8, 1.3), T(x, gy + 0.75, z)); s.light(x, gy + 1, z, 0xffd8f0, 14, true); }
   return s;
