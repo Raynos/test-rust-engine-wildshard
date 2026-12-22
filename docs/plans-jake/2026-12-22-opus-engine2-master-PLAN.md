@@ -719,7 +719,7 @@ Each step has a mark to hit before the next one is trusted.
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | The full 81 x 81 draws, with two kinds of zone. Not flown yet |
+| 4 | The full 81 x 81 is live on the page, two kinds. Not timed yet |
 | 6 | Seven have travel versions; Cratefall, Mossgate, Driftwood begun |
 | 5, 7, 8 | Not started |
 
@@ -868,6 +868,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   which the cook will forbid. The road ring only touches the zone's land, so it will reach under it.
 - **2026-12-22, far trees become round shells.** Astra's change is accepted by eye at 1, 2 and
   4 km and goes into the cook as its own commit.
+- **2026-12-22, slits and black smears in the far shapes were both the simplifier's.** Corners on
+  a cell's border now stay on it, and `cook check` tests the outline. A ground corner that slid
+  onto a wall used to take over its normal and light; it now keeps its own. Every zone has to
+  be cooked again to get both.
+- **2026-12-22, Sky Reach is too heavy.** The cook finishes, but the file is 224 MB and 56,389
+  pages, mostly single models close up that hardly get simpler. Being looked into.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
