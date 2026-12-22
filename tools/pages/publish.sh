@@ -16,6 +16,8 @@
 # (tools/pages/browsers.ts says more). `loads.ts` counts how often the page loads itself, and `back.ts` comes
 # back to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees
 # that the start doesn't get worse.
+# All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
+{
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -114,3 +116,5 @@ done
 
 gh workflow run pages.yml --ref main
 echo "The new version is online in a few minutes."
+exit 0
+}

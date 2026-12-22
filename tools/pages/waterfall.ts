@@ -141,6 +141,8 @@ function understand(v: Visit): Facts {
   const fly = screen('can fly').find((s) => s.value)?.at, whole = screen('state').find((s) => s.value === 'running')?.at, early = screen('early').find((s) => s.value)?.at, ready = screen('ready').find((s) => s.value)?.at;
   const zones = sent.filter((a) => ZONE.test(a.name)), world = sent.filter((a) => a.name.startsWith('data/')), last = Math.max(0, ...world.map((a) => a.to!));
   const until = whole ?? fly ?? (v.ended || v.began + limit);
+  /** Until then somebody looks at the loading screen. */
+  const waits = fly ?? until;
   for (const [name, at] of [['one can fly', fly], ['"Fly early" works', early], ['Play works', ready], ['all is sharp', whole]] as const) if (at) add(`* ${name}`, at, at);
 
   // How full the line was, from the first second to the last byte.
@@ -164,9 +166,9 @@ function understand(v: Visit): Facts {
   const page = (kind: string) => ends(kind).filter((x) => x.thread === 'page' && x.from < until);
   const long = v.browser === 'chrome' ? page('longtask') : page('busy'), longest = Math.max(0, ...long.map((x) => x.to - x.from)), worst = long.filter((x) => x.to - x.from === longest)[0];
   // The words of the screen, without the clock: the longest time in which nothing on it changed.
-  const words = screen('words').filter((w) => w.at < until);
+  const words = screen('words').filter((w) => w.at < waits);
   let still = 0, stillAt = 0;
-  [...words.map((w) => w.at), until].forEach((at, i, all) => { const was = i ? all[i - 1]! : v.began; if (at - was > still) { still = at - was; stillAt = was; } });
+  [...words.map((w) => w.at), waits].forEach((at, i, all) => { const was = i ? all[i - 1]! : v.began; if (at - was > still) { still = at - was; stillAt = was; } });
   const s = (at: number | undefined) => (at ? `${t(at).toFixed(1)} s` : 'never');
   // The menu looks at the start of the world file and drops the rest: that isn't the download.
   const firstZone = Math.min(...zones.map((z) => z.from!)), firstWorld = Math.min(...world.filter((z) => ZONE.test(z.name) || !z.cut).map((z) => z.from!));
