@@ -151,6 +151,16 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
         if (Math.min(zoneAt(x, z), zoneAt(x + 2, z), zoneAt(x, z + 2), zoneAt(x + 2, z + 2)) > y) continue;
         const a = corner(x, z), b = corner(x + 2, z), c = corner(x, z + 2), d = corner(x + 2, z + 2); index.push(a, c, b, b, c, d);
       }
+      // The zone's edge cuts through it. There the sheet turns down to the bed, or one looks in under it from the road.
+      const foot = new Map<number, number>(), under = (i: number): number => {
+        let j = foot.get(i); if (j !== undefined) return j;
+        const [x, z] = [pos[i * 3], pos[i * 3 + 2]], inward = (v: number): number => Math.min(HALF - .02, Math.max(.02 - HALF, v));
+        foot.set(i, (j = pos.length / 3)); pos.push(inward(x), Math.min(y, zoneAt(x, z)) - .1, inward(z)); uv.push(uv[i * 2], uv[i * 2 + 1]); extra.push(extra[i * 3], 0, 0); return j;
+      };
+      for (let k = 0, n = index.length; k < n; k += 3) for (let e = 0; e < 3; e++) {
+        const a = index[k + e], b = index[k + (e + 1) % 3]; if (![0, 2].some((v) => Math.abs(pos[a * 3 + v]) === HALF && pos[a * 3 + v] === pos[b * 3 + v])) continue;
+        index.push(b, a, under(a), b, under(a), under(b));
+      }
     } else if (mode === 1) {
       // The stream's ribbon has points on its two banks only, where it lies under the ground. Depth is needed in between: 8 columns, and twice the rows.
       // Where its bed drops the water breaks white, and at the foot of a drop it churns.
@@ -177,7 +187,7 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
       uv.push(flow.getX(i), flow.getY(i)); extra.push(flow.getZ(i));
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2));
-    g.setAttribute(mode === 2 ? 'aDown' : 'aDepth', new BufferAttribute(Float32Array.from(extra), mode === 2 ? 1 : 3)); g.setIndex(index.length ? index : [...(o.geometry.index!.array as ArrayLike<number> as number[])]); g.computeVertexNormals();
+    g.setAttribute(mode === 2 ? 'aDown' : 'aDepth', new BufferAttribute(Float32Array.from(extra), mode === 2 ? 1 : 3)); g.setIndex(index.length ? index : [...(o.geometry.index!.array as ArrayLike<number> as number[])]); if (mode === 0) g.setAttribute('normal', new BufferAttribute(Float32Array.from(pos, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); else g.computeVertexNormals();
     add('water', g, material(mode === 2 ? land.fall : land.water, mode === 2 ? {} : { ...set, brook: mode, shut: mode === 0 && Math.abs(src.getY(0) - LAKE_Y) < .5 ? 1 : 0 }, { alpha: 'blend', side: 'double' }));
   }
 
