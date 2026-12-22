@@ -43,6 +43,8 @@ pub struct Params {
     pub cap: usize,
     pub autopilot: bool,
     pub overlay: bool,
+    /// The loading screen; `web/loading.js` reads it for itself.
+    pub loading: bool,
     /// The camera goes through everything. Key N.
     pub noclip: bool,
     /// Starts on foot. Key F.
@@ -92,6 +94,7 @@ impl Default for Params {
             cap: 192,
             autopilot: true,
             overlay: true,
+            loading: true,
             noclip: true,
             walk: false,
             aa: 4,
@@ -186,6 +189,7 @@ impl Params {
                 }
             }
             "overlay" => self.overlay = on()?,
+            "loading" => self.loading = on()?,
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
             "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,

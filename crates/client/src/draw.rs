@@ -879,6 +879,7 @@ impl App {
             row[job::START_FRAME] = j.start_frame as f64;
             row[job::WARM_FRAME] = j.warm_frame as f64;
             row[job::OK] = j.ok as u8 as f64;
+            row[job::WHICH] = self.world.as_ref().map_or(-1.0, |w| w.which(j.content));
             Shared::put_row(&self.shared.jobs, self.job_rows % job::ROWS, &row);
             self.job_rows += 1;
         }
@@ -918,8 +919,9 @@ impl App {
 
     fn write_now(&self, baked_lists: u32) {
         let Some(r) = &self.renderer else { return };
-        // The overlay reads these a few times a second; no need to write them each frame.
-        if !self.rows.is_multiple_of(16) {
+        // The overlay reads these a few times a second; no need to write them each frame. The
+        // loading screen shows them move.
+        if self.settled_at.is_some() && !self.rows.is_multiple_of(16) {
             return;
         }
         let (c, t) = (
@@ -981,6 +983,8 @@ impl App {
             (Now::AheadZ, ahead[1] as f64),
             (Now::Pages, (s.pages_needed + s.pages_spare) as f64),
             (Now::PagesCopied, s.copied_pages as f64),
+            (Now::Tiles, (s.tiles_needed + s.tiles_spare) as f64),
+            (Now::Making, w.compiling(r)),
             (Now::PagesLate, s.late_pages as f64),
             (Now::LateAfter, s.late_after as f64),
             (Now::LatePx, s.late_px as f64),
@@ -1157,7 +1161,7 @@ async fn run(
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if params.real() {
-        let world = World::open(&params, &mut renderer).await?;
+        let world = World::open(&params, &mut renderer, &get(data, "steps")).await?;
         for w in world.warnings() {
             tell(scope, "warning", w);
         }

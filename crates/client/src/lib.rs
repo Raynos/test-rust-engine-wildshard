@@ -22,6 +22,7 @@ pub mod rooms;
 pub mod scene;
 pub mod shadergen;
 pub mod skies;
+pub mod steps;
 pub mod zone;
 
 #[cfg(target_arch = "wasm32")]

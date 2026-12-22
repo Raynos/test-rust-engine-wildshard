@@ -245,6 +245,65 @@ impl Page {
         text
     }
 
+    /// The loading screen's ear, from `web/loading.js`, if that screen is there. It hears all the
+    /// worker says, and may ask for the numbers of the moment and the shaders that were made.
+    fn loading(self: &Rc<Self>) -> Option<Function> {
+        let ear: Function = get(&self.window, "loadingScreen").dyn_into().ok()?;
+        let p = self.clone();
+        let (seen, longest) = (Cell::new(0), Cell::new(0.0f64));
+        let counts = Closure::<dyn FnMut() -> JsValue>::new(move || {
+            let all = p.shared.get(Now::Frames) as usize;
+            let (_, rows) = p.frames(seen.replace(all).saturating_sub(1), all);
+            for w in rows.windows(2) {
+                longest.set(longest.get().max(w[1][frame::RAF] - w[0][frame::RAF]));
+            }
+            let fields = [
+                ("frames", Now::Sent),
+                ("waiting", Now::Queued),
+                ("compiling", Now::Compiling),
+                ("warming", Now::Warming),
+                ("shaders", Now::Ready),
+                ("failed", Now::Failed),
+                ("making", Now::Making),
+                ("pages", Now::Pages),
+                ("tiles", Now::Tiles),
+                ("coming", Now::PagesWaiting),
+                ("lists", Now::Lists),
+                ("width", Now::Width),
+                ("height", Now::Height),
+                ("poolBytes", Now::PoolBytes),
+                ("targetBytes", Now::TargetBytes),
+                ("wasmBytes", Now::WasmBytes),
+                ("sentBytes", Now::Written),
+                ("cardWait", Now::LongestWait),
+            ];
+            let numbers = fields.map(|(name, n)| (name, p.shared.get(n).into()));
+            let numbers = obj(&numbers);
+            set(&numbers, "longest", &longest.get().into());
+            numbers.into()
+        });
+        set(&ear, "counts", counts.as_ref());
+        counts.forget(); // lives as long as the page
+        let p = self.clone();
+        let jobs = Closure::<dyn FnMut(u32) -> JsValue>::new(move |from: u32| {
+            let all = p.shared.get(Now::Jobs) as usize;
+            let (_, rows): (_, Vec<JobRow>) =
+                Shared::rows(&p.shared.jobs, job::ROWS, (from as usize).min(all), all);
+            let made = rows.iter().map(|r| {
+                let ms = r[job::FINISHED] - r[job::STARTED];
+                Array::of3(
+                    &r[job::WHICH].into(),
+                    &ms.into(),
+                    &(r[job::OK] == 1.0).into(),
+                )
+            });
+            made.collect::<Array>().into()
+        });
+        set(&ear, "jobs", jobs.as_ref());
+        jobs.forget();
+        Some(ear)
+    }
+
     fn overlay_text(&self) -> String {
         let now = |n| self.shared.get(n);
         let state = STATES[(now(Now::State) as usize).min(4)];
@@ -599,7 +658,18 @@ fn publish(page: &Rc<Page>) {
     progress.forget();
     let p = page.clone();
     let results = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |brief: JsValue| {
-        js_sys::JSON::parse(&p.results(brief.is_truthy())).unwrap_or(JsValue::NULL)
+        let out = js_sys::JSON::parse(&p.results(brief.is_truthy())).unwrap_or(JsValue::NULL);
+        let phases = get(&get(&p.window, "loadingScreen"), "phases");
+        if out.is_object()
+            && let Ok(phases) = phases.dyn_into::<Function>()
+        {
+            set(
+                &out,
+                "phases",
+                &phases.call0(&JsValue::NULL).unwrap_or_default(),
+            );
+        }
+        out
     });
     set(&api, "results", results.as_ref());
     results.forget();
@@ -665,20 +735,31 @@ pub fn start() -> Result<(), JsValue> {
     });
 
     let off = canvas.transfer_control_to_offscreen()?;
+    let loading = page.loading();
+    let steps = loading.as_ref().map(|l| get(l, "port"));
+    let passed = Array::of1(&off);
+    if let Some(port) = &steps {
+        passed.push(port);
+    }
     let worker = spawn_worker(
         "draw",
         &[
             ("canvas", (&off).into()),
             ("shared", shared.to_js()),
             ("query", query.as_str().into()),
+            ("steps", steps.unwrap_or_default()),
         ],
-        &Array::of1(&off),
+        &passed,
     )?;
     page.worker.replace(Some(worker.clone()));
+    let ear = loading.clone();
     let p = page.clone();
     listen(&worker, "message", move |e: MessageEvent| {
         if let Some(id) = get(&e.data(), "id").as_f64() {
             return p.answered(id as u32, &e.data());
+        }
+        if let Some(loading) = &loading {
+            let _ = loading.call1(&JsValue::NULL, &e.data());
         }
         let text = |name| get(&e.data(), name).as_string();
         if let Some(t) = text("gpu_error") {
@@ -729,6 +810,9 @@ pub fn start() -> Result<(), JsValue> {
         let text = get(&e, "message")
             .as_string()
             .unwrap_or("the drawing worker failed".into());
+        if let Some(ear) = &ear {
+            let _ = ear.call1(&JsValue::NULL, &obj(&[("error", text.as_str().into())]));
+        }
         p.fail(&text);
         p.error.replace(text);
         p.shared.put(Now::State, 3.0);

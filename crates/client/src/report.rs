@@ -59,7 +59,9 @@ pub mod job {
     pub const START_FRAME: usize = 6;
     pub const WARM_FRAME: usize = 7;
     pub const OK: usize = 8;
-    pub const COLUMNS: usize = 9;
+    /// Which of the world's groups it was, counted through all kinds of zone, or -1.
+    pub const WHICH: usize = 9;
+    pub const COLUMNS: usize = 10;
     pub const ROWS: usize = 1 << 14;
 }
 
@@ -186,6 +188,10 @@ pub enum Now {
     PagesCopied,
     PagesLate,
     PagesWaiting,
+    /// Texture tiles there, of 16 KiB each.
+    Tiles,
+    /// The world's shader group that compiles now, or -1: see `job::WHICH`.
+    Making,
     /// Frames drawn with less detail than asked for.
     Loosened,
     /// Frames sent to the screen since the page opened.
@@ -773,7 +779,7 @@ mod tests {
     #[test]
     fn results_are_valid_json() {
         let rows = frames(&[0.0, 8.0, 16.0, 40.0]);
-        let jobs = [[1.0, 2.0, 900.0, 905.0, 0.2, 0.01, 1.0, 3.0, 1.0]];
+        let jobs = [[1.0, 2.0, 900.0, 905.0, 0.2, 0.01, 1.0, 3.0, 1.0, 0.0]];
         let now = vec![0.0; Now::Count as usize];
         for (frames, jobs) in [(&rows[..], &jobs[..]), (&[], &[])] {
             let text = results(&Facts {

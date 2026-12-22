@@ -248,7 +248,8 @@ impl World {
     }
 
     /// Loads what the address asks for: a world file, or a few zones side by side.
-    pub async fn open(p: &Params, r: &mut Renderer) -> Result<World, String> {
+    /// The loader says on the port `steps` how far it is, if there is one.
+    pub async fn open(p: &Params, r: &mut Renderer, steps: &JsValue) -> Result<World, String> {
         let world = p.world.as_ref();
         let world = world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into());
         let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
@@ -256,8 +257,10 @@ impl World {
             ("world", world),
             ("zones", zones.into()),
             ("copies", p.copies.into()),
+            ("steps", steps.clone()),
         ];
-        let worker = spawn_worker("zone", &fields, &Array::new());
+        let port = steps.is_object().then_some(steps);
+        let worker = spawn_worker("zone", &fields, &port.into_iter().collect());
         let worker = worker.map_err(|e| message(&e))?;
         let first = js_sys::Promise::new(&mut |done, _| worker.set_onmessage(Some(&done)));
         let first = JsFuture::from(first).await.map_err(|e| message(&e))?;
@@ -369,6 +372,12 @@ impl World {
             busy_at: 0.0,
             _on_message: on_message,
         };
+        let (zones, threes, blocks) = world.counts();
+        let laid = [
+            ("zones", zones.into()),
+            ("blocks", (threes + blocks).into()),
+        ];
+        gpu::js::step("laid", gpu::js::obj(&laid).into());
         world.fill(r).await?;
         Ok(world)
     }
@@ -923,6 +932,20 @@ impl World {
 
     pub fn stats(&self) -> &stream::Stats {
         &self.brain.stats
+    }
+
+    /// Which shader group has this text, counted through all kinds of zone, or -1.
+    pub fn which(&self, content: u64) -> f64 {
+        let mut jobs = self.kinds.iter().flat_map(|k| &k.facts.jobs);
+        let hash = [content as u32, (content >> 32) as u32];
+        jobs.position(|j| j.hash == hash).map_or(-1.0, |i| i as f64)
+    }
+
+    /// The first group that is compiling now, counted the same way.
+    pub fn compiling(&self, r: &Renderer) -> f64 {
+        let mut jobs = self.kinds.iter().flat_map(|k| &k.jobs);
+        let now = jobs.position(|&j| r.pipelines.state(j) == State::Compiling);
+        now.map_or(-1.0, |i| i as f64)
     }
 
     /// What the streamer still has to load, slide or look at. 0 while standing still.
