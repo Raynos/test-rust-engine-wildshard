@@ -495,9 +495,12 @@ impl<'a> Baker<'a> {
                 } else {
                     [1.0, 1.0]
                 };
+                // A block that stands once is looked at where it stands, as it is lit there: a
+                // shader may go by its place in the zone.
+                let (at, facing, stands) = self.stood(p, normals[i], r.origin);
                 (r.material, Spot {
-                    pos: p,
-                    normal: normals[i],
+                    pos: at,
+                    normal: facing,
                     uv: r.uv,
                     uv_size,
                     color: r.col * r.tint,
@@ -505,7 +508,7 @@ impl<'a> Baker<'a> {
                     light,
                     space: surface.space as usize,
                     size,
-                    origin: r.origin,
+                    origin: stands,
                 })
             })
             .collect();
@@ -521,6 +524,19 @@ impl<'a> Baker<'a> {
         Ok(())
     }
 
+    /// Where a point of a shape stands in the zone, which way it faces there and where its
+    /// copy stands. Only a block with one known place is moved.
+    fn stood(&self, pos: Vec3, normal: Vec3, origin: Vec3) -> (Vec3, Vec3, Vec3) {
+        let Some(to) = self.crown_at else {
+            return (pos, normal, origin);
+        };
+        let turn = Mat3::from(to.matrix3).inverse().transpose();
+        (
+            to.transform_point3(pos),
+            (turn * normal).normalize_or(Vec3::Y),
+            to.transform_point3(origin),
+        )
+    }
     /// Splits long edges whose middle looks different from its ends. Both triangles at an
     /// edge see the same split, since it depends on nothing but the edge's two places.
     fn cut_edges(
@@ -556,15 +572,16 @@ impl<'a> Baker<'a> {
                 let m = ra.middle(rb);
                 let p = grid.decode(m.pos).as_vec3();
                 let s = &self.surfaces.list[m.surface as usize];
-                let light = if in_zone {
+                let (at, facing, stands) = self.stood(p, m.nrm, m.origin);
+                let light = if in_zone || self.crown_at.is_some() {
                     let sun = self.pack.json.spaces[s.space as usize].sun.as_ref();
-                    self.shade.at(s.space as usize, &[p], m.nrm, sun.map(|s| Vec3::from(s.dir)))
+                    self.shade.at(s.space as usize, &[at], facing, sun.map(|s| Vec3::from(s.dir)))
                 } else {
                     [1.0; 2]
                 };
                 (m.material, Spot {
-                    pos: p,
-                    normal: m.nrm,
+                    pos: at,
+                    normal: facing,
                     uv: m.uv,
                     uv_size: ra.uv.distance(rb.uv) / 4.0,
                     color: m.col * m.tint,
@@ -572,7 +589,7 @@ impl<'a> Baker<'a> {
                     light,
                     space: s.space as usize,
                     size: grid.decode(ra.pos).distance(grid.decode(rb.pos)) as f32 / 4.0,
-                    origin: m.origin,
+                    origin: stands,
                 })
             })
             .collect();

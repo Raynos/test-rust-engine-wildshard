@@ -969,3 +969,66 @@ fn same_input_same_bytes() {
     }
     assert!(Pack::read(&bytes[..bytes.len() - 64]).is_err());
 }
+
+/// A shader may go by its place in the zone. A large block that ends far away and stands once is
+/// painted as the shader paints it there, not as it would in the middle of the zone.
+#[test]
+fn a_block_that_ends_is_painted_in_place() {
+    use ::cook::wspack::{Far, Material, ShaderModule, SurfaceUse};
+    let mut b = PackBuilder::new("place", [-100.0, 0.0, -100.0, 100.0, 40.0, 100.0]);
+    let sheet = |half: f32, n: u32| {
+        let pos: Vec<[f32; 3]> = (0..=n).flat_map(|z| (0..=n).map(move |x| [x, z]))
+            .map(|[x, z]| [(x as f32 / n as f32 * 2.0 - 1.0) * half, 0.0, (z as f32 / n as f32 * 2.0 - 1.0) * half])
+            .collect();
+        let tris: Vec<[u32; 3]> = (0..n * n).flat_map(|k| {
+            let a = k / n * (n + 1) + k % n;
+            [[a, a + n + 1, a + n + 2], [a, a + n + 2, a + 1]]
+        }).collect();
+        (pos, tris)
+    };
+    // Green around the middle of the zone, and red only past x 30.
+    b.json.shaders.push(ShaderModule {
+        name: "place".into(),
+        wgsl: "fn surface_place(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let there = p.pos.x > 30.0 && p.origin.x > 30.0;
+  return Surface(select(vec3f(0.0, 0.8, 0.0), vec3f(0.8, 0.0, 0.0), there), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0);
+}".into(),
+        hash: "place".into(),
+        nodes: 10,
+        textures: 0,
+        max_offset: 0.0,
+        uses_extra: vec![],
+        animated: false,
+    });
+    let look = Material {
+        name: "place".into(),
+        standard: None,
+        surface: Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] }),
+        ..b.json.materials[0].clone()
+    };
+    b.json.materials.push(look);
+    let (pos, tris) = sheet(100.0, 4);
+    let land = b.mesh("land", &pos, &tris, &[]);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let (pos, tris) = sheet(15.0, 16);
+    let floor = b.mesh("floor", &pos, &tris, &[]);
+    let i = b.place(floor, 1, Kind::Static, &[[1., 0., 0., 60., 0., 1., 0., 10., 0., 0., 1., 0.]]);
+    b.json.instances[i].far = Some(Far::None);
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let shard = format::Shard::parse(&file).expect("file");
+    let floor = shard.tables.models.iter().position(|m| m.name == format::name_hash("floor")).expect("model");
+    let mut seen = 0;
+    let pages = shard.decode_all_pages().expect("pages");
+    for (page, e) in pages.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(shard.tables.pages.iter()) {
+        if e.kind != format::types::page_kind::GEOMETRY { continue; }
+        let page = format::Page::parse(page).expect("page");
+        for c in page.clusters.iter().filter(|c| shard.tables.groups.iter().nth(c.group as usize).is_some_and(|g| g.model as usize == floor)) {
+            for p in &page.points[c.first_point as usize..][..c.point_count as usize] {
+                let [red, green, ..] = p.color();
+                assert!(red > 150 && green < 60, "painted as in the middle of the zone: {:?}", p.color());
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 0);
+}
