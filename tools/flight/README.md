@@ -430,3 +430,21 @@ number, a space, the command; made only if it isn't there, and removed at the en
 (`out/flight/running.line/`) and gets the place in the order of asking; after 20 s without asking they are
 out of the line. A program that only looks at the file jumps the line.
 
+## Does a world of more different zones cost more memory?
+
+    node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 1000 takes about 17 GB
+    node flight.ts kinds <url> [--only 9,32]
+
+The same flight over the same land, made of 9, 32, 100 and 1,000 different zones. In every world
+a cell comes from the same source, so only the number of kinds differs. Each world gets a fresh
+Chrome. It fails when
+
+- a world with more kinds takes over 5% more memory than the one with 9, at rest or in flight:
+  the whole browser by the kernel's ledger, the median of the last 30 s of the flight;
+- a world isn't there, isn't ready after 120 s, or its flight breaks off: the reason is told;
+- it draws over 5% fewer triangles or with coarser detail, or leaves anything out: that would buy
+  memory with a poorer picture;
+- the first world, flown twice, doesn't agree with itself within 5%. Then nothing can be judged,
+  and that isn't a pass.
+
+It can't tell whether the picture is right, only how much was drawn. `--only` is for trials.

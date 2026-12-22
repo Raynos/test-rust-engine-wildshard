@@ -80,7 +80,7 @@ async function simulator(o: PhoneOptions): Promise<PhoneResult> {
   });
   // Releasing it afterwards would pull it away from whoever had it first.
   if (/Booted/.test(await simctl("list", "devices", "booted"))) throw new Error("someone else is using the Simulator");
-  const w = await Watcher.start(o.url, o.scenario, o.seconds);
+  const w = await Watcher.start(noMenu(o.url), o.scenario, o.seconds);
   try {
     const udid = (await lane("lease", PHONE, "10")).trim().split("\n")[0];
     const { devices } = JSON.parse(await simctl("list", "devices", "booted", "--json")) as { devices: Record<string, { udid: string }[]> };
@@ -108,7 +108,7 @@ function middle(p: Picture): Picture {
 }
 
 async function webkit(o: PhoneOptions): Promise<PhoneResult> {
-  const w = await Watcher.start(o.url, o.scenario, o.seconds);
+  const w = await Watcher.start(noMenu(o.url), o.scenario, o.seconds);
   let browser: Awaited<ReturnType<typeof openWebKit>> | null = null;
   try {
     browser = await openWebKit(w.url);
@@ -150,6 +150,8 @@ async function slowChrome(o: PhoneOptions): Promise<PhoneResult> {
   }
 }
 
+/** Only a Chrome under our control tells the page that nobody is there to press "Play". Safari and WebKit don't. */
+function noMenu(url: string): string { const u = new URL(url); u.searchParams.set("menu", "0"); return u.href; }
 export interface PhoneOptions { url: string; scenario: Scenario; seconds: number; only?: string[]; folder: string; log: (line: string) => void }
 
 export async function phone(o: PhoneOptions): Promise<number> {

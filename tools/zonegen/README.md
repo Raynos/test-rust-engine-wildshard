@@ -60,6 +60,13 @@ its shaders' steps are the source's too. Not turned or mirrored: the page refuse
 cells, and nothing in the engine depends on which way a zone faces. Solid
 shapes move by a step of their own grid (8 mm), like the drawn ones.
 
+## Worlds of 9 to 1,000 kinds
+
+    node kinds.ts --kinds 9,32,100                               # into out/honest/kinds, 33 x 33 cells
+
+For `flight kinds` (tools/flight): variants of five sources, and one world for each number. A cell
+comes from the same source in every world. 1,000 kinds take about 17 GB.
+
 ## What a seed decides
 
 - **Land:** plain, islands (in a sea or in the sky), canyon, forest, city, dunes,

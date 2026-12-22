@@ -77,6 +77,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --small                       50 Mbit/s and 4 times slower; add pools=small yourself
       --poor                        4 Mbit/s, 2 s until the first byte, every 5th file 503
   flight weigh <url>                what the page's memory consists of (--size 3456x2234)
+  flight kinds <url>                fails if 32, 100 or 1,000 different zones take more memory than 9
+                                    (worlds from tools/zonegen/kinds.ts, --only 9,32 for a trial)
   flight load-prove                 stalls of known length, and pages that don't come up
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
@@ -124,7 +126,7 @@ async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
   if (v["jake-agreed"]) allowWindows();
   if (v.headed) needWindows();
-  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh"].includes(command)) {
+  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh", "kinds"].includes(command)) {
     let busy = takeTurn(join(OUT, "running"));
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
     while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(join(OUT, "running")); }
@@ -269,6 +271,12 @@ async function main(): Promise<number> {
     const { weigh, weightOf } = await import("./src/weigh.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
     console.log(`\n${weightOf(await weigh({ url: await address(), folder, steps: new Steps(), width, height, limit: number("seconds", v.seconds) ?? 180 }))}\n${folder}`);
     return 0;
+  }
+  if (command === "kinds") {
+    const { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
+    const r = await flyKinds({ url: await address(), folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds: v.only?.split(",").map(Number) ?? KINDS, world: (n) => `kinds-${n}` });
+    console.log(`\n${toldKinds(r)}\n${folder}`);
+    return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }
   if (command === "load-prove") {
     const { proveLoads } = await import("./src/load.ts");

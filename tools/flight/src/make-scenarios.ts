@@ -184,6 +184,24 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "by-hand.json"), JSON.stringify(legs));
 }
 
+// The flight over worlds of many different zones: north along a road between cells, at 60 m, at 2 m, where the
+// most pages are needed, and at 400 m. It ends low again, for the last half minute is what gets judged.
+{
+  const legs: [seconds: number, height: number][] = [[12, 60], [16, 2], [15, 400], [40, 2]], points: Point[] = [];
+  let z = 2900, n = 0, height = 60;
+  for (const [seconds, to] of legs) {
+    const from = height;
+    for (let i = 0; i < seconds * 10; i++, n++) {
+      const t = n / 10, k = Math.min(1, i / Math.max(30, Math.abs(to - from) / 4));
+      height = from + (to - from) * k * k * (3 - 2 * k);
+      points.push([t, edge, height, z, 0.4 * Math.sin(0.5 * t), -0.05 - 0.25 * Math.min(1, height / 400)]);
+      z -= 7;
+    }
+    height = to;
+  }
+  lines("kinds", "Over a world of many different zones: north at 70 m/s, at 60, 2, 400 and 2 m.", ...points);
+}
+
 // The benchmark's minute, for any world: north along one line at three heights, 18 s each, looking about, with
 // 3 s of climbing between them. web/benchmark.js flies the same.
 {
