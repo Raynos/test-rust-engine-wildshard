@@ -2,7 +2,7 @@
 // hides the sun from it (the evening glow then shines there), and what the lamps give it. All in the room's own metres.
 import { Color } from 'three';
 import { pixels } from '@engine2/sdk';
-import { SKY } from '../shaders/common.ts';
+import { AIR, SKY } from '../shaders/common.ts';
 import type { buildRoom } from './build-room.ts';
 import { lighting } from './room/render/lit.ts';
 
@@ -19,14 +19,17 @@ export function skyAt(): (x: number, y: number, z: number) => number {
   };
 }
 
-/** Rock seen from the sun: every depth at which a line of light meets it, half a metre apart. */
-const STEP = .5, NEAR = 28, FAR = 60;
+/** What the sun's light meets, rock and things, along lines half a metre apart. A far cliff's shade glows; whatever stands close by takes the glow away. */
+/** How far off a rock and a thing have to stand for their shade to glow, metres. The room's answer moves with the player; this is halfway between near and far. */
+const STEP = .5, ROCK = [8, 24], THING = [26, 42];
 export function cliffShade(room: Room): (x: number, y: number, z: number) => number {
   const l = Math.hypot(SUN[0], SUN[2]), U = [SUN[2] / l, 0, -SUN[0] / l], V = [SUN[1] * U[2], SUN[2] * U[0] - SUN[0] * U[2], -SUN[1] * U[0]], SIZE = 2600, HALF = SIZE / 2, C = 250;
   const first = new Int32Array(SIZE * SIZE).fill(-1); let next = new Int32Array(1 << 22), deep = new Float32Array(1 << 22), n = 0;
   const dot = (a: readonly number[], x: number, y: number, z: number): number => a[0] * (x - C) + a[1] * (y - C) + a[2] * (z - C);
-  for (const c of room.terrain.chunks) {
-    const P = c.positions, I = c.indices;
+  const all: [ArrayLike<number>, ArrayLike<number>][] = room.terrain.chunks.map((c) => [c.positions, c.indices]); let things = Infinity;
+  room.scene.traverse((o: any) => { if (o.isMesh && !o.isInstancedMesh && o.geometry.attributes.grain) all.push([o.geometry.attributes.position.array, o.geometry.index.array]); });
+  for (const [q, [P, I]] of all.entries()) {
+    if (q === room.terrain.chunks.length) things = n;
     for (let t = 0; t < I.length; t += 3) {
       const u = [0, 0, 0], v = [0, 0, 0], d = [0, 0, 0];
       for (let k = 0; k < 3; k++) { const i = I[t + k] * 3, x = P[i], y = P[i + 1], z = P[i + 2]; u[k] = dot(U, x, y, z) / STEP + HALF; v[k] = dot(V, x, y, z) / STEP + HALF; d[k] = dot(SUN, x, y, z); }
@@ -43,9 +46,9 @@ export function cliffShade(room: Room): (x: number, y: number, z: number) => num
   return (x, y, z) => {
     const i = Math.floor(dot(U, x, y, z) / STEP + HALF), j = Math.floor(dot(V, x, y, z) / STEP + HALF), d = dot(SUN, x, y, z);
     if (i < 0 || j < 0 || i >= SIZE || j >= SIZE) return 0;
-    let best = Infinity;
-    for (let k = first[j * SIZE + i]; k >= 0; k = next[k]) { const far = deep[k] - d; if (far > 2 && far < best) best = far; }
-    return best === Infinity ? 0 : smooth(NEAR, FAR, best);
+    let rock = Infinity, thing = Infinity;
+    for (let k = first[j * SIZE + i]; k >= 0; k = next[k]) { const far = deep[k] - d; if (far > 2) { if (k >= things) thing = Math.min(thing, far); else rock = Math.min(rock, far); } }
+    return rock === Infinity ? 0 : smooth(ROCK[0], ROCK[1], rock) * smooth(THING[0], THING[1], thing);
   };
 }
 
@@ -67,13 +70,20 @@ export function lampLight(room: Room): Shed {
   };
 }
 
-/** The zone's air in cells of 5 m, for things that stand in many copies: sky, far-cliff shade, warm lamp light, cool lamp light. */
-export function airPicture(sky: ReturnType<typeof skyAt>, shade: ReturnType<typeof cliffShade>, shed: Shed) {
-  const N = 100, W = N * 10, data = new Uint8Array(W * W * 4), l = [0, 0, 0];
-  for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) {
-    const x = i * 5 + 2.5, y = j * 5 + 2.5, z = k * 5 + 2.5, o = ((Math.floor(j / 10) * N + k) * W + (j % 10) * N + i) * 4; shed(x, y, z, 0, 0, 0, l);
-    const cool = Math.max(0, l[2] - l[0] * .1), warm = Math.max(0, l[0] - cool * .2);
-    data[o] = sky(x, y, z) * 255; data[o + 1] = shade(x, y, z) * 255; data[o + 2] = Math.min(1, Math.sqrt(warm / 6)) * 255; data[o + 3] = Math.min(1, Math.sqrt(cool / 6)) * 255;
+/**
+ * The zone's air every 5 m, for things that stand in many copies: sky, far-cliff shade, warm lamp light, cool lamp light.
+ * The room keeps its sky every 10 m, so read between the points this gives the room's own value anywhere.
+ */
+export function airPicture(room: Room, sky: ReturnType<typeof skyAt>, shade: ReturnType<typeof cliffShade>, shed: Shed) {
+  const { n, wide, cell } = AIR, W = n * wide, data = new Uint8Array(W * W * 4), l = [0, 0, 0];
+  for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+    const x = i * cell, y = j * cell, z = k * cell, o = ((Math.floor(j / wide) * n + k) * W + (j % wide) * n + i) * 4, top = room.terrain.heightAt(x, z);
+    shed(x, y, z, 0, 0, 0, l); const cool = Math.max(0, l[2] - l[0] * .1), warm = Math.max(0, l[0] - cool * .2);
+    data[o] = sky(x, y, z) * 255;
+    // (a point just under the ground speaks for the ground above it)
+    data[o + 1] = shade(x, y < top + 1 && y > top - 2 * cell ? top + 1 : y, z) * 255; data[o + 2] = Math.min(1, Math.sqrt(warm / 6)) * 255; data[o + 3] = Math.min(1, Math.sqrt(cool / 6)) * 255;
   }
-  return pixels(data, W, W, { srgb: false, wrap: 'clamp', name: 'air' });
+  return table(data, W, W, 'air');
 }
+/** Numbers for a shader to look up, first row first: pictures are turned over, as three.js does, unless told not to. */
+export function table(data: Uint8Array, w: number, h: number, name: string) { const t = pixels(data, w, h, { srgb: false, wrap: 'clamp', name }); t.flipY = false; return t; }

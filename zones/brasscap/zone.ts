@@ -23,7 +23,8 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.halo(plain(SKY.horizon));
   zone.grade((c) => roomGrade(c));
   zone.add(world);
-  const report = convert(room, world, T);
+  const { report, edge } = convert(room, world, T);
+  for (const m of edge) solid(m, { surface: 'stone' });
   solids(zone, room.terrain.chunks, room.physics.solids);
   zone.loss('people, riders, beasts, enemies and quest things the game puts in the zone');
   zone.loss('the eye that adapts, sun shafts, vignette, grain and screen shading in creases');

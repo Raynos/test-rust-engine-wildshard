@@ -14,6 +14,9 @@ export const SKY = {
 /** The engine's haze that comes nearest to the room's: an even part, and dust that lies in the canyon. */
 export const HAZE = { density: .00058, low: .683e-3 * Math.exp((8 - MIDDLE) / 46), height: 46, most: .86 } as const;
 
+/** The zone's block of air: points every 5 m, laid out in one picture, eleven levels to a row. */
+export const AIR = { cell: 5, n: 101, wide: 11 } as const;
+
 const n = (v: number): string => { const s = String(+v.toPrecision(6)); return /[.e]/.test(s) ? s : `${s}.0`; };
 export const v3 = (v: readonly number[]): string => `vec3f(${v.map(n).join(', ')})`;
 /** An sRGB byte colour as the room decodes it. */
@@ -88,15 +91,17 @@ fn @dome(d: vec3f) -> vec3f {
   let sd = max(dot(d, ${SUN}), 0.0);
   return c + vec3f(1.4, .52, .14) * (pow(sd, 7.0) * .12) + vec3f(2.4, .95, .24) * (pow(sd, 60.0) * .3);
 }`,
-  /** Sky seen, far-cliff shade and lamp light at a point, from the zone's own block of air: 100 x 100 x 100 cells of 5 m, laid out ten by ten. */
+  /** Sky seen, far-cliff shade and lamp light at a point, from the zone's own block of air. */
   air: `
 fn @air(p: PixelIn, m: MaterialRow, at: vec3f) -> vec4f {
-  let g = clamp((at + 250.0) * .2, vec3f(.5), vec3f(99.5));
-  let h = clamp(g.y - .5, 0.0, 98.999);
-  let k = floor(h);
-  let a = ws_tex(m, $air, (vec2f(k - floor(k * .1) * 10.0, floor(k * .1)) * 100.0 + g.xz) * .001, vec2f(0.0), vec2f(0.0));
-  let j = k + 1.0;
-  return mix(a, ws_tex(m, $air, (vec2f(j - floor(j * .1) * 10.0, floor(j * .1)) * 100.0 + g.xz) * .001, vec2f(0.0), vec2f(0.0)), h - k);
+  let g = clamp((at + 250.0) * ${n(1 / AIR.cell)}, vec3f(0.0), vec3f(${n(AIR.n - 1.001)}));
+  let k = floor(g.y);
+  let a = ws_tex(m, $air, @cell(k, g.xz), vec2f(0.0), vec2f(0.0));
+  return mix(a, ws_tex(m, $air, @cell(k + 1.0, g.xz), vec2f(0.0), vec2f(0.0)), g.y - k);
+}
+fn @cell(k: f32, q: vec2f) -> vec2f {
+  let row = floor((k + .5) / ${n(AIR.wide)});
+  return (vec2f(k - row * ${n(AIR.wide)}, row) * ${n(AIR.n)} + q + .5) / ${n(AIR.n * AIR.wide)};
 }`,
 } as const;
 export type Piece = keyof typeof PIECES;

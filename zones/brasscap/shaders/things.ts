@@ -7,7 +7,7 @@ const fill0 = SKY.sky.map((v, i) => v * .55 + SKY.ground[i] * .6), grey = fill0[
 /** Pale paint is drawn in, no face is one flat tone, and the low sun runs along the edges. */
 const PAINT = /* wgsl */ `
 fn @c(m: MaterialRow, q: vec2f, g: f32) -> vec4f { return ws_tex(m, $cloud, q, vec2f(g, 0.0), vec2f(0.0, g)); }
-fn @pale(c: vec3f) -> vec3f { let a = min(c, vec3f(1.0)); return a / (max(dot(a, vec3f(.2126, .7152, .0722)) - .3, 0.0) * 2.0 + 1.0); }
+fn @pale(c: vec3f) -> vec3f { let a = clamp(c, vec3f(0.0), vec3f(1.0)); return a / (max(dot(a, vec3f(.2126, .7152, .0722)) - .3, 0.0) * 2.0 + 1.0); }
 fn @mottle(m: MaterialRow, p: vec3f, g: f32) -> f32 {
   return 1.0 + (@c(m, vec2f(p.x + p.z * .37, p.y + p.z * .61) / 2.3, g * .5).r - .55) * .165 + (@c(m, vec2f(p.z + p.x * .43, p.y - p.x * .29) / .47, g * 2.3).b - .5) * .11;
 }
@@ -55,7 +55,7 @@ export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
 /** What stands in many copies, which reads the air where it stands. */
 export const copy = thing('copy', ['air'], ['aKind'], `
   let at = p.pos - p.origin;
-  let a = @air(p, m, p.pos + p.nrm * .8);
+  let a = @air(p, m, p.pos);
   let sky = a.r;
   let shade = a.g;
   let lamp = ${LAMP} * (a.b * a.b * 6.0) + vec3f(.2, .55, 1.0) * (a.a * a.a * 6.0);`);
@@ -73,10 +73,11 @@ fn move_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   return vec3f((gust + quick) * k * .8, 0.0, (gust * .6 + quick) * k * -.5);
 }
 fn surface_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let a = @air(p, m, p.pos + vec3f(0.0, .8, 0.0));
+  let a = @air(p, m, p.pos);
   let sky = a.r;
   let g = max(length(p.ddx_pos), length(p.ddy_pos));
-  let base = min(p.col.rgb, vec3f(1.0));
+  // (at a small triangle's edge a dark colour can come out a hair under 0, and its root would be no number at all)
+  let base = clamp(p.col.rgb, vec3f(0.0), vec3f(1.0));
   let alb = @pale(p.col.rgb) * @mottle(m, p.pos - p.origin, g);
   let n = p.nrm;
   let ndl = dot(n, ${SUN});
@@ -153,7 +154,7 @@ export const mover = shader({
   name: 'mover', uses: ['clouds', 'ambient', 'sun', 'end', 'air'], textures: ['cloud'],
   code: PAINT + /* wgsl */ `
 fn surface_mover(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let a = @air(p, m, p.pos + p.nrm * .8);
+  let a = @air(p, m, p.pos);
   let g = max(length(p.ddx_pos), length(p.ddy_pos));
   let lamp = ${LAMP} * (a.b * a.b * 6.0) + vec3f(.2, .55, 1.0) * (a.a * a.a * 6.0);
   let light = @ambient(p.nrm, p.nrm, a.r, 0.0) + @sun(p.nrm, p.sun, a.g, a.r, @clouds(p, m)) + lamp;

@@ -1,12 +1,13 @@
 // Turns what the room built into what the engine can carry: the room's metres become the zone's, the light it kept in
 // volumes and lamp lists goes into the points, and every shape gets the shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, type Material, type Object3D, type Texture } from 'three';
-import { kind, pixels, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
-import { airPicture, cliffShade, lampLight, skyAt } from './light.ts';
+import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
+import { airPicture, cliffShade, lampLight, skyAt, table } from './light.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
 import { strataTexture } from './room/world/terrain.ts';
@@ -70,9 +71,10 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
 }
 const near = (v: number, by = 1000): number => Math.round(v * by);
 
-export function convert(room: Room, world: Object3D, T: Record<string, Texture>): Report {
+export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; edge: Mesh[] } {
+  const edge: Mesh[] = [];
   const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), shed = lampLight(room), light = [0, 0, 0];
-  T.air = airPicture(sky, shade, shed); T.roads = terrain.material.uniforms.tRoads.value;
+  T.air = airPicture(room, sky, shade, shed); T.roads = terrain.material.uniforms.tRoads.value;
   const made = new Map<string, SurfaceMaterial>();
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
     const key = `${s.module.name} ${JSON.stringify(settings, (_k, v) => (v?.isTexture ? v.uuid : v))} ${JSON.stringify(look)}`; let m = made.get(key);
@@ -85,6 +87,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   // ---- the rock, by what it is where: the room asks the first corner of each triangle ----
   const ROCK = [...PLACE, ['color', 4], ['aOpen', 1], ['aEarth', 1], ['aSky', 1], ['aShade', 1]] as const;
   const stuff = [['land', material(land.land)], ['tunnel', material(land.mine)], ['mine', material(land.mine, { hewn: 1 })], ['lode', material(land.lode)]] as const, which = [0, 0, 1, 2, 3, 0];
+  const cuts = Object.fromEntries(SIDES.map((k) => [k, []])) as unknown as Record<Side, Cut[]>;
   for (const c of terrain.chunks) {
     const A = c.mesh.geometry.attributes.att, N = c.mesh.geometry.attributes.sn, P = c.positions, I = c.indices, shapes = stuff.map(() => new Shape(ROCK));
     for (let t = 0; t < I.length; t += 3) {
@@ -99,7 +102,15 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       }
       s.index.push(tri[0], tri[1], tri[2]);
     }
-    shapes.forEach((s, k) => add(stuff[k][0], s.clip().geometry(), stuff[k][1]));
+    shapes.forEach((s, k) => { cutsOf(s.clip().row, s.width, s.index, cuts); add(stuff[k][0], s.geometry(), stuff[k][1]); });
+  }
+  // ---- the cut at the zone's edge. Outside it the room had more rock, so the light there is made up: open sky, and the sun wherever it reaches ----
+  for (const side of SIDES) for (const w of walls(side, cuts[side])) {
+    const g = new BufferGeometry(), n = w.points.length / 3, fill = (size: number, at: (i: number, k: number) => number): BufferAttribute => new BufferAttribute(Float32Array.from({ length: n * size }, (_, q) => at(Math.floor(q / size), q % size)), size), P = (i: number, k: number): number => w.points[i * 3 + k] + MIDDLE;
+    g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(new BufferAttribute(Uint32Array.from(w.index), 1)); g.computeVertexNormals();
+    g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('aOpen', fill(1, () => 1)); g.setAttribute('aEarth', fill(1, () => 0));
+    g.setAttribute('aSky', fill(1, (i) => (w.mouth ? sky(P(i, 0), P(i, 1), P(i, 2)) : .62))); g.setAttribute('aShade', fill(1, (i) => (w.mouth ? shade(P(i, 0), P(i, 1), P(i, 2)) : 0)));
+    const m = add(w.mouth ? 'canyon mouth' : 'edge', g, stuff[0][1]); if (m) edge.push(m);
   }
 
   // ---- what stands once: every face its own points, so its normal is its own ----
@@ -107,6 +118,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   const warm = material(things.built), cool = material(things.built, { lamp: [.28, .5, 1] });
   const shapes = new Map<string, { bins: Bins }>();
   const inLode = (x: number, y: number, z: number): boolean => Math.hypot(x - 394, z - 422) < 75 && y < 60;
+  /** A foot set a little into the ground asks for the ground's own shade. */
+  const shadeOn = (x: number, y: number, z: number): number => { const top = terrain.heightAt(x, z); return shade(x, y < top + .6 && y > top - 4 ? top + .6 : y, z); };
   const inside = (x: number, z: number): boolean => x >= 0 && z >= 0 && x <= 500 && z <= 500;
   scene.traverse((o: any) => {
     if (!o.isMesh) return;
@@ -120,14 +133,14 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
         const blue = inLode(mx, my, mz), s = both[blue ? 1 : 0], face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`;
         s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => {
           const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (1 - end * .22 * w * dull); shed(x, y, z, n[0], n[1], n[2], light);
-          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...lay(x, y, z), w, sky(x, y, z), shade(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0]];
+          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...lay(x, y, z), w, sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0]];
         })));
       });
       add('props', both[0].geometry(), warm); add('props of the lode', both[1].geometry(), cool);
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
       const s = new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1]]), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
-      faces(whole, (tri, n) => { if (inside(P.getX(tri[0]), P.getZ(tri[0]))) s.index.push(...tri.map((i) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); shed(x, y, z, n[0], n[1], n[2], light); return s.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shade(x, y, z), light[0]]); })); });
+      faces(whole, (tri, n) => { if (inside(P.getX(tri[0]), P.getZ(tri[0]))) s.index.push(...tri.map((i) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); shed(x, y, z, n[0], n[1], n[2], light); return s.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), light[0]]); })); });
       const map = o.material.userData.map as Texture; map.colorSpace = SRGBColorSpace; add('signs', s.geometry(), material(things.sign, { map }, { side: 'double' }));
     } else throw new Error(`brasscap: nothing here draws '${o.name || o.parent?.name}'`);
   });
@@ -160,7 +173,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     for (let i = 0; i < bed.data.length; i++) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = bed.data[i];
     const s = new Shape([...PLACE, ['uv', 2], ['aFlow', 2], ['aSky', 1]]), I = g.index!.array;
     for (const i of I) s.index.push(s.point(String(i), () => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return [x - MIDDLE, y - MIDDLE, z - MIDDLE, 0, 1, 0, (x - box.x) * box.z, (z - box.y) * box.w, F.getX(i), F.getY(i), sky(x, y, z)]; }));
-    add('river', s.clip().geometry(), material(things.river, { bed: pixels(rgba, bed.width, bed.height, { srgb: false, wrap: 'clamp', name: 'bed' }) }, { alpha: 'blend' }));
+    add('river', s.clip().geometry(), material(things.river, { bed: table(rgba, bed.width, bed.height, 'bed') }, { alpha: 'blend' }));
   }
-  return report;
+  return { report, edge };
 }
