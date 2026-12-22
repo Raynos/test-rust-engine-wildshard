@@ -40,4 +40,5 @@ const make = (kind: string): unknown => {
   const c = createCanvas(300, 150), get = c.getContext.bind(c) as (k: '2d') => ReturnType<Canvas['getContext']>;
   return Object.assign(c, { getContext(k: '2d') { const g = get(k); if (!('ours' in g)) { const draw = g.drawImage.bind(g) as (...a: unknown[]) => void; Object.assign(g, { ours: true, drawImage: (i: unknown, ...a: unknown[]) => draw(i instanceof Picture ? i.canvas : i, ...a) }); } return g; } });
 };
-Object.assign(globalThis, { document: { createElement: make, createElementNS: (_: string, kind: string) => make(kind), body: null }, Image: Picture });
+// `window` only takes the room's debug handles.
+Object.assign(globalThis, { window: globalThis, document: { createElement: make, createElementNS: (_: string, kind: string) => make(kind), body: null }, Image: Picture });

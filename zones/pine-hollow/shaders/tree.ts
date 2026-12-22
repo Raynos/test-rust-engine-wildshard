@@ -14,9 +14,20 @@ fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   return vec3f(lean, lift, 0.0);
 }`;
 
+/** The room's soft second light, from above and behind the sun. Its even part is in the zone's ambient; this is its cool sheen on what it grazes, by three.js's own formula. */
+export const SHEEN = (name: string): string => /* wgsl */ `
+fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
+  let l = normalize(vec3f(-0.6 * z.sun_dir.x, 1.0, -0.6 * z.sun_dir.z)); let h = normalize(l + p.view + vec3f(1e-5));
+  let nl = clamp(dot(n, l), 0.0, 1.0); let nv = clamp(dot(n, p.view), 0.0, 1.0); let nh = clamp(dot(n, h), 0.0, 1.0); let vh = clamp(dot(p.view, h), 0.0, 1.0);
+  let a2 = pow(rough, 4.0); let k = nh * nh * (a2 - 1.0) + 1.0;
+  let v = 0.5 / max(nl * sqrt(a2 + (1.0 - a2) * nv * nv) + nv * sqrt(a2 + (1.0 - a2) * nl * nl), 1e-4);
+  let f = 0.04 + 0.96 * exp2((-5.55473 * vh - 6.98316) * vh);
+  return vec3f(0.62, 0.7, 0.84) * 0.975 * nl * f * v * a2 / (3.14159 * k * k);
+}`;
+
 const bough: Shader = wgsl({
   name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6 }, textures: ['map'], extra: ['aWind'], maxOffset: 1.2,
-  code: /* wgsl */ `${sway('pine_bough', true)}
+  code: /* wgsl */ `${sway('pine_bough', true)}${SHEEN('pine_bough')}
 fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv);
   // A thin spray is lit by the sky through it, and glows yellow-green when the sun stands behind it.
@@ -28,7 +39,7 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface;
   s.color = col; s.alpha = t.a * (1.0 + 0.16 * clamp(0.5 * log2(max(step, 1.0)), 0.0, 6.0)); s.nrm = n; s.rough = 0.82; s.metal = 0.0; s.lit = 0.0;
   // The room casts no crown shadows past 110 m, so its far crowns stay bright: here light comes through them instead.
-  s.glow = col * z.sun_col.rgb * max(dot(n, sun), 0.0) * (1.0 - p.sun) * smoothstep(70.0, 170.0, p.dist) * $through * 0.3183;
+  s.glow = col * z.sun_col.rgb * max(dot(n, sun), 0.0) * (1.0 - p.sun) * smoothstep(70.0, 170.0, p.dist) * $through * 0.3183 + pine_bough_sheen(p, n, 0.82, z);
   return s;
 }`,
 });
@@ -67,3 +78,29 @@ fn surface_pine_birch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 export const birchMaterial = (map: Texture): SurfaceMaterial => surface(birch, { map }, { name: 'bark birch' });
+
+/** The giant tree's bark: a big unwrap for the furrows, the same picture six times finer for the grain, moss at its foot, and amber light breathing in the deepest furrows. */
+const heartBark: Shader = wgsl({
+  name: 'pine_heartbark', params: { bump: 1.3 }, textures: ['map', 'nra'],
+  code: /* wgsl */ `${BUMP('pine_heartbark')}
+fn pine_heartbark_hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
+fn pine_heartbark_noise(p: vec2f) -> f32 {
+  let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(pine_heartbark_hash(i), pine_heartbark_hash(i + vec2f(1.0, 0.0)), f.x), mix(pine_heartbark_hash(i + vec2f(0.0, 1.0)), pine_heartbark_hash(i + vec2f(1.0, 1.0)), f.x), f.y);
+}
+fn surface_pine_heartbark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let big = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv).rgb; let fine = ws_tex(m, $map, p.uv * 6.0, p.ddx_uv * 6.0, p.ddy_uv * 6.0).rgb;
+  let k = ws_tex(m, $nra, p.uv, p.ddx_uv, p.ddy_uv); let up = p.pos.y - p.origin.y;
+  // Its own shade: the roots are painted darker, or all of a root would glow.
+  let shade = dot(big, vec3f(0.333)) / max(p.col.r, 0.3);
+  var col = big * (0.5 + fine * 1.5) * vec3f(0.72, 0.53, 0.41);
+  let moss = smoothstep(0.5, 0.85, pine_heartbark_noise(p.uv * vec2f(3.0, 1.2)) * 0.8 + pine_heartbark_noise(p.uv * vec2f(17.0, 6.0)) * 0.25 + (0.16 - shade) + clamp(p.nrm.y, 0.0, 1.0) * 0.45) * (1.0 - smoothstep(1.0, 22.0, up));
+  col = mix(col, vec3f(0.12, 0.19, 0.055) * (0.6 + fine.g), moss * 0.7);
+  let furrow = (1.0 - smoothstep(0.03, 0.09, shade)) * smoothstep(0.35, 0.7, pine_heartbark_noise(p.uv * vec2f(5.0, 0.9) + vec2f(0.0, -p.time * 0.012)));
+  var s: Surface;
+  s.color = col * p.col.rgb * mix(1.0, k.a, 0.5); s.nrm = pine_heartbark_bump(p, (k.xy * 2.0 - 1.0) * $bump); s.alpha = 1.0; s.rough = k.b; s.metal = 0.0; s.lit = 0.0;
+  s.glow = vec3f(1.0, 0.5, 0.12) * furrow * (0.6 + 0.4 * sin(p.time * 0.5 + p.pos.y * 0.05)) * 1.1;
+  return s;
+}`,
+});
+export const heartBarkMaterial = (map: Texture, nra: Texture): SurfaceMaterial => surface(heartBark, { map, nra }, { name: 'giant tree bark' });

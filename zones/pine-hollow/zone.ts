@@ -8,6 +8,9 @@ import { grade, HAZE, sky } from './shaders/sky.ts';
 import { SUN_COLOR, SUN_DIR, texPair, pending } from './src/cuts/gfx.ts';
 import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
+import { heart } from './src/heart.ts';
+// The treetop town clears its own gaps in the crowns when it loads.
+import './src/room/world/canopy.ts';
 import { Terrain } from './src/room/world/terrain.ts';
 
 /** Linear light, not a screen colour. */
@@ -20,7 +23,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   zone.ambient(light(0.62, 0.7, 0.84), light(0, 0, 0), 0.85);
   zone.sky({ zenith: light(0.3, 0.5, 1.0), horizon: light(0.72, 0.8, 0.8), ground: light(...HAZE), shader: surface(sky) });
   // The room's haze thins with height by e every 50 m and never quite ends; this is its density split the same way.
-  zone.fog({ colour: light(...HAZE), density: 0.0026, low: { density: 0.0053, height: 50 } });
+  zone.fog({ colour: light(...HAZE), density: 0.0026, low: { density: 0.0046, height: 50 } });
   zone.halo(light(0.6, 0.62, 0.55));
   zone.exposure(1.36);
   zone.glow(0.085);
@@ -33,14 +36,15 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
     material: groundMaterial({ needA: maps.need.map, needN: maps.need.nra, mossA: maps.moss.map, mossN: maps.moss.nra, dirtA: maps.dirt.map, dirtN: maps.dirt.nra, rockA: maps.rock.map, rockN: maps.rock.nra }),
   });
   dress(land.geometry);
-  const told = await forest(zone);
-  console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here`);
+  const giant = await heart(zone), told = await forest(zone);
+  console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
 
   for (const text of [
     'haze: one colour in all directions; in the room it warms towards the sun',
     'light shafts, vignette, grain and lens fringes: they depend on the place on screen',
     'bloom: here only light brighter than white glows; in the room it starts below that',
     'the soft second sun from behind became part of the light from above',
+    'the giant tree is only its outside so far: the wooden floor in its crown and the hollow inside are not here yet',
     'trees past the edge: the room plants on to 330 m so that the forest never ends; the zone stops at 250 m',
   ]) zone.loss(text);
 });

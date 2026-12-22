@@ -122,7 +122,16 @@ fn ws_fog(c: vec3f, d: f32, y: f32, z: ZoneRow) -> vec3f {
   return mix(z.fog.rgb, c, max(z.amb_up.w, keep)); }
 fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   if (s.lit >= .5) { return s.color + s.glow; }
-  return s.color * (z.sun_col.rgb * max(dot(s.nrm, z.sun_dir.xyz), 0.0) * p.sun + mix(z.amb_down.rgb, z.amb_up.rgb, s.nrm.y * .5 + .5)) / 3.14159265 + s.glow;
+  // The engine's own light (crates/gpu/src/wgsl/shade.wgsl), highlights included.
+  var light = s.color * (1.0 - s.metal) * mix(z.amb_down.rgb, z.amb_up.rgb, s.nrm.y * .5 + .5) / 3.14159265 + s.glow;
+  let ndl = dot(s.nrm, z.sun_dir.xyz);
+  if (ndl > 0.0) {
+    let h = normalize(z.sun_dir.xyz + p.view); let ndv = max(dot(s.nrm, p.view), 1e-3); let ndh = max(dot(s.nrm, h), 0.0); let a2 = pow(max(s.rough, 0.05), 4.0); let d = ndh * ndh * (a2 - 1.0) + 1.0;
+    let vis = 0.5 / max(ndl * sqrt(a2 + (1.0 - a2) * ndv * ndv) + ndv * sqrt(a2 + (1.0 - a2) * ndl * ndl), 1e-5);
+    let f0 = mix(vec3f(0.04), s.color, s.metal); let fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(p.view, h), 0.0), 5.0);
+    light += z.sun_col.rgb * p.sun * ndl * (s.color * (1.0 - s.metal) + fresnel * (vis * a2 / (d * d))) / 3.14159265;
+  }
+  return light;
 }`;
 const vertex = (move) => /* wgsl */ `
 struct V { @builtin(position) clip: vec4f, @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f, @location(4) extra: vec4f, @location(5) @interpolate(flat) seed: f32, @location(6) @interpolate(flat) origin: vec3f }

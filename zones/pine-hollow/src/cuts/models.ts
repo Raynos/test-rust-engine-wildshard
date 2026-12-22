@@ -17,7 +17,7 @@ async function load(name: string, opts: { canopy?: boolean; tint?: number; rough
   const file = readFileSync(`${PUBLIC}assets/models/${name}.glb`), length = file.readUInt32LE(12), json = JSON.parse(file.subarray(20, 20 + length).toString()) as Json, body = file.subarray(28 + length);
   const loader = new GLTFLoader();
   loader.register(() => ({
-    name: 'pictures',
+    name: 'EXT_texture_webp',      // takes the place of the loader's own, which needs a browser
     loadTexture: async (index: number) => {
       const t = json.textures![index], source = t.source ?? Object.values(t.extensions!)[0].source, view = json.bufferViews[json.images[source].bufferView], at = view.byteOffset ?? 0;
       const out = new THREE.Texture(await decode(body.subarray(at, at + view.byteLength)) as unknown as HTMLImageElement);
