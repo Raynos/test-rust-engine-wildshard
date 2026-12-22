@@ -6,7 +6,7 @@
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { SIDE } from '../../../zones/roads/bend.ts';
 import { Curtain } from './curtain.ts';
-import { SIDES, type Side } from './solid.ts';
+import { leafy, SIDES, type Side } from './solid.ts';
 
 /** Where the land's edge isn't known, a gap up to this wide between two pieces of wall is a hole, if it is this tall as well and begins this near the verge. */
 const NARROW = 10;
@@ -53,7 +53,7 @@ function through({ pack, f32, u32 }: OpenPack, ring: number, side: Side, looks: 
   if (!looks.length) return [];
   looks.forEach(({ s }, i) => { const k = Math.floor(s / 2), l = bins.get(k); if (l) l.push(i); else bins.set(k, [i]); });
   for (const [gi, g] of pack.instances.entries()) {
-    if (g.mover !== undefined) continue;
+    if (g.mover !== undefined || (gi < ring && leafy(pack, g))) continue;
     const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double';
     for (let k = 0; k < xf.length; k += 12) {
       for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];
@@ -77,7 +77,7 @@ interface Tri { p: number[]; n: number[]; both: boolean; mesh: number }
 const CELL = 2, LOW = SIDE - 4;
 function* triangles({ pack, f32, u32 }: OpenPack, from: number, to: number): Generator<Tri> {
   for (let gi = from; gi < to; gi++) {
-    const g = pack.instances[gi]; if (g.mover !== undefined) continue;
+    const g = pack.instances[gi]; if (g.mover !== undefined || leafy(pack, g)) continue;
     const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double';
     for (let k = 0; k < xf.length; k += 12) {
       for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];

@@ -1,7 +1,7 @@
 // What a zone shows to someone who looks at it from the road: every surface near its border, by place along a side and height.
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { SIDE } from '../../../zones/roads/bend.ts';
-import type { Side } from './solid.ts';
+import { leafy, type Side } from './solid.ts';
 
 /** Surfaces from this far outside the border to this far inside it count. */
 export const OUTSIDE = 1.6, INSIDE = 6;
@@ -19,7 +19,7 @@ export class Curtain {
   /** `ring` is the number of the first group of copies that belongs to the road ring, if the pack has one already. */
   constructor({ pack, f32, u32 }: OpenPack, ring = Infinity) {
     pack.instances.forEach((g, gi) => {
-      if (g.mover !== undefined) return;
+      if (g.mover !== undefined || (gi < ring && leafy(pack, g))) return;
       const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double';
       for (let k = 0; k < xf.length; k += 12) {
         for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];

@@ -18,7 +18,7 @@ import { checkPack, openPack, readPack } from '../../packages/sdk/src/read.ts';
 import { build, show, type Kind } from './src/layout.ts';
 import { NINE } from './src/shuffle.ts';
 import { holes, overlaps, sayFaults } from './src/faults.ts';
-import { addRing, gatesOf, landOf, vergeOf, type Colours, type Pieces } from './src/ring.ts';
+import { addRing, gatesOf, landOf, type Colours, type Pieces } from './src/ring.ts';
 import { SIDES } from './src/solid.ts';
 import { overRing, sayOver } from './src/over.ts';
 
@@ -45,13 +45,13 @@ function coloursFrom(shard: string | undefined): Colours {
 function ring(from: string, to: string): void {
   const at = flags.get('pieces') ?? join(ROOT, 'out'), pieces: Pieces = { strip: readPack(join(at, 'road-strip.wspack')), round: readPack(join(at, 'road-round.wspack')), cliff: readPack(join(at, 'road-cliff.wspack')) };
   // Read once: a pack may be rebuilt at any moment, and the hash must be of what was used.
-  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone), { pack, data, notes, first } = addRing(zone, pieces, land, coloursFrom(flags.get('look')));
+  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone), { pack, data, notes, first, verge } = addRing(zone, pieces, land, coloursFrom(flags.get('look')));
   // Under another name until it has been looked at, so nobody cooks one with faults by mistake.
   const { bytes } = writePack(`${to}.faulty`, pack, data), made = readPack(`${to}.faulty`);
   for (const n of notes) console.log(`  ${n}`);
   const faults = checkPack(made);
   if (faults.length) throw new Error(`The pack it made has faults:\n  ${faults.join('\n  ')}`);
-  const gaps = sayFaults(holes(made, first, land.ground, vergeOf(land)), overlaps(made, first));
+  const gaps = sayFaults(holes(made, first, land.ground, verge), overlaps(made, first));
   if (gaps.length) { console.log(`${pack.zone.name}: ${gaps.length} places where the ring and the zone don't fit. Left at ${to}.faulty\n  ${gaps.join('\n  ')}`); if (!flags.has('anyway')) { process.exitCode = 1; return; } }
   renameSync(`${to}.faulty`, to);
   writeFileSync(`${to}.from.json`, `${JSON.stringify({ source: from, sha256: hash }, null, 2)}\n`);

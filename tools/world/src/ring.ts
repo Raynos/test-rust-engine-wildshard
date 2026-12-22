@@ -6,18 +6,19 @@ import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { cornerOf, edgeAt, GAP, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
 import { bankFor, GATE, IN } from './bank.ts';
+import { cutLand, Rim, type Seg } from './rim.ts';
 import { Border, gateHeight, SIDES, type Side } from './solid.ts';
 import { Curtain } from './curtain.ts';
 
 export const HALF = PITCH / 2;
 export interface Pieces { strip: OpenPack; round: OpenPack; cliff: OpenPack }
-export interface Land { edges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number }; ground: Border['ground']; curtain: Curtain }
+export interface Land { edges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number }; ground: Border['ground']; curtain: Curtain; rim: Rim }
 export type Colours = Record<Side, Vec3>;
 
 /** What a zone's sides look like to a road. */
 export function landOf(open: OpenPack): Land {
   const border = new Border(open), edges = Object.fromEntries(SIDES.map((s) => [s, border.edge(s)])) as Record<Side, Edge>, { north, east, south, west } = edges;
-  return { edges, ground: border.ground, curtain: new Curtain(open), corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
+  return { edges, ground: border.ground, curtain: new Curtain(open), rim: new Rim(open), corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
 }
 /** The gates, by side: how high the land is there, and whether a road can go in. */
 export const gatesOf = (land: Land): Record<Side, { height: number | null; open: boolean }> => Object.fromEntries(SIDES.map((s) => [s, gateHeight(land.edges[s])])) as Record<Side, { height: number | null; open: boolean }>;
@@ -34,6 +35,8 @@ export function lift(land: Land, x: number, z: number): number {
 
 /** The readings of a land's edge stand this far apart. */
 const COLUMN = 2.5;
+/** Where a cliff ends at a point of the land's, the two readings of its height differ by less. */
+const TOP = 3;
 /** A cliff behind part of a wall of the zone's own stands this much further in, so that the two never share a plane. */
 const BEHIND = 0.4;
 /**
@@ -55,7 +58,9 @@ export function cliffsOf(land: Land, side: Side): ({ top: number; back: number }
   return all.map(({ s, foot, top }, k) => {
     if (!all.slice(Math.max(0, k - 1), k + 2).some((r) => r.need) || Math.abs(s) <= GATE) return null;
     const own = Math.max(...[-COLUMN, 0, COLUMN].map((e) => land.curtain.depth(side, s + e, foot, top)));
-    return { top, back: own > 0 ? own + BEHIND : IN };
+    // Where the land ends right on the line the cliff ends there too: a wall that far in is behind it, and in nobody's plane.
+    const edge = land.rim.height(side, s, top);
+    return { top, back: own > 0 && !(own >= BEHIND && edge !== null && Math.abs(edge - top) <= TOP) ? own + BEHIND : IN };
   });
 }
 
@@ -81,11 +86,13 @@ function clip(poly: P[], axis: 0 | 2, sign: 1 | -1): P[] {
   });
   return out;
 }
+/** The verge takes over the land's edge where the two are no further apart than this. */
+const MEET = 0.6;
 /** Room between a whole copy and the edge of the cell. */
 const CLEAR = 0.01;
 
 /** The zone with its roads, as one pack. `colours` are the land's own, linear, for its verges and cliffs. */
-export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number } {
+export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number; verge: ReturnType<typeof vergeOf> } {
   const data = new PackData(), pack = structuredClone(zone.pack), first = pack.instances.length, notes: string[] = [];
   copyArrays(pack, zone, data);
   const stand = Object.fromEntries(SIDES.map((s) => [s, cliffsOf(land, s)])) as Record<Side, ReturnType<typeof cliffsOf>>, cliffs = SIDES.filter((s) => stand[s].some(Boolean)), walled = SIDES.filter((s) => !stand[s].some(Boolean) && needsCliff(land.edges[s], endsOf(land, s)));
@@ -152,19 +159,46 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   // Of the cliff piece only the rock's look is used: every bank makes its own shape.
   const rocks = pieces.cliff.pack, rock = cliffs.length ? lay(pieces.cliff, [])[rocks.instances[0].material] : -1;
   const add = (name: string, points: number[], uvs: number[], tris: number[], nrm: Float32Array): number => pack.meshes.push({ name, pos: data.add(Float32Array.from(points), 3), idx: data.add(Uint32Array.from(tris), 1), nrm: data.add(nrm, 3), uv: data.add(Float32Array.from(uvs), 2) }) - 1;
+  const rims = {} as Record<Side, [number, number, (number | null)?][]>, wanted = new Map<Seg, Set<number>>();
+  const cliffAt = (s: Side, along: number): { top: number; back: number } | null => {
+    const u = (along + SIDE) / COLUMN, k = Math.min(2 * SIDE / COLUMN, Math.floor(u + 1e-6)), at = stand[s][k], next = u - k > 1e-6 ? stand[s][k + 1] : at;
+    return at && next ? { top: edgeAt(land.edges[s], along), back: Math.max(at.back, next.back) } : null;
+  };
+  // The land's own edge at a place, if the ring can end right there: the verge itself, or the top of a cliff.
+  const meets = (s: Side, along: number, ring: number): { ring: number; top: number } | null => {
+    const near = land.rim.height(s, along, ring); if (near !== null && Math.abs(near - ring) <= MEET) return { ring: near, top: near };
+    const cliff = cliffAt(s, along); if (!cliff || cliff.back > IN) return null;
+    const y = land.rim.height(s, along, cliff.top); return y !== null && Math.abs(y - cliff.top) <= TOP ? { ring, top: y } : null;
+  };
+  // Two sides share each corner, and it has one height: the land's if both can end there.
+  const corner = (s: Side, along: number, ring: number): number | null => {
+    const wide = s === 'west' || s === 'east', other: Side = wide ? (along < 0 ? 'north' : 'south') : along < 0 ? 'west' : 'east', a = meets(s, along, ring), b = meets(other, s === 'west' || s === 'north' ? -SIDE : SIDE, ring);
+    return a && b && a.ring === a.top && a.top === b.top && b.ring === b.top ? a.top : null;
+  };
   for (const s of SIDES) {
     const c = s === 'east' || s === 'west' ? 0 : 2, sign = s === 'east' || s === 'south' ? 1 : -1, on = (p: number[], i: number): boolean => Math.abs(p[i * 3 + c] - sign * SIDE) < 1e-3 && Math.abs(p[i * 3 + 2 - c]) <= SIDE + 1e-3;
     // The ring's own points along the land. Where several stand above one another, the lowest is the ground.
-    const edge = new Map<number, number>();
-    for (const g of grounds) for (let i = 0; i < g.points.length / 3; i++) if (on(g.points, i)) { const a = Math.round(g.points[i * 3 + 2 - c] * 1e4) / 1e4; edge.set(a, Math.min(edge.get(a) ?? Infinity, g.points[i * 3 + 1])); }
-    const bank = bankFor(s, [...edge].sort((a, b) => a[0] - b[0]), {
-      ground: land.ground, wall: (along, y) => land.curtain.meets(s, along, y).some((m) => m.out && Math.abs(m.inwards) < 0.5), below: (along, y, most) => land.curtain.below(s, along, y, most),
-      cliff: (along) => {
-        const u = (along + SIDE) / COLUMN, k = Math.floor(u + 1e-6), at = stand[s][k], next = u - k > 1e-6 ? stand[s][k + 1] : at;
-        return at && next ? { top: edgeAt(land.edges[s], along), back: Math.max(at.back, next.back) } : null;
-      },
+    const own = new Map<number, number>();
+    for (const g of grounds) for (let i = 0; i < g.points.length / 3; i++) if (on(g.points, i)) { const a = Math.round(g.points[i * 3 + 2 - c] * 1e4) / 1e4; own.set(a, Math.min(own.get(a) ?? Infinity, g.points[i * 3 + 1])); }
+    const line = [...own].sort((a, b) => a[0] - b[0]), level = (along: number): number => { const i = Math.max(1, line.findIndex((e) => e[0] >= along - 1e-6)), [a, b] = [line[i - 1], line[i]]; return a[1] + (b[1] - a[1]) * (along - a[0]) / (b[0] - a[0]); };
+    // And the land's points, wherever the ring can end in them.
+    const all = [...line.map((e) => e[0]), ...land.rim.places(s).filter((a) => Math.abs(a) < SIDE - 1e-3 && !line.some((e) => Math.abs(e[0] - a) < 2e-3) && meets(s, a, level(a)))].sort((a, b) => a - b);
+    const before = new Map(all.map((a) => [a, level(a)] as const)), edge = rims[s] = all.map((a): [number, number, (number | null)?] => {
+      const r = before.get(a)!; if (Math.abs(a) > SIDE - 1e-3) { const y = corner(s, a, r) ?? null; return [a, y ?? r, y]; }
+      const m = meets(s, a, r); return m ? [a, m.ring, m.top] : [a, r, null];
     });
-    for (const g of grounds) splitEdge(g, (i) => on(g.points, i), 2 - c, bank.stops);
+    const joined = (a: readonly [number, number], b: readonly [number, number]): boolean => land.rim.between(s, a, b) !== null;
+    // Where the ring ends in the land on neither side of a point, it keeps its own height there.
+    const kept = edge.map(([a, , y], i) => y != null && [edge[i - 1], edge[i + 1]].some((n) => n && n[2] != null && joined(...(n[0] < a ? [[n[0], n[2]], [a, y]] : [[a, y], [n[0], n[2]]]) as [[number, number], [number, number]])));
+    edge.forEach((e, i) => { if (!kept[i] && Math.abs(e[0]) < SIDE - 1e-3) { e[1] = before.get(e[0])!; e[2] = null; } });
+    for (let i = 1; i < edge.length; i++) { const [a, b] = [edge[i - 1], edge[i]], seg = a[2] != null && b[2] != null ? land.rim.between(s, [a[0], a[2]], [b[0], b[2]]) : null; if (seg) { const l = wanted.get(seg) ?? new Set(); l.add(a[0]); l.add(b[0]); wanted.set(seg, l); } }
+    const bank = bankFor(s, edge, {
+      ground: land.ground, wall: (along, y) => land.curtain.meets(s, along, y).some((m) => m.out && Math.abs(m.inwards) < 0.5), below: (along, y, most) => land.curtain.below(s, along, y, most), cliff: (along) => cliffAt(s, along),
+    }, joined);
+    for (const g of grounds) {
+      splitEdge(g, (i) => on(g.points, i), 2 - c, bank.stops);
+      for (let i = 0; i < g.points.length / 3; i++) if (on(g.points, i)) { const a = g.points[i * 3 + 2 - c], e = edge.find((x) => Math.abs(x[0] - a) < 1e-3); if (e && Math.abs(g.points[i * 3 + 1] - before.get(e[0])!) < 2e-3) g.points[i * 3 + 1] = e[1]; }
+    }
     for (const [name, sheet, material] of [['cliff', bank.cliff, rock], ['lip', bank.lip, looks[verge.material]]] as const) {
       if (!sheet.tris.length) continue;
       for (let i = 1; i < sheet.pos.length; i += 3) see(sheet.pos[i]);
@@ -174,6 +208,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       if (name === 'cliff') pack.colliders.push({ mesh: m, instances: i, surface: 'rock' });
     }
   }
+  const cut = cutLand(data, zone, wanted); zone.pack.meshes.forEach((m, i) => { pack.meshes[i] = cut.get(i) ?? copyMesh(m, zone, data); });
   for (const g of grounds) g.put(add(g.mesh, g.points, g.uvs, g.tris, /kerb/.test(g.mesh) ? Float32Array.from(g.turned) : normals(Float32Array.from(g.points), g.tris)));
 
   const grown = (b: readonly number[]): Pack['zone']['bounds'] => [Math.min(b[0], -HALF), Math.min(b[1], low), Math.min(b[2], -HALF), Math.max(b[3], HALF), Math.max(b[4], high), Math.max(b[5], HALF)];
@@ -183,7 +218,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   notes.push(cliffs.length ? `Cliffs on the ${cliffs.join(', ')}.` : 'No cliffs needed.');
   const gates = gatesOf(land), shut = SIDES.filter((s) => !gates[s].open);
   if (shut.length) notes.push(`No road can go in on the ${shut.map((s) => `${s} (${gates[s].height === null ? 'no ground there' : `the land is at ${gates[s].height!.toFixed(2)} m`})`).join(', ')}.`);
-  return { pack, data, notes, first };
+  const edges = rims; return { pack, data, notes, first, verge: (side, along) => { const l = edges[side], i = Math.max(1, l.findIndex((e) => e[0] >= along)), [a, b] = [l[i - 1], l[i]]; return a[1] + (b[1] - a[1]) * Math.max(0, Math.min(1, (along - a[0]) / (b[0] - a[0]))); } };
 }
 
 /** Whether a copy belongs to this cell. One that would cross the middle of the road is cut short, or moved a little. */
@@ -247,10 +282,9 @@ function copyMesh(m: Pack['meshes'][number], from: OpenPack, to: PackData): Pack
   const f = (r: Ref, per: number): Ref => copyRef(r, per, 'f', from, to);
   return { ...m, pos: f(m.pos, 3), idx: copyRef(m.idx, 1, 'u', from, to), ...(m.nrm && { nrm: f(m.nrm, 3) }), ...(m.uv && { uv: f(m.uv, 2) }), ...(m.col && { col: f(m.col, 4) }), ...(m.extra && { extra: m.extra.map((e) => ({ ...e, data: f(e.data, e.size) })) }) };
 }
-/** Moves every array a pack refers to into new data. */
+/** Moves every array a pack refers to into new data, but not its shapes: the ring may still cut them. */
 function copyArrays(p: Pack, from: OpenPack, to: PackData): void {
   const f = (r: Ref, per: number): Ref => copyRef(r, per, 'f', from, to), b = (r: Ref, per: number): Ref => copyRef(r, per, 'b', from, to);
-  p.meshes = p.meshes.map((m) => copyMesh(m, from, to));
   for (const t of p.textures) t.rgba = b(t.rgba, 4);
   for (const g of p.instances) { g.xf = f(g.xf, 12); if (g.tint) g.tint = f(g.tint, 4); }
   for (const s of p.spaces) if (s.grade) s.grade = b(s.grade, 4);

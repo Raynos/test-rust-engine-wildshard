@@ -43,25 +43,32 @@ export interface Beside {
   below: (along: number, y: number, most: number) => number | null;
 }
 
-/** `edge` is the ring's own edge: places along the side and their heights, in order. */
-export function bankFor(side: Side, edge: readonly (readonly [number, number])[], { ground, cliff, wall, below }: Beside): Bank {
+/**
+ * `edge` is the ring's own edge: places along the side and their heights, in order. The third number is the height of a point
+ * that the land has there as well, on its own edge; `joined` says whether the land runs straight from one of those to the next.
+ */
+export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
   const wide = side === 'west' || side === 'east', sign = side === 'west' || side === 'north' ? -1 : 1, held = (v: number): number => Math.max(0.02 - SIDE, Math.min(SIDE - 0.02, v));
   // A side stops just short of the corner, or its end would lie on the other side's line.
   const place = (along: number, inwards: number): [number, number] => { const d = SIDE - inwards, end = SIDE - (inwards > 0 ? IN : 0), a = Math.max(-end, Math.min(end, along)); return wide ? [sign * d, a] : [a, sign * d]; };
   const land = (along: number, inwards: number): number | null => { const [x, z] = place(held(along), Math.max(0.02, inwards)); return ground(x, z); };
 
   // The edge's points, and more where the land bends or crosses the ring.
-  const stops: { s: number; ring: number; top: number; back: number }[] = [], stop = (s: number, ring: number): void => { // A reading is the middle one of five, and a cliff has to end at the land's very edge.
+  const stops: { s: number; ring: number; top: number; back: number; own: boolean }[] = [], stop = (s: number, ring: number, shared: number | null = null): void => {
+    if (shared !== null) { stops.push({ s, ring, top: shared, back: 0, own: true }); return; } // A reading is the middle one of five, and a cliff has to end at the land's very edge.
     const c = cliff(s), own = c && land(s, 0); if (c && own !== null && Math.abs(own - c.top) < SPIKE && (own - ring) * (c.top - ring) > 0) c.top = own;
-    stops.push({ s, ring, ...(c && Math.abs(c.top - ring) > 1e-3 ? c : { top: ring, back: 0 }) }); };
-  const span = (a: readonly [number, number], b: readonly [number, number], more: number): void => {
-    const ya = land(a[0], 0), yb = land(b[0], 0), at = (t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    stops.push({ s, ring, ...(c && Math.abs(c.top - ring) > 1e-3 ? c : { top: ring, back: 0 }), own: false }); };
+  const span = (a: readonly [number, number, (number | null)?], b: readonly [number, number, (number | null)?], more: number): void => {
+    if (a[2] != null && b[2] != null && joined([a[0], a[2]], [b[0], b[2]])) { stop(...b); return; }
+    const ya = land(a[0], 0), yb = land(b[0], 0), at = (t: number): [number, number, null?] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const bent = b[0] - a[0] > 0.6 && [0.25, 0.5, 0.75].some((t) => { const y = land(at(t)[0], 0); return y !== null && ya !== null && yb !== null && Math.abs(y - (ya + (yb - ya) * t)) > STRAIGHT; });
     if (more && bent) { span(a, at(0.5), more - 1); span(at(0.5), b, more - 1); } else stop(...b);
   };
   if (edge.length) stop(...edge[0]);
   for (let i = 1; i < edge.length; i++) span(edge[i - 1], edge[i], HALVES);
 
+  /** Between a stop and the one before, the bank ends in the land's own edge, so there's no slit to close. */
+  const shut = (i: number): boolean => i > 0 && stops[i - 1].own && stops[i].own && joined([stops[i - 1].s, stops[i - 1].top], [stops[i].s, stops[i].top]);
   /** The lowest land between the neighbours of a stop, from the border to the inner line. */
   const lowest = (i: number): number | null => {
     const from = stops[Math.max(0, i - 1)].s, to = stops[Math.min(stops.length - 1, i + 1)].s; let low: number | null = null;
@@ -81,14 +88,14 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number])[]
 
   // A cliff runs on to the next reading, past where the zone's own wall begins. There it just ends, and doesn't come down to
   // the verge through that wall.
-  const ends = (i: number): boolean => i > 0 && [[i - 1, i], [i, i - 1]].some(([a, b]) => Math.abs(stops[a].top - stops[a].ring) > UP && Math.abs(stops[b].top - stops[b].ring) < 1e-6);
+  const ends = (i: number): boolean => i > 0 && [[i - 1, i], [i, i - 1]].some(([a, b]) => Math.abs(stops[a].top - stops[a].ring) > UP && !stops[b].own && Math.abs(stops[b].top - stops[b].ring) < 1e-6);
 
   // Cliffs: up or down from the verge, with as many rows as they are tall, filled between columns of unlike length.
   let last: number[] | null = null;
   stops.forEach(({ s, ring, top, back }, i) => {
     const stands = (k: number): boolean => k >= 0 && k < stops.length && Math.abs(stops[k].top - stops[k].ring) > 1e-6, here = stands(i);
     if (!here && !stands(i - 1) && !stands(i + 1)) { last = null; return; }
-    const tall = Math.abs(top - ring), rows = Math.max(1, Math.min(ROWS, Math.round(tall / ROW)));
+    const tall = Math.abs(top - ring), rows = Math.max(1, stops[i].own ? 2 : 1, Math.min(ROWS, Math.round(tall / ROW)));
     // Behind a wall of the zone's own it stands straight, on a ledge of its own depth.
     const column = here ? [...(back > IN ? [point(out.cliff, s, 0, ring, [s, 0])] : []), ...Array.from({ length: rows + 1 }, (_, k) => {
       const t = k / rows, rough = back > IN ? 0 : Math.sin(Math.PI * t) * Math.min(1, (SIDE - Math.abs(s)) / 5) * Math.min(1, tall / BULGE);
@@ -112,7 +119,7 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number])[]
   });
   for (let i = 1; i < rows.length; i++) {
     const a = rows[i - 1], b = rows[i];
-    if (!a || !b || ends(i)) continue;
+    if (!a || !b || ends(i) || shut(i)) continue;
     face(out.lip, a.ring, b.ring, a.turn, a.up ? 'out' : 'in'); face(out.lip, b.ring, b.turn, a.turn, b.up ? 'out' : 'in');
     face(out.lip, a.turn, b.turn, a.deep, 'up'); face(out.lip, b.turn, b.deep, a.deep, 'up');
   }

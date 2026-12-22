@@ -24,8 +24,12 @@ Cook it like any other. Use the travel version, which has four gates.
 - The road pieces come from `out/road-{strip,round,cliff}.wspack`. Build those first.
 - The land's edge is the floor nearest to road level. Rocks that float over the border, and the
   other floors of a zone with many, don't count.
-- **No slit at the border:** the verge and the land only touch, up to half a metre apart in height.
-  A lip (`src/bank.ts`) closes that: a low wall between the two, and a sheet that runs 1 m in and at
+- **No slit at the border:** where the land ends exactly on the 250 m line and no more than 0.6 m from
+  the verge, the verge takes over the land's own points, and the land gets the verge's (`src/rim.ts`).
+  Points in one place move together in the cook, so nothing opens there at any distance. A cliff ends
+  in the land's points in the same way. **So end a zone's ground exactly on 250 m, in one sheet.**
+- Elsewhere the two only touch. A lip (`src/bank.ts`) closes that near by, though from kilometres away
+  a slit can show: a low wall between the two, and a sheet that runs 1 m in and at
   least 0.1 m down under the land. At the gates nothing stands up out of the ground.
 - **Cliffs:** one stands wherever the verge can't climb to the land's edge. Where the zone has a closed
   wall of its own there, the ring builds none; where that wall is only partly closed, the cliff stands

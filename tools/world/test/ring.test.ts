@@ -6,9 +6,11 @@ import { encodePack, PackData, type Pack } from '../../../packages/sdk/src/pack.
 import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/sdk/src/read.ts';
 import { BANK, SIDE } from '../../../zones/roads/bend.ts';
 import { holes, LEEWAY, overlaps } from '../src/faults.ts';
-import { addRing, gatesOf, HALF, landOf, lift, vergeOf, type Colours, type Pieces } from '../src/ring.ts';
+import { addRing, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
 import { GATE_STEP, SIDES } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
+import { Rim } from '../src/rim.ts';
+import { Curtain } from '../src/curtain.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../out'), has = (f: string): boolean => existsSync(join(OUT, f));
 const built = ['road-strip.wspack', 'road-round.wspack', 'road-cliff.wspack'].every(has), skip = built ? false : 'build zones/roads/strip, round and cliff first';
@@ -34,6 +36,8 @@ function land(height: (x: number, z: number) => number, more: number[][] = []): 
 }
 const gated = (h: (x: number, z: number) => number) => (x: number, z: number): number => (Math.min(Math.abs(x), Math.abs(z)) < 12 ? 0 : h(x, z));
 const LANDS = { rolling: land(gated((x, z) => 4 * Math.sin(x * 0.03) * Math.cos(z * 0.02))), high: land(gated(() => 60)), low: land(gated(() => -9)) };
+/** For a ring that can't find the land's own edge, as where the land ends short of the border. */
+const NO_RIM = Object.assign(Object.create(Rim.prototype) as Rim, { segs: { north: [], east: [], south: [], west: [] } });
 /** Every triangle corner of the ring's own ground, by place. */
 function ground(open: OpenPack, from: number): { name: string; p: number[] }[] {
   return open.pack.meshes.slice(from).flatMap((m) => { if (!/, /.test(m.name)) return []; const a = open.f32(m.pos, 3); return Array.from({ length: a.length / 3 }, (_, i) => ({ name: m.name, p: [...a.subarray(i * 3, i * 3 + 3)] })); });
@@ -74,8 +78,8 @@ function hit(o: number[], d: number[], v: number[]): boolean {
 test('no view from above sees between the land and the road, and the lip stays under the land', { skip }, () => {
   // Rough right up to the border, unlike the verge, which is smooth. It needs no cliffs to hide the difference.
   const rough = land((x, z) => 0.19 * Math.sin(x * 1.1 + z * 0.9) * Math.min(1, Math.max(0, (Math.min(Math.abs(x), Math.abs(z)) - 6) / 10)));
-  for (const [name, l] of Object.entries({ ...LANDS, rough })) for (const lips of [true, false]) {
-    const side = landOf(l), open = reopen(addRing(l, pieces(), side, colours)), tris: number[][] = [];
+  for (const [name, l] of Object.entries({ ...LANDS, rough })) for (const join of [true, false]) for (const lips of [true, false]) {
+    const read = landOf(l), side = join ? read : { ...read, rim: NO_RIM }, open = reopen(addRing(l, pieces(), side, colours)), tris: number[][] = [];
     for (const g of open.pack.instances) {
       const m = open.pack.meshes[g.mesh]; if (g.xf.n !== 1 || (!lips && m.name.startsWith('lip'))) continue;
       const p = open.f32(m.pos, 3), idx = open.u32(m.idx), both = open.pack.materials[g.material].side === 'double';
@@ -95,14 +99,15 @@ test('no view from above sees between the land and the road, and the lip stays u
       if (out < 0 && name === 'high') continue; // over a cliff and far down, onto what this strip leaves out
       if (!tris.some((v) => hit([250 + dx * 20, y + 20, z - d[2] * 20], d, v))) through++;
     }
-    if (lips) assert.equal(through, 0, `${name}: ${through} of 600 views go through`); else if (name === 'rough') assert.ok(through > 5, `the test sees slits when there is no lip: ${through}`);
+    // Where the ring ends in the land's own points it needs no lip.
+    if (lips || (join && name === 'rough')) assert.equal(through, 0, `${name}, ${join ? 'joined' : 'apart'}: ${through} of 600 views go through`); else if (name === 'rough') assert.ok(through > 5, `the test sees slits when there is no lip: ${through}`);
   }
 });
 test('nothing leaves the cell, nothing is lost, and every array survives', { skip }, () => {
   for (const l of Object.values(LANDS)) {
     const made = addRing(l, pieces(), landOf(l), colours), open = reopen(made); assert.deepEqual(checkPack(open), []);
     assert.deepEqual([0, 2, 3, 5].map((k) => open.pack.zone.bounds[k]), [-HALF, -HALF, HALF, HALF]);
-    assert.deepEqual(open.f32(open.pack.meshes[0].pos, 3), l.f32(l.pack.meshes[0].pos, 3));
+    const own = l.f32(l.pack.meshes[0].pos, 3); assert.deepEqual(open.f32(open.pack.meshes[0].pos, 3).slice(0, own.length), own);
     let lamps = 0;
     for (const g of open.pack.instances) {
       const pos = open.f32(open.pack.meshes[g.mesh].pos, 3), xf = open.f32(g.xf, 12); if (open.pack.meshes[g.mesh].name === 'lamp post') lamps += g.xf.n;
@@ -124,7 +129,24 @@ test('the ring is one joined surface along the land, and only its edge lies on t
         for (const i of c.filter(on)) { const s = flat.get(kind) ?? new Set(); s.add(key(p[i * 3 + 2])); flat.set(kind, s); }
       }
     }
-    assert.ok(!flat.has('kerb')); const [bank, road] = [flat.get('bank')!, flat.get('road')!]; assert.deepEqual([[...bank].filter((s) => !road.has(s)), [...road].filter((s) => !bank.has(s))], [[], []], name);
+    assert.ok(!flat.has('kerb')); const [bank, road] = [flat.get('bank') ?? new Set<number>(), flat.get('road')!]; assert.deepEqual([...bank].filter((s) => !road.has(s)), [], name);
+  }
+});
+test('where the land ends on the border, its edge and the ring are the same points, height and all', { skip }, () => {
+  const wavy = land(gated((x, z) => 4 * Math.sin(x * 0.03) * Math.cos(z * 0.02) + 0.2 * Math.sin(x * 1.3 + z)));
+  // A corner of the land, whose one triangle has an edge on two sides, is cut from both.
+  for (const l of [LANDS.rolling, wavy]) {
+    const made = addRing(l, pieces(), landOf(l), colours), open = reopen(made), sets = { land: new Set<string>(), ring: new Set<string>() }; assert.deepEqual(checkPack(open), []);
+    let size = 0;
+    open.pack.instances.forEach((g, gi) => {
+      const m = open.pack.meshes[g.mesh]; if (g.xf.n !== 1 || /^(lip|cliff)|kerb/.test(m.name)) return;
+      const p = open.f32(m.pos, 3), idx = open.u32(m.idx), on = (i: number): boolean => Math.abs(Math.abs(p[i * 3]) - SIDE) < 1e-3 && Math.abs(p[i * 3 + 2]) <= SIDE || Math.abs(Math.abs(p[i * 3 + 2]) - SIDE) < 1e-3 && Math.abs(p[i * 3]) <= SIDE;
+      for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const [a, b, c] = [idx[t + e], idx[t + (e + 1) % 3], idx[t + (e + 2) % 3]]; if (on(a) && on(b) && !on(c)) sets[gi < made.first ? 'land' : 'ring'].add([a, b].map((i) => [...p.subarray(i * 3, i * 3 + 3)].join()).sort().join('|')); }
+      if (gi < made.first) for (let t = 0; t < idx.length; t += 3) { const q = [0, 1, 2].map((k) => idx[t + k] * 3); size += ((p[q[1] + 2] - p[q[0] + 2]) * (p[q[2]] - p[q[0]]) - (p[q[1]] - p[q[0]]) * (p[q[2] + 2] - p[q[0] + 2])) / 2; }
+    });
+    assert.ok(sets.ring.size >= 800, `${sets.ring.size} edges`); const apart = [...sets.ring].filter((e) => !sets.land.has(e));
+    assert.deepEqual(apart.filter((e) => Math.min(...e.split('|')[0].split(',').map((v) => Math.abs(Number(v)))) > 20), [], 'only beside a gate, where this land jumps, may the two be apart');
+    assert.ok(Math.abs(size - 250000) < 0.1, `cutting its edge leaves the land whole: ${size}`);
   }
 });
 /** An upright sheet along the east side, facing the road, in columns of 5 m; `skipped` leaves some out. */
@@ -132,21 +154,26 @@ const sheet = (x: number, y0: number, y1: number, skipped: (z: number) => boolea
 test('a zone with its own closed wall gets no cliff there, and one with half a wall gets it well behind', { skip }, () => {
   const on = (l: OpenPack): { cliff: number[] | null; faults: string; holes: string[] } => {
     const side = landOf(l), made = addRing(l, pieces(), side, colours), open = reopen(made), m = open.pack.meshes.find((m) => m.name === 'cliff, east'), p = m && open.f32(m.pos, 3);
-    return { cliff: p ? Array.from({ length: p.length / 3 }, (_, i) => i).filter((i) => Math.abs(p[i * 3 + 2]) > 20).map((i) => SIDE - p[i * 3]) : null, faults: overlaps(open, made.first).filter((o) => o.ring === 'cliff, east' && o.patch > LEEWAY).map((o) => JSON.stringify(o)).join(), holes: holes(open, made.first, side.ground, vergeOf(side)).filter((h) => h.side === 'east' && Math.abs(h.from) > 20).map((h) => [h.from, h.to, h.low, h.high].map((v) => v.toFixed(1)).join(' ')) };
+    return { cliff: p ? Array.from({ length: p.length / 3 }, (_, i) => i).filter((i) => Math.abs(p[i * 3 + 2]) > 20).map((i) => SIDE - p[i * 3]) : null, faults: overlaps(open, made.first).filter((o) => o.ring === 'cliff, east' && o.patch > LEEWAY).map((o) => JSON.stringify(o)).join(), holes: holes(open, made.first, side.ground, made.verge).filter((h) => h.side === 'east' && Math.abs(h.from) > 20).map((h) => [h.from, h.to, h.low, h.high].map((v) => v.toFixed(1)).join(' ')) };
   };
   const high = gated(() => 60), gate = (z: number): boolean => Math.abs(z + 2.5) < 14, closed = on(land(high, sheet(249.98, -13, 60, gate))), half = on(land(high, sheet(249.98, -13, 40, gate))), none = on(land(high));
   assert.ok(!closed.cliff?.length); assert.equal(closed.faults, ''); assert.ok(half.cliff && Math.max(...half.cliff) > 0.3); assert.equal(half.faults, ''); assert.ok(none.cliff);
   // Not beside the gate, where the land of this test jumps 60 m between two readings.
   assert.deepEqual([closed.holes, half.holes, none.holes], [[], [], []]);
 });
+test('leaves are never a wall, and never the land', () => {
+  const l = land(gated(() => 60), sheet(249.98, -13, 60)), as = (g: object, m: object): OpenPack => ({ ...l, pack: { ...l.pack, instances: l.pack.instances.map((i) => ({ ...i, ...g })), materials: l.pack.materials.map((x) => ({ ...x, ...m })) } });
+  assert.ok(new Curtain(l).closed('east', 100, 12, 60)); assert.ok(new Rim(l).segs.east.length > 50);
+  for (const leaves of [as({ kind: 'tree' }, {}), as({ kind: 'plant' }, {}), as({}, { alpha: 'mask' }), as({}, { name: 'Oak leaves' })]) { assert.ok(!new Curtain(leaves).closed('east', 100, 12, 60)); assert.equal(new Rim(leaves).segs.east.length, 0); }
+});
 test('a hole under the land and a cliff in the plane of a wall are both found', { skip }, () => {
-  const l = land(gated(() => 60)), side = landOf(l), made = addRing(l, pieces(), side, colours), seen = (o: OpenPack, first: number): string[] => holes(o, first, side.ground, vergeOf(side)).filter((h) => Math.abs(h.from) > 20 && h.side === 'east').map((h) => `${h.from}`);
+  const l = land(gated(() => 60)), side = landOf(l), made = addRing(l, pieces(), side, colours), seen = (o: OpenPack, first: number): string[] => holes(o, first, side.ground, made.verge).filter((h) => Math.abs(h.from) > 20 && h.side === 'east').map((h) => `${h.from}`);
   assert.deepEqual(seen(reopen(made), made.first), []);
   // Take the cliff's triangles round 100 m out.
   const open = reopen(made), m = open.pack.meshes.find((x) => x.name === 'cliff, east')!, p = open.f32(m.pos, 3), idx = open.u32(m.idx);
   for (let t = 0; t < idx.length; t += 3) if ([0, 1, 2].some((k) => Math.abs(p[idx[t + k] * 3 + 2] - 100) < 2)) idx.fill(idx[t], t, t + 3);
   const cut = structuredClone(open.pack);
-  assert.equal(holes({ ...open, pack: cut, u32: (r) => (r === cut.meshes[open.pack.meshes.indexOf(m)].idx ? idx : open.u32(r)) }, made.first, side.ground, vergeOf(side)).filter((h) => h.side === 'east' && Math.abs(h.from - 100) < 4).length, 1);
+  assert.equal(holes({ ...open, pack: cut, u32: (r) => (r === cut.meshes[open.pack.meshes.indexOf(m)].idx ? idx : open.u32(r)) }, made.first, side.ground, made.verge).filter((h) => h.side === 'east' && Math.abs(h.from - 100) < 4).length, 1);
   // The same ring round a zone that has a wall after all.
   const walled = addRing(l, pieces(), side, colours), wall = land(gated(() => 60), sheet(249.98, 0, 60)), both = reopen(walled), z = wall.pack.meshes[0], n = both.pack.meshes.length;
   const joined: OpenPack = { ...both, pack: { ...both.pack, meshes: [...both.pack.meshes, z], instances: [{ ...both.pack.instances[0], mesh: n }, ...both.pack.instances] }, f32: (r, k) => (r === z.pos ? wall.f32(r, k) : both.f32(r, k)), u32: (r) => (r === z.idx ? wall.u32(r) : both.u32(r)) };

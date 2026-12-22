@@ -1,9 +1,15 @@
 // Asks a scene pack for its solid ground along the sides of the zone.
+import type { Pack } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { readEdge, SIDE, type Edge } from '../../../zones/roads/bend.ts';
 
 export const SIDES = ['north', 'east', 'south', 'west'] as const;
 export type Side = (typeof SIDES)[number];
+/** Leaves, plants and trees, and all that light goes through: never a zone's wall or its land. */
+export function leafy({ meshes, materials }: Pack, g: Pack['instances'][number]): boolean {
+  const m = materials[g.material];
+  return g.kind === 'plant' || g.kind === 'tree' || m.alpha !== 'opaque' || /leaf|leaves|foliage|needles|crown|fern|bush|juniper|willow|hedge/i.test(`${meshes[g.mesh].name} ${m.name}`);
+}
 interface Hit { y: number; up: boolean }
 
 /** The solid triangles that stand still within a few metres of the border. */
@@ -12,7 +18,7 @@ export class Border {
   constructor({ pack, f32, u32 }: OpenPack) {
     for (const c of pack.colliders) {
       const group = c.instances === undefined ? undefined : pack.instances[c.instances];
-      if (c.mover !== undefined || group?.mover !== undefined) continue;
+      if (c.mover !== undefined || group?.mover !== undefined || (group && leafy(pack, group))) continue;
       const m = pack.meshes[c.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = group ? f32(group.xf, 12) : Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), w = new Float64Array(p.length);
       for (let k = 0; k < xf.length; k += 12) {
         for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];
