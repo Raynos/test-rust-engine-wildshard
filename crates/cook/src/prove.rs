@@ -136,8 +136,8 @@ impl Rng {
     }
 }
 
-/// A drawn triangle in zone metres, and its group.
-pub type Drawn = ([Vec3; 3], u32);
+/// A drawn triangle in zone metres, its group, and whether its back is drawn too.
+pub type Drawn = ([Vec3; 3], u32, bool);
 type Corner = [u32; 3];
 type Tri = [Corner; 3];
 
@@ -509,7 +509,7 @@ impl Prover {
             t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v
         };
         for _ in 0..samples.min(drawn.len() * 4) {
-            let (t, g) = &drawn[rng.below(drawn.len())];
+            let (t, g, _) = &drawn[rng.below(drawn.len())];
             let p = spot(rng, t);
             let d = source_tree.nearest(p, f32::MAX.sqrt()).map_or(f32::MAX, |n| n.0);
             let limit = bound(*g) + slack;
@@ -667,7 +667,7 @@ pub fn outline(drawn: &[Drawn], half: f32) -> Result<(), String> {
     for (side, (axis, at)) in [(0, -half), (0, half), (2, -half), (2, half)].into_iter().enumerate() {
         let along = 2 - axis;
         let mut spans: Vec<(f32, f32)> = Vec::new();
-        for (t, _) in drawn {
+        for (t, ..) in drawn {
             for k in 0..3 {
                 let (a, b) = (t[k], t[(k + 1) % 3]);
                 if a[axis] == at && b[axis] == at {
@@ -691,8 +691,12 @@ pub fn outline(drawn: &[Drawn], half: f32) -> Result<(), String> {
 
 /// Metres between the places along a border where the two sides are compared.
 const SPOTS: f32 = 0.5;
-/// How near to the line something must stand to close a gap in it.
+/// How far before the line something may stand and close a gap in it, for who looks across it.
 const NEAR_LINE: f32 = 1.5;
+/// How far behind it, for steep faces: a rock whose top edge lies on the line has its face
+/// further in. Ground that rises there closes nothing, and what is seen from beyond that is not
+/// what should be there.
+const BEHIND_LINE: f32 = 12.0;
 
 /// Things this high may stand on ground that crosses the outer border and be gone on one side of
 /// it: the ground under a kerb closes the line without it.
@@ -704,36 +708,39 @@ pub struct Outline {
     tops: Vec<[f32; 2]>,
     /// The edges on the line of all that lies inside and faces up.
     floors: Vec<Vec<f32>>,
-    /// From where to where something stands close to the line.
-    closed: Vec<Vec<(f32, f32)>>,
+    /// From where to where a face is seen that closes the line, looking level across it from
+    /// outside, and from inside.
+    closed: [Vec<Vec<(f32, f32)>>; 2],
 }
 
 impl Outline {
     pub fn of(drawn: &[Drawn], half: f32) -> Self {
     let n = (2.0 * half / SPOTS) as usize - 1;
-    let mut all = Self { tops: vec![], floors: vec![], closed: vec![] };
+    let mut all = Self { tops: vec![], floors: vec![], closed: Default::default() };
     for (axis, at) in [(0, -half), (0, half), (2, -half), (2, half)] {
         let along = 2 - axis;
         let mut tops = vec![[f32::NEG_INFINITY; 2]; n];
         let mut floors: Vec<Vec<f32>> = vec![vec![]; n];
-        let mut closed: Vec<Vec<(f32, f32)>> = vec![vec![]; n];
+        let mut closed: [Vec<Vec<(f32, f32)>>; 2] = [vec![vec![]; n], vec![vec![]; n]];
+        let out = at.signum();
         let spot = |k: usize| (k as f32 + 0.73) * SPOTS - half;
         let spots = |a: f32, b: f32| {
             let first = ((a + half) / SPOTS - 0.73).ceil().max(0.0) as usize;
             let last = ((b + half) / SPOTS - 0.73).floor();
             first..if last < 0.0 { 0 } else { (last as usize + 1).min(n) }
         };
-        for (t, _) in drawn {
-            let off = t.map(|p| p[axis] - at);
+        for (t, _, both) in drawn {
+            let off = t.map(|p| (p[axis] - at) * out);
             let (low, high) = (off[0].min(off[1]).min(off[2]), off[0].max(off[1]).max(off[2]));
-            if low > NEAR_LINE || high < -NEAR_LINE {
+            if low > BEHIND_LINE || high < -BEHIND_LINE {
                 continue;
             }
-            let up = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().y > 0.5;
+            let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+            let up = normal.y > 0.5;
             for k in 0..3 {
                 let (a, b, c) = (t[k], t[(k + 1) % 3], off[(k + 2) % 3]);
                 if off[k] == 0.0 && off[(k + 1) % 3] == 0.0 && c != 0.0 && a[along] != b[along] {
-                    let outside = (c > 0.0) == (at > 0.0);
+                    let outside = c > 0.0;
                     for i in spots(a[along].min(b[along]), a[along].max(b[along])) {
                         let y = a.y + (b.y - a.y) * (spot(i) - a[along]) / (b[along] - a[along]);
                         let top = &mut tops[i][outside as usize];
@@ -746,7 +753,7 @@ impl Outline {
             }
             let (a, b) = (t[0][along].min(t[1][along]).min(t[2][along]), t[0][along].max(t[1][along]).max(t[2][along]));
             for i in spots(a, b) {
-                // The cut through the triangle at this spot, and what of it is near the line.
+                // The cut through the triangle at this spot, and what of it closes the line.
                 let mut ends: [(f32, f32); 2] = [(0.0, 0.0); 2];
                 let mut count = 0;
                 for k in 0..3 {
@@ -754,45 +761,58 @@ impl Outline {
                     let f = (spot(i) - a[along]) / (b[along] - a[along]);
                     if a[along] != b[along] && (0.0..1.0).contains(&f) && count < 2 {
                         let p = a + (b - a) * f;
-                        ends[count] = (p[axis] - at, p.y);
+                        ends[count] = ((p[axis] - at) * out, p.y);
                         count += 1;
                     }
                 }
                 let [(d0, y0), (d1, y1)] = ends;
-                if count < 2 || (d0.min(d1) > NEAR_LINE || d0.max(d1) < -NEAR_LINE) {
+                if count < 2 {
                     continue;
                 }
                 let y = |d: f32| if d0 == d1 { y0 } else { y0 + (y1 - y0) * ((d - d0) / (d1 - d0)).clamp(0.0, 1.0) };
-                let (e0, e1) = if d0 == d1 { (y0, y1) } else { (y(d0.clamp(-NEAR_LINE, NEAR_LINE)), y(d1.clamp(-NEAR_LINE, NEAR_LINE))) };
-                closed[i].push((e0.min(e1), e0.max(e1)));
+                let facing = normal[axis] * out;
+                let behind = if normal.y.abs() < 0.7 { BEHIND_LINE } else { NEAR_LINE };
+                for (k, from, to, seen) in [
+                    (0, -behind, NEAR_LINE, *both || facing > 0.0),
+                    (1, -NEAR_LINE, behind, *both || facing < 0.0),
+                ] {
+                    if !seen || d0.min(d1) > to || d0.max(d1) < from {
+                        continue;
+                    }
+                    let (e0, e1) = if d0 == d1 { (y0, y1) } else { (y(d0.clamp(from, to)), y(d1.clamp(from, to))) };
+                    closed[k][i].push((e0.min(e1), e0.max(e1)));
+                }
             }
         }
-        closed.iter_mut().for_each(|c| c.sort_by(|a, b| a.0.total_cmp(&b.0)));
+        closed.iter_mut().flatten().for_each(|c| c.sort_by(|a, b| a.0.total_cmp(&b.0)));
         all.tops.append(&mut tops);
         all.floors.append(&mut floors);
-        all.closed.append(&mut closed);
+        for (a, c) in all.closed.iter_mut().zip(&mut closed) {
+            a.append(c);
+        }
     }
     all
     }
 
-    /// Metres of height between `a` and `b` at a spot that nothing closes.
-    fn open(&self, spot: usize, a: f32, b: f32) -> f32 {
+    /// Metres of height between `a` and `b` that nothing closes.
+    fn open(closed: &[(f32, f32)], a: f32, b: f32) -> f32 {
         if !a.is_finite() || !b.is_finite() {
             return 0.0;
         }
         let (mut from, to) = (a.min(b), a.max(b));
         let mut open = 0.0;
-        for &(a, b) in &self.closed[spot] {
+        for &(a, b) in closed {
             open += (a.min(to) - from).max(0.0);
             from = from.max(b.min(to));
         }
         open + (to - from).max(0.0)
     }
 
-    /// Where the land inside and the land outside end at different heights, and nothing upright
-    /// closes the gap: the sky shows through there. Metres of height for each spot.
+    /// Where the land inside and the land outside end at different heights, and who looks from
+    /// the lower side sees no face there: the sky shows through. Metres of height for each spot.
     pub fn slits(&self) -> Vec<f32> {
-        self.tops.iter().enumerate().map(|(k, t)| self.open(k, t[0], t[1])).collect()
+        let look = |t: &[f32; 2]| &self.closed[(t[0] < t[1]) as usize];
+        self.tops.iter().enumerate().map(|(k, t)| Self::open(&look(t)[k], t[0], t[1])).collect()
     }
 
     /// The same between this outline and what a neighbour with the finest shape has there, where
@@ -803,7 +823,11 @@ impl Outline {
                 .iter()
                 .filter(|y| f[0] - **y <= KERB)
                 .any(|y| self.floors[k].iter().any(|now| (now - y).abs() <= most));
-            if t[0] < f[0] && ground { 0.0 } else { self.open(k, t[0], f[0]) }
+            if t[0] < f[0] && ground {
+                return 0.0;
+            }
+            // Behind the border a neighbour stands with its finest shape, seen from outside too.
+            Self::open(if t[0] > f[0] { &self.closed[0][k] } else { &finest.closed[0][k] }, t[0], f[0])
         };
         self.tops.iter().zip(&finest.tops).enumerate().map(spot).collect()
     }
@@ -1026,6 +1050,7 @@ impl Tree {
                             shown.push((
                                 t.map(|v| self.origin + Vec3::from(v.map(f32::from_bits)) * self.step),
                                 c.group,
+                                c.flags & cluster_flags::DOUBLE_SIDED != 0,
                             ));
                         }
                     }

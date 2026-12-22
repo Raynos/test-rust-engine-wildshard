@@ -58,8 +58,10 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 | `COLI` | u32 | 4 | colliders' triangles |
 | `FELD` | bytes | 1 | fields of plants; not `REQUIRED` |
 | `GRND` | `Ground` | 64 | picture of the ground; not `REQUIRED` |
+| `SOLI` | bytes | 1 | what is solid: tables; not `REQUIRED` |
 | `GEOM` | bytes | 1 | page segments, coarse first |
 | `TEXD` | bytes | 1 | tile segments, coarse first |
+| `SOLD` | bytes | 1 | what is solid: pages; not `REQUIRED` |
 
 **Two parts.** `GRUP`, `EDGE`, `PTAB` and `SEGS` are each cut in two. Part 0 has tiers 5
 and up, which is all a cell more than 500 m away needs; part 1 has the rest. Numbering
@@ -156,8 +158,9 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
 - What a zone draws covers each line from end to end, at every step. Heights may change
   within the step's error, so the ground should run level across the border.
 - `cook check` also tests that the two sides meet in height, at every step. At 250 m the
-  land and the ring do, or something upright within 1.5 m closes the gap. At 281.25 m each
-  step meets the finest shape. Open may be a sixteenth of the step's error, or 5 cm if that
+  land and the ring do, or who looks level across the line from the lower side sees a face
+  there: at most 1.5 m away, or up to 12 m behind the line if it is steep. Backs count only
+  where they are drawn. At 281.25 m each step meets the finest shape in the same way. Open may be a sixteenth of the step's error, or 5 cm if that
   is more. Two surfaces that share their edge points pass; two that only touch don't.
   At 281.25 m a thing up to 0.2 m high, such as a kerb, may be gone if the ground under it
   meets. Nothing taller should cross that line.
@@ -365,13 +368,51 @@ is number `(z + 40) * 81 + (x + 40)`.
 - `Fields::parse` checks the numbers of each row, `unpack_pages` runs `check_page` on every
   page, and both check each count against what it counts.
 
-## 9. Bad files
+## 9. What is solid
+
+Two optional chunks say what a camera with noclip off can't fly through. Walking and
+climbing will use the same ones. `crates/format/src/solid.rs` has the layout,
+`crates/cook/src/solid.rs` says what counts as solid, and `crates/touch` finds the hits.
+A zone without them still loads, and nothing in it is solid.
+
+```text
+SOLI  0     32   SolidHead        version, pages, shapes, needs, error in metres
+      .     64n  SolidPage        box, offset in SOLD, stored bytes, hash, kind, needs
+      .     40n  SolidShape       a model or a part of one: box, page, leaves, boxes
+      .     4n   u32              needs: the pages with the shapes of a page's copies
+SOLD  .     .    the pages, one zstd frame each, checked by the hash in their record
+```
+
+A page unpacks to at most 16 KiB, with the boxes that `Solid::unpack` adds:
+
+```text
+0     32   PageHead         kind, points, count, boxes, origin, step
+.     6n   3 x u16          points, `origin + step * u16`          land and shapes
+.     6n   3 x u16          triangles, front counter-clockwise     land and shapes
+.     1n   u8               kind of surface; bit 7: from both sides
+.     52n  Copy             3 rows of 4 f32, and a shape's number  copies
+.     12n  Box16            not in the file: made by `Solid::unpack`
+```
+
+- **Kinds of page.** 0 is land, triangles where they stand. 1 is shapes, triangles of
+  models round their own origin. 2 is copies, which say where models stand. A copy of a
+  model that takes several shapes has one record for each.
+- **The tree.** Triangles come in leaves of 8, the last one filled up with triangles whose
+  corners are all 0, and copies in leaves of 2. Over `n` leaves stands a full binary tree
+  as wide as the next power of two: box 1 is the root, boxes `2i` and `2i + 1` are inside
+  box `i`, and box 0 isn't used. A page has at most 128 leaves.
+- **One side.** A triangle stops what comes at its front. What is behind it can leave,
+  unless bit 7 is set. So nothing is ever locked into a rock.
+- **Any page may be missing.** Then nothing in it is solid, and the page says so.
+- **Limits.** 8,192 pages, 512 KiB of tables, 32 needs for a page of copies.
+
+## 10. Bad files
 
 `Shard::parse`, `Tables::new`, `Decoder::decode` and `check_page` never panic and never
 read outside their input. Call `check_page` once on each decoded page before upload: a
 bug in the cook would be hashed too.
 
-## 10. The proof
+## 11. The proof
 
 `cook check <file.wshard>` and `crates/cook/tests/cracks.rs` follow every triangle of the
 finest level through random cuts, moving cameras and every order of loading. What is

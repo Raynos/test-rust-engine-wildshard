@@ -148,7 +148,7 @@ fn triangles(shapes: &[Shape]) -> Vec<[Vec3; 3]> {
 /// judges the picture alone and shares nothing with the proof.
 fn open_edges(drawn: &[::cook::prove::Drawn]) -> usize {
     let mut edges: HashMap<[[u32; 3]; 2], i32> = HashMap::new();
-    for (t, _) in drawn {
+    for (t, ..) in drawn {
         let t = t.map(|p| p.to_array().map(f32::to_bits));
         if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] {
             continue;
@@ -415,7 +415,7 @@ fn only_a_kerb_may_be_missing_at_the_border() {
     let sheet = |y: f32, along: [f32; 2]| -> [Drawn; 2] {
         let [a, b] = along;
         let p = [[0.0, y, a], [0.0, y, b], [half, y, b], [half, y, a]].map(Vec3::from);
-        [([p[0], p[1], p[2]], 0), ([p[0], p[2], p[3]], 0)]
+        [([p[0], p[1], p[2]], 0, false), ([p[0], p[2], p[3]], 0, false)]
     };
     let worst = |now: &[Drawn], finest: &[Drawn]| {
         Outline::of(now, half).slits_to(&Outline::of(finest, half), 0.05).into_iter().fold(0.0, f32::max)
@@ -426,6 +426,31 @@ fn only_a_kerb_may_be_missing_at_the_border() {
     assert_eq!(worst(&ground, &with(1.0)), 1.0, "a wall is gone");
     assert_eq!(worst(&with(0.16), &ground), 0.16, "a kerb where the neighbour has none");
     assert!((worst(&sheet(-0.16, [-half, half]), &ground) - 0.16).abs() < 1e-6, "the ground sank");
+}
+
+/// A rock's top edge lies on the line and its face stands further in. Who looks from the lower
+/// side sees the face, unless it shows its back, is far behind, or is only rising ground.
+#[test]
+fn a_face_behind_the_line_closes_it() {
+    use ::cook::prove::{Drawn, Outline};
+    let half = 250.0;
+    // From one line along the east side to another: how far in, how high.
+    let sheet = |[a, b]: [[f32; 2]; 2], both: bool| -> [Drawn; 2] {
+        let p = [[half - a[0], a[1], -9.0], [half - a[0], a[1], 9.0], [half - b[0], b[1], 9.0], [half - b[0], b[1], -9.0]].map(Vec3::from);
+        [([p[0], p[1], p[2]], 0, both), ([p[0], p[2], p[3]], 0, both)]
+    };
+    let ring = sheet([[0.0, 0.0], [-31.0, 0.0]], false);
+    let top = sheet([[20.0, 5.0], [0.0, 5.0]], false);
+    let open = |more: &[Drawn]| {
+        let drawn = [&ring[..], &top[..], more].concat();
+        (Outline::of(&drawn, half).slits().into_iter().fold(0.0, f32::max) * 1000.0).round() / 1000.0
+    };
+    assert_eq!(open(&[]), 5.0, "nothing under the rock's edge");
+    assert_eq!(open(&sheet([[0.0, 5.0], [4.0, 0.0]], false)), 0.0, "its face, 4 m deep at the foot");
+    assert_eq!(open(&sheet([[4.0, 0.0], [0.0, 5.0]], false)), 5.0, "the back of a face");
+    assert_eq!(open(&sheet([[4.0, 0.0], [0.0, 5.0]], true)), 0.0, "one that is drawn on both sides");
+    assert_eq!(open(&sheet([[30.0, 5.0], [30.0, 0.0]], false)), 5.0, "far behind");
+    assert!(open(&sheet([[11.0, 5.0], [2.0, 0.0]], false)) > 4.0, "ground that rises behind");
 }
 
 /// Kerbs, posts and slabs of all heights along the whole border, some with gaps between
@@ -479,7 +504,9 @@ fn a_busy_border_still_fits() {
         for i in 0..n as u32 {
             for k in 0..3 {
                 let v = first + i * 4 + k;
-                tris.extend([[v, v + 4, v + 5], [v, v + 5, v + 1]]);
+                // Facing up, and the wall inwards, where the land is lower.
+                let t = [[v, v + 4, v + 5], [v, v + 5, v + 1]];
+                tris.extend(t.map(|t| if side == 1 || side == 2 { [t[0], t[2], t[1]] } else { t }));
             }
         }
     }
