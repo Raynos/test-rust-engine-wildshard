@@ -85,7 +85,8 @@ fn ws_point(at: u32) -> Stored {
   let baked = vec4f(own.col.rgb * inst.tint.rgb, own.col.a);
   v.col = vec4f(baked.rgb, inst.tint.a);
   let near = ws_near_page[placed.cluster / PAGE_WORDS];
-  if (near != NONE) {
+  // A near page has only zeros for clusters in the painted look, and would take their opacity.
+  if (near != NONE && c.material != BAKED) {
     let e = near * PAGE_WORDS + 16u + (c.first_point + (index & 63u)) * 4u;
     v.col = vec4f(unpack2x16float(ws_pages[e]), unpack2x16float(ws_pages[e + 1u])) * inst.tint;
     v.extra = vec4f(unpack2x16float(ws_pages[e + 2u]), unpack2x16float(ws_pages[e + 3u]));

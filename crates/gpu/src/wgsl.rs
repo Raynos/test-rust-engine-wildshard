@@ -450,6 +450,25 @@ mod tests {
         assert_eq!(TABLE_CELLS - TABLE_MATERIALS, PoolSizes::LAPTOP.materials);
     }
 
+    /// A page can hold both clusters in the painted look and others. The near page has zeros for the
+    /// painted ones, so their opacity has to come from the copy they belong to. When it came from the
+    /// near page, a sea seen from 1 km had holes.
+    #[test]
+    fn painted_clusters_keep_their_own_opacity() {
+        assert_eq!(format::NearPoint::default().color, [0; 4]);
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            let code = group(&[shader("water", false)], alpha);
+            let own = code.find("v.col = vec4f(baked.rgb, inst.tint.a);").unwrap();
+            let guard = "if (near != NONE && c.material != BAKED) {";
+            let near = code.find(guard).expect("only the others read the near page");
+            assert!(own < near);
+            let reads = |text: &str| text.matches("near * PAGE_WORDS").count();
+            let (before, after) = code.split_at(near);
+            let inside = &after[..after.find("\n  }").unwrap()];
+            assert_eq!((reads(before), reads(inside), reads(after)), (0, 1, 1));
+        }
+    }
+
     /// `ws_cluster` in world.wgsl reads these by number.
     #[test]
     fn page_records_are_where_the_shader_looks() {

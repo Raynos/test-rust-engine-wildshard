@@ -115,15 +115,20 @@ impl Body for InBlob {
         self.blob.size() as u64
     }
     fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
-        let end = at as f64 + out.len() as f64;
-        let part = self.blob.slice_with_f64_and_f64(at as f64, end);
-        let bytes = part.and_then(|p| self.reader.read_as_array_buffer(&p));
-        let bytes = bytes.map_err(|e| message(&e))?;
-        let bytes = Uint8Array::new(&bytes);
-        if bytes.length() as usize != out.len() {
-            return Err("the file ends too early".into());
+        // In pieces: Safari refuses to read more than about 100 MB of a blob at once.
+        let mut at = at as f64;
+        for out in out.chunks_mut(PART as usize) {
+            let end = at + out.len() as f64;
+            let part = self.blob.slice_with_f64_and_f64(at, end);
+            let bytes = part.and_then(|p| self.reader.read_as_array_buffer(&p));
+            let bytes = bytes.map_err(|e| message(&e))?;
+            let bytes = Uint8Array::new(&bytes);
+            if bytes.length() as usize != out.len() {
+                return Err("the file ends too early".into());
+            }
+            bytes.copy_to(out);
+            at = end;
         }
-        bytes.copy_to(out);
         Ok(())
     }
 }
