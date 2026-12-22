@@ -4,7 +4,7 @@
 // is level at 0. So a zone's half never depends on its neighbour: any two halves meet, however the world is shuffled.
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
-import { cornerOf, edgeAt, GAP, needsCliff, PITCH, SIDE, slope, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
+import { cornerOf, edgeAt, GAP, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
 import { lipFor } from './lip.ts';
 import { Border, gateHeight, SIDES, type Side } from './solid.ts';
 
@@ -30,6 +30,24 @@ export function lift(land: Land, x: number, z: number): number {
   const side = sideAt(x, z), along = side === 'north' || side === 'south' ? x : z;
   return vergeAt(land.edges[side], endsOf(land, side), along) * slope(HALF - Math.max(ax, az));
 }
+
+/** The columns of a cliff piece, in metres along the border. */
+const COLUMN = 2.5;
+/** How far a cliff would have to climb or fall at a place along a side. */
+const climb = (land: Land, side: Side, along: number): number => edgeAt(land.edges[side], along) - vergeAt(land.edges[side], endsOf(land, side), along);
+/** Whether a cliff stands at a place: only in the columns that need one. Elsewhere the lip hides what is left. */
+function cliffAt(land: Land, side: Side, along: number): boolean {
+  const i = Math.floor((along + SIDE) / COLUMN), tall = (k: number): boolean => Math.abs(climb(land, side, k * COLUMN - SIDE)) > STEP;
+  return tall(i) || tall(i + 1);
+}
+/** Where there is a cliff, it is the cliff that ends at the land. The edge of the road piece at a place along a side, straight between its points as the mesh is. */
+function ringEdge(land: Land, side: Side, along: number): number {
+  if (cliffAt(land, side, along - 0.01) && cliffAt(land, side, along + 0.01)) return edgeAt(land.edges[side], along);
+  const i = Math.min(2 * SIDE / COLUMN - 1, Math.floor((along + SIDE) / COLUMN)), t = (along + SIDE) / COLUMN - i, at = (k: number): number => vergeAt(land.edges[side], endsOf(land, side), k * COLUMN - SIDE);
+  return at(i) + (at(i + 1) - at(i)) * t;
+}
+/** A cliff this tall bulges as much as its piece does; a lower one less, or it would lie across the land. */
+const BULGE = 4;
 
 /** Quarter turns about y, as whole numbers, so that a border at 281.25 stays exactly there. */
 type Turn = 0 | 1 | 2 | 3;
@@ -96,13 +114,16 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       const pos = from.f32(mesh.pos, 3), uv = mesh.uv ? from.f32(mesh.uv, 2) : new Float32Array((pos.length / 3) * 2), idx = from.u32(mesh.idx), points: number[] = [], uvs: number[] = [], tris: number[] = [], known = new Map<string, number>();
       const at = (i: number): P => { const w = [0, 1, 2].map((r) => xf[r * 4] * pos[i * 3] + xf[r * 4 + 1] * pos[i * 3 + 1] + xf[r * 4 + 2] * pos[i * 3 + 2] + xf[r * 4 + 3]), [x, z] = turnPoint(place.turn, w[0], w[2]); return [x + place.x, w[1], z + place.z, uv[i * 2], uv[i * 2 + 1]]; };
       const number = (q: P): number => {
-        const [x, y, z, u, v] = q, along = face === 'north' || face === 'south' ? x : z, foot = face ? vergeAt(land.edges[face], endsOf(land, face), along) : 0;
+        const wide = face === 'west' || face === 'east', c = wide ? 0 : 2, along = q[2 - c], y = q[1], [u, v] = [q[3], q[4]];
+        const flat = face ? [...q] : q; if (face) { const border = Math.sign(q[c]) * SIDE; flat[c] = border + (q[c] - border) * Math.min(1, Math.abs(climb(land, face, along)) / BULGE); }
+        const x = flat[0], z = flat[2], foot = face ? vergeAt(land.edges[face], endsOf(land, face), along) : 0;
         const Y = face ? foot + y * (edgeAt(land.edges[face], along) - foot) : y + lift(land, x, z), key = [x, Y, z, u, v].map((k) => Math.round(k * 4096)).join();
         let i = known.get(key); if (i === undefined) { i = points.push(x, Y, z) / 3 - 1; uvs.push(u, v); known.set(key, i); see(Y); }
         return i;
       };
       for (let t = 0; t < idx.length; t += 3) {
         let poly = [at(idx[t]), at(idx[t + 1]), at(idx[t + 2])];
+        if (face) { const c = face === 'west' || face === 'east' ? 2 : 0; if (!cliffAt(land, face, (poly[0][c] + poly[1][c] + poly[2][c]) / 3)) continue; }
         for (const axis of [0, 2] as const) for (const sign of [1, -1] as const) poly = clip(poly, axis, sign);
         for (let k = 2; k < poly.length; k++) { const tri = [number(poly[0]), number(poly[k - 1]), number(poly[k])]; if (area(points, tri) > 1e-5) tris.push(...tri); }
       }
@@ -121,8 +142,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   const strip = pieces.strip.pack, verge = strip.instances.find((g) => strip.meshes[g.mesh].name.startsWith('verge'));
   if (!verge) throw new Error('The strip has no verge');
   for (const s of SIDES) {
-    // Where there is a cliff, it is the cliff that ends at the land.
-    const lip = lipFor(s, (along) => (cliffs.includes(s) ? edgeAt(land.edges[s], along) : vergeAt(land.edges[s], endsOf(land, s), along)), land.ground);
+    const lip = lipFor(s, (along) => ringEdge(land, s, along), land.ground);
     if (!lip.tris.length) continue;
     for (let i = 1; i < lip.pos.length; i += 3) see(lip.pos[i]);
     const up = Float32Array.from(lip.pos, (_, i) => (i % 3 === 1 ? 1 : 0));
