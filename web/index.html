@@ -111,12 +111,26 @@
     position: fixed; right: 12px; bottom: 10px; padding: 5px 10px; font: 12px/1.45 ui-monospace, Menlo, monospace;
     color: #e8f4fa; background: #0009; pointer-events: none;
   }
+  /* Over the menu, the loading screen and the picture, so that a screenshot always tells the version. */
+  #version {
+    position: fixed; right: 10px; top: 8px; z-index: 40; padding: 3px 8px; font: 11px/1.45 ui-monospace, Menlo, monospace;
+    color: #e8f4fa; background: rgba(4, 8, 14, .55); border-radius: 3px; text-decoration: none; opacity: .8;
+  }
+  #version:hover { opacity: 1; text-decoration: underline; }
 </style>
 <script>if (/[?&]loading=(0|false)(&|$)/.test(location.search)) document.documentElement.className = "bare";</script>
 </head>
 <body>
 <canvas id="view"></canvas>
 <pre id="overlay">loading</pre>
+<a id="version" target="_blank" rel="noopener" tabindex="-1" title="The version of this page. Opens its commit."></a>
+<script>
+  {
+    const [commit, at = ""] = document.querySelector("meta[name=build]").content.split(", "), a = document.getElementById("version");
+    a.textContent = `${commit} · ${at}`;
+    if (/^[0-9a-f]{7,}$/.test(commit)) a.href = `https://github.com/Raynos/test-rust-engine-wildshard/commit/${commit}`;
+  }
+</script>
 <!-- Before the loading screen: the menu lies over it, and must hear the keys first. -->
 <script src="./menu.js"></script>
 <div id="loading">
