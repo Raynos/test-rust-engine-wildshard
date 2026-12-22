@@ -18,9 +18,10 @@ const fern: Shader = wgsl({
 fn surface_pine_fern(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv); var col = t.rgb * p.col.rgb * vec3f(0.56, 0.62, 0.42);
   col = mix(vec3f(dot(col, vec3f(0.3, 0.59, 0.11))) * vec3f(0.98, 1.0, 0.8), col, 0.62);
-  // Lit as the ground under it is, or the underside of a frond would be black.
+  // Lit as the ground under it is, or the underside of a frond would be black. The normal leans towards the eye, or plants
+  // at eye level, seen edge-on, would shine cream in the sun; so does the grass's.
   var s: Surface;
-  s.color = col; s.nrm = vec3f(0.0, 1.0, 0.0); s.alpha = t.a; s.rough = 0.7; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  s.color = col; s.nrm = normalize(vec3f(0.0, 1.0, 0.0) + p.view * 0.5); s.alpha = t.a; s.rough = 0.7; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   ${SKYLIGHT}
   return s;
 }`,
@@ -37,7 +38,7 @@ fn surface_pine_grass(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var col = t.rgb * p.col.rgb * vec3f(0.42, 0.455, 0.31) * mix(vec3f(0.6, 0.66, 0.44), mix(vec3f(1.08, 1.14, 0.8), vec3f(1.34, 1.2, 0.72), dry * dry * dry), smoothstep(0.04, 0.8, up));
   col = mix(vec3f(dot(col, vec3f(0.3, 0.59, 0.11))) * vec3f(0.98, 1.0, 0.8), col, 0.6) * 0.96;
   var s: Surface;
-  s.color = col; s.nrm = vec3f(0.0, 1.0, 0.0); s.alpha = t.a; s.rough = 0.8; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  s.color = col; s.nrm = normalize(vec3f(0.0, 1.0, 0.0) + p.view * 0.5); s.alpha = t.a; s.rough = 0.8; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   ${SKYLIGHT}
   return s;
 }`,

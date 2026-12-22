@@ -1,15 +1,18 @@
 // The forest floor's cover: the room's own dice decide where everything goes. Rocks, dead wood and cliffs become copies; ferns and
 // grass become two fields, whose maps say how thick and how tall the room's plants stand at each place.
-import { DataTexture, Mesh, RepeatWrapping, Vector3, type BufferGeometry, type InstancedMesh, type MeshStandardMaterial, type Texture } from 'three';
-import type { Zone } from '@engine2/sdk';
+import { DataTexture, Group, Mesh, RepeatWrapping, Vector3, type BufferGeometry, type InstancedMesh, type MeshStandardMaterial, type Texture } from 'three';
+import { far, solid as firm, throwsShade, type Zone } from '@engine2/sdk';
 import { fernMaterial, grassMaterial, rockMaterial, scanMaterial } from '../shaders/cover.ts';
 import { askedOf, pending, tex, texPair } from './cuts/gfx.ts';
 import { groundHeight } from './room/world/layout.ts';
+import { plainRock } from './middle.ts';
 import { Scatter, type Solid } from './room/world/scatter.ts';
 import { solidHulls } from './room/world/solids.ts';
 
 /** How far the zone's own square runs from the middle. */
 const HALF = 250, STEP = 2, SIDE = HALF * 2 / STEP + 1;
+/** Points of a cliff's plain far rock. */
+const PLAIN = 110;
 interface Kind { mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>; items: Float32Array; count: number }
 interface Plants { x: number; z: number; s: number }
 
@@ -55,9 +58,9 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
       const o = i * 16, t = kind.items, x = t[o + 12], z = t[o + 14];
       if (Math.abs(x) >= HALF || Math.abs(z) >= HALF || clear(x, z, plant ? 0.4 : 0.6 + kind.mesh.geometry.boundingBox!.max.length() * Math.hypot(t[o], t[o + 1], t[o + 2]))) continue;
       if (plant) { (key.startsWith('fern') ? ferns : tufts).push({ x, z, s: Math.hypot(t[o], t[o + 1], t[o + 2]) }); continue; }
-      let far = 0;
-      for (let c = 0; c < 8; c++) { corner.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z); far = Math.max(far, Math.abs(t[o] * corner.x + t[o + 4] * corner.y + t[o + 8] * corner.z + x), Math.abs(t[o + 2] * corner.x + t[o + 6] * corner.y + t[o + 10] * corner.z + z)); }
-      if (far > HALF) { told.past++; continue; }
+      let past = 0;
+      for (let c = 0; c < 8; c++) { corner.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z); past = Math.max(past, Math.abs(t[o] * corner.x + t[o + 4] * corner.y + t[o + 8] * corner.z + x), Math.abs(t[o + 2] * corner.x + t[o + 6] * corner.y + t[o + 10] * corner.z + z)); }
+      if (past > HALF) { told.past++; continue; }
       list.push(o);
     }
     if (key.startsWith('fern')) { const one = new Mesh(g, frond); one.name = `fern ${shapes.length}`; shapes.push(one); continue; }
@@ -68,9 +71,14 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     g.name = name;
     // What stands under knee height is walked over, as in the room. Its cliff pieces are only pictures on the land; here they are solid too.
     const blocks = (o: number): boolean => cliff || !!solids.get(g) && [...solidHulls(solids.get(g)![o / 16])].length > 0, one = new Mesh(g, material);
+    // Logs, stumps, roots and branches lie under closed crowns: from 500 m on nobody can see them.
+    if (!cliff && !model.startsWith('rock')) far(one, 'none');
+    // A cliff leaves too, but a plain rock stays in its place.
+    const whole = new Group(); whole.add(one);
+    if (cliff) { const plain = await plainRock(g, PLAIN); plain.name = `${name} far`; firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false)); }
     for (const solid of [true, false]) {
       const some = list.filter((o) => blocks(o) === solid);
-      if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, one, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); at.position.y += lift(at.position.x, at.position.z); }, solid ? { solid: { surface: cliff || model.startsWith('rock') ? 'stone' : 'wood' } } : {});
+      if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, whole, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); at.position.y += lift(at.position.x, at.position.z); }, solid && !cliff ? { solid: { surface: model.startsWith('rock') ? 'stone' : 'wood' } } : {});
     }
     told[cliff ? 'cliffs' : model.startsWith('rock') ? 'rocks' : 'wood'] += list.length;
   }
