@@ -20,6 +20,25 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
   250 m, all the rest off the line. Other things stop 2 cm before the line, except on the roads at the gates.
 - **The land's index** holds a coarser set and one for shadows behind the one that is drawn. Only the first is taken.
 
+## How it stands (2026-12-22)
+
+The newest travel pack is `out/cratefall.travel.wspack`, sha256 `5d45ebbe746700a0…`. A build gives the same bytes again; the full
+version is `4c7773fba94231c4…`. Measured on the travel version with its road ring, cooked with the day's program:
+
+- **At the edge, 250 m**: nothing open at any step from 0.016 to 2 m of error. At 4, 8 and 16 m there is still 10, 34 and
+  305 m of the line open, mostly at the corners. There the cook slides points along the line; its next program should stop that.
+- **Too heavy**: 2.24 times the goal for a full grid from 400 m up, 1.77 times from the ground. Against the
+  guide it is 1.3 times at 0.5 km, 1.7 at 1 km, 1.9 at 2 km, 1.6 at 4 km, 3.1 at 8 km and 6.6 at 16 km.
+
+Open, by worth:
+
+1. Its weight. About 78,000 loose pieces under 1.5 m stay in place at all distances (1.17 million triangles, 322,000 of them
+   stones), because they lie too sparsely for blocks. The cook's coming rule for loose pieces saves
+   at most 14 % of the triangles at 1 m of error and 22 % at 2 m; the rest has to come from the zone.
+   Faces nobody can see are only 0.4 %.
+2. A look at old and new side by side since the small things were put into blocks.
+3. The movers that need code of their own, listed below.
+
 ## The travel version
 
 Two roads, 12 m wide, join the four gates and go round the Mainspring (`src/travel.ts`). A hoverboard

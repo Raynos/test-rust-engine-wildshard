@@ -17,7 +17,22 @@ clean room at the commit in `source.json`; the room's code is in `src/room`.
 - **Light from afar**: `src/convert.ts` cuts small and thin pieces (under 1 m, or thinner than 20 cm) and the
   mines, where they see no sky, into blocks marked `far: none`: they are gone by 500 m, one after another.
   Glowing pieces and the bridges' decks stay.
-- **The zone's edge**: `src/edge.ts` closes the cut rock with one joined wall. Its edges
+- **The zone's edge**: `src/edge.ts` closes the cut rock with one joined wall, and the narrow hollows under ledges that run
+  out through the cut; the tunnel over the south road and the gap above it stay open. Its edges
   lie on the rock's own points on the line, the rest of it off the line. The road
   ring sees it and builds no cliff there.
 - **Pictures**: `node tools/shoot-zone.ts brasscap <folder>`, or `brasscap.travel`.
+
+## How it stands (2026-12-22)
+
+The newest travel pack is `out/brasscap.travel.wspack`, sha256 `b17628865476aaba…`; the full version is `8c2b2c9b190a6d60…`.
+In a test cook of that pack with the day's program, 1 to 3 m of the line were open at most steps up to 4 m of error, and
+140 m on the east side at 16 m. There was no crack. At 1 km it is about 1.6 times the guide, at 4 km about right.
+
+Open, by worth:
+
+1. The height test at 250 m. These single places are left: east at -181 m (3.2 m high) and west at -238 m (3.7 m), both at
+   narrow hollows in the rock; south at -8 m (28 m), beside the gap over the tunnel, which is open on purpose; and east at
+   -43 m (2.7 m). The 140 m from far away are most likely the cook's, whose next program should stop it.
+2. It has 3,523 models, and a zone's share is 1,600.
+3. Four old type errors in the room's code (`blocks.ts`, `lens-logic.ts`). It builds and runs all the same.
