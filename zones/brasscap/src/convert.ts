@@ -26,10 +26,10 @@ class Shape {
   point(key: string, make: () => number[]): number { let i = this.known.get(key); if (i === undefined) { this.known.set(key, (i = this.count++)); for (const v of make()) this.row.push(v); } return i; }
   loose(row: readonly number[]): number { for (const v of row) this.row.push(v); return this.count++; }
   /** Cuts the shape off at the zone's edge, sharing the new points of an edge between its two triangles. */
-  clip(): this {
+  clip(end = MIDDLE): this {
     const W = this.width, cut = new Map<string, number>();
     for (const [axis, side] of [[0, 1], [0, -1], [2, 1], [2, -1]] as const) {
-      cut.clear(); const from = this.index.splice(0), out = (i: number): number => side * this.row[i * W + axis] - MIDDLE;
+      cut.clear(); const from = this.index.splice(0), out = (i: number): number => side * this.row[i * W + axis] - end;
       for (let t = 0; t < from.length; t += 3) {
         const tri = [from[t], from[t + 1], from[t + 2]], d = tri.map(out);
         if (d.every((v) => v <= 0)) { this.index.push(...tri); continue; } if (d.every((v) => v >= 0)) continue;
@@ -38,7 +38,7 @@ class Shape {
           const a = tri[k], b = tri[(k + 1) % 3], da = d[k], db = d[(k + 1) % 3]; if (da <= 0) poly.push(a);
           if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
             const id = a < b ? `${a} ${b}` : `${b} ${a}`; let i = cut.get(id);
-            if (i === undefined) { const [p, q, s] = a < b ? [a, b, da / (da - db)] : [b, a, db / (db - da)], row = Array.from({ length: W }, (_, c) => this.row[p * W + c] * (1 - s) + this.row[q * W + c] * s); row[axis] = side * MIDDLE; cut.set(id, (i = this.loose(row))); }
+            if (i === undefined) { const [p, q, s] = a < b ? [a, b, da / (da - db)] : [b, a, db / (db - da)], row = Array.from({ length: W }, (_, c) => this.row[p * W + c] * (1 - s) + this.row[q * W + c] * s); row[axis] = side * end; cut.set(id, (i = this.loose(row))); }
             poly.push(i);
           }
         }
@@ -87,6 +87,8 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
 const SMALL = 1, THIN = .2, WIRE = .03;
 /** The mines where they see no sky, in blocks of so many metres: nobody sees them from outside. */
 const DEEP = 50;
+/** Only rock ends on the line itself. A thing's edge there would count as the top of the land, and the sky would show under it. */
+const SHORT = MIDDLE - .02;
 function blocks(g: BufferGeometry, rock: boolean, near: number): (t: number) => string {
   const P = g.attributes.position, C = g.attributes.color, I = g.index!.array, top = Int32Array.from({ length: P.count }, (_, i) => i), same = new Map<string, number>(), root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
   for (let i = 0; i < P.count; i++) { const k = `${Math.round(P.getX(i) * 500)} ${Math.round(P.getY(i) * 500)} ${Math.round(P.getZ(i) * 500)}`, j = same.get(k); if (j === undefined) same.set(k, i); else top[i] = j; }
@@ -179,7 +181,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
         })));
       });
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'), shape = s.clip().geometry(); if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
+        const [lode, block] = id.split('|'), shape = s.clip(SHORT).geometry(); if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
         fading(o.userData.rock ? 'mine props' : 'small props', shape, lode ? cool : warm);
       }
     } else if (o.name === 'river') river(o);
