@@ -100,15 +100,59 @@ pub struct PlacedRow {
 pub const GRADES: u32 = 16;
 pub const GRADE_SIDE: u32 = 32;
 
-impl ZoneRow {
-    /// The engine's own number in `sky_ground.w`, which every solid pixel leaves in the light
-    /// picture's alpha: the place of the space's table of final colours, counted from 1, or 0
-    /// for the engine's curve; and the strength of its glow. Exact as a 16-bit float.
-    pub fn look(grade: u32, glow: f32) -> f32 {
-        debug_assert!(grade <= GRADES);
-        grade as f32 * 64.0 + (glow.clamp(0.0, 1.0) * 63.0).round()
+/// Looks that can be on the card at once: see [`Looks`].
+pub const LOOKS: usize = 32;
+
+/// How the spaces want their light turned into colours: the place of a table of final colours,
+/// counted from 1, or 0 for the engine's curve; and the strength of the glow. Every solid pixel
+/// leaves the code of its space's look in the light picture's alpha.
+#[derive(Clone, Debug)]
+pub struct Looks {
+    /// Place, strength and code, as looks.wgsl has them.
+    pub rows: [[f32; 4]; LOOKS],
+    used: usize,
+}
+
+impl Default for Looks {
+    fn default() -> Self {
+        Looks {
+            rows: [[0.0, 0.0, -1e9, 0.0]; LOOKS],
+            used: 0,
+        }
+    }
+}
+
+impl Looks {
+    /// The code of a look, for `sky_ground.w`. Without room for another, the nearest strength
+    /// with the same table must do.
+    pub fn code(&mut self, place: u32, glow: f32) -> f32 {
+        debug_assert!(place <= GRADES);
+        let glow = (glow.clamp(0.0, 1.0) * 63.0).round() / 63.0;
+        let used = &self.rows[..self.used];
+        let same = used.iter().find(|r| r[0] == place as f32 && r[1] == glow);
+        if let Some(row) = same {
+            return row[2];
+        }
+        if self.used < LOOKS {
+            let code = Self::code_of(self.used as u32);
+            self.rows[self.used] = [place as f32, glow, code, 0.0];
+            self.used += 1;
+            return code;
+        }
+        let far = |r: &[f32; 4]| (r[0] - place as f32).abs() * 2.0 + (r[1] - glow).abs();
+        let near = used.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        near.map_or(0.0, |r| r[2])
     }
 
+    /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
+    /// their average is only one of them if all four are the same. Exact as a 16-bit float.
+    fn code_of(number: u32) -> f32 {
+        let digits = (0..5).rev().map(|bit| number >> bit & 1);
+        digits.fold(0, |sum, d| sum * 5 + d) as f32
+    }
+}
+
+impl ZoneRow {
     /// `box_max` of a space without edges, and with a minus its `box_min`.
     pub const NO_EDGE: [f32; 4] = [1e9, 1e9, 1e9, 0.0];
 
@@ -420,6 +464,8 @@ pub struct View {
     /// To find out what costs what: 1 hides the zones' own shapes, 2 the copies of models, 3 both.
     /// Then how many zones away anything may be, 0 for all.
     pub test: (u32, u32),
+    /// Leave out what near ground and buildings hide. The picture is the same without.
+    pub hiding: bool,
 }
 
 impl View {
@@ -469,7 +515,7 @@ impl View {
             blend: [self.blend.0, self.blend.1, self.sky_material as f32, 0.0],
             right: axis(Vec3::X, aspect / f),
             up: axis(Vec3::Y, 1.0 / f),
-            forward: axis(Vec3::NEG_Z, 1.0),
+            forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
             world,
             cut: [
                 self.reach,
@@ -503,7 +549,42 @@ mod tests {
             soft: [1.0, 0.0, 1.0],
             plants: (1000.0, 1.0),
             test: (0, 0),
+            hiding: true,
         }
+    }
+
+    #[test]
+    fn an_average_of_looks_gives_itself_away() {
+        let codes: Vec<u32> = (0..32).map(|n| Looks::code_of(n) as u32).collect();
+        assert!(codes.iter().all(|&c| c <= 2048), "not exact in 16 bits");
+        // All the ways four samples can be mixed.
+        for a in 0..32 {
+            for b in a..32 {
+                for c in b..32 {
+                    for d in c..32 {
+                        let four = [a, b, c, d].map(|i| codes[i]);
+                        let sum: u32 = four.iter().sum();
+                        let mixed =
+                            !sum.is_multiple_of(4) || codes.binary_search(&(sum / 4)).is_err();
+                        assert!(mixed || a == d, "{four:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn equal_looks_share_a_code_and_too_many_are_no_error() {
+        let mut looks = Looks::default();
+        let first = looks.code(3, 0.5);
+        assert_ne!(looks.code(4, 0.5), first);
+        assert_eq!(looks.code(3, 0.5), first);
+        for i in 0..60 {
+            looks.code(1, i as f32 / 63.0);
+        }
+        let code = looks.code(4, 0.9);
+        let row = looks.rows.iter().find(|r| r[2] == code).unwrap();
+        assert_eq!(row[0], 4.0);
     }
 
     #[test]

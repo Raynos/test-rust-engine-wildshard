@@ -466,7 +466,8 @@ fn publish(page: &Rc<Page>) {
             | (n("hide") & 3) << 2
             | on("bare") << 4
             | n("within").min(80) << 5
-            | on("still") << 12;
+            | on("still") << 12
+            | on("showHidden") << 13;
         p.ask(
             String::new(),
             &[("mode", bits.into()), ("block", block.round().into())],

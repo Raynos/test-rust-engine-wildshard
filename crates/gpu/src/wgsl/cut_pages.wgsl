@@ -48,13 +48,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let finer = ws_pages[c + 14u];
       if (finer < 32u && ((e.hidden >> finer) & 1u) == 1u) { continue; }
       let ball = vec4f(ws_f32(c), ws_f32(c + 1u), ws_f32(c + 2u), ws_f32(c + 3u));
-      if (!ws_ball_in_view(ball.xyz + stands, ball.w + 2.0)) { continue; }   // a shader may move a point 2 m
+      let at = ball.xyz + stands;
+      if (!ws_ball_in_view(at, ball.w + 2.0)) { continue; }   // a shader may move a point 2 m
+      if (ws_hidden(at, ball.w + 2.0)) { atomicAdd(&ws_clusters_next.hidden, 1u); continue; }
       ws_offer(c, cell.instance, row, morph);
     }
     return;
   }
   let copies = page + (ws_pages[page + 4u] >> 16u) / 4u;
   let mover = bitcast<i32>(ws_pages[page + 7u]);
+  if (mover < 0) {
+    // Most pages are beside or behind the eye, and would fill the list of copies.
+    let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
+    let ball = vec4f(ws_f32(page + 10u), ws_f32(page + 11u), ws_f32(page + 12u), ws_f32(page + 13u));
+    let at = ball.xyz + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
+    if (!ws_shows(at, ball.w + 2.0)) { return; }   // a shader may move a point 2 m
+  }
   let carrier = select(cell.instance, cell.movers + bitcast<u32>(mover), mover >= 0);
   for (var r = 0u; r < counts; r++) {
     let run = records + r * 4u;
@@ -62,7 +71,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let count = ws_pages[run + 1u] & 0xffffu;
     let at = atomicAdd(&ws_spots_next.items, count);
     let end = min(at + count, arrayLength(&ws_spots));
-    if (at + count > end) { atomicAdd(&ws_spots_next.lost, at + count - end); }
+    if (at + count > end) { atomicAdd(&ws_spots_next.lost, min(at + count - end, count)); }
     if (end <= at) { continue; }
     atomicMax(&ws_spots_next.x, (end - 1u) / THREADS + 1u);
     for (var i = at; i < end; i++) {

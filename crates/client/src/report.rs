@@ -121,6 +121,11 @@ pub enum Now {
     LookedAt,
     /// Copies looked at, in the same frame.
     CopiesLookedAt,
+    /// Clusters of ground and buildings, and copies and plants, that something hides.
+    Hidden,
+    HiddenCopies,
+    /// Clusters large enough on the screen to hide others.
+    Hiders,
     /// How far everything keeps its detail, of the distance it should.
     Quality,
     /// How full each of the streamer's own limits is, in the order of `STREAM_LIMITS`.
@@ -570,6 +575,9 @@ pub fn results(f: &Facts) -> String {
         ("clusters_seen", Now::Seen),
         ("copies_seen", Now::Copies),
         ("copies_looked_at", Now::CopiesLookedAt),
+        ("clusters_hidden", Now::Hidden),
+        ("copies_hidden", Now::HiddenCopies),
+        ("hiders", Now::Hiders),
         ("left_out", Now::LeftOut),
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),

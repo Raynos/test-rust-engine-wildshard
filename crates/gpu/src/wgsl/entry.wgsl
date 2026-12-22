@@ -97,6 +97,11 @@ fn ws_point(at: u32) -> Stored {
 
   var o: Varying;
   o.clip = ws_frame.view_proj * vec4f(rel, 1.0);
+  // Where two surfaces lie in the same place, the same one always wins, though the card fills
+  // the lists in a different order in every frame. At most 1.5 cm at 1 km, in depth alone.
+  let who = placed.cluster ^ bitcast<u32>(inst.r0.w) ^ (bitcast<u32>(inst.r2.w) * 0x85ebca6bu);
+  let first = (who * 0x9e3779b1u) >> 26u;
+  o.clip.z *= 1.0 + f32(first) * exp2(-22.0);
   if ((index >> 6u) < WARM_CLUSTERS) {   // a hidden first draw covers its whole target
     o.clip = vec4f(f32(index & 1u) * 4.0 - 1.0, f32((index >> 1u) & 1u) * 4.0 - 1.0, 0.5, 1.0);
   }

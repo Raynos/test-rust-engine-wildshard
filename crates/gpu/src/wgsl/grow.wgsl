@@ -64,7 +64,9 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
     // Not all at one distance, or a line would run over the field.
     if (ws_ff(shape + s * 4u + 2u) * size * ws_frame.cut.z * (0.8 + 0.4 * plant.tall) < far) { chosen = shape + s * 4u; }
   }
-  if (!ws_ball_in_view(from_eye, ws_ff(chosen + 3u) * size * thin.y + 0.5)) { return; }
+  let radius = ws_ff(chosen + 3u) * size * thin.y + 0.5;
+  if (!ws_ball_in_view(from_eye, radius)) { return; }
+  if (ws_hidden(from_eye, radius)) { atomicAdd(&ws_chores_next.hidden, 1u); return; }
 
   // It leans with the ground as much as the field says.
   let slope = vec2f(mix(h.y - h.x, h.w - h.z, part.y), mix(h.z - h.x, h.w - h.y, part.x)) / step;

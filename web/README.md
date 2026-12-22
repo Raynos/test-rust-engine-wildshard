@@ -38,6 +38,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `bloom`         | 0        | 1 adds the glow round bright things            |
 | `detail`        | 1        | share of the full distance at which every step |
 |                 |          | of detail is shown, 0.25 to 2                  |
+| `hiding`        | 0        | leave out what near ground and buildings hide  |
 | `ms`            | 6        | milliseconds a frame may take on the card      |
 |                 |          | before detail gives way; 0: no limit           |
 | `hide`          | 0        | to find out what costs what: 1 hides the       |
@@ -83,7 +84,8 @@ This page adds:
 ```ts
 state(): "loading" | "running" | "done" | "error" | "restarting"
 // `testMode` also takes `hide` and `within`, as in the address, `bare`: no plants, and
-// `still`: wind, water and light stand still, for comparing pictures.
+// `still`: wind, water, light and the steering of detail stand still, for comparing pictures.
+// `showHidden` draws also what near ground and buildings hide; the picture must stay the same.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
 ```
@@ -148,6 +150,9 @@ interface Results1 {
             // the last frame measured; the lists hold 262,144, 262,140 and 262,144
             clusters_looked_at: number; clusters_seen: number; copies_seen: number;
             copies_looked_at: number;    // near enough to be tested, of 131,072 at most
+            // left out because near ground or buildings hide them; copies counts plants too
+            clusters_hidden: number; copies_hidden: number;
+            hiders: number;       // clusters large enough to hide others; the first 6,144 are used
             left_out: number;
             // 1 is full detail. When those lists would fill, everything changes to coarser
             // shapes nearer to the eye (detail), and copies of models more so (copy_detail),

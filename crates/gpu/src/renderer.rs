@@ -13,13 +13,14 @@ use web_sys::{
     GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline, GpuSampler, GpuTexture, OffscreenCanvas,
 };
 
+use crate::cover::{self, Cover};
 use crate::device::{ErrorLog, Gpu};
 use crate::js::{FrameQueue, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add, compile_messages};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::rows::*;
 use crate::scheduler::{Handle, Limits};
-use crate::timers::{GpuSample, Pass, Timers};
+use crate::timers::{GpuSample, NOTES, Pass, Timers};
 use crate::wgsl::{self, Alpha, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
@@ -75,6 +76,7 @@ struct Targets {
     /// Empty when bloom is off.
     glow: Vec<GlowPass>,
     glow_textures: Vec<GpuTexture>,
+    cover: cover::Screen,
 }
 
 struct GlowPass {
@@ -85,6 +87,8 @@ struct GlowPass {
 
 struct Engine {
     pipeline_layout: GpuPipelineLayout,
+    /// The second bind group of the steps in `wgsl::ASKS`.
+    asked: GpuBindGroupLayout,
     /// One for each of `wgsl::cut_steps`.
     cut: Vec<GpuComputePipeline>,
     /// The baked look, one for each `Variant::bits`.
@@ -97,6 +101,7 @@ struct Engine {
     glow_layout: GpuBindGroupLayout,
     smooth: GpuSampler,
     test: GpuBuffer,
+    looks: GpuBuffer,
     black: GpuTexture,
     /// `GRADES` tables of final colours, one behind the other.
     grades: GpuTexture,
@@ -121,7 +126,10 @@ pub struct Renderer {
     /// Blocks of plants in the next frame.
     jobs: u32,
     // Reused every frame.
+    cover: Cover,
     cull_pass: Object,
+    /// The same after `cover`, which starts the clock.
+    cull_last: Object,
     tone_target: Object,
     tone_pass: Object,
     warm_pass: Object,
@@ -164,6 +172,7 @@ impl Renderer {
         self.timers.abandon();
         self.on_done.forget();
         self.pools.destroy();
+        self.cover.destroy();
         let sizes = self.pools.sizes;
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
@@ -214,7 +223,8 @@ impl Renderer {
         context
             .configure(d.unchecked_ref())
             .map_err(|e| message(&e))?;
-        let targets = Targets::new(&gpu, &engine, &timers, width, height)?;
+        let cover = Cover::new(&gpu, &pools, &timers).await?;
+        let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
         let pipelines = manager(&gpu, &engine.pipeline_layout);
 
         let small = |label: &str, format: &str| {
@@ -223,6 +233,8 @@ impl Renderer {
         let warm_light = small("warm light", gpu.light_format)?;
         let (warm_pass, _) = world_pass(&gpu, &warm_light, timers.writes(Pass::Warm))?;
         let cull_pass = obj(&[("timestampWrites", timers.writes(Pass::Cull))]);
+        let last = timers.writes_part(Pass::Cull, false, true);
+        let cull_last = obj(&[("timestampWrites", last)]);
         let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
         let tone_pass = obj(&[
             ("colorAttachments", list(&[&tone_target])),
@@ -253,7 +265,9 @@ impl Renderer {
             entries: 0,
             first_copy: 0,
             jobs: 0,
+            cover,
             cull_pass,
+            cull_last,
             tone_target,
             tone_pass,
             warm_pass,
@@ -276,9 +290,17 @@ impl Renderer {
         if (width, height) == self.size() || width == 0 || height == 0 {
             return Ok(());
         }
-        let fresh = Targets::new(&self.gpu, &self.engine, &self.timers, width, height)?;
+        let fresh = Targets::new(
+            &self.gpu,
+            &self.engine,
+            &self.timers,
+            &self.cover,
+            width,
+            height,
+        )?;
         let old = std::mem::replace(&mut self.targets, fresh);
         old.light.destroy();
+        old.cover.destroy();
         old.passing.iter().for_each(GpuTexture::destroy);
         for t in old.glow_textures {
             t.destroy();
@@ -294,8 +316,8 @@ impl Renderer {
     /// `warm` is any cluster that stays loaded: new shaders get their hidden first draw with
     /// it.
     pub fn set_lists(&mut self, lists: &[DrawList], warm: PlacedRow) -> Result<(), String> {
-        // The last row of the draws is where the graphics card leaves its counts.
-        if lists.len() >= self.pools.sizes.draw_lists as usize {
+        // The last rows of the draws are where the graphics card leaves its counts.
+        if lists.len() + NOTES > self.pools.sizes.draw_lists as usize {
             return Err("too many draw lists for the pools".into());
         }
         let hidden: [SeenRow; WARM_CLUSTERS as usize] = std::array::from_fn(|f| SeenRow {
@@ -411,8 +433,13 @@ impl Renderer {
         self.frame
     }
 
-    /// Puts a space's table of final colours into a place, counted from 1. `ZoneRow::look`
-    /// says which place a space uses.
+    /// The looks whose codes the spaces have. Write both between the same two frames.
+    pub fn write_looks(&self, looks: &Looks) {
+        self.pools.write(&self.engine.looks, 0, &looks.rows);
+    }
+
+    /// Puts a space's table of final colours into a place, counted from 1. [`Looks`] says
+    /// which place a space uses.
     pub fn write_grade(&self, place: u32, table: &[u8]) {
         assert!((1..=GRADES).contains(&place));
         let side = GRADE_SIDE;
@@ -482,11 +509,13 @@ impl Renderer {
         }
         let mut row = view.row(self.targets.width, self.targets.height);
         row.counts = [frame as u32, self.entries, self.first_copy, 0];
+        let hiding = view.hiding && self.entries > 0;
+        row.soft[3] = hiding as u32 as f32;
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view.holes.is_some(), number);
 
         let encoder = self.gpu.device.create_command_encoder();
-        self.cut(&encoder);
+        self.cut(&encoder, hiding);
         self.draw_world(&encoder, frame, &mut report);
         self.draw_glow(&encoder);
         self.draw_tone(&encoder);
@@ -496,6 +525,7 @@ impl Renderer {
         self.timers.record(
             &encoder,
             &self.pools.args,
+            hiding.then_some(&self.cover.args),
             frame,
             report.warmed,
             !self.targets.glow.is_empty(),
@@ -515,7 +545,7 @@ impl Renderer {
     }
 
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
-    fn cut(&self, encoder: &web_sys::GpuCommandEncoder) {
+    fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool) {
         let steps = &self.pools.steps;
         let first = [&steps.spots, &steps.chores, &steps.clusters];
         for (i, to) in first.into_iter().enumerate() {
@@ -528,7 +558,13 @@ impl Renderer {
             );
         }
         encoder.clear_buffer(&self.pools.lists);
-        let pass = encoder.begin_compute_pass_with_descriptor(self.cull_pass.unchecked_ref());
+        let mut timed = &self.cull_pass;
+        if hiding {
+            self.cover.draw(encoder, &self.targets.cover, self.entries);
+            timed = &self.cull_last;
+        }
+        let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
+        pass.set_bind_group(1, Some(&self.targets.cover.seen));
         let cut = self.pools.cut.iter().zip(&self.engine.cut);
         for (step, ((_, buffers), pipeline)) in cut.enumerate() {
             if step < 3 && self.entries == 0 || step == 3 && self.jobs == 0 {
@@ -723,6 +759,10 @@ fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGro
     gpu.device.create_bind_group(d.unchecked_ref())
 }
 
+fn looks_of(engine: &Engine) -> JsValue {
+    obj(&[("buffer", (&engine.looks).into())]).into()
+}
+
 fn tone_bind(
     gpu: &Gpu,
     engine: &Engine,
@@ -739,6 +779,7 @@ fn tone_bind(
         obj(&[("buffer", (&engine.test).into())]).into(),
         view(&engine.panel)?,
         view(&engine.grades)?,
+        looks_of(engine),
     ];
     Ok(bind(gpu, &engine.tone_layout, &parts))
 }
@@ -748,6 +789,7 @@ impl Targets {
         gpu: &Gpu,
         engine: &Engine,
         timers: &Timers,
+        cover: &Cover,
         width: u32,
         height: u32,
     ) -> Result<Targets, String> {
@@ -789,7 +831,10 @@ impl Targets {
                         ("timestampWrites", times),
                     ]),
                     pipeline: pipeline.clone(),
-                    bind: bind(&engine.glow_layout, &[view(from)?, smooth.clone()]),
+                    bind: bind(
+                        &engine.glow_layout,
+                        &[view(from)?, smooth.clone(), looks_of(engine)],
+                    ),
                 });
             }
         }
@@ -803,6 +848,7 @@ impl Targets {
             tone_bind,
             glow,
             glow_textures,
+            cover: cover.screen(gpu, &engine.asked, width, height)?,
         })
     }
 }
@@ -819,15 +865,22 @@ impl Engine {
         };
         let pipeline_layout = layout_of(&pools.world_layout);
 
+        let asked = cover::asked(gpu);
+
         // Start everything first, then wait, so the browser compiles side by side.
         let steps = wgsl::cut_steps(&pools.sizes);
         let cut: Vec<_> = steps
             .into_iter()
             .zip(&pools.cut)
-            .map(|((name, code), (layout, _))| {
+            .zip(wgsl::ASKS)
+            .map(|(((name, code), (layout, _)), asks)| {
                 let m = module(code);
+                let layouts = [layout, &asked].map(JsValue::from);
+                let layouts: Vec<_> = layouts.iter().take(1 + asks as usize).collect();
+                let d = obj(&[("bindGroupLayouts", list(&layouts))]);
+                let layout = device.create_pipeline_layout(d.unchecked_ref());
                 let d = obj(&[
-                    ("layout", layout_of(layout).into()),
+                    ("layout", layout.into()),
                     ("compute", obj(&[("module", (&m).into())]).into()),
                 ]);
                 let p = device.create_compute_pipeline_async(d.unchecked_ref());
@@ -887,7 +940,7 @@ impl Engine {
                 .create_bind_group_layout(obj(&[("entries", list(&entries))]).unchecked_ref())
                 .map_err(|e| message(&e))
         };
-        let glow_layout = screen_layout(&["texture", "sampler"])?;
+        let glow_layout = screen_layout(&["texture", "sampler", "buffer"])?;
         if bloom {
             for entry in ["first", "down", "up"] {
                 let target = obj(&[("format", gpu.small_format.into())]);
@@ -911,7 +964,7 @@ impl Engine {
             }
         }
         let tone_layout = screen_layout(&[
-            "texture", "texture", "sampler", "buffer", "texture", "volume",
+            "texture", "texture", "sampler", "buffer", "texture", "volume", "buffer",
         ])?;
         let m = module(wgsl::TONE.into());
         let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
@@ -956,6 +1009,7 @@ impl Engine {
         let black = texture(gpu, "black", gpu.small_format, 1, 1, TEXTURE_BINDING)?;
         Ok(Engine {
             pipeline_layout,
+            asked,
             cut: steps,
             baked: done,
             sky,
@@ -965,6 +1019,7 @@ impl Engine {
             glow_layout,
             smooth,
             test: buffer(gpu, "test", 16, UNIFORM | COPY_DST)?,
+            looks: buffer(gpu, "looks", 16 * LOOKS as u64, UNIFORM | COPY_DST)?,
             panel: texture(gpu, "panel", PANEL_FORMAT, 1, 1, TEXTURE_BINDING)?,
             black,
             grades: grades.map_err(|e| message(&e))?,

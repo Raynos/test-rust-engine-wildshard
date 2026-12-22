@@ -12,9 +12,9 @@ use format::world::{
     unpack_triangle,
 };
 use format::{
-    BAKED, ClipKey, Cluster, MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE,
-    PageHeader, PageLimits, Point, Segment, Shard, Space, Tables, U64, cluster_flags,
-    material_flags, page_kind,
+    BAKED, ClipKey, Cluster, Instance, InstanceRun, MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES,
+    Model, Mover, NONE, PAGE_SIZE, PageHeader, PageLimits, Point, Segment, Shard, Space, Tables,
+    U64, cluster_flags, material_flags, page_kind,
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
@@ -324,6 +324,7 @@ impl Zone {
             let part = if first == NONE { NONE } else { first + part };
             patch(to, group, part, self.real.kids(group), &self.first_part)
                 .map_err(|e| format!("page {number}: {e}"))?;
+            note_ball(to, self.shard.tables.models);
         }
         Ok(cast_slice(&out).to_vec())
     }
@@ -458,6 +459,46 @@ fn patch(
         }
     }
     Ok(())
+}
+
+fn unpack_half(h: u16) -> f32 {
+    let (power, rest) = ((h >> 10 & 31) as i32, (h & 1023) as f32 / 1024.0);
+    let size = match power {
+        0 => rest * 2f32.powi(-14),
+        p => (1.0 + rest) * 2f32.powi(p - 15),
+    };
+    if h >> 15 == 0 { size } else { -size }
+}
+
+/// Writes into a page of copies the ball that holds them all, whichever way each is turned, so that
+/// `cut_pages.wgsl` can leave out the whole page.
+fn note_ball(page: &mut [u32], models: &[Model]) {
+    let head: PageHeader = cast_slice(&page[..size_of::<PageHeader>() / 4])[0];
+    if head.kind != page_kind::INSTANCES {
+        return;
+    }
+    let runs = head.cluster_offset as usize / 4;
+    let runs = &page[runs..runs + head.cluster_count as usize * (size_of::<InstanceRun>() / 4)];
+    let copies = head.point_offset as usize / 4;
+    let copies = &page[copies..copies + head.point_count as usize * (size_of::<Instance>() / 4)];
+    let copies: &[Instance] = cast_slice(copies);
+    let mut all = Vec::with_capacity(copies.len());
+    for run in cast_slice::<u32, InstanceRun>(runs) {
+        let [x, y, z, r] = models[run.model as usize].sphere;
+        let reach = glam::Vec3::new(x, y, z).length() + r;
+        for c in &copies[run.first as usize..][..run.count as usize] {
+            let size = c.scale.map(|s| unpack_half(s).abs());
+            let size = size.into_iter().fold(0.0, f32::max);
+            all.push((glam::Vec3::from(c.pos), reach * size));
+        }
+    }
+    let least = all.iter().map(|c| c.0 - c.1).reduce(glam::Vec3::min);
+    let most = all.iter().map(|c| c.0 + c.1).reduce(glam::Vec3::max);
+    let centre = (least.unwrap_or_default() + most.unwrap_or_default()) * 0.5;
+    let radius = all.iter().map(|c| c.0.distance(centre) + c.1);
+    let radius = radius.fold(0.0, f32::max);
+    let at = std::mem::offset_of!(PageHeader, reserved) / 4;
+    page[at..at + 4].copy_from_slice(&centre.extend(radius).to_array().map(f32::to_bits));
 }
 
 /// Every model's parts, and the first part of each group, both counted from the zone's first.
@@ -917,5 +958,42 @@ mod tests {
             codes.len(),
             facts.fields.len()
         );
+    }
+
+    #[test]
+    fn a_page_of_copies_knows_the_ball_round_them() {
+        assert_eq!(
+            [0x3c00, 0xc000, 0x3555].map(unpack_half),
+            [1.0, -2.0, 0.333_251_95]
+        );
+        let model = Model {
+            sphere: [0.0, 3.0, 0.0, 2.0],
+            ..Zeroable::zeroed()
+        };
+        let mut page = vec![0u32; PAGE_SIZE / 4];
+        cast_slice_mut::<u32, PageHeader>(&mut page[..16])[0] = PageHeader {
+            kind: page_kind::INSTANCES,
+            cluster_count: 1,
+            cluster_offset: 64,
+            point_offset: 80,
+            point_count: 2,
+            ..Zeroable::zeroed()
+        };
+        cast_slice_mut::<u32, InstanceRun>(&mut page[16..20])[0] = InstanceRun {
+            model: 1,
+            count: 2,
+            ..Zeroable::zeroed()
+        };
+        let copy = |x, size| Instance {
+            pos: [x, 10.0, 0.0],
+            scale: [size; 3],
+            ..Zeroable::zeroed()
+        };
+        cast_slice_mut::<u32, Instance>(&mut page[20..36])
+            .copy_from_slice(&[copy(-20.0, 0x3c00), copy(20.0, 0x4000)]);
+        note_ball(&mut page, &[Zeroable::zeroed(), model]);
+        // Turned any way, the first reaches 5 m from where it stands, the second 10 m.
+        let ball = [10, 11, 12, 13].map(|i| f32::from_bits(page[i]));
+        assert_eq!(ball, [2.5, 10.0, 0.0, 27.5]);
     }
 }

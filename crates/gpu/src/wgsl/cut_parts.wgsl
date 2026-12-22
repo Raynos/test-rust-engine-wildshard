@@ -29,6 +29,7 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
   let first = chore.parts & 0xffffffu;
   let inst = ws_instances[chore.instance];
   let zone_parts = ws_cell_row(row).parts;
+  var offered = 0u;
   for (var i = first; i <= first + (chore.parts >> 24u); i++) {
     if (ws_parts[i].frame != ws_frame.counts.x) { continue; }
     let news = ws_parts[i].slot_morph;
@@ -46,6 +47,8 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
         if (ws_wanted(by, inst, chore.big, grow) > 0.0) { continue; }
       }
       ws_offer(c, chore.instance, row, u32(round(weight * 65535.0)));
+      offered++;
     }
   }
+  atomicAdd(&ws_clusters_next.of_copies, offered);
 }

@@ -9,9 +9,10 @@ use std::rc::Rc;
 
 use glam::Vec3;
 use gpu::js::{get, now_ms, obj};
-use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
-use gpu::rows::{CELL_METRES, InstanceRow, MaterialRow, PlacedRow, PoolSizes, View, ZoneRow};
+use gpu::rows::{
+    CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, PoolSizes, View, ZoneRow,
+};
 use gpu::scheduler::{Handle, Limits, State};
 use gpu::wgsl::Variant;
 use js_sys::{Array, Float64Array, JsString};
@@ -108,29 +109,35 @@ impl Source {
     }
 }
 
-struct ToPools<'a>(&'a Pools);
+struct ToPools<'a>(&'a Renderer);
 
 impl scene::Sink for ToPools<'_> {
     fn page(&mut self, slot: u32, bytes: &[u8]) {
-        self.0.write_page(slot, bytes);
+        self.0.pools.write_page(slot, bytes);
     }
     fn tile(&mut self, slot: u32, bytes: &[u8]) {
-        self.0.write_tile(slot, bytes);
+        self.0.pools.write_tile(slot, bytes);
     }
     fn placed(&mut self, first: u32, rows: &[PlacedRow]) {
-        self.0.write_placed(first, rows);
+        self.0.pools.write_placed(first, rows);
     }
     fn instances(&mut self, first: u32, rows: &[InstanceRow]) {
-        self.0.write_instances(first, rows);
+        self.0.pools.write_instances(first, rows);
     }
     fn spaces(&mut self, rows: &[ZoneRow]) {
-        self.0.write_spaces(0, rows);
+        let mut looks = Looks::default();
+        let mut rows = rows.to_vec();
+        for row in &mut rows {
+            row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
+        }
+        self.0.pools.write_spaces(0, &rows);
+        self.0.write_looks(&looks);
     }
     fn materials(&mut self, rows: &[MaterialRow]) {
-        self.0.write_materials(0, rows);
+        self.0.pools.write_materials(0, rows);
     }
     fn tex_table(&mut self, words: &[u32]) {
-        self.0.write_tex_table(0, words);
+        self.0.pools.write_tex_table(0, words);
     }
 }
 
@@ -139,7 +146,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
     r.pools.write_near_pages(0, &none);
     r.pools.write_live(0, &[0.0; 16]);
     let moves = |_: usize, function: usize| crate::shadergen::moves(function);
-    let s = scene::build(&mut ToPools(&r.pools), p.pipelines, &moves, p.props, 1);
+    let s = scene::build(&mut ToPools(r), p.pipelines, &moves, p.props, 1);
     let lists: Vec<DrawList> = groups
         .iter()
         .map(|&group| DrawList {
@@ -206,6 +213,8 @@ struct App {
     bare: bool,
     /// The time stands at `STILL_AT`, so that two pictures can be compared.
     still: bool,
+    /// Draw also what is hidden.
+    show_hidden: bool,
     fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
@@ -264,6 +273,7 @@ impl App {
             self.test = (mode >> 2 & 3, mode >> 5 & 127);
             self.bare = mode & 16 != 0;
             self.still = mode >> 12 & 1 != 0;
+            self.show_hidden = mode >> 13 & 1 != 0;
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
@@ -583,6 +593,7 @@ impl App {
             reach: world.as_deref().map_or(1.0, World::reach) * self.fit.detail,
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             test: self.test,
+            hiding: self.params.hiding && !self.show_hidden,
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
@@ -618,12 +629,19 @@ impl App {
             let full = s.full(&r.pools.sizes, self.pace.triangles as u32);
             self.shared
                 .put(Now::TrianglesMost, self.pace.triangles as f64);
-            self.fit.measured(s.frame, number + 1, full, counted);
+            let of_copies = s.of_copies as f32 / s.looked_at.max(1) as f32;
+            if !self.still {
+                self.fit
+                    .measured(s.frame, number + 1, full, of_copies, counted);
+            }
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
                 (Now::Seen, s.seen),
                 (Now::Copies, s.copies),
                 (Now::CopiesLookedAt, s.copies_looked_at),
+                (Now::Hidden, s.hidden),
+                (Now::HiddenCopies, s.hidden_copies),
+                (Now::Hiders, s.hiders),
                 (Now::LeftOut, s.lost),
             ] {
                 self.shared.put(now, v as f64);
@@ -988,6 +1006,7 @@ async fn run(
         test: (params.hide, params.within),
         bare: false,
         still: false,
+        show_hidden: false,
         most_pipelines: 0,
         on_frame: None,
         params,

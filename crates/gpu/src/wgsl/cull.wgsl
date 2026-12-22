@@ -8,9 +8,6 @@
 @group(0) @binding(8) var<storage, read_write> ws_seen: array<SeenRow>;
 @group(0) @binding(9) var<storage, read_write> ws_lists: Lists;
 
-const BAKED = 0xffffu;
-const DOUBLE_SIDED = 1u;
-
 // The draw list for a cluster with the baked look, by how it is blended and its sides.
 fn ws_baked_list(flags: u32) -> u32 {
   var variant = select(0u, 1u, (flags & 8u) != 0u);

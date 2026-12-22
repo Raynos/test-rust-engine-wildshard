@@ -52,7 +52,9 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   inst.space = (carrier.space & 0xffffu) + ((ws_pages[spot.run + 1u] >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
   inst.seed = ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u));
 
-  if (!ws_in_view(inst, ball.xyz, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m
+  let at = ws_from_eye(inst, ball.xyz);
+  if (!ws_ball_in_view(at, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m
+  if (ws_hidden(at, ball.w * big + 2.0)) { atomicAdd(&ws_chores_next.hidden, 1u); return; }
 
   // Shrinking away doesn't change which detail it asks for: that goes by its full size.
   var small = inst;
@@ -64,7 +66,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   ws_instances[mine] = small;
   // Parts come with the largest error first, and no part of it is nearer than this: the first few
   // are all it can want.
-  let nearest = length(ws_from_eye(inst, ball.xyz)) - ball.w * big;
+  let nearest = length(at) - ball.w * big;
   var few = 0u;
   var most = parts;
   while (few < most) {
@@ -77,14 +79,14 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   }
   // Shared out in even portions, or all threads would wait for the one with the nearest tree.
   let chores = (few + CHORE - 1u) / CHORE;
-  let at = atomicAdd(&ws_chores_next.items, chores);
-  let end = min(at + chores, arrayLength(&ws_chores));
-  if (at + chores > end) { atomicAdd(&ws_chores_next.lost, at + chores - end); }
-  if (end <= at) { return; }
+  let start = atomicAdd(&ws_chores_next.items, chores);
+  let end = min(start + chores, arrayLength(&ws_chores));
+  if (start + chores > end) { atomicAdd(&ws_chores_next.lost, min(start + chores - end, chores)); }
+  if (end <= start) { return; }
   atomicMax(&ws_chores_next.x, (end - 1u) / THREADS + 1u);
   let shrunk = row | (u32(round(grow * 65535.0)) << 16u);
-  for (var i = at; i < end; i++) {
-    let past = (i - at) * CHORE;
+  for (var i = start; i < end; i++) {
+    let past = (i - start) * CHORE;
     ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u), shrunk, big);
   }
 }

@@ -12,6 +12,8 @@ pub mod scheduler;
 pub mod wgsl;
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) mod cover;
+#[cfg(target_arch = "wasm32")]
 pub mod device;
 #[cfg(target_arch = "wasm32")]
 pub mod js;

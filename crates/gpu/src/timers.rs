@@ -2,6 +2,7 @@
 //! later through a small ring of buffers, so nothing ever waits for them.
 
 use std::cell::Cell;
+use std::mem::offset_of;
 use std::rc::Rc;
 
 use wasm_bindgen::prelude::*;
@@ -25,6 +26,8 @@ const PASSES: usize = 5;
 const SLOTS: usize = 8;
 const TIME_BYTES: u32 = 256; // copies out of a query start on a multiple of 256
 const MAX_LISTS: usize = 256;
+/// Rows at the end of the draws that share.wgsl uses for counts.
+pub(crate) const NOTES: usize = 2;
 
 /// One frame, measured by the graphics card, in milliseconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -43,6 +46,14 @@ pub struct GpuSample {
     /// Copies of models in view, and copies looked at.
     pub copies: u32,
     pub copies_looked_at: u32,
+    /// Of `looked_at`, the clusters of copies of models. Plants aren't counted.
+    pub of_copies: u32,
+    /// Clusters of ground and buildings, and whole copies and plants, left out because
+    /// something hides them.
+    pub hidden: u32,
+    pub hidden_copies: u32,
+    /// Clusters that may hide others: see `cover::HIDERS`.
+    pub hiders: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
     pub lost: u32,
 }
@@ -155,6 +166,7 @@ impl Timers {
         &mut self,
         encoder: &GpuCommandEncoder,
         args: &GpuBuffer,
+        hiders: Option<&GpuBuffer>,
         frame: u64,
         warmed: bool,
         bloomed: bool,
@@ -182,6 +194,16 @@ impl Timers {
             TIME_BYTES,
             (self.lists * size_of::<DrawArgs>()) as u32,
         );
+        if let Some(hiders) = hiders {
+            let at = (self.lists - NOTES) * size_of::<DrawArgs>() + offset_of!(DrawArgs, base);
+            let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
+                hiders,
+                4,
+                &slot.buffer,
+                TIME_BYTES + at as u32,
+                4,
+            );
+        }
     }
 
     pub(crate) fn submitted(&mut self) {
@@ -234,8 +256,12 @@ impl Timers {
             bloom,
             tone: span(Pass::Tone),
             warm,
-            triangles: args[..self.lists - 1].iter().map(|a| a.count / 3).sum(),
-            // The last row is a note from share.wgsl.
+            triangles: args[..self.lists - NOTES].iter().map(|a| a.count / 3).sum(),
+            // The last rows are notes from share.wgsl.
+            of_copies: args[self.lists - NOTES].count,
+            hidden: args[self.lists - NOTES].instances,
+            hidden_copies: args[self.lists - NOTES].first,
+            hiders: args[self.lists - NOTES].base as u32,
             copies_looked_at: args[self.lists - 1].count,
             seen: args[self.lists - 1].instances,
             lost: args[self.lists - 1].first,

@@ -15,12 +15,14 @@ struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }
 struct Chore { instance: u32, parts: u32, cell_grow: u32, big: f32 }
 const CHORE = 16u;
 // How many workgroups the next step needs, and how many items it has.
-struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32> }
+struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32> }
 
 // For each draw list, the indices it needs, then where its next ones go.
 struct Lists { rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32> }
 
 const NO_SLOT = 0xffffu;
+const BAKED = 0xffffu;
+const DOUBLE_SIDED = 1u;
 const THREADS = 64u;
 // The second word of `ws_use`, which the loader writes into every page's header.
 const USE_SHAPE = 0u;    // part of the zone's own shape

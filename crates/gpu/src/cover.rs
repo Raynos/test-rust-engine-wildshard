@@ -1,0 +1,325 @@
+//! Leaves out what near ground and buildings hide. The solid shapes that cover much of the
+//! screen are drawn first into a small depth picture, and from that comes a coarse grid of the
+//! farthest depths, which the cut asks before anything enters a list. All of it is made from the
+//! same frame's own cut and camera, so nothing can be missing for a frame after a turn.
+
+use js_sys::{Array, Object};
+use wasm_bindgen::prelude::*;
+use web_sys::{
+    GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCommandEncoder, GpuComputePipeline,
+    GpuRenderPipeline, GpuTexture,
+};
+
+use crate::device::Gpu;
+use crate::js::{list, message, obj, set};
+use crate::pipelines::compile_messages;
+use crate::pools::{COPY_SRC, INDIRECT, Pools, STORAGE, buffer};
+use crate::rows::PlacedRow;
+use crate::timers::{Pass, Timers};
+use crate::wgsl;
+
+/// Clusters that may hide others. The nearest ones come from the first pages of the cut.
+pub const HIDERS: u32 = 6_144;
+/// Points of a cluster with all its 96 triangles.
+const POINTS: u32 = 288;
+const LEVELS: u32 = 4;
+/// Radius as a share of half the screen's height: hardly worth it, large, and no limit.
+const SIZES: [f64; 3] = [0.02, 0.08, 1e9];
+const DRAW_BYTES: u32 = 16;
+
+// GPUShaderStage and GPUTextureUsage values, from the WebGPU specification.
+const VERTEX: u32 = 1;
+const COMPUTE: u32 = 4;
+const TEXTURE_BINDING: u32 = 0x4;
+const STORAGE_BINDING: u32 = 0x8;
+const RENDER_ATTACHMENT: u32 = 0x10;
+
+pub(crate) struct Cover {
+    /// For the large hiders, then for the rest.
+    pick: ([GpuComputePipeline; 2], GpuBindGroup),
+    draw: (GpuRenderPipeline, GpuBindGroup),
+    pyramid: (GpuComputePipeline, GpuBindGroupLayout),
+    hiders: GpuBuffer,
+    /// How many hiders there are is its second word.
+    pub(crate) args: GpuBuffer,
+    fresh: GpuBuffer,
+    first_pass: Object,
+}
+
+/// What depends on the size of the screen.
+pub(crate) struct Screen {
+    depth: GpuTexture,
+    grid: GpuTexture,
+    depth_pass: Object,
+    pyramid: GpuBindGroup,
+    groups: [u32; 2],
+    /// For the steps of the cut that ask: see `asked`.
+    pub(crate) seen: GpuBindGroup,
+}
+
+/// The second bind group of those steps of the cut that ask what is hidden.
+pub(crate) fn asked(gpu: &Gpu) -> GpuBindGroupLayout {
+    let texture = obj(&[("sampleType", "unfilterable-float".into())]);
+    layout(gpu, &[(COMPUTE, "texture", texture.into())])
+}
+
+fn layout(gpu: &Gpu, parts: &[(u32, &str, JsValue)]) -> GpuBindGroupLayout {
+    let entries = Array::new();
+    for (binding, (stage, kind, what)) in parts.iter().enumerate() {
+        entries.push(&obj(&[
+            // Bindings 0 and 1 are the frame and the pages in every world shader, and 2 is
+            // only for drawing.
+            ("binding", (binding as u32).into()),
+            ("visibility", (*stage).into()),
+            (kind, what.clone()),
+        ]));
+    }
+    let d = obj(&[("entries", entries.into())]);
+    gpu.device
+        .create_bind_group_layout(d.unchecked_ref())
+        .expect_throw("bind group layout")
+}
+
+fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: Vec<(u32, JsValue)>) -> GpuBindGroup {
+    let entries = Array::new();
+    for (binding, resource) in parts {
+        entries.push(&obj(&[("binding", binding.into()), ("resource", resource)]));
+    }
+    let d = obj(&[("layout", layout.into()), ("entries", entries.into())]);
+    gpu.device.create_bind_group(d.unchecked_ref())
+}
+
+/// Frame and pages at 0 and 1, then these buffers from 3 on, as in the steps of the cut.
+fn world_group(
+    gpu: &Gpu,
+    pools: &Pools,
+    stage: u32,
+    parts: &[(&GpuBuffer, &str)],
+) -> (GpuBindGroupLayout, GpuBindGroup) {
+    let ro = "read-only-storage";
+    let all = [(&pools.frame, "uniform"), (&pools.pages, ro)];
+    let numbers = [0, 1].into_iter().chain(3..);
+    let all: Vec<_> = numbers.zip(all.iter().chain(parts)).collect();
+    let entries = Array::new();
+    for (binding, (_, kind)) in &all {
+        entries.push(&obj(&[
+            ("binding", (*binding).into()),
+            ("visibility", stage.into()),
+            ("buffer", obj(&[("type", (*kind).into())]).into()),
+        ]));
+    }
+    let d = obj(&[("entries", entries.into())]);
+    let layout = gpu
+        .device
+        .create_bind_group_layout(d.unchecked_ref())
+        .expect_throw("bind group layout");
+    let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
+    let parts = all.iter().map(|(n, (b, _))| (*n, whole(b))).collect();
+    let group = bind(gpu, &layout, parts);
+    (layout, group)
+}
+
+impl Cover {
+    pub(crate) async fn new(gpu: &Gpu, pools: &Pools, timers: &Timers) -> Result<Cover, String> {
+        let (ro, rw) = ("read-only-storage", "storage");
+        let bytes = HIDERS as u64 * size_of::<PlacedRow>() as u64;
+        let hiders = buffer(gpu, "hiders", bytes, STORAGE)?;
+        let usage = STORAGE | INDIRECT | crate::pools::COPY_DST;
+        let args = buffer(gpu, "hiders' draw", DRAW_BYTES as u64, usage | COPY_SRC)?;
+        let usage = COPY_SRC | crate::pools::COPY_DST;
+        let fresh = buffer(gpu, "fresh hiders' draw", DRAW_BYTES as u64, usage)?;
+        pools.write(&fresh, 0, &[POINTS, 0, 0, 0]);
+
+        let device = &gpu.device;
+        let module = |code: String| {
+            device.create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
+        };
+        let layout_of = |l: &GpuBindGroupLayout| {
+            let d = obj(&[("bindGroupLayouts", list(&[l]))]);
+            device.create_pipeline_layout(d.unchecked_ref())
+        };
+        let parts = [
+            (&pools.entries, ro),
+            (&pools.tables, ro),
+            (&hiders, rw),
+            (&args, rw),
+        ];
+        let (pick_layout, pick_group) = world_group(gpu, pools, COMPUTE, &parts);
+        let parts = [(&hiders, ro), (&pools.instances, ro)];
+        let (draw_layout, draw_group) = world_group(gpu, pools, VERTEX, &parts);
+
+        let depth = obj(&[("sampleType", "depth".into())]);
+        let mut parts = vec![(COMPUTE, "texture", depth.into())];
+        for _ in 0..LEVELS {
+            let d = obj(&[
+                ("access", "write-only".into()),
+                ("format", "r32float".into()),
+            ]);
+            parts.push((COMPUTE, "storageTexture", d.into()));
+        }
+        let pyramid_layout = layout(gpu, &parts);
+
+        let compute = |code: String, layout: &GpuBindGroupLayout, sizes: Option<&[f64]>| {
+            let m = module(code);
+            let step = obj(&[("module", (&m).into())]);
+            if let Some(&[least, most]) = sizes {
+                let sizes = obj(&[("LEAST", least.into()), ("MOST", most.into())]);
+                set(&step, "constants", &sizes);
+            }
+            let d = obj(&[
+                ("layout", layout_of(layout).into()),
+                ("compute", step.into()),
+            ]);
+            (device.create_compute_pipeline_async(d.unchecked_ref()), m)
+        };
+        let large = compute(wgsl::cover(), &pick_layout, Some(&SIZES[1..]));
+        let small = compute(wgsl::cover(), &pick_layout, Some(&SIZES[..2]));
+        let pyramid = compute(wgsl::PYRAMID.into(), &pyramid_layout, None);
+        let m = module(wgsl::cover_draw());
+        let d = obj(&[
+            ("layout", layout_of(&draw_layout).into()),
+            ("vertex", obj(&[("module", (&m).into())]).into()),
+            ("primitive", obj(&[("cullMode", "back".into())]).into()),
+            (
+                "depthStencil",
+                obj(&[
+                    ("format", "depth32float".into()),
+                    ("depthWriteEnabled", true.into()),
+                    ("depthCompare", "greater".into()),
+                ])
+                .into(),
+            ),
+        ]);
+        let draw = (device.create_render_pipeline_async(d.unchecked_ref()), m);
+        let says = async |m: &web_sys::GpuShaderModule, e: JsValue| {
+            format!("cover: {}\n{}", message(&e), compile_messages(m).await)
+        };
+        let large = match wasm_bindgen_futures::JsFuture::from(large.0).await {
+            Ok(p) => p,
+            Err(e) => return Err(says(&large.1, e).await),
+        };
+        let small = match wasm_bindgen_futures::JsFuture::from(small.0).await {
+            Ok(p) => p,
+            Err(e) => return Err(says(&small.1, e).await),
+        };
+        let pyramid = match wasm_bindgen_futures::JsFuture::from(pyramid.0).await {
+            Ok(p) => p,
+            Err(e) => return Err(says(&pyramid.1, e).await),
+        };
+        let draw = match wasm_bindgen_futures::JsFuture::from(draw.0).await {
+            Ok(p) => p,
+            Err(e) => return Err(says(&draw.1, e).await),
+        };
+        Ok(Cover {
+            pick: ([large, small], pick_group),
+            draw: (draw, draw_group),
+            pyramid: (pyramid, pyramid_layout),
+            hiders,
+            args,
+            fresh,
+            // Timed together with the cut, which ends the time.
+            first_pass: obj(&[(
+                "timestampWrites",
+                timers.writes_part(Pass::Cull, true, false),
+            )]),
+        })
+    }
+
+    pub(crate) fn screen(
+        &self,
+        gpu: &Gpu,
+        asked: &GpuBindGroupLayout,
+        width: u32,
+        height: u32,
+    ) -> Result<Screen, String> {
+        let texture = |label: &str, format: &str, size: [u32; 2], usage: u32, levels: u32| {
+            let d = obj(&[
+                ("label", label.into()),
+                ("size", Array::of2(&size[0].into(), &size[1].into()).into()),
+                ("format", format.into()),
+                ("usage", usage.into()),
+                ("mipLevelCount", levels.into()),
+            ]);
+            let t = gpu.device.create_texture(d.unchecked_ref());
+            t.map_err(|e| message(&e))
+        };
+        let half = [width.div_ceil(2), height.div_ceil(2)];
+        let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
+        let depth = texture("hiders' depth", "depth32float", half, usage, 1)?;
+        // Whole squares at every level: 32 pixels of the depth picture.
+        let groups = half.map(|n| n.div_ceil(32));
+        let usage = STORAGE_BINDING | TEXTURE_BINDING;
+        let size = groups.map(|n| n * 8);
+        let grid = texture("hidden beyond", "r32float", size, usage, LEVELS)?;
+        let view = |t: &GpuTexture| -> Result<JsValue, String> {
+            Ok(t.create_view().map_err(|e| message(&e))?.into())
+        };
+        let mut parts = vec![(0, view(&depth)?)];
+        for level in 0..LEVELS {
+            let d = obj(&[("baseMipLevel", level.into()), ("mipLevelCount", 1.into())]);
+            let v = grid.create_view_with_descriptor(d.unchecked_ref());
+            parts.push((level + 1, v.map_err(|e| message(&e))?.into()));
+        }
+        let pyramid = bind(gpu, &self.pyramid.1, parts);
+        let seen = bind(gpu, asked, vec![(0, view(&grid)?)]);
+        let attachment = obj(&[
+            ("view", view(&depth)?),
+            ("depthLoadOp", "clear".into()),
+            ("depthStoreOp", "store".into()),
+            ("depthClearValue", 0.into()),
+        ]);
+        Ok(Screen {
+            depth,
+            grid,
+            depth_pass: obj(&[
+                ("colorAttachments", Array::new().into()),
+                ("depthStencilAttachment", attachment.into()),
+            ]),
+            pyramid,
+            groups,
+            seen,
+        })
+    }
+
+    /// Everything up to the grid. `pages` is the number of pages in the cut.
+    pub(crate) fn draw(&self, encoder: &GpuCommandEncoder, screen: &Screen, pages: u32) {
+        let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
+            &self.fresh,
+            0,
+            &self.args,
+            0,
+            DRAW_BYTES,
+        );
+        let pass = encoder.begin_compute_pass_with_descriptor(self.first_pass.unchecked_ref());
+        pass.set_bind_group(0, Some(&self.pick.1));
+        for size in &self.pick.0 {
+            pass.set_pipeline(size);
+            pass.dispatch_workgroups(pages.div_ceil(64));
+        }
+        pass.end();
+        if let Ok(pass) = encoder.begin_render_pass(screen.depth_pass.unchecked_ref()) {
+            pass.set_pipeline(&self.draw.0);
+            pass.set_bind_group(0, Some(&self.draw.1));
+            pass.draw_indirect_with_u32(&self.args, 0);
+            pass.end();
+        }
+        let pass = encoder.begin_compute_pass();
+        pass.set_pipeline(&self.pyramid.0);
+        pass.set_bind_group(0, Some(&screen.pyramid));
+        pass.dispatch_workgroups_with_workgroup_count_y(screen.groups[0], screen.groups[1]);
+        pass.end();
+    }
+
+    pub(crate) fn destroy(&self) {
+        for b in [&self.hiders, &self.args, &self.fresh] {
+            b.destroy();
+        }
+    }
+}
+
+impl Screen {
+    pub(crate) fn destroy(&self) {
+        self.depth.destroy();
+        self.grid.destroy();
+    }
+}

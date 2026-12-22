@@ -18,13 +18,23 @@ const OFFER: &str = include_str!("wgsl/offer.wgsl");
 const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
 const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
 const CUT_PARTS: &str = include_str!("wgsl/cut_parts.wgsl");
+const HIDDEN: &str = include_str!("wgsl/hidden.wgsl");
+const COVER: &str = include_str!("wgsl/cover.wgsl");
+const COVER_DRAW: &str = include_str!("wgsl/cover_draw.wgsl");
+pub const PYRAMID: &str = include_str!("wgsl/pyramid.wgsl");
 const PLANT: &str = include_str!("wgsl/plant.wgsl");
 const GROW: &str = include_str!("wgsl/grow.wgsl");
 const CULL: &str = include_str!("wgsl/cull.wgsl");
 const SHARE: &str = include_str!("wgsl/share.wgsl");
 const FILL: &str = include_str!("wgsl/fill.wgsl");
-pub const TONE: &str = include_str!("wgsl/tone.wgsl");
-pub const BLOOM: &str = include_str!("wgsl/bloom.wgsl");
+pub const TONE: &str = concat!(
+    include_str!("wgsl/looks.wgsl"),
+    include_str!("wgsl/tone.wgsl")
+);
+pub const BLOOM: &str = concat!(
+    include_str!("wgsl/looks.wgsl"),
+    include_str!("wgsl/bloom.wgsl")
+);
 
 /// Shaders in one group.
 pub const GROUP_SIZE: usize = 8;
@@ -123,7 +133,7 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
         );
     }
     let cut = match alpha {
-        // A solid pixel has no use for alpha, so it carries `ZoneRow::look`.
+        // A solid pixel has no use for alpha, so it carries `Looks::code`.
         Alpha::Solid => "  alpha = z.sky_ground.w;\n",
         Alpha::Mask => {
             "  if (alpha < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; }\n  alpha = z.sky_ground.w;\n"
@@ -174,11 +184,11 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 7] 
     [
         (
             "main",
-            format!("{WORLD}{CUT}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
+            format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
         ),
         (
             "place",
-            format!("{WORLD}{HELPERS}{CUT}{CELL_TABLE}{CUT_COPIES}"),
+            format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{CUT_COPIES}"),
         ),
         (
             "choose",
@@ -186,12 +196,25 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 7] 
         ),
         (
             "grow",
-            format!("{WORLD}{HELPERS}{CUT}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
+            format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
         ),
         ("cull", format!("{WORLD}{CUT}{CELL_TABLE}{CULL}")),
         ("share", format!("{sizes}{WORLD}{CUT}{SHARE}")),
         ("fill", format!("{sizes}{WORLD}{CUT}{FILL}")),
     ]
+}
+
+/// Which steps of the cut ask what is hidden, and so have a second bind group.
+pub const ASKS: [bool; 7] = [true, true, false, true, false, false, false];
+
+/// Picks what hides other things.
+pub fn cover() -> String {
+    format!("{WORLD}{CUT}{CELL_TABLE}{COVER}")
+}
+
+/// Draws it.
+pub fn cover_draw() -> String {
+    format!("{WORLD}{COVER_DRAW}")
 }
 
 /// The rule for where plants stand, for a test that compares it with the cook's.
@@ -315,6 +338,15 @@ mod tests {
                 })
                 .count();
             assert!(stores <= 8, "{entry} has {stores} storage buffers");
+        }
+        for ((entry, code), asks) in cut_steps(&crate::rows::PoolSizes::LAPTOP)
+            .into_iter()
+            .zip(ASKS)
+        {
+            assert_eq!(code.contains("fn ws_hidden("), asks, "{entry}");
+        }
+        for code in [cover(), cover_draw(), PYRAMID.into()] {
+            check(&code);
         }
         check(TONE);
         check(BLOOM);

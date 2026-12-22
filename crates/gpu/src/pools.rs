@@ -17,8 +17,8 @@ pub(crate) const COPY_SRC: u32 = 0x4;
 pub(crate) const COPY_DST: u32 = 0x8;
 const INDEX: u32 = 0x10;
 pub(crate) const UNIFORM: u32 = 0x40;
-const STORAGE: u32 = 0x80;
-const INDIRECT: u32 = 0x100;
+pub(crate) const STORAGE: u32 = 0x80;
+pub(crate) const INDIRECT: u32 = 0x100;
 pub(crate) const QUERY_RESOLVE: u32 = 0x200;
 const VERTEX: u32 = 1;
 const FRAGMENT: u32 = 2;
@@ -28,12 +28,12 @@ pub struct Pools {
     pub sizes: PoolSizes,
     queue: web_sys::GpuQueue,
     pub(crate) frame: GpuBuffer,
-    pages: GpuBuffer,
+    pub(crate) pages: GpuBuffer,
     near_pages: GpuBuffer,
     placed: GpuBuffer,
     seen: GpuBuffer,
-    entries: GpuBuffer,
-    tables: GpuBuffer,
+    pub(crate) entries: GpuBuffer,
+    pub(crate) tables: GpuBuffer,
     parts: GpuBuffer,
     spots: GpuBuffer,
     chores: GpuBuffer,
@@ -42,7 +42,7 @@ pub struct Pools {
     lamps: GpuBuffer,
     pub(crate) lists: GpuBuffer,
     pub(crate) steps: Steps,
-    instances: GpuBuffer,
+    pub(crate) instances: GpuBuffer,
     zones: GpuBuffer,
     materials: GpuBuffer,
     live: GpuBuffer,

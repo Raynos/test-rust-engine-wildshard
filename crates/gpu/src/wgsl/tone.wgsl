@@ -10,6 +10,7 @@
 
 // The spaces' own tables of final colours, one behind the other.
 @group(0) @binding(5) var ws_grades: texture_3d<f32>;
+@group(0) @binding(6) var<uniform> ws_looks: array<vec4f, 32>;   // looks.wgsl
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -30,16 +31,17 @@ fn ws_grade(light: vec3f, place: u32) -> vec3f {
   return textureSampleLevel(ws_grades, ws_linear, to / vec3f(textureDimensions(ws_grades)), 0.0).rgb;
 }
 
-// `ZoneRow::look` is a packed number. On an edge between two zones the samples of a pixel were
-// averaged, so take it from beside the edge: an average is never the largest of them.
-fn ws_look(at: vec2i, here: f32) -> f32 {
+// The look of a pixel. On an edge between two spaces, that of a pixel beside it.
+fn ws_look(at: vec2i, here: f32) -> u32 {
+  var look = ws_look_of(here);
+  if (look < LOOKS) { return look; }
   let last = vec2i(textureDimensions(ws_light)) - 1;
-  let a = textureLoad(ws_light, clamp(at - vec2i(1, 0), vec2i(0), last), 0).a;
-  let b = textureLoad(ws_light, clamp(at + vec2i(1, 0), vec2i(0), last), 0).a;
-  let c = textureLoad(ws_light, clamp(at - vec2i(0, 1), vec2i(0), last), 0).a;
-  let d = textureLoad(ws_light, clamp(at + vec2i(0, 1), vec2i(0), last), 0).a;
-  if (here == a || here == b || here == c || here == d) { return here; }
-  return max(max(max(a, b), max(c, d)), here);
+  const beside = array(vec2i(-1, 0), vec2i(1, 0), vec2i(0, -1), vec2i(0, 1));
+  for (var i = 0u; i < 4u; i++) {
+    look = ws_look_of(textureLoad(ws_light, clamp(at + beside[i], vec2i(0), last), 0).a);
+    if (look < LOOKS) { return look; }
+  }
+  return ws_nearest_look(here);
 }
 
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
@@ -54,7 +56,7 @@ fn ws_look(at: vec2i, here: f32) -> f32 {
   }
   let uv = at.xy / vec2f(textureDimensions(ws_light));
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
-  let place = u32(ws_look(vec2i(at.xy), seen.a)) >> 6u;
+  let place = u32(ws_looks[ws_look(vec2i(at.xy), seen.a)].x);
   var srgb: vec3f;
   if (place != 0u) {
     srgb = ws_grade(light + glow, place);

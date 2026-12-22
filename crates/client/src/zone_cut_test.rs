@@ -276,11 +276,32 @@ fn on_the_card(
         &chores_next,
     ];
     let (first, then) = (group(&place, first), group(&choose, then));
+    // What hides others: nothing, and `soft.w` is 0, so nobody asks.
+    let nothing = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: Default::default(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let hidden = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &place.get_bind_group_layout(1),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&nothing.create_view(&Default::default())),
+        }],
+    });
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&place);
         pass.set_bind_group(0, &first, &[]);
+        pass.set_bind_group(1, &hidden, &[]);
         pass.dispatch_workgroups(spots.len().div_ceil(64) as u32, 1, 1);
         // The page lets the first step say how many. All there is room for is as good here.
         pass.set_pipeline(&choose);

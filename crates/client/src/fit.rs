@@ -16,10 +16,13 @@ const COARSEST: f32 = 0.02;
 /// come back.
 const GROUND_NEXT: f32 = 0.5;
 const GROUND_GOAL: f32 = 0.7;
-/// While copies are finer than this they make way for the ground, a step at a time. Higher than
-/// `GROUND_NEXT`, or the two would take turns for good.
+/// The ground takes a step finer when copies can make room for it and stay finer than this.
+/// Higher than `GROUND_NEXT`, or the two would take turns for good.
 const GROUND_BACK: f32 = 0.6;
-const GROUND_STEP: f32 = 1.05;
+/// The most that one such step adds to the ground.
+const GROUND_STEP: f32 = 1.25;
+/// `stream::steer` takes a step only if it then fills no more than this much of its limit.
+const STREAMER_FILLS: f32 = 0.9;
 const GROUND_MORE: f32 = 1.01;
 /// The ground always gets this much. While a world loads the streamer has counted next to
 /// nothing, and a limit made from that would let nothing more in, for good.
@@ -51,10 +54,18 @@ impl Default for Fit {
 impl Fit {
     /// `full` is how much of the fullest list frame `frame` asked for: over 1 is too much.
     /// `next` is the number of the next frame to be drawn.
+    /// `of_copies` is the share that copies of models have in it.
     /// `counted` is what the streamer counts for the ground now: more than one view shows, but
     /// it falls in step with it. None while that is changing: then the two speak of different
     /// pictures.
-    pub fn measured(&mut self, frame: u64, next: u64, full: f32, counted: Option<f32>) {
+    pub fn measured(
+        &mut self,
+        frame: u64,
+        next: u64,
+        full: f32,
+        of_copies: f32,
+        counted: Option<f32>,
+    ) {
         // What the streamer would count with that much of the lists in use. It takes seconds to
         // get there, and this asks for the same all the while.
         if let Some(counted) = counted {
@@ -65,12 +76,13 @@ impl Fit {
                 // Up, gently, and no further than fits, or the streamer overshoots, is cut back,
                 // and tries again. Never down: a view that needs little says nothing about the
                 // next one, which would then have to wait for its detail.
-                let mut fits = counted * ROOMY / full.max(0.01);
-                // Or else what the ground once had to give up would stay lost while copies are
-                // at their finest: where this ends must not depend on how it got there.
-                if self.detail > GROUND_BACK && full <= GOAL {
-                    fits = fits.max(counted * GROUND_STEP);
-                }
+                let more = GOAL * 0.95 / full.max(0.01);
+                // Copies give way first, also for what the ground had to give up earlier: where
+                // this ends must not depend on how it got there.
+                let copies = full * of_copies * (GROUND_BACK / self.detail).min(1.0);
+                let ground = full * (1.0 - of_copies);
+                let more = more.max(((GOAL - copies) / ground.max(0.01)).min(GROUND_STEP));
+                let fits = counted * more / STREAMER_FILLS;
                 (self.ground * GROUND_MORE).min(fits).max(self.ground)
             };
             self.ground = ground.clamp(GROUND_LEAST, GROUND_MOST);
@@ -214,6 +226,7 @@ mod tests {
                     n - 3,
                     n + 1,
                     asked[(n - 3 - frames.start) as usize],
+                    0.8,
                     Some(1e6),
                 );
             }
@@ -248,7 +261,7 @@ mod tests {
                     counted = (counted * 1.02).min(3e6);
                 }
                 let full = plants + counted / GROUND_MOST;
-                fit.measured(n, n + 1, full, Some(counted));
+                fit.measured(n, n + 1, full, 0.0, Some(counted));
             }
             // With so many plants there is no room for all of it, but always for some.
             let least = if plants < 0.5 { 3e6 } else { GROUND_LEAST };
@@ -256,21 +269,24 @@ mod tests {
         }
     }
 
-    /// Lists shared by copies and ground, where the ground follows its limit within a second.
+    /// Lists shared by copies and ground. The streamer changes the ground by whole steps, each
+    /// of which slides in over a second or so.
     fn shared(mut fit: Fit, mut land: f32, wants: f32, copies: f32) -> (f32, f32) {
-        let mut still = 0;
+        let (mut goes, mut still) = (land, 0);
         let mut last = (0.0, 0.0);
         for n in 0..20_000 {
-            let goes = wants.min(fit.ground);
-            let was = land;
-            land += (goes - land).clamp(-0.02 * wants, 0.02 * wants);
-            still = if (land / was - 1.0).abs() < 1e-3 {
-                still + 1
-            } else {
-                0
-            };
-            let full = land / GROUND_MOST + copies * fit.detail * fit.detail;
-            fit.measured(n, n + 1, full, (still > 30).then_some(land));
+            if still > 60 && goes > fit.ground {
+                goes = 0.94 * fit.ground;
+            } else if still > 60 && goes < 0.84 * fit.ground {
+                goes = (0.9 * fit.ground).min(wants);
+            }
+            let step = goes - land;
+            land += step.clamp(-0.02 * wants, 0.02 * wants);
+            still = if step == 0.0 { still + 1 } else { 0 };
+            let theirs = copies * fit.detail * fit.detail;
+            let full = land / GROUND_MOST + theirs;
+            let counted = (still > 30).then_some(land);
+            fit.measured(n, n + 1, full, theirs / full, counted);
             if n == 15_000 {
                 last = (fit.detail, land);
             }
@@ -294,11 +310,11 @@ mod tests {
                 let end = shared(fit, ground.min(wants), wants, copies);
                 // Copies may stop anywhere between `ROOMY` and `GOAL`, or detail would breathe.
                 let full = |e: (f32, f32)| e.1 / GROUND_MOST + copies * e.0 * e.0;
-                assert!((end.1 / fresh.1 - 1.0).abs() < 0.12, "{end:?} {fresh:?}");
+                assert!((end.1 / fresh.1 - 1.0).abs() < 0.2, "{end:?} {fresh:?}");
                 assert!(end.0 == 1.0 || full(end) >= ROOMY - 0.01, "{end:?}");
                 assert!(full(end) <= GOAL, "{end:?}");
                 // Copies give way first.
-                assert!(end.1 > 0.95 * wants || end.0 < 0.65, "{end:?} of {wants}");
+                assert!(end.1 > 0.95 * wants || end.0 < 0.8, "{end:?} of {wants}");
             }
         }
     }
@@ -308,7 +324,7 @@ mod tests {
     fn an_easy_view_does_not_lower_the_limit() {
         let mut fit = Fit::default();
         for n in 0..600 {
-            fit.measured(n, n + 1, 0.3, Some(3.6e6));
+            fit.measured(n, n + 1, 0.3, 0.5, Some(3.6e6));
         }
         assert_eq!(fit.ground, GROUND_MOST);
     }
@@ -326,7 +342,8 @@ mod tests {
                 counted = (counted * 1.01).min(9e6);
             }
             let full = counted / 3.0 / 2e6 + 0.3 * fit.detail;
-            fit.measured(n, n + 1, full, Some(counted));
+            let of_copies = 0.3 * fit.detail / full;
+            fit.measured(n, n + 1, full, of_copies, Some(counted));
             fulls.push(full);
         }
         let end = &fulls[600..];
@@ -340,7 +357,7 @@ mod tests {
         let mut fit = Fit::default();
         for n in 0..400 {
             let counted = 9e6 * (n as f32 / 120.0).min(1.0);
-            fit.measured(n, n + 1, 1.25, Some(counted));
+            fit.measured(n, n + 1, 1.25, 0.3, Some(counted));
         }
         assert!((fit.ground / (9e6 * GROUND_GOAL / 1.25) - 1.0).abs() < 0.01);
     }

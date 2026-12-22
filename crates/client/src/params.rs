@@ -50,6 +50,8 @@ pub struct Params {
     /// The share of its full distance out to which every step of detail is shown, land, copies
     /// and plants alike.
     pub detail: f32,
+    /// Leave out what near ground and buildings hide.
+    pub hiding: bool,
     /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
     pub ms: f32,
     /// To find out what costs what, see `FrameView::test`.
@@ -89,6 +91,7 @@ impl Default for Params {
             aa: 4,
             plants: 1.0,
             detail: 1.0,
+            hiding: false,
             ms: 6.0,
             hide: 0,
             within: 0,
@@ -180,6 +183,7 @@ impl Params {
             "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
+            "hiding" => self.hiding = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,

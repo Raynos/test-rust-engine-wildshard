@@ -11,7 +11,7 @@ use gpu::js::{get, message};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
-    CELL_METRES, CellRow, EntryRow, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow,
+    CELL_METRES, CellRow, EntryRow, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks,
     MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow, PlacedRow,
     PlantShapeRow, TILE_BYTES, ZoneRow,
 };
@@ -357,14 +357,12 @@ impl World {
                 let mut row = space_row(s, &f.head.bounds);
                 // Mirrors only know the first space's sky shader.
                 let known = sky != NONE && sky == f.skies[0];
-                row.sky_ground[3] = ZoneRow::look(0, s.sky_ground[3]);
                 row.amb_down[3] =
                     ZoneRow::own(b.live, known.then_some(b.materials + s.sky_material));
                 row
             });
             k.spaces.clear();
             k.spaces.extend(spaces);
-            pools.write_spaces(b.spaces, &k.spaces);
             let materials = f.materials.iter().map(|m| MaterialRow {
                 textures: m
                     .textures
@@ -420,7 +418,6 @@ impl World {
             });
         }
         pools.write_cells(0, &cells);
-        pools.write_spaces(shared, &[self.mean_space(3.0), self.mean_space(9.0)]);
         let entries = self.brain.entries().iter();
         let entries = entries.map(|e| entry_row(e, places, threes, blocks));
         pools.write_entries(0, &entries.collect::<Vec<_>>());
@@ -433,6 +430,7 @@ impl World {
         self.grades_far = vec![0; tables as usize];
         self.measure_grades(self.layout.places[self.here].cell);
         while self.load_grade(r) {}
+        self.write_spaces(r);
         self.request_shaders(r)?;
         self.lists(r)
     }
@@ -470,21 +468,28 @@ impl World {
                 let table = &k.facts.grades[i * GRADE_WORDS..][..GRADE_WORDS];
                 r.write_grade(swap.place, bytemuck::cast_slice(table));
             }
-            let changed = [Some(swap.table), swap.out].map(|t| t.and_then(|t| of(k, t)));
-            for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
-                let Some(own) = s.grade.checked_sub(1) else {
-                    continue;
-                };
-                if changed.contains(&Some(own as usize)) {
-                    let place = self.grades.place(k.first_grade + own);
-                    row.sky_ground[3] = ZoneRow::look(place, s.sky_ground[3]);
-                }
-            }
-            if changed != [None, None] {
-                r.pools.write_spaces(k.base.spaces, &k.spaces);
-            }
         }
+        self.write_spaces(r);
         true
+    }
+
+    /// Writes every zone's own light, and how it is turned into colours.
+    fn write_spaces(&mut self, r: &Renderer) {
+        let mut looks = Looks::default();
+        let mut shared = [self.mean_space(3.0), self.mean_space(9.0)];
+        for row in &mut shared {
+            row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
+        }
+        r.pools.write_spaces(self.shared_space(), &shared);
+        for k in &mut self.kinds {
+            for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
+                let own = s.grade.checked_sub(1);
+                let place = own.map_or(0, |own| self.grades.place(k.first_grade + own));
+                row.sky_ground[3] = looks.code(place, s.sky_ground[3]);
+            }
+            r.pools.write_spaces(k.base.spaces, &k.spaces);
+        }
+        r.write_looks(&looks);
     }
 
     /// Gives every kind its place in the tables, or says which table is too small.
@@ -568,7 +573,6 @@ impl World {
         let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
         row.sun_dir = sun.extend(w).into();
         row.amb_down[3] = 0.0;
-        row.sky_ground[3] = ZoneRow::look(0, row.sky_ground[3]);
         for k in [0, 2] {
             row.box_max[k] = side * CELL_METRES * 0.5;
             row.box_min[k] = -row.box_max[k];
