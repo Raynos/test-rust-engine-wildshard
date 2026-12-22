@@ -228,8 +228,11 @@ ${FULL}
   ${skyShader ? `let s = surface_${skyShader.name}(PixelIn(frame.eye.xyz, d, zero, vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, frame.eye.w, 0.0, zero, zero, vec3f(0.0), vec3f(0.0), vec3f(0.0), true, v.clip.xy), material, zone); let c = s.color + s.glow;` : 'let c = ws_sky(zone.sky_zenith.rgb, zone.sky_horizon.rgb, zone.sky_ground.rgb, d);'}
   return vec4f(c * zone.sun_col.w, zone.sky_ground.w); }`, 'sky');
 const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: skyModule, entryPoint: 'vs' }, fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: LIGHT }] }, depthStencil: { format: DEPTH, depthCompare: 'greater-equal', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
+// The engine keeps each space's strength of glow and the picture's size in a table; here alpha is the strength itself.
+const bloom = 'const LOOKS = 32u; fn ws_look_of(a: f32) -> u32 { return 0u; } fn ws_nearest_look(a: f32) -> u32 { return 0u; }\n' + (await (await fetch('/bloom.wgsl')).text())
+  .replace(/^.*var<uniform> ws_looks.*$/m, '').replace('ws_looks[number].y', 'c.a').replace('ws_looks[PICTURE].xy', 'textureDimensions(ws_from)');
 // ---- the engine's own glow: down through five sizes, then up again, adding
-const GLOW = 5, glowModule = await compile(await (await fetch('/bloom.wgsl')).text(), 'glow'), glowLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: {} }, { binding: 1, visibility: 2, sampler: {} }] });
+const GLOW = 5, glowModule = await compile(bloom, 'glow'), glowLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: {} }, { binding: 1, visibility: 2, sampler: {} }] });
 const glowPipe = Object.fromEntries(['first', 'down', 'up'].map((entryPoint) => [entryPoint, gpu.createRenderPipeline({ layout: gpu.createPipelineLayout({ bindGroupLayouts: [glowLayout] }), vertex: { module: glowModule }, fragment: { module: glowModule, entryPoint, targets: [{ format: LIGHT, ...(entryPoint === 'up' ? { blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } } : {}) }] } })]));
 const toneModule = await compile(`@group(0) @binding(0) var light: texture_2d<f32>;
 @group(0) @binding(1) var glow: texture_2d<f32>;

@@ -65,8 +65,12 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
   };
   const shape = (p: Part, g: BufferGeometry): BufferGeometry => { const out = new BufferGeometry(); for (const k of ['position', 'normal']) out.setAttribute(k, p.take(g.getAttribute(k) as Attr)); out.setIndex(new BufferAttribute(Uint32Array.from(p.index), 1)); return out; };
 
+  const batches = new Set<Object3D>((room.g.sleeperRig.stone as { mesh: Object3D }[]).map((b) => b.mesh));
   room.scene.traverse((o) => {
     const mesh = o as Mesh; if (!mesh.isMesh || !visible(mesh)) return;
+    // The Sleeper's batches hold every stone of it, also what is hidden at rest, and only their shader puts the stones in place. The stones themselves are in the scene too.
+    if (batches.has(mesh)) return;
+    if ((mesh.geometry as BufferGeometry).getAttribute('aPiece')) throw new Error(`signal-dunes: '${mesh.name}' is a batch that its shader puts in place; add it to the batches that are left out, and see that its pieces are drawn`);
     const g = mesh.geometry as BufferGeometry, m = mesh.material as any, name = mesh.name || mesh.parent?.name || 'thing', at = mesh.matrixWorld;
     if (g.getAttribute('aSurf')) return props(name, g, m, at);
     if (g.getAttribute('aPalm')) return palms(name, g, at);
