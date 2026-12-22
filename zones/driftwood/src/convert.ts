@@ -81,6 +81,9 @@ const PLANTS: Record<string, { shader: 'built' | 'plant' | 'leaf'; set: Look; do
 };
 const TREES = /palm|tree|kelpTree|shroomTall|banana/i, ROCKS = /rock|coralBrain|crystal/i;
 
+/** Rows made for one place, made to wear another's tiles. */
+function retile(part: Soup, from: Place, to: Place): void { if (from === to) return; const W = part.width, o = 11; for (let i = 0; i < part.n; i++) { const t = part.data[i * W + o]; if (t) part.data[i * W + o] = worn(TILE[things.WORN[from][(t & 127) - 1]] + 1 + (t > 128 ? 128 : 0), to); } }
+
 /** A shape of the room as loose rows for the shader that will draw it. */
 function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kitHigh: number): Soup {
   const P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, A = g.attributes.aTile, K = g.attributes.aKit, E = g.attributes.aNose, L = g.attributes.aLeaf, out = new Soup(as === 'built' ? BUILT : as === 'leaf' ? LEAF : PLACE);
@@ -97,7 +100,7 @@ function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kit
   return out;
 }
 
-export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number, calm?: (x: number, z: number) => number): { report: Report; solids: Mesh[] } {
+export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number, calm?: (x: number, z: number) => number): { report: Report; solids: Mesh[]; gull: Mesh } {
   const report: Report = {}, solids: Mesh[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   const add = (what: string, where: Where, g: BufferGeometry, m: Material, solid = false): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); mesh.name = what; spaces[where].add(mesh); tell(`${what}, ${where}`, g.index!.count / 3, 1); if (solid) solids.push(mesh); return mesh; };
@@ -127,7 +130,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     // (a tile's number depends on the place, so each place reads the shape itself)
     const parts = deal(rowsOf(g, 'built', lower ? 'deep' : 'air', kitHigh), lower);
     for (const [w, part] of Object.entries(parts) as [Where, Soup][]) {
-      const base = lower ? 'deep' : 'air'; if (lit(w) !== base) { const W = part.width, o = 11; for (let i = 0; i < part.n; i++) { const t = part.data[i * W + o]; if (t) { const turned = t > 128, name = things.WORN[base][(t & 127) - 1]; part.data[i * W + o] = worn(TILE[name] + 1 + (turned ? 128 : 0), lit(w)); } } }
+      retile(part, lower ? 'deep' : 'air', lit(w));
       add(what, w, part.geometry(), make(things.BUILT[lit(w)], {}, look), true);
     }
   };
@@ -157,10 +160,26 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     tell(`${how.shader === 'built' ? 'stones and coral' : how.shader === 'leaf' ? 'trees and bushes' : 'grass and weeds'}, ${b.where}`, g.index!.count / 3, b.at.length);
   }
 
-  // ---- the water. (The cook lets every solid thing throw shade into every space, so a sheet that is not see-through still says it is:
-  // or the sea's own skin would put the bed and all the Dry Deep in the dark.)
+  // ---- what the game hangs in the world: falls, risers, hot air, the seam, lifts and lines
+  const TUBE = [...PLACE, ['uv', 2], ['aLong', 1], ['aWay', 1]] as const, HUE = { '-1': [.0782, .5776, .8714], 1: [.2122, 1, .8714], 2: [1, .1946, .0232] } as Record<string, number[]>, THICK = { '-1': .95, 1: .5, 2: .42 } as Record<string, number>;
+  /** Cuts at both levels of water, for what reaches through them. */
+  const through = (all: Soup): Partial<Record<Where, Soup>> => { all.inside(); const low = new Soup(all.parts), deep = new Soup(all.parts); all.cut(1, SEA, 1, low); low.cut(1, CEIL, 1, deep); const out: Partial<Record<Where, Soup>> = { air: all, sea: low };
+    for (let t = 0; t < deep.n; t += 3) { const W = deep.width, o = t * W, d = deep.data, to = (out[inTrench(d[o], d[o + 2]) ? 'trench' : 'deep'] ??= new Soup(all.parts)); for (let k = 0; k < 3; k++) to.row(d.subarray(o + k * W, o + k * W + W)); } return out; };
+  for (const t of room.ways.tubes) {
+    const g = t.shape.index ? t.shape.toNonIndexed() : t.shape, P = g.attributes.position, U = g.attributes.uv, all = new Soup(TUBE);
+    for (let i = 0; i < P.count; i++) { const l = Math.hypot(P.getX(i), P.getZ(i)) || 1; all.row([P.getX(i) + t.at.x, P.getY(i) + t.at.y, P.getZ(i) + t.at.z, P.getX(i) / l, 0, P.getZ(i) / l, ...HUE[t.way], U.getX(i), U.getY(i), t.long, t.way]); }
+    for (const [w, part] of Object.entries(through(all)) as [Where, Soup][]) if (part.n) { const g2 = part.geometry(), c = g2.attributes.color, rgba = new Float32Array(c.count * 4); for (let i = 0; i < c.count; i++) rgba.set([c.getX(i), c.getY(i), c.getZ(i), THICK[t.way]], i * 4); g2.setAttribute('color', new BufferAttribute(rgba, 4)); add(t.way < 0 ? 'falls' : t.way > 1 ? 'hot air' : 'risers', w, g2, make(sheets.column, {}, { alpha: 'blend', side: 'double', fog: false })); }
+  }
+  { const g = room.ways.seam.toNonIndexed(), P = g.attributes.position, U = g.attributes.uv, E = g.attributes.aEnd, all = new Soup([...PLACE, ['uv', 2], ['aEnd', 1]]);
+    for (let i = 0; i < P.count; i++) all.row([P.getX(i), P.getY(i), P.getZ(i), 0, 1, 0, 1, 1, 1, U.getX(i), U.getY(i), E.getX(i)]);
+    add('molten seam', 'air', all.inside().geometry(), make(sheets.seam, {}, { alpha: 'blend', side: 'double' })); }
+  for (const g of room.ways.timber) for (const [w, part] of Object.entries(through(rowsOf(g, 'built', 'air', kitHigh))) as [Where, Soup][]) if (part.n) { retile(part, 'air', lit(w)); add('lifts and lines', w, part.geometry(), make(things.BUILT[lit(w)], {}, { side: 'double' })); }
+
+  // ---- the water. (Only the sea from above is seen through. The other sheets must be solid, or they would be drawn over what stands before them;
+  // they should throw no shade, which the pack can't say yet: README.md, "What it needs".)
   const w = water(room.world, shore, calm);
-  add('sea', 'air', w.above, make(sheets.sea, {}, { alpha: 'blend' })); add('sea from below', 'sea', w.below, make(sheets.under, {}, { alpha: 'blend' }));
-  add('open sea floor', 'sea', w.floor, make(sheets.abyss, {}, { alpha: 'blend' })); add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling, {}, { alpha: 'blend' }));
-  return { report, solids };
+  add('sea', 'air', w.above, make(sheets.sea, {}, { alpha: 'blend' })); add('sea from below', 'sea', w.below, make(sheets.under));
+  add('open sea floor', 'sea', w.floor, make(sheets.abyss)); add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling));
+  const gull = new Mesh(rowsOf(room.ways.gull, 'built', 'air', kitHigh).geometry(), make(things.BUILT.air, {}, { side: 'double' })); gull.name = 'the Grinning Gull'; tell('the pirate ship', gull.geometry.index!.count / 3, 1);
+  return { report, solids, gull };
 }

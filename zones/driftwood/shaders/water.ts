@@ -236,33 +236,108 @@ fn surface_ceiling(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Falling water and rising bubbles on a tube. Colour: the water's own; extra: metres down it, and which way it runs. */
+/**
+ * Falling water, rising bubbles and hot air on a tube, and the splash at a fall's foot, which the room codes in uv.y: 2 to 3 the rings on the
+ * pool, 4 to 5 the mist, 6 to 7 the crown of spray. Extra: how long the tube is in its own widths, and which way it runs (-1 falls, 1 rises, 2 burns).
+ */
 export const column = raw({
-  name: 'column', extra: ['aLong', 'aWay'], textures: ['noise'], params: { cols: 18, alpha: .95 },
+  name: 'column', extra: ['aLong', 'aWay'], textures: ['noise'],
   code: /* wgsl */ `
+fn @n(m: MaterialRow, p: PixelIn, s: vec2f, o: vec2f) -> vec3f { return ws_tex(m, $noise, p.uv * s + o, p.ddx_uv * s, p.ddy_uv * s).rgb; }
+fn @foot(p: PixelIn, m: MaterialRow, face: f32) -> vec2f {
+  let t = fract(p.uv.y);
+  if (p.uv.y < 3.5) {
+    let rn = @n(m, p, vec2f(3.0, .5), vec2f(0.0, -p.time * .04)).r;
+    let w = fract(t * 2.6 - p.time * .42 + rn * .4);
+    let ring = smoothstep(0.0, .1, w) * (1.0 - smoothstep(.2, .36, w)) * (1.0 - t) * smoothstep(.3, .55, rn + .25 * (1.0 - t));
+    let churn = (1.0 - smoothstep(0.0, .26 + rn * .2, t)) * smoothstep(.3, .6, rn + .2);
+    return vec2f(max(ring * .6, churn * .7) * smoothstep(0.0, .08, t) * (1.0 - smoothstep(.7, 1.0, t)), 1.0);
+  }
+  if (p.uv.y > 5.5) {
+    let tn = ws_tex(m, $noise, vec2f(p.uv.x * 5.0, p.time * .035), vec2f(0.0), vec2f(0.0)).r;
+    let tn2 = @n(m, p, vec2f(13.0, .3), vec2f(.4, -p.time * .11)).g;
+    let top = .3 + .7 * smoothstep(.3, .72, tn + .12 * sin(p.time * 1.9 + p.uv.x * 40.0));
+    return vec2f((1.0 - smoothstep(top * .72, top, t + (tn2 - .5) * .24)) * smoothstep(0.0, .06, t) * (.92 - .35 * t) * smoothstep(.1, .6, face), 1.0 - .18 * t);
+  }
+  let mn = @n(m, p, vec2f(2.0, .45), vec2f(p.time * .008, -p.time * .05)).r;
+  return vec2f(smoothstep(.34, .7, mn + (.5 - t) * .3) * smoothstep(0.0, .1, t) * (1.0 - smoothstep(.2, .9, t)) * smoothstep(.25, .8, face) * .7, .9);
+}
 fn surface_column(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let way = p.extra.y;
-  let down = select(p.uv.y, 1.0 - p.uv.y, way < 0.0);
-  let k = max(1.0, floor($cols / 7.0 + .5));
-  let run = way * p.time;
-  let len = p.extra.x;
-  let n1 = ws_tex(m, $noise, vec2f(p.uv.x * k, p.uv.y * len / 22.0 - run * .045), p.ddx_uv * vec2f(k, len / 22.0), p.ddy_uv * vec2f(k, len / 22.0)).r;
-  let n2 = ws_tex(m, $noise, vec2f(p.uv.x * k * 2.0 + .37, p.uv.y * len / 13.0 - run * .077), p.ddx_uv * vec2f(k * 2.0, len / 13.0), p.ddy_uv * vec2f(k * 2.0, len / 13.0)).g;
-  let bu = p.uv.x * 4.0 + (n1 - .5) * 1.1;
-  let bv = p.uv.y * len - run * .7 + (n2 - .5) * .9;
-  let la = abs(fract(bu + bv) - .5);
-  let lb = abs(fract(bu - bv) - .5);
   let falls = step(way, 0.0);
-  let foot = falls * smoothstep(.9, .96, down + (n2 - .5) * .22) * .7;
-  let torn = mix(1.0, smoothstep(.02, .12, down), falls);
-  let strand = 1.0 - smoothstep(.03, .1, min(la, lb));
-  let white = max(foot, strand * torn * mix(.45, .85, falls) * smoothstep(.3, .6, n2 + .2 * falls));
-  let light = mix(.3, .95, strand) * torn * mix(.5, 1.0, falls);
+  let burns = step(1.5, way);
+  let white_ = mix(vec3f(.92, 1.0, 1.0), vec3f(1.0, .745, .254), burns);
   let face = abs(dot(normalize(p.nrm.xz + vec2f(1e-4)), normalize(p.view.xz + vec2f(1e-4))));
-  let side = smoothstep(0.0, mix(.95, .62, falls), face + (n1 - .5) * .5) * select(.45, 1.0, p.front) * mix(1.0 - .8 * smoothstep(.1, .9, down), 1.0 - smoothstep(.965, 1.0, down), falls);
-  let a = (mix(.2, .56, falls) * (1.0 - .45 * down) + light * .2 + white * .46) * smoothstep(0.0, .05, p.uv.y) * smoothstep(1.0, .9, p.uv.y) * side * $alpha;
-  let c = mix(mix(p.col.rgb, mix(p.col.rgb, vec3f(.92, 1.0, 1.0), .55), light), vec3f(.92, 1.0, 1.0), white);
-  return Surface(c, a * exp(-p.air * .003), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  if (p.uv.y > 1.5) {
+    let f = @foot(p, m, face);
+    return Surface(mix(p.col.rgb, white_, f.y), f.x * .95, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  }
+  let down = select(p.uv.y, 1.0 - p.uv.y, way < 0.0);
+  let k = select(select(2.0, 3.0, falls > .5), 1.0, burns > .5);
+  let len = p.extra.x;
+  let run = min(way, 1.0) * p.time * (1.0 + .6 * burns);
+  let n1 = @n(m, p, vec2f(k, len / 22.0), vec2f(0.0, -run * .045)).r;
+  let n2 = @n(m, p, vec2f(k * 2.0, len / 13.0), vec2f(.37, -run * .077)).g;
+  let e = clamp((abs(p.ddx_uv.x) + abs(p.ddy_uv.x)) * k * 3.0, .004, .05);
+  let th = mix(.4, .57, down);
+  // four lenses of clear water round the column, and the crossing streams that bound them
+  let ba = p.uv.x * 4.0 + (n1 - .5) * 1.1;
+  let bv = p.uv.y * len * mix(1.15, .95, falls) - run * .7 + (n2 - .5) * mix(1.5, .7, falls);
+  let la = abs(fract(ba + bv) - .5);
+  let lb = abs(fract(ba - bv) - .5);
+  let ca = floor(ba + bv + .5);
+  let cb = floor(ba - bv + .5);
+  let bw = clamp(length(abs(p.ddx_uv) + abs(p.ddy_uv)) * max(4.0, len) * 1.2, .02, .2);
+  let few = mix(.62, .14, falls);
+  let row = floor(bv * .5);
+  let strand = max((1.0 - smoothstep(.03, .03 + bw, la)) * step(few, fract(ca * .37 + row * .61)), (1.0 - smoothstep(.03, .03 + bw, lb)) * step(few, fract(cb * .43 + row * .29)));
+  let cell = floor(fract(sin(dot(vec2f(ca, cb), vec2f(12.99, 78.23))) * 43758.5) * 3.0) * .5;
+  let torn = mix(1.0, smoothstep(.02, .12, down), falls);
+  let foot = falls * smoothstep(.9, .96, down + (n2 - .5) * .22) * .7;
+  let lens = min(la, lb);
+  let fallen = mix(mix(cell, .3, 1.0 - torn) * .35 + .3 * smoothstep(.18, .4, lens), .95, (1.0 - smoothstep(.03, .1, lens)) * torn);
+  let flame = smoothstep(th - e, th + e, n1);
+  let light = mix(mix(cell * .55, fallen, falls), flame, burns);
+  let braid = max(foot, strand * torn * mix(.41 + .34 * smoothstep(.35, .6, n2), .75 + .25 * smoothstep(.35, .6, n2), falls));
+  let white = mix(braid, max(smoothstep(th + .075 - e, th + .075 + e, n1), smoothstep(.6 - e, .6 + e, n2) * (1.0 - .6 * down)), burns);
+  let rag = @n(m, p, vec2f(k * 3.0, len * .07), vec2f(0.0, -run * .02)).b - .5;
+  let whole = smoothstep(0.0, .62, face + rag * .5) * select(.45, 1.0, p.front);
+  let thin = smoothstep(.08, .95, face + rag * .9) * select(.3, 1.0, p.front) * (1.0 - .8 * smoothstep(.1, .9, down)) * smoothstep(2.0, 16.0, p.dist);
+  let body = select(whole, thin, way > .5 && way < 1.5);
+  let rise = (1.0 - falls) * (1.0 - smoothstep(0.0, .07, down));
+  let base = 1.0 - falls * smoothstep(.965, 1.0, down);
+  let c = mix(mix(mix(p.col.rgb, mix(p.col.rgb, white_, .55), light), white_, white), white_, rise * .5);
+  let sheet = mix(mix(.2, .56, falls), .3, burns);
+  let a = (sheet * (1.0 - .45 * down) + light * .2 + white * .46 + rise * .3) * smoothstep(0.0, .05, p.uv.y) * smoothstep(1.0, .9, p.uv.y) * body * base * p.col.a;
+  return Surface(c * (1.0 + .4 * burns), a, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/** Emberpeak's molten seam: a channel of fire down the rock, crust riding it, cracks off its banks and a glow on the stone. Extra: how whole it is at its ends. */
+export const seam = raw({
+  name: 'seam', extra: ['aEnd'], textures: ['noise'],
+  code: piece('undo') + piece('haze') + piece('veil_air') + /* wgsl */ `
+fn @n(m: MaterialRow, p: PixelIn, s: vec2f, o: vec2f) -> vec3f { return ws_tex(m, $noise, p.uv * s + o, p.ddx_uv * s, p.ddy_uv * s).rgb; }
+fn surface_seam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let whole = p.extra.x;
+  let d = abs(p.uv.x - (@n(m, p, vec2f(0.0, .011), vec2f(.13, 0.0)).r - .5) * .7);
+  let wd = (.2 + .2 * @n(m, p, vec2f(0.0, .027), vec2f(.61, 0.0)).g) * (.45 + .55 * whole);
+  let ch = 1.0 - smoothstep(wd - .05, wd, d);
+  let core = 1.0 - smoothstep(wd * .2, wd * .62, d);
+  let bn = @n(m, p, vec2f(.16, .019), vec2f(.4, 0.0)).b;
+  let bn2 = @n(m, p, vec2f(.11, .031), vec2f(.9, .5)).r;
+  // (a crack thinner than a pixel fades to its share of it)
+  let px = clamp(length(abs(p.ddx_uv) + abs(p.ddy_uv)) * .02, 0.0, .06);
+  let br = max(1.0 - smoothstep(.008, .024 + px, abs(bn - .5)), (1.0 - smoothstep(.006, .018 + px, abs(bn2 - .47))) * .8) * (.016 / (.016 + px)) * (1.0 - smoothstep(wd + .1, wd + .75, d)) * whole;
+  let drift = vec2f(0.0, -p.time * .016);
+  let crust = smoothstep(.5, .55, @n(m, p, vec2f(.55, .05), vec2f(.2, 0.0) + drift).r * .7 + @n(m, p, vec2f(1.4, .13), drift).g * .3 + (d / max(wd, .01) - .6) * .22) * ch;
+  let halo_ = 1.0 - smoothstep(wd, wd + .8, d);
+  let halo = halo_ * halo_ * whole;
+  let hot = mix(vec3f(1.0, .2, .015), vec3f(1.0, .6, .1), core) * (2.3 * (.9 + .1 * sin(p.time * 1.3 + p.uv.y * .21)) * (1.0 - crust));
+  let add = (vec3f(1.0, .36, .04) * br * 1.5 + vec3f(1.0, .24, .02) * halo * .5) * (1.0 - ch);
+  // light laid on the rock, as cover: as thick as it is bright
+  let a = max(ch, min(1.0, max(add.r, add.g)));
+  return Surface(@veil((vec3f(.07, .03, .025) * crust * ch + add) / max(a, .01), hot * ch / max(a, .01), p, z), a, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 void CEIL; void HAZE;

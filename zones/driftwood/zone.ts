@@ -11,7 +11,7 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { pictures }, { convert, maker, missing }, { skyPicture }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, maker, missing }, { skyPicture }, { sail }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -35,8 +35,9 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.opening({ from: 'sea', to: 'trench', quad: [[TRENCH.x - TRENCH.rx, CEIL, TRENCH.z - TRENCH.rz], [TRENCH.x - TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz], [TRENCH.x + TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz], [TRENCH.x + TRENCH.rx, CEIL, TRENCH.z - TRENCH.rz]] });
   zone.opening({ from: 'sea', to: 'dry deep', quad: [[-250, CEIL, -250], [-250, CEIL, 250], [250, CEIL, 250], [250, CEIL, -250]] });
 
-  const { report, solids } = convert(room, { air: zone, sea, trench, deep }, make, shore, kitHigh);
+  const { report, solids, gull } = convert(room, { air: zone, sea, trench, deep }, make, shore, kitHigh);
   for (const m of solids) solid(m, { surface: 'stone' });
+  zone.mover('the Grinning Gull', gull, { ...sail(room.world), samples: 432 });
   zone.spawn([-70, room.world.terrain.upperAt(-70, 103) + .1, 103], 0);
   zone.loss('people, beasts, enemies and quest things the game puts in the zone');
   zone.loss('the Maelstrom, storm fronts, waterspouts and rain: they need zone code');
