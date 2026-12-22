@@ -1,0 +1,56 @@
+# Laying out a world
+
+> Written by: Claude. Makes the `layout.json` that `cook world` reads, and gives each zone
+> its roads.
+
+## 1. Give a zone its roads
+
+```bash
+node tools/world/world.ts ring out/glowfen.travel.wspack out/v2/roads/glowfen.wspack \
+  --look out/v2/glowfen.travel.wshard
+```
+
+The result is the zone and its own half of the roads round it, as one ordinary pack: half of
+four strips, a quarter of four roundabouts, and cliffs where the land is too high or missing.
+Cook it like any other. Use the travel version, which has four gates.
+
+- **Why halves work:** `zones/roads/bend.ts` bends a verge, a corner and a cliff by the edge of
+  one square alone, and the middle of every road is level at 0. So any two halves meet, and
+  nine kinds need nine sets, not one for every pair of neighbours. The world file needs no roads.
+- `--look` takes the colour of the verges from an earlier cook of the zone, with
+  `target-stream/release/audit --sides`. Without it they are plain green.
+- The road pieces come from `out/road-{strip,round,cliff}.wspack`. Build those first.
+- The land's edge is the floor nearest to road level. Rocks that float over the border, and the
+  other floors of a zone with many, don't count.
+- A zone with roads fills its cell exactly, 281.25 m each way. The cook refuses neighbours that
+  overlap at all.
+
+## 2. Lay out the world
+
+```bash
+node tools/world/world.ts layout out/v2/roads/world-5.json --size 5 \
+  --kinds village,glowfen --packs out/v2/roads --ending ""
+target-cook/release/cook world out/v2/roads/world-5.json out/v2/roads/world-5.wsworld
+```
+
+| Option | Meaning | Normally |
+| --- | --- | --- |
+| `--size` | Cells each way, odd | 81 |
+| `--seed` | Another number, another world | 81 |
+| `--kinds` | Zones to shuffle | The first demo's nine |
+| `--middle` | The zone in the middle | `village` |
+| `--packs`, `--ending` | Where to look at the gates | `out`, `.travel` |
+| `--shards` | Ending of the cooked files | `.wshard` |
+| `--turn` | Turn zones by quarter turns | Off |
+| `--no-trailer` | Don't put the trailer's eight round the middle | |
+
+- **No zone touches its own kind,** corners included. That needs four kinds or more.
+- **No 3 x 3 block comes twice.** With four kinds only rows or columns of two work, so blocks
+  must repeat. The tool prints how many times each rule is broken, and why.
+- **Turns are off** because the page can't draw a turned zone yet. With `--turn`, only zones that
+  a road can enter on all four sides are turned, and never the trailer's nine.
+- The same options give the same file, byte for byte.
+
+## Tests
+
+`node --test 'tools/world/test/*.test.ts'`. The tool needs no packages of its own.
