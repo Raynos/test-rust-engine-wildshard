@@ -716,8 +716,8 @@ Each step has a mark to hit before the next one is trusted.
 
 | Step | State |
 | --- | --- |
-| 1 | Page and measuring tool built. Real 120 FPS run not done yet |
-| 2 | Cook works; no cracks in tests or in Glowfen. Pops not tested |
+| 1 | First real runs: 92 to 96% on time, mark is 99.9%. Cause unknown |
+| 2 | Cook works; Glowfen has no cracks, the village fails. Pops untested |
 | 3 | SDK, shader tools and Glowfen's shard file done. Not drawn yet |
 | 4 | Started: Nine Dragon V1 |
 | 6 | Started early: Sky Reach and the village |
@@ -787,6 +787,10 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, first real 120 FPS runs: not passed, and not yet judged.** On a fairly quiet
+  Mac the test page showed 92.5 to 96.2% of frames on time, with new shaders arriving or not.
+  An almost empty page managed only 80%, so something besides our drawing drops frames.
+  Astra is looking for it. Until then no frame rate from this Mac counts, good or bad.
 - **2026-12-22, no phone checks in the Simulator.** Safari in the iOS Simulator (26.5 and
   27.0) offers no WebGPU, so our page can't run there. Phone checks use desktop WebKit and
   slowed Chrome. Neither shows what a real iPhone does.

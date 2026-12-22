@@ -188,6 +188,8 @@ the same ones:
   never drawn.
 - **A mover's `phase`** is a part of its loop, 0 to 1. **`seed`** in shader inputs is 0 to 1 and the
   same in `move_` and `surface_`.
+- **A mover's `wave`** adds `axis * metres * sin(2 pi * times * u)`, where `u` is the share of the
+  period after `phase` is added.
 - **Angles:** `cone.dir` is the way the lamp shines; `inner` and `outer` are half angles.
   `facing` 0 looks north (-z) and grows anti-clockwise from above, like `rotation.y`.
 
