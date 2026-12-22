@@ -8,10 +8,18 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{GpuAdapter, GpuDevice, GpuQueue};
 
-use crate::js::{get, list, message, obj, set};
+use crate::js::{get, list, message, now_ms, obj, set};
 use crate::rows::{PAGE_BYTES, PoolSizes, TILES_PER_LAYER};
 
 const KEPT_ERRORS: usize = 8;
+
+/// How long to wait before each try for a card, in milliseconds. After its graphics process died
+/// the browser needs a moment to start another.
+const PAUSES: [i32; 5] = [0, 500, 1_000, 2_000, 4_000];
+
+/// What helps when the browser gives us no card, although it knows WebGPU.
+pub const NO_CARD: &str = "Chrome's graphics process crashed. \
+    Quit Chrome completely (Cmd+Q) and open this page again.";
 
 /// Errors the browser reported, newest dropped once a few are kept.
 #[derive(Default)]
@@ -30,6 +38,19 @@ impl ErrorLog {
     }
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = setTimeout)]
+    fn call_after(f: &js_sys::Function, ms: i32);
+}
+
+async fn sleep(ms: i32) {
+    if ms > 0 {
+        let wait = js_sys::Promise::new(&mut |done, _| call_after(&done, ms));
+        let _ = JsFuture::from(wait).await;
+    }
+}
+
 pub struct Gpu {
     pub device: GpuDevice,
     pub queue: GpuQueue,
@@ -44,11 +65,14 @@ pub struct Gpu {
     pub samples: u32,
     lost: Rc<Cell<bool>>,
     lost_reason: Rc<RefCell<String>>,
+    /// The longest the card has kept us waiting for something we sent, in milliseconds.
+    pub(crate) longest_wait: Rc<Cell<f64>>,
     pub errors: Rc<RefCell<ErrorLog>>,
 }
 
 impl Gpu {
-    /// With `alpha` the light target can carry `ZoneRow::look` in its alpha.
+    /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some
+    /// seconds if there is no card.
     pub async fn open(
         sizes: &PoolSizes,
         errors: Rc<RefCell<ErrorLog>>,
@@ -60,13 +84,30 @@ impl Gpu {
             return Err("this browser has no WebGPU".into());
         }
         let gpu: web_sys::Gpu = gpu.unchecked_into();
+        let mut found = Err(NO_CARD.into());
+        for pause in PAUSES {
+            sleep(pause).await;
+            found = Self::try_open(&gpu, sizes, &errors, alpha, samples).await;
+            // Nothing but a missing card gets better by waiting.
+            if !matches!(&found, Err(e) if e == NO_CARD) {
+                break;
+            }
+        }
+        found
+    }
+
+    async fn try_open(
+        gpu: &web_sys::Gpu,
+        sizes: &PoolSizes,
+        errors: &Rc<RefCell<ErrorLog>>,
+        alpha: bool,
+        samples: u32,
+    ) -> Result<Gpu, String> {
         let ask = obj(&[("powerPreference", "high-performance".into())]);
-        let adapter = JsFuture::from(gpu.request_adapter_with_options(ask.unchecked_ref()))
-            .await
-            .map_err(|e| message(&e))?;
-        let adapter: JsValue = adapter.into();
+        let adapter = JsFuture::from(gpu.request_adapter_with_options(ask.unchecked_ref()));
+        let adapter: JsValue = adapter.await.map_err(|_| NO_CARD)?.into();
         if adapter.is_null() {
-            return Err("no graphics card is available to WebGPU".into());
+            return Err(NO_CARD.into());
         }
         let adapter: GpuAdapter = adapter.unchecked_into();
 
@@ -148,8 +189,8 @@ impl Gpu {
         } else {
             "rgba16float"
         };
-        let canvas_format = js_sys::Function::from(get(&gpu, "getPreferredCanvasFormat"))
-            .call0(&gpu)
+        let canvas_format = js_sys::Function::from(get(gpu, "getPreferredCanvasFormat"))
+            .call0(gpu)
             .ok()
             .and_then(|f| f.as_string())
             .unwrap_or_else(|| "bgra8unorm".into());
@@ -164,8 +205,25 @@ impl Gpu {
             samples,
             lost,
             lost_reason,
-            errors,
+            longest_wait: Rc::default(),
+            errors: errors.clone(),
         })
+    }
+
+    pub fn longest_wait(&self) -> f64 {
+        self.longest_wait.get()
+    }
+
+    /// Waits until the card has done everything it was sent. Returns the milliseconds that took.
+    pub async fn rest(&self) -> Result<f64, String> {
+        let began = now_ms();
+        let _ = JsFuture::from(self.queue.on_submitted_work_done()).await;
+        let ms = now_ms() - began;
+        self.longest_wait.set(self.longest_wait.get().max(ms));
+        match self.lost() {
+            Some(why) => Err(format!("the graphics card was lost: {why}")),
+            None => Ok(ms),
+        }
     }
 
     /// Why the graphics card went away, if it did.

@@ -29,6 +29,24 @@ pub fn list(items: &[&JsValue]) -> JsValue {
     a.into()
 }
 
+/// From the drawing worker to the page's loading screen: this much of the start is done.
+pub fn step(name: &str, value: JsValue) {
+    post(&obj(&[("step", name.into()), ("value", value)]));
+}
+
+/// The same for one of many pieces: number `n` of `of`, counted from 1. `ms` is how long we waited.
+pub fn piece(what: &str, name: &str, n: usize, of: usize, bytes: f64, ms: f64) {
+    let value = obj(&[
+        ("what", what.into()),
+        ("name", name.into()),
+        ("n", (n as f64).into()),
+        ("of", (of as f64).into()),
+        ("bytes", bytes.into()),
+        ("ms", ms.into()),
+    ]);
+    step("piece", value.into());
+}
+
 /// Any thrown value as text.
 pub fn message(e: &JsValue) -> String {
     let m = get(e, "message");
@@ -44,6 +62,10 @@ extern "C" {
     /// When this thread's clock read 0, in milliseconds since 1970.
     #[wasm_bindgen(thread_local_v2, js_namespace = performance, js_name = timeOrigin)]
     pub static CLOCK_START: f64;
+
+    /// From a worker to whoever started it.
+    #[wasm_bindgen(js_name = postMessage)]
+    fn post(message: &JsValue);
 
     /// The same queue, taking a reused array instead of a new one each frame.
     pub type FrameQueue;

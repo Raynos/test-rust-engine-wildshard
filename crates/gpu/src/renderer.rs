@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use js_sys::{Array, Object};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCanvasContext, GpuColorDict,
     GpuComputePipeline, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline, GpuSampler,
@@ -16,8 +15,9 @@ use web_sys::{
 
 use crate::cover::{self, Cover};
 use crate::device::{ErrorLog, Gpu};
+use crate::gently::{LOT, Order, compile};
 use crate::js::{FrameQueue, get, list, message, now_ms, obj, set};
-use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add, compile_messages};
+use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::rows::*;
 use crate::scheduler::{Handle, Limits};
@@ -26,6 +26,9 @@ use crate::wgsl::{self, Alpha, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
 const MOST_IN_FLIGHT: u64 = 4;
+/// If the card hasn't finished a frame after so many milliseconds, it gets no more until it has
+/// finished all. Otherwise work would pile up in front of the browser's own window.
+const SLOW_CARD: f64 = 250.0;
 /// Finish times remembered; far more than can be waiting.
 const DONE_KEPT: usize = 64;
 const WARM_SIZE: u32 = 16;
@@ -143,8 +146,13 @@ pub struct Renderer {
     submits: u64,
     submits_done: Rc<Cell<u64>>,
     on_done: Closure<dyn FnMut(JsValue)>,
-    /// When each of the last submits finished.
+    /// When each of the last submits finished, and when it was sent.
     done_at: Rc<[Cell<f64>; DONE_KEPT]>,
+    sent_at: Rc<[Cell<f64>; DONE_KEPT]>,
+    /// Of `Pools::written`, what `lot` has told the page.
+    told: Cell<f64>,
+    /// The card is slow: nothing more until it has answered.
+    waits: bool,
     frame: u64,
     counter: u32,
     test_row: [u32; 4],
@@ -213,7 +221,9 @@ impl Renderer {
         bloom: bool,
         manager: impl FnOnce(&Gpu, &GpuPipelineLayout) -> PipelineManager,
     ) -> Result<Renderer, String> {
-        let pools = Pools::new(&gpu, sizes)?;
+        crate::js::step("card", gpu.name.as_str().into());
+        let pools = Pools::new(&gpu, sizes).await?;
+        crate::js::step("memory", (sizes.bytes() as f64).into());
         let engine = Engine::new(&gpu, &pools, bloom).await?;
         let timers = Timers::new(&gpu, sizes.draw_lists)?;
         canvas.set_width(width);
@@ -232,7 +242,8 @@ impl Renderer {
         context
             .configure(d.unchecked_ref())
             .map_err(|e| message(&e))?;
-        let cover = Cover::new(&gpu, &pools, &timers).await?;
+        let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
+        let cover = Cover::new(&gpu, &pools, &timers, own).await?;
         let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
         let pipelines = manager(&gpu, &engine.pipeline_layout);
 
@@ -251,11 +262,15 @@ impl Renderer {
         ]);
         let submits_done = Rc::new(Cell::new(0));
         let done_at = Rc::new([const { Cell::new(0.0) }; DONE_KEPT]);
+        let sent_at = Rc::new([const { Cell::new(0.0) }; DONE_KEPT]);
         let (done, at) = (submits_done.clone(), done_at.clone());
+        let (sent, longest) = (sent_at.clone(), gpu.longest_wait.clone());
         let on_done = Closure::new(move |_| {
             // The browser answers in the order of the submits.
             done.set(done.get() + 1);
-            at[done.get() as usize % DONE_KEPT].set(now_ms());
+            let (slot, now) = (done.get() as usize % DONE_KEPT, now_ms());
+            at[slot].set(now);
+            longest.set(longest.get().max(now - sent[slot].get()));
         });
         Ok(Renderer {
             frame_queue: gpu.queue.clone().unchecked_into(),
@@ -283,6 +298,9 @@ impl Renderer {
             submits: 0,
             submits_done,
             done_at,
+            sent_at,
+            told: Cell::default(),
+            waits: false,
             frame: 0,
             counter: 0,
             test_row: [0; 4],
@@ -390,10 +408,43 @@ impl Renderer {
         self.skies = skies;
     }
 
+    /// Once at the start of each frame: is the card keeping up?
+    pub fn look_at_card(&mut self) {
+        let next = self.submits_done.get() + 1;
+        self.waits = self.in_flight() > 0
+            && (self.waits || now_ms() - self.sent_at[next as usize % DONE_KEPT].get() > SLOW_CARD);
+    }
+
+    /// Waits for the card if a lot of bytes has been written since the last wait. With `last`
+    /// it always does. `n` of `of` parts of the work are done.
+    pub async fn lot(&self, name: &str, n: usize, of: usize, last: bool) -> Result<(), String> {
+        let written = self.pools.written();
+        let bytes = written - self.told.get();
+        if bytes < LOT && !last {
+            return Ok(());
+        }
+        self.told.set(written);
+        let ms = self.gpu.rest().await?;
+        crate::js::piece("fill", name, n, of, bytes, ms);
+        Ok(())
+    }
+
+    /// The page is being left. Stops showing pictures, waits until the card has done what it was
+    /// sent, and only then gives everything back, so that nothing is left half done in the
+    /// browser's graphics process.
+    pub async fn close(self) {
+        let _ = self.gpu.rest().await;
+        self.context.unconfigure();
+        self.pools.destroy();
+        self.cover.destroy();
+        self.gpu.device.destroy();
+        self.on_done.forget(); // the browser may still call it
+    }
+
     /// False while the graphics card is too far behind to take another frame. Then nothing
     /// should be uploaded either.
     pub fn has_room(&self) -> bool {
-        self.in_flight() < MOST_IN_FLIGHT
+        self.in_flight() < MOST_IN_FLIGHT && !self.waits
     }
 
     /// For test tools: from now on, paints each frame's number in the top left corner as 16
@@ -574,6 +625,7 @@ impl Renderer {
         self.frame_queue.submit_array(&self.submit_list);
         self.submits = submit;
         (report.submit, report.submitted) = (submit, now_ms());
+        self.sent_at[submit as usize % DONE_KEPT].set(report.submitted);
         let _ = self
             .frame_queue
             .work_done()
@@ -957,39 +1009,10 @@ impl Engine {
 
         let asked = cover::asked(gpu);
 
-        // Start everything first, then wait, so the browser compiles side by side.
-        let steps = wgsl::cut_steps(&pools.sizes);
-        let cut: Vec<_> = steps
-            .into_iter()
-            .zip(&pools.cut)
-            .zip(wgsl::ASKS)
-            .map(|(((name, code), (layout, _)), asks)| {
-                let m = module(code);
-                let layouts = [layout, &asked].map(JsValue::from);
-                let layouts: Vec<_> = layouts.iter().take(1 + asks as usize).collect();
-                let d = obj(&[("bindGroupLayouts", list(&layouts))]);
-                let layout = device.create_pipeline_layout(d.unchecked_ref());
-                let d = obj(&[
-                    ("layout", layout.into()),
-                    ("compute", obj(&[("module", (&m).into())]).into()),
-                ]);
-                let p = device.create_compute_pipeline_async(d.unchecked_ref());
-                (name, p, m)
-            })
-            .collect();
-
-        let mut waiting = Vec::new();
-        for bits in 0..8 {
-            let variant = Variant::from_bits(bits);
-            let m = module(wgsl::group(&[], variant.alpha));
-            let d = WorldDescriptor::new(gpu, &pipeline_layout, variant);
-            d.set_module(&m);
-            waiting.push((
-                device.create_render_pipeline_async(d.whole.unchecked_ref()),
-                m,
-            ));
-        }
-
+        let start = |d: &Object, m| {
+            let p = device.create_render_pipeline_async(d.unchecked_ref());
+            (p.unchecked_into(), m)
+        };
         let simple = |m: &web_sys::GpuShaderModule, layout: &JsValue, format: &str| {
             let target = obj(&[("format", format.into())]);
             obj(&[
@@ -1001,14 +1024,6 @@ impl Engine {
                 ),
             ])
         };
-        let m = module(wgsl::sky(None));
-        let d = WorldDescriptor::sky(gpu, &pipeline_layout);
-        d.set_module(&m);
-        waiting.push((
-            device.create_render_pipeline_async(d.whole.unchecked_ref()),
-            m,
-        ));
-
         let screen_layout = |parts: &[&str]| {
             let entries: Vec<Object> = parts
                 .iter()
@@ -1031,6 +1046,48 @@ impl Engine {
                 .map_err(|e| message(&e))
         };
         let glow_layout = screen_layout(&["texture", "sampler", "buffer"])?;
+        let tone_layout = screen_layout(&[
+            "texture", "texture", "sampler", "buffer", "texture", "volume", "buffer",
+        ])?;
+        let mut orders = Vec::new();
+        let steps = wgsl::cut_steps(&pools.sizes);
+        let steps = steps.into_iter().zip(&pools.cut).zip(wgsl::ASKS);
+        for (((name, code), (layout, _)), asks) in steps {
+            let (module, asked) = (&module, &asked);
+            orders.push(Order::new(name, move || {
+                let m = module(code);
+                let layouts = [layout, asked].map(JsValue::from);
+                let layouts: Vec<_> = layouts.iter().take(1 + asks as usize).collect();
+                let d = obj(&[("bindGroupLayouts", list(&layouts))]);
+                let layout = device.create_pipeline_layout(d.unchecked_ref());
+                let d = obj(&[
+                    ("layout", layout.into()),
+                    ("compute", obj(&[("module", (&m).into())]).into()),
+                ]);
+                let p = device.create_compute_pipeline_async(d.unchecked_ref());
+                (p.unchecked_into(), m)
+            }));
+        }
+        let cut = orders.len();
+
+        for bits in 0..8 {
+            let (module, pipeline_layout) = (&module, &pipeline_layout);
+            orders.push(Order::new(format!("baked look {bits}"), move || {
+                let variant = Variant::from_bits(bits);
+                let m = module(wgsl::group(&[], variant.alpha));
+                let d = WorldDescriptor::new(gpu, pipeline_layout, variant);
+                d.set_module(&m);
+                start(&d.whole, m)
+            }));
+        }
+
+        orders.push(Order::new("sky", || {
+            let m = module(wgsl::sky(None));
+            let d = WorldDescriptor::sky(gpu, &pipeline_layout);
+            d.set_module(&m);
+            start(&d.whole, m)
+        }));
+
         if bloom {
             for entry in ["first", "down", "up"] {
                 let target = obj(&[("format", gpu.small_format.into())]);
@@ -1039,47 +1096,35 @@ impl Engine {
                     let add = obj(&[("color", (&add).into()), ("alpha", add.into())]);
                     set(&target, "blend", &add);
                 }
-                let m = module(wgsl::BLOOM.into());
-                let fragment = obj(&[
-                    ("module", (&m).into()),
-                    ("entryPoint", entry.into()),
-                    ("targets", list(&[&target])),
-                ]);
-                let d = obj(&[
-                    ("layout", layout_of(&glow_layout).into()),
-                    ("vertex", obj(&[("module", (&m).into())]).into()),
-                    ("fragment", fragment.into()),
-                ]);
-                waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
+                let (module, layout) = (&module, layout_of(&glow_layout));
+                orders.push(Order::new(format!("glow {entry}"), move || {
+                    let m = module(wgsl::BLOOM.into());
+                    let fragment = obj(&[
+                        ("module", (&m).into()),
+                        ("entryPoint", entry.into()),
+                        ("targets", list(&[&target])),
+                    ]);
+                    let d = obj(&[
+                        ("layout", layout.into()),
+                        ("vertex", obj(&[("module", (&m).into())]).into()),
+                        ("fragment", fragment.into()),
+                    ]);
+                    start(&d, m)
+                }));
             }
         }
-        let tone_layout = screen_layout(&[
-            "texture", "texture", "sampler", "buffer", "texture", "volume", "buffer",
-        ])?;
-        let m = module(wgsl::TONE.into());
-        let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
-        waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
+        orders.push(Order::new("final colours", || {
+            let m = module(wgsl::TONE.into());
+            let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
+            start(&d, m)
+        }));
 
-        let mut steps: Vec<GpuComputePipeline> = Vec::new();
-        for (name, promise, module) in cut {
-            match JsFuture::from(promise).await {
-                Ok(p) => steps.push(p),
-                Err(e) => {
-                    let detail = compile_messages(&module).await;
-                    return Err(format!("the {name} step: {}\n{detail}", message(&e)));
-                }
-            }
-        }
-        let mut done = Vec::new();
-        for (promise, module) in waiting {
-            match JsFuture::from(promise).await {
-                Ok(p) => done.push(p),
-                Err(e) => {
-                    let detail = compile_messages(&module).await;
-                    return Err(format!("{}\n{detail}", message(&e)));
-                }
-            }
-        }
+        let all = orders.len() + Cover::PIPELINES;
+        let mut steps = compile(orders, 0, all).await?;
+        let done = steps.split_off(cut);
+        let steps = steps.into_iter().map(|p| p.unchecked_into()).collect();
+        let mut done: Vec<GpuRenderPipeline> =
+            done.into_iter().map(|p| p.unchecked_into()).collect();
         let tone = done.pop().expect_throw("tone");
         let glow = done.split_off(9);
         let sky = done.pop().expect_throw("sky");

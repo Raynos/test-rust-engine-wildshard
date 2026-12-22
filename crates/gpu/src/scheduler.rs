@@ -61,7 +61,8 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Limits {
-            outstanding: 16,
+            // More at once would hold up the browser's graphics process, which the window needs too.
+            outstanding: 4,
             live: 192,
             table: 512,
         }

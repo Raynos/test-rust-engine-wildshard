@@ -3,7 +3,7 @@
 //! farthest depths, which the cut asks before anything enters a list. All of it is made from the
 //! same frame's own cut and camera, so nothing can be missing for a frame after a turn.
 
-use js_sys::{Array, Object};
+use js_sys::{Array, Object, Promise};
 use wasm_bindgen::prelude::*;
 use web_sys::{
     GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCommandEncoder, GpuComputePipeline,
@@ -11,8 +11,8 @@ use web_sys::{
 };
 
 use crate::device::Gpu;
+use crate::gently::{Order, compile};
 use crate::js::{list, message, obj, set};
-use crate::pipelines::compile_messages;
 use crate::pools::{COPY_SRC, INDIRECT, Pools, STORAGE, buffer};
 use crate::rows::PlacedRow;
 use crate::timers::{Pass, Timers};
@@ -120,7 +120,15 @@ fn world_group(
 }
 
 impl Cover {
-    pub(crate) async fn new(gpu: &Gpu, pools: &Pools, timers: &Timers) -> Result<Cover, String> {
+    pub(crate) const PIPELINES: usize = 4;
+
+    /// `before` of the engine's own pipelines are there already.
+    pub(crate) async fn new(
+        gpu: &Gpu,
+        pools: &Pools,
+        timers: &Timers,
+        before: usize,
+    ) -> Result<Cover, String> {
         let (ro, rw) = ("read-only-storage", "storage");
         let bytes = HIDERS as u64 * size_of::<PlacedRow>() as u64;
         let hiders = buffer(gpu, "hiders", bytes, STORAGE)?;
@@ -159,57 +167,54 @@ impl Cover {
         }
         let pyramid_layout = layout(gpu, &parts);
 
-        let compute = |code: String, layout: &GpuBindGroupLayout, sizes: Option<&[f64]>| {
-            let m = module(code);
-            let step = obj(&[("module", (&m).into())]);
-            if let Some(&[least, most]) = sizes {
-                let sizes = obj(&[("LEAST", least.into()), ("MOST", most.into())]);
-                set(&step, "constants", &sizes);
-            }
+        let compute =
+            |code: String, layout: &GpuBindGroupLayout, sizes: Option<&[f64]>| -> (Promise, _) {
+                let m = module(code);
+                let step = obj(&[("module", (&m).into())]);
+                if let Some(&[least, most]) = sizes {
+                    let sizes = obj(&[("LEAST", least.into()), ("MOST", most.into())]);
+                    set(&step, "constants", &sizes);
+                }
+                let d = obj(&[
+                    ("layout", layout_of(layout).into()),
+                    ("compute", step.into()),
+                ]);
+                let p = device.create_compute_pipeline_async(d.unchecked_ref());
+                (p.unchecked_into(), m)
+            };
+        let draw = || {
+            let m = module(wgsl::cover_draw());
             let d = obj(&[
-                ("layout", layout_of(layout).into()),
-                ("compute", step.into()),
+                ("layout", layout_of(&draw_layout).into()),
+                ("vertex", obj(&[("module", (&m).into())]).into()),
+                ("primitive", obj(&[("cullMode", "back".into())]).into()),
+                (
+                    "depthStencil",
+                    obj(&[
+                        ("format", "depth32float".into()),
+                        ("depthWriteEnabled", true.into()),
+                        ("depthCompare", "greater".into()),
+                    ])
+                    .into(),
+                ),
             ]);
-            (device.create_compute_pipeline_async(d.unchecked_ref()), m)
+            let p = device.create_render_pipeline_async(d.unchecked_ref());
+            (p.unchecked_into(), m)
         };
-        let large = compute(wgsl::cover(), &pick_layout, Some(&SIZES[1..]));
-        let small = compute(wgsl::cover(), &pick_layout, Some(&SIZES[..2]));
-        let pyramid = compute(wgsl::PYRAMID.into(), &pyramid_layout, None);
-        let m = module(wgsl::cover_draw());
-        let d = obj(&[
-            ("layout", layout_of(&draw_layout).into()),
-            ("vertex", obj(&[("module", (&m).into())]).into()),
-            ("primitive", obj(&[("cullMode", "back".into())]).into()),
-            (
-                "depthStencil",
-                obj(&[
-                    ("format", "depth32float".into()),
-                    ("depthWriteEnabled", true.into()),
-                    ("depthCompare", "greater".into()),
-                ])
-                .into(),
-            ),
-        ]);
-        let draw = (device.create_render_pipeline_async(d.unchecked_ref()), m);
-        let says = async |m: &web_sys::GpuShaderModule, e: JsValue| {
-            format!("cover: {}\n{}", message(&e), compile_messages(m).await)
-        };
-        let large = match wasm_bindgen_futures::JsFuture::from(large.0).await {
-            Ok(p) => p,
-            Err(e) => return Err(says(&large.1, e).await),
-        };
-        let small = match wasm_bindgen_futures::JsFuture::from(small.0).await {
-            Ok(p) => p,
-            Err(e) => return Err(says(&small.1, e).await),
-        };
-        let pyramid = match wasm_bindgen_futures::JsFuture::from(pyramid.0).await {
-            Ok(p) => p,
-            Err(e) => return Err(says(&pyramid.1, e).await),
-        };
-        let draw = match wasm_bindgen_futures::JsFuture::from(draw.0).await {
-            Ok(p) => p,
-            Err(e) => return Err(says(&draw.1, e).await),
-        };
+        let pick = |sizes| compute(wgsl::cover(), &pick_layout, Some(sizes));
+        let orders = vec![
+            Order::new("large hiders", || pick(&SIZES[1..])),
+            Order::new("small hiders", || pick(&SIZES[..2])),
+            Order::new("depth in steps", || {
+                compute(wgsl::PYRAMID.into(), &pyramid_layout, None)
+            }),
+            Order::new("hiders' depth", draw),
+        ];
+        let done = compile(orders, before, before + Self::PIPELINES).await?;
+        let mut done = done.into_iter();
+        let mut next = || done.next().expect_throw("four pipelines");
+        let [large, small, pyramid] = [next(), next(), next()].map(|p| p.unchecked_into());
+        let draw = next().unchecked_into();
         Ok(Cover {
             pick: ([large, small], pick_group),
             draw: (draw, draw_group),

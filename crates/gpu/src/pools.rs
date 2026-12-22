@@ -1,5 +1,7 @@
 //! The engine's graphics memory: a fixed set of buffers and one tile texture, taken once.
 
+use std::cell::Cell;
+
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
 use web_sys::{
@@ -8,6 +10,7 @@ use web_sys::{
 };
 
 use crate::device::Gpu;
+use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
 use crate::rows::*;
 
@@ -27,6 +30,8 @@ const COMPUTE: u32 = 4;
 pub struct Pools {
     pub sizes: PoolSizes,
     queue: web_sys::GpuQueue,
+    /// Bytes sent to the card so far.
+    written: Cell<f64>,
     pub(crate) frame: GpuBuffer,
     pub(crate) pages: GpuBuffer,
     near_pages: GpuBuffer,
@@ -123,7 +128,7 @@ fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, resources: &[(u32, JsValue)]) ->
 }
 
 impl Pools {
-    pub fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
+    pub async fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
         let store = |label: &str, count: u32, size: usize, extra: u32| {
             buffer(
                 gpu,
@@ -173,6 +178,27 @@ impl Pools {
             INDIRECT | COPY_SRC,
         )?;
 
+        first_use(
+            gpu,
+            &[
+                ("pages", &pages),
+                ("near pages", &near_pages),
+                ("clusters to draw", &placed),
+                ("clusters in view", &seen),
+                ("cut", &entries),
+                ("tables", &tables),
+                ("parts of models", &parts),
+                ("copies", &spots),
+                ("copies' parts", &chores),
+                ("blocks of plants", &jobs),
+                ("fields of plants", &fields),
+                ("instances", &instances),
+                ("materials", &materials),
+                ("triangles", &indices),
+            ],
+        )
+        .await?;
+
         let layers = sizes.tiles.div_ceil(TILES_PER_LAYER);
         let size = js_sys::Array::of3(&512.into(), &256.into(), &layers.into());
         let d = obj(&[
@@ -189,6 +215,7 @@ impl Pools {
             .device
             .create_texture(d.unchecked_ref())
             .map_err(|e| message(&e))?;
+        first_use_of_tiles(gpu, &tiles, TILE_BYTES * TILES_PER_LAYER).await?;
         let view = |format: &str| {
             let d = obj(&[("dimension", "2d-array".into()), ("format", format.into())]);
             tiles
@@ -347,6 +374,7 @@ impl Pools {
         Ok(Pools {
             sizes,
             queue: gpu.queue.clone(),
+            written: Cell::default(),
             frame,
             pages,
             near_pages,
@@ -380,7 +408,17 @@ impl Pools {
         })
     }
 
+    /// Bytes sent to the card so far.
+    pub fn written(&self) -> f64 {
+        self.written.get()
+    }
+
+    pub(crate) fn count(&self, bytes: usize) {
+        self.written.set(self.written.get() + bytes as f64);
+    }
+
     pub(crate) fn write<T: bytemuck::NoUninit>(&self, to: &GpuBuffer, first: u32, rows: &[T]) {
+        self.count(size_of_val(rows));
         let at = first as f64 * size_of::<T>() as f64;
         // A write past the end is a browser error, which the device's error log catches.
         let _ = self
@@ -392,6 +430,7 @@ impl Pools {
     /// limit of 32 a frame.
     pub fn write_page(&self, slot: u32, page: &[u8]) {
         assert!(slot < self.sizes.pages && page.len() == PAGE_BYTES as usize);
+        self.count(page.len());
         let at = slot as f64 * PAGE_BYTES as f64;
         let _ = self
             .queue
@@ -401,6 +440,7 @@ impl Pools {
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
     pub fn write_tile(&self, slot: u32, tile: &[u8]) {
         assert!(slot < self.sizes.tiles && tile.len() == TILE_BYTES as usize);
+        self.count(tile.len());
         self.aim_tile(slot, 0);
         let _ = self
             .queue
@@ -415,6 +455,7 @@ impl Pools {
     /// The same, from byte `at` of a buffer JavaScript holds.
     pub fn write_tile_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
         assert!(slot < self.sizes.tiles);
+        self.count(TILE_BYTES as usize);
         self.aim_tile(slot, at);
         let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
         let _ = queue.write_texture(
@@ -502,6 +543,7 @@ impl Pools {
     /// card.
     pub fn write_page_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
         assert!(slot < self.sizes.pages);
+        self.count(PAGE_BYTES as usize);
         self.queue
             .unchecked_ref::<crate::js::FrameQueue>()
             .write_part(

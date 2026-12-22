@@ -29,7 +29,7 @@ web-sys = { workspace = true, features = [
   "GpuRenderPassDescriptor", "GpuRenderPassEncoder", "GpuRenderPipeline",
   "GpuRenderPipelineDescriptor", "GpuRequestAdapterOptions", "GpuSampler",
   "GpuSamplerDescriptor", "GpuShaderModule", "GpuShaderModuleDescriptor",
-  "GpuSupportedFeatures", "GpuSupportedLimits", "GpuTexelCopyBufferLayout",
+  "GpuSupportedFeatures", "GpuSupportedLimits", "GpuTexelCopyBufferInfo", "GpuTexelCopyBufferLayout",
   "GpuTexelCopyTextureInfo", "GpuTexture", "GpuTextureDescriptor", "GpuTextureView",
   "GpuTextureViewDescriptor",
 ] }

@@ -212,6 +212,10 @@ struct App {
     new_size: (u32, u32),
     size_held: u32,
     losses: u32,
+    /// When the last of them were.
+    lost_at: [f64; MANY_LOSSES],
+    /// The page is being left, so no new device any more.
+    leaving: bool,
     /// Frames sent to the screen, ever.
     sent: u32,
     playing: Option<Playing>,
@@ -424,7 +428,11 @@ impl App {
             self.autopilot_asks = asks;
             self.autopilot = self.world.is_none();
             self.go_free();
-        } else if (Input { keys: input.keys & !keys::RUN, ..input }) != Input::default() {
+        } else if (Input {
+            keys: input.keys & !keys::RUN,
+            ..input
+        }) != Input::default()
+        {
             // Shift alone moves nothing.
             self.autopilot = false;
         }
@@ -474,7 +482,9 @@ impl App {
 
     fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
         let began = now_ms();
-        let (Some(w), feet) = (&self.world, &mut self.feet) else { return };
+        let (Some(w), feet) = (&self.world, &mut self.feet) else {
+            return;
+        };
         w.solid_answers(|ticket, bytes| {
             let len = bytes.as_ref().map(|b| b.byte_length() as usize);
             feet.arrived(ticket, len, |to| {
@@ -484,7 +494,9 @@ impl App {
             });
         });
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
-        feet.load(w.places(), at, self.camera.velocity(), calm, &mut |a| w.ask_solid(a));
+        feet.load(w.places(), at, self.camera.velocity(), calm, &mut |a| {
+            w.ask_solid(a)
+        });
         if self.walking && feet.known() == Known::Nothing {
             return self.choose(raf);
         }
@@ -493,7 +505,10 @@ impl App {
             let axis = |plus: i32, minus: i32| {
                 (input.keys & plus != 0) as i32 as f32 - (input.keys & minus != 0) as i32 as f32
             };
-            let (x, z) = (axis(keys::RIGHT, keys::LEFT), axis(keys::BACK, keys::FORWARD));
+            let (x, z) = (
+                axis(keys::RIGHT, keys::LEFT),
+                axis(keys::BACK, keys::FORWARD),
+            );
             let jumps = self.shared.load(In::Jump);
             let jump = std::mem::replace(&mut self.presses[2], jumps) != jumps;
             let way = Quat::from_rotation_y(self.camera.yaw) * Vec3::new(x, 0.0, z);
@@ -502,7 +517,8 @@ impl App {
             self.camera.at = feet.walk(at, Wish { way, run, jump }, dt);
             self.camera.moving(feet.velocity());
         } else {
-            self.camera.step_by(input, dt, height, |at, way| feet.fly(at, way));
+            self.camera
+                .step_by(input, dt, height, |at, way| feet.fly(at, way));
         }
         let ms = now_ms() - began;
         self.solid_ms = [ms, self.solid_ms[1].max(ms)];
@@ -679,6 +695,9 @@ impl App {
             self.time + dt as f64
         };
 
+        if self.renderer.is_none() {
+            return true; // a new device is on its way
+        }
         self.resize();
         self.fly(raf, dt);
         let first_use = self.shaders(start);
@@ -689,6 +708,7 @@ impl App {
         if r.gpu.lost().is_some() {
             return false;
         }
+        r.look_at_card();
         if let Some(w) = &mut self.world
             && r.has_room()
         {
@@ -941,7 +961,10 @@ impl App {
             (Now::WalkHeld, self.feet.counts()[0] as f64),
             (Now::WalkRescued, self.feet.counts()[1] as f64),
             (Now::Stands, self.feet.stands() as u8 as f64),
-            (Now::WalkRefused, (self.last_raf - self.refused_at < 5000.0) as u8 as f64),
+            (
+                Now::WalkRefused,
+                (self.last_raf - self.refused_at < 5000.0) as u8 as f64,
+            ),
             (Now::SolidMs, self.solid_ms[0]),
             (Now::SolidMsMost, self.solid_ms[1]),
         ] {
@@ -974,6 +997,8 @@ impl App {
             (Now::Easing, s.easing as f64),
             (Now::CutLeft, s.cut_left as f64),
             (Now::WantLeft, s.want_left as f64),
+            (Now::Written, r.pools.written()),
+            (Now::LongestWait, r.gpu.longest_wait()),
             (Now::StreamRows, w.config().rows as f64),
             (Now::StreamAspect, w.config().aspect as f64),
             (Now::PlantBlocks, w.plant_blocks() as f64),
@@ -1013,6 +1038,23 @@ fn fail(scope: &DedicatedWorkerGlobalScope, shared: &Shared, text: &str) {
     shared.put(Now::State, FAILED);
 }
 
+/// So many losses in so many milliseconds are too many to go on.
+const MANY_LOSSES: usize = 4;
+const LOSSES_MS: f64 = 60_000.0;
+
+/// The page is being left: gives the graphics card back in good order, and says when that's done.
+async fn leave(app: Rc<RefCell<App>>) {
+    let renderer = {
+        let mut a = app.borrow_mut();
+        a.leaving = true;
+        a.renderer.take()
+    };
+    if let Some(r) = renderer {
+        r.close().await;
+    }
+    app.borrow().put(Now::Gone, 1.0);
+}
+
 /// Opens a new device after a loss and carries on from the same place.
 async fn restart(app: Rc<RefCell<App>>) {
     let Some(old) = app.borrow_mut().renderer.take() else {
@@ -1024,6 +1066,13 @@ async fn restart(app: Rc<RefCell<App>>) {
     let (state, params, groups) = {
         let mut a = app.borrow_mut();
         a.losses += 1;
+        let (now, slot) = (now_ms(), a.losses as usize % MANY_LOSSES);
+        let first = std::mem::replace(&mut a.lost_at[slot], now);
+        if now - first < LOSSES_MS {
+            let text =
+                format!("{MANY_LOSSES} times in a minute the graphics card was lost: {reason}");
+            return fail(&a.scope, &a.shared, &text);
+        }
         a.put(Now::DeviceLosses, a.losses as f64);
         let state = a.shared.get(Now::State);
         a.put(Now::State, RESTARTING);
@@ -1031,15 +1080,22 @@ async fn restart(app: Rc<RefCell<App>>) {
         (state, a.params.clone(), a.groups.clone())
     };
     let block = old.counter_block();
-    let opened = old.reopen(blame).await;
-    let mut a = app.borrow_mut();
-    let filled = opened.and_then(|mut r| {
-        match &mut a.world {
-            Some(w) => w.refill(&mut r)?,
+    // Taken out meanwhile, because messages and frames go on arriving.
+    let mut world = app.borrow_mut().world.take();
+    let filled = async {
+        let mut r = old.reopen(blame).await?;
+        match &mut world {
+            Some(w) => w.refill(&mut r).await?,
             None => _ = fill(&mut r, &params, &groups)?,
         }
-        Ok(r)
-    });
+        Ok::<_, String>(r)
+    };
+    let filled = filled.await;
+    let mut a = app.borrow_mut();
+    a.world = world;
+    if a.leaving {
+        return; // the browser takes back whatever was opened
+    }
     match filled {
         Ok(r) => {
             a.renderer = Some(r);
@@ -1050,11 +1106,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             }
             a.put(Now::State, state);
         }
-        Err(e) => fail(
-            &a.scope,
-            &a.shared,
-            &format!("couldn't reopen the graphics card: {e}"),
-        ),
+        Err(e) => fail(&a.scope, &a.shared, &e),
     }
 }
 
@@ -1197,6 +1249,8 @@ async fn run(
         new_size: size,
         size_held: 0,
         losses: 0,
+        lost_at: [f64::NEG_INFINITY; MANY_LOSSES],
+        leaving: false,
         sent: 0,
         playing: None,
         holding: None,
@@ -1243,6 +1297,9 @@ async fn run(
     });
     let asked = app.clone();
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+        if get(&e.data(), "leave").is_truthy() {
+            return wasm_bindgen_futures::spawn_local(leave(asked.clone()));
+        }
         asked.borrow_mut().message(&e.data());
     });
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));

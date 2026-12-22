@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use format::field::FieldRow;
+use gpu::gently::LOT;
 use gpu::js::{get, message};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
@@ -295,7 +296,11 @@ impl World {
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
             let a: Array = e.data().unchecked_into();
             let n = |i| a.get(i).as_f64().unwrap_or(0.0) as u32;
-            let to = if n(1) & feet::TICKET != 0 { &to_solid } else { &to };
+            let to = if n(1) & feet::TICKET != 0 {
+                &to_solid
+            } else {
+                &to
+            };
             to.borrow_mut().push_back(Answer {
                 turn: n(0),
                 ticket: n(1),
@@ -364,12 +369,12 @@ impl World {
             busy_at: 0.0,
             _on_message: on_message,
         };
-        world.fill(r)?;
+        world.fill(r).await?;
         Ok(world)
     }
 
     /// Starts again on a new device, with nothing loaded.
-    pub fn refill(&mut self, r: &mut Renderer) -> Result<(), String> {
+    pub async fn refill(&mut self, r: &mut Renderer) -> Result<(), String> {
         self.turn += 1;
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
@@ -381,7 +386,7 @@ impl World {
         self.opens.fill(NO_ENTRY);
         self.opened.fill(0);
         self.last_at = None;
-        self.fill(r)
+        self.fill(r).await
     }
 
     /// Zones, and then the blocks of zones: 3 x 3 ones and all of them.
@@ -393,13 +398,14 @@ impl World {
         (self.layout.places.len() as u32, threes, blocks)
     }
 
-    /// Everything that doesn't change while flying.
-    fn fill(&mut self, r: &mut Renderer) -> Result<(), String> {
+    /// Everything that doesn't change while flying. It goes to the card a lot at a time.
+    async fn fill(&mut self, r: &mut Renderer) -> Result<(), String> {
         self.block_counts = self.counts();
         self.check_room(r)?;
         let pools = &r.pools;
         pools.write_near_pages(0, &vec![NONE; pools.sizes.pages as usize]);
         let first_shape = self.brain.cfg.page_slots;
+        let of = self.kinds.len() + 1;
         for (i, k) in self.kinds.iter_mut().enumerate() {
             let (f, b) = (&k.facts, k.base);
             pools.write_page(first_shape + i as u32, bytemuck::cast_slice(&f.record));
@@ -448,6 +454,12 @@ impl World {
             row[0] += b.tiles;
             pools.write_tex_table(b.tiles + f.head.tiles, &row);
             write_fields(pools, f, b, &k.spread);
+            for (n, part) in f.field_maps.chunks(LOT as usize / 4).enumerate() {
+                r.lot(&k.name, i, of, false).await?;
+                let first = b.field_maps + (n * (LOT as usize / 4)) as u32;
+                pools.write_field_maps(first, part);
+            }
+            r.lot(&k.name, i + 1, of, true).await?;
         }
 
         let (places, threes, blocks) = self.block_counts;
@@ -465,6 +477,7 @@ impl World {
         let shape = first_shape + self.kinds.len() as u32;
         for (i, b) in self.layout.blocks.iter().enumerate() {
             pools.write_page(shape + i as u32, bytemuck::cast_slice(&b.page));
+            r.lot("world", of - 1, of, false).await?;
             cells.push(CellRow {
                 instance: places + i as u32,
                 spaces: self.shared_space(),
@@ -485,8 +498,11 @@ impl World {
         self.grades = Grades::new(tables as usize, gpu::rows::GRADES as usize);
         self.grades_far = vec![0; tables as usize];
         self.measure_grades(self.layout.places[self.here].cell);
-        while self.load_grade(r) {}
+        while self.load_grade(r) {
+            r.lot("world", of - 1, of, false).await?;
+        }
         self.write_spaces(r);
+        r.lot("world", of, of, true).await?;
         self.request_shaders(r)?;
         self.lists(r)
     }
@@ -1388,9 +1404,6 @@ fn write_fields(pools: &Pools, f: &Facts, b: Base, spread: &[f32]) {
         if i % 2 == 0 {
             pools.write_near_pages(slot, &[slot + 1]);
         }
-    }
-    if !f.field_maps.is_empty() {
-        pools.write_field_maps(b.field_maps, &f.field_maps);
     }
 }
 

@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gpu::js::{get, obj, set};
+use gpu::js::{get, now_ms, obj, set};
 use js_sys::{Array, Float64Array, Function, Object, Promise};
 use wasm_bindgen::prelude::*;
 use web_sys::{
@@ -19,6 +19,8 @@ use crate::shared::{In, Shared};
 use crate::spawn_worker;
 
 const OVERLAY_MS: i32 = 250;
+/// How long leaving the page may wait for the graphics card, in milliseconds.
+const LEAVE_MS: f64 = 250.0;
 
 struct Page {
     window: Window,
@@ -223,7 +225,9 @@ impl Page {
             _ => "walking      F fly, Shift run, Space jump",
         };
         let solid = match now(Now::SolidHere) as u32 {
-            _ if now(Now::WalkRefused) == 1.0 => "no walking here: this zone has no solid shapes yet",
+            _ if now(Now::WalkRefused) == 1.0 => {
+                "no walking here: this zone has no solid shapes yet"
+            }
             0 if way != 0 => "solid shapes are loading",
             1 if way != 0 => "this zone has no solid shapes yet",
             _ => "",
@@ -234,7 +238,9 @@ impl Page {
         }
         let (missed, held) = (now(Now::SolidMissed), now(Now::WalkHeld));
         if missed + held > 0.0 {
-            text = format!("{text}\n        late: passed {missed:.0} solid pages, held {held:.0} steps");
+            text = format!(
+                "{text}\n        late: passed {missed:.0} solid pages, held {held:.0} steps"
+            );
         }
         text
     }
@@ -473,7 +479,12 @@ impl Panel {
         c.set_transform(self.ratio, 0.0, 0.0, self.ratio, 0.0, 0.0)?;
         c.clear_rect(0.0, 0.0, w, h);
         c.set_fill_style_str("#000a");
-        c.fill_rect(0.0, 0.0, w, h.min(10.0 + text.lines().count() as f64 * 17.0));
+        c.fill_rect(
+            0.0,
+            0.0,
+            w,
+            h.min(10.0 + text.lines().count() as f64 * 17.0),
+        );
         c.set_fill_style_str("#fff");
         c.set_font("12px ui-monospace, Menlo, monospace");
         for (i, line) in text.lines().enumerate() {
@@ -572,8 +583,14 @@ fn publish(page: &Rc<Page>) {
             ("held", n(Now::WalkHeld)),
             ("rescued", n(Now::WalkRescued)),
             ("stands", n(Now::Stands)),
-            ("cell", js_sys::Array::of2(&n(Now::CellX), &n(Now::CellZ)).into()),
-            ("at", js_sys::Array::of3(&n(Now::X), &n(Now::Y), &n(Now::Z)).into()),
+            (
+                "cell",
+                js_sys::Array::of2(&n(Now::CellX), &n(Now::CellZ)).into(),
+            ),
+            (
+                "at",
+                js_sys::Array::of3(&n(Now::X), &n(Now::Y), &n(Now::Z)).into(),
+            ),
             ("speed", n(Now::Speed)),
         ])
         .into()
@@ -690,6 +707,21 @@ pub fn start() -> Result<(), JsValue> {
             if let Some(t) = text(name) {
                 *place.borrow_mut() = t;
             }
+        }
+    });
+    // The browser may keep a page that was left, with all its memory on the graphics card. So
+    // the drawing worker gives that back first.
+    let (gone, p) = (worker.clone(), page.clone());
+    listen(&window, "pagehide", move |_: web_sys::Event| {
+        let _ = gone.post_message(&obj(&[("leave", true.into())]));
+        let until = now_ms() + LEAVE_MS;
+        while p.shared.get(Now::Gone) == 0.0 && now_ms() < until {}
+        gone.terminate();
+    });
+    let w = window.clone();
+    listen(&window, "pageshow", move |e: web_sys::Event| {
+        if get(&e, "persisted").is_truthy() {
+            let _ = w.location().reload();
         }
     });
     let p = page.clone();

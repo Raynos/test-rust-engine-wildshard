@@ -165,6 +165,12 @@ pub enum Now {
     Easing,
     CutLeft,
     WantLeft,
+    /// Bytes sent to the graphics card so far.
+    Written,
+    /// The longest the card kept us waiting, in milliseconds.
+    LongestWait,
+    /// The page is being left, and the card has given everything back.
+    Gone,
     StreamRows,
     StreamAspect,
     /// Blocks of 64 plants looked at, and how many found no room.
@@ -655,6 +661,8 @@ pub fn results(f: &Facts) -> String {
         ("easing", Now::Easing),
         ("cut_left", Now::CutLeft),
         ("want_left", Now::WantLeft),
+        ("bytes_written", Now::Written),
+        ("longest_wait_ms", Now::LongestWait),
         ("rows", Now::StreamRows),
         ("aspect", Now::StreamAspect),
     ] {
