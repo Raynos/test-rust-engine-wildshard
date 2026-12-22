@@ -18,7 +18,13 @@ if (typeof document === "undefined") {
     );
   });
 } else {
-  if (!location.search) history.replaceState(null, "", "?world=all");
+  // There is one world. Links from before name another one, and the menu names it by itself, so it is
+  // named here at once instead of by one more load.
+  const options = new URLSearchParams(location.search);
+  if (options.get("world") !== "world") {
+    options.set("world", "world");
+    history.replaceState(null, "", `?${options}`);
+  }
   const tried = "isolated-by-reload";
   if (crossOriginIsolated) {
     sessionStorage.removeItem(tried);
