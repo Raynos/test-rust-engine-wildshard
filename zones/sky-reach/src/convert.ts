@@ -5,7 +5,7 @@ import {
   BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PointLight, Vector3,
   type DataTexture, type Object3D, type ShaderMaterial, type SkinnedMesh, type Texture,
 } from 'three';
-import { kind, pixels, shareRepeats, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, pixels, shareRepeats, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
 import * as air from '../shaders/air.ts';
@@ -14,6 +14,8 @@ import { detailPlate } from './room/render/detail.ts';
 import { leaves } from './room/render/leafAtlas.ts';
 import { noise2 } from './noise.ts';
 import { land as lighter, simplified } from './slim.ts';
+import { biggest, leaves as leavesEarly } from './leave.ts';
+import { clumps, looseBlades, type Tuft } from './lawn.ts';
 
 type Geo = BufferGeometry;
 type Settings = Record<string, any>;
@@ -54,22 +56,34 @@ export function convert(root: Object3D, zone: Zone): Report {
     return mesh;
   };
 
+  const stems = new Map<Geo, { trunk: Geo | null; rest: Geo | null }>();
   const split = new Map<Geo, Part[]>(), family: Record<string, Shader> = { ...things, sail: beast.sail };
   const prop = (mesh: Mesh, double: boolean, sail: boolean): void => {
     let parts = split.get(mesh.geometry);
     if (!parts) split.set(mesh.geometry, (parts = partsOf(mesh.geometry, sail, (mesh.material as ShaderMaterial).uniforms.uSwayScale.value)));
-    for (const p of parts) place(mesh, p.geometry, material(family[p.shader], double, p.settings), p.shader);
+    for (const p of parts) {
+      const look = material(family[p.shader], double, p.settings);
+      if (!travel.on || mesh.name !== 'roots') { place(mesh, p.geometry, look, p.shader); continue; }
+      // A hanging root keeps its one thick stem from afar. Its thinner arms and leaves draw back into the cliff before 500 m.
+      let two = stems.get(p.geometry);
+      if (!two) { const { trunk, rest } = p.shader === 'foliage' ? { trunk: null, rest: p.geometry } : biggest(p.geometry); stems.set(p.geometry, (two = { trunk: trunk && simplified(trunk, .04, Object.keys(trunk.attributes).filter((k) => k !== 'position' && k !== 'normal')), rest })); }
+      if (two.trunk) place(mesh, two.trunk, look, p.shader).name = 'root stems';
+      if (two.rest) far(place(mesh, two.rest, look, p.shader), 'none');
+    }
   };
 
   const terrain = (mesh: Mesh): void => {
     const g = mesh.geometry, u = (mesh.material as ShaderMaterial).uniforms, n = g.attributes.position.count, out = trimmed(g);
-    if (travel.on) out.setIndex(new BufferAttribute(lighter(out.attributes.position.array as Float32Array, out.index!.array as Uint32Array, .1, .3, .1), 1));
+    // Ledges and turf hang on a whole island. The room draws them within 205 m; here they leave at 500 m, into the rock.
+    const slabs = travel.on ? g.userData.slabs as number : 0, all = out.index!.array as Uint32Array, less = (from: number, to: number): BufferAttribute => new BufferAttribute(lighter(out.attributes.position.array as Float32Array, all.slice(from, to), .1, .3, .1), 1);
+    if (travel.on) out.setIndex(less(slabs, all.length));
     const colour = f32(n * 3), uv = f32(n * 2), c = g.attributes.color, look = landLook(u);
     for (let i = 0; i < n; i++) { colour.set(look(g, i), i * 3); uv.set([Math.min(c.getX(i), .999) + (c.getY(i) > .5 ? 2 : 0), c.getW(i)], i * 2); }
     out.setAttribute('color', new BufferAttribute(colour, 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aMat', g.attributes.aMat);
     const v = (name: string): number[] => u[name].value.toArray(), marks = u.uWheelMarks.value as DataTexture | null;
-    const wheels: Texture = marks ?? none;
-    place(mesh, out, material(land.ground, false, { grass: v('uGrass'), grass2: v('uGrass2'), rock: v('uRock'), rock2: v('uRock2'), dirt: v('uDirt'), under: v('uUnder'), wheelUV: v('uWheelUV'), wheels }), 'island');
+    const wheels: Texture = marks ?? none, look2 = material(land.ground, false, { grass: v('uGrass'), grass2: v('uGrass2'), rock: v('uRock'), rock2: v('uRock2'), dirt: v('uDirt'), under: v('uUnder'), wheelUV: v('uWheelUV'), wheels });
+    if (slabs) { const hung = out.clone(); hung.setIndex(less(0, slabs)); out.computeBoundingSphere(); leavesEarly(place(mesh, hung, look2, 'ledges'), out.boundingSphere!.center.clone()); }
+    place(mesh, out, look2, 'island');
   };
 
   const crowns = new Map<Geo, Geo>();
@@ -89,7 +103,19 @@ export function convert(root: Object3D, zone: Zone): Report {
   const tuft = tuftOf(), turf = surface(land.grass, {}, { side: 'double' });
   const grass = (mesh: Mesh): void => {
     const g = mesh.geometry as any, at = g.attributes.aPos.array, info = g.attributes.aInfo.array, n = g.instanceCount as number, u = (mesh.material as ShaderMaterial).uniforms;
-    const one = u.uGrass.value as Vector3, two = u.uGrass2.value as Vector3, copies = new InstancedMesh(tuft, turf, n), m = new Matrix4(), c = new Color();
+    const one = u.uGrass.value as Vector3, two = u.uGrass2.value as Vector3, m = new Matrix4(), c = new Color();
+    if (travel.on) {
+      const tufts: Tuft[] = [];
+      for (let i = 0; i < n; i++) {
+        const k = smooth(.38, .78, info[i * 4 + 1] + (noise2(at[i * 4] * .23, at[i * 4 + 2] * .23) - .5) * .35), [r, gr, b] = [one.x + (two.x - one.x) * k, one.y + (two.y - one.y) * k, one.z + (two.z - one.z) * k], l = r * .3 + gr * .6 + b * .1;
+        tufts.push({ x: at[i * 4], y: at[i * 4 + 1], z: at[i * 4 + 2], size: at[i * 4 + 3], turn: info[i * 4], nx: info[i * 4 + 2], nz: info[i * 4 + 3], colour: [r + (l * 1.38 - r) * .34, gr + (l * 1.06 - gr) * .34, b + (l * .62 - b) * .34] });
+      }
+      let moving = false; for (let o: Object3D | null = mesh; o; o = o.parent) moving ||= !!o.userData.moves;
+      const made = moving ? [kind(new Mesh(looseBlades(tufts), turf), 'tree')] : clumps(tufts).map(([shape, matrices, colours]) => { const many = new InstancedMesh(shape, turf, matrices.length); matrices.forEach((x, i) => { many.setMatrixAt(i, x); many.setColorAt(i, c.setRGB(...colours[i])); }); return kind(many, 'plant'); });
+      for (const o of made) { o.name = 'grass'; o.matrixAutoUpdate = false; o.matrix.copy(mesh.matrix); mesh.parent!.add(o); }
+      report.tufts += n; count('grass', moving ? 7 * n : 21 * n); return;
+    }
+    const copies = new InstancedMesh(tuft, turf, n);
     for (let i = 0; i < n; i++) {
       const [x, y, z, s] = [at[i * 4], at[i * 4 + 1], at[i * 4 + 2], at[i * 4 + 3]], turn = info[i * 4], nx = info[i * 4 + 2], nz = info[i * 4 + 3], co = Math.cos(turn) * s, si = Math.sin(turn) * s;
       // Turned, sized, then sheared to stand on the slope, which also gives it the slope's normal.
@@ -113,7 +139,15 @@ export function convert(root: Object3D, zone: Zone): Report {
       uv.set([info[i * 4], info[i * 4 + 1]], i * 2); run.set([info[i * 4 + 2], u.uLen.value], i * 2);
     }
     out.setAttribute('position', new BufferAttribute(pos, 3)); out.setAttribute('normal', new BufferAttribute(new Float32Array(side), 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aRun', new BufferAttribute(run, 2)); out.setIndex(g.index);
-    place(mesh, out, material(air.wind, true, { colour: u.uColor.value.toArray().map((v: number) => v * (travel.on ? .5 : 1)), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false }), 'wind');
+    const look = material(air.wind, true, { colour: u.uColor.value.toArray().map((v: number) => v * (travel.on ? .5 : 1)), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false });
+    if (!travel.on) { place(mesh, out, look, 'wind'); return; }
+    // From 500 m two lines of each sixteen still show where the wind goes, with a bend every 16 m. The rest leave there.
+    const lines: number[] = [0]; for (let i = 2; i < n; i += 2) if (info[i * 4] < info[i * 4 - 4]) lines.push(i);
+    const strip = (keep: (line: number) => boolean, step: number): Geo => {
+      const ix: number[] = []; lines.forEach((from, l) => { const last = (lines[l + 1] ?? n) - 2; if (keep(l)) for (let a = from; a < last;) { const b = Math.min(last, a + step * 2); ix.push(a, a + 1, b, a + 1, b + 1, b); a = b; } });
+      const g2 = out.clone(); g2.setIndex(ix); return g2;
+    };
+    place(mesh, strip((l) => l % 8 === 3, 4), look, 'wind'); leavesEarly(place(mesh, strip((l) => l % 8 !== 3, 1), look, 'wind up close'));
   };
   const glowGeo = (g: Geo, colour: (i: number) => number[], uv: (i: number) => number[], extra: (i: number) => number[]): Geo => {
     const n = g.attributes.position.count, out = trimmed(g), c = f32(n * 3), t = f32(n * 2), e = f32(n * 3);
@@ -123,7 +157,7 @@ export function convert(root: Object3D, zone: Zone): Report {
     return out;
   };
   const light = (): SurfaceMaterial => material(air.glow, true, {}, { alpha: 'add', fog: false });
-  const orb = new IcosahedronGeometry(1, 2);
+  const orb = new IcosahedronGeometry(1, travel.on ? 1 : 2);
   { const n = orb.attributes.position.count; orb.setAttribute('normal', orb.attributes.position.clone()); orb.setIndex([...Array(n).keys()]); orb.setAttribute('aGlow', new BufferAttribute(f32(n * 3), 3));
     orb.setAttribute('color', new BufferAttribute(f32(n * 3).fill(BRIGHT), 3)); }     // some shine above 1, and a copy's tint can't
   const halos = (mesh: Mesh): void => {
@@ -133,7 +167,7 @@ export function convert(root: Object3D, zone: Zone): Report {
       copies.setMatrixAt(i, m.makeScale(s, s, s).setPosition(c[i * 12], c[i * 12 + 1], c[i * 12 + 2]));
       copies.setColorAt(i, tint.setRGB(k[i * 16], k[i * 16 + 1], k[i * 16 + 2]).multiplyScalar(1 / BRIGHT));
     }
-    copies.name = 'halos'; mesh.parent!.add(copies); count('glow', n * 320);
+    copies.name = 'halos'; mesh.parent!.add(travel.on ? far(copies, 'none') : copies); count('glow', n * orb.index!.count / 3);     // the shader fades them out from 260 m
   };
 
   const water = (mesh: Mesh): void => {

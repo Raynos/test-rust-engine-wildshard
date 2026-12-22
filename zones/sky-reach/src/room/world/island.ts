@@ -626,12 +626,14 @@ export class Island {
     // buffer. The unmodified centre is already in the collision copy.
     const Index = n > 65535 ? Uint32Array : Uint16Array;
     const ordered = new Index(idx.length + distant.length);
+    let slabs = 0;
     if (distant.length) {
       const full = idx.length - blocks;
       for (let i = 0; i < full; i++) ordered[i] = idx[blocks + i];
       ordered.set(this.colliderIndices.subarray(0, blocks), full);
       ordered.set(distant, idx.length);
       this.bands = { full, light: distant.length, body: blocks };
+      slabs = full;
     } else {
       ordered.set(idx);
     }
@@ -642,6 +644,7 @@ export class Island {
     geo.setAttribute('color', new BufferAttribute(col, 4, true));
     geo.setAttribute('aMat', new BufferAttribute(mat, 4, true));
     geo.setIndex(new BufferAttribute(ordered, 1));
+    geo.userData.slabs = slabs;      // so many indices are ledges and turf hung on the island, which the room leaves out past 205 m
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
     this.geometry = geo;

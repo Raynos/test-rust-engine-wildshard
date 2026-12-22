@@ -11,6 +11,7 @@ import { placeStamps } from './src/stamps.ts';
 import { G, type Physics } from './src/cuts/solids.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Motions } from './src/motion.ts';
+import { gatherSmall } from './src/leave.ts';
 import { coarser, land } from './src/slim.ts';
 import { boats } from './src/sky-roads.ts';
 import { line, ROADS, travel, WIDTH } from './src/travel.ts';
@@ -26,7 +27,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   const motions = zone.travel ? JSON.parse(readFileSync(new URL('src/motion.travel.json', import.meta.url), 'utf8')) as typeof motionsFull : motionsFull;
   const room = buildRoom(Number(process.env.SKY_REACH_GRASS ?? 1)), world = new Group();
   // Movers first: they are found by their place in the room's own scene.
-  applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => zone.mover(name, object, {
+  applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => zone.mover(name, moves(object), {
     seconds: loop.seconds, keys: loop.keys.map(([at, x, y, z, ...q]) => ({ at, position: [x, y, z] as const, rotation: new Quaternion(...q).normalize() })), ...(loop.spin ? { spin: loop.spin } : {}),
   }));
   settleArt(); placeStamps();
@@ -36,6 +37,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.add(world);
   if (zone.travel) roads(zone, room.zone);
   const report = convert(zone.scene, zone);
+  if (zone.travel) { const small = gatherSmall(world); if (process.env.SKY_REACH_TELL) console.log('small things that leave', small); }
   solids(room.solids, world);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
 
@@ -51,6 +53,9 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   for (const l of motions.losses) zone.loss(l);
   if (process.env.SKY_REACH_TELL) console.log(report);
 });
+
+/** Marks what moves, so that nothing is taken out of it later. */
+const moves = <T extends Object3D>(o: T): T => { o.userData.moves = true; return o; };
 
 /** The travel version's two roads and five free boats. */
 function roads(zone: Zone, built: RoomZone): void {
