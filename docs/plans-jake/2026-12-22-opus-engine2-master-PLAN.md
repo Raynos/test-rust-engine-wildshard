@@ -719,7 +719,7 @@ Each step has a mark to hit before the next one is trusted.
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | The full 81 x 81 is live on the page, two kinds. Not timed yet |
+| 4 | Full 81 x 81 live, two kinds, full detail. Too slow at the ground |
 | 6 | Eight have travel versions; Cratefall and Driftwood begun |
 | 5, 7, 8 | Not started |
 
@@ -907,6 +907,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   file in Nalati's cells, detail is 1.00 at every height. The simulation doesn't count standing
   copies yet, so its earlier numbers for four kinds were too good. Next: count them, then set
   limits per zone and distance that `cook check` prints.
+- **2026-12-22, the full grid at full detail.** With the recooked village and Glowfen the page
+  reaches detail 1.00 at eye height, 400 m, 2 km and 8 km, each within 3 seconds, with smooth
+  edges on. Gaps at 8 km fell from 660,235 pixels to 2,555. Wrong trees near the eye were the
+  page's fault: only 81 of about 860 zones had space for their models' detail, now all have.
+- **2026-12-22, next is time.** At eye height a frame takes 7 to 16 ms on the busy card, against
+  a goal of 6. Detail gives way before the frame rate does.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
