@@ -43,6 +43,10 @@ pub struct Params {
     pub cap: usize,
     pub autopilot: bool,
     pub overlay: bool,
+    /// Samples a pixel: 1, or 4 for smooth edges.
+    pub aa: u32,
+    /// How many times as far out all plants of a field stand. 0 is no plants.
+    pub plants: f32,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -74,6 +78,8 @@ impl Default for Params {
             cap: 192,
             autopilot: true,
             overlay: true,
+            aa: 1,
+            plants: 1.0,
             bloom: false,
             lose: None,
         }
@@ -159,6 +165,8 @@ impl Params {
                 }
             }
             "overlay" => self.overlay = on()?,
+            "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,
+            "plants" => self.plants = between(value, 0.0, 4.0)?,
             "bloom" => self.bloom = on()?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             _ => return None,

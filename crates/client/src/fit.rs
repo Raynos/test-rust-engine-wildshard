@@ -3,6 +3,8 @@
 //! drawn, get coarser before that happens, and fine again when there is room. If the ground
 //! alone is too much, the streamer is given less room for it.
 
+use gpu::rows::PoolSizes;
+
 /// Aim for this much of the fullest list.
 const GOAL: f32 = 0.75;
 /// Below this there is room to go finer again.
@@ -15,8 +17,11 @@ const COARSEST: f32 = 0.02;
 const GROUND_NEXT: f32 = 0.5;
 const GROUND_GOAL: f32 = 0.6;
 const GROUND_MORE: f32 = 1.003;
-/// The streamer's own limit: its list of 128k full clusters.
-const GROUND_MOST: f32 = 12_582_912.0;
+/// The ground always gets this much. While a world loads the streamer has counted next to
+/// nothing, and a limit made from that would let nothing more in, for good.
+const GROUND_LEAST: f32 = GROUND_MOST / 16.0;
+/// All of the list of clusters: the streamer counts each as 96 triangles.
+const GROUND_MOST: f32 = 96.0 * PoolSizes::LAPTOP.seen as f32;
 
 pub struct Fit {
     /// Multiplies the distance at which a copy changes to its next coarser shape.
@@ -49,13 +54,17 @@ impl Fit {
         // What the streamer would count with that much of the lists in use. It takes seconds to
         // get there, and this asks for the same all the while.
         if let Some(counted) = counted {
-            let counted_at = |goal: f32| (counted * goal / full.max(0.01)).min(GROUND_MOST);
-            self.ground = if self.detail < GROUND_NEXT {
+            let ground = if self.detail < GROUND_NEXT {
                 // Up as well as down: while a world loads, the streamer has counted little of it.
-                counted_at(GROUND_GOAL)
+                counted * GROUND_GOAL / full.max(0.01)
             } else {
-                (self.ground * GROUND_MORE).min(counted_at(ROOMY))
+                // Up, gently, and no further than fits, or the streamer overshoots, is cut back,
+                // and tries again. Never down: a view that needs little says nothing about the
+                // next one, which would then have to wait for its detail.
+                let fits = counted * ROOMY / full.max(0.01);
+                (self.ground * GROUND_MORE).min(fits).max(self.ground)
             };
+            self.ground = ground.clamp(GROUND_LEAST, GROUND_MOST);
         }
         if frame < self.since {
             return;
@@ -112,6 +121,35 @@ mod tests {
         assert!(asked[20..].iter().all(|&a| a < 1.0), "{asked:?}");
         let end = &asked[150..];
         assert!(end.iter().all(|&a| a == end[0] || a > ROOMY && a <= GOAL));
+    }
+
+    /// A world that is only starting to load, in a list that plants already fill in part.
+    #[test]
+    fn a_world_that_loads_is_let_in() {
+        for plants in [0.0, 0.3, 0.7, 0.9] {
+            let mut fit = Fit::default();
+            let mut counted = 1e4f32;
+            for n in 0..3000 {
+                if counted < fit.ground {
+                    counted = (counted * 1.02).min(3e6);
+                }
+                let full = plants + counted / GROUND_MOST;
+                fit.measured(n, n + 1, full, Some(counted));
+            }
+            // With so many plants there is no room for all of it, but always for some.
+            let least = if plants < 0.5 { 3e6 } else { GROUND_LEAST };
+            assert!(counted >= least, "{plants}: {counted}");
+        }
+    }
+
+    /// High up little is drawn. After a jump down the next view may use all there is at once.
+    #[test]
+    fn an_easy_view_does_not_lower_the_limit() {
+        let mut fit = Fit::default();
+        for n in 0..600 {
+            fit.measured(n, n + 1, 0.3, Some(3.6e6));
+        }
+        assert_eq!(fit.ground, GROUND_MOST);
     }
 
     /// A streamer that counts three times what is in view and follows its limit slowly.

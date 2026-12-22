@@ -83,16 +83,17 @@ impl WorldDescriptor {
         }
         let solid = matches!(variant.alpha, Alpha::Solid | Alpha::Mask);
         let cull = if variant.double_sided { "none" } else { "back" };
-        Self::with(layout, target, cull, depth_state(solid, "greater"))
+        Self::with(gpu, layout, target, cull, depth_state(solid, "greater"))
     }
 
     /// The sky covers whatever nothing else has.
     pub fn sky(gpu: &Gpu, layout: &GpuPipelineLayout) -> Self {
         let target = vec![("format", JsValue::from(gpu.light_format))];
-        Self::with(layout, target, "none", depth_state(false, "equal"))
+        Self::with(gpu, layout, target, "none", depth_state(false, "equal"))
     }
 
     fn with(
+        gpu: &Gpu,
         layout: &GpuPipelineLayout,
         target: Vec<(&str, JsValue)>,
         cull: &str,
@@ -113,6 +114,10 @@ impl WorldDescriptor {
             ("fragment", (&fragment).into()),
             ("primitive", shape.into()),
             ("depthStencil", depth.into()),
+            (
+                "multisample",
+                obj(&[("count", gpu.samples.into())]).into(),
+            ),
         ]);
         WorldDescriptor {
             whole,

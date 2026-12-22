@@ -46,9 +46,9 @@ pub struct GpuSample {
     pub lost: u32,
 }
 
-/// Triangles in view at 120 frames a second. The index buffer holds 4 million, for the frames
+/// Triangles in view at 120 frames a second. The index buffer holds 11 million, for the frames
 /// before the detail has come down.
-const AFFORDABLE: u32 = 3_000_000;
+const AFFORDABLE: u32 = 9_500_000;
 
 impl GpuSample {
     /// How much of the fullest list this frame asked for, or of the triangles a frame can afford:

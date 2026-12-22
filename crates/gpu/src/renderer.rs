@@ -36,6 +36,8 @@ const TEXTURE_BINDING: u32 = 0x4;
 /// Textures number their uses otherwise than buffers do.
 const TEXTURE_COPY_DST: u32 = 2;
 const RENDER_ATTACHMENT: u32 = 0x10;
+/// Never stored in main memory where the card draws in tiles.
+const TRANSIENT_ATTACHMENT: u32 = 0x20;
 const PANEL_FORMAT: &str = "rgba8unorm";
 
 /// One indirect draw: every visible cluster that shares a pipeline.
@@ -66,7 +68,8 @@ struct Targets {
     width: u32,
     height: u32,
     light: GpuTexture,
-    depth: GpuTexture,
+    /// What the main pass needs only while it runs.
+    passing: Vec<GpuTexture>,
     main_pass: Object,
     tone_bind: GpuBindGroup,
     /// Empty when bloom is off.
@@ -141,14 +144,14 @@ impl Renderer {
         canvas: OffscreenCanvas,
         sizes: PoolSizes,
         limits: Limits,
-        width: u32,
-        height: u32,
+        size: (u32, u32),
         bloom: bool,
         grades: bool,
+        samples: u32,
     ) -> Result<Renderer, String> {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
-        let gpu = Gpu::open(&sizes, errors, bloom || grades).await?;
-        Self::build(canvas, gpu, sizes, (width, height), bloom, |gpu, layout| {
+        let gpu = Gpu::open(&sizes, errors, bloom || grades, samples).await?;
+        Self::build(canvas, gpu, sizes, size, bloom, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
         })
         .await
@@ -167,7 +170,7 @@ impl Renderer {
         let (frame, mut pipelines) = (self.frame, self.pipelines);
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
-        let gpu = Gpu::open(&sizes, errors, alpha).await?;
+        let gpu = Gpu::open(&sizes, errors, alpha, self.gpu.samples).await?;
         let mut fresh = Self::build(
             self.canvas,
             gpu,
@@ -218,8 +221,7 @@ impl Renderer {
             texture(&gpu, label, format, WARM_SIZE, WARM_SIZE, RENDER_ATTACHMENT)
         };
         let warm_light = small("warm light", gpu.light_format)?;
-        let warm_depth = small("warm depth", "depth32float")?;
-        let warm_pass = world_pass(&warm_light, &warm_depth, timers.writes(Pass::Warm));
+        let (warm_pass, _) = world_pass(&gpu, &warm_light, timers.writes(Pass::Warm))?;
         let cull_pass = obj(&[("timestampWrites", timers.writes(Pass::Cull))]);
         let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
         let tone_pass = obj(&[
@@ -277,7 +279,7 @@ impl Renderer {
         let fresh = Targets::new(&self.gpu, &self.engine, &self.timers, width, height)?;
         let old = std::mem::replace(&mut self.targets, fresh);
         old.light.destroy();
-        old.depth.destroy();
+        old.passing.iter().for_each(GpuTexture::destroy);
         for t in old.glow_textures {
             t.destroy();
         }
@@ -638,11 +640,23 @@ fn texture(
     height: u32,
     usage: u32,
 ) -> Result<GpuTexture, String> {
+    sampled_texture(gpu, label, format, [width, height], usage, 1)
+}
+
+fn sampled_texture(
+    gpu: &Gpu,
+    label: &str,
+    format: &str,
+    [width, height]: [u32; 2],
+    usage: u32,
+    samples: u32,
+) -> Result<GpuTexture, String> {
     let d = obj(&[
         ("label", label.into()),
         ("size", Array::of2(&width.into(), &height.into()).into()),
         ("format", format.into()),
         ("usage", usage.into()),
+        ("sampleCount", samples.into()),
     ]);
     gpu.device
         .create_texture(d.unchecked_ref())
@@ -655,24 +669,45 @@ fn grade_size(tables: u32) -> Array {
     Array::of3(&side, &side, &(GRADE_SIDE * tables).into())
 }
 
-fn world_pass(light: &GpuTexture, depth: &GpuTexture, times: JsValue) -> Object {
-    let view = |t: &GpuTexture| JsValue::from(t.create_view().expect_throw("view"));
-    let target = obj(&[
-        ("view", view(light)),
-        ("loadOp", "clear".into()),
-        ("storeOp", "store".into()),
-    ]);
+/// The pass that draws the world into `light`. Its depth, and every sample but the finished
+/// picture, live only in the card's own small memory where it has some, and are never stored.
+fn world_pass(
+    gpu: &Gpu,
+    light: &GpuTexture,
+    times: JsValue,
+) -> Result<(Object, Vec<GpuTexture>), String> {
+    let view = |t: &GpuTexture| -> Result<JsValue, String> {
+        Ok(t.create_view().map_err(|e| message(&e))?.into())
+    };
+    let size = [light.width(), light.height()];
+    let usage = RENDER_ATTACHMENT | TRANSIENT_ATTACHMENT;
+    let passing = |label, format| sampled_texture(gpu, label, format, size, usage, gpu.samples);
+    let far = passing("depth", "depth32float")?;
+    let mut kept = Vec::new();
+    let target = obj(&[("loadOp", "clear".into())]);
+    if gpu.samples > 1 {
+        let samples = passing("samples", gpu.light_format)?;
+        set(&target, "view", &view(&samples)?);
+        kept.push(samples);
+        set(&target, "resolveTarget", &view(light)?);
+        set(&target, "storeOp", &"discard".into());
+    } else {
+        set(&target, "view", &view(light)?);
+        set(&target, "storeOp", &"store".into());
+    }
     let depth = obj(&[
-        ("view", view(depth)),
+        ("view", view(&far)?),
         ("depthLoadOp", "clear".into()),
         ("depthStoreOp", "discard".into()),
         ("depthClearValue", 0.into()),
     ]);
-    obj(&[
+    kept.push(far);
+    let pass = obj(&[
         ("colorAttachments", list(&[&target])),
         ("depthStencilAttachment", depth.into()),
         ("timestampWrites", times),
-    ])
+    ]);
+    Ok((pass, kept))
 }
 
 fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGroup {
@@ -716,15 +751,7 @@ impl Targets {
     ) -> Result<Targets, String> {
         let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
         let light = texture(gpu, "light", gpu.light_format, width, height, usage)?;
-        let depth = texture(
-            gpu,
-            "depth",
-            "depth32float",
-            width,
-            height,
-            RENDER_ATTACHMENT,
-        )?;
-        let main_pass = world_pass(&light, &depth, timers.writes(Pass::Main));
+        let (main_pass, passing) = world_pass(gpu, &light, timers.writes(Pass::Main))?;
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };
@@ -769,7 +796,7 @@ impl Targets {
             width,
             height,
             light,
-            depth,
+            passing,
             main_pass,
             tone_bind,
             glow,

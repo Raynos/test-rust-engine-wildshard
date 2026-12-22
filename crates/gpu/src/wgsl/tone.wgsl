@@ -30,6 +30,18 @@ fn ws_grade(light: vec3f, place: u32) -> vec3f {
   return textureSampleLevel(ws_grades, ws_linear, to / vec3f(textureDimensions(ws_grades)), 0.0).rgb;
 }
 
+// `ZoneRow::look` is a packed number. On an edge between two zones the samples of a pixel were
+// averaged, so take it from beside the edge: an average is never the largest of them.
+fn ws_look(at: vec2i, here: f32) -> f32 {
+  let last = vec2i(textureDimensions(ws_light)) - 1;
+  let a = textureLoad(ws_light, clamp(at - vec2i(1, 0), vec2i(0), last), 0).a;
+  let b = textureLoad(ws_light, clamp(at + vec2i(1, 0), vec2i(0), last), 0).a;
+  let c = textureLoad(ws_light, clamp(at - vec2i(0, 1), vec2i(0), last), 0).a;
+  let d = textureLoad(ws_light, clamp(at + vec2i(0, 1), vec2i(0), last), 0).a;
+  if (here == a || here == b || here == c || here == d) { return here; }
+  return max(max(max(a, b), max(c, d)), here);
+}
+
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
   if ((ws_test.x & 1u) != 0u) {
     let block = vec2u(at.xy) / max(ws_test.z, 1u);
@@ -42,7 +54,7 @@ fn ws_grade(light: vec3f, place: u32) -> vec3f {
   }
   let uv = at.xy / vec2f(textureDimensions(ws_light));
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
-  let place = u32(seen.a) >> 6u;
+  let place = u32(ws_look(vec2i(at.xy), seen.a)) >> 6u;
   var srgb: vec3f;
   if (place != 0u) {
     srgb = ws_grade(light + glow, place);

@@ -109,14 +109,14 @@ pub fn fields(
         let own = Page::parse(bytes).map_err(|e| e.to_string())?;
         let first = own.clusters.iter().position(|c| c.group == number);
         let verts = dag.groups[0].clusters.iter().flat_map(|c| &c.verts);
-        let radius = verts.map(|v| dag.grid.decode(v.pos).length()).fold(0.0, f64::max);
+        let radius = verts.clone().map(|v| dag.grid.decode(v.pos).length()).fold(0.0, f64::max);
         shapes.push(ShapeRow {
             page: page as u32,
             first_cluster: first.ok_or("a plant without clusters")? as u16,
             clusters: group.cluster_count,
             error: errors[m],
             radius: (radius * 1.001 + 0.001) as f32,
-            reserved: [0; 2],
+            lean: lean(verts.map(|v| dag.grid.decode(v.pos))),
         });
     }
 
@@ -170,6 +170,20 @@ pub fn fields(
 
 fn count(clusters: &[Cluster]) -> usize {
     clusters.iter().map(|c| c.tris.len()).sum()
+}
+
+/// Which way a plant leans, as long as all of its points agree about it.
+fn lean(points: impl Iterator<Item = DVec3>) -> [f32; 2] {
+    let (mut sum, mut all) = (DVec3::ZERO, 0.0);
+    for p in points {
+        let flat = DVec3::new(p.x, 0.0, p.z);
+        sum += flat;
+        all += flat.length();
+    }
+    // Half of it is chance: only what goes beyond that is a lean.
+    let share = (2.0 * sum.length() / all.max(1e-9) - 1.0).max(0.0);
+    let way = sum.normalize_or_zero() * share;
+    [way.x as f32, way.z as f32]
 }
 
 /// A model that is always drawn whole.

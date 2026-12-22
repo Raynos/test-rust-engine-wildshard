@@ -72,14 +72,20 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let x = normalize(cross(up, vec3f(sin(turn), 0.0, cos(turn))));
   let z = cross(x, up);
   let tallness = size * grown;
-  let wide = tallness * thin.y;
+  // Wider but no further over: a head on a bent stalk would lie down.
+  let count = ws_fields[chosen + 1u];
+  let lean = unpack4x8snorm(count >> 16u).xy;
+  let more = (thin.y - 1.0) * lean.x * lean;
+  let more_z = (thin.y - 1.0) * lean.y * lean;
+  let wide = mat2x2f(vec2f(thin.y, 0.0) - more, vec2f(0.0, thin.y) - more_z) * tallness;
+  let sides = mat2x3f(x, z) * wide;
 
   let mine = ws_frame.counts.z + atomicAdd(&ws_clusters_next.instances, 1u);
   if (mine >= arrayLength(&ws_instances)) { atomicAdd(&ws_clusters_next.lost, 1u); return; }
   var inst: InstanceRow;
-  inst.r0 = vec4f(x.x * wide, up.x * tallness, z.x * wide, pos.x);
-  inst.r1 = vec4f(x.y * wide, up.y * tallness, z.y * wide, pos.y);
-  inst.r2 = vec4f(x.z * wide, up.z * tallness, z.z * wide, pos.z);
+  inst.r0 = vec4f(sides[0].x, up.x * tallness, sides[1].x, pos.x);
+  inst.r1 = vec4f(sides[0].y, up.y * tallness, sides[1].y, pos.y);
+  inst.r2 = vec4f(sides[0].z, up.z * tallness, sides[1].z, pos.z);
   let tint = mat4x3f(unpack4x8unorm(b.x).rgb, unpack4x8unorm(b.y).rgb, unpack4x8unorm(b.z).rgb, unpack4x8unorm(b.w).rgb) * mixed;
   inst.tint = vec4f(tint, 1.0);
   inst.cell = cell.cell;
@@ -88,7 +94,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   inst.space = (cell.spaces + ws_fields[f + 1u]) | (u32(sun + 0.5) << 16u) | (u32(sky + 0.5) << 24u);
   inst.seed = ws_unit(ws_pcg(plant.last));
   ws_instances[mine] = inst;
-  for (var k = 0u; k < ws_fields[chosen + 1u]; k++) {
+  for (var k = 0u; k < (count & 0xffffu); k++) {
     ws_offer(ws_fields[chosen] + k * 16u, mine, job.cell, 65535u);
   }
 }

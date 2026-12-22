@@ -301,7 +301,9 @@ pub const FIELD_MAPS: u32 = FIELD_ROWS * FIELD_ROW_WORDS + PLANT_SHAPES * 4;
 pub struct PlantShapeRow {
     /// Where its first cluster's record starts in the page pool, in words.
     pub cluster: u32,
-    pub clusters: u32,
+    pub clusters: u16,
+    /// The lean of `format::field::ShapeRow`, 127 to 1.
+    pub lean: [i8; 2],
     pub error: f32,
     pub radius: f32,
 }
@@ -335,7 +337,8 @@ impl PoolSizes {
         tiles: 16_384,
         placed: 262_144,
         seen: 262_140,
-        entries: 98_304,
+        // The list of the streamer, and one for each zone and block of zones.
+        entries: 131_072,
         spots: 131_072,
         parts: 131_072,
         models: 4_096,
@@ -345,7 +348,7 @@ impl PoolSizes {
         materials: 8_192,
         live: 1_024,
         tex_table: 65_536,
-        indices: 12 * 1024 * 1024,
+        indices: 32 * 1024 * 1024,
         draw_lists: 256,
         jobs: 16_384,
         field_words: 12 * 1024 * 1024,
@@ -534,6 +537,6 @@ mod tests {
         let p = PoolSizes::LAPTOP;
         assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 768 << 20);
         assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
-        assert!(p.bytes() <= 1_176 << 20, "{} bytes", p.bytes());
+        assert!(p.bytes() <= 1_260 << 20, "{} bytes", p.bytes());
     }
 }

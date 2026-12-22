@@ -706,12 +706,15 @@ impl World {
         (k.base.spaces, k.base.materials + sky)
     }
 
+    pub fn config(&self) -> &Config {
+        &self.brain.cfg
+    }
+
     /// The triangles the streamer may count in its worst view.
     pub fn limit_ground(&mut self, triangles: f32) {
         self.brain.cfg.view_tris = triangles;
     }
 
-    /// What the streamer let in although a full world wouldn't, in plain words.
     /// The streamer's count of triangles, once it describes what is drawn.
     pub fn counted(&self) -> Option<f32> {
         let s = &self.brain.stats;
@@ -719,6 +722,7 @@ impl World {
         steady.then_some(s.view_tris)
     }
 
+    /// What the streamer let in although a full world wouldn't, in plain words.
     pub fn warnings(&self) -> &[String] {
         self.brain.warnings()
     }
@@ -1035,7 +1039,8 @@ fn write_fields(pools: &Pools, f: &Facts, b: Base) {
     }
     let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
         cluster: PlacedRow::cluster_word(b.plant_pages + s.page, 64, s.first_cluster as u32),
-        clusters: s.clusters as u32,
+        clusters: s.clusters,
+        lean: s.lean.map(|l| (l * 127.0) as i8),
         error: s.error,
         radius: s.radius,
     });

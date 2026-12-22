@@ -165,7 +165,7 @@ the same ones:
   between them.
 - A plant exists if a hash of it is under the density at its place. Off the map there are none.
 - It thins by rank: past a distance set by `reach`, higher ranks shrink away first while the
-  rest widen to cover for them. Up to `reach` / 8 everything stands.
+  rest widen to cover for them, without leaning further over. Up to `reach` / 8 everything stands.
 - The cook tints the ground under a field with the field's own average colour, by the same
   rule, so thinning never brightens or darkens the land.
 - It has three steps of detail: whole, about a third of the triangles, and up to four that

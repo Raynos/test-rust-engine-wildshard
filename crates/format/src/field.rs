@@ -75,7 +75,9 @@ pub struct ShapeRow {
     pub error: f32,
     /// Of a ball round the plant's root that holds all of it, for a plant of scale 1.
     pub radius: f32,
-    pub reserved: [u32; 2],
+    /// Which way it leans, x and z, as long as all of it leans one way: 1 for a single bent
+    /// stalk, 0 for a tuft. A plant that widens keeps its lean, or its head would lie down.
+    pub lean: [f32; 2],
 }
 
 const _: () = assert!(size_of::<FieldRow>() == 128 && size_of::<ShapeRow>() == 24);

@@ -569,7 +569,7 @@ impl App {
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
-                1.0,
+                self.params.plants,
             ),
         };
         if let Some(w) = &mut world {
@@ -734,6 +734,20 @@ impl App {
             (Now::PagesCopied, s.copied_pages as f64),
             (Now::PagesLate, s.late_pages as f64),
             (Now::PagesWaiting, (s.queued + s.in_flight) as f64),
+            (Now::Margin, s.margin as f64),
+            (Now::ViewTris, s.view_tris as f64),
+            (Now::ViewTrisMost, w.config().view_tris as f64),
+            (Now::PagesNeeded, s.pages_needed as f64),
+            (Now::PagesSpare, s.pages_spare as f64),
+            (Now::StreamQueued, s.queued as f64),
+            (Now::InFlight, s.in_flight as f64),
+            (Now::StreamNodes, s.nodes as f64),
+            (Now::StreamEntries, s.entries as f64),
+            (Now::Easing, s.easing as f64),
+            (Now::CutLeft, s.cut_left as f64),
+            (Now::WantLeft, s.want_left as f64),
+            (Now::StreamRows, w.config().rows as f64),
+            (Now::StreamAspect, w.config().aspect as f64),
             (Now::PlantBlocks, w.plant_blocks() as f64),
             (Now::PlantBlocksLost, w.plants_lost as f64),
             (Now::Loosened, s.quality_frames as f64),
@@ -844,15 +858,15 @@ async fn run(
         live: params.cap,
         ..Limits::default()
     };
-    let (width, height) = wanted_size(shared, &params);
+    let size = wanted_size(shared, &params);
     let mut renderer = Renderer::open(
         canvas,
         sizes,
         limits,
-        width,
-        height,
+        size,
         params.bloom,
         params.real(),
+        params.aa,
     )
     .await?;
     tell(scope, "card", &renderer.gpu.name);
@@ -897,8 +911,8 @@ async fn run(
         }
     };
     for (n, v) in [
-        (Now::Width, width as f64),
-        (Now::Height, height as f64),
+        (Now::Width, size.0 as f64),
+        (Now::Height, size.1 as f64),
         (Now::PoolBytes, sizes.bytes() as f64),
         (Now::TargetBytes, renderer.target_bytes() as f64),
         (Now::SceneTriangles, triangles as f64),
@@ -940,7 +954,7 @@ async fn run(
         streamed: 0,
         done: false,
         lose: params.lose,
-        new_size: (width, height),
+        new_size: size,
         size_held: 0,
         losses: 0,
         sent: 0,

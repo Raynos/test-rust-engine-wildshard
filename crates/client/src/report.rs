@@ -136,6 +136,21 @@ pub enum Now {
     /// its lowest.
     CopyDetail,
     CopyDetailLowest,
+    /// The streamer's own account of itself, `stream::Stats` by name.
+    Margin,
+    ViewTris,
+    ViewTrisMost,
+    PagesNeeded,
+    PagesSpare,
+    StreamQueued,
+    InFlight,
+    StreamNodes,
+    StreamEntries,
+    Easing,
+    CutLeft,
+    WantLeft,
+    StreamRows,
+    StreamAspect,
     /// Blocks of 64 plants looked at, and how many found no room.
     PlantBlocks,
     PlantBlocksLost,
@@ -560,6 +575,26 @@ pub fn results(f: &Facts) -> String {
     j.key("full").open('{');
     for (i, k) in STREAM_LIMITS.iter().enumerate() {
         j.key(k).number(f.now[Now::LimitPages as usize + i]);
+    }
+    j.close('}');
+    j.key("brain").open('{');
+    for (k, n) in [
+        ("margin", Now::Margin),
+        ("view_tris", Now::ViewTris),
+        ("view_tris_most", Now::ViewTrisMost),
+        ("pages_needed", Now::PagesNeeded),
+        ("pages_spare", Now::PagesSpare),
+        ("queued", Now::StreamQueued),
+        ("in_flight", Now::InFlight),
+        ("nodes", Now::StreamNodes),
+        ("entries", Now::StreamEntries),
+        ("easing", Now::Easing),
+        ("cut_left", Now::CutLeft),
+        ("want_left", Now::WantLeft),
+        ("rows", Now::StreamRows),
+        ("aspect", Now::StreamAspect),
+    ] {
+        j.key(k).number(now(n));
     }
     j.close('}');
     j.close('}');

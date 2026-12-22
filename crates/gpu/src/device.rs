@@ -40,6 +40,8 @@ pub struct Gpu {
     /// For pictures that need no alpha.
     pub(crate) small_format: &'static str,
     pub canvas_format: String,
+    /// Samples a pixel of the world is drawn with: 1, or 4 for smooth edges.
+    pub samples: u32,
     lost: Rc<Cell<bool>>,
     lost_reason: Rc<RefCell<String>>,
     pub errors: Rc<RefCell<ErrorLog>>,
@@ -51,6 +53,7 @@ impl Gpu {
         sizes: &PoolSizes,
         errors: Rc<RefCell<ErrorLog>>,
         alpha: bool,
+        samples: u32,
     ) -> Result<Gpu, String> {
         let gpu = get(&get(&js_sys::global(), "navigator"), "gpu");
         if gpu.is_undefined() {
@@ -158,6 +161,7 @@ impl Gpu {
             light_format: if alpha { "rgba16float" } else { small_format },
             small_format,
             canvas_format,
+            samples,
             lost,
             lost_reason,
             errors,
