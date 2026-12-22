@@ -6,11 +6,15 @@
 //! - **Models** (one shape, many placements) become groups that reach over every placement.
 //!   Their weight then means "how much of this may be used"; each placement takes the
 //!   smaller of that and its own weight by distance.
+//! - **Textures** load in blocks of up to 16 tiles in a row. How near a mip must be loaded
+//!   comes from how tightly the texture is wrapped round the shape. Shaders may scale that,
+//!   and the file doesn't say by how much, so it is a guess; a wrong one only blurs.
 //! - **Batches** of placements wait for the top group of every model they place.
 
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Record, ZoneInfo};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Record, TexRef, ZoneInfo};
+use std::collections::BTreeMap;
 use crate::pos::Box3;
-use format::{NEVER, NONE, Page, Shard, group_flags, page_kind};
+use format::{BAKED, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
 
 type Sphere = [f32; 4];
 
@@ -20,6 +24,10 @@ pub struct RealZone {
     pub pages: u32,
     /// By group number.
     kids: Vec<Vec<ChildRef>>,
+    tex: Vec<Vec<TexRef>>,
+    /// Tiles in the file, and texture blocks that no group had room to list.
+    pub tiles: u32,
+    pub unlisted: u32,
     pub parents: Vec<Vec<u32>>,
     pub group_pages: Vec<u8>,
     /// Pieces that were hung from a group the file doesn't tie them to.
@@ -176,6 +184,8 @@ impl RealZone {
             }
         }
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
+        let wears = wears(shard, bytemuck::cast_slice(&words), groups.len());
+        let (tex, unlisted) = spread(&pieces, wears);
         let describe = |i: u32| {
             let g = groups[i as usize];
             let below: u32 = t.children(g).iter().map(|&k| groups[k as usize].triangle_count).sum();
@@ -208,6 +218,9 @@ impl RealZone {
             ground: h.ground,
             pages: h.page_count,
             kids: lists,
+            tex,
+            tiles: h.tile_count,
+            unlisted,
             parents: pieces.into_iter().map(|p| p.parents).collect(),
             group_pages: groups.iter().map(|g| g.page_count as u8).collect(),
             hung,
@@ -218,10 +231,114 @@ impl RealZone {
     pub fn kids(&self, group: u32) -> &[ChildRef] {
         &self.kids[group as usize]
     }
-    /// Texture blocks aren't mapped yet: the file doesn't say how near each mip is needed.
-    pub fn record(&self, group: u32) -> Record<'_> {
-        Record { kids: self.kids(group), tex: &[] }
+    pub fn tex(&self, group: u32) -> &[TexRef] {
+        &self.tex[group as usize]
     }
+    pub fn record(&self, group: u32) -> Record<'_> {
+        Record { kids: self.kids(group), tex: self.tex(group) }
+    }
+}
+
+/// Pixels in one radian: the reach rule's metres per metre, times its 1.7 pixels.
+const PIXELS: f32 = lod::K_OVER_LIMIT * 1.7;
+/// Shaders are taken to stretch a texture by up to this much more than its points say.
+const STRETCH: f32 = 2.0;
+/// Texels per metre of a repeating texture on points without coordinates.
+const PLAIN_TEXELS: f32 = 100.0;
+
+/// Texture blocks by first tile: how many tiles, and from how far they can be seen.
+type Blocks = BTreeMap<u32, (u32, f32)>;
+
+/// Which blocks each group's own clusters wear.
+fn wears(shard: &Shard<'_>, raw: &[u8], groups: usize) -> Vec<Blocks> {
+    let mut out = vec![Blocks::new(); groups];
+    for page in raw.as_chunks::<{ format::PAGE_SIZE }>().0 {
+        let Ok(p) = Page::parse(page) else { continue };
+        for c in p.clusters.iter().filter(|c| c.material != BAKED) {
+            let Some(m) = shard.materials.get(usize::from(c.material)) else { continue };
+            // Metres a unit of texture coordinate covers, from the areas of the triangles.
+            let (mut metres, mut units) = (0.0f64, 0.0f64);
+            let points = p.points.get(usize::from(c.first_point)..).unwrap_or(&[]);
+            let tris = p.triangles.get(usize::from(c.first_triangle)..).unwrap_or(&[]);
+            for t in tris.iter().take(usize::from(c.triangle_count)) {
+                let Some([a, b, d]) = corners(points, t) else { continue };
+                let grid = 2f64.powi(-i32::from(c.grid_log2));
+                let side = |q: &format::Point| std::array::from_fn::<f64, 3, _>(|k| (f64::from(q.pos()[k]) - f64::from(a.pos()[k])) * grid);
+                let (u, v) = (side(b), side(d));
+                let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                metres += cross.iter().map(|x| x * x).sum::<f64>().sqrt();
+                let flat = |q: &format::Point| std::array::from_fn::<f64, 2, _>(|k| {
+                    (f64::from(q.uv()[k]) - f64::from(a.uv()[k])) * 2f64.powi(-i32::from(c.uv_log2[k]))
+                });
+                let (u, v) = (flat(b), flat(d));
+                units += (u[0] * v[1] - u[1] * v[0]).abs();
+            }
+            let wrapped = c.flags & cluster_flags::HAS_UV != 0 && units > 0.0 && metres > 0.0;
+            for &t in m.textures.iter().filter(|&&t| t != NONE) {
+                let Some(t) = shard.textures.get(t as usize) else { continue };
+                let size = f32::from(t.width.max(t.height));
+                let texels = if wrapped {
+                    (units / metres * f64::from(t.width) * f64::from(t.height)).sqrt() as f32 / STRETCH
+                } else if t.flags & 2 != 0 {
+                    PLAIN_TEXELS
+                } else {
+                    size / 500.0 // laid once over the whole zone
+                };
+                add_mips(&mut out[c.group as usize], shard, t, texels.max(1.0e-3));
+            }
+        }
+    }
+    out
+}
+
+fn corners<'p>(points: &'p [format::Point], t: &[u8; 4]) -> Option<[&'p format::Point; 3]> {
+    Some([points.get(usize::from(t[0]))?, points.get(usize::from(t[1]))?, points.get(usize::from(t[2]))?])
+}
+
+fn add_mips(to: &mut Blocks, shard: &Shard<'_>, t: &format::Texture, texels: f32) {
+    let mips = u32::from(t.mips);
+    for i in 0..u32::from(t.layers) * mips {
+        let Some(m) = shard.texture_mips.get((t.first_mip + i) as usize) else { continue };
+        let mip = i % mips;
+        // Mip k is blended in until a pixel covers two of its texels. The last never ends.
+        let seen = if mip + 1 == mips { f32::MAX } else { 2.0 * PIXELS * (1u32 << mip.min(16)) as f32 / texels };
+        let n = u32::from(m.tiles_x) * u32::from(m.tiles_y);
+        for first in (0..n).step_by(MAX_PAGES) {
+            let b = to.entry(m.first_tile + first).or_insert((0, 0.0));
+            *b = ((n - first).min(MAX_PAGES as u32).max(b.0), b.1.max(seen));
+        }
+    }
+}
+
+/// Lists each block on as few groups as possible. A coarser group is never further away and
+/// is always loaded first, so it can hold a block for all the finer ones that wear it. It
+/// shouldn't be far coarser, or it would hold the block for land that is nowhere near.
+fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
+    let mut order: Vec<usize> = (0..p.len()).collect();
+    order.sort_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
+    for &i in &order {
+        let own = p[i].error * lod::K_OVER_LIMIT;
+        // Nothing is worn beyond the group's own reach.
+        wears[i].values_mut().for_each(|b| b.1 = b.1.min(own));
+        let Some(&up) = p[i].parents.first() else { continue };
+        let above = p[up as usize].error * lod::K_OVER_LIMIT;
+        let (go, stay): (Blocks, Blocks) = std::mem::take(&mut wears[i]).into_iter().partition(|(_, b)| above <= 4.0 * b.1);
+        wears[i] = stay;
+        for (block, (n, seen)) in go {
+            let b = wears[up as usize].entry(block).or_insert((0, 0.0));
+            *b = (b.0.max(n), b.1.max(seen));
+        }
+    }
+    let mut unlisted = 0;
+    let lists = wears.into_iter().map(|w| {
+        let mut list: Vec<TexRef> = w.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach, tiles }).collect();
+        // The ones seen from furthest matter most: the rest only sharpen them.
+        list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
+        unlisted += list.len().saturating_sub(MAX_TEX) as u32;
+        list.truncate(MAX_TEX);
+        list
+    });
+    (lists.collect(), unlisted)
 }
 
 #[cfg(test)]
@@ -278,5 +395,30 @@ mod tests {
         assert!(refuse(&|p| p.extend(vec![piece(9.0, 0.1, &[2], 0, false); 32])).contains("finer groups"));
         assert!(refuse(&|p| p[2].parents = vec![1; 9]).contains("9 coarser"));
         assert!(refuse(&|p| p[2].parents = vec![99]).contains("isn't there"));
+    }
+    #[test]
+    fn blocks_are_held_by_whoever_is_always_loaded_first() {
+        let (mut p, uses) = zone();
+        link(&mut p, 0, &uses).unwrap();
+        let mut wears = vec![Blocks::new(); p.len()];
+        wears[3].insert(5, (16, 900.0));
+        wears[6].insert(5, (16, 90.0));
+        wears[6].insert(80, (1, f32::MAX));
+        wears[2].extend((1000..1100).map(|b| (b, (16, 8000.0))));
+        let (lists, unlisted) = spread(&p, wears.clone());
+        assert_eq!(unlisted, 100 - MAX_TEX as u32, "more than one group can list");
+        // From every wearer, some group at or above it must hold the block at least as far.
+        let reach = |i: usize| p[i].error * lod::K_OVER_LIMIT;
+        for (i, w) in wears.iter().enumerate() {
+            for (&block, &(_, seen)) in w.iter().filter(|(b, _)| **b < 1000) {
+                let (mut at, mut held) = (Some(i), 0.0f32);
+                while let Some(g) = at {
+                    let here = lists[g].iter().find(|t| t.block == block);
+                    held = held.max(here.map_or(0.0, |t| t.reach));
+                    at = p[g].parents.first().map(|&g| g as usize);
+                }
+                assert!(held >= seen.min(reach(i)), "group {i}, block {block}: {held}");
+            }
+        }
     }
 }

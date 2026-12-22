@@ -6,7 +6,7 @@ use crate::pos::{Box3, WorldPos};
 pub const MAX_PAGES: usize = 16;
 pub const MAX_PARENTS: usize = 8;
 pub const MAX_KIDS: usize = 32;
-pub const MAX_TEX: usize = 8;
+pub const MAX_TEX: usize = 64;
 /// A finer group must carry at most this share of its coarser group's error. Then the
 /// coarser one has always finished sliding before the finer one starts.
 pub const BAND: f32 = 0.75;
@@ -56,11 +56,12 @@ impl ChildRef {
     }
 }
 
-/// Up to 16 texture tiles that load together: one sharpness step of one texture, or a
-/// 4 x 4 piece of a big one. 12 bytes.
+/// Up to 16 texture tiles in a row that load together: one sharpness step of a texture, or
+/// a run of a big one. 12 bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct TexRef {
+    /// Number of its first tile, in the zone's file.
     pub block: u32,
     /// Metres within which this sharpness can be seen.
     pub reach: f32,

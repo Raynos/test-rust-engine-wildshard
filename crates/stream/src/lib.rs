@@ -19,6 +19,6 @@ pub mod sim;
 pub mod view;
 pub mod wheel;
 
-pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stats};
+pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stats, TileChange};
 pub use meta::{ChildRef, Record, TexRef, WorldSource, ZoneInfo};
 pub use pos::WorldPos;

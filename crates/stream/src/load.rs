@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, Node, ON, PAGE_BYTES, TICKETS, Ticket, USED, FIXED, key};
+use crate::brain::{Ask, Brain, CopyIn, Node, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
@@ -323,10 +323,20 @@ impl Brain {
         }
     }
 
+    fn tile_change(&mut self, h: u32, loaded: bool) {
+        let a = self.asset(h);
+        let (content, first) = ((a.key >> 32) as u32, a.key as u32);
+        let change = TileChange { content, first, count: a.n, loaded, slots: a.slots };
+        self.tile_changes.push(change);
+    }
+
     /// Gives back an asset's slots and lists, and forgets it. `drawn` is the last frame
     /// that may have used it.
     fn unload(&mut self, h: u32, drawn: Option<u32>) {
         let a = *self.asset(h);
+        if h & TILE != 0 && a.state == State::Live {
+            self.tile_change(h, false);
+        }
         if a.has_record {
             self.kid_lists.drop_list(a.kids);
             self.tex_lists.drop_list(a.tex);
@@ -439,6 +449,10 @@ impl Brain {
         let (delay, slack, n) = ((now - a.asked_at) as f32, (a.need_at - now) as f32, u32::from(a.n));
         a.late = slack < 0.0;
         a.sharp_from = now;
+        if h & TILE != 0 {
+            self.tile_change(h, true);
+        }
+        let a = self.asset(h);
         let mut user = a.users;
         let s = &mut self.stats;
         s.delay_max = s.delay_max.max(delay);

@@ -46,6 +46,12 @@ impl Checker {
         if gpu.overwrites > 0 {
             return Err(format!("{} slots overwritten while in use", gpu.overwrites));
         }
+        for (&tile, &slot) in &gpu.tile_table {
+            let holds = gpu.tile_slots[usize::from(slot)];
+            if holds != Some(tile) {
+                return Err(format!("tile {tile:?} should be in slot {slot}, which holds {holds:?}"));
+            }
+        }
         let n = world.places.len();
         self.pieces.resize(n, Vec::new());
         self.pieces.iter_mut().for_each(Vec::clear);

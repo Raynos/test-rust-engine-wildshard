@@ -91,6 +91,9 @@ pub struct Gpu {
     pub slots: Vec<Held>,
     users: Vec<u16>,
     last_drawn: Vec<u32>,
+    /// What each tile slot holds, and the table that shaders look tiles up in: file and tile.
+    pub tile_slots: Vec<Option<(u32, u32)>>,
+    pub tile_table: HashMap<(u32, u32), u16>,
     /// Slots overwritten while a frame on its way to the screen still used them.
     pub overwrites: u32,
 }
@@ -123,6 +126,8 @@ impl Host {
                 slots: vec![Held::default(); brain.cfg.page_slots as usize],
                 users: vec![0; brain.cfg.page_slots as usize],
                 last_drawn: vec![0; brain.cfg.page_slots as usize],
+                tile_slots: vec![None; brain.cfg.tile_slots as usize],
+                tile_table: HashMap::new(),
                 overwrites: 0,
             },
             rng: Rng(seed),
@@ -186,6 +191,21 @@ impl Host {
             let [number, content, group] = self.asked[c.ticket as usize % 1024];
             assert_eq!(number, c.ticket, "copying something nobody asked for");
             g.slots[s] = Held { content, group, part: c.part, full: true };
+        }
+        for c in brain.copies().iter().filter(|c| c.tiles) {
+            let [number, content, block] = self.asked[c.ticket as usize % 1024];
+            assert_eq!(number, c.ticket, "copying something nobody asked for");
+            self.gpu.tile_slots[usize::from(c.slot)] = Some((content, block + u32::from(c.part)));
+        }
+        for c in brain.tile_changes() {
+            for (i, &slot) in c.slots[..usize::from(c.count)].iter().enumerate() {
+                let tile = (c.content, c.first + i as u32);
+                if c.loaded {
+                    self.gpu.tile_table.insert(tile, slot);
+                } else {
+                    self.gpu.tile_table.remove(&tile);
+                }
+            }
         }
         for &e in brain.changed() {
             let new = brain.entries()[e as usize];

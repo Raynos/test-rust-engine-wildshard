@@ -185,6 +185,19 @@ pub struct CopyIn {
     pub last: bool,
 }
 
+/// Tiles that came or went this frame, for the table that shaders look tiles up in. Write
+/// these before drawing the frame: slots that are gone may be filled again soon after.
+#[derive(Clone, Copy, Debug)]
+pub struct TileChange {
+    pub content: u32,
+    /// Tiles `first .. first + count` of that zone's file.
+    pub first: u32,
+    pub count: u8,
+    pub loaded: bool,
+    /// Where each one is, if `loaded`.
+    pub slots: [u16; MAX_PAGES],
+}
+
 pub(crate) const ON: u8 = 1;
 pub(crate) const EASING: u8 = 2;
 /// Part of the always-loaded world.
@@ -225,7 +238,7 @@ pub(crate) struct Node {
     pub space: u8,
     pub shader: u8,
     pub pages: u8,
-    pub tex_on: u8,
+    pub tex_on: u64,
 }
 
 impl Node {
@@ -368,6 +381,7 @@ pub struct Brain {
     views: Views,
     pub(crate) asks: Vec<Ask>,
     pub(crate) copies: Vec<CopyIn>,
+    pub(crate) tile_changes: Vec<TileChange>,
     pub(crate) drops: Vec<u32>,
     // This frame.
     pub(crate) cam: WorldPos,
@@ -520,6 +534,7 @@ impl Brain {
             views: Views::new(cfg.aspect, cfg.fov_y),
             asks: Vec::with_capacity(TICKETS),
             copies: Vec::with_capacity(256),
+            tile_changes: Vec::with_capacity(1024),
             drops: Vec::with_capacity(TICKETS * 2),
             places,
             zones,
@@ -555,6 +570,9 @@ impl Brain {
     }
     pub fn asks(&self) -> &[Ask] {
         &self.asks
+    }
+    pub fn tile_changes(&self) -> &[TileChange] {
+        &self.tile_changes
     }
     pub fn copies(&self) -> &[CopyIn] {
         &self.copies
@@ -602,6 +620,7 @@ impl Brain {
         self.changed.clear();
         self.asks.clear();
         self.copies.clear();
+        self.tile_changes.clear();
         self.drops.clear();
         self.begin(i);
         let done = if self.cfg.sabotage == Sabotage::IgnoreGpu { u32::MAX } else { i.gpu_done };
