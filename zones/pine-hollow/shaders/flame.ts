@@ -1,24 +1,34 @@
-// Fire in braziers, hearths and furnaces. The room lets sparks fly for it; here three crossed sheets carry tongues that climb and tear.
+// Fire in braziers, hearths and furnaces, as the room has it: soft puffs that leave the coals, shrink as they climb and lose their yellow,
+// a few sparks that fly higher, and a breath of smoke. The room spawns them one by one; here three crossed sheets each work out their own from the clock.
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 
 const flame: Shader = wgsl({
   name: 'pine_flame',
   code: /* wgsl */ `
 fn pine_flame_h(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
-fn pine_flame_n(p: vec2f) -> f32 {
-  let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f); let e = vec2f(0.0, 1.0);
-  return mix(mix(pine_flame_h(i), pine_flame_h(i + e.yx), f.x), mix(pine_flame_h(i + e.xy), pine_flame_h(i + e.yy), f.x), f.y);
-}
 fn surface_pine_flame(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let own = dot(p.origin, vec3f(1.7, 0.9, 2.3)); let h = 1.0 - p.uv.y; let t = p.time;
-  let sway = (pine_flame_n(vec2f(own, h * 1.8 - t * 1.3)) - 0.5) * 0.9 * h; let u = (p.uv.x - 0.5) * 2.0 + sway;
-  let tear = pine_flame_n(vec2f(u * 2.6 + own, h * 2.6 - t * 2.4)) * 0.62 + pine_flame_n(vec2f(u * 6.0 - own, h * 5.0 - t * 4.1)) * 0.38;
-  // Broad at the foot, drawn up to a few points; more of it is torn away the higher it gets.
-  let body = 1.0 - smoothstep(0.35, 0.95, abs(u) / (1.05 - 0.75 * h)); let heat = clamp(body * (1.35 - 1.1 * h) - (1.0 - tear) * (0.25 + 1.05 * h), 0.0, 1.0) * smoothstep(0.0, 0.08, h);
+  // Where on the sheet, in sizes of this fire, from the coals up. Each sheet of each fire has its own puffs.
+  let at = vec2f((p.uv.x - 0.5) * 1.24, (1.0 - p.uv.y) * 1.62 - 0.12); let own = fract(dot(p.origin, vec3f(0.173, 0.091, 0.237)) + p.extra.x * 0.37) * 50.0; let t = p.time;
+  var glow = vec3f(0.0);
+  for (var i = 0; i < 5; i++) {
+    let k = f32(i) * 7.3 + own; let life = t * (1.25 + 0.5 * pine_flame_h(vec2f(k, 1.0))) + pine_flame_h(vec2f(k, 2.0)); let age = fract(life); let n = vec2f(k, floor(life));
+    let side = pine_flame_h(n + 3.1) - 0.5; let hot = pine_flame_h(n + 5.7); let rise = 0.55 + 0.65 * pine_flame_h(n + 9.2);
+    let mid = vec2f(side * (0.42 + 0.3 * age) + 0.05 * sin(t * 7.0 + k + age * 5.0), 0.02 + age * rise); let wide = mix(0.19, 0.035, age);
+    let d = length((at - mid) * vec2f(1.0, 0.82)) / wide;
+    glow += vec3f(1.5 + hot * 0.7, 0.36 + hot * 0.36, 0.03 + hot * 0.07) * (1.0 - smoothstep(0.35, 1.0, d)) * (1.0 - age * age) * smoothstep(0.0, 0.12, age);
+  }
+  for (var i = 0; i < 2; i++) {
+    let k = f32(i) * 3.7 + own + 20.0; let life = t * 0.55 + pine_flame_h(vec2f(k, 4.0)); let age = fract(life); let n = vec2f(k, floor(life));
+    let mid = vec2f((pine_flame_h(n) - 0.5) * (0.3 + 0.8 * age) + 0.04 * sin(t * 5.0 + k), 0.2 + age * 1.25);
+    glow += vec3f(3.2, 1.3, 0.25) * (1.0 - smoothstep(0.004, 0.016, length(at - mid))) * (1.0 - age);
+  }
+  // Smoke only lifts the dark a little, as light on it does.
+  let drift = at - vec2f(0.08 * sin(t * 0.4 + own), 1.08 + 0.06 * sin(t * 0.7 + own)); glow += vec3f(0.03, 0.033, 0.037) * (1.0 - smoothstep(0.0, 1.0, length(drift * vec2f(2.3, 2.5))));
   var s: Surface;
-  s.color = mix(vec3f(0.9, 0.12, 0.01), vec3f(2.6, 1.25, 0.32), smoothstep(0.1, 0.75, heat)); s.alpha = smoothstep(0.02, 0.4, heat) * 0.8 * (0.9 + 0.1 * sin(t * 9.0 + own));
+  s.color = glow; s.alpha = smoothstep(0.12, 0.55, abs(dot(p.nrm, p.view))) * (0.92 + 0.08 * sin(t * 9.0 + own));   // a sheet seen from its edge would press its puffs flat
   s.nrm = p.nrm; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0);
   return s;
 }`,
+  extra: ['aSheet'],
 });
 export const flameMaterial = (): SurfaceMaterial => surface(flame, {}, { name: 'flames', alpha: 'add', side: 'double' });
