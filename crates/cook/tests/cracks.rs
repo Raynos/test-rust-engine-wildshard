@@ -449,6 +449,61 @@ fn things_leave_where_the_author_says() {
     assert!(refused(&|s| s.kind = Kind::Plant));
 }
 
+/// A thing that is gone at a distance has no steps that begin past it: nobody would see them, and
+/// it would need a place under a group as coarse as the last one. A small copy takes each step
+/// nearer than a large one, so it has to have the steps that it reaches.
+#[test]
+fn nothing_has_steps_past_where_it_is_gone() {
+    use ::cook::wspack::Far;
+    let mut b = PackBuilder::new("steps", [-281.25, -40.0, -281.25, 281.25, 80.0, 281.25]);
+    let (pos, tris, col) = cell();
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    // A rough ball of 9,600 triangles, 24 m across.
+    let (n, m) = (80u32, 60u32);
+    let mut rng = Rng(5);
+    let mut ball: Vec<[f32; 3]> = vec![];
+    for i in 0..=m {
+        for k in 0..n {
+            let (a, h) = (k as f32 / n as f32 * std::f32::consts::TAU, i as f32 / m as f32 * std::f32::consts::PI);
+            let r = if i == 0 || i == m { 12.0 } else { rng.range(11.8, 12.2) };
+            ball.push([r * h.sin() * a.cos(), r * h.cos(), r * h.sin() * a.sin()]);
+        }
+    }
+    let faces: Vec<[u32; 3]> = (0..m * n)
+        .flat_map(|q| {
+            let (i, k) = (q / n, q % n);
+            let (a, c) = (i * n + k, i * n + (k + 1) % n);
+            [[a, c, c + n], [a, c + n, a + n]]
+        })
+        .collect();
+    let at = |s: f32, x: f32| [s, 0., 0., x, 0., s, 0., 30., 0., 0., s, 0.];
+    let mut place = |name: &str, copies: &[[f32; 12]], gone: Option<f32>| {
+        let mesh = b.mesh(name, &ball, &faces, &[]);
+        let i = b.place(mesh, 0, Kind::Static, copies);
+        (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), gone);
+    };
+    place("by size", &[at(1.0, -150.0), at(1.0, -100.0)], None);
+    place("near", &[at(1.0, -50.0), at(1.0, 0.0)], Some(120.0));
+    place("mixed", &[at(1.0, 50.0), at(0.125, 100.0)], Some(120.0));
+    place("far", &[at(1.0, 150.0), at(1.0, 200.0)], Some(3000.0));
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let shard = format::Shard::parse(&file).expect("file");
+    let last = |name: &str| {
+        let m = shard.tables.models.iter().position(|m| m.name == format::name_hash(name)).expect("model");
+        let own = shard.tables.groups.iter().filter(|g| g.model as usize == m && g.error < format::NEVER);
+        own.map(|g| g.error * format::lod::K_OVER_LIMIT).fold(0.0, f32::max)
+    };
+    // The distance from which a copy of full size shows the last step of each.
+    let [size, near, mixed, far] = ["by size", "near", "mixed", "far"].map(last);
+    println!("last steps from {size:.0}, {near:.0}, {mixed:.0} and {far:.0} m");
+    assert!((250.0..1100.0).contains(&size), "gone by 500 m, but its last step begins at {size} m");
+    assert!((60.0..260.0).contains(&near), "gone by 120 m, but its last step begins at {near} m");
+    assert!(mixed * 0.125 >= 60.0, "its small copy lacks steps: the last begins at {} m", mixed * 0.125);
+    assert!(far >= 1500.0, "gone by 3,000 m, but its last step begins at {far} m");
+    Prover::new(&file).and_then(|mut p| p.run(20, 9)).expect("no crack");
+}
+
 /// Where the land ends and the ring begins the two must also meet in height. A ring that shares
 /// the land's edge does so at every step. One with points of its own, and a lip that closes the
 /// slit up close, doesn't: far away the lip is gone, and the sky shows.

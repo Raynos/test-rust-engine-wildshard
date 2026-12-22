@@ -1047,7 +1047,24 @@ fn build_model(
     let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], ground: None };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
-    let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
+    let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts)).map(|v| grid.decode(v.pos));
+    let (min, max) = points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+    let size = if min.x > max.x { DVec3::ZERO } else { max - min };
+    let (radius, height) = ((size.length() / 2.0) as f32 * scale, size.y as f32 * scale);
+    let mut last = if merges {
+        BAKED_STEP - 1
+    } else if fades(set) {
+        // Steps that begin where the last copy is gone would never be drawn, and a model needs
+        // a place under a group as coarse as its last step. The smallest copy takes each step
+        // first. One step is left over, for when the streamer has to save.
+        let gone = set.leave.map_or(gone_after(radius, height), |l| l[1]) / K_OVER_LIMIT;
+        let least = set.list.iter().map(|p| scales(p).min_element()).fold(scale, f32::min);
+        // What step `s` makes is drawn from an error of `tier_error(s + 1)` on.
+        let drawn = |s: &u8| tier_error(*s + 1) * least < gone * scale;
+        (1..LAST_TIER - 2).find(|s| !drawn(s)).unwrap_or(LAST_TIER - 2)
+    } else {
+        LAST_TIER - 2
+    };
     let mut capped = false;
     let mut dag = 'fits: loop {
         let dag = builder.build(finest.clone(), vec![], vec![], last, false)?;
@@ -1097,12 +1114,8 @@ fn build_model(
     if merges && last >= BAKED_STEP && !capped {
         // What its copies need to look right at the distance where they merge: a handful of
         // triangles for each patch as large as the error.
-        let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));
-        let across = points.map(|v| grid.decode(v.pos));
-        let (min, max) =
-            across.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
         if min.x <= max.x {
-            let patches = (max - min).length() * scale as f64 / tier_error(last + 2) as f64;
+            let patches = size.length() * scale as f64 / tier_error(last + 2) as f64;
             // Fewer triangles than its error allows would only make it merge further away.
             let limit = tier_error(last + 2) / 2.0005 / scale;
             let least = ((patches * patches * 0.5) as usize).max(8);
@@ -1114,10 +1127,6 @@ fn build_model(
         let gone = top.vanished.iter().map(|&v| dag.groups[v].error);
         top.clusters.iter().map(|c| c.source_error).chain(gone).fold(0.0, f32::max)
     });
-    let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));
-    let points = points.map(|v| grid.decode(v.pos));
-    let (min, max) = points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
-    let size = if min.x > max.x { DVec3::ZERO } else { max - min };
     // At least the band it was made for: a model that couldn't get simpler shouldn't be
     // merged in full right next to the camera.
     let error = if capped && dag.top_group.is_some_and(|g| dag.groups[g].triangles() <= 8) {
@@ -1141,8 +1150,8 @@ fn build_model(
         merged,
         room: if merges { crate::dag::group_room(joins_at(error)) * 3 / 4 } else { usize::MAX },
         error,
-        radius: (size.length() / 2.0) as f32 * scale,
-        height: size.y as f32 * scale,
+        radius,
+        height,
         dag,
         scale,
     })
@@ -1524,7 +1533,10 @@ fn fades(set: &Set) -> bool {
 
 /// Where the last of these plants is gone: when it is only a few pixels high.
 fn gone_at(b: &Built) -> f32 {
-    (b.height.max(b.radius) * 400.0).clamp(80.0, 500.0)
+    gone_after(b.radius, b.height)
+}
+fn gone_after(radius: f32, height: f32) -> f32 {
+    (height.max(radius) * 400.0).clamp(80.0, 500.0)
 }
 
 /// A batch, its group, and the merged form that takes over where the batch ends.

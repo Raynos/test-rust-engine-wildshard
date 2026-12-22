@@ -151,6 +151,7 @@ pinned, then falling tier. Pages and segments follow the same order.
   cook warns of each kind that is over 12 pixels wide when it leaves, unless the space's
   `mist` hides nine tenths of it there. It takes `mist` for even: twice as far, twice as thick.
   What glows counts as seen through any mist, if its material is a standard one.
+- What leaves has no steps past that: the last one begins about where its smallest copy is gone.
 - What leaves far away hangs from a group that is coarser still, and there are few of those:
   past 2 km only some dozens of batches in a zone.
 
