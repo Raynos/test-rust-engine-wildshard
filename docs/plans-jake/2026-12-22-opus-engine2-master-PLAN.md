@@ -820,6 +820,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   of 6,561 villages in about 0.2 ms as merged triangles, though all shared one plain-coloured
   mesh. New worry: full-detail triangles flicker far more than the blocks did in a 100 m/s
   flight, so merged leaf cards must pass that flicker test (`tools/fartrial`).
+- **2026-12-22, frame times we can trust.** With the camera checked before every run, the first
+  village world at 3456 x 2234 takes 2.7 ms inside the village, 3.8 ms on the road and 1.6 ms
+  from 400 m up (medians; a frame has 8.3 ms). About 1.6 ms of that is sky, glow and final
+  colour. The 10.9 ms seen earlier wasn't our drawing: an almost empty sky was slow then too.
+  But detail stood at 4 to 13% of full, because the lists of triangle groups fill up. The merged
+  triangles must fix that.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
