@@ -177,15 +177,23 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
         held.set(0);
         s.store(In::Keys, 0);
     });
+    let ignore = Closure::<dyn FnMut(JsValue)>::new(|_| {});
     let (c, d) = (canvas.clone(), document.clone());
     listen(canvas, "click", move |_: MouseEvent| {
         if d.pointer_lock_element().is_none() {
-            c.request_pointer_lock();
+            // Chrome gives a promise, and refuses in some windows. Dragging still works then.
+            let ask: js_sys::Function = get(&c, "requestPointerLock").unchecked_into();
+            if let Ok(p) = ask.call0(&c)
+                && let Ok(p) = p.dyn_into::<js_sys::Promise>()
+            {
+                let _ = p.catch(&ignore);
+            }
         }
     });
     let (s, d) = (shared.clone(), document.clone());
     listen(document, "mousemove", move |e: MouseEvent| {
-        if d.pointer_lock_element().is_some() {
+        let dragging = e.buttons() & 1 != 0;
+        if dragging || d.pointer_lock_element().is_some() {
             s.add(In::LookX, e.movement_x());
             s.add(In::LookY, e.movement_y());
         }
