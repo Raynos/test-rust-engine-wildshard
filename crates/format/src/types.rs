@@ -449,6 +449,21 @@ records! {
         reserved: [u32; 6],
     }
 
+    /// A picture of the zone's ground from above, for far away: see docs/format.md section 6.
+    Ground = 64 {
+        /// Its texture: sRGB, one layer, `GROUND_MIPS` mips.
+        texture: u32,
+        /// Metres it covers each way. Always one cell, `GROUND_CELL`.
+        width: f32,
+        /// Least x and z, in zone metres. Always minus half of that.
+        corner: [f32; 2],
+        /// How much of the cell is ground, 0 to 1.
+        share: f32,
+        /// Linear mean colour of what is ground.
+        average: [f32; 3],
+        reserved: [u32; 8],
+    }
+
     /// Where one mip of one layer lives.
     TextureMip = 16 {
         first_tile: u32,
@@ -555,7 +570,16 @@ records! {
     RoutePoint = 12 { pos: [f32; 3], }
 }
 
-/// Chunk tags.
+/// Sizes of the ground picture's mips. Each is whole tiles, six in all.
+pub const GROUND_MIPS: [u16; 3] = [240, 120, 60];
+/// Metres from one zone to the next, which is what a ground picture covers.
+pub const GROUND_CELL: f32 = 562.5;
+/// Metres from the eye where the picture takes over from the points' own colours, where its
+/// second mip takes over from the first, and its last from the second. Each by smoothstep.
+pub const GROUND_BANDS: [[f32; 2]; 3] = [[3_000.0, 4_000.0], [9_000.0, 12_000.0], [18_000.0, 23_000.0]];
+/// Seconds in which a picture that arrives late comes in.
+pub const GROUND_EASE: f32 = 0.4;
+
 /// Entries on a side of a table of final colours.
 pub const GRADE_SIDE: usize = 32;
 /// 32 x 32 x 32 finished sRGB colours, red fastest, then green, then blue. Entry i stands
@@ -564,6 +588,7 @@ pub const GRADE_SIDE: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GradeTable(pub [[u8; 4]; GRADE_SIDE * GRADE_SIDE * GRADE_SIDE]);
 
+/// Chunk tags.
 pub mod tag {
     pub const WRLD: [u8; 4] = *b"WRLD";
     pub const SPAC: [u8; 4] = *b"SPAC";
@@ -595,6 +620,8 @@ pub mod tag {
     pub const COLL: [u8; 4] = *b"COLL";
     pub const COLP: [u8; 4] = *b"COLP";
     pub const COLI: [u8; 4] = *b"COLI";
+    /// The picture of the ground.
+    pub const GRND: [u8; 4] = *b"GRND";
     /// Fields of plants: see field.rs.
     pub const FELD: [u8; 4] = *b"FELD";
 }

@@ -39,6 +39,8 @@ pub struct ShardParts {
     pub wgsl: String,
     pub textures: Vec<Texture>,
     pub texture_mips: Vec<TextureMip>,
+    /// The picture of its ground from above.
+    pub ground: Option<Ground>,
     pub movers: Vec<Mover>,
     pub clip_keys: Vec<ClipKey>,
     pub lights: Vec<Light>,
@@ -159,9 +161,11 @@ impl ShardParts {
         // The order a client wants them: what far cells need, then the rest.
         let far_record: Vec<FarRecord> = self.far.iter().map(|f| **f).collect();
         let build = |segs: &[Segment], tile_segs: &[Segment]| {
-            // Not required: a reader that doesn't know it leaves the plants out.
-            let c = table(tag::FELD, 0, &self.fields);
-            let fields = Chunk { entry: ChunkEntry { flags: 0, ..c.entry }, ..c };
+            // Not required: a reader that doesn't know them leaves the plants out, and keeps
+            // the ground's own colours.
+            let optional = |c: Chunk| Chunk { entry: ChunkEntry { flags: 0, ..c.entry }, ..c };
+            let fields = optional(table(tag::FELD, 0, &self.fields));
+            let ground = optional(table(tag::GRND, 0, self.ground.as_slice()));
             let mut v = vec![
                 table(tag::WRLD, 0, &far_record),
                 table(tag::SPAC, 0, &self.spaces),
@@ -187,6 +191,7 @@ impl ShardParts {
                 table(tag::TEXT, 0, &self.textures),
                 table(tag::TMIP, 0, &self.texture_mips),
                 table(tag::TSEG, 0, tile_segs),
+                ground,
                 table(tag::SPWN, 0, &self.spawns),
                 table(tag::RIDE, 0, &self.rides),
                 table(tag::ROUT, 0, &self.routes),

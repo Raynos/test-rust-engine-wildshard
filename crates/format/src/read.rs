@@ -45,7 +45,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Largest header plus chunk table a reader accepts.
 pub const MAX_ROOT: usize = 16_384;
 
-const KNOWN: [([u8; 4], usize); 30] = [
+const KNOWN: [([u8; 4], usize); 31] = [
     (tag::GRAD, size_of::<GradeTable>()),
     (tag::WRLD, crate::world::FAR_RECORD_SIZE),
     (tag::SPAC, size_of::<Space>()),
@@ -76,6 +76,7 @@ const KNOWN: [([u8; 4], usize); 30] = [
     (tag::COLP, 12),
     (tag::COLI, 4),
     (tag::FELD, 1),
+    (tag::GRND, size_of::<Ground>()),
 ];
 
 pub(crate) fn cast<T: Pod>(bytes: &[u8]) -> Result<&[T]> {
@@ -506,6 +507,8 @@ pub struct Shard<'a> {
     pub textures: &'a [Texture],
     pub texture_mips: &'a [TextureMip],
     pub tile_segments: &'a [Segment],
+    /// The picture of its ground from above, if it has one.
+    pub ground: Option<&'a Ground>,
     pub movers: &'a [Mover],
     pub clip_keys: &'a [ClipKey],
     pub lights: &'a [Light],
@@ -556,6 +559,7 @@ impl<'a> Shard<'a> {
             textures: root.chunk_in_file(tag::TEXT, 0, file)?,
             texture_mips: root.chunk_in_file(tag::TMIP, 0, file)?,
             tile_segments: root.chunk_in_file(tag::TSEG, 0, file)?,
+            ground: root.chunk_in_file(tag::GRND, 0, file)?.first(),
             movers: root.chunk_in_file(tag::MOVR, 0, file)?,
             clip_keys: root.chunk_in_file(tag::CLIP, 0, file)?,
             lights: root.chunk_in_file(tag::LITE, 0, file)?,
@@ -611,6 +615,17 @@ impl<'a> Shard<'a> {
             let n = t.layers as u32 * t.mips as u32;
             if n == 0 || !within(t.first_mip, n, self.texture_mips.len()) {
                 return bad("texture mips");
+            }
+        }
+        if let Some(g) = self.ground {
+            let t = self.textures.get(g.texture as usize).ok_or(Error::Bad("ground texture"))?;
+            let sizes = self.texture_mips[t.first_mip as usize..].iter().map(|m| [m.width, m.height]);
+            if t.layers != 1 || t.flags != 1 || !sizes.take(t.mips as usize).eq(GROUND_MIPS.map(|m| [m; 2])) {
+                return bad("ground picture");
+            }
+            // The renderer takes these as given, so far.
+            if g.width != GROUND_CELL || g.corner != [-GROUND_CELL / 2.0; 2] {
+                return bad("a ground picture that isn't one cell");
             }
         }
         for m in self.texture_mips {

@@ -57,6 +57,7 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 | `COLP` | point | 12 | colliders' points |
 | `COLI` | u32 | 4 | colliders' triangles |
 | `FELD` | bytes | 1 | fields of plants; not `REQUIRED` |
+| `GRND` | `Ground` | 64 | picture of the ground; not `REQUIRED` |
 | `GEOM` | bytes | 1 | page segments, coarse first |
 | `TEXD` | bytes | 1 | tile segments, coarse first |
 
@@ -218,7 +219,55 @@ ASTC 4 x 4. A tile is 128 x 128 texels, exactly 16,384 bytes, with no header.
   there are, and where in the tile its first useful texel is.
 - Tile segments hold up to 16 tiles. Tails come first, then small mips to large.
 
-## 6. The world file
+## 6. The picture of the ground
+
+From 3 km away a zone's shape has too few points to hold the colours of fields and paths.
+So a zone may have one picture of its ground from above, and each point says how much it
+is ground. Zone authors do nothing for it. A zone without a `GRND` chunk has no picture.
+
+**The picture** is a texture of the zone's own, which no material uses: sRGB, one layer,
+mips of 240, 120 and 60 texels. That is 4 + 1 + 1 tiles, 96 KiB. It holds the baked colour
+of the ground alone, without light. It covers one cell: `u = x / 562.5 + 0.5`, and `v` the
+same from `z`, in zone metres. Where there is no ground it repeats the ground nearby.
+
+**The weight** says how much a point is ground, 0 to 1. It is in the point's word 4, as `u`:
+
+- In a cluster with the material `BAKED` and without `HAS_UV`, `u` read the usual way
+  (`uv_offset` + stored x 2^-`uv_log2`) is the weight. In older files it is 0.
+- In a far record it is stored / 65535, so give the clusters made of one a `uv_log2` of 16.
+  In a block of cells it is 0.
+- It morphs like every `u`, and averages like colour when points become one. So a house
+  that melts into a field keeps its share of the point's own colour.
+
+**What counts as ground:** the upward side of a wide surface that has no other wide surface
+above or below it, in any space. Less than 0.6 m apart counts as one. It fades out on
+slopes from 45 to 60 degrees, and beside places that don't count.
+
+**For the renderer.** Only in the baked look, with `d` the metres from the eye to the pixel
+and the bands from `GROUND_BANDS`:
+
+```text
+s      = weight * smoothstep(3000, 4000, d) * eased
+ground = mix(mix(mip 240, mip 120, smoothstep(9000, 12000, d)),
+             mip 60, smoothstep(18000, 23000, d))
+colour = mix(point's colour, ground, s)
+```
+
+- Take `x` and `z` from the morphed position, so both sides of a change agree. At most two
+  mips are ever needed at one distance. Light, glow and fog stay the point's own.
+- `eased` goes from 0 to 1 in 0.4 s after the first mip arrives, and stays 1 if it came
+  before 4 km. While a mip is missing, use the next smaller one, as `ws_tile` does.
+- A far record that slides into its block of 3 x 3 cells also multiplies `s` by its own
+  weight `w`: a block can't use the picture, so it must be gone by then.
+- `ZoneRow.box_min.w` and `box_max.w` are free for the texture's number + 1, and for `eased`.
+- With no `GRND` chunk, `s` is 0.
+
+**For the streamer.** The clusters that wear the picture are baked, and no material names it.
+So list its three mips, one block each, on the zone's coarsest groups. Each mip may be let go
+beyond the end of its band: 12 km for 240, 23 km for 120, never for 60. Ask for each early
+enough to be there where its band begins on the way in.
+
+## 7. The world file
 
 A 128-byte header, up to 16 KiB of root, then the chunks listed in `world.rs`. Cell (x, z)
 is number `(z + 40) * 81 + (x + 40)`.
@@ -242,7 +291,7 @@ is number `(z + 40) * 81 + (x + 40)`.
 - Memory for all of it is counted as if every cell were different. Over 40 MiB, the cook
   refuses.
 
-## 7. Fields of plants
+## 8. Fields of plants
 
 `FELD` is one chunk with everything about a zone's fields, laid out by
 `crates/format/src/field.rs`. A zone without fields has none, and older readers skip it.
@@ -267,13 +316,13 @@ is number `(z + 40) * 81 + (x + 40)`.
 - `Fields::parse` checks the numbers of each row, `unpack_pages` runs `check_page` on every
   page, and both check each count against what it counts.
 
-## 8. Bad files
+## 9. Bad files
 
 `Shard::parse`, `Tables::new`, `Decoder::decode` and `check_page` never panic and never
 read outside their input. Call `check_page` once on each decoded page before upload: a
 bug in the cook would be hashed too.
 
-## 9. The proof
+## 10. The proof
 
 `cook check <file.wshard>` and `crates/cook/tests/cracks.rs` follow every triangle of the
 finest level through random cuts, moving cameras and every order of loading. What is
