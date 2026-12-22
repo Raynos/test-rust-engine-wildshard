@@ -33,6 +33,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `warmup`        | 2        | Seconds to settle first                        |
 | `cam`           | `auto`   | `free` starts with the camera in your hands    |
 | `overlay`       | 1        | 0 hides the numbers                            |
+| `loading`       | 1        | 0: no loading screen                           |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
@@ -77,6 +78,41 @@ Chrome may remember them. The streamed ones are new in every run.
 
 With several zones, no two neighbours are alike where that can be, and the first one stands
 in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `cam=free`.
+
+## The loading screen
+
+It stands in `index.html`, so it shows before anything else has loaded, and `loading.js` fills it:
+every phase with its state, start and duration, each zone's file, the shaders, the memory on the
+graphics card, the last events, and a clock in tenths. Every number is counted, never made up:
+
+- The page notes when the engine's code is there, and asks the server for the zone files' sizes.
+- The drawing worker says when the card is open, and goes through its start in small pieces:
+  pools, the engine's own shaders, tables (`gpu::js::step` and `piece`).
+- The zone loader counts bytes as they come (`crates/client/src/steps.rs`). It has a
+  `MessagePort` of its own, because the drawing worker may be busy.
+- Zone shaders, shapes and textures come from the shared memory that the overlay reads too.
+
+A download that breaks off goes on where it stopped, after 1, 2 and 4 seconds. After that the
+screen says so and waits for "Go on". When nothing comes for 8 seconds it offers to ask again.
+
+It leaves with `engine2.ready`, in one step, and takes itself out of the page. It never comes back
+while flying. After 20 s it offers "Start now". While it is there, keys and wheel don't move the
+camera.
+
+**Nothing on it may move or fade but the words.** They have a layer of their own over a still
+picture. A first version with a slow zoom, a fade and text shadows left Chrome's graphics process
+without an answer for 3 to 6 s, and took 6 s longer to load.
+
+If the engine stops, at the start or in flight, the same screen says why and what helps, with a
+button that copies the build, card, address and error. With `loading=0` errors show as plain text.
+
+`engine2.results().phases` lists the parts of the start as `{name, from_ms, to_ms}`, counted from
+the opening of the page. It comes from the loading screen, so `loading=0` has none.
+
+**It must never stand still.** `node web/load-flight.ts [address]` proves that: it loads the page
+ten times in a Chrome without a window, cold and warm in turn, looks at the words ten times a
+second, counts the page's frames, and names the longest standstill and what the screen said then.
+`--slow 4` slows the page's own thread, `--film load.mp4` writes one load down as a film.
 
 ## Keys
 
@@ -130,6 +166,7 @@ number with no data is `null`. A **spread** is `{n, mean, p50, p95, p99, max}`.
 interface Results1 {
   schema: 1; state: string; error: string; device_lost: string;
   query: string; seed: string; card: string; browser: string;
+  machine: string;               // what the browser says about it: "name value" lines
   warnings: string[];            // what a full-sized world would refuse, in plain words
   time_origin_ms: number; times_hidden: number;      // times the tab was hidden
   width: number; height: number;                     // pixels

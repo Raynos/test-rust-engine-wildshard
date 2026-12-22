@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <title>Wildshard Engine 2</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="build" content="@build@">
 <link rel="icon" href="data:,">
+<link rel="modulepreload" href="./client.js">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #view { display: block; width: 100vw; height: 100vh; }
@@ -13,15 +15,142 @@
     font: 12px/1.45 ui-monospace, Menlo, monospace; color: #fff;
     background: #000a; border-radius: 4px; pointer-events: none; white-space: pre;
   }
+
+  /* The loading screen: here and not in a file of its own, so it shows before anything else loads. */
+  #loading {
+    --cyan: #8fe3ff; --line: rgba(143, 227, 255, .3); --faint: rgba(143, 227, 255, .12);
+    --text: #e6f2f8; --dim: rgba(196, 220, 232, .72); --amber: #ffcd73;
+    --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --wide: Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif;
+    position: fixed; inset: 0; z-index: 10; overflow: hidden auto; user-select: none; background: #0d1a26;
+    font: 11px/1.55 var(--mono); color: var(--text); font-variant-numeric: tabular-nums;
+  }
+  .bare #loading { display: none; }
+  /* The view from the start in the village, so the world that follows looks about the same.
+     Nothing moves in this layer, and the words have one of their own: the graphics card has
+     enough to do with the engine's start. */
+  #loading .back { position: fixed; inset: 0; overflow: hidden; background: #0d1a26; will-change: transform; }
+  #loading .art {
+    position: absolute; left: 50%; top: 0; width: max(100%, 155vh); margin-left: calc(max(100%, 155vh) / -2); min-height: 100%; object-fit: cover;
+  }
+  #loading .shade {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse 760px 260px at 0 0, rgba(3, 8, 15, .62), rgba(3, 8, 15, 0)),
+      linear-gradient(180deg, rgba(3, 8, 15, 0) 34%, rgba(4, 8, 14, .8) 60%, rgba(4, 8, 14, .96) 100%);
+  }
+  #loading .page { position: relative; will-change: transform; box-sizing: border-box; min-height: 100%; padding: 30px 36px 16px; display: flex; flex-direction: column; gap: 12px; }
+  #loading .mark { font: 700 54px/1 var(--wide); letter-spacing: .08em; }
+  #loading .mark b { color: var(--cyan); }
+  #loading .world { margin-top: 8px; font: 700 20px/1.2 var(--wide); letter-spacing: .14em; text-transform: uppercase; }
+  #loading .tag { margin-top: 4px; font-size: 12px; }
+  #loading .top { margin-top: auto; padding-top: 24px; display: flex; gap: 34px; align-items: flex-end; }
+  #loading .share { min-width: 150px; font: 700 92px/.85 var(--wide); }
+  #loading .share small { margin-left: 4px; font-size: .42em; color: var(--cyan); }
+  #loading dl { display: grid; grid-template-columns: repeat(4, auto); gap: 0 34px; margin: 0; }
+  #loading dt { color: var(--dim); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+  #loading dd { margin: 0; font: 700 24px/1.2 var(--wide); white-space: nowrap; }
+  #loading .bar { height: 3px; background: var(--faint); overflow: hidden; }
+  #loading .bar i { display: block; height: 100%; background: linear-gradient(90deg, rgba(143, 227, 255, .55), var(--cyan)); transform: scaleX(0); transform-origin: 0 0; }
+  #loading .bar.all { flex: none; height: 6px; background: rgba(143, 227, 255, .2); }
+  #loading .cols { display: grid; grid-template-columns: 1.06fr 1.06fr .92fr; gap: 12px; }
+  #loading section { box-sizing: border-box; min-width: 0; padding: 12px 16px 14px; background: rgba(6, 10, 18, .66); border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--faint); }
+  #loading h2 { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0 6px; font: 11px/1.6 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--cyan); }
+  #loading h2:first-child { margin-top: 0; }
+  #loading h2 span { letter-spacing: .02em; text-transform: none; color: #fff; white-space: nowrap; }
+  #loading .row { display: grid; grid-template-columns: 12px minmax(0, 1.1fr) minmax(0, 1.6fr) 44px 52px; gap: 0 8px; align-items: center; color: var(--dim); white-space: nowrap; }
+  #loading .row.zone { grid-template-columns: 12px 100px 1fr 122px 70px 50px; }
+  #loading .row > * { overflow: hidden; text-overflow: ellipsis; }
+  #loading .row > :nth-child(n+4) { text-align: right; }
+  #loading .row[data-state=on] { color: #fff; }
+  #loading .row[data-state=done] { color: rgba(214, 233, 242, .92); }
+  #loading .row > :first-child { color: var(--cyan); }
+  #loading .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+  #loading .pairs div { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; border-bottom: 1px solid var(--faint); white-space: nowrap; min-width: 0; }
+  #loading .pairs span:first-child { color: var(--dim); }
+  #loading .pairs span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  #loading .log { height: calc(var(--lines) * 1.55em); overflow: hidden; color: var(--dim); }
+  #loading .log div { display: grid; grid-template-columns: 52px 1fr; white-space: nowrap; }
+  #loading .log b { font-weight: 400; color: var(--cyan); }
+  #loading .log div:first-child { color: #fff; }
+  #loading .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; font-size: 12px; }
+  #loading .keys:empty { display: none; }
+  #loading button, #loading .keys a {
+    min-height: 44px; box-sizing: border-box; padding: 11px 26px; border: 1px solid var(--cyan);
+    background: rgba(6, 10, 18, .78); color: var(--cyan); font: 12px/20px var(--mono); letter-spacing: .1em; text-decoration: none; cursor: pointer;
+  }
+  #loading button:hover, #loading .keys a:hover { background: rgba(143, 227, 255, .16); }
+  #loading button:focus-visible, #loading .keys a:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  #loading .fault { width: min(860px, 100%); margin-top: auto; padding: 20px 24px 22px; background: rgba(6, 10, 18, .9); border-color: var(--amber); font-size: 14px; line-height: 1.6; user-select: text; }
+  #loading .fault h1 { margin: 0; font: 700 30px/1.2 var(--wide); letter-spacing: .03em; color: var(--amber); }
+  #loading .fault ol { margin: 12px 0 16px; padding-left: 24px; }
+  #loading .fault pre { margin: 16px 0 0; color: var(--dim); font: 11px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #loading footer { display: flex; justify-content: space-between; gap: 20px; font-size: 10.5px; color: var(--dim); }
+  #loading footer > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #loading footer > :last-child { white-space: nowrap; }
+  @media (max-width: 1150px) { #loading .cols { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 760px) {
+    #loading .page { padding: 18px 14px 12px; }
+    #loading .mark { font-size: 32px; }
+    #loading .world { font-size: 16px; }
+    #loading .tag { font-size: 11px; }
+    #loading .shade { background: linear-gradient(180deg, rgba(3, 8, 15, .5), rgba(3, 8, 15, 0) 22%, rgba(4, 8, 14, .82) 44%, rgba(4, 8, 14, .97) 100%); }
+    #loading .top { margin-top: 90px; flex-direction: column; align-items: stretch; gap: 12px; }
+    #loading .share { font-size: 64px; }
+    #loading dl { gap: 8px; }
+    #loading dd { font-size: 16px; }
+    #loading .cols { grid-template-columns: minmax(0, 1fr); }
+    #loading section { padding: 10px 12px 12px; }
+    #loading .row { grid-template-columns: 12px minmax(0, 1fr) auto 44px; font-size: 10.5px; }
+    #loading .row:not(.zone) > :nth-child(3) { text-align: right; }
+    #loading .row:not(.zone) > :nth-child(4), #loading .row.zone > :nth-child(5) { display: none; }
+    #loading .row.zone { grid-template-columns: 12px 88px 1fr 104px 44px; }
+    #loading footer { flex-direction: column; gap: 2px; }
+  }
+  #sharpening {
+    position: fixed; right: 12px; bottom: 10px; padding: 5px 10px; font: 12px/1.45 ui-monospace, Menlo, monospace;
+    color: #e8f4fa; background: #0009; pointer-events: none;
+  }
 </style>
+<script>if (/[?&]loading=(0|false)(&|$)/.test(location.search)) document.documentElement.className = "bare";</script>
 </head>
 <body>
 <canvas id="view"></canvas>
 <pre id="overlay">loading</pre>
+<div id="loading">
+  <div class="back"><img class="art" src="./loading.webp" alt="" decoding="sync" fetchpriority="high"><div class="shade"></div></div>
+  <div class="page">
+    <header>
+      <div class="mark">WILD<b>SHARD</b></div>
+      <div class="world" data-el="world">Opening the world</div>
+      <div class="tag">Engine 2. One wait now, and none while you fly.</div>
+    </header>
+    <div class="top">
+      <div class="share"><span data-el="share">0</span><small>%</small></div>
+      <dl>
+        <div><dt>Clock</dt><dd data-el="clock" data-clock>00:00.0</dd></div>
+        <div><dt>Time left</dt><dd data-el="left" data-clock>…</dd></div>
+        <div><dt>Downloaded</dt><dd data-el="bytes">…</dd></div>
+        <div><dt>Speed</dt><dd data-el="speed">…</dd></div>
+      </dl>
+    </div>
+    <div class="bar all"><i data-el="bar"></i></div>
+    <div class="keys" data-el="keys"></div>
+    <div class="cols" data-el="cols"></div>
+    <footer><span data-el="now">Loading the engine</span><span data-el="build"></span></footer>
+  </div>
+</div>
+<script src="./loading.js" defer></script>
 <script type="module">
-  import init, { page_main } from "./client.js";
-  await init();
-  page_main();
+  const screen = window.loadingScreen;
+  try {
+    const { default: init, page_main } = await import("./client.js");
+    await init();
+    screen?.engineHere();
+    page_main();
+  } catch (e) {
+    screen?.fail(e);
+    throw e;
+  }
 </script>
 </body>
 </html>
