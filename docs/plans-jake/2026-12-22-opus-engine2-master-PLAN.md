@@ -991,6 +991,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   cost one group each at 4 km. In Brasscap the props are more than half at 2 km. So: small
   copies leave by their size on screen, in every zone; far trees fold into the land earlier,
   many to a group; and Brasscap's props become copies.
+- **2026-12-22, Pine Hollow is proven but can't join yet.** At 8 km it costs 187 times its
+  share: two spruces make 31,090 of 37,370 groups. Their leaf cards have four triangles, and
+  the rule for round crowns took cards of two. The rule becomes one for any marked leaves, and
+  the cook will name every marked tree that gets no crown.
+- **2026-12-22, the final Nalati is proven** and takes the trial's place in the four-kind grid.
+  Its spruces for 300 to 1,000 m wait: the newest check refuses one of them.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
