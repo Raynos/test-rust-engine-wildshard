@@ -796,6 +796,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
   Estimate: 8 pages instead of 1,260. A trial comes first, with a picture and a frame time; the
   fallback is triangles rebuilt from the same grid. Until then, small test worlds may load a
   zone that is too heavy.
+- **2026-12-22, the streamer is done, and what it needs.** 6,561 different made-up zones pass
+  all seven flights. Real zones don't yet: they need far fewer triangles and groups far away,
+  not only fewer pages. A world that is too heavy goes soft, far detail first, and no frame we
+  checked had missing land. It loads by speed, one second ahead, and shaders 6.5 seconds ahead.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
