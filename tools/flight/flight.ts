@@ -41,6 +41,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --size <w>x<h>                of a picture (1152x745)
       --from <s> --seconds <n>      only a part
       --worst <n>                   show so many, and look for their causes (10)
+      --delivery <MB/s>             let files in only so fast, by the engine's clock
+      --unpack <MB/s>               and unpack them so fast after that (300)
       --moving                      let wind, water and light move, not only detail
       --fault <s>:<mode>            change testMode in flight, as "3:{hide:2}"
   flight pops-prove <url>           a still scene, a turn, and pops made on purpose
@@ -61,7 +63,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -158,11 +160,12 @@ async function main(): Promise<number> {
   }
   if (command === "pops") {
     const { flyPops, Page } = await import("./src/popfly.ts"), steps = new Steps();
+    const speed = number("delivery", v.delivery), delivery = speed ? { wire: speed * 1e6, unpack: (number("unpack", v.unpack) ?? 300) * 1e6 } : null;
     const faults = v.fault?.map((f) => ({ at: +f.slice(0, f.indexOf(":")), mode: f.slice(f.indexOf(":") + 1) }));
     const page = await Page.open(await address(), v.size ?? "1152x745", steps);
     const r = await flyPops(page, {
       scenario: scenario(), perSecond: number("per-second", v["per-second"]) ?? 60, folder, steps,
-      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving,
+      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving, delivery,
     }).finally(() => page.close());
     console.log(`\n${r.pops} pops that stay, ${r.flashes} flickers, ${r.unsteady} changes at unsteady things (${r.edges} of all these at the edge) in ${r.frames} pictures`);
     for (const p of r.found) if (!p.cause || p.cause.real || p.kind === "unsteady") console.log(`  ${p.t.toFixed(3)} s ${p.kind.padEnd(8)}  strength ${p.most.toFixed(0).padStart(3)}, ${String(p.patches.length).padStart(4)} patches at ${p.box.join(",")}  ${p.cause?.words ?? ""}`);

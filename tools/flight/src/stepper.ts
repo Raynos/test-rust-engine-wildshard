@@ -7,8 +7,17 @@
 import { sleep, type Chrome } from "./chrome.ts";
 import type { Picture } from "./picture.ts";
 
+/** How fast files come in and are unpacked, in bytes a second. One after the other, as the engine's one
+ *  loading worker does it. */
+export interface Delivery { wire: number; unpack: number }
+/** A piece of a zone that came in: what was asked for, and when, by the engine's clock in milliseconds. */
+export interface Piece { kind: number; what: number; tiles: number; near: number; bytes: number; asked: number; came: number }
+// The shares of a page and of a texture tile that go over the line, and the answer time of the server, as
+// crates/stream's own simulation has them (Net::local in sim/host.rs).
+const PAGE_WIRE = 0.41, TILE_WIRE = 0.6, LATENCY_MS = 4;
+
 // Runs in every worker of the page. Only the one that asks for frames is taken over.
-const HOOK = `(() => {
+export const HOOK = `(() => {
   if (self.__steps) return;
   const s = self.__steps = { app: null, clock: 0, held: false, canvas: null, off: 0, got: 0 };
   const real = self.requestAnimationFrame?.bind(self), now = performance.now.bind(performance);
@@ -21,10 +30,57 @@ const HOOK = `(() => {
   s.after = (n) => new Promise((done) => { s.wake = () => { if (s.got > n) done(s.got); }; s.wake(); });
   const texture = GPUCanvasContext.prototype.getCurrentTexture;
   GPUCanvasContext.prototype.getCurrentTexture = function () { s.canvas = this.canvas; return texture.call(this); };
-  s.hold = () => { s.clock = performance.now(); s.held = true; };
+  s.hold = () => { s.clock = performance.now(); s.held = true; s.wireFree = s.unpackFree = s.clock; };
+  // The loading worker's answers. While the clock is held and a delivery is set, each waits until a line of
+  // that speed, and then the unpacking, would have been done with it.
+  s.asks = []; s.came = []; s.delivery = null; s.wireFree = s.unpackFree = 0;
+  const post = Worker.prototype.postMessage;
+  Worker.prototype.postMessage = function (m, ...rest) {
+    if (Array.isArray(m) && m.length === 6) {
+      if (!this.__held) {
+        const w = this.__held = this, hand = w.onmessage;
+        s.hand = (e) => hand.call(w, e);
+        w.onmessage = (e) => {
+          const a = s.asks.find((a) => !a.e && a.key === e.data[0] + "/" + e.data[1]);
+          if (!a) return s.hand(e);
+          a.e = e; a.bytes = e.data[2]?.byteLength ?? 0;
+          if (!s.held || !s.delivery) { s.asks.splice(s.asks.indexOf(a), 1); s.hand(e); }
+          s.got1?.();
+        };
+      }
+      s.asks.push({ key: m[0] + "/" + m[1], kind: m[2], what: m[3], tiles: m[4], near: m[5], asked: performance.now(), e: null });
+    }
+    return post.call(this, m, ...rest);
+  };
+  // Nothing may depend on how long the loading worker really took: wait until it has answered everything.
+  const answered = () => new Promise((done, fail) => {
+    const late = setTimeout(() => fail(new Error("the loading worker gave no answer in 30 s")), 30000);
+    s.got1 = () => { if (s.asks.every((a) => a.e)) { clearTimeout(late); s.got1 = null; done(); } };
+    s.got1();
+  });
+  s.deliver = async (until) => {
+    if (!s.delivery) return;
+    await answered();
+    const d = s.delivery;
+    for (const a of s.asks) if (a.due === undefined) {
+      s.wireFree = Math.max(s.wireFree, a.asked + ${LATENCY_MS}) + a.bytes * (a.tiles ? ${TILE_WIRE} : ${PAGE_WIRE}) / d.wire * 1000;
+      s.unpackFree = Math.max(s.unpackFree, s.wireFree) + a.bytes / d.unpack * 1000;
+      a.due = s.unpackFree;
+    }
+    while (s.asks.length && s.asks[0].due <= until) {
+      const { e, key, due, ...piece } = s.asks.shift();
+      s.came.push({ ...piece, came: due });
+      s.hand(e);
+    }
+  };
   // The engine's clock goes on from where it stood; it never sees the time in between.
-  s.release = () => { s.off = s.clock - now(); s.held = false; kick(); };
-  s.step = (ms, picture) => new Promise((done, fail) => real(() => {
+  s.release = () => {
+    s.off = s.clock - now(); s.held = false;
+    for (const a of s.asks.filter((a) => a.e)) { s.asks.splice(s.asks.indexOf(a), 1); s.hand(a.e); }
+    kick();
+  };
+  s.step = async (ms, picture) => { await s.deliver(s.clock + ms); return s.draw(ms, picture); };
+  s.draw = (ms, picture) => new Promise((done, fail) => real(() => {
     try {
       const f = s.app;
       if (!f) throw new Error("the engine asked for no frame");
@@ -53,6 +109,14 @@ export class Stepper {
       await sleep(100);
     }
     throw new Error("no worker of this page draws frames");
+  }
+
+  /** Null: files come as fast as the Mac gives them, which in fixed steps is at once. */
+  async delivery(d: Delivery | null) { await run(this.#chrome, this.#worker, `void (self.__steps.delivery = ${JSON.stringify(d)})`); }
+
+  /** The pieces that came in by a delivery since the last call, and how many bytes are still on their way. */
+  async pieces(): Promise<{ came: Piece[]; coming: number; clock: number }> {
+    return run(this.#chrome, this.#worker, "(() => { const s = self.__steps, came = s.came; s.came = []; return { came, coming: s.asks.reduce((n, a) => n + (a.bytes ?? 0), 0), clock: s.clock }; })()");
   }
 
   async hold() { await run(this.#chrome, this.#worker, "self.__steps.hold()"); }

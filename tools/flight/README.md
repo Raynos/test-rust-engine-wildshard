@@ -193,9 +193,16 @@ own movement explains. This runs without a window and needs no quiet Mac.
 - **Use `bloom=0` to look for changes of detail.** With bloom the glow of a lamp appears at once when
   the lamp enters the picture. Such changes touch the edge and are only counted.
 
+**Loading.** `--delivery 40` holds back each piece of a zone until a line of 40 MB/s, and then the
+unpacking (300 MB/s, or `--unpack`), would be done with it, one after the other and by the engine's
+clock. The sizes are the real ones; the share that goes over the line (0.41 for pages, 0.6 for
+tiles) and the 4 ms of latency are those of `crates/stream`'s simulation. The report names the
+pieces that came in just before each pop. Without `--delivery` files are there at once. Today's page
+loads whole files before it starts, so a delivery is stricter than what it does now.
+
 **What it can't see:** changes smaller than a patch can show at 1152 x 745 (`--size` makes it
-larger); detail that arrives late because the line or the Mac was slow, since in fixed steps files
-have more real time to arrive than in a real flight; many small steps in a row at one place, which
+larger); detail that comes late for want of processor time, or because
+a shader was still being compiled; many small steps in a row at one place, which
 it counts as unsteady and not as pops; and a thin thing that changes right among others that sweep
 past close by.
 
