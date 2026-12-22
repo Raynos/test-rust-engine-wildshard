@@ -750,3 +750,7 @@ pub fn pinned_pages(pages: &[PageEntry]) -> usize {
 pub(crate) fn crown_fits(g: &GroupOut, surfaces: &Surfaces) -> bool {
     split(g, surfaces).len() <= stream::meta::MAX_PAGES
 }
+
+pub(crate) fn model_pages(g: &GroupOut, surfaces: &Surfaces) -> usize {
+    split(g, surfaces).len()
+}

@@ -1435,6 +1435,253 @@ impl Builder<'_> {
         });
     }
 
+    /// Put the exposed stem and crown in one model. The endpoints
+    /// come from collapsing existing triangles of the trunk.
+    pub fn tree(&self, mut leaf: Dag, mut wood: Dag, stem: &Mesh, start: f64) -> Option<Dag> {
+        let t = leaf.top_group?;
+        if t + 1 != leaf.groups.len() || wood.top_group? + 1 != wood.groups.len() {
+            return None;
+        }
+        let mut top = leaf.groups.pop()?;
+        let g = top.clusters.first()?.source as usize;
+        if g + 1 != t || top.clusters.iter().any(|c| c.source as usize != g) {
+            return None;
+        }
+        // Do not keep the entire wood model alive until the last crown.
+        // Use all ordinary simplification steps that fit below that change.
+        let finish = leaf.groups[g].error * self.scale;
+        let last = (BAKED_STEP..=REACH_STEP).rev().find(|&k| tier_error(k + 1) * 2.0002 <= finish);
+        if let Some(last) = last {
+            let finer = self.build(self.finest(stem), vec![], vec![], last, false).ok()?;
+            if finer.groups.last()?.triangles() < wood.groups.last()?.triangles() {
+                wood = finer;
+            }
+        }
+        if wood.top_group? + 1 != wood.groups.len() {
+            return None;
+        }
+        let w0 = leaf.groups.len();
+        for group in &mut wood.groups {
+            for c in &mut group.clusters {
+                if c.source != NONE {
+                    c.source += w0 as u32;
+                }
+            }
+            for v in &mut group.vanished {
+                *v += w0;
+            }
+        }
+        let mut wood_top = wood.groups.pop()?;
+        leaf.groups.extend(wood.groups);
+        let mut below = 0f32;
+        for &id in &wood_top.vanished {
+            below = below.max(leaf.groups[id].error);
+        }
+        let w = &wood_top.clusters;
+        if count(w) <= 8 {
+            return None;
+        }
+
+        for c in w {
+            below = below.max(c.source_error);
+        }
+        let decode = |v: &Vert| self.grid.decode(v.pos);
+        let foot = stem.verts.iter().map(|v| decode(v).y).fold(f64::INFINITY, f64::min);
+        let end = top.clusters.iter().flat_map(|c| &c.verts).map(|v| decode(v).y).fold(f64::INFINITY, f64::min);
+        let height = start.max(end) - foot;
+        let base: Vec<_> = stem.verts.iter().filter(|v| decode(v).y <= foot + 0.08 * height).collect();
+        let (lo, hi) = base
+            .iter()
+            .map(|v| decode(v))
+            .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+        let center = (lo + hi) / 2.;
+        let r = (hi.x - lo.x + hi.z - lo.z) * 0.25;
+        if r <= 0. || height < 1.1 * r {
+            return None;
+        }
+        let surface = self.surfaces.joined(w.first()?.surface, 1);
+        // Each disconnected bough closes along its own length instead of
+        // flying down to the stump. Leave its two ends in place.
+        let mut graph: FxHashMap<_, Vec<_>> = FxHashMap::default();
+        for c in w {
+            for t in &c.tris {
+                let tri = t.map(|i| c.verts[i as usize].pos);
+                for p in tri {
+                    graph.entry(p).or_default().extend(tri);
+                }
+            }
+        }
+        let mut branch = FxHashMap::default();
+        let mut tip = *base[0];
+        let cutoff = foot + height * 1.25;
+        let safe = w
+            .iter()
+            .flat_map(|c| c.tris.iter().map(|t| t.map(|i| decode(&c.verts[i as usize]).y)))
+            .filter(|t| t.iter().any(|&y| y <= cutoff))
+            .flatten()
+            .fold(cutoff, f64::max);
+        for v in w.iter().flat_map(|c| &c.verts) {
+            if !graph.contains_key(&v.pos) {
+                continue;
+            }
+            let mut points = Vec::new();
+            let mut stack = vec![v.pos];
+            while let Some(a) = stack.pop() {
+                if let Some(adj) = graph.remove(&a) {
+                    points.push(a);
+                    stack.extend(adj);
+                }
+            }
+            if points.iter().any(|&q| self.grid.decode(q).y < foot + height * 0.35) {
+                for q in points {
+                    if q[1] > tip.pos[1] {
+                        tip.pos = q;
+                    }
+                }
+                continue;
+            }
+            let far =
+                |a| *points.iter().max_by_key(|&&b| grid_vec(a).distance_squared(grid_vec(b)) as u64).unwrap();
+            let a = far(v.pos);
+            let b = far(a);
+            for q in points {
+                let d = |a| grid_vec(q).distance_squared(grid_vec(a));
+                branch.insert(q, if d(a) < d(b) { a } else { b });
+            }
+        }
+        let mut fit = None;
+        'section: for frac in [0.48, 0.25, 0.75, 0.12, 0.9] {
+            for turn in 0..8 {
+                let angle = std::f64::consts::TAU / 3.;
+                let a = turn as f64 * angle / 8.;
+                let mut ring = [*base[0]; 6];
+                for (i, v) in ring.iter_mut().enumerate() {
+                    let theta = a + (i % 3) as f64 * angle;
+                    let d = DVec3::new(theta.cos(), 0., theta.sin());
+                    let p = DVec3::new(center.x, foot, center.z)
+                        + if i < 3 { r * d } else { r * 0.62 * d + DVec3::Y * (height + 0.5 * r) };
+                    let orig = **base.iter().min_by(|v, u| {
+                        (decode(v) - p).length_squared().total_cmp(&(decode(u) - p).length_squared())
+                    })?;
+                    *v = Vert { pos: self.grid.encode(p), surface, near: NONE, uv: [0; 2], ..orig };
+                }
+                let map = |v: &Vert| {
+                    if let Some(&pos) = branch.get(&v.pos) {
+                        return Vert { pos, ..ring[3] };
+                    }
+                    if decode(v).y > safe.max((cutoff + decode(&tip).y) * 0.5) {
+                        return Vert { pos: tip.pos, ..ring[3] };
+                    }
+                    let p = decode(v) - center;
+                    let n = ((p.z.atan2(p.x) - a) / angle).round() as i32;
+                    let at = n.rem_euclid(3) as usize;
+                    ring[if decode(v).y < foot + height * frac {
+                        at
+                    } else if decode(v).y > foot + height * 1.25 {
+                        3
+                    } else {
+                        at + 3
+                    }]
+                };
+                let targets: Vec<Vec<Vert>> = w.iter().map(|c| c.verts.iter().map(map).collect()).collect();
+                let m = Mesh::build(
+                    w.iter()
+                        .zip(&targets)
+                        .flat_map(|(c, to)| c.tris.iter().map(move |t| t.map(|i| to[i as usize]))),
+                );
+                if !(6..=8).contains(&m.tris.len()) || m.verts.len() != 6 {
+                    continue;
+                }
+                let mut edges = [[0; 6]; 6];
+                for tri in &m.tris {
+                    let [a, b, c] = tri.map(|i| i as usize);
+                    for (u, v) in [(a, b), (b, c), (c, a)] {
+                        edges[u.min(v)][u.max(v)] += 1;
+                    }
+                }
+                if (0..6).any(|i| {
+                    (i + 1..6).any(|j| {
+                        let n = edges[i][j];
+                        let (a, b) = (&m.verts[i], &m.verts[j]);
+                        if a.pos[1] == b.pos[1] { n == 0 || n > 2 } else { n != 0 && n != 2 }
+                    })
+                }) {
+                    continue;
+                }
+                fit = Some((targets, m));
+                break 'section;
+            }
+        }
+        let Some((targets, m)) = fit else {
+            return None;
+        };
+        let uid = leaf.groups.len();
+        let mut trunk = clusterize(&m, f64::INFINITY);
+        let mut both = top.clusters.clone();
+        both.extend(trunk.iter().cloned());
+        let coarse = Mesh::build(both.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|i| c.verts[i as usize]))));
+        let source: Vec<_> = w.iter().flat_map(|c| c.verts.iter().copied()).collect();
+        let gap = self.gap(&source, &coarse);
+        // Where both sides fit in a single group and both are within the
+        // solid bound, match the stem directly against the complete tree.
+        let fine = &mut leaf.groups[g];
+        let own = self.far_from(&trunk, w, false).max(gap) + wood_top.own_error;
+        let mut joint = fine.clone();
+        joint.clusters.extend(w.iter().cloned());
+        joint.targets.extend(targets.iter().cloned());
+        joint.vanished.extend(&wood_top.vanished);
+        let kids: std::collections::BTreeSet<_> =
+            joint.clusters.iter().map(|c| c.source).filter(|&v| v != NONE).collect();
+        let mut error = fine.error.max(2.0002 * below).max(gap * 1.001 / STRETCH as f32);
+        let one = error <= fine.error
+            && kids.len() + joint.vanished.len() <= MAX_KIDS
+            && crate::pages::crown_fits(&joint, self.surfaces)
+            && self.gap(&fine.clusters.iter().flat_map(|c| c.verts.iter().copied()).collect::<Vec<_>>(), &coarse)
+                <= error * STRETCH as f32;
+        if !one {
+            // Also check the wood on its own, including shrinking branches.
+            let mut lines = Mesh::default();
+            for (c, v) in w.iter().zip(&targets) {
+                let start = lines.verts.len() as u32;
+                lines.verts.extend(v);
+                lines.tris.extend(c.tris.iter().map(|t| t.map(|k| start + k as u32)));
+            }
+            error = error.max(self.gap(&source, &lines) * 1.001 / STRETCH as f32);
+        }
+        if error * self.scale > 15.99 {
+            return None;
+        }
+        for c in &mut trunk {
+            c.source = uid as u32;
+            c.source_sphere = wood_top.sphere;
+            c.source_error = error;
+            c.own_error = own;
+        }
+        wood_top.targets = targets;
+        wood_top.error = error;
+        if !crate::pages::crown_fits(&wood_top, self.surfaces) {
+            return None;
+        }
+        top.own_error = top.own_error.max(own);
+        top.sphere = sphere_around(&[top.sphere, wood_top.sphere]);
+        top.clusters.extend(trunk);
+        top.targets = top.clusters.iter().map(|c| c.verts.clone()).collect();
+        if one {
+            joint.sphere = top.sphere;
+            *fine = joint;
+            for c in &mut top.clusters {
+                c.source = g as u32;
+                c.source_sphere = top.sphere;
+                c.own_error = top.own_error;
+            }
+        } else {
+            leaf.groups.push(wood_top);
+        }
+        leaf.top_group = Some(leaf.groups.len());
+        leaf.groups.push(top);
+        Some(leaf)
+    }
+
     /// Groups that got simpler, and the clusters of those that didn't.
     #[allow(clippy::type_complexity)]
     fn simplify_all(

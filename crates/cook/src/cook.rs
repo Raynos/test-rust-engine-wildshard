@@ -76,15 +76,22 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     lap("read");
 
     let all = split_crowds(all);
-    let (body, models): (Vec<&Set>, Vec<&Set>) =
-        all.iter().partition(|s| json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh]));
+    let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
+    let (taken, trees) = trees(&all, &mut baker, options);
+    if trees.is_empty() {
+        baker = Baker::new(&pack_file, &src, &looks, &shadows);
+    }
+    let (body, models): (Vec<&Set>, Vec<&Set>) = all
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| (!taken[i]).then_some(s))
+        .partition(|s| json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh]));
     let (min, max) = still_bounds(&all, &src);
     let grid = Grid::fit(min, max);
-    let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
     let parts: Vec<(&Set, &[Placement])> = body.iter().map(|s| (*s, &s.list[..])).collect();
     let (body_mesh, body_leaves) = baker.shape(&parts, grid, true)?;
     let (whole, parts) = whole_movers(&models, &src);
-    let models: Vec<&Set> = whole.iter().collect();
+    let mut models: Vec<&Set> = whole.iter().collect();
     let mut shapes = Vec::new();
     let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
     for (s, parts) in models.iter().zip(&parts) {
@@ -120,7 +127,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref() };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
-    let built = models
+    let mut built = models
         .par_iter()
         .zip(&shapes)
         .map(|(set, (grid, shape))| {
@@ -128,6 +135,10 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             build_model(set, *grid, shape, &surfaces, options, islands)
         })
         .collect::<Result<Vec<Built>>>()?;
+    for (i, b) in trees {
+        models.push(&all[i]);
+        built.push(b);
+    }
     let mut crown_notes = vec![];
     for (set, b) in models.iter().zip(&built) {
         let m = &json.meshes[set.mesh];
@@ -666,6 +677,160 @@ fn whole_movers<'a>(models: &[&'a Set], src: &[Source]) -> (Vec<Set>, Vec<Vec<&'
         }
     }
     (out, parts)
+}
+
+/// A placement list identifies a tree only if exactly one solid and one leaf
+/// set share it. Never pair the many crowns on a town tree or independent roots.
+fn tree_pairs(all: &[Set], src: &[Source], json: &crate::wspack::Json) -> Vec<Option<usize>> {
+    let mut places: FxHashMap<_, Vec<usize>> = FxHashMap::default();
+    for (i, s) in all.iter().enumerate() {
+        if !matches!(s.kind, Kind::Tree | Kind::Static) || s.mover.is_some() || fades(s) || s.list.is_empty() {
+            continue;
+        }
+        let key = (s.space, s.kind, s.list.len(), s.list[0].to.to_cols_array().map(f32::to_bits));
+        places.entry(key).or_default().push(i);
+    }
+    let mut pairs = vec![None; all.len()];
+    for group in places.values() {
+        let [a, b] = group[..] else { continue };
+        let leaves = |i: usize| json.meshes[all[i].mesh].leaves.is_some();
+        if leaves(a) == leaves(b) {
+            continue;
+        }
+        let (l, w) = if leaves(a) { (a, b) } else { (b, a) };
+        let (c, t) = (&src[all[l].mesh], &src[all[w].mesh]);
+        let h = t.max.y - t.min.y;
+        if h <= 0.
+            || c.min.y <= t.min.y
+            || c.min.y >= t.max.y
+            || c.max.y < t.max.y - 0.1 * h
+            || !all[l].list.iter().zip(&all[w].list).all(|(p, q)| p.to == q.to && p.tint == q.tint)
+        {
+            continue;
+        }
+        pairs[l] = Some(w);
+        pairs[w] = Some(l);
+    }
+    pairs
+}
+
+/// Cost integrated over distance through the 16 km guide. A cluster
+/// is visible between its source's switch and its own group's switch.
+/// A model page is shared by all the placements. After a join we can
+/// estimate the incoming mesh. Later simplification with the land is unknown.
+fn tree_cost(b: &Built, set: &Set, surfaces: &Surfaces) -> (f64, f64) {
+    let stops = b.error.min(16.);
+    let mut clusters = 0.;
+    let mut pages = 0.;
+    let n = set.list.len();
+    let sizes: Vec<_> = set.list.iter().map(|p| scales(p).max_element()).collect();
+    for g in &b.dag.groups {
+        let mut from: Vec<_> = g.clusters.iter().map(|c| c.source_error).collect();
+        from.sort_by(f32::total_cmp);
+        for same in from.chunk_by(|a, b| a == b) {
+            for s in &sizes {
+                let span = (g.error * s).min(stops) - (same[0] * s).min(stops);
+                clusters += span as f64 * same.len() as f64;
+            }
+        }
+        // The nearer pages need their coarser parents too.
+        pages += crate::pages::model_pages(g, surfaces) as f64 * (g.error * b.scale).min(stops) as f64;
+    }
+    pages += n.div_ceil(BATCH_INSTANCES) as f64 * stops as f64;
+    if let Some(i) = b.dag.top_group {
+        let top = &b.dag.groups[i];
+        let verts: usize = top.clusters.iter().map(|c| c.verts.len()).sum();
+        let folded = (n * verts)
+            .div_ceil(format::MAX_CLUSTER_POINTS)
+            .max((n * top.triangles()).div_ceil(format::MAX_CLUSTER_TRIANGLES));
+        let span = (16. - stops) as f64;
+        clusters += folded as f64 * span;
+        pages += (b.merged * n).div_ceil(crate::dag::PAGE_ROOM) as f64 * span;
+    }
+    (clusters, pages)
+}
+
+/// Try a tree before partitioning the body. A failed fit leaves its stem
+/// where it was, including the single trunks that belong to the ground.
+fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, Vec<(usize, Built)>) {
+    let src = baker.sources;
+    let json = &baker.pack.json;
+    let pairs = tree_pairs(all, src, json);
+    let mut taken = vec![false; all.len()];
+    let mut result = Vec::new();
+    let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
+    for (i, mate) in pairs.into_iter().enumerate() {
+        let Some(j) = mate else { continue };
+        let (c, w) = (&all[i], &all[j]);
+        if json.meshes[c.mesh].leaves.is_none() {
+            continue;
+        }
+        let (l, t) = (&src[c.mesh], &src[w.mesh]);
+        let min = l.min.min(t.min);
+        let max = l.max.max(t.max);
+        let grid = Grid::fit(min, max);
+        let build = |baker: &mut Baker<'_>, s: &Set, grid: Grid, leaf: bool| -> Result<_> {
+            baker.crown_at = (s.list.len() == 1).then(|| s.list[0].to);
+            let shape = baker.shape(&[(s, &one)], grid, false);
+            baker.crown_at = None;
+            let shape = shape?;
+            let b = build_model(s, grid, &shape, &baker.surfaces, options, leaf)?;
+            Ok((b, shape.0))
+        };
+        let Ok((mut crown, _)) = build(baker, c, Grid::fit(l.min, l.max), true) else { continue };
+        if !crown.capped {
+            continue;
+        }
+        let Ok((mut wood, mut stem)) = build(baker, w, Grid::fit(t.min, t.max), false) else { continue };
+        let a = tree_cost(&crown, c, &baker.surfaces);
+        let b = tree_cost(&wood, w, &baker.surfaces);
+        // Fit in a common grid only after pricing both independent grids.
+        if crown.dag.grid != grid {
+            let Ok((new, _)) = build(baker, c, grid, true) else {
+                continue;
+            };
+            if !new.capped {
+                continue;
+            }
+            crown = new;
+        }
+        if wood.dag.grid != grid {
+            let Ok((new, m)) = build(baker, w, grid, false) else {
+                continue;
+            };
+            wood = new;
+            stem = m;
+        }
+        let builder = Builder {
+            grid,
+            surfaces: &baker.surfaces,
+            options,
+            scale: crown.scale,
+            squares: [None; 2],
+            ground: None,
+        };
+        let Some(dag) = builder.tree(crown.dag, wood.dag, &stem, l.min.y as f64) else { continue };
+        let g = &dag.groups[dag.top_group.unwrap()];
+        let below = g.clusters.iter().map(|c| c.source_error).fold(0., f32::max);
+        let scale = crown.scale;
+        crown.error = crown.error.max(below * scale.max(half::decode(half::encode(scale))));
+        crown.room = crate::dag::group_room(joins_at(crown.error)) * 3 / 4;
+        crown.merged = g.clusters.iter().map(Cluster::bytes).sum();
+        crown.batches =
+            MAX_KIDS - g.clusters.iter().map(|c| c.source).collect::<std::collections::BTreeSet<_>>().len();
+        crown.radius = (max - min).length() * 0.5 * scale;
+        crown.height = (max - min).y * scale;
+        crown.dag = dag;
+        let price = tree_cost(&crown, c, &baker.surfaces);
+
+        if price.0 >= a.0 + b.0 || price.1 >= a.1 + b.1 {
+            continue;
+        }
+        taken[i] = true;
+        taken[j] = true;
+        result.push((i, crown));
+    }
+    (taken, result)
 }
 
 /// One of a kind, or so few and light that copies cost less than a model.
