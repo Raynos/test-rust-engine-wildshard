@@ -31,8 +31,8 @@ const rest = words.slice(card ? 3 : 0), only = rest.find((w) => w in { chrome: 1
 if (card && (!built || !shards)) throw new Error('Usage: browsers.ts --card <built page> <shard files> [chrome|safari|firefox]');
 
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
-const size = process.env.SIZE;                    // `SIZE=402x714` looks at that one alone
-const SIZES = ([['computer', 1496, 752], ['phone upright', 402, 714], ['small phone upright', 320, 480], ['phone on its side', 750, 341]] as const).filter(([, w, h]) => !size || size === `${w}x${h}`);
+const size = process.env.SIZE;                    // `SIZE=402x714,750x341` looks at these alone
+const SIZES = ([['computer', 1496, 752], ['phone upright', 402, 714], ['small phone upright', 320, 480], ['phone on its side', 750, 341]] as const).filter(([, w, h]) => !size || size.split(',').includes(`${w}x${h}`));
 const BROWSERS = [['chrome', 'chromium'], ['safari', 'webkit'], ['firefox', 'firefox']] as const;
 
 const pw = await (async () => {
@@ -304,7 +304,7 @@ try {
   for (const [name, engine] of BROWSERS) {
     if (only && only !== name) continue;
     for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : standIn);
-    if (card || (size && size !== '402x714')) continue;
+    if (card || (size && !size.includes('402x714'))) continue;
     await visit(name, engine, ['phone upright', 402, 714], noStorage, NO_STORAGE);
     await visit(name, engine, ['phone upright', 402, 714], noWorker, NO_WORKER);
   }

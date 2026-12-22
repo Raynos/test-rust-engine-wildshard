@@ -4,12 +4,21 @@
 #   tools/pages/publish.sh [built page] [shard files] [world]     (default: dist out all)
 #
 # Only the lead runs this: what it uploads is public.
+#
+# Before anything goes up, the page has to pass in Chrome, Safari's engine and Firefox, on a computer and in
+# phone sizes. That needs no graphics card, but Playwright: set PLAYWRIGHT to the folder of playwright-core
+# (tools/pages/browsers.ts says more).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 dist=${1:-dist} data=${2:-out} world=${3:-all}
 tag=online-demo
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+node tools/pages/loads.ts "$dist" && node tools/pages/browsers.ts "$dist" || {
+  echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
+  exit 1
+}
 
 node tools/pages/prepare.ts "$dist" "$data" "$world" "$work"
 ls "$work/data" > "$work/site/files.txt"
