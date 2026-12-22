@@ -71,6 +71,10 @@ pub struct Config {
     /// How much of a loss of quality far detail takes before near detail does, 0 to 1.
     pub far_first: f32,
     pub want_budget: u32,
+    /// The most that `quality` loses and gains in a second of flight, as a share of itself.
+    /// Nobody should see detail change by itself.
+    pub coarser_per_s: f32,
+    pub finer_per_s: f32,
     /// What the renderer's list can hold for one view, before culling. Detail drops before
     /// any view could overflow it. The default is 128k clusters of 96 triangles.
     pub view_tris: f32,
@@ -107,6 +111,8 @@ impl Config {
             cut_budget: 12_288,
             far_first: 0.75,
             want_budget: 3072,
+            coarser_per_s: 0.05,
+            finer_per_s: 0.03,
             view_tris: 12_582_912.0,
             timeout_s: 4.0,
             sabotage: Sabotage::None,
@@ -340,6 +346,8 @@ pub struct Stats {
     pub margin: f32,
     /// 1, or less while the last resort is in use.
     pub quality: f32,
+    /// What the last sweep found to fit. `quality` slides there, loading is there already.
+    pub goal: f32,
     // Totals since the last `forget_history`.
     /// Pages copied after the moment they could first have been needed. Not all of them were.
     pub overdue_pages: u32,
@@ -448,7 +456,7 @@ pub struct Brain {
     // This frame.
     pub(crate) cam: WorldPos,
     last_cam: Option<WorldPos>,
-    moved: f32,
+    pub(crate) moved: f32,
     /// From the camera to where it will be in `ahead_s` and `page_ahead_s` seconds.
     far_path: V3,
     pub(crate) path: V3,
@@ -465,11 +473,21 @@ pub struct Brain {
     /// each step of detail to appear.
     pub(crate) snap: bool,
     snap_until: f64,
+    /// Since a jump, until all is there: nobody has seen this place yet, so quality needn't slide.
+    pub(crate) settling: bool,
+    /// Seconds since the frame before, at most a tenth.
+    pub(crate) dt: f32,
+    /// Where `quality` really is on its way. It is put to use in steps too small to see.
+    pub(crate) glide: f32,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
     /// halvings far detail may lose.
     pub(crate) soft: [f32; 2],
+    /// The same for what loads, which is ahead of what is shown.
+    pub(crate) soft_load: [f32; 2],
+    /// The quality that belongs to that.
+    pub(crate) loads: f32,
 }
 
 /// What a node adds to the triangles drawn all round, over what it takes the place of.
@@ -601,7 +619,7 @@ impl Brain {
         let mut b = Self {
             cfg,
             frame: 0,
-            stats: Stats { slack_min: f32::MAX, quality: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
+            stats: Stats { slack_min: f32::MAX, quality: 1.0, goal: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
             shaders: Shaders::new(places.len()),
             nodes,
             free_nodes: (fixed as u32..count as u32).rev().collect(),
@@ -659,6 +677,11 @@ impl Brain {
             snap_until: 0.0,
             reach: cfg.reach(),
             soft: [1.0, 0.0],
+            soft_load: [1.0, 0.0],
+            loads: 1.0,
+            settling: true,
+            dt: 0.0,
+            glide: 1.0,
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -732,8 +755,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let (quality, margin) = (self.stats.quality, self.stats.margin);
-        self.stats = Stats { slack_min: f32::MAX, quality, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let (quality, goal, margin) = (self.stats.quality, self.stats.goal, self.stats.margin);
+        self.stats = Stats { slack_min: f32::MAX, quality, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.
@@ -818,10 +841,12 @@ impl Brain {
         let dt = if first { 0.0 } else { (i.now - self.now) as f32 };
         // A page that was asleep in the background hasn't waited.
         self.still_s += dt.min(0.1);
+        self.dt = dt.clamp(0.0, 0.1);
         self.now = i.now;
         self.jump = i.jump || first;
         if self.jump {
             self.snap_until = i.now + SNAP_S;
+            self.settling = true;
         }
         self.snap = i.now < self.snap_until;
         self.cam = i.cam;
@@ -862,11 +887,20 @@ impl Brain {
     /// halving for each doubling of its error, so finer detail never reaches past coarser.
     #[inline]
     pub(crate) fn soften(&self, reach: f32) -> f32 {
-        if self.stats.quality >= 1.0 {
+        self.by(self.soft, reach)
+    }
+    /// The same for loading, which goes ahead while `quality` still slides.
+    #[inline]
+    pub(crate) fn soften_load(&self, reach: f32) -> f32 {
+        self.by(self.soft_load, reach)
+    }
+    #[inline]
+    fn by(&self, soft: [f32; 2], reach: f32) -> f32 {
+        if soft[0] >= 1.0 && soft[1] <= 0.0 {
             return reach;
         }
         let doublings = (reach / (self.reach * NEAR_ERROR)).max(1.0).log2(); // see `Softness`
-        reach * self.soft[0] * (-(0.5 * doublings).min(self.soft[1])).exp2()
+        reach * soft[0] * (-(0.5 * doublings).min(soft[1])).exp2()
     }
 
     /// The camera, seen from a placed zone's origin.

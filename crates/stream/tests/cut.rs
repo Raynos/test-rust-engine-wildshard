@@ -96,9 +96,9 @@ fn a_pool_far_too_small_gets_coarser_and_recovers() {
     assert!(rig.brain.stats.quality_min < 0.8, "{:?}", rig.brain.stats);
     let top = WorldPos::from_metres([1500.0, 30_000.0, 0.0]);
     rig.settle(top, 60.0);
-    for _ in 0..12_000 {
-        rig.frame(top, [0.0; 3], false, &mut |work| work());
-    }
+    // At a few per cent a second of flight.
+    let there_and_back = (0..14).map(|i| Stop { at: [f64::from(i % 2) * 3000.0, 30_000.0, 0.0], cap: 200.0, jump: false }).collect();
+    fly(&mut rig, &Flight { name: "high up", stops: there_and_back, laps: 1 }, 60_000).unwrap();
     assert_eq!(rig.brain.stats.quality, 1.0, "quality comes back");
     rig.check().unwrap();
 }
@@ -131,6 +131,56 @@ fn quality_finds_its_level_at_once_and_stays() {
         assert!(ups == 0 || downs == 0, "{name}: swings");
         assert!(rig.brain.stats.full[6] <= 1.03, "{name}: too much is drawn");
         assert!(end == 1.0 || rig.brain.stats.full[6] > 0.8, "{name}: far too little is drawn");
+    }
+}
+
+/// What is drawn never changes by more than a few per cent in a second, and not at all while the
+/// camera stands, however much the world before it asks for.
+#[test]
+fn quality_slides_and_never_steps() {
+    let world = small_world(8);
+    let cfg = Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, ..Config::laptop() };
+    let mut free = Rig::new(cfg, Net::local(), &world, 1);
+    let high = [-9000.0, 6000.0, 0.0];
+    free.settle(WorldPos::from_metres([0.0, 300.0, 0.0]), 60.0);
+    let room = free.brain.stats.view_tris * 0.5;
+    let mut rig = Rig::new(Config { view_tris: room, ..cfg }, Net::local(), &world, 1);
+    rig.settle(WorldPos::from_metres(high), 60.0);
+    let first = rig.brain.stats.quality;
+    let run = |rig: &mut Rig, from: [f64; 3], to: [f64; 3], seconds: f64| {
+        let frames = (seconds * 120.0) as usize;
+        let vel: [f32; 3] = std::array::from_fn(|k| ((to[k] - from[k]) / seconds) as f32);
+        let (mut before, mut worst, mut full) = (rig.brain.stats.quality, 0.0f32, 0.0f32);
+        let mut second = Vec::new();
+        for i in 1..=frames {
+            let t = i as f64 / frames as f64;
+            let at = WorldPos::from_metres(std::array::from_fn(|k| from[k] + (to[k] - from[k]) * t));
+            rig.frame(at, vel, false, &mut |work| work());
+            let q = rig.brain.stats.quality;
+            assert!((q / before - 1.0).abs() < 0.0125 || rig.brain.stats.full.iter().any(|&f| f >= 0.95), "{before} to {q} in one frame");
+            before = q;
+            second.push(q);
+            if let Some(&then) = i.checked_sub(121).and_then(|k| second.get(k)) {
+                worst = worst.max(then / q - 1.0).max(q / then - 1.0);
+            }
+            full = full.max(rig.brain.stats.full[6]);
+        }
+        rig.check().unwrap();
+        (worst, full)
+    };
+    let (low, far) = ([0.0, 300.0, 0.0], [9000.0, 6000.0, 0.0]);
+    let down = run(&mut rig, high, low, 60.0);
+    let q = rig.brain.stats.quality;
+    println!("down: {down:?}, quality {q}, {:.2?}", rig.brain.stats.full);
+    assert!(q < first * 0.9, "it was meant to be too heavy: {first} to {q}");
+    let stood = run(&mut rig, low, low, 20.0);
+    assert!(stood.0 == 0.0, "it changed while nothing moved: {stood:?}");
+    let up = run(&mut rig, low, far, 60.0);
+    println!("up: {up:?}, quality {}", rig.brain.stats.quality);
+    assert!(rig.brain.stats.quality > q * 1.1, "it comes back");
+    for (name, (worst, full)) in [("down", down), ("up", up)] {
+        assert!(worst < 0.07, "{name}: {worst} in a second");
+        assert!(full < 1.03, "{name}: {full}");
     }
 }
 

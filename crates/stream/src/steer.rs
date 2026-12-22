@@ -44,6 +44,14 @@ const TAKEN_BACK: f64 = 6.0;
 /// Metres of flight after which that says nothing any more.
 const ELSEWHERE: f32 = 200.0;
 
+/// This full, a list is about to overflow, and quality goes down by this much in a second.
+const ALMOST: f32 = 0.98;
+const HURRIES: f32 = 0.4;
+/// Quality moves in steps of this. Each is a twenty-fifth of a slide from one shape to the next.
+const SHOWN: f32 = 0.01;
+/// So long after a jump at most does it go straight to what fits.
+const SETTLES_S: f64 = 10.0;
+
 /// Something that takes room, counted at the lowest quality level it needs.
 type Levels = [f32; LEVELS];
 
@@ -93,6 +101,7 @@ pub(crate) struct Sizes {
     seen: f64,
     refused: Cell<bool>,
     changed_at: f64,
+    jumped_at: f64,
     raised_at: f64,
     /// Seconds to wait before taking detail back. Doubles each time it had to go again soon.
     patience: f64,
@@ -146,6 +155,7 @@ impl Sizes {
             seen: 1.0,
             refused: Cell::new(false),
             changed_at: 0.0,
+            jumped_at: 0.0,
             raised_at: f64::MIN,
             patience: 0.0,
             raise: RAISE,
@@ -257,7 +267,7 @@ impl Brain {
             }
         }
         // With all at its best there is nothing finer to learn about.
-        if self.stats.quality >= 1.0 {
+        if self.stats.goal >= 1.0 {
             return work;
         }
         if n.is(FIXED) {
@@ -344,10 +354,11 @@ impl Brain {
             let now = self.now;
             // It might all be in one view.
             self.sizes.seen = 1.0;
+            self.sizes.jumped_at = now;
             self.sizes.restart(now);
         }
         // Hurry while things are changing. That is when an old answer does harm.
-        let hurry = self.snap || self.speed > 200.0 || self.stats.quality < 1.0 || self.queued.len() + self.held.len() > 64;
+        let hurry = self.snap || self.speed > 200.0 || self.stats.quality.min(self.stats.goal) < 1.0 || self.queued.len() + self.held.len() > 64;
         let budget = if hurry { 12_288 } else { 3072 };
         let (cells, blocks) = (self.places.len(), self.blocks as usize);
         let first_entry = (self.supers + self.blocks) as usize;
@@ -393,7 +404,7 @@ impl Brain {
         }
         // Check the sums against the truth whenever nothing is on the move.
         let halvings = -self.stats.quality.log2();
-        let quiet = self.now - z.changed_at > 1.0 && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
+        let quiet = self.now - z.changed_at > 1.0 && self.stats.quality == self.stats.goal && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
         let learn = |truth: f32, said: f32, by: &mut f32| *by += ((truth / said.max(1.0)).clamp(0.8, 1.25) - *by) * 0.5;
         if quiet && z.view_now > 1.0e5 {
             // `drawn` is already corrected by the old value.
@@ -441,17 +452,19 @@ impl Brain {
     /// Picks the margin and the quality from the last sweep.
     fn choose(&mut self) {
         let z = &self.sizes;
-        let (q, m) = (self.stats.quality, self.stats.margin);
+        let (q, m) = (self.stats.goal, self.stats.margin);
+        // Seen or not, there is no use in the next step before this one is there.
+        let arrived = self.settling || self.stats.quality == q;
         let halvings = -q.log2();
         // The pools first try a smaller margin.
         let (mut new_m, mut which) = (m, 0);
         // What is wanted now is known exactly, once the last change has gone through. The sweep
         // then only has to say how it would change.
-        let said = at(&z.pools[0], halvings);
+        let said = at(&z.pools[0], -self.loads.log2());
         let steady = self.want_due.len() < 64;
         let real = self.stats.full[..6].iter().copied().fold(0.0, f32::max);
         let scale = if steady && said > 0.01 { (real / said).clamp(0.5, 4.0) } else { 1.0 };
-        let (pools, pools_least) = (said * scale, at(&z.pools[1], halvings) * scale);
+        let (pools, pools_least) = (at(&z.pools[0], halvings) * scale, at(&z.pools[1], halvings) * scale);
         let mut share = POOLS_GOAL;
         if pools > POOLS_FULL && m > MARGIN_MIN {
             if pools_least < POOLS_GOAL {
@@ -473,7 +486,7 @@ impl Brain {
                 self.sizes.barred = halvings + RAISE_LEAST * 0.5;
                 (self.sizes.raised_at, self.sizes.taken_at) = (f64::MIN, self.cam);
             }
-        } else if halvings > 0.0 && at(&all, halvings) < ROOMY && z.begun >= z.changed_at + z.patience.max(0.05) {
+        } else if arrived && halvings > 0.0 && at(&all, halvings) < ROOMY && z.begun >= z.changed_at + z.patience.max(0.05) {
             // Wait until most of what is wanted now has told what it leads to.
             let known = at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32;
             if known {
@@ -487,27 +500,84 @@ impl Brain {
         } else if pools < 0.85 && m < 1.0 && halvings == 0.0 && self.now - z.changed_at > 0.25 {
             new_m = (m * 1.1).min(1.0);
         }
-        self.set_quality((-new.min(COARSEST)).exp2(), new_m);
+        self.set_goal((-new.min(COARSEST)).exp2(), new_m);
     }
 
-    fn set_quality(&mut self, new_q: f32, new_m: f32) {
-        let (q, m) = (self.stats.quality, self.stats.margin);
+    fn set_goal(&mut self, new_q: f32, new_m: f32) {
+        let (q, m) = (self.stats.goal, self.stats.margin);
         // Too little to see isn't worth waking everything for.
         if (new_q / q - 1.0).abs() < 0.005 && new_q < 1.0 && (new_m - m).abs() < 0.01 && new_m < 1.0 || (new_q, new_m) == (q, m) {
             return;
         }
-        (self.stats.quality, self.stats.margin) = (new_q, new_m);
-        let halvings = -new_q.log2();
-        self.soft = [(-halvings * (1.0 - self.cfg.far_first)).exp2(), halvings * self.cfg.far_first];
+        (self.stats.goal, self.stats.margin) = (new_q, new_m);
         self.sizes.changed_at = self.now;
-        // Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
+        self.load_for_goal();
+        self.wake(false, true);
+        if self.settling {
+            self.show_quality(new_q);
+        }
+    }
+
+    /// From a quality, what `Softness` says.
+    fn soft_at(&self, quality: f32) -> [f32; 2] {
+        let halvings = -quality.log2();
+        [(-halvings * (1.0 - self.cfg.far_first)).exp2(), halvings * self.cfg.far_first]
+    }
+
+    /// Finer detail loads before it is shown, and what is shown stays loaded until it has gone.
+    /// Only when the pools are full nothing new comes in for what is about to go.
+    fn load_for_goal(&mut self) {
+        let pools = self.stats.full[..3].iter().copied().fold(0.0, f32::max);
+        let q = if pools > POOLS_FULL { self.stats.goal } else { self.stats.goal.max(self.stats.quality) };
+        self.loads = q;
+        self.soft_load = self.soft_at(q);
+    }
+
+    /// Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
+    fn wake(&mut self, cut: bool, want: bool) {
         for n in 0..self.nodes.len() as u32 {
             if self.nodes[n as usize].is(USED) {
-                self.want_due.push(n);
-                if new_q != q {
+                if want {
+                    self.want_due.push(n);
+                }
+                if cut {
                     self.cut_due.push(n);
                 }
             }
+        }
+    }
+
+    fn show_quality(&mut self, q: f32) {
+        self.stats.quality = q;
+        self.glide = q;
+        self.soft = self.soft_at(q);
+        let there = q == self.stats.goal;
+        if there {
+            self.sizes.changed_at = self.now;
+            self.load_for_goal();
+        }
+        self.wake(true, there);
+    }
+
+    /// Takes `quality` a little further towards what fits: only in flight, and too slowly to see.
+    /// It hurries when a list is as good as full.
+    fn slide_quality(&mut self) {
+        let (q, goal) = (self.stats.quality, self.stats.goal);
+        let still = self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
+        if self.settling && !self.snap && (still && self.now - self.sizes.changed_at > 0.5 || self.now - self.sizes.jumped_at > SETTLES_S) {
+            self.settling = false;
+        }
+        if q == goal {
+            return;
+        }
+        let urgent = goal < q && self.stats.full.iter().any(|&f| f >= ALMOST);
+        if self.moved == 0.0 && !urgent {
+            return;
+        }
+        let by = if urgent { HURRIES } else if goal < q { self.cfg.coarser_per_s } else { self.cfg.finer_per_s };
+        self.glide = if goal < q { (self.glide * (1.0 - by * self.dt)).max(goal) } else { (self.glide * (1.0 + by * self.dt)).min(goal) };
+        if self.glide == goal || (self.glide / q - 1.0).abs() >= SHOWN {
+            self.show_quality(self.glide);
         }
     }
 
@@ -526,10 +596,11 @@ impl Brain {
             self.sizes.view_now / c.view_tris,
         ];
         let pools = self.stats.full[..6].iter().copied().fold(0.0, f32::max);
-        let (q, m) = (self.stats.quality, self.stats.margin);
+        let (q, m) = (self.stats.goal, self.stats.margin);
         if pools > 0.98 && m > MARGIN_MIN && self.now - self.sizes.changed_at > 0.25 {
-            self.set_quality(q, (m * 0.8).max(MARGIN_MIN));
+            self.set_goal(q, (m * 0.8).max(MARGIN_MIN));
         }
+        self.slide_quality();
         let s = &mut self.stats;
         s.quality_frames += u32::from(s.quality < 1.0);
         s.quality_min = s.quality_min.min(s.quality);

@@ -129,7 +129,7 @@ impl Brain {
     /// Is something with this box and reach worth having, and how far can the camera (or
     /// the end of its path) move before the answer could change?
     fn wanted(&self, at: V3, bx: &Box3, reach: f32, lead_s: f32, have: bool) -> (bool, f32) {
-        let reach = self.soften(reach);
+        let reach = self.soften_load(reach);
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
         let all_round = box_dist(at, bx) - (reach * self.cfg.lead_mul + lead_s * self.stats.margin * self.top + keep);
         let on_path = path_dist(at, self.path, bx).0 - (reach + keep);
@@ -425,7 +425,7 @@ impl Brain {
     fn need_at(&self, who: u32, reach: f32) -> f64 {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
-        let reach = self.soften(reach);
+        let reach = self.soften_load(reach);
         let mut t = (box_dist(at, &n.bx) - reach) / self.top;
         if t > 0.0 {
             let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);
