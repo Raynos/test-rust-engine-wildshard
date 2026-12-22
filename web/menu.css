@@ -12,7 +12,7 @@
   --top: max(12px, env(safe-area-inset-top)); --bottom: max(24px, calc(env(safe-area-inset-bottom) + 4px));
 }
 #menu { position: fixed; inset: 0; z-index: 20; overflow: hidden; }
-#menu[hidden], #menu [hidden] { display: none; }
+#menu[hidden], #menu [hidden] { display: none !important; }
 #menu button, #menu-report button { font: inherit; color: inherit; border: 0; border-radius: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
 #menu button:focus, #menu-report button:focus { outline: none; }
 
@@ -44,14 +44,26 @@
   box-sizing: border-box; height: 92px; padding: 0 26px; display: flex; flex-direction: column; justify-content: center; gap: 5px; text-align: left; color: var(--navy);
   background: linear-gradient(180deg, #c8f2ff, #9be6ff); box-shadow: 0 0 34px rgba(143, 227, 255, .34), 0 14px 44px rgba(0, 0, 0, .4); transition: box-shadow .18s, filter .18s;
 }
+/* Until all of the world is here, PLAY is dark glass and fills up. Pressed early, it starts by itself. */
+#menu .play { position: relative; overflow: hidden; }
+#menu .play > :not(i) { position: relative; }
+#menu .play i { position: absolute; inset: 0; background: rgba(64, 140, 170, .62); transform: scaleX(0); transform-origin: 0 0; display: none; }
+#menu:not([data-flies]) .play i { display: block; }
+#menu:not([data-flies], [data-mode=paused]) .play { color: #f2fbff; background: rgba(8, 24, 38, .84); box-shadow: inset 0 0 0 1px var(--cyan), 0 14px 44px rgba(0, 0, 0, .4); }
+#menu:not([data-flies], [data-mode=paused]) .play small { color: #e2f3fb; }
+#menu[data-mode=paused] .play i { display: none !important; }
 #menu .play b { font: 700 42px/1 var(--wide); letter-spacing: .14em; text-transform: uppercase; }
 #menu .play small { font-size: 12px; line-height: 1.2; color: rgba(7, 20, 32, .82); }
 #menu .play:hover, #menu .play:focus-visible { filter: brightness(1.07); box-shadow: 0 0 0 2px var(--navy), 0 0 0 4px #eaf8ff, 0 0 46px rgba(143, 227, 255, .55); }
 #menu .play:active { filter: brightness(.92); }
-#menu .come { height: 46px; padding-top: 9px; box-sizing: border-box; margin-bottom: 6px; }
-#menu .come .bar { height: 4px; background: rgba(143, 227, 255, .22); overflow: hidden; }
-#menu .come i { display: block; height: 100%; background: var(--cyan); transform: scaleX(0); transform-origin: 0 0; }
-#menu .come span { display: block; margin-top: 6px; text-shadow: 0 1px 8px rgba(3, 8, 15, .95); }
+#menu .come { height: 28px; padding: 4px 14px 0 26px; margin-bottom: 8px; box-sizing: border-box; background: rgba(4, 10, 18, .74); }
+#menu .come span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(3, 8, 15, .95); }
+/* The way in before that. */
+#menu .early { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 58px; padding: 8px 14px 9px 26px; margin-bottom: 8px; box-sizing: border-box; text-align: left; color: var(--navy); background: linear-gradient(180deg, #c8f2ff, #9be6ff); }
+#menu .early b { font: 700 22px/1 var(--wide); letter-spacing: .12em; text-transform: uppercase; }
+#menu .early small { font-size: 11px; line-height: 1.25; }
+#menu .early:hover, #menu .early:focus-visible { filter: brightness(1.07); box-shadow: 0 0 0 2px var(--navy), 0 0 0 4px #eaf8ff; }
+#menu .item:disabled { opacity: .55; pointer-events: none; }
 #menu .item {
   display: flex; align-items: baseline; justify-content: space-between; gap: 16px; min-height: 44px; padding: 8px 14px 8px 23px; margin-top: 1px; box-sizing: border-box; text-align: left;
   background: var(--glass); border-left: 3px solid transparent; transition: background .15s, border-color .15s;
@@ -79,14 +91,12 @@
 #menu[data-mode=arriving] .page, #menu[data-mode=arriving] .shade { opacity: 0; }
 #menu[data-mode=arriving] { pointer-events: none; }
 #menu .page, #menu .shade { transition: opacity .25s ease; }
-#menu[data-flies] .come .bar { visibility: hidden; }
-#menu[data-flies] .come { height: 30px; padding-top: 0; }
 #menu[data-flies] .come span { color: var(--cyan); }
 
 /* The pause: the picture is what counts, so the name steps back. */
 #menu[data-mode=paused] .art { display: none; }
 #menu[data-mode=paused] .mark { font-size: 54px; line-height: 1; }
-#menu[data-mode=paused] .tag, #menu[data-mode=paused] .come { display: none; }
+#menu[data-mode=paused] .tag, #menu[data-mode=paused] .come, #menu[data-mode=paused] .early { display: none; }
 #menu[data-mode=paused] .play { margin-bottom: 14px; }
 #menu[data-mode=paused] .item:hover, #menu[data-mode=paused] .card { transition: none; }
 
@@ -151,6 +161,14 @@
   #menu .middle { padding-bottom: 14px; }
   #menu .cards { height: 120px; }
 }
+/* With "Fly early" there is one button more, so on a low screen all of them step closer together. */
+@media (max-height: 900px) and (min-height: 501px) and (min-width: 761px) {
+  #menu nav:has(.early:not([hidden])) .play { height: 70px; }
+  #menu nav:has(.early:not([hidden])) .play b { font-size: 32px; }
+  #menu nav:has(.early:not([hidden])) .come { height: 26px; padding-top: 3px; margin-bottom: 5px; }
+  #menu nav:has(.early:not([hidden])) .item { min-height: 38px; padding-top: 5px; padding-bottom: 5px; }
+  #menu .early { min-height: 52px; margin-bottom: 5px; }
+}
 /* A phone upright, or a narrow window. */
 @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px) {
   #menu .page { padding: calc(var(--top) + 8px) var(--right) var(--bottom) var(--left); }
@@ -163,6 +181,7 @@
   #menu .play { height: 78px; padding: 0 18px; }
   #menu .play b { font-size: 34px; }
   #menu .item { padding-left: 15px; }
+  #menu .come, #menu .early { padding-left: 18px; }
   #menu h2 small { display: none; }
   #menu .cards { height: 148px; margin: 0 -14px; padding: 0 14px; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-padding: 0 14px; }
   #menu .card { flex: none; width: 104px; transition: width .32s cubic-bezier(.2, .8, .2, 1); }
@@ -182,10 +201,14 @@
   #menu .tag { margin-top: 3px; }
   #menu .middle { padding-bottom: 10px; }
   #menu nav { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
-  #menu .play, #menu .come { grid-column: 1 / -1; }
+  #menu .play, #menu .come, #menu .early { grid-column: 1 / -1; }
   #menu .play { height: 64px; gap: 3px; }
   #menu .play b { font-size: 28px; }
-  #menu .come { height: 38px; padding-top: 6px; margin-bottom: 2px; }
+  #menu .come { height: 24px; padding: 3px 11px 0; margin-bottom: 4px; }
+  #menu .page:has(.early:not([hidden])) .tag { display: none; }
+  #menu .early { min-height: 48px; padding: 6px 11px; margin-bottom: 4px; gap: 2px; }
+  #menu .early span { display: none; }
+  #menu .early b { font-size: 18px; }
   #menu .item { margin: 0; padding: 8px 6px 8px 11px; }
   #menu .item b { font-size: 16px; letter-spacing: .05em; white-space: nowrap; }
   #menu .item span { display: none; }
@@ -205,12 +228,15 @@
   #menu .shade { background: linear-gradient(90deg, rgba(3, 8, 15, .72), rgba(3, 8, 15, .3) 60%, rgba(3, 8, 15, .5)); }
   #menu .middle { padding-bottom: 12px; }
   #menu nav { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
-  #menu .play, #menu .come { grid-column: 1 / -1; }
+  #menu .play, #menu .come, #menu .early { grid-column: 1 / -1; }
   #menu .play { height: 60px; padding: 0 18px; gap: 3px; }
   #menu .play b { font-size: 28px; }
   #menu .play small { font-size: 11px; }
-  #menu .come { height: 36px; padding-top: 6px; margin-bottom: 2px; }
-  #menu .come span { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #menu .come { height: 23px; padding: 2px 10px 0 18px; margin-bottom: 4px; }
+  #menu .early span { display: none; }
+  #menu .early { min-height: 44px; padding: 4px 18px; margin-bottom: 4px; gap: 1px; }
+  #menu .early b { font-size: 17px; }
+  #menu .early small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; }
   #menu .item { margin: 0; padding: 8px 4px 8px 10px; }
   #menu .item b { font-size: clamp(12px, 2vw, 17px); letter-spacing: .05em; white-space: nowrap; }
   #menu .item span, #menu h2 small { display: none; }

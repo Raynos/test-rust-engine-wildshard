@@ -103,12 +103,14 @@
   const steers = () => (steered ||= engine()?.canFly?.() ?? whole());
   /** Kept, because `canFly` turns false again on the way to a place whose ground isn't there yet. */
   let steered = false;
-  /** You can fly: the loading screen has left, or, where there is none, the engine runs. */
-  const canFly = () => {
-    if (!engine()) return false;
-    // With "Start now" the loading screen goes while the rest of the world is still on its way.
-    return window.loadingScreen?.progress?.().ready ?? steers();
-  };
+  /** Somebody flies, or did: early, or because all is here. */
+  let entered = false;
+  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. */
+  const allHere = () => !!engine() && (window.loadingScreen?.progress?.().ready ?? steers());
+  /** Every zone is there in simple form, and the rest is still coming: enough to fly early. A place away
+   *  from the start only if the engine takes a camera already. */
+  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !allHere() && (chosen === HOME || steers());
+  const canFly = () => entered || allHere();
 
   /** Reads which zones the world has from the start of its own file, `crates/format/src/world.rs`. */
   async function learnWorld(file) {
@@ -220,8 +222,12 @@
   const tag = make("div", "tag", "Fly anywhere. The world never stops to load.");
   const playName = make("b", "", "Play"), playFact = make("small");
   const play = button("play", () => (mode === "paused" ? resume(true) : go()), playName, playFact);
-  const come = make("div", "come"), bar = make("i"), comeText = make("span", "", "Loading");
-  come.append(make("div", "bar", bar), comeText);
+  const fill = make("i");
+  play.prepend(fill);                                        // PLAY fills up while the world comes
+  const come = make("div", "come"), comeText = make("span", "", "Loading");
+  come.append(comeText);
+  const soon = button("early", () => go(true), make("b", "", "Fly early"), make("small", "", make("span", "", "Without waiting for the download. "), "It gets sharper while you fly."));
+  soon.hidden = true;
 
   const items = {};
   const item = (name, build, run) => {
@@ -232,7 +238,7 @@
     items[name] = { button: b, fact };
     return b;
   };
-  const nav = make("nav", "", play, come, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  const nav = make("nav", "", play, come, soon, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
   items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
   set(items.Benchmark.fact, "one minute");
   const board = make("section", "sheet");
@@ -302,11 +308,13 @@
     setTimeout(() => { while (art.children.length > 1 && art.lastChild === img) art.firstChild.remove(); }, SWAP_MS);
   }
 
+  /** What PLAY does, under its name. */
+  const startFact = () => (allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
   function choose(kind) {
     const other = kind !== chosen;
     chosen = kind;
     mark(kind);
-    set(playFact, kinds.size > 1 || kind === HOME ? `Start ${inside(kind)}` : "");
+    set(playFact, startFact());
     if (other || !art.firstChild) void show();
   }
 
@@ -357,22 +365,26 @@
     if (!open) closeSheet(false);
   }
 
-  /** From the title into the world, or first to the loading screen if there is nothing to see yet. */
-  function go() {
+  /** From the title into the world, or first to the loading screen until all of it is here. `now`: early,
+   *  as soon as there is something to fly in. */
+  function go(now = false) {
     // Online, the first visit loads the page twice. Who has played already doesn't do it again.
     if (!crossOriginIsolated) try { sessionStorage.setItem(PLAYED, chosen); } catch { /* no storage */ }
-    if (!canFly()) {
-      // PLAY is also the loading screen's "Start now", as soon as there is a picture to fly in. Only
-      // for the place where the engine starts, as long as it takes no other camera.
-      if (chosen === HOME || steers()) window.loadingScreen?.begin?.();
-      return setMode("waiting");
-    }
+    if (!canFly() && !(now && early() && window.loadingScreen.begin())) return setMode("waiting");
+    enter();
     turn++;
     if (root.classList.contains("live") || homeAlready(chosen)) {
       engine().stop();                                       // the camera stays where it is
       return fly();
     }
     void arrive(chosen);
+  }
+
+  /** The first time the player gets into the world, early or not. */
+  function enter() {
+    if (entered) return;
+    entered = true;
+    if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
   }
 
   function fly() {
@@ -439,7 +451,7 @@
   }
 
   function pause() {
-    if (mode !== "flying" || !canFly()) return;
+    if (mode !== "flying") return;
     // The engine lets go of all keys, as when the window loses them.
     window.dispatchEvent(new Event("blur"));
     if (document.pointerLockElement) document.exitPointerLock();
@@ -449,6 +461,9 @@
     set(playFact, kind ? `You are ${inside(kind)}` : "");
     set(cardsName, "Go to a zone");
     set(cardsHelp, "Enter goes there, Esc resumes");
+    // It would count the download as well.
+    items.Benchmark.button.disabled = !allHere();
+    set(items.Benchmark.fact, allHere() ? "one minute" : "when all is here");
     root.classList.add("live");
     setMode("paused");
     if (row.length > CARDS) [row, first] = [line(cell), 0];
@@ -726,13 +741,14 @@
 
   // ---- the start -----------------------------------------------------------------------------
 
+  /** What stands beside PLAY until all is here. */
   function watchLoading() {
     const now = window.loadingScreen?.progress?.();
-    if (now?.trouble) set(comeText, now.trouble);
-    else if (now?.early && (chosen === HOME || steers())) set(comeText, `You can fly already. ${Math.floor(now.share * 100)}% is here.`);
-    else if (now?.total) set(comeText, `Loading ${Math.floor(now.share * 100)}%, ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB`);
-    else if (now) set(comeText, `Loading ${Math.floor(now.share * 100)}%`);
-    if (now) bar.style.transform = `scaleX(${now.share.toFixed(4)})`;
+    if (!now) return;
+    const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
+    set(comeText, now.trouble || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
+    fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
+    soon.hidden = !early();
   }
   async function start() {
     const loading = window.loadingScreen;
@@ -754,7 +770,8 @@
     items.Benchmark.button.hidden = !window.benchmark;
     // Test tools name a world or a single zone in the address. Nothing in the page writes there.
     if (!option("zone")) learnWorld(option("world") ?? WORLD).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
-    while (!canFly()) {
+    while (!allHere()) {
+      if (mode === "gone") return;
       if (engine()?.state() === "error") return leave();
       if (mode === "title") {
         engine()?.overlay?.(false);
@@ -762,17 +779,23 @@
       }
       await sleep(POLL_MS);
     }
+    if (document.activeElement === soon) play.focus({ preventScroll: true });
+    soon.hidden = true;
+    items.Benchmark.button.disabled = false;
+    set(items.Benchmark.fact, "one minute");
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();
-    if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
     root.dataset.flies = "";
     set(comeText, whole() ? "Ready to fly" : "Ready to fly. Finer detail is still arriving.");
+    if (mode === "title") set(playFact, startFact());
     // Until all of the world is there, nothing may fade: see `menu.css`.
     void (async () => {
       while (!whole() && mode !== "gone") await sleep(POLL_MS);
       root.dataset.ready = "";
       set(comeText, "Ready to fly");
     })();
+    if (entered) return;                                     // flying early already, or in the pause
+    enter();
     if (later && mode === "waiting") {
       setMode("title");
       void later();
@@ -790,6 +813,9 @@
     root.remove();
     document.getElementById("loading")?.removeAttribute("inert");  // its buttons are all there is now
   }
+
+  /** For the loading screen's own button, after PLAY was pressed too soon. */
+  window.menu = { fly: () => go(true) };
 
   set(cardsName, "Where do you want to start?");
   set(cardsHelp, "← → to choose, Enter to play");

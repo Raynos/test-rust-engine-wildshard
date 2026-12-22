@@ -76,6 +76,12 @@ export const page_main = () => {
   window.asked = 0;
   window.loadingScreen.port.onmessage = ({ data }) => { if (data === "again") window.asked++; };
   window.line = { breaks(early) { if (!early) say("kinds", ["village"]); say("broken", { why: "Load failed", wait: 0 }); }, comes() { say("bytes", 1e6); } };
+  // How far the world is, as the loader says it: \`early\` is every zone in simple form.
+  window.comes = (now) => {
+    const screen = window.loadingScreen, { progress, begin } = screen;
+    screen.progress = () => ({ ...progress(), ...(progress().ready ? {} : now) });
+    screen.begin = () => { if (now.early && !progress().ready) { document.getElementById("loading").remove(); flies = true; } return !!now.early || progress().ready; };
+  };
   window.ready = () => { flies = true; window.loadingScreen({ ready: "yes" }); };
   if (fault) setTimeout(() => window.loadingScreen.fail(fault), 300);
 };
@@ -283,6 +289,48 @@ async function line({ p, say, until }: Visit) {
   say('a broken line goes on by itself', wrong);
 }
 
+/** "Fly early": there as soon as every zone is in simple form, and PLAY still waits for all of it. */
+async function early(v: Visit) {
+  const { p } = v, EARLY = '#menu .early', shown = `document.querySelector('${EARLY}').checkVisibility()`;
+  const comes = (share: number, now: boolean, left: number | null) => p.evaluate(`window.comes(${JSON.stringify({ share, early: now, ready: false, got: share * 687e6, total: 687e6, left })})`);
+  await p.goto(base);
+  await v.until(`crossOriginIsolated && window.comes && document.querySelectorAll('#menu .card').length === 10`, 15_000);
+  await comes(0.12, false, 64);
+  await v.until(`/12%/.test(document.querySelector('#menu .come').textContent)`, 3000);
+  await v.check('menu, 12% here', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
+  if (await p.evaluate(shown)) v.say('Fly early', ['it is offered before there is anything to fly in']);
+  await comes(0.31, true, 48);
+  await v.until(shown, 3000);
+  await v.check('menu, one can fly early', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], [...ENTRIES, EARLY]);
+  // PLAY waits for everything, also now.
+  await p.locator('#menu .play')[v.phone ? 'tap' : 'click']();
+  await sleep(600);
+  const waits = await p.evaluate(MODE);
+  // The loading screen's own button asks the menu.
+  await p.evaluate('window.menu.fly()');
+  const flew = await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000);
+  v.say('PLAY waits for all, Fly early does not', [...(waits === 'waiting' ? [] : [`after PLAY it is ${waits}`]), ...(flew ? [] : [`after Fly early it is ${await p.evaluate(MODE)}`])]);
+  await fly(v);
+  await v.check('pause, while the rest comes', ['#menu .mark'], ['#menu .play', '#menu .item:not(:disabled)']);
+  const held = await p.evaluate(`[...document.querySelectorAll('#menu .item')].filter((b) => b.disabled).map((b) => b.textContent)`);
+  if (held.length !== 1 || !/Benchmark/.test(held[0])) v.say('the pause', [`waiting for the rest: ${JSON.stringify(held)}, not only the benchmark`]);
+  await p.evaluate('window.ready()');
+  v.say('the rest arrives in the pause', (await v.until(`${MODE} === 'paused' && ![...document.querySelectorAll('#menu .item')].some((b) => b.disabled)`, 3000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  // Straight from the title, by key where there are keys.
+  await p.goto(base);
+  await v.until('window.comes', 8000);
+  await comes(0.31, true, null);
+  await v.until(shown, 3000);
+  if (v.phone) await p.locator(EARLY).tap();
+  else {
+    await p.locator('#menu .play').focus();
+    await p.keyboard.press('ArrowDown');
+    await p.keyboard.press('Enter');
+  }
+  v.say('Fly early from the title', (await v.until(`${MODE} === 'flying'`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  v.say('Fly early, no errors', v.errors.splice(0));
+}
+
 async function real(v: Visit) {
   const { p } = v;
   await p.goto(base);
@@ -321,7 +369,7 @@ try {
     if (only && only !== name) continue;
     // The tables are files that may be missing. Safari's private window is a case of its own: no disk.
     if (card && engine === 'webkit') await visit('safari-private', engine, SIZES[0]!, real);
-    for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : standIn, '', card);
+    for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : async (v) => { await standIn(v); await early(v); }, '', card);
     if (card || (size && !size.includes('402x714'))) continue;
     await visit(name, engine, ['phone upright', 402, 714], noStorage, NO_STORAGE);
     await visit(name, engine, ['phone upright', 402, 714], noWorker, NO_WORKER);
