@@ -43,7 +43,7 @@ function maps(plants: Plants[], wide: number): { perM2: number; density: (x: num
 }
 
 /** Lays the cover and says how much of it there is. */
-export async function cover(zone: Zone, clear: (x: number, z: number) => boolean = () => false): Promise<{ rocks: number; wood: number; cliffs: number; ferns: number; grass: number; past: number }> {
+export async function cover(zone: Zone, clear: (x: number, z: number, more?: number) => boolean = () => false, lift: (x: number, z: number) => number = () => 0): Promise<{ rocks: number; wood: number; cliffs: number; ferns: number; grass: number; past: number }> {
   const room = new Scatter(); await room.build(false); await Promise.all(pending);
   const fernMap = tex('tex/fern.webp', true, false), grassMap = tex('tex/grass.webp', true, false), rock = texPair('rock_mossy'), moss = texPair('ground_moss'), frond = fernMaterial(fernMap); await Promise.all(pending);
   const granite = rockMaterial(rock.map, rock.nra, moss.map), scans = new Map<MeshStandardMaterial, ReturnType<typeof scanMaterial>>(), solids = Map.groupBy(room.solids as Solid[], (s) => s.part.geometry);
@@ -53,7 +53,7 @@ export async function cover(zone: Zone, clear: (x: number, z: number) => boolean
     g.computeBoundingBox(); const box = g.boundingBox!, corner = new Vector3(), list: number[] = [];
     for (let i = 0; i < kind.count; i++) {
       const o = i * 16, t = kind.items, x = t[o + 12], z = t[o + 14];
-      if (Math.abs(x) >= HALF || Math.abs(z) >= HALF || clear(x, z)) continue;
+      if (Math.abs(x) >= HALF || Math.abs(z) >= HALF || clear(x, z, plant ? 0.4 : 0.6 + kind.mesh.geometry.boundingBox!.max.length() * Math.hypot(t[o], t[o + 1], t[o + 2]))) continue;
       if (plant) { (key.startsWith('fern') ? ferns : tufts).push({ x, z, s: Math.hypot(t[o], t[o + 1], t[o + 2]) }); continue; }
       let far = 0;
       for (let c = 0; c < 8; c++) { corner.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z); far = Math.max(far, Math.abs(t[o] * corner.x + t[o + 4] * corner.y + t[o + 8] * corner.z + x), Math.abs(t[o + 2] * corner.x + t[o + 6] * corner.y + t[o + 10] * corner.z + z)); }
@@ -70,14 +70,14 @@ export async function cover(zone: Zone, clear: (x: number, z: number) => boolean
     const blocks = (o: number): boolean => cliff || !!solids.get(g) && [...solidHulls(solids.get(g)![o / 16])].length > 0, one = new Mesh(g, material);
     for (const solid of [true, false]) {
       const some = list.filter((o) => blocks(o) === solid);
-      if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, one, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); }, solid ? { solid: { surface: cliff || model.startsWith('rock') ? 'stone' : 'wood' } } : {});
+      if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, one, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); at.position.y += lift(at.position.x, at.position.z); }, solid ? { solid: { surface: cliff || model.startsWith('rock') ? 'stone' : 'wood' } } : {});
     }
     told[cliff ? 'cliffs' : model.startsWith('rock') ? 'rocks' : 'wood'] += list.length;
   }
   told.ferns = ferns.length; told.grass = tufts.length;
-  const height = (x: number, z: number): number => groundHeight(x, z), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
-  zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: fern.density, size: fern.size, tall: fern.tall, upright: 0.4, reach: 200 });
-  zone.field('grass', [tuft!], { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: blade.perM2, density: blade.density, size: blade.size, tall: blade.tall, upright: 0, reach: 160 });
+  const height = (x: number, z: number): number => groundHeight(x, z) + lift(x, z), off = (d: (x: number, z: number) => number) => (x: number, z: number): number => (clear(x, z, 0.2) ? 0 : d(x, z)), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
+  zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: off(fern.density), size: fern.size, tall: fern.tall, upright: 0.4, reach: 200 });
+  zone.field('grass', [tuft!], { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: blade.perM2, density: off(blade.density), size: blade.size, tall: blade.tall, upright: 0, reach: 160 });
   console.log(`cover: ferns up to ${fern.perM2.toFixed(2)} a square metre, grass ${blade.perM2.toFixed(2)}`);
   return told;
 }

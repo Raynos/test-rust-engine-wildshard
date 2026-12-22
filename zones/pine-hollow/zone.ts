@@ -12,6 +12,7 @@ import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
 import { sites } from './src/sites.ts';
+import { furnish, roads } from './src/travel.ts';
 import { water } from './src/water.ts';
 // The treetop town clears its own gaps in the crowns when it loads.
 import './src/room/world/canopy.ts';
@@ -27,7 +28,9 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   zone.ambient(light(0.62, 0.7, 0.84), light(0, 0, 0), 0.85);
   zone.sky({ zenith: light(0.3, 0.5, 1.0), horizon: light(0.72, 0.8, 0.8), ground: light(...HAZE), shader: surface(sky) });
   // The room's haze thins with height by e every 50 m and never quite ends; this is its density split the same way.
-  zone.fog({ colour: light(...HAZE), density: 0.0026, low: { density: 0.0046, height: 50 } });
+  // To cross it you have to see where you go, so the travel version has half of it.
+  const haze = zone.travel ? 0.5 : 1;
+  zone.fog({ colour: light(...HAZE), density: 0.0026 * haze, low: { density: 0.0046 * haze, height: 50 } });
   zone.halo(light(0.6, 0.62, 0.55));
   zone.exposure(1.36);
   zone.glow(0.085);
@@ -35,15 +38,21 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
 
   const maps = { need: texPair('ground_needles'), moss: texPair('ground_moss'), dirt: texPair('ground_dirt'), rock: texPair('rock_mossy') };
   await Promise.all(pending);
-  const land = zone.ground((x, z) => Terrain.heightAt(x, z), {
+  const clear = zone.travel ? roads(zone) : () => false;
+  zone.ground((x, z) => Terrain.heightAt(x, z), {
     step: 2, surface: 'grass', name: 'forest floor',
     material: groundMaterial({ needA: maps.need.map, needN: maps.need.nra, mossA: maps.moss.map, mossN: maps.moss.nra, dirtA: maps.dirt.map, dirtN: maps.dirt.nra, rockA: maps.rock.map, rockN: maps.rock.nra }),
   });
-  dress(land.geometry);
+  dress(zone);
+  // How far the roads have moved the land, for everything the room puts on it.
+  const lift = (x: number, z: number): number => (zone.travel ? zone.heightAt(x, z) - Terrain.heightAt(x, z) : 0);
+  // A trunk in the side of a cutting goes down to the lowest ground round its foot.
+  const foot = (x: number, z: number, r: number): number => { const up = lift(x, z); return Math.abs(up) < 0.3 ? up : Math.min(...[[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([a, b]) => zone.heightAt(x + a, z + b))) - Terrain.heightAt(x, z); };
   water(zone);
   const giant = await heart(zone) + await crown(zone);
   await sites(zone);
-  const told = await forest(zone), floor = await cover(zone);
+  const told = await forest(zone, clear, foot), floor = await cover(zone, clear, lift);
+  if (zone.travel) await furnish(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
   console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge`);
 
@@ -55,5 +64,6 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
     'the giant tree is its outside and its crown floor so far: the hollow inside is not here yet',
     'the lamps on the crown floor light the wood round them, but not what walks or flies past',
     'trees past the edge: the room plants on to 330 m so that the forest never ends; the zone stops at 250 m',
+    ...(zone.travel ? ['travel only: half the haze, so that the next lantern and the giant tree always show', 'travel only: the elk stand still', 'travel only: trees, plants and rocks on the wide roads are left out, among them one of the giants, at the west gate'] : []),
   ]) zone.loss(text);
 });

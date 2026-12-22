@@ -1,5 +1,6 @@
 // Written by tools/import-room.ts: names of types whose modules stayed behind.
 export type Activity = any;
+export type Archetype = any;
 export type AttackDef = any;
 export type BossDef = any;
 export type CampDef = any;
