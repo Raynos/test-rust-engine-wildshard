@@ -6,6 +6,7 @@ import { loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
+import { MemoryMeter } from '../flight/src/memory.ts';
 import { CELL, problems, type Pose, type Scenario } from '../flight/src/scenario.ts';
 
 const STEP = 0.1;
@@ -44,9 +45,10 @@ const { values: v, positionals: [address] } = parseArgs({ allowPositionals: true
 async function main(): Promise<void> {
   if (!address || !v.out) { console.log('node fly.ts <address> --out <folder> [--size 9] [--heavy 2,2] [--only a,b] [--picture 2992x1504] [--query ms=0] [--shots]'); process.exitCode = 1; return; }
   const out = resolve(v.out), [width, height] = (v.picture ?? '2992x1504').split('x').map(Number), heavy = v.heavy?.split(',').map(Number) as [number, number] | undefined; mkdirSync(out, { recursive: true });
-  const list = flights(Number(v.size ?? 9), heavy ?? null).filter((s) => !v.only || v.only.split(',').includes(s.name)), url = v.query ? `${address}&${v.query}` : address, wait = Number(v.wait ?? 600) * 1000;
+  const list = flights(Number(v.size ?? 9), heavy ?? null).filter((s) => !v.only || v.only.split(',').includes(s.name)), url = `${address}&overlay=0${v.query ? `&${v.query}` : ''}`, wait = Number(v.wait ?? 600) * 1000;
   const chrome = await Chrome.start({ headed: false, width: width / 2, height: height / 2, flags: ['--force-color-profile=srgb', SHARP] });
-  const memory = async (): Promise<Record<string, number>> => { const { processInfo } = await chrome.cdp.send('SystemInfo.getProcessInfo'), sum: Record<string, number> = {}; const { execFileSync } = await import('node:child_process'); for (const p of processInfo as { type: string; id: number }[]) { const rss = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(p.id)], { encoding: 'utf8' }).trim() || 0) / 1024; sum[p.type] = (sum[p.type] ?? 0) + rss; } return sum; };
+  // What macOS charges each process for, graphics memory included, in MB.
+  const meter = new MemoryMeter(chrome), memory = async (): Promise<Record<string, number | null>> => { try { if (!meter.gpuPid) await meter.attach(); const m = await meter.sample(0, 0, null), mb = (n: number | null): number | null => (n === null ? null : n / 1e6); return { gpu: mb(m.gpu), page: mb(m.renderer), jsHeap: mb(m.jsHeap) }; } catch (e) { console.log(`  memory wasn't read: ${(e as Error).message}`); return {}; } };
   try {
     await chrome.exactSize(width, height); const t0 = Date.now(); await chrome.goto(url); if (!await chrome.waitFor('!!window.engine2', 30_000)) throw new Error('the page has no window.engine2');
     const ready = await chrome.evaluate<string>('engine2.ready.then(() => "ready", (e) => "refused: " + (e?.message ?? e))', wait), opened = (Date.now() - t0) / 1000;

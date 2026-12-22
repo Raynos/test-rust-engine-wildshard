@@ -13,8 +13,8 @@ const HELP = `honest: a world where every zone is another one
   node honest.ts make  --seeds 1-81 --out <folder> [--cook <program>] [--queue <script>] [--no-roads] [--again]
       Makes each zone, gives it its half of the roads and cooks it: <folder>/zones/gen-<seed>.wshard, and a .made.json
       with sizes and times. Zones that are there already are left alone. One at a time, four threads, at the
-      lowest priority. --queue is a script that runs "script command args" once this Mac has room for it; every
-      step goes through it, and the wait isn't counted.
+      lowest priority. --queue is a script that runs "script command args" once this Mac has room for it. Each
+      zone waits there once, and the wait isn't counted.
   node honest.ts world --size 9 --out <folder> [--cook <program>] [--seeds 1-81] [--heavy x,z] [--name <name>]
       Every zone once in a grid of so many cells each way. --heavy puts the nine largest files round one cell.
   node honest.ts sum   --out <folder>
@@ -28,7 +28,7 @@ export interface Record { seed: number; land: string; tier: string; triangles: n
 
 /** Runs a program at the lowest priority. Gives its words, how long it took, and what `time -l` says of its processor time and memory. */
 function run(program: string, args: string[]): Promise<{ text: string; code: number; ms: number; cpu: number; peakMB: number }> {
-  const t0 = performance.now(), all = ['/usr/bin/time', '-l', 'nice', '-n', '20', program, ...args], [first, ...rest] = v.queue ? [resolve(v.queue), ...all] : all;
+  const t0 = performance.now(), all = ['/usr/bin/time', '-l', 'nice', '-n', '20', program, ...args], [first, ...rest] = all;
   return new Promise((done) => execFile(first, rest, { maxBuffer: 1 << 28, env: { ...process.env, COOK_THREADS: '4' } }, (error, out, err) => {
     const [real = (performance.now() - t0) / 1000, user = 0, sys = 0] = /([\d.]+) real\s+([\d.]+) user\s+([\d.]+) sys/.exec(err)?.slice(1).map(Number) ?? [], peak = /(\d+)\s+maximum resident set size/.exec(err)?.[1];
     done({ text: out + err.replace(/\n\s+[\d.]+ real[\s\S]*$/, ''), code: error ? 1 : 0, ms: real * 1000, cpu: (user + sys) * 1000, peakMB: Number(peak ?? 0) / 1e6 });
@@ -52,7 +52,9 @@ async function make(out: string, cook: string): Promise<void> {
     writeFileSync(`${note}.part`, JSON.stringify(record, null, 1)); renameSync(`${note}.part`, note); rmSync(join(zones, `${slug}.failed.txt`), { force: true });
     console.log(`${slug}  ${record.land.padEnd(9)} ${record.tier.padEnd(8)} ${(record.triangles / 1e6).toFixed(2)}M triangles, ${(record.bytes / 1e6).toFixed(1)} MB, cooked in ${(c.ms / 1000).toFixed(0)} s (${(c.cpu / 1000).toFixed(0)} s of processor, ${c.peakMB.toFixed(0)} MB), roads ${roads}`);
   };
-  for (const seed of left) await one(seed); if (failed.length) { console.log(`${failed.length} failed:\n  ${failed.join('\n  ')}`); process.exitCode = 1; }
+  // With a queue, each zone is made by a process of its own that waits there first, so others get their turn between zones.
+  const queued = (seed: number): Promise<void> => new Promise((done) => { const slug = slugOf(seed); if (!v.again && existsSync(join(zones, `${slug}.wshard`)) && existsSync(join(zones, `${slug}.made.json`))) return done(); execFile(resolve(v.queue!), [process.execPath, import.meta.filename, 'make', '--seeds', String(seed), '--out', out, '--cook', cook, ...(v.again ? ['--again'] : []), ...(v['no-roads'] ? ['--no-roads'] : [])], { maxBuffer: 1 << 28 }, (error, text, err) => { process.stdout.write(text + err); if (error) failed.push(slug); done(); }); });
+  for (const seed of left) await (v.queue ? queued(seed) : one(seed)); if (failed.length) { console.log(`${failed.length} failed:\n  ${failed.join('\n  ')}`); process.exitCode = 1; }
 }
 
 const records = (out: string, seeds: number[]): Record[] => seeds.flatMap((s) => { const f = join(out, 'zones', `${slugOf(s)}.made.json`); return existsSync(f) ? [JSON.parse(readFileSync(f, 'utf8')) as Record] : []; });
