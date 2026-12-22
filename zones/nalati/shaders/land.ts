@@ -143,7 +143,7 @@ fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** River, lake, tarn and stream (the room: world/water.ts). uv runs with the flow, `aDepth` is metres to the bed. */
 export const water = shader({
-  name: 'water', uses: ['shade', 'end'], textures: ['noise'], extra: ['aDepth'], params: { shallow: '#5c8478', clear: 2.8, deep: '#26504c', speed: 1 },
+  name: 'water', uses: ['shade', 'end'], textures: ['noise'], extra: ['aDepth'], params: { shallow: '#5c8478', clear: 2.8, deep: '#26504c', speed: 1, brook: 0, shut: 0 },
   code: /* wgsl */ `
 fn @wave(m: MaterialRow, q: vec2f, dx: vec2f, dy: vec2f, s: vec2f, go: vec2f) -> vec2f {
   let a = ws_tex(m, $noise, q * s - go, dx * s, dy * s);
@@ -154,7 +154,9 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = p.time * $speed;
   let running = clamp($speed - .35, 0.0, 1.0);
   let depth = max(p.extra.x, 0.0);
-  let shoal = (1.0 - smoothstep(.1, .6, depth)) * .6 * running;
+  let ease = 1.0 - $brook * smoothstep(.3, .55, depth);
+  let breaks = max(p.extra.y, p.extra.z * .85) * ease;     // a stream's drops, and the churn at their feet
+  let shoal = (1.0 - smoothstep(.1, .6, depth)) * mix(.6, .22, $brook) * running;
   var g = @wave(m, p.uv, p.ddx_uv, p.ddy_uv, vec2f(.03, .05), vec2f(t * .11, 0.0));
   g += @wave(m, p.uv, p.ddx_uv, p.ddy_uv, vec2f(.11, .16), vec2f(t * .26, t * .02)) * .6;
   let chop = (.03 + .2 * clamp($speed * .7, 0.0, 1.0)) * (1.0 + shoal * 3.0) * mix(.4, 1.0, 1.0 - smoothstep(40.0, 200.0, p.dist)) * 2.0;
@@ -172,17 +174,24 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let glare = max(dot(r, z.sun_dir.xyz), 0.0);
   var sky = mix(${v3(DAY.fog.map((v) => v * .9))}, ${v3(DAY.up.map((v) => v * 1.15))}, clamp(up * 1.6, 0.0, 1.0));
   sky = mix(sky, ${v3(DAY.fogSun)}, pow(glare, 8.0) * .55) * mix(1.0, .92, running);
+  // A lake shut in by forest and rock mirrors those, up to where the sky begins over them.
+  sky = mix(sky, mix(vec3f(.02, .05, .035), vec3f(.045, .085, .1), smoothstep(.15, .5, up)), $shut * (1.0 - smoothstep(.45, .8, up + (g.x + g.y) * .5)));
+  sky *= mix(vec3f(1.0), $shallow * 1.6, .25) * mix(1.0, .75 + .5 * ws_tex(m, $noise, p.uv * vec2f(.018, .22) - vec2f(t * .35, 0.0), p.ddx_uv * vec2f(.018, .22), p.ddy_uv * vec2f(.018, .22)).b, running);
   let h = normalize(p.view + z.sun_dir.xyz);
   let nh = max(dot(n, h), 0.0);
   let spec = sun * ((pow(nh, 600.0) * 18.0 + pow(nh, 70.0) * .35) * key);
   let lace = ws_tex(m, $noise, p.uv * vec2f(.28, .5) - vec2f(t * .55, 0.0), p.ddx_uv * .4, p.ddy_uv * .4).g * .6 + ws_tex(m, $noise, p.uv * vec2f(.9, 1.3) - vec2f(t * .9, 0.0) + .23, p.ddx_uv, p.ddy_uv).b * .4;
   let rim = (1.0 - smoothstep(0.0, mix(.05, .16, running), depth)) * mix(.35, .8, running);
-  let want = max(max(shoal, rim), p.extra.x * 0.0);
+  let rope = ws_tex(m, $noise, p.uv * vec2f(.05, .42) - vec2f(t * .5, 0.0), p.ddx_uv * vec2f(.05, .42), p.ddy_uv * vec2f(.05, .42));
+  let ropes = smoothstep(.6, .85, rope.b * .75 + lace * .3) * running * $brook;
+  let fall = breaks * smoothstep(.25, .7, rope.g * .6 + lace * .5);
+  var want = max(max(shoal, rim * mix(1.0, .4, $brook)), max(ropes * .7, fall));
+  want = mix(want, min(want, max(.42, fall)), $brook);
   let foam = smoothstep(1.0 - want, 1.18 - want, lace + want * .25) * step(.01, want);
   var a = 1.0 - (1.0 - hide) * (1.0 - f);
   var c = (body * hide * (1.0 - f) + sky * f) / max(a, .001) + spec / max(a, .2);
   c = mix(c, vec3f(.82, .86, .85) * light, foam);
-  a = max(a, foam) * smoothstep(0.0, .03, p.extra.x + foam * .03);
+  a = max(a, foam) * mix(smoothstep(0.0, .03, p.extra.x + foam * .03), smoothstep(-.07, .05, p.extra.x + breaks * .25), $brook);
   return @end(c, clamp(a + dot(spec, vec3f(.1)), 0.0, 1.0), n, p, z);
 }`,
 });

@@ -980,6 +980,13 @@ export class Zone {
       }
     }
 
+    // travel: the west road crosses the stream on a low deck, so the land keeps the stream's own bed there
+    if (travel.on) {
+      const r = getRoad('west');
+      const near = r.pts.flatMap((p, i) => (STREAM.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < 4.6) ? [i] : []));
+      r.bridges.push([near[0], near[near.length - 1]]);
+    }
+
     // cut the roads into the terrain (travel: the main roads last, so no side path bends them)
     const order = [...ROADS.filter((r) => !isMain(r.id)), ...ROADS.filter((r) => isMain(r.id))];
     const q = { d: 0, s: 0 };
@@ -994,8 +1001,9 @@ export class Zone {
           const si = Math.floor(q.s);
           let onBridge = false;
           for (const [a, b] of r.bridges) if (si >= a && si < b) onBridge = true;
-          if (onBridge) continue;
+          if (onBridge && r.id !== 'west') continue;
           rd = Math.min(rd, fromTrack(r.id, q.d));   // travel
+          if (onBridge) continue;   // (still a road to the plants, so none grow through the deck)
           const ry = lerp(r.y[si], r.y[Math.min(si + 1, r.y.length - 1)], q.s - si);
           const shoulder = r.kind === 'road' ? 9 : 6;
           const k = 1 - smoothstep(r.half + 0.4, r.half + shoulder, q.d);

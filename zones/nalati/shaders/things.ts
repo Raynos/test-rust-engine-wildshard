@@ -77,13 +77,21 @@ fn surface_cave(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let f = abs(fract(uv) - .5);
   let own = ws_hash2(floor(uv));
   let joint = smoothstep(.45 - own * .015, .49, max(f.x, f.y)) * (1.0 - smoothstep(16.0, 38.0, p.dist));
-  c *= mix(1.0, (.84 + own * .3 - step(.86, fract(own * 7.31)) * .16) * (1.0 - joint * .55), $laid);
+  let old = mix(p.pos.xy + p.pos.zy, p.pos.xz, flat) * .045;
+  let stain = ws_tex(m, $noise, old, p.ddx_pos.xz * .045, p.ddy_pos.xz * .045).r;
+  c *= mix(1.0, (.84 + own * .3 - step(.86, fract(own * 7.31)) * .16) * (1.0 - joint * .55) * mix(.74, 1.08, smoothstep(.3, .7, stain)) * (1.0 + (fract(uv.y) - .5) * .2 * (1.0 - flat) * (1.0 - smoothstep(10.0, 26.0, p.dist))), $laid);
   let ph = floor(p.pos.x * .21) + floor(p.pos.z * .17) * 7.0;
   let fl = .88 + .08 * sin(p.time * 7.3 + ph) + .06 * sin(p.time * 13.1 + ph * 1.7);
   let deep = smoothstep(-9.5, -22.0, p.pos.y);
-  let light = mix(vec3f(.045, .032, .06), vec3f(.046, .06, .125), n.y * .5 + .5) + vec3f(1.75, .84, .33) * (pow(max(p.extra.x, 0.0), 1.9) * 1.5 * fl) + vec3f(.05, .3, .34) * (deep * (.4 + .6 * max(-n.y, 0.0) + .5 * b));
+  // You carry a small warm lamp, and the dark gathers where walls meet the floor you stand on.
+  let foot = p.pos.y - (p.pos.y + p.view.y * p.dist - 1.7);
+  let seat = mix(mix(.42, 1.0, select(smoothstep(0.0, 1.6, -foot), smoothstep(0.0, 1.2, foot), foot >= 0.0)), 1.0, flat);
+  let facing = max(dot(n, p.view), 0.0);
+  let lamp = vec3f(1.0, .72, .46) * (.38 / (1.0 + p.dist * p.dist * .16) * (.35 + .65 * facing));
+  let light = lamp + mix(vec3f(.045, .032, .06), vec3f(.046, .06, .125), n.y * .5 + .5) + vec3f(1.75, .84, .33) * (pow(max(p.extra.x, 0.0), 1.9) * 1.5 * fl) + vec3f(.05, .3, .34) * (deep * (.4 + .6 * max(-n.y, 0.0) + .5 * b));
   let gilt = step(.05, p.extra.y) * step(p.extra.y, 1.4);
-  c = c * light + vec3f(1.6, 1.15, .5) * (gilt * smoothstep(.6, .9, b) * (.4 + p.extra.x)) + p.col.rgb * (p.extra.y * select(1.0, fl, p.extra.y > 1.5));
+  let grain = ws_tex(m, $noise, p.pos.xz * 2.7 + p.pos.y * 1.9 + p.view.xz * .6, p.ddx_pos.xz * 2.7, p.ddy_pos.xz * 2.7).r;
+  c = c * light * seat + vec3f(1.6, 1.15, .5) * (gilt * (pow(facing, 24.0) * .9 + smoothstep(.78, .9, grain) * 1.5 * (.4 + p.extra.x))) + p.col.rgb * (p.extra.y * select(1.0, fl, p.extra.y > 1.5));
   return Surface(mix(c, mix(vec3f(.02, .018, .04), vec3f(.02, .09, .11), deep), (1.0 - exp(-p.dist * .013)) * .94), 1.0, n, .9, vec3f(0.0), 0.0, 1.0);
 }`,
 });

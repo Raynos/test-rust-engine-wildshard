@@ -85,7 +85,6 @@ Reach. A second room pays mostly for shaders and colour.
   Run its loop first, then read the scene. 31 objects had moved and 25 had changed visibility.
 - Quests lock things. Choose a state on purpose ("everything open, nothing running") and write it
   down. It makes a few pictures differ from the room's for a good reason.
-
 - Many rooms draw by the camera: three builds of a tree, grass in rings, 200 rocks out of 1,300. The
   finished scene then holds only what one camera saw. Read the *placement lists* behind it, and use
   the best build of each thing once. The engine does the rest.
@@ -95,6 +94,8 @@ Reach. A second room pays mostly for shaders and colour.
 - `fetch()` is refused during a build. Nalati's importer points it at files in `assets/` instead.
 - The game's solids can stand for things only the game draws (archery targets). Without the picture
   they are unseen walls, so leave them out.
+- Compare *placements in numbers*, not only pictures. Nalati's `tools/same-places.ts` reads the lists of
+  the running room and of the zone's build, and compares them to the centimetre (28 lists, all the same).
 
 **Movers**
 
@@ -139,6 +140,12 @@ Reach. A second room pays mostly for shaders and colour.
   so set `flipY = false` on maps you made from numbers. Look at a road map first: it shows at once.
 - Mountains round a valley can be one picture in the sky, worked out from the room's own height
   function. Sample the same coarse mesh the room draws. The raw function gave jagged bars.
+- What a room works out at every pixel from its height map (how deep is this water?) needs points where
+  the answer changes. Nalati's stream had points on its two banks only, both under the ground, so the
+  whole stream was invisible. It took a picture from close by to see it.
+- Particles can be ribbons: a strip of points up the middle that the shader spreads sideways to face the
+  eye, at most 2 m, with noise running up it. One shader does smoke, mist and flames
+  (`shaders/air.ts` and `src/vapours.ts` in Nalati), and all of it is under 1,500 triangles.
 - The room's noise isn't the engine's. The pattern differs; match its size and contrast instead.
 
 **Slimming**
@@ -248,7 +255,11 @@ What Nalati added:
   room lay the land, paint and plants round it. Make the paint fit too: a wide road is two cart tracks
   side by side, not one stretched track.
 - **Lay the main roads into the land last,** or a side path tilts them where it joins.
-- **The travel check only sees solid things.** Tents and a fire stood on the road with nothing solid in
-  them. `tools/on-road.ts` in Nalati lists everything *drawn* over a road.
+- **Read the list after the travel rules.** `wshard check --variant travel` also lists what is *drawn* over
+  a road. It never fails the check, but in Nalati tents and a fire stood on the road with nothing solid
+  in them.
+- **Look at your zone from its ring road.** Run `node tools/world/world.ts ring <pack> <out>` and put
+  cameras at 275 m. The ring closes high edges with cliffs, so an open edge is fine and rocks that lean
+  out past 250 m are hidden in them.
 - **Set the switch before the room's modules load** if they lay out roads as they load: set it in
   `zone.ts`, then `await import(...)` the room.

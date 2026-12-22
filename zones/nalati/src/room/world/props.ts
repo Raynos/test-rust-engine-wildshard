@@ -350,6 +350,7 @@ export class Props {
     }
     this.campPlace();
     this.bridge();
+    if (travel.on) this.k.aside(() => this.lowDeck());
     this.area = 'kings';
     this.kings();
     this.area = 'landmarks';
@@ -1017,6 +1018,36 @@ export class Props {
       const j = i < 4 ? i : i < 7 ? i - 4 : i - 7;
       k.beam(f.x - 4.6, fy + 0.12 + row * 0.2, f.z + 2.2 + j * 0.24 + row * 0.12, f.x - 3.5, fy + 0.12 + row * 0.2, f.z + 2.5 + j * 0.24 + row * 0.12, 0.11, k.tone(WOOD_L, 0.2), 6);
     }
+  }
+
+  /** Travel: a low plank deck where the stream runs under the west road, at the road's own height. */
+  private lowDeck(): void {
+    const k = this.k, road = getRoad('west'), [from, to] = road.bridges[0], half = 7.2;
+    const line = road.pts.slice(from - 1, to + 3).map((p, i) => ({ x: p.x, y: road.y[from - 1 + i] + 0.07, z: p.z }));
+    const verts: number[] = [], tris: number[] = [], sides: number[][] = [];
+    line.forEach((p, i) => {
+      const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
+      sides.push([nx, nz]);
+      for (const s of [-1, 1]) verts.push(p.x + nx * half * s, p.y, p.z + nz * half * s);
+      if (i) { const o = i * 2 - 2; tris.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+    });
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i], L = Math.hypot(b.x - a.x, b.z - a.z), yaw = Math.atan2(b.x - a.x, b.z - a.z), n = Math.round(L / 0.42), slope = Math.atan((b.y - a.y) / L);
+      for (let j = 0; j < n; j++) {
+        const t = (j + 0.5) / n;
+        k.box(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - 0.045, a.z + (b.z - a.z) * t, half * 2 + (k.rnd() - 0.5) * 0.3, 0.09, L / n - 0.025, k.tone(WOOD_L, 0.16), yaw, -slope);
+      }
+      for (const s of [-1, 1]) {
+        const [px, pz] = sides[i - 1], [qx, qz] = sides[i];
+        // a kerb log along each edge, and the beam the planks lie on
+        k.beam(a.x + px * s * (half - 0.15), a.y + 0.13, a.z + pz * s * (half - 0.15), b.x + qx * s * (half - 0.15), b.y + 0.13, b.z + qz * s * (half - 0.15), 0.14, k.tone(WOOD, 0.1), 7);
+        for (const w of [half - 0.35, half / 3]) k.beam(a.x + px * s * w, a.y - 0.23, a.z + pz * s * w, b.x + qx * s * w, b.y - 0.23, b.z + qz * s * w, 0.15, col(WOOD_D), 6);
+        // a short post at each joint, down into the bed
+        const bed = this.y(a.x + px * s * (half - 0.35), a.z + pz * s * (half - 0.35));
+        if (i > 1 && bed < a.y - 0.3) k.cyl(a.x + px * s * (half - 0.35), bed - 0.4, a.z + pz * s * (half - 0.35), 0.16, 0.18, a.y - bed + 0.1, k.tone(WOOD_D, 0.1), 8);
+      }
+    }
+    this.colliders.push({ kind: 'mesh', x: 0, y: 0, z: 0, r: 0, hx: 0, hy: 0, hz: 0, yaw: 0, verts: new Float32Array(verts), tris: new Uint32Array(tris) });
   }
 
   /** The Künes bridge: a cambered timber trestle strung with flags. */

@@ -1,6 +1,6 @@
 // Nalati: a river meadow under snow ranges, late on a clear afternoon.
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
-import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
+import { defineZone, solid, surface, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { horse } from './src/horse.ts';
 import { roomGrade } from './src/grade.ts';
@@ -32,9 +32,18 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });
   zone.add(world);
   const report = convert(room, zone, maps, world);
-  solids(zone, room.physics.solids);
-  zone.loss('people, horse herds, beasts, archery targets and other things the game puts in the valley');
+  const cave = (s: { group: number }): boolean => s.group === 16, barrow = zone.spaces.find((s) => s.name === 'barrow')!;
+  (room.barrow as any).goldHandle.setEnabled(false);   // the door itself is solid, and moves
+  solids(zone, room.physics.solids.filter((s) => !cave(s))); solids(barrow, room.physics.solids.filter(cave));
+  zone.loss('people, horse herds, beasts, archery targets, the grates in the barrow and other things the game puts in the valley');
+  zone.loss('night and weather: it is always five on a clear afternoon, so torches, lanterns and hearths outside are unlit');
+  zone.loss('glow round bright things, light shafts, contact shadows, the dark frame and grain');
+  zone.loss('far woods and hills beyond the square as solid land: they are painted in the sky');
+  zone.loss('the land mirrored in the river and lake, grass pressed down by feet, drops thrown by the waterfall, sparks');
+  zone.loss('on rocks the finest joints, grain and lichen, and the wet wall behind the waterfall');
   zone.spawn([1.5, height(1.5, 238) + .1, 238], 0);
+  // Second place to start: the foot of the barrow's stair. In the room too, opening its door puts you here.
+  zone.spawn([112, -5.9, 49], 0);
   if (zone.travel) {
     const top = (x: number, z: number): number => room.world.ground(x, z);
     for (const id of MAIN) {
@@ -50,7 +59,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
 });
 
 /** What the room's physics stood on besides the land, as hidden shapes, one for each surface. Its unseen edge walls stay behind. */
-function solids(zone: Zone, from: readonly { group: number; user?: unknown; verts: Float32Array; index: Uint32Array; on: boolean }[]): void {
+function solids(zone: Space, from: readonly { group: number; user?: unknown; verts: Float32Array; index: Uint32Array; on: boolean }[]): void {
   const EDGE = 128, TRUNK = 64, kinds = new Map<string, { v: number[]; i: number[] }>();
   for (const s of from) {
     if (!s.on || s.group === EDGE || Math.max(Math.abs(s.verts[0]), Math.abs(s.verts[2])) > 250) continue;

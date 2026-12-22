@@ -1,20 +1,13 @@
 // Pictures of the clean room itself, for comparing. Never an input to the zone.
 //   node tools/room-pictures.ts <built room folder> <output folder> [camera,camera|all] [hour]
-import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
+import { serveRoom } from './serve-room.ts';
 
 const [dist, out, only = 'all', hour = '17'] = process.argv.slice(2);
 const cameras = JSON.parse(readFileSync(new URL('room-cameras.json', import.meta.url), 'utf8'));
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.webp': 'image/webp', '.json': 'application/json' };
-const server = createServer((q, r) => {
-  try {
-    const p = join(dist, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')), data = readFileSync(p);
-    r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream' }); r.end(data);
-  } catch { r.writeHead(404); r.end(); }
-}).listen(0, '127.0.0.1');
-await new Promise((ok) => server.once('listening', ok));
+const { port, close } = await serveRoom(dist);
 mkdirSync(out, { recursive: true });
 
 // Clear weather, no fights, no talk, no screen furniture, and no hole cut through the trees to the hidden rider.
@@ -27,7 +20,7 @@ const STAGE = `(() => {
 const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--use-angle=metal', '--hide-scrollbars'] });
 try {
   await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-  await chrome.goto(`http://127.0.0.1:${(server.address() as any).port}/?q=high&shots&nohud&nosave&hour=${hour}&freeze`);
+  await chrome.goto(`http://127.0.0.1:${port}/?q=high&shots&nohud&nosave&hour=${hour}&freeze`);
   if (!await chrome.waitFor('!!(window.__game && __game.hud && __game.hud.mapImage && __game.world.cliffs)', 180_000)) throw new Error('the room did not start: ' + JSON.stringify(chrome.console.slice(0, 5)));
   await chrome.evaluate(STAGE);
   for (const [name, c] of Object.entries<any>(cameras)) {
@@ -36,7 +29,8 @@ try {
     const hold = `(() => {
       const g = __game, r = g.rig, V = r.cam.position.constructor;
       g.director.queue.length = 0; if (g.director.session || g.director.dialogue) g.director.close();
-      g.world.sky.hour = ${hour}; g.player.teleport(${c.eye[0]}, g.world.ground(${c.eye[0]}, ${c.eye[2]}) + .1, ${c.eye[2]}, 0);
+      g.world.sky.hour = ${hour}; g.player.teleport(${c.eye[0]}, ${c.under ? c.eye[1] - 1.7 : `g.world.ground(${c.eye[0]}, ${c.eye[2]}) + .1`}, ${c.eye[2]}, 0);
+      if (g.player.room !== '${c.under ?? ''}') { g.player.room = '${c.under ?? ''}'; g.player.setUnderground(${!!c.under}); }
       g.player.human.root.visible = false; g.steed.visible = false; r.trauma = 0; r.recoil = 0;
       r.cine = { pos: new V(${c.eye}), look: new V(${c.at}), fov: ${c.fov}, blend: 1, raw: true }; r.cineW = 1;
     })()`;
@@ -46,4 +40,4 @@ try {
     writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen);
   }
   if (chrome.console.length) console.log(chrome.console.slice(0, 5));
-} finally { await chrome.close(); server.close(); }
+} finally { await chrome.close(); close(); }

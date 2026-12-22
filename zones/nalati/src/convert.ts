@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room draws by the camera (three builds of a tree, grass in rings);
 // here every tree, rock and bush stands once, from its best build, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material, type ShaderMaterial, type Texture } from 'three';
-import { kind, leaves, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { kind, leaves, solid, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -9,7 +9,11 @@ import type { buildRoom } from './build-room.ts';
 import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { rockKit } from './room/world/rocks.ts';
 import { rng } from './chance.ts';
-import { travel } from './travel.ts';
+import { HALF_ROAD, isMain, travel } from './travel.ts';
+import { LAKE_Y, ROADS } from './room/world/layout.ts';
+import { DAY } from '../shaders/common.ts';
+import { roomGrade } from './grade.ts';
+import { vapours } from './vapours.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 type Settings = Record<string, any>;
@@ -45,6 +49,7 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
   const copies = (name: string, g: BufferGeometry, m: Material, at: readonly Matrix4[], tint?: (i: number, c: Color) => Color): InstancedMesh | null => {
     const kept = at.map((x, i) => [x, i] as const).filter(([x]) => inside(x.elements[12], x.elements[14]));
     if (!kept.length) return null;
+    if (process.env.NALATI_EDGE) overEdge(name, g, kept.map(([x]) => x));
     const mesh = new InstancedMesh(g, m, kept.length), c = new Color();
     kept.forEach(([x, i], k) => { mesh.setMatrixAt(k, x); if (tint) mesh.setColorAt(k, tint(i, c)); });
     mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, kept.length);
@@ -94,23 +99,36 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
   }
   // ---- bushes ----
   const by: Record<string, any[]> = {}; for (const c of w.bushes.chunks.values()) for (const [piece, list] of c) (by[piece] ??= []).push(...list);
-  for (const [piece, list] of Object.entries(by)) {
+  for (const [piece, all] of Object.entries(by)) {
+    const list = all.filter((b) => !onRoad(b.x, b.z, b.size));
     const g = plain(w.bushes.draws.get(`${piece}near`).geo, null, ['uv', 'aKit']), up = new Vector3(0, 1, 0);
     copies(piece, g, material(plants.bush, {}, { side: 'double', alpha: 'mask', cutoff: .5 }), list.map((b) => new Matrix4().compose(new Vector3(b.x, b.y, b.z), new Quaternion().setFromAxisAngle(up, b.yaw), new Vector3(b.size, b.size, b.size))), (i, c) => c.setRGB(list[i].tint, list[i].rnd, list[i].canopy));
   }
 
   // ---- what is left: camps, props, cloth, the barrow and the water, by the program each was drawn with ----
-  const under = new Group(); under.name = 'barrow'; world.add(under);
+  // The barrow under the mounds is a place of its own: no sun, no sky, and torchlight the room baked into its stone.
+  const barrow = zone.space('barrow', { box: [100, -34, 15, 186, 12, 106] }), under = barrow.part('barrow');
+  barrow.sun(null); barrow.sky({ zenith: '#000000', horizon: '#000000', ground: '#000000' }); barrow.fog({ colour: new Color(.02, .018, .04), density: .002 });
+  barrow.ambient(new Color(.5, .34, .22), new Color(.2, .13, .09)); barrow.exposure(DAY.exposure); barrow.grade((c) => roomGrade(c));
   scene.updateMatrixWorld(true);
   scene.traverse((o: any) => {
     if (!o.isMesh || o.isInstancedMesh) return;
     const u = (o.material as ShaderMaterial).uniforms ?? {}, a = o.geometry.attributes, defines = (o.material as ShaderMaterial).defines ?? {};
     const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, openMiddle(g.applyMatrix4(o.matrixWorld)), m); if (name === 'barrow') under.add(mesh); };
-    if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }));
+    if (o === w.props.barrowDoor || o === (room.barrow as any).goldDoor) { door(o, u); return; }
+    if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }, { fog: false }));
     else if (a.aKit && a.aColor) put('camp', plain(o.geometry, 'aColor', ['uv', 'aKit']), material(things.camp));
     else if (a.aData && u.uBrush) put(u.uSway.value ? 'cloth' : 'props', plain(o.geometry, 'aColor', ['aData']), material(things.paint, { sway: u.uSway.value, wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y, glow: u.uEmissive.value }, { side: o.material.side === 2 ? 'double' : 'front' }));
     else if (u.uMode) water(o, u);
   });
+
+  /** The two doors sink into the floor when somebody opens them: the barrow's own by 3.3 m, the gold one by 4.3 m. */
+  function door(o: Mesh, u: Settings): void {
+    const gold = !!u.uLamp, g = plain(o.geometry, 'aColor', ['aData']), { x, y, z } = o.position;
+    const mesh = new Mesh(g, gold ? material(things.cave, { laid: 0 }, { fog: false }) : material(things.paint, { wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y }));
+    mesh.position.copy(o.position); solid(mesh, { shape: 'box', surface: 'stone' }); tell('doors', g.index!.count / 3, 1);
+    (gold ? barrow : zone).mover(gold ? 'gold door' : 'barrow door', mesh, { kind: 'switch', seconds: gold ? 3.4 : 3.2, ease: 'smooth', stops: [{ position: [x, y, z] }, { position: [x, y - (gold ? 4.3 : 3.3), z] }] });
+  }
 
   function water(o: Mesh, u: Settings): void {
     const zoneAt = (x: number, z: number): number => w.zone.heightAt(x, z), mode = u.uMode.value, set = { shallow: u.uShallow.value, deep: u.uDeep.value, clear: u.uClear.value, speed: u.uSpeed.value };
@@ -121,7 +139,7 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
       const x0 = Math.max(-HALF, Math.floor(src.getX(0) / 2) * 2), x1 = Math.min(HALF, src.getX(1)), z0 = Math.max(-HALF, Math.floor(src.getZ(0) / 2) * 2), z1 = Math.min(HALF, src.getZ(2));
       const corner = (x: number, z: number): number => {
         const k = `${x} ${z}`; let i = at.get(k);
-        if (i === undefined) { at.set(k, (i = pos.length / 3)); pos.push(x, y, z); uv.push(x * dir.x + z * dir.z, -x * dir.z + z * dir.x); extra.push(Math.min(9, y - zoneAt(x, z))); }
+        if (i === undefined) { at.set(k, (i = pos.length / 3)); pos.push(x, y, z); uv.push(x * dir.x + z * dir.z, -x * dir.z + z * dir.x); extra.push(Math.min(9, y - zoneAt(x, z)), 0, 0); }
         return i;
       };
       for (let z = z0; z < z1; z += 2) for (let x = x0; x < x1; x += 2) {
@@ -129,22 +147,59 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
         if (Math.min(zoneAt(x, z), zoneAt(x + 2, z), zoneAt(x, z + 2), zoneAt(x + 2, z + 2)) > y) continue;
         const a = corner(x, z), b = corner(x + 2, z), c = corner(x, z + 2), d = corner(x + 2, z + 2); index.push(a, c, b, b, c, d);
       }
+    } else if (mode === 1) {
+      // The stream's ribbon has points on its two banks only, where it lies under the ground. Depth is needed in between: 8 columns, and twice the rows.
+      // Where its bed drops the water breaks white, and at the foot of a drop it churns.
+      const ease = (a: number, b: number, v: number): number => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const steps = (x: number, z: number, fx: number, fz: number): [number, number] => {
+        const drop = ease(.13, .3, (zoneAt(x - fx * 1.6, z - fz * 1.6) - zoneAt(x + fx * 1.6, z + fz * 1.6)) / 3.2);
+        return [drop, ease(.14, .34, (zoneAt(x - fx * 3.2, z - fz * 3.2) - zoneAt(x, z)) / 3.2) * (1 - drop)];
+      };
+      const across = o.geometry.attributes.aAcross, from = o.geometry.index!.array, COLS = 8;
+      const row = (a: number, b: number, t: number): number => {
+        const first = pos.length / 3, mix = (at: any, k: 'getX' | 'getY' | 'getZ', side: number): number => at[k](a * 2 + side) * (1 - t) + at[k](b * 2 + side) * t;
+        for (let c = 0; c <= COLS; c++) {
+          const s = c / COLS, x = mix(src, 'getX', 0) * (1 - s) + mix(src, 'getX', 1) * s, y = mix(src, 'getY', 0), z = mix(src, 'getZ', 0) * (1 - s) + mix(src, 'getZ', 1) * s;
+          pos.push(x, y, z); uv.push(mix(flow, 'getY', 0), mix(across, 'getX', 0) * (1 - s) + mix(across, 'getX', 1) * s); extra.push(y - zoneAt(x, z) - .05, ...steps(x, z, mix(flow, 'getX', 0), mix(flow, 'getZ', 0)));
+        }
+        return first;
+      };
+      for (let k = 0; k < from.length; k += 6) {
+        const a = from[k] / 2, rows = [row(a, a + 1, 0), row(a, a + 1, .5), row(a, a + 1, 1)];
+        for (let r = 0; r < 2; r++) for (let c = 0; c < COLS; c++) { const i = rows[r] + c, j = rows[r + 1] + c; index.push(i, i + 1, j, i + 1, j + 1, j); }
+      }
     } else for (let i = 0; i < src.count; i++) {
       pos.push(src.getX(i), src.getY(i), src.getZ(i));
-      if (mode === 1) { uv.push(flow.getY(i), o.geometry.attributes.aAcross.getX(i)); extra.push(src.getY(i) - zoneAt(src.getX(i), src.getZ(i)) - .05); }
-      else { uv.push(flow.getX(i), flow.getY(i)); extra.push(flow.getZ(i)); }
+      uv.push(flow.getX(i), flow.getY(i)); extra.push(flow.getZ(i));
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2));
-    g.setAttribute(mode === 2 ? 'aDown' : 'aDepth', new BufferAttribute(Float32Array.from(extra), 1)); g.setIndex(index.length ? index : [...(o.geometry.index!.array as ArrayLike<number> as number[])]); g.computeVertexNormals();
-    add('water', g, material(mode === 2 ? land.fall : land.water, mode === 2 ? {} : set, { alpha: 'blend', side: 'double' }));
+    g.setAttribute(mode === 2 ? 'aDown' : 'aDepth', new BufferAttribute(Float32Array.from(extra), mode === 2 ? 1 : 3)); g.setIndex(index.length ? index : [...(o.geometry.index!.array as ArrayLike<number> as number[])]); g.computeVertexNormals();
+    add('water', g, material(mode === 2 ? land.fall : land.water, mode === 2 ? {} : { ...set, brook: mode, shut: mode === 0 && Math.abs(src.getY(0) - LAKE_Y) < .5 ? 1 : 0 }, { alpha: 'blend', side: 'double' }));
   }
 
+  vapours(zone, barrow, room, material, (g, m) => tell('smoke and fire', g.index!.count / 3, 1));
   meadowPlants(zone, maps, material(plants.grass, {}, { side: 'double' }));
   return report;
 }
 const fract = (v: number): number => v - Math.floor(v);
 const hash = (x: number, y: number): number => { let a = fract(x * .1031), b = fract(y * .1031), c = a; const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fract((a + b) * c); };
 
+/** Prints which copies reach past the 500 m square, how far, and how high their lowest part out there is. */
+function overEdge(name: string, g: BufferGeometry, at: readonly Matrix4[]): void {
+  const P = g.attributes.position as BufferAttribute, v = new Vector3(); let n = 0; const worst: string[] = [];
+  g.computeBoundingSphere();
+  for (const m of at) {
+    const r = g.boundingSphere!.radius * m.getMaxScaleOnAxis() * 2; if (Math.max(Math.abs(m.elements[12]), Math.abs(m.elements[14])) + r < HALF) continue;
+    let out = 0, low = 1e9; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m); const o = Math.max(Math.abs(v.x), Math.abs(v.z)) - HALF; if (o > .25) { out = Math.max(out, o); low = Math.min(low, v.y); } }
+    if (out > .25) { n++; worst.push(`${out.toFixed(1)} m at ${m.elements[12].toFixed(0)},${m.elements[14].toFixed(0)} from y ${low.toFixed(1)}`); }
+  }
+  if (n) console.log('EDGE', name, n, 'copies:', worst.sort((a, b) => parseFloat(b) - parseFloat(a)).slice(0, 8).join('; '));
+}
+/** Travel: no bush grows into a main road. */
+function onRoad(x: number, z: number, size: number): boolean {
+  const q = { d: 0, s: 0 };
+  return travel.on && ROADS.some((r) => isMain(r.id) && r.field.query(x, z, q) && q.d < HALF_ROAD + Math.min(3, size));
+}
 /** Travel: nothing stands in the middle of the crossing (in the full version, a low ring of stones). */
 function openMiddle(g: BufferGeometry): BufferGeometry {
   if (!travel.on) return g;
