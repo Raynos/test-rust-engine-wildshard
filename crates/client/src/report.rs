@@ -63,6 +63,10 @@ pub mod job {
     pub const ROWS: usize = 1 << 14;
 }
 
+/// Numbers in a seat: cell x and z; x, y, z in metres; yaw, pitch; and how much the streamer
+/// still had to load or change.
+pub const SEAT: usize = 8;
+
 /// Single numbers, rewritten as they change.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
@@ -106,6 +110,10 @@ pub enum Now {
     HeightAbove,
     HasTimestamps,
     Autopilot,
+    /// `Seat`s: where the camera was in the first and just after the last measured frame.
+    FromSeat,
+    ToSeat = Now::FromSeat as usize + SEAT,
+    AfterSeats = Now::ToSeat as usize + SEAT - 1,
     /// Clusters and copies left out because a list on the graphics card was full.
     ListsFull,
     /// In the last frame the graphics card answered for: clusters looked at, clusters and
@@ -400,6 +408,16 @@ pub fn results(f: &Facts) -> String {
     j.key("times_hidden").number(f.hidden as f64);
     j.key("width").number(now(Now::Width));
     j.key("height").number(now(Now::Height));
+    for (name, first) in [("view_from", Now::FromSeat), ("view_to", Now::ToSeat)] {
+        let seat = &f.now[first as usize..][..SEAT];
+        j.key(name).open('{');
+        j.key("pose").open('[').number(0.0);
+        for &n in &seat[..SEAT - 1] {
+            j.number(n);
+        }
+        j.close(']');
+        j.key("unsettled").number(seat[SEAT - 1]).close('}');
+    }
 
     j.key("frames").open('{');
     j.key("first").number(f.first_frame as f64);

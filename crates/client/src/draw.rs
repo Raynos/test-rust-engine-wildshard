@@ -437,6 +437,24 @@ impl App {
     }
 
     /// Loading, then settling, then measuring, then done.
+    /// Notes where the camera is, so that nobody takes a measurement for another view's.
+    fn put_seat(&self, first: Now) {
+        let (c, w) = (&self.camera, self.world.as_ref());
+        let seat = [
+            c.at.cell[0] as f64,
+            c.at.cell[1] as f64,
+            c.at.pos.x as f64,
+            c.at.pos.y as f64,
+            c.at.pos.z as f64,
+            c.yaw as f64,
+            c.pitch as f64,
+            w.map_or(0, World::unsettled) as f64,
+        ];
+        for (i, n) in seat.into_iter().enumerate() {
+            self.shared.now.set_index((first as usize + i) as u32, n);
+        }
+    }
+
     fn progress(&mut self, now: f64, all_ready: bool) {
         let resets = self.shared.load(In::Reset);
         if resets != self.resets {
@@ -458,6 +476,7 @@ impl App {
                 self.measuring_since = Some(now);
                 self.streamed = 0;
                 self.put(Now::From, self.rows as f64);
+                self.put_seat(Now::FromSeat);
                 self.put(Now::To, 0.0);
                 self.put(Now::FromJob, self.job_rows as f64);
                 self.put(Now::ToJob, 0.0);
@@ -470,6 +489,7 @@ impl App {
             {
                 self.done = true;
                 self.put(Now::To, self.rows as f64);
+                self.put_seat(Now::ToSeat);
                 self.put(Now::ToJob, self.job_rows as f64);
                 self.put(Now::State, DONE);
             }

@@ -93,6 +93,12 @@ interface Results1 {
   warnings: string[];            // what a full-sized world would refuse, in plain words
   time_origin_ms: number; times_hidden: number;      // times the tab was hidden
   width: number; height: number;                     // pixels
+  // Where the camera was when the measured part began and ended. `pose` is what `pose()` takes:
+  // [0, cell x, cell z, x, y, z, yaw, pitch]. `unsettled` counts what the streamer still had to
+  // load or change; above 0 the view wasn't finished. Move the camera first, then `reset()`,
+  // and check both: numbers from before a move belong to the old view.
+  view_from: { pose: number[]; unsettled: number };
+  view_to: { pose: number[]; unsettled: number };
   frames: {
     first: number; count: number; seconds: number;
     period_ms: number;           // the usual gap, so the screen's refresh time

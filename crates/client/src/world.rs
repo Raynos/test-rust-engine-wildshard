@@ -679,11 +679,16 @@ impl World {
         &self.brain.stats
     }
 
+    /// What the streamer still has to load, slide or look at. 0 while standing still.
+    pub fn unsettled(&self) -> u32 {
+        let s = &self.brain.stats;
+        s.queued + s.in_flight + s.easing + s.cut_left + s.want_left
+    }
+
     /// True once nothing more is on its way for this view.
     pub fn settled(&self, r: &Renderer) -> bool {
-        let s = &self.brain.stats;
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        s.queued + s.in_flight + s.easing + s.cut_left + s.want_left == 0
+        self.unsettled() == 0
             && self.brain.frame > 2
             && self.kinds.iter().all(|k| k.jobs.iter().all(done))
     }
