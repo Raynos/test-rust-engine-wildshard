@@ -48,7 +48,7 @@ const PACK: Shape = {
   instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card'], 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3' } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
-    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number' }, halo: 'vec3', exposure: 'number', 'glow?': 'number', box: 'box',
+    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number' }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', box: 'box',
   }),
   openings: list({ from: 'whole', to: 'whole', quad: list('vec3') }),
   movers: list({
@@ -166,6 +166,7 @@ export function checkPack(open: OpenPack): string[] {
       if (c.instances !== undefined && p.instances[c.instances]?.mesh !== c.mesh) say(`colliders[${i}] names copies of another mesh`);
     });
     p.spaces.forEach((s, i) => {
+      if (s.grade) { if (s.grade.n !== 32 ** 3) say(`spaces[${i}] ${s.name} has a grade of ${s.grade.n} colours, not 32 x 32 x 32`); open.u8(s.grade, 4); }
       if (s.sun && Math.abs(Math.hypot(...s.sun.dir) - 1) > 1e-3) say(`spaces[${i}] ${s.name} has a sun direction that is not one long`);
       link(`spaces[${i}] sky material`, s.sky.material, p.materials);
       const above = s.sky.material === undefined ? undefined : p.materials[s.sky.material];

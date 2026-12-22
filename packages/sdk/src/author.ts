@@ -5,6 +5,7 @@ import {
 } from 'three';
 import { linear } from './colour.ts';
 import { ZoneError } from './errors.ts';
+import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
 import type { Box, Far, Gate, Kind, Ride, Variant, Vec3 } from './pack.ts';
 import { Noise, Random } from './random.ts';
@@ -62,7 +63,7 @@ export interface GroundOptions {
 }
 export interface Placement { position: Vector3; rotation: Euler; quaternion: Quaternion; scale: Vector3; /** Multiplies its colour. */ tint: Color; /** Free for a shader, or opacity. */ alpha: number }
 export interface ScatterOptions { kind?: Kind; far?: Far; solid?: SolidOptions }
-export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number }
+export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number; /** The last colour step. */ grade?: Grade }
 export type OpeningOptions = { from: string; to: string } & ({ quad: readonly Point[] } | { at: Point; size: readonly [number, number]; /** Radians, as rotation.y. */ facing?: number });
 export interface RideOptions {
   kind: Ride['kind']; at: Point; facing?: number; cruise?: number; boost?: number;
@@ -240,6 +241,8 @@ export class Space {
   exposure(value: number): void { this.options.exposure = number(this.name, 'exposure', value); }
   /** Bloom: how strongly light brighter than white glows, 0 to 1. Without this call there is none. */
   glow(strength: number): void { this.options.glow = share(this.name, 'glow', strength); }
+  /** The last colour step: linear light after exposure and glow in, finished sRGB out. Without this call it is ACES. */
+  grade(step: Grade): void { this.options.grade = step; }
   /** The glow round the zone when seen from far away. */
   halo(colour: ColorRepresentation): void { this.options.halo = colour; }
 

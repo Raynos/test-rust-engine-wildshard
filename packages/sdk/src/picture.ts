@@ -1,6 +1,7 @@
 // A picture of a pack in plain code: sun with shadows, sky light, haze, textures, leaf steps and grown fields, but no
 // real shaders. A zone can pass a stand-in for each of its own (`looks`). For checking a zone, not for judging the engine.
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { gradeLookup, tone } from './grade.ts';
 import { moverMatrix, type RunningMover } from './movers.ts';
 import type { Field, Material, Vec3 } from './pack.ts';
 import { encodePng } from './png.ts';
@@ -264,15 +265,16 @@ export function drawPicture(open: OpenPack, options: ViewOptions = {}): Buffer {
   };
   drawAll(true);
 
-  // ---- to the screen, with the engine's own curve ----
-  const pixels = new Uint8Array(W * H * 4), exposure = space.exposure * (options.exposure ?? 1), A = [0.59719, 0.35458, 0.04823, 0.076, 0.90834, 0.01566, 0.0284, 0.13383, 0.83777], B = [1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602];
+  // ---- to the screen, through the space's own last colour step ----
+  const pixels = new Uint8Array(W * H * 4), exposure = space.exposure * (options.exposure ?? 1), table = space.grade ? open.u8(space.grade, 4) : null;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const out = [0, 0, 0];
     for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) {
-      const at = ((y * ss + j) * w + x * ss + i) * 3, c = [0, 1, 2].map((k) => Math.min(40, (light[at + k] * exposure) / 0.6)), v = [0, 3, 6].map((r) => { const q1 = A[r] * c[0] + A[r + 1] * c[1] + A[r + 2] * c[2]; return (q1 * (q1 + 0.0245786) - 0.000090537) / (q1 * (0.983729 * q1 + 0.432951) + 0.238081); });
-      for (let k = 0; k < 3; k++) out[k] += Math.min(1, Math.max(0, B[k * 3] * v[0] + B[k * 3 + 1] * v[1] + B[k * 3 + 2] * v[2])) / (ss * ss);
+      const at = ((y * ss + j) * w + x * ss + i) * 3, c = [light[at] * exposure, light[at + 1] * exposure, light[at + 2] * exposure], v = table ? gradeLookup(table, c).map((q) => linear(q * 255)) : tone.aces(c.map((q) => Math.min(24, q)));
+      for (let k = 0; k < 3; k++) out[k] += v[k] / (ss * ss);
     }
-    for (let k = 0; k < 3; k++) pixels[(y * W + x) * 4 + k] = Math.round(255 * (out[k] <= 0.0031308 ? 12.92 * out[k] : 1.055 * out[k] ** (1 / 2.4) - 0.055));
+    const seen = tone.srgb(out);
+    for (let k = 0; k < 3; k++) pixels[(y * W + x) * 4 + k] = Math.round(255 * seen[k]);
     pixels[(y * W + x) * 4 + 3] = 255;
   }
   return encodePng({ data: pixels, width: W, height: H });

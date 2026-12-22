@@ -5,6 +5,8 @@ export type {
 } from './author.ts';
 export { linear } from './colour.ts';
 export { ZoneError } from './errors.ts';
+export { tone } from './grade.ts';
+export type { Grade } from './grade.ts';
 export { leaves } from './leaves.ts';
 export type { LeafOptions } from './leaves.ts';
 export type { Craft, Motion, Point, Pose, Switch, Track, Turn } from './movers.ts';

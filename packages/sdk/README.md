@@ -58,6 +58,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.sun / sky / ambient / fog` | The light and air |
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
 | `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
+| `zone.grade((light) => ...)` | The last colour step; also per space |
 | `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value |
 | `zone.space(name, options, build)` | An interior or level with its own light |
 | `zone.opening({ from, to, at, size })` | A hole from one space to another |
@@ -120,6 +121,25 @@ zone.mover('skiff', skiff, { kind: 'craft' });
 `pixels(bytes, w, h)` or a `DataTexture`. Say `srgb: false` for normal maps and masks. For
 canvas painting, add `@napi-rs/canvas` to the zone and use `canvasTexture` from
 `@engine2/sdk/canvas`.
+
+## The last colour step
+
+`zone.grade(fn)`, or `grade` in a space's options, replaces the engine's ACES curve. `fn` gets
+linear light after exposure and glow as `[r, g, b]`, which may be far over 1, and returns finished
+sRGB from 0 to 1. The SDK runs it 32,768 times to fill a table. Build it from the pieces in `tone`:
+
+```ts
+zone.grade((light) => tone.saturation(tone.srgb(tone.agx(light)), 1.25));
+```
+
+- `tone.aces`, `tone.agx` and `tone.neutral` are three.js's curves without the exposure. They
+  return linear colours, so call `tone.srgb` after them. Some rooms have an AgX of their own that
+  gives finished colours already: port that function and leave `tone.srgb` out.
+- `tone.saturation(c, 1.25)`, `tone.contrast(c, 1.1, middle)` and `tone.luma(c)` work before or
+  after `tone.srgb`. Use the same order as the room, since the result differs.
+- Exposure and glow stay in `zone.exposure` and `zone.glow`. Vignette, grain and anything else that
+  depends on the place on screen can't be in it: list those with `zone.loss`.
+- `drawPicture` uses the table. Without the call, nothing about a pack changes.
 
 ## The zone's own shaders
 

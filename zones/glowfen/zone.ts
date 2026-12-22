@@ -23,6 +23,7 @@ export default defineZone({
   zone.fog({ colour: '#14243a', density: zone.travel ? 0.003 : 0.02 });
   zone.halo('#1b2a4a');
   zone.exposure(1.15);
+  zone.glow(0.9);
   const glow = zone.live('glowfen.glow', 0.2);
 
   zone.ground(FEN.height, { step: 500 / 256, colour: FEN.colour, material: new THREE.MeshStandardMaterial({ name: 'fen-floor', vertexColors: true, roughness: 0.95 }), surface: 'mud' });
@@ -39,7 +40,7 @@ export default defineZone({
   if (zone.travel) addRoads(zone, M);
   zone.spawn([SPAWN.x, 1, SPAWN.z]);
 
-  zone.loss('bloom: the live zone blurs bright things into a glow over the whole picture (strength 0.9); no space setting holds that');
+  zone.loss('bloom: same strength as the live zone (0.9), but there anything over 0.55 glows and here only light brighter than white');
   zone.loss('water: where the engine has no mirror picture (far off, or a second mirror in view) it shows plain sky, without the moon or trees');
   zone.loss('fireflies and spores: 1,200 soft round dots that face you became small glowing beads');
   zone.loss('lamps: each wavers with one sine, not two, at the same speed and strength');
