@@ -3,6 +3,7 @@
 // `place`: a shape built once and stood in many spots. It also stores, on every face, how far each point is
 // from the face's edges (in `uv`), so the surface shaders can draw the ink lines themselves.
 import * as THREE from 'three';
+import { far } from '@engine2/sdk';
 
 export type RGB = readonly [number, number, number];
 
@@ -42,7 +43,7 @@ class Bucket {
 }
 
 /** A shape built once, by material. */
-export interface Shape { buckets: Map<string, Bucket>; geometries?: Map<string, THREE.BufferGeometry> }
+export interface Shape { buckets: Map<string, Bucket>; geometries?: { kind: string; side: Bucket; geo: THREE.BufferGeometry; under: boolean }[] }
 interface Copies { shape: Shape; m: number[]; tint: number[] }
 export interface Spot { x: number; y: number; z: number; rot?: number; sx?: number; sy?: number; sz?: number }
 
@@ -298,7 +299,7 @@ export class GeoBuilder {
     nm.getNormalMatrix(m);
     const grow = Math.cbrt(Math.abs(m.determinant()));
     for (const [kind, from] of shape.buckets) {
-      const b = this.bucket(kind, 0, 0), base = b.count;
+      const b = this.bucket(kind, m.elements[12], m.elements[14]), base = b.count;
       for (let i = 0; i < from.count; i++) {
         tmp.fromArray(from.pos, i * 3).applyMatrix4(m); b.pos.push(tmp.x, tmp.y, tmp.z);
         tmp.fromArray(from.nrm, i * 3).applyMatrix3(nm).normalize(); b.nrm.push(tmp.x, tmp.y, tmp.z);
@@ -312,19 +313,28 @@ export class GeoBuilder {
 
   build(name = ''): THREE.Group {
     const group = new THREE.Group();
-    for (const [key, b] of this.buckets) if (b.count > 0) {
-      const mesh = new THREE.Mesh(geometry(b, key), material(key.split('|')[0]));
-      mesh.name = `${name}${key}`;
-      group.add(mesh);
-    }
     for (const [key, c] of this.copies) {
       const n = c.m.length / 16;
-      c.shape.geometries ??= new Map([...c.shape.buckets].map(([kind, b]) => [kind, geometry(b, kind)]));
-      for (const [kind, geo] of c.shape.geometries) {
+      c.shape.geometries ??= [...c.shape.buckets].flatMap(([kind, b]) => sides(b, kind).map((side, k) => ({ kind, side, geo: geometry(side), under: k > 0 })));
+      for (const { kind, side, geo, under } of c.shape.geometries) {
+        if (under && n < 20) {
+          const spot = new THREE.Matrix4();
+          for (let i = 0; i < n; i++) this.bake({ buckets: new Map([[kind + UNDER, side]]) }, spot.fromArray(c.m, i * 16), [c.tint[i * 3], c.tint[i * 3 + 1], c.tint[i * 3 + 2]]);
+          continue;
+        }
         const mesh = new THREE.InstancedMesh(geo, material(kind), n);
+        if (under || THIN.test(key)) far(mesh, 'none');
         mesh.instanceMatrix.array.set(c.m);
         if (c.tint.some((v) => v !== 1)) mesh.instanceColor = new THREE.InstancedBufferAttribute(Float32Array.from(c.tint), 3);
-        mesh.name = `${name}${key}`;
+        mesh.name = `${name}${key}${under ? UNDER : ''}`;
+        group.add(mesh);
+      }
+    }
+    for (const [key, b] of this.buckets) if (b.count > 0) {
+      for (const [k, side] of sides(b, key).entries()) {
+        const mesh = new THREE.Mesh(geometry(side), material(key.split('|')[0]));
+        if (key.includes(UNDER)) { mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox!.getCenter(mesh.position); mesh.geometry.translate(-mesh.position.x, -mesh.position.y, -mesh.position.z); far(mesh, 'none'); }
+        mesh.name = `${name}${key}${k ? UNDER : ''}`;
         group.add(mesh);
       }
     }
@@ -333,14 +343,22 @@ export class GeoBuilder {
   }
 }
 
-/** Cloth and roofs are seen from both sides. Giving them a real second side keeps every shader in one group. */
-function geometry(b: Bucket, kind: string): THREE.BufferGeometry {
-  if (/^roof|_ds/.test(kind)) {
-    const n = b.count, pos = b.pos.slice(), col = b.col.slice(), uv = b.uv.slice(), fx = b.fx.slice(), idx = b.idx.slice();
-    b = Object.assign(new Bucket(kind), { pos: pos.concat(pos), nrm: b.nrm.concat(b.nrm.map((v) => -v)), col: col.concat(col), uv: uv.concat(uv), fx: fx.concat(fx) });
-    for (let i = 0; i < idx.length; i += 3) b.idx.push(idx[i], idx[i + 1], idx[i + 2]);
-    for (let i = 0; i < idx.length; i += 3) b.idx.push(n + idx[i], n + idx[i + 2], n + idx[i + 1]);
-  }
+/** Copies that are gone by 500 m, thinning out before: most are thinner than a pixel there. Joined to the city they would cost it a fifth of its triangles at 600 m. */
+const THIN = /^(cable|bracket|pot|ac|aerial|handrail)\|/;
+
+/**
+ * Cloth and roofs are seen from both sides. Giving them a real second side keeps every shader in one group. For copies the
+ * second side is a shape of its own, gone by 500 m: two sheets in one place can't be made simpler together. Where a level
+ * has few copies, their second sides are joined by cell.
+ */
+const UNDER = '|under';
+function sides(b: Bucket, kind: string): Bucket[] {
+  if (!/^roof|_ds/.test(kind) || kind.includes(UNDER)) return [b];
+  const idx: number[] = [];
+  for (let i = 0; i < b.idx.length; i += 3) idx.push(b.idx[i], b.idx[i + 2], b.idx[i + 1]);
+  return [b, Object.assign(new Bucket(kind), { pos: b.pos, nrm: b.nrm.map((v) => -v), col: b.col, uv: b.uv, fx: b.fx, idx })];
+}
+function geometry(b: Bucket): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(b.pos), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(b.nrm), 3));
