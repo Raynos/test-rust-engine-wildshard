@@ -1,0 +1,282 @@
+//! A whole zone file: written, read back, and damaged in every way that a test can think of.
+
+use format::group::*;
+use format::read::write_bundle;
+use format::types::{Model, Space, group_flags, tag};
+use format::zone::*;
+use format::{Error, Instance, InstanceRun, NEVER, NONE};
+
+struct Rng(u64);
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+fn plain(raw: Vec<u8>) -> Pack {
+    Pack { packing: packing::PLAIN, stored: raw }
+}
+
+/// One triangle, and points that go nowhere.
+fn group(step: u8, near: bool) -> Group {
+    let list = [[0, 0, 0], [900, 5, 0], [0, 7, 800]];
+    Group {
+        kind: if near { Kind::Near } else { Kind::Base },
+        clusters: vec![Cluster {
+            points: 3,
+            triangles: !near as u8,
+            parts: if near { parts::COLOR } else { parts::LIT },
+            source: NO_SOURCE,
+            unit: step as i8 - 10,
+            ..Default::default()
+        }],
+        points: list.map(|place| Point { place: if near { [0; 3] } else { place }, ..Default::default() }).to_vec(),
+        corners: if near { vec![] } else { vec![0, 1, 2] },
+        ..Default::default()
+    }
+}
+
+/// Groups of steps 11 to 0, each under the one before, some with near parts, and one of placements.
+fn zone(tiles: usize) -> ZoneParts {
+    let mut groups = Vec::new();
+    for step in (0..12u8).rev() {
+        for k in 0..if step == 3 { 300 } else { 1 } {
+            let near = step > 3;
+            let mut line = Vec::new();
+            group(step, false).write_line(&mut line).unwrap();
+            let mut more = Vec::new();
+            group(step, true).write_line(&mut more).unwrap();
+            groups.push(GroupPacks {
+                record: Record {
+                    low: [k; 3],
+                    high: [k + 1; 3],
+                    error: if step == 11 { NEVER } else { 2f32.powi(step as i32) },
+                    triangles: 1,
+                    clusters: 1,
+                    step,
+                    kb: 1,
+                    near_kb: near as u8,
+                    ..Default::default()
+                },
+                parents: if step == 11 { vec![] } else { vec![11 - step as u16 - (step < 3) as u16 + if step < 3 { 1 } else { 0 }] },
+                base: plain(line),
+                near: near.then(|| plain(more)),
+            });
+        }
+    }
+    // Numbers of parents, now that there are 300 of step 3.
+    let first: Vec<u16> = (0..12u8).map(|s| groups.iter().position(|g| g.record.step == s).unwrap() as u16).collect();
+    for g in &mut groups {
+        if g.record.step < 11 {
+            g.parents = vec![first[g.record.step as usize + 1]];
+        }
+    }
+    // Placements lead to the model they place, which comes later.
+    let batch = format::batch::Batch {
+        mover: -1,
+        runs: vec![InstanceRun { model: 1, count: 2, ..Default::default() }],
+        list: vec![Instance { pos: [1.0, 2.0, 3.0], ..Default::default() }; 2],
+    };
+    let mut line = Vec::new();
+    batch.write_line(&mut line).unwrap();
+    let last = groups.len() as u16;
+    let at = first[4] as usize;
+    groups[at] = GroupPacks {
+        record: Record { flags: group_flags::BATCH, near_kb: 0, ..groups[at].record },
+        parents: vec![first[5], last - 1],
+        base: plain(line),
+        near: None,
+    };
+    groups[last as usize - 1].record.model = 1;
+    groups[last as usize - 1].parents.clear();
+    // What hung under the group that placements took the place of hangs one higher.
+    for g in &mut groups {
+        if g.record.step == 3 {
+            g.parents = vec![first[5]];
+        }
+    }
+    let models = [Model { top: 0, root_count: 1, ..Default::default() }, Model { top: last as u32 - 1, first_root: 1, root_count: 1, ..Default::default() }];
+    let tables = write_bundle(&[
+        table(tag::SPAC, &[Space { sky_material: NONE, ..Default::default() }]),
+        table(tag::MODL, &models),
+        table(tag::REAC, &[Reach::default(); 2]),
+        table(tag::EDGE, &[0u32, last as u32 - 1]),
+        table(tag::WGSL, b"fn a() {}"),
+    ]);
+    ZoneParts {
+        head: ZoneHead { models: 2, ..Default::default() },
+        groups,
+        tiles: (0..tiles).map(|i| plain(vec![i as u8; 100])).collect(),
+        solids: vec![plain(vec![5; 9])],
+        tables,
+        fields: vec![1, 2, 3, 4],
+        ..Default::default()
+    }
+}
+
+fn zstd_off(raw: &[u8]) -> Vec<u8> {
+    raw.to_vec()
+}
+fn aligned(b: &[u8]) -> Vec<u32> {
+    let mut v = vec![0u32; b.len().div_ceil(4)];
+    bytemuck::cast_slice_mut::<u32, u8>(&mut v)[..b.len()].copy_from_slice(b);
+    v
+}
+
+#[test]
+fn a_file_comes_back_as_it_was() {
+    let parts = zone(600);
+    let file = parts.write(&zstd_off).unwrap();
+    let room = aligned(&file);
+    let bytes = &bytemuck::cast_slice::<u32, u8>(&room)[..file.len()];
+    let z = ZoneFile::read(bytes).unwrap();
+    assert_eq!(z.groups.records.len(), parts.groups.len());
+    let mut u = Unpacker::default();
+    let mut g = Group::default();
+    for (i, p) in parts.groups.iter().enumerate() {
+        assert_eq!(z.groups.parents(i as u32), p.parents);
+        assert_eq!(z.group(i as u32, false, &mut u).unwrap(), p.base.stored);
+        assert_eq!(z.group(i as u32, true, &mut u).ok(), p.near.as_ref().map(|n| &n.stored[..]));
+        if p.record.flags & group_flags::BATCH == 0 {
+            g.read_line(&p.base.stored).unwrap();
+        }
+    }
+    for i in [0, 255, 256, 511, 512, 599] {
+        assert_eq!(z.pack(TILES, i, &mut u).unwrap(), parts.tiles[i].stored);
+    }
+    assert!(z.pack(TILES, 600, &mut u).is_err());
+    assert_eq!(z.things().unwrap().wgsl, "fn a() {}");
+    assert_eq!(z.things().unwrap().fields, [1, 2, 3, 4]);
+
+    // What a distant zone needs lies in one piece from the start, and the root in the first block.
+    let front = z.front;
+    assert!(front.head.root_len as usize <= FIRST_BLOCK);
+    let end = |tag, step| front.find(tag, step).map(|p| p.offset.get() + p.stored as u64).unwrap();
+    let tables = front.find(part::TABL, 0).unwrap().offset.get();
+    assert!((COARSE_STEP..12).all(|s| end(part::DATA, s) <= tables && end(part::PACK, s) <= tables));
+    assert!((0..COARSE_STEP).all(|s| end(part::DATA, s) > tables));
+    assert_eq!(front.parts[0].tag, part::LOOK);
+}
+
+#[test]
+fn a_pack_from_another_place_is_noticed() {
+    let mut parts = zone(4);
+    parts.tiles[1].stored = vec![9; 100];
+    let mut file = parts.write(&zstd_off).unwrap();
+    let room = aligned(&file);
+    let front = Front::parse(bytemuck::cast_slice(&room)).unwrap();
+    let at = front.find(part::DATA, TILES).unwrap().offset.get() as usize;
+    // Two tiles change places: each is whole, but not where it should be.
+    let (a, b) = file[at..at + 200].split_at_mut(100);
+    a.swap_with_slice(b);
+    let room = aligned(&file);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..file.len()]).unwrap();
+    let mut u = Unpacker::default();
+    assert_eq!(z.pack(TILES, 0, &mut u), Err(Error::Hash("pack")));
+    assert!(z.pack(TILES, 2, &mut u).is_ok());
+}
+
+#[test]
+fn unknown_ways_of_packing_are_refused_by_name() {
+    let mut parts = zone(2);
+    parts.tiles[1].packing = packing::TABLES;
+    let file = parts.write(&zstd_off).unwrap();
+    let room = aligned(&file);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..file.len()]).unwrap();
+    let mut u = Unpacker::default();
+    assert!(z.pack(TILES, 0, &mut u).is_ok());
+    assert!(matches!(z.pack(TILES, 1, &mut u), Err(Error::Decode(_))));
+}
+
+#[test]
+fn an_old_reader_and_a_new_one_refuse_each_other() {
+    let file = zone(1).write(&zstd_off).unwrap();
+    let room = aligned(&file);
+    let bytes = bytemuck::cast_slice::<u32, u8>(&room);
+    assert_eq!(format::Root::parse(bytes).err(), Some(Error::Version { major: ZONE_MAJOR, minor: ZONE_MINOR }));
+    let mut old = room.clone();
+    old[2] = format::MAJOR as u32;
+    assert!(matches!(Front::parse(bytemuck::cast_slice(&old)), Err(Error::Version { .. })));
+}
+
+#[test]
+fn every_changed_bit_is_noticed() {
+    let mut rng = Rng(3);
+    let file = zone(30).write(&zstd_off).unwrap();
+    for _ in 0..600 {
+        let mut bad = file.clone();
+        let at = if rng.below(2) == 0 { rng.below(3000) } else { rng.below(file.len() as u64) } as usize;
+        bad[at] ^= 1 << rng.below(8);
+        let room = aligned(&bad);
+        let mut u = Unpacker::default();
+        let broken = match ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..bad.len()]) {
+            Err(_) => true,
+            Ok(z) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, TILES, SOLIDS]
+                .iter()
+                .any(|&s| (0..z.entries(s).unwrap().len()).any(|i| z.pack(s, i, &mut u).is_err())),
+        };
+        assert!(broken, "a changed bit in byte {at} went unnoticed");
+    }
+    for _ in 0..200 {
+        let room = aligned(&file);
+        let n = rng.below(file.len() as u64) as usize;
+        assert!(ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..n]).is_err());
+    }
+}
+
+/// With the checksums right again, so that the checks behind them have to do the work.
+#[test]
+fn crooked_numbers_are_refused_and_never_panic() {
+    let mut rng = Rng(11);
+    let mut refused = 0;
+    for _ in 0..1500 {
+        let mut p = zone(3);
+        let i = rng.below(p.groups.len() as u64) as usize;
+        let r = &mut p.groups[i].record;
+        match rng.below(9) {
+            0 => r.error = f32::from_bits(rng.below(1 << 32) as u32),
+            1 => r.model = rng.below(4) as u16,
+            2 => r.low = [rng.below(400) as u16; 3],
+            3 => r.kb = 0,
+            4 => r.near_kb ^= 1,
+            5 => p.groups[i].parents = (0..rng.below(4)).map(|_| rng.below(400) as u16).collect(),
+            6 => r.flags = rng.below(256) as u8,
+            7 => p.head.models = rng.below(5) as u32,
+            _ => {
+                let at = rng.below(p.tables.len().min(200) as u64) as usize;
+                p.tables[at] ^= 1 << rng.below(8);
+            }
+        }
+        let file = p.write(&zstd_off).unwrap();
+        let room = aligned(&file);
+        refused += ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..file.len()]).is_err() as usize;
+    }
+    assert!(refused > 700, "only {refused} refused");
+}
+
+#[test]
+fn a_pack_that_is_too_long_is_refused() {
+    let mut p = zone(1);
+    p.tiles[0].stored = vec![0; MAX_PACK + 1];
+    assert!(p.write(&zstd_off).is_err());
+    p.tiles[0].stored.pop();
+    assert!(p.write(&zstd_off).is_ok());
+}
+
+#[test]
+fn lanes_come_back() {
+    let mut rng = Rng(8);
+    for stride in [2usize, 4, 32, 36] {
+        for n in [0, 1, 7, 300] {
+            let raw: Vec<u8> = (0..n * stride).map(|_| rng.below(256) as u8).collect();
+            let mut lanes = Vec::new();
+            split_lanes(&raw, stride, &mut lanes);
+            let mut back = vec![0; raw.len()];
+            join_lanes(&lanes, stride, &mut back);
+            assert_eq!(back, raw);
+        }
+    }
+}

@@ -15,6 +15,7 @@ macro_rules! records {
         )*
     };
 }
+pub(crate) use records;
 
 /// A u64 with 4-byte alignment, low word first.
 #[repr(transparent)]
@@ -449,7 +450,9 @@ records! {
         average: [f32; 4],
         /// First mip that is packed with others in one tile.
         first_tail_mip: u32,
-        reserved: [u32; 6],
+        /// How its tiles are stored: see `zone::texture_form`.
+        form: u32,
+        reserved: [u32; 5],
     }
 
     /// A picture of the zone's ground from above, for far away: see docs/format.md section 6.
@@ -604,6 +607,8 @@ pub mod tag {
     pub const MODL: [u8; 4] = *b"MODL";
     pub const GRUP: [u8; 4] = *b"GRUP";
     pub const EDGE: [u8; 4] = *b"EDGE";
+    /// Where the copies of each model stand. Only in zone files.
+    pub const REAC: [u8; 4] = *b"REAC";
     pub const PTAB: [u8; 4] = *b"PTAB";
     pub const SEGS: [u8; 4] = *b"SEGS";
     pub const GEOM: [u8; 4] = *b"GEOM";

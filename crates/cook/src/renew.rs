@@ -1,0 +1,1305 @@
+//! Writes a finished shard as a zone file, the new form: `docs/format.md`. It takes the shard's bytes, not
+//! what the cook has in memory, so whatever the proof said about them holds for what goes in here, and
+//! [`same`] compares what comes out with them, point by point.
+
+use crate::half;
+use format::batch::Batch;
+use format::group::{self, Cluster, Group, Kind, NO_AIM, NO_SOURCE, OWN, Point, Worn, aim, aim_parts, parts};
+use format::point::{decode_channel, decode_glow, decode_normal};
+use format::read::{Things, write_bundle};
+use format::types::{cluster_flags, group_flags, page_kind};
+use format::zone::{
+    GroupPacks, Look, Pack, Reach, Record, ZoneFile, ZoneHead, ZoneParts, packing, record_flags, slot_for, table,
+};
+use format::{BAKED, NEVER, NONE, NearPoint, PAGE_SIZE, Page, Shard, tag};
+use glam::Vec3;
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+use std::fmt::Write as _;
+
+/// From this step on (a quarter of a metre) points of what stands once carry finished light.
+const LIT_STEP: u8 = 3;
+/// From this one on their live values are in the near part.
+const FAR_STEP: u8 = 4;
+/// Metres within which live values may show. Beyond it everything wears its finished light.
+const LIVE_REACH: f32 = 240.0;
+/// How coarse detail may get while a finer group still never needs a coarser one that isn't wanted: this
+/// share of the finest rule's distances, which is 27 pixels of error.
+const LEAST_DETAIL: f32 = 1.0 / 16.0;
+/// Texels of a pixel's width that a shader may stretch a texture by, as the streamer takes it.
+const STRETCH: f64 = 2.0;
+
+/// A cluster of the old file, with the points of its page.
+struct Old<'a> {
+    c: &'a format::Cluster,
+    points: &'a [format::Point],
+    near: Option<&'a [NearPoint]>,
+    tris: &'a [[u8; 4]],
+    /// Nothing coarser takes its group's place, so its points never move.
+    still: bool,
+}
+impl<'a> Old<'a> {
+    fn own(&self) -> &'a [format::Point] {
+        &self.points[self.c.first_point as usize..][..self.c.point_count as usize]
+    }
+    /// What an own point becomes: its number among all points of the page.
+    fn target(&self, i: usize) -> usize {
+        if self.still { self.c.first_point as usize + i } else { self.own()[i].target() as usize }
+    }
+    fn uv(&self, p: usize) -> [f64; 2] {
+        let uv = self.points[p].uv();
+        std::array::from_fn(|k| self.c.uv_offset[k] as f64 + uv[k] as f64 * 2f64.powi(-(self.c.uv_log2[k] as i32)))
+    }
+    fn has_uv(&self) -> bool {
+        self.c.flags & cluster_flags::HAS_UV != 0
+    }
+    fn near(&self, p: usize) -> [f32; 8] {
+        self.near.map_or([0.0; 8], |n| {
+            let n = n[p];
+            std::array::from_fn(|k| half::decode(if k < 4 { n.color[k] } else { n.extra[k - 4] }))
+        })
+    }
+}
+
+/// Everything of the old file, with its pages unpacked.
+struct Source<'a> {
+    s: Shard<'a>,
+    groups: Vec<format::Group>,
+    by_group: Vec<Vec<Old<'a>>>,
+    /// Pages of placements, by group.
+    batches: FxHashMap<u32, &'a [u8]>,
+    /// By model.
+    reach: Vec<Reach>,
+    /// Coarser groups as the old file has them, then the top groups of the models that a batch places.
+    parents: Vec<Vec<u16>>,
+}
+
+impl<'a> Source<'a> {
+    fn new(file: &'a [u8], pages: &'a [u8]) -> Result<Self, String> {
+        let s = Shard::parse(file).map_err(|e| e.to_string())?;
+        let t = &s.tables;
+        let groups: Vec<format::Group> = t.groups.iter().copied().collect();
+        if groups.len() >= u16::MAX as usize {
+            return Err(format!("{} groups; a zone may have {}", groups.len(), u16::MAX - 1));
+        }
+        let mut by_group: Vec<Vec<Old>> = groups.iter().map(|_| vec![]).collect();
+        let mut batches = FxHashMap::default();
+        let page = |i: u32| &pages[i as usize * PAGE_SIZE..][..PAGE_SIZE];
+        for (i, e) in t.pages.iter().enumerate() {
+            let bytes = page(i as u32);
+            match e.kind {
+                page_kind::GEOMETRY => {
+                    let p = Page::parse(bytes).map_err(|e| e.to_string())?;
+                    let near = match e.near_page {
+                        NONE => None,
+                        n => Some(Page::parse_near(page(n)).map_err(|e| e.to_string())?),
+                    };
+                    for c in p.clusters {
+                        let tris = &p.triangles[c.first_triangle as usize..][..c.triangle_count as usize];
+                        let still = groups[c.group as usize].error == NEVER;
+                        by_group[c.group as usize].push(Old { c, points: p.points, near, tris, still });
+                    }
+                }
+                page_kind::INSTANCES => {
+                    batches.insert(e.first_group, bytes);
+                }
+                _ => {}
+            }
+        }
+        let mut parents: Vec<Vec<u16>> =
+            groups.iter().map(|g| t.parents(g).iter().map(|&p| p as u16).collect()).collect();
+        let mut reach = vec![Reach { least: f32::MAX, low: [f32::MAX; 3], high: [f32::MIN; 3], ..Default::default() }; t.models.len()];
+        let mut numbers: Vec<_> = batches.keys().copied().collect();
+        numbers.sort_unstable();
+        for b in numbers {
+            let g = &groups[b as usize];
+            let (runs, list) = Page::parse_instances(batches[&b]).map_err(|e| e.to_string())?;
+            for r in runs {
+                let to = &mut reach[r.model as usize];
+                for i in &list[r.first as usize..][..r.count as usize] {
+                    let big = i.scale.map(|v| half::decode(v).abs()).into_iter().fold(0.0, f32::max);
+                    (to.big, to.least) = (to.big.max(big), to.least.min(big));
+                }
+                for k in 0..3 {
+                    to.low[k] = to.low[k].min(g.sphere[k] - g.sphere[3]);
+                    to.high[k] = to.high[k].max(g.sphere[k] + g.sphere[3]);
+                }
+                to.error = to.error.max(g.error);
+                let top = t.models[r.model as usize].top;
+                if top != NONE && !parents[b as usize].contains(&(top as u16)) {
+                    parents[b as usize].push(top as u16);
+                }
+            }
+        }
+        for (m, r) in reach.iter_mut().enumerate() {
+            if m == 0 {
+                let h = s.root.header;
+                *r = Reach { low: h.bounds_min, high: h.bounds_max, big: 1.0, least: 1.0, ..*r };
+            } else if r.big == 0.0 {
+                *r = Reach::default();
+            }
+        }
+        Ok(Self { s, groups, by_group, batches, reach, parents })
+    }
+    /// Copies of it stand in many places, so nothing about its light can be finished.
+    fn copied(&self, g: u32) -> bool {
+        self.groups[g as usize].model > 0
+    }
+    /// From how near a cluster can be seen, in metres.
+    fn from(&self, c: &format::Cluster) -> f32 {
+        match c.source {
+            NONE => 0.0,
+            s => {
+                let g = &self.groups[s as usize];
+                let size = if g.model > 0 { self.reach[g.model as usize].big } else { 1.0 };
+                g.error * size * format::lod::K_OVER_LIMIT
+            }
+        }
+    }
+    /// The parts of a cluster in its group's pack, and in the near part.
+    fn parts(&self, g: u32, o: &Old<'_>) -> [u8; 2] {
+        use parts::*;
+        let step = self.groups[g as usize].tier;
+        let own_look = o.c.material != BAKED;
+        let author = own_look && o.near.is_some();
+        let extra = author && (0..o.own().len()).any(|i| {
+            [o.c.first_point as usize + i, o.target(i)].iter().any(|&p| o.near(p)[4..].iter().any(|v| *v != 0.0))
+        });
+        let live = if o.has_uv() && own_look { UV } else { 0 }
+            | if author { AUTHOR } else { 0 }
+            | if extra { EXTRA } else { 0 };
+        let seen_near = self.from(o.c) < LIVE_REACH;
+        if self.copied(g) {
+            let base = NORMAL | LIGHT | COLOR;
+            return if step < FAR_STEP { [base | live, 0] } else { [base, if seen_near { live } else { 0 }] };
+        }
+        // An author's colour stands in for the baked one.
+        let live = live | NORMAL | LIGHT | if author { 0 } else { COLOR };
+        match step {
+            ..LIT_STEP => [live, 0],
+            LIT_STEP => [live | LIT, 0],
+            _ => [LIT, if seen_near { live } else { 0 }],
+        }
+    }
+    /// The light that leaves a point for good: sun, sky and lamps on a matt surface, and what glows. As
+    /// `shade.wgsl` has it, with exposure and before fog. Highlights are left out: they follow the eye.
+    fn finished(&self, o: &Old<'_>, p: usize, lamps: &[&format::Light]) -> [u8; 4] {
+        let s = &self.s.spaces[o.c.space as usize];
+        let q = &o.points[p];
+        let n = Vec3::from(decode_normal(q.normal()));
+        let [r, g, b, glow] = q.color();
+        let color = Vec3::from([r, g, b].map(decode_channel));
+        let glow = decode_glow(glow);
+        let rgb = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]);
+        let light = if o.c.flags & cluster_flags::UNLIT != 0 {
+            color * glow
+        } else {
+            let metal = match self.s.materials.get(o.c.material as usize) {
+                Some(m) if o.c.material != BAKED && m.kind == 0 => m.metal,
+                _ => 0.0,
+            };
+            let [sun, sky] = q.light().map(|v| v as f32 / 255.0);
+            let mut falls = rgb(s.amb_down).lerp(rgb(s.amb_up), n.y * 0.5 + 0.5) * sky;
+            falls += rgb(s.sun_col) * (n.dot(rgb(s.sun_dir)).max(0.0) * sun);
+            let at = Vec3::from(o.c.origin) + Vec3::from(q.pos().map(|v| v as f32)) * 2f32.powi(-(o.c.grid_log2 as i32));
+            falls += lamps.iter().map(|l| lamp(l, at, n, &self.s.things)).sum::<Vec3>();
+            color * (1.0 - metal) * falls / std::f32::consts::PI + color * glow
+        };
+        let v = (light * s.sun_col[3].max(0.01)).max(Vec3::ZERO);
+        let seen = (v / (v + 1.0)).to_array().map(|v| (v.sqrt() * 63.0).round() as u8);
+        // A surface without a look of its own says in u how much it is ground.
+        let ground = if o.c.material == BAKED && !o.has_uv() { o.uv(p)[0].clamp(0.0, 1.0) } else { 0.0 };
+        [seen[0], seen[1], seen[2], (ground * 63.0).round() as u8]
+    }
+    /// Lamps that reach a cluster and stand still.
+    fn lamps(&self, o: &Old<'_>) -> Vec<&format::Light> {
+        let mid = Vec3::from(o.c.center);
+        let near = |l: &&format::Light| {
+            l.mover < 0 && l.space == o.c.space as u32 && Vec3::from(l.pos).distance(mid) < l.range + o.c.radius
+        };
+        self.s.lights.iter().filter(near).collect()
+    }
+}
+
+/// `ws_lamp` without its highlight. One that pulses counts with its mean.
+fn lamp(l: &format::Light, at: Vec3, n: Vec3, things: &Things<'_>) -> Vec3 {
+    let away = Vec3::from(l.pos) - at;
+    let d2 = away.length_squared();
+    let near = d2 / (l.range * l.range);
+    if near >= 1.0 {
+        return Vec3::ZERO;
+    }
+    let to = away / d2.max(1e-6).sqrt();
+    let edge = 1.0 - near * near;
+    let mut v = Vec3::from(l.color) * (edge * edge / d2.max(0.01)) * n.dot(to).max(0.0);
+    if l.cone_outer > 0.0 {
+        let (inner, outer) = (l.cone_inner.cos(), l.cone_outer.cos());
+        let t = (((-to).dot(Vec3::from(l.cone_dir)) - outer) / (inner - outer).max(1e-4)).clamp(0.0, 1.0);
+        v *= t * t * (3.0 - 2.0 * t);
+    }
+    if l.pulse_period > 0.0 {
+        v *= 0.5 + 0.5 * l.pulse_min;
+    }
+    v * things.live.get(l.live.max(0) as usize).filter(|_| l.live >= 0).map_or(1.0, |v| v.value)
+}
+
+fn color6(c: [u8; 4]) -> [u8; 4] {
+    c.map(|v| ((v as u32 * 63 + 127) / 255) as u8)
+}
+
+/// Lowest and highest of the values that a shader reads as they are. Whole numbers stay whole.
+fn ranges<'a>(points: impl Iterator<Item = (u8, [f32; 8])> + 'a) -> [[f32; 2]; 8] {
+    let mut r = [[f32::MAX, f32::MIN]; 8];
+    let mut whole = [true; 8];
+    for (has, v) in points {
+        for k in 0..8 {
+            if has & if k < 4 { parts::AUTHOR } else { parts::EXTRA } != 0 {
+                r[k] = [r[k][0].min(v[k]), r[k][1].max(v[k])];
+                whole[k] &= v[k].fract() == 0.0;
+            }
+        }
+    }
+    for k in 0..8 {
+        if r[k][0] > r[k][1] {
+            r[k] = [0.0; 2];
+        } else if k >= 4 && whole[k] && r[k][1] - r[k][0] <= 1023.0 {
+            r[k][1] = r[k][0] + 1023.0;
+        }
+    }
+    r
+}
+fn share(v: f32, [lo, hi]: [f32; 2]) -> f32 {
+    if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// A point of a coarser group, for finding what a finer one becomes.
+struct There {
+    group: u16,
+    cluster: u32,
+    point: u8,
+    look: [u32; 2],
+    uv: [f32; 2],
+    material: u16,
+}
+
+/// What came out of the change that is worth a line in the report.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sums {
+    pub points: usize,
+    pub triangles: usize,
+    /// Triangles without area at every moment, left out.
+    pub dropped: usize,
+    pub aims: usize,
+    /// Aims at a point in the right place that looks different, though a triangle with area ends there.
+    pub other_look: usize,
+    /// Points that go to a place where nothing coarser has a point: they get a hidden one.
+    pub nowhere: usize,
+    /// The largest such difference of a colour, in 255ths.
+    pub worst_look: u8,
+    /// KB on the card.
+    pub kb: usize,
+    pub near_kb: usize,
+}
+impl Sums {
+    fn add(&mut self, o: &Self) {
+        self.points += o.points;
+        self.triangles += o.triangles;
+        self.dropped += o.dropped;
+        self.aims += o.aims;
+        self.other_look += o.other_look;
+        self.nowhere += o.nowhere;
+        self.worst_look = self.worst_look.max(o.worst_look);
+        self.kb += o.kb;
+        self.near_kb += o.near_kb;
+    }
+}
+
+/// Where each triangle goes, and which point is where.
+struct Order {
+    tris: Vec<[u8; 3]>,
+    /// Old number of each point.
+    points: Vec<u8>,
+}
+
+/// Puts triangles in an order in which most share an edge with one just seen, and points in the order of
+/// first use. Leaves stay as they are: a shader counts corners in them.
+fn order(tris: &[[u8; 3]], points: usize, loose: bool) -> Order {
+    if loose {
+        return Order { tris: tris.to_vec(), points: (0..points as u8).collect() };
+    }
+    let mut by: FxHashMap<(u8, u8), Vec<usize>> = FxHashMap::default();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            by.entry((t[k], t[(k + 1) % 3])).or_default().push(i);
+        }
+    }
+    let turned = |t: [u8; 3], k: usize| [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+    let mut done = vec![false; tris.len()];
+    let mut out: Vec<[u8; 3]> = Vec::with_capacity(tris.len());
+    let mut edges: Vec<(u8, u8)> = Vec::new();
+    let mut used = [false; 256];
+    let mut next = 0;
+    while out.len() < tris.len() {
+        let beside = edges.iter().enumerate().rev().take(16).find_map(|(at, e)| {
+            let i = *by.get(e)?.iter().find(|&&i| !done[i])?;
+            let k = (0..3).find(|&k| (tris[i][k], tris[i][(k + 1) % 3]) == *e)?;
+            Some((at, i, turned(tris[i], k)))
+        });
+        let (i, t) = match beside {
+            Some((at, i, t)) => {
+                edges.remove(at);
+                (i, t)
+            }
+            None => {
+                while done[next] {
+                    next += 1;
+                }
+                // One that shares a point if there is one, with that point first.
+                let i = (next..tris.len()).find(|&i| !done[i] && tris[i].iter().any(|&v| used[v as usize])).unwrap_or(next);
+                let t = tris[i];
+                let t = turned(t, (0..3).find(|&k| used[t[k] as usize]).unwrap_or(0));
+                edges.push((t[1], t[0]));
+                (i, t)
+            }
+        };
+        done[i] = true;
+        for v in t {
+            used[v as usize] = true;
+        }
+        edges.push((t[0], t[2]));
+        edges.push((t[2], t[1]));
+        out.push(t);
+    }
+    let mut map = [u8::MAX; 256];
+    let mut list = Vec::new();
+    for v in out.iter_mut().flatten() {
+        if map[*v as usize] == u8::MAX {
+            map[*v as usize] = list.len() as u8;
+            list.push(*v);
+        }
+        *v = map[*v as usize];
+    }
+    Order { tris: out, points: list }
+}
+
+/// A cluster without triangles. Its points look like points of cluster number `like`, whose page they are on.
+struct Hidden {
+    like: usize,
+    points: Vec<usize>,
+}
+/// Finds or makes the place of point `p` of the page of cluster number `like`. Returns cluster and point.
+fn hide(all: &mut Vec<Hidden>, list: &[Old<'_>], like: usize, p: usize) -> (usize, usize) {
+    let o = &list[like];
+    let alike = |h: &Hidden| {
+        let q = list[h.like].c;
+        std::ptr::eq(list[h.like].points, o.points) && (q.material, q.space, q.flags) == (o.c.material, o.c.space, o.c.flags)
+    };
+    for (ci, h) in all.iter_mut().enumerate() {
+        if alike(h) {
+            if let Some(i) = h.points.iter().position(|&q| q == p) {
+                return (ci, i);
+            }
+            if h.points.len() < format::MAX_CLUSTER_POINTS {
+                h.points.push(p);
+                return (ci, h.points.len() - 1);
+            }
+        }
+    }
+    all.push(Hidden { like, points: vec![p] });
+    (all.len() - 1, 0)
+}
+
+/// Everything about how a cluster comes out, but for its aims.
+struct Plan {
+    order: Order,
+    parts: [u8; 2],
+    dropped: usize,
+    /// By point, in the new order: it is in a triangle that has area at the end of the change.
+    stays: Vec<bool>,
+}
+
+fn plan(src: &Source<'_>, g: u32) -> Vec<Plan> {
+    let list = &src.by_group[g as usize];
+    let one = |o: &Old<'_>| {
+        let own = o.own();
+        let end = |v: u8| (own[v as usize].pos(), o.points[o.target(v as usize)].pos());
+        let tris: Vec<[u8; 3]> = o.tris.iter().map(|t| [t[0], t[1], t[2]]).collect();
+        let flat = |t: &[u8; 3]| {
+            let e = t.map(end);
+            e[0] == e[1] || e[1] == e[2] || e[0] == e[2]
+        };
+        let loose = o.c.flags & cluster_flags::LOOSE != 0;
+        let kept: Vec<[u8; 3]> = tris.iter().filter(|t| loose || !flat(t)).copied().collect();
+        // A cluster can't be empty.
+        let kept = if kept.is_empty() { tris.clone() } else { kept };
+        let dropped = tris.len() - kept.len();
+        let order = order(&kept, own.len(), loose);
+        let mut stays = vec![false; order.points.len()];
+        for t in &order.tris {
+            let e = t.map(|v| end(order.points[v as usize]).1);
+            if e[0] != e[1] && e[1] != e[2] && e[0] != e[2] {
+                t.iter().for_each(|&v| stays[v as usize] = true);
+            }
+        }
+        Plan { order, parts: src.parts(g, o), dropped, stays }
+    };
+    list.iter().map(one).collect()
+}
+
+/// The unit in which a cluster's places take the fewest bits, and that many steps of the grid as log2.
+fn unit(places: &[[i32; 3]]) -> u32 {
+    let bits = |v: i32| 32 - (v as u32).leading_zeros();
+    let cost = |s: u32| {
+        let mut all = 0;
+        for k in 0..3 {
+            let (lo, hi) = places.iter().fold((i32::MAX, i32::MIN), |a, p| (a.0.min(p[k] >> s), a.1.max(p[k] >> s)));
+            all += bits(hi - lo) * places.len() as u32;
+        }
+        let fine = |p: &[i32; 3]| p.iter().map(|v| s.saturating_sub(v.trailing_zeros())).max().unwrap_or(0);
+        let most = places.iter().map(fine).max().unwrap_or(0);
+        if most > 0 {
+            all += places.len() as u32 + places.iter().filter(|p| fine(p) > 0).count() as u32 * 3 * most;
+        }
+        all
+    };
+    (0..=16).min_by_key(|&s| (cost(s), std::cmp::Reverse(s))).unwrap_or(0)
+}
+
+/// A cone with its axis in two bytes. The axis moves a little, so the cone gets wider by as much.
+fn cone(c: [i8; 4]) -> [i8; 3] {
+    let old = Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32);
+    if c[3] == 127 || old == Vec3::ZERO {
+        return [0, 0, group::NO_CONE];
+    }
+    let axis = format::point::encode_normal(old.normalize().to_array());
+    let new = Vec3::from(decode_normal(axis));
+    let least = (c[3] as f32 / old.length()).clamp(-1.0, 1.0);
+    let wide = least.asin() + old.normalize().dot(new).clamp(-1.0, 1.0).acos();
+    if wide >= std::f32::consts::FRAC_PI_2 {
+        return [0, 0, group::NO_CONE];
+    }
+    match (wide.sin() * 127.0 + 0.5).ceil() {
+        v if v >= 127.0 => [0, 0, group::NO_CONE],
+        v => [axis[0], axis[1], v as i8],
+    }
+}
+
+/// The part of a point's look that is the same in base and near part, by `has`.
+fn look(src: &Source<'_>, o: &Old<'_>, p: usize, has: u8, uv: i8, r: &[[f32; 2]; 8], lamps: &[&format::Light]) -> Point {
+    let q = &o.points[p];
+    let mut out = Point::default();
+    let on = |part| has & part != 0;
+    if on(parts::NORMAL) {
+        out.normal = q.normal().map(|v| (v as f32 * 63.0 / 127.0).round().clamp(-63.0, 63.0) as i8);
+    }
+    if on(parts::LIGHT) {
+        out.light = q.light().map(|v| ((v as u32 * 31 + 127) / 255) as u8);
+    }
+    if on(parts::UV) {
+        out.uv = o.uv(p).map(|v| (v * 2f64.powi(-(uv as i32))).round() as i32);
+    }
+    if on(parts::COLOR) {
+        out.color = color6(q.color());
+    }
+    if on(parts::LIT) {
+        out.lit = src.finished(o, p, lamps);
+    }
+    if on(parts::AUTHOR | parts::EXTRA) {
+        let v = o.near(p);
+        if on(parts::AUTHOR) {
+            out.author = std::array::from_fn(|k| (share(v[k], r[k]).sqrt() * 255.0).round() as u8);
+        }
+        if on(parts::EXTRA) {
+            out.extra = std::array::from_fn(|k| (share(v[4 + k], r[4 + k]) * 1023.0).round() as u16);
+        }
+    }
+    out
+}
+
+/// Log2 of the step for u and v: as large as what the cluster's places may be off by, laid on the texture.
+fn uv_step(o: &Old<'_>, metres: f64) -> i8 {
+    let mut wrap: Vec<f64> = Vec::new();
+    for t in o.tris {
+        let at = |v: u8| o.c.first_point as usize + v as usize;
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (p, q) = (o.points[at(a)].pos(), o.points[at(b)].pos());
+            let d = (0..3).map(|k| (p[k] as f64 - q[k] as f64).powi(2)).sum::<f64>().sqrt() * 2f64.powi(-(o.c.grid_log2 as i32));
+            let (p, q) = (o.uv(at(a)), o.uv(at(b)));
+            let u = (p[0] - q[0]).hypot(p[1] - q[1]);
+            if d > 0.0 && u > 0.0 {
+                wrap.push(u / d);
+            }
+        }
+    }
+    wrap.sort_by(f64::total_cmp);
+    wrap.get(wrap.len() * 9 / 10).map_or(-10, |w| (w * metres).log2().floor().clamp(-14.0, -4.0) as i8)
+}
+
+/// Texels of a texture that a metre of a cluster wears, by the streamer's rule. None: all over the zone.
+fn texels(o: &Old<'_>) -> Option<f64> {
+    let (mut metres, mut units) = (0.0f64, 0.0f64);
+    let grid = 2f64.powi(-(o.c.grid_log2 as i32));
+    for t in o.tris {
+        let v = [t[0], t[1], t[2]].map(|v| o.c.first_point as usize + v as usize);
+        let p = v.map(|v| glam::DVec3::from(o.points[v].pos().map(|c| c as f64)) * grid);
+        metres += (p[1] - p[0]).cross(p[2] - p[0]).length();
+        let q = v.map(|v| glam::DVec2::from(o.uv(v)));
+        units += (q[1] - q[0]).perp_dot(q[2] - q[0]).abs();
+    }
+    (o.has_uv() && metres > 0.0 && units > 0.0).then(|| units / metres)
+}
+
+/// The textures that a group wears, each with the finest mip that can show on it.
+fn worn(src: &Source<'_>, g: u32) -> Vec<Worn> {
+    let pixels = format::lod::K_OVER_LIMIT as f64 * 1.7;
+    let mut out: Vec<Worn> = Vec::new();
+    for o in &src.by_group[g as usize] {
+        let Some(m) = src.s.materials.get(o.c.material as usize).filter(|_| o.c.material != BAKED) else { continue };
+        let laid = texels(o);
+        for &t in m.textures.iter().filter(|&&t| t != NONE) {
+            let Some(row) = src.s.textures.get(t as usize) else { continue };
+            let size = row.width.max(row.height) as f64;
+            let a_metre = match laid {
+                Some(u) => (u * row.width as f64 * row.height as f64).sqrt() / STRETCH,
+                None if row.flags & 2 != 0 => 100.0,
+                None => size / 500.0,
+            };
+            // Texels under a pixel's width from the nearest it is seen from.
+            let mip = (a_metre * src.from(o.c) as f64 / pixels).max(1.0).log2().floor() as u8;
+            let mip = mip.min((row.mips.max(1) - 1) as u8);
+            match out.iter_mut().find(|w| w.texture as u32 == t) {
+                Some(w) => w.mip = w.mip.min(mip),
+                None => out.push(Worn { texture: t as u16, mip }),
+            }
+        }
+    }
+    out.sort_by_key(|w| w.texture);
+    out
+}
+
+/// One group in the new form, with its near part if it has one.
+fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, Option<Group>, Sums), String> {
+    let row = &src.groups[g as usize];
+    let list = &src.by_group[g as usize];
+    let plan = &plans[g as usize];
+    let bad = |what: &str| format!("group {g}: {what}");
+    let mut sums = Sums::default();
+    if list.is_empty() || list.len() > group::MAX_GROUP_CLUSTERS {
+        return Err(bad(&format!("{} clusters; {} is the most", list.len(), group::MAX_GROUP_CLUSTERS)));
+    }
+    // Everything that a point of it could become, by place: points of its coarser form, then its own.
+    let mut there: FxHashMap<[u32; 3], Vec<There>> = FxHashMap::default();
+    if row.error != NEVER {
+        let coarse = src.parents[g as usize].iter().filter(|&&p| src.groups[p as usize].model == row.model);
+        for group in coarse.copied().chain([g as u16]) {
+            for (ci, (o, p)) in src.by_group[group as usize].iter().zip(&plans[group as usize]).enumerate() {
+                for (pi, &was) in p.order.points.iter().enumerate() {
+                    let at = o.c.first_point as usize + was as usize;
+                    let q = &o.points[at];
+                    there.entry(q.pos()).or_default().push(There {
+                        group,
+                        cluster: ci as u32,
+                        point: pi as u8,
+                        look: [q.0[2], q.0[3]],
+                        uv: o.uv(at).map(|v| v as f32),
+                        material: o.c.material,
+                    });
+                }
+            }
+        }
+    }
+    let mut out = Group { textures: worn(src, g), ..Default::default() };
+    let mut near = Group { kind: Kind::Near, ..Default::default() };
+    let top = src.parents[g as usize].is_empty();
+    let values = |which: usize| {
+        let points = list.iter().zip(plan).flat_map(move |(o, p)| {
+            p.order.points.iter().flat_map(move |&v| {
+                let own = o.c.first_point as usize + v as usize;
+                // What the top group becomes is in no group, so it has to say it itself.
+                let end = top.then(|| o.target(v as usize));
+                [own].into_iter().chain(end).map(move |i| (p.parts[which], o, i))
+            })
+        });
+        ranges(points.filter(|v| v.0 & (parts::AUTHOR | parts::EXTRA) != 0).map(|(has, o, p)| (has, o.near(p))))
+    };
+    (out.ranges, near.ranges) = (values(0), values(1));
+    let mut slots = Vec::new();
+    // Clusters without triangles, for points of the far record: what the zone's top group becomes.
+    let mut hidden: Vec<Hidden> = Vec::new();
+    for (oi, (o, p)) in list.iter().zip(plan).enumerate() {
+        let c = o.c;
+        let grid = c.grid_log2 as i32;
+        // Whole steps of the grid from the model's own middle.
+        let origin: [f64; 3] = std::array::from_fn(|k| c.origin[k] as f64 * 2f64.powi(grid));
+        if origin.iter().any(|v| v.fract() != 0.0 || v.abs() > 1e9) {
+            return Err(bad("its grid doesn't start at a whole step"));
+        }
+        let place = |q: &format::Point| -> [i32; 3] { std::array::from_fn(|k| origin[k] as i32 + q.pos()[k] as i32) };
+        let places: Vec<[i32; 3]> = p.order.points.iter().map(|&v| place(&o.own()[v as usize])).collect();
+        let shift = unit(&places);
+        let unit = (shift as i32 - grid) as i8;
+        // As fine as the error of what it stands for, wherever places are finer than that.
+        let metres = match c.source {
+            NONE => 1.0 / 1024.0,
+            s => (src.groups[s as usize].error as f64 / 8.0).clamp(1.0 / 1024.0, 1.0),
+        };
+        let uv = uv_step(o, metres);
+        let lamps = if (p.parts[0] | p.parts[1]) & parts::LIT != 0 { src.lamps(o) } else { vec![] };
+        let mut points = Vec::with_capacity(places.len());
+        let mut moves = false;
+        for ((at, &was), &stays) in places.iter().zip(&p.order.points).zip(&p.stays) {
+            let i = c.first_point as usize + was as usize;
+            let mut q = look(src, o, i, p.parts[0], uv, &out.ranges, &lamps);
+            let fine = at.iter().map(|v| shift.saturating_sub(v.trailing_zeros())).max().unwrap_or(0);
+            q.place = at.map(|v| v >> shift);
+            q.fine_bits = fine as u8;
+            q.fine = at.map(|v| ((v & ((1 << shift) - 1)) >> (shift - fine)) as u16);
+            q.aim = NO_AIM;
+            // What it becomes.
+            let t = o.target(was as usize);
+            let (from, to) = (&o.points[i], &o.points[t]);
+            if from.look() != to.look() || o.near(i) != o.near(t) {
+                moves = true;
+                sums.aims += 1;
+                let want = [to.0[2], to.0[3]];
+                let uv = o.uv(t).map(|v| v as f32);
+                let apart = |a: &There| -> ([u32; 3], u32) {
+                    let d = |a: u32, b: u32| a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(a, b)| a.abs_diff(b) as u32).max().unwrap_or(0);
+                    let color = d(a.look[0], want[0]).max(d(a.look[1] >> 16, want[1] >> 16));
+                    let n = Vec3::from(decode_normal([a.look[1] as i8, (a.look[1] >> 8) as i8]));
+                    let m = Vec3::from(decode_normal([want[1] as i8, (want[1] >> 8) as i8]));
+                    let turned = ((1.0 - n.dot(m)) * 255.0).round() as u32;
+                    let slid = if o.has_uv() { (a.uv[0] - uv[0]).hypot(a.uv[1] - uv[1]).min(1e3) } else { 0.0 };
+                    // The look counts first. Coordinates of another material mean nothing.
+                    let other = a.material != c.material;
+                    ([color + turned, other as u32, if other { 0 } else { (slid * 1024.0) as u32 }], color)
+                };
+                // The nearest look. Of equals the first, which is in the coarser form if it can be.
+                let best = there.get(&to.pos()).and_then(|l| l.iter().map(|a| (apart(a), a)).min_by_key(|a| a.0.0));
+                // The far record is in no group. And pieces that vanish may shrink to a spot of their own.
+                let fits = best.as_ref().is_some_and(|b| !top || b.1.look == want);
+                let Some(((_, color), best)) = best.filter(|_| fits) else {
+                    sums.nowhere += 1;
+                    let (ci, pi) = hide(&mut hidden, list, oi, t);
+                    let (slot, cluster) = slot_for(&mut slots, g as u16, g as u16, list.len() + ci)
+                        .ok_or_else(|| bad("too many clusters"))?;
+                    q.aim = aim(slot, cluster, pi as u16);
+                    points.push(q);
+                    continue;
+                };
+                if best.look != want && stays {
+                    sums.other_look += 1;
+                    sums.worst_look = sums.worst_look.max(color.min(255) as u8);
+                }
+                let (slot, cluster) = slot_for(&mut slots, g as u16, best.group, best.cluster as usize)
+                    .ok_or_else(|| bad("its points lead to more groups than it has room for"))?;
+                q.aim = aim(slot, cluster, best.point as u16);
+            }
+            points.push(q);
+        }
+        let mut cluster = Cluster {
+            first_point: out.points.len() as u32,
+            first_corner: out.corners.len() as u32,
+            points: points.len() as u8,
+            triangles: p.order.tris.len() as u8,
+            parts: p.parts[0] | if moves { parts::AIM } else { 0 },
+            space: c.space,
+            material: c.material,
+            source: if c.source == NONE { NO_SOURCE } else { c.source as u16 },
+            unit,
+            uv_unit: uv,
+            flags: c.flags,
+            cone: cone(c.cone),
+            ..Default::default()
+        };
+        let step = 2f64.powi(-grid);
+        let ends = p.order.points.iter().map(|&v| {
+            place(&o.points[o.target(v as usize)]).map(|v| v as f64 * step)
+        });
+        cluster.enclose(&points, ends).ok_or_else(|| bad("a cluster's ball is too large to write"))?;
+        if !moves {
+            for q in &mut points {
+                q.aim = 0;
+            }
+        }
+        sums.points += points.len();
+        sums.triangles += p.order.tris.len();
+        sums.dropped += p.dropped;
+        out.points.append(&mut points);
+        out.corners.extend(p.order.tris.iter().flatten());
+        out.clusters.push(cluster);
+
+        let live = p.parts[1];
+        let first_point = near.points.len() as u32;
+        if live != 0 {
+            near.points.extend(p.order.points.iter().map(|&v| look(src, o, c.first_point as usize + v as usize, live, uv, &near.ranges, &lamps)));
+        }
+        near.clusters.push(Cluster {
+            first_point,
+            points: (near.points.len() - first_point as usize) as u8,
+            parts: live,
+            uv_unit: uv,
+            ..Default::default()
+        });
+    }
+    for h in &hidden {
+        let o = &list[h.like];
+        let has = plan[h.like].parts[0];
+        let like = out.clusters[h.like];
+        let grid = o.c.grid_log2 as i32;
+        let places: Vec<[i32; 3]> = h.points.iter().map(|&p| {
+            std::array::from_fn(|k| (o.c.origin[k] as f64 * 2f64.powi(grid)) as i32 + o.points[p].pos()[k] as i32)
+        }).collect();
+        let lamps = if has & parts::LIT != 0 { src.lamps(o) } else { vec![] };
+        let points: Vec<Point> = h.points.iter().zip(places).map(|(&p, place)| {
+            Point { place, ..look(src, o, p, has, like.uv_unit, &out.ranges, &lamps) }
+        }).collect();
+        let mut c = Cluster {
+            first_point: out.points.len() as u32,
+            first_corner: out.corners.len() as u32,
+            points: points.len() as u8,
+            triangles: 0,
+            parts: has,
+            source: NO_SOURCE,
+            unit: -grid as i8,
+            cone: [0, 0, group::NO_CONE],
+            ..like
+        };
+        c.enclose(&points, std::iter::empty()).ok_or_else(|| bad("a cluster's ball is too large to write"))?;
+        out.points.extend(points);
+        out.clusters.push(c);
+        near.clusters.push(Cluster { first_point: near.points.len() as u32, ..Default::default() });
+    }
+    if out.clusters.len() > group::MAX_GROUP_CLUSTERS {
+        return Err(bad("too many clusters"));
+    }
+    out.slots = slots;
+    let near = (!near.points.is_empty()).then_some(near);
+    Ok((out, near, sums))
+}
+
+fn pack(raw: &[u8]) -> Pack {
+    let packed = zstd::bulk::compress(raw, 19).expect("zstd into memory");
+    if packed.len() < raw.len() {
+        Pack { packing: packing::ZSTD, stored: packed }
+    } else {
+        Pack { packing: packing::PLAIN, stored: raw.to_vec() }
+    }
+}
+
+type Box3 = [f32; 6];
+
+/// The box that each group draws in, in the metres of its model, before it grows: its points, and where
+/// they go. Placements keep the one round their ball.
+fn own_boxes(src: &Source<'_>) -> Vec<Box3> {
+    let one = |(g, list): (&format::Group, &Vec<Old<'_>>)| {
+        let s = g.sphere;
+        if list.is_empty() {
+            return std::array::from_fn(|k| if k < 3 { s[k] - s[3] } else { s[k - 3] + s[3] });
+        }
+        let mut b: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
+        for o in list {
+            let step = 2f32.powi(-(o.c.grid_log2 as i32));
+            for i in 0..o.own().len() {
+                for p in [&o.own()[i], &o.points[o.target(i)]] {
+                    for k in 0..3 {
+                        let v = o.c.origin[k] + p.pos()[k] as f32 * step;
+                        (b[k], b[k + 3]) = (b[k].min(v), b[k + 3].max(v));
+                    }
+                }
+            }
+        }
+        b
+    };
+    src.groups.par_iter().zip(&src.by_group).map(one).collect()
+}
+
+/// Metres that a finer group's box may stick out of a coarser one's: from there on the coarser one is wanted
+/// first anyway, because its error is larger.
+fn room(coarse: f32, fine: f32) -> f32 {
+    if coarse == NEVER { f32::INFINITY } else { (coarse - fine) * format::lod::K_OVER_LIMIT * LEAST_DETAIL }
+}
+/// How far `b` sticks out of `a`, on each axis and each side.
+fn past(a: &Box3, b: &Box3) -> Box3 {
+    std::array::from_fn(|k| if k < 3 { (a[k] - b[k]).max(0.0) } else { (b[k] - a[k]).max(0.0) })
+}
+fn furthest(past: &Box3) -> f32 {
+    (0..3).map(|k| past[k].max(past[k + 3]).powi(2)).sum::<f32>().sqrt()
+}
+
+/// The records' boxes, in steps of their models' frames, and those frames.
+fn boxes(src: &Source<'_>, reach: &mut [Reach]) -> Vec<[[u16; 3]; 2]> {
+    let own = own_boxes(src);
+    let mut around = vec![[f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN]; reach.len()];
+    for (b, g) in own.iter().zip(&src.groups) {
+        let a = &mut around[g.model as usize];
+        for k in 0..3 {
+            a[k] = a[k].min(b[k]);
+            a[k + 3] = a[k + 3].max(b[k + 3]);
+        }
+    }
+    for (r, a) in reach.iter_mut().zip(&around) {
+        if a[0] <= a[3] {
+            // A step of one 65,000th, so that rounding outwards stays inside.
+            let size = (0..3).map(|k| a[k + 3] - a[k]).fold(1e-3, f32::max);
+            r.frame_step = size / 65_000.0;
+            r.frame_low = std::array::from_fn(|k| a[k] - 4.0 * r.frame_step);
+        }
+    }
+    let steps = |r: &Reach, b: &Box3| -> [[u16; 3]; 2] {
+        let of = |k: usize| (b[k] - r.frame_low[k % 3]) / r.frame_step;
+        [std::array::from_fn(|k| (of(k) - 0.5).floor().max(0.0) as u16), std::array::from_fn(|k| (of(k + 3) + 0.5).ceil() as u16)]
+    };
+    let mut out: Vec<[[u16; 3]; 2]> = vec![Default::default(); own.len()];
+    let mut grown = own;
+    // Finer groups come later, so each is finished before what is above it.
+    for i in (0..out.len()).rev() {
+        let g = &src.groups[i];
+        let r = &reach[g.model as usize];
+        out[i] = steps(r, &grown[i]);
+        let b = record_box(r, &out[i]);
+        for &p in &src.parents[i] {
+            let q = &src.groups[p as usize];
+            if q.model != g.model {
+                continue;
+            }
+            let to = &mut grown[p as usize];
+            let out = past(to, &b);
+            let far = furthest(&out);
+            // A hair more than needed, for the rounding.
+            let room = room(q.error, g.error) * 0.999;
+            if far > room {
+                let share = 1.0 - room / far;
+                for k in 0..3 {
+                    to[k] -= out[k] * share;
+                    to[k + 3] += out[k + 3] * share;
+                }
+            }
+        }
+    }
+    out
+}
+fn record_box(r: &Reach, b: &[[u16; 3]; 2]) -> Box3 {
+    let (low, high) = (r.at(b[0]), r.at(b[1]));
+    [low[0], low[1], low[2], high[0], high[1], high[2]]
+}
+
+/// An f16 no smaller than `v`.
+fn half_up(v: f32) -> u16 {
+    let h = half::encode(v.max(0.0));
+    if half::decode(h) < v && h < 0x7bff { h + 1 } else { h }
+}
+
+/// The bytes of a zone file with everything that the shard `file` has, and a few lines about it.
+pub fn renew(file: &[u8]) -> Result<(Vec<u8>, String), String> {
+    let text = |e: format::Error| e.to_string();
+    let old = aligned(file);
+    let file = &bytemuck::cast_slice::<u128, u8>(&old)[..file.len()];
+    let pages = Shard::parse(file).and_then(|s| s.decode_all_pages()).map_err(text)?;
+    let pages = aligned(&pages);
+    let src = Source::new(file, bytemuck::cast_slice(&pages))?;
+    let s = &src.s;
+    let n = src.groups.len();
+    let plans: Vec<Vec<Plan>> = (0..n as u32).into_par_iter().map(|g| plan(&src, g)).collect();
+    let mut reach = src.reach.clone();
+    let boxes = boxes(&src, &mut reach);
+    let mut replaces = vec![0usize; n];
+    for o in src.by_group.iter().flatten().filter(|o| o.c.source != NONE) {
+        replaces[o.c.source as usize] += 1;
+    }
+    let done: Vec<(GroupPacks, Sums)> = (0..n as u32)
+        .into_par_iter()
+        .map(|g| {
+            let row = &src.groups[g as usize];
+            let mut record = Record {
+                low: boxes[g as usize][0],
+                high: boxes[g as usize][1],
+                error: row.error,
+                own_error: half_up(row.own_error),
+                triangles: row.triangle_count.min(u16::MAX as u32) as u16,
+                model: row.model,
+                clusters: row.cluster_count.min(255) as u8,
+                flags: row.flags,
+                step: row.tier,
+                replaces: replaces[g as usize].min(255) as u8,
+                ..Default::default()
+            };
+            let parents = src.parents[g as usize].clone();
+            let kb = |n: usize| u8::try_from(n).map_err(|_| format!("group {g} takes {n} KB on the card; 255 is the most"));
+            let (mut line, mut card) = (Vec::new(), Vec::new());
+            if row.flags & group_flags::BATCH != 0 {
+                let page = src.batches.get(&g).ok_or_else(|| format!("group {g} has no placements"))?;
+                let (runs, list) = Page::parse_instances(page).map_err(text)?;
+                let mover = Page::header(page).map_err(text)?.mover;
+                let b = Batch { mover, runs: runs.to_vec(), list: list.to_vec() };
+                b.write_line(&mut line).map_err(text)?;
+                record.kb = kb(b.write_card(g as u16, &mut card))?;
+                record.clusters = runs.len().min(255) as u8;
+                let sums = Sums { kb: record.kb as usize, ..Default::default() };
+                return Ok((GroupPacks { record, parents, base: pack(&line), near: None }, sums));
+            }
+            let (base, near, mut sums) = renew_group(&src, &plans, g)?;
+            if base.clusters.iter().any(|c| c.source == NO_SOURCE) {
+                record.flags |= record_flags::FINEST;
+            }
+            record.triangles = base.triangles().min(u16::MAX as usize) as u16;
+            base.write_line(&mut line).map_err(|e| format!("group {g}: {e}"))?;
+            record.kb = kb(base.write_card(g as u16, &mut card).map_err(text)?)?;
+            let packed = pack(&line);
+            let near = near.map(|near| {
+                line.clear();
+                card.clear();
+                near.write_line(&mut line).map_err(|e| format!("near part of group {g}: {e}"))?;
+                record.near_kb = kb(near.write_card(g as u16, &mut card).map_err(text)?)?;
+                Ok::<_, String>(pack(&line))
+            });
+            let near = near.transpose()?;
+            (sums.kb, sums.near_kb) = (record.kb as usize, record.near_kb as usize);
+            Ok((GroupPacks { record, parents, base: packed, near }, sums))
+        })
+        .collect::<Result<_, String>>()?;
+    let mut sums = Sums::default();
+    done.iter().for_each(|d| sums.add(&d.1));
+    let groups: Vec<GroupPacks> = done.into_iter().map(|d| d.0).collect();
+
+    let tiles = s.decode_all_tiles().map_err(text)?;
+    let tiles: Vec<Pack> = tiles.par_chunks(PAGE_SIZE).map(pack).collect();
+    let solids = if s.solid.is_empty() {
+        vec![]
+    } else {
+        let t = format::solid::Solid::parse(s.solid, s.solid_pages.len() as u64).map_err(text)?;
+        let page = |p: &format::solid::SolidPage| Pack {
+            packing: packing::SOLID,
+            stored: s.solid_pages[p.offset as usize..][..p.stored as usize].to_vec(),
+        };
+        t.pages.iter().map(page).collect()
+    };
+
+    let mut models = s.tables.models.to_vec();
+    let mut roots: Vec<u32> = Vec::new();
+    for m in &mut models {
+        let list = s.tables.roots(m);
+        (m.first_root, m.root_count) = (roots.len() as u32, list.len() as u32);
+        roots.extend(list);
+    }
+    let one = |g: Option<&format::Ground>| g.copied().into_iter().collect::<Vec<_>>();
+    let tables = write_bundle(&[
+        table(tag::SPAC, s.spaces),
+        table(tag::OPEN, s.openings),
+        table(tag::MATL, s.materials),
+        table(tag::MODL, &models),
+        table(tag::REAC, &reach),
+        table(tag::EDGE, &roots),
+        table(tag::SHDR, s.shader_groups),
+        table(tag::SHFN, s.shader_functions),
+        table(tag::TEXT, s.textures),
+        table(tag::TMIP, s.texture_mips),
+        table(tag::GRND, &one(s.ground)),
+        table(tag::MOVR, s.movers),
+        table(tag::CLIP, s.clip_keys),
+        table(tag::LITE, s.lights),
+        table(tag::LIVE, s.live),
+        table(tag::GRAD, s.grades),
+        table(tag::WGSL, s.wgsl.as_bytes()),
+        table(tag::SOLI, s.solid),
+    ]);
+    let whole = |tag, size: usize| -> Result<([u8; 4], usize, Vec<u8>), String> {
+        let bytes = match s.root.find(tag, 0) {
+            Some(c) => s.bytes[c.offset.get() as usize..][..c.len as usize].to_vec(),
+            None => vec![],
+        };
+        Ok((tag, size, bytes))
+    };
+    let more = write_bundle(&[
+        table(tag::SPWN, s.spawns),
+        table(tag::RIDE, s.rides),
+        table(tag::ROUT, s.routes),
+        table(tag::ROPT, s.route_points),
+        whole(tag::COLL, 48)?,
+        whole(tag::COLP, 12)?,
+        whole(tag::COLI, 4)?,
+    ]);
+    let mut look = Look { far: *s.far, space: *s.spaces.first().ok_or("a zone without a space")?, ..Default::default() };
+    if let Some(g) = s.ground {
+        look.ground = *g;
+        let t = s.textures[g.texture as usize];
+        let mips = &s.texture_mips[t.first_mip as usize..][..(t.mips as usize).min(4)];
+        look.ground_mips[..mips.len()].copy_from_slice(mips);
+    }
+    let h = s.root.header;
+    let mut needs = [0; 16];
+    needs[..13].copy_from_slice(&crate::needs::needs(s)?);
+    let head = ZoneHead {
+        needs,
+        flags: h.flags,
+        zone_id: h.zone_id,
+        bounds_min: h.bounds_min,
+        ground: h.ground,
+        bounds_max: h.bounds_max,
+        seed: h.seed,
+        models: h.model_count,
+        instances: h.instance_count,
+        texture_family: h.texture_family,
+        cook_commit: h.cook_commit,
+        cook_changed: h.cook_changed,
+        ..Default::default()
+    };
+    let parts = ZoneParts { head, look, groups, tiles, solids, tables, more, fields: s.fields.to_vec() };
+    let new = parts.write(&|b| zstd::bulk::compress(b, 19).expect("zstd into memory")).map_err(text)?;
+    let report = report(&new, &sums).map_err(text)?;
+    Ok((new, report))
+}
+
+fn report(new: &[u8], sums: &Sums) -> format::read::Result<String> {
+    let bytes = aligned(new);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u128, u8>(&bytes)[..new.len()])?;
+    let mb = |n: usize| n as f64 / 1e6;
+    let mut out = format!(
+        "{:.2} MB. On the card {:.1} MB and {:.1} MB of near parts for {:.0} thousand triangles\n\
+         {} triangles without area left out. {} of {} points that change look a little different at their end, \
+         by {} of 255 at most. {} go where nothing coarser is\n",
+        mb(new.len()),
+        mb(sums.kb * 1024),
+        mb(sums.near_kb * 1024),
+        sums.triangles as f64 / 1e3,
+        sums.dropped,
+        sums.other_look,
+        sums.aims,
+        sums.worst_look,
+        sums.nowhere,
+    );
+    let _ = writeln!(out, "{:>6} {:>5} {:>8} {:>10} {:>10}", "part", "step", "count", "bytes", "unpacked");
+    for p in z.front.parts {
+        let name = String::from_utf8_lossy(&p.tag);
+        let _ = writeln!(out, "{name:>6} {:>5} {:>8} {:>10} {:>10}", p.step, p.count, p.stored, p.raw);
+    }
+    Ok(out)
+}
+
+fn aligned(file: &[u8]) -> Vec<u128> {
+    let mut words = vec![0u128; file.len().div_ceil(16)];
+    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..file.len()].copy_from_slice(file);
+    words
+}
+
+/// Checks that a zone file holds the same as the shard it was made from: every triangle in the same place,
+/// at both ends of every change, with the same look but for the coarser steps of its numbers. So a proof
+/// of the one is a proof of the other. Also that every ball and box holds what it should, and that no finer
+/// group can be wanted without the coarser ones above it.
+pub fn same(old: &[u8], new: &[u8]) -> Result<String, String> {
+    let text = |e: format::Error| e.to_string();
+    let copy = aligned(old);
+    let file = &bytemuck::cast_slice::<u128, u8>(&copy)[..old.len()];
+    let pages = aligned(&Shard::parse(file).and_then(|s| s.decode_all_pages()).map_err(text)?);
+    let src = Source::new(file, bytemuck::cast_slice(&pages))?;
+    let bytes = aligned(new);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u128, u8>(&bytes)[..new.len()]).map_err(text)?;
+    if z.groups.records.len() != src.groups.len() {
+        return Err("another number of groups".into());
+    }
+    let reach = z.reaches().map_err(text)?;
+    // All groups at once: an aim leads into another one.
+    let read = |g: u32, near: bool| -> Result<Group, String> {
+        let mut out = Group::default();
+        let mut u = format::zone::Unpacker::default();
+        out.read_line(z.group(g, near, &mut u).map_err(text)?).map_err(|e| format!("group {g}: {e}"))?;
+        Ok(out)
+    };
+    let shaped = |g: &u32| src.groups[*g as usize].flags & group_flags::BATCH == 0;
+    let groups: Vec<Option<Group>> = (0..src.groups.len() as u32)
+        .into_par_iter()
+        .map(|g| shaped(&g).then(|| read(g, false)).transpose())
+        .collect::<Result<_, _>>()?;
+    let counts: Vec<[usize; 2]> = (0..src.groups.len() as u32)
+        .into_par_iter()
+        .map(|g| {
+            let (r, row) = (&z.groups.records[g as usize], &src.groups[g as usize]);
+            let bad = |what: &str| Err(format!("group {g}: {what}"));
+            let b = record_box(&reach[r.model as usize], &[r.low, r.high]);
+            for &p in z.groups.parents(g) {
+                let q = &z.groups.records[p as usize];
+                if q.model != r.model {
+                    continue;
+                }
+                let above = record_box(&reach[q.model as usize], &[q.low, q.high]);
+                if furthest(&past(&above, &b)) > room(q.error, r.error) {
+                    return bad(&format!("it can be wanted while group {p}, which it needs, isn't"));
+                }
+            }
+            if (r.error, r.model, r.step) != (row.error, row.model, row.tier) || z.groups.parents(g) != src.parents[g as usize] {
+                return bad("another record");
+            }
+            let mut u = format::zone::Unpacker::default();
+            let Some(group) = &groups[g as usize] else {
+                let mut b = Batch::default();
+                b.read_line(z.group(g, false, &mut u).map_err(text)?).map_err(text)?;
+                let (runs, list) = Page::parse_instances(src.batches[&g]).map_err(text)?;
+                return if b.runs == runs && b.list == list { Ok([0, 0]) } else { bad("other placements") };
+            };
+            let near = if r.near != format::zone::NO_NEAR { Some(read(g, true)?) } else { None };
+            compare(&src, &groups, g, group, near.as_ref(), &b).or_else(|e| bad(&e))
+        })
+        .collect::<Result<_, String>>()?;
+    let mut u = format::zone::Unpacker::default();
+    let tiles = src.s.decode_all_tiles().map_err(text)?;
+    for (i, t) in tiles.chunks(PAGE_SIZE).enumerate() {
+        if z.pack(format::zone::TILES, i, &mut u).map_err(text)? != t {
+            return Err(format!("texture tile {i} is another"));
+        }
+    }
+    // The streamer keeps a bit for each group above and below another one of the same model.
+    let model = |g: usize| z.groups.records[g].model;
+    let above = |g: usize| z.groups.parents(g as u32).iter().map(|&p| p as usize).filter(move |&p| model(p) == model(g));
+    let mut under = vec![0; src.groups.len()];
+    (0..under.len()).for_each(|g| above(g).for_each(|p| under[p] += 1));
+    let most = [(0..under.len()).map(|g| above(g).count()).max().unwrap_or(0), under.iter().copied().max().unwrap_or(0)];
+    let [triangles, points] = counts.iter().fold([0, 0], |a, b| [a[0] + b[0], a[1] + b[1]]);
+    Ok(format!(
+        "The zone file holds the same as the shard: {} groups, {triangles} triangles and {points} points at both ends \
+         of their change, {} texture tiles. No finer group is wanted without its coarser ones. \
+         A group has at most {} coarser ones above it and {} finer ones below.",
+        counts.len(),
+        tiles.len() / PAGE_SIZE,
+        most[0],
+        most[1]
+    ))
+}
+
+type Place = [f64; 3];
+
+/// Triangles and points that were compared.
+fn compare(
+    src: &Source<'_>,
+    all: &[Option<Group>],
+    g: u32,
+    new: &Group,
+    near: Option<&Group>,
+    b: &Box3,
+) -> Result<[usize; 2], String> {
+    let list = &src.by_group[g as usize];
+    // Clusters without triangles may follow.
+    if new.clusters.get(list.len()..).is_none_or(|l| l.iter().any(|c| c.triangles > 0))
+        || near.is_some_and(|n| n.clusters.len() != new.clusters.len())
+    {
+        return Err("another number of clusters".into());
+    }
+    let mut counts = [0, 0];
+    for (ci, (o, c)) in list.iter().zip(&new.clusters).enumerate() {
+        let step = 2f64.powi(-(o.c.grid_log2 as i32));
+        let metres = |p: &format::Point| -> Place {
+            std::array::from_fn(|k| o.c.origin[k] as f64 + p.pos()[k] as f64 * step)
+        };
+        let points = new.points_of(c);
+        let ends: Vec<(Place, Place)> = points
+            .iter()
+            .map(|p| {
+                let own = p.at(c.unit);
+                if c.parts & parts::AIM == 0 || p.aim == NO_AIM {
+                    return Ok((own, own));
+                }
+                let [slot, cluster, point] = aim_parts(p.aim);
+                let s = if slot == OWN {
+                    format::group::Slot { group: g as u16, bank: 0 }
+                } else {
+                    *new.slots.get(slot as usize).ok_or("an aim without its slot")?
+                };
+                if s.group as u32 != g && !src.parents[g as usize].contains(&s.group) {
+                    return Err("an aim into a group that need not be there".to_string());
+                }
+                let to = all[s.group as usize].as_ref().ok_or("an aim at placements")?;
+                let c = to.clusters.get(s.bank as usize * group::BANK + cluster as usize).ok_or("an aim at no cluster")?;
+                let p = to.points_of(c).get(point as usize).ok_or("an aim at no point")?;
+                Ok((own, p.at(c.unit)))
+            })
+            .collect::<Result<_, String>>()?;
+        // The same triangles, whatever their order.
+        let turn = |t: [(Place, Place); 3]| {
+            let least = (0..3).min_by(|&a, &b| t[a].partial_cmp(&t[b]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
+            [t[least], t[(least + 1) % 3], t[(least + 2) % 3]]
+        };
+        let sorted = |mut l: Vec<[(Place, Place); 3]>| {
+            l.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
+            l.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            l
+        };
+        let was = |v: u8| (metres(&o.own()[v as usize]), metres(&o.points[o.target(v as usize)]));
+        let old = sorted(o.tris.iter().map(|t| turn([was(t[0]), was(t[1]), was(t[2])])).collect());
+        let now = new.corners_of(c).as_chunks::<3>().0;
+        let now = sorted(now.iter().map(|t| turn(t.map(|v| ends[v as usize]))).collect());
+        if old != now {
+            return Err(format!("cluster {ci} has other triangles ({} and {})", old.len(), now.len()));
+        }
+        let sizes = |f: fn(&[i32]) -> i32| [0, 1, 2].map(|k| f(&points.iter().map(|p| p.place[k]).collect::<Vec<_>>()));
+        let low = sizes(|l| l.iter().copied().min().unwrap_or(0));
+        let high = sizes(|l| l.iter().copied().max().unwrap_or(0));
+        let bits = std::array::from_fn(|k| 32 - ((high[k] - low[k]) as u32).leading_zeros());
+        let ball = group::ball(c.ball, low, bits, c.unit).map(|v| v as f64);
+        for p in ends.iter().flat_map(|e| [e.0, e.1]) {
+            if (0..3).map(|k| (p[k] - ball[k]).powi(2)).sum::<f64>().sqrt() > ball[3] {
+                return Err(format!("a point of cluster {ci} is outside its ball"));
+            }
+            if (0..3).any(|k| p[k] < b[k] as f64 - 1e-4 || p[k] > b[k + 3] as f64 + 1e-4) {
+                return Err(format!("a point of cluster {ci} is outside its group's box"));
+            }
+        }
+        if (c.flags, c.material, c.space) != (o.c.flags, o.c.material, o.c.space)
+            || c.source as u32 != if o.c.source == NONE { NO_SOURCE as u32 } else { o.c.source }
+        {
+            return Err(format!("cluster {ci} has other flags, material or source"));
+        }
+        looks(src, o, c, points, new, near.map(|n| (&n.clusters[ci], n)), ci)?;
+        counts[0] += now.len();
+        counts[1] += points.len();
+    }
+    Ok(counts)
+}
+
+/// Every look of a point must be one that the old cluster has in that place, but for its coarser steps.
+fn looks(
+    src: &Source<'_>,
+    o: &Old<'_>,
+    c: &Cluster,
+    points: &[Point],
+    g: &Group,
+    near: Option<(&Cluster, &Group)>,
+    ci: usize,
+) -> Result<(), String> {
+    let step = 2f64.powi(-(o.c.grid_log2 as i32));
+    let mut by: FxHashMap<[i64; 3], Vec<usize>> = FxHashMap::default();
+    let whole = |v: f64, k: usize| ((v - o.c.origin[k] as f64) / step).round() as i64;
+    for i in 0..o.own().len() {
+        let p = o.c.first_point as usize + i;
+        by.entry(o.points[p].pos().map(|v| v as i64)).or_default().push(p);
+    }
+    let lamps = if c.parts & parts::LIT != 0 { src.lamps(o) } else { vec![] };
+    let close = |c: &Cluster, r: &[[f32; 2]; 8], p: &Point, q: usize| {
+        let on = |part| c.parts & part != 0;
+        let old = &o.points[q];
+        let normal = {
+            let a = Vec3::from(decode_normal(p.normal.map(|v| (v as f32 * 127.0 / 63.0).round() as i8)));
+            a.dot(Vec3::from(decode_normal(old.normal()))) > 0.999
+        };
+        let bytes = |a: &[u8], b: &[u8], most: f32| a.iter().zip(b).all(|(a, b)| (*a as f32 * 255.0 / most - *b as f32).abs() <= 255.0 / most * 0.5 + 0.6);
+        let v = o.near(q);
+        let uv = o.uv(q);
+        let unit = 2f64.powi(c.uv_unit as i32);
+        (!on(parts::NORMAL) || normal)
+            && (!on(parts::LIGHT) || bytes(&p.light, &old.light(), 31.0))
+            && (!on(parts::COLOR) || bytes(&p.color, &old.color(), 63.0))
+            && (!on(parts::UV) || (0..2).all(|k| (p.uv[k] as f64 * unit - uv[k]).abs() <= unit * 0.501))
+            && (!on(parts::LIT) || p.lit == src.finished(o, q, &lamps))
+            && (0..4).all(|k| !on(parts::AUTHOR) || (p.author[k] as f32 / 255.0 - share(v[k], r[k]).sqrt()).abs() <= 0.51 / 255.0)
+            && (4..8).all(|k| !on(parts::EXTRA) || (p.extra[k - 4] as f32 / 1023.0 - share(v[k], r[k])).abs() <= 0.51 / 1023.0)
+    };
+    let live = near.map(|(c, g)| (c, g, g.points_of(c)));
+    for (i, p) in points.iter().enumerate() {
+        let at = p.at(c.unit);
+        let there = by.get(&[whole(at[0], 0), whole(at[1], 1), whole(at[2], 2)]).ok_or("a point in a new place")?;
+        let good = |q: &&usize| {
+            close(c, &g.ranges, p, **q)
+                && live.is_none_or(|(c, g, l)| l.is_empty() || close(c, &g.ranges, &l[i], **q))
+        };
+        there.iter().find(good).ok_or_else(|| format!("point {i} of cluster {ci} looks different"))?;
+    }
+    Ok(())
+}

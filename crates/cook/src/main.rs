@@ -1,6 +1,8 @@
 //! `cook <in.wspack> <out.wshard>`, `cook check <file.wshard>` for the crack proof, and
 //! `cook world <layout.json> <out.wsworld>`. `cook pieces <in.wspack>` lists the props that
 //! a zone holds many times over without saying that they are copies.
+//! `cook <in.wspack> <out.wshard> rounded` keeps places only as fine as they can be seen, for the new form.
+//! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
 //! without cooking it again; with `alone` behind it, each page and tile by itself.
 
@@ -21,7 +23,9 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cook::cooked_by(&file)?);
             // The proof runs whatever the streamer says, so that both are known.
             let fits = cook::streamable(&file);
-            for w in fits.iter().flatten().chain(&cook::tables::over_share(&file)?) {
+            let needs = cook::needs::needs(&format::Shard::parse(&file).map_err(|e| e.to_string())?)?;
+            let over = [cook::tables::over_share(&file)?, cook::needs::over(&needs)].concat();
+            for w in fits.iter().flatten().chain(&over) {
                 println!("WARNING: {w}");
             }
             // What it costs the page. A heavy zone may pass: lighter ones can make up for it.
@@ -52,6 +56,16 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{input}: {} bytes, {output}: {} bytes", old.len(), new.len());
             Ok(())
         }
+        [cmd, input, output] if cmd == "renew" => {
+            let old = read(input)?;
+            let (new, report) = cook::renew::renew(&old)?;
+            let shard = format::Shard::parse(&old).map_err(|e| e.to_string())?;
+            for (name, n) in cook::needs::NAMES.iter().zip(cook::needs::needs(&shard)?) {
+                println!("  needs {n:>8} {name}");
+            }
+            println!("{report}{}", cook::renew::same(&old, &new)?);
+            write(output, &new)
+        }
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =
                 serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
@@ -62,15 +76,16 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output] => {
-            let cooked = cook::cook(&read(input)?, &cook::Options { progress: true, ..Default::default() })?;
+        [input, output, how @ ..] if how.is_empty() || how == ["rounded"] => {
+            let options = cook::Options { progress: true, rounded: !how.is_empty(), ..Default::default() };
+            let cooked = cook::cook(&read(input)?, &options)?;
             write(output, &cooked.file)?;
             println!("{}", cooked.report.text);
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> | cook check <file.wshard> \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] | cook check <file.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
-                  | cook repack <in.wshard> <out.wshard> [alone]".into()),
+                  | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard>".into()),
     }
 }
 

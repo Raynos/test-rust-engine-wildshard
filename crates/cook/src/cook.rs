@@ -260,6 +260,17 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     }
     let names: Vec<&str> = models.iter().map(|s| &json.meshes[s.mesh].name[..]).collect();
     let early = make_room(&mut zone_dag, &batches, &built, &names)?;
+    let mut built = built;
+    if options.rounded {
+        use crate::round::{Line, round};
+        let lines = Line::of(&zone_dag, &[glam::DAffine3::IDENTITY]);
+        round(&mut zone_dag, &lines);
+        built.par_iter_mut().zip(&models).for_each(|(b, set)| {
+            let copies: Vec<_> = set.list.iter().map(|p| glam::Affine3A::as_daffine3(&p.to)).collect();
+            let lines = Line::of(&b.dag, &copies);
+            round(&mut b.dag, &lines);
+        });
+    }
     let far = far_record(&zone_dag, &surfaces);
     let mut dags = vec![zone_dag];
     let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];

@@ -503,3 +503,189 @@ A piece can fold flat onto its neighbour while that neighbour is still moving. N
 drawn uses the folded points any more, so they go wherever the pieces they were joined
 to go. If those disagree it is a crack, and if what folded was not flat, its triangles
 are missing from the picture, which is one too.
+
+## 12. Zone files: the new form
+
+> Since 2026-12-22. `cook renew <old.wshard> <new.wshard>` writes one from a finished file and
+> compares the two, point by point, so the proof of section 11 holds for both. Sections 1 to 11
+> describe the files of version 2, which stay readable until every zone is in the new form. The
+> code is [zone.rs](../crates/format/src/zone.rs), [group.rs](../crates/format/src/group.rs) and
+> [batch.rs](../crates/format/src/batch.rs); the writer is
+> [renew.rs](../crates/cook/src/renew.rs). Why it is so: section 8 of
+> [big-size-opus.md](research/big-size-opus.md).
+
+### The file
+
+```text
+0      256  ZoneHead     same magic, version 3: an old reader refuses it by its version
+256    48n  Part table   head + table = the root, at most 16 KiB
+.      .    parts        without gaps, in table order
+```
+
+Fetch the first 16 KiB, always. They hold the root, and `Front::parse` checks it against its own
+hash; the world file vouches for that hash. Then each part can be fetched, checked and opened by
+itself, with `Front::unpack`. There is no `.tables` beside the file.
+
+| Order | Part | Holds |
+| ---: | --- | --- |
+| 1 | `LOOK` | far shape, first space, picture of the ground: `Look` |
+| 2 | `GRUP` 11 to 6 | records of the coarse steps' groups, and their parents |
+| 3 | `PACK` 11 to 6 | where their packs lie |
+| 4 | `DATA` 11 to 6 | those packs |
+| 5 | `TABL` | all tables that drawing needs |
+| 6 | `GRUP` 5 to 0 | records of the fine steps |
+| 7 | `PACK` 5 to 0, tiles, solid pages | where those packs lie |
+| 8 | `MORE`, `FELD` | what only the game needs; fields of plants |
+| 9 | `DATA` 5 to 0, tiles, solid pages | those packs |
+
+So parts 1 to 4 are one range: the whole zone from afar. `CODE` is kept for the tables of a later
+packer (below); it would follow `LOOK`. A part whose tag a reader doesn't know is left alone.
+
+`TABL` and `MORE` are bundles: the number of tables, then tag, bytes a record and number of
+records for each, then the records. The records are those of section 1. New is `REAC`, a `Reach`
+for each model: the frame of its boxes, and where its copies stand. `EDGE` has only the lists
+that `Model::first_root` counts in.
+
+`ZoneHead::needs` says what a zone takes of a seat in the page, before anything else of it is
+loaded ([architecture.md](architecture.md), section 7): materials, spaces, lamps, live values,
+words about textures, bytes that stay in main memory, fields, shapes and pages of plants, blocks of
+field maps (128 x 64 samples, which share their last row and column), own shaders, own skies,
+models. `cook check` warns past a ninth of the budget, or a quarter for plants and shaders.
+
+### Packs
+
+A group, a group's near part, a texture tile and a page of solid shapes are one **pack** each,
+fetched and kept by itself. Packs are numbered through the file: steps 11 to 0, in each step
+first its groups and then its near parts, then tiles, then solid pages. A `PACK` part holds, as
+columns: length (u16), checksum (u32), way of packing (u8), and where every 256th pack starts
+(u32, from the start of its `DATA`). 7 bytes a pack, which is all that a loading worker needs.
+
+- **Checksum:** the first 4 bytes of the BLAKE3 of the pack's number (u32) and its bytes. With the
+  number in it, a pack from another place is noticed.
+- **No pack is over 65,535 bytes.** The cook refuses such a zone.
+- **Way of packing:** 0 plain, 1 zstd, 2 a solid page as in section 9, 3 is kept for a coder with
+  tables of its own (`CODE`). A reader refuses a number it doesn't know, so a new packer is a new
+  number and no new format. A near part of kind 3 will need its group's base opened first.
+- **Textures** say how their tiles are stored in `Texture::form`. 0 is ASTC 4 x 4 in tiles of
+  128 x 128.
+
+### A group's record
+
+`Record`, 36 bytes, what the streamer sees; as 16-bit differences and packed it is about 23.
+Groups lie coarse first and keep their number for good. **Parents** are the coarser groups that
+must be loaded before a group is drawn, and stay while it is. For placements that includes the
+top groups of the models they place, which may come later in the file.
+
+**The box** (6 x u16, in the frame of the group's model) is what the group draws, at every moment
+of its change, and it grows where finer groups stick out too far. That way a plain walk from the
+top finds everything, and no finer group is ever wanted without all coarser ones above it:
+
+- A coarser group g is wanted from further away than a finer one k, by
+  `room = (error g - error k) x 1000.5 m x q`, since its error is larger.
+- So k's box may stick out of g's by `room`. What is past that, the cook adds to g's box.
+- It does so for q = 1/16, which is 27 pixels of error. At finer detail there is more room.
+
+`cook renew` checks it for every parent and child. Below 27 pixels a few groups are wanted too
+early; they wait for their parents, so the picture is coarser there and never open.
+
+`FINEST` in the flags says that some clusters have nothing finer, so they show at any distance.
+
+### Numbers of a point
+
+Which parts a cluster has is in its `parts`:
+
+| Bit | Part | Bits | From step |
+| ---: | --- | --- | --- |
+| 0 | normal | 2 x 8, octahedral, in 63rds | live |
+| 1 | sun and sky | 2 x 5 | live |
+| 2 | u, v | 2 x 32 at most, in steps of `uv_unit` | live |
+| 3 | aim | 16 | all |
+| 4 | baked colour, glow | 4 x 6, square roots | live |
+| 5 | finished light, share of ground | 4 x 6 | 3 up |
+| 6 | author's colour | 4 x 8, square roots over a range | live |
+| 7 | extra values | 4 x 10 over a range | live |
+
+- **Live** parts are in steps 0 to 3. From step 4 on (half a metre) they are in the near part, and
+  only for clusters that can be seen from within 240 m. So step 3 has both, and the picture can
+  go from one to the other.
+- **What stands more than once has no finished light**, since each copy has light of its own. Its
+  normal, light and baked colour stay in the base at every step.
+- **Without an author's colour** the baked one is meant. Extra values that aren't there are 0.
+- **Finished light** `v` is `sqrt(v / (1 + v)) x 63`: colour under sun, sky and lamps that stand
+  still, and glow, times exposure, before fog. Highlights are left out, since they follow the
+  eye. A lamp that pulses counts with its mean.
+- **Ranges** belong to the group: lowest and highest of each of the 8 values. Whole numbers stay
+  whole.
+
+**Places** are whole numbers of 2^`unit` m from the middle of the model, one unit a cluster. A
+point that must stay as fine as a neighbour has it carries up to 16 more bits (`fine`). The cook
+rounds places by where a cluster first appears: to an eighth of the error of the group it takes
+the place of, never finer than 1/1024 m (`cook <in> <out> rounded`). What lies on the zone's border
+stays exactly there, in models too, wherever their copies stand, and nothing else gets onto it. Places that can be drawn side by side keep the finest
+unit among them, and two different places never become one.
+
+**Aims** say what a point becomes at the end of its group's change: 4 bits slot, 6 bits cluster,
+6 bits point; all ones for a point that stays. A slot names a group and a bank of 63 clusters in
+it; slot 15 is the group itself. Aims lead into parents or into the own group and nowhere else.
+Clusters **without triangles** at the end of a group hold places that no other point has: what
+the zone's top group becomes (the far shape), and where pieces that vanish shrink to.
+
+### Line form
+
+One group, before packing. All numbers are written as columns, since those pack best.
+
+| Bytes | What |
+| --- | --- |
+| 12 | kind, flags + slots, clusters, textures, points u32, corners u32 |
+| 64 | ranges, if a cluster has an author's colour or extra values |
+| 4 each | textures: number, finest mip that can show |
+| 4 each | slots: group, bank |
+| 21 each | clusters, each byte a column |
+| 1 each | corners: how far below the next new point |
+| 32 columns | the points' numbers, below |
+
+A column starts with the bytes that one of its numbers takes, 0 to 4. Then come the differences
+from the point before, zigzag, first all lowest bytes, then the next. Order: place, fine bits of
+the place, their count, then the parts in the order of the table above.
+
+`Group::read_line` checks every count and every number before it uses them. A near part is kind 1:
+all clusters of its group in the same order, without corners and places, and those without live
+values are empty. Placements are kind 2: `InstanceRun` and `Instance` as in section 3, as 16-bit
+differences.
+
+### Card form
+
+`Group::write_card` turns a group into one run of whole KB in which a shader finds any corner of
+any triangle by itself. [group.rs](../crates/format/src/group.rs), `card`, reads it the same way
+and is the model for the shader. The cook uses the same writer, so both count the same bytes.
+
+| Word | Head, 12 words |
+| ---: | --- |
+| 0 | clusters 8, slots 4, 4 spare, kind 8 |
+| 1 | the group's number |
+| 2 to 9 | slots: groups, 16 bits each |
+| 10 | slots: banks, 2 bits each |
+| 11 | where the ranges start in the run, 0 for none |
+
+| Word | Row of a cluster, 10 words |
+| ---: | --- |
+| 0 | points 7, triangles 7, bits of x, y, z 3 x 5, of a corner 3 |
+| 1 to 3 | lowest x, y, z, i32 |
+| 4 | group 16, source 16 (65,535: none) |
+| 5 | material 16, space 8, log2 of unit 8 |
+| 6 | ball: middle in the box 3 x 8, radius 8, as 2^(v / 11) units |
+| 7 | cone: axis 2 x 8, cutoff 8; parts 8 |
+| 8 | where its words start 16, words of heads 11, bits of `fine` 5 |
+| 9 | flags |
+
+Then the ranges, then each cluster's words: a head for each part, then the bits, from the low end
+of each word: corners, places, `fine` (one bit a point, then the numbers of those that have it),
+parts. All numbers of one part lie side by side.
+
+- **Head of a part**, kind 0: 4 widths of 5 bits from bit 2 on, then the lowest values as 16-bit
+  halves (u, v: two whole words). Each point has its differences from them.
+- **Kind 1:** width of an index 5 bits, number of entries 7, then the entries, packed. Each point
+  has an index. The writer takes the shorter kind.
+- The step of u and v is a word of its own behind their head.
+- **Near run:** the same head, then one word a cluster: where its words start 16, words of heads
+  16, 0 for none. The first of those words has its parts and points.

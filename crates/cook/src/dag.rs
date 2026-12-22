@@ -75,10 +75,12 @@ pub struct Options {
     pub color_tolerance: f64,
     /// Print a line as each stage finishes.
     pub progress: bool,
+    /// Keep places only as fine as they can be seen: see `round`. For the new form of the files.
+    pub rounded: bool,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false }
     }
 }
 

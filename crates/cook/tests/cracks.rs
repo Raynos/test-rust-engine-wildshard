@@ -1360,3 +1360,38 @@ fn old_files_can_be_packed_anew() {
     assert!(back.decode_all_pages().expect("pages") == pages);
     assert!(back.decode_all_tiles().expect("tiles") == shard.decode_all_tiles().expect("tiles"));
 }
+
+/// The new form is made from a finished file, and must hold the same: every triangle at both ends of its
+/// change, every look, every placement. A file with one point elsewhere must not pass for it.
+#[test]
+fn the_new_form_holds_the_same() {
+    use cook::renew::{renew, same};
+    use format::write::ShardParts;
+    let options = Options { rounded: true, ..Default::default() };
+    let file = cook_pack(&pack(&[island(60), cave(40)], 40), &options).expect("cook").file;
+    println!("{}", ::cook::prove::Prover::new(&file).expect("file").run(60, 3).expect("no crack in the rounded shape"));
+    // A whole cell, so that its border is checked too.
+    let whole = cook_pack(&pack(&[cell()], 0), &options).expect("cook").file;
+    println!("{}", ::cook::prove::Prover::new(&whole).expect("file").run(60, 3).expect("the border stays shut"));
+    same(&whole, &renew(&whole).expect("new form").0).expect("the same");
+    let (new, _) = renew(&file).expect("new form");
+    assert!(new == renew(&file).expect("again").0, "not the same bytes twice");
+    println!("{}", same(&file, &new).expect("the same"));
+
+    let shard = format::Shard::parse(&file).expect("file");
+    let mut parts = ShardParts::of(&shard).expect("parts");
+    let mut pages = shard.decode_all_pages().expect("pages");
+    let which = parts.pages.iter().rposition(|p| p.kind == format::page_kind::GEOMETRY).expect("a page");
+    let page = &mut pages[which * format::PAGE_SIZE..][..format::PAGE_SIZE];
+    let at = format::Page::header(page).expect("page").point_offset as usize;
+    page[at] ^= 1; // one step to the side
+    let s = parts.pages[which].segment as usize;
+    let mut raw = vec![];
+    for i in parts.pages.iter().enumerate().filter(|p| p.1.segment as usize == s).map(|p| p.0) {
+        format::codec::filter_page(&pages[i * format::PAGE_SIZE..][..format::PAGE_SIZE], &mut raw);
+    }
+    parts.segments[s].stored = zstd::bulk::compress(&raw, 17).unwrap();
+    let moved = parts.write().expect("file");
+    let e = same(&moved, &new).expect_err("a point has moved");
+    assert!(e.contains("triangles") || e.contains("place"), "{e}");
+}

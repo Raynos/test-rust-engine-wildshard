@@ -7,9 +7,11 @@
 #[cfg(not(target_endian = "little"))]
 compile_error!("the shard format is little-endian only");
 
+pub mod batch;
 pub mod check;
 pub mod codec;
 pub mod field;
+pub mod group;
 pub mod lod;
 pub mod point;
 pub mod read;
@@ -17,6 +19,7 @@ pub mod solid;
 pub mod types;
 pub mod world;
 pub mod write;
+pub mod zone;
 
 pub use check::{PageLimits, check_page};
 pub use point::Point;

@@ -102,7 +102,7 @@ pub(crate) fn slice<'a>(
     bytes.get(at..end).ok_or(Error::Short(what))
 }
 
-fn finite(v: &[f32]) -> bool {
+pub(crate) fn finite(v: &[f32]) -> bool {
     v.iter().all(|x| x.is_finite())
 }
 
@@ -498,13 +498,9 @@ pub fn encloses(a: [f32; 4], b: [f32; 4]) -> bool {
     d + b[3] <= a[3] * 1.0001 + 1e-3
 }
 
-/// A whole file in memory. For the server, the tools and the tests.
+/// The tables of a zone beside its shape.
 #[derive(Clone, Copy, Debug)]
-pub struct Shard<'a> {
-    pub bytes: &'a [u8],
-    pub root: Root<'a>,
-    pub tables: Tables<'a>,
-    pub far: &'a crate::world::FarRecord,
+pub struct Things<'a> {
     pub spaces: &'a [Space],
     pub grades: &'a [GradeTable],
     pub openings: &'a [Opening],
@@ -514,7 +510,6 @@ pub struct Shard<'a> {
     pub wgsl: &'a str,
     pub textures: &'a [Texture],
     pub texture_mips: &'a [TextureMip],
-    pub tile_segments: &'a [Segment],
     /// The picture of its ground from above, if it has one.
     pub ground: Option<&'a Ground>,
     pub movers: &'a [Mover],
@@ -529,81 +524,119 @@ pub struct Shard<'a> {
     pub fields: &'a [u8],
     /// For `solid::Solid::parse`, which has checked it. Empty without solid shapes.
     pub solid: &'a [u8],
-    /// Their pages, each with a hash of its own.
-    pub solid_pages: &'a [u8],
 }
 
-impl<'a> Shard<'a> {
-    pub fn parse(file: &'a [u8]) -> Result<Self> {
-        if Root::parse(file)?.header.file_len.get() != file.len() as u64 {
-            return Err(Error::Short("whole file"));
+/// A whole file in memory. For the server, the tools and the tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Shard<'a> {
+    pub bytes: &'a [u8],
+    pub root: Root<'a>,
+    pub tables: Tables<'a>,
+    pub far: &'a crate::world::FarRecord,
+    pub tile_segments: &'a [Segment],
+    /// Pages of its solid shapes, each with a hash of its own.
+    pub solid_pages: &'a [u8],
+    pub things: Things<'a>,
+}
+impl<'a> std::ops::Deref for Shard<'a> {
+    type Target = Things<'a>;
+    fn deref(&self) -> &Things<'a> {
+        &self.things
+    }
+}
+
+fn text(bytes: &[u8]) -> Result<&str> {
+    std::str::from_utf8(bytes).map_err(|_| Error::Bad("shader text"))
+}
+
+/// Several tables in one part of a zone file: their number, then `[tag, bytes a record, records]` for each,
+/// then the records, each table at a multiple of 4.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bundle<'a> {
+    bytes: &'a [u8],
+    list: &'a [[u32; 3]],
+}
+impl<'a> Bundle<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
+        let Some((n, rest)) = bytes.split_first_chunk::<4>() else { return Ok(Self::default()) };
+        let n = u32::from_le_bytes(*n);
+        let len = if n <= 64 { n as usize * 12 } else { return Err(Error::Bad("bundle")) };
+        let (list, _) = rest.split_at_checked(len).ok_or(Error::Short("bundle"))?;
+        let b = Self { bytes, list: cast(list)? };
+        // So that `get` finds every table whole.
+        let end = (0..b.list.len()).try_fold(4 + len, |at, i| at.checked_add(b.size(i)?));
+        let twice = (0..b.list.len()).any(|i| b.list[..i].iter().any(|o| o[0] == b.list[i][0]));
+        if end != Some(bytes.len()) || twice {
+            return Err(Error::Bad("bundle"));
         }
-        Self::parse_front(file)
+        Ok(b)
+    }
+    fn size(&self, i: usize) -> Option<usize> {
+        let [_, stride, count] = self.list[i];
+        (stride as usize).checked_mul(count as usize)?.checked_next_multiple_of(4)
+    }
+    /// Empty if it isn't there.
+    pub fn get<T: Pod>(&self, tag: [u8; 4]) -> Result<&'a [T]> {
+        let mut at = 4 + self.list.len() * 12;
+        for (i, [t, stride, count]) in self.list.iter().enumerate() {
+            if *t == u32::from_le_bytes(tag) {
+                if *stride as usize != size_of::<T>() {
+                    return Err(Error::Bad("size of a table's records"));
+                }
+                return cast(slice(self.bytes, at as u64, *stride as u64 * *count as u64, "table")?);
+            }
+            at += self.size(i).unwrap_or(0);
+        }
+        Ok(&[])
+    }
+}
+/// The bytes of a [`Bundle`]. Each table is a tag, the size of a record and the records. Empty ones are
+/// left out.
+pub fn write_bundle(list: &[([u8; 4], usize, Vec<u8>)]) -> Vec<u8> {
+    let list: Vec<_> = list.iter().filter(|t| !t.2.is_empty()).collect();
+    let mut out = (list.len() as u32).to_le_bytes().to_vec();
+    for (tag, stride, bytes) in &list {
+        out.extend(tag);
+        out.extend((*stride as u32).to_le_bytes());
+        out.extend(((bytes.len() / stride) as u32).to_le_bytes());
+    }
+    for (_, _, bytes) in &list {
+        out.extend(bytes);
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    out
+}
+
+impl<'a> Things<'a> {
+    /// From the parts of a zone file. [`Things::check`] is still to be run.
+    pub fn of(near: Bundle<'a>, more: Bundle<'a>, fields: &'a [u8]) -> Result<Self> {
+        Ok(Self {
+            spaces: near.get(tag::SPAC)?,
+            grades: near.get(tag::GRAD)?,
+            openings: near.get(tag::OPEN)?,
+            materials: near.get(tag::MATL)?,
+            shader_groups: near.get(tag::SHDR)?,
+            shader_functions: near.get(tag::SHFN)?,
+            wgsl: text(near.get(tag::WGSL)?)?,
+            textures: near.get(tag::TEXT)?,
+            texture_mips: near.get(tag::TMIP)?,
+            ground: near.get(tag::GRND)?.first(),
+            movers: near.get(tag::MOVR)?,
+            clip_keys: near.get(tag::CLIP)?,
+            lights: near.get(tag::LITE)?,
+            live: near.get(tag::LIVE)?,
+            solid: near.get(tag::SOLI)?,
+            spawns: more.get(tag::SPWN)?,
+            rides: more.get(tag::RIDE)?,
+            routes: more.get(tag::ROUT)?,
+            route_points: more.get(tag::ROPT)?,
+            fields,
+        })
     }
 
-    /// The same from the first [`Root::front_len`] bytes alone. Pages, tiles and solid pages then
-    /// have to come from elsewhere: `solid_pages` is empty, and `segment_bytes` finds nothing.
-    pub fn parse_front(file: &'a [u8]) -> Result<Self> {
-        let root = Root::parse(file)?;
-        fn both<'a, T: Pod>(root: &Root<'a>, tag: [u8; 4], file: &'a [u8]) -> Result<Split<'a, T>> {
-            Ok(Split {
-                far: root.chunk_in_file(tag, 0, file)?,
-                near: root.chunk_in_file(tag, 1, file)?,
-            })
-        }
-        let tables = Tables::new(
-            &root,
-            root.chunk_in_file(tag::MODL, 0, file)?,
-            both(&root, tag::GRUP, file)?,
-            both(&root, tag::EDGE, file)?,
-            both(&root, tag::PTAB, file)?,
-            both(&root, tag::SEGS, file)?,
-        )?;
-        let far = root.chunk_in_file::<crate::world::FarRecord>(tag::WRLD, 0, file)?;
-        let s = Self {
-            bytes: file,
-            root,
-            tables,
-            far: far.first().ok_or(Error::MissingChunk(tag::WRLD))?,
-            spaces: root.chunk_in_file(tag::SPAC, 0, file)?,
-            grades: root.chunk_in_file(tag::GRAD, 0, file)?,
-            openings: root.chunk_in_file(tag::OPEN, 0, file)?,
-            materials: root.chunk_in_file(tag::MATL, 0, file)?,
-            shader_groups: root.chunk_in_file(tag::SHDR, 0, file)?,
-            shader_functions: root.chunk_in_file(tag::SHFN, 0, file)?,
-            wgsl: std::str::from_utf8(root.chunk_in_file::<u8>(tag::WGSL, 0, file)?)
-                .map_err(|_| Error::Bad("shader text"))?,
-            textures: root.chunk_in_file(tag::TEXT, 0, file)?,
-            texture_mips: root.chunk_in_file(tag::TMIP, 0, file)?,
-            tile_segments: root.chunk_in_file(tag::TSEG, 0, file)?,
-            ground: root.chunk_in_file(tag::GRND, 0, file)?.first(),
-            movers: root.chunk_in_file(tag::MOVR, 0, file)?,
-            clip_keys: root.chunk_in_file(tag::CLIP, 0, file)?,
-            lights: root.chunk_in_file(tag::LITE, 0, file)?,
-            live: root.chunk_in_file(tag::LIVE, 0, file)?,
-            spawns: root.chunk_in_file(tag::SPWN, 0, file)?,
-            rides: root.chunk_in_file(tag::RIDE, 0, file)?,
-            routes: root.chunk_in_file(tag::ROUT, 0, file)?,
-            route_points: root.chunk_in_file(tag::ROPT, 0, file)?,
-            fields: root.chunk_in_file::<u8>(tag::FELD, 0, file)?,
-            solid: root.chunk_in_file::<u8>(tag::SOLI, 0, file)?,
-            solid_pages: match root.find(tag::SOLD, 0) {
-                Some(c) => slice(file, c.offset.get(), c.len as u64, "chunk").unwrap_or(&[]),
-                None => &[],
-            },
-        };
-        s.check()?;
-        Ok(s)
-    }
-
-    fn check(&self) -> Result<()> {
+    /// That everything they name is there. `tiles` is how many texture tiles the file has.
+    pub fn check(&self, tiles: u32) -> Result<()> {
         let bad = |s| Err(Error::Bad(s));
-        self.far.check()?;
-        if !self.solid.is_empty() {
-            let pages = self.root.find(tag::SOLD, 0).map_or(0, |c| c.len as u64);
-            crate::solid::Solid::parse(self.solid, pages)?;
-        }
-        check_segments(self.tile_segments.iter(), self.root.header.tile_count, self.root.header)?;
         if self.spaces.iter().any(|s| {
             s.sky_material != NONE
                 && self.materials.get(s.sky_material as usize).is_none_or(|m| m.shader == NONE)
@@ -659,7 +692,7 @@ impl<'a> Shard<'a> {
         }
         for m in self.texture_mips {
             let n = m.tiles_x as u32 * m.tiles_y as u32;
-            if !within(m.first_tile, n, self.root.header.tile_count as usize) {
+            if !within(m.first_tile, n, tiles as usize) {
                 return bad("texture tiles");
             }
         }
@@ -685,6 +718,84 @@ impl<'a> Shard<'a> {
             }
         }
         Ok(())
+    }
+}
+
+impl<'a> Shard<'a> {
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        if Root::parse(file)?.header.file_len.get() != file.len() as u64 {
+            return Err(Error::Short("whole file"));
+        }
+        Self::parse_front(file)
+    }
+
+    /// The same from the first [`Root::front_len`] bytes alone. Pages, tiles and solid pages then
+    /// have to come from elsewhere: `solid_pages` is empty, and `segment_bytes` finds nothing.
+    pub fn parse_front(file: &'a [u8]) -> Result<Self> {
+        let root = Root::parse(file)?;
+        fn both<'a, T: Pod>(root: &Root<'a>, tag: [u8; 4], file: &'a [u8]) -> Result<Split<'a, T>> {
+            Ok(Split {
+                far: root.chunk_in_file(tag, 0, file)?,
+                near: root.chunk_in_file(tag, 1, file)?,
+            })
+        }
+        let tables = Tables::new(
+            &root,
+            root.chunk_in_file(tag::MODL, 0, file)?,
+            both(&root, tag::GRUP, file)?,
+            both(&root, tag::EDGE, file)?,
+            both(&root, tag::PTAB, file)?,
+            both(&root, tag::SEGS, file)?,
+        )?;
+        let far = root.chunk_in_file::<crate::world::FarRecord>(tag::WRLD, 0, file)?;
+        fn get<'a, T: Pod>(root: &Root<'a>, tag: [u8; 4], file: &'a [u8]) -> Result<&'a [T]> {
+            root.chunk_in_file(tag, 0, file)
+        }
+        let s = Self {
+            bytes: file,
+            root,
+            tables,
+            far: far.first().ok_or(Error::MissingChunk(tag::WRLD))?,
+            tile_segments: get(&root, tag::TSEG, file)?,
+            solid_pages: match root.find(tag::SOLD, 0) {
+                Some(c) => slice(file, c.offset.get(), c.len as u64, "chunk").unwrap_or(&[]),
+                None => &[],
+            },
+            things: Things {
+                spaces: get(&root, tag::SPAC, file)?,
+                grades: get(&root, tag::GRAD, file)?,
+                openings: get(&root, tag::OPEN, file)?,
+                materials: get(&root, tag::MATL, file)?,
+                shader_groups: get(&root, tag::SHDR, file)?,
+                shader_functions: get(&root, tag::SHFN, file)?,
+                wgsl: text(get(&root, tag::WGSL, file)?)?,
+                textures: get(&root, tag::TEXT, file)?,
+                texture_mips: get(&root, tag::TMIP, file)?,
+                ground: get(&root, tag::GRND, file)?.first(),
+                movers: get(&root, tag::MOVR, file)?,
+                clip_keys: get(&root, tag::CLIP, file)?,
+                lights: get(&root, tag::LITE, file)?,
+                live: get(&root, tag::LIVE, file)?,
+                spawns: get(&root, tag::SPWN, file)?,
+                rides: get(&root, tag::RIDE, file)?,
+                routes: get(&root, tag::ROUT, file)?,
+                route_points: get(&root, tag::ROPT, file)?,
+                fields: get(&root, tag::FELD, file)?,
+                solid: get(&root, tag::SOLI, file)?,
+            },
+        };
+        s.check()?;
+        Ok(s)
+    }
+
+    fn check(&self) -> Result<()> {
+        self.far.check()?;
+        if !self.solid.is_empty() {
+            let pages = self.root.find(tag::SOLD, 0).map_or(0, |c| c.len as u64);
+            crate::solid::Solid::parse(self.solid, pages)?;
+        }
+        check_segments(self.tile_segments.iter(), self.root.header.tile_count, self.root.header)?;
+        self.things.check(self.root.header.tile_count)
     }
 
     pub fn segment_bytes(&self, s: &Segment) -> Result<&'a [u8]> {

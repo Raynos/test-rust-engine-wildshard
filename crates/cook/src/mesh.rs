@@ -44,6 +44,10 @@ impl Vert {
 pub fn pos_key(p: [u32; 3]) -> u64 {
     p[0] as u64 | (p[1] as u64) << 18 | (p[2] as u64) << 36
 }
+/// The place back from its key.
+pub fn key_pos(k: u64) -> [u32; 3] {
+    [0, 18, 36].map(|s| (k >> s) as u32 & 0x3ffff)
+}
 
 /// What a cluster is made of. All its triangles share one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
