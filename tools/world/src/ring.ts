@@ -39,6 +39,8 @@ const COLUMN = 2.5;
 const TOP = 3;
 /** A cliff behind part of a wall of the zone's own stands this much further in, so that the two never share a plane. */
 const BEHIND = 0.4;
+/** The readings of the land's edge are off by a few centimetres. Walls are looked for this much below it. */
+const UNDER_EDGE = 0.1;
 /** Only so many readings in a row lean out to the land's edge, and only from so far behind it. */
 const LEANS = 4, REACHES = 3;
 /**
@@ -60,7 +62,7 @@ export function cliffsOf(land: Land, side: Side): ({ top: number; back: number }
   return all.map(({ s, foot, top }, k) => {
     if (!all.slice(Math.max(0, k - 1), k + 2).some((r) => r.need) || Math.abs(s) <= GATE) return null;
     // Beside it the land's edge may be lower. What a level line meets above that is the land's own slope, and no wall.
-    const own = [-COLUMN, 0, COLUMN].map((e) => { const edge = edgeAt(land.edges[side], Math.max(-SIDE, Math.min(SIDE, s + e))), to = top > foot ? Math.min(top, edge) : Math.max(top, edge); return (to - foot) * (top - foot) > 0 ? land.curtain.depth(side, s + e, foot, to) : null; }).filter((d) => d !== null), near = Math.min(...own.map((d) => d[0])), far = Math.max(0, ...own.map((d) => d[1]));
+    const own = [-COLUMN, 0, COLUMN].map((e) => { const edge = edgeAt(land.edges[side], Math.max(-SIDE, Math.min(SIDE, s + e))), to = top > foot ? Math.min(top, edge - UNDER_EDGE) : Math.max(top, edge + UNDER_EDGE); return (to - foot) * (top - foot) > 0 ? land.curtain.depth(side, s + e, foot, to) : null; }).filter((d) => d !== null), near = Math.min(...own.map((d) => d[0])), far = Math.max(0, ...own.map((d) => d[1]));
     // Where the land ends right on the line the cliff ends there too: a wall that far in is behind it, and in nobody's plane.
     const edge = land.rim.height(side, s, top);
     return { top, back: far > 0 && !(near >= BEHIND && edge !== null && Math.abs(edge - top) <= TOP) ? far + BEHIND : IN };
