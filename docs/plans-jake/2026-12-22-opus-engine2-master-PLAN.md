@@ -720,7 +720,7 @@ Each step has a mark to hit before the next one is trusted.
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
 | 4 | The full 81 x 81 is live on the page, two kinds. Not timed yet |
-| 6 | Seven have travel versions; Cratefall, Mossgate, Driftwood begun |
+| 6 | Eight have travel versions; Cratefall and Driftwood begun |
 | 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
@@ -874,6 +874,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
   be cooked again to get both.
 - **2026-12-22, Sky Reach is too heavy.** The cook finishes, but the file is 224 MB and 56,389
   pages, mostly single models close up that hardly get simpler. Being looked into.
+- **2026-12-22, no special rule for small stones.** Letting all of Brasscap's 22,609 stones
+  leave early would save 9.7% of its triangle groups near the ground, below the 15% that would
+  justify it. Astra now looks at why close-up models hardly get simpler.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
