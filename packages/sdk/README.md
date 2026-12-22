@@ -229,3 +229,12 @@ a zone, not to judge the engine.
 ## Tests
 
 `pnpm --filter @engine2/sdk test` and `pnpm --filter @engine2/sdk typecheck`.
+
+## Open
+
+- `watch` isn't built. Its place is marked in `src/cli.ts`.
+- `canvasTexture` and JPEG files have no automated test.
+- `BatchedMesh`, and data per copy beyond a tint, stop the build. Lines, points and sprites are
+  listed as losses.
+- `zone.scatter` lost the marks of its parts (`far`, `kind`, `solid`, `throwsShade`) until 30a2199. A
+  zone that marks parts of a scattered thing gives a different pack since then: build it again.

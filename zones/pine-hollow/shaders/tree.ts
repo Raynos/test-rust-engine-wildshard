@@ -53,7 +53,7 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const boughMaterial = (map: Texture, tall: number, shown = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown }, { name: `bough ${tall}${shown ? ' far' : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
+export const boughMaterial = (map: Texture, tall: number, shown = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown }, { name: `bough ${tall}${shown ? ` from ${shown} m` : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
 
 /** Tilts a normal by a picture's red and green, in the directions the picture lies on the surface. */
 export const BUMP = (name: string): string => /* wgsl */ `

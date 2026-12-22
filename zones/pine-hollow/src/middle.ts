@@ -6,14 +6,15 @@ import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 const TIERS = [7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 5, 5, 4, 3, 3];
 const TURN = 0.381966, WIDE = 0.5, DROP = 0.079;
 
-/**
- * A spruce in 94 wide sprays of two triangles, fitted to a full crown: each points out from the trunk, hangs a little, and
- * has the colour of the boughs it stands for. The shape is the one the cook gives smaller conifers by itself
- * (docs/research/codex-nalati-trees.md); on trees as tall as these it would take that only from 1 km on. Fewer, wider sprays
- * cost more, not less: the cook simplifies wide ones later.
- * `cell` is where one spray lies in the picture: left, foot, width, height.
- */
-export function wideSprays(near: BufferGeometry, cell: readonly number[]): BufferGeometry {
+/** A crown from its lists. */
+function built(pos: number[], nor: number[], uv: number[], col: number[], wind: number[], index: number[]): BufferGeometry {
+  const g = new BufferGeometry(), set = (name: string, list: number[], size: number): void => { g.setAttribute(name, new BufferAttribute(new Float32Array(list), size)); };
+  set('position', pos, 3); set('normal', nor, 3); set('uv', uv, 2); set('color', col, 3); set('aWind', wind, 1); set('outline', pos, 3); g.setIndex(index);
+  return g;
+}
+
+/** What a stand-in is fitted to: a full crown's middle, size, outline and colours. */
+function crownOf(near: BufferGeometry) {
   const p = near.getAttribute('position'), c = near.getAttribute('color'), n = p.count;
   near.computeBoundingBox();
   const { min, max } = near.boundingBox!, mid = [(min.x + max.x) / 2, (min.z + max.z) / 2], half = [(max.x - min.x) / 2, (max.z - min.z) / 2], tall = max.y - min.y;
@@ -25,6 +26,18 @@ export function wideSprays(near: BufferGeometry, cell: readonly number[]): Buffe
     const close = Array.from({ length: n }, (_, i) => ({ i, d: ((p.getX(i) - x) ** 2 + (p.getZ(i) - z) ** 2) / half[0] ** 2 + (4 * (p.getY(i) - y) / tall) ** 2 })).sort((a, b) => a.d - b.d || a.i - b.i).slice(0, 48);
     return [0, 1, 2].map((k) => close.reduce((s, { i }) => s + c.getComponent(i, k), 0) / close.length);
   };
+  return { min, mid, half, tall, radius, colour };
+}
+
+/**
+ * A spruce in 94 wide sprays of two triangles, fitted to a full crown: each points out from the trunk, hangs a little, and
+ * has the colour of the boughs it stands for. The shape is the one the cook gives smaller conifers by itself
+ * (docs/research/codex-nalati-trees.md); on trees as tall as these it would take that only from 1 km on. Fewer, wider sprays
+ * cost more, not less: the cook simplifies wide ones later.
+ * `cell` is where one spray lies in the picture: left, foot, width, height.
+ */
+export function wideSprays(near: BufferGeometry, cell: readonly number[]): BufferGeometry {
+  const { min, mid, half, tall, radius, colour } = crownOf(near);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], wind: number[] = [], index: number[] = [];
   TIERS.forEach((count, j) => {
     const h = (j + 0.19) / TIERS.length, reach = radius(h);
@@ -42,9 +55,29 @@ export function wideSprays(near: BufferGeometry, cell: readonly number[]): Buffe
       index.push(a, a + 1, a + 2, a, a + 2, a + 3);
     }
   });
-  const g = new BufferGeometry(), set = (name: string, list: number[], size: number): void => { g.setAttribute(name, new BufferAttribute(new Float32Array(list), size)); };
-  set('position', pos, 3); set('normal', nor, 3); set('uv', uv, 2); set('color', col, 3); set('aWind', wind, 1); set('outline', pos, 3); g.setIndex(index);
-  return g;
+  return built(pos, nor, uv, col, wind, index);
+}
+
+/** Rings of boughs in a far spruce, and sprays round each. */
+const RINGS = 8, ROUND = 6;
+/**
+ * A spruce for 400 m and more: rings of boughs, one above the other. Neighbouring sprays share their points, so the whole crown is
+ * 56 points and 48 triangles and fits one cluster, which holds 64 points; separate sprays take seven.
+ */
+export function boughRings(near: BufferGeometry, cell: readonly number[]): BufferGeometry {
+  const { min, mid, half, tall, radius, colour } = crownOf(near), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], wind: number[] = [], index: number[] = [];
+  for (let j = 0; j < RINGS; j++) {
+    const h = (j + 0.1) / RINGS, reach = Math.min(radius(h + 0.02) * 1.15, 1.25 * (1 - h) ** 0.7), top = Math.min(1, h + 1.45 / RINGS), first = pos.length / 3;
+    const at = (dx: number, dz: number, size: number, y: number, u: number, v: number, sway: number): void => {
+      const x = mid[0] + half[0] * dx * size, z = mid[1] + half[1] * dz * size, up = min.y + tall * y, l = Math.hypot(0.6 * Math.hypot(dx, dz), 0.8);
+      pos.push(x, up, z); nor.push(dx * 0.6 / l, 0.8 / l, dz * 0.6 / l); uv.push(cell[0] + cell[2] * u, cell[1] + cell[3] * v); col.push(...colour(x, up, z)); wind.push(sway);
+    };
+    at(0, 0, 0, top, 0.5, 0.02, 0.2);
+    // Every other point lies further out and lower, or the rim would be a plain hexagon.
+    for (let k = 0; k < ROUND; k++) { const a = Math.PI * 2 * (k / ROUND + TURN * j), out = k % 2 === 0; at(Math.cos(a), Math.sin(a), reach * (out ? 1.08 : 0.84), h + (out ? 0 : 0.03), out ? 0.02 : 0.98, 0.94, 1); }
+    for (let k = 0; k < ROUND; k++) index.push(first, first + 1 + (k + 1) % ROUND, first + 1 + k);
+  }
+  return built(pos, nor, uv, col, wind, index);
 }
 
 /**
