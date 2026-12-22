@@ -1,3 +1,4 @@
+import { travel } from '../../../travel.ts';
 import { dressApproach } from './approach.ts';
 import { westernPorch } from './westOffice.ts';
 import { gatePlum } from './gatePlum.ts';
@@ -9,7 +10,7 @@ export function buildWestgate(z: Zone): void {
   const id = 'westgate';
   const rng = z.rng;
   // the west road comes in through the great arch
-  z.put(id, -18.5, 0, Math.PI / 2, 6).gateArch(0x287882);
+  if (!travel.on) z.put(id, -18.5, 0, Math.PI / 2, 6).gateArch(0x287882);
   z.roadOut(id, z.rim(id, -400, z.isl(id).def.z, 0.9), -1, 0);
 
   z.shrine(id, -8.5, 5.5, 'westgate', 26, 1.2, 'Westgate Shrine');
@@ -21,7 +22,7 @@ export function buildWestgate(z: Zone): void {
   const c = z.put(id, 3.58, -3.92, 0, 1.91);
   c.crate(0.8).crate(0.6, 0.85, 0, 0.1, 0.5).barrel(-0.9, 0, 0.3);
   gatePlum(z);
-  dressApproach(z);
+  if (!travel.on) dressApproach(z);     // its cart track lies under the sky road
   installOdaKite(z);
   z.put(id, 9.1, 5.3, 0, 0.8).signpost([
     ['ORCHARD', 29.9, -2.3, 0xaa4030],

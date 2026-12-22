@@ -55,13 +55,10 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let chest = 1.0 - smoothstep(-.19, .035, lat + .19 + .062 * cos(.134 * along) + .16 * noise + .06 * pore);
     let brow = smoothstep(.31, 1.36, lat + noise * .65);
     c = mix(ink, river, .2 + .45 * smoothstep(.32, .77, mottled + .19 * pore) + .33 * brow);
-    let stripe = sin(along * .52 + 1.25 * sin(along * .14) + lat * 4.0 + noise * 1.2);
-    c = mix(c, vec3f(.13, .48, .405), .48 * (1.0 - smoothstep(.04, .34, abs(stripe))) * brow);
     c = mix(c, vec3f(.03, .17, .193), .62 * smoothstep(.28, .92, lat));
     c = mix(c, ivory * (.84 + noise * .27), chest);
     let folds = pow(.5 + .5 * cos((lat + 1.5707963) * 47.5), 2.0) * smoothstep(.52, .76, -lat) * smoothstep(.01, .045, s) * (1.0 - smoothstep(.38, .62, s));
     ao -= folds * .39;
-    c *= 1.0 - folds * .19;
     let smile = -.411 - .13 * exp(-s * 30.0) + .132 * sin(min(1.0, s / .205) * 3.14159) + .058 * smoothstep(.13, .2, s);
     let lip = (lat - smile) * 15.0;
     let jaw = (1.0 - smoothstep(.173, .216, s)) * smoothstep(.0001, .009, s);
@@ -69,7 +66,6 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(c, vec3f(.122, .047, .064), jaw * (1.0 - smoothstep(.16, 1.25, abs(lip))) * .82);
     c = mix(c, vec3f(.021, .008, .023), mouth);
     ao *= 1.0 - mouth * .73;
-    c = mix(c, vec3f(.76, .37, .192), @line(lip - .71, .14, px) * jaw * .77);
     let face = smoothstep(.17, .24, s);
     let y = lat + .09 * sin(along * .153) - .12 + .044 * pore;
     let phase = .213 * along + .91 * cos(.076 * along) + .42 * sin(.147 * along);
@@ -83,7 +79,7 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(c, vec3f(.62, .805, .727), island * smoothstep(-.14, .06, lat) * (.26 * freckles + .58 * fleck));
     c = mix(c, gilt, .87 * face * @line(y - .33 * braid, .019, px * .1) * smoothstep(.13, .7, braid));
     band = face * min(1.0, rune) * island;
-    stars = face * island * (.23 * freckles + fleck * max(0.0, .77 + noise)) + (1.0 - smoothstep(.69, 1.0, length(vec2f(y * 13.0, braid * 11.0)))) * face;
+    stars = face * island * (.23 * freckles + fleck * max(0.0, .77 + noise));
     rough = mix(.38, .67, chest);
     flesh += chest * .1;
   } else if (abs(part - 3.0) < .45) {

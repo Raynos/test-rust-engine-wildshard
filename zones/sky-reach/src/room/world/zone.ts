@@ -3,6 +3,8 @@
  * placed on the islands the layout grew. Build before the world is dressed
  * so flora keeps clear of what stands here.
  */
+import { aside, crossesRoad, travel } from '../../travel.ts';
+import { buildSkyRoads } from '../../sky-roads.ts';
 import { kindle } from './hearth.ts';
 import { Group, Mesh, Vector3 } from 'three';
 import type { BufferGeometry, Object3D, Scene } from 'three';
@@ -179,8 +181,7 @@ export class Zone {
   /** World point on an island from local coords (y on the ground). */
   pt(id: string, lx: number, lz: number, lift = 0): Vector3 {
     const i = this.isl(id);
-    const x = i.def.x + lx;
-    const z = i.def.z + lz;
+    const [x, z] = aside(id, i.def.x + lx, i.def.z + lz);
     return V(x, (i.topY(x, z) ?? i.def.y) + lift, z);
   }
 
@@ -229,6 +230,7 @@ export class Zone {
     const tb = aimA ? [ia.x + aimA[0], ia.z + aimA[1]] : [ia.x, ia.z];
     const pa = this.rim(a, ta[0], ta[1], 0.86);
     const pb = this.rim(b, tb[0], tb[1], 0.86);
+    if (crossesRoad(pa, pb)) return;     // travel version: the sky road goes there
     this.h.world.addClearing(a, pa.x, pa.z, 2.6);
     this.h.world.addClearing(b, pb.x, pb.z, 2.6);
     const fit = fitSpan(this.isl(a), this.isl(b), pa, pb);
@@ -240,6 +242,7 @@ export class Zone {
 
   /** A glow bridge through world points (only the board rides it). */
   glow(points: Vector3[], width = 3.4, o: WayOpts = {}): void {
+    if (points.some((p, i) => i > 0 && crossesRoad(points[i - 1], p))) return;     // travel version
     const gb = glowBridge(this.h.scene, points, width);
     const line = gb.curve.getSpacedPoints(Math.ceil(gb.curve.getLength() / 2.4));
     this.glowLines.push(line);
@@ -319,6 +322,7 @@ export class Zone {
 
   /** The road beyond a gate: a causeway out into the haze, barred a little way along. */
   roadOut(id: string, edge: Vector3, dx: number, dz: number): void {
+    if (travel.on) return;     // the sky road leaves by here, and nothing bars it
     const k = this.kit(id);
     const far = V(edge.x + dx * 46, edge.y - 3, edge.z + dz * 46);
     // the road to the rest of the world: barred for now, it leads nowhere in the zone
@@ -347,6 +351,7 @@ export class Zone {
     buildMovers(this);
     buildCrown(this);
     buildExtras(this);
+    buildSkyRoads(this);     // travel version only
     this.kitewick?.finishBuild();
     this.finish();
     this.ways.resolve();

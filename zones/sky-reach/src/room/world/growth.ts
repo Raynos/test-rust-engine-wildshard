@@ -3,7 +3,7 @@
 import { Vector3 } from 'three';
 import { KIND } from '../util/meshBuilder.ts';
 import type { Kind, MeshBuilder } from '../util/meshBuilder.ts';
-import { SLIM, bends, sides } from '../../slim.ts';
+import { ROUGH, SLIM, bends, sides } from '../../slim.ts';
 
 type P=Vector3;
 export const V=(x=0,y=0,z=0)=>new Vector3(x,y,z);
@@ -22,7 +22,7 @@ type Stem={
 /** Parallel transport keeps the limbs from turning inside out as they bend.
  * Sway is continuous along a whip, independent of how many bends it has. */
 export function stem(b:MeshBuilder,points:P[],s:Stem) {
-  const end=points.length-1,n=sides(s.sides,Math.max(s.r,s.end)*Math.cbrt(Math.abs(b.m.determinant()))),base=b.vertexCount;
+  const end=points.length-1,n=sides(s.sides,Math.max(s.r,s.end)*Math.cbrt(Math.abs(b.m.determinant())),ROUGH),base=b.vertexCount;
   const radiusAt=(j:number)=>s.end+(s.r-s.end)*(1-j/end)*(1-.24*Math.sin(j/end*Math.PI));
   const rings=s.spiral?points.map((_,j)=>j):bends(points,radiusAt);
   let row=-1;

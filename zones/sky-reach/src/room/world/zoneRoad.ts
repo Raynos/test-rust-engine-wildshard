@@ -3,6 +3,7 @@
  * Windfall, Anchorhold's ruins, the three far gates, and the first sky
  * roads between them (glow bridges, the Kite Run, gust vents).
  */
+import { SHIFT, travel } from '../../travel.ts';
 import { homeward, unmarked, windCup } from './windfall/shore.ts';
 import { raiderSail } from './windfall/raiders.ts';
 import { bearings } from './windfall/bearings.ts';
@@ -211,20 +212,21 @@ export function buildRoadTier(z: Zone): void {
     }
     // the zone is centred on the west-side shrine: 48 m covers the shrine, the landings and the
     // Rootvault gate, but stops short of Kitewick's dock (~59 m west), or "Fly to Anchorhold" fires there
-    z.shrine(id, -34, 4, 'anchorhold', 40, -1.3, 'Anchorhold Shrine');
+    z.shrine(id, -34 + (travel.on ? SHIFT.shrine[0] : 0), 4 + (travel.on ? SHIFT.shrine[1] : 0), 'anchorhold', 40, -1.3, 'Anchorhold Shrine');
     z.site('rootvault_entrance', z.pt(id, 0, 20.5), 7, 0, 8);
     // the old gatehouse over the way down
     vaultSign(z.put(id, 0, 25, Math.PI, 4).ruinArch(rng, 7.5, 5, true));
     z.put(id, -5, 24.5, 0).lampPost(3.6);
     z.put(id, 5, 24.5, Math.PI).lampPost(3.6);
     // a pirate picket camp on the north-east lawn
-    const cp = z.put(id, 31, -11, 0.4, 7);
+    const [ox, oz] = travel.on ? SHIFT.camp : [0, 0];     // travel version: off the road
+    const cp = z.put(id, 31 + ox, -11 + oz, 0.4, 7);
     cp.tent('lookout', 1.1);
-    z.put(id, 36, -6, 1.6, 3).tent('smuggler', 0.9);
-    z.put(id, 33, -6.5, 0, 1.4).campfire();
-    const cc = z.put(id, 28.5, -6, 0.5, 1.4);
+    z.put(id, 36 + ox, -6 + oz, 1.6, 3).tent('smuggler', 0.9);
+    z.put(id, 33 + ox, -6.5 + oz, 0, 1.4).campfire();
+    const cc = z.put(id, 28.5 + ox, -6 + oz, 0.5, 1.4);
     cc.crate(0.8).barrel(1, 0, 0.2).crate(0.6, -0.3, 0, 0.9, 0.3);
-    const fl = z.put(id, 34.5, -12.5, 0);
+    const fl = z.put(id, 34.5 + ox, -12.5 + oz, 0);
     fl.b.cyl(0.07, 0.1, 6, 5, { color: C.timber });
     fl.banner(0.7, 5.8, 0, 1.3, 1.5, C.red, 0x3a2a34);
     // ferry landing on the west shore
@@ -262,6 +264,7 @@ export function buildRoadTier(z: Zone): void {
 /** Two glowing pylons where a glow bridge leaves the ground. */
 /** An edge gate: arch, a road off the edge barred a little way out. */
 function gate(z: Zone, id: string, dx: number, dz: number, color: number): void {
+  if (travel.on) return;     // the sky road has its own, wide enough to fly through
   const d = z.isl(id).def;
   const edge = z.rim(id, d.x + dx * 400, d.z + dz * 400, 0.9);
   const yaw = Math.atan2(dx, dz);

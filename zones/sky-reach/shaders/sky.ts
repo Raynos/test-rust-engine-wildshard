@@ -18,7 +18,7 @@ fn @puffs(q: vec2f) -> f32 {
 }
 fn @bank(at: vec2f, k: f32) -> f32 {
   let swell = ws_noise2(vec2f(at.x * .0031 + k * 19.0, k)) * .72 + ws_noise2(vec2f(at.x * .0104 + k * 7.0, 3.0)) * .28;
-  let top = 20.0 + 560.0 * smoothstep(.36, .88, swell) * (.6 + .4 * k);
+  let top = 40.0 + 640.0 * smoothstep(.3, .7, swell) * (.6 + .4 * k);
   return (top - at.y) * .0062 + (@puffs(at * vec2f(.0052, .0066) + k * 13.0) - .5) * 1.9;
 }
 fn @lamp(sun: f32, top: f32, sa: f32, edge: f32, day: vec3f) -> vec3f {
@@ -84,7 +84,7 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
         let open = @bank(at + vec2f(0.0, 80.0), k);
         let sun = exp(-1.25 * max(0.0, ahead)) * (.35 + .65 * smoothstep(-.9, .5, here - ahead + .3));
         let top = exp(-.62 * max(0.0, open));
-        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .6, here), day), mist, .22 + .34 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
+        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .6, here), day), mist, .1 + .2 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
         col = mix(col, c, body * .97);
       }
     }
@@ -104,7 +104,7 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       + mix(vec3f(0.0), vec3f(.42, .17, .03), sa * sa) * top + day * (pow(sa, 9.0) * .22 * top);
     col = mix(col, mix(c, mist, min(.81, 1.0 - exp(-.00128 * max(t - 26.0, 0.0)))), smoothstep(.004, .03, -d.y));
   }
-  let disc = smoothstep(.99964, .99977, sa) * 3.0 + .5 * pow(sa, 520.0) + .9 * pow(sa, 2230.0);
+  let disc = smoothstep(.99964, .99977, sa) * 3.0 + .5 * pow(sa, 520.0) + .9 * pow(sa, 2230.0) + 1.3 * smoothstep(.9976, .9996, sa);
   return Surface((@grade(col) + vec3f(1.0, .86, .62) * disc) / z.sun_col.w, 1.0, d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

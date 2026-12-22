@@ -6,11 +6,14 @@ export const SLIM = process.env.SKY_REACH_SLIM !== '0';
 /** The most a round thing's edge may cut inside the true circle, in metres. */
 const CHORD = 0.012;
 
+/** Roots and vines are rough and hang out of reach, so their edge may cut deeper. */
+export const ROUGH = 0.022;
+
 /** Sides for a round thing of this radius in metres: as asked, or fewer when nobody can tell. */
-export function sides(asked: number, radius: number): number {
+export function sides(asked: number, radius: number, chord = CHORD): number {
   if (!SLIM || asked <= 3) return asked;
-  if (radius <= CHORD) return 3;
-  return Math.min(asked, Math.max(3, Math.ceil(Math.PI / Math.acos(1 - CHORD / radius))));
+  if (radius <= chord) return 3;
+  return Math.min(asked, Math.max(3, Math.ceil(Math.PI / Math.acos(1 - chord / radius))));
 }
 /** A pole this thin needs no lids. */
 export const openEnds = (radius: number): boolean => SLIM && radius < 0.03;
@@ -18,7 +21,7 @@ export const openEnds = (radius: number): boolean => SLIM && radius < 0.03;
 export const blobDetail = (asked: number, radius: number): number =>
   !SLIM ? asked : asked === 0 && radius < 0.08 ? -1 : asked === 1 && radius < 0.06 ? 0 : asked;
 
-/** The points of a bending stem that matter. The rest lie on the line between their neighbours, to 15% of its radius (1.5 to 8 cm). */
+/** The points of a bending stem that matter. The rest lie on the line between their neighbours, to 25% of its radius (2 to 10 cm). */
 export function bends(points: readonly Vector3[], radius: (i: number) => number): number[] {
   const end = points.length - 1;
   if (!SLIM || end < 2) return points.map((_, i) => i);
@@ -28,7 +31,7 @@ export function bends(points: readonly Vector3[], radius: (i: number) => number)
     for (let i = a + 1; i < b; i++) {
       const t = (i - a) / (b - a), v = points[i].clone().sub(p), along = v.dot(d) / (len || 1), off = Math.sqrt(Math.max(0, v.lengthSq() - along * along));
       const thick = Math.abs(radius(i) - (radius(a) + (radius(b) - radius(a)) * t));
-      if (off + thick > Math.min(0.08, Math.max(0.015, radius(i) * 0.15))) return false;
+      if (off + thick > Math.min(0.1, Math.max(0.02, radius(i) * 0.25))) return false;
     }
     return true;
   };

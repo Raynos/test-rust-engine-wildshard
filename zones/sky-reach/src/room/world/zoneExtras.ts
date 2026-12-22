@@ -3,6 +3,7 @@
  * merchant balloon, and everything hidden for the curious (wind chimes,
  * vistas and treasure caches).
  */
+import { travel } from '../../travel.ts';
 import { Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { COL } from '../../cuts/fx.ts';
@@ -34,7 +35,7 @@ function ferry(z: Zone): void {
   if (!kd) return;
   // the far berth: a pier off Eastgate's west shore
   const eg = z.isl('eastgate').def;
-  const edge = z.rim('eastgate', eg.x - 400, eg.z + 4, 0.9);
+  const edge = travel.on ? z.rim('eastgate', eg.x - 28, eg.z + 24, 0.9) : z.rim('eastgate', eg.x - 400, eg.z + 4, 0.9);
   z.h.world.addClearing('eastgate', edge.x, edge.z, 5);
   z.kit('eastgate').at(edge.x + 1.5, edge.y + 0.25, edge.z, -Math.PI / 2).pier(12, 4.6);
   const A = V(kd.pos.x + 8.6, kd.pos.y, kd.pos.z);
