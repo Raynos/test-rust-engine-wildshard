@@ -155,6 +155,15 @@ pinned, then falling tier. Pages and segments follow the same order.
 - What leaves far away hangs from a group that is coarser still, and there are few of those:
   past 2 km only some dozens of batches in a zone.
 
+### How much colour counts
+
+Up to the step of 1/4 m nothing here applies: only where the light is baked and copies have
+become part of the zone's shape. There, triangles that cover less than 8 square pixels on
+average, at the distance their step begins, are smaller than what anyone can make out. So a
+group with more of them than that lets colour, light and normals count for less, down to a
+tenth, until few enough are left. Shape counts in full, mean colours stay, and so do strong
+edges between colours.
+
 ### Borders between cells
 
 Neighbours are cooked apart and drawn at different steps, so nothing may open between
@@ -164,6 +173,11 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
 - An edge that lies on a line stays on it. Its points may only slide along it, and the
   corners of the square stay where they are. This holds for every edge on the line, also
   that of a wall which is joined to something on both sides.
+- Up to 2 m beside the 250 m line, at any height, a point may only slide to a place that is as
+  near to the same line, and from an open edge only along that edge. Else the foot of a wall
+  could run far along the line or rise to the wall's top, and the wall would lean in under the
+  land or be gone. This counts in steps of 1 m and more, and for the far record as long as it
+  keeps that line.
 - What a zone draws covers each line from end to end, at every step. Heights may change
   within the step's error, so the ground should run level across the border.
 - `cook check` also tests that the two sides meet in height, at every step. At 250 m the
@@ -176,7 +190,8 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
   What is reported is what a step opens past the finest shape, with that one's own opening
   beside it, at the three highest places of each step.
 - The far record has few points. It holds one unbroken path along each side. If that is
-  still too much it gives up the 250 m line, never the border. A zone whose border needs
+  still too much it gives up the 250 m line, never the border. It never does so for the sake
+  of a peak: `cook check` refuses a zone that is open there. A zone whose border needs
   more is refused, with the number of points on each side.
 - **It keeps the skyline.** The highest place of each 60 m square may be a tenth of its height
   away from the far record, or 16 m if that is more; any other place 36 m. Where simplifying

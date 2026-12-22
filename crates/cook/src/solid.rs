@@ -151,6 +151,7 @@ fn simpler(list: &[(Tri, u8)], error: f64, tiles: bool) -> Vec<(Tri, u8)> {
             enough: 0,
             reach: 0.0,
             aim: 0,
+            fair: 0,
             stretch: 1.0,
             squares: [None; 2],
             whole: false,

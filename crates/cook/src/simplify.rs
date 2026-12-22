@@ -16,8 +16,13 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 const ATTRS: usize = 11;
+/// Strong edges of colour stay even where triangles are small.
+const LEAST_FADE: f64 = 0.1;
 
 pub type Squares = [Option<[[u32; 2]; 2]>; 2];
+
+/// How close to the inner square's line a place has to be to stay beside it, in metres.
+const BESIDE: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Goal {
@@ -36,6 +41,9 @@ pub struct Goal {
     /// many are left, but to no more than `stretch` times the budget. 0 for no such limit.
     pub aim: usize,
     pub stretch: f64,
+    /// More triangles than this are smaller than a few pixels each: colour, light and normals
+    /// count for less and less until so many are left. 0 for no such limit.
+    pub fair: usize,
     /// Squares in grid steps, each its least and most x, then z: the border of the zone's
     /// cell, where the next cell starts, and the line inside it where the road ring meets the
     /// land. Outlines of the shape that lie on one must stay on it from end to end.
@@ -162,6 +170,13 @@ struct Work<'a> {
     shared: Vec<bool>,
     /// Which sides of the squares the outline of the shape follows at each place, as bits.
     sides: Vec<u8>,
+    /// The sides of the inner square that a place is within `BESIDE` of, in long steps: a wall's
+    /// foot may stand a little off the line, on an open edge of its own. If it ran along that
+    /// edge, the whole wall would lean away from the line.
+    beside: Vec<u8>,
+    /// Those of them on an open edge. They only slide along it: a foot that rose to the wall's
+    /// top would take the wall away.
+    foot: Vec<bool>,
     /// Places with a point that carries a picture.
     has_uv: Vec<bool>,
     shape: Vec<Quadric>,
@@ -171,6 +186,8 @@ struct Work<'a> {
     stamp: Vec<u32>,
     left: usize,
     points_left: usize,
+    /// How much looks count, up to 1: see `Goal::fair`.
+    fade: f64,
 }
 
 /// `locked` says which positions (by `pos_key`) must stay.
@@ -192,6 +209,12 @@ pub fn simplify(
         w.run(true);
         w.vanish();
         w.join();
+        while w.left > goal.fair && goal.fair > 0 && w.fade > LEAST_FADE {
+            w.fade *= 0.6;
+            w.goal.enough = goal.fair;
+            w.run(true);
+        }
+        w.goal.enough = goal.enough;
         let mut stretch = 1.0;
         while w.left > goal.aim && goal.aim > 0 && stretch < goal.stretch {
             stretch = (stretch * 1.3).min(goal.stretch);
@@ -363,6 +386,8 @@ impl<'a> Work<'a> {
             locked: keys.iter().map(|&k| locked(k)).collect(),
             shared: keys.iter().map(|&k| locked(k)).collect(),
             sides: vec![0; at.len()],
+            beside: vec![0; at.len()],
+            foot: vec![false; at.len()],
             has_uv: vec![false; at.len()],
             stamp: vec![0; at.len()],
             points_left: at.len(),
@@ -370,6 +395,7 @@ impl<'a> Work<'a> {
             at,
             pos,
             left: mesh.tris.len(),
+            fade: 1.0,
             alive: vec![true; mesh.tris.len()],
             tris: mesh.tris.clone(),
             normal,
@@ -377,7 +403,27 @@ impl<'a> Work<'a> {
             to: (0..n as u32).collect(),
         };
         w.fill_quadrics();
+        w.beside = (0..w.at.len()).map(|p| w.near_sides(p)).collect();
+        w.foot = (0..w.at.len())
+            .map(|p| w.beside[p] != 0 && w.sides[p] == 0 && !w.open_edges(p).is_empty())
+            .collect();
         w
+    }
+
+    fn near_sides(&self, p: usize) -> u8 {
+        let at = self.mesh.verts[self.at[p][0] as usize].pos;
+        let Some([x, z]) = self.goal.squares[1] else { return 0 };
+        // The square is 500 m wide.
+        let near = (x[1] - x[0]) as f64 / 500.0 * BESIDE;
+        let along = |s: [u32; 2], v: u32| s[0] as f64 - near <= v as f64 && v as f64 <= s[1] as f64 + near;
+        // A far record has a number of points to reach, and its budget says nothing.
+        let fine = self.goal.target.is_none() && self.goal.budget < near / 2.0;
+        if fine || !along(x, at[0]) || !along(z, at[2]) {
+            return 0;
+        }
+        let off = |v: u32, line: u32| (v as f64 - line as f64).abs() <= near;
+        let on = [off(at[0], x[0]), off(at[0], x[1]), off(at[2], z[0]), off(at[2], z[1])];
+        on.iter().enumerate().map(|(i, &on)| u8::from(on) << i).sum()
     }
 
     /// The sides of the squares that a place lies on, four bits for each square.
@@ -738,6 +784,9 @@ impl<'a> Work<'a> {
         if self.locked[p] || self.around[p].is_empty() || self.sides[p] & !self.sides[q] != 0 {
             return;
         }
+        if self.beside[p] & !self.beside[q] != 0 || self.foot[p] && !self.foot[q] {
+            return;
+        }
         let Some((shape, look)) = self.cost(p, q) else {
             return;
         };
@@ -747,7 +796,7 @@ impl<'a> Work<'a> {
         let seen = if self.has_uv[p] {
             1.0
         } else {
-            (self.pos[p].distance(self.pos[q]) / (3.0 * self.goal.budget)).min(1.0)
+            (self.pos[p].distance(self.pos[q]) / (3.0 * self.goal.budget)).min(1.0) * self.fade
         };
         let cost = shape + look * seen * seen;
         let budget2 = self.goal.budget * self.goal.budget;
@@ -776,6 +825,9 @@ impl<'a> Work<'a> {
     /// Whether moving `p` onto `q` keeps the surface facing the right way and its open
     /// border in place.
     fn allowed(&self, p: usize, q: usize, careful: bool) -> bool {
+        if self.foot[p] && !self.open_edges(p).iter().any(|e| e.0 == q) {
+            return false;
+        }
         if !careful {
             return true;
         }

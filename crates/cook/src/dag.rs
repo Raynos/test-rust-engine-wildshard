@@ -44,6 +44,9 @@ const FAR_STRAY: f32 = 36.0;
 const SKYLINE: f64 = 60.0;
 /// How often the far record is made again with more places held.
 const FAR_ROUNDS: usize = 24;
+/// Triangles of the zone's own shape that cover fewer pixels than this, on average, where their
+/// step begins to be drawn, keep less of their looks: see `Goal::fair`.
+const FAIR_PIXELS: f64 = 8.0;
 /// How far past its error a step may go to get there. The last step has to.
 pub const STRETCH: f64 = 3.0;
 pub const LAST_STRETCH: f64 = 12.0;
@@ -546,6 +549,10 @@ impl Builder<'_> {
         let ways = squares.iter().flat_map(|&s| (1..4).map(move |join| (s, join)));
         let mut best: Option<(f32, Result_)> = None;
         for (s, join) in ways {
+            // Giving up that line opens it from end to end, which no peak is worth.
+            if best.is_some() && s != self.squares {
+                break;
+            }
             // Left to itself this may flatten a mountain, since each slide down its side looks
             // cheap. So what would be left furthest behind is held, and the rest tried again.
             let mut held: Vec<u64> = Vec::new();
@@ -2068,6 +2075,19 @@ impl Builder<'_> {
         if target.is_none() && (budget <= 0.0 || 2.0 * before > step.error * 1.0001) {
             return None;
         }
+        // Only the zone's own shape, only where its light and colour are baked. An error is about a
+        // pixel where its step begins to be drawn.
+        let fair = if step.baked && step.aim > 0 && !step.halve {
+            let corner = |v: u32| grid_vec(mesh.verts[v as usize].pos);
+            let area = |t: &[u32; 3]| {
+                let [a, b, c] = t.map(corner);
+                (b - a).cross(c - a).length() / 2.0
+            };
+            let error = step.error as f64 / grid;
+            (mesh.tris.iter().map(area).sum::<f64>() / (FAIR_PIXELS * error * error)).ceil() as usize
+        } else {
+            0
+        };
         let goal = Goal {
             budget: budget.max(1e-3),
             color_tolerance: self.options.color_tolerance,
@@ -2075,6 +2095,7 @@ impl Builder<'_> {
             enough: 0,
             reach: if step.tier >= REACH_STEP { 0.6 * budget.max(1e-3) } else { 0.0 },
             aim: if step.halve { 0 } else { (mesh.tris.len() * step.aim).div_ceil(step.of.max(1)) },
+            fair,
             stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
             squares: step.squares.unwrap_or(self.squares),
             whole: step.whole,

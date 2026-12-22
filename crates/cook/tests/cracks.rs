@@ -554,6 +554,45 @@ fn land_and_ring_meet_in_height() {
     assert!(apart.contains("different heights"), "{apart}");
 }
 
+/// Where the land ends high above the ring a wall closes the gap. Its top row is the land's own
+/// edge, but its foot ends in the ground a little outside the line, on an open edge. In long
+/// steps that foot may not run off along its edge, or the wall leans in under the land.
+#[test]
+fn a_wall_keeps_its_foot_by_the_line() {
+    let turn = |side: usize, along: f32, out: f32, y: f32| match side {
+        0 => [along, y, out],
+        1 => [out, y, -along],
+        2 => [-along, y, -out],
+        _ => [-out, y, along],
+    };
+    let (mut pos, mut tris): (Vec<[f32; 3]>, Vec<[u32; 3]>) = (vec![], vec![]);
+    let mut quad = |p: [[f32; 3]; 4]| {
+        let i = pos.len() as u32;
+        pos.extend(p);
+        tris.extend([[i, i + 1, i + 2], [i, i + 2, i + 3]]);
+    };
+    let n = 100;
+    for side in 0..4 {
+        for k in 0..n {
+            let (a, b) = (k as f32 / n as f32 * 2.0 - 1.0, (k + 1) as f32 / n as f32 * 2.0 - 1.0);
+            // 8 to 18 m above the ring, and the same at the corners.
+            let top = |s: f32| 13.0 + (5.0 * (s * 27.0 + side as f32).sin()) * (1.0 - s.powi(4));
+            for r in 0..25 {
+                let (i, o) = (r as f32 * 10.0, (r + 1) as f32 * 10.0);
+                // Steep hills, so that the last steps have to go far past their error.
+                let hills = |[x, _, z]: [f32; 3], d: f32| 45.0 * (x * 0.13).sin() * (z * 0.11).sin() * (1.0 - (d / 250.0).powi(4));
+                let y = |s: f32, d: f32| 13.0 + (top(s) - 13.0) * (d / 250.0).powi(2) + hills(turn(side, s * d, d, 0.0), d);
+                quad([turn(side, a * i, i, y(a, i)), turn(side, a * o, o, y(a, o)), turn(side, b * o, o, y(b, o)), turn(side, b * i, i, y(b, i))]);
+            }
+            quad([turn(side, a * 250.0, 250.0, top(a)), turn(side, a * 251.0, 251.0, -13.0), turn(side, b * 251.0, 251.0, -13.0), turn(side, b * 250.0, 250.0, top(b))]);
+            quad([turn(side, a * 250.0, 250.0, 0.0), turn(side, a * 281.25, 281.25, 0.0), turn(side, b * 281.25, 281.25, 0.0), turn(side, b * 250.0, 250.0, 0.0)]);
+        }
+    }
+    let col = pos.iter().map(|&p| paint(p.into())).collect();
+    let cooked = cook_pack(&pack(&[(pos, tris, col)], 0), &Options::default()).expect("walls");
+    Prover::new(&cooked.file).expect("file").run(4, 5).expect("the walls stay upright");
+}
+
 /// A kerb that is gone far away leaves closed ground. Ground that sinks doesn't.
 #[test]
 fn only_a_kerb_may_be_missing_at_the_border() {
@@ -750,6 +789,60 @@ fn a_thin_peak_stands_in_the_far_record() {
     Prover::new(&cooked.file).and_then(|mut p| p.run(10, 3)).expect("peaks");
 }
 
+/// Flat ground with a colour of its own every few metres needs all its triangles to look right,
+/// but not where each is under a few pixels. Its mean colour has to stay.
+#[test]
+fn colours_too_small_to_see_cost_no_triangles() {
+    let (n, half) = (140u32, 281.25);
+    let mut rng = Rng(21);
+    let (mut pos, mut col, mut tris) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..=n {
+        for k in 0..=n {
+            let at = |v: u32| (v as f32 / n as f32 * 2.0 - 1.0) * half;
+            pos.push([at(i), 0.0, at(k)]);
+            let light = rng.range(0.05, 0.5);
+            col.push([light, light * 0.9, 0.05, 1.0]);
+            if i < n && k < n {
+                let a = i * (n + 1) + k;
+                tris.extend([[a, a + 1, a + n + 2], [a, a + n + 2, a + n + 1]]);
+            }
+        }
+    }
+    let cooked = cook_pack(&pack(&[(pos, tris, col)], 0), &Options::default()).expect("ground");
+    let s = format::Shard::parse(&cooked.file).expect("ground");
+    let bytes = s.decode_all_pages().expect("pages");
+    let grid = 2f32.powi(-s.tables.models[0].grid_log2);
+    // Triangles, area and colour in the pages of each step.
+    let mut steps = [(0u32, 0f64, 0f64); 16];
+    for (page, e) in bytes.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(s.tables.pages.iter()) {
+        if e.kind != format::page_kind::GEOMETRY {
+            continue;
+        }
+        let p = format::Page::parse(page).expect("page");
+        let step = &mut steps[p.header.tier as usize];
+        for c in p.clusters.iter() {
+            let points = &p.points[c.first_point as usize..][..c.point_count as usize];
+            for t in &p.triangles[c.first_triangle as usize..][..c.triangle_count as usize] {
+                let q = [t[0], t[1], t[2]].map(|v| &points[v as usize]);
+                let w = q.map(|q| Vec3::from(q.pos().map(|v| v as f32)) * grid);
+                let area = ((w[1] - w[0]).cross(w[2] - w[0]).length() / 2.0) as f64;
+                let red = q.iter().map(|q| format::point::decode_channel(q.color()[0]) as f64).sum::<f64>();
+                step.0 += 1;
+                step.1 += area;
+                step.2 += area * red / 3.0;
+            }
+        }
+    }
+    let mean = |s: (u32, f64, f64)| s.2 / s.1;
+    for (t, s) in steps.iter().enumerate().filter(|(_, s)| s.0 > 0) {
+        println!("step {t}: {} triangles of {:.1} m2, red {:.4}", s.0, s.1 / s.0 as f64, mean(*s));
+        // Those that begin to be drawn where an error is a pixel wide.
+        let error = 2f64.powi(t as i32 - 6);
+        assert!(t < 6 || s.1 / s.0 as f64 > 6.0 * error * error, "step {t}: triangles stay small");
+        assert!(t < 6 || (mean(*s) / 0.275 - 1.0).abs() < 0.02, "step {t}: the ground's colour moved");
+    }
+}
+
 #[test]
 fn everything_with_rocks() {
     prove("all", &[island(60), cave(50), ground(90)], 400, 160);
@@ -785,7 +878,7 @@ fn crowns_and_pebbles() {
             each: 2,
             steps: vec![(1500, 1.0), (750, 1.4), (300, 2.2), (100, 3.8)],
         });
-        let copies = if k < 2 { 1 } else { 120 };
+        let copies = if k < 2 { 1 } else { 300 };
         let list: Vec<[f32; 12]> = (0..copies)
             .map(|_| {
                 let (x, z) = (rng.range(-140.0, 140.0), rng.range(-140.0, 140.0));
