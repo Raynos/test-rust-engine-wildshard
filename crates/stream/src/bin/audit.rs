@@ -291,7 +291,7 @@ fn in_view(shard: &Shard<'_>, t: &Tables<'_>, bytes: &[u8]) -> Result<(), String
     }
     let views = Views::new(3024.0 / 1964.0, 60f32.to_radians());
     println!("  81 x 81 zones like this at full quality, for the worst of {VIEWS} directions, before hiding anything:");
-    for (name, high) in [("25 m up", 25.0f32), ("1 km up", 1000.0), ("8 km up", 8000.0)] {
+    for (name, high) in [("25 m up", 25.0f32), ("1 km up", 1000.0), ("2 km up", 2000.0), ("8 km up", 8000.0)] {
         let (mut pages, mut shared, mut copies) = (0u32, vec![false; groups.len()], 0u32);
         let mut sums: [PerView; 4] = [[0.0; VIEWS]; 4];
         for cell in 0..81 * 81 {

@@ -4,7 +4,7 @@
 //!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s] [--shader-ahead s] [--seed n]
 //!   [--half cells] [--far-first share] [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
 //!
-//! `replay --layout world.json --stand metres_up [--cell-z n] [--z m] [--rows n] [--seconds n] [--stay] [--trace]` stands
+//! `replay --layout world.json --stand metres_up [--cell-z n] [--z m] [--rows n] [--seconds n] [--stay] [--trace] [--costs]` stands
 //! where a picture was taken, in the page's own world, and prints which steps are drawn.
 
 use std::collections::VecDeque;
@@ -121,9 +121,9 @@ fn main() {
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
     if args.has("--measure-only") {
         // See the true need, with nothing pushing back.
-        (cfg.page_slots, cfg.page_limit, cfg.nodes) = (65_000, 65_000, 100_000);
+        (cfg.page_slots, cfg.page_limit, cfg.nodes) = (65_000, 65_000, 200_000);
         (cfg.tile_slots, cfg.tile_limit, cfg.view_tris) = (65_000, 65_000, 1.0e9);
-        (cfg.kid_chunks, cfg.tex_chunks) = (200_000, 80_000);
+        (cfg.kid_chunks, cfg.tex_chunks, cfg.entries) = (200_000, 80_000, 400_000);
     }
     let every: u32 = args.num("--check", 60);
     let total: u64 = world.zones.iter().map(|z| u64::from(world.pages(z))).sum();
@@ -202,6 +202,10 @@ fn stand(world: &World, net: Net, cfg: Config, args: &Args) {
         s.full,
         rig.check()
     );
+    if args.has("--costs") {
+        costs(world, &rig.brain);
+        return;
+    }
     for (content, z) in world.real.iter().enumerate() {
         let steps = z.steps();
         println!("  file {content}: how far each step has slid in, by distance to the zone's middle");
@@ -219,6 +223,28 @@ fn stand(world: &World, net: Net, cfg: Config, args: &Args) {
                 let row: String = steps.iter().enumerate().map(share).collect();
                 println!("    {:4.1} to {:4.1} km, {zones:3} zones:{row}", at / 1e3, at / 1e3 + 0.5);
             }
+        }
+    }
+}
+
+/// Clusters in the worst view, by file, by step and by distance.
+fn costs(world: &World, brain: &stream::Brain) {
+    const RINGS: [f32; 5] = [1e3, 3e3, 8e3, 20e3, f32::MAX];
+    let list = check::costs(brain);
+    let mut views = [0.0; stream::view::VIEWS];
+    list.iter().for_each(|c| stream::view::add(&mut views, &c.seen));
+    let v = (0..views.len()).max_by(|&a, &b| views[a].total_cmp(&views[b])).expect("views");
+    println!("  land, clusters in the worst direction: {:.0}; all round: {:.0}", views[v], list.iter().map(|c| c.all).sum::<f32>());
+    let files = world.real.len() as u32;
+    for content in (0..files).chain([u32::MAX]) {
+        let mut sum = [[0.0f32; 5]; 13];
+        for c in list.iter().filter(|c| c.content == content) {
+            sum[c.step][RINGS.iter().position(|&r| c.away < r).unwrap_or(4)] += c.seen[v];
+        }
+        let total: f32 = sum.iter().flatten().sum();
+        println!("  file {content}: {total:.0} clusters   0-1, 1-3, 3-8, 8-20, 20+ km");
+        for (step, row) in sum.iter().enumerate().filter(|(_, r)| r.iter().sum::<f32>() > 0.5) {
+            println!("    step {step:2}: {:8.0} = {}", row.iter().sum::<f32>(), row.map(|n| format!("{n:8.0}")).join(""));
         }
     }
 }

@@ -1,11 +1,12 @@
 //! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
 //! notes, so a mistake in the brain can't hide itself.
 
-use crate::brain::{BLOCK_RECORD, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD};
+use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
 use crate::layout::mix;
 use crate::meta::NEAR;
 use crate::pool::State;
-use crate::pos::{WorldPos, len};
+use crate::pos::{WorldPos, len, scale};
+use crate::view::{PerView, Views};
 use crate::sim::host::{Gpu, Held};
 use crate::sim::model::{RECORD_TIER, World};
 use std::collections::HashMap;
@@ -313,4 +314,48 @@ pub fn steps_near(b: &Brain, cam: WorldPos, content: u32, band: std::ops::Range<
         out[usize::from(n.tier.min(11))] += n.w;
     }
     ((0..b.places.len()).filter(|&c| inside(c)).count() as u32, out)
+}
+
+/// The far record of a zone, among the steps of [`costs`].
+pub const FAR_STEP: usize = 12;
+
+/// Clusters drawn in one place, for each direction that sees them.
+pub struct Cost {
+    /// `u32::MAX` for a block of several zones.
+    pub content: u32,
+    pub step: usize,
+    /// Metres from the camera to the middle of the zone.
+    pub away: f32,
+    /// Seen or not, and in each direction.
+    pub all: f32,
+    pub seen: PerView,
+}
+
+/// What the land costs now, piece by piece, as the steering counts it.
+pub fn costs(b: &Brain) -> Vec<Cost> {
+    const FULL: f32 = 96.0;
+    let views = Views::new(b.cfg.aspect, b.cfg.fov_y);
+    let place = |cell: u32| (b.places[cell as usize].content, b.local(cell));
+    let mut out = Vec::new();
+    for n in b.nodes.iter().filter(|n| n.is(ON) && !n.is(FIXED)) {
+        let (content, at) = place(n.cell);
+        let middle = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
+        let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
+        let all = n.net / FULL;
+        out.push(Cost { content, step: usize::from(n.tier.min(11)), away: len(at), all, seen: views.of(middle, radius, all) });
+    }
+    let (cells, first) = (b.places.len(), (b.supers + b.blocks) as usize);
+    for i in 0..cells + b.blocks as usize {
+        let (e, cell, tris) = match i.checked_sub(cells) {
+            None => (&b.entries[first + i], i as u32, ZONE_TRIS),
+            Some(k) => (&b.entries[b.supers as usize + k], b.members[k][0], BLOCK_TRIS),
+        };
+        if e.slot != NO_SLOT {
+            let (content, at) = place(cell);
+            let content = if i < cells { content } else { u32::MAX };
+            let all = tris / FULL;
+            out.push(Cost { content, step: FAR_STEP, away: len(at), all, seen: views.of(scale(at, -1.0), 500.0, all) });
+        }
+    }
+    out
 }
