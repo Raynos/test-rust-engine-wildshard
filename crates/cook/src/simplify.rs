@@ -57,6 +57,9 @@ pub struct Goal {
     pub rough: bool,
 }
 
+/// From this many metres of budget on, the outline that both sides of a border share is the skyline.
+const SKYLINE: f64 = 2.0;
+
 #[derive(Clone, Debug)]
 pub struct Simplified {
     /// Where each point of the input goes: the number of another point, or its own.
@@ -543,6 +546,9 @@ impl<'a> Work<'a> {
             .collect();
         chains.sort_unstable();
         let mut kept = vec![true; chains.len()];
+        // From afar the skyline counts: what is highest along the line must be the same on both sides.
+        let height = |p: usize| self.mesh.verts[self.at[p][0] as usize].pos[1];
+        let high = self.metre().filter(|m| !self.goal.whole && self.goal.target.is_none() && self.goal.budget >= SKYLINE * m);
         for i in 0..chains.len() {
             kept[i] = false;
             let mut rest: Vec<(u32, u32)> =
@@ -560,8 +566,26 @@ impl<'a> Work<'a> {
             };
             kept[i] = !chains[i].1.iter().all(covered);
         }
+        if let Some(m) = high {
+            // Where a chain stands out over all that are kept by more than the step's error.
+            let edge = |&(a, b): &(usize, usize)| {
+                (along(a).min(along(b)) as f64, along(a).max(along(b)) as f64, (height(a) as f64 + height(b) as f64) / 2.0)
+            };
+            for i in (0..chains.len()).filter(|&i| !kept[i]).collect::<Vec<_>>() {
+                let over = |e: &(usize, usize)| {
+                    let (lo, hi, y) = edge(e);
+                    let at = (lo + hi) / 2.0;
+                    let rest = (0..chains.len()).filter(|&k| kept[k]).flat_map(|k| &chains[k].2);
+                    hi > lo && rest.map(edge).filter(|o| o.0 <= at && at <= o.1).all(|o| y - o.2 > self.goal.budget.max(m))
+                };
+                kept[i] = chains[i].2.iter().any(over);
+            }
+        }
         // Where kerbs have grown into the road's edge there are several ways along. One will do.
-        chains.iter().zip(kept).filter(|c| c.1).flat_map(|c| way_along(&c.0.2, &along)).collect()
+        chains.iter().zip(kept).filter(|c| c.1).flat_map(|c| match high {
+            Some(_) => high_way(&c.0.2, &along, &height),
+            None => way_along(&c.0.2, &along),
+        }).collect()
     }
 
     /// Gives for each place how many needed edges end there, by side.
@@ -595,6 +619,11 @@ impl<'a> Work<'a> {
             self.sides[q] & self.sides[r] != 0
                 && !self.around[p].iter().chain(&self.around[q]).any(holds)
         })
+    }
+
+    /// Metres in grid steps, from the inner square, which is 500 m wide.
+    fn metre(&self) -> Option<f64> {
+        self.goal.squares[1].map(|[x, _]| (x[1] - x[0]) as f64 / 500.0)
     }
 
     fn corners(&self, t: u32) -> [usize; 3] {
@@ -1195,6 +1224,46 @@ fn way_along(edges: &[(usize, usize)], along: &dyn Fn(usize) -> u32) -> Vec<(usi
     while at != first {
         way.push((from[&at], at));
         at = from[&at];
+    }
+    way
+}
+
+/// The same, but the way that stays highest: each edge costs its length along the side, times how far it
+/// is below the top. Going up or down costs next to nothing.
+fn high_way(
+    edges: &[(usize, usize)],
+    along: &dyn Fn(usize) -> u32,
+    height: &dyn Fn(usize) -> u32,
+) -> Vec<(usize, usize)> {
+    let mut next: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for &(a, b) in edges {
+        next.entry(a).or_default().push(b);
+        next.entry(b).or_default().push(a);
+    }
+    let ends = |a: &&usize, b: &&usize| along(**a).cmp(&along(**b)).then(b.cmp(a));
+    let (Some(&first), Some(&last)) = (next.keys().min_by(ends), next.keys().max_by(ends)) else {
+        return vec![];
+    };
+    let top = next.keys().map(|&p| height(p)).max().unwrap_or(0) as u64;
+    let mut best: FxHashMap<usize, (u64, usize)> = [(first, (0, first))].into_iter().collect();
+    let mut queue = std::collections::BTreeSet::from([(0u64, first)]);
+    while let Some((cost, p)) = queue.pop_first().filter(|q| q.1 != last) {
+        for &q in &next[&p] {
+            let below = 2 * top - height(p) as u64 - height(q) as u64;
+            let new = cost + along(p).abs_diff(along(q)) as u64 * (below + 1) + 1;
+            let old = best.get(&q).copied();
+            if old.is_none_or(|o| new < o.0) {
+                queue.remove(&(old.map_or(0, |o| o.0), q));
+                queue.insert((new, q));
+                best.insert(q, (new, p));
+            }
+        }
+    }
+    let mut way = Vec::new();
+    let mut at = last;
+    while at != first {
+        way.push((best[&at].1, at));
+        at = best[&at].1;
     }
     way
 }
