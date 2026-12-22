@@ -8,7 +8,7 @@ const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javas
 /** The shaders as they are in shaders/ now, so a change can be seen without building the zone again. */
 async function freshShaders(): Promise<string> {
   const all: Record<string, string> = {};
-  for (const f of readdirSync(join(zone, 'shaders'))) for (const s of Object.values(await import(join(zone, 'shaders', f))) as any[]) if (s?.module?.wgsl) all[s.module.name] = s.module.wgsl;
+  for (const f of readdirSync(join(zone, 'shaders'))) for (const s of Object.values(await import(join(zone, 'shaders', f))).flatMap((v: any) => (v?.module || typeof v !== 'object' ? [v] : Object.values(v ?? {}))) as any[]) if (s?.module?.wgsl) all[s.module.name] = s.module.wgsl;
   return JSON.stringify(all);
 }
 export async function serve(port = 0): Promise<{ port: number; close: () => void }> {
@@ -22,4 +22,4 @@ export async function serve(port = 0): Promise<{ port: number; close: () => void
   await new Promise((ok) => server.once('listening', ok));
   return { port: (server.address() as { port: number }).port, close: () => server.close() };
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(`http://127.0.0.1:${(await serve(Number(process.argv[2] ?? 5188))).port}/?pack=pine-hollow`);
+if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(`http://127.0.0.1:${(await serve(Number(process.argv[2] ?? 5188))).port}/?pack=signal-dunes`);

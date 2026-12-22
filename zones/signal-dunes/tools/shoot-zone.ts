@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Chrome } from '../../../tools/flight/src/chrome.ts';
 import { serve } from './serve.ts';
-const [pack = 'pine-hollow', out = 'pictures/zone', only = 'all', times] = process.argv.slice(2), ROAD = 0;
+const [pack = 'signal-dunes', out = 'pictures/zone', only = 'all', times] = process.argv.slice(2), ROAD = 0;
 const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
 const { port, close } = await serve();
 mkdirSync(out, { recursive: true });

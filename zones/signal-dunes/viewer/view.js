@@ -2,14 +2,14 @@
 // WGSL, movers by the clock, the pack's sun with a two-step shadow map for p.sun, the engine's fog
 // and its ACES curve. It stands in for the engine, so a zone can be looked at before the cook exists.
 // Each copy uses the light and air of its own space; the sky is that of the space the camera is in.
-// Not here: lamps, screen materials, p.sky (always 1), far shapes.
-//   /?pack=pine-hollow[&eye=x,y,z&at=x,y,z&fov=56&time=0&fresh]   drag to look, WASD QE to fly, shift = fast
+// Not here: lamps, pictures behind screen materials (they get the plain sky), p.sky (always 1), far shapes.
+//   /?pack=signal-dunes[&eye=x,y,z&at=x,y,z&fov=56&time=0&fresh]   drag to look, WASD QE to fly, shift = fast
 const q = new URLSearchParams(location.search), say = document.getElementById('say'), canvas = document.getElementById('c');
 const list = (name, or) => (q.get(name)?.split(',').map(Number) ?? or);
 const fail = (e) => { window.__error = String(e?.stack ?? e); say.textContent = window.__error; throw e; };
 addEventListener('unhandledrejection', (e) => fail(e.reason));
 
-const buf = await (await fetch(`/out/${q.get('pack') ?? 'pine-hollow'}.wspack`)).arrayBuffer();
+const buf = await (await fetch(`/out/${q.get('pack') ?? 'signal-dunes'}.wspack`)).arrayBuffer();
 const jsonBytes = new DataView(buf).getUint32(8, true), pack = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 16, jsonBytes)));
 const base = 16 + Math.ceil(jsonBytes / 16) * 16;
 if (q.has('fresh')) { const now = await (await fetch('/shaders.json')).json(); for (const s of pack.shaders) s.wgsl = now[s.name] ?? s.wgsl; }
@@ -125,6 +125,7 @@ ${Array.from({ length: SLOTS }, (_, i) => `@group(1) @binding(${1 + i * 2}) var 
 fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
   switch (slot) { ${Array.from({ length: SLOTS }, (_, i) => `case ${i}u: { return textureSampleGrad(t${i}, s${i}, uv, dx, dy); }`).join(' ')} default: { return vec4f(1.0); } }
 }
+fn ws_screen(p: PixelIn, bend: vec2f) -> vec3f { let r = reflect(-p.view, normalize(vec3f(bend.x, 1.0, bend.y))); return ws_sky(zone.sky_zenith.rgb, zone.sky_horizon.rgb, zone.sky_ground.rgb, vec3f(r.x, abs(r.y), r.z)); }
 fn sun_at(pos: vec3f, n: vec3f, at: vec2f) -> f32 {
   let turn = fract(52.9829189 * fract(dot(at, vec2f(.06711056, .00583715)))) * 6.2831853;
   let r = mat2x2f(cos(turn), sin(turn), -sin(turn), cos(turn));

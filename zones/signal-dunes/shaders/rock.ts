@@ -1,0 +1,57 @@
+// Bedded sandstone: the mesas, arches, ranges, boulders and the Sleeper, from the room's src/world/rocks.ts and src/render/sandstone.ts.
+import type { Color, Texture } from 'three';
+import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { AMBS, LIGHT, SUNC, TRI } from './common.ts';
+
+/** `own` stone carries its beds with it, as the Sleeper's do: its extra numbers are where its texture lies, less where it stands. */
+const make = (name: string, own: boolean): Shader => wgsl({
+  name, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds'], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
+  code: /* wgsl */ `${LIGHT(name)}${TRI(name)}
+fn ${name}_n(p: PixelIn, m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return ws_tex(m, $noise, uv, dx, dy); }
+fn ${name}_slope(axis: i32, t: vec2f) -> vec3f { return select(select(vec3f(t.x, t.y, 0.0), vec3f(t.x, 0.0, t.y), axis == 1), vec3f(0.0, t.y, t.x), axis == 0); }
+struct ${name}_Bed { slope: vec3f, tone: vec2f }
+fn ${name}_bed(p: PixelIn, m: MaterialRow, t: ${name}_Two, n: vec3f, q: vec3f, s: vec3f) -> ${name}_Bed {
+  let push = array<vec2f, 3>(vec2f(0.0), vec2f(0.27, 0.45), vec2f(0.17, 0.0)); let dx = p.ddx_pos * s; let dy = p.ddy_pos * s;
+  let a = ws_tex(m, $beds, ${name}_flat(t.a, q) + push[t.a], ${name}_flat(t.a, dx), ${name}_flat(t.a, dy)); let b = ws_tex(m, $beds, ${name}_flat(t.b, q) + push[t.b], ${name}_flat(t.b, dx), ${name}_flat(t.b, dy));
+  var o: ${name}_Bed; let g = (${name}_slope(t.a, a.rg - 0.5) * t.wa + ${name}_slope(t.b, b.rg - 0.5) * t.wb) * 4.24; o.slope = g - n * dot(n, g); o.tone = a.ba * t.wa + b.ba * t.wb; return o;
+}
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let wp = p.pos; let SUNC = ${SUNC}; let L = z.sun_dir.xyz; let V = p.view; let Ns = p.nrm; ${own ? 'let hollow = vec2f(0.0); let worn = p.extra.w;' : 'let hollow = p.extra.yz; let worn = p.extra.x;'}
+  var face = cross(p.ddx_pos, p.ddy_pos); face = select(Ns, face / max(length(face), 1e-12), dot(face, face) > 1e-18); face *= select(-1.0, 1.0, dot(face, Ns) >= 0.0);
+  let N = normalize(mix(Ns, face, $facet * smoothstep(0.25, 0.7, 1.0 - abs(Ns.y)) * (1.0 - worn)));
+  ${own ? `let c = cos($yaw); let s0 = sin($yaw); let rel = wp - vec3f($atX, $atY, $atZ);
+  let tp = vec3f(c * rel.x - s0 * rel.z, rel.y, s0 * rel.x + c * rel.z) + p.extra.xyz; let NT = vec3f(c * Ns.x - s0 * Ns.z, Ns.y, s0 * Ns.x + c * Ns.z);` : 'let tp = wp; let NT = Ns;'}
+  let t = ${name}_two(NT, 5.0); let near = 1.0 - smoothstep(24.0, 118.0, p.dist); let steep = 1.0 - abs(NT.y);
+  let nLo = ${name}_tri(p, m, t, tp, 0.017); let nMid = ${name}_tri(p, m, t, tp, 0.066); let nHi = ${name}_tri(p, m, t, tp, 0.47); let nFine = ${name}_tri(p, m, t, tp, 2.71);
+  // The same dipping bed runs on round a corner; the small faults stop and start.
+  let sy = (tp.y + dot(tp.xz, vec2f(0.034, 0.019)) + (nMid.b - 0.5) * 0.71 + (${name}_n(p, m, tp.xz * 0.021, p.ddx_pos.xz * 0.021, p.ddy_pos.xz * 0.021).r - 0.5) * 3.6) * $strata;
+  let ux = vec2f(p.ddx_pos.y, 0.0) * $strata; let uy = vec2f(p.ddy_pos.y, 0.0) * $strata; let b1 = ${name}_n(p, m, vec2f(sy * 0.018, 0.31), ux * 0.018, uy * 0.018).r; let b2 = ${name}_n(p, m, vec2f(sy * 0.074, 0.57), ux * 0.074, uy * 0.074).g;
+  let bed = vec3f(tp.x, sy, tp.z); let vein = (nLo.rgb - 0.5) * vec3f(6.67, 1.84, 5.03) + (nMid.brg - 0.5) * vec3f(0.91, 0.25, 0.75);
+  let s1 = vec3f(0.024, 0.030, 0.024); let s2 = vec3f(0.083, 0.106, 0.083); let s3 = vec3f(0.419, 0.37, 0.419);
+  let main = ${name}_bed(p, m, t, NT, (bed + vein) * s1, s1); let chip = ${name}_bed(p, m, t, NT, (bed + vein * 0.34) * s2 + 0.37, s2); let grit = ${name}_bed(p, m, t, NT, (bed + (nMid.gbr - 0.5) * 0.24) * s3 + 0.74, s3);
+  var a = mix($dark, $light, smoothstep(0.245, 0.754, 0.55 * b1 + 0.45 * b2 + 0.29 * (nMid.r - 0.5) + 0.19 * (nLo.g - 0.5)));
+  let mineral = mix(main.tone, chip.tone, 0.42); let lichen = 0.97 + (mineral.y - 0.5) * 1.32 + (chip.tone.y - 0.54) * 0.51 + (grit.tone.y - 0.55) * 0.59 * near + (nHi.g - 0.5) * 0.27;
+  let ds = vec2f(0.17, 0.011); let side = select(2, 0, abs(NT.x) > abs(NT.z)); let run = ${name}_n(p, m, ${name}_flat(side, tp) * ds, ${name}_flat(side, p.ddx_pos) * ds, ${name}_flat(side, p.ddy_pos) * ds).a;
+  a = mix(a, a * vec3f(0.4, 0.47, 0.6), smoothstep(0.53, 0.82, run + (nMid.a - 0.5) * 0.26) * steep); a *= max(0.25, lichen) * (1.0 + (nFine.b - 0.5) * 0.39 * near);
+  let cavity = clamp(main.tone.x * 0.78 + chip.tone.x * 0.41 + 0.21 * grit.tone.x - 0.29, 0.06, 1.0); let raised = clamp(0.11 + (main.tone.y + chip.tone.y - 1.0) * 0.68, 0.0, 0.73);
+  var detail = main.slope * 0.94 + chip.slope * 0.64 + grit.slope * (0.21 + 0.32 * near) + (nFine.bgr - 0.5) * near * 0.32; ${own ? 'detail = vec3f(c * detail.x + s0 * detail.z, detail.y, c * detail.z - s0 * detail.x);' : ''}
+  var Nd = normalize(N - detail * (0.48 + 0.42 * steep));
+  // Sand lies in the pockets and at the toe.
+  var dustK = smoothstep(0.64, 0.97, N.y + (nMid.b - 0.5) * 0.39 + (nHi.g - 0.5) * 0.26 - raised * 0.22) * $dustAmount; dustK = max(dustK, smoothstep(0.36, 0.69, worn + (nMid.r - 0.5) * 0.41 + (nHi.b - 0.5) * 0.38 + (nFine.r - 0.5) * 0.14));
+  var dustC = $dust * (0.71 + nHi.r * 0.34 + nFine.g * 0.19); dustC = mix(dustC, $dark * 0.81, smoothstep(0.66, 0.76, nFine.a) * smoothstep(0.45, 0.6, nHi.a) * 0.7 * near);
+  let na = smoothstep(vec3f(17.0, 7.0, -2.82), vec3f(38.0, 16.0, 1.1), vec3f(abs(wp.x - 190.0), abs(wp.z + 2.0), wp.y)); let narrows = (1.0 - na.x) * (1.0 - na.y) * (1.0 - na.z);
+  let gravel = clamp(0.70 * (grit.tone.y - 0.5) + 0.42 * (nMid.r - 0.5) + 0.36 * (nHi.b - 0.5) + 0.42 * (nFine.g - 0.5), -0.42, 0.51); dustC = mix(dustC, vec3f(0.254, 0.114, 0.061) * (0.92 + gravel) * (0.57 + 0.54 * cavity), narrows);
+  a = mix(a, dustC, dustK); Nd = normalize(mix(Nd, N, dustK * (0.74 - 0.49 * narrows)));
+  // The room darkens sun and sky in a joint by different amounts; the engine lights one colour, so it gets the smaller and the rest is added here.
+  let slab = 1.0 - 0.46 * hollow.x; let occ = mix(cavity, 0.93, dustK) * mix(1.0, slab, 0.47); a *= 1.0 + hollow.y * 0.28;
+  let whole = 0.49 + 0.62 * occ; let sunK = (0.42 + 0.72 * smoothstep(0.21, 0.91, occ)) * whole * smoothstep(-0.36, 0.14, dot(N, L)); let skyK = (occ * 0.88 + 0.16) * slab * whole;
+  let sh = p.sun; let ndv = clamp(dot(Nd, V), 0.0, 1.0); let fres = pow(1.0 - ndv, 4.0); let back = max(dot(-V, L), 0.0);
+  let both = min(skyK, sunK); var g = a * ${name}_amb(Nd) * (skyK - both) + a * SUNC * max(dot(Nd, L), 0.0) * sh * (sunK - both) + a * SUNC * vec3f(0.59, 0.30, 0.14) * 0.075 * (1.0 - N.y * 0.4) * slab * whole;
+  g += SUNC * pow(max(dot(Nd, normalize(L + V)), 0.0), 32.0) * 0.084 * sh * occ * (1.0 - dustK) + a * SUNC * fres * (0.044 + 0.37 * back * back) * (0.13 + 0.87 * sh) * occ + a * ${AMBS} * fres * 0.19 * occ;
+  var s: Surface; s.color = a * both; s.alpha = 1.0; s.nrm = Nd; s.rough = 1.0; s.glow = g; s.metal = 0.0; s.lit = 0.0; return s;
+}`,
+});
+export const rock = make('dunes_rock', false), stone = make('dunes_sleeper', true);
+export interface RockSettings { dark: Color; light: Color; dust: Color; strata: number; dustAmount: number; facet: number }
+export const rockMaterial = (name: string, s: RockSettings, maps: { noise: Texture; beds: Texture }, double: boolean, own?: { atX: number; atY: number; atZ: number; yaw: number }): SurfaceMaterial =>
+  surface(own ? stone : rock, { ...s, noise: maps.noise, beds: maps.beds, ...own } as any, { name, ...(double ? { side: 'double' as const } : {}) });
