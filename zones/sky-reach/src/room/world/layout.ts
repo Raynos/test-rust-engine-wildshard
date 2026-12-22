@@ -186,7 +186,7 @@ function fillerBiome(tier: Tier, rng: Rng, y: number): Biome {
 export interface ZoneLayout {
   islands: IslandDef[];
   /** Tiny standable rocks: x,y,z,r,seed. */
-  rocks: { x: number; y: number; z: number; r: number; seed: number; tier: Tier }[];
+  rocks: { x: number; y: number; z: number; r: number; seed: number; tier: Tier; /** The two islands a chain runs between. */ joins?: [string, string] }[];
 }
 
 function vExtent(d: IslandDef): [number, number] {
@@ -302,7 +302,7 @@ export function buildLayout(seed = 4177): ZoneLayout {
         const x = a.x + dx * along - dz * off;
         const z = a.z + dz * along + dx * off;
         const y = a.y + (b.y - a.y) * t + Math.sin(t * Math.PI) * rng.range(-3, 5) + rng.range(-1, 1);
-        if (rockOk(x, y, z, r)) rocks.push({ x, y, z, r, seed: rocks.length + 1, tier: tierOf(y) });
+        if (rockOk(x, y, z, r)) rocks.push({ x, y, z, r, seed: rocks.length + 1, tier: tierOf(y), joins: [a.id, b.id] });
       }
     }
   }

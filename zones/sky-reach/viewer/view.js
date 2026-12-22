@@ -81,7 +81,7 @@ struct Frame { vp: mat4x4f, sun: array<mat4x4f, 2>, eye: vec4f, right: vec4f, up
 struct ZoneRow { sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f, sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<vec4u, 4> }
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, origin: vec3f, seed: f32, time: f32, eye: vec3f }
-struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool }
+struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
 struct Copy { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, more: vec4f }
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -139,13 +139,13 @@ override LAYER: u32 = 0u;
 struct M { @builtin(position) clip: vec4f, @location(0) uv: vec2f }
 @vertex fn vs_mask(a: P, @builtin(instance_index) i: u32) -> M { return M(frame.sun[LAYER] * vec4f(place(a, i).pos, 1.0), a.uv); }`;
 const pixelIn = `let d = frame.eye.xyz - v.pos; let dist = length(d); let n = normalize(v.nrm) * select(-1.0, 1.0, front);
-  let p = PixelIn(v.pos, n, v.uv, v.col, v.extra, d / max(dist, 1e-4), dist, sun_at(v.pos, n, v.clip.xy), 1.0, frame.eye.w, v.seed, dpdx(v.uv), dpdy(v.uv), dpdx(v.pos), dpdy(v.pos), v.origin, front);`;
+  let p = PixelIn(v.pos, n, v.uv, v.col, v.extra, d / max(dist, 1e-4), dist, sun_at(v.pos, n, v.clip.xy), 1.0, frame.eye.w, v.seed, dpdx(v.uv), dpdy(v.uv), dpdx(v.pos), dpdy(v.pos), v.origin, front, v.clip.xy);`;
 const fragment = (surface, m) => /* wgsl */ `
 @fragment fn fs(v: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   ${pixelIn}
   let s = ${surface};
   ${m.alpha === 'mask' ? `if (s.alpha < ${m.cutoff ?? .5}) { discard; }` : ''}
-  return vec4f(ws_fog(ws_shade(s, p, zone), dist, zone) * zone.sun_col.w, ${m.alpha === 'blend' || m.alpha === 'add' ? 's.alpha' : '1.0'});
+  return vec4f(${m.fog === false ? 'ws_shade(s, p, zone)' : 'ws_fog(ws_shade(s, p, zone), dist, zone)'} * zone.sun_col.w, ${m.alpha === 'blend' || m.alpha === 'add' ? 's.alpha' : '1.0'});
 }
 @fragment fn fs_mask(v: M) { if (textureSample(t0, s0, v.uv).a < .37) { discard; } }`;
 
@@ -158,7 +158,7 @@ const compile = async (code, name) => { const module = gpu.createShaderModule({ 
 
 const pipelines = new Map(), wait = [];
 const pipelineFor = (m) => {
-  const shader = m.surface ? pack.shaders[m.surface.shader] : null, key = `${shader?.name ?? 'standard'} ${m.side} ${m.alpha} ${m.cutoff ?? ''}`;
+  const shader = m.surface ? pack.shaders[m.surface.shader] : null, key = `${shader?.name ?? 'standard'} ${m.side} ${m.alpha} ${m.cutoff ?? ''} ${m.fog ?? ''}`;
   let set = pipelines.get(key); if (set) return set;
   pipelines.set(key, (set = {}));
   wait.push((async () => {
@@ -171,23 +171,22 @@ const pipelineFor = (m) => {
   return set;
 };
 const bindings = new Map();
-for (const g of groups) {
-  g.pipes = pipelineFor(g.material);
-  let b = bindings.get(g.material);
-  if (!b) {
-    const s = g.material.surface, row = new Float32Array(48); if (s) row.set(s.params); else { row.set(g.material.standard.color); row.set(g.material.standard.emissive, 4); }
-    const pics = Array.from({ length: SLOTS }, (_, i) => textures[s?.textures[i]] ?? blank);
-    bindings.set(g.material, (b = gpu.createBindGroup({ layout: materialLayout, entries: [{ binding: 0, resource: { buffer: store(row, 64) } }, ...pics.flatMap((t, i) => [{ binding: 1 + i * 2, resource: t.view }, { binding: 2 + i * 2, resource: sampler[t.wrap] }])] })));
-  }
-  g.bind = b;
-}
-const space = pack.spaces[0], skyShader = space.sky.shader !== undefined ? pack.shaders[space.sky.shader] : null;
+const bindFor = (material) => {
+  let b = bindings.get(material); if (b) return b;
+  const s = material.surface, row = new Float32Array(48); if (s) row.set(s.params); else { row.set(material.standard.color); row.set(material.standard.emissive, 4); }
+  const pics = Array.from({ length: SLOTS }, (_, i) => textures[s?.textures[i]] ?? blank);
+  bindings.set(material, (b = gpu.createBindGroup({ layout: materialLayout, entries: [{ binding: 0, resource: { buffer: store(row, 64) } }, ...pics.flatMap((t, i) => [{ binding: 1 + i * 2, resource: t.view }, { binding: 2 + i * 2, resource: sampler[t.wrap] }])] })));
+  return b;
+};
+for (const g of groups) { g.pipes = pipelineFor(g.material); g.bind = bindFor(g.material); }
+const space = pack.spaces[0], skyLook = pack.materials[space.sky.material], skyShader = skyLook ? pack.shaders[skyLook.surface.shader] : null;
+const skyBind = bindFor(skyLook ?? pack.materials[0]);
 const FULL = `@vertex fn vs(@builtin(vertex_index) i: u32) -> S { let at = vec2f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0); return S(vec4f(at, 0.0, 1.0), at); }`;
 const skyModule = await compile(`${helpers}\n${SHELL}\n${PIXEL}\n${skyShader?.wgsl ?? ''}
 struct S { @builtin(position) clip: vec4f, @location(0) at: vec2f }
 ${FULL}
 @fragment fn fs(v: S) -> @location(0) vec4f { let d = normalize(frame.forward.xyz + frame.right.xyz * v.at.x + frame.up.xyz * v.at.y); let zero = vec2f(0.0);
-  ${skyShader ? `let s = surface_${skyShader.name}(PixelIn(frame.eye.xyz, d, zero, vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, frame.eye.w, 0.0, zero, zero, vec3f(0.0), vec3f(0.0), vec3f(0.0), true), material, zone); let c = s.color + s.glow;` : 'let c = ws_sky(zone.sky_zenith.rgb, zone.sky_horizon.rgb, zone.sky_ground.rgb, d);'}
+  ${skyShader ? `let s = surface_${skyShader.name}(PixelIn(frame.eye.xyz, d, zero, vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, frame.eye.w, 0.0, zero, zero, vec3f(0.0), vec3f(0.0), vec3f(0.0), true, v.clip.xy), material, zone); let c = s.color + s.glow;` : 'let c = ws_sky(zone.sky_zenith.rgb, zone.sky_horizon.rgb, zone.sky_ground.rgb, d);'}
   return vec4f(c * zone.sun_col.w, 1.0); }`, 'sky');
 const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: skyModule, entryPoint: 'vs' }, fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: LIGHT }] }, depthStencil: { format: DEPTH, depthCompare: 'greater-equal', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
 const toneModule = await compile(`@group(0) @binding(0) var light: texture_2d<f32>;
@@ -254,7 +253,7 @@ function draw(now) {
   pass.setBindGroup(0, frameBind); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
   const shown = groups.filter(seen), solid = shown.filter((g) => g.pipes.shade), clear = shown.filter((g) => !g.pipes.shade).sort((a, b) => (a.material.alpha === 'add') - (b.material.alpha === 'add'));
   for (const g of solid) { pass.setPipeline(g.pipes.draw); put(pass, g); }
-  pass.setPipeline(skyPipe); pass.setBindGroup(1, groups[0].bind); pass.draw(3);
+  pass.setPipeline(skyPipe); pass.setBindGroup(1, skyBind); pass.draw(3);
   for (const g of clear) { pass.setPipeline(g.pipes.draw); put(pass, g); }
   pass.end();
   const last = enc.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] });

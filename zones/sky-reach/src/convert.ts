@@ -107,7 +107,7 @@ export function convert(root: Object3D, zone: Zone): Report {
       uv.set([info[i * 4], info[i * 4 + 1]], i * 2); run.set([info[i * 4 + 2], u.uLen.value], i * 2);
     }
     out.setAttribute('position', new BufferAttribute(pos, 3)); out.setAttribute('normal', new BufferAttribute(new Float32Array(side), 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aRun', new BufferAttribute(run, 2)); out.setIndex(g.index);
-    place(mesh, out, material(air.wind, true, { colour: u.uColor.value.toArray(), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add' }), 'wind');
+    place(mesh, out, material(air.wind, true, { colour: u.uColor.value.toArray(), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false }), 'wind');
   };
   const glowGeo = (g: Geo, colour: (i: number) => number[], uv: (i: number) => number[], extra: (i: number) => number[]): Geo => {
     const n = g.attributes.position.count, out = trimmed(g), c = f32(n * 3), t = f32(n * 2), e = f32(n * 3);
@@ -116,11 +116,11 @@ export function convert(root: Object3D, zone: Zone): Report {
     out.setAttribute('color', new BufferAttribute(c, 3)); out.setAttribute('uv', new BufferAttribute(t, 2)); out.setAttribute('aGlow', new BufferAttribute(e, 3));
     return out;
   };
-  const light = (): SurfaceMaterial => material(air.glow, true, {}, { alpha: 'add' });
+  const light = (): SurfaceMaterial => material(air.glow, true, {}, { alpha: 'add', fog: false });
   const orb = new IcosahedronGeometry(1, 2);
   { const n = orb.attributes.position.count; orb.setAttribute('normal', orb.attributes.position.clone()); orb.setIndex([...Array(n).keys()]); orb.setAttribute('aGlow', new BufferAttribute(f32(n * 3), 3)); }
   const halos = (mesh: Mesh): void => {
-    const c = mesh.geometry.attributes.aCenter.array, k = mesh.geometry.attributes.aColor.array, n = c.length / 12, copies = new InstancedMesh(orb, material(air.glow, false, {}, { alpha: 'add' }), n), m = new Matrix4(), tint = new Color();
+    const c = mesh.geometry.attributes.aCenter.array, k = mesh.geometry.attributes.aColor.array, n = c.length / 12, copies = new InstancedMesh(orb, material(air.glow, false, {}, { alpha: 'add', fog: false }), n), m = new Matrix4(), tint = new Color();
     for (let i = 0; i < n; i++) {
       const s = k[i * 16 + 3];
       copies.setMatrixAt(i, m.makeScale(s, s, s).setPosition(c[i * 12], c[i * 12 + 1], c[i * 12 + 2]));

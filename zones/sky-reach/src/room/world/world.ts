@@ -2,6 +2,7 @@
  * Builds the zone: islands, the rocks drifting between them, and everything
  * that grows on them.
  */
+import { travelLayout } from '../../travel.ts';
 import { Box3, Group, Mesh, Vector3 } from 'three';
 import type { BufferGeometry, InstancedBufferGeometry, Scene, ShaderMaterial } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -67,7 +68,7 @@ export class World {
     // Island geometry is baked in world space and this group stays at the origin.
     this.group.matrixAutoUpdate = false;
     this.grassDensity = opts.grassDensity ?? 1;
-    this.layout = buildLayout();
+    this.layout = travelLayout(buildLayout());
     for (const def of this.layout.islands) {
       const isl = new Island(def);
       isl.build();

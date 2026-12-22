@@ -77,14 +77,14 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       let x = far * (atan2(turn, front) + 3.1416) + p.time * (.6 + k);
       let at = vec2f(x, eye.y + d.y / flat * reach - 12.0);
       let here = @bank(at, k);
-      let body = smoothstep(-.1, 1.15, here) * smoothstep(-140.0, 30.0, at.y);
+      let body = smoothstep(-.1, .62, here) * smoothstep(-140.0, 30.0, at.y);
       if (body > .002) {
         let toward = vec2f(select(-1.0, 1.0, turn < 0.0) * min(1.0, abs(turn) * 1.4) * 46.0, 30.0);
         let ahead = @bank(at + toward, k);
         let open = @bank(at + vec2f(0.0, 80.0), k);
         let sun = exp(-1.25 * max(0.0, ahead)) * (.35 + .65 * smoothstep(-.9, .5, here - ahead + .3));
         let top = exp(-.62 * max(0.0, open));
-        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .9, here), day), mist, .22 + .34 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
+        let c = mix(@lamp(sun, top, sa, 1.0 - smoothstep(.05, .6, here), day), mist, .22 + .34 * k + .25 * (1.0 - smoothstep(0.0, 120.0, at.y)));
         col = mix(col, c, body * .97);
       }
     }
