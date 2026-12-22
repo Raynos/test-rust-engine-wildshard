@@ -8,6 +8,7 @@ import { LAYER_SHADOW } from '../../cuts/engine.ts';
 import { HERO_AT } from './materials.ts';
 import { GLSL_COMMON, GLSL_VCOMMON, withShared } from './shared.ts';
 import { leaves } from './leafAtlas.ts';
+import { hangStamps } from '../../stamps.ts';
 
 const VERTEX=/* glsl */`
 ${GLSL_VCOMMON}
@@ -210,5 +211,6 @@ export function canopy(b:MeshBuilder){
 }
 export function growLeaves(b:MeshBuilder,parent:Object3D,world:World,moving=false){
   groves.get(b)?.attach(parent,world,moving);
+  hangStamps(b,parent);
   groves.delete(b);
 }

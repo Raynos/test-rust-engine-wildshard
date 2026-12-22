@@ -5,7 +5,7 @@ import {
   BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PointLight, Vector3,
   type DataTexture, type Object3D, type ShaderMaterial, type SkinnedMesh, type Texture,
 } from 'three';
-import { kind, pixels, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { kind, pixels, shareRepeats, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
 import * as air from '../shaders/air.ts';
@@ -13,7 +13,7 @@ import * as beast from '../shaders/whale.ts';
 import { detailPlate } from './room/render/detail.ts';
 import { leaves } from './room/render/leafAtlas.ts';
 import { noise2 } from './noise.ts';
-import { simplified } from './slim.ts';
+import { land as lighter, simplified } from './slim.ts';
 
 type Geo = BufferGeometry;
 type Settings = Record<string, any>;
@@ -43,13 +43,14 @@ export function convert(root: Object3D, zone: Zone): Report {
 
   // ---- one mesh of the room becomes one or more here, hung on the same parent ----
   const place = (from: Object3D, geometry: Geo, m: SurfaceMaterial, name: string): Mesh => {
-    const mesh = new Mesh(geometry, m);
+    const many = (from as InstancedMesh).isInstancedMesh ? from as InstancedMesh : null, mesh = many ? new InstancedMesh(geometry, m, many.count) : new Mesh(geometry, m);
+    if (many) { (mesh as InstancedMesh).instanceMatrix = many.instanceMatrix; (mesh as InstancedMesh).instanceColor = many.instanceColor; }
     mesh.name = `${from.name || name}`;
     mesh.position.copy(from.position); mesh.quaternion.copy(from.quaternion); mesh.scale.copy(from.scale);
     if (!from.matrixAutoUpdate) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrix); }
     mesh.visible = from.visible;
     from.parent!.add(mesh);
-    report.meshes++; count(m.shader.module.name, geometry.index!.count / 3);
+    report.meshes++; count(m.shader.module.name, geometry.index!.count / 3 * (many?.count ?? 1));
     return mesh;
   };
 
@@ -62,6 +63,7 @@ export function convert(root: Object3D, zone: Zone): Report {
 
   const terrain = (mesh: Mesh): void => {
     const g = mesh.geometry, u = (mesh.material as ShaderMaterial).uniforms, n = g.attributes.position.count, out = trimmed(g);
+    if (travel.on) out.setIndex(new BufferAttribute(lighter(out.attributes.position.array as Float32Array, out.index!.array as Uint32Array, .1, .3, .1), 1));
     const colour = f32(n * 3), uv = f32(n * 2), c = g.attributes.color, look = landLook(u);
     for (let i = 0; i < n; i++) { colour.set(look(g, i), i * 3); uv.set([Math.min(c.getX(i), .999) + (c.getY(i) > .5 ? 2 : 0), c.getW(i)], i * 2); }
     out.setAttribute('color', new BufferAttribute(colour, 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aMat', g.attributes.aMat);
@@ -70,13 +72,16 @@ export function convert(root: Object3D, zone: Zone): Report {
     place(mesh, out, material(land.ground, false, { grass: v('uGrass'), grass2: v('uGrass2'), rock: v('uRock'), rock2: v('uRock2'), dirt: v('uDirt'), under: v('uUnder'), wheelUV: v('uWheelUV'), wheels }), 'island');
   };
 
+  const crowns = new Map<Geo, Geo>();
   const canopy = (mesh: Mesh): void => {
+    const known = crowns.get(mesh.geometry); if (known) { kind(place(mesh, known, material(land.canopy, true, {}, { alpha: 'mask', cutoff: .4 }), 'leaves'), 'tree'); return; }
     const g = mesh.geometry, n = g.attributes.position.count, out = trimmed(g), c = g.attributes.color.array, s = g.attributes.aStem.array, colour = f32(n * 4), leaf = f32(n * 2);
     for (let i = 0; i < n; i++) {
       colour.set([linear(c[i * 4]), linear(c[i * 4 + 1]), linear(c[i * 4 + 2]), c[i * 4 + 3] / 255], i * 4);
       leaf.set([s[i * 4] / 255, s[i * 4 + 2] > 0 ? 1 + s[i * 4 + 1] / 255 : 0], i * 2);
     }
     out.setAttribute('uv', g.attributes.uv); out.setAttribute('color', new BufferAttribute(colour, 4)); out.setAttribute('aLeaf', new BufferAttribute(leaf, 2));
+    crowns.set(g, out);
     kind(place(mesh, out, material(land.canopy, true, {}, { alpha: 'mask', cutoff: .4 }), 'leaves'), 'tree');
   };
 
@@ -119,13 +124,14 @@ export function convert(root: Object3D, zone: Zone): Report {
   };
   const light = (): SurfaceMaterial => material(air.glow, true, {}, { alpha: 'add', fog: false });
   const orb = new IcosahedronGeometry(1, 2);
-  { const n = orb.attributes.position.count; orb.setAttribute('normal', orb.attributes.position.clone()); orb.setIndex([...Array(n).keys()]); orb.setAttribute('aGlow', new BufferAttribute(f32(n * 3), 3)); }
+  { const n = orb.attributes.position.count; orb.setAttribute('normal', orb.attributes.position.clone()); orb.setIndex([...Array(n).keys()]); orb.setAttribute('aGlow', new BufferAttribute(f32(n * 3), 3));
+    orb.setAttribute('color', new BufferAttribute(f32(n * 3).fill(BRIGHT), 3)); }     // some shine above 1, and a copy's tint can't
   const halos = (mesh: Mesh): void => {
     const c = mesh.geometry.attributes.aCenter.array, k = mesh.geometry.attributes.aColor.array, n = c.length / 12, copies = new InstancedMesh(orb, material(air.glow, false, {}, { alpha: 'add', fog: false }), n), m = new Matrix4(), tint = new Color();
     for (let i = 0; i < n; i++) {
       const s = k[i * 16 + 3];
       copies.setMatrixAt(i, m.makeScale(s, s, s).setPosition(c[i * 12], c[i * 12 + 1], c[i * 12 + 2]));
-      copies.setColorAt(i, tint.setRGB(k[i * 16], k[i * 16 + 1], k[i * 16 + 2]));
+      copies.setColorAt(i, tint.setRGB(k[i * 16], k[i * 16 + 1], k[i * 16 + 2]).multiplyScalar(1 / BRIGHT));
     }
     copies.name = 'halos'; mesh.parent!.add(copies); count('glow', n * 320);
   };
@@ -147,6 +153,15 @@ export function convert(root: Object3D, zone: Zone): Report {
     g.setAttribute('uv', new BufferAttribute(uv, 2)); g.setAttribute('color', new BufferAttribute(c, 3));
     place(mesh, g, material(beast.whale, true), 'whale');
   };
+
+  // ---- whole props that were merged again and again: a lantern, a bollard, a length of deck. Each is stored once ----
+  // aMat packs the kind of surface, its finish, sway, glow and light through. Its two grain bits say which way timber lay in the merged shape: copies carry their own.
+  const shared = shareRepeats(root, {
+    only: (mesh) => { const m = mesh.material as ShaderMaterial; return !!m.uniforms?.uDissolve && !('KITEWICK_SAIL' in (m.defines ?? {})) && mesh.layers.mask !== SHADOW_ONLY; },
+    ignore: ['aMat'], same: (g, i) => { const a = g.attributes.aMat.array, o = i * 4, code = a[o]; return (((code & 31) < 16 ? code & 0xf3 : code) << 24) | (a[o + 1] << 16) | (a[o + 2] << 8) | a[o + 3]; },
+    tint: (c) => c.setRGB(c.r ** 2.2, c.g ** 2.2, c.b ** 2.2),
+  });
+  if (process.env.SKY_REACH_TELL) console.log('shared', shared);
 
   // ---- the walk: sort by which program a mesh was drawn with ----
   const list: Mesh[] = [];
@@ -181,6 +196,7 @@ export function convert(root: Object3D, zone: Zone): Report {
   }
   return report;
 }
+const BRIGHT = 1.5;
 const EMPTY = new BufferGeometry().setAttribute('position', new BufferAttribute(f32(0), 3)).setAttribute('uv', new BufferAttribute(f32(0), 2)).setIndex([]);
 
 /** A new geometry with the same points, and only the triangles the room draws from close by. */
@@ -330,7 +346,7 @@ function flameShape(g: Geo): Geo {
   const out = new BufferGeometry();
   out.setAttribute('position', new BufferAttribute(pos, 3)); out.setIndex(g.index); out.computeVertexNormals();
   out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aFlame', new BufferAttribute(extra, 4));
-  return out;
+  return travel.on ? simplified(out, .008, ['uv', 'aFlame']) : out;
 }
 
 /** The room lights only the four lamps nearest the player. The engine can hold them all. */

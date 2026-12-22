@@ -40,7 +40,7 @@ export function buildSkyRoads(z: Zone): void {
     for (let from = 0; from < all.length - 1; from += per) {
       const part = all.slice(from, Math.min(all.length, from + per + 1));
       z.piece((k) => {
-        part.slice(0, -1).forEach((s, i) => plank(k, road, s, part[i + 1], from + i, which));
+        part.slice(0, -1).forEach((s, i) => plank(k, road, s, part[i + 1], from + i, which, all[from + i - 1], all[from + i + 2]));
         for (const s of part.slice(0, -1)) {
           const n = Math.round(s.along / PLANK);
           if (n % 4 === 0 && under(s.p.x, s.p.y, s.p.z) > 3) rib(k, s);
@@ -61,17 +61,20 @@ const nearGate = (s: Spot): boolean => Math.max(Math.abs(s.p.x), Math.abs(s.p.z)
 const crossing = (road: SkyRoad, at: Vector3, far: number): boolean => ROADS.some((r) => r !== road && line(r).some((p) => Math.hypot(p.x - at.x, p.z - at.z) < far));
 
 /** One course of the deck: two outer boards, a coloured one down the middle, and the kerbs. */
-function plank(k: Kit, road: SkyRoad, s: Spot, next: Spot, n: number, which: number): void {
+function plank(k: Kit, road: SkyRoad, s: Spot, next: Spot, n: number, which: number, before?: Spot, after?: Spot): void {
   const b = k.b, long = s.p.distanceTo(next.p), mid = s.p.clone().lerp(next.p, .5), tilt = Math.asin(Math.max(-1, Math.min(1, (next.p.y - s.p.y) / long)));
   const yaw = Math.atan2(next.p.x - s.p.x, next.p.z - s.p.z), wear = [0xe6cda2, 0xefd9b2, 0xdcc294, 0xead3aa][(n * 7 + (n >> 2)) & 3], lane = WIDTH * .2, edge = 1.1, side = (WIDTH - lane) / 2 - edge;
   k.at(mid.x, mid.y - which * .012, mid.z, yaw); b.push().rotateX(-tilt);
-  const deck = long * 1.03;     // a hair over, so bends don't open on the outside
+  // Where the road turns, boards open on the outside. Each one reaches as far as the sharper of its two joints asks, in steps of 4 cm so that courses still repeat.
+  const heading = (a: Spot, c: Spot): number => Math.atan2(c.p.x - a.p.x, c.p.z - a.p.z), turn = (a: Spot | undefined, c: Spot | undefined): number => { if (!a || !c) return 0; const d = Math.abs(heading(a, c) - yaw) % (Math.PI * 2); return Math.min(d, Math.PI * 2 - d); };
+  const bend = Math.tan(Math.max(turn(before, s), turn(next, after)) / 2), deck = (out: number): number => Math.ceil((long * 1.01 + 2 * out * bend) / .04) * .04;
+  b.translate(0, (n & 1) * .004, 0);     // neighbours overlap a little, so they never share a plane
   for (const e of [-1, 1]) {
-    b.box(side, THICK, deck, { color: wear, grain: 'x', ao: 1 }, e * (lane + side) / 2, -THICK / 2, 0);
-    b.box(edge, THICK, deck, { color: road.colour, grain: 'x', ao: 1 }, e * (HALF - edge / 2), -THICK / 2, 0);
+    b.box(side, THICK, deck(lane / 2 + side), { color: wear, grain: 'x', ao: 1 }, e * (lane + side) / 2, -THICK / 2, 0);
+    b.box(edge, THICK, deck(HALF), { color: road.colour, grain: 'x', ao: 1 }, e * (HALF - edge / 2), -THICK / 2, 0);
   }
-  b.box(lane, THICK, deck, { color: road.colour, grain: 'x', ao: 1 }, 0, -THICK / 2 + .015, 0);
-  for (const e of [-1, 1]) if (!crossing(road, k.world(e * HALF, 0, 0), HALF + .8)) b.box(.42, .34, deck, { color: 0x6b4630, grain: 'z', ao: 1 }, e * (HALF + .12), .02, 0);
+  b.box(lane, THICK, deck(lane / 2), { color: road.colour, grain: 'x', ao: 1 }, 0, -THICK / 2 + .015, 0);
+  for (const e of [-1, 1]) if (!crossing(road, k.world(e * HALF, 0, 0), HALF + .8)) b.box(.42, .34, deck(HALF + .33), { color: 0x6b4630, grain: 'z', ao: 1 }, e * (HALF + .12), .02, 0);
   b.pop();
 }
 /** A cross beam under the deck, with two braces: seen from below the road reads as a bridge. */

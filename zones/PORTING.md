@@ -176,6 +176,9 @@ Reach. A second room pays mostly for shaders and colour.
   cliffs went from 4.34 M placed triangles to 3.13 M. Ground only hides things where your zone *has*
   ground: the first try cut holes in walls that lean out past the edge, and only the picture
   comparison showed it.
+- A field keeps every plant only up to an eighth of its `reach`, then leaves some out and widens the
+  rest. Mossgate's bell flowers looked too few and too fat until their reach went to 160 m. If the room
+  also swells its plants with distance, take that out: the engine does it already.
 - Grass is a field. Its plants are scaled whole, so a blade drawn short also gets thin. Make one plant
   for short grass and one for tall.
 - Most parts are under 50 cm. Those are what to thin out, not the land.

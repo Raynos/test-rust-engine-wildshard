@@ -6,10 +6,12 @@ import motionsFull from './src/motion.json' with { type: 'json' };
 import { readFileSync } from 'node:fs';
 import { buildRoom } from './src/build-room.ts';
 import { convert, lamps } from './src/convert.ts';
+import { settleArt } from './src/room/world/artDistance.ts';
+import { placeStamps } from './src/stamps.ts';
 import { G, type Physics } from './src/cuts/solids.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Motions } from './src/motion.ts';
-import { coarser } from './src/slim.ts';
+import { coarser, land } from './src/slim.ts';
 import { boats } from './src/sky-roads.ts';
 import { line, ROADS, travel, WIDTH } from './src/travel.ts';
 import { ROAD, roomGrade } from './shaders/common.ts';
@@ -27,6 +29,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => zone.mover(name, object, {
     seconds: loop.seconds, keys: loop.keys.map(([at, x, y, z, ...q]) => ({ at, position: [x, y, z] as const, rotation: new Quaternion(...q).normalize() })), ...(loop.spin ? { spin: loop.spin } : {}),
   }));
+  settleArt(); placeStamps();
   world.name = 'world';
   world.position.y = -ROAD;      // the room's roads run at y 250; the engine's run at 0
   world.add(...room.scene.children);
@@ -63,7 +66,7 @@ function solids(from: Physics, world: Object3D): void {
     if (s.gone || s.group === G.GLOW) continue;     // the bridges of light are only solid once a quest lights them
     const key = `${s.surface} ${s.mover ?? ''}`; let g = groups.get(key);
     if (!g) groups.set(key, (g = { surface: s.surface, on: s.mover ? from.platforms.get(s.mover)!.object : world, verts: [], index: [] }));
-    const { verts, index } = s.kind === 'mesh' ? coarser(s.verts, s.index, s.surface === 'grass' ? .1 : .02) : s;
+    const lawn = s.kind === 'mesh' && s.surface === 'grass', { verts, index } = s.kind !== 'mesh' ? s : lawn && travel.on ? { verts: s.verts, index: land(s.verts, s.index, .1, .9) } : coarser(s.verts, s.index, lawn ? .1 : .02);
     const base = g.verts.length / 3; for (const v of verts) g.verts.push(v); for (const i of index) g.index.push(base + i);
   }
   for (const [key, g] of groups) {

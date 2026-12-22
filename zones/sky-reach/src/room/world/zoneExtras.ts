@@ -3,6 +3,7 @@
  * merchant balloon, and everything hidden for the curious (wind chimes,
  * vistas and treasure caches).
  */
+import { besideRoad } from '../../travel.ts';
 import { travel } from '../../travel.ts';
 import { Vector3 } from 'three';
 import type { Object3D } from 'three';
@@ -204,6 +205,7 @@ function collectibles(z: Zone): void {
     const p = spot(isl, 0.78);
     if (!p) continue;
     nc++;
+    { const [x, zz] = besideRoad(p.x, p.z), y = x === p.x && zz === p.z ? p.y : isl.topY(x, zz); if (y !== null) p.set(x, y, zz); }
     const yaw = rng.range(0, TAU);
     const node = z.piece((k) => {
       const b = k.b;

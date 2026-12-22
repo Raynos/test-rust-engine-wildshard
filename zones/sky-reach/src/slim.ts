@@ -1,6 +1,7 @@
 // Where the room spends more triangles than a shape of that size can show. The room's own
 // generators ask these questions as they build. SKY_REACH_SLIM=0 builds the room's exact triangles.
 import { BufferAttribute, BufferGeometry, type Vector3 } from 'three';
+import { nearestRoad } from './travel.ts';
 import { MeshoptSimplifier as Simplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 export const SLIM = process.env.SKY_REACH_SLIM !== '0';
 /** The most a round thing's edge may cut inside the true circle, in metres. */
@@ -62,4 +63,19 @@ export function coarser(verts: Float32Array, index: Uint32Array, error: number):
   const less = Simplifier.simplify(index, verts, 3, 0, error, ['ErrorAbsolute'] as never)[0], to = new Int32Array(verts.length / 3).fill(-1), kept: number[] = [];
   const out = less.map((i) => { if (to[i] < 0) { to[i] = kept.length / 3; kept.push(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]); } return to[i]; });
   return { verts: Float32Array.from(kept), index: out };
+}
+
+/**
+ * The islands in the travel version: lawns keep their shape to `top` metres, since feet and plants stand on them, cliffs to `near` metres beside a road,
+ * and other cliffs and undersides to `side`. The edges between the three stay as they are, so nothing can open there.
+ */
+export function land(verts: Float32Array, index: Uint32Array, top: number, side: number, near = side): Uint32Array {
+  const lawn: number[] = [], cliff: number[] = [], beside: number[] = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3], ux = verts[b] - verts[a], uy = verts[b + 1] - verts[a + 1], uz = verts[b + 2] - verts[a + 2], vx = verts[c] - verts[a], vy = verts[c + 1] - verts[a + 1], vz = verts[c + 2] - verts[a + 2];
+    const y = uz * vx - ux * vz, size = Math.hypot(uy * vz - uz * vy, y, ux * vy - uy * vx); (y > .72 * size ? lawn : near < side && nearestRoad(verts[a], verts[a + 2]).far < 45 ? beside : cliff).push(index[i], index[i + 1], index[i + 2]);
+  }
+  const less = (list: number[], error: number): Uint32Array => (list.length ? Simplifier.simplify(Uint32Array.from(list), verts, 3, 0, error, ['ErrorAbsolute', 'LockBorder'] as never)[0] : new Uint32Array(0));
+  const parts = [less(lawn, top), less(beside, near), less(cliff, side)], out = new Uint32Array(parts.reduce((s, p) => s + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }

@@ -29,6 +29,9 @@ export function nearestRoad(x: number, z: number): { far: number; at: Vector3 } 
   return { far, at };
 }
 
+/** Metres from a point to the eyes of whoever is nearest on a road. */
+export function fromRoads(p: Vector3): number { let far = Infinity; for (const r of ROADS) for (const q of line(r)) far = Math.min(far, Math.hypot(q.x - p.x, q.y + 2 - p.y, q.z - p.z)); return far; }
+
 const FILLER = /^(road|low|high)_\d+$/;
 export const isFiller = (d: { id: string }): boolean => FILLER.test(d.id);
 /** Open air: no filler reaches into these heights. Islands made by hand stay where they are. */
@@ -96,6 +99,13 @@ export function aside(island: string, x: number, z: number): [number, number] {
   if (!travel.on || !GATE_ISLANDS.has(island)) return [x, z];
   const { far, at } = nearestRoad(x, z), want = Math.max(far, 10.5 + far * .55);
   if (far < .5) { const along = Math.abs(at.x) > Math.abs(at.z); return along ? [x, z + want] : [x + want, z]; }
+  return [at.x + ((x - at.x) / far) * want, at.z + ((z - at.z) / far) * want];
+}
+/** Small loose things that the room drops anywhere, such as its chests: beside a road, never on it. */
+export function besideRoad(x: number, z: number): [number, number] {
+  if (!travel.on) return [x, z];
+  const { far, at } = nearestRoad(x, z), want = WIDTH / 2 + 2.5; if (far >= want) return [x, z];
+  if (far < .5) return ([[want, 0], [0, want], [-want, 0], [0, -want]] as const).map(([a, b]): [number, number] => [x + a, z + b]).reduce((a, b) => (nearestRoad(...b).far > nearestRoad(...a).far + .1 ? b : a));
   return [at.x + ((x - at.x) / far) * want, at.z + ((z - at.z) / far) * want];
 }
 /** Two places at Anchorhold step off the road, in the island's own metres. */
