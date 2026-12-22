@@ -1353,4 +1353,10 @@ fn old_files_can_be_packed_anew() {
     assert!(shorter < shard.tables.segments.len(), "{shorter} segments");
     assert!(cook::repack(&old).expect("repack") == file, "not the bytes the cook writes");
     assert!(cook::repack(&file).expect("again") == file);
+
+    let single = cook::repack_alone(&file).expect("alone");
+    let back = format::Shard::parse(&single).expect("single");
+    assert!(back.tables.segments.iter().chain(back.tile_segments).all(|s| s.page_count == 1));
+    assert!(back.decode_all_pages().expect("pages") == pages);
+    assert!(back.decode_all_tiles().expect("tiles") == shard.decode_all_tiles().expect("tiles"));
 }

@@ -307,7 +307,8 @@ ASTC 4 x 4. A tile is 128 x 128 texels, exactly 16,384 bytes, with no header.
 - A page segment holds up to 4 pages of one tier, so that a picture on a slow line waits for
   little that it doesn't need. Older files hold up to 16, and readers must take both. `cook
   repack` turns the old into the new, byte for byte as the cook would. Files grow by about
-  1% with it. Pages keep their order: coarse tiers first, in a tier the
+  1% with it. `cook repack <in> <out> alone` gives every page and tile a segment of its own,
+  so that one page can be unpacked without its neighbours. Those grow by about 6%. Pages keep their order: coarse tiers first, in a tier the
   zone's own shape before its models, and by place within each. A group's pages lie side by
   side. So one request can fetch many.
 - `GEOM`, `TEXD` and `SOLD` are the last three chunks. Everything before them is needed to

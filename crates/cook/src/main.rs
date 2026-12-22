@@ -2,7 +2,7 @@
 //! `cook world <layout.json> <out.wsworld>`. `cook pieces <in.wspack>` lists the props that
 //! a zone holds many times over without saying that they are copies.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
-//! without cooking it again.
+//! without cooking it again; with `alone` behind it, each page and tile by itself.
 
 use std::process::ExitCode;
 
@@ -45,9 +45,9 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cook::pieces(&read(path)?)?);
             Ok(())
         }
-        [cmd, input, output] if cmd == "repack" => {
+        [cmd, input, output, how @ ..] if cmd == "repack" && (how.is_empty() || how == ["alone"]) => {
             let old = read(input)?;
-            let new = cook::repack(&old)?;
+            let new = if how.is_empty() { cook::repack(&old)? } else { cook::repack_alone(&old)? };
             write(output, &new)?;
             println!("{input}: {} bytes, {output}: {} bytes", old.len(), new.len());
             Ok(())
@@ -70,7 +70,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         _ => Err("usage: cook <in.wspack> <out.wshard> | cook check <file.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
-                  | cook repack <in.wshard> <out.wshard>".into()),
+                  | cook repack <in.wshard> <out.wshard> [alone]".into()),
     }
 }
 
