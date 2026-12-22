@@ -1,0 +1,9 @@
+{
+  "room": "../../../nine-dragon-clean-room",
+  "commit": "dbb98f40",
+  "src": "src",
+  "entries": ["world/level.ts", "world/shaft.ts", "world/rail.ts", "world/signs.ts"],
+  "keep": ["world/", "core/constants.ts", "core/rng.ts", "game/data/places.ts"],
+  "cut": { "render/materials.ts": "materials.ts", "render/sky.ts": "materials.ts", "render/shared.ts": "materials.ts" },
+  "optional": []
+}

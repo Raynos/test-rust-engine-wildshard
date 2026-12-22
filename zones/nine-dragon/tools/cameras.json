@@ -1,0 +1,13 @@
+{
+  "air":      { "eye": [390, 560, 430], "at": [0, 215, 0], "fov": 50, "level": 5, "all": true, "note": "the whole stack from outside" },
+  "gate-air": { "eye": [70, 262, 330], "at": [0, 232, 215], "fov": 55, "level": 5, "all": true, "note": "a neighbour's view of the south gate" },
+  "square":   { "eye": [6, 228.5, 128], "at": [-14, 233, 60], "fov": 65, "level": 5, "note": "level 5, Nine Dragon Square" },
+  "street":   { "eye": [-1.5, 170.2, 128], "at": [2, 173, 60], "fov": 65, "level": 4, "note": "level 4, the avenue of the night market" },
+  "alley":    { "eye": [58, 169.8, -60], "at": [62, 172.5, -100], "fov": 70, "level": 4, "note": "level 4, between the houses" },
+  "terrace":  { "eye": [60, 290, 60], "at": [-20, 278, -20], "fov": 65, "level": 6, "note": "level 6 over the Throat" },
+  "rail":     { "eye": [30, 352, 120], "at": [-40, 344, 88], "fov": 65, "level": 7, "note": "level 7, the monorail" },
+  "well-up":  { "eye": [20, 171, 22], "at": [-6, 330, -10], "fov": 75, "level": 4, "note": "up the Dragon's Throat from level 4" },
+  "well-down":{ "eye": [-28, 300, 28], "at": [6, 60, -8], "fov": 75, "level": 6, "note": "down the Throat from level 6" },
+  "sump":     { "eye": [30, 14, 70], "at": [-10, 10, 0], "fov": 65, "level": 1, "note": "level 1, black water" },
+  "crown":    { "eye": [60, 456, 90], "at": [0, 462, 0], "fov": 65, "level": 9, "note": "level 9 under the real sky" }
+}

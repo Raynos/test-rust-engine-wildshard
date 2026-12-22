@@ -1,0 +1,25 @@
+{
+  "name": "@engine2/zone-nine-dragon",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.18"
+  },
+  "scripts": {
+    "build": "wshard build .",
+    "check": "wshard check .",
+    "typecheck": "tsc -p .",
+    "import-room": "node tools/import-room.ts",
+    "census": "node tools/census.ts"
+  },
+  "dependencies": {
+    "@engine2/sdk": "workspace:*",
+    "@engine2/shader": "workspace:*",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/three": "0.187.0",
+    "typescript": "^6 || ^5"
+  }
+}
