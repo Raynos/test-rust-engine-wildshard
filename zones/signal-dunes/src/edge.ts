@@ -79,6 +79,14 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
     const strip = (s0: number, s1: number, left: [number, number][], right: [number, number][]): void => {
       for (let k = 0; k + 1 < left.length; k++) { const p = point(s0, ...left[k]), q = point(s1, ...right[k]), r = point(s1, ...right[k + 1]), t = point(s0, ...left[k + 1]); for (const tri of [[p, q, r], [p, r, t]]) if (new Set(tri).size === 3) w.index.push(...(flip ? [tri[0], tri[2], tri[1]] : tri)); }
     };
+    /** A flat sheet in the cut itself, behind the swollen wall. Pieces that swell unlike their neighbours leave slits; this shows rock there, not sky. */
+    const back = (s0: number, s1: number, from: [number, number], to: [number, number]): void => {
+      if (mouth) return;
+      // Stops closer than 2 mm are one, so a piece may end that much early: neighbours overlap by 5 cm, more than the rounding of stored points.
+      const d = sign * EDGE, j = w.points.length / 3, l = Math.max(-EDGE, s0 - .05), r = Math.min(EDGE, s1 + .05);
+      for (const [s, y] of [[l, from[0]], [r, from[1]], [r, to[1]], [l, to[0]]]) w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d]));
+      w.index.push(...(flip ? [j, j + 2, j + 1, j, j + 3, j + 2] : [j, j + 1, j + 2, j, j + 2, j + 3]));
+    };
     const column = (s: number, from: number, to: number, top: number, n: number): [number, number][] => Array.from({ length: n + 1 }, (_, k) => { const y = from + (Math.max(to, from) - from) * k / n; return [y, swell(s, y, top)]; });
     for (let bin = 0; bin < SECTION / WIDE; bin++) {
       const b0 = part * SECTION + bin * WIDE - EDGE, b1 = b0 + WIDE, at = stops.filter((v) => v > b0 - 1e-6 && v < b1 + 1e-6);
@@ -97,14 +105,15 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
       const line = !plain ? NaN : mouth ? Math.max(...all.flatMap((b) => b.from)) + 1.5 : Math.min(...all.flatMap((b) => b.to)) - 3;
       if (plain && (mouth ? line < -BANK - 2 : line > -BANK + 1)) {
         const lo = mouth ? line : -BANK - 1, hi = mouth ? -BANK : line, n = Math.ceil((hi - lo) / TALL), end = (s: number): number => (mouth ? 0 : swell(s, line, line + 9));
-        const side = (s: number): [number, number][] => column(s, lo, hi, 1e9, n); strip(b0, b1, side(b0), side(b1));
+        const side = (s: number): [number, number][] => column(s, lo, hi, 1e9, n); strip(b0, b1, side(b0), side(b1)); back(b0, b1, [lo, lo], [hi, hi]);
         for (const { s0, s1, bands: [b] } of strips) {
           const seam = (s: number): [number, number] => { const t = (s - b0) / WIDE; return [line, end(b0) * (1 - t) + end(b1) * t]; };
           const rows = Math.max(1, Math.ceil(Math.max(...(mouth ? [line - b.from[0], line - b.from[1]] : [b.to[0] - line, b.to[1] - line])) / TALL));
           const col = (s: number, y: number): [number, number][] => { const c = mouth ? column(s, y, line, 1e9, rows) : column(s, line, y, y, rows); c[mouth ? rows : 0] = seam(s); return c; };
+          back(s0, s1, [line, line], b.to);
           strip(s0, s1, col(s0, mouth ? b.from[0] : b.to[0]), col(s1, mouth ? b.from[1] : b.to[1]));
         }
-      } else for (const { s0, s1, bands } of strips) for (const b of bands) { const rows = Math.max(1, Math.ceil(Math.max(b.to[0] - b.from[0], b.to[1] - b.from[1]) / TALL)); strip(s0, s1, column(s0, b.from[0], b.to[0], b.to[0], rows), column(s1, b.from[1], b.to[1], b.to[1], rows)); }
+      } else for (const { s0, s1, bands } of strips) for (const b of bands) { back(s0, s1, b.from, b.to); const rows = Math.max(1, Math.ceil(Math.max(b.to[0] - b.from[0], b.to[1] - b.from[1]) / TALL)); strip(s0, s1, column(s0, b.from[0], b.to[0], b.to[0], rows), column(s1, b.from[1], b.to[1], b.to[1], rows)); }
     }
   }
   return out.filter((w) => w.index.length);
