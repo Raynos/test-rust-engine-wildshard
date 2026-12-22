@@ -286,8 +286,9 @@ seen   = mix(point's colour * glow, ground * light, s)
 
 **For the streamer.** The clusters that wear the picture are baked, and no material names it.
 So list its three mips, one block each, on the zone's coarsest groups. Each mip may be let go
-beyond the end of its band: 12 km for 240, 23 km for 120, never for 60. Ask for each early
-enough to be there where its band begins on the way in.
+beyond the end of its band, 12 km for 240 and 23 km for 120, and the last ones stay as long
+as the zone's top group does. Before they go, `eased` runs back to 0 in 0.4 s. Ask for each
+early enough to be there where its band begins on the way in.
 
 ## 7. The world file
 
