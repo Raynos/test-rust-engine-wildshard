@@ -50,24 +50,41 @@ The marks:
 
 ## How frames are counted
 
-There are two rulers. Both were tested by stalling a page on purpose.
+**macOS's screen compositor is the only judge.** The page paints a frame number in a corner
+of the canvas. `native/glass.swift` asks macOS what that corner of our one window showed at
+each refresh, 120 times a second. It needs the Screen Recording permission, and it sees
+nothing else on the screen. It was tested by stalling a page on purpose.
 
-1. **macOS's screen compositor (the judge).** The page paints a frame number in a corner of
-   the canvas. `native/glass.swift` asks macOS what that corner of our one window showed at
-   each refresh, 120 times a second. It needs the Screen Recording permission, and it sees
-   nothing else on the screen.
-2. **Chrome's trace (the cross-check, and the fallback).** It follows each canvas frame
-   from the worker to the swap. Chrome only *guesses* when a swap reaches the display. If
-   the swap comes more than about 1.8 ms after a refresh, Chrome guesses one refresh too
-   late. In 25 seconds on a very busy Mac it called 388 frames lost that macOS had shown,
-   and 18 shown that macOS had lost. **So the trace alone can never pass a run.** It can
-   fail one: of n missed in a row, at least n - 1 are real.
+**Seen, or not seen.** Each refresh is one of three things, and they are never mixed:
+
+| At a refresh                         | Counts as           |
+| ------------------------------------ | ------------------- |
+| A new number                         | On time             |
+| The old number again, or macOS says  | Missed, for certain |
+| nothing changed ("idle")             |                     |
+| No sample                            | Not known           |
+
+So misses have a least and a most. The numbers narrow it: up by one in two refreshes means
+one of them showed nothing new, sampled or not. **A mark is passed only if it holds with every
+unknown one missed, and failed only if it is broken with none of them missed.** In between, the
+run is INCOMPLETE.
+
+**Why a frame was missed.** After the flight the tool reads the page's own diary of every
+frame, and joins it to macOS's record by the painted number. It then looks at what became of
+the frame that should have come next. The diary explains misses; it never changes the count.
+
+**Chrome's trace** (`--trace`) is only for looking into causes. Its times are often wrong:
+in 25 seconds on a very busy Mac it called 388 frames lost that macOS had shown, and 18 shown
+that macOS had lost. It can't pass or fail a run. In
+[one test](../../docs/research/codex-frame-pacing.md) switching it off, on and off again gave 7,
+1 and 0 repeats, so it isn't what costs the frames. A trace of half a second runs before and
+after each flight, to join the page's clock to the Mac's.
 
 **The control.** Before and after the page, `run --headed` flies our own almost empty page
-for 20 seconds, in the same window and with the same rulers. If even that misses the marks,
-the run is UNFIT: the Mac or the ruler is at fault, not the engine. It adds about a minute.
-When only frames are judged, a failed control ends the run at once, unless `--anyway` is
-given.
+for 20 seconds, in the same window and with the same judge. If it misses the marks, the
+run is UNFIT: the Mac is at fault, not the engine. Its misses are never taken off the
+page's. It adds about a minute. When only frames are judged, a failed control ends the run
+at once, unless `--anyway` is given.
 
 What does **not** work for a canvas drawn in a worker, in Chrome 159:
 
@@ -78,7 +95,7 @@ What does **not** work for a canvas drawn in a worker, in Chrome 159:
   frames share one.
 - `requestAnimationFrame` times. They miss frames that were drawn and then replaced.
 
-**Neither ruler sees the glass itself.** If the panel skipped a refresh, only a 240 FPS
+**macOS doesn't see the glass itself.** If the panel skipped a refresh, only a 240 FPS
 camera would show it.
 
 ## Text over the canvas
@@ -186,6 +203,22 @@ interface Results {
 }
 ```
 
+A page that also has `results()` with a `series` (as [web/README.md](../../web/README.md)
+describes) gets its misses explained. One entry a frame, all lists equally long, times from the
+worker's `performance.now()` moved to the page's time origin:
+
+```ts
+interface Diary {
+  number: number[];      // the number painted in that frame
+  raf_ms: number[];      // the time Chrome gave to requestAnimationFrame
+  start_ms: number[];    // when our code really began
+  submit_ms?: number[];  // when the frame was handed to the graphics card
+  done_ms?: number[];    // when the card's "work done" came back; 0 if it never did
+  cpu_ms?: number[]; gpu_ms?: number[];
+  flags?: number[];      // 16: not drawn, the card was behind
+}
+```
+
 Rules for the page:
 
 - **Between two poses, move in a straight line** and turn evenly: position, yaw and pitch
@@ -206,8 +239,7 @@ Rules for the page:
   (times `devicePixelRatio` in canvas pixels), lowest bit first: pure white for 1, pure
   black for 0. Nothing may cover those 256 x 16 CSS pixels, so hide or move any text
   there. macOS's screen compositor is then asked which numbers it showed. This is
-  the best ruler we have; without it `flight` falls back on Chrome's trace, which counts
-  some misses that never happened. `testpage/engine.js` shows how, in WGSL.
+  the only judge; without it frames can't pass or fail. `testpage/engine.js` shows how, in WGSL.
 - **Holes mode** (`testMode({holes: true})`): clear the picture to pure magenta,
   `#ff00ff` in the finished picture, with no haze or tone mapping over it. Leave the
   sky out wherever the view ray points down and meets y = 0 inside the world. Then any

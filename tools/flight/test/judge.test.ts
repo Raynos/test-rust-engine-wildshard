@@ -9,9 +9,9 @@ const REFRESH = 1000 / 120;
 function frames(seconds: number, misses: [at: number, missed: number][] = [], more: Partial<FrameWindow> = {}): FrameWindow {
   const refreshes = Math.round(seconds * 120), lost = misses.reduce((n, m) => n + m[1], 0);
   return {
-    from: 0, to: refreshes * REFRESH, refreshMs: REFRESH, refreshes, onTime: refreshes - lost, submitted: refreshes - lost, problems: [],
+    from: 0, to: refreshes * REFRESH, refreshMs: REFRESH, refreshes, onTime: refreshes - lost, unsure: 0, submitted: refreshes - lost, problems: [],
     shown: [{ frame: 0, at: 0 }, { frame: refreshes - lost - 1, at: refreshes * REFRESH }],
-    latency: { p50: 11, p99: 12, max: 13 }, misses: misses.map(([at, missed]) => ({ at: at * 1000, missed, cause: "nothing drawn" })), ...more,
+    latency: { p50: 11, p99: 12, max: 13 }, misses: misses.map(([at, missed]) => ({ at: at * 1000, missed, most: missed, row: missed })), ...more,
   };
 }
 const screen = { x: 0, y: 0, w: 1496, h: 967, scale: 2, refreshHz: 120, maxHz: 120 };
@@ -115,7 +115,7 @@ test("judging only frames says nothing about the rest", () => {
 });
 test("the worst minute is found wherever it starts", () => {
   const s = summarise([frames(300, [[10, 1], [100, 3], [130, 2], [159, 4], [161, 1], [290, 1]])], 0);
-  assert.deepEqual([s.worstMinute!.missed, s.worstMinute!.from, s.longest], [9, 100, 4]);
+  assert.deepEqual([s.worstMinute!.missed, s.worstMinute!.from, s.longestLeast], [9, 100, 4]);
   assert.equal(summarise([frames(30)], 0).worstMinute, null);
 });
 
@@ -174,12 +174,35 @@ test("a failed control doesn't excuse a leak, and a run that isn't about frames 
   assert.equal(verdict({ control: { before: failed, after: failed }, holes: { framesSeen: 72_000, framesShown: 72_000, framesWithHoles: 1, worstPixels: 9, firstAt: 1 } }), "FAIL");
   assert.equal(judge(facts({ control: none }), 0, ["memory", "holes"]).verdict, "PASS");
 });
-test("the trace alone never passes a run, and fails one only on what it proves", () => {
-  const alone = (misses: [number, number][]) => verdict({ ruler: "trace", trace: null, frames: [frames(600, misses)] });
-  const singles = Array.from({ length: 500 }, (_, i): [number, number] => [1 + i, 1]);
-  assert.equal(alone([]), "INCOMPLETE");
-  assert.equal(alone(singles), "INCOMPLETE", "single misses may be invented");
-  assert.equal(alone([[5, 2]]), "INCOMPLETE");
-  assert.equal(alone([[5, 3]]), "FAIL", "at least two of three are real");
-  assert.equal(alone(singles.slice(0, 73).map(([t]) => [t, 2])), "FAIL", "73 real ones are over 0.1%");
+test("Chrome's trace alone neither passes nor fails a run", () => {
+  for (const misses of [[], [[5, 1]], [[5, 60]]] as [number, number][][]) assert.equal(verdict({ ruler: "trace", trace: null, frames: [frames(600, misses)] }), "INCOMPLETE");
+});
+/** `sure` certain misses and `maybe` refreshes nobody saw, all apart from each other. */
+const unseen = (sure: number, maybe: number, more: { most?: number } = {}) => {
+  const w = frames(600), list = Array.from({ length: sure + maybe }, (_, i) => ({ at: 1000 + i * 4000, missed: i < sure ? 1 : 0, most: i < sure ? 1 : more.most ?? 1, row: i < sure ? 1 : 0 }));
+  const most = list.reduce((n, m) => n + m.most, 0);
+  return { ...w, misses: list, onTime: w.refreshes - most, unsure: most - sure };
+};
+test("refreshes nobody saw decide nothing: pass and fail need them not to matter", () => {
+  assert.equal(verdict({ frames: [unseen(40, 32)] }), "PASS", "72 of 72,000 even if all were missed");
+  assert.equal(verdict({ frames: [unseen(40, 33)] }), "INCOMPLETE", "73 if all were missed, 40 if none");
+  assert.equal(verdict({ frames: [unseen(73, 0)] }), "FAIL");
+  assert.equal(verdict({ frames: [unseen(73, 50)] }), "FAIL", "over the mark without them");
+  assert.equal(verdict({ frames: [unseen(0, 1, { most: 2 })] }), "INCOMPLETE", "maybe two in a row");
+});
+test("a control with too much unseen can't clear a run, and its misses are not taken off", () => {
+  const w = unseen(0, 3), short = { ...frames(20), misses: w.misses, onTime: 2397, unsure: 3 };
+  assert.equal(judgeControl(control(short)).status, "missing");
+  assert.equal(verdict({ control: { before: control(short), after: control() } }), "INCOMPLETE");
+  assert.equal(judgeControl(control({ ...short, misses: [{ at: 1000, missed: 0, most: 2, row: 0 }], onTime: 2398, unsure: 2 })).status, "missing", "maybe two in a row");
+  const two = control(frames(20, [[3, 1], [9, 1]]));
+  assert.equal(verdict({ control: { before: two, after: two }, frames: [unseen(73, 0)] }), "FAIL");
+});
+test("without a trace, the clocks and the page's own count have to back up the record", () => {
+  const alone = { trace: null, clockMoved: 0.1 };
+  assert.equal(verdict(alone), "PASS");
+  assert.equal(verdict({ ...alone, clockMoved: 5 }), "UNFIT");
+  assert.equal(verdict({ ...alone, clockMoved: null }), "UNFIT");
+  assert.equal(verdict({ ...alone, page: page({ frames: 0 }) }), "UNFIT");
+  assert.equal(verdict({ ...alone, explained: { reasons: [], matched: 50, shown: 100 } }), "UNFIT");
 });

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
 import { analyseFrames, type TraceEvent } from "../src/frames.ts";
-import { analyseGlass, countHoles, type Seen } from "../src/glass.ts";
+import { analyseGlass, countHoles, readOther, readSeen, type Seen } from "../src/glass.ts";
 import { matchStalls, type Stall } from "../src/prove.ts";
 
 const T = 8333;
@@ -42,7 +42,6 @@ test("one missed frame, then three in a row, at the right times", () => {
   const w = analyseFrames(trace({ skip: (i) => i === 100 || (i >= 300 && i < 303) }));
   assert.deepEqual(missed(w), [1, 3]);
   assert.ok(Math.abs(w.misses[0].at - (1000 + (100 * T + 12_000) / 1000)) < 1);
-  assert.equal(w.misses[0].cause, "nothing drawn");
 });
 test("text that moves over a frozen canvas does not hide the freeze", () => {
   const w = analyseFrames(trace({ page: true, skip: (i) => i >= 200 && i < 260 }));
@@ -90,10 +89,24 @@ test("the screen record: clean, across the counter's turn", () => {
 test("the screen record: a repeated picture and a skipped number are misses", () => {
   const held = analyseGlass(seen(600, (i) => (i < 200 ? i : i < 202 ? 199 : i - 2)), 8.333, all);
   assert.deepEqual(missed(held), [2]);
-  assert.equal(held.misses[0].cause, "nothing drawn");
+  assert.deepEqual([held.unsure, held.misses[0].row, held.samples!.repeated], [0, 2, 2]);
   const lost = analyseGlass(seen(600, (i) => (i === 200 ? null : i)), 8.333, all);
-  assert.deepEqual(missed(lost), [1]);
-  assert.equal(lost.misses[0].cause, "drawn, not shown");
+  assert.deepEqual([missed(lost), lost.misses[0].most, lost.unsure, lost.samples!.missing, lost.samples!.skippedNumbers], [[0], 1, 1, 1, 1], "N to N+2 in two refreshes: nobody saw the middle one");
+});
+test("the screen record: a missing sample is narrowed by the numbers round it, and by idle", () => {
+  // 200 is shown at refresh 200, nothing is sampled at 201, and 201 is seen at refresh 202.
+  const one = (i: number) => (i <= 200 ? i : i === 201 ? null : i - 1), w = analyseGlass(seen(600, one), 8.333, all);
+  assert.deepEqual([missed(w), w.unsure], [[1], 0], "one of the two showed nothing new, sampled or not");
+  const gap = (i: number) => (i > 200 && i < 204 ? null : i), wide = analyseGlass(seen(600, gap), 8.333, all);
+  assert.deepEqual([wide.misses[0].missed, wide.misses[0].most, wide.misses[0].row], [0, 3, 0]);
+  const other: [number, string][] = [201, 202].map((i) => [100 + i * 8.333, "idle"]), told = analyseGlass(seen(600, gap), 8.333, all, other);
+  assert.deepEqual([told.misses[0].missed, told.misses[0].most, told.misses[0].row, told.samples!.statuses.idle], [2, 3, 2, 2]);
+  const blank = analyseGlass(seen(600, gap), 8.333, all, other.map(([t]) => [t, "blank"]));
+  assert.equal(blank.misses[0].missed, 0, "only idle says the picture stayed the same");
+});
+test("samples without a picture are read apart", () => {
+  const text = "ready\n1000 5\n9333 idle\n17000 stopped untimed\n17666 6\n";
+  assert.deepEqual([readSeen(text), readOther(text)], [[[1, 5], [17.666, 6]], [[9.333, "idle"], [17, "stopped untimed"]]]);
 });
 test("the screen record: a corner that is not a counter is refused", () => {
   assert.match(analyseGlass(seen(600, () => 0), 8.333, all).problems.join(), /fewer than ten/);
@@ -117,10 +130,10 @@ test("a real run: every planned stall is in the screen record, and little else",
   assert.equal(stalls.length, 10);
   // Moving text ties the canvas to the page, so blocking the page costs a refresh here.
   assert.deepEqual(m.matched.filter((x) => !x.ok).map((x) => x.stall.kind), ["main"]);
-  assert.ok(m.extra.length <= 11 && m.extra.every((x) => x.missed === 1), JSON.stringify(m.extra));
+  assert.ok(m.extra.length <= 11 && m.extra.every((x) => x.most === 1), JSON.stringify(m.extra));
 });
 test("a real run: the trace finds the long stalls too, and never fewer misses than the screen", () => {
   const t = analyseFrames(real.events), w = analyseGlass(real.glass, t.refreshMs, { from: t.from + 50, to: t.to - 50 });
   for (const m of matchStalls(stalls, t).matched) if (m.stall.kind === "worker") assert.ok(m.ok, JSON.stringify(m));
-  assert.ok(t.refreshes - t.onTime >= w.refreshes - w.onTime);
+  assert.ok(t.refreshes - t.onTime >= w.refreshes - w.onTime - w.unsure);
 });

@@ -19,9 +19,11 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --holes                       fly again, looking for magenta in every frame
       --checks <a,b>                judge only these: frames, memory, world, holes
       --size <w>x<h>                window size (1280x800)
+      --trace                       record Chrome's trace too, to look for causes; it
+                                    never judges
       --trace-only                  don't use macOS's screen record
       --anyway                      go on when the Mac isn't fit; can't pass
-  flight prove [--headed] [--overlay]
+  flight prove [--headed] [--overlay] [--trace]
                                     stall on purpose, check the stalls are found
   flight shoot <url> --scenario <name> --at <s,s,...>
                                     pictures at those times of the scenario
@@ -41,7 +43,7 @@ const { values: v, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
-    "trace-only": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
+    "trace-only": { type: "boolean" }, trace: { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
     size: { type: "string" }, at: { type: "string" }, only: { type: "string" },
   },
@@ -88,7 +90,7 @@ async function main(): Promise<number> {
     const meta = { url, scenario: s.name, when: new Date().toISOString(), command: process.argv.slice(2).join(" ") };
     const outcome = await fly({
       url, scenario: s, seconds: number("seconds", v.seconds), headed: !!v.headed, fullscreen: v.fullscreen, width, height,
-      holes: v.holes, traceOnly: v["trace-only"], anyway: v.anyway, folder, steps, checks: groups,
+      holes: v.holes, traceOnly: v["trace-only"], trace: v.trace || v["trace-only"], anyway: v.anyway, folder, steps, checks: groups,
     }).catch((e: Error) => {
       console.log(`\n${writeBroken(folder, meta, e, steps.lines)}\n${join(folder, "report.md")}`);
       throw e;
@@ -103,7 +105,7 @@ async function main(): Promise<number> {
   if (command === "prove") {
     const { prove, showProof } = await import("./src/prove.ts");
     mkdirSync(folder, { recursive: true });
-    const r = await new Steps().within("stalling on purpose", 180, () => prove({ headed: !!v.headed, glass: !!v.headed, overlay: v.overlay }));
+    const r = await new Steps().within("stalling on purpose", 180, () => prove({ headed: !!v.headed, glass: !!v.headed, overlay: v.overlay, trace: v.trace || !v.headed }));
     writeFileSync(join(folder, "prove.json"), JSON.stringify(r));
     const { text, ok } = showProof(r);
     console.log(text);

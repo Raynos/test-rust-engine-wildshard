@@ -70,7 +70,7 @@ export function writeReport(folder: string, o: Outcome, meta: Meta, wanted?: Gro
   else {
     out.push("Time is seconds from the start of the flight.", "", "|     Time | Missed | Why              | Lap |", "| -------: | -----: | ---------------- | --: |");
     const lapOf = (t: number) => o.memory.findLast((s) => s.at <= t)?.lap ?? 1;
-    for (const m of f.misses.slice(0, 300)) out.push(`| ${m.at.toFixed(3).padStart(8)} | ${String(m.missed).padStart(6)} | ${m.cause.padEnd(16)} | ${String(lapOf(m.at)).padStart(3)} |`);
+    f.misses.slice(0, 300).forEach((m, i) => out.push(`| ${m.at.toFixed(3).padStart(8)} | ${(m.missed === m.most ? `${m.missed}` : `${m.missed}-${m.most}`).padStart(6)} | ${(o.facts.explained?.reasons[i] ?? "").padEnd(16)} | ${String(lapOf(m.at)).padStart(3)} |`));
     if (f.misses.length > 300) out.push("", `${f.misses.length - 300} more are in report.json.`);
   }
   if (o.memory.length) {

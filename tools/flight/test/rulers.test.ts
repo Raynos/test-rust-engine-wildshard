@@ -5,7 +5,7 @@ import { compareRulers } from "../src/rulers.ts";
 
 const R = 1000 / 120;
 const record = (shown: [frame: number, refresh: number][]): FrameWindow => ({
-  from: shown[0][1] * R, to: shown.at(-1)![1] * R, refreshMs: R, refreshes: 1, onTime: 1, misses: [], submitted: 1, problems: [],
+  from: shown[0][1] * R, to: shown.at(-1)![1] * R, refreshMs: R, refreshes: 1, onTime: 1, unsure: 0, misses: [], submitted: 1, problems: [],
   latency: { p50: 0, p99: 0, max: 0 }, shown: shown.map(([frame, at]) => ({ frame, at: at * R })),
 });
 const every = (n: number) => Array.from({ length: n }, (_, i): [number, number] => [i, i]);

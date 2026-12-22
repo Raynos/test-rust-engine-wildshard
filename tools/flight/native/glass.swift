@@ -4,7 +4,8 @@
 //
 // glass counter <pid> <x> <y>
 //   Reads the frame number painted in the canvas's top left corner: 16 black or white
-//   blocks, each 16 points square, lowest bit first. Prints: time, frame number.
+//   blocks, each 16 points square, lowest bit first. Prints: time, frame number. A sample
+//   without a new picture prints its status instead: idle, blank, suspended, started, stopped.
 // glass holes <pid> <x> <y> <width> <height> <scale> <folder>
 //   Counts pure magenta pixels in every picture. Prints: time, magenta pixels. Saves the
 //   first three pictures that have any.
@@ -31,9 +32,15 @@ final class Reader: NSObject, SCStreamOutput, SCStreamDelegate {
   var saved = 0
   func stream(_ s: SCStream, didStopWithError e: Error) { fputs("stopped: \(e)\n", stderr); exit(1) }
   func stream(_ s: SCStream, didOutputSampleBuffer b: CMSampleBuffer, of type: SCStreamOutputType) {
-    guard let info = (CMSampleBufferGetSampleAttachmentsArray(b, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
-      info[.status] as? Int == SCFrameStatus.complete.rawValue,
-      let time = info[.displayTime] as? UInt64, let image = b.imageBuffer else { return }
+    let info = (CMSampleBufferGetSampleAttachmentsArray(b, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first
+    let status = info?[.status] as? Int ?? -1
+    func micros(_ t: UInt64) -> UInt64 { t * UInt64(base.numer) / UInt64(base.denom) / 1000 }
+    guard status == SCFrameStatus.complete.rawValue, let time = info?[.displayTime] as? UInt64, let image = b.imageBuffer else {
+      // Kept, because a refresh without a picture is not a refresh nobody looked at.
+      let names = ["complete", "idle", "blank", "suspended", "started", "stopped"], name = names.indices.contains(status) ? names[status] : "unknown"
+      if let time = info?[.displayTime] as? UInt64 { print("\(micros(time)) \(name)") } else { print("\(micros(mach_absolute_time())) \(name) untimed") }
+      return
+    }
     CVPixelBufferLockBaseAddress(image, .readOnly)
     let row = CVPixelBufferGetBytesPerRow(image), w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
     let memory = CVPixelBufferGetBaseAddress(image)!
@@ -53,7 +60,7 @@ final class Reader: NSObject, SCStreamOutput, SCStreamDelegate {
       for i in 0..<blocks where p[h / 2 * row + (i * 2 + 1) * w / (blocks * 2) * 4 + 1] > 127 { n |= 1 << i }
     }
     CVPixelBufferUnlockBaseAddress(image, .readOnly)
-    let us = time * UInt64(base.numer) / UInt64(base.denom) / 1000
+    let us = micros(time)
     print("\(us) \(n)")
     if holes && n > 0 && saved < 3 {
       saved += 1

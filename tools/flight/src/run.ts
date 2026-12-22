@@ -1,8 +1,10 @@
 // One flight in the real Chrome: starts it, watches it, and hands the facts to the judge.
 import { join } from "node:path";
 import { Chrome, sleep } from "./chrome.ts";
-import { analyseFrames, markTime, type FrameWindow } from "./frames.ts";
-import { analyseGlass, countHoles, Glass, type Seen } from "./glass.ts";
+import { joinClocks } from "./clock.ts";
+import { explain, type Diary } from "./explain.ts";
+import { analyseFrames, type FrameWindow } from "./frames.ts";
+import { analyseGlass, countHoles, Glass, type Recorded } from "./glass.ts";
 import { flyControl } from "./control.ts";
 import { judgeControl, type ControlFacts, type Facts, type HoleFacts, type PageResults } from "./judge.ts";
 import { desk, LoadMeter, onMainsPower, CORES, type Desk, type LoadSample } from "./mac.ts";
@@ -17,6 +19,8 @@ export interface RunOptions {
   fullscreen?: boolean; width?: number; height?: number;
   /** Fly a second time in holes mode. */
   holes?: boolean;
+  /** Record Chrome's trace during the flight too. It helps to find causes; it never judges. */
+  trace?: boolean;
   /** Don't use macOS's screen compositor, only Chrome's trace. */
   traceOnly?: boolean;
   /** Go on when the Mac isn't fit; the verdict says so. */
@@ -39,6 +43,14 @@ export interface Outcome {
 /** full: the hook in our README. basic: state() and results() only, as the first test
  *  page has: it can be watched while it flies itself. none: no window.engine2. */
 export type Hook = "full" | "basic" | "none";
+
+/** The page's own list of every frame, when it keeps one. */
+const DIARY = `(() => {
+  const s = window.engine2?.results?.()?.series, out = {};
+  if (!s?.number || !s.start_ms || !s.raf_ms) return null;
+  for (const k of ["number", "raf_ms", "start_ms", "submit_ms", "done_ms", "cpu_ms", "gpu_ms", "flags"]) if (s[k]) out[k] = Array.from(s[k]);
+  return out;
+})()`;
 
 const TRACE_PART = 600;          // seconds; then the trace is handed over and started again
 interface Progress { playing: boolean; t: number; lap: number; frames: number; wasmBytes: number }
@@ -66,7 +78,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const control: { before: ControlFacts | null; after: ControlFacts | null } = { before: null, after: null };
     const fliesControl = o.headed && wants("frames");
     if (fliesControl) {
-      control.before = await flyControl(chrome, steps, "before", !o.traceOnly);
+      control.before = await flyControl(chrome, steps, "before", { record: !o.traceOnly, trace: !!o.trace });
       const { status, detail } = judgeControl(control.before);
       steps.say(`control: ${detail}`);
       // Nothing but frames to judge, and they can't be: don't waste anyone's time.
@@ -105,14 +117,15 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         });
       } catch (e) { noScreen = (e as Error).message; glass = null; }
     }
-    if (noScreen) steps.say(`using Chrome's trace alone: ${noScreen}`);
+    if (noScreen) steps.say(`judging by Chrome's trace alone: ${noScreen}`);
 
     // Everything is loaded and watching. Fly.
-    const tracer = new Tracer(chrome);
+    const tracer = new Tracer(chrome), traced = o.trace || !glass;
+    const clock = await steps.within("joining the page's clock to the Mac's", 60, () => joinClocks(chrome));
     const parts: FrameWindow[] = [], problems: string[] = [];
     const memorySamples: MemorySample[] = [], loads: LoadSample[] = [];
-    await steps.within("starting Chrome's trace", 60, () => tracer.start());
-    await sleep(400);
+    if (traced) await steps.within("starting Chrome's trace", 60, () => tracer.start());
+    await sleep(1000);           // whatever the short trace cost is over
     await steps.within("sending the scenario", 70, () => chrome.evaluate(`(() => {
       performance.mark("flight:start");
       if (!window.engine2?.play) return;
@@ -124,17 +137,15 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const wanted = Math.min(o.seconds ?? Infinity, whole);
     if (!Number.isFinite(wanted)) throw new Error("say how long with --seconds");
     let hiddenFor = 0, cutShort: string | null = null;
-    let zero: number | null = null, lap = 1, partSince = began, nextSample = 0, nextLoad = 8, nextWord = 10, slowest = 0, finished: any = null;
+    let lap = 1, partSince = began, nextSample = 0, nextLoad = 8, nextWord = 10, slowest = 0, finished: any = null;
+    const ask = <T = any>(expression: string) => steps.within("the page to answer", 70, () => chrome.evaluate<T>(expression), true);
+    const pageStart = await ask<number>(`performance.getEntriesByName("flight:start")[0].startTime`), zero = clock.offset + pageStart;
     const endPart = async () => {
       const { events, lost } = await steps.within("Chrome handing over its trace", 300, () => tracer.stop());
-      zero ??= markTime(events);
-      const w = analyseFrames(events, { from: parts.length ? undefined : zero ?? undefined });
+      const w = analyseFrames(events, { from: parts.length ? undefined : zero });
       if (lost) w.problems.push("Chrome lost part of its trace");
       parts.push(w);
     };
-    const ask = <T = any>(expression: string) => steps.within("the page to answer", 70, () => chrome.evaluate<T>(expression), true);
-    const nowOnTrace = () => ask<number>("performance.now()");
-    const pageStart = await ask<number>(`performance.getEntriesByName("flight:start")[0].startTime`);
 
     for (;;) {
       const t = (Date.now() - began) / 1000;
@@ -168,15 +179,15 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         await steps.within("looking at the Mac", 60, async () => { loads.push(await meter.sample(t)); desks.push(await desk(chrome.pid)); }, true);
         mainsPower.push(onMainsPower());
       }
-      if ((Date.now() - partSince) / 1000 > TRACE_PART && wanted - t > 20) {
+      if (traced && (Date.now() - partSince) / 1000 > TRACE_PART && wanted - t > 20) {
         await endPart();
         await steps.within("starting the trace again", 60, () => tracer.start());
         partSince = Date.now();
       }
       await sleep(Math.min(250, Math.max(20, (wanted - t) * 1000)));
     }
-    // The end of the run on the trace's clock; frames after it don't count.
-    const endPage = chrome.crashed ? null : await nowOnTrace();
+    // The end of the run on the page's clock; frames after it don't count.
+    const endPage = chrome.crashed ? null : await ask<number>("performance.now()");
     if (hook === "full" && !finished && !chrome.crashed) {
       await ask("engine2.stop()");
       finished = await chrome.waitFor("window.__flight.results ?? (window.__flight.error ? { failed: window.__flight.error } : null)", 5000);
@@ -186,14 +197,14 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const flownTo = finished?.finished && o.scenario ? whole : wanted;
     loads.push(await meter.sample((Date.now() - began) / 1000));
     await sleep(100);
-    const lastPart = await steps.within("Chrome handing over its trace", 300, () => tracer.stop());
-    zero ??= markTime(lastPart.events);
-    if (zero === null) throw new Error("Chrome's trace has no start mark, so nothing can be timed");
     const seconds = Math.min(flownTo, endPage === null ? flownTo : (endPage - pageStart) / 1000), end = zero + seconds * 1000;
-    const last = analyseFrames(lastPart.events, { from: parts.length ? undefined : zero, to: end });
-    if (lastPart.lost) last.problems.push("Chrome lost part of its trace");
-    parts.push(last);
-    let seen: Seen | null = null;
+    if (traced) {
+      const { events, lost } = await steps.within("Chrome handing over its trace", 300, () => tracer.stop());
+      const last = analyseFrames(events, { from: parts.length ? undefined : zero, to: end });
+      if (lost) last.problems.push("Chrome lost part of its trace");
+      parts.push(last);
+    }
+    let seen: Recorded | null = null;
     if (glass) {
       try { seen = await glass.stop(); } catch (e) { problems.push((e as Error).message); }
       glass = null;
@@ -204,8 +215,14 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     if (finished?.failed) problems.push(`play failed: ${finished.failed}`);
     else if (finished) page = finished;
     else if (own) page = fromOwn(own, wanted);
-    const refresh = parts.find((p) => p.refreshes > 0)?.refreshMs;
-    const screen = seen && refresh ? analyseGlass(seen, refresh, { from: zero, to: end }) : null;
+    const screen = seen ? analyseGlass(seen.seen, clock.refreshMs, { from: zero, to: end }, seen.other) : null;
+    // The page's diary of every frame, and a second look at both clocks.
+    let diary: Diary | null = null, clockMoved: number | null = null;
+    if (!chrome.crashed) {
+      diary = await steps.within("reading the page's diary", 60, () => chrome.evaluate<Diary | null>(DIARY, 50_000)).catch(() => null);
+      clockMoved = await steps.within("looking at both clocks again", 60, () => joinClocks(chrome)).then((c) => c.offset - clock.offset, () => null);
+    }
+    const explained = screen ? explain(screen, diary, clock.offset) : null;
     if (noScreen === null && !screen) noScreen = "the screen record was lost";
 
     // Pictures, after the flight so that they can't disturb it.
@@ -230,7 +247,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     });
     const breakAfter = chrome.crashed || !wants("memory") ? null : await steps.within("reading Chrome's memory", 70, () => memory.breakdown());
     if (fliesControl && !cutShort && !chrome.crashed) {
-      try { control.after = await flyControl(chrome, steps, "after", !o.traceOnly); steps.say(`control: ${judgeControl(control.after).detail}`); }
+      try { control.after = await flyControl(chrome, steps, "after", { record: !o.traceOnly, trace: !!o.trace }); steps.say(`control: ${judgeControl(control.after).detail}`); }
       catch (e) { steps.say(`the control after the flight failed: ${(e as Error).message}`); }
     }
     let lapsDone = o.scenario ? Math.floor(seconds / o.scenario.lapSeconds + 1e-3) : 0;
@@ -247,7 +264,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
       picture: shot, canvas, noScreen, hook, own,
       facts: {
         headed: o.headed, seconds, desks, mainsPower, visible, before, loads, cores: CORES,
-        ruler: screen ? "screen" : "trace", frames, trace: screen ? parts : null,
+        ruler: screen ? "screen" : "trace", frames, trace: screen && traced ? parts : null, clockMoved, explained,
         memory: lapsDone || hook === "full" ? SERIES.map((s) => memoryTrend(memorySamples, s, lapsDone)) : null,
         page, picture, holes, noHoles, slowestAnswer: slowest, control, crashed: chrome.crashed,
         consoleErrors: chrome.console.filter((c) => c.level !== "warning" && !/favicon\.ico/.test(c.text)).map((c) => c.text),
@@ -280,18 +297,12 @@ async function holesFlight(chrome: Chrome, o: RunOptions, seconds: number): Prom
   await chrome.evaluate("engine2.testMode({ holes: true })", 15_000);
   const glass = await Glass.start(chrome, o.folder);
   try {
-    // The time comes from the trace's clock again, through a second mark.
-    const tracer = new Tracer(chrome);
-    await tracer.start();
-    await chrome.evaluate(`(() => { performance.clearMarks(); performance.mark("flight:start"); window.__flight = { results: null }; engine2.play(${JSON.stringify(o.scenario)}).then((r) => { __flight.results = r; }); })()`);
-    await sleep(500);
-    const from = markTime((await tracer.stop()).events);
-    tracer.dispose();
-    if (from === null) throw new Error("the holes flight could not be timed");
-    await sleep(seconds * 1000 - 500);
+    const clock = await joinClocks(chrome);
+    const from = clock.offset + await chrome.evaluate<number>(`(() => { const t = performance.now(); window.__flight = { results: null }; engine2.play(${JSON.stringify(o.scenario)}).then((r) => { __flight.results = r; }); return t; })()`);
+    await sleep(seconds * 1000);
     await chrome.evaluate("engine2.stop()");
     const results = await chrome.waitFor<PageResults>("window.__flight.results", 5000);
-    const seen = await glass.stop();
+    const { seen } = await glass.stop();
     await chrome.evaluate("engine2.testMode({})", 15_000);
     return { ...countHoles(seen, from, from + seconds * 1000), framesShown: results?.frames ?? 0 };
   } finally { glass.kill(); }

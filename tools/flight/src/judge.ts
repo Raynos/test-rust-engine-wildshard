@@ -1,5 +1,6 @@
 // The verdict. One rule above all: a check that could not be made is never a pass.
 import { compareRulers } from "./rulers.ts";
+import { REASON, type Explained, type Reason } from "./explain.ts";
 import type { FrameWindow, Miss } from "./frames.ts";
 import type { Desk, LoadSample } from "./mac.ts";
 import type { MemoryTrend } from "./memory.ts";
@@ -44,8 +45,12 @@ export interface Facts {
   /** The frames the verdict rests on. More than one part when the trace had to be cut. */
   ruler: "screen" | "trace";
   frames: FrameWindow[];
-  /** The other source, to check against. Null when there is only the trace. */
+  /** Chrome's trace, when it ran beside macOS's record. */
   trace: FrameWindow[] | null;
+  /** How far the page's clock moved against the Mac's during the run, in ms. */
+  clockMoved?: number | null;
+  /** The misses explained by the page's own diary. */
+  explained?: Explained | null;
   memory: MemoryTrend[] | null;
   page: PageResults | null;
   picture: { flatness: number; follows: number | null } | null;
@@ -67,15 +72,19 @@ export interface Check { group: Group; name: string; status: Status; detail: str
 export type Verdict = "PASS" | "FAIL" | "UNFIT" | "UNRELIABLE" | "INCOMPLETE";
 
 export interface FrameSummary {
-  seconds: number; refreshHz: number; refreshes: number; onTime: number; share: number;
-  fps: number; longest: number; misses: Miss[];
-  worstMinute: { from: number; missed: number; share: number } | null;
+  seconds: number; refreshHz: number; refreshes: number; onTime: number;
+  /** Missed, and the longest row: at least and at most. They are apart where refreshes went unseen. */
+  least: number; most: number; longestLeast: number; longestMost: number;
+  /** On time, counting every unseen refresh as missed. */
+  share: number;
+  fps: number; misses: Miss[];
+  worstMinute: { from: number; missed: number; most: number; share: number } | null;
 }
 
 /** Adds the parts together. Times in the result are seconds after `zero` (trace clock, ms). */
 export function summarise(parts: FrameWindow[], zero: number): FrameSummary {
   const good = parts.filter((p) => p.refreshes > 0);
-  const refreshes = good.reduce((n, p) => n + p.refreshes, 0), onTime = good.reduce((n, p) => n + p.onTime, 0);
+  const refreshes = good.reduce((n, p) => n + p.refreshes, 0), onTime = good.reduce((n, p) => n + p.onTime, 0), unsure = good.reduce((n, p) => n + p.unsure, 0);
   const ms = good.reduce((n, p) => n + p.to - p.from, 0);
   const refreshMs = good.length ? Math.max(...good.map((p) => p.refreshMs)) : NaN;
   const misses = good.flatMap((p) => p.misses).sort((a, b) => a.at - b.at);
@@ -83,33 +92,35 @@ export function summarise(parts: FrameWindow[], zero: number): FrameSummary {
   let worst: FrameSummary["worstMinute"] = null;
   if (ms >= 60_000) {
     const perMinute = 60_000 / refreshMs, end = good.at(-1)!.to;
-    worst = { from: (good[0].from - zero) / 1000, missed: 0, share: 1 };
+    worst = { from: (good[0].from - zero) / 1000, missed: 0, most: 0, share: 1 };
     for (let i = 0; i < misses.length; i++) {
-      let missed = 0;
-      for (let j = i; j < misses.length && misses[j].at < misses[i].at + 60_000; j++) missed += misses[j].missed;
-      if (missed > worst.missed) worst = { from: (Math.min(misses[i].at, end - 60_000) - zero) / 1000, missed, share: 1 - missed / perMinute };
+      let missed = 0, most = 0;
+      for (let j = i; j < misses.length && misses[j].at < misses[i].at + 60_000; j++) { missed += misses[j].missed; most += misses[j].most; }
+      if (most > worst.most) worst = { from: (Math.min(misses[i].at, end - 60_000) - zero) / 1000, missed, most, share: 1 - most / perMinute };
     }
   }
   return {
     seconds: ms / 1000, refreshHz: 1000 / refreshMs, refreshes, onTime, share: refreshes ? onTime / refreshes : 0,
-    fps: ms ? onTime / (ms / 1000) : 0, longest: misses.reduce((n, m) => Math.max(n, m.missed), 0),
+    least: refreshes - onTime - unsure, most: refreshes - onTime,
+    longestLeast: misses.reduce((n, m) => Math.max(n, m.row), 0), longestMost: misses.reduce((n, m) => Math.max(n, m.most), 0),
+    fps: ms ? onTime / (ms / 1000) : 0,
     misses: misses.map((m) => ({ ...m, at: (m.at - zero) / 1000 })), worstMinute: worst,
   };
 }
 
 export interface ControlFacts { ruler: "screen" | "trace"; frames: FrameWindow; trace: FrameWindow | null }
 
-/** Holds the frames against the marks. The trace alone can't pass a run: it is up to one
- *  refresh late, so it hides some misses and invents others. But of n missed in a row in the
- *  trace, at least n - 1 are real, and that can fail one. */
-export function frameMarks(s: FrameSummary, ruler: "screen" | "trace", leastSeconds: number): { onTime: Status; inARow: Status; surely: number } {
-  const slack = ruler === "trace" ? 1 : 0, surely = s.misses.reduce((n, m) => n + m.missed - slack, 0);
-  const good: Status = ruler === "screen" && s.seconds >= leastSeconds ? "pass" : "missing";
-  return {
-    surely,
-    onTime: !s.refreshes || 1 - surely / s.refreshes < MARKS.onTime ? "fail" : good,
-    inARow: s.longest - slack > MARKS.missesInARow ? "fail" : good,
-  };
+const range = (least: number, most: number) => (least === most ? `${least}` : `${least} to ${most}`);
+
+/** Holds the frames against the marks. Only macOS's record can pass or fail them; Chrome's
+ *  trace is for looking into causes. Where refreshes went unseen, a mark is passed only if it
+ *  would be with all of them missed, and failed only if it would be with none of them missed. */
+export function frameMarks(s: FrameSummary, ruler: "screen" | "trace", leastSeconds: number): { onTime: Status; inARow: Status } {
+  if (!s.refreshes) return { onTime: "fail", inARow: "fail" };
+  if (ruler === "trace") return { onTime: "missing", inARow: "missing" };
+  const allowed = s.refreshes * (1 - MARKS.onTime) + 1e-6, long = s.seconds >= leastSeconds;
+  const mark = (least: number, most: number, limit: number): Status => (least > limit ? "fail" : most <= limit && long ? "pass" : "missing");
+  return { onTime: mark(s.least, s.most, allowed), inARow: mark(s.longestLeast, s.longestMost, MARKS.missesInARow) };
 }
 
 /** Did the almost empty page hold 120 FPS? */
@@ -117,9 +128,9 @@ export function judgeControl(c: ControlFacts | null): { status: Status; detail: 
   if (!c) return { status: "missing", detail: "not flown" };
   const s = summarise([c.frames], c.frames.from);
   if (!s.refreshes || c.frames.problems.length) return { status: "unfit", detail: `could not be measured: ${c.frames.problems.join("; ") || "nothing was shown"}` };
-  const m = frameMarks(s, c.ruler, 0), told = `${(s.share * 100).toFixed(2)}% on time, ${s.refreshes - s.onTime} missed of ${s.refreshes}, ${s.longest} in a row at worst`;
+  const m = frameMarks(s, c.ruler, 0), told = `${range(s.least, s.most)} missed of ${s.refreshes}, ${range(s.longestLeast, s.longestMost)} in a row at worst`;
   if (m.onTime === "fail" || m.inARow === "fail") return { status: "unfit", detail: `even an almost empty page can't hold 120 FPS: ${told}` };
-  return m.onTime === "pass" ? { status: "pass", detail: told } : { status: "missing", detail: `Chrome's trace alone can't tell: ${told}` };
+  return m.onTime === "pass" && m.inARow === "pass" ? { status: "pass", detail: told } : { status: "missing", detail: `${c.ruler === "trace" ? "Chrome's trace can't tell" : "too many refreshes went unseen to tell"}: ${told}` };
 }
 
 /** Frames the picture's own counter went up by between two times. */
@@ -162,11 +173,23 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
   fit("Window in view", f.visible.length > 0 && f.visible.every(Boolean) && covered <= MARKS.coveredMost, "all the time",
     !f.visible.length || !f.visible.every(Boolean) ? "Chrome said the page was hidden" : covered === 1 && f.desks.some((d) => d.covered === null) ? `the window was not on the screen; ${[...new Set(f.desks.filter((d) => d.covered === null).map((d) => d.front))].join(", ")} was in front` : `${pct(covered, 0)} was covered by ${[...new Set(f.desks.flatMap((d) => d.coveredBy))].join(", ") || "something"}`);
   const problems = [...new Set([...f.frames, ...(f.trace ?? [])].flatMap((p) => p.problems))];
-  fit("Frame record", f.frames.length > 0 && !problems.length, f.ruler === "screen" ? "macOS's screen compositor, checked against Chrome's trace" : "Chrome's trace only; it is up to one refresh late, so it can't pass a run",
+  fit("Frame record", f.frames.length > 0 && !problems.length, f.ruler === "screen" ? `macOS's screen compositor${f.trace ? ", beside Chrome's trace" : "; no tracing"}` : "Chrome's trace only; its times are often wrong, so it can't judge frames",
     problems.join("; ") || "nothing was recorded");
   const watched = f.seconds ? s.seconds / f.seconds : 0;
   fit("Watched", watched >= MARKS.watched, pct(Math.min(1, watched)), `only ${pct(watched)} of the ${f.seconds.toFixed(0)} s run`);
-  if (f.ruler === "screen") {
+  // Times come from two clocks. If they drifted apart, the edges and reasons are wrong.
+  if (f.ruler === "screen" && !f.trace) {
+    fit("Clocks", typeof f.clockMoved === "number" && Math.abs(f.clockMoved) < 2, "the page's and the Mac's agree", typeof f.clockMoved === "number" ? `they moved ${f.clockMoved.toFixed(1)} ms apart` : "could not be compared again after the flight");
+    // Something besides the picture has to say how many frames there were.
+    if (!(f.page && f.page.frames > 0)) fit("The page's own count", false, "", "the page gave none, so nothing backs up the record");
+  }
+  if (f.explained) {
+    const { matched, shown, reasons } = f.explained, by = new Map<Reason, number>();
+    fit("Same frames as the page's diary", matched >= shown * 0.99, `${matched} of ${shown}`, `only ${matched} of the ${shown} frames on the screen are in the page's diary`);
+    reasons.forEach((r, i) => by.set(r, (by.get(r) ?? 0) + f.frames[0].misses[i].most));
+    for (const [r, n] of [...by].sort((a, b) => b[1] - a[1])) add("frames", `Missed: ${r}`, "note", `${n}; ${REASON[r]}`);
+  }
+  if (f.ruler === "screen" && f.trace) {
     // Both sources count the canvas frames sent. If they disagree, one is not looking at our canvas.
     // Only where the trace was watching: it has gaps, and the screen record has none.
     const parts = f.trace?.filter((p) => p.refreshes > 0) ?? [];
@@ -192,12 +215,14 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
   if (!s.refreshes) add("frames", "120 FPS", "fail", "no new frame ever reached the screen");
   else {
     const long = s.seconds >= MARKS.leastSeconds, m = frameMarks(s, f.ruler, MARKS.leastSeconds);
-    const doubt = f.ruler === "trace" ? `; by Chrome's trace alone, which proves only ${m.surely} of them` : "";
+    const doubt = f.ruler === "trace" ? "; by Chrome's trace, which can't judge" : m.onTime === "missing" && long ? "; the refreshes nobody saw decide it" : "";
     add("frames", "Frames on time", m.onTime,
-      `${pct(s.share, 3)} (${s.refreshes - s.onTime} missed of ${s.refreshes})${doubt}${long ? "" : `; ${s.seconds.toFixed(0)} s is too short to pass, ${MARKS.leastSeconds} s is the least`}`);
+      `${s.least === s.most ? "" : "at least "}${pct(s.share, 3)} (${range(s.least, s.most)} missed of ${s.refreshes})${doubt}${long ? "" : `; ${s.seconds.toFixed(0)} s is too short to pass, ${MARKS.leastSeconds} s is the least`}`);
     add("frames", "Missed in a row", m.inARow,
-      s.longest > 1 ? `${s.longest} at worst; ${s.misses.filter((m) => m.missed > 1).length} times more than one` : s.longest ? "never two" : "none missed");
-    add("frames", "Worst minute", "note", s.worstMinute ? `${pct(s.worstMinute.share, 2)}, ${s.worstMinute.missed} missed, from ${s.worstMinute.from.toFixed(0)} s` : "the run was shorter than a minute");
+      s.longestMost > 1 ? `${range(s.longestLeast, s.longestMost)} at worst; ${range(s.misses.filter((m) => m.row > 1).length, s.misses.filter((m) => m.most > 1).length)} times more than one` : s.longestMost ? "never two" : "none missed");
+    const seen = f.ruler === "screen" ? f.frames.flatMap((w) => w.samples ?? []) : [], sum = (k: "repeated" | "skippedNumbers" | "missing") => seen.reduce((n, x) => n + x[k], 0);
+    if (seen.length) add("frames", "What macOS sampled", "note", `${sum("repeated")} refreshes with the old picture again, ${sum("missing")} not sampled; ${sum("skippedNumbers")} frames drawn but never sampled`);
+    add("frames", "Worst minute", "note", s.worstMinute ? `${pct(s.worstMinute.share, 2)}, ${range(s.worstMinute.missed, s.worstMinute.most)} missed, from ${s.worstMinute.from.toFixed(0)} s` : "the run was shorter than a minute");
   }
 
   // Memory.

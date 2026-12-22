@@ -17,18 +17,14 @@ export const TRACE_CATEGORIES = ["benchmark", "input.scrolling", "blink.user_tim
 
 export interface TraceEvent { name: string; cat: string; ph: string; ts: number; pid: number; tid: number; id2?: { local?: string }; args: any }
 
-export type Cause =
-  /** The canvas worker submitted no frame for this refresh. */
-  | "nothing drawn"
-  /** A frame was submitted, but Chrome replaced it before it was shown. */
-  | "drawn, not shown";
-
 export interface Miss {
   /** Trace clock, ms: when the first missed refresh should have shown a new frame. */
   at: number;
-  /** Refreshes in a row that showed an old frame. */
-  missed: number;
-  cause: Cause;
+  /** Refreshes in a row that showed an old frame: at least, and at most. They differ where
+   *  macOS's record has no sample for a refresh. */
+  missed: number; most: number;
+  /** Longest unbroken row of them: at least. At most it is `most`. */
+  row: number;
 }
 
 export interface FrameWindow {
@@ -36,11 +32,17 @@ export interface FrameWindow {
   refreshMs: number;             // the display's real refresh, measured
   /** Refreshes from `from` to `to`, and how many showed a new canvas frame. */
   refreshes: number; onTime: number;
+  /** Refreshes that may or may not have shown one: counted in neither. */
+  unsure: number;
+  /** From macOS's record: what each refresh was seen to do. */
+  samples?: { repeated: number; skippedNumbers: number; missing: number; statuses: Record<string, number> };
   misses: Miss[];
   /** ms from a frame's arrival at the compositor to the glass: middle and worst. */
   latency: { p50: number; p99: number; max: number };
   submitted: number;             // canvas frames received by the compositor
   problems: string[];            // reasons this window can't be trusted
+  /** From macOS's record: the number painted in the first frame shown. */
+  firstNumber?: number;
   /** Every new canvas frame: its place in order of arrival, and when it was shown (ms). */
   shown: { frame: number; at: number }[];
 }
@@ -52,11 +54,17 @@ const USED = new Set(["Display::FrameDisplayed", "ExternalBeginFrameSource::OnBe
 /** Most of a trace is of no use to us, and a long one would not fit in memory. */
 export const isUsed = (e: TraceEvent) => USED.has(e.name) || e.name.startsWith("flight:") || step(e) === "STEP_RECEIVE_COMPOSITOR_FRAME" || step(e) === "STEP_SURFACE_AGGREGATION";
 
+const refreshTimesOf = (events: TraceEvent[]) => events.filter((e) => e.name === "ExternalBeginFrameSource::OnBeginFrame")
+  .map((e) => e.args.begin_frame_args.frame_time_us as number).sort((a, b) => a - b).filter((t, i, all) => i === 0 || t > all[i - 1]);
+const middleGap = (times: number[]) => quantile(times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b), 0.5);
+/** The display's refresh in ms, as macOS tells Chrome. */
+export const displayRefresh = (events: TraceEvent[]): number => middleGap(refreshTimesOf(events)) / 1000;
+
 /** `cut` limits the answer to a part of the trace, in trace-clock ms. */
 export function analyseFrames(events: TraceEvent[], cut: { from?: number; to?: number } = {}): FrameWindow {
   const problems: string[] = [];
   const nothing = (why: string): FrameWindow => ({
-    from: 0, to: 0, refreshMs: NaN, refreshes: 0, onTime: 0, misses: [],
+    from: 0, to: 0, refreshMs: NaN, refreshes: 0, onTime: 0, unsure: 0, misses: [],
     latency: { p50: NaN, p99: NaN, max: NaN }, submitted: 0, problems: [...problems, why], shown: [],
   });
   const displayed = events.filter((e) => e.name === "Display::FrameDisplayed");
@@ -66,10 +74,7 @@ export function analyseFrames(events: TraceEvent[], cut: { from?: number; to?: n
   const viz = events.filter((e) => e.pid === gpu).sort((a, b) => a.ts - b.ts);
 
   // The display's ruler: the time of every refresh, as macOS tells Chrome.
-  const refreshTimes = viz.filter((e) => e.name === "ExternalBeginFrameSource::OnBeginFrame")
-    .map((e) => e.args.begin_frame_args.frame_time_us as number).filter((t, i, all) => i === 0 || t > all[i - 1]);
-  const gaps = refreshTimes.slice(1).map((t, i) => t - refreshTimes[i]).sort((a, b) => a - b);
-  const refresh = quantile(gaps, 0.5);
+  const refreshTimes = refreshTimesOf(viz), refresh = middleGap(refreshTimes);
   if (!(refresh > 1000)) return nothing("the trace has no display refresh times");
 
   // Whose frames? Chrome numbers the sinks of pages and windows from 1; a renderer
@@ -142,8 +147,7 @@ export function analyseFrames(events: TraceEvent[], cut: { from?: number; to?: n
     const n = Math.round((fresh[i].ts - fresh[i - 1].ts) / refresh) - 1;
     if (n < 1) continue;
     missed += n;
-    const replaced = fresh[i].frame - fresh[i - 1].frame - 1;
-    misses.push({ at: (fresh[i - 1].ts + refresh) / 1000, missed: n, cause: replaced > 0 ? "drawn, not shown" : "nothing drawn" });
+    misses.push({ at: (fresh[i - 1].ts + refresh) / 1000, missed: n, most: n, row: n });
   }
   // Counted a second way, by the clock: both must agree.
   const refreshes = fresh.length - 1 + missed, byClock = (last - first) / refresh;
@@ -151,7 +155,7 @@ export function analyseFrames(events: TraceEvent[], cut: { from?: number; to?: n
 
   const late = fresh.map((s) => (s.ts - arrived[s.frame]) / 1000).sort((a, b) => a - b);
   return {
-    from: first / 1000, to: last / 1000, refreshMs: refresh / 1000, refreshes, onTime: fresh.length - 1, misses,
+    from: first / 1000, to: last / 1000, refreshMs: refresh / 1000, refreshes, onTime: fresh.length - 1, unsure: 0, misses,
     latency: { p50: quantile(late, 0.5), p99: quantile(late, 0.99), max: late.at(-1)! },
     submitted: arrived.filter((t) => t >= from && t <= to).length, problems,
     shown: fresh.map((s) => ({ frame: s.frame, at: s.ts / 1000 })),
