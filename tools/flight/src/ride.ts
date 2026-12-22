@@ -1,20 +1,64 @@
-// Rides along in the page as anybody gets it: real time, its own steering of detail, a real window.
+// Rides along in the page as anybody gets it: real time and its own steering of detail, but without
+// a window. So it can't tell how frames reach the screen, and Chrome draws 60 a second, not 120.
 // Notes at every frame how fine it draws, and can make a movie of it.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Chrome, sleep } from "./chrome.ts";
-import { desk, LoadMeter, type LoadSample } from "./mac.ts";
+import { Chrome, SHARP, sleep } from "./chrome.ts";
+import { LoadMeter, type LoadSample } from "./mac.ts";
 import type { Scenario } from "./scenario.ts";
 import type { Steps } from "./steps.ts";
 
-export interface Leg { name: string; from: number; to: number }
+export interface Leg { name: string; from: number; to: number; /** The camera stands still. */ rest?: boolean }
 /** Numbers of results(true).stream that are noted; null where the build has no such count. */
 const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", "late_px", "left_out", "lists_full", "crowded", "crowded_from", "loosened_frames", "clusters_seen", "copies_seen", "waiting"] as const;
 type Row = { t: number } & Record<(typeof NOTED)[number], number | null>;
 export interface Moves { lowest: number; mean: number; highest: number; /** Frames a second in which it changed. */ changes: number; /** How often a second it turned from finer to coarser or back. */ turns: number; /** Halvings and doublings it went through in a second. */ doublings: number }
 export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; gpu: { p50: number; p95: number } | null; fps: number; late: number | null; after: number | null; px: number | null; leftOut: number }
-export interface RideReport { url: string; build: string; scenario: string; size: string; legs: LegReport[]; all: LegReport; load: LoadSample[]; covered: number | null; rows: Row[]; frames: { t: number; gpu: number }[] }
+export interface RideReport { url: string; build: string; scenario: string; size: string; legs: LegReport[]; all: LegReport; verdict: Mark[]; load: LoadSample[]; rows: Row[]; frames: { t: number; gpu: number }[] }
+
+/** What detail has to do for nobody to see it move. */
+export const MARKS = { lowest: 0.5, perSecond: 0.05, settle: 2, atRest: 0.005 };
+export interface Mark { name: string; ok: boolean; detail: string }
+
+/** Times at which it fell below `lowest`, having been back above 0.9 of its best since the last. */
+export function collapses(rows: { t: number; v: number }[], lowest = MARKS.lowest): number[] {
+  const at: number[] = [];
+  let low = false;
+  for (const { t, v } of rows) { if (!low && v < lowest) { low = true; at.push(t); } else if (low && v > 0.9) low = false; }
+  return at;
+}
+/** The largest change within one second, as a share of what it was, and when it began. */
+export function fastest(rows: { t: number; v: number }[]): { change: number; at: number } {
+  let worst = { change: 0, at: 0 }, to = 0;
+  for (let i = 0; i < rows.length; i++) {
+    let lo = rows[i].v, hi = lo;
+    for (to = i; to < rows.length && rows[to].t <= rows[i].t + 1; to++) { lo = Math.min(lo, rows[to].v); hi = Math.max(hi, rows[to].v); }
+    const change = 1 - lo / hi;
+    if (change > worst.change) worst = { change, at: rows[i].t };
+  }
+  return worst;
+}
+
+export function judgeRide(rows: Row[], legs: Leg[]): Mark[] {
+  const marks: Mark[] = [], add = (name: string, ok: boolean, detail: string) => { marks.push({ name, ok, detail }); };
+  for (const [what, name] of [["copies of models", "copy_detail"], ["land", "detail"]] as const) {
+    if (rows.some((r) => r[name] === null)) { add(`Detail of ${what}`, false, "the page doesn't say"); continue; }
+    const v = rows.map((r) => ({ t: r.t, v: r[name]! })), falls = collapses(v), most = fastest(v);
+    add(`Collapses of ${what}`, !falls.length, falls.length ? `${falls.length} times below ${MARKS.lowest}, at ${falls.map((t) => t.toFixed(1)).join(", ")} s` : `never below ${MARKS.lowest}`);
+    add(`Speed of ${what}`, most.change <= MARKS.perSecond, `at most ${(most.change * 100).toFixed(1)}% in a second${most.change ? `, from ${most.at.toFixed(1)} s` : ""}`);
+    for (const l of legs.filter((l) => l.rest)) {
+      const still = v.filter((r) => r.t >= l.from + MARKS.settle && r.t < l.to).map((r) => r.v), change = still.length ? 1 - Math.min(...still) / Math.max(...still) : 1;
+      add(`At rest, ${l.name}: ${what}`, change <= MARKS.atRest, still.length ? `changed by ${(change * 100).toFixed(1)}% while the camera stood still` : "no frames");
+    }
+  }
+  // lists_full only goes up, left_out is of one frame; crowded is what a newer build leaves out on purpose, and from how far.
+  const lost = rows.filter((r, i) => (r.left_out ?? 0) > 0 || (i > 0 && r.lists_full! > rows[i - 1].lists_full!)), most = Math.max(0, ...rows.map((r) => r.left_out ?? 0));
+  add("Everything was drawn", !lost.length && rows[0].lists_full !== null, rows[0].lists_full === null ? "the page doesn't say" : lost.length ? `up to ${most} things left out of one picture, first at ${lost[0].t.toFixed(1)} s, last at ${lost.at(-1)!.t.toFixed(1)} s` : "nothing left out");
+  const near = rows.filter((r) => (r.crowded_from ?? 0) > 0);
+  if (rows[0].crowded_from !== null) add("Zones without their models", !near.length, near.length ? `in ${(near.length / rows.length * 100).toFixed(1)}% of frames, from ${Math.min(...near.map((r) => r.crowded_from!)).toFixed(0)} m at the nearest` : "none");
+  return marks;
+}
 
 export function moves(v: number[], seconds: number): Moves {
   let changes = 0, turns = 0, doublings = 0, way = 0;
@@ -32,11 +76,12 @@ export function moves(v: number[], seconds: number): Moves {
 const HOW = `(() => { const names = ${JSON.stringify(NOTED)}, rows = window.__ride = []; let on = true; window.__rideStop = () => { on = false; };
   const look = () => { if (!on) return; const s = engine2.results(true).stream; rows.push([performance.now(), ...names.map((n) => s[n] ?? null)]); requestAnimationFrame(look); }; look(); })()`;
 
-export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; headed: boolean; movie: boolean; folder: string; steps: Steps; width: number; height: number }): Promise<RideReport> {
-  const { steps } = o, chrome = await steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, width: o.width, height: o.height, flags: ["--window-position=0,0", "--start-maximized"] }));
+export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; movie: boolean; folder: string; steps: Steps; width: number; height: number }): Promise<RideReport> {
+  const { steps } = o, chrome = await steps.within("starting Chrome", 90, () => Chrome.start({ headed: false, width: Math.round(o.width / 2), height: Math.round(o.height / 2), flags: ["--force-color-profile=srgb", SHARP] }));
   mkdirSync(o.folder, { recursive: true });
   try {
     await steps.within(`opening ${o.url}`, 240, async () => {
+      await chrome.exactSize(o.width, o.height);
       await chrome.goto(o.url);
       if (!await chrome.waitFor("!!window.engine2", 20_000)) throw new Error("the page has no window.engine2");
       await chrome.evaluate("engine2.ready", 200_000);
@@ -44,7 +89,6 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; he
     const build = await chrome.evaluate<string>(`(async () => { const file = performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.endsWith(".wasm")) ?? "client_bg.wasm";
       return new Uint8Array(await crypto.subtle.digest("SHA-256", await (await fetch(file)).arrayBuffer())).toHex().slice(0, 12); })()`);
     await steps.within("going to the start", 130, () => chrome.evaluate(`engine2.pose(${JSON.stringify([0, ...o.scenario.poses[0].slice(1)])})`, 120_000));
-    if (o.headed) await chrome.send("Page.bringToFront");
     await sleep(2000);
     const meter = new LoadMeter(), load = [await meter.sample(0)];
     const pictures: { at: number; file: string }[] = [], temp = join(o.folder, "frames");
@@ -65,14 +109,14 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; he
     if (done !== "done") throw new Error(`the ride broke off: ${done}`);
     if (o.movie) await chrome.send("Page.stopScreencast");
     load.push(await meter.sample((Date.now() / 1000 - wall)));
-    const covered = o.headed ? (await desk(chrome.pid)).covered : null;
     const got = await chrome.evaluate<{ rows: (number | null)[][]; raf: number[]; gpu: number[]; width: number; height: number }>(`(() => { __rideStop(); const r = engine2.results(); return { rows: __ride, raf: r.series?.raf_ms ?? [], gpu: r.series?.gpu_ms ?? [], width: r.width, height: r.height }; })()`, 60_000);
     const rows = got.rows.map(([t, ...v]) => ({ t: (t! - start) / 1000, ...Object.fromEntries(NOTED.map((n, i) => [n, v[i]])) }) as Row).filter((r) => r.t >= 0 && r.t <= o.scenario.lapSeconds);
     const frames = got.raf.map((t, i) => ({ t: (t - start) / 1000, gpu: got.gpu[i] })).filter((f) => f.t >= 0 && f.t <= o.scenario.lapSeconds);
-    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, covered, rows, frames, legs: o.legs.map((l) => leg(l, rows, frames)), all: leg({ name: "whole ride", from: 0, to: o.scenario.lapSeconds }, rows, frames) };
+    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, verdict: judgeRide(rows, o.legs), rows, frames, legs: o.legs.map((l) => leg(l, rows, frames)), all: leg({ name: "whole ride", from: 0, to: o.scenario.lapSeconds }, rows, frames) };
     writeFileSync(join(o.folder, "ride.json"), JSON.stringify(report));
     writeFileSync(join(o.folder, "ride.md"), told(report));
     writeFileSync(join(o.folder, "detail.svg"), graph(report, o.legs));
+    if (got.width !== o.width || got.height !== o.height) steps.say("NOT the size asked for: " + report.size);
     if (o.movie && pictures.length > 1) {
       const list = pictures.map((p, i) => `file '${p.file}'\nduration ${Math.max(0.001, (pictures[i + 1]?.at ?? p.at + 0.03) - p.at).toFixed(4)}`).join("\n");
       writeFileSync(join(temp, "list.txt"), list);
@@ -100,7 +144,8 @@ export function told(r: RideReport): string {
   const row = (l: LegReport, m: Moves) => `| ${l.name.padEnd(16)} | ${f(m.lowest)} | ${f(m.mean)} | ${f(m.changes, 1).padStart(5)} | ${f(m.turns, 1).padStart(4)} | ${f(m.doublings, 1).padStart(4)} |`;
   const table = (what: string, m: (l: LegReport) => Moves) => [`**${what}**`, "", "| Leg              | Low  | Mean | Moves | Turn | Dbl  |", "|------------------|------|------|-------|------|------|", ...all.map((l) => row(l, m(l))), ""];
   return [`# ${r.scenario} on ${r.url}`, "",
-    `Build ${r.build}, ${r.size} pixels, load ${r.load.map((l) => l.load1.toFixed(0)).join(" to ")}, window covered: ${r.covered === null ? "no window" : `${Math.round(r.covered * 100)}%`}.`, "",
+    `Build ${r.build}, ${r.size} pixels, load ${r.load.map((l) => l.load1.toFixed(0)).join(" to ")}. Headless: this says nothing about how frames reach a screen, and Chrome asks for 60 a second here, not 120.`, "",
+    ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`), "",
     "Moves: frames a second in which it changed. Turn: changes of direction a second. Dbl: halvings and doublings it went through in a second.", "",
     ...table("Detail of the copies of models (copy_detail)", (l) => l.copies), ...table("Detail of the land (detail)", (l) => l.detail),
     "| Leg              | Card p50 | p95   | FPS   | Late  | After | Px    | Out |", "|------------------|----------|-------|-------|-------|-------|-------|-----|",

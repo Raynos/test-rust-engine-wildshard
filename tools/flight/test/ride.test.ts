@@ -1,10 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { moves } from "../src/ride.ts";
+import { collapses, fastest, judgeRide, moves } from "../src/ride.ts";
 
 test("how detail moves: how far, how often, and how often it turns back", () => {
   const still = moves([1, 1, 1], 1);
   assert.ok(still.changes === 0 && still.turns === 0 && still.lowest === 1);
   const m = moves([1, 0.5, 0.5, 0.25, 0.5, 1], 2);
   assert.ok(m.lowest === 0.25 && m.highest === 1 && m.changes === 2 && m.turns === 0.5 && m.doublings === 2);
+});
+
+const rows = (f: (t: number) => Record<string, number | null>) => Array.from({ length: 601 }, (_, i) => ({ t: i / 60, detail: 1, copy_detail: 1, lists_full: 0, left_out: 0, crowded_from: 0, ...f(i / 60) })) as unknown as Parameters<typeof judgeRide>[0];
+const legs = [{ name: "eye", from: 0, to: 5 }, { name: "eye, still", from: 5, to: 10, rest: true }];
+const wrong = (f: (t: number) => Record<string, number | null>) => judgeRide(rows(f), legs).filter((m) => !m.ok).map((m) => m.name);
+
+test("a calm ride passes, and each way to be restless fails by its name", () => {
+  assert.deepEqual(wrong(() => ({})), []);
+  assert.deepEqual(wrong((t) => ({ copy_detail: 1 - 0.03 * Math.min(t, 5) })), []);
+  assert.deepEqual(wrong((t) => ({ copy_detail: t > 2 && t < 3 ? 0.1 : 1 })), ["Collapses of copies of models", "Speed of copies of models"]);
+  assert.deepEqual(wrong((t) => ({ detail: t > 2 ? 0.8 : 1 })), ["Speed of land"]);
+  assert.deepEqual(wrong((t) => ({ detail: t > 8 ? 0.98 : 1 })), ["At rest, eye, still: land"]);
+  assert.deepEqual(wrong((t) => ({ left_out: t === 4 ? 9 : 0 })), ["Everything was drawn"]);
+  assert.deepEqual(wrong((t) => ({ lists_full: t > 4 ? 9 : 0 })), ["Everything was drawn"]);
+  assert.deepEqual(wrong((t) => ({ crowded_from: t > 4 ? 800 : 0 })), ["Zones without their models"]);
+  assert.ok(wrong(() => ({ copy_detail: null, lists_full: null })).length >= 2);
+});
+test("collapses are counted once each, and the fastest second is found", () => {
+  const v = [1, 0.4, 0.3, 0.6, 0.4, 1, 0.2].map((v, t) => ({ t, v }));
+  assert.deepEqual(collapses(v), [1, 6]);
+  assert.deepEqual(fastest([{ t: 0, v: 1 }, { t: 0.5, v: 0.9 }, { t: 1, v: 0.8 }, { t: 1.5, v: 0.8 }]), { change: 0.19999999999999996, at: 0 });
 });

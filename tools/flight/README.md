@@ -9,10 +9,10 @@ helpers in `native/`.
 ```sh
 cd tools/flight
 node flight.ts help
-node flight.ts prove --headed            # are the rulers true? 15 seconds
-node flight.ts run http://127.0.0.1:8200/ --headed --fullscreen --holes \
+node flight.ts prove --headed --jake-agreed            # are the rulers true? 15 seconds
+node flight.ts run http://127.0.0.1:8200/ --headed --jake-agreed --fullscreen --holes \
   --scenario long-flight
-node flight.ts run http://127.0.0.1:8200/ --headed --seconds 130 --checks frames,memory
+node flight.ts run http://127.0.0.1:8200/ --headed --jake-agreed --seconds 130 --checks frames,memory
 node flight.ts phone http://127.0.0.1:8200/ --scenario corner-dive
 node --test 'test/*.test.ts'
 ```
@@ -22,7 +22,7 @@ Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for progr
 ## Several pages in one quiet moment
 
 ```sh
-node flight.ts series <url> <url> --headed --fullscreen --seconds 60
+node flight.ts series <url> <url> --headed --jake-agreed --fullscreen --seconds 60
 ```
 
 One window: control, first page, control, second page, control. Each control counts for the page
@@ -39,7 +39,7 @@ Each page can fly a path of its own, named after a `#`. This is the whole test o
 W="http://127.0.0.1:8200/?world=81"; F="$W-four"
 node flight.ts series "$W#long-flight" "$W#dive-16km" "$W#corner-dive" "$W#diagonal" \
   "$W#skim-dive" "$W#reversals" "$F#long-flight" "$F#dive-16km" "$F#corner-dive" \
-  "$F#diagonal" "$F#skim-dive" "$F#reversals" --headed --fullscreen --seconds 60
+  "$F#diagonal" "$F#skim-dive" "$F#reversals" --headed --jake-agreed --fullscreen --seconds 60
 ```
 
 These are six of the seven flights that `crates/stream` simulates. The seventh, between nine
@@ -210,6 +210,35 @@ past close by.
 `series`, `pops` and `twin` all read `results(true).stream.lists_full`, which only goes up, and
 `left_out`. A page that doesn't count them can't pass. `pops` also tells how many groups of
 triangles came on late, and by how many pixels the worst was off if the page has `late_px`.
+
+## No windows
+
+Everything runs in headless Chrome. `--headed`, and the Simulator in `phone`, refuse to start
+without `--jake-agreed`: the word of this Mac's owner for that very run. Only the 120 FPS test needs
+a window. Headless can't tell how frames reach a screen, and Chrome draws 60 a second there.
+
+## Does detail keep still?
+
+```sh
+node flight.ts ride 'http://127.0.0.1:8200/?world=81-four' 'http://127.0.0.1:8200/?world=81'
+```
+
+`ride` is the fixed test for the steering of detail. It opens each page as anybody gets it, with a
+picture of 2992 x 1504, and flies `by-hand` in real time: at eye height, 60 m and 400 m, each at 10,
+50 and 200 m/s and then 5 s at rest. It notes detail at every frame and passes only if
+
+- neither land nor models fall below half detail,
+- neither changes by more than 5% within any second,
+- nothing changes while the camera is at rest (from 2 s after it stops),
+- and nothing is left out because a list is full.
+
+`ride.md` has the verdict and a table for each leg, `detail.svg` the graph, `--movie` a film. Load on
+the Mac makes `ms` give way sooner, so compare builds at a like load, or add `&ms=0`.
+
+`swaps` shows what a change of detail looks like. The camera stands still, and only the point that
+detail is picked from (`testMode({detailFrom})`) moves past it. Two pictures after each other then
+differ by detail alone. It lists the strongest changes with their pictures and how far away they
+are, and films each view.
 
 ## Hiding, and even light
 

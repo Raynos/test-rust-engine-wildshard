@@ -4,7 +4,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Chrome, sleep } from "./chrome.ts";
+import { Chrome, needWindows, sleep } from "./chrome.ts";
 import { helper } from "./native.ts";
 import { compare, decodePng, flatness, type Picture } from "./picture.ts";
 import type { Scenario } from "./scenario.ts";
@@ -154,7 +154,7 @@ export interface PhoneOptions { url: string; scenario: Scenario; seconds: number
 
 export async function phone(o: PhoneOptions): Promise<number> {
   const all: Record<string, () => Promise<PhoneResult>> = {
-    sim: () => simulator(o), webkit: () => webkit(o), slow: () => slowChrome(o),
+    sim: async () => { needWindows(); return simulator(o); }, webkit: () => webkit(o), slow: () => slowChrome(o),
   };
   for (const k of o.only ?? []) if (!all[k]) throw new Error(`--only: no such check as ${k}; there are ${Object.keys(all).join(", ")}`);
   mkdirSync(o.folder, { recursive: true });

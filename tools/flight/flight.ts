@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { allowWindows, needWindows } from "./src/chrome.ts";
 import { EXIT, type Group } from "./src/judge.ts";
 import { OUT } from "./src/native.ts";
 import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
@@ -11,7 +12,9 @@ import { Steps, takeTurn } from "./src/steps.ts";
 const HELP = `flight: does Engine 2 really hold 120 FPS?
 
   flight run <url> [options]        fly a scenario in Chrome and judge it
-      --headed                      a real window; nothing else can pass
+      --headed                      a real window; nothing else can pass. Refused without
+      --jake-agreed                 which says that the owner of this Mac agreed to a window
+                                    for this very run. Everything else runs headless
       --fullscreen                  fills the screen, and asks the page (w, h in its address)
                                     to draw 3456 x 2234 (needs --headed; not with --holes)
       --scenario <name>             ${scenarioNames().join(", ")}, or a .json file
@@ -53,9 +56,13 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
                                     --mode "within: 1" sets testMode for all of them
   flight light <url> --scenario <a,b>
                                     how evenly the brightness changes (--per-second, --moving)
-  flight ride <url> <url> ... [--headed] [--movie]
+  flight ride <url> <url> ... [--movie]
                                     fly each page in real time as anybody gets it, and tell
-                                    how its detail moves (--scenario by-hand, --size)
+                                    how its detail moves, with a verdict (--scenario by-hand,
+                                    --size 2992x1504 in pixels of the picture)
+  flight swaps <url>                the camera stands still and only detail moves: what
+                                    changes, and how far off (--only <a,b> by name, --bare
+                                    without plants, --worst <n> of each view)
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
   flight phone <url>                Simulator, WebKit, and Chrome slowed down
@@ -70,10 +77,10 @@ Reports go to out/flight/<time>/. Exit: 0 pass, 1 fail, 2 unfit, 3 incomplete, 4
 const { values: v, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
+    headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -100,7 +107,9 @@ function scenario() {
 
 async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
-  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride"].includes(command)) {
+  if (v["jake-agreed"]) allowWindows();
+  if (v.headed) needWindows();
+  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps"].includes(command)) {
     const busy = takeTurn(join(OUT, "running"));
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
@@ -213,12 +222,22 @@ async function main(): Promise<number> {
   if (command === "ride") {
     const { ride, told } = await import("./src/ride.ts"), steps = new Steps(), s = loadScenario(v.scenario ?? "by-hand");
     const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8"));
-    const [width, height] = (v.size ?? "1496x933").split("x").map(Number);
+    const [width, height] = (v.size ?? "2992x1504").split("x").map(Number);
+    let bad = 0;
     for (const i of rest.keys()) {
-      const to = join(folder, String(i + 1));
-      console.log(`\n${told(await ride({ url: await address(i), scenario: s, legs, headed: !!v.headed, movie: !!v.movie, folder: to, steps, width, height }))}\n${to}`);
+      const to = join(folder, String(i + 1)), r = await ride({ url: await address(i), scenario: s, legs, movie: !!v.movie, folder: to, steps, width, height });
+      if (r.verdict.some((m) => !m.ok)) bad = 1;
+      console.log(`\n${told(r)}\n${to}`);
     }
-    return 0;
+    return bad;
+  }
+  if (command === "swaps") {
+    const { Page } = await import("./src/popfly.ts"), { flySwaps, spots } = await import("./src/swaps.ts"), steps = new Steps(), only = v.only?.split(",");
+    const page = await Page.open(await address(), v.size ?? "1496x752", steps);
+    const r = await flySwaps(page, spots().filter((s) => !only || only.some((o) => s.name.includes(o))), { folder, steps, worst: number("worst", v.worst) ?? 6, bare: !!v.bare }).finally(() => page.close());
+    for (const s of r.spots) console.log(`${s.name}: ${s.swaps} changes; land ${s.detail}, copies ${s.copies}${s.full ? `; FAILED: lists full in ${s.full} pictures, up to ${s.leftOut} left out` : ""}`);
+    console.log(join(folder, "swaps.md"));
+    return r.swaps.length || r.spots.some((s) => s.full) ? 1 : 0;
   }
   if (command === "pops-prove") {
     const { provePops } = await import("./src/popprove.ts");

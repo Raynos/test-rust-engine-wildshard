@@ -18,6 +18,14 @@ export interface ChromeOptions {
 
 export interface ConsoleLine { level: string; text: string }
 
+export const SHARP = "--force-device-scale-factor=2";
+
+/** Nothing of ours may show up on this Mac's screen unless its owner has agreed to it this time. */
+let windows = false;
+export const allowWindows = () => { windows = true; };
+export const NO_WINDOWS = "windows are not allowed on this Mac: everything runs headless. Only with the owner's word for this very run, add --jake-agreed";
+export const needWindows = () => { if (!windows) throw new Error(NO_WINDOWS); };
+
 const open = new Set<Chrome>();
 // Whatever happens to this process, no browser is left on the user's screen.
 process.on("exit", () => { for (const c of open) c.killNow(); });
@@ -41,6 +49,7 @@ export class Chrome {
   }
 
   static async start(options: ChromeOptions): Promise<Chrome> {
+    if (options.headed) needWindows();
     const profile = mkdtempSync(join(tmpdir(), "flight-chrome-"));
     // Chrome's own hidden-window and covered-window handling stays ON: a run whose
     // window can't be seen has to show up as such, not be papered over.
@@ -116,6 +125,12 @@ export class Chrome {
 
   send(method: string, params: Params = {}, timeoutMs?: number) {
     return this.cdp.send(method, params, this.session, timeoutMs);
+  }
+
+  /** Draws at exactly this many pixels, two for each of the page's, as on a laptop's own screen.
+   *  Start Chrome with SHARP for it: a scale set from here never reaches the canvas. */
+  async exactSize(width: number, height: number) {
+    await this.send("Emulation.setDeviceMetricsOverride", { width: Math.round(width / 2), height: Math.round(height / 2), deviceScaleFactor: 0, mobile: false });
   }
 
   async goto(url: string) {

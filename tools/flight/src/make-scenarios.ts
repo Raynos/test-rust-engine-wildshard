@@ -163,21 +163,23 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
 
 // As somebody flies by hand: three heights, each at three speeds, looking about a little.
 {
-  const legs: { name: string; from: number; to: number }[] = [], points: Point[] = [], speeds = [10, 50, 200], names = ["eye", "60 m", "400 m"], S = 8, GO = 2;
+  const legs: { name: string; from: number; to: number; rest?: boolean }[] = [], points: Point[] = [], speeds = [10, 50, 200], names = ["eye", "60 m", "400 m"], S = 8, GO = 2, REST = 5;
   let t = 0, x = edge, z = 1000;
   // Along the road to the north, then east over the zones, then back to the south-west.
   const ways = [[0, -1, 0], [1, 0, EAST], [-Math.SQRT1_2, Math.SQRT1_2, 2.35619]], heights = [1.7, 60, 400], pitches = [0, -0.12, -0.3];
   const at = (yaw: number, k: number) => points.push([+t.toFixed(4), x, heights[k], z, yaw + 0.3 * Math.sin(0.9 * t), pitches[k]]);
   for (const [k, [dx, dz, yaw]] of ways.entries()) {
     if (k) t += GO;
-    for (const v of speeds) {
-      legs.push({ name: `${names[k]}, ${v} m/s`, from: t, to: t + S });
-      for (let i = points.length && v !== 10 ? 1 : 0; i <= S * 5; i++) {
-        if (i) { t += 0.2; x += dx * v * 0.2; z += dz * v * 0.2; }
-        at(yaw, k);
+    for (const v of [...speeds, 0]) {
+      const seconds = v ? S : REST;
+      legs.push({ name: v ? `${names[k]}, ${v} m/s` : `${names[k]}, still`, from: +t.toFixed(4), to: +(t + seconds).toFixed(4), ...(v ? {} : { rest: true }) });
+      const look = v ? 0 : points.at(-1)![4] - yaw;
+      for (let i = v === 10 ? 0 : 1; i <= (v ? S * 5 : 1); i++) {
+        if (i) { t += v ? 0.2 : seconds; x += dx * v * 0.2; z += dz * v * 0.2; }
+        if (v) at(yaw, k); else points.push([+t.toFixed(4), x, heights[k], z, yaw + look, pitches[k]]);
       }
     }
   }
-  lines("by-hand", "At eye height, 60 m and 400 m, each at 10, 50 and 200 m/s, looking about, as a person flies.", ...points);
+  lines("by-hand", "At eye height, 60 m and 400 m, each at 10, 50 and 200 m/s and then at rest, looking about, as a person flies.", ...points);
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "by-hand.json"), JSON.stringify(legs));
 }
