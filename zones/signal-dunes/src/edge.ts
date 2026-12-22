@@ -84,6 +84,9 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
   const grid = Array.from({ length: 81 }, (_, i) => i * WIDE - EDGE), ends = cuts.flatMap((c) => [c.a[0], c.b[0]]).map((v) => Math.round(v * 1e4) / 1e4).filter((v) => Math.abs(v - (Math.round((v + EDGE) / WIDE) * WIDE - EDGE)) > 2e-3);
   const stops = [...new Set([...grid, ...ends])].sort((p, q) => p - q).filter((v, i, l) => !i || v - l[i - 1] > 2e-3);
   const high = (c: Cut, s: number): number => c.a[1] + (c.b[1] - c.a[1]) * Math.min(1, Math.max(0, (s - c.a[0]) / (c.b[0] - c.a[0])));
+  // Where the land itself has a point, the wall takes exactly that one, or the cook takes them for two.
+  const own = Map.groupBy(cuts.filter((c) => c.land).flatMap((c) => [c.a, c.b]), (p) => Math.round(p[0] * 100));
+  const exact = (s: number, y: number): [number, number] => { let best: [number, number] = [s, y], least = Infinity; for (const o of [-1, 0, 1]) for (const p of own.get(Math.round(s * 100) + o) ?? []) { const d = Math.hypot(p[0] - s, p[1] - y); if (d < least && Math.abs(p[0] - s) < 2.1e-3 && Math.abs(p[1] - y) < .02) { best = p; least = d; } } return best; };
   for (const mouth of [false, true]) for (let part = 0; part < (2 * EDGE) / SECTION; part++) {
     const w: Wall = { points: [], index: [], mouth }, known = new Map<string, number>(); out.push(w);
     // Rock faces out of the zone, a canyon's mouth into it.
@@ -91,8 +94,9 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
     // It starts at the ground above and swells a little below, so it stands before the plain cliff of the road's own bank.
     const point = (s: number, y: number, low: number, top: number, land = false): number => {
       const key = `${s} ${y.toFixed(2)}`; let j = known.get(key); if (j !== undefined) return j;
-      const d = sign * (EDGE - (land && !mouth && y === top ? 0 : TUCK) + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
-      known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d])); return j;
+      const meets = land && !mouth && y === top, [a, h] = meets ? exact(s, y) : [s, y];
+      const d = sign * (EDGE - (meets ? 0 : TUCK) + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
+      known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, h, a] : [a, h, d])); return j;
     };
     const face = (a: number, b: number, c: number): void => { if (a !== b && b !== c && c !== a) w.index.push(...(flip ? [a, c, b] : [a, b, c])); };
     /** The points up one stop: its ends, and the rows between them. */
