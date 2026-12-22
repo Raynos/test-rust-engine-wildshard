@@ -441,9 +441,10 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     let t = &s.tables;
 
     // ---- how each model moves ----
-    let mut wave = || (r.range(1.0, 2.2), 6.283 / r.range(110.0, 190.0), r.range(0.0, 6.28));
+    let mut wave = || (r.range(0.1, 0.25), 6.283 / r.range(150.0, 250.0), r.range(0.0, 6.28));
+    // Gentle: a long triangle can't follow a bend, and what it's off by adds to its error.
     let side = [wave(), wave()];
-    let bend = Bend { floor: t.models[0].origin[1] as f64, flat: r.range(0.03, 0.17), side };
+    let bend = Bend { floor: t.models[0].origin[1] as f64, flat: r.range(0.002, 0.01), side };
     let mut grids = Vec::new();
     for (i, m) in t.models.iter().enumerate() {
         let small = [r.range(0.95, 1.0), r.range(0.93, 1.0), r.range(0.95, 1.0)];
@@ -674,11 +675,11 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     }
     for m in &mut parts.movers {
         rename(&mut m.name);
-        // Aside by at most 2.2 m and lower by at most `flat`: the box holds both places.
+        // Aside by at most 0.25 m and lower by at most `flat`: the box holds both places.
         let low = m.swept_min[1] as f64;
         let low = low.min(bend.floor + (low - bend.floor) * (1.0 - bend.flat));
-        m.swept_min = [m.swept_min[0] - 2.3, low as f32, m.swept_min[2] - 2.3];
-        m.swept_max = [m.swept_max[0] + 2.3, m.swept_max[1], m.swept_max[2] + 2.3];
+        m.swept_min = [m.swept_min[0] - 0.3, low as f32, m.swept_min[2] - 0.3];
+        m.swept_max = [m.swept_max[0] + 0.3, m.swept_max[1], m.swept_max[2] + 0.3];
         let keys = m.first_key as usize..(m.first_key + m.key_count) as usize;
         for k in &mut parts.clip_keys[keys] {
             if m.parent < 0 {

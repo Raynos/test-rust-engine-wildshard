@@ -43,7 +43,7 @@ function flat(o: Record<string, unknown>, before = ''): Record<string, number> {
 const { values: v, positionals: [address] } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, size: { type: 'string' }, heavy: { type: 'string' }, only: { type: 'string' }, picture: { type: 'string' }, query: { type: 'string' }, wait: { type: 'string' }, shots: { type: 'boolean' } } });
 
 async function main(): Promise<void> {
-  if (!address || !v.out) { console.log('node fly.ts <address> --out <folder> [--size 9] [--heavy 2,2] [--only a,b] [--picture 2992x1504] [--query ms=0] [--shots]'); process.exitCode = 1; return; }
+  if (!address || !v.out) { console.log('node fly.ts <address> --out <folder> [--size 9] [--heavy 2,2] [--only a,b] [--picture 2992x1504] [--query ms=0] [--shots] [--wait s]'); process.exitCode = 1; return; }
   const out = resolve(v.out), [width, height] = (v.picture ?? '2992x1504').split('x').map(Number), heavy = v.heavy?.split(',').map(Number) as [number, number] | undefined; mkdirSync(out, { recursive: true });
   const list = flights(Number(v.size ?? 9), heavy ?? null).filter((s) => !v.only || v.only.split(',').includes(s.name)), url = `${address}&overlay=0${v.query ? `&${v.query}` : ''}`, wait = Number(v.wait ?? 600) * 1000;
   const chrome = await Chrome.start({ headed: false, width: width / 2, height: height / 2, flags: ['--force-color-profile=srgb', SHARP] });
@@ -51,11 +51,12 @@ async function main(): Promise<void> {
   const meter = new MemoryMeter(chrome), memory = async (): Promise<Record<string, number | null>> => { try { if (!meter.gpuPid) await meter.attach(); const m = await meter.sample(0, 0, null), mb = (n: number | null): number | null => (n === null ? null : n / 1e6); return { gpu: mb(m.gpu), page: mb(m.renderer), jsHeap: mb(m.jsHeap) }; } catch (e) { console.log(`  memory wasn't read: ${(e as Error).message}`); return {}; } };
   try {
     await chrome.exactSize(width, height); const t0 = Date.now(); await chrome.goto(url); if (!await chrome.waitFor('!!window.engine2', 30_000)) throw new Error('the page has no window.engine2');
-    const ready = await chrome.evaluate<string>('engine2.ready.then(() => "ready", (e) => "refused: " + (e?.message ?? e))', wait), opened = (Date.now() - t0) / 1000;
+    const ready = await chrome.evaluate<string>(`Promise.race([engine2.ready.then(() => "ready", (e) => "refused: " + (e?.message ?? e)), new Promise((r) => setTimeout(r, ${wait}, "never ready"))])`, wait + 10_000), opened = (Date.now() - t0) / 1000;
     const page = await chrome.evaluate<{ warnings: string[]; card: string; error: string; compile: Record<string, number>; memory: Record<string, number> }>('(() => { const r = engine2.results(true); return { warnings: r.warnings, card: r.card, error: r.error, compile: r.compile, memory: r.memory }; })()');
     console.log(`${ready} after ${opened.toFixed(0)} s, load ${loadavg()[0].toFixed(0)}`); for (const w of page.warnings) console.log(`  warning: ${w}`); if (page.error) console.log(`  error: ${page.error}`);
     writeFileSync(join(out, 'page.json'), JSON.stringify({ url, ready, opened, page, console: chrome.console, processes: await memory(), load: loadavg() }, null, 1));
-    if (ready !== 'ready') { console.log(chrome.console.slice(0, 10).map((c) => `  ${c.level}: ${c.text}`).join('\n')); process.exitCode = 1; return; }
+    // A page that never calls itself ready still flies: what it does then is worth knowing.
+    if (ready !== 'ready' && ready !== 'never ready') { console.log(chrome.console.slice(0, 10).map((c) => `  ${c.level}: ${c.text}`).join('\n')); process.exitCode = 1; return; }
     for (const s of list) {
       await chrome.evaluate(`engine2.pose(${JSON.stringify([0, ...s.poses[0].slice(1)])})`, wait).catch((e) => console.log(`  going to the start: ${e.message}`)); await sleep(3000);
       await chrome.evaluate('engine2.reset()'); await sleep(2500); const load = loadavg()[0]; await chrome.evaluate(HOW);

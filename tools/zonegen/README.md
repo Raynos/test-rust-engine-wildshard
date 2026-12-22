@@ -40,9 +40,10 @@ vary alike a.wshard b.wshard          # if something is: which part
 node honest.ts world --size 27 --zones <folder>
 ```
 
-- **Shape:** up to 17% lower towards the middle and bent sideways by up to 2 m; nothing
-  past 255 m, so roads still meet. Each point also moves by up to a grid step. All follows
-  from where a point is, so no crack can open. Points and corners come in another order.
+- **Shape:** every point moves by up to a grid step (4 mm), and the middle of the zone by up
+  to 1% in height and 25 cm sideways. More would break the errors that coarse triangles
+  promise. All follows from where a point is, so no crack can open. Points and corners come
+  in another order.
 - **Look:** other colours (points, materials, lamps, far record, ground picture), another
   sky and haze, other picture blocks, normals a little off.
 - **Shaders:** three more steps round each one, drawn like the others, so that its
