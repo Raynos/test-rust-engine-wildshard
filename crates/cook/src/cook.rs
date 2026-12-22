@@ -125,7 +125,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             }
         }
     }
-    make_room(&mut zone_dag, &batches, &built);
+    make_room(&mut zone_dag, &batches, &built)?;
     let far = far_record(&zone_dag, &surfaces);
     let mut dags = vec![zone_dag];
     let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];
@@ -139,6 +139,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         };
         model_records.push((name_hash(&json.meshes[set.mesh].name), kind));
     }
+    check_groups(&dags, &batches)?;
     lap("detail tree");
 
     let packed = pack(&dags, &batches, &surfaces, &near);
@@ -180,6 +181,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         ..Default::default()
     };
     records::fill(&pack_file, &pictures, &swept, &mut shard)?;
+    shard.fields = crate::fields::fields(&pack_file, &src, &looks, &shadows, options)?;
     let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
     shard.groups = packed.groups;
     shard.edges = packed.edges;
@@ -279,11 +281,39 @@ pub fn page_limits(s: &format::Shard) -> format::PageLimits {
     }
 }
 
+/// Stops a cook that is bound to be refused, before its pages are made.
+fn check_groups(dags: &[Dag], batches: &[Batch]) -> Result<()> {
+    for (m, d) in dags.iter().enumerate() {
+        let last = |i: usize| {
+            d.top_group.is_some_and(|t| i == t || (m > 0 && d.groups[t].clusters.iter().any(|c| c.source as usize == i)))
+        };
+        for (i, g) in d.groups.iter().enumerate() {
+            let leaves = g.clusters.iter().filter(|c| c.crown).count();
+            if leaves > 0 && leaves < g.clusters.len() && !last(i) {
+                return Err(format!("group {i} of model {m} has both leaves and other things"));
+            }
+            let mut from: Vec<u32> = g.clusters.iter().map(|c| c.source).filter(|s| *s != NONE).collect();
+            from.sort_unstable();
+            from.dedup();
+            if from.len() + g.vanished.len() > MAX_KIDS {
+                return Err(format!("group {i} of model {m} has {} finer groups", from.len() + g.vanished.len()));
+            }
+        }
+    }
+    let zone = &dags[0];
+    match zone.top_group.map(|t| zone.groups[t].error) {
+        Some(e) if e > 72.0 => Err(format!("the zone's last group is {e} m wrong; 72 m is the most")),
+        None if !zone.groups.is_empty() || !batches.is_empty() => Err("the zone has no last group".into()),
+        _ => Ok(()),
+    }
+}
+
 /// Sees to it that the streamer finds a home for every model and for every batch that ends far
 /// away: a group of the zone round all of it, coarse enough, with fewer than `MAX_KIDS` finer
 /// ones. There are few large groups left far away, so some are made wider. That costs next to
-/// nothing, since they are loaded from kilometres away as it is.
-fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) {
+/// nothing, since they are loaded from kilometres away as it is. If only small errors have room,
+/// one is kept for longer.
+fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<()> {
     use stream::meta::BAND;
     let n = dag.groups.len();
     let mut coarser: Vec<Vec<usize>> = vec![vec![]; n];
@@ -303,12 +333,13 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) {
         (c - DVec3::splat(s[3]), c + DVec3::splat(s[3]))
     };
     let mut uses: Vec<Option<(DVec3, DVec3, f32, f32)>> = vec![None; built.len()];
-    let mut wanted: Vec<(f32, DVec3, DVec3)> = vec![];
-    for g in &dag.groups {
+    // The last number is that of a batch that fades, or `n`.
+    let mut wanted: Vec<(f32, DVec3, DVec3, usize)> = vec![];
+    for (i, g) in dag.groups.iter().enumerate() {
         let Some(b) = g.batch else { continue };
         let (min, max) = of_sphere(&g.sphere);
         if batches[b].fades {
-            wanted.push((g.error, min, max));
+            wanted.push((g.error, min, max, i));
         }
         for run in &batches[b].runs {
             let list = &batches[b].instances[run.first as usize..(run.first + run.count) as usize];
@@ -321,30 +352,69 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) {
         let (Some((min, max, scale, error)), Some(_)) = (*u, b.dag.top_group) else { continue };
         let own = b.dag.groups.iter().map(|g| g.error).filter(|e| *e != format::NEVER);
         let own = own.fold(0.0, f32::max) * b.dag.scale * scale;
-        wanted.push((own.max(error) * 1.011 / BAND, min, max));
+        wanted.push((own.max(error) * 1.011 / BAND, min, max, n));
     }
     // The most demanding first; the rest have more to choose from.
-    wanted.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (error, min, max) in wanted {
-        // How much wider a group has to be, as a share of the distance it is loaded from.
+    wanted.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.3.cmp(&b.3)));
+    let top = (0..n).filter(|&q| dag.groups[q].batch.is_none() && coarser[q].is_empty());
+    let top = top.max_by(|&a, &b| dag.groups[a].error.total_cmp(&dag.groups[b].error));
+    let most = top.map_or(0.0, |t| dag.groups[t].error.max(35.9));
+    // What the groups above `q` need, from the bottom up, if it gets this error.
+    let raise = |groups: &[GroupOut], q: usize, error: f32| -> Option<Vec<(usize, f32)>> {
+        let mut out = vec![(q, error)];
+        let mut k = 0;
+        while let Some(&(q, error)) = out.get(k) {
+            if error > most {
+                return None;
+            }
+            for &up in &coarser[q] {
+                let need = error * 2.0002;
+                if groups[up].error < need {
+                    match out.iter_mut().skip(k + 1).find(|o| o.0 == up) {
+                        Some(o) => o.1 = o.1.max(need),
+                        None => out.push((up, need)),
+                    }
+                }
+            }
+            k += 1;
+        }
+        Some(out)
+    };
+    for (mut error, min, max, fading) in wanted {
         let wider = |g: &GroupOut| {
             let c = DVec3::new(g.sphere[0], g.sphere[1], g.sphere[2]);
-            let need = (max - c).max(c - min).max_element() * 1.0001 + 1e-3;
-            (need, (need - g.sphere[3]).max(0.0) / (g.error * K_OVER_LIMIT) as f64)
+            (max - c).max(c - min).max_element() * 1.0001 + 1e-3
         };
+        if fading < n {
+            // Better gone a little early, from kilometres away, than a zone kept for longer.
+            let room = (0..n).filter(|&q| dag.groups[q].batch.is_none() && taken[q] + 2 < MAX_KIDS);
+            let largest = room.map(|q| dag.groups[q].error * BAND * 0.999).fold(0.0, f32::max);
+            if largest < error && largest > error * 0.4 {
+                error = largest;
+                dag.groups[fading].error = error;
+            }
+        }
+        let need = error * 1.0001 / BAND;
+        // Some room is left over, since the streamer may choose another than this one.
         let home = (0..n)
-            .filter(|&q| {
+            .filter(|&q| dag.groups[q].batch.is_none() && taken[q] + 2 < MAX_KIDS)
+            .filter_map(|q| {
                 let g = &dag.groups[q];
-                // Some room is left over, since the streamer may choose another than this one.
-                g.batch.is_none() && taken[q] + 2 < MAX_KIDS && error * 1.0001 <= g.error * BAND
+                let up = if g.error >= need { vec![] } else { raise(&dag.groups, q, need)? };
+                // How much further away it is loaded from than now, as a share.
+                let reach = |e: f32| (e * K_OVER_LIMIT) as f64;
+                let far = reach(g.error.max(need)) + wider(g).max(g.sphere[3]);
+                Some((far / (reach(g.error) + g.sphere[3]), g.error, q, up))
             })
-            .min_by(|&a, &b| {
-                let (a, b) = (&dag.groups[a], &dag.groups[b]);
-                wider(a).1.total_cmp(&wider(b).1).then(a.error.total_cmp(&b.error))
-            });
-        let Some(home) = home else { continue };
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let Some((_, _, home, up)) = home else {
+            return Err(format!("no group of the zone has room for a model or batch that ends at an error of {error} m"));
+        };
+        for (q, error) in up {
+            dag.groups[q].error = dag.groups[q].error.max(error);
+        }
         taken[home] += 1;
-        dag.groups[home].sphere[3] = dag.groups[home].sphere[3].max(wider(&dag.groups[home]).0);
+        dag.groups[home].sphere[3] = dag.groups[home].sphere[3].max(wider(&dag.groups[home]));
         // Everything above must still be round it.
         let mut open = vec![home];
         while let Some(q) = open.pop() {
@@ -359,6 +429,7 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) {
             }
         }
     }
+    Ok(())
 }
 
 /// The eight corners of a box.
@@ -831,7 +902,8 @@ fn make_batch(
     }
 
     let mut own_error = 0f32;
-    let mut corners: Vec<[Vert; 3]> = Vec::new();
+    // Leaves joined into a mesh, and all the rest, stay apart.
+    let mut corners: [Vec<[Vert; 3]>; 2] = Default::default();
     let mut leaves: Vec<Piece> = Vec::new();
     for p in list {
         let b = &built[p.model];
@@ -856,7 +928,7 @@ fn make_batch(
                 })
                 .collect();
             if c.leaves.is_empty() {
-                corners.extend(c.tris.iter().map(|t| t.map(|v| verts[v as usize])));
+                corners[c.crown as usize].extend(c.tris.iter().map(|t| t.map(|v| verts[v as usize])));
             } else {
                 leaves.extend(Cluster { verts, ..c.clone() }.pieces());
             }
@@ -864,7 +936,12 @@ fn make_batch(
     }
     // Rounding to the zone's grid moves points by up to a step.
     own_error += 2.0 * grid.step() as f32;
-    let clusters: Vec<Cluster> = clusterize(&Mesh::build(corners.into_iter()), width(error) / grid.step())
+    let mut clusters = Vec::new();
+    for (crown, corners) in [false, true].into_iter().zip(corners) {
+        let list = clusterize(&Mesh::build(corners.into_iter()), width(error) / grid.step());
+        clusters.extend(list.into_iter().map(|c| Cluster { crown, ..c }));
+    }
+    let clusters: Vec<Cluster> = clusters
         .into_iter()
         .chain(clusterize_leaves(leaves))
         .map(|c| Cluster { source: id, source_error: error, source_sphere: sphere, own_error, ..c })

@@ -274,6 +274,12 @@ fn crowns_and_pebbles() {
     let pinned = s.tables.pages.iter().filter(|p| p.flags & format::page_flags::PINNED != 0);
     let pinned = pinned.count();
     assert!(pinned <= 4, "{pinned} pages can never leave memory");
+    // The cook itself refuses groups that hold both leaves and other things.
+    let leaves = s.tables.groups.iter().filter(|g| g.flags & format::group_flags::LEAVES != 0);
+    let leaves: Vec<_> = leaves.collect();
+    let far = leaves.iter().filter(|g| g.model == 0 && g.tier >= 6).count();
+    println!("crowns: {} groups of leaves, {far} of them the zone's from the 1 m step on", leaves.len());
+    assert!(far > 0, "far leaves should have groups of their own");
 }
 
 /// Small chips that touch the ground with one corner only, as stones and planks from many

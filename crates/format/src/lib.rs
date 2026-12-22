@@ -9,6 +9,7 @@ compile_error!("the shard format is little-endian only");
 
 pub mod check;
 pub mod codec;
+pub mod field;
 pub mod lod;
 pub mod point;
 pub mod read;

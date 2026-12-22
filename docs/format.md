@@ -53,6 +53,7 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 | `COLL` | `Collider` | 48 | not read in God mode |
 | `COLP` | point | 12 | colliders' points |
 | `COLI` | u32 | 4 | colliders' triangles |
+| `FELD` | bytes | 1 | fields of plants; not `REQUIRED` |
 | `GEOM` | bytes | 1 | page segments, coarse first |
 | `TEXD` | bytes | 1 | tile segments, coarse first |
 
@@ -119,6 +120,9 @@ pinned, then falling tier. Pages and segments follow the same order.
   stray up to 3 times past its error, and the last one 12 times.
 - So `own_error` may be larger than `error` there. `error` says when the coarser form takes
   over, and nothing else. `own_error` says how far the shape really is from the source.
+- Leaves have groups of their own, with the flag `LEAVES`: loose ones, and those joined
+  into one mesh far away. Only the last two groups of a model and the last of a zone hold
+  both leaves and other things.
 - The last form of a model or a zone is never removed. Only what is smaller than the
   error can vanish.
 
@@ -235,13 +239,38 @@ is number `(z + 40) * 81 + (x + 40)`.
 - Memory for all of it is counted as if every cell were different. Over 40 MiB, the cook
   refuses.
 
-## 7. Bad files
+## 7. Fields of plants
+
+`FELD` is one chunk with everything about a zone's fields, laid out by
+`crates/format/src/field.rs`. A zone without fields has none, and older readers skip it.
+
+```text
+0     32   FieldsHeader         version, fields, shapes, pages
+.     128n FieldRow             one a field
+.     24n  ShapeRow             shape x step of detail, finest step first
+.     8n   FieldBlock           the pages' bytes, then those of each field's map
+.     .    the blocks, one zstd frame each
+```
+
+- **Pages** are ordinary geometry pages, each followed by its near page. They are counted
+  from 0 inside the chunk, and are in no page table or segment.
+- **A map** has 8 bytes a sample: height u16, density u8, tall u8, tint 3 x u8 linear, and
+  sun and sky in 4 bits each. It is stored as eight planes of bytes, each byte as its
+  difference from the sample before it in the row. The height's difference is taken as a
+  u16, low byte in the first plane.
+- **Places** are whole numbers, 2^32 to a tile of 8 m, so the cook and every graphics card
+  agree on them to the bit. Plant `i` stands at `start + i * a` with a little disorder,
+  where the two `a` are those of the R2 sequence. That spreads any first part evenly.
+- `Fields::parse` checks the numbers of each row, `unpack_pages` runs `check_page` on every
+  page, and both check each count against what it counts.
+
+## 8. Bad files
 
 `Shard::parse`, `Tables::new`, `Decoder::decode` and `check_page` never panic and never
 read outside their input. Call `check_page` once on each decoded page before upload: a
 bug in the cook would be hashed too.
 
-## 8. The proof
+## 9. The proof
 
 `cook check <file.wshard>` and `crates/cook/tests/cracks.rs` follow every triangle of the
 finest level through random cuts, moving cameras and every order of loading. What is

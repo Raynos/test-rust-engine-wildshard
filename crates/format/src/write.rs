@@ -50,6 +50,8 @@ pub struct ShardParts {
     pub colliders: Vec<Collider>,
     pub collider_points: Vec<RoutePoint>,
     pub collider_indices: Vec<u32>,
+    /// The whole `FELD` chunk, as `field::write` makes it.
+    pub fields: Vec<u8>,
 }
 
 /// How pages should be cut into segments: no more than 16 to a segment, and never two
@@ -157,6 +159,9 @@ impl ShardParts {
         // The order a client wants them: what far cells need, then the rest.
         let far_record: Vec<FarRecord> = self.far.iter().map(|f| **f).collect();
         let build = |segs: &[Segment], tile_segs: &[Segment]| {
+            // Not required: a reader that doesn't know it leaves the plants out.
+            let c = table(tag::FELD, 0, &self.fields);
+            let fields = Chunk { entry: ChunkEntry { flags: 0, ..c.entry }, ..c };
             let mut v = vec![
                 table(tag::WRLD, 0, &far_record),
                 table(tag::SPAC, 0, &self.spaces),
@@ -189,6 +194,7 @@ impl ShardParts {
                 table(tag::COLL, 0, &self.colliders),
                 table(tag::COLP, 0, &self.collider_points),
                 table(tag::COLI, 0, &self.collider_indices),
+                fields,
             ];
             v.retain(|c| c.entry.count > 0);
             v

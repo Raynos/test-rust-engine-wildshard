@@ -323,6 +323,9 @@ pub fn pack(
         if i.pinned() {
             flags |= group_flags::PINNED;
         }
+        if !i.group.clusters.is_empty() && i.group.clusters.iter().all(|c| c.crown) {
+            flags |= group_flags::LEAVES;
+        }
         groups.push(Group {
             sphere: i.group.sphere.map(|v| v as f32),
             error: i.group.error,

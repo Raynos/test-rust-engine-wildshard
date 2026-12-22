@@ -1,0 +1,274 @@
+//! Fields of plants: grass, flowers and ferns that a zone gives as maps, not one by one.
+//! The rule for where each plant stands is `format::field`.
+
+use crate::cluster::clusterize_leaves;
+use crate::dag::{Builder, Dag, GroupOut, Options};
+use crate::light::Shade;
+use crate::look::Looks;
+use crate::mesh::{Cluster, Grid, sphere_around};
+use crate::pages::pack as pack_pages;
+use crate::scene::{Baker, Placement, Set, Source};
+use crate::wspack::{Far, Field, Kind, Pack, Result};
+use format::field::{FieldRow, MAX_FIELDS, MAX_PAGES, MAX_SIDE, Sample, ShapeRow, TALL, write};
+use format::types::PageHeader;
+use format::{NEVER, NONE, PAGE_SIZE, Page};
+use glam::{Affine3A, DVec3, Vec3, Vec4};
+use rayon::prelude::*;
+
+/// Steps of detail: whole, about a third of the triangles, and a few that stand for all.
+const STEPS: usize = 3;
+const LAST_TRIANGLES: usize = 4;
+/// How far above the ground light is measured. The ground's own triangles cut its bumps.
+const LIFT: f32 = 0.15;
+
+/// The `FELD` chunk of a pack. Empty if it has no fields.
+pub fn fields(
+    pack: &Pack,
+    sources: &[Source],
+    looks: &Looks,
+    shade: &Shade,
+    options: &Options,
+) -> Result<Vec<u8>> {
+    let list = &pack.json.fields;
+    if list.is_empty() {
+        return Ok(vec![]);
+    }
+    if list.len() > MAX_FIELDS {
+        return Err(format!("{} fields; at most {MAX_FIELDS} allowed", list.len()));
+    }
+    let mut baker = Baker::new(pack, sources, looks, shade);
+    let mut meshes = Vec::new();
+    for f in list {
+        for &mesh in &f.meshes {
+            let m = &sources[mesh];
+            let grid = Grid::fit(m.min, m.max);
+            let set = Set {
+                mesh,
+                material: f.material,
+                space: f.space,
+                kind: Kind::Plant,
+                far: Far::Auto,
+                mover: None,
+                list: vec![],
+            };
+            let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
+            meshes.push((grid, baker.shape(&[(&set, &one[..])], grid, false)?));
+        }
+    }
+    let Baker { surfaces, near, .. } = baker;
+
+    // Each shape at each step is a model of one group. The page writer thinks the first is
+    // the zone.
+    let mut dags: Vec<Dag> = Vec::new();
+    let mut errors: Vec<f32> = Vec::new();
+    for (grid, (mesh, leaves)) in &meshes {
+        let build = |source_error: f32| {
+            let options = Options { source_error, ..options.clone() };
+            let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0 };
+            let mut c = b.finest(mesh);
+            c.extend(clusterize_leaves(leaves.clone()));
+            c
+        };
+        let first = build(0.0);
+        let most = count(&first);
+        let mut less = first.clone();
+        let (mut error, mut lost) = (0.002, 0.0);
+        // Up to a fifth of a metre: more than that and a plant is only a smear.
+        while count(&less) * 3 > most && error < 0.2 {
+            let next = build(error);
+            if (1..count(&less)).contains(&count(&next)) {
+                (less, lost) = (next, error);
+            }
+            error *= 1.5;
+        }
+        let few = Builder { grid: *grid, surfaces: &surfaces, options, scale: 1.0 };
+        let mut last = one_group(*grid, less.clone());
+        few.trim(&mut last, LAST_TRIANGLES, f32::INFINITY);
+        let last = last.groups.pop().map(|g| g.clusters).unwrap_or_default();
+        let most = last.iter().map(|c| c.own_error).fold(lost, f32::max);
+        for (step, error) in [(first, 0.0), (less, lost), (last, most)] {
+            dags.push(one_group(*grid, step));
+            errors.push(error);
+        }
+    }
+
+    let packed = pack_pages(&dags, &[], &surfaces, &near);
+    let (pages, moved) = paired(&packed.pages, &packed.bytes);
+    if pages.len() / PAGE_SIZE > MAX_PAGES {
+        return Err(format!("the plants of all fields need {} pages", pages.len() / PAGE_SIZE));
+    }
+    let mut shapes = Vec::new();
+    for (m, dag) in dags.iter().enumerate() {
+        let number = packed.numbers[m][0];
+        let group = &packed.groups[number as usize];
+        if group.page_count != 1 {
+            return Err(format!("a plant of {} triangles is too big", group.triangle_count));
+        }
+        let page = moved[group.first_page as usize];
+        let bytes = &pages[page * PAGE_SIZE..][..PAGE_SIZE];
+        let own = Page::parse(bytes).map_err(|e| e.to_string())?;
+        let first = own.clusters.iter().position(|c| c.group == number);
+        let verts = dag.groups[0].clusters.iter().flat_map(|c| &c.verts);
+        let radius = verts.map(|v| dag.grid.decode(v.pos).length()).fold(0.0, f64::max);
+        shapes.push(ShapeRow {
+            page: page as u32,
+            first_cluster: first.ok_or("a plant without clusters")? as u16,
+            clusters: group.cluster_count,
+            error: errors[m],
+            radius: (radius * 1.001 + 0.001) as f32,
+            reserved: [0; 2],
+        });
+    }
+
+    let (mut rows, mut maps, mut first_shape) = (Vec::new(), Vec::new(), 0);
+    for (i, f) in list.iter().enumerate() {
+        let what = format!("fields[{i}] ({})", f.name);
+        if f.w > MAX_SIDE || f.h > MAX_SIDE {
+            return Err(format!("{what}: a map of {} x {}; {MAX_SIDE} is the most", f.w, f.h));
+        }
+        let (map, height) = map(pack, f, shade, &what)?;
+        rows.push(FieldRow {
+            material: f.material as u32,
+            space: f.space as u32,
+            first_shape,
+            shapes: f.meshes.len() as u32,
+            steps: STEPS as u32,
+            seed: (pack.json.zone.seed as i64 as u32).wrapping_add(i as u32),
+            flags: if f.tall.is_some() { TALL } else { 0 },
+            origin: f.origin,
+            step: f.step,
+            reach: f.reach,
+            w: f.w,
+            h: f.h,
+            per_m2: f.per_m2,
+            upright: f.upright,
+            size: f.size,
+            height,
+            ..Default::default()
+        });
+        maps.push(map);
+        first_shape += (f.meshes.len() * STEPS) as u32;
+    }
+    let zstd = |b: &[u8]| zstd::bulk::compress(b, 17).expect("zstd into memory");
+    let bytes = write(&rows, &shapes, &pages, &maps, zstd);
+    // Read back, as a client would.
+    let (materials, spaces) = (pack.json.materials.len() as u32, pack.json.spaces.len() as u32);
+    let read = format::field::Fields::parse(&bytes, materials, spaces);
+    let same = read.and_then(|r| {
+        let mut same = r.unpack_pages(materials, spaces)? == pages;
+        for (i, m) in maps.iter().enumerate() {
+            same &= r.unpack_map(i)? == *m;
+        }
+        Ok(same)
+    });
+    match same {
+        Ok(true) => Ok(bytes),
+        Ok(false) => Err("fields changed on the way through the file".into()),
+        Err(e) => Err(format!("the cook made fields it can't read: {e}")),
+    }
+}
+
+fn count(clusters: &[Cluster]) -> usize {
+    clusters.iter().map(|c| c.tris.len()).sum()
+}
+
+/// A model that is always drawn whole.
+fn one_group(grid: Grid, mut clusters: Vec<Cluster>) -> Dag {
+    for c in &mut clusters {
+        (c.source, c.source_error, c.source_sphere) = (NONE, 0.0, [0.0; 4]);
+    }
+    let points = clusters.iter().flat_map(|c| &c.verts).map(|v| grid.decode(v.pos));
+    let points: Vec<[f64; 4]> = points.map(|p: DVec3| [p.x, p.y, p.z, 0.0]).collect();
+    let group = GroupOut {
+        targets: clusters.iter().map(|c| c.verts.clone()).collect(),
+        own_error: clusters.iter().map(|c| c.own_error).fold(0.0, f32::max),
+        sphere: sphere_around(&points),
+        clusters,
+        error: NEVER,
+        batch: None,
+        vanished: vec![],
+    };
+    Dag { grid, groups: vec![group], top: vec![], top_group: Some(0), scale: 1.0 }
+}
+
+/// Puts every page's near page right behind it, or a plain one. Also gives the new number
+/// of each page.
+fn paired(entries: &[format::PageEntry], bytes: &[u8]) -> (Vec<u8>, Vec<usize>) {
+    let page = |i: usize| &bytes[i * PAGE_SIZE..][..PAGE_SIZE];
+    let (mut out, mut moved) = (Vec::new(), vec![usize::MAX; entries.len()]);
+    for (i, e) in entries.iter().enumerate() {
+        if e.kind != format::page_kind::GEOMETRY {
+            continue;
+        }
+        let number = out.len() / PAGE_SIZE;
+        moved[i] = number;
+        out.extend_from_slice(page(i));
+        if e.near_page == NONE {
+            // White points without extra values.
+            let head = size_of::<PageHeader>();
+            let mut h: PageHeader = bytemuck::pod_read_unaligned(&page(i)[..head]);
+            h.kind = format::page_kind::NEAR;
+            (h.cluster_count, h.cluster_offset) = (0, 0);
+            (h.triangle_offset, h.triangle_count) = (0, 0);
+            h.point_offset = head as u16;
+            let color = [crate::half::encode(1.0); 4];
+            let point = format::NearPoint { color, extra: [0; 4] };
+            let mut near = bytemuck::bytes_of(&h).to_vec();
+            near.extend_from_slice(bytemuck::cast_slice(&vec![point; h.point_count as usize]));
+            near.resize(PAGE_SIZE, 0);
+            out.extend(near);
+        } else {
+            out.extend_from_slice(page(e.near_page as usize));
+        }
+        for n in [number, number + 1] {
+            let at = n * PAGE_SIZE + std::mem::offset_of!(PageHeader, page);
+            out[at..at + 4].copy_from_slice(&(n as u32).to_le_bytes());
+        }
+    }
+    (out, moved)
+}
+
+/// The map of a field, and its lowest height and their range.
+fn map(pack: &Pack, f: &Field, shade: &Shade, what: &str) -> Result<(Vec<Sample>, [f32; 2])> {
+    let height = pack.floats(f.height, 1, what)?;
+    let density = pack.bytes(f.density, what)?;
+    let tint = f.tint.map(|t| pack.texels(t, what)).transpose()?;
+    let tall = f.tall.map(|t| pack.bytes(t, what)).transpose()?;
+    let (w, h) = (f.w as usize, f.h as usize);
+    // A sample matters if a plant can stand next to it. The rest is left empty.
+    let used: Vec<bool> = (0..height.len())
+        .into_par_iter()
+        .map(|i| {
+            let (x, z) = (i % w, i / w);
+            let mut near = (z.saturating_sub(1)..(z + 2).min(h))
+                .flat_map(|z| (x.saturating_sub(1)..(x + 2).min(w)).map(move |x| z * w + x));
+            near.any(|i| density[i] > 0)
+        })
+        .collect();
+    let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+    for (&v, _) in height.iter().zip(&used).filter(|h| *h.1) {
+        (low, high) = (low.min(v), high.max(v));
+    }
+    let (low, range) = if low <= high { (low, high - low) } else { (0.0, 0.0) };
+    let sun = pack.json.spaces[f.space].sun.as_ref().map(|s| Vec3::from(s.dir));
+    let list = (0..height.len())
+        .into_par_iter()
+        .map(|i| {
+            if !used[i] {
+                return Sample::default();
+            }
+            let (x, z) = ((i % w) as f32, (i / w) as f32);
+            let at =
+                Vec3::new(f.origin[0] + x * f.step, height[i] + LIFT, f.origin[1] + z * f.step);
+            let [sun, sky] = shade.at(&[at], Vec3::Y, sun).map(|v| (v * 15.0).round() as u8);
+            Sample {
+                height: ((height[i] - low) / range.max(1e-9) * 65535.0).round() as u16,
+                density: density[i],
+                tall: tall.map_or(0, |t| t[i]),
+                tint: tint.map_or([255; 3], |t| [t[i][0], t[i][1], t[i][2]]),
+                light: sun.min(15) | sky.min(15) << 4,
+            }
+        })
+        .collect();
+    Ok((list, [low, range]))
+}

@@ -149,6 +149,9 @@ pub struct Cluster {
     /// Set if it is made of loose leaves: whose points and triangles come one after
     /// another, in this order.
     pub leaves: Vec<Leaf>,
+    /// Set if it is made of leaves, loose or joined into one mesh far away. Such clusters
+    /// have groups of their own, but for the last group of a model or a zone.
+    pub crown: bool,
 }
 
 /// One leaf of a crown that brings its own levels.

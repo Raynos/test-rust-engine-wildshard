@@ -356,58 +356,79 @@ impl Builder<'_> {
     /// can be done within an error of `limit`.
     pub fn trim(&self, dag: &mut Dag, triangles: usize, limit: f32) -> bool {
         let Some(top) = dag.top_group else { return false };
-        let members = std::mem::take(&mut dag.groups[top].clusters);
-        let (loose, solid): (Vec<Cluster>, Vec<Cluster>) = (vec![], members);
+        let (crown, solid): (Vec<Cluster>, Vec<Cluster>) =
+            std::mem::take(&mut dag.groups[top].clusters).into_iter().partition(|c| c.crown);
+        let parts = [solid, crown];
+        let all = count(&parts[0]) + count(&parts[1]);
         let step = Step {
             tier: LAST_TIER,
             error: f32::INFINITY,
             least: 0.0,
             baked: true,
-            target: Some((triangles, triangles)),
+            target: None,
             aim: 0,
             of: 0,
             join: 1,
             halve: false,
         };
-        let list: Vec<&Cluster> = solid.iter().collect();
-        let done = (count(&solid) > triangles).then(|| self.simplify_group(&list, &[], &step)).flatten();
-        let below = solid.iter().map(|c| c.source_error).fold(0.0, f32::max);
-        let less = |d: &Result_| {
-            (1..count(&solid) * 3 / 4).contains(&count(&d.coarse))
-                && d.error.max(2.0002 * below) <= limit.max(2.0005 * below)
-        };
-        let Some(done) = done.filter(less) else {
-            // As it was, in the order the targets have.
-            let g = &mut dag.groups[top];
-            g.clusters = solid.into_iter().chain(loose).collect();
-            g.targets = g.clusters.iter().map(|c| c.verts.clone()).collect();
-            return false;
-        };
-        let id = top as u32;
-        let own_error = loose.iter().map(|c| c.own_error).fold(done.own_error, f32::max);
-        let g = &mut dag.groups[top];
-        let before = solid.iter().chain(&loose).map(|c| c.source_error);
-        let gone = g.vanished.clone();
-        let below = before.fold(0.0, f32::max);
-        let sphere = g.sphere;
-        g.clusters = solid.into_iter().chain(loose.iter().cloned()).collect();
-        g.targets = done.targets;
-        g.targets.extend(loose.iter().map(|c| c.verts.clone()));
-        let below = gone.iter().map(|&v| dag.groups[v].error).fold(below, f32::max);
-        let error = done.error.max(2.0002 * below);
-        dag.groups[top].error = error;
-        let clusters: Vec<Cluster> = done
-            .coarse
-            .into_iter()
-            .chain(loose)
-            .map(|c| Cluster {
-                source: id,
-                source_error: error,
-                source_sphere: sphere,
-                own_error,
-                ..c
+        // Leaves and the rest get simpler apart, and stay together where they touch.
+        let joined: Vec<Cluster> = parts.iter().flatten().cloned().collect();
+        let n = parts[0].len() as u32;
+        let locked = shared_places(&joined, &[(0..n).collect(), (n..joined.len() as u32).collect()]);
+        let below = joined.iter().map(|c| c.source_error).fold(0.0, f32::max);
+        let done: Vec<Option<Result_>> = parts
+            .iter()
+            .map(|part| {
+                let most = (triangles * count(part) / all.max(1)).max(4);
+                if count(part) <= most {
+                    return None;
+                }
+                let list: Vec<&Cluster> = part.iter().collect();
+                let step = Step { target: Some((most, most)), ..step };
+                self.simplify_group(&list, &locked, &step).filter(|d| {
+                    count(&d.coarse) > 0
+                        && d.error.max(2.0002 * below) <= limit.max(2.0005 * below)
+                })
             })
             .collect();
+        let left = |(part, d): (&Vec<Cluster>, &Option<Result_>)| count(d.as_ref().map_or(part, |d| &d.coarse));
+        let left: usize = parts.iter().zip(&done).map(left).sum();
+        let id = top as u32;
+        let g = &mut dag.groups[top];
+        let sphere = g.sphere;
+        if left * 4 >= all * 3 {
+            // As it was, in the order the targets have.
+            g.clusters = joined;
+            g.targets = g.clusters.iter().map(|c| c.verts.clone()).collect();
+            return false;
+        }
+        let gone = g.vanished.clone();
+        g.targets = Vec::new();
+        let mut error = 0f32;
+        let mut own_error = 0f32;
+        let mut clusters = Vec::new();
+        for (part, d) in parts.iter().zip(done) {
+            match d {
+                Some(d) => {
+                    g.targets.extend(d.targets);
+                    clusters.extend(d.coarse);
+                    error = error.max(d.error);
+                    own_error = own_error.max(d.own_error);
+                }
+                None => {
+                    g.targets.extend(part.iter().map(|c| c.verts.clone()));
+                    clusters.extend(part.iter().cloned());
+                    own_error = part.iter().map(|c| c.own_error).fold(own_error, f32::max);
+                }
+            }
+        }
+        g.clusters = joined;
+        let below = gone.iter().map(|&v| dag.groups[v].error).fold(below, f32::max);
+        let error = error.max(2.0002 * below);
+        dag.groups[top].error = error;
+        for c in &mut clusters {
+            (c.source, c.source_error, c.source_sphere, c.own_error) = (id, error, sphere, own_error);
+        }
         dag.top_group = Some(dag.groups.len());
         dag.groups.push(GroupOut {
             sphere,
@@ -647,14 +668,23 @@ impl Builder<'_> {
     ) -> (Vec<(Vec<Cluster>, [f64; 4], Result_)>, Vec<Cluster>) {
         let (loose, pending): (Vec<_>, Vec<_>) =
             pending.into_iter().partition(|c| {
-                // Far away the last few leaves of each crown join the mesh round them. Else whole
-                // groups of them vanish at once, and take a forest's colour with them.
+                // Far away the last few leaves join into one mesh with those round them. Else
+                // whole groups vanish at once, and take a forest's colour with them.
                 !c.leaves.is_empty() && !step.halve && step.tier < REACH_STEP
             });
         // Some room for points that exist only as targets.
         let room = group_room(step.tier);
         let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
-        let mut sets = gather(&pending, room, step.tier, self.wide(step.error));
+        let mut sets = Vec::new();
+        for crown in [false, true] {
+            let of: Vec<u32> = (0..pending.len() as u32).filter(|&i| pending[i as usize].crown == crown).collect();
+            if of.is_empty() {
+                continue;
+            }
+            let list: Vec<Cluster> = of.iter().map(|&i| pending[i as usize].clone()).collect();
+            let found = gather(&list, room, step.tier, self.wide(step.error));
+            sets.extend(found.into_iter().map(|s| s.into_iter().map(|i| of[i as usize]).collect::<Vec<u32>>()));
+        }
         spread.settle(&pending, &mut sets);
         let locked = shared_places(&pending, &sets);
         let results: Vec<_> = sets
@@ -882,7 +912,9 @@ impl Builder<'_> {
             }
         }
         let coarse_mesh = Mesh::build(s.tris.iter().map(|t| t.map(|v| verts[v as usize])));
+        let crown = members.iter().all(|c| c.crown);
         let coarse = clusterize(&coarse_mesh, self.wide(step.error));
+        let coarse: Vec<Cluster> = coarse.into_iter().map(|c| Cluster { crown, ..c }).collect();
         let bytes = |l: &mut dyn Iterator<Item = usize>| l.sum::<usize>();
         let fine_bytes = bytes(&mut members.iter().map(|c| c.bytes()));
         let coarse_bytes = bytes(&mut coarse.iter().map(Cluster::bytes));

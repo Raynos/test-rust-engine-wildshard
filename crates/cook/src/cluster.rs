@@ -166,6 +166,7 @@ fn clusterize_block(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
             source_sphere: [0.0; 4],
             own_error: 0.0,
             leaves: vec![],
+            crown: false,
         });
     }
     merge_small(&mut out, wide);
@@ -193,6 +194,7 @@ pub fn clusterize_leaves(mut list: Vec<Piece>) -> Vec<Cluster> {
                 source_sphere: [0.0; 4],
                 own_error: 0.0,
                 leaves: vec![],
+                crown: true,
             });
         }
         let Some(c) = out.last_mut() else { continue };
@@ -259,7 +261,7 @@ pub struct Spread(FxHashMap<(u32, bool), usize>);
 
 impl Spread {
     fn key(c: &Cluster) -> (u32, bool) {
-        (c.source, !c.leaves.is_empty())
+        (c.source, c.crown)
     }
     /// Notes clusters that are the whole coarser form of their sources, which at most
     /// `most` groups may share.

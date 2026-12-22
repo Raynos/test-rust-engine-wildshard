@@ -65,6 +65,9 @@ pub mod group_flags {
     pub const FADES: u8 = 2;
     /// See `page_flags::PINNED`.
     pub const PINNED: u8 = 4;
+    /// Only leaves: loose ones, or joined into one mesh far away. A group without this holds
+    /// no leaves, but for the last two of a model and the zone's last.
+    pub const LEAVES: u8 = 8;
 }
 pub mod cluster_flags {
     /// Seen from both sides; the cone must not be used.
@@ -588,4 +591,6 @@ pub mod tag {
     pub const COLL: [u8; 4] = *b"COLL";
     pub const COLP: [u8; 4] = *b"COLP";
     pub const COLI: [u8; 4] = *b"COLI";
+    /// Fields of plants: see field.rs.
+    pub const FELD: [u8; 4] = *b"FELD";
 }

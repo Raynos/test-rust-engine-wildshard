@@ -45,7 +45,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Largest header plus chunk table a reader accepts.
 pub const MAX_ROOT: usize = 16_384;
 
-const KNOWN: [([u8; 4], usize); 29] = [
+const KNOWN: [([u8; 4], usize); 30] = [
     (tag::GRAD, size_of::<GradeTable>()),
     (tag::WRLD, crate::world::FAR_RECORD_SIZE),
     (tag::SPAC, size_of::<Space>()),
@@ -75,6 +75,7 @@ const KNOWN: [([u8; 4], usize); 29] = [
     (tag::COLL, size_of::<Collider>()),
     (tag::COLP, 12),
     (tag::COLI, 4),
+    (tag::FELD, 1),
 ];
 
 pub(crate) fn cast<T: Pod>(bytes: &[u8]) -> Result<&[T]> {
@@ -513,6 +514,8 @@ pub struct Shard<'a> {
     pub rides: &'a [Ride],
     pub routes: &'a [Route],
     pub route_points: &'a [RoutePoint],
+    /// For `field::Fields::parse`, which checks it. Empty without fields.
+    pub fields: &'a [u8],
 }
 
 impl<'a> Shard<'a> {
@@ -561,6 +564,7 @@ impl<'a> Shard<'a> {
             rides: root.chunk_in_file(tag::RIDE, 0, file)?,
             routes: root.chunk_in_file(tag::ROUT, 0, file)?,
             route_points: root.chunk_in_file(tag::ROPT, 0, file)?,
+            fields: root.chunk_in_file::<u8>(tag::FELD, 0, file)?,
         };
         s.check()?;
         Ok(s)

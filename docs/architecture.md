@@ -158,17 +158,22 @@ A field is a map, not a list. The engine grows the plants near the camera from i
 the same ones:
 
 - The land is cut into 8 m tiles in zone metres. Plant `i` of a tile gets its place, turn,
-  size, shape and **rank** (0 to 1) from a hash of zone seed, field, tile and `i`. Nothing
-  depends on the camera.
+  size and shape from zone seed, field, tile and `i`. Nothing depends on the camera.
+- A plant's **rank** (0 to 1) is its number in the tile. The numbers follow a well-spread
+  sequence: the first tenth of them, or any other first part, is an even, thin field.
 - `size` is the smallest and biggest scale of the plant mesh. Without `tall`, a hash picks
   between them.
-- A plant exists if its hash is under the density at its place.
+- A plant exists if a hash of it is under the density at its place. Off the map there are none.
 - It thins by rank: past a distance set by `reach`, higher ranks shrink away first while the
   rest widen to cover for them. Up to `reach` / 8 everything stands.
 - The cook tints the ground under a field with the field's own average colour, by the same
   rule, so thinning never brightens or darkens the land.
-- At most 32 bytes a grown plant, from a fixed pool. The hash and the thinning rule live in
-  `crates/format`, so the cook, the renderer and the tests share one version.
+- It has three steps of detail: whole, about a third of the triangles, and up to four that
+  stand for all in the baked look. Wind in a shader stops at the last one.
+- Its colour is the shader's times `tint`, and it stands in the shadow the cook measured on
+  the ground there.
+- The graphics card grows them each frame into the same lists as copies of models. The rule
+  lives in `crates/format/src/field.rs`, and a test compares the shader's version with it.
 
 ### What the numbers mean
 
