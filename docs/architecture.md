@@ -94,6 +94,8 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
   tint?: Ref /*f32x4*/;
   kind: "static" | "plant" | "tree" | "rock";   // plants and trees thin out from a fixed list
   far?: "auto" | "none" | "card";
+  gone?: number; thin?: number;                 // with far "none": metres by which it is gone, and where it
+                                                // starts to thin out (0.8 of gone at most)
   shade?: false;                                // throws no shade on its space; it is still lit
   mover?: number }                              // moves with this mover; xf is relative to it
 interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
@@ -113,6 +115,7 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
+  mist?: [number, number] /*what the zone's own mist hides: metres, share; only quiets the cook's warning*/;
   box: [number, number, number, number, number, number] }
 interface Opening { from: number; to: number; quad: Vec3[] /*4*/ }
 interface Mover { name: string; kind: "track" | "switch" | "craft"; parent: number /*-1*/;
