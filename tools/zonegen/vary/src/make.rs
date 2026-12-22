@@ -2,7 +2,7 @@
 //! that lie together stay together and no crack can open.
 
 use crate::pictures::{Curve, vary_tile};
-use crate::{Fallible, Rng, mix, shaders};
+use crate::{Fallible, Rng, mix, shaders, solid};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::codec::filter_page;
 use format::field::Fields;
@@ -461,8 +461,8 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     let say = |e: Error| format!("{e:?}");
     let s = Shard::parse(file).map_err(say)?;
     let h = *s.root.header;
-    if !s.solid.is_empty() || s.root.count(tag::COLL, 0) > 0 {
-        return Err("it has solid shapes, which this tool can't change yet".into());
+    if s.root.count(tag::COLL, 0) > 0 {
+        return Err("it has colliders, which this tool can't change".into());
     }
     let mut start = [0; 8];
     start.copy_from_slice(&h.root_hash[..8]);
@@ -717,6 +717,8 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     parts.spawns.iter_mut().flat_map(|p| &mut p.pos).for_each(|v| look.float(v));
     parts.rides.iter_mut().flat_map(|p| &mut p.pos).for_each(|v| look.float(v));
     parts.route_points.iter_mut().flat_map(|p| &mut p.pos).for_each(|v| look.float(v));
+
+    (parts.solid, parts.solid_pages) = solid::vary(s.solid, s.solid_pages, r.draw(), level)?;
 
     let out = parts.write().map_err(say)?;
     if grids[0].met.load(Ordering::Relaxed) {

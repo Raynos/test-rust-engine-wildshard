@@ -103,7 +103,8 @@ fn load(path: &str) -> Fallible<Zone> {
     let s = Shard::parse(&file).map_err(bad)?;
     let mut content = Vec::new();
     for e in s.root.chunks {
-        if ![tag::GEOM, tag::TEXD, tag::WGSL, tag::SEGS, tag::TSEG, tag::FELD].contains(&e.tag) {
+        let apart = [tag::GEOM, tag::TEXD, tag::WGSL, tag::SEGS, tag::TSEG, tag::FELD, tag::SOLD];
+        if !apart.contains(&e.tag) {
             let at = e.offset.get() as usize;
             content.extend_from_slice(&file[at..at + e.len as usize]);
         }
@@ -119,6 +120,11 @@ fn load(path: &str) -> Fallible<Zone> {
             // As they are in memory.
             content.extend_from_slice(bytemuck::cast_slice(&plants.unpack_map(i).map_err(bad)?));
         }
+    }
+    for page in crate::solid::all_pages(s.solid, s.solid_pages)? {
+        // Without the empty end of its place in memory.
+        let used = page.iter().rposition(|w| *w != 0).map_or(0, |i| i + 1);
+        content.extend_from_slice(bytemuck::cast_slice(&page[..used]));
     }
     let mut tiles = Vec::new();
     for g in s.tile_segments {

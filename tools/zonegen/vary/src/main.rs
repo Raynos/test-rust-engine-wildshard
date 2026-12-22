@@ -10,6 +10,7 @@ mod check;
 mod make;
 mod pictures;
 mod shaders;
+mod solid;
 
 pub type Fallible<T> = Result<T, String>;
 
