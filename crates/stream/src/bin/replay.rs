@@ -112,6 +112,10 @@ fn main() {
     }
     let mut net = if args.text("--net") == Some("internet") { Net::internet() } else { Net::local() };
     net.segment = args.num("--segment", net.segment);
+    // A slow disk: seconds to answer, and megabytes a second.
+    net.latency_s = args.num("--latency", net.latency_s);
+    net.jitter_s = args.num("--latency", net.jitter_s);
+    net.bytes_per_s = args.num("--mb-s", net.bytes_per_s / 1.0e6) * 1.0e6;
     let mut cfg = Config::laptop();
     cfg.lead_mul = args.num("--lead-mul", cfg.lead_mul);
     cfg.lead_s = args.num("--lead", cfg.lead_s);

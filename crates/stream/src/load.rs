@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
@@ -534,16 +534,18 @@ impl Brain {
 
     pub(crate) fn ask(&mut self) {
         // Deadlines drift slowly, so refresh a few each frame.
-        for _ in 0..self.queued.len().min(192) {
+        for _ in 0..self.queued.len().min(self.paced(192) as usize) {
             self.rescore = (self.rescore + 1) % self.queued.len();
             self.rescore(self.queued[self.rescore]);
         }
         const PICK: usize = 32;
-        let mut best = [(f64::MAX, NONE); PICK];
+        let mut most = [(f64::MAX, NONE); PICK * MOST_PACE as usize];
+        let n = self.paced(PICK as u32) as usize;
+        let best = &mut most[..n];
         for &h in &self.queued {
             let at = self.rank(h);
-            if at < best[PICK - 1].0 && self.asset(h).not_before <= self.now {
-                let mut i = PICK - 1;
+            if at < best[n - 1].0 && self.asset(h).not_before <= self.now {
+                let mut i = n - 1;
                 while i > 0 && best[i - 1].0 > at {
                     best[i] = best[i - 1];
                     i -= 1;
@@ -551,7 +553,7 @@ impl Brain {
                 best[i] = (at, h);
             }
         }
-        for (_, h) in best {
+        for &mut (_, h) in best {
             if h == NONE {
                 break;
             }

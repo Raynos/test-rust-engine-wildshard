@@ -222,9 +222,11 @@ impl Sizes {
         }
     }
     /// After a jump a whole new place can come in at once, before a sweep has seen any of it.
-    /// Rather than flood the renderer's list, finer groups then wait for the sweep.
-    pub fn no_room(&self, view_tris: f32) -> bool {
-        let full = self.drawn_all * self.seen * f64::from(self.fix[0]) > f64::from(view_tris) * 1.05;
+    /// Rather than flood the renderer's list, finer groups then wait for the sweep. That makes
+    /// them late, so if the renderer itself leaves out the farthest things, only a real flood waits.
+    pub fn no_room(&self, view_tris: f32, drops: bool) -> bool {
+        let most = if drops { 2.0 } else { 1.05 };
+        let full = self.drawn_all * self.seen * f64::from(self.fix[0]) > f64::from(view_tris) * most;
         self.refused.set(self.refused.get() | full);
         full
     }

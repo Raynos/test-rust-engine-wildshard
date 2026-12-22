@@ -435,7 +435,7 @@ const STALL_S: f32 = 2.0;
 /// moving things take.
 const PICTURE_SHARE: u32 = 4;
 /// The most that a long frame does at once, in frames of a 120th of a second.
-const MOST_PACE: f32 = 4.0;
+pub(crate) const MOST_PACE: f32 = 4.0;
 
 pub struct Brain {
     pub cfg: Config,
@@ -875,10 +875,7 @@ impl Brain {
         let mut cuts = 0;
         // The list of what is drawn may take three quarters of what is sent in a frame. One
         // step of the cut changes at most itself and its parents.
-        // A long frame has further to catch up, and the limits are meant for 120 a second.
-        let pace = if self.cfg.sabotage == Sabotage::SamePace { 1.0 } else { (self.dt * 120.0).clamp(1.0, MOST_PACE) };
-        let paced = |n: u32| (n as f32 * pace) as u32;
-        let (frame_bytes, cut_budget, want_budget) = (paced(self.cfg.frame_bytes), paced(self.cfg.cut_budget), paced(self.cfg.want_budget));
+        let (frame_bytes, cut_budget, want_budget) = (self.paced(self.cfg.frame_bytes), self.paced(self.cfg.cut_budget), self.paced(self.cfg.want_budget));
         let least = if self.cfg.sabotage == Sabotage::NoShareForPages { 0 } else { frame_bytes / PICTURE_SHARE };
         let left = frame_bytes.saturating_sub(i.pose_bytes).max(least);
         let most = (left / 4 * 3 / 20) as usize;
@@ -912,6 +909,13 @@ impl Brain {
             zones: &self.zones,
         });
         self.report(cuts, wants);
+    }
+
+    /// What a frame may do of something. A long one has further to catch up, and the limits are
+    /// meant for 120 a second.
+    pub(crate) fn paced(&self, n: u32) -> u32 {
+        let pace = if self.cfg.sabotage == Sabotage::SamePace { 1.0 } else { (self.dt * 120.0).clamp(1.0, MOST_PACE) };
+        (n as f32 * pace) as u32
     }
 
     /// The next node that a shift of quality has yet to reach.
@@ -1050,7 +1054,7 @@ impl Brain {
         if !settled && self.cfg.sabotage != Sabotage::DontWaitForParents {
             return; // a coarser group wakes it on settling
         }
-        if !n.is(FIXED) && self.sizes.no_room(self.cfg.view_tris) {
+        if !n.is(FIXED) && self.sizes.no_room(self.cfg.view_tris, self.cfg.lists_drop) {
             return; // the end of the sweep wakes it
         }
         if !n.is(FIXED) && !self.give_entries(id) {
