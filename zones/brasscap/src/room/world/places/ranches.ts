@@ -3,6 +3,7 @@
 // Everything here stands on the mesa tops outside Brasscap. The game runs
 // routes through these yards (the stampede, the Rim Race, the wire ride, the
 // bottle fence), so each spread is laid out round its routes, never on them.
+import { either } from '../../../travel.ts';
 import { mbox, tbox } from '../props/joinery.ts';
 import type { MeshBuilder } from '../../chars/build.ts';
 import { mixCol, shade } from '../../chars/build.ts';
@@ -1233,7 +1234,7 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
 
   // ------------------------------------------------ the ranch house, facing west over the yard
   const HX = 448;
-  const HZ = 248.75;
+  const HZ = either(248.75, 252);   // travel
   house(d, HX, HZ, W, {
     w: 8.5,
     dep: 10.5,
@@ -1430,7 +1431,7 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
 
   // ------------------------------------------------ the round breaking corral behind the house
   const CX = 468;
-  const CZ = 248.5;
+  const CZ = either(248.5, 252.2);   // travel
   const CR = 5.5;
   const ring: [number, number][] = [];
   for (let i = 0; i < 12; i++) {
@@ -1489,8 +1490,9 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
   keep.push({ x: 432, z: 256.2, r: 3.6 });
 
   // ------------------------------------------------ south of the house: woodpile, block and axe, the hay wagon
-  d.place(450.3, 253.45, N, (m) => woodpile(m, 3.0, 4));
-  d.solid(450.3, 253.45, N, g.heightAt(450.3, 253.45), 0, 0.5, 0, 1.6, 0.6, 0.35);
+  const PZ = either(253.45, 256.7);   // travel
+  d.place(450.3, PZ, N, (m) => woodpile(m, 3.0, 4));
+  d.solid(450.3, PZ, N, g.heightAt(450.3, PZ), 0, 0.5, 0, 1.6, 0.6, 0.35);
   d.place(448.8, 255.3, 0, (m) => choppingBlock(m, 0, 0));
   d.post(448.8, g.heightAt(448.8, 255.3), 255.3, 0.32, 0.5);
   d.place(444.3, 257.5, Math.PI + 0.25, (m) => hayWagon(m));
@@ -1504,7 +1506,8 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
   keep.push({ x: 445.5, z: 256.5, r: 5.5 });
 
   // ------------------------------------------------ the west feed ground: haystack, racks, salt
-  d.place(420.5, 238, 0.4, (m) => {
+  const YZ = either(238, 235.8);   // travel
+  d.place(420.5, YZ, 0.4, (m) => {
     hayStack(m, 2.25, 3.2);
     m.blob(-1.7, 0.2, 1.6, 1.0, 0.36, 0.8, 6, 2, shade(HAY, 0.74), 0);
     m.blob(1.2, 0.12, -2.0, 0.8, 0.26, 0.6, 6, 2, shade(HAY, 0.7), 0);
@@ -1531,7 +1534,7 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
       m.rod([1.85 - t, t * 2.9, 2.05 - t * 1.3], [1.95 - t, t * 2.9, 2.55 - t * 1.3], 0.022, 0.022, 3, WOOD.tan, 0);
     }
   });
-  d.post(420.5, g.heightAt(420.5, 238), 238, 2.0, 2.6);
+  d.post(420.5, g.heightAt(420.5, YZ), YZ, 2.0, 2.6);
   keep.push({ x: 420.5, z: 238.5, r: 4.2 });
   d.place(424.6, 240.6, 0.35, (m) => feedRack(m, 2.8));
   d.solid(424.6, 240.6, 0.35, g.heightAt(424.6, 240.6), 0, 0.7, 0, 1.4, 0.8, 0.6);

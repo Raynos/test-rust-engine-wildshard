@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { MeshBuilder } from '../chars/build.ts';
 import { GROUPS_LENS, GROUPS_RAIL, GROUPS_WORLD } from '../../cuts/solids.ts';
+import { HALF_WAY, ROAD_Y, offRoad, travel } from '../../travel.ts';
 import type { Physics } from '../../cuts/types.ts';
 import { makeLit } from '../render/lit.ts';
 import { castsFarOnly, castsStatic } from '../render/shadows.ts';
@@ -79,6 +80,48 @@ const SIGN_MAX_ROWS = 32;
 
 export class Dresser {
   readonly group = new THREE.Group();
+  // ---- travel: what the room puts on a wide road goes into `hole` and is never drawn. `ways` is set while the roads' own things are built.
+  ways = false;
+  readonly hole = new MeshBuilder();
+  private onRoad(x: number, y: number, z: number, r = 0): boolean {
+    return travel.on && !this.ways && y > ROAD_Y - 4 && y < ROAD_Y + 5 && offRoad(x, z) < HALF_WAY + .7 + r;
+  }
+  private wideOf = new Map<string, number>();
+  /** How far a kind reaches from its foot, below a rider's head: a crown may hang over a road's edge, a boulder may not lie on it. */
+  private wide(name: string, scale: number): number {
+    let w = this.wideOf.get(name);
+    if (w === undefined) { w = 0; const p = this.kinds.get(name)!.geo.attributes.position!; for (let i = 0; i < p.count; i++) if (p.getY(i) < 4) w = Math.max(w, Math.hypot(p.getX(i), p.getZ(i))); this.wideOf.set(name, w); }
+    return w * scale;
+  }
+  /** Takes off every loose piece that still reaches into the room a rider needs, and the solids and lamps with them. */
+  clearRoads(): void {
+    const hits = (x: number, y: number, z: number): boolean => y > ROAD_Y + .22 && y < ROAD_Y + 4.6 && offRoad(x, z) < HALF_WAY;
+    for (const [key, m] of this.cells) {
+      const n = m.count, top = new Int32Array(n), root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]!]!; return i; }, seen = new Map<string, number>();
+      for (let i = 0; i < n; i++) { const k = `${Math.round(m.pos[i * 3]! * 500)} ${Math.round(m.pos[i * 3 + 1]! * 500)} ${Math.round(m.pos[i * 3 + 2]! * 500)}`; top[i] = seen.get(k) ?? i; if (top[i] === i) seen.set(k, i); }
+      const lists = [m.idx, ...(this.tails.get(key)?.values() ?? [])];
+      for (const I of lists) for (let t = 0; t < I.length; t += 3) { const a = root(I[t]!); top[root(I[t + 1]!)] = a; top[root(I[t + 2]!)] = a; }
+      const off = new Set<number>(), P = (i: number, c: number): number => m.pos[i * 3 + c]!;
+      // along the edges too: a rail's ends may stand clear on both sides of a road
+      for (const I of lists) for (let t = 0; t < I.length; t++) {
+        const i = I[t]!, j = I[t % 3 === 2 ? t - 2 : t + 1]!, r = root(i); if (off.has(r)) continue;
+        const l = Math.hypot(P(i, 0) - P(j, 0), P(i, 2) - P(j, 2)), s = Math.max(1, Math.ceil(l)); if (Math.max(P(i, 1), P(j, 1)) < ROAD_Y || Math.min(P(i, 1), P(j, 1)) > ROAD_Y + 5) continue;
+        for (let k = 0; k <= s; k++) { const f = k / s; if (hits(P(i, 0) + (P(j, 0) - P(i, 0)) * f, P(i, 1) + (P(j, 1) - P(i, 1)) * f, P(i, 2) + (P(j, 2) - P(i, 2)) * f)) { off.add(r); break; } }
+      }
+      if (off.size) for (const I of lists) { let w = 0; for (let t = 0; t < I.length; t += 3) if (!off.has(root(I[t]!))) { I[w++] = I[t]!; I[w++] = I[t + 1]!; I[w++] = I[t + 2]!; } I.length = w; }
+    }
+    const solids = (this.physics as unknown as { solids: { verts: number[] }[] }).solids;
+    for (let k = solids.length - 1; k >= 0; k--) {
+      const v = solids[k]!.verts, n = v.length / 3; let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i < n; i++) { lo = Math.min(lo, v[i * 3 + 1]!); hi = Math.max(hi, v[i * 3 + 1]!); x0 = Math.min(x0, v[i * 3]!); x1 = Math.max(x1, v[i * 3]!); z0 = Math.min(z0, v[i * 3 + 2]!); z1 = Math.max(z1, v[i * 3 + 2]!); }
+      if (hi < ROAD_Y + .3 || lo > ROAD_Y + 4.6 || Math.max(x1 - x0, z1 - z0) > 200) continue;
+      let hit = false;
+      for (let i = 0; i < n && !hit; i++) for (let j = i; j < n && !hit; j++) for (let f = 0; f <= 1; f += .125) if (offRoad(v[i * 3]! + (v[j * 3]! - v[i * 3]!) * f, v[i * 3 + 2]! + (v[j * 3 + 2]! - v[i * 3 + 2]!) * f) < HALF_WAY) { hit = true; break; }
+      if (hit) solids.splice(k, 1);
+    }
+    for (let k = this.lamps.length - 1; k >= 0; k--) { const p = this.lamps[k]!.pos; if (hits(p.x, p.y, p.z)) this.lamps.splice(k, 1); }
+    for (let k = this.fires.length - 1; k >= 0; k--) { const p = this.fires[k]!; if (hits(p.x, p.y + .5, p.z)) this.fires.splice(k, 1); }
+  }
   private cells = new Map<string, MeshBuilder>();
   /** What of each cell is not drawn far (see `far`): by cell, by distance, its triangles' indices. */
   private tails = new Map<string, Map<number, number[]>>();
@@ -120,7 +163,7 @@ export class Dresser {
     const top = this.ground.heightAt(x, z);
     const gy = y ?? top;
     const key = cellKey(x, z, this.rockAt(x, gy, z, top), CELL, gy);
-    let m = this.cells.get(key);
+    let m = this.onRoad(x, gy, z) ? this.hole : this.cells.get(key);
     if (!m) this.cells.set(key, (m = new MeshBuilder()));
     m.push().translate(x, gy, z).rotate(0, yaw, 0);
     if (scale !== 1) m.scale(scale);
@@ -302,6 +345,7 @@ export class Dresser {
     this.count++;
     const k = this.kinds.get(name);
     if (!k) throw new Error(`unknown scatter kind ${name}`);
+    if (travel.on && this.onRoad(x, y, z, this.wide(name, scale) - .7)) return;
     const key = cellKey(x, z, this.rockAt(x, y, z, this.ground.heightAt(x, z)), k.cell, y);
     let cell = k.cells.get(key);
     if (!cell) k.cells.set(key, (cell = { m: [], c: [] }));
@@ -325,6 +369,7 @@ export class Dresser {
    * builder `m` is currently in. Text is lettered into a shared atlas.
    */
   sign(m: MeshBuilder, text: string, cx: number, cy: number, cz: number, w: number, h: number, style: SignStyle = {}): void {
+    if (m === this.hole) return;
     const key = `${text}|${style.bg ?? ''}|${style.ink ?? ''}|${style.border ?? ''}|${style.sub ?? ''}`;
     let cell = this.signCellOf.get(key);
     if (cell === undefined) {

@@ -2,6 +2,7 @@
 // texture the terrain shader reads) and kept clear of scrub.
 import * as THREE from 'three';
 import { ZONE } from './layout.ts';
+import { ROAD_Y, WAYS, travel } from '../../travel.ts';
 
 export interface Road {
   id: string;
@@ -11,6 +12,9 @@ export interface Road {
   width: number;
   /** 1 = wagon road with ruts, 0.6 = worn footpath. */
   wear?: number;
+  /** travel: its own height, and rock over it. */
+  y?: number;
+  under?: boolean;
 }
 
 export const ROADS: Road[] = [
@@ -130,6 +134,14 @@ export const ROADS: Road[] = [
   },
 ];
 
+// travel: the four wide roads, the south one in two parts, because plants may grow on top of its tunnel
+if (travel.on)
+  for (const w of WAYS) {
+    const pts: [number, number][] = [...w.land, w.rim], cut = w.gate === 'south' ? 3 : 0;
+    if (cut) ROADS.push({ id: `way_${w.gate}_under`, pts: pts.slice(0, cut + 1), width: 14, y: ROAD_Y, under: true });
+    ROADS.push({ id: `way_${w.gate}`, pts: pts.slice(cut), width: 14, y: ROAD_Y });
+  }
+
 /** Trampled yards: towns and camps. */
 export const PADS_WORN: { x: number; z: number; r: number; wear: number }[] = [
   { x: 228, z: 88, r: 46, wear: 0.42 },
@@ -168,6 +180,7 @@ function index(): Seg[][] {
   if (grid) return grid;
   grid = Array.from({ length: N * N }, () => []);
   for (const r of ROADS) {
+    if (r.under) continue;
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i]!;
       const b = r.pts[i + 1]!;
@@ -225,7 +238,7 @@ export function buildRoadMask(heightAt: (x: number, z: number) => number): THREE
       for (let i = 0; i < r.pts.length - 1; i++) {
         const a = r.pts[i]!;
         const b = r.pts[i + 1]!;
-        const y = (heightAt(a[0], a[1]) + heightAt(b[0], b[1])) / 2;
+        const y = r.y ?? (heightAt(a[0], a[1]) + heightAt(b[0], b[1])) / 2;
         const g = Math.round(Math.max(0, Math.min(255, (y / 512) * 255)));
         // pass 0: a wide soft shoulder; pass 1: the packed centre
         const red = Math.round((pass === 0 ? 110 : 255) * wear);

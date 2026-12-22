@@ -71,8 +71,8 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
 }
 const near = (v: number, by = 1000): number => Math.round(v * by);
 
-export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; edge: Mesh[] } {
-  const edge: Mesh[] = [];
+export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
+  const rock: Mesh[] = [];
   const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), shed = lampLight(room), light = [0, 0, 0];
   T.air = airPicture(room, sky, shade, shed); T.roads = terrain.material.uniforms.tRoads.value;
   const made = new Map<string, SurfaceMaterial>();
@@ -102,7 +102,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       }
       s.index.push(tri[0], tri[1], tri[2]);
     }
-    shapes.forEach((s, k) => { cutsOf(s.clip().row, s.width, s.index, cuts); add(stuff[k][0], s.geometry(), stuff[k][1]); });
+    shapes.forEach((s, k) => { cutsOf(s.clip().row, s.width, s.index, cuts); const m = add(stuff[k][0], s.geometry(), stuff[k][1]); if (m) rock.push(m); });
   }
   // ---- the cut at the zone's edge. Outside it the room had more rock, so the light there is made up: open sky, and the sun wherever it reaches ----
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
@@ -110,7 +110,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(new BufferAttribute(Uint32Array.from(w.index), 1)); g.computeVertexNormals();
     g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('aOpen', fill(1, () => 1)); g.setAttribute('aEarth', fill(1, () => 0));
     g.setAttribute('aSky', fill(1, (i) => (w.mouth ? sky(P(i, 0), P(i, 1), P(i, 2)) : .62))); g.setAttribute('aShade', fill(1, (i) => (w.mouth ? shade(P(i, 0), P(i, 1), P(i, 2)) : 0)));
-    const m = add(w.mouth ? 'canyon mouth' : 'edge', g, stuff[0][1]); if (m) edge.push(m);
+    const m = add(w.mouth ? 'canyon mouth' : 'edge', g, stuff[0][1]); if (m) rock.push(m);
   }
 
   // ---- what stands once: every face its own points, so its normal is its own ----
@@ -136,7 +136,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
           return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...lay(x, y, z), w, sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0]];
         })));
       });
-      add('props', both[0].geometry(), warm); add('props of the lode', both[1].geometry(), cool);
+      add('props', both[0].clip().geometry(), warm); add('props of the lode', both[1].clip().geometry(), cool);
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
       const s = new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1]]), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
@@ -175,5 +175,5 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     for (const i of I) s.index.push(s.point(String(i), () => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return [x - MIDDLE, y - MIDDLE, z - MIDDLE, 0, 1, 0, (x - box.x) * box.z, (z - box.y) * box.w, F.getX(i), F.getY(i), sky(x, y, z)]; }));
     add('river', s.clip().geometry(), material(things.river, { bed: table(rgba, bed.width, bed.height, 'bed') }, { alpha: 'blend' }));
   }
-  return { report, edge };
+  return { report, rock };
 }

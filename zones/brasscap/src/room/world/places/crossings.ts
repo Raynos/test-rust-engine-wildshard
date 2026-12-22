@@ -8,6 +8,7 @@ import { shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
 import { hash1 } from '../../core/noise.ts';
 import type { Dresser } from '../dress.ts';
+import { either, travel } from '../../../travel.ts';
 import type { KeepOut } from '../scatter.ts';
 import { WOOD, barrel, crate, hitchingPost, lanternBody, trough } from '../props/town.ts';
 import { PRUITT_WIRE, house, shed } from './ranches.ts';
@@ -2419,6 +2420,9 @@ function edgeFence(d: Dresser, pts: [number, number][], col: Col = WOOD.grey): v
  */
 function trailGate(d: Dresser, x: number, z: number, yaw: number, hw: number, text: string, sub: string, o: { h?: number; col?: Col; bar?: 'pole' | 'gate'; lit?: boolean } = {}): void {
   const g = d.ground;
+  // travel: twice the size, and nothing across the road
+  const big = either(1, 2);
+  if (travel.on) { d.ways = true; hw = 4.2; if (yaw) z = 250; else x = 250; }
   const H = o.h ?? 4.6;
   const col = o.col ?? TIMBER;
   const gy = g.heightAt(x, z);
@@ -2446,7 +2450,9 @@ function trailGate(d: Dresser, x: number, z: number, yaw: number, hw: number, te
       m.pop();
       m.box(hw - 0.55, H - 0.25, 0.1, 0.02, 0.4, 0.02, IRON, 0.3);
       lantern(d, m, hw - 0.55, H - 0.72, 0.1, o.lit !== false, 14);
-      if (o.bar === 'gate') {
+      if (travel.on) {
+        // open
+      } else if (o.bar === 'gate') {
         // a five-bar gate, shut and chained
         for (let k = 0; k < 5; k++) trod(m, [-hw + 0.2, 0.3 + k * 0.27, 0.05], [hw - 0.2, 0.3 + k * 0.27 + 0.03, 0.05], 0.04, 0.035, shade(WOOD.grey, 0.8 + 0.25 * hash1(k * 3.1)));
         for (const u of [-hw + 0.3, 0, hw - 0.3]) tbox(m, u, 0.82, 0.05, 0.08, 1.3, 0.06, WOOD.grey);
@@ -2463,12 +2469,14 @@ function trailGate(d: Dresser, x: number, z: number, yaw: number, hw: number, te
       }
     },
     gy,
+    big,
   );
   for (const sx of [-1, 1]) {
-    const [wx, wz] = loc(f, sx * hw, 0);
-    d.post(wx, g.heightAt(wx, wz) - 0.3, wz, 0.22, H + 0.8);
+    const [wx, wz] = loc(f, sx * hw * big, 0);
+    d.post(wx, g.heightAt(wx, wz) - 0.3, wz, 0.22 * big, (H + 0.8) * big);
   }
-  d.solid(x, z, yaw, gy, 0, 0.7, o.bar === 'gate' ? 0.05 : 0.3, hw, 0.75, 0.08);
+  if (travel.on) d.ways = false;
+  else d.solid(x, z, yaw, gy, 0, 0.7, o.bar === 'gate' ? 0.05 : 0.3, hw, 0.75, 0.08);
 }
 
 function trailHeads(d: Dresser, keep: KeepOut[]): void {
