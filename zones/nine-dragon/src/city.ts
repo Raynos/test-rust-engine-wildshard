@@ -11,7 +11,9 @@ import { levelAt, LEVEL_COUNT } from './room/core/constants.ts';
 export interface City { levels: { level: number; groups: Group[]; solids: Mesh }[]; neon: Texture }
 
 export async function buildCity(letters: Texture, only?: readonly number[]): Promise<City> {
-  const atlas = signAtlas(letters), shafts = buildShafts(atlas), size = GRID * TILES, light = new Uint8Array(size * size * 4).fill(255);
+  const atlas = signAtlas(letters), shafts = buildShafts(atlas), size = GRID * TILES, light = new Uint8Array(size * size * 4);
+  // A level that isn't built gives no light.
+  for (let i = 3; i < light.length; i += 4) light[i] = 255;
   const levels: City['levels'] = [];
   for (let level = 1; level <= LEVEL_COUNT; level++) {
     if (only && !only.includes(level)) continue;

@@ -1,4 +1,5 @@
 // Level generator: one whole district on one slab. Deterministic per level.
+import { silhouette } from './silhouette.ts';
 import * as THREE from 'three';
 import { LevelCtx } from './ctx.ts';
 import type { LevelBuild, Lot } from './ctx.ts';
@@ -7,7 +8,7 @@ import type { SignAtlas } from './signs.ts';
 import { WELLS, WORLD_HALF, wellPierces, wellTouches, SLAB_T } from '../core/constants.ts';
 import type { WellDef } from '../core/constants.ts';
 import { fbm } from '../core/rng.ts';
-import { material, mul, rgb } from './geo.ts';
+import { deep, material, mul, rgb } from './geo.ts';
 import * as K from './kit.ts';
 import { LANDMARKS } from './landmarks.ts';
 import { stairGaps } from './shaft.ts';
@@ -206,6 +207,8 @@ export async function buildLevel(level: number, atlas: SignAtlas, pause: Yield):
   dressStreets(c, lm?.calm);
   await pause();
 
+  silhouette(c);
+
   // ---- 8. assemble
   const group = c.g.build(`level ${level} `);
   group.name = `level-${level}`;
@@ -221,6 +224,7 @@ export async function buildLevel(level: number, atlas: SignAtlas, pause: Yield):
     geo.computeVertexNormals();
     const sky = new THREE.Mesh(geo, material(`screen#${level}`));
     sky.name = `level ${level} sky screen`;
+    if (level < 5) deep(sky);
     group.add(sky);
   }
   return { level, group, colliders: c.colliders, tris: c.tris, anchors: c.anchors, places: c.places, streetPts: c.streetPts, spots: c.spots, light: c.light };

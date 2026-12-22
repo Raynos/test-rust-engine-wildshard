@@ -317,6 +317,8 @@ function shopfront(c: LevelCtx, wx: number, wz: number, nx: number, nz: number, 
         for (let j = 0; j < 4; j++) { const s = own.range(0.15, 0.35); q.box('solid', own.range(-W / 2 + 0.2, W / 2 - 0.2), sy + s / 2, 0.15, s, s, 0.14, mul(th.dark, 1.5), { skip: top }); }
       });
     }, [k, k, k]);
+    // One bright face inside the shop's body, for the far city: from afar the street keeps this light.
+    c.g.farLight(wx + nx * 0.12, y + h / 2 + 0.1, wz + nz * 0.12, nx, nz, iw - 0.1, h - 0.5, mul(glowC, 0.36 * k), 1.6);
     c.glow(wx + nx * 2.5, wz + nz * 2.5, glowC, 1.1, 8);
     if (street >= 3 && r.chance(0.75)) awning(c, wx, wz, nx, nz, w - 0.2, y + h + 0.15, Math.min(2.2, street * 0.3));
     if (r.chance(0.8 * c.theme.signDensity)) boardSign(c, wx, y + h + 0.85, wz, nx, nz, Math.min(w - 0.5, r.range(2.2, 3.6)));
@@ -426,7 +428,7 @@ export function tenement(c: LevelCtx, lot: Lot, hIn?: number): number {
     segTops.push({ y, inset });
     if (y < y0 + h - 0.1) {
       // ledge course between segments: a strong ruled line
-      c.g.box('solid', cx, y, cz, w + 0.5, 0.4, d + 0.5, mul(base, 0.6));
+      c.g.box('solid', cx, y, cz, w + 0.5, 0.4, d + 0.5, mul(base, 0.6), { near: true });
     }
     seg++;
   }
@@ -499,6 +501,8 @@ export function tenement(c: LevelCtx, lot: Lot, hIn?: number): number {
       if (what === 0) {
         // water tank on legs
         const tr = r.range(0.8, 1.3);
+        // Against the open sky a plain box inside the tank stays longer than the tank.
+        if (c.g.skyline) c.g.box('solid', px, ty + 1.75, pz, tr * 1.38, 1.15, tr * 1.38, mul(c.theme.metal, 1.1), { near: false, skip: 32 });
         c.g.place(`tank|${hue(c.theme.metal)}`, { x: px, y: ty, z: pz, sx: tr, sy: (1 + r.range(1.4, 2.2)) / 2.8, sz: tr }, (q) => {
           for (const ax of [-1, 1]) for (const az of [-1, 1]) q.box('solid', ax * 0.6, 0.5, az * 0.6, 0.1, 1, 0.1, c.theme.dark, { skip: HIDE.top | HIDE.bottom });
           q.cyl('solid', 0, 1, 0, 1, 1, 1.8, 8, mul(c.theme.metal, 1.1), { caps: 'bottom' });
@@ -552,12 +556,13 @@ export function shophouse(c: LevelCtx, lot: Lot, floorsIn?: number, o: { name?: 
   let y = y0;
   let bw = bw0, bd = bd0;
   // stone plinth
-  c.g.box('solid', cx, y0 + 0.2, cz, bw + 0.7, 0.4, bd + 0.7, c.theme.stone, { id, grad: 0.2 });
+  c.g.box('solid', cx, y0 + 0.2, cz, bw + 0.7, 0.4, bd + 0.7, c.theme.stone, { id, grad: 0.2, near: true });
   y += 0.4;
   for (let f = 0; f < floors; f++) {
     const isTop = f === floors - 1;
     // walls
-    c.g.box('solid', cx, y + fh / 2, cz, bw, fh, bd, mul(wall, f === 0 ? 0.9 : 1), { id, grad: 0.25, skip: 48 });
+    const paint = mul(wall, f === 0 ? 0.9 : 1);
+    c.g.box('solid', cx, y + fh / 2, cz, bw, fh, bd, paint, { grad: 0.25, skip: 48, near: true });
     // columns + paper screens on each side
     for (let s = 0; s < 4; s++) {
       const sd = SIDES[s];
@@ -565,6 +570,7 @@ export function shophouse(c: LevelCtx, lot: Lot, floorsIn?: number, o: { name?: 
       const wxp = cx + (sd.nx * bw) / 2, wzp = cz + (sd.nz * bd) / 2;
       const tx = -sd.nz, tz = sd.nx;
       const bays = Math.max(1, Math.round(len / 2.6));
+      let lamps = 0;   // square metres of lit screen, times their brightness
       for (let i = 0; i <= bays; i++) {
         const oo = -len / 2 + (i * len) / bays;
         c.g.place(`column|${hue(c.theme.cinnabar)}`, { x: wxp + tx * oo + sd.nx * 0.05, y, z: wzp + tz * oo + sd.nz * 0.05, sy: fh / 3.5 },
@@ -592,8 +598,12 @@ export function shophouse(c: LevelCtx, lot: Lot, floorsIn?: number, o: { name?: 
           for (let k = 1; k < lat; k++) q.box('solid', -W / 2 + k / 2, 0, 0.06, 0.045, 2, 0.03, c.theme.timber, { skip: flat });
           for (const ly of [-0.34, 0.32]) q.box('solid', 0, ly, 0.06, W, 0.045, 0.03, c.theme.timber, { skip: HIDE.back | HIDE.left | HIDE.right });
         }, [bright, bright, bright]);
+        // Every other lit screen keeps a bright face from afar, so the windows still glimmer. The wall has the light of the rest.
+        if (litS && (i + f + s) % 2 === 0) c.g.farLight(px + sd.nx * 0.03, y + sy + shh / 2, pz + sd.nz * 0.03, sd.nx, sd.nz, sw - 0.04, shh - 0.04, mul(PAPER, 0.54 * bright), 1.3);
+        else if (litS) lamps += sw * shh * bright;
         if (litS) c.glow(px + sd.nx * 2, pz + sd.nz * 2, PAPER, 0.35, 6);
       }
+      c.g.farWall(1 << s, cx, y + fh / 2, cz, bw, fh, bd, mul(paint, 0.87), mul(PAPER, (0.6 * 1.3 * 0.75 * lamps) / (len * fh)));
       // beam under eave
       c.g.place(`eave|${hue(c.theme.cinnabar)}`, { x: wxp, y: y + fh, z: wzp, rot: facing(sd.nx, sd.nz), sx: len + 0.3 }, (q) => {
         q.box('solid', 0, -0.22, 0.06, 1, 0.36, 0.24, mul(c.theme.cinnabar, 0.75), { skip: HIDE.back | HIDE.top });

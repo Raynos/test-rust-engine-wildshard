@@ -22,6 +22,8 @@ export interface BoxOpts {
   skip?: number;
   /** override top colour */
   top?: RGB;
+  /** whether it is only drawn near by; without this its size decides */
+  near?: boolean;
 }
 /** NINE_DRAGON_ALL_FACES=1 puts back every face left out below, to check that none of them is missed. */
 const ALL = !!process.env.NINE_DRAGON_ALL_FACES;
@@ -51,7 +53,7 @@ export interface Spot { x: number; y: number; z: number; rot?: number; sx?: numb
 const SHAPES = new Map<string, Shape>();
 export const shapeCount = (): number => SHAPES.size;
 
-const quat = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), where = new THREE.Vector3(), size = new THREE.Vector3(), nm = new THREE.Matrix3(), tmp = new THREE.Vector3();
+const quat = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), where = new THREE.Vector3(), size = new THREE.Vector3(), nm = new THREE.Matrix3(), tmp = new THREE.Vector3(), m4 = new THREE.Matrix4();
 export function spotMatrix(s: Spot, out = new THREE.Matrix4()): THREE.Matrix4 {
   return out.compose(where.set(s.x, s.y, s.z), quat.setFromAxisAngle(up, s.rot ?? 0), size.set(s.sx ?? 1, s.sy ?? 1, s.sz ?? 1));
 }
@@ -64,6 +66,12 @@ export class GeoBuilder {
   private single = false;
   /** While true nothing is kept, but all dice are thrown: what follows comes out the same with or without it. */
   muted = false;
+  /** A level nobody outside can see: all but its floors and sky is only drawn near by. */
+  hidden = false;
+  /** The level under the open sky: its houses stand against it, and stay longer. */
+  skyline = false;
+  /** How far off what is being built is drawn. The outermost call decides: a box is made of quads. */
+  private reach: Reach | undefined;
   constructor(chunk = 125) { this.chunk = chunk; }
 
   /** The original's edge finder compared these numbers. Lines come from `uv` now, so any number will do. */
@@ -71,11 +79,17 @@ export class GeoBuilder {
 
   private bucket(kind: string, x: number, z: number): Bucket {
     if (this.muted) return new Bucket(kind);
-    const key = this.chunk > 0 && !this.single ? `${kind}|${Math.floor(x / this.chunk)}|${Math.floor(z / this.chunk)}` : kind;
+    const reach = this.hidden ? NEAR : kind.startsWith('ground') || this.reach === 'stay' ? '' : this.reach === 'near' ? NEAR : MID;
+    // A zone has room for 1,600 models, so only what holds most of the triangles is cut up finely.
+    const cell = this.hidden || !/^(solid|facade)$/.test(kind) ? this.chunk * 2 : this.chunk;
+    const key = this.chunk > 0 && !this.single ? `${kind}|${Math.floor(x / cell)}|${Math.floor(z / cell)}${reach}` : kind;
     let b = this.buckets.get(key);
     if (!b) this.buckets.set(key, (b = new Bucket(kind)));
     return b;
   }
+  private judge(near: boolean, build: () => void): void { this.reach = near ? 'near' : 'mid'; build(); this.reach = undefined; }
+  /** What is built in here is drawn from everywhere. */
+  stay(build: () => void): void { this.reach = 'stay'; build(); this.reach = undefined; }
   /** Water, stone and paving differ by fixed numbers, so they are materials of their own. */
   private kindOf(kind: string, params: readonly number[]): string { return kind === 'ground' ? `ground#${params[0]},${params[1]},${params[2]}` : kind; }
 
@@ -96,7 +110,9 @@ export class GeoBuilder {
     params: readonly number[] = ZERO4,
     cTop?: RGB,
     lines: readonly [boolean, boolean] = [true, true],
-  ) {
+  ): void {
+    if (this.reach === undefined && kind === 'sign' && Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) * Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]) >= BIG_SIGN) return this.stay(() => this.quad(kind, p0, p1, p2, p3, c, _id, uv, params, cTop, lines));
+    if (this.reach === undefined) return this.judge(Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) * Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]) < (kind === 'sign' ? SMALL_SIGN : SMALL_FACE), () => this.quad(kind, p0, p1, p2, p3, c, _id, uv, params, cTop, lines));
     const b = this.bucket(this.kindOf(kind, params), (p0[0] + p2[0]) * 0.5, (p0[2] + p2[2]) * 0.5);
     const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
     const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
@@ -113,7 +129,8 @@ export class GeoBuilder {
   }
 
   /** axis-aligned (optionally Y-rotated) box centred at cx,cy,cz with full sizes sx,sy,sz */
-  box(kind: string, cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, c: RGB, o: BoxOpts = {}) {
+  box(kind: string, cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, c: RGB, o: BoxOpts = {}): void {
+    if (this.reach === undefined) return this.judge(o.near ?? thin(kind, sx, sy, sz), () => this.box(kind, cx, cy, cz, sx, sy, sz, c, o));
     const hx = sx / 2, hy = sy / 2, hz = sz / 2;
     const rot = o.rotY ?? 0;
     const cs = Math.cos(rot), sn = Math.sin(rot);
@@ -135,11 +152,29 @@ export class GeoBuilder {
     if (!(skip & 32)) this.quad(kind, P(-hx, -hy, -hz), P(hx, -hy, -hz), P(hx, -hy, hz), P(-hx, -hy, hz), cb, 0, [0, 0, sx, 0, sx, sz, 0, sz], prm);
   }
 
+  /**
+   * A wall for the far city, just behind the exact one, which is only drawn near by. It has the light of all the lit
+   * things in front of it: `light` is their colour times their power, averaged over the wall. `side` is a face to draw.
+   */
+  farWall(side: number, cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, c: RGB, light: RGB): void {
+    if (this.hidden) return;
+    const bright = (v: RGB): number => v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11, p = bright(light) / bright(c), lit = p > 0.02;
+    this.box('solid', cx, cy, cz, sx - 0.12, sy, sz - 0.12, lit ? mul(light, 1 / p) : c, { skip: 63 ^ side, near: false, params: [lit ? p : 0, 0, 0, 0] });
+  }
+
+  /** One bright face for the far city, inside the body of an exact lamp, screen or shop that is only drawn near by. */
+  farLight(x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, c: RGB, power: number): void {
+    if (this.hidden) return;
+    const a = (w / 2) * nz, b = (-w / 2) * nx, y0 = y - h / 2, y1 = y + h / 2;
+    this.judge(false, () => this.quad('solid', [x - a, y0, z - b], [x + a, y0, z + b], [x + a, y1, z + b], [x - a, y1, z - b], c, 0, undefined, [power, 0, 0, 0]));
+  }
+
   /** a beam of rectangular section between two points (cables, rails, pipes, stair stringers). `ends` 0 leaves out its two ends. */
-  beam(kind: string, a: readonly number[], b: readonly number[], w: number, h: number, c: RGB, _id?: number, params: readonly number[] = ZERO4, ends = ALL || Math.max(w, h) > 0.2) {
+  beam(kind: string, a: readonly number[], b: readonly number[], w: number, h: number, c: RGB, _id?: number, params: readonly number[] = ZERO4, ends = ALL || Math.max(w, h) > 0.2): void {
     const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-4) return;
+    if (this.reach === undefined) return this.judge(thin(kind, len, w, h), () => this.beam(kind, a, b, w, h, c, _id, params, ends));
     const ax = dx / len, ay = dy / len, az = dz / len;
     // side vector: horizontal perpendicular (or x if vertical)
     let sx = -az, sz = ax;
@@ -162,7 +197,8 @@ export class GeoBuilder {
   }
 
   /** vertical prism / cone frustum. y0 bottom. r0 bottom radius, r1 top radius. */
-  cyl(kindIn: string, cx: number, y0: number, cz: number, r0: number, r1: number, h: number, sides: number, c: RGB, o: { id?: number; params?: readonly number[]; caps?: boolean | 'top' | 'bottom'; rot?: number; cTop?: RGB; smooth?: boolean } = {}) {
+  cyl(kindIn: string, cx: number, y0: number, cz: number, r0: number, r1: number, h: number, sides: number, c: RGB, o: { id?: number; params?: readonly number[]; caps?: boolean | 'top' | 'bottom'; rot?: number; cTop?: RGB; smooth?: boolean } = {}): void {
+    if (this.reach === undefined) return this.judge(thin(kindIn, 2 * Math.max(r0, r1), h, 2 * Math.max(r0, r1)), () => this.cyl(kindIn, cx, y0, cz, r0, r1, h, sides, c, o));
     const prm = o.params ?? ZERO4, kind = this.kindOf(kindIn, prm);
     const b = this.bucket(kind, cx, cz);
     const rot = o.rot ?? 0;
@@ -198,7 +234,8 @@ export class GeoBuilder {
   }
 
   /** ellipsoid blob with smooth normals (foliage, lantern bodies, stone balls) */
-  ball(kindIn: string, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, c: RGB, o: { id?: number; params?: readonly number[]; seg?: number; rings?: number; cTop?: RGB; jitter?: number } = {}) {
+  ball(kindIn: string, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, c: RGB, o: { id?: number; params?: readonly number[]; seg?: number; rings?: number; cTop?: RGB; jitter?: number } = {}): void {
+    if (this.reach === undefined) return this.judge(thin(kindIn, 2 * rx, 2 * ry, 2 * rz), () => this.ball(kindIn, cx, cy, cz, rx, ry, rz, c, o));
     const seg = o.seg ?? 7, rings = o.rings ?? 4;
     const prm = o.params ?? ZERO4;
     const b = this.bucket(this.kindOf(kindIn, prm), cx, cz);
@@ -244,8 +281,43 @@ export class GeoBuilder {
     const H = h < 0.8 ? h : Math.max(1, Math.round(h));
     // A copy's tint has only 256 steps, too few for tiles this dark: the shape holds the colour and the tint only dims it.
     const most = Math.max(c[0], c[1], c[2], 1e-3), full = 2 ** Math.ceil(Math.log2(most)), k = most / full, base = mul(c, 1 / k);
-    this.place(`roof|${ridge}|${bend}|${seg}|${H}|${hue(base)}`, { x: cx, y, z: cz, rot: (o.rotY ?? 0) + (long ? 0 : Math.PI / 2), sx: a / 10, sy: h / H, sz: b / 10 },
-      (g) => g.roofShape(H, bend * H, ridge, seg, base), [k, k, k]);
+    const spot = { x: cx, y, z: cz, rot: (o.rotY ?? 0) + (long ? 0 : Math.PI / 2), sx: a / 10, sy: h / H, sz: b / 10 };
+    this.place(`roof|${ridge}|${bend}|${seg}|${H}|${hue(base)}`, spot, (g) => g.roofShape(H, bend * H, ridge, seg, base), [k, k, k]);
+    if (!this.hidden && !this.single && !this.muted) {
+      const g = new GeoBuilder(0);
+      g.single = true;
+      g.farRoof(H, bend * H, ridge, base);
+      this.bake({ buckets: g.buckets }, spotMatrix(spot), [k, k, k]);
+    }
+  }
+  /**
+   * The same roof for the far city, in 22 triangles: its eaves with their upturned corners, a fold half way up and the
+   * ridge. It lies just below the exact one, which is only drawn near by.
+   */
+  private farRoof(h: number, lift: number, ridge: number, c: RGB): void {
+    const b = this.bucket('roof', 0, 0), deep = 0.07 * h + 0.05;
+    const point = (u: number, v: number, y: number): number => {
+      const l = Math.hypot(u, v, 0.8), sh = 0.72 + 0.28 * Math.max(Math.abs(u), Math.abs(v));
+      return this.point(b, u * 4.92, y - deep, v * 4.92, (u / l) * 0.6, 0.8, (v / l) * 0.6, mul(c, sh), ZERO4, (u + 1) / 2, (v + 1) / 2);
+    };
+    // Eaves, corner by corner: the corner itself and the two places where its upturn starts.
+    const eaves: number[] = [], fold: number[] = [], bend = ridge + (1 - ridge) * 0.55, half = ridge + (1 - ridge) * 0.5, up = h * 0.5 ** 1.7;
+    for (const [u, v] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) {
+      const alongX = [bend * u, v, 0], alongZ = [u, 0.55 * v, 0], first = u * v < 0 ? [alongZ, alongX] : [alongX, alongZ];
+      // Going round, each corner is reached along one eave and left along the next.
+      for (const q of [first[0], [u, v, lift], first[1]]) eaves.push(point(q[0], q[1], q[2]));
+      fold.push(point(half * u, 0.5 * v, up));
+    }
+    // A pointed roof has one top.
+    const left = point(-ridge, 0, h), top = [left, ridge > 0 ? point(ridge, 0, h) : left];
+    for (let i = 0; i < 4; i++) {
+      const n = (i + 1) % 4, [a, corner, z] = [eaves[i * 3], eaves[i * 3 + 1], eaves[i * 3 + 2]];
+      b.tri3(a, corner, fold[i]); b.tri3(corner, z, fold[i]);
+      b.tri3(z, eaves[n * 3], fold[i]); b.tri3(eaves[n * 3], fold[n], fold[i]);
+    }
+    b.tri3(fold[0], fold[1], top[1]); b.tri3(fold[1], fold[2], top[1]);
+    b.tri3(fold[2], fold[3], top[0]); b.tri3(fold[3], fold[0], top[0]);
+    if (ridge > 0) { b.tri3(fold[0], top[1], top[0]); b.tri3(fold[2], top[0], top[1]); }
   }
   private roofShape(h: number, lift: number, ridge: number, seg: number, c: RGB) {
     const N = seg * 2, W = 10, dark = mul(c, 0.45), th = 0.28;
@@ -311,20 +383,32 @@ export class GeoBuilder {
     }
   }
 
+  /** Only drawn near by. Small things go sooner by themselves; nothing else outlasts the mist, which hides nine tenths or more at 240 m. */
+  private leave(mesh: THREE.Mesh): void {
+    const geo = mesh.geometry, copies = mesh instanceof THREE.InstancedMesh ? mesh : undefined;
+    geo.computeBoundingSphere();
+    let size = geo.boundingSphere!.radius;
+    if (copies) { let grow = 0; for (let i = 0; i < copies.count; i++) { copies.getMatrixAt(i, m4); grow = Math.max(grow, m4.getMaxScaleOnAxis()); } size *= grow; }
+    const [gone, thin] = this.hidden ? DEEP : LEAVES;
+    // What rides about is built without cells, and leaves by its size.
+    if (this.chunk > 0 && size * 400 > gone) far(mesh, 'none', { gone, thin }); else far(mesh, 'none');
+  }
+
   build(name = ''): THREE.Group {
     const group = new THREE.Group();
     for (const [key, c] of this.copies) {
-      const n = c.m.length / 16;
+      const n = c.m.length / 16, spot = new THREE.Matrix4();
+      const each = (of: Shape): void => { for (let i = 0; i < n; i++) this.bake(of, spot.fromArray(c.m, i * 16), [c.tint[i * 3], c.tint[i * 3 + 1], c.tint[i * 3 + 2]]); };
+      let held = 0;
+      for (const from of c.shape.buckets.values()) held += from.idx.length / 3;
+      if (this.chunk > 0 && NEAR_KINDS.test(key) && n * held <= FEW) { this.reach = 'near'; each(c.shape); this.reach = undefined; continue; }
       c.shape.geometries ??= [...c.shape.buckets].flatMap(([kind, b]) => sides(b, kind).map((side, k) => ({ kind, side, geo: geometry(side), under: k > 0 })));
       for (const { kind, side, geo, under } of c.shape.geometries) {
-        if (under && n < 20) {
-          const spot = new THREE.Matrix4();
-          for (let i = 0; i < n; i++) this.bake({ buckets: new Map([[kind + UNDER, side]]) }, spot.fromArray(c.m, i * 16), [c.tint[i * 3], c.tint[i * 3 + 1], c.tint[i * 3 + 2]]);
-          continue;
-        }
+        const near = under || this.hidden || NEAR_KINDS.test(key);
+        if (under && n < 20) { each({ buckets: new Map([[kind + UNDER, side]]) }); continue; }
         const mesh = new THREE.InstancedMesh(geo, material(kind), n);
-        if (under || THIN.test(key)) far(mesh, 'none');
         mesh.instanceMatrix.array.set(c.m);
+        if (near) this.leave(mesh);
         if (c.tint.some((v) => v !== 1)) mesh.instanceColor = new THREE.InstancedBufferAttribute(Float32Array.from(c.tint), 3);
         mesh.name = `${name}${key}${under ? UNDER : ''}`;
         group.add(mesh);
@@ -333,7 +417,8 @@ export class GeoBuilder {
     for (const [key, b] of this.buckets) if (b.count > 0) {
       for (const [k, side] of sides(b, key).entries()) {
         const mesh = new THREE.Mesh(geometry(side), material(key.split('|')[0]));
-        if (key.includes(UNDER)) { mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox!.getCenter(mesh.position); mesh.geometry.translate(-mesh.position.x, -mesh.position.y, -mesh.position.z); far(mesh, 'none'); }
+        const mid = key.endsWith(MID) && !key.includes(UNDER);
+        if (mid || key.includes(UNDER) || key.endsWith(NEAR)) { mesh.geometry.computeBoundingBox(); mesh.geometry.boundingBox!.getCenter(mesh.position); mesh.geometry.translate(-mesh.position.x, -mesh.position.y, -mesh.position.z); if (mid) { const [gone, thin] = this.skyline ? CROWN : HOUSES; far(mesh, 'none', { gone, thin }); } else this.leave(mesh); }
         mesh.name = `${name}${key}${k ? UNDER : ''}`;
         group.add(mesh);
       }
@@ -343,8 +428,25 @@ export class GeoBuilder {
   }
 }
 
-/** Copies that are gone by 500 m, thinning out before: most are thinner than a pixel there. Joined to the city they would cost it a fifth of its triangles at 600 m. */
-const THIN = /^(cable|bracket|pot|ac|aerial|handrail)\|/;
+/**
+ * What is gone by 250 m, thinning out before. The far city is its walls, floors, roofs and big signs. Everything else
+ * was seven tenths of the triangles and a tenth of what shows from outside, where the mist hides nine tenths of it.
+ */
+type Reach = 'near' | 'mid' | 'stay';
+const NEAR = '|near', MID = '|mid';
+/** Metres by which things are gone, and where they start to go. Below, you can fall down a well at 200 m a second: there it takes longer. */
+const LEAVES = [250, 150] as const, DEEP = [400, 150] as const;
+/** For a whole part of a level that nobody outside can see. */
+export const deep = (mesh: THREE.Mesh): THREE.Mesh => far(mesh, 'none', { gone: DEEP[0], thin: DEEP[1] });
+/** The houses themselves, down to their large signs. Past this a level is its silhouette, its floor and its largest signs. */
+const HOUSES = [1250, 1000] as const, CROWN = [2500, 2000] as const;
+const NEAR_KINDS = /^(ac|aerial|awning|balcony|barrel|bracket|cable|column|crate|door|eave|handrail|lamp|lantern|leaves|pot|rail|roof|screen|shop|stall|tank)\|?/;
+/** Triangles. Copies that hold no more than this all together are joined with what stands around them. */
+const FEW = 1000;
+/** Square metres. A single face below this is only drawn near by. */
+const SMALL_FACE = 4, SMALL_SIGN = 1.5, BIG_SIGN = 12;
+/** Rods, rails, pipes and small boxes. Long tubes of neon stay: they draw the city's outline. */
+const thin = (kind: string, ...sizes: number[]): boolean => { const [, mid, most] = sizes.sort((a, b) => a - b); return kind === 'neon' ? most < 8 : mid < 1; };
 
 /**
  * Cloth and roofs are seen from both sides. Giving them a real second side keeps every shader in one group. For copies the
@@ -353,7 +455,7 @@ const THIN = /^(cable|bracket|pot|ac|aerial|handrail)\|/;
  */
 const UNDER = '|under';
 function sides(b: Bucket, kind: string): Bucket[] {
-  if (!/^roof|_ds/.test(kind) || kind.includes(UNDER)) return [b];
+  if (!/^roof|_ds/.test(kind) || kind.includes(UNDER) || (kind.startsWith('roof') && kind.endsWith(MID))) return [b];
   const idx: number[] = [];
   for (let i = 0; i < b.idx.length; i += 3) idx.push(b.idx[i], b.idx[i + 2], b.idx[i + 1]);
   return [b, Object.assign(new Bucket(kind), { pos: b.pos, nrm: b.nrm.map((v) => -v), col: b.col, uv: b.uv, fx: b.fx, idx })];

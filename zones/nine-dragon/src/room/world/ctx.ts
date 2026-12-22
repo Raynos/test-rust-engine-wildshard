@@ -42,6 +42,9 @@ export class LevelCtx {
   public atlas: SignAtlas;
   constructor(level: number, theme: Theme, atlas: SignAtlas, seed: string) { this.level = level; this.theme = theme; this.atlas = atlas;
     this.g = new GeoBuilder(125);
+    // The road round the zone stands at level 5's height, and hides the four levels below it.
+    this.g.hidden = level < 5;
+    this.g.skyline = level === 9;
     this.rng = new Rng(seed);
     this.y0 = floorY(level);
     this.y1 = level < 9 ? ceilY(level) : floorY(level) + 62;

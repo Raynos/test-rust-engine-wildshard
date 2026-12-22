@@ -15,7 +15,8 @@ const NEAR = 160, FAR = 240;
 
 /** The place in the original's own metres. */
 export const place = positionWorld.add(vec3(0, LIFT, 0)) as V3;
-const level = place.y.sub(2).div(54).floor().clamp(0, 8) as F;
+/** A level ends just above its ceiling, which would otherwise shine with the signs of the street on top of it. */
+const level = place.y.sub(2.1).div(54).floor().clamp(0, 8) as F;
 /** Metres above the street of whichever level this is. */
 const above = place.y.sub(level.mul(54).add(6)) as F;
 const tile = vec2(level.mod(3), level.div(3).floor());
@@ -56,6 +57,8 @@ const mistAll = ((): F => {
   const inside = eyePosition.x.abs().max(eyePosition.z.abs()).smoothstep(250, 262).oneMinus();
   return run.max(low).max(deep).max(rim.mul(inside)).saturate() as F;
 })();
+/** The share of the view that `mistFar` hides. */
+export const mistShare = (fogDensity: number): number => Math.max(0.9, 1 - Math.exp((-400 * fogDensity)));
 /** From far off, mostly from the air: one thickness, since the baked look knows neither the way nor the distance. */
 const mistFar = density.mul(-400).exp().oneMinus().max(0.9) as F;
 export const mist = far.mix(mistAll, mistFar) as F;
