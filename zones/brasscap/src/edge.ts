@@ -7,6 +7,9 @@ export const BANK = 12;
 /** Where a wall meets the rock it lies on the rock's own points on the border, so that both are one edge and can't part when detail changes.
  *  The rest of it keeps this far off the border: the cook holds everything on it in place, however far away. */
 const TUCK = .02;
+/** The gates' half width. The rock has narrow hollows under its ledges that run out through the cut; the wall closes them, but not the tunnel over the south road
+ *  and the gap above it: one looks right through that from the north. */
+const GATE = 14;
 const TALL = 7, OUT = 1.1, SECTION = 125, WIDE = 6.25;
 /** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. */
 export interface Cut { a: [number, number]; b: [number, number]; under: boolean }
@@ -41,6 +44,9 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
   // The sections' own borders always stay: a cut that ends just before one must not take its place, or a slit is left there.
   const grid = Array.from({ length: 81 }, (_, i) => i * WIDE - MIDDLE), ends = cuts.flatMap((c) => [c.a[0], c.b[0]]).map((v) => Math.round(v * 1e4) / 1e4).filter((v) => Math.abs(v - (Math.round((v + MIDDLE) / WIDE) * WIDE - MIDDLE)) > 2e-3);
   const stops = [...new Set([...grid, ...ends])].sort((a, b) => a - b).filter((v, i, l) => !i || v - l[i - 1] > 2e-3);
+  // Where the rock itself has a point, the wall takes exactly that one, or the cook takes them for two.
+  const own = new Map<string, [number, number][]>(); for (const c of cuts) for (const p of [c.a, c.b]) { const k = String(Math.round(p[0] * 100)); own.set(k, [...(own.get(k) ?? []), p]); }
+  const exact = (s: number, y: number): [number, number] => [-1, 0, 1].flatMap((o) => own.get(String(Math.round(s * 100) + o)) ?? []).filter((p) => Math.abs(p[0] - s) < 2.1e-3 && Math.abs(p[1] - y) < .02).sort((p, q) => Math.hypot(p[0] - s, p[1] - y) - Math.hypot(q[0] - s, q[1] - y))[0] ?? [s, y];
   const high = (c: Cut, s: number): number => c.a[1] + (c.b[1] - c.a[1]) * Math.min(1, Math.max(0, (s - c.a[0]) / (c.b[0] - c.a[0])));
   for (const mouth of [false, true]) for (let part = 0; part < (2 * MIDDLE) / SECTION; part++) {
     const w: Wall = { points: [], index: [], mouth }, known = new Map<string, number>(); out.push(w);
@@ -50,7 +56,8 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
     const point = (s: number, y: number, low: number, top: number): number => {
       const key = `${s} ${y.toFixed(2)}`; let j = known.get(key); if (j !== undefined) return j;
       const meets = !mouth && (y > top - 2e-3 || y < low + 2e-3), d = sign * (meets ? MIDDLE : MIDDLE - TUCK + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
-      known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d])); return j;
+      const [a, h] = meets ? exact(s, y) : [s, y];
+      known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, h, a] : [a, h, d])); return j;
     };
     const face = (a: number, b: number, c: number): void => { if (a !== b && b !== c && c !== a) w.index.push(...(flip ? [a, c, b] : [a, b, c])); };
     /** The points up one stop: its ends, and the rows between them. */
@@ -68,7 +75,7 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
         const s1 = at[i + 1], mid = (s0 + s1) / 2, here = cuts.filter((c) => c.a[0] < mid && c.b[0] > mid).sort((p, q) => high(p, mid) - high(q, mid)), bands: Band[] = [];
         // Rock lies below the lowest face, and air above the highest; between two faces the upper one says which.
         for (let k = 0; k <= here.length; k++) {
-          const low = k ? here[k - 1] : null, top = here[k] ?? null, rock = top ? top.under : false; if (rock === mouth) continue;
+          const low = k ? here[k - 1] : null, top = here[k] ?? null, hollow = !!low && !!top && !top.under && Math.abs(mid) > GATE, rock = top ? top.under : false; if (mouth ? rock : !rock && !hollow) continue;
           const under = (s: number): number => (mouth ? (low ? high(low, s) - .1 : -MIDDLE) : Math.max(low ? high(low, s) : -Infinity, -BANK - 1)), over = (s: number): number => (mouth ? Math.min(top ? high(top, s) : Infinity, -BANK) : high(top!, s));
           const from = [under(s0), under(s1)] as [number, number], to = [over(s0), over(s1)] as [number, number]; if (to[0] - from[0] >= .02 || to[1] - from[1] >= .02) bands.push({ from, to, open: mouth ? !top || to[0] === -BANK && to[1] === -BANK : from[0] === -BANK - 1 && from[1] === -BANK - 1 });
         }
