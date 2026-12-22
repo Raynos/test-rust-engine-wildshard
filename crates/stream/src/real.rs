@@ -79,11 +79,19 @@ struct Use {
 fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u32>>, u32), String> {
     let n = p.len();
     let unused = |g: &Piece| g.model > 0 && uses[g.model].is_none();
+    // A model's top group must reach further than its batches, and than its own detail, which
+    // can be wanted from further off than a batch of small error.
+    let mut reach = vec![0.0f32; uses.len()];
+    for g in p.iter().filter(|g| g.model > 0) {
+        let Some(u) = uses[g.model] else { continue };
+        let own = if g.error == NEVER { 0.0 } else { g.error * u.scale };
+        reach[g.model] = reach[g.model].max(own).max(u.error);
+    }
     for g in p.iter_mut().filter(|g| g.model > 0) {
         let Some(u) = uses[g.model] else { continue };
         // Any part of the model can be as near as the nearest placement.
         g.bx = u.bx;
-        g.error = if g.error == NEVER { u.error * 1.01 / BAND } else { g.error * u.scale };
+        g.error = if g.error == NEVER { reach[g.model] * 1.01 / BAND } else { g.error * u.scale };
     }
     let mut kids: Vec<Vec<u32>> = vec![Vec::new(); n];
     for (i, g) in p.iter().enumerate() {
@@ -379,6 +387,14 @@ mod tests {
             next.extend(&kids[i as usize]);
         }
         assert!(seen.iter().all(|&s| s), "{seen:?}");
+    }
+
+    #[test]
+    fn a_model_can_have_detail_from_further_off_than_its_batch() {
+        let (mut p, uses) = zone();
+        p[6].error = 1.5; // three metres at twice the size, and its batch only two
+        link(&mut p, 0, &uses).unwrap();
+        assert!(p[5].error * BAND > 3.0);
     }
 
     #[test]
