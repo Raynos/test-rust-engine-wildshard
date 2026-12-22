@@ -31,7 +31,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
   zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });
   zone.add(world);
-  const report = convert(room, zone, maps, world);
+  const report = await convert(room, zone, maps, world);
   const cave = (s: { group: number }): boolean => s.group === 16, barrow = zone.spaces.find((s) => s.name === 'barrow')!;
   (room.barrow as any).goldHandle.setEnabled(false);   // the door itself is solid, and moves
   solids(zone, room.physics.solids.filter((s) => !cave(s))); solids(barrow, room.physics.solids.filter(cave));

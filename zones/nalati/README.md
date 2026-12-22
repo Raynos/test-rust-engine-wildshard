@@ -12,15 +12,24 @@ commit in `source.json`; the room's code is in `src/room`.
 
 ## How it stands (2026-12-22)
 
-The newest travel pack is `out/nalati.travel.wspack`, sha256 `ddd88a2e04b18327…`.
+The newest travel pack is `out/nalati.travel.wspack`, sha256 `fec76fb41db48479…`.
+With its road ring, cooked with 433e7a7, its proof is clean: no crack and no gap on the border at any step.
 
-**What leaves** (`LEAVES` in `src/convert.ts`, travel version only): ferns, herbs, reeds, grass on ledges and fallen blocks by
-500 m, loose rocks by 1.5 km. Shrubs and junipers stay, since the cook makes those cheap itself. Seen from 500 m and 1.4 km,
-the slopes keep their colour: at most 3.3% of the land's pixels change by more than 10 of 255, even without the bushes.
+**What happens far away** (travel version only; `src/convert.ts` and `src/far-trees.ts`):
+
+| Thing | Full one gone by | Then |
+| --- | ---: | --- |
+| Trees | 430 m | a crown of one cluster to 1.6 km, then one sheet over all of them |
+| Cliffs | 500 m | a plain rock of about 140 points, for good |
+| Loose rocks | 300 m | a plain rock of about 50 points, to 1.1 km |
+| Ferns, herbs, reeds, ledge grass, fallen blocks | 500 m | nothing |
+
+Shrubs and junipers have no mark, since the cook makes those cheap itself. Each stand-in lies inside what it stands for: from
+240 m on the engine draws baked points, so a shader can't hide it there.
+
+Its weight in a full grid is 70% of the budget from 400 m up and 82% from the ground, so it fits (the goal is 85%). Before
+these stand-ins it was 1.55 and 1.52 times too heavy. The older numbers are from a cook with 093630a. All by `cost --limits`.
 
 Open, by worth:
 
-1. Its weight: 1.84 times the goal for a full grid from 400 m up, 1.68 times from the ground, 3.7 times the guide at 1 km.
-   Before, it was 2.43, 2.08 and 5.1, but with an older cook. Leaves and cliffs weigh most.
-2. The height test at 250 m. One gap was left at the river's end on the west side (z 176 to 179, up to 0.59 m). The water ends
-   inside the line now, which should close it; no test has shown that yet.
+1. The stand-ins haven't been looked at in the engine yet.

@@ -34,16 +34,18 @@ fn @sway(v: VertexIn, bend: f32, limb: f32, flutter: f32) -> vec3f {
 }`;
 /** Leaves and needles, cards cut from a picture. aTree: the tree's bend, the limb's sway, its phase, how open to the sky. Point alpha 0 is wood. */
 export const leaf = shader({
-  name: 'leaf', uses: ['shade', 'gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { thin: .3, wrap: .45, bend: .5, limb: .05, flutter: .012, snowy: 0 },
+  name: 'leaf', uses: ['shade', 'gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { thin: .3, wrap: .45, bend: .5, limb: .05, flutter: .012, snowy: 0, shown: 0, plain: 0 },
   code: SWAY + /* wgsl */ `
 fn move_leaf(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v, $bend, $limb, $flutter); }
 fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let s = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
+  let s = mix(ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv), vec4f(1.0), $plain);
   let leafy = p.col.a;
   let dx = p.ddx_uv * 2048.0;
   let dy = p.ddy_uv * 2048.0;
   let lod = .5 * log2(max(.000001, max(dot(dx, dx), dot(dy, dy))));
-  let alpha = mix(1.0, s.a * (1.0 + .3 * clamp(lod - 1.0, 0.0, 4.0)), leafy);
+  var alpha = mix(1.0, s.a * (1.0 + .3 * clamp(lod - 1.0, 0.0, 4.0)), leafy);
+  // What stands for a tree far away hides near by. Each tree changes over at its own distance.
+  if (p.dist < $shown * (1.0 + .1 * p.seed)) { alpha = 0.0; }
   let d = ws_tex(m, $detail, p.uv, p.ddx_uv, p.ddy_uv);
   var c = p.col.rgb * mix(vec3f(1.0), s.rgb, leafy);
   var n = normalize(p.nrm * select(-1.0, 1.0, p.front));
