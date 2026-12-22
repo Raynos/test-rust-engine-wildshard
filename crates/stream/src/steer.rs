@@ -31,6 +31,8 @@ const RAISE_TO: f32 = 0.9;
 /// Pools are held a little lower, because other things share them for a while.
 const POOLS_FULL: f32 = 0.97;
 const POOLS_GOAL: f32 = 0.92;
+/// Seconds between a change of quality and the end of its slide, with a sweep before it.
+const AHEAD_S: f32 = 0.7;
 /// Halvings to take back at once. What lies beyond isn't known until this has loaded.
 const RAISE: f32 = 1.0;
 
@@ -175,7 +177,10 @@ impl Brain {
         // As in `wanted`: what is here already is kept a little longer.
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
         let load = reach * self.cfg.lead_mul;
-        [(d, reach), (d - lead * self.stats.margin - keep, load), (d - lead * MARGIN_MIN - keep, load)].map(|(d, reach)| {
+        // Where the camera will be by the time a change shows. In a dive, a step of detail
+        // comes in for hundreds of zones at once.
+        let soon = if self.speed > 1.0 { box_dist(std::array::from_fn(|k| at[k] + self.vel[k] * AHEAD_S), bx) } else { d };
+        [(d.min(soon), reach), (d - lead * self.stats.margin - keep, load), (d - lead * MARGIN_MIN - keep, load)].map(|(d, reach)| {
             let h = self.falls_at(reach, d);
             (h >= 0.0).then_some(((h * PER_HALVING) as usize).min(LEVELS - 1))
         })
@@ -324,7 +329,7 @@ impl Brain {
             self.sizes.restart(now);
         }
         // Hurry while things are changing. That is when an old answer does harm.
-        let hurry = self.snap || self.stats.quality < 1.0 || self.queued.len() + self.held.len() > 64;
+        let hurry = self.snap || self.speed > 200.0 || self.stats.quality < 1.0 || self.queued.len() + self.held.len() > 64;
         let budget = if hurry { 12_288 } else { 3072 };
         let (cells, blocks) = (self.places.len(), self.blocks as usize);
         let first_entry = (self.supers + self.blocks) as usize;

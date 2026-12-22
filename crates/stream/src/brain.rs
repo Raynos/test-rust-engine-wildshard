@@ -422,6 +422,7 @@ pub struct Brain {
     surface: f32,
     closing: f32,
     pub(crate) speed: f32,
+    pub(crate) vel: V3,
     pub(crate) top: f32,
     pub(crate) now: f64,
     pub(crate) jump: bool,
@@ -614,6 +615,7 @@ impl Brain {
             surface: 0.0,
             closing: 0.0,
             speed: 0.0,
+            vel: [0.0; 3],
             top: 100.0,
             now: 0.0,
             jump: false,
@@ -769,6 +771,7 @@ impl Brain {
         self.last_cam = Some(i.cam);
         self.surface = i.surface;
         self.speed = len(i.vel);
+        self.vel = i.vel;
         let old_top = std::mem::replace(&mut self.top, top_speed(i.surface));
         let old_path = self.path;
         let share = (self.speed / self.top).min(1.0);
