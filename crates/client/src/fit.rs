@@ -8,11 +8,13 @@ const GOAL: f32 = 0.75;
 /// Below this there is room to go finer again.
 const ROOMY: f32 = 0.65;
 /// How much finer in one step. Slow enough that nobody sees it.
-const FINER: f32 = 1.01;
+const FINER: f32 = 1.03;
 const COARSEST: f32 = 0.02;
-/// When copies are this coarse and it is still too much, the ground must give way too.
+/// When copies are this coarse, the ground must give way too, until there is room for them to
+/// come back.
 const GROUND_NEXT: f32 = 0.5;
-const GROUND_MORE: f32 = 1.001;
+const GROUND_GOAL: f32 = 0.6;
+const GROUND_MORE: f32 = 1.003;
 /// The streamer's own limit: its list of 128k full clusters.
 const GROUND_MOST: f32 = 12_582_912.0;
 
@@ -43,12 +45,15 @@ impl Fit {
     /// `counted` is what the streamer counts for the ground now: more than one view shows, but
     /// it falls in step with it.
     pub fn measured(&mut self, frame: u64, next: u64, full: f32, counted: f32) {
-        if full > GOAL && self.detail < GROUND_NEXT {
-            // The streamer takes seconds to get there, and this asks for the same all the while.
-            self.ground = self.ground.min(counted * GOAL / full);
-        } else if full < ROOMY && self.detail >= GROUND_NEXT {
-            self.ground = (self.ground * GROUND_MORE).min(GROUND_MOST);
-        }
+        // What the streamer would count with that much of the lists in use. It takes seconds to
+        // get there, and this asks for the same all the while.
+        let counted_at = |goal: f32| (counted * goal / full.max(0.01)).min(GROUND_MOST);
+        self.ground = if self.detail < GROUND_NEXT {
+            // Up as well as down: while a world loads, the streamer has counted little of it.
+            counted_at(GROUND_GOAL)
+        } else {
+            (self.ground * GROUND_MORE).min(counted_at(ROOMY))
+        };
         if frame < self.since {
             return;
         }
@@ -119,6 +124,18 @@ mod tests {
         }
         let end = &fulls[600..];
         assert!(end.iter().all(|&f| f > 0.5 && f < 0.9), "{end:?}");
+        assert!(fit.detail >= GROUND_NEXT, "{}", fit.detail);
+    }
+
+    /// What the streamer counts starts at nothing, while the world loads.
+    #[test]
+    fn a_start_does_not_leave_the_limit_too_low() {
+        let mut fit = Fit::default();
+        for n in 0..400 {
+            let counted = 9e6 * (n as f32 / 120.0).min(1.0);
+            fit.measured(n, n + 1, 1.25, counted);
+        }
+        assert!((fit.ground / (9e6 * GROUND_GOAL / 1.25) - 1.0).abs() < 0.01);
     }
 
     #[test]
