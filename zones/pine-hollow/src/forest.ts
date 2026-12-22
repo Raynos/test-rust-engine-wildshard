@@ -1,0 +1,74 @@
+// The trees: the room's own models and places, as copies whose crowns thin on to a few big sprays far away.
+import { BufferAttribute, Group, Mesh, type BufferGeometry, type InstancedMesh, type Material, type MeshStandardMaterial, type Texture } from 'three';
+import { leaves, type Zone } from '@engine2/sdk';
+import { barkMaterial, birchMaterial, boughMaterial } from '../shaders/tree.ts';
+import { askedOf, tex, texPair, pending } from './cuts/gfx.ts';
+import { Forest } from './room/world/forest.ts';
+import { Species, type TreeInst } from './room/world/layout.ts';
+import type { TreeModel } from './room/world/treegen.ts';
+
+/** Trees whose trunk stands this near the edge or past it are left out: the room's ground runs on to 330 m. */
+const EDGE = 247;
+/** A spruce or birch under this height is a sapling, seen from the ground between big trunks: over half of the sprays do, without the hidden limbs. */
+const SAPLING = 12, SAPLING_SHARE = 0.55;
+
+/** Keeps an even share of a crown's sprays and makes each bigger, so it covers as much. */
+export function thin(g: BufferGeometry, share: number, each: number): BufferGeometry {
+  const out = leaves(g.clone(), { each, last: 1 }), all = out.index!.count / 3 / each, keep = Math.round(all * share), idx = out.index!, p = out.getAttribute('position'), grow = Math.sqrt(1 / share);
+  const used = new Map<number, number>(), index: number[] = [], places: number[][] = [];
+  for (let l = 0; l < keep; l++) {
+    const mine = [...new Set(Array.from({ length: each * 3 }, (_, i) => idx.getX(l * each * 3 + i)))], mid = [0, 1, 2].map((k) => mine.reduce((s, i) => s + p.getComponent(i, k), 0) / mine.length);
+    for (const i of mine) { used.set(i, places.length); places.push([i, ...mid.map((c, k) => c + (p.getComponent(i, k) - c) * grow)]); }
+    for (let i = 0; i < each * 3; i++) index.push(used.get(idx.getX(l * each * 3 + i))!);
+  }
+  const small = g.clone();
+  for (const name of Object.keys(g.attributes)) {
+    const a = g.getAttribute(name), n = a.itemSize;
+    small.setAttribute(name, new BufferAttribute(Float32Array.from({ length: places.length * n }, (_, q) => (name === 'position' ? places[Math.floor(q / n)][1 + (q % n)] : a.getComponent(places[Math.floor(q / n)][0], q % n))), n));
+  }
+  small.setIndex(index);
+  return small;
+}
+
+interface Made { kinds: { model: TreeModel[]; lodMesh: InstancedMesh[][] }[]; group: Group; all: TreeInst[] }
+const count = (g: BufferGeometry): number => g.index!.count / 3;
+
+/** Plants the forest and says how many triangles there were and are. */
+export async function forest(zone: Zone, clear: (x: number, z: number) => boolean = () => false): Promise<{ trees: number; left: number; before: number; after: number }> {
+  const made = new Forest(false) as unknown as Made;
+  await Promise.all(pending);
+  const boughs = tex('tex/boughs.webp', true, false), pine = texPair('bark_pine'), fir = texPair('bark_fir'), old = texPair('bark_old');
+  await Promise.all(pending);
+  const bark = [barkMaterial('bark pine', pine.map, pine.nra, 27), barkMaterial('bark fir', fir.map, fir.nra, 30), birchMaterial((made.kinds[4].lodMesh[0][0].material as MeshStandardMaterial).map as Texture)], leaf = [27, 30, 15].map((h) => boughMaterial(boughs, h));
+  const inside = made.all.filter((t) => Math.abs(t.x) < EDGE && Math.abs(t.z) < EDGE && !(t.sp !== Species.Giant && clear(t.x, t.z)));
+  const told = { trees: made.all.length, left: 0, before: 0, after: 0 };
+  made.kinds.forEach((kind, k) => {
+    const sp = k >> 1, name = `${['pine', 'spruce', 'birch'][sp]} ${k & 1}`, is = (t: TreeInst): boolean => t.sp === sp && t.variant % 2 === (k & 1), near = kind.model[0];
+    told.before += made.all.filter(is).length * (count(near.bark) + count(near.leaf));
+    const young = (t: TreeInst): boolean => sp !== Species.Pine && t.s < SAPLING;
+    for (const small of [false, true]) {
+      const list = inside.filter((t) => is(t) && young(t) === small);
+      if (!list.length) continue;
+      const wood = small ? kind.model[1].bark : near.bark, crown = small ? thin(near.leaf, SAPLING_SHARE, 4) : near.leaf, one = new Group();
+      wood.name = `${name}${small ? ' sapling' : ''} wood`; crown.name = `${name}${small ? ' sapling' : ''} boughs`;
+      one.add(new Mesh(wood, bark[sp]), new Mesh(leaves(crown, { each: 4, last: 8 }), leaf[sp]));
+      zone.scatter(`${name}${small ? ' saplings' : ''}`, one, list.length, (at, i) => { const t = list[i]; at.position.set(t.x, t.y, t.z); at.rotation.y = t.rot; at.scale.setScalar(t.s / near.height); }, { kind: 'tree' });
+      told.left += list.length; told.after += list.length * (count(wood) + count(crown));
+    }
+  });
+  // The giants: their near crowns only, since a pack thins crowns by itself.
+  const giantBark = barkMaterial('bark old', old.map, old.nra, 165), giantLeaf = boughMaterial(boughs, 165), done = new Map<BufferGeometry, BufferGeometry>();
+  const group = new Group(); group.name = 'giants';
+  for (const o of [...made.group.children] as (Mesh & InstancedMesh)[]) {
+    const key = askedOf(o.material as Material)?.key ?? '', crown = key.startsWith('leaf165');
+    if (made.kinds.some((k) => k.lodMesh.flat().includes(o)) || !(crown || key === 'barkbark_old165')) continue;
+    const n = o.isInstancedMesh ? o.count : 1;
+    if (key.endsWith('far')) continue;
+    told.before += n * count(o.geometry); told.after += n * count(o.geometry); if (!crown) told.left += n;
+    if (crown && !done.has(o.geometry)) { o.geometry.name = `giant ${done.size} boughs`; done.set(o.geometry, leaves(o.geometry, { each: 4, last: 24 })); }
+    o.material = crown ? giantLeaf : giantBark; o.geometry.name ||= 'giant wood'; o.userData = {}; o.name = crown ? 'giant boughs' : 'giant wood';
+    group.add(o);
+  }
+  zone.add(group);
+  return told;
+}

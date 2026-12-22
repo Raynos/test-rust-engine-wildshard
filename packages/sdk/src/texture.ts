@@ -69,9 +69,10 @@ export function readTexture(texture: Texture, owner: string, lose: (text: string
   }
   const source = texture.image as Source | null | undefined;
   const w = source?.width ?? 0, h = source?.height ?? 0, layers = source?.depth ?? 1;
-  const data = source?.data ?? (source?.getContext && w * h > 0 ? source.getContext('2d').getImageData(0, 0, w, h).data : undefined);
+  // A canvas from @napi-rs/canvas has a function called data, which isn't its pixels.
+  const own = typeof source?.data === 'function' ? undefined : source?.data, data = own ?? (source?.getContext && w * h > 0 ? source.getContext('2d').getImageData(0, 0, w, h).data : undefined);
   if (!data || w * h === 0) throw new ZoneError(label, 'it has no pixels', "load it with image('file.png') instead of TextureLoader, which only works in a browser");
-  const fromData = source?.data !== undefined;
+  const fromData = own !== undefined;
   const channels = !fromData || texture.format === RGBAFormat ? 4 : texture.format === RGFormat ? 2 : texture.format === RedFormat ? 1 : 0;
   if (channels === 0 || data.length < w * h * layers * channels) {
     throw new ZoneError(label, 'its format is not RGBA, RG or Red, or it has too few numbers', 'make it a DataTexture with four numbers for each pixel');

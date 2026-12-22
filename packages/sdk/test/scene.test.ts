@@ -181,3 +181,11 @@ test('what cannot be carried is listed with the object that had it', async () =>
   assert.equal(open.pack.losses[0], 'by hand');
   assert.match(open.pack.losses.join('\n'), /dust\/cloud0 and 2 more: Points/); assert.match(open.pack.losses.join('\n'), /mirror: material 'gloss' loses its clearcoat/);
 });
+
+test('a canvas texture is read through its context, even when the canvas has a data function', async () => {
+  const open = await build((zone) => {
+    const texture = new THREE.CanvasTexture({ width: 1, height: 2, data: () => null, getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]) }) }) } as unknown as HTMLCanvasElement);
+    zone.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: texture })));
+  });
+  assert.deepEqual([...open.u8(open.pack.textures[0].rgba, 4)], [0, 0, 255, 255, 255, 0, 0, 255], 'row 0 is the bottom of the picture');
+});
