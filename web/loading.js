@@ -631,7 +631,7 @@
     }, PAINT_MS);
   }
 
-  const RELOAD = "Open this page again.", POOLS = /the pools need|no room for the pools/;
+  const RELOAD = "Open this page again.";
   const QUIT = mac ? "Quit Chrome completely (Cmd+Q). Closing the window is not enough." : "Close every Chrome window. Closing this one is not enough.";
   /** A sign in what the engine says, a title, and what helps. The first that fits is taken. */
   const FAULTS = [
@@ -645,7 +645,9 @@
     [/isn't secure/, "This address isn't safe enough for WebGPU", ["Browsers give the graphics card only to addresses that begin with https. Open this page that way."]],
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", "Open this page in a new version of Chrome."]],
     [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC. Every Mac with an Apple chip can, and no Mac with an Intel chip.", "Nothing you set here changes that. Open this page on another computer."]],
-    [POOLS, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot, or try with less memory."]],
+    // Both only come after the engine has tried its smallest size by itself.
+    [/the pools need/, "This graphics chip can't open the world yet", ["The world needs larger pieces of graphics memory than this chip gives. That is so on many phones, and nothing you set here changes it.", "Open this page on a computer."]],
+    [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],
     [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code. Open this page in a new version of Chrome."]],
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
@@ -668,12 +670,6 @@
     const box = make("section", "fault"), list = make("ol"), keys = make("div", "keys");
     list.append(...help.map((h) => make("li", "", h)));
     keys.append(button("Try again", () => location.reload()));
-    if (POOLS.test(why) && query.get("pools") !== "small") {
-      const small = make("a", "", "Try with less memory");
-      query.set("pools", "small");
-      small.href = `?${query}`;
-      keys.append(small);
-    }
     keys.append(button("Copy details", (b) => copy(b, text)));
     const told = make("p", "told", "");
     box.append(make("h1", "", name), list, keys, told, make("pre", "", text));
