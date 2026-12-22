@@ -263,11 +263,12 @@ fn neighbouring_cells_meet() {
     assert!(::cook::prove::outline(&drawn, 281.25).is_err());
 }
 
-/// An island with a sky of its own doesn't darken the sea floor far below it.
+/// An island with a sky of its own doesn't darken the sea floor far below it, nor does a
+/// ceiling of water that is marked as throwing no shade.
 #[test]
 fn only_what_stands_in_a_space_shades_it() {
     use ::cook::scene::{sets, shade, sources};
-    let light = |space_of_roof: usize| {
+    let light = |space_of_roof: usize, shade_of_roof: Option<bool>| {
         let mut b = PackBuilder::new("spaces", [-50.0, 0.0, -50.0, 50.0, 40.0, 50.0]);
         let mut below = PackBuilder::new("spaces", [0.0; 6]).json.spaces;
         b.json.spaces.append(&mut below);
@@ -276,6 +277,7 @@ fn only_what_stands_in_a_space_shades_it() {
             let m = b.mesh(name, &square(y), &[[0, 2, 1], [0, 3, 2]], &[]);
             let i = b.place(m, 0, Kind::Static, &[IDENTITY]);
             b.json.instances[i].space = space;
+            b.json.instances[i].shade = shade_of_roof.filter(|_| name == "roof");
         }
         let bytes = b.finish();
         let pack = Pack::read(&bytes).expect("pack");
@@ -283,9 +285,10 @@ fn only_what_stands_in_a_space_shades_it() {
         let sun = pack.json.spaces[0].sun.as_ref().map(|s| Vec3::from(s.dir));
         shade(&pack, &src, &all).at(0, &[Vec3::ZERO], Vec3::Y, sun)
     };
-    let (under, apart) = (light(0), light(1));
+    let (under, apart, clear) = (light(0, None), light(1, None), light(0, Some(false)));
     assert!(under[0] == 0.0 && under[1] < 0.1, "a roof in the same space: {under:?}");
     assert_eq!(apart, [1.0, 1.0], "a roof in another space");
+    assert_eq!(clear, [1.0, 1.0], "a roof that throws no shade");
 }
 
 /// Kerbs, posts and slabs of all heights along the whole border, some with gaps between

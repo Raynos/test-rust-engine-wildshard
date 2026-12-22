@@ -49,6 +49,7 @@ pub fn fields(
                 kind: Kind::Plant,
                 far: Far::Auto,
                 mover: None,
+                shade: false,
                 list: vec![],
             };
             let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];

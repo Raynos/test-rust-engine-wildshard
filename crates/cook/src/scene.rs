@@ -108,6 +108,8 @@ pub struct Set {
     pub kind: Kind,
     pub far: Far,
     pub mover: Option<usize>,
+    /// Whether it throws shade.
+    pub shade: bool,
     pub list: Vec<Placement>,
 }
 
@@ -116,7 +118,8 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
     let mut index: FxHashMap<_, usize> = FxHashMap::default();
     for i in &pack.json.instances {
         let far = i.far.unwrap_or(Far::Auto);
-        let key = (i.mesh, i.material, i.space, i.kind, far, i.mover);
+        let shade = i.shade.unwrap_or(true);
+        let key = (i.mesh, i.material, i.space, i.kind, far, i.mover, shade);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -125,6 +128,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 kind: i.kind,
                 far,
                 mover: i.mover,
+                shade,
                 list: vec![],
             });
             out.len() - 1
@@ -676,8 +680,8 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
     let mut casters: Vec<Vec<Caster>> = pack.json.spaces.iter().map(|_| Vec::new()).collect();
     for s in sets {
         let m = &pack.json.materials[s.material];
-        if s.mover.is_some() || s.kind == Kind::Plant || matches!(m.alpha, Alpha::Blend | Alpha::Add)
-        {
+        let clear = matches!(m.alpha, Alpha::Blend | Alpha::Add);
+        if !s.shade || s.mover.is_some() || s.kind == Kind::Plant || clear {
             continue;
         }
         let src = &sources[s.mesh];

@@ -110,6 +110,9 @@ json! {
         far: Option<Far>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mover: Option<usize>,
+        /// False if it throws no shade, such as a ceiling of water.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shade: Option<bool>,
     }
     Material {
         name: String,
@@ -686,6 +689,7 @@ impl PackBuilder {
             kind,
             far: None,
             mover: None,
+            shade: None,
         });
         self.json.instances.len() - 1
     }
