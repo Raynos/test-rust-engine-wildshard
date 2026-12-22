@@ -787,6 +787,9 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
+  Glowfen as a black slab: its night fog was counted all the way to the camera. Now only the
+  part of the view inside a zone's own box counts. Zones still keep their own light.
 - **2026-12-22, painted detail is lost past 240 m.** The plan had baked pictures for the far
   look. The cook stores one colour per point, so rows of windows, signs and ground patterns
   fade away with distance. The fix ([Astra's design](../research/codex-far-look.md)): better

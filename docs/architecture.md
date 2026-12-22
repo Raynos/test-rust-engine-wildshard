@@ -175,6 +175,11 @@ the same ones:
 - **Light** uses three.js units. `sun.color` and `ambient` are colour times intensity. A
   finished matte surface is `albedo * (sun * max(N.L, 0) + ambient) / PI`. A lamp's colour
   is colour times candela: it falls off as 1/d² and fades to 0 at `range`.
+- **A zone's fog fills its own box and nothing else.** `dist` below is the length of the view
+  line inside the box of the surface's space. With the camera in the same space that is the
+  whole distance. From outside, the air of other zones doesn't count, so a night zone seen
+  from a day zone isn't a black slab. It changes smoothly as the camera crosses the border.
+  A zone always keeps its own light: its look never bends towards the viewer's zone.
 - **Fog** amount is `1 - exp(-(density * max(0, dist - start))^2)`. The SDK fits linear fog
   to that. `low` adds haze that lies in the valleys: density `low.density * exp(-y / low.height)`
   summed along the line of sight, with y in zone metres, multiplied onto the same result.

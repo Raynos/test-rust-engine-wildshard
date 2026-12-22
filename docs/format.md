@@ -39,6 +39,7 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 | `LIVE` | `LiveValue` | 32 | |
 | `MATL` | `Material` | 256 | ends with `MaterialRow` |
 | `OPEN` | `Opening` | 64 | |
+| `GRAD` | `GradeTable` | 131072 | final colours, read when near |
 | `SHDR` | `ShaderGroup` | 64 | up to 8 functions, one job |
 | `SHFN` | `ShaderFunction` | 64 | |
 | `WGSL` | text | 1 | |
