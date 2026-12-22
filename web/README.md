@@ -1,0 +1,143 @@
+# The page
+
+One page, one WebAssembly file, two workers. Rust draws every frame in a worker; the page
+only passes on the mouse and keys.
+
+```sh
+web/build.sh                 # builds everything into dist/ (about 40 s from nothing)
+web/run.sh                   # serves dist/ and prints the address
+web/run.sh --port 8300 --mbps 50 --latency-ms 30   # a slower line
+```
+
+You need Rust from `rust-toolchain.toml`, `wasm-bindgen` 0.2.130 and `wasm-opt`
+(`brew install binaryen`). The server listens on this Mac only. `--data out` is the folder
+it serves under `/data/`.
+
+Today the page draws a made-up test world of 12 zones: 4 million triangles, about half of
+them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
+pages, so shard files take the same path.
+
+## Address options
+
+`http://127.0.0.1:8200/?mode=compile&rate=8&secs=30`
+
+A name or value the page doesn't know is an error, so a typing mistake can't spoil a run.
+
+| Option          | Default  | What it does                                   |
+|-----------------|----------|------------------------------------------------|
+| `mode`          | `scene`  | `compile` keeps new shader groups arriving     |
+| `rate`          | 8        | New groups a second; 0 is as fast as possible  |
+| `secs`          | 0        | Seconds to measure; 0 never ends               |
+| `warmup`        | 2        | Seconds to settle first                        |
+| `cam`           | `auto`   | `free` starts with the camera in your hands    |
+| `overlay`       | 1        | 0 hides the numbers                            |
+| `bloom`         | 0        | 1 adds the glow round bright things            |
+| `live`          | `all`    | Metres at which real shaders fade out          |
+| `w`, `h`        | window   | Fixed picture size in pixels                   |
+| `scale`         | 1        | Picture size as a part of the window's         |
+| `pools`         | `laptop` | `small` takes 136 MB in place of 1,080 MB      |
+| `pipelines`     | 48       | Draw lists, each with its own group            |
+| `shaders`       | 8        | Shaders in a group                             |
+| `ops`           | 150      | Rough length of each made-up shader            |
+| `props`         | 2100     | Clusters of trees, rocks and towers in a zone  |
+| `cap`           | 192      | Most pipelines kept, 48 to 192                 |
+| `swap`          | 1        | 0 compiles new groups but never shows them     |
+| `cold`          | 0        | 1 makes the first 48 groups new as well        |
+| `seed`          | random   | Seed of the new groups; the results name it    |
+| `lose`          | none     | Kills the graphics device after these seconds  |
+
+`live=240` is the contract's distance. `all` runs the real shaders everywhere, which is
+harder than the engine will ever ask for. The first 48 groups are the same every time, so
+Chrome may remember them. The streamed ones are new in every run.
+
+## Keys
+
+Click to take the mouse (Esc gives it back), or drag to look. W A S D move, Q goes down,
+E goes up, the wheel changes speed, P goes back to the autopilot.
+
+## For scripts: `window.engine2`
+
+`version`, `ready`, `play`, `stop`, `pose`, `testMode` and `progress` are exactly what
+`tools/flight/README.md` asks for. In this step nothing streams in, so `late.pages`,
+`late.textures`, `detailLoosened` and `streamed` are always 0.
+
+This page adds:
+
+```ts
+state(): "loading" | "running" | "done" | "error" | "restarting"
+results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
+reset(): void                        // settle and measure again
+```
+
+With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are
+written into shared memory as they happen, so asking never stops the drawing worker.
+
+### `results()`, schema 1
+
+Names won't change or go away while `schema` is 1; new ones may appear. Times are in
+milliseconds. `*_ms` clocks count from `time_origin_ms`, as `performance.now()` does. A
+number with no data is `null`. A **spread** is `{n, mean, p50, p95, p99, max}`.
+
+```ts
+interface Results1 {
+  schema: 1; state: string; error: string; device_lost: string;
+  query: string; seed: string; card: string; browser: string;
+  time_origin_ms: number; times_hidden: number;      // times the tab was hidden
+  width: number; height: number;                     // pixels
+  frames: {
+    first: number; count: number; seconds: number;
+    period_ms: number;           // the usual gap, so the screen's refresh time
+    fps: number;
+    late: number;                // gaps over 1.5 periods
+    missed: number;              // refreshes lost in those gaps
+    worst_missed_in_a_row: number;
+    skipped: number;             // not drawn: the graphics card was 4 frames behind
+    most_allocations: number;    // Rust memory allocations in the worst frame
+    gap_ms: Spread; cpu_ms: Spread; gpu_ms: Spread;
+    // The card overlaps these, so they add up to more than gpu_ms.
+    gpu_cull_ms: Spread; gpu_main_ms: Spread; gpu_bloom_ms: Spread; gpu_tone_ms: Spread;
+    triangles: Spread;
+  };
+  gaps: { frame: number; at_ms: number; gap_ms: number; missed: number;
+          start_gap_ms: number; cpu_before_ms: number; gpu_before_ms: number;
+          flags_before: number; flags: number }[];
+  compile: {
+    finished: number; per_second: number;
+    queued: number; compiling: number; warming: number; ready: number;     // now
+    started_ever: number; failed_ever: number; stale_ever: number;
+    evicted_ever: number; late_ever: number; refused_ever: number;
+    wait_ms: Spread;             // asked for, until started
+    service_ms: Spread;          // started, until Chrome gave it back
+    warm_ms: Spread;             // given back, until its hidden first draw was done
+    start_cost_ms: Spread;       // our own time in the frame that started it
+    finish_cost_ms: Spread;      // our own time taking it in
+    warm_gpu_ms: Spread;         // the hidden first draw
+  };
+  memory: { wasm_bytes: number; pool_bytes: number; target_bytes: number; pipelines: number };
+  scene: { triangles: number; draw_lists: number; baked_lists: number };
+  device_losses: number; gpu_errors: number;
+  series?: { raf_ms: number[]; start_ms: number[]; cpu_ms: number[]; gpu_ms: number[];
+             triangles: number[]; flags: number[] };         // one entry a frame
+  jobs?: { asked_ms: number[]; started_ms: number[]; finished_ms: number[]; ready_ms: number[];
+           start_cost_ms: number[]; finish_cost_ms: number[];
+           start_frame: number[]; warm_frame: number[]; ok: number[] };  // one a compile
+}
+```
+
+`flags` adds up: 1 a compile was started, 2 one finished, 4 a hidden first draw, 8 a group
+became ready, 16 the frame was skipped, 32 a group was first shown. `gpu_ms` is -1 in
+`series` until the card has answered, or for good where it has no timers. The page keeps the
+last 131,072 frames and 16,384 compiles.
+
+`requestAnimationFrame` times show when our code ran, not what reached the glass. Judge
+dropped frames with `tools/flight`.
+
+## Things we learned here
+
+- **Changing text in the page makes frames late.** With the numbers as page text, late
+  frames came at one fixed moment of its 250 ms timer in about a third of page loads. So the
+  page draws the text into a picture, and the engine paints it. Page text shows only while
+  loading or after an error.
+- **Start a compile after sending the frame, not before.** Before: about 4% of starts made
+  the next frame late. After: 0.6%, the same as frames with no start.
+- **Judge changes by whole-frame `gpu_ms`.** An Apple card overlaps the passes.

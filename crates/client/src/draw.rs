@@ -14,18 +14,19 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{CELL_METRES, InstanceRow, MaterialRow, PlacedRow, PoolSizes, View, ZoneRow};
 use gpu::scheduler::{Handle, Limits, State};
 use gpu::wgsl::Variant;
-use js_sys::{Array, JsString};
+use js_sys::{Array, Float64Array, JsString};
 use wasm_bindgen::prelude::*;
-use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, OffscreenCanvas, Worker};
+use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Input, WorldPos};
+use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
 use crate::{alloc, scene, spawn_worker};
 
-const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
+pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
 const NEAR: f32 = 0.1;
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
@@ -178,8 +179,31 @@ struct App {
     new_size: (u32, u32),
     size_held: u32,
     losses: u32,
+    /// Frames sent to the screen, ever.
+    sent: u32,
+    playing: Option<Playing>,
+    /// Holding still for a picture: which request, where, and good frames so far.
+    holding: Option<(u32, u32)>,
+    show_holes: bool,
+    /// Requests for a test mode, answered once a frame has been drawn that way.
+    modes: Vec<u32>,
+    told_errors: u32,
+    most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
 }
+
+/// A scenario being flown for a test tool.
+struct Playing {
+    id: u32,
+    route: Route,
+    began: Option<f64>,
+    now: f64,
+    first_sent: u32,
+    late_before: u64,
+}
+
+/// Good frames to draw before saying a pose is on screen.
+const HOLD_FRAMES: u32 = 4;
 
 /// A smooth lap round the scene, looking across it, at about 100 m/s.
 fn route(seconds: f64) -> Camera {
@@ -201,8 +225,124 @@ impl App {
         self.shared.put(n, v);
     }
 
-    fn fly(&mut self, dt: f32) {
+    /// A request from the page. `web/README.md` lists them.
+    fn message(&mut self, data: &JsValue) {
+        let n = |name| get(data, name).as_f64();
+        let id = n("id").unwrap_or(0.0) as u32;
+        let panel = get(data, "panel");
+        if !panel.is_undefined() {
+            if let Some(r) = &mut self.renderer
+                && let Err(e) = r.set_panel(&panel, n("edge").unwrap_or(0.0) as u32)
+            {
+                r.gpu.errors.borrow_mut().add(e);
+            }
+            panel.unchecked_into::<ImageBitmap>().close();
+        } else if get(data, "stop").is_truthy() {
+            self.end_play(false);
+        } else if let Some(mode) = n("mode") {
+            self.show_holes = mode as u32 & 2 != 0;
+            if let Some(r) = &mut self.renderer {
+                r.show_counter(n("block").unwrap_or(0.0) as u32);
+            }
+            self.modes.push(id);
+        } else {
+            self.end_play(false);
+            self.autopilot = false;
+            let list: Float64Array = get(data, "poses").unchecked_into();
+            let list = list.to_vec();
+            if let Some(laps) = n("laps") {
+                match Route::new(&list, laps as u32, n("lapSeconds").unwrap_or(0.0)) {
+                    Ok(route) => self.play(id, route),
+                    Err(e) => self.refuse(id, &e),
+                }
+            } else {
+                match <&Pose>::try_from(&list[..]) {
+                    Ok(pose) => {
+                        self.camera = camera_at(pose);
+                        self.holding = Some((id, 0));
+                    }
+                    Err(_) => self.refuse(id, &format!("a pose is {POSE} numbers")),
+                }
+            }
+        }
+    }
+
+    fn refuse(&self, id: u32, why: &str) {
+        let answer = obj(&[("id", id.into()), ("refused", why.into())]);
+        let _ = self.scope.post_message(&answer);
+    }
+
+    fn late(&self) -> u64 {
+        let r = self.renderer.as_ref();
+        r.map_or(0, |r| r.pipelines.scheduler().totals().late)
+    }
+
+    fn play(&mut self, id: u32, route: Route) {
+        self.holding = None;
+        self.most_pipelines = 0;
+        self.playing = Some(Playing {
+            id,
+            route,
+            began: None,
+            now: 0.0,
+            first_sent: self.sent,
+            late_before: self.late(),
+        });
+        self.put(Now::Playing, 1.0);
+    }
+
+    fn end_play(&mut self, finished: bool) {
+        let Some(p) = self.playing.take() else { return };
+        self.put(Now::Playing, 0.0);
+        let answer = obj(&[
+            ("id", p.id.into()),
+            ("finished", finished.into()),
+            ("seconds", p.now.into()),
+            ("frames", (self.sent - p.first_sent).into()),
+            (
+                "late",
+                (self.late().saturating_sub(p.late_before) as f64).into(),
+            ),
+            ("pipelines", self.most_pipelines.into()),
+        ]);
+        let _ = self.scope.post_message(&answer);
+    }
+
+    /// Moves along a scenario, by the clock.
+    fn fly_route(&mut self, raf: f64) {
+        let Some(p) = &mut self.playing else { return };
+        p.now = (raf - *p.began.get_or_insert(raf)) / 1000.0;
+        self.camera = camera_at(&p.route.pose(p.now));
+        let (now, lap, over) = (p.now, p.route.lap(p.now), p.now >= p.route.seconds());
+        self.put(Now::PlayTime, now);
+        self.put(Now::Lap, lap as f64);
+        if over {
+            self.end_play(true);
+        }
+    }
+
+    /// Answers requests that were waiting for a picture.
+    fn answer(&mut self, drawn: bool, all_ready: bool) {
+        if !drawn {
+            return;
+        }
+        for id in self.modes.drain(..) {
+            let _ = self.scope.post_message(&obj(&[("id", id.into())]));
+        }
+        if let Some((id, good)) = &mut self.holding {
+            *good = if all_ready { *good + 1 } else { 0 };
+            if *good == HOLD_FRAMES {
+                let _ = self.scope.post_message(&obj(&[("id", (*id).into())]));
+                self.holding = None;
+            }
+        }
+    }
+
+    fn fly(&mut self, raf: f64, dt: f32) {
         let input = self.shared.take_input();
+        if self.playing.is_some() {
+            return self.fly_route(raf);
+        }
         let asks = self.shared.load(In::Autopilot);
         if asks != self.autopilot_asks {
             self.autopilot_asks = asks;
@@ -292,6 +432,7 @@ impl App {
         }
         if self.settled_at.is_none() && baked_lists == 0 {
             self.settled_at = Some(now);
+            tell(&self.scope, "ready", "yes");
         }
         let Some(settled) = self.settled_at else {
             return;
@@ -356,7 +497,7 @@ impl App {
         self.time += dt as f64;
 
         self.resize();
-        self.fly(dt);
+        self.fly(raf, dt);
         let first_use = self.shaders(start);
 
         let far = self.params.live.unwrap_or(1e9);
@@ -367,8 +508,10 @@ impl App {
             fov_y: FOV_Y,
             near: NEAR,
             space: 0,
+            sky_material: 0,
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
+            holes: self.show_holes.then_some(scene::CELLS),
         };
         let Some(r) = &mut self.renderer else {
             return true;
@@ -376,7 +519,17 @@ impl App {
         if r.gpu.lost().is_some() {
             return false;
         }
-        let report = r.draw(&view);
+        let report = r.draw(&view, self.sent + 1);
+        self.sent += report.drawn as u32;
+        let ready = r.pipelines.scheduler().counts().ready;
+        self.most_pipelines = self.most_pipelines.max(ready);
+        let errors = r.gpu.errors.borrow().count;
+        if errors > self.told_errors {
+            self.told_errors = errors;
+            if let Some(text) = r.gpu.errors.borrow().first.last() {
+                tell(&self.scope, "gpu_error", text);
+            }
+        }
 
         // Where to put this frame's times when the graphics card answers.
         let number = r.frame_number();
@@ -426,6 +579,8 @@ impl App {
         }
         self.write_now(report.baked_lists);
         self.progress(start, report.baked_lists);
+        self.answer(report.drawn, report.baked_lists == 0);
+        self.put(Now::Sent, self.sent as f64);
 
         let mut row = [0.0; frame::COLUMNS];
         row[frame::RAF] = raf;
@@ -517,12 +672,16 @@ async fn restart(app: Rc<RefCell<App>>) {
         tell(&a.scope, "lost", &reason);
         (state, a.params.clone(), a.groups.clone())
     };
+    let block = old.counter_block();
     let opened = old.reopen(blame).await;
     let mut a = app.borrow_mut();
     let filled = opened.and_then(|mut r| fill(&mut r, &params, &groups).map(|_| r));
     match filled {
         Ok(r) => {
             a.renderer = Some(r);
+            if let Some(r) = &mut a.renderer {
+                r.show_counter(block);
+            }
             a.put(Now::State, state);
         }
         Err(e) => fail(
@@ -631,6 +790,13 @@ async fn run(
         new_size: (width, height),
         size_held: 0,
         losses: 0,
+        sent: 0,
+        playing: None,
+        holding: None,
+        show_holes: false,
+        modes: Vec::new(),
+        told_errors: 0,
+        most_pipelines: 0,
         on_frame: None,
         params,
     }));
@@ -652,6 +818,13 @@ async fn run(
             wasm_bindgen_futures::spawn_local(restart(again.clone()));
         }
     });
+    let asked = app.clone();
+    let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+        asked.borrow_mut().message(&e.data());
+    });
+    scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+    on_message.forget(); // lives as long as the worker
+
     let mut a = app.borrow_mut();
     a.on_frame = Some(on_frame);
     a.ask_for_frame();

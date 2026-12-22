@@ -98,6 +98,11 @@ pub enum Now {
     HeightAbove,
     HasTimestamps,
     Autopilot,
+    /// Frames sent to the screen since the page opened.
+    Sent,
+    Playing,
+    PlayTime,
+    Lap,
     Count,
 }
 
@@ -262,6 +267,55 @@ pub struct Facts<'a> {
     pub hidden: u32,
     /// Leaves out the long per-frame lists.
     pub brief: bool,
+}
+
+/// How a scenario went, in the shape `tools/flight/README.md` asks for.
+pub struct Played<'a> {
+    pub scenario: &'a str,
+    pub finished: bool,
+    pub seconds: f64,
+    pub frames: f64,
+    /// Shader groups that became ready after they were needed.
+    pub late_shaders: f64,
+    pub most_pipelines: f64,
+    pub adapter: &'a str,
+    pub errors: &'a [String],
+}
+
+pub fn played(p: &Played, now: &[f64], fov_degrees: f64) -> String {
+    let now = |n: Now| now[n as usize];
+    let mut j = Json::default();
+    j.open('{');
+    j.key("scenario").string(p.scenario);
+    j.key("finished").bool(p.finished);
+    j.key("seconds").number(p.seconds);
+    j.key("frames").number(p.frames);
+    j.key("picture").open('{');
+    j.key("width").number(now(Now::Width));
+    j.key("height").number(now(Now::Height));
+    j.key("fovDegrees").number(fov_degrees);
+    j.close('}');
+    j.key("adapter").string(p.adapter);
+    j.key("late").open('{');
+    j.key("shaders").number(p.late_shaders);
+    // Nothing streams in yet.
+    j.key("pages").number(0.0).key("textures").number(0.0);
+    j.close('}');
+    j.key("detailLoosened").number(0.0);
+    j.key("pools").open('[').open('{');
+    j.key("name").string("pipelines");
+    j.key("peak").number(p.most_pipelines);
+    j.key("failAbove").number(192.0);
+    j.close('}').close(']');
+    j.key("streamed").open('{');
+    j.key("pages").number(0.0).key("bytes").number(0.0);
+    j.close('}');
+    j.key("errors").open('[');
+    for e in p.errors {
+        j.string(e);
+    }
+    j.close(']').close('}');
+    j.text
 }
 
 pub fn results(f: &Facts) -> String {
@@ -498,6 +552,22 @@ mod tests {
             });
             check_json(&text);
         }
+    }
+
+    #[test]
+    fn a_played_scenario_is_valid_json() {
+        let now = vec![0.0; Now::Count as usize];
+        let p = Played {
+            scenario: "a \"b\"",
+            finished: true,
+            seconds: 1.5,
+            frames: 9.0,
+            late_shaders: 0.0,
+            most_pipelines: 48.0,
+            adapter: "x",
+            errors: &["one".into(), "two".into()],
+        };
+        check_json(&played(&p, &now, 60.0));
     }
 
     /// Just enough of a JSON reader to catch a missing comma or bracket.

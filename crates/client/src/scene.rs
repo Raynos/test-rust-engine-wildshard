@@ -365,6 +365,9 @@ pub fn cell_of(i: usize) -> [i32; 2] {
     [(i % ACROSS) as i32 - 2, (i / ACROSS) as i32 - 1]
 }
 
+/// The first and last cell of the block.
+pub const CELLS: ([i32; 2], [i32; 2]) = ([-2, -1], [1, 1]);
+
 /// The middle of the whole block, in metres from cell (0, 0).
 pub const MIDDLE: [f32; 2] = [-0.5 * CELL_METRES, 0.0];
 
@@ -740,6 +743,11 @@ mod tests {
             assert!(!(hidden && faces_eye));
         }
         assert_eq!(cone(&[Vec3::Y, Vec3::NEG_Y, Vec3::X])[3], 127);
+    }
+
+    #[test]
+    fn the_block_of_cells_is_as_stated() {
+        assert_eq!((cell_of(0), cell_of(ZONES - 1)), CELLS);
     }
 
     #[test]

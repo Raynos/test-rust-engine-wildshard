@@ -39,7 +39,7 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) me: u
                                  dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));
       seen = seen && dot(at, axis) < c.cone.w * length(at) + radius;
     }
-    let list = (placed.bits >> 4u) & 0x7ffu;
+    let list = (placed.bits >> 4u) & 0x3ffu;
     wg_at = NONE;
     if (seen) {
       wg_at = ws_args[list].first + atomicAdd(&ws_args[list].count, triangles * 3u);

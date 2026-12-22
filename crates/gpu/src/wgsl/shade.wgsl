@@ -13,7 +13,7 @@ struct VertexIn {
 struct PixelIn {
   pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
   view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32,
-  ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool,
+  ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f,
 }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
 

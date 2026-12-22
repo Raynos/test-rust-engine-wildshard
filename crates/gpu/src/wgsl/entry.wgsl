@@ -100,7 +100,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let r2 = ws_instances[v.ids.w].r2.w;
   return PixelIn(v.pos, nrm, v.uv, v.col, v.extra, view, dist,
                  v.light.x, v.light.y, ws_frame.cam_pos.w, ws_instances[v.ids.w].seed,
-                 ddx, ddy, dx, dy, vec3f(r0, r1, r2), front);
+                 ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy);
 }
 
 @fragment fn fs(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -113,5 +113,6 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   var alpha = 1.0;
 //@SURFACES
 //@ALPHA
-  return vec4f(ws_fog(light, p, z) * z.sun_col.w, alpha);
+  if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
+  return vec4f(light * z.sun_col.w, alpha);
 }

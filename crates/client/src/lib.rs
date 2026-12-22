@@ -7,6 +7,7 @@
 //! The modules above those have no browser in them and are tested natively.
 
 pub mod camera;
+pub mod flight;
 pub mod params;
 pub mod report;
 pub mod scene;

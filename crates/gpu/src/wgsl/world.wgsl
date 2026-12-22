@@ -5,10 +5,11 @@ struct Frame {
   view_proj: mat4x4f,        // from metres relative to the camera
   planes: array<vec4f, 5>,   // the view's sides and front, relative to the camera
   cam_pos: vec4f,            // metres inside the camera's cell; w = time in seconds
-  cam_cell: vec4i,           // xy = cell; z = the camera's space
+  cam_cell: vec4i,           // xy = cell; z = the camera's space; w = 1 while looking for holes
   screen: vec4f,             // width, height, 1/width, 1/height
-  blend: vec4f,              // real shaders fully in at x metres, fully out at y
+  blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's material
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view
+  world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
@@ -18,9 +19,10 @@ struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 struct InstanceRow { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, cell: vec2i, space: u32, seed: f32 }
 // A cluster in one place. `cluster` is the word in the page pool where its record starts.
 struct PlacedRow { cluster: u32, instance: u32, material: u32, bits: u32 }
-// bits: 0-2 function in the group, 3 moves, 4-14 draw list, 15 mirror, 16-23 cut-out level
+// bits: 0-2 function in the group, 3 moves, 4-13 draw list, 14 no fog, 15 mirror, 16-23 cut-out level
 
 const CELL = 562.5;
+const NO_FOG = 0x4000u;
 const PI = 3.14159265;
 const NONE = 0xffffffffu;
 

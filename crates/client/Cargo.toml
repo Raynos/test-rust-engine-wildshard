@@ -26,7 +26,8 @@ wasm-bindgen-futures = { workspace = true }
 js-sys = { workspace = true }
 web-sys = { workspace = true, features = [
   "AddEventListenerOptions", "DedicatedWorkerGlobalScope", "Document", "Element", "Event",
-  "EventTarget", "GpuDevice", "HtmlCanvasElement", "HtmlElement", "KeyboardEvent",
+  "EventTarget", "GpuDevice", "HtmlCanvasElement", "HtmlElement", "ImageBitmap", "KeyboardEvent",
+  "OffscreenCanvasRenderingContext2d",
   "Location", "MessageEvent", "MouseEvent", "Navigator", "OffscreenCanvas", "Performance",
   "ResizeObserver", "ResizeObserverBoxOptions", "ResizeObserverOptions", "WheelEvent",
   "Window", "Worker", "WorkerOptions", "WorkerType", "console",

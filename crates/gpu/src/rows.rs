@@ -28,6 +28,7 @@ pub struct FrameRow {
     pub right: [f32; 4],
     pub up: [f32; 4],
     pub forward: [f32; 4],
+    pub world: [f32; 4],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -87,9 +88,11 @@ impl PlacedRow {
 
     /// Add this to `bits` for a material with `screen: "mirror"`.
     pub const MIRROR: u32 = 1 << 15;
+    /// Add this for a material with `fog: false`.
+    pub const NO_FOG: u32 = 1 << 14;
 
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
-        debug_assert!(function < 8 && list < 2048);
+        debug_assert!(function < 8 && list < 1024);
         function | (moves as u32) << 3 | list << 4 | (cutoff as u32) << 16
     }
 }
@@ -167,10 +170,15 @@ pub struct View {
     pub near: f32,
     /// The space the camera is in, which owns the sky.
     pub space: u32,
+    /// Parameters and textures of that space's own sky shader, if it has one.
+    pub sky_material: u32,
     /// Seconds.
     pub time: f32,
     /// The real shaders are fully in at `.0` metres and gone at `.1`.
     pub blend: (f32, f32),
+    /// For test tools: marks sky that shows through where there should be land. Holds the
+    /// first and last cell of the land.
+    pub holes: Option<([i32; 2], [i32; 2])>,
 }
 
 impl View {
@@ -191,21 +199,37 @@ impl View {
         // The front plane sits at the eye, which is a little safe.
         let planes = [w + x, w - x, w + y, w - y, w].map(|p| (p / p.truncate().length()).into());
         let axis = |v: Vec3, scale: f32| (self.rotation * v * scale).extend(0.0).into();
+        let (first, last) = self.holes.unwrap_or_default();
+        let edge = |cell: i32, i: usize, side: f32| {
+            ((cell - self.cell[i]) as f32 + side) * CELL_METRES - [self.pos.x, self.pos.z][i]
+        };
+        let world = [
+            edge(first[0], 0, -0.5),
+            edge(first[1], 1, -0.5),
+            edge(last[0], 0, 0.5),
+            edge(last[1], 1, 0.5),
+        ];
         FrameRow {
             view_proj: view_proj.to_cols_array_2d(),
             planes,
             cam_pos: self.pos.extend(self.time).into(),
-            cam_cell: [self.cell[0], self.cell[1], self.space as i32, 0],
+            cam_cell: [
+                self.cell[0],
+                self.cell[1],
+                self.space as i32,
+                self.holes.is_some() as i32,
+            ],
             screen: [
                 width as f32,
                 height as f32,
                 1.0 / width as f32,
                 1.0 / height as f32,
             ],
-            blend: [self.blend.0, self.blend.1, 0.0, 0.0],
+            blend: [self.blend.0, self.blend.1, self.sky_material as f32, 0.0],
             right: axis(Vec3::X, aspect / f),
             up: axis(Vec3::Y, 1.0 / f),
             forward: axis(Vec3::NEG_Z, 1.0),
+            world,
         }
     }
 }
@@ -222,8 +246,10 @@ mod tests {
             fov_y: 60f32.to_radians(),
             near: 0.1,
             space: 0,
+            sky_material: 0,
             time: 0.0,
             blend: (160.0, 240.0),
+            holes: None,
         }
     }
 

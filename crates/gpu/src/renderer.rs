@@ -9,16 +9,16 @@ use js_sys::{Array, Object};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    GpuBindGroup, GpuBindGroupLayout, GpuCanvasContext, GpuComputePipeline, GpuIndexFormat,
-    GpuPipelineLayout, GpuRenderPipeline, GpuSampler, GpuTexture, OffscreenCanvas,
+    GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCanvasContext, GpuComputePipeline,
+    GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline, GpuSampler, GpuTexture, OffscreenCanvas,
 };
 
 use crate::device::{ErrorLog, Gpu};
-use crate::js::{FrameQueue, list, message, now_ms, obj, set};
+use crate::js::{FrameQueue, get, list, message, now_ms, obj, set};
 use crate::pipelines::{
     PipelineManager, Work, WorldDescriptor, blend_add, compile_messages, depth_state,
 };
-use crate::pools::Pools;
+use crate::pools::{COPY_DST, Pools, UNIFORM, buffer};
 use crate::rows::*;
 use crate::scheduler::{Handle, Limits};
 use crate::timers::{GpuSample, Pass, Timers};
@@ -34,6 +34,7 @@ const ARGS: usize = size_of::<DrawArgs>();
 // GPUTextureUsage values, from the WebGPU specification.
 const TEXTURE_BINDING: u32 = 0x4;
 const RENDER_ATTACHMENT: u32 = 0x10;
+const PANEL_FORMAT: &str = "rgba8unorm";
 
 /// One indirect draw: every visible cluster that shares a pipeline.
 #[derive(Clone, Copy, Debug)]
@@ -85,7 +86,9 @@ struct Engine {
     glow: Vec<GpuRenderPipeline>,
     glow_layout: GpuBindGroupLayout,
     smooth: GpuSampler,
+    test: GpuBuffer,
     black: GpuTexture,
+    panel: GpuTexture,
 }
 
 pub struct Renderer {
@@ -111,6 +114,9 @@ pub struct Renderer {
     on_done: Closure<dyn FnMut(JsValue)>,
     last_done_at: Rc<Cell<f64>>,
     frame: u64,
+    counter: u32,
+    test_row: [u32; 4],
+    panel_edge: u32,
 }
 
 impl Renderer {
@@ -231,6 +237,9 @@ impl Renderer {
             submits_done,
             last_done_at,
             frame: 0,
+            counter: 0,
+            test_row: [0; 4],
+            panel_edge: 0,
         })
     }
 
@@ -292,6 +301,53 @@ impl Renderer {
         Ok(())
     }
 
+    /// For test tools: from now on, paints each frame's number in the top left corner as 16
+    /// blocks of this many pixels, lowest bit first. 0 stops.
+    pub fn show_counter(&mut self, block: u32) {
+        self.counter = block;
+    }
+
+    pub fn counter_block(&self) -> u32 {
+        self.counter
+    }
+
+    /// Shows a picture of text in the top left corner, `edge` pixels in. The engine paints
+    /// it because text in the page itself, when it changes, can make a frame late.
+    pub fn set_panel(&mut self, picture: &JsValue, edge: u32) -> Result<(), String> {
+        let side = |name| get(picture, name).as_f64().unwrap_or(0.0) as u32;
+        let (w, h) = (side("width").max(1), side("height").max(1));
+        if (self.engine.panel.width(), self.engine.panel.height()) != (w, h) {
+            let usage = TEXTURE_BINDING | RENDER_ATTACHMENT | 0x2; // COPY_DST
+            self.engine.panel = texture(&self.gpu, "panel", PANEL_FORMAT, w, h, usage)?;
+            let t = &mut self.targets;
+            t.tone_bind = tone_bind(&self.gpu, &self.engine, &t.light, t.glow_textures.first())?;
+        }
+        let from = obj(&[("source", picture.clone())]);
+        let to = obj(&[
+            ("texture", (&self.engine.panel).into()),
+            ("premultipliedAlpha", true.into()),
+        ]);
+        self.panel_edge = edge;
+        self.frame_queue
+            .copy_picture(&from, &to, &Array::of2(&w.into(), &h.into()))
+            .map_err(|e| message(&e))
+    }
+
+    /// Tells the tone pass what to paint over the picture, when that changes.
+    fn write_test(&mut self, holes: bool, number: u32) {
+        let counting = self.counter > 0;
+        let row = [
+            counting as u32 | (holes as u32) << 1,
+            if counting { number } else { 0 },
+            self.counter,
+            if counting { 0 } else { self.panel_edge },
+        ];
+        if row != self.test_row {
+            self.pools.write(&self.engine.test, 0, &[row]);
+            self.test_row = row;
+        }
+    }
+
     fn warm_first(&self) -> u32 {
         self.pools.sizes.indices - WARM_CLUSTERS * 3
     }
@@ -333,7 +389,8 @@ impl Renderer {
         screen * (light + 4) + glow
     }
 
-    pub fn draw(&mut self, view: &View) -> FrameReport {
+    /// Draws one frame. `number` counts the frames sent, for `show_counter`.
+    pub fn draw(&mut self, view: &View, number: u32) -> FrameReport {
         self.frame += 1;
         let frame = self.frame;
         let work = self.pipelines.update(frame, self.submits_done.get());
@@ -347,6 +404,7 @@ impl Renderer {
         }
         let row = view.row(self.targets.width, self.targets.height);
         self.pools.write(&self.pools.frame, 0, &[row]);
+        self.write_test(view.holes.is_some(), number);
 
         let encoder = self.gpu.device.create_command_encoder();
         let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
@@ -513,6 +571,36 @@ fn world_pass(light: &GpuTexture, depth: &GpuTexture, times: JsValue) -> Object 
     ])
 }
 
+fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGroup {
+    let entries: Vec<Object> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, r)| obj(&[("binding", (i as u32).into()), ("resource", r.clone())]))
+        .collect();
+    let entries: Vec<&JsValue> = entries.iter().map(|e| e.as_ref()).collect();
+    let d = obj(&[("layout", layout.into()), ("entries", list(&entries))]);
+    gpu.device.create_bind_group(d.unchecked_ref())
+}
+
+fn tone_bind(
+    gpu: &Gpu,
+    engine: &Engine,
+    light: &GpuTexture,
+    glow: Option<&GpuTexture>,
+) -> Result<GpuBindGroup, String> {
+    let view = |t: &GpuTexture| -> Result<JsValue, String> {
+        Ok(t.create_view().map_err(|e| message(&e))?.into())
+    };
+    let parts = [
+        view(light)?,
+        view(glow.unwrap_or(&engine.black))?,
+        (&engine.smooth).into(),
+        obj(&[("buffer", (&engine.test).into())]).into(),
+        view(&engine.panel)?,
+    ];
+    Ok(bind(gpu, &engine.tone_layout, &parts))
+}
+
 impl Targets {
     fn new(
         gpu: &Gpu,
@@ -535,16 +623,7 @@ impl Targets {
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };
-        let bind = |layout: &GpuBindGroupLayout, parts: &[JsValue]| {
-            let entries: Vec<Object> = parts
-                .iter()
-                .enumerate()
-                .map(|(i, r)| obj(&[("binding", (i as u32).into()), ("resource", r.clone())]))
-                .collect();
-            let entries: Vec<&JsValue> = entries.iter().map(|e| e.as_ref()).collect();
-            let d = obj(&[("layout", layout.into()), ("entries", list(&entries))]);
-            gpu.device.create_bind_group(d.unchecked_ref())
-        };
+        let bind = |layout, parts: &[JsValue]| bind(gpu, layout, parts);
         let smooth = JsValue::from(&engine.smooth);
 
         let mut glow_textures = Vec::new();
@@ -580,8 +659,7 @@ impl Targets {
                 });
             }
         }
-        let glow_view = view(glow_textures.first().unwrap_or(&engine.black))?;
-        let tone_bind = bind(&engine.tone_layout, &[view(&light)?, glow_view, smooth]);
+        let tone_bind = tone_bind(gpu, engine, &light, glow_textures.first())?;
         Ok(Targets {
             width,
             height,
@@ -682,7 +760,7 @@ impl Engine {
                 waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
             }
         }
-        let tone_layout = screen_layout(&["texture", "texture", "sampler"])?;
+        let tone_layout = screen_layout(&["texture", "texture", "sampler", "buffer", "texture"])?;
         let m = module(wgsl::TONE.into());
         let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
         waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
@@ -723,6 +801,8 @@ impl Engine {
             glow,
             glow_layout,
             smooth,
+            test: buffer(gpu, "test", 16, UNIFORM | COPY_DST)?,
+            panel: texture(gpu, "panel", PANEL_FORMAT, 1, 1, TEXTURE_BINDING)?,
             black,
         })
     }

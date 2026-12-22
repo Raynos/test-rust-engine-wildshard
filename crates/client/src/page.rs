@@ -4,11 +4,12 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gpu::js::{get, set};
-use js_sys::{Array, Object};
+use gpu::js::{get, obj, set};
+use js_sys::{Array, Float64Array, Function, Object, Promise};
 use wasm_bindgen::prelude::*;
 use web_sys::{
-    Document, HtmlCanvasElement, HtmlElement, KeyboardEvent, MessageEvent, MouseEvent, Window,
+    Document, HtmlCanvasElement, HtmlElement, ImageBitmap, KeyboardEvent, MessageEvent, MouseEvent,
+    OffscreenCanvas, OffscreenCanvasRenderingContext2d, Window, Worker,
 };
 
 use crate::camera::keys;
@@ -28,9 +29,119 @@ struct Page {
     error: RefCell<String>,
     lost: RefCell<String>,
     hidden: Cell<u32>,
+    gpu_errors: RefCell<Vec<String>>,
+    worker: RefCell<Option<Worker>>,
+    /// Promises we gave out: a number, the scenario's name, and how to settle it. Number 0
+    /// is `ready`.
+    open: RefCell<Vec<Open>>,
+    next_id: Cell<u32>,
+    /// Requests made before the worker could take them.
+    early: RefCell<Option<Vec<JsValue>>>,
+}
+
+struct Open {
+    id: u32,
+    scenario: String,
+    resolve: Function,
+    reject: Function,
 }
 
 impl Page {
+    fn promise(&self, id: u32, scenario: String) -> Promise {
+        Promise::new(&mut |resolve, reject| {
+            self.open.borrow_mut().push(Open {
+                id,
+                scenario: scenario.clone(),
+                resolve,
+                reject,
+            });
+        })
+    }
+
+    /// Sends a request to the drawing worker, and gives a promise of its answer.
+    fn ask(&self, scenario: String, fields: &[(&str, JsValue)]) -> JsValue {
+        let id = self.next_id.get() + 1;
+        self.next_id.set(id);
+        let promise = self.promise(id, scenario);
+        if !self.error.borrow().is_empty() {
+            self.fail(&self.error.borrow());
+            return promise.into();
+        }
+        let mut all = vec![("id", id.into())];
+        all.extend(fields.iter().map(|(k, v)| (*k, v.clone())));
+        self.send(obj(&all).into());
+        promise.into()
+    }
+
+    fn send(&self, message: JsValue) {
+        match (&mut *self.early.borrow_mut(), &*self.worker.borrow()) {
+            (Some(early), _) => early.push(message),
+            (None, Some(w)) => drop(w.post_message(&message)),
+            _ => {}
+        }
+    }
+
+    /// True while the engine is drawing frames.
+    fn flying(&self) -> bool {
+        self.early.borrow().is_none() && matches!(self.shared.get(Now::State) as u32, 0..=2)
+    }
+
+    fn send_panel(&self, panel: &Panel, text: &str) {
+        let (Ok(picture), Some(worker)) = (panel.picture(text), &*self.worker.borrow()) else {
+            return;
+        };
+        let edge = (Panel::EDGE * panel.ratio).round();
+        let message = obj(&[("panel", (&picture).into()), ("edge", edge.into())]);
+        let _ = worker.post_message_with_transfer(&message, &Array::of1(&picture));
+    }
+
+    fn take_open(&self, id: u32) -> Option<Open> {
+        let mut open = self.open.borrow_mut();
+        let i = open.iter().position(|o| o.id == id)?;
+        Some(open.remove(i))
+    }
+
+    fn fail(&self, why: &str) {
+        let error = js_sys::Error::new(why);
+        for o in self.open.take() {
+            let _ = o.reject.call1(&JsValue::NULL, &error);
+        }
+    }
+
+    /// The worker's answer to a request.
+    fn answered(&self, id: u32, data: &JsValue) {
+        let Some(o) = self.take_open(id) else { return };
+        if let Some(why) = get(data, "refused").as_string() {
+            let _ = o.reject.call1(&JsValue::NULL, &js_sys::Error::new(&why));
+            return;
+        }
+        let n = |name| get(data, name).as_f64().unwrap_or(0.0);
+        let mut value = JsValue::UNDEFINED;
+        if let Some(finished) = get(data, "finished").as_bool() {
+            let mut errors = self.gpu_errors.borrow().clone();
+            let lost = self.lost.borrow();
+            if !lost.is_empty() {
+                errors.push(format!("device lost: {lost}"));
+            }
+            let text = report::played(
+                &report::Played {
+                    scenario: &o.scenario,
+                    finished,
+                    seconds: n("seconds"),
+                    frames: n("frames"),
+                    late_shaders: n("late"),
+                    most_pipelines: n("pipelines"),
+                    adapter: &self.card.borrow(),
+                    errors: &errors,
+                },
+                &self.shared.now.to_vec(),
+                (crate::draw::FOV_Y as f64).to_degrees().round(),
+            );
+            value = js_sys::JSON::parse(&text).unwrap_or(JsValue::NULL);
+        }
+        let _ = o.resolve.call1(&JsValue::NULL, &value);
+    }
+
     fn frames(&self, from: usize, to: usize) -> (usize, Vec<FrameRow>) {
         Shared::rows(&self.shared.frames, frame::ROWS, from, to)
     }
@@ -247,9 +358,121 @@ fn watch_size(window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) -> R
     Ok(())
 }
 
+/// Draws the overlay's text into a picture for the engine to paint. While flying, nothing
+/// in the page itself changes: measured on 2026-12-22, each change of page text could make
+/// one frame late, over and over, depending on when in a frame its timer fell.
+struct Panel {
+    canvas: OffscreenCanvas,
+    context: OffscreenCanvasRenderingContext2d,
+    ratio: f64,
+    /// The page's own text is out of the way.
+    hid: Cell<bool>,
+}
+
+impl Panel {
+    const SIZE: [f64; 2] = [440.0, 180.0];
+    const EDGE: f64 = 8.0;
+
+    fn new(window: &Window) -> Result<Panel, JsValue> {
+        let ratio = window.device_pixel_ratio();
+        let side = |i: usize| (Self::SIZE[i] * ratio).round() as u32;
+        let canvas = OffscreenCanvas::new(side(0), side(1))?;
+        // Kept in ordinary memory, so drawing text doesn't use the graphics card.
+        let options = obj(&[("willReadFrequently", true.into())]);
+        let context = canvas
+            .get_context_with_context_options("2d", &options)?
+            .ok_or("no 2D canvas")?
+            .unchecked_into();
+        Ok(Panel {
+            canvas,
+            context,
+            ratio,
+            hid: Cell::new(false),
+        })
+    }
+
+    fn picture(&self, text: &str) -> Result<ImageBitmap, JsValue> {
+        let c = &self.context;
+        let [w, h] = Self::SIZE;
+        c.set_transform(self.ratio, 0.0, 0.0, self.ratio, 0.0, 0.0)?;
+        c.clear_rect(0.0, 0.0, w, h);
+        c.set_fill_style_str("#000a");
+        c.fill_rect(0.0, 0.0, w, h);
+        c.set_fill_style_str("#fff");
+        c.set_font("12px ui-monospace, Menlo, monospace");
+        for (i, line) in text.lines().enumerate() {
+            c.fill_text(line, 10.0, 21.0 + i as f64 * 17.0)?;
+        }
+        self.canvas.transfer_to_image_bitmap()
+    }
+}
+
 /// `window.engine2`, for scripts. `web/README.md` documents it.
 fn publish(page: &Rc<Page>) {
     let api = Object::new();
+    set(&api, "version", &1.into());
+    let ready = page.promise(0, String::new());
+    // Without this, a page nobody watches would report the failure a second time.
+    let quiet = Closure::<dyn FnMut(JsValue)>::new(|_| {});
+    let _ = ready.catch(&quiet);
+    quiet.forget();
+    set(&api, "ready", &ready);
+
+    let p = page.clone();
+    let play = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |s: JsValue| {
+        let poses: Array = Array::from(&get(&s, "poses"));
+        let flat = Array::new();
+        for pose in poses.iter() {
+            for v in Array::from(&pose).iter() {
+                flat.push(&v);
+            }
+        }
+        let fields = [
+            ("poses", Float64Array::new(&flat).into()),
+            ("laps", get(&s, "laps").as_f64().unwrap_or(1.0).into()),
+            ("lapSeconds", get(&s, "lapSeconds")),
+        ];
+        p.ask(get(&s, "name").as_string().unwrap_or_default(), &fields)
+    });
+    set(&api, "play", play.as_ref());
+    play.forget();
+    let p = page.clone();
+    let stop = Closure::<dyn FnMut()>::new(move || p.send(obj(&[("stop", true.into())]).into()));
+    set(&api, "stop", stop.as_ref());
+    stop.forget();
+    let p = page.clone();
+    let pose = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |pose: JsValue| {
+        let poses = Float64Array::new(&pose).into();
+        p.ask(String::new(), &[("poses", poses)])
+    });
+    set(&api, "pose", pose.as_ref());
+    pose.forget();
+    let p = page.clone();
+    let mode = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |mode: JsValue| {
+        let on = |name| get(&mode, name).is_truthy() as u32;
+        let block = 16.0 * p.window.device_pixel_ratio() * on("counter") as f64;
+        let bits = on("counter") | on("holes") << 1;
+        p.ask(
+            String::new(),
+            &[("mode", bits.into()), ("block", block.round().into())],
+        )
+    });
+    set(&api, "testMode", mode.as_ref());
+    mode.forget();
+    let p = page.clone();
+    let progress = Closure::<dyn FnMut() -> JsValue>::new(move || {
+        let n = |n| JsValue::from(p.shared.get(n));
+        obj(&[
+            ("playing", (p.shared.get(Now::Playing) == 1.0).into()),
+            ("t", n(Now::PlayTime)),
+            ("lap", n(Now::Lap)),
+            ("frames", n(Now::Sent)),
+            ("wasmBytes", n(Now::WasmBytes)),
+        ])
+        .into()
+    });
+    set(&api, "progress", progress.as_ref());
+    progress.forget();
     let p = page.clone();
     let results = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |brief: JsValue| {
         js_sys::JSON::parse(&p.results(brief.is_truthy())).unwrap_or(JsValue::NULL)
@@ -296,6 +519,11 @@ pub fn start() -> Result<(), JsValue> {
         lost: RefCell::default(),
         hidden: Cell::new(document.hidden() as u32),
         window: window.clone(),
+        gpu_errors: RefCell::default(),
+        worker: RefCell::default(),
+        open: RefCell::default(),
+        next_id: Cell::new(0),
+        early: RefCell::new(Some(Vec::new())),
     });
     publish(&page);
 
@@ -320,9 +548,25 @@ pub fn start() -> Result<(), JsValue> {
         ],
         &Array::of1(&off),
     )?;
+    page.worker.replace(Some(worker.clone()));
     let p = page.clone();
     listen(&worker, "message", move |e: MessageEvent| {
+        if let Some(id) = get(&e.data(), "id").as_f64() {
+            return p.answered(id as u32, &e.data());
+        }
         let text = |name| get(&e.data(), name).as_string();
+        if let Some(t) = text("gpu_error") {
+            p.gpu_errors.borrow_mut().push(t);
+        }
+        if text("ready").is_some() {
+            for message in p.early.take().unwrap_or_default() {
+                p.send(message);
+            }
+            p.answered(0, &JsValue::UNDEFINED);
+        }
+        if let Some(why) = text("error") {
+            p.fail(&why);
+        }
         for (name, place) in [
             ("seed", &p.seed),
             ("card", &p.card),
@@ -339,20 +583,27 @@ pub fn start() -> Result<(), JsValue> {
         let text = get(&e, "message")
             .as_string()
             .unwrap_or("the drawing worker failed".into());
+        p.fail(&text);
         p.error.replace(text);
         p.shared.put(Now::State, 3.0);
     });
 
     let show = Params::parse(&query).map_or(true, |p| p.overlay);
     if show {
-        // The text changes at the start of a frame. Changed at a random moment, it made one
-        // frame late every time in some page loads.
-        let write = Closure::<dyn FnMut()>::new(move || {
-            overlay.set_text_content(Some(&page.overlay_text()));
-        });
-        let w = window.clone();
+        let panel = Panel::new(&window)?;
         let tick = Closure::<dyn FnMut()>::new(move || {
-            let _ = w.request_animation_frame(write.as_ref().unchecked_ref());
+            let text = page.overlay_text();
+            if page.flying() {
+                if panel.hid.replace(true) {
+                    page.send_panel(&panel, &text);
+                } else {
+                    overlay.set_hidden(true);
+                }
+            } else {
+                panel.hid.set(false);
+                overlay.set_hidden(false);
+                overlay.set_text_content(Some(&text));
+            }
         });
         window.set_interval_with_callback_and_timeout_and_arguments_0(
             tick.as_ref().unchecked_ref(),
