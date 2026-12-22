@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
-import { checkPack, checkTravel, countPack, plantsIn, readPack, type OpenPack } from './read.ts';
+import { checkPack, checkTravel, closeSheets, countPack, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
 import { drawPicture } from './picture.ts';
 import { toGlb } from './view.ts';
@@ -57,7 +57,8 @@ async function build(): Promise<number> {
   const { hash } = writePack(out, pack, data);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
-  print('Notes', notes);
+  const sheets = closeSheets(readPack(out));
+  print('Notes', [...notes, ...sheets.slice(0, 5), ...(sheets.length > 5 ? [`and ${sheets.length - 5} more pairs of sheets like these`] : [])]);
   print(`Losses (${pack.losses.length})`, pack.losses);
   return flags['no-cook'] ? 0 : cook(root, out);
 }

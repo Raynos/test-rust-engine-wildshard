@@ -3,6 +3,7 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Mesh, Vector3, type ColorRepresentation, type Material } from 'three';
 import { linear } from './colour.ts';
 import { ZoneError } from './errors.ts';
+import { apart } from './materials.ts';
 import type { Point } from './movers.ts';
 import type { Gate, Vec3 } from './pack.ts';
 
@@ -223,12 +224,16 @@ export function cutGrid(size: number, cells: number, centre: readonly [number, n
 }
 
 export interface GroundPiece { name: string; geometry: BufferGeometry; material: Material; surface: string }
-/** The ground as meshes: the land with its verges, and a separate one for each road that has its own material. */
+/**
+ * The ground as meshes that share the points along their borders: the land, the painted roads, the painted verges,
+ * and one more for each road with its own material. Paint is kept apart from the land by a material of its own, or
+ * far away the cook would let the land's colour slide across a flat road.
+ */
 export function layGround(name: string, cut: Cut, roads: readonly Road[], land: {
   height: (x: number, z: number) => number; step: number; colour?: (x: number, z: number, y: number) => ColorRepresentation | readonly number[]; material: Material; surface: string;
 }): GroundPiece[] {
-  interface Piece { road: Road | null; index: number[]; at: Map<number, number>; pos: number[]; nrm: number[]; uv: number[]; col: number[] }
-  const pieces = new Map<Road | null, Piece>(), rgb = (c: ColorRepresentation | readonly number[]): readonly number[] => (Array.isArray(c) ? c : linear(c as ColorRepresentation)), coloured = land.colour !== undefined || roads.some((r) => r.options.colour !== undefined);
+  interface Piece { road: Road | null; paint: 'road' | 'verge' | null; index: number[]; at: Map<number, number>; pos: number[]; nrm: number[]; uv: number[]; col: number[] }
+  const pieces = new Map<Road | string | null, Piece>(), rgb = (c: ColorRepresentation | readonly number[]): readonly number[] => (Array.isArray(c) ? c : linear(c as ColorRepresentation)), coloured = land.colour !== undefined || roads.some((r) => r.options.colour !== undefined);
   const nearest = (x: number, z: number): Road => roads.reduce((a, b) => ((b.at(x, z)?.far ?? Infinity) < (a.at(x, z)?.far ?? Infinity) ? b : a));
   const heights = new Map<number, number>(), normal = new Vector3(), h = land.step;
   const heightOf = (i: number): number => {
@@ -243,8 +248,9 @@ export function layGround(name: string, cut: Cut, roads: readonly Road[], land: 
   for (let t = 0; t < cut.band.length; t++) {
     const corners = [cut.tri[t * 3], cut.tri[t * 3 + 1], cut.tri[t * 3 + 2]], mx = corners.reduce((s, i) => s + cut.x[i], 0) / 3, mz = corners.reduce((s, i) => s + cut.z[i], 0) / 3;
     const band = cut.band[t], road = band < 2 ? nearest(mx, mz) : null, own = band === 0 && road && (road.options.material || road.options.surface) ? road : null;
-    let piece = pieces.get(own);
-    if (!piece) pieces.set(own, piece = { road: own, index: [], at: new Map(), pos: [], nrm: [], uv: [], col: [] });
+    const paint = own || !road ? null : band === 0 && road.options.colour !== undefined ? 'road' : band === 1 && road.options.vergeColour !== undefined ? 'verge' : null;
+    let piece = pieces.get(own ?? paint);
+    if (!piece) pieces.set(own ?? paint, piece = { road: own, paint, index: [], at: new Map(), pos: [], nrm: [], uv: [], col: [] });
     for (const i of corners) {
       const key = i * 64 + band * 16 + (road ? roads.indexOf(road) % 16 : 0);
       let at = piece.at.get(key);
@@ -268,6 +274,6 @@ export function layGround(name: string, cut: Cut, roads: readonly Road[], land: 
     g.setAttribute('position', new BufferAttribute(Float32Array.from(p.pos), 3)); g.setAttribute('normal', new BufferAttribute(Float32Array.from(p.nrm), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(p.uv), 2));
     if (coloured) g.setAttribute('color', new BufferAttribute(Float32Array.from(p.col), 3));
     g.setIndex(p.index);
-    return { name: p.road ? p.road.name : name, geometry: g, material: p.road?.options.material ?? land.material, surface: p.road?.options.surface ?? land.surface };
+    return { name: p.road ? p.road.name : p.paint ? `${name} ${p.paint}` : name, geometry: g, material: p.road?.options.material ?? (p.paint || p.road ? apart(land.material, `${land.material.name || name} ${p.paint ?? p.road!.name}`) : land.material), surface: p.road?.options.surface ?? land.surface };
   });
 }

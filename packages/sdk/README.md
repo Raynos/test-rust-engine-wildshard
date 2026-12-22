@@ -89,6 +89,14 @@ road.beside(50, 1.5);   // every 50 m on both sides, 1.5 m out: lamps, posts
 road.slab(stone);       // a solid deck, for `bridges: [[from, to]]`, where the land is left alone
 ```
 
+Road, verge and land share the points along their borders, so nothing lies on top of anything.
+
+**Flat things on the ground** (plazas, paths): don't lay a second sheet just above the land. Far away
+each sheet is simplified by itself, and the lower one comes through. `build` notes where one lies
+within half a metre of another. Make them one sheet instead. If the two sides differ only in
+colour, give one side `apart(material, 'plaza')`: the cook holds a border between two materials in
+place, but lets a border between two colours slide.
+
 **Fields** are for plants by the thousand. Give one to four small shapes about a metre tall. The
 engine grows them near the camera. `build` and `inspect` say how many there are.
 

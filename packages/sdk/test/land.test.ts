@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { checkPack, plantsIn } from '../src/read.ts';
+import { apart } from '../src/index.ts';
+import { checkPack, closeSheets, plantsIn } from '../src/read.ts';
 import { build, refuses, soup } from './helpers.ts';
 
 const plain = (name: string): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ name, vertexColors: true });
@@ -55,6 +56,43 @@ test('under a bridge the land stays, and a slab can carry the road', async () =>
   // A closed box seen from outside: its volume is positive.
   const volume = deck.reduce((s, { corners: [a, b, c] }) => s + a.p.dot(new THREE.Vector3().crossVectors(b.p, c.p)) / 6, 0);
   assert.ok(Math.abs(volume - 24 * 10 * 0.5) < 0.01, `volume ${volume}`);
+});
+
+test('a painted road is apart from the land, and they share every point along the border', async () => {
+  const open = await build((zone) => {
+    zone.road('painted', { points: [[-60, 0, -20], [0, 1, 10], [60, 0, -20]], width: 10, verge: 2, slope: 8, colour: '#808080', vergeColour: '#404030' });
+    zone.ground(hills, { size: 120, step: 2, material: plain('land') });
+  });
+  const all = soup(open), points = (name: string): Set<string> => new Set(all.filter((t) => t.material === name).flatMap((t) => t.corners.map((c) => c.p.toArray().join(','))));
+  assert.deepEqual([...new Set(all.map((t) => t.material))].sort(), ['land', 'land road', 'land verge']);
+  assert.ok(Math.abs(all.reduce((s, t) => s + area(t.corners), 0) - 120 * 120) < 0.01, 'the pieces fill the square exactly');
+  // An edge that only one material uses is on the square's rim or is used by its neighbour too.
+  const [land, road, verge] = [points('land'), points('land road'), points('land verge')], shared = (a: Set<string>, b: Set<string>): number => [...a].filter((p) => b.has(p)).length;
+  assert.ok(shared(road, verge) > 100 && shared(verge, land) > 100 && shared(road, land) === 0);
+  const edges = new Map<string, number>();
+  for (const { corners: c } of all) for (let k = 0; k < 3; k++) { const e = [c[k], c[(k + 1) % 3]].map((v) => v.p.toArray().join(',')).sort().join('|'); edges.set(e, (edges.get(e) ?? 0) + 1); }
+  for (const [e, n] of edges) if (n === 1) assert.ok(e.split('|').every((v) => { const [x, , z] = v.split(',').map(Number); return Math.max(Math.abs(x), Math.abs(z)) > 59.99; }), `a hole at ${e}`);
+  assert.deepEqual(closeSheets(open), []);
+});
+
+test('equal materials are one row unless they are set apart', async () => {
+  const open = await build((zone) => {
+    const one = plain('one'), box = new THREE.BoxGeometry();
+    for (const [i, m] of [one, plain('two'), apart(one, 'three'), apart(one, 'three')].entries()) { const mesh = new THREE.Mesh(box, m); mesh.position.x = i * 3; zone.add(mesh); }
+  });
+  assert.deepEqual(open.pack.materials.map((m) => m.name), ['one', 'three']);
+});
+
+test('a sheet laid just over the ground is noticed; one well above, or see-through, is not', async () => {
+  const lay = (y: number, more: object = {}) => build((zone) => {
+    zone.ground(() => 0, { size: 100, step: 5, material: plain('land') });
+    const plaza = new THREE.Mesh(new THREE.PlaneGeometry(40, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ name: 'plaza', ...more }));
+    plaza.position.y = y; zone.add(plaza);
+  });
+  const [text, ...rest] = closeSheets(await lay(0.1));
+  assert.match(text, /'plaza' lies 10 to 10 cm over 'land' on 1,\d+ m2/); assert.equal(rest.length, 0);
+  assert.deepEqual(closeSheets(await lay(2)), []);
+  assert.deepEqual(closeSheets(await lay(0.1, { transparent: true, opacity: 0.5 })), []);
 });
 
 test('road mistakes are explained', async () => {

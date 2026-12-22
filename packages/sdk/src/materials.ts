@@ -24,6 +24,16 @@ const LOST_MAPS = ['roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'ligh
   'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'transmissionMap', 'thicknessMap', 'sheenColorMap', 'sheenRoughnessMap', 'iridescenceMap', 'anisotropyMap', 'specularColorMap', 'specularIntensityMap'];
 const LOST_NUMBERS = ['clearcoat', 'transmission', 'sheen', 'iridescence', 'anisotropy', 'dispersion'];
 
+/**
+ * A twin of a material that the pack keeps as its own row. Where two materials meet, the cook holds the border
+ * between them in place at every distance. Where only a colour changes inside one material, it does not.
+ */
+export function apart<M extends ThreeMaterial>(material: M, name: string): M {
+  const twin = Object.assign(Object.create(Object.getPrototypeOf(material) as object) as M, material);
+  twin.name = name; twin.userData = { ...material.userData, apart: name };
+  return twin;
+}
+
 export class MaterialTable {
   readonly materials: Material[] = [];
   readonly textures: PackTexture[] = [];
@@ -91,7 +101,7 @@ export class MaterialTable {
         color: unlit ? [0, 0, 0] : color, rough: standard ? m.roughness! : 1, metal: standard ? m.metalness! : 0, emissive: unlit ? color : emissive,
         ...(map ? { map: this.#texture(map, label) } : {}), ...(normal ? { normal: this.#texture(normal, label) } : {}), vertexColor: known === true && m.vertexColors,
       },
-    });
+    }, m);
     return { index, opacity, need: { flat: m.flatShading === true, back: m.side === BackSide, uv: uv ?? { channel: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, extra: [] } };
   }
 
@@ -110,13 +120,13 @@ export class MaterialTable {
       name: m.name, side: look.side === 'double' ? 'double' : 'front', alpha, ...(alpha === 'mask' ? { cutoff: look.cutoff ?? 0.5 } : {}),
       ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}),
       surface: { shader: this.shader(module), params: m.values, textures: m.pictures.map((t) => this.#texture(t, label)) },
-    });
+    }, m);
     return { index, opacity: 1, need: { flat: false, back: look.side === 'back', uv: { channel: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, extra: module.usesExtra } };
   }
 
-  /** Equal rows are stored once, whatever they are called. */
-  #push(row: Material): number {
-    const key = JSON.stringify({ ...row, name: '' });
+  /** Equal rows are stored once, whatever they are called, unless one was set apart. */
+  #push(row: Material, from: ThreeMaterial): number {
+    const key = JSON.stringify({ ...row, name: (from.userData as { apart?: string }).apart ?? '' });
     let at = this.#same.get(key);
     if (at === undefined) { at = this.materials.push(row) - 1; this.#same.set(key, at); }
     return at;

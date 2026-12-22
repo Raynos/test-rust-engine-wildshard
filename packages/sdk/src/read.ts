@@ -198,6 +198,53 @@ export function checkPack(open: OpenPack): string[] {
   return out;
 }
 
+// ---- Sheets that lie too close over one another ----
+
+/**
+ * Large solid sheets that lie within half a metre of another. Far away the cook simplifies each by itself, so the
+ * lower one can come through. Looks every 2 m, only at big shapes, and never at see-through or cut-out ones.
+ */
+export function closeSheets(open: OpenPack): string[] {
+  const { pack: p } = open, STEP = 2, NEAR = 0.5, LARGE = 400, columns = new Map<number, [number, number][]>();
+  p.instances.forEach((g, group) => {
+    const look = p.materials[g.material], m = p.meshes[g.mesh];
+    if (g.mover !== undefined || look.alpha !== 'opaque' || look.screen) return;
+    const pos = open.f32(m.pos, 3), idx = open.u32(m.idx), xf = open.f32(g.xf, 12), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], w = new Float64Array(pos.length);
+    for (let i = 0; i < pos.length; i++) { low[i % 3] = Math.min(low[i % 3], pos[i]); high[i % 3] = Math.max(high[i % 3], pos[i]); }
+    for (let k = 0; k < xf.length; k += 12) {
+      const wide = (r: number): number => [0, 1, 2].reduce((s, a) => s + Math.abs(xf[k + r * 4 + a]) * (high[a] - low[a]), 0);
+      if (wide(0) * wide(2) < LARGE / 4) continue;
+      for (let i = 0; i < pos.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * pos[i] + xf[k + r * 4 + 1] * pos[i + 1] + xf[k + r * 4 + 2] * pos[i + 2] + xf[k + r * 4 + 3];
+      const top = new Map<number, number>();
+      for (let t = 0; t < idx.length; t += 3) {
+        const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3], bx = w[b] - w[a], by = w[b + 1] - w[a + 1], bz = w[b + 2] - w[a + 2], cx = w[c] - w[a], cy = w[c + 1] - w[a + 1], cz = w[c + 2] - w[a + 2];
+        const ny = bz * cx - bx * cz;
+        if (!(ny > 0.7 * Math.hypot(by * cz - bz * cy, ny, bx * cy - by * cx))) continue;
+        for (let ix = Math.ceil(Math.min(w[a], w[b], w[c]) / STEP); ix * STEP <= Math.max(w[a], w[b], w[c]); ix++) for (let iz = Math.ceil(Math.min(w[a + 2], w[b + 2], w[c + 2]) / STEP); iz * STEP <= Math.max(w[a + 2], w[b + 2], w[c + 2]); iz++) {
+          const x = ix * STEP - w[a], z = iz * STEP - w[a + 2], u = (z * cx - x * cz) / ny, v = (x * bz - z * bx) / ny, key = ix * 65536 + iz, y = w[a + 1] + u * by + v * cy;
+          if (u >= 0 && v >= 0 && u + v <= 1 && !(top.get(key)! >= y)) top.set(key, y);
+        }
+      }
+      for (const [key, y] of top) { const list = columns.get(key); if (list) list.push([group, y]); else columns.set(key, [[group, y]]); }
+    }
+  });
+  const pairs = new Map<string, { squares: number; least: number; most: number; at: number }>();
+  for (const [at, list] of columns) {
+    list.sort((a, b) => b[1] - a[1]);
+    for (let i = 1; i < list.length; i++) {
+      const [[over, y], [under, below]] = [list[i - 1], list[i]], gap = y - below;
+      // Ends that meet at the same height are one sheet in two pieces.
+      if (over === under || gap > NEAR || gap < 0.002) continue;
+      const key = JSON.stringify([over, under].map((g) => p.materials[p.instances[g].material].name)), row = pairs.get(key);
+      if (row) { row.squares++; row.least = Math.min(row.least, gap); row.most = Math.max(row.most, gap); } else pairs.set(key, { squares: 1, least: gap, most: gap, at });
+    }
+  }
+  return [...pairs].filter(([, r]) => r.squares * STEP * STEP >= LARGE).sort((a, b) => b[1].squares - a[1].squares).map(([key, r]) => {
+    const [over, under] = JSON.parse(key) as [string, string], x = Math.round(r.at / 65536), z = r.at - x * 65536;
+    return `'${over}' lies ${(r.least * 100).toFixed(0)} to ${(r.most * 100).toFixed(0)} cm over '${under}' on ${(r.squares * STEP * STEP).toLocaleString('en')} m2, first at x ${x * STEP}, z ${z * STEP}. Far away the lower one can come through: cut it away underneath, or make both one sheet with apart()`;
+  });
+}
+
 // ---- Travel rules (docs/crossing-zones.md) that shapes alone can show ----
 const GATE_AT: Record<Exclude<Gate, 'middle'>, [number, number]> = { north: [0, -250], south: [0, 250], east: [250, 0], west: [-250, 0] };
 
