@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { kind, Random, solid, throwsShade } from '../src/index.ts';
+import { far, kind, Random, solid, throwsShade } from '../src/index.ts';
 import { box, build, close, faceNormal, soup } from './helpers.ts';
 
 /** What three.js itself would draw: corners in world metres, turned the right way round for mirrored objects. */
@@ -145,6 +145,17 @@ test('scatter stores one shape, keeps the parts of a thing together, and passes 
   for (const g of open.pack.instances) { assert.equal(g.kind, 'tree'); assert.equal(g.xf.n, 9); assert.equal(open.f32(g.tint!, 4)[3 + 4 * 3], 4); }
   const crowns = open.f32(open.pack.instances[1].xf, 12);
   close([crowns[3 + 12], crowns[7 + 12], crowns[11 + 12]], [1, 2, -100]);       // the thing's own offset turns with it
+});
+
+test('scatter keeps what was said of each part, and its options win', async () => {
+  const { pack } = await build((zone) => {
+    const tree = new THREE.Group(), near = far(box('near'), 'none'), inner = new THREE.Group(), core = box('core');
+    core.geometry = new THREE.OctahedronGeometry(); inner.add(core); tree.add(near, throwsShade(inner, false)); kind(tree, 'rock');
+    zone.scatter('trees', tree, 5, (at, i) => { at.position.x = i * 3; });
+    zone.scatter('more', tree, 5, (at, i) => { at.position.set(i * 3, 0, 9); }, { kind: 'tree', far: 'keep' });
+  });
+  const told = pack.instances.map((i) => [pack.meshes[i.mesh].name, i.kind, i.far ?? '-', i.shade ?? true].join(' ')).sort();
+  assert.deepEqual(told, ['trees/core rock - false', 'trees/core tree keep false', 'trees/near rock none true', 'trees/near tree keep true']);
 });
 
 test('only what is marked so throws no shade, and one shape with and without the mark stays two sets', async () => {

@@ -190,7 +190,7 @@ export class Space {
     return mesh;
   }
 
-  /** Many copies of one thing. `place` puts each copy; return false to skip one. The shape is stored once. */
+  /** Many copies of one thing. `place` puts each copy; return false to skip one. The shape is stored once. What `far`, `kind` and the rest say of its parts holds, unless `options` say otherwise. */
   scatter(name: string, thing: Object3D, count: number, place: (at: Placement, i: number) => boolean | void, options: ScatterOptions = {}): Group {
     const group = new Group(), at = new Object3D(), matrices: Matrix4[] = [], tints: number[] = [];
     group.name = name;
@@ -212,13 +212,15 @@ export class Space {
       if ((o as InstancedMesh).isInstancedMesh) throw new ZoneError(name, 'the thing to copy already holds copies', 'scatter ordinary meshes');
       const copies = new InstancedMesh(mesh.geometry, mesh.material, matrices.length), local = root.clone().multiply(mesh.matrixWorld);
       copies.name = mesh.name;
+      // What was said of a part, or of a group round it, holds for its copies.
+      for (let part: Object3D | null = mesh; part; part = part === thing ? null : part.parent) mark(copies, { ...marksOf(part), ...marksOf(copies) });
+      if (options.kind) kind(copies, options.kind);
+      if (options.far) far(copies, options.far);
+      if (options.solid) solid(copies, options.solid);
       matrices.forEach((m, i) => copies.setMatrixAt(i, m.clone().multiply(local)));
       if (tinted) TINTS.set(copies, new Float32Array(tints));
       group.add(copies);
     });
-    if (options.kind) kind(group, options.kind);
-    if (options.far) far(group, options.far);
-    if (options.solid) solid(group, options.solid);
     this.scene.add(group);
     return group;
   }
