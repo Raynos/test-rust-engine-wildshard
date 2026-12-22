@@ -175,9 +175,10 @@ the same ones:
 - **Light** uses three.js units. `sun.color` and `ambient` are colour times intensity. A
   finished matte surface is `albedo * (sun * max(N.L, 0) + ambient) / PI`. A lamp's colour
   is colour times candela: it falls off as 1/d² and fades to 0 at `range`.
-- **A zone's fog fills its own box and nothing else.** `dist` below is the length of the view
-  line inside the box of the surface's space. With the camera in the same space that is the
-  whole distance. From outside, the air of other zones doesn't count, so a night zone seen
+- **A zone's fog fills its own zone's box and nothing else.** `dist` below is the length of the
+  view line inside the box round the whole zone, not just the surface's space: looking up
+  through stacked levels, the air in between still counts. With the camera in the same zone
+  that is the whole distance. From outside, the air of other zones doesn't count, so a night zone seen
   from a day zone isn't a black slab. It changes smoothly as the camera crosses the border.
   A zone always keeps its own light: its look never bends towards the viewer's zone.
 - **Fog** amount is `1 - exp(-(density * max(0, dist - start))^2)`. The SDK fits linear fog
@@ -232,7 +233,7 @@ fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
 - `view` always points from the surface to the eye.
 - In `PixelIn`, `pos` is the place **after** movement. `ddx_pos` and `ddy_pos` are how far
   `pos` moves across one pixel. `origin` is where the placed copy stands.
-- `air` is the part of `dist` that lies inside the space's own box. A shader that does its own
+- `air` is the part of `dist` that lies inside the zone's own box. A shader that does its own
   fog must use `air`, not `dist`, or its zone looks like a slab from next door. In the far
   bake the two are equal.
 - `extra` holds the values named in `usesExtra`, packed one after another in list order into
