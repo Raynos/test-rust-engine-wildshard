@@ -20,7 +20,7 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
-  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000;
+  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
 
@@ -75,7 +75,9 @@
   /** All of the world is there. */
   const whole = () => ["running", "done"].includes(engine()?.state());
   /** The engine takes a camera. A build without `canFly` does so only when all of the world is there. */
-  const steers = () => engine()?.canFly?.() ?? whole();
+  const steers = () => (steered ||= engine()?.canFly?.() ?? whole());
+  /** Kept, because `canFly` turns false again on the way to a place whose ground isn't there yet. */
+  let steered = false;
   /** You can fly: the loading screen has left, or, where there is none, the engine runs. */
   const canFly = () => {
     if (!engine()) return false;
@@ -233,9 +235,21 @@
 
   /** Sends the camera to a place and waits until it looks right there, but never long. While the world
    *  is still arriving, the ground near by comes later than that. */
-  function stand(pose) {
+  async function stand(pose) {
     atStart = false;
-    return Promise.race([engine().pose(pose).catch(() => {}), sleep(whole() ? COVER_MOST_MS : COARSE_MOST_MS)]);
+    const mine = turn, most = whole() ? COVER_MOST_MS : COARSE_MOST_MS, settled = engine().pose(pose).then(() => true, () => true);
+    let coming = false, note = null;
+    const began = performance.now(), since = () => performance.now() - began;
+    // The engine says when the ground there is missing, and when it has come. If it never says so,
+    // the time alone decides.
+    while (mine === turn && mode !== "gone" && since() < (coming ? GROUND_MOST_MS : most)) {
+      if (await Promise.race([settled, sleep(50)])) break;
+      const there = engine().canFly?.() ?? true;
+      if (!there) coming = true;
+      else if (coming) break;
+      if (coming && since() > most) note ??= say("The ground here is still arriving.");
+    }
+    note?.remove();
   }
   /** Nothing to wait for: the engine drew this view before it let anybody fly. */
   const homeAlready = (kind) => atStart && kind === HOME && here().kind === HOME;
