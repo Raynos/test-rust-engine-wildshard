@@ -40,6 +40,8 @@ function mats() {
   return _mats;
 }
 
+const WHITE = new THREE.Color(1, 1, 1);
+
 export class PropSet {
   readonly stone = new Geo();
   readonly wood = new Geo();
@@ -73,6 +75,22 @@ export class PropSet {
     const top = this.stack.pop()!;
     this.m = top.m; this.yaw = top.yaw;
   }
+
+  /**
+   * Something the room makes anew each time, of which a few do. The first `keep` of a kind are kept as they are; each later one becomes a copy of the
+   * kept one nearest to it in width and height, stretched to its own. It is still built first, so that the room's dice and its solid shapes stay the same.
+   */
+  like(kind: string, keep: number, wide: number, high: number, fn: () => void): void {
+    if (!PropSet.sharing) { fn(); return; }
+    const marks = this.geos.map((g) => g.mark()); fn();
+    const parts = this.geos.map((g, i) => g.take(marks[i])), all = PropSet.kept.get(kind) ?? []; PropSet.kept.set(kind, all);
+    const off = (o: { wide: number; high: number }): number => Math.abs(Math.log(wide / o.wide)) + Math.abs(Math.log(high / o.high)) + Math.abs(Math.log(wide / o.wide * o.high / high));
+    let as = all.length ? all.reduce((a, b) => off(b) < off(a) ? b : a) : null;
+    if (!as || all.length < keep && off(as) > .05) all.push((as = { name: `${kind} ${all.length}`, wide, high, made: parts.map((p, i) => p && { build: () => p.build({ grain: this.geos[i] === this.wood, course: this.geos[i] === this.stone }), g: null as THREE.BufferGeometry | null }) }));
+    this.geos.forEach((g, i) => { const m = as!.made[i]; if (!m) return; g.push().scale(wide / as!.wide, high / as!.high, wide / as!.wide); g.stamp(as!.name, WHITE, () => (m.g ??= m.build())); g.pop(); });
+  }
+  static sharing = true;
+  static readonly kept = new Map<string, { name: string; wide: number; high: number; made: ({ build: () => THREE.BufferGeometry; g: THREE.BufferGeometry | null } | null)[] }[]>();
 
   /** Resolve a light or attachment in the same placement transform as the mesh. */
   world(x: number, y: number, z: number): THREE.Vector3 { return new THREE.Vector3(x, y, z).applyMatrix4(this.m); }
@@ -126,7 +144,7 @@ export class PropSet {
       }
       add(this.oldOak, oldOakMaterial, true);
     }
-    if (this.turf.vertexCount) {
+    if (this.turf.vertexCount || this.turf.stamps.length) {
       if (!turfMaterial) {
         turfMaterial=toon({vertexColors:true,rim:.10});
         turfMaterial.defines.ROOF_TURF='';

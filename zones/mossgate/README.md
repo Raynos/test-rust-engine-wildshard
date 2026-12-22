@@ -29,12 +29,31 @@ Open, most worth first:
    they were seen in the zone's own viewer and in a plain drawing.
 2. **The next pack:** the painted ranges have soft edges now (`src/heavens.ts`), which isn't in the pack yet.
 3. **The crowns' far skins** haven't been looked at in the engine yet.
-4. **The underground and its mill wheel** are written but not finished, and not in here. They
-   took the zone from 1.27 to 1.32 from 400 m, before their things were told to leave nearer.
+4. **The underground** is in (see "Under the hills"), but its shaders haven't been looked at beside the room,
+   and the root lift and the roots and fungus in the first shaft are still missing.
 5. **Lantern grain** waits until the engine draws it, and pen lines are to be an engine feature.
 
 The Walking Hill walks the room's own round in 90.7 s (`src/walking-hill.ts`). The zone sets his feet
 itself: closer in on steep land, and off the wide roads where it can.
+
+## Under the hills
+
+Ways in, in the zone's own metres (x, y, z), all open:
+
+- **The Long Stair**: from the well-house in the village, x 18.5, z -4, down to the Cold Hearth at x 100, y -174, z 32.
+- **The barrow's mouth**: x -182, z 174, down stone steps to the King's Hall at x -140, y 8, z 120.
+- **Three shafts** to fall or fly down: x -170, z -28 into the Root Halls; x 146, z 186 into the Drowned Steps; and
+  x -36.5, z 5.5, in the village, into the Lantern Market.
+
+Tunnels join the Root Halls, the market, the Glowworm Caves and the Drowned Steps with each other.
+
+- **Light:** no fire down there goes out here, so the light is worked out while the zone is built and
+  stored in the points' colours (`src/caves.ts`). A colour's alpha says how much of it is cave light and
+  not the sun of an opening.
+- **Copies:** mushrooms, toadstools, crystals, dripstones and roots are a few shapes of each kind, placed
+  thousands of times (`PropSet.like` in `src/room/art/kit.ts`). Each is dimmed to the light of its place.
+- **Distance:** everything in the caves is gone by 140 to 300 m, except the rock under an opening.
+- **Not there:** fires that go in and out, the glowworms wheeling round the flame, the water's glints.
 
 ## The pen lines
 
@@ -79,11 +98,11 @@ stipple.
 
 | Our shader | Mark | Why |
 | --- | --- | --- |
-| `ground`, `stone`, `wood` | 1 | |
+| `ground`, `stone`, `wood`, `rock` | 1 | |
 | `tree`, `plant`, `crown` | 1 | Outlined as whole clumps |
 | `blade`, `flower` (the fields) | 0 | Too fine for a line |
 | `glow` | 0 | Lit windows, lanterns, glass |
-| `water` | x (1 - alpha) | Deep water hides lines under it |
+| `water`, `pool` | x (1 - alpha) | Deep water hides lines under it |
 | `vapour` (smoke, flames) | x (1 - alpha) | Nothing drawn over a flame |
 | `sky` | None | No depth there |
 

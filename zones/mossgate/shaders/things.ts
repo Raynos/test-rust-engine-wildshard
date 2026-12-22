@@ -3,7 +3,7 @@ import { UP, num, shader } from './common.ts';
 
 /** Stone. aGrain: the way it was laid, its length saying which kind: 1 built in courses, .6 a standing stone, 0 plain. */
 export const stone = shader({
-  name: 'stone', uses: ['nz', 'paint', 'mottle', 'end'], extra: ['aGrain'], params: { moss: .75, mottle: .45, cracks: 1, course: 1, boulder: 0, mossy: [.1, .25, .045] },
+  name: 'stone', uses: ['nz', 'paint', 'mottle', 'end', 'dark'], extra: ['aGrain'], params: { cave: 0, moss: .75, mottle: .45, cracks: 1, course: 1, boulder: 0, mossy: [.1, .25, .045] },
   code: /* wgsl */ `
 fn surface_stone(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
@@ -44,14 +44,15 @@ fn surface_stone(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let mn = @nz(m, w.xz * .17 + w.y * .11, f * .17).g;
   let level = max(smoothstep(.93, .99, n.y), step(.2, laid));
   let patches = mix(1.0, smoothstep(.44, .56, @nz(m, w.xz * .061 + .37, f * .061).r * .65 + mn * .35), level);
-  c = mix(c, $mossy * (.8 + mn * .45), smoothstep(.62, .9, n.y + (mn - .5) * .5) * $moss * patches);
+  c = mix(c, $mossy * (.8 + mn * .45) * mix(1.0, dot(c, vec3f(1.2, 2.3, .5)), $cave), smoothstep(.62, .9, n.y + (mn - .5) * .5) * $moss * patches);
+  if ($cave > .5) { return @dark(c, n, m, p); }
   return @end(@paint(c, n, p.sun, p, z), 1.0, n, p, z);
 }`,
 });
 
 /** Timber and plaster. aGrain: which way the grain runs (nothing for plaster), and for a round part how many metres one strip of its bark is. */
 export const wood = shader({
-  name: 'wood', uses: ['nz', 'paint', 'rim', 'mottle', 'end'], extra: ['aGrain'], params: { mottle: .3, rim: 0 },
+  name: 'wood', uses: ['nz', 'paint', 'rim', 'mottle', 'end', 'dark'], extra: ['aGrain'], params: { cave: 0, mottle: .3, rim: 0 },
   code: /* wgsl */ `
 fn surface_wood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
@@ -90,7 +91,61 @@ fn surface_wood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let s2 = @nz(m, vec2f(across * 1.3, along * .09 + bh), f * 1.5).g;
     c *= (.9 + bh * .2) * (1.0 + ((s1 - .5) * .36 + (s2 - .5) * .2) * mix(.35, 1.0, fine)) * (1.0 - .5 * seam);
   }
+  if ($cave > .5) { return @dark(c * max(1.0, hot), n, m, p); }
   return @end(@paint(c, n, p.sun, p, z) + @rim(n, p.sun, $rim, p, z) + c * (max(0.0, hot - 1.2) * 1.6), 1.0, n, p, z);
+}`,
+});
+
+/** The caves' own rock: mineral seams that take its dip, and worn setts where people once laid them. aPaving: 1 where they did. */
+export const rock = shader({
+  name: 'rock', uses: ['nz', 'mottle', 'dark'], extra: ['aPaving'],
+  code: /* wgsl */ `
+fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
+  let f = max(length(p.ddx_pos), length(p.ddy_pos));
+  let n = p.nrm;
+  let uv = vec2f(dot(w, vec3f(.71, .23, .66)), dot(w, vec3f(-.52, .79, .33)));
+  let warp = @nz(m, uv * .038, f * .038).r;
+  let mineral = @nz(m, uv * vec2f(.046, .115) + warp * .095, f * .1).g;
+  var c = p.col.rgb;
+  let l = dot(c, vec3f(.3, .59, .11));
+  c = c * mix(vec3f(.79, .85, .91), vec3f(1.13, 1.08, .94), smoothstep(.34, .65, mineral)) + (1.0 - smoothstep(.018, .087, abs(mineral - .52))) * smoothstep(.44, .65, warp) * vec3f(.4, .53, .5) * l;
+  var q = vec2f(.91 * w.x + .42 * w.z, -.42 * w.x + .91 * w.z) * vec2f(.68, 1.03) + (@nz(m, w.xz * .071, f * .071).rg - .5) * .18;
+  q.x += fract(sin(floor(q.y) * 34.83) * 175.31);
+  let e = min(fract(q), 1.0 - fract(q));
+  let mortar = (1.0 - smoothstep(.014, .051, min(e.x, e.y))) * (1.0 - smoothstep(20.0, 60.0, p.dist));
+  c *= mix(1.0, .84 + ws_hash2(floor(q)) * .3 - mortar * .35, p.extra.x * smoothstep(.7, .91, n.y));
+  let sw = @nz(m, w.xz * .013, f * .013).r;
+  let sb = @nz(m, vec2f(w.y * .021 + sw * .16, .37 + sw * .05), f * .021).g;
+  c *= 1.0 + (smoothstep(.42, .5, sb) * .6 + smoothstep(.62, .66, sb) * .4 - .5) * .36 * (1.0 - smoothstep(.45, .85, abs(n.y)));
+  return @dark(c * @mottle(m, w, f, .42), n, m, p);
+}`,
+});
+
+/** Still water under the hills. The point's colour is the light that falls on it, its alpha the depth, 1 at a metre and a half. */
+export const pool = shader({
+  name: 'pool', uses: ['nz'],
+  code: /* wgsl */ `
+fn surface_pool(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let f = max(length(p.ddx_pos), length(p.ddy_pos));
+  let w = p.pos.xz;
+  let a = @nz(m, w * .11 + p.time * vec2f(.01, .006), f * .11).rgb;
+  let b = @nz(m, w * .29 - p.time * vec2f(.013, -.009), f * .29).rgb;
+  let rip = (a.rg - .5) * .6 + (b.gb - .5) * .4;
+  let calm = 1.0 / (1.0 + p.dist * .04);
+  let n = normalize(vec3f(rip.x * .22 * calm, 1.0, rip.y * .22 * calm));
+  let light = vec3f(.08, .128, .16) + p.col.rgb * .8;
+  let deep = smoothstep(0.0, 1.0, p.col.a);
+  let body = mix(vec3f(.16, .5, .48), vec3f(.02, .09, .14), deep) * light * vec3f(.62, 1.28, 1.22);
+  let e = 1.0 - clamp(dot(n, p.view), 0.0, 1.0);
+  let fres = e * e * e;
+  let flow = w * vec2f(.51, .73) + rip * .44;
+  let bend = sin(flow.x + sin(flow.y * 1.6 + p.time * .53)) + cos(flow.y + sin(flow.x * .88 - p.time * .42));
+  let lace = (1.0 - smoothstep(.035, .115, abs(bend))) * calm;
+  var c = mix(body, vec3f(.065, .104, .13) + p.col.rgb * vec3f(.23, .39, .4), fres * .68) + lace * (.1 + light * .62) * mix(.54, .17, deep);
+  let foam = 1.0 - smoothstep(.03, .1, p.col.a + (a.r - .5) * .08);
+  c = mix(c, vec3f(.15, .285, .255) + light * .3, foam * .7);
+  return Surface(mix(c, vec3f(.016, .034, .052), 1.0 - exp(-p.dist * .01)), max(mix(.5, .93, deep), max(foam, fres * .8)) * smoothstep(0.0, .02, p.col.a), n, .3, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 

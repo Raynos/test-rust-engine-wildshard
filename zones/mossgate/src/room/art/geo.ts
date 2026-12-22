@@ -56,6 +56,19 @@ export class Geo {
   readonly stamps: { name: string; at: THREE.Matrix4; tint: THREE.Color; make: () => THREE.BufferGeometry }[] = [];
   stamp(name: string, tint: THREE.Color, make: () => THREE.BufferGeometry): void { this.stamps.push({ name, at: this.m.clone(), tint, make }); }
   hasSway = false;
+  mark(): [number, number] { return [this.pos.length / 3, this.idx.length]; }
+  /** Takes out what was built since the mark, as a thing of its own in the present placement. */
+  take([v, i]: [number, number]): Geo | null {
+    if (this.idx.length === i) return null;
+    const out = new Geo(), back = this.m.clone().invert(), n = new THREE.Matrix3().setFromMatrix4(this.m).transpose(), p = new THREE.Vector3(), size = Math.cbrt(this.m.determinant());
+    out.pos = this.pos.splice(v * 3); out.nor = this.nor.splice(v * 3); out.col = this.col.splice(v * 3); out.sway = this.sway.splice(v); out.grain = this.grain.splice(v * 3); out.built = this.built.splice(v); out.skinI = this.skinI.splice(v * 4); out.skinW = this.skinW.splice(v * 4);
+    out.idx = this.idx.splice(i).map((k) => k - v); out.hasSway = this.hasSway;
+    for (let k = 0; k < out.pos.length; k += 3) {
+      p.fromArray(out.pos, k).applyMatrix4(back).toArray(out.pos, k); p.fromArray(out.nor, k).applyMatrix3(n).normalize().toArray(out.nor, k);
+      p.fromArray(out.grain, k); if (p.lengthSq()) { const l = p.length(); p.applyMatrix3(n).setLength(l); } p.toArray(out.grain, k);
+    }
+    void size; return out;
+  }
 
   // ---- transform stack
   push(): this { this.stack.push(this.m.clone()); return this; }

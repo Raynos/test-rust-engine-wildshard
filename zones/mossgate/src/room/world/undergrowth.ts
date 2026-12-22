@@ -162,12 +162,14 @@ function shrooms(ps: PropSet, r: Rng, n: number, s: number, hue: keyof typeof HU
     const tx = x + (r() - 0.5) * h * 0.3, tz = z + (r() - 0.5) * h * 0.3, g = lit * (0.7 + r() * 0.6);
     const foot = footing(x, z, h + cr * 0.7);
     if (foot === null) continue;
-    ps.wood.limb(x, foot - 0.1, z, tx, foot + h, tz, h * 0.07, h * 0.05, 4, { color: 0xb8ac8c, colorTop: 0xe8dcc0 });
+    ps.at(x, foot, z, 0, 1, () => ps.like(`mushroom ${hue}`, 4, cr, h, () => {
+    ps.wood.limb(0, -0.1, 0, tx - x, h, tz - z, h * 0.07, h * 0.05, 4, { color: 0xb8ac8c, colorTop: 0xe8dcc0 });
     // a domed cap that sits on its stalk: dark gills underneath, the colour on top, and the light kept to a thin
     // lip round the rim, so a huddle of them reads as mushrooms and not as lit triangles
-    ps.leaf.cyl(cr * 0.92, cr * 0.22, cr * 0.2, 7, [tx, foot + h * 0.9, tz], { color: lerpHex(c0, 0x0e1420, 0.72), colorTop: lerpHex(c0, 0x0e1420, 0.5), flat: true });
-    ps.leaf.lathe([[cr * 0.97, 0], [cr, cr * 0.07], [cr * 0.84, cr * 0.36], [cr * 0.5, cr * 0.6], [0, cr * 0.7]], 7, [tx, foot + h * 0.99, tz], { color: lerpHex(c0, 0x0e1420, 0.25), colorTop: c1, glow: g * 0.42 });
-    ps.leaf.cyl(cr * 1.03, cr * 1.03, cr * 0.07, 7, [tx, foot + h, tz], { color: lerpHex(c1, 0xffffff, 0.45), glow: g * 1.5, flat: true }, true);
+    ps.leaf.cyl(cr * 0.92, cr * 0.22, cr * 0.2, 7, [tx - x, h * 0.9, tz - z], { color: lerpHex(c0, 0x0e1420, 0.72), colorTop: lerpHex(c0, 0x0e1420, 0.5), flat: true });
+    ps.leaf.lathe([[cr * 0.97, 0], [cr, cr * 0.07], [cr * 0.84, cr * 0.36], [cr * 0.5, cr * 0.6], [0, cr * 0.7]], 7, [tx - x, h * 0.99, tz - z], { color: lerpHex(c0, 0x0e1420, 0.25), colorTop: c1, glow: g * 0.42 });
+    ps.leaf.cyl(cr * 1.03, cr * 1.03, cr * 0.07, 7, [tx - x, h, tz - z], { color: lerpHex(c1, 0xffffff, 0.45), glow: g * 1.5, flat: true }, true);
+    }));
   }
 }
 
@@ -569,7 +571,7 @@ export function buildUndergrowth(H: Heights, U: Under): { sets: Map<UnderZone, P
     for (let i = 0; i < n * F.big; i++) tryAt((x, z, p) => {
       if (p.head < 7 || !flat(x, z)) return;
       const h = Math.min(p.head * 0.6, 2.4 + r() * r() * 7), cr = h * (0.42 + r() * 0.2), hue = pick();
-      ps.at(x, p.f, z, r() * TAU, 1, () => toadstool(ps, h, cr, hue, 0.25 + r() * 0.3 * F.lit, Math.floor(r() * 1e4), 0.06 + r() * 0.1, zone));
+      ps.at(x, p.f, z, r() * TAU, 1, () => ps.like(`toadstool ${hue}${(zone === 'market' || zone === 'glowworm') && cr >= 1.3 && h >= 2.2 && cr < h * 1.1 ? ' ripe' : ''}`, 3, cr, h, () => toadstool(ps, h, cr, hue, 0.25 + r() * 0.3 * F.lit, Math.floor(r() * 1e4), 0.06 + r() * 0.1, zone)));
       pool(x, z, cr * 2.2 + 3, HUES[hue][1], 0.75, p.f + h);
       if (cr >= 1.3) BOUNCERS.push({ x, y: p.f + h * 1.04, z, r: cr * 0.9, power: 11 + Math.min(5, h * 0.5) });
     }, 2.5);
@@ -587,24 +589,24 @@ export function buildUndergrowth(H: Heights, U: Under): { sets: Map<UnderZone, P
     });
     for (let i = 0; i < n * F.crystal; i++) tryAt((x, z, p) => {
       const yaw = r() * TAU, height = 0.7 + r() * r() * 2.2;
-      ps.at(x, p.f, z, yaw, 1, () => crystals(ps, r, height, F.cry[0], F.cry[1], (0.5 + r() * 0.7) * F.lit));
+      ps.at(x, p.f, z, yaw, 1, () => ps.like(`crystals ${F.cry[0]}`, 3, height, height, () => crystals(ps, r, height, F.cry[0], F.cry[1], (0.5 + r() * 0.7) * F.lit)));
       pool(x, z, 7, F.cry[0], 0.8, p.f + height * 0.6);
     }, 0.5, true);
     for (let i = 0; i < n * F.mites; i++) tryAt((x, z, p) => {
       const h = Math.min(p.head * 0.5, 1 + r() * r() * 5);
       const crossing = zone === 'glowworm' ? crossingAt(x, z) : undefined;
-      ps.at(x, p.f, z, 0, 1, () => stalagmite(ps, r, h, 0.3 + h * 0.16, F.rock[0], F.rock[1], crossing));
+      ps.at(x, p.f, z, 0, 1, () => crossing ? stalagmite(ps, r, h, 0.3 + h * 0.16, F.rock[0], F.rock[1], crossing) : ps.like(`stalagmite ${zone}`, 5, 0.3 + h * 0.16, h, () => stalagmite(ps, r, h, 0.3 + h * 0.16, F.rock[0], F.rock[1])));
     }, 1, true);
     for (let i = 0; i < n * F.tites; i++) tryAt((x, z, p) => {
       if (p.head < 6) return;
       const h = Math.min(p.head * 0.4, 1.2 + r() * r() * 7);
-      ps.at(x, p.c, z, 0, 1, () => stalactite(ps, r, h, 0.3 + h * 0.13, F.rock[0], F.rock[1]));
+      ps.at(x, p.c, z, 0, 1, () => ps.like(`stalactite ${zone}`, 5, 0.3 + h * 0.13, h, () => stalactite(ps, r, h, 0.3 + h * 0.13, F.rock[0], F.rock[1])));
     }, -3);
     for (let i = 0; i < n * F.roots; i++) tryAt((x, z, p) => {
       const pillar = p.head < 16 && r() < 0.4 && flat(x, z);
       const drop = pillar ? p.head + 0.6 : Math.min(p.head - 3.4, 3 + r() * 12);
       if (drop < 2.5) return;
-      ps.at(x, p.c, z, 0, 1, () => root(ps, r, drop, pillar ? 0.5 + r() * 0.5 : 0.22 + r() * 0.3, pillar));
+      ps.at(x, p.c, z, 0, 1, () => { const thick = pillar ? 0.5 + r() * 0.5 : 0.22 + r() * 0.3; ps.like(pillar ? 'root pillar' : 'root', pillar ? 4 : 8, thick, drop, () => root(ps, r, drop, thick, pillar)); });
       if (pillar) ps.cyl(x, p.f + p.head / 2, z, 0.6, p.head / 2);
     }, 1.5);
   };

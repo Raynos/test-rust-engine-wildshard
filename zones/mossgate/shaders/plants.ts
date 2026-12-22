@@ -37,7 +37,7 @@ fn surface_tree(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** Bushes, ferns, reeds, tall flowers, hay grass, stones by the road: plain painted colour. `thin`: a blade lit alike on both sides. */
 export const plant = shader({
-  name: 'plant', uses: ['nz', 'paint', 'rim', 'dabs', 'mottle', 'sway', 'end'], extra: ['aSway'], maxOffset: 1, params: { wind: .1, rim: 0, dabs: 0, mottle: 0, thin: 0 },
+  name: 'plant', uses: ['nz', 'paint', 'rim', 'dabs', 'mottle', 'sway', 'end', 'dark'], extra: ['aSway'], maxOffset: 1, params: { cave: 0, wind: .1, rim: 0, dabs: 0, mottle: 0, thin: 0 },
   code: /* wgsl */ `
 fn move_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v, v.extra.x * $wind); }
 fn surface_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -45,6 +45,7 @@ fn surface_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let f = @foot(p);
   let n = p.nrm * select(1.0 - 2.0 * $thin, 1.0, p.front);
   let alb = p.col.rgb * mix(1.0, @dabs(m, w, p.dist, f), $dabs) * @mottle(m, w, f, $mottle);
+  if ($cave > .5) { return @dark(alb, n, m, p); }
   return @end(@paint(alb, n, p.sun, p, z) + @rim(n, p.sun, $rim, p, z), 1.0, n, p, z);
 }`,
 });

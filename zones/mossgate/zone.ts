@@ -15,7 +15,7 @@ const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
   // The room lays its roads out while its modules load, so they load after the switch is set.
   travel.on = zone.travel;
-  const [{ buildRoom }, { convert }, { landMaps }, { heavens }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts')]);
+  const [{ buildRoom }, { convert }, { landMaps }, { heavens }, { HOLE_A, HOLE_B }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts')]);
   const room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
   // The room's gates stand at 250 m, the zone's at 0.
   const world = new Group(); world.name = 'world'; world.position.y = -UP;
@@ -28,14 +28,16 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.halo(colour(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
   const earth = surface(ground, land.textures as any);
-  zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
+  const top = zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
+  // The land is open over the shafts and at the mouths of the stairs. Its grid and its diagonals are the room's.
+  const m = H.n - 1, all = top.geometry.index!.array; top.geometry.setIndex([...all].filter((_v, i) => !(H.hole[Math.floor(i / 6)] & (i % 6 < 3 ? HOLE_A : HOLE_B)))); if (all.length !== m * m * 6) throw new Error('the land has another grid than the room');
   zone.add(world);
   const { report, boar, dress } = convert(room, zone, land, earth, world);
   solids();
   const { walkingHill } = await import('./src/walking-hill.ts'), hill = walkingHill((x, z) => Math.max(H.h(x, z), room.world.waterAt(x, z) - 1.2));
   for (const { name, mesh, poses } of hill.parts) zone.mover(`walking hill, ${name}`, dress(`walking hill ${name}`, mesh), { seconds: hill.lap, samples: hill.steps, pose: (t, o) => { const { p, q } = poses[Math.min(hill.steps, Math.round(t * hill.steps))]; o.position.set(p.x, p.y - UP, p.z); o.quaternion.copy(q); } });
   if (process.env.MOSSGATE_TELL) console.log(`the Walking Hill: ${hill.lap.toFixed(1)} s a round, ${hill.steps} poses, feet put right by ${hill.seam.toFixed(2)} m`);
-  zone.loss('everything under the hills, for now');
+  zone.loss('under the hills: fires that go in and out, the glowworms wheeling round the flame, and the water\'s glints');
   zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
   zone.loss('night, rain and the sleeping grey land: it is always half past eight on a clear morning with every fire lit');
   zone.loss('the pen lines round things, glow round bright ones, and the dark frame of the picture');
@@ -64,7 +66,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
     const put = (g: BufferGeometry): void => { const base = pos.length / 3, p = g.attributes.position; for (let i = 0; i < p.count; i++) pos.push(p.getX(i), p.getY(i) - UP, p.getZ(i)); for (const i of g.index!.array) index.push(base + i); };
     for (const c of room.world.colliders) {
       const [x, y, z] = c.type === 'ramp' ? [(c.ax + c.bx) / 2, (c.ay + c.by) / 2, (c.az + c.bz) / 2] : [c.x, c.y, c.z];
-      if (Math.max(Math.abs(x), Math.abs(z)) > 250 || y < H.h(x, z) - 6) continue;
+      if (Math.max(Math.abs(x), Math.abs(z)) > 250) continue;
       if (c.type === 'box') put(new BoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2).applyMatrix4(m.makeTranslation(x, y, z).multiply(turn.makeRotationY(c.ry))));
       else if (c.type === 'cyl') put(new CylinderGeometry(c.r, c.r, c.hh * 2, 8).translate(x, y, z));
       else { const dx = c.bx - c.ax, dy = c.by - c.ay, dz = c.bz - c.az, run = Math.hypot(dx, dz) || .01, long = Math.hypot(run, dy); put(new BoxGeometry(c.hw * 2, c.thick, long).translate(0, -c.thick / 2, 0).applyMatrix4(m.makeTranslation(x, y, z).multiply(turn.makeRotationY(Math.atan2(dx, dz))).multiply(new Matrix4().makeRotationX(-Math.atan2(dy, run))))); }

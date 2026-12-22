@@ -1,12 +1,13 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
+import { caveLight } from './caves.ts';
 import type { Land } from './maps.ts';
 import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
@@ -56,16 +57,16 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   const add = (name: string, g: BufferGeometry, m: Material): Mesh => { const mesh = new Mesh(g, m); mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, 1); return mesh; };
 
   /** The room has one material with many switches (render/toon.ts). Which shader paints it here, with which settings, and what its points must carry. */
-  const paintOf = (m: ShaderMaterial): { m: SurfaceMaterial; tint: Color; keep: Record<string, number>; flat: boolean } => {
-    const u = m.uniforms, d = m.defines ?? {}, on = (k: string): number => (k in d ? 1 : 0), value = (k: string): number => +(u[k]?.value ?? 0), tint = (u.uTint?.value as Color) ?? new Color(1, 1, 1), look = m.side === DoubleSide ? { side: 'double' } : {}, flat = 'FLAT' in d;
+  const paintOf = (m: ShaderMaterial, cave = 0): { m: SurfaceMaterial; tint: Color; keep: Record<string, number>; flat: boolean } => {
+    const u = m.uniforms, d = m.defines ?? {}, on = (k: string): number => (k in d ? 1 : 0), value = (k: string): number => +(u[k]?.value ?? 0), tint = (u.uTint?.value as Color) ?? new Color(1, 1, 1), look = { ...(m.side === DoubleSide ? { side: 'double' } : {}), ...(cave ? { fog: false } : {}) }, flat = 'FLAT' in d;
     if (!('uMottle' in u)) return { m: material(things.glow, {}, look), tint, keep: {}, flat };
     const mottle = value('uMottle'), rim = value('uRim'), wind = value('uWindAmt'), leaf = { aSway: 1 };
-    if ('GRAIN' in d || 'MILL_WHEEL' in d) return { m: material(things.wood, { mottle, rim }, look), tint, keep: { aGrain: 4 }, flat };
-    if ('CRACKS' in d || 'COURSE' in d || 'MOSS' in d) return { m: material(things.stone, { moss: value('uMoss'), mottle, cracks: on('CRACKS'), course: on('COURSE'), boulder: on('FIELD_BOULDER'), mossy: (u.uMossCol.value as Color).toArray() }, look), tint, keep: { aGrain: 4 }, flat };
+    if ('GRAIN' in d || 'MILL_WHEEL' in d) return { m: material(things.wood, { mottle, rim, ...(cave ? { cave } : {}) }, look), tint, keep: { aGrain: 4 }, flat };
+    if ('CRACKS' in d || 'COURSE' in d || 'MOSS' in d) return { m: material(things.stone, { ...(cave ? { cave } : {}), moss: value('uMoss'), mottle, cracks: on('CRACKS'), course: on('COURSE'), boulder: on('FIELD_BOULDER'), mossy: (u.uMossCol.value as Color).toArray() }, look), tint, keep: { aGrain: 4 }, flat };
     if ('ROOF_TURF' in d) return { m: material(plants.crown, { turf: 1, wind: 0, frond: picture(u.uTurfPigment.value) }, look), tint, keep: leaf, flat };
     if ('ANCIENT_CROWN' in d) return { m: material(plants.crown, { turf: 0, wind, frond: picture(u.uOakPigment.value) }, look), tint, keep: leaf, flat };
     if ('TREE' in d) return { m: material(plants.tree, { wind, rim, mottle, dabs: on('DABS'), oak: on('OAK_FOLIAGE'), pasture: on('PASTURE_OAK'), frond: u.uOakPigment ? picture(u.uOakPigment.value) : T.noise }, look), tint, keep: leaf, flat };
-    return { m: material(plants.plant, { wind, rim, mottle, dabs: on('DABS'), thin: on('THIN_GRASS') }, look), tint, keep: leaf, flat };
+    return { m: material(plants.plant, { ...(cave ? { cave } : {}), wind, rim, mottle, dabs: on('DABS'), thin: on('THIN_GRASS') }, look), tint, keep: leaf, flat };
   };
   const shapeOf = (g: BufferGeometry, p: ReturnType<typeof paintOf>): BufferGeometry => {
     const s = plain(g, p.tint, p.keep), grain = s.attributes.aGrain;
@@ -102,7 +103,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   if (feet.children.length) world.add(feet);
 
   // ---- everything built ----
-  const LATER = /^(under$|under:|underfires|sky$|grass$|flames$|water$|far-country$|contact)/;      // (what lies under the hills has its own part, still to come)
+  const LATER = /^(under$|under:|underfires|sky$|grass$|flames$|water$|far-country$|contact)/;      // (what lies under the hills has its own part)
   const walk = (o: any, set: string): void => {
     if (LATER.test(o.name) || o === w.flora.field.group || o === w.particles.group || o === w.millWheel || o === w.glowworms) return;
     if (o.isLOD) { walk(o.levels[0].object, 'road stones'); return; }
@@ -141,7 +142,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     for (const b of blocks) { const s = new Mesh(b, m.material); s.name = `${m.name} small`; own.add(far(s, 'none')); }
   }
 
-  water(); fires(); meadow();
+  water(); fires(); meadow(); under();
   return { report, boar, dress };
 
   /** The room's saddled boar, standing at rest. Its nose looks to +z there, and to -z here. */
@@ -191,9 +192,61 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const g = new BufferGeometry(), put = (n: string, v: number[], s: number): void => void g.setAttribute(n, new BufferAttribute(Float32Array.from(v), s)); put('position', pos, 3); put('normal', nrm, 3); put('uv', uv, 2); put('color', col, 3); put('aWide', wide, 2); g.setIndex(index);
       far(add(name, g, material(air.vapour, set, { alpha: 'blend', side: 'double' })), 'none');
     };
-    const flames = (w.flames.list as { x: number; y: number; z: number; size: number }[]).filter((f) => f.y > w.H.h(f.x, f.z) - 3);
+    const flames = (w.flames.list as { x: number; y: number; z: number; size: number }[]);
     ribbons('flames', flames.map((f) => ({ x: f.x, y: f.y - .05, z: f.z, tall: 1.6 * f.size, lean: [.1 * f.size, 0], wide: [.47 * f.size, .47 * f.size], colour: [1, 1, 1] })), { rise: .9, tall: .3, flame: 1 });
     ribbons('smoke', (w.smokeSpots as { x: number; y: number; z: number }[]).map((s) => ({ ...s, tall: 7.5, lean: [2.6, 1.9], wide: [.22, 1.4], colour: [.62, .59, .54] })), { rise: .055, thick: .2, tall: .32 });
+  }
+
+  /** Everything under the hills: the caves' floors, roofs and shafts, what stands in them, still water, the glowworms and the mill wheel. Its light is worked out here. */
+  function under(): void {
+    const { bake, at } = caveLight(room), DARK = { fog: false };
+    const open: [number, number][] = [], cells = w.H.n - 1; (w.H.hole as Uint8Array).forEach((v, k) => { if (v) open.push([(k % cells + .5) * CELL - HALF, (Math.floor(k / cells) + .5) * CELL - HALF]); });
+    const shells = scene.children.find((o: any) => o.name === 'under').children as Mesh[];
+    for (const s of shells) {
+      const g = s.geometry as BufferGeometry;
+      if (s.name === 'underwater') {
+        const P = g.attributes.position, D = g.attributes.aDepth, col = new Float32Array(P.count * 4), out = plain(g, null);
+        for (let i = 0; i < P.count; i++) { col.set(at(P.getX(i), P.getY(i), P.getZ(i)), i * 4); col[i * 4 + 3] = Math.max(0, Math.min(1, D.getX(i) / 1.5)); }
+        for (let i = 0; i < P.count; i++) out.attributes.normal.setXYZ(i, 0, 1, 0);
+        out.setAttribute('color', new BufferAttribute(col, 4)); add('cave water', out, material(things.pool, {}, { alpha: 'blend', side: 'double', fog: false }));
+        continue;
+      }
+      const bank = 'APERTURE_BANK' in (s.material as ShaderMaterial).defines, made = plain(g, new Color(1, 1, 1), { aPaving: 1 }), shell = bake(bank ? faceted(made) : made, !bank);
+      const mesh = add(bank ? 'shaft' : 'cave', shell, material(things.rock, {}, bank ? { ...DARK, side: 'double' } : DARK)); solid(mesh, { surface: 'stone' });
+      // (from the air one sees only what lies under an opening)
+      shell.computeBoundingBox(); const b = shell.boundingBox!; if (!bank && !open.some(([x, z]) => x > b.min.x - 14 && x < b.max.x + 14 && z > b.min.z - 14 && z < b.max.z + 14)) far(mesh, 'none', { gone: 300, thin: 200 });
+    }
+    for (const set of scene.children as any[]) {
+      if (!/^under(:|fires)/.test(set.name)) continue;
+      set.traverse((o: any) => { if (o.isMesh) cave(set.name.replace(':', ' '), o); });
+    }
+    // The wheel turns once in 21 s, its top going north as in the room. It takes its light as if it looked every way at once, so the light doesn't turn with it.
+    const hub = w.millWheel.position, wheel = new Group(); w.millWheel.updateMatrixWorld(true);
+    w.millWheel.traverse((o: any) => { if (!o.isMesh) return; const paint = paintOf(o.material, 1), g = bake(shapeOf(o.geometry, paint).applyMatrix4(o.matrixWorld), false, true).translate(-hub.x, -hub.y, -hub.z); wheel.add(new Mesh(g, paint.m)); tell('mill wheel', g.index!.count / 3, 1); });
+    wheel.position.set(hub.x, hub.y - HALF, hub.z); zone.mover('mill wheel', wheel, { seconds: Math.PI * 2 / .3, spin: { axis: [1, 0, 0], turns: -1 } });
+    glowworms();
+
+    /** What stands in the caves: gone by 220 m: no cave is that long. Copies are lit where the brightest of them stands, and each is dimmed to its own place. */
+    function cave(name: string, o: Mesh): void {
+      const m = o.material as ShaderMaterial, paint = paintOf(m, 1), lit = 'uMottle' in m.uniforms, g = shapeOf(o.geometry as BufferGeometry, paint), list = o as unknown as InstancedMesh;
+      if (!list.isInstancedMesh) { for (const b of apart(lit ? bake(g.applyMatrix4(o.matrixWorld)) : g.applyMatrix4(o.matrixWorld), Infinity).blocks) far(add(name, b, paint.m), 'none', { gone: 220, thin: 150 }); return; }
+      g.computeBoundingSphere();
+      const mid = g.boundingSphere!.center, spots = new BufferGeometry(), P = new Float32Array(list.count * 3), at = Array.from({ length: list.count }, (_, i) => { const q = new Matrix4(); list.getMatrixAt(i, q); q.premultiply(o.matrixWorld); mid.clone().applyMatrix4(q).toArray(P, i * 3); return q; });
+      spots.setAttribute('position', new BufferAttribute(P, 3)); spots.setAttribute('normal', new BufferAttribute(Float32Array.from(P, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); spots.setAttribute('color', new BufferAttribute(new Float32Array(P.length).fill(1), 3));
+      const C = bake(spots, false, true).attributes.color, sum = (i: number): number => C.getX(i) + C.getY(i) + C.getZ(i); let best = 0; for (let i = 1; i < list.count; i++) if (sum(i) > sum(best)) best = i;
+      let own = [0, 0, 0]; if (lit) { const b = bake(g.clone().applyMatrix4(at[best])); g.setAttribute('color', b.attributes.color); own = b.userData.own; }
+      const mesh = new InstancedMesh(g, paint.m, list.count), tint = new Color(), of = (a: number, b: number, e: number): number => own[e] + (1 - own[e]) * Math.max(.05, Math.min(1, a / Math.max(b, 1e-4)));
+      at.forEach((q, i) => { mesh.setMatrixAt(i, q); mesh.setColorAt(i, lit ? tint.setRGB(of(C.getX(i), C.getX(best), 0), of(C.getY(i), C.getY(best), 1), of(C.getZ(i), C.getZ(best), 2)) : tint.setRGB(1, 1, 1)); });
+      mesh.name = `${name} ${list.name}`; world.add(far(mesh, 'none', g.boundingSphere!.radius < 1 ? { gone: 140, thin: 90 } : { gone: 220, thin: 150 })); tell(mesh.name, g.index!.count / 3, list.count);
+    }
+  }
+  /** Lights on the roof like stars: the room draws round points of light, here each is a small three-sided gem that glows. */
+  function glowworms(): void {
+    const from = w.glowworms.geometry as BufferGeometry, P = from.attributes.position, C = from.attributes.color, S = from.attributes.aSeed, gem = new BufferGeometry(), at = new Matrix4(), tint = new Color();
+    gem.setAttribute('position', new BufferAttribute(Float32Array.from([0, .5, 0, 1, 0, 0, -.5, 0, .87, -.5, 0, -.87, 0, -1, 0]), 3)); gem.setAttribute('normal', new BufferAttribute(Float32Array.from([0, 1, 0, 1, 0, 0, -.5, 0, .87, -.5, 0, -.87, 0, -1, 0]), 3)); gem.setIndex([0, 2, 1, 0, 3, 2, 0, 1, 3, 4, 1, 2, 4, 2, 3, 4, 3, 1]);
+    const mesh = new InstancedMesh(gem, material(things.glow, {}, { fog: false }), P.count);
+    for (let i = 0; i < P.count; i++) { const r = .055 + .035 * S.getY(i); mesh.setMatrixAt(i, at.makeScale(r, r, r).setPosition(P.getX(i), P.getY(i), P.getZ(i))); mesh.setColorAt(i, tint.setRGB(C.getX(i) * 1.6, C.getY(i) * 1.6, C.getZ(i) * 1.6)); }
+    mesh.name = 'glowworms'; gem.name = 'glowworm'; world.add(far(mesh, 'none', { gone: 200, thin: 140 })); tell('glowworms', 6, P.count);
   }
 
   /** The room's 64,000 tufts and 6,600 flowers follow the camera in a 68 m square: 13.8 and 1.43 to a square metre. Here they are fields with the same shapes. */

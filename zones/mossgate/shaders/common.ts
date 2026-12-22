@@ -64,6 +64,13 @@ fn @end(c: vec3f, alpha: f32, n: vec3f, p: PixelIn, z: ZoneRow) -> Surface {
   let s2 = s * s;
   return Surface(max(c + ${v3(WARM)} * (s2 * s2 * s2 * (min(exp(p.dist * ${n(HAZE)}), ${n(1 / (1 - MOST))}) - 1.0)), vec3f(0.0)), alpha, n, .9, vec3f(0.0), 0.0, 1.0);
 }`,
+  /** Under the hills. The point's colour already holds the light (src/caves.ts), its alpha how much of that is cave light; here come the broken pools on the rock and the dark air. */
+  dark: `
+fn @dark(c: vec3f, n: vec3f, m: MaterialRow, p: PixelIn) -> Surface {
+  let b = @nz(m, (p.pos.xz + (p.pos.y + ${n(UP)}) * vec2f(.47, .21)) * vec2f(.078, .096), .004).g;
+  let tone = mix(vec3f(1.0), mix(vec3f(.55, .7, .85), vec3f(1.06), smoothstep(.38, .58, b)), p.col.a);
+  return Surface(mix(c * tone, vec3f(.016, .034, .052), (1.0 - exp(-p.dist * .01)) * p.col.a), 1.0, n, .9, vec3f(0.0), 0.0, 1.0);
+}`,
   /** Dabs of a lighter and a darker green that run down leaf, turf and thatch. */
   dabs: `
 fn @dabs(m: MaterialRow, w: vec3f, dist: f32, f: f32) -> f32 {
