@@ -107,6 +107,7 @@ pub struct Set {
     pub space: usize,
     pub kind: Kind,
     pub far: Far,
+    pub diameter: f32,
     pub mover: Option<usize>,
     /// Whether it throws shade.
     pub shade: bool,
@@ -127,6 +128,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 space: i.space,
                 kind: i.kind,
                 far,
+                diameter: 0.,
                 mover: i.mover,
                 shade,
                 list: vec![],

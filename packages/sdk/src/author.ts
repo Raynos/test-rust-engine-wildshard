@@ -30,9 +30,9 @@ const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...M
 export function solid<T extends Object3D>(object: T, options: SolidOptions = {}): T {
   return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default' } });
 }
-/** Says what something is, so far copies can thin out: plants and trees do, static things never. */
+/** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
-/** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. */
+/** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. 'keep' excludes a copy from thinning by size. */
 export const far = <T extends Object3D>(object: T, how: Far): T => mark(object, { far: how });
 /** Whether it throws shade on the rest of its space. It is lit either way. Turn it off for sheets that light comes through and that must still be solid: a sea seen from below, a cloud sheet, glass. */
 export const throwsShade = <T extends Object3D>(object: T, does: boolean): T => mark(object, { shade: does });

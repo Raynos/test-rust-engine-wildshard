@@ -122,11 +122,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     }
 
     let squares = [HALF_CELL, HALF_LAND].map(|half| grid.square(half));
-    let ground = Ground::find(&pack_file, &src, &all, &looks);
+    let mut ground = Ground::find(&pack_file, &src, &all, &looks);
     lap("ground");
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref() };
-    let mut finest = zone.finest(&body_mesh);
-    finest.extend(clusterize_leaves(body_leaves));
     let mut built = models
         .par_iter()
         .zip(&shapes)
@@ -159,7 +156,32 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             "{} ({count} triangles, {:.1} m across): no fitted crown, {reason}", m.name, b.radius * 2.
         ));
     }
-    let (parted, built) = part_crowds(&models, built);
+    let mut choices = Vec::new();
+    let mut ready = Vec::new();
+    for (i, (set, b)) in models.iter().zip(built).enumerate() {
+        // Keep the normal model and all its simplifications. Only its last
+        // handover changes, and only for copies still standing at two pixels.
+        if let Some(g) = ground.as_mut()
+            && let Some((grid, (mesh, _))) = shapes.get(i)
+            && let Some((small, rest)) = ground_copies(set, g, &src[set.mesh], &pack_file, &b)
+        {
+            g.carry(&small, grid, mesh);
+            if !rest.list.is_empty() {
+                choices.push(rest);
+                ready.push(b.clone());
+            }
+            choices.push(small);
+            ready.push(Built { merged: 0, room: usize::MAX, ..b });
+        } else {
+            choices.push((*set).clone());
+            ready.push(b);
+        }
+    }
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref() };
+    let mut finest = zone.finest(&body_mesh);
+    finest.extend(clusterize_leaves(body_leaves));
+    let models: Vec<_> = choices.iter().collect();
+    let (parted, built) = part_crowds(&models, ready);
     let models: Vec<&Set> = parted.iter().collect();
     lap("models");
 
@@ -993,7 +1015,7 @@ fn build_model(
     islands: bool,
 ) -> Result<Built> {
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
-    let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
+    let merges = set.mover.is_none() && !fades(set);
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
     let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], ground: None };
     let mut finest = builder.finest(mesh);
@@ -1169,7 +1191,13 @@ fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Pl
         let (set, b) = (models[p.model], &built[p.model]);
         // Placements that merge at different steps, or fade at different distances, are
         // kept apart, so that one batch has one distance.
-        let end = if fades(set) { gone_at(b).log2().round() as u32 } else { b.error.to_bits() };
+        let end = if set.diameter > 0. {
+            0x80000000 | p.model as u32
+        } else if fades(set) {
+            gone_at(b).log2().round() as u32
+        } else {
+            b.error.to_bits()
+        };
         kinds.entry((set.mover, fades(set), end)).or_default().push(p);
     }
     let mut kinds: Vec<_> = kinds.into_iter().collect();
@@ -1213,9 +1241,54 @@ fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Pl
 /// Kinds of model in a batch that merges. The streamer ties a batch to the last group of each
 /// and to the groups that hold its merged form, to 8 groups in all.
 const BATCH_KINDS: usize = MAX_PARENTS / 2;
-/// Copies of one model at most. More are cut into several models, so that few enough batches
-/// place each.
 const CROWD: usize = 6_000;
+
+// In the 2234 pixel high reference view at 60 degrees the focal length is
+// 1935 px. A metre spans two pixels at 968 m. Never move a join further
+// away to wait for small details, or a whole field can cost more than before.
+const TWO_PIXELS: f32 = 968.;
+
+fn ground_copies(
+    set: &Set,
+    g: &Ground,
+    src: &Source,
+    pack: &crate::wspack::Pack,
+    b: &Built,
+) -> Option<(Set, Set)> {
+    let mat = &pack.json.materials[set.material];
+    if set.mover.is_some()
+        || set.far != Far::Auto
+        || set.list.len() < 32
+        || !matches!(set.kind, Kind::Static | Kind::Rock)
+        || src.leaf.is_some()
+        || !matches!(mat.alpha, crate::wspack::Alpha::Opaque | crate::wspack::Alpha::Mask)
+        || mat.screen.is_some()
+        || mat.standard.as_ref().is_some_and(|m| m.emissive.iter().any(|v| *v > 0.))
+    {
+        return None;
+    }
+    let center = (src.max + src.min) * 0.5;
+    let diameter = 2. * src.pos.iter().map(|p| p.distance(center)).fold(0., f32::max);
+    let (small, rest): (Vec<_>, Vec<_>) = set.list.iter().cloned().partition(|p| {
+        let scale = scales(p).max_element();
+        let foot = p.to.transform_point3(center.with_y(src.min.y));
+        let root = Vec3::from(p.to.translation);
+        let d = diameter * scale;
+        d <= 4.
+            && (d * TWO_PIXELS).max(500.) * 1.12 <= b.error * K_OVER_LIMIT
+            && root.x.abs().max(root.z.abs()) + d * 0.5 < 250.
+            && g.weight(foot, Vec3::Y).max(g.weight(root, Vec3::Y)) > 0.
+    });
+    if small.len() < 16 {
+        return None;
+    }
+    Some((Set { list: small, diameter, far: Far::None, ..set.clone() }, Set { list: rest, ..set.clone() }))
+}
+
+fn size_distance(s: &Set, p: &Placed) -> f32 {
+    let scale = p.instance.scale.into_iter().map(half::decode).fold(0., f32::max);
+    (s.diameter * scale * TWO_PIXELS).max(500.)
+}
 
 fn split_crowds(sets: Vec<Set>) -> Vec<Set> {
     let mut out = Vec::new();
@@ -1351,7 +1424,7 @@ fn cut(mut list: Vec<Placed>, built: &[Built], limit: f64, out: &mut Vec<Vec<Pla
 }
 
 fn fades(set: &Set) -> bool {
-    set.mover.is_none() && (set.kind == Kind::Plant || set.far == Far::None)
+    set.mover.is_none() && (set.kind == Kind::Plant && set.far != Far::Keep || set.far == Far::None)
 }
 
 /// Where the last of these plants is gone: when it is only a few pixels high.
@@ -1370,6 +1443,16 @@ fn make_batch(
 ) -> (Batch, GroupOut, Option<Joining>) {
     let first = models[list[0].model];
     let thins = fades(first);
+    let sized = first.diameter > 0.;
+    // Use a shared distance band for one model in one batch. The copy
+    // shader takes the lesser of this band and the whole batch weight.
+    let (from, until) = if sized {
+        list.iter()
+            .map(|p| size_distance(first, p))
+            .fold((f32::INFINITY, 0.0_f32), |(a, b), d| (a.min(d * 0.9), b.max(d * 1.12)))
+    } else {
+        (0., 0.)
+    };
     let mut order: Vec<&Placed> = list.iter().collect();
     // Places close together get ranks far apart, so any part of the list covers the
     // ground evenly.
@@ -1393,20 +1476,36 @@ fn make_batch(
         match runs.last_mut().filter(|r| r.model == model) {
             Some(r) => r.count += 1,
             None => {
-                let gone = if thins { gone_at(&built[p.model]) } else { 0.0 };
+                let gone = if sized {
+                    until
+                } else if thins {
+                    gone_at(&built[p.model])
+                } else {
+                    0.0
+                };
                 runs.push(InstanceRun {
                     model,
                     first: instances.len() as u16,
                     count: 1,
                     space: models[p.model].space as u8,
                     flags: 0,
-                    thin_from: gone * 0.35,
+                    thin_from: if sized { from } else { gone * 0.35 },
                     gone_at: gone,
                 });
             }
         }
         let whole = lit_in_place(models[p.model], false) && built[p.model].radius > BLOCK;
         let rank = if whole { 0 } else { ((rank * 65535) >> bits) as u16 };
+        // Invert grow = clamp((1.1 * share - rank) * 10, 0, 1) so
+        // half size lands at this copy’s distance. Interleaving the old
+        // ranks spreads neighbouring copies over ten percent in distance.
+        let rank = if sized {
+            let target = size_distance(first, p) * (0.97 + 0.10 * rank as f32 / 65535.);
+            let r = (until - target) * 1.1 / (until - from) - 0.05;
+            (r.clamp(0., 1.) * 65535.).round() as u16
+        } else {
+            rank
+        };
         instances.push(Instance { rank, ..p.instance });
     }
     let batch = Batch {
@@ -1423,6 +1522,8 @@ fn make_batch(
         // Loaded for its whole path; dropped once it is smaller than the error limit.
         sphere = swept[m].sphere();
         error = worst(&|b| b.radius * 2.0).max(error);
+    } else if sized {
+        error = until / K_OVER_LIMIT;
     } else if thins {
         error = worst(&|b| gone_at(b) / K_OVER_LIMIT);
     }

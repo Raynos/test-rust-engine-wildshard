@@ -1893,7 +1893,13 @@ impl Builder<'_> {
                             let uv = if self.surfaces.list[v.surface as usize].material == BAKED {
                                 v.uv
                             } else {
-                                Ground::uv(self.ground, &self.grid, &v)
+                                let uv = Ground::uv(self.ground, &self.grid, &v);
+                                if uv[0] > 0
+                                    && let Some(g) = self.ground
+                                {
+                                    g.tint(&self.grid, &mut v);
+                                }
+                                uv
                             };
                             v = Vert { surface: s, uv, near: NONE, ..v };
                         }

@@ -76,6 +76,7 @@ pub struct Ground {
     /// How much of the cell is ground.
     pub share: f32,
     placed: Vec<(usize, usize)>,
+    litter: Vec<glam::Vec4>,
 }
 
 /// The finished picture.
@@ -171,7 +172,7 @@ impl Ground {
         let edge = ((GROUND_CELL / 2.0 - HALF_LAND) / STEP) as usize;
         let land = |i: &usize| [i % SIDE, i / SIDE].iter().all(|v| (edge..SIDE - edge).contains(v));
         let on_land = (0..columns.len()).filter(land).filter(|&i| columns[i].is_some()).count();
-        (on_land as f32 >= LEAST_SHARE * ((SIDE - 2 * edge) as f32).powi(2)).then(|| Self { inside: inside(&columns), columns, share, placed })
+        (on_land as f32 >= LEAST_SHARE * ((SIDE - 2 * edge) as f32).powi(2)).then(|| Self { inside: inside(&columns), columns, share, placed, litter: Vec::new() })
     }
 
     /// For each of 960 x 960 columns over the cell, row by row along x: 1 well inside the
@@ -215,6 +216,75 @@ impl Ground {
         [(w * (1 << UV_LOG2) as f32).round() as i32, 0]
     }
 
+    // Spread each copy's projected area over the four nearest ground texels.
+    // Colour is kept linear. Overlaps add optical depth rather than replacing a
+    // whole texel with the colour of the last plant on it.
+    pub fn carry(&mut self, set: &Set, grid: &Grid, mesh: &crate::mesh::Mesh) {
+        let size = GROUND_MIPS[0] as usize;
+        let side = GROUND_CELL / size as f32;
+        if self.litter.is_empty() {
+            self.litter.resize(size * size, glam::Vec4::ZERO);
+        }
+        let mut sum = glam::Vec4::ZERO;
+        for t in &mesh.tris {
+            let vs = t.map(|i| mesh.verts[i as usize]);
+            let [a, b, c] = vs.map(|v| grid.decode(v.pos).as_vec3());
+            let proj = (b - a).cross(c - a).abs();
+            let rgb = vs
+                .map(|v| Vec3::from_array([0, 1, 2].map(|k| format::point::decode_channel(v.color[k]))))
+                .into_iter()
+                .sum::<Vec3>()
+                / 3.;
+            sum += rgb.extend(1.) * ((proj.y + 0.25 * (proj.x + proj.z)) * 0.5);
+        }
+        if sum.w <= 0. {
+            return;
+        }
+        let paint = sum.truncate() / sum.w;
+        let area = sum.w.min(set.diameter * set.diameter * 0.5);
+        for p in &set.list {
+            let at = p.to.translation;
+            let xz = [at.x, at.z].map(|v| (v + GROUND_CELL * 0.5) / side - 0.5);
+            let [x, z] = xz.map(|v| v.floor() as i32);
+            let area = area * p.to.matrix3.x_axis.length() * p.to.matrix3.z_axis.length() / (side * side);
+            for j in z..=z + 1 {
+                for i in x..=x + 1 {
+                    if i < 0 || j < 0 || i >= size as i32 || j >= size as i32 {
+                        continue;
+                    }
+                    let w = (1. - (xz[0] - i as f32).abs()) * (1. - (xz[1] - j as f32).abs());
+                    self.litter[j as usize * size + i as usize] +=
+                        (p.tint.truncate() * paint).extend(1.) * (area * w);
+                }
+            }
+        }
+    }
+
+    fn tinted(&self, base: Vec3, i: usize) -> Vec3 {
+        if let Some(v) = self.litter.get(i)
+            && v.w > 0.
+        {
+            base.lerp(v.truncate() / v.w, 1. - (-v.w).exp())
+        } else {
+            base
+        }
+    }
+
+    pub fn tint(&self, grid: &Grid, v: &mut Vert) {
+        if self.litter.is_empty() {
+            return;
+        }
+        let p = grid.decode(v.pos).as_vec3();
+        let size = GROUND_MIPS[0] as usize;
+        let [x, z] = [p.x, p.z].map(|a| ((a / GROUND_CELL + 0.5) * size as f32) as usize);
+        if x >= size || z >= size {
+            return;
+        }
+        let c = Vec3::from_array([0, 1, 2].map(|k| format::point::decode_channel(v.color[k])));
+        let new = self.tinted(c, z * size + x);
+        v.color[..3].copy_from_slice(&new.to_array().map(format::point::encode_channel));
+    }
+
     /// The picture, painted by the same shaders as the points.
     pub fn paint(&self, pack: &Pack, sources: &[Source], sets: &[Set], looks: &Looks) -> Result<Painted> {
         let spots: Vec<(usize, (u32, Spot))> = self
@@ -235,7 +305,9 @@ impl Ground {
                 Seen::Light(c) => *c / light,
             };
             let color = color.clamp(Vec3::ZERO, Vec3::ONE);
-            let s = &mut sums[i / SIDE / FINE * texels + i % SIDE / FINE];
+            let at = i / SIDE / FINE * texels + i % SIDE / FINE;
+            let color = self.tinted(color, at);
+            let s = &mut sums[at];
             s.0 += color;
             s.1 += 1.0;
             all += color.as_dvec3();

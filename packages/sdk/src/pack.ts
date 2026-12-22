@@ -25,7 +25,7 @@ export interface Mesh {
   leaves?: { each: number; steps: [keep: number, scale: number][] };
 }
 export type Kind = 'static' | 'plant' | 'tree' | 'rock';
-export type Far = 'auto' | 'none' | 'card';
+export type Far = 'auto' | 'none' | 'card' | 'keep';
 export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; /** Throws no shade; left out, it does. */ shade?: false; mover?: number }
 export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
 export interface Material {

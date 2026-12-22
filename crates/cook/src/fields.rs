@@ -48,6 +48,7 @@ pub fn fields(
                 space: f.space,
                 kind: Kind::Plant,
                 far: Far::Auto,
+                diameter: 0.,
                 mover: None,
                 shade: false,
                 list: vec![],

@@ -40,7 +40,7 @@ macro_rules! words {
 words! {
     Variant { Full, Travel, }
     Kind { Static, Plant, Tree, Rock, }
-    Far { Auto, None, Card, }
+    Far { Auto, None, Card, Keep, }
     Side { Front, Double, }
     Alpha { Opaque, Mask, Blend, Add, }
     Screen { Refract, Mirror, }
