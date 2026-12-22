@@ -721,7 +721,8 @@ Each step has a mark to hit before the next one is trusted.
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
 | 4 | Full 81 x 81 live with four kinds. Heavy zones being made lighter |
 | 6 | All ten built and crossable; being cooked and made lighter |
-| 5, 7, 8 | Not started |
+| 5 | The generator exists; its first 81 zones are being cooked to fly |
+| 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
 
@@ -1085,6 +1086,17 @@ Newest first. Each line says what the plan said, what happened, and what replace
   hoverboard and rides still come later, on the same solid shapes.
 - **2026-12-22, small things leave by size** once they are about 2 pixels wide, where that costs
   less than folding them into the land: Nalati 45% lighter at 2 km.
+- **2026-12-22, Jake flew it: quality keeps swapping.** Measured on the live page: 11 collapses
+  of the models' detail in 76 seconds, from 1.00 down to 0.02, and still 8 without the time
+  limit. Land and models share one room and take turns. First aid: neither changes by more than
+  a few per cent a second, and models stay above 0.6. The cure: one number for both, worked out
+  ahead from the sizes instead of felt for. The picture's size follows the frame time.
+- **2026-12-22, leaves that swap are fixed in the cook.** Leaves that go shrink by the area that
+  the others gain, over a longer band, and halve only once per step. No extra triangles. Smaller
+  leaf cards were tried and cost up to 80% more, so they're dropped.
+- **2026-12-22, all tests run in headless Chrome,** except the real 120 FPS series.
+- **2026-12-22, up to 15 agents.** New lanes: Mossgate, Sky Reach, Signal Dunes, Nine Dragon,
+  and the honest run over made-up zones.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
