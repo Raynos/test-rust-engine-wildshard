@@ -303,7 +303,7 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 
 ### One seat for each kind of zone
 
-> Not kept yet. Audits: [Opus](research/fixed-size-audit-opus.md), [Astra](research/fixed-size-audit-astra.md).
+> Kept on the card. Main memory still holds all facts, and files and disk grow. Audits: [Opus](research/fixed-size-audit-opus.md), [Astra](research/fixed-size-audit-astra.md).
 
 A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
@@ -319,7 +319,7 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    jumps the line: the place where it ends then moves no faster than the camera, so things can
    thin out towards it unseen.
 4. **Five rungs, each with a line of its own:**
-   - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong) may be asked about.
+   - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong), its light, its ground's picture.
    - *1, the seat,* 24 kinds: all that isn't named elsewhere.
    - *2, round the camera,* the 3 x 3 cells at any speed: plants and own skies.
    - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
@@ -347,12 +347,12 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 | Hangs on the seat (*rung*, if not 1) | Budget | Most in a kind today |
 | --- | ---: | ---: |
 | Facts and shader text, without what the card has | 32 MB | 2.6 MB |
-| Materials, spaces, live values | 8,192, 1,024, 1,024 | 136, 4, 1 |
+| Materials, live values; spaces *(0)* | 8,192, 680; 4,096 | 136, 1; 4 |
 | Models *(3)*, lamps | 65,536, 8,192 | 3,523, 550 |
 | Words about textures; final colours | 131,072; 16 tables | 9,148; 1 |
 | Movers' poses, parts of models | as today, by cell in reach | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
-| *2:* words of field maps | 12.6 M | **4.0 M, too many** |
+| *2:* blocks of field maps | 767 | **256, too many** (191 a zone) |
 | *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |
 | *0 and 1:* fronts and links, four loaders | 64 MB | 5.4 MB |
 
