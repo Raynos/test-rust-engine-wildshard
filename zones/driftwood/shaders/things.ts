@@ -1,6 +1,6 @@
 // What stands on the land, on the sea's bed and in the Dry Deep: built things and stones, plants, leaves and prints in the sand
 // (the room: sites.ts, kit/atlas.ts, tiles.ts, scatter.ts, veg.ts, leafCards.ts, shore.ts).
-import { DAY, DEEP, SEA, n, raw, shader, v3, type Place } from './common.ts';
+import { SEA, n, raw, shader, v3, type Place } from './common.ts';
 import { tiles, type TileName } from './land.ts';
 import { on } from '../src/room/world/layout.ts';
 
@@ -136,4 +136,3 @@ fn surface_print(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return Surface(vec3f(0.0), (1.0 - dot(p.col.rgb, vec3f(.3333))) * (1.0 - smoothstep(60.0, 110.0, p.dist)), vec3f(0.0, 1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
-void DAY; void DEEP;

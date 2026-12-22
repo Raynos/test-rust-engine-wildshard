@@ -5,6 +5,7 @@ import { SEA } from '../shaders/common.ts';
 import { T, mixc } from './room/render/geo.ts';
 import { Site, WOOD } from './room/render/models/kit.ts';
 import type { Terrain } from './room/world/terrain.ts';
+import type { GameWorld } from './room/world/world.ts';
 import { BRIDGE, MIDDLE, WALK, WAYS, roadY } from './travel.ts';
 
 const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
@@ -27,6 +28,18 @@ function length(hue: number): BufferGeometry {
 }
 /** The same length as one unbroken floor, for feet and hoverboards: planks have gaps. */
 export const floor = (): BufferGeometry => new BoxGeometry(2 * WALK, .4, LONG + .3).translate(0, -.2, 0);
+
+/** Metres of air between the masthead of a boat `tall` metres high and the lowest timber over the channel, on the highest wave the room's sea raises there in ten minutes. */
+export function headroom(way: Causeway, world: GameWorld, tall: number): number {
+  let least = Infinity; const P = way.site.mesh.geometry.attributes.position, was = world.env.time;
+  for (const { dir: [dx, dz] } of WAYS) {
+    let low = roadY(BRIDGE.at) - .48, crest = SEA;   // (the walk's own beams reach 48 cm down)
+    for (let i = 0; i < P.count; i++) { const along = P.getX(i) * dx + P.getZ(i) * dz, y = P.getY(i); if (Math.abs(along - BRIDGE.at) < 6.5 && Math.abs(P.getX(i) * dz - P.getZ(i) * dx) < WALK + 1 && y > SEA) low = Math.min(low, y); }
+    for (let t = 0; t < 600; t += .5) { world.env.time = t; for (const s of [-6, 0, 6]) crest = Math.max(crest, SEA + world.sea.surfaceAt(dx * BRIDGE.at + dz * s, dz * BRIDGE.at + dx * s) - world.env.tide); }
+    least = Math.min(least, low - crest - tall);
+  }
+  world.env.time = was; return least;
+}
 
 export function buildCauseway(land: Terrain): Causeway {
   const hues = [...new Set(WAYS.map((w) => w.hue))], lengths = hues.map((hue): Lengths => ({ shape: length(hue), at: [] })), s = new Site('causeway', 97);

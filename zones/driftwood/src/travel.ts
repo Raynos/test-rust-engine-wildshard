@@ -12,7 +12,7 @@ export const ASIDE: Record<string, readonly [number, number]> = {
   ember: [-42, -120], skull: [66, 120], turtle: [28, -22], atoll: [8, 0], wreck: [0, 14], sands: [0, 8],
 };
 /** The road's half width, the sand's beside it, and where the bridges stand, so that boats and mantas get from one quarter of the sea to the next. */
-export const WALK = 6.8, SAND = 9, ROAD = 12, BRIDGE = { at: 100, high: 6.8, flat: 12, ramp: 40, open: 20 } as const, MIDDLE = 17;
+export const WALK = 6.8, SAND = 9, ROAD = 12, BRIDGE = { at: 100, high: 8.4, flat: 12, ramp: 40, open: 20 } as const, MIDDLE = 17;
 const EDGE = 250, DEEP = -80.5;
 export type Gate = 'north' | 'east' | 'south' | 'west';
 /** Out from the middle. */
@@ -31,6 +31,9 @@ const beach = (d: number, top: number): number => {
 /** Slow bends of the shore, 0 to 1. */
 const bend = (s: number, k: number): number => .5 + .28 * Math.sin(s * .047 + k) + .22 * Math.sin(s * .113 + k * 2.7);
 
+/** Buttresses and clefts of a reef's face, -1 to 1: no two alike, a few metres to some twenty across. */
+const knob = (x: number, z: number): number => .4 * Math.sin(x * .31 + 1.7 * Math.sin(z * .19)) + .35 * Math.sin(z * .37 + 1.9 * Math.sin(x * .23 + 2)) + .25 * Math.sin((x + z) * .71 + 2.3 * Math.sin((x - z) * .29));
+
 /** How far a place lies out from the nearest sandbar's level top. */
 function out(x: number, z: number): number {
   const across = Math.min(Math.abs(x), Math.abs(z)), along = Math.max(Math.abs(x), Math.abs(z));
@@ -38,9 +41,10 @@ function out(x: number, z: number): number {
 }
 /** The land of the travel version, from what the room has there. */
 export function shape(x: number, z: number, was: number): number {
+  const steep = (d: number): number => d + soft(7, 16, d) * 5.5 * knob(x, z);
   const ax = Math.abs(x), az = Math.abs(z), side = EDGE - Math.max(ax, az), s = ax > az ? z + Math.sign(x) * 700 : x + Math.sign(z) * 300, off = out(x, z), along = Math.max(ax, az);
   // by the gates the beach is narrow, so a boat can lie close to the road
-  const near = soft(26, 48, Math.min(ax, az)), rim = beach(side - 3 - near * 12 * bend(s, 1.3), 0), bar = beach(off - soft(18, 26, Math.min(Math.abs(along - BRIDGE.at), 250 - along)) * 6 * bend(along + Math.sign(ax > az ? x : z) * 90 + Math.sign(ax > az ? z : x) * 41, 4.1) * soft(20, 34, along), -.6);
+  const near = soft(26, 48, Math.min(ax, az)), rim = beach(steep(side - 3 - near * 12 * bend(s, 1.3)), 0), bar = beach(steep(off - soft(18, 26, Math.min(Math.abs(along - BRIDGE.at), 250 - along)) * 6 * bend(along + Math.sign(ax > az ? x : z) * 90 + Math.sign(ax > az ? z : x) * 41, 4.1) * soft(20, 34, along)), -.6);
   let h = Math.max(was, rim, bar);
   // no cliff stands in the zone's edge, and nothing stands on the road
   h += (0 - h) * (1 - soft(2, 14, side)) * (h > 0 ? 1 : 0);

@@ -133,7 +133,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     const g = o.geometry; if (!g?.attributes.aRock) continue; const P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, R = g.attributes.aRock, all = new Soup(GROUND);
     for (let i = 0; i < P.count; i++) { const l = Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1; all.row([P.getX(i), P.getY(i), P.getZ(i), N.getX(i) / l, N.getY(i) / l, N.getZ(i) / l, C.getX(i), C.getY(i), C.getZ(i), R.getX(i), R.getY(i), R.getZ(i), R.getW(i)]); }
     // (the travel version's new banks fall steeply under water: there they are the reef's stone, not sand)
-    if (room.causeway && !lower) for (let i = 0; i < all.n; i++) { const o = i * all.width, d = all.data, k = Math.min(1, Math.max(0, (.8 - d[o + 4]) / .15)) * Math.min(1, Math.max(0, (SEA - 3 - d[o + 1]) / 4)); if (k > d[o + 12]) { d[o + 9] = .3; d[o + 10] = .23; d[o + 11] = .2; d[o + 12] = k; } }
+    if (room.causeway && !lower) for (let i = 0; i < all.n; i++) { const o = i * all.width, d = all.data, k = Math.min(1, Math.max(0, (.8 - d[o + 4]) / .15)) * Math.min(1, Math.max(0, (SEA - 3 - d[o + 1]) / 4)); if (k > d[o + 12]) { d[o + 9] = .3; d[o + 10] = .23; d[o + 11] = .2; d[o + 12] = 2 * k; } }
     for (const [w, part] of Object.entries(deal(all, lower)) as [Where, Soup][]) add('ground', w, part.geometry(), ground[w], true);
   }
   for (const o of room.terrain.roots.children as Mesh[]) if (o.geometry?.attributes.aRock) {

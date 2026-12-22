@@ -1,8 +1,8 @@
 // The room's sky, painted once all round: its watercolour gradient, the ringed planet, the wind's streaks, the ranks of cumulus and
 // the far isles (the room: render/sky.ts, render/clouds.ts). The sun and its halo stay in the shader, which can draw them sharper.
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { DAY, DAY_PHASE } from '../shaders/common.ts';
+import { Euler, Matrix4, Vector3 } from 'three';
+import { DAY } from '../shaders/common.ts';
 import { PANORAMA } from '../shaders/sky.ts';
 import { roomFile } from './cuts/files.ts';
 import { table } from './pictures.ts';
@@ -90,7 +90,7 @@ export async function skyPicture(env: Env) {
   farIsles((tris) => faces(tris.length, (k) => { const [x, y, z, r, gg, b] = tris[k], v = [x, y + 3 - EYE, z]; return { d: unit(v), more: [r, gg, b, Math.hypot(...v), y] }; }, (d, m) => [...air(m.slice(0, 3), d, haze(m[3], m[4], .9)), 1], sky, true));
   const out = new Uint8Array(W * H * 4);
   for (let i = 0; i < W * H; i++) { for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(Math.sqrt(clamp(sky[i * 3 + k] / 2)) * 255); out[i * 4 + 3] = 255; }
-  const t = table(out, W, H, 'panorama'); t.wrapS = 1000; return t;
+  const t = table(out, W, H, 'panorama'); t.wrapS = t.wrapT = 1000; return t;
 }
 
 /** Fills triangles on the sky, each corner a direction and some numbers. With `deep`, the last triangle wins only where it is nearer. */
@@ -145,4 +145,3 @@ function planet(env: Env, lay: (a: number, b: number, c: number, d: number, at: 
   };
   for (const draw of [(d: C, l: C) => rings(d, l, false), globe, (d: C, l: C) => rings(d, l, true)]) lay(az - wide / Math.cos(el) * 1.1, az + wide / Math.cos(el) * 1.1, el - wide, el + wide, (d) => draw(d, local(d)));
 }
-void Quaternion; void DAY_PHASE;

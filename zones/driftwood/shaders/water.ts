@@ -1,7 +1,7 @@
 // The sea from above and from below, the sheet of water that holds it up over the Dry Deep, and falling water (the room: seaSurface.ts,
 // world/sea.ts, water.ts, worldFx.ts). The room's waves are carried over number for number; its paint is the room's with fewer layers.
-import { CEIL, DAY, DEEP, HAZE, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
-import { SWELL_CALM, SWELL_RIDE, WAVES, swellTab, waveK, waveW } from '../src/room/world/sea.ts';
+import { DAY, DEEP, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
+import { SWELL_RIDE, WAVES, swellTab, waveK, waveW } from '../src/room/world/sea.ts';
 
 const mix3 = (a: readonly number[], b: readonly number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t);
 /** The two short trains of the room's drawn sea, which its boats don't feel, and how much of each stands over the water. */
@@ -342,4 +342,3 @@ fn surface_seam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return Surface(@veil((vec3f(.07, .03, .025) * crust * ch + add) / max(a, .01), hot * ch / max(a, .01), p, z), a, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
-void CEIL; void HAZE;

@@ -163,6 +163,7 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 
 const BED = ['sand', 'rock', 'coral'] as const;
+/** (A share of stone past 1 is a bank made for the travel version: a wide even face, where the planes would show as tiles, so they are laid on lightly.) */
 /** What the land is under the sea: ribbed sand, reef, stone, and the walls of the Trench. */
 export const bed = shader({
   name: 'bed', place: 'sea', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...BED, 'noise', 'shade'],
@@ -170,10 +171,11 @@ export const bed = shader({
 fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = normalize(p.nrm);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
+  let gf = @vn(m, p, .11, 3.1);
   let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .6);
   let own = p.col.rgb;
   let lum = dot(own, vec3f(.3, .55, .15));
-  var c = mix(own * (.94 + .12 * smoothstep(.38, .62, gn.g)), p.extra.rgb * @planes(p, nn, vec3f(gn.r, .5, gn.g)), rock);
+  var c = mix(own * (.94 + .12 * smoothstep(.38, .62, gn.g)), p.extra.rgb * mix(@planes(p, nn, vec3f(gn.r + gf, gf * 1.6, gn.g - gf)), .84 + (gf - .5) * .5, .65 * saturate(p.extra.w - 1.0)), rock);
   c *= mix(vec3f(.5, .44, .6), vec3f(1.0), @open(m, p, nn.y));
   let reef = p.pos.y < ${n(SEA - 1.5)} && lum > .3 && (own.g < .5 * own.r || own.b > .75 * own.g);
   let t = select(select(${at(BED, 'sand')}, ${at(BED, 'coral')}, reef), ${at(BED, 'rock')}, rock > .5 || lum < .12);
@@ -182,7 +184,7 @@ fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c *= max(mix(vec3f(1.0), select(paint, @stone(paint), t == ${at(BED, 'rock')}), s.y * (1.0 - smoothstep(60.0, 100.0, p.dist))), vec3f(0.0));
   // smooth ribs the swell leaves, each bowed the other way from the next
   let w1 = @vn(m, p, .035, 0.0);
-  let q = p.pos.xz + (vec2f(w1, @vn(m, p, .11, 3.1)) - .5) * 9.0;
+  let q = p.pos.xz + (vec2f(w1, gf) - .5) * 9.0;
   let u = dot(q, vec2f(.82, .57)) / 4.4;
   let v = dot(q, vec2f(-.57, .82)) / 4.4;
   let f = fract(u + .3 * sin(v * 2.4 + u * 3.1416) + (@vn(m, p, .3, 1.7) - .5) * .5);

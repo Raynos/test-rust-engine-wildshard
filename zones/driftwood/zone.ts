@@ -1,5 +1,5 @@
 // Driftwood: islands on a bright sea, and under the sea, held up by nothing, a second world: the Dry Deep.
-import { Color } from 'three';
+import { Box3, Color } from 'three';
 import { defineZone, solid, surface, type Space } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { CEIL, DAY, DEEP, HAZE, SEA, TRENCH, WATER } from './shaders/common.ts';
@@ -13,7 +13,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0 }, async (zone) => {
   travel.on = zone.travel;
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { headroom }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/causeway.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -43,6 +43,9 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   for (const m of solids) solid(m, { surface: 'stone' });
   zone.mover('the Grinning Gull', gull, { ...sail(room.world), samples: 432 });
   if (zone.travel) {
+    const tall = new Box3().setFromObject(craft(room.ways.boat, make, kitHigh, 'sailboat')).max.y, air = headroom(room.causeway!, room.world, tall);
+    if (process.env.DRIFTWOOD_TELL) console.log(`a mast of ${tall.toFixed(2)} m clears the bridges by ${air.toFixed(2)} m`);
+    if (air < 1) throw new Error(`the sailboat's mast clears the bridges by ${air.toFixed(2)} m only: raise BRIDGE.high in src/travel.ts`);
     const boat = (name: string, x: number, z: number, facing: number): void => zone.ride(`sailboat ${name}`, { kind: 'boat', at: [x, SEA, z], facing, cruise: 13, boost: 31, craft: craft(room.ways.boat, make, kitHigh, 'sailboat') });
     const manta = (name: string, x: number, z: number, facing: number): void => zone.ride(`manta ${name}`, { kind: 'swimmer', at: [x, SEA - 2.2, z], facing, cruise: 15, boost: 24, craft: craft(room.ways.manta, make, kitHigh, 'manta') });
     for (const { gate, dir: [dx, dz] } of WAYS) {
