@@ -52,6 +52,10 @@ pub const STRETCH: f64 = 3.0;
 pub const LAST_STRETCH: f64 = 12.0;
 /// Finer groups that a model's last group has at most, besides the batches that place it.
 pub const MODEL_SOURCES: usize = 10;
+/// The same for a model that leaves early and stands in one batch: loose thin pieces go group by
+/// group, and each group that is gone takes a place. Waiting for fewer would take steps whose
+/// error doubles each time, long past where the model is gone.
+const FEW_SOURCES: usize = MAX_KIDS - 4;
 /// Bytes in a group, by step. Points that groups share are locked, so larger groups get
 /// simpler by more. Far zones change detail as a whole anyway.
 pub fn group_room(step: u8) -> usize {
@@ -141,6 +145,8 @@ pub struct Builder<'a> {
     pub squares: Squares,
     /// The zone's ground, for its own shape. Models have none.
     pub ground: Option<&'a Ground>,
+    /// A model that stands in a few batches at most: its last group has room for more finer ones.
+    pub few: bool,
 }
 
 /// The surfaces of a zone, each followed by its baked twin.
@@ -289,7 +295,11 @@ impl Builder<'_> {
         let mut open = Open::default();
         // The last group takes all that is left, so there must be little enough of it. A
         // model's is tied to every batch that places it, too.
-        let most = if far_record { MAX_KIDS } else { MODEL_SOURCES };
+        let most = match (far_record, self.few) {
+            (true, _) => MAX_KIDS,
+            (_, true) => FEW_SOURCES,
+            _ => MODEL_SOURCES,
+        };
         let fits = |pending: &[Cluster], open: &Open| {
             let mut from: Vec<u32> = pending.iter().map(|c| c.source).collect();
             from.sort_unstable();
@@ -943,6 +953,7 @@ impl Builder<'_> {
         pending: &[Cluster],
         error: f32,
         middle: bool,
+        earliest: f32,
     ) -> Option<(Option<Result_>, Result_, Option<Result_>)> {
         use std::collections::{BTreeMap, BTreeSet};
         let first = pending.first()?;
@@ -1156,7 +1167,7 @@ impl Builder<'_> {
             let stretch = if pending.iter().all(|c| c.crown) { CARD } else { STRETCH } as f32;
             let error = error.max(self.gap(&v, &m) / stretch);
             let next = (tier_error(6) * 0.9997 / self.scale).max(2.0002 * error);
-            let (_, a, b) = self.island_shell(&coarse, next, false)?;
+            let (_, a, b) = self.island_shell(&coarse, next, false, f32::INFINITY)?;
             return Some((Some(Result_ { targets, coarse, error, own_error }), a, b));
         }
 
@@ -1166,7 +1177,7 @@ impl Builder<'_> {
         let mut faces = Vec::new();
         let tris_len = tris.len();
         let mut area = vec![0.; v.len()];
-        for t in tris {
+        for &t in &tris {
             let [a, b, c] = t.map(pos);
             let w = (b - a).cross(c - a).length();
             for k in t {
@@ -1450,8 +1461,67 @@ impl Builder<'_> {
             pending.iter().any(|c| !c.leaves.is_empty()) && islands.iter().any(|r| r.1.len() > 4);
         let delay = if wide_cards && !tall { 1.45 / self.scale } else { 0. };
         let error = error.max(delay).max(self.gap(&v, &m) / stretch);
+        // Put a cut between the original strips and their existing shell.
+        // Only an island whose corners already meet at a single point may
+        // disappear. Every triangle that supplies the shell stays unchanged.
+        let thin = || -> Option<(Result_, Vec<Vec<Vert>>)> {
+            let before = pending.iter().map(|c| c.source_error).fold(0f32, f32::max);
+            let start = earliest.max(2.0002 * before);
+            if tall
+                || pointed
+                || start * 2.0002 > error
+                || pending.len() < 8
+                || tris_len > islands.len() * 8
+                || pending.iter().any(|c| c.crown || !c.leaves.is_empty())
+            {
+                return None;
+            }
+            let mut owner = vec![0; v.len()];
+            let mut forced = vec![];
+            for (i, (_, list, _, _)) in islands.iter().enumerate() {
+                for &k in list {
+                    owner[k] = i;
+                }
+                forced.push(list.iter().any(|&k| dest[k] != dest[list[0]]));
+            }
+            let keep = Self::cover(&v, &tris, &owner, &forced)?;
+            let targets: Vec<Vec<Vert>> = pending
+                .iter()
+                .map(|c| {
+                    c.verts
+                        .iter()
+                        .map(|&a| {
+                            let k = ids[&a.pos];
+                            if keep[owner[k]] { a } else { Vert { pos: dest[k].pos, ..a } }
+                        })
+                        .collect()
+                })
+                .collect();
+            let m = Mesh::build(
+                pending
+                    .iter()
+                    .zip(&targets)
+                    .flat_map(|(c, t)| c.tris.iter().map(move |tr| tr.map(|k| t[k as usize]))),
+            );
+            let coarse = clusterize(&m, f64::INFINITY);
+            if coarse.len() * 10 > pending.len() * 8 || m.tris.len() * 10 > tris_len * 8 {
+                return None;
+            }
+            let at = start.max(self.gap(&v, &m) / STRETCH as f32);
+            if 2.0002 * at > error {
+                return None;
+            }
+            let own_error = self.far_from(&coarse, pending, true)
+                + pending.iter().map(|c| c.own_error).fold(0f32, f32::max);
+            let next = coarse.iter().map(|c| c.verts.iter().map(|a| dest[ids[&a.pos]]).collect()).collect();
+            Some((Result_ { targets, coarse, error: at, own_error }, next))
+        };
+        let (mid, targets) = match thin() {
+            Some((mid, next)) => (Some(mid), next),
+            None => (None, targets),
+        };
         if tall || shell.len() < 3 * N + 2 || !broad && m.tris.len() != faces.len() {
-            return Some((None, Result_ { targets, coarse, error, own_error }, None));
+            return Some((mid, Result_ { targets, coarse, error, own_error }, None));
         }
         let mut next = Vec::new();
         if broad {
@@ -1525,11 +1595,96 @@ impl Builder<'_> {
             coarse: tiny,
             error: (2.0002 * error).max(self.gap(&m.verts, &t) / CARD as f32),
         };
-        Some((None, Result_ { targets, coarse, error, own_error }, Some(second)))
+        Some((mid, Result_ { targets, coarse, error, own_error }, Some(second)))
     }
 
     /// One more step on a whole crown. Nothing else shares its loose leaf corners.
-    pub fn cap_crown(&self, dag: &mut Dag, middle: bool) -> bool {
+    // Rank whole leaf strips by how much of the crown they actually show.
+    // A second set of directions restores strips over holes.
+    // A third, independent set measures the cover left.
+    fn cover(v: &[Vert], tris: &[[usize; 3]], owner: &[usize], forced: &[bool]) -> Option<Vec<bool>> {
+        const SIDE: i32 = 48;
+        let (lo, hi) = v
+            .iter()
+            .map(|a| grid_vec(a.pos))
+            .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+        let center = (lo + hi) * 0.5;
+        let scale = (SIDE - 2) as f64 / (hi - lo).length();
+        let mut votes = vec![0u32; forced.len()];
+        let mut keep = forced.to_vec();
+        let (mut hits, mut holes) = (0, 0);
+        for j in 0..51 {
+            if j == 16 {
+                let mut order: Vec<_> = (0..keep.len()).collect();
+                order.sort_by_key(|&i| std::cmp::Reverse(votes[i]));
+                for &i in order.iter().take(keep.len() * 3 / 5) {
+                    keep[i] = true;
+                }
+            }
+            let y =
+                if j < 32 { (j % 16) as f64 / 8. - 0.9375 } else { ((j - 32) as f64 + 0.5) * 2. / 19. - 1. };
+            let (s, c) =
+                (if j < 32 { j as f64 * 2.399963 } else { (j - 32) as f64 * 2.399963 + 1.2 }).sin_cos();
+            let r = (1. - y * y).sqrt();
+            let d = DVec3::new(c * r, y, s * r);
+            let (u, w) = d.any_orthonormal_pair();
+            let q: Vec<_> = v
+                .iter()
+                .map(|a| {
+                    let p = (grid_vec(a.pos) - center) * scale;
+                    DVec3::new(u.dot(p) + 0.5 * SIDE as f64, w.dot(p) + 0.5 * SIDE as f64, d.dot(p))
+                })
+                .collect();
+            let mut pixels = vec![(f64::NEG_INFINITY, usize::MAX, false); (SIDE * SIDE) as usize];
+            for &[a, b, c] in tris {
+                let id = owner[a];
+                let (a, b, c) = (q[a], q[b], q[c]);
+                let lo = a.min(b).min(c).ceil().as_ivec3();
+                let hi = a.max(b).max(c).floor().as_ivec3();
+                let (b, c) = (b - a, c - a);
+                let det = b.x * c.y - b.y * c.x;
+                if det.abs() < 1e-10 {
+                    continue;
+                }
+                for y in lo.y..=hi.y {
+                    for x in lo.x..=hi.x {
+                        let (dx, dy) = (x as f64 - a.x, y as f64 - a.y);
+                        let f = (dx * c.y - dy * c.x) / det;
+                        let g = (dy * b.x - dx * b.y) / det;
+                        if f < 0. || g < 0. || f + g > 1. {
+                            continue;
+                        }
+                        let at = &mut pixels[(y * SIDE + x) as usize];
+                        let z = a.z + b.z * f + c.z * g;
+                        at.2 |= keep[id];
+                        if z > at.0 {
+                            at.0 = z;
+                            at.1 = id;
+                        }
+                    }
+                }
+            }
+            for (_, i, covered) in pixels {
+                if i == usize::MAX {
+                    continue;
+                }
+                if j < 16 {
+                    votes[i] += 1;
+                } else if j < 32 {
+                    if !covered {
+                        keep[i] = true;
+                    }
+                } else {
+                    hits += 1;
+                    holes += usize::from(!covered);
+                }
+            }
+        }
+        // Less than half a percent of the original cover may open up.
+        (hits > 0 && holes * 200 < hits).then_some(keep)
+    }
+
+    pub fn cap_crown(&self, dag: &mut Dag, middle: bool, earliest: f32) -> bool {
         let Some(top) = dag.top_group else { return false };
         // The last morph must finish on the largest copy before its batch joins.
         // The spray step finishes at 270 m or later on the largest copy. Its
@@ -1539,7 +1694,7 @@ impl Builder<'_> {
             return false;
         }
         let c = &dag.groups[top].clusters;
-        let Some((mid, a, b)) = self.island_shell(c, error, middle) else { return false };
+        let Some((mid, a, b)) = self.island_shell(c, error, middle, earliest) else { return false };
         let final_error = b.as_ref().unwrap_or(&a).error * self.scale;
         if final_error > 15.99 {
             return false;

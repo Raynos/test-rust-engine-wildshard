@@ -487,6 +487,26 @@ fn nothing_has_steps_past_where_it_is_gone() {
     place("near", &[at(1.0, -50.0), at(1.0, 0.0)], Some(120.0));
     place("mixed", &[at(1.0, 50.0), at(0.125, 100.0)], Some(120.0));
     place("far", &[at(1.0, 150.0), at(1.0, 200.0)], Some(3000.0));
+    // Thin tubes in many small heaps: each heap goes on its own, and its group with it.
+    let (mut pos, mut tris) = (vec![], vec![]);
+    for heap in 0..24 {
+        let at = Vec3::new((heap % 6) as f32 * 45.0 - 112.0, 30.0, (heap / 6) as f32 * 70.0 - 105.0);
+        for _ in 0..40 {
+            let [x, y, z] = [0.0; 3].map(|_: f32| rng.range(-2.0, 2.0));
+            let first = pos.len() as u32;
+            for k in 0..8 {
+                let (e, a) = ((k / 4) as f32 * 0.4, (k % 4) as f32 * std::f32::consts::FRAC_PI_2);
+                pos.push([at.x + x + e, at.y + y + 0.03 * a.cos(), at.z + z + 0.03 * a.sin()]);
+            }
+            tris.extend((0..4u32).flat_map(|k| {
+                let l = (k + 1) % 4;
+                [[k, l, l + 4], [k, l + 4, k + 4]].map(|t| t.map(|v| v + first))
+            }));
+        }
+    }
+    let tubes = b.mesh("tubes", &pos, &tris, &[]);
+    let i = b.place(tubes, 0, Kind::Static, &[IDENTITY]);
+    (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(250.0));
     let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
     let shard = format::Shard::parse(&file).expect("file");
     let last = |name: &str| {
@@ -495,11 +515,12 @@ fn nothing_has_steps_past_where_it_is_gone() {
         own.map(|g| g.error * format::lod::K_OVER_LIMIT).fold(0.0, f32::max)
     };
     // The distance from which a copy of full size shows the last step of each.
-    let [size, near, mixed, far] = ["by size", "near", "mixed", "far"].map(last);
-    println!("last steps from {size:.0}, {near:.0}, {mixed:.0} and {far:.0} m");
+    let [size, near, mixed, far, tubes] = ["by size", "near", "mixed", "far", "tubes"].map(last);
+    println!("last steps from {size:.0}, {near:.0}, {mixed:.0}, {far:.0} and {tubes:.0} m");
     assert!((250.0..1100.0).contains(&size), "gone by 500 m, but its last step begins at {size} m");
     assert!((60.0..260.0).contains(&near), "gone by 120 m, but its last step begins at {near} m");
     assert!(mixed * 0.125 >= 60.0, "its small copy lacks steps: the last begins at {} m", mixed * 0.125);
+    assert!((100.0..600.0).contains(&tubes), "gone by 250 m, but its last step begins at {tubes} m");
     assert!(far >= 1500.0, "gone by 3,000 m, but its last step begins at {far} m");
     Prover::new(&file).and_then(|mut p| p.run(20, 9)).expect("no crack");
 }

@@ -67,7 +67,7 @@ pub fn fields(
     for (grid, (mesh, leaves)) in &meshes {
         let build = |source_error: f32| {
             let options = Options { source_error, ..options.clone() };
-            let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], ground: None };
+            let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], ground: None, few: false };
             let mut c = b.finest(mesh);
             c.extend(clusterize_leaves(leaves.clone()));
             c
@@ -84,7 +84,7 @@ pub fn fields(
             }
             error *= 1.5;
         }
-        let few = Builder { grid: *grid, surfaces: &surfaces, options, scale: 1.0, squares: [None; 2], ground: None };
+        let few = Builder { grid: *grid, surfaces: &surfaces, options, scale: 1.0, squares: [None; 2], ground: None, few: false };
         let mut last = one_group(*grid, less.clone());
         few.trim(&mut last, LAST_TRIANGLES, f32::INFINITY);
         let last = last.groups.pop().map(|g| g.clusters).unwrap_or_default();

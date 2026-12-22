@@ -208,6 +208,10 @@ refuses is never written.
   most 0.75 of each coarser group's.
 - A batch counts as a finer group of the last group of every model it places. So a model
   with very many copies is written as several models of the same shape, one for each area.
+- The cook stops at 10 finer groups under a model's last group, which leaves places for its
+  batches. A model of at most 16 copies that leaves early may have 28: loose thin pieces, like
+  neon tubes, go heap by heap, and each heap takes a place there. Waiting for fewer would take
+  steps far past where the model is gone.
 - A group that vanishes, or a batch that fades, must have a coarser group of the zone
   round it that reaches further. So such a batch never reaches past about half of what
   the zone's last group does. Larger movers are in the world file.

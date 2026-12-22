@@ -209,7 +209,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         }
     }
 
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref() };
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref(), few: false };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let models: Vec<_> = choices.iter().collect();
@@ -985,6 +985,7 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
             scale: crown.scale,
             squares: [None; 2],
             ground: None,
+            few: false,
         };
         let Some(dag) = builder.tree(crown.dag, wood.dag, &stem, l.min.y as f64) else { continue };
         let g = &dag.groups[dag.top_group.unwrap()];
@@ -1115,7 +1116,7 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && !fades(set);
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], ground: None };
+    let builder = Builder { grid, surfaces, options, scale, squares: [None; 2], ground: None, few: fades(set) && set.list.len() <= 16 };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts)).map(|v| grid.decode(v.pos));
@@ -1156,7 +1157,7 @@ fn build_model(
         if last == BAKED_STEP - 1 && islands && merges && !leaves.is_empty() && !thinned {
             for middle in [true, false] {
                 let mut candidate = builder.whole_crown(finest.clone());
-                if builder.cap_crown(&mut candidate, middle) {
+                if builder.cap_crown(&mut candidate, middle, f32::INFINITY) {
                     capped = true;
                     last = BAKED_STEP + 1;
                     break 'fits candidate;
@@ -1169,14 +1170,18 @@ fn build_model(
             if !thinned {
                 // An open conifer gets separate, wider sprays before the solid shell.
                 let mut mid = builder.build(finest.clone(), vec![], vec![], BAKED_STEP - 2, false)?;
-                if builder.cap_crown(&mut mid, true) {
+                if builder.cap_crown(&mut mid, true, f32::INFINITY) {
                     capped = true;
                     last = BAKED_STEP + 1;
                     break mid;
                 }
             }
             let mut crown = builder.build(finest.clone(), vec![], vec![], BAKED_STEP, false)?;
-            if builder.cap_crown(&mut crown, false) {
+            // Ordinary strips slide over the last quarter of their range.
+            // Even the smallest copy must be beyond the 240 m live cutout.
+            let least = set.list.iter().map(|p| scales(p).max_element()).fold(scale, f32::min);
+            let earliest = 0.321 / least.min(half::decode(half::encode(least)));
+            if builder.cap_crown(&mut crown, false, earliest) {
                 capped = true;
                 last = BAKED_STEP + 1;
                 break crown;
