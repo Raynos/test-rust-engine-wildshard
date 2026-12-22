@@ -951,6 +951,14 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, the copies' fix is live** (8eeced8), with a test on the real card. The
   simulation now matches the page within 0.1% in triangles at all four heights. Detail also
   follows measured time now, aiming at 6 ms.
+- **2026-12-22, hidden things are tested in one pass, not two.** Two would store 4 samples of
+  colour and depth between them, about 250 MB. Instead a small depth picture is drawn first,
+  with this frame's camera, from the solid things seen last frame, and everything is tested
+  against it before it enters the lists.
+- **2026-12-22, where the time goes at eye height.** Best run 6.3 ms: ground and buildings 2.4,
+  copies 1.8 (1.0 of it choosing them), sky and final colour 1.0, smooth edges 0.6. Good to
+  half a millisecond. Far triangles are cheap, about 0.25 ms per million, so hiding things
+  mostly saves room in the list of triangle groups.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
