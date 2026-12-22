@@ -8,9 +8,13 @@
 //! column to column are one sheet. A column is ground where exactly one wide sheet passes
 //! through it: houses and props aren't wide, and where a bridge, a cave or another floor is,
 //! nobody can say which one the picture should show, so there is none.
+//!
+//! Still water is the one lid that may lie over other ground: one level surface that ends all
+//! round at a shore. There the upper of the two is the ground, and the lower one goes with it.
 
 use crate::astc;
-use crate::look::{Looks, Spot};
+use crate::look::{Look, Looks, Spot};
+use crate::mesh::{Grid, UV_LOG2, Vert};
 use crate::scene::{Set, Source};
 use crate::texture::{GUTTER, TILE, USEFUL, to_srgb};
 use crate::wspack::{Alpha, Far, Kind, Pack, Result, Side};
@@ -38,7 +42,14 @@ const SPECK: f32 = 16.0;
 /// Up part of the normal of slopes that count fully (45 degrees), and not at all (60).
 const LEVEL: f32 = std::f32::consts::FRAC_1_SQRT_2;
 const STEEP: f32 = 0.5;
-/// With less ground than this share of its cell, a zone has no picture.
+/// Water is level to this many metres. A shore is at most so much higher, and may be missing
+/// along this share of the edge.
+const LEVEL_WATER: f32 = 0.05;
+const SHORE: f32 = 2.0;
+const NO_SHORE: f32 = 0.1;
+/// Of the land inside the road ring, half this wide, at least this share is ground, or the zone
+/// has no picture: roads alone aren't worth one.
+const HALF_LAND: f32 = crate::cook::HALF_LAND as f32;
 pub const LEAST_SHARE: f32 = 0.1;
 
 /// One upward face in one column.
@@ -46,6 +57,9 @@ pub const LEAST_SHARE: f32 = 0.1;
 struct Layer {
     column: u32,
     y: f32,
+    /// Whatever is under this layer and above here is ground too: the bed under water, or the
+    /// water that runs on under a shore.
+    low: f32,
     /// Metres it climbs in a metre of x and of z.
     slope: Vec2,
     /// Number in the list of placed sets, and the triangle.
@@ -148,19 +162,15 @@ impl Ground {
             let key = |l: &Layer| (l.column, l.placed, l.tri);
             a.column.cmp(&b.column).then(b.y.total_cmp(&a.y)).then(key(a).cmp(&key(b)))
         });
-        // What lies close together in a column is one layer, with the look of its top.
-        let mut tops: Vec<Layer> = Vec::with_capacity(layers.len());
-        for l in layers {
-            let one = tops.last().is_some_and(|t| t.column == l.column && t.y - l.y <= LAYER);
-            if !one {
-                tops.push(l);
-            }
-        }
+        let water = waters(&layers, placed.len());
         let unlit = |l: &Layer| looks.is_unlit(sets[placed[l.placed as usize].0].material);
-        let columns = only_wide(&tops, unlit);
+        let columns = ground_of(layers, &water, unlit);
         let found = columns.iter().flatten().count();
         let share = found as f32 / columns.len() as f32;
-        (share >= LEAST_SHARE).then(|| Self { inside: inside(&columns), columns, share, placed })
+        let edge = ((GROUND_CELL / 2.0 - HALF_LAND) / STEP) as usize;
+        let land = |i: &usize| [i % SIDE, i / SIDE].iter().all(|v| (edge..SIDE - edge).contains(v));
+        let on_land = (0..columns.len()).filter(land).filter(|&i| columns[i].is_some()).count();
+        (on_land as f32 >= LEAST_SHARE * ((SIDE - 2 * edge) as f32).powi(2)).then(|| Self { inside: inside(&columns), columns, share, placed })
     }
 
     /// For each of 960 x 960 columns over the cell, row by row along x: 1 well inside the
@@ -188,18 +198,24 @@ impl Ground {
                 let Some(l) = &self.columns[i] else { continue };
                 let away = Vec2::new(pos.x - middle(x as usize), pos.z - middle(z as usize));
                 let far = away.length();
-                // Under the top layer too, where that is only a path.
-                let off = (pos.y - l.y - l.slope.dot(away)).abs();
-                if off <= LAYER + 0.1 && best.is_none_or(|b| far < b.0) {
+                let over = pos.y - l.y - l.slope.dot(away);
+                let in_it = over <= LAYER + 0.1 && (over >= -LAYER - 0.1 || pos.y >= l.low - LAYER);
+                if in_it && best.is_none_or(|b| far < b.0) {
                     best = Some((far, i));
                 }
             }
         }
         best.map_or(0.0, |(_, i)| self.inside[i] * level)
     }
+    /// The same as a point's UV, for when its surface becomes a baked one.
+    pub fn uv(ground: Option<&Self>, grid: &Grid, v: &Vert) -> [i32; 2] {
+        let normal = Vec3::from(format::point::decode_normal(v.normal));
+        let w = ground.map_or(0.0, |g| g.weight(grid.decode(v.pos).as_vec3(), normal));
+        [(w * (1 << UV_LOG2) as f32).round() as i32, 0]
+    }
 
     /// The picture, painted by the same shaders as the points.
-    pub fn paint(&self, sources: &[Source], sets: &[Set], looks: &Looks) -> Result<Painted> {
+    pub fn paint(&self, pack: &Pack, sources: &[Source], sets: &[Set], looks: &Looks) -> Result<Painted> {
         let spots: Vec<(usize, (u32, Spot))> = self
             .columns
             .par_iter()
@@ -207,12 +223,14 @@ impl Ground {
             .filter_map(|(i, l)| Some((i, self.spot(i, l.as_ref()?, sources, sets)?)))
             .collect();
         let list: Vec<(u32, Spot)> = spots.iter().map(|s| s.1).collect();
+        let day: Vec<Vec3> = pack.json.spaces.iter().map(from_above).collect();
+        let is_unlit = |m: u32| looks.is_unlit(m as usize);
         let looks = looks.many(&list)?;
         let texels = GROUND_MIPS[0] as usize;
         let mut sums = vec![(Vec3::ZERO, 0.0f32); texels * texels];
         let mut all = glam::DVec3::ZERO;
-        for ((i, _), look) in spots.iter().zip(&looks) {
-            let color = Vec3::from(look.color).clamp(Vec3::ZERO, Vec3::ONE);
+        for ((i, (material, spot)), look) in spots.iter().zip(&looks) {
+            let color = paint_of(look, is_unlit(*material).then(|| day[spot.space]));
             let s = &mut sums[i / SIDE / FINE * texels + i % SIDE / FINE];
             s.0 += color;
             s.1 += 1.0;
@@ -265,6 +283,25 @@ impl Ground {
     }
 }
 
+/// The light that falls on level ground, as the renderer adds it up.
+fn from_above(s: &crate::wspack::Space) -> Vec3 {
+    let sun = s.sun.as_ref().map_or(Vec3::ZERO, |sun| {
+        Vec3::from(sun.color) * Vec3::from(sun.dir).normalize_or_zero().y.max(0.0)
+    });
+    (Vec3::from(s.ambient.up) + sun) / std::f32::consts::PI
+}
+
+/// The picture is always lit. What a shader has lit already is stored as the paint that looks
+/// the same in the zone's own light, `day`.
+fn paint_of(look: &Look, day: Option<Vec3>) -> Vec3 {
+    let color = Vec3::from(look.color);
+    let paint = match day {
+        Some(day) => color * look.glow / day.max(Vec3::splat(1e-3)),
+        None => color,
+    };
+    paint.clamp(Vec3::ZERO, Vec3::ONE)
+}
+
 fn layers_of(src: &Source, set: &Set, place: usize, placed: u32, both: bool) -> Vec<Layer> {
     let mirrored = set.list[place].to.matrix3.determinant() < 0.0;
     let mut out = Vec::new();
@@ -282,7 +319,8 @@ fn layers_of(src: &Source, set: &Set, place: usize, placed: u32, both: bool) -> 
             for x in range(0) {
                 if let Some(w) = shares(p, middle(x), middle(z)) {
                     let y = p[0].y * w[0] + p[1].y * w[1] + p[2].y * w[2];
-                    out.push(Layer { column: (z * SIDE + x) as u32, y, slope, placed, tri: tri as u32 });
+                    let column = (z * SIDE + x) as u32;
+                    out.push(Layer { column, y, low: y, slope, placed, tri: tri as u32 });
                 }
             }
         }
@@ -290,16 +328,48 @@ fn layers_of(src: &Source, set: &Set, place: usize, placed: u32, both: bool) -> 
     out
 }
 
-/// The columns through which exactly one wide sheet passes, and that sheet's layer there.
-/// `tops` go column by column.
-fn only_wide(tops: &[Layer], unlit: impl Fn(&Layer) -> bool) -> Vec<Option<Layer>> {
+/// Where each column's part of a list that goes column by column begins, and the last one ends.
+fn starts(layers: &[Layer]) -> Vec<u32> {
     let mut first = vec![0u32; SIDE * SIDE + 1];
-    for l in tops {
+    for l in layers {
         first[l.column as usize + 1] += 1;
     }
     for i in 0..SIDE * SIDE {
         first[i + 1] += first[i];
     }
+    first
+}
+
+/// The columns beside one: left, right, before and behind, as far as there are any.
+fn beside(c: usize) -> impl Iterator<Item = usize> {
+    let (x, z) = (c % SIDE, c / SIDE);
+    let list = [(x > 0, 0, 1), (x + 1 < SIDE, 1, 0), (z > 0, 0, SIDE), (z + 1 < SIDE, SIDE, 0)];
+    list.into_iter().filter(|s| s.0).map(move |(_, more, less)| c + more - less)
+}
+
+/// Columns, and the least and most x and z, of the parts of a list.
+fn wide_ones(parts: impl Iterator<Item = (u32, u32)>, count: usize) -> Vec<bool> {
+    let mut sizes = vec![(0u32, [u32::MAX; 2], [0u32; 2]); count];
+    for (column, part) in parts {
+        let at = [column % SIDE as u32, column / SIDE as u32];
+        let (n, low, high) = &mut sizes[part as usize];
+        *n += 1;
+        for k in 0..2 {
+            low[k] = low[k].min(at[k]);
+            high[k] = high[k].max(at[k]);
+        }
+    }
+    let wide = |&(n, low, high): &(u32, [u32; 2], [u32; 2])| {
+        n > 0
+            && n as f32 * STEP * STEP >= WIDE_AREA
+            && (high[0] - low[0]).max(high[1] - low[1]) as f32 * STEP >= WIDE_REACH
+    };
+    sizes.iter().map(wide).collect()
+}
+
+/// The sheet that each layer is part of, by the number of one of its layers.
+fn sheets(tops: &[Layer]) -> Vec<u32> {
+    let first = starts(tops);
     let range = |c: usize| first[c]..first[c + 1];
     let mut sheets = Union((0..tops.len() as u32).collect());
     for c in 0..SIDE * SIDE {
@@ -318,29 +388,129 @@ fn only_wide(tops: &[Layer], unlit: impl Fn(&Layer) -> bool) -> Vec<Option<Layer
             }
         }
     }
-    // Columns, and the least and most x and z, of each sheet.
-    let mut sizes = vec![(0u32, [u32::MAX; 2], [0u32; 2]); tops.len()];
-    let sheet: Vec<u32> = (0..tops.len() as u32).map(|i| sheets.find(i)).collect();
-    for (l, &s) in tops.iter().zip(&sheet) {
-        let at = [l.column % SIDE as u32, l.column / SIDE as u32];
-        let (n, low, high) = &mut sizes[s as usize];
-        *n += 1;
-        for k in 0..2 {
-            low[k] = low[k].min(at[k]);
-            high[k] = high[k].max(at[k]);
+    (0..tops.len() as u32).map(|i| sheets.find(i)).collect()
+}
+
+/// What lies close together in a column is one layer, with the look of its top.
+fn tops(layers: impl Iterator<Item = Layer>) -> Vec<Layer> {
+    let mut out: Vec<Layer> = Vec::new();
+    for l in layers {
+        match out.last_mut() {
+            Some(t) if t.column == l.column && t.y - l.y <= LAYER => t.low = l.y,
+            _ => out.push(l),
         }
     }
-    let wide = |i: u32| {
-        let (n, low, high) = sizes[sheet[i as usize] as usize];
-        let reach = (high[0] - low[0]).max(high[1] - low[1]) as f32 * STEP;
-        n as f32 * STEP * STEP >= WIDE_AREA && reach >= WIDE_REACH
+    out
+}
+
+/// Still water: for each placed set, whether it is some, and the columns where it runs on
+/// under something that isn't its shore.
+struct Water {
+    is: Vec<bool>,
+    roofed: Vec<bool>,
+}
+
+fn waters(layers: &[Layer], placed: usize) -> Water {
+    let mut span = vec![(f32::INFINITY, f32::NEG_INFINITY); placed];
+    for l in layers {
+        let (low, high) = &mut span[l.placed as usize];
+        (*low, *high) = (low.min(l.y), high.max(l.y));
+    }
+    let mut is = wide_ones(layers.iter().map(|l| (l.column, l.placed)), placed);
+    for (is, (low, high)) in is.iter_mut().zip(&span) {
+        *is &= high - low <= LEVEL_WATER;
+    }
+    let mut roofed = vec![false; SIDE * SIDE];
+    if !is.contains(&true) {
+        return Water { is, roofed };
+    }
+    // What can cover it: everything wide, whether it may be water itself or not.
+    let land = tops(layers.iter().filter(|l| !is[l.placed as usize]).copied());
+    let sheet = sheets(&land);
+    let wide = wide_ones(land.iter().zip(&sheet).map(|(l, &s)| (l.column, s)), land.len());
+    let mut cover = vec![f32::NEG_INFINITY; SIDE * SIDE];
+    let covers = land.iter().zip(&sheet).filter(|(_, s)| wide[**s as usize]).map(|(l, _)| l);
+    for l in covers.chain(layers.iter().filter(|l| is[l.placed as usize])) {
+        let c = &mut cover[l.column as usize];
+        *c = c.max(l.y);
+    }
+    let first = starts(layers);
+    let mut lists: Vec<Vec<u32>> = vec![Vec::new(); placed];
+    for l in layers.iter().filter(|l| is[l.placed as usize]) {
+        lists[l.placed as usize].push(l.column);
+    }
+    for (one, list) in lists.iter_mut().enumerate().filter(|(_, l)| !l.is_empty()) {
+        list.dedup();
+        let y = span[one].1;
+        let find = |c: usize| list.binary_search(&(c as u32)).ok();
+        let open = |c: usize| cover[c] <= y + LEVEL_WATER;
+        let bank = |c: usize| {
+            layers[first[c] as usize..first[c + 1] as usize].iter().any(|l| {
+                let slope = l.slope.length() * STEP;
+                l.placed as usize != one && l.y >= y - JOINT - slope && l.y <= y + SHORE + slope
+            })
+        };
+        // Steps from open water to where it ends, and to where something covers it.
+        let (mut ends, mut free) = (0u32, 0u32);
+        let mut patches = Union((0..list.len() as u32).collect());
+        for (i, c) in list.iter().map(|c| *c as usize).enumerate() {
+            for next in beside(c) {
+                match find(next) {
+                    None if open(c) => {
+                        ends += 1;
+                        free += !bank(next) as u32;
+                    }
+                    Some(k) if !open(c) && !open(next) => patches.join(i as u32, k as u32),
+                    _ => {}
+                }
+            }
+        }
+        if free as f32 > NO_SHORE * ends as f32 || !list.iter().any(|c| open(*c as usize)) {
+            is[one] = false;
+            continue;
+        }
+        let mut edges = vec![(0u32, 0u32); list.len()];
+        for (i, c) in list.iter().map(|c| *c as usize).enumerate().filter(|(_, c)| !open(*c)) {
+            let at = &mut edges[patches.find(i as u32) as usize];
+            for next in beside(c).filter(|&n| find(n).is_some() && open(n)) {
+                at.0 += 1;
+                at.1 += !(bank(c) || bank(next)) as u32;
+            }
+        }
+        for (i, c) in list.iter().map(|c| *c as usize).enumerate().filter(|(_, c)| !open(*c)) {
+            let (edge, free) = edges[patches.find(i as u32) as usize];
+            roofed[c] |= free as f32 > NO_SHORE * edge as f32;
+        }
+    }
+    Water { is, roofed }
+}
+
+/// The columns through which exactly one wide sheet passes, besides water, and the top layer
+/// there. `layers` go column by column, from the top down.
+fn ground_of(layers: Vec<Layer>, water: &Water, unlit: impl Fn(&Layer) -> bool) -> Vec<Option<Layer>> {
+    let is_water = |l: &Layer| water.is[l.placed as usize];
+    let land = tops(layers.iter().filter(|l| !is_water(l)).copied());
+    let sheet = sheets(&land);
+    let wide = wide_ones(land.iter().zip(&sheet).map(|(l, &s)| (l.column, s)), land.len());
+    let mut out: Vec<(u32, Option<Layer>)> = vec![(0, None); SIDE * SIDE];
+    let add = |to: &mut Option<Layer>, l: Layer| {
+        let old = to.unwrap_or(l);
+        let top = if old.y >= l.y { old } else { l };
+        *to = Some(Layer { low: old.low.min(l.low), ..top });
     };
-    (0..SIDE * SIDE)
-        .map(|c| {
-            let mut list = range(c).filter(|&i| wide(i));
-            let one = tops[list.next()? as usize];
-            (list.next().is_none() && !unlit(&one)).then_some(one)
-        })
+    for (l, _) in land.iter().zip(&sheet).filter(|(_, s)| wide[**s as usize]) {
+        let at = &mut out[l.column as usize];
+        at.0 += 1;
+        add(&mut at.1, *l);
+    }
+    for l in layers.iter().filter(|l| is_water(l)) {
+        add(&mut out[l.column as usize].1, *l);
+    }
+    // Of what lights itself, only water is still enough to be painted once and for all.
+    let known = |l: &Layer| is_water(l) || !unlit(l);
+    out.into_iter()
+        .zip(&water.roofed)
+        .map(|((floors, top), roofed)| top.filter(|l| floors <= 1 && !roofed && known(l)))
         .collect()
 }
 
@@ -532,7 +702,7 @@ mod tests {
         let looks = Looks::new(&pack, &pictures).expect("looks");
         let (src, sets) = (scene::sources(&pack).expect("meshes"), scene::sets(&pack).expect("sets"));
         let ground = Ground::find(&pack, &src, &sets, &looks);
-        f(ground, &|g| g.paint(&src, &sets, &looks).expect("painted"))
+        f(ground, &|g| g.paint(&pack, &src, &sets, &looks).expect("painted"))
     }
     fn found(quads: &[Quad]) -> Ground {
         with(quads, Kind::Static, |g, _| g.expect("a picture"))
@@ -568,6 +738,56 @@ mod tests {
         assert!((beside[2] - 0.5).abs() < 0.1, "{beside:?}");
     }
 
+    /// A bowl 200 m wide and 6 m deep in a field, with a level sheet at `y` over all of it.
+    fn bowl(y: f32) -> Vec<Quad> {
+        let (a, b) = (60.0, 100.0);
+        let side = |c: [[f32; 3]; 4]| (c, [0.3, 0.2, 0.1, 1.0]);
+        vec![
+            level([-HALF, HALF], [-HALF, -b], 0.0, GREEN),
+            level([-HALF, HALF], [b, HALF], 0.0, GREEN),
+            level([-HALF, -b], [-b, b], 0.0, GREEN),
+            level([b, HALF], [-b, b], 0.0, GREEN),
+            level([-a, a], [-a, a], -6.0, GREEN),
+            side([[-b, 0.0, -b], [-a, -6.0, -a], [a, -6.0, -a], [b, 0.0, -b]]),
+            side([[b, 0.0, b], [a, -6.0, a], [-a, -6.0, a], [-b, 0.0, b]]),
+            side([[-b, 0.0, b], [-a, -6.0, a], [-a, -6.0, -a], [-b, 0.0, -b]]),
+            side([[b, 0.0, -b], [a, -6.0, -a], [a, -6.0, a], [b, 0.0, b]]),
+            level([-120.0, 120.0], [-120.0, 120.0], y, RED),
+        ]
+    }
+
+    #[test]
+    fn still_water_counts_with_its_bed_and_its_shore() {
+        let (g, painted) = with(&bowl(-1.5), Kind::Static, |g, paint| {
+            let g = g.expect("a picture");
+            let p = paint(&g);
+            (g, p)
+        });
+        assert_eq!(g.share, 1.0);
+        assert_eq!((up(&g, 0.0, -1.5, 0.0), up(&g, 0.0, -6.0, 0.0)), (1.0, 1.0), "water, bed");
+        assert_eq!((up(&g, 0.0, 3.0, 0.0), up(&g, 0.0, -9.0, 0.0)), (0.0, 0.0), "above, below");
+        assert_eq!(up(&g, 98.0, -0.3, 0.0), 1.0, "the shore");
+        let at = |x: f32| painted.mips[0][120 * 240 + column_at(x, 0.0)[0] as usize / FINE];
+        assert!((at(20.0) - Vec3::from(RED)).abs().max_element() < 0.02, "{}", at(20.0));
+        assert!((at(110.0) - Vec3::from(GREEN)).abs().max_element() < 0.02, "{}", at(110.0));
+    }
+
+    #[test]
+    fn a_level_roof_over_the_same_bowl_is_no_water() {
+        let g = found(&bowl(4.0));
+        assert_eq!((up(&g, 0.0, 4.0, 0.0), up(&g, 0.0, -6.0, 0.0)), (0.0, 0.0));
+        assert_eq!(up(&g, 200.0, 0.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn what_lights_itself_comes_out_as_bright_in_the_light_of_day() {
+        let day = Vec3::new(0.8, 1.0, 0.5);
+        let look = Look { color: [0.5, 1.0, 0.25], glow: 0.4 };
+        let seen = paint_of(&look, Some(day)) * day;
+        assert!((seen - Vec3::new(0.2, 0.4, 0.1)).abs().max_element() < 1e-6, "{seen}");
+        assert_eq!(paint_of(&look, None), Vec3::from(look.color));
+    }
+
     #[test]
     fn steep_ground_counts_less() {
         let g = found(&[field()]);
@@ -587,6 +807,12 @@ mod tests {
         });
         let island = level([-40.0, 40.0], [-40.0, 40.0], 0.0, GREEN);
         assert!(with(&[island], Kind::Static, |g, _| g.is_none()));
+        // Roads round a zone are more than a tenth of its cell, and still not enough.
+        let mut ring = vec![island];
+        for side in [[-HALF, -252.0], [252.0, HALF]] {
+            ring.extend([level(side, [-HALF, HALF], 0.0, RED), level([-252.0, 252.0], side, 0.0, RED)]);
+        }
+        assert!(with(&ring, Kind::Static, |g, _| g.is_none()));
     }
 
     #[test]
