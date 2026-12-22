@@ -215,6 +215,11 @@ pub struct Asset {
     /// Copied too late: a texture block then sharpens slowly from `sharp_from`.
     pub late: bool,
     pub sharp_from: f64,
+    /// A mip of a ground picture: how far it had come at `turned_at`, and which way it has gone since.
+    pub picture: bool,
+    pub shown: f32,
+    pub turned_at: f64,
+    pub coming: bool,
     /// Pages only: where the sweep numbered `swept` has counted it so far, at the margin in
     /// use and at the least one. See `steer`.
     pub counted: [u8; 2],
@@ -249,9 +254,25 @@ impl Asset {
         newer: NONE,
         late: false,
         sharp_from: 0.0,
+        picture: false,
+        shown: 0.0,
+        turned_at: 0.0,
+        coming: false,
         counted: [0; 2],
         swept: 0,
     };
+}
+
+impl Asset {
+    /// How much of a ground picture shows, 0 to 1.
+    pub fn shows(&self, now: f64, ease_s: f32) -> f32 {
+        let step = (now - self.turned_at) as f32 / ease_s;
+        if self.coming { (self.shown + step).min(1.0) } else { (self.shown - step).max(0.0) }
+    }
+    /// From now on it comes, or goes.
+    pub fn turn(&mut self, coming: bool, now: f64, ease_s: f32) {
+        (self.shown, self.turned_at, self.coming) = (self.shows(now, ease_s), now, coming);
+    }
 }
 
 /// A pool of slots and the assets that live in it.
@@ -324,8 +345,16 @@ impl Pool {
             self.assets[a.newer as usize].older = a.older;
         }
     }
-    pub fn oldest(&self) -> Option<u32> {
-        (self.oldest != NONE).then_some(self.oldest)
+    /// The spare thing to drop first. Looks past a few that must stay a moment longer.
+    pub fn oldest(&self, stays: impl Fn(&Asset) -> bool) -> Option<u32> {
+        let mut id = self.oldest;
+        for _ in 0..64 {
+            if id == NONE || !stays(&self.assets[id as usize]) {
+                break;
+            }
+            id = self.assets[id as usize].newer;
+        }
+        (id != NONE && !stays(&self.assets[id as usize])).then_some(id)
     }
     pub fn bytes(&self) -> usize {
         self.assets.len() * (size_of::<Asset>() + 4) + self.table.keys.len() * 12 + self.slots.waiting.len() * 10

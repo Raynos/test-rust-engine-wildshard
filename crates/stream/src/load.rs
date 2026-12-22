@@ -1,7 +1,7 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, Node, NO_SLOT, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, Record, TexRef};
+use crate::brain::{Ask, Brain, CopyIn, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
 use crate::wheel::NONE;
@@ -283,6 +283,7 @@ impl Brain {
         let have = pool.table.get(key(content, t.block));
         if want {
             let Some(a) = have.or_else(|| pool.add(key(content, t.block), first, t.count() as u8)) else { return };
+            pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
             self.nodes[id as usize].tex_on |= 1 << i;
             self.acquire(a | flag, have.is_none(), id, t.reach.min(self.nodes[id as usize].reach));
         } else if let Some(a) = have {
@@ -308,6 +309,7 @@ impl Brain {
             self.queued.push(h);
         } else if first {
             self.pool_mut(h).unpark(h & !TILE); // it was loaded but spare
+            self.turn(h, true);
         }
     }
 
@@ -320,7 +322,10 @@ impl Brain {
         let a = *a;
         self.pool_mut(h).needed -= u32::from(a.n);
         match a.state {
-            State::Live => self.pool_mut(h).park(h & !TILE),
+            State::Live => {
+                self.pool_mut(h).park(h & !TILE);
+                self.turn(h, false);
+            }
             State::Queued => {
                 self.unlist(h, false);
                 self.pool_mut(h).forget(h & !TILE);
@@ -336,6 +341,11 @@ impl Brain {
             }
             State::Free => {}
         }
+    }
+
+    fn turn(&mut self, h: u32, coming: bool) {
+        let (now, ease_s) = (self.now, self.cfg.ease_s);
+        self.asset_mut(h).turn(coming, now, ease_s);
     }
 
     /// Takes an asset out of `queued` or `held`.
@@ -388,7 +398,13 @@ impl Brain {
                 let p = self.pool(h);
                 let ready = (p.slots.free() + p.slots.waiting()) as u32;
                 let short = p.needed + p.spare > limit || ready < p.promised + low || (h == 0 && self.lists_short());
-                let Some(id) = p.oldest().filter(|_| short) else { break };
+                if !short {
+                    break;
+                }
+                // A picture's tiles stay until it has faded out.
+                let whole = self.cfg.sabotage != Sabotage::CutPicturesShort;
+                let fades = |a: &Asset| whole && a.picture && a.shows(self.now, self.cfg.ease_s) > 0.0;
+                let Some(id) = p.oldest(fades) else { break };
                 // Only groups keep a record of when they were drawn. Else assume the last frame.
                 let drawn = if h == 0 && !self.is_near(id) { p.assets[id as usize].drawn } else { self.frame - 1 };
                 self.pool_mut(h).unpark(id);
@@ -476,6 +492,7 @@ impl Brain {
         let (delay, slack, n) = ((now - a.asked_at) as f32, (a.need_at - now) as f32, u32::from(a.n));
         a.late = slack < 0.0;
         a.sharp_from = now;
+        (a.shown, a.turned_at, a.coming) = (0.0, now, true);
         if h & TILE != 0 {
             self.tile_change(h, true);
         } else {

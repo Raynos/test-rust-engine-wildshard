@@ -13,7 +13,7 @@
 //!   mips hang from the zone's top group, each as far as its band of distances reaches.
 //! - **Batches** of placements wait for the top group of every model they place.
 
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Record, TexRef, ZoneInfo};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, PICTURE, Record, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::Box3;
 use crate::shaders::LIVE_AT;
@@ -34,7 +34,7 @@ pub struct RealZone {
     pub parents: Vec<Vec<u32>>,
     pub group_pages: Vec<u8>,
     /// The first tile of each mip of the zone's picture of its ground, sharpest first. Ask
-    /// [`crate::Brain::tile_block`] which are loaded.
+    /// [`crate::Brain::tile_block`] which are loaded, and [`crate::Brain::picture`] how much shows.
     pub picture: Option<[u32; 3]>,
     /// Pieces that were hung from a group the file doesn't tie them to.
     pub hung: u32,
@@ -408,7 +408,7 @@ fn hang_picture(list: &mut Vec<TexRef>, mips: [(u32, u32); 3]) -> u32 {
     let refs = mips.iter().enumerate().map(|(i, &(block, tiles))| {
         // A mip is seen until the next one has taken over from it. The last never ends.
         let reach = GROUND_BANDS.get(i + 1).map_or(f32::MAX, |band| band[1]);
-        TexRef { block, reach, tiles }
+        TexRef { block, reach, tiles: tiles | PICTURE }
     });
     list.splice(0..0, refs);
     let lost = list.len().saturating_sub(MOST_BLOCKS);
@@ -425,7 +425,7 @@ mod tests {
         let old = |n: usize| (0..n as u32).map(|i| TexRef { block: 100 + i, reach: 50.0, tiles: 1 }).collect::<Vec<_>>();
         let mut list = old(2);
         assert_eq!(hang_picture(&mut list, [(7, 4), (11, 1), (12, 1)]), 0);
-        let seen: Vec<_> = list.iter().map(|t| (t.block, t.reach, t.tiles)).collect();
+        let seen: Vec<_> = list.iter().map(|t| (t.block, t.reach, t.count())).collect();
         assert_eq!(seen[..3], [(7, 12_000.0, 4), (11, 23_000.0, 1), (12, f32::MAX, 1)]);
         assert_eq!(list.len(), 5);
         // A full list keeps the picture, and says what it lost.

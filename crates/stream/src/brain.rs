@@ -27,6 +27,8 @@ pub enum Sabotage {
     IgnoreGpu,
     /// Draw a group before its pages have been copied.
     DrawBeforeCopy,
+    /// Drop a ground picture's tiles while it still shows.
+    CutPicturesShort,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -673,6 +675,16 @@ impl Brain {
         let a = &self.tiles.assets[self.tiles.table.get(key(content, block))? as usize];
         let sharp = ((self.now - a.sharp_from) as f32 / self.cfg.ease_s).clamp(0.0, 1.0);
         (a.state == State::Live).then(|| (&a.slots[..usize::from(a.n)], if a.late { sharp } else { 1.0 }))
+    }
+    /// How much of a zone's ground picture shows, 0 to 1: `eased` in docs/format.md section 6.
+    /// `mips` are its first tiles, from [`crate::real::RealZone::picture`]. It comes in when the
+    /// first mip arrives, and fades out before the last one goes. Ask once a frame.
+    pub fn picture(&self, content: u32, mips: [u32; 3]) -> f32 {
+        let shows = |mip| {
+            let a = &self.tiles.assets[self.tiles.table.get(key(content, mip))? as usize];
+            (a.state == State::Live).then(|| a.shows(self.now, self.cfg.ease_s))
+        };
+        mips.into_iter().filter_map(shows).fold(0.0, f32::max)
     }
     pub fn forget_history(&mut self) {
         let (quality, margin) = (self.stats.quality, self.stats.margin);

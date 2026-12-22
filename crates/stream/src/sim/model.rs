@@ -36,7 +36,12 @@ pub struct Kind {
     pub textures: u32,
     /// Its fine groups have near pages.
     pub near: bool,
+    /// It has a picture of its ground: see [`PICTURE_MIPS`].
+    pub picture: bool,
 }
+
+/// First tiles of the made-up ground pictures' mips.
+pub const PICTURE_MIPS: [u32; 3] = [1 << 21, (1 << 21) + 4, (1 << 21) + 5];
 
 const HALF: f32 = PITCH / 2.0;
 const PLAIN: Kind = Kind {
@@ -51,6 +56,7 @@ const PLAIN: Kind = Kind {
     shaders: 4,
     textures: 32,
     near: false,
+    picture: false,
 };
 
 // Measured counts (docs/research/shard-format.md section 3.2).
@@ -88,6 +94,7 @@ pub const FLOOR_STACK: Kind = Kind {
     shaders: 8,
     textures: 120,
     near: false,
+    picture: false,
 };
 pub const ISLAND_SET: Kind = Kind {
     label: "islands",
@@ -297,6 +304,11 @@ impl Zone {
             // The small sharpness steps of 48 textures fit in 16 tiles.
             for x in used {
                 out.tex_push(TexRef { block: 1 << 20 | (x / 48), reach: 1.0e5, tiles: 16 });
+            }
+        }
+        if self.kind.picture && t == TIERS - 1 {
+            for ((block, tiles), reach) in PICTURE_MIPS.into_iter().zip([4, 1, 1]).zip([12_000.0, 23_000.0, f32::MAX]) {
+                out.tex_push(TexRef { block, reach, tiles: tiles | crate::meta::PICTURE });
             }
         }
         Record { kids: &out.kids[..out.kids_n], tex: &out.tex[..out.tex_n] }

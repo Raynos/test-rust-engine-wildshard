@@ -62,6 +62,10 @@ impl ChildRef {
 /// `tiles` is their count, plus one bit from bit 16 for each of the group's pages that has one.
 pub const NEAR: u32 = 1 << 31;
 
+/// Marks, in `tiles`, a mip of the zone's picture of its ground. It fades in and out as a whole:
+/// see [`crate::Brain::picture`].
+pub const PICTURE: u32 = 1 << 16;
+
 /// Up to 16 texture tiles in a row that load together: one sharpness step of a texture, or
 /// a run of a big one. 12 bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
