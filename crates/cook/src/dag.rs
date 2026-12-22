@@ -931,7 +931,12 @@ impl Builder<'_> {
     /// A foliage mesh can mix quads, curved sprays and an entire leader.
     /// Leave its live levels to ordinary edge collapse. Only the last model group
     /// moves together. One open edge of one island supplies each shell triangle.
-    fn island_shell(&self, pending: &[Cluster], error: f32) -> Option<(Result_, Result_)> {
+    fn island_shell(
+        &self,
+        pending: &[Cluster],
+        error: f32,
+        middle: bool,
+    ) -> Option<(Option<Result_>, Result_, Result_)> {
         use std::collections::{BTreeMap, BTreeSet};
         let first = pending.first()?;
         if pending.iter().any(|c| {
@@ -1016,6 +1021,125 @@ impl Builder<'_> {
             r.get(r.len() * 9 / 10).copied().unwrap_or(0.5).clamp(0.1, 1.1)
         };
         let pointed = radius(0.67) < 0.8 * radius(0.12) && extent.y > extent.x.max(extent.z);
+        if middle {
+            if !pointed {
+                return None;
+            }
+            // A spray bends at its middle. Two consecutive open edges supply its
+            // two faces, the rest of the island moves to the root. Avoid a
+            // shortcut across the bend, which would keep an extra triangle.
+            let mut available = Vec::new();
+            let mut dest = v.clone();
+            for (mid, list, _) in &islands {
+                for &a in list {
+                    dest[a].pos = mid.round().as_uvec3().to_array();
+                }
+                let bend = list.iter().find_map(|&b| {
+                    let mut rim = adj[b].iter().copied().filter(|&a| edges[&(a.min(b), a.max(b))] == 1);
+                    let a = rim.next()?;
+                    let c = rim.next()?;
+                    (a != c && !adj[a].contains(&c)).then_some([a, b, c])
+                });
+                if let Some(abc) = bend {
+                    let tip = *list.iter().max_by(|&&a, &&b| radial(pos(a)).total_cmp(&radial(pos(b))))?;
+                    available.push((tip, list, abc));
+                }
+            }
+            let width = 0.50f64;
+            let drop = 0.079f64;
+            let gain = 0.98f64;
+            // Sample the outside of each tier at staggered azimuths. Each chosen
+            // spray supplies four corners. 94 sprays use 376 of the 384 points
+            // in six clusters. The longest ones are near the foot.
+            let bands = [7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 5, 5, 4, 3, 3];
+            for (j, n) in bands.into_iter().enumerate() {
+                let h = (j as f64 + 0.19) / 16.;
+                for k in 0..n {
+                    let angle = std::f64::consts::TAU
+                        * (k as f64 / n as f64 + 0.381966 * j as f64 + 0.023 * (j as f64 * 5.7).sin());
+                    let dir = DVec3::new(angle.cos(), 0., angle.sin());
+                    let want = center + extent * (dir * radius(h) + DVec3::Y * (2. * h - 1.));
+                    let score = |i: usize| pos(i).distance_squared(want);
+                    let at = available
+                        .iter()
+                        .enumerate()
+                        .min_by(|(_, a), (_, b)| score(a.0).total_cmp(&score(b.0)))?
+                        .0;
+                    let (tip, list, abc) = available.swap_remove(at);
+                    let picked = (pos(tip) - center) / extent;
+                    let dir = (dir * 0.62 + DVec3::new(picked.x, 0., picked.z) * 0.38).normalize_or_zero();
+                    let side = DVec3::new(-dir.z, 0., dir.x);
+                    let size = (radius(h) * 0.62 + radial(pos(tip)) * 0.48)
+                        .clamp(0.08, 1.10)
+                        .min(1.22 * (1. - h).powf(0.70));
+                    let roll = (k as f64 * 8.336 + j as f64 * 12.78 + picked.z * 3.).sin();
+                    let y = (h + (height(pos(tip)) - h).clamp(-0.06, 0.06) * 0.35 + 0.010 * roll)
+                        .clamp(0.016, 0.952);
+                    let lift = if j == 15 { 1. - y } else { (drop * (1. + 0.16 * dir.x)).min(0.99 - y) };
+                    let start = center + extent.y * DVec3::Y * (2. * y - 1.);
+                    let point = |along: f64, across: f64, rise: f64, f: f64| {
+                        let p =
+                            start + extent * ((dir * along + side * across) * size + 2. * DVec3::Y * rise);
+                        let mut a = v[tip];
+                        a.pos = p.round().as_uvec3().to_array();
+                        a.near = NONE;
+                        a.uv = [0; 2];
+                        a.surface = surface;
+                        a.normal = crate::mesh::pack_normal(
+                            (DVec3::Y * 0.56 - dir - side * across).normalize_or_zero().as_vec3(),
+                        );
+                        for i in 0..3 {
+                            let mean = list.iter().map(|&l| (v[l].color[i] as f64).powi(2)).sum::<f64>()
+                                / list.len() as f64;
+                            a.color[i] = ((mean.sqrt() * gain * f * [0.905, 1.0, 1.005][i]).round()) as u8;
+                        }
+                        a
+                    };
+                    let root = point(0.01, 0., lift, 1.02);
+                    for &a in list {
+                        dest[a] = root;
+                    }
+                    dest[abc[0]] = point(0.53, -width, 0.022 + 0.029 * roll, 0.86);
+                    dest[abc[1]] = point(1.02 + 0.06 * roll, 0., 0.009, 1.12);
+                    dest[abc[2]] = point(0.57, width, 0.018 - 0.028 * roll, 0.94);
+                }
+            }
+            let targets: Vec<Vec<Vert>> =
+                pending.iter().map(|c| c.verts.iter().map(|a| dest[ids[&a.pos]]).collect()).collect();
+            let m = Mesh::build(
+                pending
+                    .iter()
+                    .zip(&targets)
+                    .flat_map(|(c, to)| c.tris.iter().map(move |t| t.map(|i| to[i as usize]))),
+            );
+            if m.tris.len() != 188 {
+                return None;
+            }
+            let mut coarse = clusterize(&m, f64::INFINITY);
+            if coarse.len() > 6 {
+                return None;
+            }
+            for c in &mut coarse {
+                c.crown = true;
+            }
+            let own_error = self.far_from(&coarse, pending, true)
+                + pending.iter().map(|c| c.own_error).fold(0f32, f32::max);
+            // Live boughs are ordinary geometry. Their most distant corner must
+            // fit the same bound as any other solid before the sprays take over.
+            let shape: Vec<_> = m.tris.iter().map(|t| t.map(|i| grid_vec(m.verts[i as usize].pos).as_vec3())).collect();
+            let tree = crate::bvh::Bvh::new(&shape);
+            let gap = v.iter().map(|p| {
+                tree.nearest(grid_vec(p.pos).as_vec3(), 1e6).map_or(1e6, |d| d.0)
+            }).fold(0f32, f32::max) * self.grid.step() as f32;
+            let error = error.max(gap / STRETCH as f32);
+            let next = tier_error(6) * 0.9997 / self.scale;
+            if 2.0002 * error > next {
+                return None;
+            }
+            let (_, a, b) = self.island_shell(&coarse, next, false)?;
+            return Some((Some(Result_ { targets, coarse, error, own_error }), a, b));
+        }
+
         let rows = if pointed { [0.12, 0.37, 0.67] } else { [0.18, 0.51, 0.83] };
         const N: usize = 6;
         let mut shell = Vec::new();
@@ -1157,21 +1281,26 @@ impl Builder<'_> {
             coarse: tiny,
             error: 2.0002 * error,
         };
-        Some((Result_ { targets, coarse, error, own_error }, second))
+        Some((None, Result_ { targets, coarse, error, own_error }, second))
     }
 
     /// One more step on a whole crown. Nothing else shares its loose leaf corners.
-    pub fn cap_crown(&self, dag: &mut Dag) -> bool {
+    pub fn cap_crown(&self, dag: &mut Dag, middle: bool) -> bool {
         let Some(top) = dag.top_group else { return false };
         // Leave room for the batch handoff to be 2.0002 times the shell error.
-        let error = tier_error(6) * 0.9997 / self.scale;
+        // The spray step finishes at 270 m or later on the largest copy. Its
+        // children end by 125 m, so the two morph bands stay separate.
+        let error = if middle { 0.27 / self.scale } else { tier_error(6) * 0.9997 / self.scale };
         if dag.groups[top].vanished.iter().any(|&id| 2.0002 * dag.groups[id].error > error) {
             return false;
         }
         let c = &dag.groups[top].clusters;
         if c.iter().all(|c| c.leaves.is_empty()) {
-            let Some((a, b)) = self.island_shell(c, error) else { return false };
-            Self::add_shell(dag, top, a);
+            let Some((mid, a, b)) = self.island_shell(c, error, middle) else { return false };
+            if let Some(m) = mid {
+                Self::add_shell(dag, top, m);
+            }
+            Self::add_shell(dag, dag.top_group.unwrap(), a);
             Self::add_shell(dag, dag.top_group.unwrap(), b);
         } else {
             let Some(a) = self.shell(c, error) else { return false };

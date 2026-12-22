@@ -704,8 +704,17 @@ fn build_model(
         if last == BAKED_STEP - 1 && merges && set.kind == Kind::Tree
             && (islands || mesh.tris.is_empty() && !leaves.is_empty()) && left * set.list.len() > 4_000
         {
+            if islands {
+                // An open conifer gets separate, wider sprays before the solid shell.
+                let mut mid = builder.build(finest.clone(), vec![], vec![], BAKED_STEP - 2, false)?;
+                if builder.cap_crown(&mut mid, true) {
+                    capped = true;
+                    last = BAKED_STEP + 1;
+                    break mid;
+                }
+            }
             let mut crown = builder.build(finest.clone(), vec![], vec![], BAKED_STEP, false)?;
-            if builder.cap_crown(&mut crown) {
+            if builder.cap_crown(&mut crown, false) {
                 capped = true;
                 last = BAKED_STEP + 1;
                 break crown;
