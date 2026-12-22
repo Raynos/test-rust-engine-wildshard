@@ -716,7 +716,7 @@ Each step has a mark to hit before the next one is trusted.
 
 | Step | State |
 | --- | --- |
-| 1 | Not passed: 92 to 96% on time, but the ruler overcounts misses |
+| 1 | Not judged yet: the fullscreen ruler was wrong; now fixed |
 | 2 | Cook works; Glowfen has no cracks, the village fails. Pops untested |
 | 3 | SDK, shader tools done. Glowfen draws; its look isn't right yet |
 | 4 | Started: Nine Dragon V1 builds, 22.3M triangles down to 2.1M |
@@ -787,10 +787,12 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
-- **2026-12-22, first real 120 FPS runs: not passed, and not yet judged.** On a fairly quiet
-  Mac the test page showed 92.5 to 96.2% of frames on time, with new shaders arriving or not.
-  An almost empty page managed only 80%, so something besides our drawing drops frames.
-  Astra is looking for it. Until then no frame rate from this Mac counts, good or bad.
+- **2026-12-22, first real 120 FPS runs: not judged.** In fullscreen the tool recorded the
+  wrong window and fell back on Chrome's trace. Checked side by side, the trace called 388
+  shown frames lost and hid 18 real misses, so its fullscreen figures (80 to 96% on time) are
+  void. One run in a window used the good ruler: 94.9% on time, with the processor up to 90%
+  busy. The tool now records the right window and flies an empty page before and after each
+  run. If the empty page can't hold 120, the run doesn't count.
 - **2026-12-22, no phone checks in the Simulator.** Safari in the iOS Simulator (26.5 and
   27.0) offers no WebGPU, so our page can't run there. Phone checks use desktop WebKit and
   slowed Chrome. Neither shows what a real iPhone does.
