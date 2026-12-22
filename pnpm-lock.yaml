@@ -186,6 +186,31 @@ importers:
         specifier: ^6 || ^5
         version: 5.9.3
 
+  zones/signal-dunes:
+    dependencies:
+      '@dimforge/rapier3d-compat':
+        specifier: 0.21.0
+        version: 0.21.0
+      '@engine2/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@napi-rs/canvas':
+        specifier: ^1.2.1
+        version: 1.2.1
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
+      typescript:
+        specifier: ^6 || ^5
+        version: 5.9.3
+
   zones/sky-reach:
     dependencies:
       '@engine2/sdk':
@@ -228,6 +253,9 @@ packages:
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
+
+  '@dimforge/rapier3d-compat@0.21.0':
+    resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
 
   '@napi-rs/canvas-android-arm64@1.2.1':
     resolution: {integrity: sha512-CtM+0Xieqc8jMyIm6sPLbnvDut4/BmSAP+HQnbbwPcw3ZG+bY1NhwndtpOzAPcNbIPyWuiShSF99/Ja7vYeXbw==}
@@ -337,6 +365,8 @@ packages:
 snapshots:
 
   '@dimforge/rapier3d-compat@0.12.0': {}
+
+  '@dimforge/rapier3d-compat@0.21.0': {}
 
   '@napi-rs/canvas-android-arm64@1.2.1':
     optional: true
