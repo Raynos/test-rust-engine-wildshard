@@ -156,6 +156,8 @@ A **node** is one square of the world: 1 zone, 3 x 3, 9 x 9 and so on. It has a 
 
 - One zone changed: its file and the 4 nodes above it are new. All other names stay, and so do caches.
 - Never one level per round trip: links lie in **bricks** of three levels (91 nodes, about 30 KB), asked for by distance, 10 s ahead. A million zones are 7 levels or 3 bricks; the page then holds 2.8 MB.
+- 49 nodes a level are enough for the links, not for the shapes. A block of 3 x 3 is 48 m wrong, so it may stand in from 3 km on at 27 px (91 zones are nearer), from 12 km at 6.8 px (1,431), from 48 km at 1.7 px. A far record fills a quarter of a page: three to a page make 6,144 in 32 MB [r].
+- At 6.8 px 449 zones want more than their far record, at 27 px 45 [m]. Far out only coarse groups count: 186 a zone have an error over 1 m, 657 over 0.5 m [m]. So their trees come in two parts, the coarse one first.
 - The same inside a zone: its whole tree of groups comes at once (157 KB packed, 6,200 groups on average [m]), before it is within 2 km, and stays with the disk worker, 49 zones at most, 10 MB. The brain only gets the finer groups of what is loaded.
 
 ### 2.7 The levels, and what the browser allows
@@ -194,14 +196,14 @@ One worker that reads 16 KB pieces and hands them to the card gets 24 MB there i
 | Light tables | 24 KB | 256 zones, 6 MB | furthest | far shape |
 | Full tables | 0.4 MB | 24 zones, 10 MB | furthest | land without copies |
 | Texture tiles | 10 MB | 4,096, 64 MB | unseen longest | colour in points |
-| Own shaders | 8 groups | 48 groups, 22 MB | least used | shared shader |
+| Own shaders | to 20 | 80 pipelines, 38 MB | least used | shared shader |
 | Sky and colours | 118 KB | 8, 1 MB | furthest | blend of nearest |
 | Solid shapes | 3.5 MB | tiles, 16 MB | furthest | coarse ground |
 | Movers | 84 KB | 8 MB | furthest | still, then gone |
 | Plants (rules) | 0.6 MB | 16 MB | furthest | ground's colour |
 | Lamps | 6 KB | 4,096 lamps | dimmest | glow in colours |
 
-- **Tables:** the two sizes are the streamer lane's, and its counts: 24 zones reach 1.2 km if all differ. The far record is about 76 m wrong, 108 px at 1.2 km, so coarse land has to go on beyond it, and that needs only the light tables.
+- **Tables:** the two sizes are the streamer lane's, and its counts: 24 zones reach 1.2 km if all differ. The far record is about 76 m wrong, 108 px at 1.2 km, so coarse land has to go on beyond it, and that needs only the light tables. Two things reach further than the seats: the picture of the ground (3 to 18 km), and copies in Nalati and Pine Hollow, where 58 and 76% are shown past 1.2 km, most until 2.0 and 2.9 km [m]. Models need a longer line of their own.
 - **Shaders** (given: every zone is right with shared shaders that are always built). A zone's own are only built if one stays: below about 150 m/s, and 3 s in the zone. Compiling takes 1/11 to 1/16 s each, a zone is crossed in 1.1 s, and from 1,000 m up a flight at 500 m/s would ask for 32 a second [r]. The ladder uses only shared shaders.
 - **Textures:** today's rule asks for 82,000 tiles all round and 28,000 in view. Groups that win a pixel ask for 1,150 to 4,400 from 2 to 100 m [m] (19 to 72 MB) and 11,000 to 12,700 from 400 m up. A picture can't show more than about 535 tiles' worth of texels a layer [r], so the card should say which sharpness it *sampled*.
 - **Near pages** (finer data within 240 m) are 41% of all pages. For seen groups they are 8 to 21 MB up to 100 m [m].
@@ -282,16 +284,16 @@ Memory at rest, 3456 x 2234. "Cheap" is steps 1 to 3 of section 6, all [r]:
 | Lists of triangles | 164 | 164 | 32 | 32 |
 | Plants | 50 | 50 | 16 | 16 |
 | Parts | 42 | 42 | 8 | 8 |
-| Shaders | 90 | 90 | 22 | 22 |
+| Shaders | 90 | 90 | 38 | 38 |
 | Tables, sky, uploads | 52 | 52 | 20 | 20 |
 | Screen (3 canvases, light, depth) | 170 | 170 | 170 | 170 |
-| **Card, explained** | **1,641** | **900** | **492** | **356** |
+| **Card, explained** | **1,641** | **900** | **508** | **372** |
 | Not explained (not mine) | 1,760 | ? | ? | ? |
 | Brain and page (WebAssembly) | | | 48 | 40 |
 | Disk and line workers | | | 64 | 48 |
 | Chrome's own for a page [b] | | | 80 | 80 |
 | **Page and workers** | **2,600** | **500** | **192** | **168** |
-| **Sum without the unexplained** | 4,240 | 1,400 | 684 | 524 |
+| **Sum without the unexplained** | 4,240 | 1,400 | 700 | 540 |
 
 What shapes need, ladder and winners (8 frames of samples) together, in groups, today's bytes, mean [m]. `q` closes the gap to the 160:
 
@@ -346,7 +348,7 @@ Web sources: [Nanite's talk][nanite] (loading by group, two forms, coarse root a
 | 4. New files: groups, links, own boxes | large | 21 MB/s in the replay |
 | 5. Tree in bricks | medium | 6,561 kinds: under 3 MB held |
 | 6. Runs, not slots; 4-byte triangles | medium | shapes 160 MB, lists 32 |
-| 7. Own shaders only for those who stay | small | 48 at most, none at 500 m/s |
+| 7. Own shaders only for those who stay | small | 80 at most, none at 500 m/s |
 | 8. Phone budget and "storage refused" | small | an iPhone for 10 minutes |
 
 - **Better by themselves with today's files: 1, 2, 3 and 7.** 1 comes first since 2 leans on it. 1 also ends all unpacking on a second visit.
