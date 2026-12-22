@@ -112,10 +112,12 @@ Reach. A second room pays mostly for shaders and colour.
 - Point data costs more than triangles. Four extra numbers on every point were 151 MB of the pack.
   If a number only feeds a fixed colour, work the colour out in the converter and drop the number.
   Sky Reach went from 688 to 565 MB that way.
-- Far away (blending in from 160 to 240 m) the engine draws one stored colour a point. The cook makes
-  it by running your shader at each point, as if from 400 m. Detail painted onto big faces, such as
-  windows and lettering, is lost or blurred there. Don't add points to work round it: an engine fix is
-  being chosen. A plain viewer that runs the whole shader at every distance hides this.
+- Past 240 m (blending in from 160 m) the engine draws a baked look. The cook makes it by running your
+  own shader at each point and storing one colour there, so you don't set point colours for the far
+  view. Detail painted onto big faces blurs there. Small baked pictures for signs and bright walls are
+  coming (`docs/research/codex-far-look.md`), so don't add points to work round it. A plain viewer that
+  runs the whole shader at every distance hides this.
+- A zone's fog only counts inside its own box, so a zone seen from its neighbour isn't darkened by it.
 - A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
   everything if your shader makes its own mist and stops using distance beyond 240 m.
 - A shader may move a point 2 m. Anything bigger has to be a mover or a gentler movement.
