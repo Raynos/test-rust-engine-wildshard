@@ -62,7 +62,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
                                     --size 2992x1504 in pixels of the picture)
   flight swaps <url>                the camera stands still and only detail moves: what
                                     changes, and how far off (--only <a,b> by name, --bare
-                                    without plants, --worst <n> of each view)
+                                    without plants, --leaves also what is mostly green,
+                                    --mode "hide: 2" without models, --worst <n> of each)
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
   flight phone <url>                Simulator, WebKit, and Chrome slowed down
@@ -80,7 +81,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -234,7 +235,7 @@ async function main(): Promise<number> {
   if (command === "swaps") {
     const { Page } = await import("./src/popfly.ts"), { flySwaps, spots } = await import("./src/swaps.ts"), steps = new Steps(), only = v.only?.split(",");
     const page = await Page.open(await address(), v.size ?? "1496x752", steps);
-    const r = await flySwaps(page, spots().filter((s) => !only || only.some((o) => s.name.includes(o))), { folder, steps, worst: number("worst", v.worst) ?? 6, bare: !!v.bare }).finally(() => page.close());
+    const r = await flySwaps(page, spots().filter((s) => !only || only.some((o) => s.name.includes(o))), { folder, steps, worst: number("worst", v.worst) ?? 6, mode: [v.bare && "bare: true", v.mode].filter(Boolean).join(", "), leaves: !!v.leaves }).finally(() => page.close());
     for (const s of r.spots) console.log(`${s.name}: ${s.swaps} changes; land ${s.detail}, copies ${s.copies}${s.full ? `; FAILED: lists full in ${s.full} pictures, up to ${s.leftOut} left out` : ""}`);
     console.log(join(folder, "swaps.md"));
     return r.swaps.length || r.spots.some((s) => s.full) ? 1 : 0;

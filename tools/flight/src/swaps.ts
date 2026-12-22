@@ -37,7 +37,7 @@ export function changes(a: Picture, b: Picture): { box: Swap["box"]; patches: nu
     let x0 = nx, x1 = 0, y0 = ny, y1 = 0, n = 0, most = 0, score = 0;
     while (todo.length) {
       const p = todo.pop()!, x = p % nx, y = (p - x) / nx;
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); n++; most = Math.max(most, v[p]); score += v[p];
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); n++; most = Math.max(most, v[p]); score += v[p] * v[p];
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const X = x + dx, Y = y + dy, q = Y * nx + X;
         if (X >= 0 && Y >= 0 && X < nx && Y < ny && !seen[q] && v[q] >= LEAST) { seen[q] = 1; todo.push(q); }
@@ -67,13 +67,31 @@ export function distance(names: Picture, side: Picture, box: Swap["box"], apart:
   return found.length < 8 ? null : found[found.length >> 1];
 }
 
+/** Whether what changed is mostly green: leaves and grass, which have their own work going on. */
+export function leafy(a: Picture, b: Picture, box: Swap["box"]): boolean {
+  let green = 0, all = 0;
+  for (let y = box[1]; y < box[3]; y++) for (let x = box[0]; x < box[2]; x++) {
+    const i = (y * a.width + x) * 4;
+    if (Math.abs(a.rgba[i] - b.rgba[i]) + Math.abs(a.rgba[i + 1] - b.rgba[i + 1]) + Math.abs(a.rgba[i + 2] - b.rgba[i + 2]) < 24) continue;
+    all++;
+    if ([a, b].some((p) => p.rgba[i + 1] > 1.06 * Math.max(p.rgba[i], p.rgba[i + 2]))) green++;
+  }
+  return all > 0 && green > 0.5 * all;
+}
+
+/** Two boxes that share more than half of the smaller one. */
+const same = (a: Swap["box"], b: Swap["box"]) => {
+  const area = (r: Swap["box"]) => (r[2] - r[0]) * (r[3] - r[1]), w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return w > 0 && h > 0 && w * h > 0.5 * Math.min(area(a), area(b));
+};
+
 export interface SwapReport { url: string; build: string; size: string; load: number; spots: { name: string; swaps: number; full: number; leftOut: number; detail: number | null; copies: number | null }[]; swaps: Swap[] }
 
-export async function flySwaps(page: Page, spots: Spot[], o: { folder: string; steps: Steps; worst: number; bare: boolean }): Promise<SwapReport> {
+export async function flySwaps(page: Page, spots: Spot[], o: { folder: string; steps: Steps; worst: number; mode: string; leaves: boolean }): Promise<SwapReport> {
   mkdirSync(o.folder, { recursive: true });
   const report: SwapReport = { url: page.url, build: page.build, size: page.size, load: loadavg()[0], spots: [], swaps: [] };
   let kept: (Swap & { a: Picture; b: Picture; camera: Pose })[] = [];
-  const bare = o.bare ? "bare: true, " : "";
+  const bare = o.mode ? `${o.mode}, ` : "";
   for (const s of spots) {
     const camera = poseOf(s.x, s.y, s.z, s.yaw, s.pitch), dx = -Math.sin(s.yaw), dz = -Math.cos(s.yaw);
     const along = (k: number) => s.sweep * (2 * k / s.steps - 1), eye = (k: number) => `detailFrom: ${JSON.stringify(poseOf(s.x + dx * along(k), s.y, s.z + dz * along(k), s.yaw, s.pitch))}`;
@@ -88,12 +106,15 @@ export async function flySwaps(page: Page, spots: Spot[], o: { folder: string; s
       streams.push(await page.stream());
       writeFileSync(join(film, `${String(k).padStart(4, "0")}.png`), encodePng(now));
       if (before) for (const c of changes(before, now)) {
+        if (!o.leaves && leafy(before, now, c.box)) continue;
         found++;
         const swap = { spot: s.name, step: k, from: along(k), metres: null, ...c };
         report.swaps.push(swap); kept.push({ ...swap, a: before, b: now, camera });
       }
       // Of each spot some, so that one bad place doesn't hide all the others.
-      const mine = kept.filter((x) => x.spot === s.name).sort((x, y) => y.score - x.score).slice(0, o.worst);
+      // One thing often takes several steps: its strongest stands for them.
+      const mine: typeof kept = [];
+      for (const x of kept.filter((x) => x.spot === s.name).sort((x, y) => y.score - x.score)) if (mine.length < o.worst && !mine.some((y) => same(x.box, y.box))) mine.push(x);
       kept = [...kept.filter((x) => x.spot !== s.name), ...mine];
       before = now;
     }
@@ -114,7 +135,7 @@ export async function flySwaps(page: Page, spots: Spot[], o: { folder: string; s
     o.steps.say(`${s.name}: ${found} changes, lists full in ${c.full} pictures`);
   }
   kept.sort((x, y) => y.score - x.score);
-  const lines = ["# What changes when only detail moves", "", `\`${page.url}\`, build ${page.build}, ${page.size}. The camera stands still in each view. Strength is the mean change of the worst patch of 16 x 16 pixels, 0 to 255.`, ""];
+  const lines = ["# What changes when only detail moves", "", `\`${page.url}\`, build ${page.build}, ${page.size}. The camera stands still in each view.${o.mode ? ` testMode: ${o.mode}.` : ""}${o.leaves ? "" : " Changes that are mostly green are left out."} Strength is the mean change of the worst patch of 16 x 16 pixels, 0 to 255.`, ""];
   for (const [i, { a, b, camera, ...x }] of kept.entries()) {
     const file = `swap-${String(i + 1).padStart(2, "0")}.png`;
     writeFileSync(join(o.folder, file), encodePng(closeUp(a, b, x.box)));

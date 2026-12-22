@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changes, distance } from "../src/swaps.ts";
+import { changes, distance, leafy } from "../src/swaps.ts";
 
 const W = 160, H = 96;
 const picture = (f: (x: number, y: number) => number) => {
@@ -17,6 +17,12 @@ test("a thing that changes is one swap at its place, and noise is none", () => {
   assert.equal(one.patches, 4);
   assert.equal(Math.round(one.strength), 32);
   assert.deepEqual(changes(a, picture(() => 0x424242)), []);
+});
+test("leaves are told from walls", () => {
+  const box: [number, number, number, number] = [0, 0, 32, 32];
+  assert.ok(leafy(picture(() => 0x408030), picture(() => 0x60a040), box));
+  assert.ok(!leafy(picture(() => 0x806040), picture(() => 0xa08060), box));
+  assert.ok(!leafy(picture(() => 0x408030), picture(() => 0x408030), box));
 });
 test("the distance comes from how far a named thing moves between two cameras", () => {
   // 83.14 pixels are 45 degrees here: 1 m apart, 4 pixels of shift, so 20.8 m.
