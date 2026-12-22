@@ -1,0 +1,19 @@
+{
+  "name": "@engine2/shader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed shader graphs in TypeScript, checked, priced and turned into WGSL",
+  "engines": { "node": ">=24.18" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./port": "./src/port/index.ts",
+    "./check": "./src/check/index.ts",
+    "./prelude.wgsl": "./prelude/helpers.wgsl"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=2 'test/*.test.ts'",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": { "@types/node": "^24", "typescript": "^6 || ^5" }
+}
