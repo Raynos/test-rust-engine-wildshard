@@ -4,7 +4,7 @@
 //
 // `<out>/site` is the page, `<out>/data` the big files. They travel apart, because git takes no
 // file over 100 MB: tools/pages/publish.sh puts the big ones in a release.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,10 +41,6 @@ for (const name of names) {
   copyFileSync(join(data, name), join(out, 'data', name));
   bytes += statSync(join(data, name)).size;
 }
-// The menu offers the worlds that data/worlds.json lists. Only this one goes online.
-const list = join(data, 'worlds.json');
-const worlds = (existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')).worlds : []).filter((w: { file: string }) => w.file === world);
-writeFileSync(join(out, 'data', 'worlds.json'), `${JSON.stringify({ worlds })}\n`);
 console.log(`${names.length} files, ${(bytes / 1e6).toFixed(0)} MB: ${names.join(' ')}`);
 // GitHub Pages takes sites up to 1 GB.
 if (bytes > 950e6) throw new Error('too big for GitHub Pages');

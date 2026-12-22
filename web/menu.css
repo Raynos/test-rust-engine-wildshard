@@ -116,11 +116,6 @@
 #menu .sheet p, #menu-report .sheet p { margin: 18px 0 8px; color: var(--dim); }
 #menu .again, #menu-report .again { margin-top: 14px; min-height: 44px; padding: 8px 22px; border: 1px solid var(--cyan); color: var(--cyan); }
 #menu .again:hover, #menu-report .again:hover { background: rgba(143, 227, 255, .16); }
-#menu .world { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 13px 16px; margin-top: 8px; text-align: left; border: 1px solid var(--line); }
-#menu .world b { font: 700 20px/1.2 var(--wide); letter-spacing: .05em; }
-#menu .world span { color: var(--dim); }
-#menu .world:hover { background: var(--faint); }
-#menu .world[aria-pressed=true] { border-color: var(--cyan); box-shadow: inset 3px 0 0 var(--cyan); }
 
 /* The benchmark's one line, and its report. Both lie outside the menu, so they carry its colours. */
 #menu-note { position: fixed; left: 50%; top: 14px; z-index: 20; transform: translateX(-50%); padding: 7px 16px; font: 12px/1.5 "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace; color: #e6f2f8; background: rgba(6, 10, 18, .8); pointer-events: none; }
@@ -183,3 +178,5 @@
 }
 /* The loading screen's last line, in the corner under the cards: the menu says the same itself. */
 #menu:not([hidden]) ~ #sharpening { display: none; }
+/* Nor the numbers, which the engine takes away a moment later. */
+html:has(#menu:not([hidden])) #overlay { visibility: hidden; }

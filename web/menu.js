@@ -20,13 +20,27 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
+  /** The one world, `data/world.wsworld`, which the engine opens by itself. */
+  const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
+  /** `engine2.progress().way`. The third, 1, flies but stops at solid things. */
+  const NOCLIP = 0, WALKING = 2, NOTE_MS = 1600;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
+  /** So many cards at most, however many kinds of zone the world has. */
+  const CARDS = 12;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
 
   const flag = new URLSearchParams(location.search).get("menu");
   // Test tools drive the page without a person, and must not meet a menu.
   if (flag === "0" || flag === "false" || (flag === null && navigator.webdriver)) return;
+
+  // There is one world. Links from before name another one: the address is put right without a load,
+  // before the engine and the loading screen read it. Only taking away, so nobody can undo it for ever.
+  const link = new URL(location.href);
+  if (!navigator.webdriver && OLD_WORLDS.includes(link.searchParams.get("world"))) {
+    link.searchParams.delete("world");
+    history.replaceState(history.state, "", link);
+  }
 
   // ---- small helpers -------------------------------------------------------------------------
 
@@ -59,9 +73,14 @@
   /** `title`, then `waiting` if somebody plays before the world is there, then `flying` or `paused`. */
   let mode = "title";
   let chosen = HOME;
-  /** The kinds of zone in this world, each with the cells it stands in, nearest the middle first. */
+  /** The list of kinds and cells from the world file: `stands` says for each cell which kind is there.
+   *  Walked when the world opens and when somebody chooses, travels or pauses, never in a frame. */
+  let world = null;
+  /** The nearest kinds round the start, `CARDS` at most, each with its nearest cell. The tour flies over them. */
   let kinds = new Map();
-  let cells = 0, sheet = null, turn = 0;
+  /** The numbers of all kinds as the cards show them, and which of them the first card shows. */
+  let row = [], first = 0;
+  let sheet = null, turn = 0;
   /** The camera still stands where the engine put it at the start. */
   let atStart = true;
   /** What was asked for before the world was there: the benchmark or the tour. */
@@ -86,9 +105,9 @@
   };
 
   /** Reads which zones the world has from the start of its own file, `crates/format/src/world.rs`. */
-  async function learnWorld(world) {
+  async function learnWorld(file) {
     // Not through the cache: the engine asks for the same file, and one would wait for the other.
-    const answer = await fetch(`./data/${world}.wsworld`, { cache: "no-store" });
+    const answer = await fetch(`./data/${file}.wsworld`, { cache: "no-store" });
     if (!answer.ok) return;
     const reader = answer.body.getReader();
     let bytes = new Uint8Array(0);
@@ -116,28 +135,61 @@
     view = await upTo(Math.max(shards.from + shards.rows * shards.stride, places.from + places.rows * places.stride));
     void reader.cancel();
     const side = Math.round(Math.sqrt(places.rows)), half = Math.floor(side / 2);
-    const found = new Map();
-    for (let i = 0; i < shards.rows; i++) found.set(i, { kind: kindOf(text(shards.from + i * shards.stride + 40, 40), world), at: [] });
+    const stands = new Int32Array(places.rows), many = new Uint32Array(shards.rows);
+    let cells = 0;
     for (let i = 0; i < places.rows; i++) {
-      const zone = found.get(view.getUint32(places.from + i * places.stride, true));
-      if (!zone) continue;                               // an empty cell
-      zone.at.push([i % side - half, Math.floor(i / side) - half]);
+      const kind = view.getUint32(places.from + i * places.stride, true);
+      stands[i] = kind < shards.rows ? kind : -1;                // -1 is an empty cell
+      if (stands[i] < 0) continue;
+      many[kind]++;
       cells++;
     }
-    const all = [...found.values()].filter((z) => z.at.length);
-    all.sort((a, b) => (b.kind === HOME) - (a.kind === HOME));
-    kinds = window.menuWorld.kinds = new Map(all.map((z) => [z.kind, z.at]));
-    if (!kinds.has(chosen)) chosen = all[0]?.kind ?? HOME;
-    fillCards();
+    const names = bytes.slice(shards.from, shards.from + shards.rows * shards.stride);
+    const name = (kind) => kindOf(new TextDecoder().decode(names.subarray(kind * shards.stride + 40, kind * shards.stride + 80)).replace(/\0.*$/s, ""), file);
+    world = { stands, many, cells, side, half, name };
+    row = line([0, 0]);
+    const near = nearest([0, 0]);
+    kinds = window.menuWorld.kinds = new Map(row.slice(0, CARDS).map((kind) => [name(kind), [near[kind]]]));
+    if (numberOf(chosen) < 0) chosen = row.length ? name(row[0]) : HOME;
+    showKind(chosen);
     choose(chosen);
     items["Fly by itself"].button.hidden = !tour();
   }
 
+  /** For each kind the cell nearest to this one. */
+  function nearest(from) {
+    const { stands, many, side, half } = world, at = Array(many.length), far = new Float64Array(many.length).fill(Infinity);
+    for (let i = 0; i < stands.length; i++) {
+      const kind = stands[i], x = i % side - half, z = Math.floor(i / side) - half, d = (x - from[0]) ** 2 + (z - from[1]) ** 2;
+      if (kind >= 0 && d < far[kind]) [far[kind], at[kind]] = [d, [x, z]];
+    }
+    return at;
+  }
+  /** The kinds in the order of the cards. A world with more kinds than cards shows the nearest first. */
+  function line(from) {
+    const all = [...world.many.keys()].filter((kind) => world.many[kind]);
+    if (all.length > CARDS) {
+      const near = nearest(from), far = (kind) => Math.hypot(near[kind][0] - from[0], near[kind][1] - from[1]);
+      const away = new Map(all.map((kind) => [kind, far(kind)]));
+      return all.sort((a, b) => away.get(a) - away.get(b));
+    }
+    return all.sort((a, b) => (world.name(b) === HOME) - (world.name(a) === HOME));
+  }
+  /** The number of a kind by its name, or -1. */
+  function numberOf(kind) {
+    for (const card of cards.children) if (card.dataset.kind === kind) return Number(card.dataset.number);
+    return world?.many.findIndex((n, i) => n && world.name(i) === kind) ?? -1;
+  }
+  function kindAt([x, z]) {
+    if (!world) return undefined;
+    const { stands, side, half, name } = world, i = (z + half) * side + x + half;
+    return Math.abs(x) <= half && Math.abs(z) <= half && stands[i] >= 0 ? name(stands[i]) : undefined;
+  }
+
   /** The spot of a kind of zone, in the cell nearest to `from`, as `engine2.pose()` takes it. */
   function spot(kind, from = [0, 0]) {
-    const far = ([x, z]) => Math.hypot(x - from[0], z - from[1]);
-    const cell = (kinds.get(kind) ?? [[0, 0]]).reduce((a, b) => (far(b) < far(a) ? b : a));
-    return [0, ...cell, ...(SPOTS[kind] ?? ELSEWHERE)];
+    const number = numberOf(kind);
+    return [0, ...(number < 0 ? [0, 0] : nearest(from)[number]), ...(SPOTS[kind] ?? ELSEWHERE)];
   }
 
   /** A slow way to the side and back with the eye on the same place, for ever. */
@@ -174,8 +226,8 @@
     items[name] = { button: b, fact };
     return b;
   };
-  const nav = make("nav", "", play, come, item("World", worldSheet), item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
-  items.World.button.hidden = items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
+  const nav = make("nav", "", play, come, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
   set(items.Benchmark.fact, "one minute");
   const board = make("section", "sheet");
   board.hidden = true;
@@ -188,18 +240,37 @@
   // Neither reaches the engine: it turns the camera when the mouse is dragged anywhere on the page.
   root.addEventListener("mousemove", (e) => e.stopPropagation());
 
+  function newCard() {
+    const img = make("img"), card = button("card", () => (mode === "paused" ? travel(card.dataset.kind) : choose(card.dataset.kind)), img, make("b"), make("small"));
+    img.alt = "";
+    img.addEventListener("error", () => { img.style.display = "none"; });  // a new zone: its name will do
+    card.addEventListener("dblclick", () => { if (mode === "title") go(); });
+    return card;
+  }
+  /** The cards from `first` on. The same few are used again, and one that stays keeps its picture. */
   function fillCards() {
-    cards.replaceChildren(...[...kinds].map(([kind, at]) => {
-      const img = make("img");
-      img.alt = "";
-      img.addEventListener("error", () => img.remove());      // a new zone: its name will do
-      img.src = picture(kind);
-      const card = button("card", () => (mode === "paused" ? travel(kind) : choose(kind)), img, make("b", "", nameOf(kind)), make("small", "", `${count(at.length)} of ${count(cells)} zones`));
-      card.dataset.kind = kind;
-      card.addEventListener("dblclick", () => { if (mode === "title") go(); });
-      return card;
-    }));
-    zones.hidden = kinds.size < 2;
+    const now = row.slice(first, first + CARDS), here_ = mode === "paused" ? here().kind : null;
+    while (cards.children.length > now.length) cards.lastChild.remove();
+    while (cards.children.length < now.length) cards.append(newCard());
+    now.forEach((number, i) => {
+      const card = cards.children[i], [img, title, about] = card.children, kind = world.name(number);
+      if (card.dataset.kind !== kind) {
+        card.dataset.kind = kind;
+        card.dataset.number = number;
+        img.style.display = "";
+        img.src = picture(kind);
+        set(title, nameOf(kind));
+      }
+      set(about, mode !== "paused" ? `${count(world.many[number])} of ${count(world.cells)} zones` : kind === here_ ? "You are here" : "Go there");
+    });
+    zones.hidden = row.length < 2;
+  }
+  /** Moves the cards on, if this kind isn't among them. */
+  function showKind(kind) {
+    const at = row.indexOf(numberOf(kind));
+    if (at >= 0 && at < first) first = at;
+    else if (at >= first + CARDS) first = at - CARDS + 1;
+    fillCards();
   }
 
   /** Marks a card and opens it wide. */
@@ -315,6 +386,19 @@
     return note;
   }
 
+  /** After N or F: says what came of it, for a moment. The engine itself says why nothing did. */
+  async function sayWay() {
+    const way = () => engine()?.progress?.().way, was = way();
+    if (was === undefined) return;
+    for (let i = 0; i < 25 && way() === was; i++) await sleep(20);
+    const now = way();
+    if (now === was || mode !== "flying") return;
+    const note = say(now === WALKING ? "walking" : was === WALKING ? "flying" : now === NOCLIP ? "noclip on" : "noclip off");
+    note.setAttribute("role", "status");
+    await sleep(NOTE_MS);
+    note.remove();
+  }
+
   /** After an early start the engine may take no other camera until its world is whole. */
   async function untilItSteers() {
     if (steers()) return;
@@ -344,8 +428,7 @@
   /** The cell and the kind of zone the camera is in now. */
   function here() {
     const cell = engine()?.progress?.().cell ?? [0, 0];
-    const kind = [...kinds].find(([, at]) => at.some(([x, z]) => x === cell[0] && z === cell[1]))?.[0];
-    return { cell, kind };
+    return { cell, kind: kindAt(cell) };
   }
 
   function pause() {
@@ -353,15 +436,16 @@
     // The engine lets go of all keys, as when the window loses them.
     window.dispatchEvent(new Event("blur"));
     if (document.pointerLockElement) document.exitPointerLock();
-    const { kind } = here();
+    const { cell, kind } = here();
     root.setAttribute("aria-label", "Pause");
     set(playName, "Resume");
     set(playFact, kind ? `You are ${inside(kind)}` : "");
     set(cardsName, "Go to a zone");
     set(cardsHelp, "Enter goes there, Esc resumes");
-    for (const card of cards.children) card.lastChild.textContent = card.dataset.kind === kind ? "You are here" : "Go there";
     root.classList.add("live");
     setMode("paused");
+    if (row.length > CARDS) [row, first] = [line(cell), 0];
+    if (world) fillCards();
     mark(kind);
     play.focus({ preventScroll: true });
   }
@@ -384,7 +468,7 @@
     const mine = ++turn, from = way.poses[0];
     setMode("arriving");
     root.classList.remove("live");
-    await still([...kinds].find(([, at]) => at.some(([x, z]) => x === from[1] && z === from[2]))?.[0] ?? HOME);
+    await still(kindAt([from[1], from[2]]) ?? HOME);
     await fade();
     await untilItSteers();
     if (mine !== turn) return;
@@ -506,7 +590,7 @@
   function controlsSheet() {
     const keys = [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
-      [["Wheel"], "how fast"], [["N"], "fly through things, or bump into them"], [["F"], "walk, or fly again"],
+      [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"],
       [["Shift"], "run, on foot"], [["Space"], "jump, on foot"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
     ];
     const list = make("dl", "keys");
@@ -546,44 +630,7 @@
       });
       rows.push(make("div", "setting", make("span", "", "Mouse speed"), make("div", "slide", range, now)));
     }
-    // These are read once, when the engine starts.
-    const query = new URLSearchParams(location.search);
-    const again = button("again", () => location.assign(`?${query}`), "Load again with these");
-    again.hidden = true;
-    const later = (name, key, usual, options) => {
-      const was = query.get(key) ?? usual;
-      return choices(name, was, options, (value) => {
-        if (value === usual) query.delete(key);
-        else query.set(key, value);
-        again.hidden = `?${query}` === `?${new URLSearchParams(location.search)}`;
-      });
-    };
-    rows.push(make("p", "", "These need the world to load again:"),
-      later("Detail far away", "detail", "1", [["Less", "0.5"], ["Normal", "1"], ["More", "1.5"]]),
-      later("Smooth edges", "aa", "4", [["On", "4"], ["Off", "1"]]),
-      later("Glow round lights", "bloom", "1", [["On", "1"], ["Off", "0"]]), again);
     return rows;
-  }
-
-  let worlds = [];
-  function worldSheet() {
-    return worlds.map(({ file, name, about }) => {
-      const query = new URLSearchParams(location.search), now = file === query.get("world");
-      query.set("world", file);
-      const row = button("world", () => (now ? closeSheet() : location.assign(`?${query}`)), make("b", "", name), make("span", "", now ? `${about}. This one is open.` : about));
-      row.setAttribute("aria-pressed", String(now));
-      return row;
-    });
-  }
-  /** `data/worlds.json` lists the worlds that stand beside it. Without it there is no choice. */
-  async function learnWorlds() {
-    const answer = await fetch("./data/worlds.json", { cache: "no-cache" }).catch(() => null);
-    if (!answer?.ok) return;
-    ({ worlds } = await answer.json());
-    // An address without anything opens the first of them, and not the made-up test world.
-    if (!location.search && worlds.length) return location.replace(`?world=${worlds[0].file}`);
-    set(items.World.fact, worlds.find((w) => w.file === option("world"))?.name ?? "");
-    items.World.button.hidden = worlds.length < 2;
   }
 
   // ---- keys ----------------------------------------------------------------------------------
@@ -607,11 +654,13 @@
       return true;
     }
     if ((code === "ArrowLeft" || code === "ArrowRight") && !zones.hidden) {
-      const all = [...cards.children];
-      const next = all[(all.findIndex((c) => c.getAttribute("aria-pressed") === "true") + by + all.length) % all.length];
+      const now = numberOf(cards.querySelector("[aria-pressed=true]")?.dataset.kind ?? ""), held = cards.contains(focus);
+      const kind = world.name(row[(row.indexOf(now) + by + row.length) % row.length]);
+      showKind(kind);
+      const next = [...cards.children].find((c) => c.dataset.kind === kind);
       if (mode === "title") choose(next.dataset.kind);
       else mark(next.dataset.kind);
-      if (mode === "paused" || cards.contains(focus)) next.focus({ preventScroll: true });
+      if (mode === "paused" || held) next.focus({ preventScroll: true });
       return true;
     }
     if (code === "ArrowUp" || code === "ArrowDown") {
@@ -640,6 +689,8 @@
     } else if (mode === "flying" && e.code === "KeyP" && tour()) {
       e.stopImmediatePropagation();
       if (!e.repeat) void flyByItself();
+    } else if (mode === "flying" && (e.code === "KeyN" || e.code === "KeyF")) {
+      if (!e.repeat) void sayWay();                          // and the engine hears it too
     } else if (mode === "title" || mode === "paused") {
       e.stopImmediatePropagation();                          // the camera hears none of it
       if ((e.repeat && e.code === "Enter") || onKey(e)) e.preventDefault();
@@ -683,11 +734,14 @@
       document.getElementById("loading")?.toggleAttribute("inert", mode === "title");
     }
     items.Benchmark.button.hidden = !window.benchmark;
-    void learnWorlds();
-    if (option("world")) learnWorld(option("world")).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
+    // Test tools name a world or a single zone in the address. Nothing in the page writes there.
+    if (!option("zone")) learnWorld(option("world") ?? WORLD).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
     while (!canFly()) {
       if (engine()?.state() === "error") return leave();
-      if (mode === "title") watchLoading();
+      if (mode === "title") {
+        engine()?.overlay?.(false);
+        watchLoading();
+      }
       await sleep(POLL_MS);
     }
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
@@ -708,7 +762,7 @@
     } else if (mode === "title") {
       engine().overlay?.(false);
       void show();
-    } else if (chosen === HOME || !kinds.has(chosen)) fly();
+    } else if (chosen === HOME || numberOf(chosen) < 0) fly();
     else void arrive(chosen);
   }
   /** For good: the page goes on without a menu. */
@@ -731,7 +785,7 @@
   document.body.append(root);
   if (before) setMode("waiting");
   else play.focus({ preventScroll: true });
-  // `isolate.js` online puts the world into the address, and `loading.js` runs, before this.
+  // `loading.js` runs before this.
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else void start();
 })();

@@ -18,12 +18,12 @@ if (typeof document === "undefined") {
     );
   });
 } else {
-  // There is one world. Links from before name another one, and the menu names it by itself, so it is
-  // named here at once instead of by one more load.
-  const options = new URLSearchParams(location.search);
-  if (options.get("world") !== "world") {
-    options.set("world", "world");
-    history.replaceState(null, "", `?${options}`);
+  // There is one world, and the engine opens it by itself. Links from before name one: that is only
+  // taken away, and without a load. `loads.ts` checks that no address loads the page more than twice.
+  const link = new URL(location.href);
+  if (link.searchParams.has("world")) {
+    link.searchParams.delete("world");
+    history.replaceState(history.state, "", link);
   }
   const tried = "isolated-by-reload";
   if (crossOriginIsolated) {

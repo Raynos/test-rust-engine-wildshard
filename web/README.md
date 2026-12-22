@@ -143,9 +143,11 @@ nothing is loaded for it.
   new zone gets its card by itself; its picture and its good spot are made by hand:
   `web/menu/<zone>.webp` for the card, `<zone>-wide.webp` behind the menu, and a line in `SPOTS`.
   Without them the card shows only the name, and the camera looks over the zone from its south.
-- **World** shows what `data/worlds.json` lists, `{"worlds": [{"file", "name", "about"}]}`. With
-  fewer than two there is no choice. An address with nothing in it opens the first.
-  `tools/pages/prepare.ts` writes this file for the online page.
+- **At most 12 cards,** however many kinds the world has: the nearest ones, and the arrow keys move on
+  through the others. In the pause the nearest are those round the camera.
+- **There is one world,** `data/world.wsworld`, and nothing in the page writes to the address. A link
+  from before that names `all`, `81-four` or `world` loses that option without a load.
+- **N and F** say in a short line what they did: noclip on, noclip off, walking, flying.
 - **Behind it** stands a still picture until the engine has drawn the same view. Then that view
   drifts slowly, and Play lets go of the camera where it is.
 
