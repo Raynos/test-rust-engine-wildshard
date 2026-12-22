@@ -6,14 +6,15 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
 import { LoadMeter, type LoadSample } from "./mac.ts";
-import type { Scenario } from "./scenario.ts";
+import { CELL, type Scenario } from "./scenario.ts";
+import { poseAt } from "./popfly.ts";
 import type { Steps } from "./steps.ts";
 import { type Fill, type Held, heldBy, NAMES, POOLS } from "./limits.ts";
 
 export interface Leg { name: string; from: number; to: number; /** The camera stands still. */ rest?: boolean }
 /** Numbers of results(true).stream that are noted; null where the build has no such count. */
 const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", "late_px", "left_out", "lists_full", "crowded", "crowded_from", "loosened_frames", "clusters_seen", "copies_seen", "waiting", "picture",
-  "full.pages", "full.nodes", "full.entries", "full.finer", "full.textures", "clusters_looked_at", "brain.view_tris_most", "brain.pages_needed", "brain.pages_spare", "brain.margin"] as const;
+  "full.pages", "full.nodes", "full.entries", "full.finer", "full.textures", "clusters_looked_at", "brain.view_tris_most", "brain.pages_needed", "brain.pages_spare", "brain.margin", "full.view", "brain.view_tris", "brain.queued", "brain.easing", "brain.want_left"] as const;
 type Row = { t: number } & Record<(typeof NOTED)[number], number | null>;
 export interface Moves { lowest: number; mean: number; highest: number; /** Frames a second in which it changed. */ changes: number; /** How often a second it turned from finer to coarser or back. */ turns: number; /** Halvings and doublings it went through in a second. */ doublings: number }
 export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; /** The picture's size as a part of the screen's; null if the page doesn't say. */ picture: Moves | null; /** What held detail down. */ held: Held; gpu: { p50: number; p95: number } | null; fps: number; late: number | null; after: number | null; px: number | null; leftOut: number }
@@ -47,8 +48,8 @@ export function judgeDrawing(engine: number[], page: number[], end: number, says
 }
 
 /** What detail has to do for nobody to see it move. */
-export const MARKS = { lowest: 0.5, perSecond: 0.05, /** Seconds in which it may still find its measure. */ start: 3, settle: 2, atRest: 0.005, /** Metres: nearer than this every zone has its models. */ near: 1000 };
-export interface Mark { name: string; ok: boolean; detail: string }
+export const MARKS = { lowest: 0.5, /** The error at full detail (`Config::limit_px`), how much of it may go in a second when detail comes back, and the size of one step of detail. */ px: 1.7, pxPerSecond: 0.8, grain: 0.05, /** Detail that came back mustn't fall by so much again within so many seconds, unless the camera got so many metres away. */ swing: 0.03, within: 10, elsewhere: 200, /** Seconds in which it may still find its measure. */ start: 3, settle: 2, atRest: 0.005, /** Metres: nearer than this every zone has its models. */ near: 1000 };
+export interface Mark { name: string; ok: boolean; detail: string; /** Told and not judged. */ info?: true }
 
 /** Times at which it fell below `lowest`, having been back above 0.9 of its best since the last. */
 export function collapses(rows: { t: number; v: number }[], lowest = MARKS.lowest): number[] {
@@ -56,6 +57,12 @@ export function collapses(rows: { t: number; v: number }[], lowest = MARKS.lowes
   let low = false;
   for (const { t, v } of rows) { if (!low && v < lowest) { low = true; at.push(t); } else if (low && v > 0.9) low = false; }
   return at;
+}
+/** The largest fall from the best before it, as a share of that. Standing still, detail may come back but not go. */
+export function fallen(v: number[]): number {
+  let best = 0, most = 0;
+  for (const x of v) { best = Math.max(best, x); if (best > 0) most = Math.max(most, 1 - x / best); }
+  return most;
 }
 /** The largest change within one second, as a share of what it was, and when it began. */
 export function fastest(rows: { t: number; v: number }[]): { change: number; at: number } {
@@ -69,16 +76,46 @@ export function fastest(rows: { t: number; v: number }[]): { change: number; at:
   return worst;
 }
 
-export function judgeRide(rows: Row[], legs: Leg[]): Mark[] {
+type Curve = { t: number; v: number }[];
+/** Pixels of error that go within one second, at most, and when. Detail 1 is an error of 1.7 px, detail 0.5 of 3.4. */
+export function sharpens(rows: Curve): { px: number; at: number } {
+  let worst = { px: 0, at: 0 };
+  for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length && rows[j].t <= rows[i].t + 1; j++) {
+    const px = MARKS.px / rows[i].v - MARKS.px / rows[j].v;
+    if (px > worst.px) worst = { px, at: rows[i].t };
+  }
+  return worst;
+}
+/** Times at which detail fell again soon after it had come back, near the same place. */
+export function swings(rows: Curve, place: (t: number) => readonly number[] = () => [0, 0, 0]): { at: number; fell: number }[] {
+  const out: { at: number; fell: number }[] = [];
+  let low = Infinity, top: Curve[number] | null = null;
+  for (const r of rows) {
+    if (top && r.v >= top.v) top = r;
+    else if (top && top.v - r.v > MARKS.swing) {
+      const [a, b] = [place(top.t), place(r.t)];
+      if (r.t - top.t <= MARKS.within && Math.hypot(...a.map((x, i) => x - b[i])) < MARKS.elsewhere) out.push({ at: r.t, fell: top.v - r.v });
+      top = null; low = r.v;
+    }
+    low = Math.min(low, r.v);
+    if (!top && r.v - low > MARKS.swing) top = r;
+  }
+  return out;
+}
+
+/** `place`: where the camera is, in metres. */
+export function judgeRide(rows: Row[], legs: Leg[], place?: (t: number) => readonly number[]): Mark[] {
   const marks: Mark[] = [], add = (name: string, ok: boolean, detail: string) => { marks.push({ name, ok, detail }); };
   for (const [what, name] of [["copies of models", "copy_detail"], ["land", "detail"]] as const) {
     if (rows.some((r) => r[name] === null)) { add(`Detail of ${what}`, false, "the page doesn't say"); continue; }
-    const v = rows.map((r) => ({ t: r.t, v: r[name]! })), falls = collapses(v), most = fastest(v.filter((r) => r.t >= MARKS.start));
+    const v = rows.map((r) => ({ t: r.t, v: r[name]! })), falls = collapses(v), later = v.filter((r) => r.t >= MARKS.start), most = fastest(later), back = sharpens(later), again = swings(later, place);
     add(`Collapses of ${what}`, !falls.length, falls.length ? `${falls.length} times below ${MARKS.lowest}, at ${falls.map((t) => t.toFixed(1)).join(", ")} s` : `never below ${MARKS.lowest}`);
-    add(`Speed of ${what}`, most.change <= MARKS.perSecond, `at most ${(most.change * 100).toFixed(1)}% in a second${most.change ? `, from ${most.at.toFixed(1)} s` : ""}`);
+    add(`Coming back of ${what}`, back.px <= MARKS.pxPerSecond + MARKS.grain, `the error goes down by at most ${back.px.toFixed(2)} px in a second${back.px ? `, from ${back.at.toFixed(1)} s` : ""} (allowed: ${MARKS.pxPerSecond})`);
+    add(`Swinging of ${what}`, !again.length, again.length ? `${again.length} times it came back and fell again: ${again.map((s) => `by ${(100 * s.fell).toFixed(0)} points at ${s.at.toFixed(1)} s`).join(", ")}` : `never fell by over ${100 * MARKS.swing} points within ${MARKS.within} s of coming back`);
+    marks.push({ name: `Speed of ${what}`, ok: true, info: true, detail: `at most ${(most.change * 100).toFixed(1)}% in a second, up or down${most.change ? `, from ${most.at.toFixed(1)} s` : ""}` });
     for (const l of legs.filter((l) => l.rest)) {
-      const still = v.filter((r) => r.t >= l.from + MARKS.settle && r.t < l.to).map((r) => r.v), change = still.length ? 1 - Math.min(...still) / Math.max(...still) : 1;
-      add(`At rest, ${l.name}: ${what}`, change <= MARKS.atRest, still.length ? `changed by ${(change * 100).toFixed(1)}% while the camera stood still` : "no frames");
+      const still = v.filter((r) => r.t >= l.from + MARKS.settle && r.t < l.to).map((r) => r.v), fall = fallen(still);
+      add(`At rest, ${l.name}: ${what}`, still.length > 0 && fall <= MARKS.atRest, still.length ? `from ${still[0].toFixed(2)} to ${still.at(-1)!.toFixed(2)} while the camera stood still, and fell by ${(fall * 100).toFixed(1)}%` : "no frames");
     }
   }
   // lists_full only goes up, left_out is of one frame; crowded is what a newer build leaves out on purpose, and from how far.
@@ -155,7 +192,7 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; mo
       last = held.last;
       return leg(l, rows, frames, held);
     });
-    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, page: says, verdict: [...judgeDrawing(frames.map((f) => f.t), rows.map((r) => r.t), o.scenario.lapSeconds, says), ...judgeRide(rows, o.legs)], rows, frames, legs: parts.slice(0, -1), all: parts.at(-1)! };
+    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, page: says, verdict: [...judgeDrawing(frames.map((f) => f.t), rows.map((r) => r.t), o.scenario.lapSeconds, says), ...judgeRide(rows, o.legs, (t) => { const p = poseAt(o.scenario, t); return [p[1] * CELL + p[3], p[4], p[2] * CELL + p[5]]; })], rows, frames, legs: parts.slice(0, -1), all: parts.at(-1)! };
     writeFileSync(join(o.folder, "ride.json"), JSON.stringify(report));
     writeFileSync(join(o.folder, "ride.md"), told(report));
     writeFileSync(join(o.folder, "detail.svg"), graph(report, o.legs));
@@ -202,7 +239,7 @@ export function told(r: RideReport): string {
   return [`# ${r.scenario} on ${r.url}`, "",
     `Build ${r.build}, ${r.size} pixels, load ${r.load.map((l) => l.load1.toFixed(0)).join(" to ")}. Headless: this says nothing about how frames reach a screen, and Chrome asks for 60 a second here, not 120.`, "",
     ...(r.page.console.length ? [`The console said: ${r.page.console.slice(0, 5).join("; ")}`, ""] : []),
-    ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`), "",
+    ...r.verdict.map((m) => `- ${m.info ? "told" : m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`), "",
     "Moves: frames a second in which it changed. Turn: changes of direction a second. Dbl: halvings and doublings it went through in a second.", "",
     ...table("Detail of the copies of models (copy_detail)", (l) => l.copies), ...table("Detail of the land (detail)", (l) => l.detail), ...(r.all.picture ? table("Size of the picture, as a part of the screen's (picture)", (l) => l.picture!) : []),
     "**What holds detail down.** At work: the share of the frames in which a limit was over 84% full. After: detail was low, but nothing was full any more, so it was on its way back: a few percent a second, and only while the camera moves (\"was\" names the limit before). The columns are the highest of each, in percent. Time makes the picture smaller, never the shapes coarser.", "",

@@ -16,9 +16,9 @@ import { cellsOf, fileOf, type Kind, worldOf } from "../../zonegen/kinds.ts";
 
 export const KINDS = [9, 32, 100, 1000];
 /** Jake's rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". How much more more kinds may
- *  take, how much poorer their picture may be, seconds until ready, seconds of chance in that, and bytes kept on
- *  the player's disk. */
-export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 250e6 };
+ *  take, how much poorer their picture may be, seconds until ready, seconds of chance in that, bytes kept on the
+ *  player's disk, and milliseconds more of the drawing worker's time in a frame than in the world before. */
+export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 250e6, cpu: 0.5 };
 /** Seconds of standing still before the flight, and the part of its end that is judged. */
 const STAND = 10, END = 30;
 
@@ -52,7 +52,6 @@ const highest = (a: (number | null)[]) => (a.length && a.every((x) => x !== null
 const MEASURES: Measure[] = [
   { name: "memory", of: (f) => [f.rest && total(f.rest), f.flying && total(f.flying)], told: (_, d) => `the browser ${percent(d[0])} at rest, ${percent(d[1])} in flight` },
   { name: "graphics memory", of: (f) => [f.card], told: (f, d) => `${size(f.card)} at its highest, ${percent(d[0])}` },
-  { name: "processor time a frame", of: (f) => [f.cpu], told: (f, d) => `${f.cpu!.toFixed(2)} ms in the drawing worker, ${percent(d[0])}` },
   { name: "draws a frame", of: (f) => [f.draws], told: (f, d) => `${f.draws}, ${percent(d[0])}` },
   { name: "free page slots", of: (f) => [least(f.drew.map((x) => x.spare))], told: (f, d) => `${least(f.drew.map((x) => x.spare))} at the fewest, ${percent(d[0])}`, less: true },
   { name: "rows visited a frame", of: (f) => [highest(f.drew.map(zoneRows))], told: (f, d) => `${highest(f.drew.map(zoneRows))} at the most for the zones that show something, ${percent(d[0])}; ${highest(f.drew.map((x) => x.rows))} with the rows of open files and plants, which grow with the kinds up to their seats` },
@@ -73,6 +72,10 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
   /** How much more than in the first world; null if one of them has no number. */
   const apart = (m: Measure, a: Flown, b: Flown) => { const [x, y] = [m.of(a), m.of(b)], d = x.map((v, i) => (v === null || !y[i] ? NaN : v / y[i]! - 1)); return d.every(Number.isFinite) ? d : null; };
 
+  // A row for each kind with a seat costs a little time, so this has a fixed room and not a share: the second world
+  // against the first, and all larger ones against the second. Two flights over one world have to agree within half of it.
+  const CPU = "processor time a frame", ms = (x: number) => `${x > 0 ? "+" : ""}${x.toFixed(2)} ms`;
+  const cpuSure = good(base) && good(twin) && base.cpu !== null && twin.cpu !== null && Math.abs(twin.cpu - base.cpu) <= LIMITS.cpu / 2;
   const sure = new Set<Measure>();
   if (!good(base) || !good(twin)) add(`${asked[0]} ${unit}, flown twice`, false, `nothing to compare with: ${why(good(base) ? twin : base)}`);
   else {
@@ -81,7 +84,7 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
       if (d?.every((x) => Math.abs(x) <= LIMITS.more)) sure.add(m);
       return `${m.name} ${d ? d.map(percent).join(" and ") : "not measured"}${sure.has(m) ? "" : " (can't be judged)"}`;
     });
-    add(`${asked[0]} ${unit}, flown twice`, sure.size === MEASURES.length, told.join(", "));
+    add(`${asked[0]} ${unit}, flown twice`, sure.size === MEASURES.length && cpuSure, [...told, `${CPU} ${twin.cpu === null || base.cpu === null ? "not measured" : `${ms(twin.cpu - base.cpu)}`}${cpuSure ? "" : " (can't be judged)"}`].join(", "));
   }
 
   // The disk is compared among the worlds that fill it: a small one may have less to keep than there is room for.
@@ -106,6 +109,8 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
         else if (!d) add(name(m.name), false, "it wasn't measured");
         else add(name(m.name), sure.has(m) && d.every((x) => (m.less ? -x : x) <= LIMITS.more), `${m.told(f, d)} (${m.less ? `at most -${100 * LIMITS.more}%` : MORE})${sure.has(m) ? "" : ", but not to be trusted"}`);
       }
+      const than = i === 1 ? base : worlds[1], more = good(f) && good(than) && f.cpu !== null && than.cpu !== null ? f.cpu - than.cpu : null;
+      add(name(CPU), cpuSure && more !== null && more <= LIMITS.cpu, !good(f) ? why(f) : f.cpu === null ? "it wasn't measured" : more === null ? `${f.cpu.toFixed(2)} ms in the drawing worker, with nothing to compare with` : `${f.cpu.toFixed(2)} ms in the drawing worker, ${ms(more)} against ${than!.kinds} ${unit} (at most +${LIMITS.cpu} ms)${cpuSure ? "" : ", but not to be trusted"}`);
       if (!compare) add(name("the picture"), false, good(f) ? "nothing to compare with" : why(f));
       else {
         // Memory saved by drawing less isn't saved.

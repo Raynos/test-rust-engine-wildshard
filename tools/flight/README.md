@@ -205,6 +205,11 @@ tiles) and the 4 ms of latency are those of `crates/stream`'s simulation. The re
 pieces that came in just before each pop. Without `--delivery` files are there at once. Today's page
 loads whole files before it starts, so a delivery is stricter than what it does now.
 
+**A film.** `--movie` keeps every picture of the flight in `<scenario>.mp4`, at the flight's own speed however long
+the Mac took. `return` is made for it: low and fast until detail has to give way, then still, at 10 m/s
+and at 60 m/s. Take a whole screen for it (`--size 3024x1964`), as a small picture needs fewer pages and nothing
+gives way.
+
 **What it can't see:** changes smaller than a patch can show at 1152 x 745 (`--size` makes it
 larger); detail that comes late for want of processor time, or because
 a shader was still being compiled; many small steps in a row at one place, which
@@ -233,12 +238,17 @@ picture of 2992 x 1504, and flies `by-hand` in real time: at eye height, 60 m an
 50 and 200 m/s and then 5 s at rest. It notes detail at every frame and passes only if
 
 - neither land nor models fall below half detail,
-- neither changes by more than 5% within any second,
-- nothing changes while the camera is at rest (from 2 s after it stops),
+- when detail comes back, the error of what is drawn goes down by at most 0.8 px a second (it is 1.7 px / detail; one
+  step of detail, 0.05 px, is allowed on top),
+- once back, it doesn't fall by over 3 points again within 10 s, unless the camera got 200 m away,
+- neither gets coarser while the camera is at rest (from 2 s after it stops); it may come back,
 - and nothing is left out because a list is full.
 
 A table names what holds detail down in each part of the way: page slots, nodes, clusters in view or the triangle
 list. Only these make shapes coarser. Frames that take too long make the picture smaller, which has its own table.
+
+The largest share that changes in a second is told and not judged. That the slide of one group takes at least 0.8 s is
+a setting of the streamer (`Config::ease_s`): the ride can't see it, `pops --movie` shows what comes of it.
 
 `ride.md` has the verdict and a table for each leg, `detail.svg` the graph, `--movie` a film. Load on
 the Mac makes `ms` give way sooner, so compare builds at a like load, or add `&ms=0`.
@@ -459,7 +469,8 @@ a line of its own for every world:
 | graphics memory    | the graphics process at its highest, loading included,  |
 |                    | takes over 5% more                                      |
 | processor time a   | the drawing worker's middle frame of the last 30 s      |
-| frame              | takes over 5% more, by the page's own clock             |
+| frame              | takes over 0.5 ms more: 32 kinds against 9, and more    |
+|                    | kinds against 32; by the page's own clock               |
 | draws a frame      | over 5% more, counted in the worker from outside        |
 | free page slots    | over 5% fewer at the fewest, by the page's own report   |
 | rows visited       | over 5% more for the zones that show something, by the  |

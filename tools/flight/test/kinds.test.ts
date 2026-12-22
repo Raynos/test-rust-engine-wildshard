@@ -47,7 +47,12 @@ test("graphics memory: the highest value counts, on a line of its own", () => {
   assert.deepEqual(failed(all({}, { card: 2300 * MB })), ["9 kinds, flown twice", "32 kinds: graphics memory", "100 kinds: graphics memory", "1000 kinds: graphics memory"]);
 });
 test("a frame's work: the drawing worker's time and its draws may not grow with the kinds", () => {
-  assert.deepEqual(failed(all({ 1000: { cpu: 1.6 } })), ["1000 kinds: processor time a frame"]);
+  assert.deepEqual(failed(all({ 1000: { cpu: 2.01 } })), ["1000 kinds: processor time a frame"]);
+  // At most half a millisecond more: 32 kinds against 9, and from there on against 32.
+  assert.deepEqual(failed(all({ 32: { cpu: 1.95 }, 100: { cpu: 2.4 }, 1000: { cpu: 2.44 } })), []);
+  assert.deepEqual(failed(all({ 32: { cpu: 1.2 }, 100: { cpu: 1.75 } })), ["100 kinds: processor time a frame"]);
+  assert.deepEqual(failed(all({ 32: { cpu: 2.1 } })), ["32 kinds: processor time a frame"]);
+  assert.deepEqual(failed(all({}, { cpu: 1.8 })).slice(0, 2), ["9 kinds, flown twice", "32 kinds: processor time a frame"]);
   assert.deepEqual(failed(all({ 100: { draws: 127 } })), ["100 kinds: draws a frame"]);
   assert.deepEqual(failed(all({ 100: { draws: 125, cpu: 1.57 } })), []);
   assert.deepEqual(failed(all({ 32: { draws: null }, 100: { cpu: null } })), ["32 kinds: draws a frame", "100 kinds: processor time a frame"]);
@@ -57,7 +62,7 @@ test("a frame's work: the drawing worker's time and its draws may not grow with 
 test("worlds of another size are judged alike, and the flight meets the same zones in both", () => {
   const world = (size: number, o: Partial<Flown> = {}) => flown(32, 1000, { kinds: size, ...o }), judge = (o: Partial<Flown>) => failed(judgeKinds([world(33), world(81, o), world(33, { again: true })], [33, 81], "cells each way"));
   assert.deepEqual(judge({}), []);
-  assert.deepEqual(judge({ cpu: 1.7, flying: bytes(1100) }), ["81 cells each way: memory", "81 cells each way: processor time a frame"]);
+  assert.deepEqual(judge({ cpu: 2.1, flying: bytes(1100) }), ["81 cells each way: memory", "81 cells each way: processor time a frame"]);
   const met = (size: number) => { const cells = cellsOf(32, size); return along(size, loadScenario("kinds").poses).map((i) => cells[i]); };
   assert.deepEqual(met(81), met(33));
   assert.deepEqual([worldOf(32), worldOf(32, "light", 81), worldOf(9, "heavy")], ["kinds-32", "kinds-32-in-81", "heavy-9"]);

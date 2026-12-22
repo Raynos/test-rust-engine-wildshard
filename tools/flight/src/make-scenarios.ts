@@ -184,6 +184,28 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "by-hand.json"), JSON.stringify(legs));
 }
 
+// How detail comes back: low and fast through the thickest part, where the page slots run full, and then slow enough
+// to look: standing, at 10 m/s and at 60 m/s. Nobody must see it get sharper.
+{
+  const legs: { name: string; from: number; to: number; rest?: boolean }[] = [], points: Point[] = [[0, edge, 1.7, 1100, 0, 0]];
+  let t = 0;
+  const go = (name: string, seconds: number, speed: number, y: number, pitch: number) => {
+    const [, , y0, z0, , p0] = points.at(-1)!, from = t;
+    for (let i = 1; i <= seconds * 10; i++) {
+      const k = i / (seconds * 10), s = k * k * (3 - 2 * k);
+      points.push([+(from + i / 10).toFixed(4), edge, y0 + (y - y0) * s, z0 - speed * i / 10, 0, p0 + (pitch - p0) * s]);
+    }
+    t = +(from + seconds).toFixed(4);
+    legs.push({ name, from, to: t, ...(speed ? {} : { rest: true }) });
+  };
+  go("low 1", 8, 50, 1.7, 0); go("eye, still", 10, 0, 1.7, 0);
+  go("low 2", 8, 50, 1.7, 0); go("eye, 10 m/s", 10, 10, 1.7, 0);
+  go("low 3", 8, 50, 1.7, 0); go("up to 60 m", 4, 60, 60, -0.12); go("60 m, 60 m/s", 10, 60, 60, -0.12);
+  go("down", 3, 50, 1.7, 0); go("low 4", 6, 50, 1.7, 0); go("up to 400 m", 8, 50, 400, -0.3); go("400 m, still", 8, 0, 400, -0.3);
+  lines("return", "Low at 50 m/s until detail has to give way, then still, at 10 and at 60 m/s, to see how it comes back.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "return.json"), JSON.stringify(legs));
+}
+
 // The flight over worlds of many different zones: north along a road between cells, at 60 m, at 2 m, where the
 // most pages are needed, and at 400 m. It ends low again, for the last half minute is what gets judged.
 {

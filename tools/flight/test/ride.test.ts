@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { became, collapses, fastest, judgeDrawing, judgeRide, lastBeats, moves, type PageSays } from "../src/ride.ts";
+import { became, collapses, fallen, fastest, sharpens, swings, judgeDrawing, judgeRide, lastBeats, moves, type PageSays } from "../src/ride.ts";
 
 test("how detail moves: how far, how often, and how often it turns back", () => {
   const still = moves([1, 1, 1], 1);
@@ -16,8 +16,14 @@ const wrong = (f: (t: number) => Record<string, number | null>) => judgeRide(row
 test("a calm ride passes, and each way to be restless fails by its name", () => {
   assert.deepEqual(wrong(() => ({})), []);
   assert.deepEqual(wrong((t) => ({ copy_detail: 1 - 0.03 * Math.min(t, 5) })), []);
-  assert.deepEqual(wrong((t) => ({ copy_detail: t > 4 && t < 5 ? 0.1 : 1 })), ["Collapses of copies of models", "Speed of copies of models"]);
-  assert.deepEqual(wrong((t) => ({ detail: t > 4 ? 0.8 : 1 })), ["Speed of land"]);
+  assert.deepEqual(wrong((t) => ({ copy_detail: t > 4 && t < 5 ? 0.1 : 1 })), ["Collapses of copies of models", "Coming back of copies of models"]);
+  assert.deepEqual(wrong((t) => ({ detail: t > 4 ? 0.8 : 1 })), []);   // going down is told, not judged
+  // From half to full in 2.1 s of even pixels is as fast as it may come back; in 1.5 s is too fast.
+  const back = (seconds: number) => (t: number) => ({ detail: 1.7 / (3.4 - 1.7 * Math.min(1, Math.max(0, t - 5) / seconds)) });
+  assert.deepEqual(wrong(back(2.15)), []);
+  assert.deepEqual(wrong(back(1.5)), ["Coming back of land"]);
+  // Up from 0.6 to 0.8 and down again within the ride's five seconds of flight.
+  assert.deepEqual(wrong((t) => ({ detail: t < 3.2 ? 0.6 : t < 4.2 ? 0.6 + 0.2 * (t - 3.2) : t < 4.8 ? 0.8 : 0.7 })), ["Swinging of land"]);
   assert.deepEqual(wrong((t) => ({ detail: t > 2 ? 0.8 : 1 })), []);   // it may find its measure in the first 3 s
   assert.deepEqual(wrong((t) => ({ detail: t > 8 ? 0.98 : 1 })), ["At rest, eye, still: land"]);
   assert.deepEqual(wrong((t) => ({ left_out: t === 4 ? 9 : 0 })), ["Everything was drawn"]);
@@ -51,4 +57,18 @@ test("a graphics process with another number has ended, whatever the page believ
 test("a page that went away leaves behind which frames had stopped", () => {
   assert.match(lastBeats([[0, 0, 0], [10, 600, 600], [10.5, 630, 612], [11, 660, 612]]), /last 1\.0 s .*: 30\/12, 30\/0$/);
   assert.match(lastBeats([]), /never answered/);
+});
+test("standing still, detail may come back slowly but never go", () => {
+  assert.equal(fallen([0.5, 0.6, 0.7]), 0);
+  assert.ok(Math.abs(fallen([0.5, 0.8, 0.6, 0.9]) - 0.25) < 1e-9);
+  assert.equal(fallen([]), 0);
+});
+test("a fall after coming back is a swing, unless it comes late or elsewhere", () => {
+  const up = (fall: number) => [[0, 0.5], [2, 0.7], [4, 0.8], [fall, 0.76]].map(([t, v]) => ({ t, v }));
+  assert.deepEqual(swings(up(9)).map((s) => s.at), [9]);
+  assert.deepEqual(swings(up(15)), []);
+  assert.deepEqual(swings(up(9), (t) => [50 * t, 0, 0]), []);
+  assert.equal(swings(up(9), (t) => [10 * t, 0, 0]).length, 1);
+  assert.deepEqual(swings([[0, 0.8], [1, 0.6], [2, 0.5]].map(([t, v]) => ({ t, v }))), []);   // it never came back
+  assert.ok(Math.abs(sharpens([{ t: 0, v: 0.5 }, { t: 1, v: 1 }, { t: 1.5, v: 1 }]).px - 1.7) < 1e-9);
 });

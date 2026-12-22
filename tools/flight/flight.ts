@@ -38,7 +38,7 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight shoot <url> --scenario <name> --at <s,s,...>
                                     pictures at those times of the scenario
       --holes                       in holes mode, and count the magenta
-  flight pops <url> --scenario <name>
+  flight pops <url> --scenario <name> [--movie]
                                     fly it in fixed steps and list what pops in
       --per-second <n>              pictures for each second of the flight (60)
       --size <w>x<h>                of a picture (1152x745)
@@ -217,7 +217,7 @@ async function main(): Promise<number> {
     const page = await Page.open(await address(), v.size ?? "1152x745", steps);
     const r = await flyPops(page, {
       scenario: scenario(), perSecond: number("per-second", v["per-second"]) ?? 60, folder, steps,
-      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving, edges: v.edges, delivery,
+      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving, edges: v.edges, delivery, movie: v.movie,
     }).finally(() => page.close());
     console.log(`\n${r.pops} pops that stay, ${r.flashes} flickers, ${r.unsteady} changes at unsteady things (${r.edges} of all these at the edge) in ${r.frames} pictures`);
     for (const p of r.found) if (!p.cause || p.cause.real || p.kind === "unsteady") console.log(`  ${p.t.toFixed(3)} s ${p.kind.padEnd(8)}  strength ${p.most.toFixed(0).padStart(3)}, ${String(p.patches.length).padStart(4)} patches at ${p.box.join(",")}  ${p.cause?.words ?? ""}`);
