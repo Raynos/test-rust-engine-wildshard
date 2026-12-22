@@ -1008,6 +1008,14 @@ Newest first. Each line says what the plan said, what happened, and what replace
   the ground. Nalati's land and Brasscap have to get lighter.
 - **2026-12-22, ten of eleven zones get a ground picture.** Only Nine Dragon doesn't: under a
   tenth of its land has a single floor. The tone fix was measured and dropped.
+- **2026-12-22, Pine Hollow's light forest is accepted.** Proven (218 cuts), its look holds at
+  300 m, 1 km and 4 km, and it draws 3,417 groups at 8 km instead of 37,370. Next: a new pack,
+  its road ring and a cook.
+- **2026-12-22, Nine Dragon cooks, five times too big:** 267 MB and 104,977 pages. Large worlds
+  refuse its last shape. The likely cause is tiny copies that join the land in full. The cook
+  will choose when copies join by cost; Astra works on simplifying what joins.
+- **2026-12-22, the budget looks at the whole range,** every 250 m, not at five distances. Worst
+  ratios: Pine Hollow 21.3 (8.4 km), Nalati 5.7 (2.0 km), Brasscap 2.2 (0.9 km).
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
