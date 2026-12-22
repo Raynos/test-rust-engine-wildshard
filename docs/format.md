@@ -283,6 +283,9 @@ seen   = mix(point's colour * glow, ground * light, s)
   weight `w`: a block can't use the picture, so it must be gone by then.
 - `ZoneRow.box_min.w` and `box_max.w` are free for the texture's number + 1, and for `eased`.
 - With no `GRND` chunk, `s` is 0.
+- Known: where the picture ends, at 16 to 18 km, a far record's own colours are close to it
+  (means within 5 of 255 in the village and Glowfen). A block of 3 x 3 cells keeps the colour
+  and light of only some points, so Glowfen's lake is gone in it. Blocks start at about 48 km.
 
 **For the streamer.** The clusters that wear the picture are baked, and no material names it.
 So list its three mips, one block each, on the zone's coarsest groups. Each mip may be let go
