@@ -415,7 +415,8 @@
     if (!real) return (share(first) + share(last)) / 2;
     if (!zones.length) return share(first) * FILES_FROM;
     if (zones.every((z) => z.state === "done")) return FILES_TO + (1 - FILES_TO) * (0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part);
-    return FILES_FROM + (FILES_TO - FILES_FROM) * (total() ? got() / total() : share(zones));
+    // Before every size is known, nobody can say which part of it is here, and the bar can't go back.
+    return FILES_FROM + (FILES_TO - FILES_FROM) * (total() ? got() / total() : 0);
   }
 
   /** Milliseconds left, or nothing while there is too little to judge by. */

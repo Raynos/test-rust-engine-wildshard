@@ -1,5 +1,6 @@
 // Does the loading screen ever stand still? Opens the page over and over in a Chrome without a
-// window, looks ten times a second at the words on the screen, and counts the page's frames.
+// window, looks ten times a second at the words on the screen, and counts the page's frames, until
+// one can fly.
 //
 //   node web/load-flight.ts [address] [--loads 10] [--slow 4] [--film load.mp4] [--json out.json]
 //
@@ -24,14 +25,14 @@ const WORDS = 1000, FRAMES = 250;
 
 interface Gap { ms: number; at: number; text: string }
 interface Load {
-  kind: "cold" | "warm"; ready: number | null; gone: number | null; error: string | null;
+  kind: "cold" | "warm"; /** From when on one can fly. */ fly: number | null; ready: number | null; gone: number | null; error: string | null;
   /** Without any change of the words; the same without looking at the clock; and without a frame. */
   words: Gap; numbers: Gap; frames: Gap; over: number; samples: number;
 }
 
 // The clock is the one part that may move alone, so it is judged apart: [data-clock].
 const WATCH = `(() => {
-  const w = window.__watch = { ready: null, gone: null, error: null, samples: 0, over: 0, end: false,
+  const w = window.__watch = { fly: null, ready: null, gone: null, error: null, samples: 0, over: 0, end: false,
     words: { ms: 0, at: 0, text: "" }, numbers: { ms: 0, at: 0, text: "" }, frames: { ms: 0, at: 0, text: "" } };
   const last = { words: [0, ""], numbers: [0, ""] };
   let frame = 0, had = false, bound = false, now = "";
@@ -53,7 +54,9 @@ const WATCH = `(() => {
     const e = window.engine2;
     if (e && !bound) { bound = true; e.ready.then(() => { w.ready = performance.now(); }, (x) => { w.error = String(x && x.message || x); }); }
     if (had && !document.getElementById("loading")) w.gone ??= performance.now();
-    if (w.error || w.ready && (!had || w.gone)) { w.end = true; clearInterval(timer); }
+    // From here on the words stand still by design: it waits for the player.
+    if (e?.canFly?.()) w.fly = performance.now();
+    if (w.error || w.fly || w.ready && (!had || w.gone)) { w.end = true; clearInterval(timer); }
   }, 100);
 })()`;
 
@@ -77,14 +80,14 @@ async function measure() {
   const all: Load[] = [];
   let chrome: Chrome | null = null;
   console.log(`${address}, ${loads} loads${slow > 1 ? `, page thread ${slow} times slower` : ""}. Times in seconds.`);
-  console.log("load   ready   words  numbers  frames  frames over 0.25");
+  console.log("load     fly   words  numbers  frames  frames over 0.25");
   try {
     for (let i = 0; i < loads; i++) {
       const cold = i % 2 === 0;
       if (cold) { await chrome?.close(); chrome = await open(); }
       const l = await load(chrome!, cold ? "cold" : "warm");
       all.push(l);
-      console.log(`${l.kind} ${s(l.ready)}  ${s(l.words.ms)}   ${s(l.numbers.ms)}  ${s(l.frames.ms)}  ${l.over}${l.error ? `  error: ${l.error}` : ""}`);
+      console.log(`${l.kind} ${s(l.fly ?? l.ready)}  ${s(l.words.ms)}   ${s(l.numbers.ms)}  ${s(l.frames.ms)}  ${l.over}${l.error ? `  error: ${l.error}` : ""}`);
       if (chrome!.crashed) throw new Error(chrome!.crashed);
     }
   } finally { await chrome?.close(); }
