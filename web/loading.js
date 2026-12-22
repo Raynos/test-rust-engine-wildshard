@@ -17,6 +17,8 @@
   const BEGAN = "loading-began", LAST = "loading-last";
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
+  /** After so long the page loads itself again, once in each tab. */
+  const STUCK_MS = 60_000, AGAIN = "loading-again";
 
   if (document.documentElement.className === "bare") {
     document.getElementById("loading").remove();
@@ -70,6 +72,15 @@
     log.unshift([at, text]);
     if (oldest.length < 8) oldest.push(log[0]);
     if (log.length > 60) log.pop();
+  };
+
+  /** What each worker said last about where it is, and when. Only for the report. It is a sign of life,
+   *  but nothing has come by it. */
+  const heard = new Map();
+  let alive = 0;
+  const at = (text) => {
+    alive = clock();
+    heard.set(String(text).split(":")[0], [alive, text]);
   };
 
   /** One line of the table. Its time counts while it runs; what it says comes from the engine. */
@@ -232,9 +243,10 @@
 
   /** The zone loader, on a port of its own: the drawing worker may be busy. */
   const LOADER = {
+    at,
     world(bytes) {
-      p.world.at(0.5, `${count(bytes / 1000)} KB`);
-      note(`World file read, ${count(bytes / 1000)} KB`);
+      p.world.at(0.5, mb(bytes));
+      note(`World file read, ${mb(bytes)}`);
     },
     kinds(names) {
       p.world.done(`${p.world.fact ? `${p.world.fact}, ` : ""}${names.length} kinds of zone`);
@@ -246,12 +258,14 @@
     },
     bytes(bytes, zone) {
       if (broke) mended();
+      news = clock();
+      // How long the world file is, nobody has said. So the bar only creeps.
+      if (!zones.length) p.world.at(Math.min(0.45, bytes / 3e7), mb(bytes));
       if (!zone) return;
       zone.got = bytes;
       if (bytes > zone.size) zone.size = 0;
       zone.wire = clock() - zone.from;
       zone.trouble = "";
-      news = clock();
       reads.push([performance.now(), got()]);
     },
     fetched({ bytes, cached }, zone) {
@@ -307,6 +321,7 @@
 
   /** The drawing worker. Most of its start goes in small pieces: number `n` of `of`. */
   const WORKER = {
+    at,
     card(name) {
       p.card.done(cardName = name);
       p.pools.start();
@@ -505,6 +520,7 @@
     set(el("now"), trouble ?? (back ? "The graphics card went away. The engine opens it again." : busy.length ? `Now: ${busy.join(", ")}` : ""));
     offers(now, n);
     remember(now);
+    stuck(now);
   }
 
   function paintNumbers(n) {
@@ -565,6 +581,7 @@
     return [`build    ${build}`, `card     ${cardName || "not opened"}`, `address  ${location.href}`, `browser  ${navigator.userAgent}`,
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
+      `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
       `memory   ${memory()}`,
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(error ? [`error    ${plain(error)}`] : []),
@@ -597,6 +614,12 @@
   }
   function askAboutLast() {
     let old = null;
+    try { old = JSON.parse(sessionStorage.getItem(AGAIN)); } catch { /* no storage */ }
+    if (old?.text) {
+      try { sessionStorage.setItem(AGAIN, "true"); } catch { /* no storage */ }
+      note(`Loaded again: it stood still for ${STUCK_MS / 1000} s at ${Math.floor(old.share * 100)} %`);
+      return void send("again", `The page stood still at ${Math.floor(old.share * 100)} % and loaded itself again.\n${old.text}`);
+    }
     try { old = JSON.parse(localStorage.getItem(LAST)); } catch { /* no storage, or not ours */ }
     // Younger than that, and it is another tab that is still loading.
     if (!old?.text || Date.now() - old.at < 3000) return;
@@ -604,8 +627,22 @@
     offer(`Last time this page stopped at ${Math.floor(old.share * 100)} %. The details help us find out why.`, "Copy details", (b) => copy(b, old.text));
   }
 
+  /** Nothing new for a minute: loads the page again, where that may help and nobody can fly yet. */
+  let still = 0, newest = 0, ticked = 0;
+  function stuck(now) {
+    // Only time counts in which the page was seen and awake, so not that of a locked phone.
+    still = news === newest ? still + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
+    [newest, ticked] = [news, now];
+    if (still < STUCK_MS || broke || offered || navigator.onLine === false) return;
+    try {
+      if (sessionStorage.getItem(AGAIN)) return;
+      sessionStorage.setItem(AGAIN, JSON.stringify({ share: shown, text: report() }));
+    } catch { return; }                      // no storage: nobody could tell that it was done once
+    location.reload();
+  }
+
   function offers(now, n) {
-    if (silent !== (now - news > SILENT_MS)) {
+    if (silent !== (now - Math.max(news, alive) > SILENT_MS)) {
       silent = !silent;
       if (silent) {
         offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));

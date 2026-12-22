@@ -184,8 +184,12 @@ graphics card, the last events, and a clock in tenths. Every number is counted, 
   `MessagePort` of its own, because the drawing worker may be busy.
 - Zone shaders, shapes and textures come from the shared memory that the overlay reads too.
 
-A download that breaks off goes on where it stopped, after 1, 2 and 4 seconds. After that the
-screen says so and waits for "Go on". When nothing comes for 8 seconds it offers to ask again.
+A download that breaks off goes on where it stopped, after 1, 2 and 4 seconds, and then every 10
+seconds or when the page is seen again. When nothing comes for 8 seconds it offers to ask again.
+When nothing at all has come for 60 seconds, the page loads itself again, once in each tab. It
+doesn't while the line is dead, while nobody sees the page, or once there is a picture.
+The workers say where they are with `at`, as in "loader 2: opening the disk". That stands in the
+report, with how long ago it was.
 
 It leaves with `engine2.ready`, in one step, and takes itself out of the page. It never comes back
 while flying. Once there is a picture with all shaders it offers
