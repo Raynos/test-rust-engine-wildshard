@@ -16,13 +16,17 @@ export const WATCHDOG = 25;
  *  build has stayed under 250; and how far apart the probe's questions may be before a silence could have
  *  hidden between two of them. */
 export const LIMITS = { silent: 1000, between: 500 };
+/** Seconds until the page is ready, above which there is a warning. It doesn't fail yet. */
+export const SLOW = { first: 20, reload: 10 };
+/** What the page says of its own loading, in `engine2.results(true).phases`: milliseconds since it was opened. */
+export interface Phase { name: string; from_ms: number; to_ms: number }
 
 type Asked = [at: number, ms: number];
 export interface Heard { thread: Asked[]; card: Asked[]; lost: { at: number; why: string }[]; late: { ms: number; at: number }; answers: number; now: number }
-export interface OneLoad { from: number; to: number; up: boolean; seconds: number; state: string; why: string; pids: [number, number]; console: string[]; gpuBusy: number | null }
+export interface OneLoad { from: number; to: number; up: boolean; seconds: number; state: string; why: string; pids: [number, number]; console: string[]; gpuBusy: number | null; phases: Phase[] }
 export interface LoadReport {
   url: string; chrome: string; watchdog: boolean; loads: (OneLoad & { thread: Silence; card: Silence })[]; thread: Silence; card: Silence;
-  verdict: Mark[]; heard: Heard; load: LoadSample[];
+  verdict: Mark[]; warnings: string[]; heard: Heard; load: LoadSample[];
 }
 /** The longest wait, and how many seconds after the load began it was asked. */
 export interface Silence { ms: number; at: number; load: number }
@@ -36,7 +40,7 @@ export function longest(asked: Asked[], loads: Pick<OneLoad, "from" | "to">[]): 
   return most;
 }
 
-export function judgeLoads(r: Omit<LoadReport, "verdict" | "url" | "chrome" | "load">, wanted: number): Mark[] {
+export function judgeLoads(r: Omit<LoadReport, "verdict" | "warnings" | "url" | "chrome" | "load">, wanted: number): Mark[] {
   const marks: Mark[] = [], add = (name: string, ok: boolean, detail: string) => { marks.push({ name, ok, detail }); };
   const up = r.loads.filter((l) => l.up).length, died = r.loads.filter((l) => l.pids[0] !== l.pids[1] || !l.pids[1]).length;
   add("The page came up", up === wanted, `${up} times of ${wanted}${r.loads.filter((l) => !l.up).map((l) => `; load ${r.loads.indexOf(l) + 1}: ${l.why}`).join("")}`);
@@ -47,6 +51,18 @@ export function judgeLoads(r: Omit<LoadReport, "verdict" | "url" | "chrome" | "l
   add("The probe kept asking", r.heard.late.ms <= LIMITS.between && r.heard.answers > 0, `${r.heard.answers} answers, at most ${(r.heard.late.ms / 1000).toFixed(2)} s between two questions`);
   add("Chrome's watchdog was on", r.watchdog, r.watchdog ? `it kills after ${WATCHDOG} s` : "so nothing would have been killed here that is killed for a visitor");
   return marks;
+}
+
+/** The phases of a load, the longest first. */
+export const phasesOf = (l: Pick<OneLoad, "phases">) => [...l.phases].sort((a, b) => b.to_ms - b.from_ms - a.to_ms + a.from_ms)
+  .map((p) => `${p.name} ${((p.to_ms - p.from_ms) / 1000).toFixed(1)} s (from ${(p.from_ms / 1000).toFixed(1)})`).join(", ") || "the page reports no phases";
+
+/** Loads that kept a visitor waiting too long. One that never came up has failed already. */
+export function slow(loads: Pick<OneLoad, "up" | "seconds" | "phases">[]): string[] {
+  return loads.flatMap((l, i) => {
+    const most = i ? SLOW.reload : SLOW.first;
+    return l.up && l.seconds > most ? [`load ${i + 1} (${i ? "a reload" : "empty cache"}) took ${l.seconds.toFixed(1)} s until ready, more than ${most} s: ${phasesOf(l)}`] : [];
+  });
 }
 
 /** Whether the watchdog's own thread is there. It can only be seen from outside. */
@@ -94,13 +110,14 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
         if (!end || (end.state !== "running" && end.state !== "done") || end.losses || end.error) { up = false; why = end ? `came up, but then: ${end.state}, ${end.losses} lost cards, ${end.error || "no error"}` : "came up, but then gave no answer"; }
       }
       stalled.push(await look<number>("window.stalled?.ms ?? null"));
+      const phases = await look<Phase[]>("engine2.results(true).phases ?? []") ?? [];
       const s = await meter.sample((Date.now() - from) / 1000);
       load.push(s);
-      all.push({ from, to: Date.now(), up, seconds: ((came || Date.now()) - from) / 1000, state, why: up ? "" : why, pids: [before, await gpu()], console: chrome.console.slice(told).map((l) => `${l.level}: ${l.text}`), gpuBusy: s.gpuBusy });
+      all.push({ from, to: Date.now(), up, seconds: ((came || Date.now()) - from) / 1000, state, why: up ? "" : why, pids: [before, await gpu()], console: chrome.console.slice(told).map((l) => `${l.level}: ${l.text}`), gpuBusy: s.gpuBusy, phases });
     }
     const heard = await hear(), thread = longest(heard.thread, all), card = longest(heard.card, all);
     const own = { watchdog, loads: all.map((l, i) => { const of = (a: Asked[]) => ({ ...longest(a, [l]), load: i + 1 }); return { ...l, thread: of(heard.thread), card: of(heard.card) }; }), thread, card, heard };
-    const report = { url: o.url, chrome: chrome.version, ...own, load, verdict: judgeLoads(own, o.times), stalled };
+    const report = { url: o.url, chrome: chrome.version, ...own, load, verdict: judgeLoads(own, o.times), warnings: slow(all), stalled };
     writeFileSync(join(o.folder, "load.json"), JSON.stringify(report));
     writeFileSync(join(o.folder, "load.md"), told(report));
     return report;
@@ -112,7 +129,9 @@ export function told(r: LoadReport): string {
   const lines = [...new Set(r.loads.flatMap((l) => l.console))];
   return [`# ${r.loads.length} loads of ${r.url}`, "",
     `${r.chrome}, headless, load average ${r.load.map((l) => l.load1.toFixed(0)).join(", ")} (now ${loadavg()[0].toFixed(0)}). The first load finds an empty cache, the others are reloads.`, "",
-    ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`), "",
+    ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`),
+    `- until ready: ${r.loads[0]?.seconds.toFixed(1) ?? "-"} s the first time, ${r.loads.slice(1).map((l) => l.seconds.toFixed(1)).join(", ") || "-"} s for the reloads`,
+    ...r.warnings.map((w) => `- WARNING, not a failure yet: ${w}`), "",
     "Waits are seconds without an answer, and when they began. Thread: the graphics process's main thread,",
     "which Chrome's watchdog watches. Card: a tiny piece of work, start to end.", "",
     "| Load | Up  | Ready s | Thread  | at s   | Card    | at s   | Card busy |", "|------|-----|---------|---------|--------|---------|--------|-----------|",

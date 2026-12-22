@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Heard, judgeLoads, longest, type OneLoad } from "../src/load.ts";
+import { type Heard, judgeLoads, longest, type OneLoad, slow } from "../src/load.ts";
 
-const one = (from: number, more: Partial<OneLoad> = {}): OneLoad => ({ from, to: from + 10_000, up: true, seconds: 5, state: "running", why: "", pids: [7, 7], console: [], gpuBusy: 0.1, ...more });
+const one = (from: number, more: Partial<OneLoad> = {}): OneLoad => ({ from, to: from + 10_000, up: true, seconds: 5, state: "running", why: "", pids: [7, 7], console: [], gpuBusy: 0.1, phases: [], ...more });
 const heard = (more: Partial<Heard> = {}): Heard => ({ thread: [[1000, 20]], card: [[1000, 30]], lost: [], late: { ms: 60, at: 0 }, answers: 100, now: 0, ...more });
 const quiet = { ms: 20, at: 0, load: 1 };
 const wrong = (o: { loads?: OneLoad[]; heard?: Heard; thread?: number; card?: number; watchdog?: boolean }) =>
@@ -20,6 +20,13 @@ test("five good loads pass, and each fault fails by its name", () => {
   assert.deepEqual(wrong({ heard: heard({ late: { ms: 600, at: 0 } }) }), ["The probe kept asking"]);
   assert.deepEqual(wrong({ heard: heard({ answers: 0 }) }), ["The probe kept asking"]);
   assert.deepEqual(wrong({ watchdog: false }), ["Chrome's watchdog was on"]);
+});
+test("a slow first load and slow reloads are warned about, with the page's own phases", () => {
+  const phases = [{ name: "files", from_ms: 0, to_ms: 2000 }, { name: "shaders", from_ms: 2000, to_ms: 24_000 }];
+  assert.deepEqual(slow([one(0, { seconds: 20 }), one(1, { seconds: 10 })]), []);
+  assert.deepEqual(slow([one(0, { seconds: 25, phases }), one(1, { seconds: 11 }), one(2, { seconds: 60, up: false })]), [
+    "load 1 (empty cache) took 25.0 s until ready, more than 20 s: shaders 22.0 s (from 2.0), files 2.0 s (from 0.0)",
+    "load 2 (a reload) took 11.0 s until ready, more than 10 s: the page reports no phases"]);
 });
 test("the longest wait is found in its load, also when it began before", () => {
   const loads = [one(0), one(20_000)];

@@ -386,6 +386,10 @@ too). It fails if
 - an answer took more than 1 s (a good build has stayed under 0.25 s);
 - the watchdog wasn't on, or the probe itself fell silent for half a second.
 
+It also prints how long each load took until ready, and **warns** above 20 s for the first and 10 s for a
+reload. That doesn't fail yet. If the page has `engine2.results(true).phases`, a list of
+`{ name, from_ms, to_ms }` in milliseconds since it was opened, the warning names them, longest first.
+
 Headless Chrome runs **without** that watchdog: it is off in any process with `--headless` on its command
 line, and `--gpu-watchdog-timeout-seconds` alone doesn't change that. `src/gpu-launcher.sh` takes the word
 off the graphics process, and `load` looks for the watchdog's thread to be sure. `load-prove` shows that it
