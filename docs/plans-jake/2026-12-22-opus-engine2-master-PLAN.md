@@ -780,7 +780,12 @@ Nothing is open. All settled on 2026-12-22:
   the nine stacked levels. The first demo is the eight rooms, the village and Nine Dragon V1.
 - **Lighter zones come first,** and they must look the same. All ten go from 688 MB to under 240.
   All kinds stay close to the start: no regions. The `.tables` files may go online.
+- **No download walls.** Everything in the 5 x 5 zones around the player comes ahead, at full line
+  speed, never on demand; with ten kinds that is all ten. What is seen only sets the order. Play
+  waits for all of it; a second button, "Fly early", works once every kind is there in simple form.
 - **After the size:** the spirit with its hoverboard and multiplayer, then a smooth iPhone.
+  Multiplayer runs on this laptop first, then on the VPS.
+- **The 120 FPS test** opens a visible window on 2026-12-22 at night, while nobody uses the Mac.
 - **Rides:** roads and village, hoverboard. Sky Reach, flying ship. Pine Hollow, elk. Cratefall,
   its own hoverboard. Signal Dunes, camel. Brasscap and Nalati, horse. Driftwood, sailboat, and
   a manta under water. Mossgate, boar. Nine Dragon V1, neon hoverboard.
