@@ -16,12 +16,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (slot == NO_SLOT || kind > 1u) { return; }
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
+  let test = u32(ws_frame.cut.w);      // `FrameView::test`
+  if (test > 3u) {
+    let away = abs(cell.cell - ws_frame.cam_cell.xy);
+    if (max(away.x, away.y) > i32(test >> 2u)) { return; }
+  }
   if (kind == 1u) {        // the zone's far record, which nothing slides into yet
     slot = cell.record;
     morph = 65535u;
   }
   let page = slot * PAGE_WORDS;
   let what = ws_pages[page + 8u];
+  if ((test & select(2u, 1u, what == USE_SHAPE)) != 0u) { return; }
   if (what != USE_SHAPE && cell.parts == 0xffffffffu) { return; }   // no room for its models
   if (what == USE_MODEL) {
     let part = cell.parts + ws_pages[page + 9u];

@@ -88,7 +88,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
       let finer = ws_pages[c + 14u];
       if (finer == SKIP) { continue; }
       if (finer < 32u && ((ws_parts[i].hidden >> finer) & 1u) == 1u) {
-        let by = first_part + ws_pages[c + 13u];
+        let by = cell.parts + ws_pages[c + 13u];   // counted over all models of its zone
         if (ws_wanted(by, inst, big) > 0.0) { continue; }
       }
       ws_offer(c, mine, row, u32(round(weight * 65535.0)));

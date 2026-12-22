@@ -3,14 +3,16 @@
 
 struct Varying {
   @builtin(position) clip: vec4f,
-  @location(0) pos: vec3f,           // zone metres
-  @location(1) to_eye: vec3f,
-  @location(2) nrm: vec3f,
-  @location(3) uv: vec2f,
-  @location(4) col: vec4f,           // the author's point colour x tint
-  @location(5) extra: vec4f,
-  @location(6) baked: vec4f,         // the baked colour x tint, and glow
-  @location(7) light: vec2f,         // baked sun, baked sky
+  // With several samples the middle of a pixel may lie outside the triangle, and what is read
+  // there is no colour or normal of it: stray pixels on far things. `centroid` stays inside.
+  @location(0) @interpolate(perspective, centroid) pos: vec3f,           // zone metres
+  @location(1) @interpolate(perspective, centroid) to_eye: vec3f,
+  @location(2) @interpolate(perspective, centroid) nrm: vec3f,
+  @location(3) @interpolate(perspective, centroid) uv: vec2f,
+  @location(4) @interpolate(perspective, centroid) col: vec4f,           // the author's point colour x tint
+  @location(5) @interpolate(perspective, centroid) extra: vec4f,
+  @location(6) @interpolate(perspective, centroid) baked: vec4f,         // the baked colour x tint, and glow
+  @location(7) @interpolate(perspective, centroid) light: vec2f,         // baked sun, baked sky
   @location(8) @interpolate(flat) ids: vec4u,   // space, material, bits | cluster flags << 24, instance
   @location(9) @interpolate(flat) lamps: vec3u, // as in SeenRow
 }

@@ -259,6 +259,9 @@ pub struct DrawArgs {
     pub first_instance: u32,
 }
 
+/// Triangles in view, all that the index buffer holds.
+pub const MOST_TRIANGLES: u32 = 11_000_000;
+
 /// How many of everything. Taken once at the start, never grown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoolSizes {
@@ -411,6 +414,9 @@ pub struct View {
     pub soft: [f32; 3],
     /// The same for plants in fields, and how much further out than usual all of them stand.
     pub plants: (f32, f32),
+    /// To find out what costs what: 1 hides the zones' own shapes, 2 the copies of models, 3 both.
+    /// Then how many zones away anything may be, 0 for all.
+    pub test: (u32, u32),
 }
 
 impl View {
@@ -462,7 +468,12 @@ impl View {
             up: axis(Vec3::Y, 1.0 / f),
             forward: axis(Vec3::NEG_Z, 1.0),
             world,
-            cut: [self.reach, self.plants.1, self.plants.0, 0.0],
+            cut: [
+                self.reach,
+                self.plants.1,
+                self.plants.0,
+                (self.test.0 | self.test.1 << 2) as f32,
+            ],
             soft: [self.soft[0], self.soft[1], self.soft[2], 0.0],
             counts: [0; 4],
         }
@@ -488,6 +499,7 @@ mod tests {
             reach: 1000.0,
             soft: [1.0, 0.0, 1.0],
             plants: (1000.0, 1.0),
+            test: (0, 0),
         }
     }
 

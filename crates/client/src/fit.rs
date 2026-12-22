@@ -3,7 +3,7 @@
 //! drawn, get coarser before that happens, and fine again when there is room. If the ground
 //! alone is too much, the streamer is given less room for it.
 
-use gpu::rows::PoolSizes;
+use gpu::rows::{MOST_TRIANGLES, PoolSizes};
 
 /// Aim for this much of the fullest list.
 const GOAL: f32 = 0.85;
@@ -86,9 +86,114 @@ impl Fit {
     }
 }
 
+/// So many frames are judged together, by the quickest: other programs share the card, and a frame
+/// that waits for them says nothing about what we draw.
+const FRAMES: u32 = 60;
+const FEWEST_TRIANGLES: f32 = 2_000_000.0;
+
+/// Sets how many triangles a frame may draw by the time that frames take: down soon, up slowly,
+/// and between the two a wide band where nothing changes, so that detail never breathes.
+pub struct Pace {
+    /// Milliseconds; 0 for no limit.
+    aim: f32,
+    pub triangles: f32,
+    quickest: f32,
+    drawn: f32,
+    frames: u32,
+    /// The detail is still following the last change.
+    follows: bool,
+}
+
+impl Pace {
+    pub fn new(aim: f32) -> Self {
+        Pace {
+            aim,
+            triangles: MOST_TRIANGLES as f32,
+            quickest: f32::INFINITY,
+            drawn: 0.0,
+            frames: 0,
+            follows: false,
+        }
+    }
+
+    pub fn frame(&mut self, ms: f32, triangles: f32) {
+        if self.aim <= 0.0 || ms <= 0.0 {
+            return;
+        }
+        if ms < self.quickest {
+            (self.quickest, self.drawn) = (ms, triangles);
+        }
+        self.frames += 1;
+        if self.frames < FRAMES {
+            return;
+        }
+        let (over, drawn) = (self.quickest / self.aim, self.drawn);
+        (self.quickest, self.frames) = (f32::INFINITY, 0);
+        if std::mem::take(&mut self.follows) {
+            return;
+        }
+        let was = self.triangles;
+        if over > 1.1 {
+            // `Fit` fills no more than `GOAL` of it.
+            self.triangles = was.min(drawn / GOAL) * (1.0 / over).max(0.8);
+        } else if over < 0.85 && drawn > 0.6 * was {
+            // A view that draws little says nothing about what a full one would take.
+            self.triangles = was * 1.04;
+        }
+        self.triangles = self
+            .triangles
+            .clamp(FEWEST_TRIANGLES, MOST_TRIANGLES as f32);
+        self.follows = self.triangles != was;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Draws as much as it may, at so many milliseconds for a million triangles.
+    fn paced(pace: &mut Pace, frames: u32, wants: f32, cost: f32) -> Vec<f32> {
+        let mut most = Vec::new();
+        let mut drawn = wants.min(pace.triangles * GOAL);
+        for n in 0..frames {
+            drawn += (wants.min(pace.triangles * GOAL) - drawn) * 0.1;
+            // Every other frame waits for another program.
+            let waits = if n % 2 == 0 { 9.0 } else { 0.0 };
+            pace.frame(1.0 + cost * drawn / 1e6 + waits, drawn);
+            most.push(pace.triangles);
+        }
+        most
+    }
+
+    #[test]
+    fn slow_frames_get_fewer_triangles_and_then_nothing_moves() {
+        let mut pace = Pace::new(6.0);
+        let most = paced(&mut pace, 3000, 9e6, 1.0);
+        let ms = 1.0 + most[2999] * GOAL / 1e6;
+        assert!((5.0..=6.7).contains(&ms), "{ms}");
+        assert!(most[1500..].iter().all(|&m| m == most[2999]));
+        assert!(
+            most.windows(2).all(|w| w[1] <= w[0]),
+            "went up on the way down"
+        );
+    }
+
+    #[test]
+    fn quick_frames_get_more_but_an_easy_view_changes_nothing() {
+        let mut pace = Pace::new(6.0);
+        pace.triangles = 4e6;
+        assert!(paced(&mut pace, 600, 1e6, 0.3).iter().all(|&m| m == 4e6));
+        let most = paced(&mut pace, 12_000, 9e6, 0.3);
+        assert!(most[11_999] > 9e6, "{}", most[11_999]);
+        assert!(most.windows(2).all(|w| w[1] >= w[0]));
+    }
+
+    #[test]
+    fn without_an_aim_all_is_allowed() {
+        let mut pace = Pace::new(0.0);
+        paced(&mut pace, 600, 9e6, 9.0);
+        assert_eq!(pace.triangles, MOST_TRIANGLES as f32);
+    }
 
     /// Draws `frames` frames whose answers come back three frames late.
     fn run(fit: &mut Fit, frames: std::ops::Range<u64>, cost: impl Fn(f32) -> f32) -> Vec<f32> {

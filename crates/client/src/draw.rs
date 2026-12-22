@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Input, WorldPos};
-use crate::fit::Fit;
+use crate::fit::{Fit, Pace};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
@@ -199,6 +199,10 @@ struct App {
     told_errors: u32,
     /// Clusters and copies that found a full list. Always 0 in a good run.
     lost_rows: f64,
+    pace: Pace,
+    /// `View::test`, and whether fields go without plants.
+    test: (u32, u32),
+    bare: bool,
     fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
@@ -252,7 +256,10 @@ impl App {
         } else if get(data, "stop").is_truthy() {
             self.end_play(false);
         } else if let Some(mode) = n("mode") {
-            self.show_holes = mode as u32 & 2 != 0;
+            let mode = mode as u32;
+            self.show_holes = mode & 2 != 0;
+            self.test = (mode >> 2 & 3, mode >> 5);
+            self.bare = mode & 16 != 0;
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
@@ -567,9 +574,10 @@ impl App {
             holes: self.show_holes.then_some(cells),
             reach: world.as_deref().map_or(1.0, World::reach) * self.fit.detail,
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
+            test: self.test,
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
-                self.params.plants,
+                if self.bare { 0.0 } else { self.params.plants },
             ),
         };
         if let Some(w) = &mut world {
@@ -598,7 +606,10 @@ impl App {
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
             self.lost_rows += s.lost as f64;
             let counted = self.world.as_ref().and_then(World::counted);
-            let full = s.full(&r.pools.sizes);
+            self.pace.frame(s.total, s.triangles as f32);
+            let full = s.full(&r.pools.sizes, self.pace.triangles as u32);
+            self.shared
+                .put(Now::TrianglesMost, self.pace.triangles as f64);
             self.fit.measured(s.frame, number + 1, full, counted);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
@@ -964,6 +975,9 @@ async fn run(
         told_errors: 0,
         lost_rows: 0.0,
         fit: Fit::default(),
+        pace: Pace::new(params.ms),
+        test: (params.hide, params.within),
+        bare: false,
         most_pipelines: 0,
         on_frame: None,
         params,

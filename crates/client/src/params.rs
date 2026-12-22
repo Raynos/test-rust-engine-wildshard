@@ -47,6 +47,11 @@ pub struct Params {
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
     pub plants: f32,
+    /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
+    pub ms: f32,
+    /// To find out what costs what, see `FrameView::test`.
+    pub hide: u32,
+    pub within: u32,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -80,6 +85,9 @@ impl Default for Params {
             overlay: true,
             aa: 4,
             plants: 1.0,
+            ms: 6.0,
+            hide: 0,
+            within: 0,
             bloom: false,
             lose: None,
         }
@@ -167,6 +175,9 @@ impl Params {
             "overlay" => self.overlay = on()?,
             "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
+            "ms" => self.ms = between(value, 0.0, 100.0)?,
+            "hide" => self.hide = between(value, 0, 3)?,
+            "within" => self.within = between(value, 0, 80)?,
             "bloom" => self.bloom = on()?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             _ => return None,

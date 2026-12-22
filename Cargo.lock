@@ -123,10 +123,12 @@ dependencies = [
  "gpu",
  "js-sys",
  "naga",
+ "pollster",
  "stream",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "wgpu",
 ]
 
 [[package]]

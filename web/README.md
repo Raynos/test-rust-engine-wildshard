@@ -36,6 +36,11 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
+| `ms`            | 6        | milliseconds a frame may take on the card      |
+|                 |          | before detail gives way; 0: no limit           |
+| `hide`          | 0        | to find out what costs what: 1 hides the       |
+|                 |          | zones' own shapes, 2 the copies of models      |
+| `within`        | 0        | draws only zones so many away; 0 draws all     |
 | `live`          | `all`    | Metres at which real shaders fade out          |
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
@@ -75,6 +80,7 @@ This page adds:
 
 ```ts
 state(): "loading" | "running" | "done" | "error" | "restarting"
+// `testMode` also takes `hide` and `within`, as in the address, and `bare`: no plants.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
 ```
@@ -148,6 +154,7 @@ interface Results1 {
             copy_detail: number; copy_detail_lowest: number;
             // 64 plants of a field each; `lost` found no room and must be 0
             plant_blocks: number; plant_blocks_lost: number;
+            triangles_most: number;   // what a frame may draw now, steered by `ms`
             // zones that show models, and those that found no room for them (0 in a good run)
             model_rooms: number; model_rooms_short: number;
             // the streamer's own numbers, named as in crates/stream's Stats and Config

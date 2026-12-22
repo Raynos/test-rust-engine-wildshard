@@ -46,18 +46,15 @@ pub struct GpuSample {
     pub lost: u32,
 }
 
-/// Triangles in view at 120 frames a second, and all that the index buffer holds.
-const AFFORDABLE: u32 = 11_000_000;
-
 impl GpuSample {
-    /// How much of the fullest list this frame asked for, or of the triangles a frame can afford:
-    /// over 1 is too much.
-    pub fn full(&self, sizes: &PoolSizes) -> f32 {
+    /// How much of the fullest list this frame asked for, or of the triangles it may draw: over 1
+    /// is too much.
+    pub fn full(&self, sizes: &PoolSizes, triangles: u32) -> f32 {
         let part = |n: u32, room: u32| n as f32 / room as f32;
         let most = part(self.looked_at, sizes.placed)
             .max(part(self.seen, sizes.seen))
             .max(part(self.copies, sizes.instances))
-            .max(part(self.triangles, AFFORDABLE));
+            .max(part(self.triangles, triangles));
         // A full list hides how much there was.
         if self.lost > 0 { most.max(1.25) } else { most }
     }

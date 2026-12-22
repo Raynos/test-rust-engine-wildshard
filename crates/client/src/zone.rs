@@ -13,8 +13,8 @@ use format::world::{
 };
 use format::{
     BAKED, ClipKey, Cluster, MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE,
-    PageHeader, PageLimits, Point, Segment, Shard, Space, U64, cluster_flags, material_flags,
-    page_kind,
+    PageHeader, PageLimits, Point, Segment, Shard, Space, Tables, U64, cluster_flags,
+    material_flags, page_kind,
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
@@ -251,7 +251,7 @@ impl Zone {
         let bytes = &cast_slice::<u32, u8>(Box::leak(words.into_boxed_slice()))[..file.len()];
         let shard = Shard::parse(bytes).map_err(|e| e.to_string())?;
         let (mut facts, codes) = looks(&shard)?;
-        let (models, parts, first_part) = models(&shard);
+        let (models, parts, first_part) = models(&shard.tables);
         let spawn = shard.spawns.first().copied().unwrap_or_default();
         facts.head = Head {
             bounds: real.info.bounds,
@@ -455,9 +455,8 @@ fn patch(
     Ok(())
 }
 
-/// Every model's parts, and the first part of each group.
-fn models(shard: &Shard) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>) {
-    let t = &shard.tables;
+/// Every model's parts, and the first part of each group, both counted from the zone's first.
+fn models(t: &Tables) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>) {
     let mut first_part = vec![NONE; t.groups.len()];
     let mut parts = Vec::new();
     let models = t.models.iter().enumerate().map(|(m, model)| {
@@ -776,10 +775,13 @@ fn far_page(
 }
 
 #[cfg(test)]
+#[path = "zone_cut_test.rs"]
+mod cut_test;
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn kid(group: u32) -> ChildRef {
+    pub fn kid(group: u32) -> ChildRef {
         ChildRef {
             bounds: [-32, 0, 5, 32, 100, i16::MAX],
             group,
@@ -823,7 +825,7 @@ mod tests {
         assert_eq!(Facts::from_bytes(&bytes[..bytes.len() - 1]), None);
     }
 
-    fn page_with(clusters: &[Cluster]) -> Vec<u32> {
+    pub fn page_with(clusters: &[Cluster]) -> Vec<u32> {
         let mut page = vec![0u32; PAGE_SIZE / 4];
         let head = PageHeader {
             kind: page_kind::GEOMETRY,

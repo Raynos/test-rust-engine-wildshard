@@ -460,7 +460,12 @@ fn publish(page: &Rc<Page>) {
     let mode = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |mode: JsValue| {
         let on = |name| get(&mode, name).is_truthy() as u32;
         let block = 16.0 * p.window.device_pixel_ratio() * on("counter") as f64;
-        let bits = on("counter") | on("holes") << 1;
+        let n = |name| get(&mode, name).as_f64().unwrap_or(0.0) as u32;
+        let bits = on("counter")
+            | on("holes") << 1
+            | (n("hide") & 3) << 2
+            | on("bare") << 4
+            | n("within").min(80) << 5;
         p.ask(
             String::new(),
             &[("mode", bits.into()), ("block", block.round().into())],

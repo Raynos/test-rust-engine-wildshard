@@ -136,6 +136,7 @@ pub enum Now {
     /// its lowest.
     CopyDetail,
     CopyDetailLowest,
+    TrianglesMost,
     /// The streamer's own account of itself, `stream::Stats` by name.
     Margin,
     ViewTris,
@@ -570,6 +571,7 @@ pub fn results(f: &Facts) -> String {
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),
         ("copy_detail_lowest", Now::CopyDetailLowest),
+        ("triangles_most", Now::TrianglesMost),
         ("plant_blocks", Now::PlantBlocks),
         ("plant_blocks_lost", Now::PlantBlocksLost),
         ("model_rooms", Now::ModelRooms),
