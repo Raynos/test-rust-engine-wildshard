@@ -209,8 +209,7 @@ So each table needs a budget in words as well, and one rule for who leaves.
    was written down as later work, with no test and no date.
 5. The one test of the pools checks their total on the card, which really is fixed.
 6. The gate `flight kinds` exists, but I found no record of a flight, and it looks only at
-   memory. `Brain::bytes` (`crates/stream/src/brain.rs:923`) leaves out the costs' contents,
-   so the streamer's own number looks flatter than it is.
+   memory. `Brain::bytes` (`crates/stream/src/brain.rs:923`) leaves out the costs' contents.
 
 ## 9. One check for each
 
@@ -235,12 +234,17 @@ Native tests run without a browser, so they can stop a build. The flown ones nee
 The type that would have made it impossible: a table that is made with a number of seats and
 can only be written through a seat, so that no code can hold a list by kind.
 
-## 10. What is not measured
+## 10. The streamer's replay, and what is not measured
 
-- Nothing here was seen in a browser. The browser's cache copy, the real memory of the
-  processes and the time of the loops over kinds need the flown gate.
-- The streamer's own replay with 9, 32, 128 and 1,000 kinds, with and without seats, was
-  still running when this was written. One number so far: 52.0 MiB for the streamer with 9
-  kinds (M).
+| Native, long flight, no seats (M) | 9 | 32 | 128 | 1,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Page slots wanted, of the 41,779 allowed | 31% | 56% | 94% | 119% |
+| Pages that came too late | 0 | 3 | 1,018 | 32,491 |
+
+Its memory stays at 52 MiB, costs left out, but copies share pages and different zones can't.
+So detail pays. With seats, 1,000 kinds want 108%. All eight runs fail, even with 9 kinds: the
+list of triangles is over-full, and detail drops to half.
+
+- Nothing was seen in a browser: cache, real memory and times need the flown gate.
 - The mean of nine or five kinds, repeated, stands for all others. A world of light zones
   gets further, one of heavy zones less far.
