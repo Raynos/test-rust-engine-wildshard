@@ -11,8 +11,10 @@ import { type Bytes, less, total, usual, WholeMeter } from "./whole.ts";
 
 /** Notes every buffer and texture of WebGPU, and everything written, in the scope it runs in. */
 const HOOK = `(() => {
+  if (self.__gpu?.on) return;
   const g = self.__gpu = { all: new Map(), written: 0, modules: 0, halves: 0, code: 0, pipelines: 0, copies: 0 }, D = self.GPUDevice?.prototype;
   if (!D) return;
+  g.on = true;
   let n = 0;
   const per = (f) => /astc-4x4|bc[2357]|bc6h/.test(f) ? 1 : /bc1|bc4|etc2-rgb8unorm/.test(f) ? 0.5 : /astc/.test(f) ? 16 / f.match(/(\\d+)x(\\d+)/).slice(1).reduce((a, b) => a * b) : /rgba32/.test(f) ? 16 : /rgba16|rg32/.test(f) ? 8 : /depth32float-stencil8/.test(f) ? 5 : /^r8|stencil8$/.test(f) && !/depth24/.test(f) ? 1 : /^r16|^rg8|depth16/.test(f) ? 2 : 4;
   const size = (d) => { const s = Array.isArray(d.size) || d.size[Symbol.iterator] ? [...d.size] : [d.size.width, d.size.height, d.size.depthOrArrayLayers]; let [w, h = 1, l = 1] = s, b = 0;
@@ -59,8 +61,14 @@ export async function weigh(o: { url: string; folder: string; steps: Steps; widt
     cdp.on("Target.attachedToTarget", (p) => {
       if (!/worker/.test(p.targetInfo.type)) return;
       sessions.push({ id: p.sessionId, name: p.targetInfo.title || p.targetInfo.url.split("/").pop() || "worker" });
-      // The hook has to be there before the worker's own code, so the worker waits for it.
-      void run(p.sessionId, HOOK).catch(() => {}).then(() => cdp.send("Runtime.runIfWaitingForDebugger", {}, p.sessionId)).catch(() => {});
+      // Workers start workers of their own. WebGPU may only be there once the worker runs, so the hook goes in
+      // again right after; the engine asks for the card much later.
+      void (async () => {
+        await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, p.sessionId).catch(() => {});
+        await run(p.sessionId, HOOK).catch(() => {});
+        await cdp.send("Runtime.runIfWaitingForDebugger", {}, p.sessionId).catch(() => {});
+        for (let i = 0; i < 40; i++) { await run(p.sessionId, HOOK).catch(() => {}); await sleep(25); }
+      })();
     });
     await chrome.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     await o.steps.within(`loading ${o.url}`, o.limit, async () => {
