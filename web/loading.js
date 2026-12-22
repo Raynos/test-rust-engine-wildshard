@@ -12,7 +12,9 @@
   const FILES_FROM = 0.05, FILES_TO = 0.55;
   /** The picture after the files took so long on that laptop, in milliseconds. */
   const PICTURE_MS = 14_000;
-  const BEGAN = "loading-began";
+  const BEGAN = "loading-began", LAST = "loading-last";
+  /** Without anything new for so long, the player can copy what we know, while it goes on. */
+  const SILENT_MS = 30_000;
 
   if (document.documentElement.className === "bare") {
     document.getElementById("loading").remove();
@@ -55,8 +57,10 @@
   /** Milliseconds since the page was opened. */
   const clock = () => performance.now() + earlier;
 
+  let news = 0;
   const log = [];
   const note = (text, at = clock()) => {
+    news = clock();
     log.unshift([at, text]);
     if (log.length > 60) log.pop();
   };
@@ -144,8 +148,8 @@
   const last = real ? [p.lay, p.fill, p.frame, p.shaders, p.shapes, p.tiles, p.calm] : [p.frame, p.shaders, p.calm];
 
   let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", numbers = null;
-  let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false, details = "";
-  let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null;
+  let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
+  let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
   const coming = [];                        // [time, groups to come], once a second
   const reads = [];                         // [time, bytes of all files], for the speed
 
@@ -234,6 +238,7 @@
       zone.size = Math.max(zone.size, bytes);
       zone.wire = clock() - zone.from;
       zone.trouble = "";
+      news = clock();
       reads.push([performance.now(), got()]);
     },
     fetched({ bytes, cached }, zone) {
@@ -262,7 +267,7 @@
     },
   };
   const channel = new MessageChannel();
-  channel.port1.onmessage = ({ data }) => { if (!gone && !faulty) LOADER[data.step]?.(data.value, reading()); };
+  channel.port1.onmessage = ({ data }) => { if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading()); };
   function goOn() {
     channel.port1.postMessage("again");
     el("keys").replaceChildren();
@@ -322,6 +327,7 @@
   /** All the drawing worker says, from `page.rs`. */
   function hear(data) {
     if (typeof data.error === "string") return hear.fail(data.error);
+    if (typeof data.machine === "string") machine = data.machine;
     if (data.sharp) corner?.remove();
     if (gone || faulty) return;
     if (typeof data.step === "string") WORKER[data.step]?.(data.value);
@@ -463,6 +469,7 @@
     const busy = [...first, ...zones, ...last].filter((s) => s.state === "on").map((s) => s.name);
     set(el("now"), trouble ?? (back ? "The graphics card went away. The engine opens it again." : busy.length ? `Now: ${busy.join(", ")}` : ""));
     offers(now, n);
+    remember(now);
   }
 
   function paintNumbers(n) {
@@ -501,7 +508,39 @@
     el("keys").replaceChildren(button(name, run), make("span", "", text));
   }
 
+  /** Everything that helps to find out what went wrong, as text. */
+  function report(error) {
+    const running = [...first, ...zones, ...last].filter((s) => s.state === "on").map((s) => s.name);
+    return [`build    ${build}`, `card     ${cardName || "not opened"}`, `address  ${location.href}`, `browser  ${navigator.userAgent}`,
+      `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
+      `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
+      ...(error ? [`error    ${error}`] : []), ...log.slice(0, 8).map(([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`),
+      ...(machine ? [machine.trim()] : [])].join("\n");
+  }
+
+  /** Kept while it loads, so that the next visit knows of a tab or a browser that died. */
+  function remember(now) {
+    if (now - saved < 1000) return;
+    saved = now;
+    try { localStorage.setItem(LAST, JSON.stringify({ at: Date.now(), share: shown, text: report() })); } catch { /* no storage */ }
+  }
+  function forget() {
+    try { localStorage.removeItem(LAST); } catch { /* no storage */ }
+  }
+  function askAboutLast() {
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(LAST)); } catch { /* no storage, or not ours */ }
+    // Younger than that, and it is another tab that is still loading.
+    if (!old?.text || Date.now() - old.at < 3000) return;
+    offer(`Last time this page stopped at ${Math.floor(old.share * 100)} %. The details help us find out why.`, "Copy details", (b) => copy(b, old.text));
+  }
+
   function offers(now, n) {
+    if (silent !== (now - news > SILENT_MS)) {
+      silent = !silent;
+      if (silent) offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));
+      else el("keys").replaceChildren();
+    }
     const zone = reading();
     const still = zone ? performance.now() - (reads.at(-1)?.[0] ?? 0) : 0;
     if (zone && !zone.trouble && !zone.unpacks && still > 8000 && !asked) {
@@ -522,6 +561,7 @@
   function leave() {
     if (gone || faulty) return;
     gone = true;
+    forget();
     ended = clock();
     clearInterval(timer);
     channel.port1.close();
@@ -542,21 +582,27 @@
     }, PAINT_MS);
   }
 
-  const RELOAD = "Open this page again.";
+  const RELOAD = "Open this page again.", POOLS = /the pools need|no room for the pools/;
+  const QUIT = mac ? "Quit Chrome completely (Cmd+Q). Closing the window is not enough." : "Close every Chrome window. Closing this one is not enough.";
   /** A sign in what the engine says, a title, and what helps. The first that fits is taken. */
   const FAULTS = [
-    [/graphics process crashed|no graphics card is available/i, "Chrome's graphics process crashed", [
-      mac ? "Quit Chrome completely (Cmd+Q). Closing the window is not enough." : "Close every Chrome window. Closing this one is not enough.",
-      RELOAD, "If it says the same again: Chrome's Settings, System, switch on graphics acceleration."]],
+    [/graphics process crashed|no graphics card is available/i, "This page gets no graphics card", [
+      "Either Chrome's graphics process crashed, or graphics acceleration is off. Chrome doesn't say which.",
+      `${QUIT} Then open this page again.`,
+      "If it says the same again: Chrome's Settings, System, switch on graphics acceleration. The address chrome://gpu shows what Chrome thinks of the card."]],
+    [/refused to open/, "The graphics card didn't open", [QUIT, RELOAD]],
     [/graphics card was lost/, "The graphics card went away again and again", ["Close other pages and programs that draw a lot.", RELOAD]],
+    [/isn't secure/, "This address isn't safe enough for WebGPU", ["Browsers give the graphics card only to addresses that begin with https. Open this page that way."]],
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", "Open this page in a new version of Chrome."]],
-    [/the pools need|ASTC/, "This graphics card is too small", ["The world needs more than this card or this browser allows."]],
+    [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC. Every Mac with an Apple chip can, and no Mac with an Intel chip.", "Nothing you set here changes that. Open this page on another computer."]],
+    [POOLS, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot, or try with less memory."]],
+    [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code. Open this page in a new version of Chrome."]],
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
     [/wsworld.*status 404/, "The world file is missing", ["Look at the world's name in the address."]],
     [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open this page in a new version of Chrome, not in a private window."]],
     [/can't use .*=/, "The address has a mistake", ["The page doesn't know one of the options in the address. Take it out, or correct it."]],
-    [/status \d+|fetch|network|load failed|\.js\b/i, "The server doesn't answer", ["Look at your connection, or whether the server still runs.", RELOAD]],
+    [/status \d+|HTTP status|fetch|network|load failed|\.js\b/i, "The server doesn't answer", ["Look at your connection, or whether the server still runs.", RELOAD]],
   ];
 
   /** Shows why it stopped, on this same screen, also when that happens in flight. */
@@ -564,23 +610,22 @@
     if (faulty) return;
     faulty = true;
     clearInterval(timer);
-    const why = String(error?.message ?? error);
+    const why = (error?.name === "CompileError" ? "CompileError: " : "") + String(error?.message ?? error);
     const [, name, help] = FAULTS.find(([sign]) => sign.test(why)) ?? [0, "The engine stopped", ["Open this page again.", "If it stops again, copy the details and send them to us."]];
-    const running = [...first, ...zones, ...last].filter((s) => s.state === "on").map((s) => s.name);
-    details = [`build    ${build}`, `card     ${cardName || "not opened"}`, `address  ${location.href}`, `browser  ${navigator.userAgent}`,
-      `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
-      `error    ${why}`, ...log.slice(0, 8).map(([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`)].join("\n");
+    const text = report(why);
+    forget();
+    document.getElementById("menu")?.remove();
     const box = make("section", "fault"), list = make("ol"), keys = make("div", "keys");
     list.append(...help.map((h) => make("li", "", h)));
     keys.append(button("Try again", () => location.reload()));
-    if (/the pools need/.test(why) && query.get("pools") !== "small") {
+    if (POOLS.test(why) && query.get("pools") !== "small") {
       const small = make("a", "", "Try with less memory");
       query.set("pools", "small");
       small.href = `?${query}`;
       keys.append(small);
     }
-    keys.append(button("Copy details", copy));
-    box.append(make("h1", "", name), list, keys, make("pre", "", details));
+    keys.append(button("Copy details", (b) => copy(b, text)));
+    box.append(make("h1", "", name), list, keys, make("pre", "", text));
     for (const part of [root.querySelector(".top"), root.querySelector(".bar.all"), el("keys"), el("cols")]) part.remove();
     root.querySelector("footer").before(box);
     root.setAttribute("role", "alert");
@@ -588,12 +633,15 @@
     if (!root.isConnected) document.body.append(root);
   };
 
-  async function copy(b) {
+  async function copy(b, text) {
     try {
-      await navigator.clipboard.writeText(details);
+      await navigator.clipboard.writeText(text);
       set(b, "Copied");
     } catch {
-      getSelection().selectAllChildren(root.querySelector("pre"));
+      // The browser doesn't let us. Then the player copies what is marked.
+      let pre = root.querySelector("pre");
+      if (!pre) b.after(pre = make("pre", "", text));
+      getSelection().selectAllChildren(pre);
       set(b, `Press ${mac ? "Cmd" : "Ctrl"}+C`);
     }
   }
@@ -616,6 +664,8 @@
     for (const z of zones) parts[`file ${z.file}`] = z;
     return Object.entries(parts).filter(([, s]) => s.from).map(([name, s]) => ({ name, from_ms: Math.round(s.from), to_ms: s.to || ended ? Math.round(s.to || ended) : null }));
   };
+  /** The same numbers as on the screen, for the menu. */
+  hear.progress = () => ({ share: gone ? 1 : shown, got: got(), total: total(), trouble: zones.find((z) => z.trouble)?.trouble ?? "", ready: gone, fault: faulty });
   hear.port = channel.port2;
   window.loadingScreen = hear;
   // While it covers the picture, nobody steers what they can't see.
@@ -640,6 +690,9 @@
     [lastFrame, frames] = [t, frames + 1];
     requestAnimationFrame(step);
   });
+  askAboutLast();
+  // Whoever leaves on purpose has no question about it.
+  addEventListener("pagehide", forget);
   timer = setInterval(paint, PAINT_MS);
   paint();
 })();
