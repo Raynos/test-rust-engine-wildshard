@@ -865,6 +865,7 @@ name = "physics"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "cook",
  "format",
  "glam 0.34.4",
  "rapier3d",

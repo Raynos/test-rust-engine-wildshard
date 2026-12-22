@@ -11,12 +11,19 @@ workspace = true
 [features]
 default = ["deterministic"]
 deterministic = ["rapier3d/enhanced-determinism"]
+flight-test = ["dep:cook"]
+touch-baseline = []
 
 [dependencies]
 bytemuck.workspace = true
 format.workspace = true
 glam.workspace = true
 rapier3d = "=0.36.1"
+cook = { path = "../cook", optional = true }
 
 [dev-dependencies]
 touch.workspace = true
+
+[[example]]
+name = "push"
+required-features = ["flight-test"]

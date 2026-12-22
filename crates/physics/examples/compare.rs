@@ -109,5 +109,55 @@ fn main() {
             run(&left),
             run(&right)
         );
+        // From the same stance, with the same input for two 120 Hz ticks.
+        // First acquire the ground, then exercise the walking controller.
+        macro_rules! step {
+            ($backend:ident,$pool:ident,$zone:ident) => {
+                |&(p, d): &(Vec3, Vec3)| {
+                    let run = d.length() > 0.2;
+                    let way = d.with_y(0.).normalize();
+                    let eyes = p + Vec3::Y * ($backend::EYES - 0.9 - 0.033);
+                    let mut w = $backend::Walker::new(eyes, way * if run { 10. } else { 5. });
+                    w.go(
+                        &$pool,
+                        &$zone,
+                        $backend::Wish {
+                            way,
+                            run,
+                            jump: false,
+                        },
+                        1. / 60.,
+                    );
+                    assert_eq!(w.counts.held, 0);
+                    (w.feet(), w.stands_on().is_some())
+                }
+            };
+        }
+        let left = step!(touch, old, a);
+        let right = step!(physics, new, b);
+        let mut error = Vec::new();
+        let mut ground = 0;
+        for m in &moves {
+            let (x, y) = (left(m), right(m));
+            error.push(x.0.distance(y.0));
+            ground += usize::from(x.1 != y.1);
+        }
+        error.sort_by(f32::total_cmp);
+        let old_ms = median(|| {
+            for m in &moves {
+                black_box(left(m));
+            }
+        });
+        let new_ms = median(|| {
+            for m in &moves {
+                black_box(right(m));
+            }
+        });
+        println!(
+            "walk touch {old_ms:.3} rapier {new_ms:.3} ms, p99 {:.5} max {:.5} m, >2cm {}, ground disagreements {ground}",
+            error[989],
+            error[999],
+            error.iter().filter(|d| **d > 0.02).count()
+        );
     }
 }

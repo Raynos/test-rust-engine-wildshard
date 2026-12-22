@@ -39,3 +39,18 @@ In progress: full controller tests, streaming, Node replay and memory.
 The first KCC port passed all nine movement tests after using Parry ray
 casts on rounded edges for balls and isolated capsule ends. Fourteen of
 17 walk tests passed. Steps, clearance and jumping by walls need work.
+
+## Worker replay
+
+Run the native replay example with a zone stem, then build that example
+for wasm32-unknown-unknown. Run `node crates/physics/examples/replay.mjs`.
+Use CARGO_TARGET_DIR=target-rapier. The recorder writes pages and state
+in that ignored directory. A Node worker compares every byte of feet,
+velocity, eyes and standing kind on every frame. No browser or GPU.
+
+First measured village run: 900 frames identical. Node median 18 us,
+p99 172 us. Linear memory grew 33,095,680 bytes after staging the input.
+Streaming replays 3,600 frames per speed with new cell IDs, six requests
+per frame and decoded pages in memory. First p99 below 30 us at all
+three speeds, but individual calls exceeded 1 ms. Timing will be
+repeated after the last controller changes.
