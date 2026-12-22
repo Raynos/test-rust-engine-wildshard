@@ -37,6 +37,8 @@ export function lift(land: Land, x: number, z: number): number {
 const COLUMN = 2.5;
 /** Where a cliff ends at a point of the land's, the two readings of its height differ by less. */
 const TOP = 3;
+/** Between two readings the land may have a peak. Where it has only one edge, that is surely it. */
+const PEAK = 10;
 /** A cliff behind part of a wall of the zone's own stands this much further in, so that the two never share a plane. */
 const BEHIND = 0.4;
 /** The readings of the land's edge are off by a few centimetres. Walls are looked for this much below it. */
@@ -181,7 +183,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   const meets = (s: Side, along: number, ring: number): { ring: number; top: number } | null => {
     const near = land.rim.height(s, along, ring); if (near !== null && Math.abs(near - ring) <= MEET) return { ring: near, top: near };
     const cliff = cliffAt(s, along); if (!cliff || (cliff.back > IN && !cliff.leans)) return null;
-    const y = land.rim.height(s, along, cliff.top); return y !== null && Math.abs(y - cliff.top) <= TOP ? { ring, top: y } : null;
+    const y = land.rim.height(s, along, cliff.top); return y !== null && Math.abs(y - cliff.top) <= (land.rim.single(s, along) ? PEAK : TOP) ? { ring, top: y } : null;
   };
   // Two sides share each corner, and it has one height: the land's if both can end there, or the verge's with two cliffs that end in the land's corner.
   const corner = (s: Side, along: number, ring: number): { ring: number; top: number } | null => {

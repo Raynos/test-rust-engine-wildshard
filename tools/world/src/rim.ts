@@ -53,6 +53,8 @@ export class Rim {
     for (const g of this.segs[side]) { if (g.s0 > s + ON) break; if (g.s1 < s - ON) continue; const y = on(g, s); if (best === null || Math.abs(y - near) < Math.abs(best - near)) best = y; }
     return best;
   }
+  /** Whether the land ends in one place only there, however high. */
+  single(side: Side, s: number): boolean { let one: number | null = null; for (const g of this.segs[side]) { if (g.s0 > s + ON) break; if (g.s1 < s - ON) continue; const y = on(g, s); if (one !== null && Math.abs(y - one) > ON) return false; one = y; } return one !== null; }
   /** Where the land has points of its own along a side. */
   places(side: Side): number[] { return [...new Set(this.segs[side].flatMap((g) => [g.s0, g.s1]))].sort((a, b) => a - b); }
   /** The one edge that runs straight from one place to another. */
