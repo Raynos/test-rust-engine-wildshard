@@ -885,6 +885,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   triangles repeat a shape that could be stored once. And seams in the wood grain stop pieces
   from merging: without them a test piece halved, 57,902 to 28,297 triangles. Astra is building
   the second fix in the cook, for far steps only.
+- **2026-12-22, four kinds of zone fill the list of triangle groups at every height.** With
+  Nalati and Brasscap in the grid, detail falls to 0.44 near the ground, 0.55 at 2 km and 0.88
+  at 8 km, in the simulation. The village and Glowfen alone keep 1.00 from 2 km. So the far steps
+  of the big zones, 4 m and coarser, have to get lighter before ten kinds can share the grid.
+- **2026-12-22, the slits beside the roads are closed.** 12 stray pixels over 18 cameras, from
+  2,989. All nine zones that exist have new road rings.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
