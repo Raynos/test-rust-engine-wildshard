@@ -36,7 +36,11 @@ with its road ring, pack dad5ddfe51670947:
 - **Why it got lighter**: a leaf crown is loose cards, and the cook drops small loose pieces only if they are closed. So every
   card stayed as far as 16 km. The crowns now go through the SDK's `leaves()`, which gives them steps of their own.
 
-Nothing in the yard has a rule of its own to leave with distance. The heaviest from 400 m are the land (7 % of the triangles),
+One rule for leaving is left, the one the online version has too (`src/petty.ts`): loose pieces shorter than 1.5 m or thinner
+than 25 cm go by 500 m, and those too thinly spread for a block of their own thin out from 250 to 600 m. Whether that shows in
+flight nearer than 1 km hasn't been filmed.
+
+The heaviest from 400 m are the land (7 % of the triangles),
 the freestone and the metal (5 % each).
 
 **Walked** with the engine's walker on that cook: all four stairs, all tunnels, the lock, the bilge and the dock, both of the
