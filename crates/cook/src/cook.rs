@@ -90,7 +90,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     for (s, parts) in models.iter().zip(&parts) {
         if parts.is_empty() {
             let grid = Grid::fit(src[s.mesh].min, src[s.mesh].max);
-            if json.meshes[s.mesh].leaves.is_some() && s.list.len() == 1 && s.mover.is_none() {
+            if lit_in_place(s, json.meshes[s.mesh].leaves.is_some()) {
                 baker.crown_at = Some(s.list[0].to);
             }
             shapes.push((grid, baker.shape(&[(s, &one[..])], grid, false)?));
@@ -702,6 +702,16 @@ fn joins_at(error: f32) -> u8 {
     (0..=LAST_TIER).find(|&t| tier_error(t + 1) * 1.0001 >= 2.0 * error).unwrap_or(LAST_TIER + 1)
 }
 
+/// A model that stands once has one known place, so its points can have the light of that place:
+/// a crown of leaves, or a block that ends far away, such as the inside of a mountain.
+fn lit_in_place(s: &Set, crown: bool) -> bool {
+    s.list.len() == 1 && s.mover.is_none() && (crown || s.kind == Kind::Static && s.far == Far::None)
+}
+
+/// Metres from its middle to its corners from which such a block stays whole until it ends.
+/// Smaller things thin out one by one, as plants do.
+const BLOCK: f32 = 10.0;
+
 fn scales(p: &Placement) -> Vec3 {
     let m = Mat3::from(p.to.matrix3);
     Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length())
@@ -810,7 +820,7 @@ fn build_model(
         });
     Ok(Built {
         capped,
-        prelit: islands && set.list.len() == 1 && set.mover.is_none(),
+        prelit: lit_in_place(set, islands),
         batches,
         merged,
         room: if merges { crate::dag::group_room(joins_at(error)) * 3 / 4 } else { usize::MAX },
@@ -1128,7 +1138,9 @@ fn make_batch(
                 });
             }
         }
-        instances.push(Instance { rank: ((rank * 65535) >> bits) as u16, ..p.instance });
+        let whole = lit_in_place(models[p.model], false) && built[p.model].radius > BLOCK;
+        let rank = if whole { 0 } else { ((rank * 65535) >> bits) as u16 };
+        instances.push(Instance { rank, ..p.instance });
     }
     let batch = Batch {
         runs,

@@ -291,6 +291,71 @@ fn only_what_stands_in_a_space_shades_it() {
     assert_eq!(clear, [1.0, 1.0], "a roof that throws no shade");
 }
 
+/// A large block that ends far away and stands once is lit where it stands, by all that stands
+/// round it, and stays whole until it ends, whatever else thins out near it.
+#[test]
+fn a_block_that_ends_is_lit_in_place_and_stays_whole() {
+    use ::cook::wspack::Far;
+    let mut b = PackBuilder::new("block", [-100.0, 0.0, -100.0, 100.0, 40.0, 100.0]);
+    let at = |x: f32, y: f32, z: f32| [1., 0., 0., x, 0., 1., 0., y, 0., 0., 1., z];
+    let sheet = |half: f32, n: u32| {
+        let pos: Vec<[f32; 3]> = (0..=n).flat_map(|z| (0..=n).map(move |x| [x, z]))
+            .map(|[x, z]| [(x as f32 / n as f32 * 2.0 - 1.0) * half, 0.0, (z as f32 / n as f32 * 2.0 - 1.0) * half])
+            .collect();
+        let tris: Vec<[u32; 3]> = (0..n * n).flat_map(|k| {
+            let a = k / n * (n + 1) + k % n;
+            [[a, a + n + 1, a + n + 2], [a, a + n + 2, a + 1]]
+        }).collect();
+        (pos, tris)
+    };
+    let (pos, tris) = sheet(100.0, 4);
+    let land = b.mesh("land", &pos, &tris, &[]);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let (pos, tris) = sheet(20.0, 16);
+    let floor = b.mesh("floor", &pos, &tris, &[]);
+    let i = b.place(floor, 0, Kind::Static, &[at(50.0, 10.0, 0.0)]);
+    b.json.instances[i].far = Some(Far::None);
+    // A roof over the half of it past x 50.
+    let (pos, tris) = sheet(30.0, 1);
+    let roof = b.mesh("roof", &pos, &tris, &[]);
+    b.place(roof, 0, Kind::Static, &[at(80.0, 14.0, 0.0)]);
+    let (pos, tris) = sheet(1.5, 1);
+    for k in 0..7 {
+        let small = b.mesh(&format!("small {k}"), &pos, &tris, &[]);
+        let i = b.place(small, 0, Kind::Static, &[at(20.0 + 8.0 * k as f32, 20.0, 60.0)]);
+        b.json.instances[i].far = Some(Far::None);
+    }
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let shard = format::Shard::parse(&file).expect("file");
+    let named = |name: &str| shard.tables.models.iter().position(|m| m.name == format::name_hash(name)).expect("model");
+    let floor = named("floor");
+    let (mut open, mut under, mut ranks) = (vec![], vec![], vec![]);
+    let pages = shard.decode_all_pages().expect("pages");
+    for (page, e) in pages.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(shard.tables.pages.iter()) {
+        if e.kind == format::types::page_kind::INSTANCES {
+            let (runs, list) = format::Page::parse_instances(page).expect("copies");
+            for r in runs {
+                let of = &list[r.first as usize..][..r.count as usize];
+                ranks.extend(of.iter().map(|i| (r.model as usize == floor, i.rank)));
+            }
+        }
+        if e.kind != format::types::page_kind::GEOMETRY { continue; }
+        let page = format::Page::parse(page).expect("page");
+        for c in page.clusters.iter().filter(|c| shard.tables.groups.iter().nth(c.group as usize).is_some_and(|g| g.model as usize == floor)) {
+            for p in &page.points[c.first_point as usize..][..c.point_count as usize] {
+                let x = c.origin[0] + p.pos()[0] as f32 * 2f32.powi(-(c.grid_log2 as i32));
+                if x < -8.0 { open.push(p.light()) } else if x > 8.0 { under.push(p.light()) }
+            }
+        }
+    }
+    let mean = |l: &[[u8; 2]], k: usize| l.iter().map(|v| v[k] as f32).sum::<f32>() / l.len() as f32 / 255.0;
+    assert!(!open.is_empty() && !under.is_empty());
+    assert!(mean(&open, 1) > 0.8, "sky over its open half: {}", mean(&open, 1));
+    assert!(mean(&under, 1) < 0.4, "sky under the roof: {}", mean(&under, 1));
+    assert_eq!(ranks.iter().filter(|r| r.0).map(|r| r.1).collect::<Vec<_>>(), [0]);
+    assert!(ranks.iter().any(|r| !r.0 && r.1 > 0), "small things still thin out: {ranks:?}");
+}
+
 /// Kerbs, posts and slabs of all heights along the whole border, some with gaps between
 /// them, on ground that reaches it. The far record has 156 points for all of it.
 #[test]

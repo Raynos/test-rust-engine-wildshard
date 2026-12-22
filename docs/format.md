@@ -140,6 +140,9 @@ pinned, then falling tier. Pages and segments follow the same order.
   last form may be a solid shell round the leaves; if none fits, the cook says why by name.
   With 1 to 14 triangles `each` the leaves follow the author's steps. With up to 80, or with
   `{each: 0, steps: []}` for islands of any size, they keep their geometry up close.
+- A static thing with `far: none` that stands only once is a model too, lit where it
+  stands. Over 10 m from its middle to its corners it stays whole and shrinks away from 470
+  to 500 m, measured to its own origin; smaller ones thin out one by one.
 
 ### Borders between cells
 
