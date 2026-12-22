@@ -318,12 +318,12 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    file. The first that would break a budget has no seat, nor has anybody behind it. Nobody
    jumps the line: the place where it ends then moves no faster than the camera, so things can
    thin out towards it unseen.
-4. **Four rungs, each with a line of its own:**
+4. **Five rungs, each with a line of its own:**
    - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong) may be asked about.
    - *1, the seat,* 24 kinds: all that isn't named elsewhere.
-   - *2, near:* plants, in the cells round the camera. Own shaders, within 1,000 m if one stays
-     (under 150 m/s, or 3 s).
+   - *2, round the camera,* the 3 x 3 cells at any speed: plants and own skies.
    - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
+   - *4, own shaders,* within 1,000 m if one stays (under 150 m/s, or 3 s).
 5. **Without a seat a zone is never a hole.** On rung 0 its land streams in the shared look, which
    already draws all land past 240 m. Farther out its far record stands in, with its light and
    its picture of the ground: the nearest, three to a page, on a 24th of the page pool. Then
@@ -339,7 +339,7 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    Far records come from the first loader: `records(turn, kinds)`, then `record(turn, kind, bytes)`
    for each. An answer without bytes means broken for good; none yet means a slow line.
 9. **The cook refuses a zone that takes over a ninth of a budget,** so that 3 x 3 always sit, or
-   over a quarter on rung 2: four meet at a corner.
+   over a quarter on rungs 2 and 4: four meet at a corner. A sky is one pipeline.
 10. **Known gaps:** a zone without `.tables` is read whole into memory. Until the new files, rung 0
     reads whole fronts and links, again and again from disk if many kinds are asked about. With
     the disk refused, a front may be downloaded twice. WebGPU can only let go of a pipeline.
@@ -353,7 +353,7 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 | Movers' poses, parts of models | as today, by cell in reach | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* words of field maps | 12.6 M | **4.0 M, too many** |
-| *2:* own pipelines with a draw list; skies | 80; 8 | 20; 1 |
+| *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |
 | *0 and 1:* fronts and links, four loaders | 64 MB | 5.4 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is
