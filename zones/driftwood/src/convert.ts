@@ -1,6 +1,7 @@
 // Turns what the room built into what the engine can carry. The room has one world and swaps its light as the player goes down; here the air,
 // the sea, the Trench and the Dry Deep are four spaces, so every shape is cut at the still water and given to the space it lies in.
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
+import { ISLES } from './room/world/layout.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { leaves, far, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
@@ -213,12 +214,15 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     if (r.to - r.from < 48 * 3 || lo[0] < -HALF || lo[2] < -HALF || hi[0] > HALF || hi[2] > HALF || [SEA, CEIL].some((y) => lo[1] < y && hi[1] > y)) continue;
     const where = whereOf((lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2), key = `${r.name} ${r.tint ?? ''} ${lit(where)} ${lower}`; let p = props.get(key); if (!p) props.set(key, (p = { shape: g, lower, at: [] })); p.at.push({ m: r.m, from: r.from, to: r.to, of: g, where });
   }
+  let plugged = false;
   for (const [key, p] of props) {
     if (p.at.length < 2) continue; const w = lit(p.at[0].where), rows = rowsOf(p.at[0].of, 'built', p.lower ? 'deep' : 'air', kitHigh, p.at[0]), back = p.at[0].m.clone().invert(), W = rows.width, turn = new Matrix3().getNormalMatrix(back);
     for (let i = 0; i < rows.n; i++) { v.fromArray(rows.data, i * W).applyMatrix4(back).toArray(rows.data, i * W); v.fromArray(rows.data, i * W + 3).applyMatrix3(turn).normalize().toArray(rows.data, i * W + 3); }
     if (back.determinant() < 0) for (let t = 0; t < rows.n; t += 3) { const a = rows.data.slice((t + 1) * W, (t + 2) * W); rows.data.copyWithin((t + 1) * W, (t + 2) * W, (t + 3) * W); rows.data.set(a, (t + 2) * W); }
     retile(rows, p.lower ? 'deep' : 'air', w); const g = rows.geometry(), look = make(things.BUILT[w], {}, BOTH), by = new Map<Where, Matrix4[]>();
     for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
+    // (one more boulder: it fills a corner between two of Mossback's cliff rocks that a walker could squeeze into)
+    if (!plugged && key.startsWith('shore-boulder-b ') && w === 'air') plugged = !!by.get(p.at[0].where)!.push(new Matrix4().makeRotationY(.7).setPosition(ISLES.mossback.x + 45.55, 1.95, ISLES.mossback.z + 1.05));
     // (what is small on a big prop, such as the ironwork of a lantern, leaves by itself; a prop made of small pieces only, such as a lantern post, leaves as a whole)
     const { rest, blocks } = apart(g, BITS), loose = !rest.index!.count, bits = blocks.length && !loose ? mergeGeometries(blocks) : null;
     for (const [where, list] of by) { for (const [shape, leaves] of bits ? [[rest, false], [bits, true]] as const : [[g, loose]] as const) { const many = new InstancedMesh(shape, look, list.length); many.name = `kit/${key.split(' ')[0]}${leaves ? ' small' : ''}`; list.forEach((m, i) => many.setMatrixAt(i, m)); if (leaves || reach(shape, list) < SMALL) far(many, 'none'); spaces[where].add(many); solids.push(many); } tell(`props of the kit, ${where}`, g.index!.count / 3, list.length); }
