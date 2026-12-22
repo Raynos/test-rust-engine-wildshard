@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { compareWithLast } from './fingerprint.ts';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
@@ -20,6 +21,7 @@ wshard inspect <pack>   lists what a pack holds
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
                --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
+build, check   --accept           what is gone since the last good build is meant to be gone
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>`;
 // In `--from -40,8,10` the value starts with a dash, which parseArgs would take for another flag, so join the two.
 const given: string[] = [];
@@ -31,7 +33,7 @@ const { values: flags, positionals } = parseArgs({
   args: given,
   allowPositionals: true,
   options: {
-    variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false },
+    variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
     png: { type: 'string' }, glb: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
@@ -54,11 +56,14 @@ async function build(): Promise<number> {
   const { pack, data, notes } = built, root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.wspack`));
   const faults = checkPack(reopen(built));
   if (faults.length) { print('The SDK made a pack that breaks the contract. This is a fault in the SDK:', faults); return 1; }
+  // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
+  const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
+  if (last?.fault) { console.error(last.fault); return 1; }
   const { hash } = writePack(out, pack, data);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
   const sheets = closeSheets(readPack(out));
-  print('Notes', [...notes, ...sheets.slice(0, 5), ...(sheets.length > 5 ? [`and ${sheets.length - 5} more pairs of sheets like these`] : [])]);
+  print('Notes', [...(last?.note ? [last.note] : []), ...notes, ...sheets.slice(0, 5), ...(sheets.length > 5 ? [`and ${sheets.length - 5} more pairs of sheets like these`] : [])]);
   print(`Losses (${pack.losses.length})`, pack.losses);
   return flags['no-cook'] ? 0 : cook(root, out);
 }
@@ -78,7 +83,7 @@ function check(): number {
     // Fresh processes in different time zones and folders, one after the other, so nothing is carried over.
     const hashes = [['a', 'UTC', folder], ['b', 'Asia/Tokyo', dir]].map(([name, TZ, cwd]) => {
       const out = join(dir, `${name}.wspack`), args = [fileURLToPath(import.meta.url), 'build', file, '--no-cook', '--out', out, '--variant', flags.variant!, ...(flags.rough ? ['--rough'] : [])];
-      const run = spawnSync(process.execPath, args, { cwd, env: { ...process.env, TZ }, encoding: 'utf8' });
+      const run = spawnSync(process.execPath, args, { cwd, env: { ...process.env, TZ, WSHARD_FINGERPRINT: 'off' }, encoding: 'utf8' });
       if (run.status !== 0) throw new Error(`The build failed:\n${run.stdout}${run.stderr}`);
       if (name === 'a') console.log(run.stdout.trimEnd());
       return createHash('sha256').update(readFileSync(out)).digest('hex');
@@ -87,6 +92,7 @@ function check(): number {
     else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
     const open = readPack(join(dir, 'a.wspack'));
     faults.push(...checkPack(open));
+    if (!flags.rough) { const last = compareWithLast(folder, open, { accept: flags.accept, keep: false }); if (last.fault) faults.push(last.fault); else if (last.note) console.log(last.note); }
     if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); const over = overRoads(open); print('Drawn over the roads (look at each; nothing here fails the check)', over.slice(0, 20).concat(over.length > 20 ? [`and ${over.length - 20} more`] : [])); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);

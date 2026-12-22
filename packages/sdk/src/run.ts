@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Zone, type ZoneDefinition } from './author.ts';
+import { isFingerprint } from './fingerprint.ts';
 import { installGuards } from './guard.ts';
 import { lower, type Lowering } from './lower.ts';
 import { encodePack, type Variant } from './pack.ts';
@@ -49,7 +50,7 @@ function sourceHash(folder: string): string {
   const hash = createHash('sha256'), skip = new Set(['node_modules', 'out', 'test', 'tmp']);
   const walk = (at: string): void => {
     for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (skip.has(entry.name) || entry.name.startsWith('.')) continue;
+      if (skip.has(entry.name) || entry.name.startsWith('.') || isFingerprint(entry.name)) continue;
       const path = join(at, entry.name);
       if (entry.isDirectory()) walk(path); else if (entry.isFile()) hash.update(`${relative(folder, path)}\0`).update(readFileSync(path));
     }

@@ -214,23 +214,6 @@ welded and, copy by copy, the share of its surface that would be too bright or t
 parts, and `weldedAs` gives the welded ones a material that leaves that shade out. What you weld costs
 its bytes again, so read the report: if most copies go, leave the thing welded.
 
-## Copies in the shade
-
-A shape that stands once gets its sun and sky point by point. A copy gets one light for all of it,
-measured over its top. A statue with the edge of a shadow across it is dark at its feet as one shape,
-and fully lit as a copy. `keepShade` lights every copy both ways and welds those that would show it:
-
-```ts
-const report = keepShade(zone);   // last of all, once everything stands
-```
-
-Whenever something welded becomes copies, call this. The report gives, for each name, how many were
-welded and, copy by copy, the share of its surface that would be too bright or too dark. More than
-`share` (0.12) is welded. Surface under the ground does not count, and plants are left alone.
-`only` picks the copies to look at. `carries` is for copies whose points bring the shade of their own
-parts, and `weldedAs` gives the welded ones a material that leaves that shade out. What you weld costs
-its bytes again, so read the report: if most copies go, leave the thing welded.
-
 ## Land with fewer triangles
 
 `zone.ground()` makes a grid with the same small triangles everywhere. `thinLand` leaves them
@@ -293,6 +276,19 @@ const found = shareRepeats(zone.scene);   // { things, copies, before, after }: 
 textures and fields. It can't run WGSL, so pass a stand-in per shader or material name as
 `looks`. `zones/village/looks.ts` and `zones/village/tools/compare.ts` show how. Use it to check
 a zone, not to judge the engine.
+
+## Nothing goes missing unnoticed
+
+`build` and `check` compare a zone with its last good build. `fingerprint.travel.json` (or `.full`)
+beside `zone.ts` holds the numbers: light, lamps, materials, textures with their size and mean
+brightness, meshes, solid shapes with their area, movers, water, plants, and the ways in. Numbers
+in names are read as `#`, except in textures.
+
+- If anything is gone, or has lost more than a fifth, the build stops with one line and writes
+  nothing. Is it meant? Build again with `--accept`, and commit the file.
+- A good build takes in what is new or has grown. It never lowers a number, so small losses
+  can't add up. With `--out`, or in `check`, only `--accept` writes the file.
+- `--rough` builds aren't compared.
 
 ## Tests
 
