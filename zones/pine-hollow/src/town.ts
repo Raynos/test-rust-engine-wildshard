@@ -1,17 +1,17 @@
 // Silverbough, the elven town in the crowns: its decks round nine giants, the bridges between them, the plaza and the stair round
 // the great tree, and the Whisper Lift that takes you up. All of it is the room's own building code.
-import { Group, Mesh, Vector3 } from 'three';
-import { solid, type Zone } from '@engine2/sdk';
+import { Group, Mesh, Vector3, type Material, type MeshStandardMaterial } from 'three';
+import { apart, solid, type Zone } from '@engine2/sdk';
 import { convert } from './convert.ts';
-import { pending } from './cuts/gfx.ts';
+import { askedOf, pending } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
-import { solidsOf } from './solids.ts';
 import { split } from './split.ts';
 import { buildCanopy, LIFT_PATH } from './room/world/canopy.ts';
 import { Kit, type Lamp } from './room/world/kit.ts';
 
-/** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay. */
-const FINE = [{ wide: 0.13, gone: 200 }, { wide: 0.5, gone: 340 }];
+/** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay.
+ *  Both are gone before a flight 400 m over the road, which is 230 to 270 m over the decks. */
+const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }];
 /** Seconds the lift stands at each end, and its speed. */
 const WAIT = 7, SPEED = 7;
 
@@ -20,11 +20,17 @@ export function lampsOf(zone: Pick<Zone, 'light'>, lamps: readonly Lamp[]): void
   for (const l of lamps) zone.light({ at: [l.x, l.y, l.z], colour: l.color, intensity: l.intensity, range: l.dist });
 }
 
+const ropeLike = (m: Material): boolean => askedOf(m)?.key === 'kitrope';
+
 export async function town(zone: Zone): Promise<{ triangles: number; lamps: number; solids: number; pieces: number }> {
   const physics = new Physics(), lamps: Lamp[] = [], made = buildCanopy(physics as never, { add: (l: Lamp[]) => lamps.push(...l) } as never); await Promise.all(pending);
   const meshes = meshesIn(made), triangles = meshes.reduce((n, m) => n + m.geometry.index!.count / 3, 0);
   convert(meshes);
-  const group = new Group(); group.name = 'silverbough'; group.add(...split(meshes, { cell: 60, fine: FINE, name: 'town' })); zone.add(group, solidsOf(physics.solids, 'town floor'));
+  // What is drawn is solid. The ropes a deck hangs on would catch whoever walks along its rim, so those are not: the cook goes by the word in the name.
+  const taut = new Map<Material, Material>(), hangs = (m: Material): Material => { let r = taut.get(m); if (!r) taut.set(m, (r = apart(m as MeshStandardMaterial, 'rope that gives way like leaves'))); return r; };
+  const ropes = new Set(meshes.map((m) => m.material as Material).filter((m) => ropeLike(m)));
+  const group = new Group(); group.name = 'silverbough'; zone.add(group);
+  group.add(...split(meshes, { cell: 60, fine: FINE, name: 'town', sort: (low, high, m) => (ropes.has(m) && high.y - low.y > 4 ? hangs(m) : m) }));
   lampsOf(zone, lamps);
   await lift(zone);
   return { triangles, lamps: lamps.length, solids: physics.solids.length, pieces: group.children.length };

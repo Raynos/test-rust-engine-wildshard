@@ -33,9 +33,26 @@ stand-in there: it has to lie inside what it stands for.
 - **Not the giants:** in the sheet they got skirts down to the ground, and their bare trunks went.
 - **Loose rocks** are gone by 700 m. Cliffs leave a plain rock behind.
 
+## Up into the crowns: Silverbough (`src/town.ts`)
+
+The elven town: 16 decks round nine giants, 14 bridges, the plaza round the great tree at 130.5 m and
+the stair to the Crown Gate. No people, no ziplines to ride.
+
+- **The way up:** the Whisper Lift starts in the clearing at (65, 5, -50), just south of the landing
+  at (62, -48), and docks at the first deck, (85, 128, -66). It runs by itself: 7 s at each end.
+- **Places:** plaza (-3, 130, 25), archive (-2, 133, 105), moonwell (87, 135, 102), aerie
+  (112, 149, 7), high bough (36, 146, -111), ward post (-70, 137, -92), Crown Gate (6, 166, 11).
+- **Walked** outside the browser on the cooked file, there and back, without a jump: every bridge,
+  stair and deck, and the climb from the plaza to the Crown Gate. 136 walks, all got to the end:
+  `cargo run --release -p physics --example routes -- <file> <ways>`. The lift's ride isn't in that.
+- **Leaves:** rails, ropes and beads by 120 m, posts and beams by 215 m. Decks and roofs stay.
+- **Weight:** 9.8 MB more, nearly half of it pictures (posts, iron and planks at half size). From
+  400 m 106% of the triangles against 108% without the town, and as many clusters.
+- What is drawn is solid. The ropes that hold the decks are not, or they catch whoever walks the rim.
+
 ## Open, in order of worth
 
 1. **Its weight at 1 km.** Giants' boughs and trunks, the forest floor and far crowns weigh most.
 2. **8 km:** the forest floor barely gets simpler there.
 3. Some giants look denser and darker than before from 500 to 1,000 m.
-4. The hollow inside the giant tree, the mines and the canopy town aren't ported.
+4. The hollow inside the giant tree and the mines aren't ported. The Crown Gate is still shut.

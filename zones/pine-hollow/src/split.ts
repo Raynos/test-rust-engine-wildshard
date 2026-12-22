@@ -5,25 +5,28 @@ import { far } from '@engine2/sdk';
 
 /** From which width on a piece stays for good, and where narrower ones are gone. The first that fits counts. */
 export interface Fineness { wide: number; gone: number }
-export interface SplitOptions { /** Metres a side of a place. */ cell: number; /** Finest first. */ fine: readonly Fineness[]; name: string; /** False drops a piece. */ keep?: (middle: Vector3, material: Material) => boolean }
+export interface SplitOptions { /** Metres a side of a place. */ cell: number; /** Finest first. */ fine: readonly Fineness[]; name: string; /** Another material for a piece, by its lowest and highest corner; null drops it. */ sort?: (low: Vector3, high: Vector3, material: Material) => Material | null }
 
 /** A piece is what hangs together by its points. A quad stands alone in the room's kit, so its own width counts. */
-export function split(meshes: readonly Mesh[], { cell, fine, name, keep }: SplitOptions): Mesh[] {
-  const heaps = new Map<string, { material: Material; grade: number; from: { g: BufferGeometry; tris: number[] }[] }>(), a = new Vector3(), b = new Vector3(), c = new Vector3(), mid = new Vector3();
+export function split(meshes: readonly Mesh[], { cell, fine, name, sort }: SplitOptions): Mesh[] {
+  const ids = new Map<Material, number>(), heaps = new Map<string, { material: Material; grade: number; from: { g: BufferGeometry; tris: number[] }[] }>(), a = new Vector3(), b = new Vector3(), c = new Vector3(), low = new Vector3(), high = new Vector3(), mid = new Vector3();
   for (const mesh of meshes) {
     const g = mesh.geometry, p = g.getAttribute('position'), index = g.index!, up = Int32Array.from({ length: p.count }, (_, i) => i);
     const find = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
-    for (let t = 0; t < index.count; t += 3) { const q = [0, 1, 2].map((k) => find(index.getX(t + k))), low = Math.min(...q); for (const i of q) up[i] = low; }
+    for (let t = 0; t < index.count; t += 3) { const q = [0, 1, 2].map((k) => find(index.getX(t + k))), first = Math.min(...q); for (const i of q) up[i] = first; }
     const pieces = new Map<number, { points: number[]; tris: number[] }>();
     for (let i = 0; i < p.count; i++) { const r = find(i); let s = pieces.get(r); if (!s) pieces.set(r, (s = { points: [], tris: [] })); s.points.push(i); }
     for (let t = 0; t < index.count; t += 3) pieces.get(find(index.getX(t)))!.tris.push(t);
     for (const s of pieces.values()) {
       if (!s.tris.length) continue;
-      mid.set(0, 0, 0); for (const i of s.points) mid.add(a.fromBufferAttribute(p, i)); mid.divideScalar(s.points.length);
-      if (keep && !keep(mid, mesh.material as Material)) continue;
+      low.setScalar(Infinity); high.setScalar(-Infinity); for (const i of s.points) { a.fromBufferAttribute(p, i); low.min(a); high.max(a); }
+      mid.addVectors(low, high).multiplyScalar(0.5);
+      const material = sort ? sort(low, high, mesh.material as Material) : mesh.material as Material; if (!material) continue;
       const wide = width(s.points.map((i) => new Vector3().fromBufferAttribute(p, i)), a, b, c), at = fine.findIndex((f) => wide < f.wide), grade = at < 0 ? fine.length : at;
-      const key = `${(mesh.material as Material).uuid}/${grade}/${Math.floor(mid.x / cell)}/${Math.floor(mid.y / cell)}/${Math.floor(mid.z / cell)}/${Object.keys(g.attributes).sort().join()}`;
-      let h = heaps.get(key); if (!h) heaps.set(key, (h = { material: mesh.material as Material, grade, from: [] }));
+      // (a twin from apart() has its first one's uuid)
+      if (!ids.has(material)) ids.set(material, ids.size);
+      const key = `${ids.get(material)}/${grade}/${Math.floor(mid.x / cell)}/${Math.floor(mid.y / cell)}/${Math.floor(mid.z / cell)}/${Object.keys(g.attributes).sort().join()}`;
+      let h = heaps.get(key); if (!h) heaps.set(key, (h = { material, grade, from: [] }));
       const last = h.from.at(-1); if (last?.g === g) last.tris.push(...s.tris); else h.from.push({ g, tris: s.tris });
     }
   }

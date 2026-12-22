@@ -1,10 +1,22 @@
 // Gives a mesh of the room one of our own materials, by what its material asked the room's renderer for.
-import { BufferAttribute, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial } from 'three';
+import { BufferAttribute, Texture, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial } from 'three';
 import type { SurfaceMaterial } from '@engine2/sdk';
 import { rockMaterial } from '../shaders/cover.ts';
 import { kitMaterial } from '../shaders/kit.ts';
 import { moonwellMaterial } from '../shaders/town.ts';
+import type { Pixels } from './cuts/browser.ts';
 import { askedOf, texPair } from './cuts/gfx.ts';
+
+/** Pictures only for posts, planks, iron and flags: half as many pixels a side do for these, at a quarter of the bytes. */
+const HALF = /^(wood_old|wood_planks|metal_plate|metal_rust|stone_floor|stone_wall)_/, halves = new Map<Texture, Texture>();
+function sized(t: Texture): Texture {
+  if (!HALF.test(t.name)) return t;
+  let small = halves.get(t); if (small) return small;
+  const { data, width, height } = t.image as Pixels, w = width >> 1, h = height >> 1, out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) { const i = (y * 2 * width + x * 2) * 4 + c; out[(y * w + x) * 4 + c] = (data[i] + data[i + 4] + data[i + width * 4] + data[i + width * 4 + 4] + 2) >> 2; }
+  small = new Texture(); small.name = `${t.name} half`; small.image = { data: out, width: w, height: h }; small.colorSpace = t.colorSpace; small.wrapS = t.wrapS; small.wrapT = t.wrapT; small.needsUpdate = true;
+  halves.set(t, small); return small;
+}
 
 const done = new Map<Material, Material | SurfaceMaterial>();
 /** Every mesh under `root` that is still in the room's materials. Wait for `pending` first, or the pictures are empty. */
@@ -24,7 +36,7 @@ function to(m: MeshStandardMaterial): Material | SurfaceMaterial {
     const said = /^rock(?:[a-z]*)([\d.]+?)(0\.\d+)$/i.exec(key); if (!said) throw new Error(`can't read the granite's settings from '${key}'`);
     const rock = texPair('rock_mossy'); return rockMaterial(rock.map, rock.nra, texPair('ground_moss').map, Number(said[1]), Number(said[2]));
   }
-  if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: m.map!, nra: m.normalMap!, tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 });
+  if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: sized(m.map!), nra: sized(m.normalMap!), tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 });
   if (key === 'kitmoonwater2') return moonwellMaterial();
   // A plain colour, lit or shining, needs no shader of ours, and neither do the kit's rope, cloth and signs.
   if ((!m.map || /^kit(rope|cloth|sign)/.test(key)) && !asked?.fragmentPars && !asked?.fragmentColor && !asked?.fragmentEnd && !Object.hasOwn(m, 'onBeforeCompile')) return m;

@@ -1,0 +1,150 @@
+//! Walks given ways in a cooked zone, there and back, and says where somebody gets stuck:
+//! `cargo run --release -p physics --example routes -- zone.wshard ways.txt`
+//!
+//! Each line of the file is a way: its name, then its points as `x,y,z`, on the floor, in the
+//! zone's own metres. The walker heads for one point after the other and never jumps. Where it
+//! doesn't get on it tries round the left and round the right, as people do round a post, and
+//! goes for the point after. Anyone who is 12 s without getting 0.4 m closer is stuck, and
+//! whoever ends up more than 2.5 m above or below the way has fallen off it. Doors and lifts
+//! that move aren't there.
+
+use format::solid::{SLOT, Solid};
+use glam::Vec3;
+use physics::{Ask, Body, EYES, Near, Touch, Walker, Wish};
+
+const CELL: f32 = format::GROUND_CELL;
+const DT: f32 = 1.0 / 60.0;
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let path = args.next().expect("a .wshard");
+    let ways = std::fs::read_to_string(args.next().expect("a list of ways")).expect("the list");
+    let bytes = std::fs::read(&path).expect("the file");
+    let mut words = vec![0u128; bytes.len().div_ceil(16)];
+    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
+    let shard = format::Shard::parse(&bytemuck::cast_slice::<u128, u8>(&words)[..bytes.len()]);
+    let shard = shard.expect("a shard");
+    let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("its shapes");
+    // The zone with itself all round, so nobody comes to an end of the world.
+    let mut near: Vec<Near> = (-1..=1)
+        .flat_map(|x| (-1..=1).map(move |z| Vec3::new(x as f32, 0.0, z as f32) * CELL))
+        .map(|at| Near { zone: 0, at })
+        .collect();
+    near.sort_by(|a, b| a.at.length_squared().total_cmp(&b.at.length_squared()));
+    let mut touch = Touch::new();
+    let mut page = Box::new([0u32; SLOT]);
+    let mut fetch = |touch: &mut Touch, at: Vec3, velocity: Vec3| {
+        let mut asks = [Ask::Tables { zone: 0 }; 8];
+        loop {
+            let n = touch.plan(&near, at, velocity, &mut asks);
+            for a in &asks[..n] {
+                match *a {
+                    Ask::Tables { zone } => touch.put_tables(zone, shard.solid),
+                    Ask::Page { zone, page: p } => {
+                        let e = &solid.pages[p as usize];
+                        let stored = &shard.solid_pages[e.offset as usize..][..e.stored as usize];
+                        solid.unpack(p as usize, stored, &mut page).expect("a page");
+                        touch.put_page(zone, p, Some(&page[..]));
+                    }
+                }
+            }
+            if n == 0 {
+                break;
+            }
+        }
+    };
+    let (mut done, mut stuck, mut metres) = (0, 0, 0.0);
+    for line in ways.lines().filter(|l| !l.trim().is_empty()) {
+        let mut parts = line.split_whitespace();
+        let name = parts.next().expect("a name");
+        let mut points: Vec<Vec3> = parts
+            .map(|p| {
+                let n: Vec<f32> = p.split(',').map(|n| n.parse().expect("a number")).collect();
+                Vec3::new(n[0], n[1], n[2])
+            })
+            .collect();
+        for way in ["there", "back"] {
+            if way == "back" {
+                points.reverse();
+            }
+            for _ in 0..9 {
+                fetch(&mut touch, points[0], Vec3::ZERO);
+            }
+            let mut w = Walker::new(points[0] + Vec3::Y * (EYES + 0.3), Vec3::ZERO);
+            let (mut to, mut best, mut since) = (1, f32::MAX, 0.0f32);
+            let mut fault = None;
+            while to < points.len() {
+                fetch(&mut touch, w.feet(), w.velocity());
+                let mut left = points[to] - w.feet();
+                let high = left.y;
+                left.y = 0.0;
+                let far = left.length();
+                let last = to + 1 == points.len();
+                if far < 0.35 || (since > 1.0 && far < 1.3 && !last) {
+                    if high.abs() > 2.5 {
+                        fault = Some("fell off");
+                        break;
+                    }
+                    (to, best, since) = (to + 1, f32::MAX, 0.0);
+                    continue;
+                }
+                if far < best - 0.4 {
+                    (best, since) = (far, 0.0);
+                }
+                since += DT;
+                if since > 12.0 {
+                    fault = Some("stuck");
+                    break;
+                }
+                // Straight on for a second, then in turns 0.8 s aside and 0.7 s straight on.
+                let ahead = left / far;
+                let side = Vec3::new(ahead.z, 0.0, -ahead.x);
+                let turn = ((since - 1.0) / 1.5).max(0.0);
+                let way = if since > 1.0 && turn.fract() < 0.53 {
+                    let sign = if turn as u32 % 2 == 0 { 1.0 } else { -1.0 };
+                    (side * sign + ahead * 0.3).normalize()
+                } else {
+                    ahead
+                };
+                let wish = Wish {
+                    way,
+                    run: false,
+                    jump: false,
+                };
+                w.go(&touch, &near, wish, DT);
+            }
+            let whole: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
+            done += 1;
+            metres += whole;
+            if let Some(why) = fault {
+                stuck += 1;
+                let at = w.feet() + Vec3::Y * 0.9;
+                for k in 0..8 {
+                    let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                    let out = Vec3::new(a.cos(), 0.0, a.sin());
+                    let person = Body::capsule(0.3, physics::TALL);
+                    if let Some(h) = touch.sweep(&near, &person, at, out) {
+                        let kind = format::solid::KINDS[h.kind as usize & 63];
+                        println!(
+                            "    {kind} {:.2} m off to {out:.1}, facing {:.2}",
+                            h.part, h.normal
+                        );
+                    }
+                }
+                let (f, p) = (w.feet(), points[to]);
+                println!(
+                    "  {name} {way}: {why} at {:.1} {:.1} {:.1}, on the way to point {to} of {} at {:.1} {:.1} {:.1}",
+                    f.x,
+                    f.y,
+                    f.z,
+                    points.len() - 1,
+                    p.x,
+                    p.y,
+                    p.z
+                );
+            }
+        }
+    }
+    println!("{done} walks, {metres:.0} m: {stuck} did not get to the end");
+    std::process::exit(i32::from(stuck > 0));
+}
