@@ -435,6 +435,16 @@ mod tests {
         has(CELL_TABLE, format!("CELLS_AT = {TABLE_CELLS}u"));
         has(CELL_TABLE, format!("MODELS_AT = {TABLE_MODELS}u"));
         has(CUT, format!("SKIP = {SKIP:#x}u"));
+        has(
+            GROW,
+            format!("SHAPES_AT = {}u", FIELD_ROWS * FIELD_ROW_WORDS),
+        );
+        has(GROW, format!("BLOCK_ROW = {}u", FIELD_BLOCK[0]));
+        let step = FIELD_BLOCK.map(|b| b - 1);
+        has(
+            GROW,
+            format!("BLOCK_STEP = vec2u({}u, {}u)", step[0], step[1]),
+        );
         assert_eq!((size_of::<CellRow>(), size_of::<ModelRow>()), (64, 32));
         assert_eq!(size_of::<PartRow>(), 32);
         assert_eq!(TABLE_CELLS - TABLE_MATERIALS, PoolSizes::LAPTOP.materials);

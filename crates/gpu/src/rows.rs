@@ -381,7 +381,14 @@ pub struct PoolSizes {
 pub const FIELD_ROWS: u32 = 128;
 pub const FIELD_ROW_WORDS: u32 = 32;
 pub const PLANT_SHAPES: u32 = 2_048;
-pub const FIELD_MAPS: u32 = FIELD_ROWS * FIELD_ROW_WORDS + PLANT_SHAPES * 4;
+/// Where the list of blocks starts: for each field the first words of its map's blocks, row after row.
+pub const FIELD_BLOCKS_AT: u32 = FIELD_ROWS * FIELD_ROW_WORDS + PLANT_SHAPES * 4;
+pub const FIELD_BLOCK_ROWS: u32 = 2_048;
+/// Where the blocks themselves start.
+pub const FIELD_MAPS: u32 = FIELD_BLOCKS_AT + FIELD_BLOCK_ROWS;
+/// Samples along x and z in a block, those it shares with the next one included.
+pub const FIELD_BLOCK: [u32; 2] = [128, 64];
+pub const FIELD_BLOCK_WORDS: u32 = FIELD_BLOCK[0] * FIELD_BLOCK[1] * 2;
 
 /// One shape of a plant at one step of detail.
 #[repr(C)]

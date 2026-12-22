@@ -12,9 +12,10 @@ use gpu::js::{get, message};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
-    CELL_METRES, CellRow, EntryRow, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks,
-    MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow, PlacedRow,
-    PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
+    CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
+    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
+    PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow, PlacedRow, PlantShapeRow, SKIES, SkyView,
+    TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -33,6 +34,7 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::line;
 use crate::loader::SOLID;
+use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
@@ -75,6 +77,8 @@ const NEARLY: f32 = 0.7;
 const NO_PART: u32 = u32::MAX;
 /// Copies stand in for no part. Their models' pages are always on before they are.
 const COPIES: u32 = 0;
+/// Blocks of field maps that go to the card at once.
+const LOT_BLOCKS: u32 = LOT as u32 / 4 / FIELD_BLOCK_WORDS;
 const NO_SLOT: u16 = u16::MAX;
 /// `DrawEntry::kind`.
 const PAGE: u8 = 0;
@@ -122,7 +126,7 @@ struct Base {
     fields: u32,
     plant_shapes: u32,
     plant_pages: u32,
-    field_maps: u32,
+    field_blocks: u32,
 }
 
 struct Kind {
@@ -579,10 +583,19 @@ impl World {
             row[0] += b.tiles;
             pools.write_tex_table(b.tiles + f.head.tiles, &row);
             write_fields(pools, f, b, &k.spread);
-            for (n, part) in f.field_maps.chunks(LOT as usize / 4).enumerate() {
-                r.lot(&k.name, i, of, false).await?;
-                let first = b.field_maps + (n * (LOT as usize / 4)) as u32;
-                pools.write_field_maps(first, part);
+            let mut block = vec![0; FIELD_BLOCK_WORDS as usize];
+            let mut to = b.field_blocks;
+            for row in &f.fields {
+                let size = [row.w, row.h];
+                let map = &f.field_maps[row.map as usize..][..(row.w * row.h * 2) as usize];
+                for n in 0..maps::blocks(size) {
+                    if (to - b.field_blocks) % LOT_BLOCKS == 0 {
+                        r.lot(&k.name, i, of, false).await?;
+                    }
+                    maps::cut(map, size, n, &mut block);
+                    pools.write_field_map(to, &block);
+                    to += 1;
+                }
             }
             r.lot(&k.name, i + 1, of, true).await?;
         }
@@ -704,7 +717,6 @@ impl World {
             .sum();
         let mips: u32 = self.kinds.iter().map(|k| k.facts.mips.len() as u32).sum();
         (next.mips, next.tiles) = (textures * 4, (textures + mips) * 4);
-        next.field_maps = FIELD_MAPS;
         next.plant_pages =
             self.brain.cfg.page_slots + (self.kinds.len() + self.layout.blocks.len()) as u32;
         let (mut parts, mut movers) = (1, 0);
@@ -722,7 +734,11 @@ impl World {
             next.fields += f.fields.len() as u32;
             next.plant_shapes += f.plant_shapes.len() as u32;
             next.plant_pages += (f.plant_pages.len() / PAGE_WORDS) as u32;
-            next.field_maps += f.field_maps.len() as u32;
+            next.field_blocks += f
+                .fields
+                .iter()
+                .map(|f| maps::blocks([f.w, f.h]))
+                .sum::<u32>();
             parts = parts.max(f.parts.len() as u32);
             movers = movers.max(f.movers.len() as u32);
         }
@@ -754,7 +770,12 @@ impl World {
             ("parts of models", parts, sizes.parts),
             ("fields of plants", next.fields, FIELD_ROWS),
             ("shapes of plants", next.plant_shapes, PLANT_SHAPES),
-            ("words of field maps", next.field_maps, sizes.field_words),
+            (
+                "blocks of field maps",
+                next.field_blocks,
+                (sizes.field_words.saturating_sub(FIELD_MAPS) / FIELD_BLOCK_WORDS)
+                    .min(FIELD_BLOCK_ROWS),
+            ),
             ("movers", stills + movers, sizes.instances / 2),
         ] {
             if have > most {
@@ -1654,7 +1675,7 @@ fn write_field(pools: &Pools, f: &Facts, b: Base, i: usize, share: f32) {
     let row = &f.fields[i];
     let row = FieldRow {
         first_shape: b.plant_shapes + row.first_shape,
-        map: b.field_maps + row.map,
+        map: FIELD_BLOCKS_AT + b.field_blocks + before(f, i),
         reach: row.reach * share,
         ..*row
     };
@@ -1662,8 +1683,16 @@ fn write_field(pools: &Pools, f: &Facts, b: Base, i: usize, share: f32) {
     pools.write_field(b.fields + i as u32, words);
 }
 
+/// Blocks of maps that the zone's fields before this one have.
+fn before(f: &Facts, field: usize) -> u32 {
+    let sizes = f.fields[..field].iter().map(|f| [f.w, f.h]);
+    sizes.map(maps::blocks).sum()
+}
+
 /// The fields of a kind of zone, for `wgsl/grow.wgsl`.
 fn write_fields(pools: &Pools, f: &Facts, b: Base, spread: &[f32]) {
+    let blocks = b.field_blocks..b.field_blocks + before(f, f.fields.len());
+    pools.write_field_blocks(b.field_blocks, &blocks.collect::<Vec<_>>());
     for (i, &share) in spread.iter().enumerate() {
         write_field(pools, f, b, i, share);
     }

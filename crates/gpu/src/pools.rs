@@ -517,10 +517,20 @@ impl Pools {
         let at = FIELD_ROWS * FIELD_ROW_WORDS + first * 4;
         self.write::<u32>(&self.fields, at, bytemuck::cast_slice(rows));
     }
-    /// Maps of fields, from a word that is at least `FIELD_MAPS`.
-    pub fn write_field_maps(&self, first: u32, words: &[u32]) {
-        assert!(first >= FIELD_MAPS);
-        self.write(&self.fields, first, words);
+    /// Blocks of maps from the list's row `first` on: the number of each.
+    pub fn write_field_blocks(&self, first: u32, blocks: &[u32]) {
+        assert!(first + blocks.len() as u32 <= FIELD_BLOCK_ROWS);
+        let at = blocks.iter().map(|b| FIELD_MAPS + b * FIELD_BLOCK_WORDS);
+        self.write::<u32>(
+            &self.fields,
+            FIELD_BLOCKS_AT + first,
+            &at.collect::<Vec<_>>(),
+        );
+    }
+    /// One block of a field's map.
+    pub fn write_field_map(&self, block: u32, words: &[u32]) {
+        assert!(words.len() == FIELD_BLOCK_WORDS as usize);
+        self.write(&self.fields, FIELD_MAPS + block * FIELD_BLOCK_WORDS, words);
     }
     pub fn write_parts(&self, first: u32, rows: &[PartRow]) {
         self.write(&self.parts, first, rows);

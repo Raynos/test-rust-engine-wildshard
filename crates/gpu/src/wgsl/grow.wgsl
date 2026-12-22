@@ -4,7 +4,7 @@ struct Job { field_block: u32, x: i32, z: i32, cell: u32 }   // field row, then 
 
 @group(0) @binding(3) var<storage, read> ws_jobs: array<Job>;
 @group(0) @binding(4) var<storage, read> ws_tables: array<u32>;
-@group(0) @binding(5) var<storage, read> ws_fields: array<u32>;   // rows, shapes, then maps
+@group(0) @binding(5) var<storage, read> ws_fields: array<u32>;   // rows, shapes, list of blocks, blocks of maps
 @group(0) @binding(6) var<storage, read_write> ws_placed: array<PlacedRow>;
 @group(0) @binding(7) var<storage, read_write> ws_instances: array<InstanceRow>;
 @group(0) @binding(8) var<storage, read_write> ws_clusters_next: Steps;
@@ -13,6 +13,8 @@ struct Job { field_block: u32, x: i32, z: i32, cell: u32 }   // field row, then 
 const FIELD_WORDS = 32u;
 const SHAPES_AT = 4096u;   // after 128 fields
 const TALL = 1u;
+const BLOCK_ROW = 128u;   // samples; the last one is the next block's first
+const BLOCK_STEP = vec2u(127u, 63u);
 
 fn ws_ff(at: u32) -> f32 { return bitcast<f32>(ws_fields[at]); }
 
@@ -36,8 +38,12 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   if (any(on < vec2f(0.0)) || any(on >= last)) { return; }
   let whole = vec2u(on);
   let part = on - vec2f(whole);
-  let first = ws_fields[f + 7u] + (whole.y * ws_fields[f + 12u] + whole.x) * 2u;
-  let below = first + ws_fields[f + 12u] * 2u;
+  // Its block of the map has all four.
+  let block = whole / BLOCK_STEP;
+  let inside = whole - block * BLOCK_STEP;
+  let blocks = (ws_fields[f + 12u] + BLOCK_STEP.x - 2u) / BLOCK_STEP.x;   // in a row
+  let first = ws_fields[ws_fields[f + 7u] + block.y * blocks + block.x] + (inside.y * BLOCK_ROW + inside.x) * 2u;
+  let below = first + BLOCK_ROW * 2u;
   let a = vec4u(ws_fields[first], ws_fields[first + 2u], ws_fields[below], ws_fields[below + 2u]);
   let b = vec4u(ws_fields[first + 1u], ws_fields[first + 3u], ws_fields[below + 1u], ws_fields[below + 3u]);
   let mixed = vec4f((1.0 - part.x) * (1.0 - part.y), part.x * (1.0 - part.y), (1.0 - part.x) * part.y, part.x * part.y);
