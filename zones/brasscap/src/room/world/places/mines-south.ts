@@ -1,5 +1,6 @@
 // The south workings under the High Rim: Underhalt, the Deep Workings, the Mother Lode.
 import { baulk, planks as boards, tbox } from '../props/joinery.ts';
+import { soft } from '../../../cuts/soft.ts';
 import * as THREE from 'three';
 import type { MeshBuilder, Ring } from '../../chars/build.ts';
 import { mixCol, shade } from '../../chars/build.ts';
@@ -2840,11 +2841,11 @@ function deepFlooded(d: Dresser): void {
     const WATER: Col = [0.014, 0.02, 0.03];
     const SHORE: Col = [0.06, 0.055, 0.06];
     const shore = (z: number) => 356.4 + 1.3 * Math.sin(z * 0.45) + 0.7 * Math.sin(z * 1.3 + 1) - (z > 444 ? (z - 444) * 0.55 : 0) + (z < 435 ? (435 - z) * 0.5 : 0);
-    for (let z = 429; z < 451; z += 1.1) {
+    soft(m, () => { for (let z = 429; z < 451; z += 1.1) {
       const v = [m.vert(shore(z), WY, z, SHORE, 0), m.vert(375, WY, z, WATER, 0), m.vert(375, WY, z + 1.1, WATER, 0), m.vert(shore(z + 1.1), WY, z + 1.1, SHORE, 0)];
       m.quadI(v[3]!, v[2]!, v[1]!, v[0]!);
       flat(m, [shore(z), WY + 0.008, z], [shore(z + 1.1), WY + 0.008, z + 1.1], 0.05, 0.05, 0x5a4038);
-    }
+    } });
     // lamplight lying broken on it, and rings where the roof drips
     for (let i = 0; i < 46; i++) {
       const z = 431 + 18 * R(i * 3.3 + 7);

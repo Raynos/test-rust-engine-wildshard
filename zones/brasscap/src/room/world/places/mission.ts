@@ -3,6 +3,7 @@
 // cloister well); this file builds what the padres built in it, what a
 // century did to that, and what the Deacon's flock has hung on the ruin.
 import { mbox } from '../props/joinery.ts';
+import { soft } from '../../../cuts/soft.ts';
 import * as THREE from 'three';
 import type { MeshBuilder } from '../../chars/build.ts';
 import { shade } from '../../chars/build.ts';
@@ -46,6 +47,7 @@ export function candle(m: MeshBuilder, x: number, y: number, z: number, h = 0.16
 /** The flock's banner: ox-blood cloth on a cross-pole, a brass bell painted on it. Hangs from (x, y, z), facing local +z. */
 export function banner(m: MeshBuilder, x: number, y: number, z: number, w = 1.0, h = 2.2): void {
   m.box(x, y, z, w + 0.3, 0.06, 0.06, TIMBER, 0);
+  soft(m, () => {
   m.box(x, y - h / 2 - 0.03, z, w, h, 0.03, CLOTH, 0);
   // a ragged hem
   for (let i = 0; i < 4; i++) m.box(x - w / 2 + (i + 0.5) * (w / 4), y - h - 0.03 - 0.1 * (i % 2), z, w / 4 - 0.03, 0.22, 0.03, shade(CLOTH, 0.85), 0);
@@ -53,6 +55,7 @@ export function banner(m: MeshBuilder, x: number, y: number, z: number, w = 1.0,
   m.taper(x, y - h * 0.62, z + 0.025, 0.42 * w, 0.4 * w, 0.02, 0.45, 1, BRASS, 0.3);
   m.box(x, y - h * 0.63, z + 0.025, 0.5 * w, 0.05, 0.02, BRASS, 0.3);
   m.blob(x, y - h * 0.7, z + 0.03, 0.05 * w, 0.05 * w, 0.01, 5, 2, shade(BRASS, 0.7), 0.3);
+  });
 }
 
 function kinds(d: Dresser): void {

@@ -1,11 +1,12 @@
 // Turns what the room built into what the engine can carry: the room's metres become the zone's, the light it kept in
 // volumes and lamp lists goes into the points, and every shape gets the shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type Material, type Object3D, type Texture } from 'three';
-import { far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { apart, far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
+import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { airPicture, cliffShade, lampLight, skyAt, table } from './light.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
@@ -159,7 +160,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
 
   // ---- what stands once: every face its own points, so its normal is its own ----
   const BUILT = [...PLACE, ['color', 4], ['uv', 2], ['aKind', 1], ['aSky', 1], ['aShade', 1], ['aLamp', 1]] as const;
-  const warm = material(things.built), cool = material(things.built, { lamp: [.28, .5, 1] });
+  const warm = material(things.built), cool = material(things.built, { lamp: [.28, .5, 1] }), limp = apart(warm, 'water and cloth');
   const shapes = new Map<string, { bins: Bins }>();
   const inLode = (x: number, y: number, z: number): boolean => Math.hypot(x - 394, z - 422) < 75 && y < 60;
   /** A foot set a little into the ground asks for the ground's own shade. */
@@ -174,14 +175,14 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       const tint = u.uTint.value.r, both = new Map<string, Shape>(), of = blocks(g, o.userData.rock, o.userData.near);
       faces(g, (tri, n, lay, w, end, first) => {
         const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
-        const blue = inLode(mx, my, mz), id = `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!, face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`;
+        const blue = inLode(mx, my, mz), id = isSoft(tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const)) ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!, face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`;
         s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => {
           const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (1 - end * .22 * w * dull); shed(x, y, z, n[0], n[1], n[2], light);
           return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...lay(x, y, z), w, sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0]];
         })));
       });
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'), shape = s.clip(SHORT).geometry(); if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
+        const [lode, block] = id.split('|'), shape = s.clip(SHORT).geometry(); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
         fading(o.userData.rock ? 'mine props' : 'small props', shape, lode ? cool : warm);
       }
     } else if (o.name === 'river') river(o);
