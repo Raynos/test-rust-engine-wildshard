@@ -90,7 +90,8 @@ impl Config {
             lead_mul: 1.0,
             lead_s: 1.0,
             tile_lead_s: 1.0,
-            ahead_s: 5.35,
+            // The queue (56 groups at 11 a second) plus the last compile's own 1.6 s.
+            ahead_s: 6.5,
             page_ahead_s: 0.0,
             ease_s: 0.4,
             morph_step: 1.0 / 32.0,
@@ -387,7 +388,8 @@ pub(crate) fn key(a: u32, b: u32) -> u64 {
 const NO_BOX: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
 /// The loading margin never shrinks below this share.
 const MARGIN_MIN: f32 = 0.4;
-const BLOCK_ERROR: f32 = 32.0;
+/// Room for a zone whose always-loaded record is up to 36 m wrong.
+const BLOCK_ERROR: f32 = 48.0;
 const SUPER_ERROR: f32 = 128.0;
 const ZONE_TRIS: f32 = 224.0;
 const FAR_PAGE_TRIS: f32 = 700.0;
@@ -403,7 +405,7 @@ impl Brain {
         for (c, z) in zones.iter().enumerate() {
             let t = &z.top;
             if t.pages > 0 && (usize::from(t.pages) > MAX_PAGES || t.parents != 1 || t.error > BLOCK_ERROR * BAND) {
-                return Err(format!("zone {c}: the top group needs 1 parent, at most {MAX_PAGES} pages and 24 m of error"));
+                return Err(format!("zone {c}: the top group needs 1 parent, at most {MAX_PAGES} pages and 36 m of error"));
             }
         }
         // Blocks of 3 x 3 and 9 x 9 cells, in a fixed order.

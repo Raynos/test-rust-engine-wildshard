@@ -10,6 +10,7 @@
 use crate::layout::{Grid, GridSpec, Rng, mix};
 use crate::meta::{ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
 use crate::pos::{Box3, PITCH, WorldPos};
+use crate::real::RealZone;
 
 pub const TIERS: usize = 10;
 /// Tier of the zone's always-loaded record, in the checks.
@@ -118,6 +119,8 @@ pub struct Zone {
     first: [u32; TIERS],
     pub top_pages: u8,
     tris_per_page: u32,
+    /// Taken from this cooked file instead.
+    pub real: Option<u32>,
 }
 
 impl Zone {
@@ -144,7 +147,7 @@ impl Zone {
         for t in (0..TIERS - 1).rev() {
             first[t] = first[t + 1] + count[t + 1];
         }
-        Self { kind, seed, count, first, top_pages, tris_per_page }
+        Self { kind, seed, count, first, top_pages, tris_per_page, real: None }
     }
 
     pub fn pages(&self) -> u32 {
@@ -339,6 +342,7 @@ fn hilbert(depth: u32, mut d: u32) -> (u32, u32) {
 pub struct World {
     pub places: Vec<Placement>,
     pub zones: Vec<Zone>,
+    pub real: Vec<RealZone>,
 }
 
 impl WorldSource for World {
@@ -349,7 +353,8 @@ impl WorldSource for World {
         self.zones.len() as u32
     }
     fn zone(&self, content: u32) -> ZoneInfo {
-        self.zones[content as usize].info()
+        let z = &self.zones[content as usize];
+        z.real.map_or_else(|| z.info(), |r| self.real[r as usize].info)
     }
 }
 
@@ -414,7 +419,48 @@ impl World {
             }
             places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content });
         }
-        Self { places, zones }
+        Self { places, zones, real: Vec::new() }
+    }
+
+    /// Cooked files, shuffled over the grid. Every cell counts as a different file, unless
+    /// `shared`.
+    pub fn from_files(half: i32, seed: u64, files: Vec<RealZone>, shared: bool) -> Self {
+        let mut rng = Rng(seed);
+        let (mut places, mut zones) = (Vec::new(), Vec::new());
+        let zone = |r: u32| {
+            let i = &files[r as usize].info;
+            let b = i.bounds;
+            let half = b[3].max(b[5]).max(-b[0]).max(-b[2]);
+            let base = files[r as usize].ground;
+            let kind = Kind { label: "real", half, base, tall: b[4] - base, ..PLAIN };
+            Zone { real: Some(r), ..Zone::exact(kind, u64::from(r), [1; TIERS], 1, 650) }
+        };
+        if shared {
+            zones.extend((0..files.len() as u32).map(zone));
+        }
+        for z in -half..=half {
+            for x in -half..=half {
+                let r = rng.below(files.len() as u32);
+                let content = if shared { r } else { zones.len() as u32 };
+                if !shared {
+                    zones.push(zone(r));
+                }
+                places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content });
+            }
+        }
+        Self { places, zones, real: files }
+    }
+
+    pub fn record<'a>(&'a self, content: u32, group: u32, out: &'a mut Lists) -> Record<'a> {
+        let z = &self.zones[content as usize];
+        match z.real {
+            Some(r) => self.real[r as usize].record(group),
+            None => z.record(group, out),
+        }
+    }
+
+    pub fn pages(&self, z: &Zone) -> u32 {
+        z.real.map_or_else(|| z.pages(), |r| self.real[r as usize].pages)
     }
 
     /// Metres from a camera to the nearest ground, floor or island.

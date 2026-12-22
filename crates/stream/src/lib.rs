@@ -13,6 +13,7 @@ mod load;
 pub mod meta;
 pub mod pool;
 pub mod pos;
+pub mod real;
 pub mod shaders;
 pub mod sim;
 pub mod view;

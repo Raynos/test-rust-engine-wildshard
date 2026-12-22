@@ -149,7 +149,7 @@ impl Host {
             let record = if a.tiles {
                 Default::default()
             } else {
-                world.zones[a.content as usize].record(a.what, &mut self.lists)
+                world.record(a.content, a.what, &mut self.lists)
             };
             let mut give = || brain.arrived(a.ticket, a.good.then_some(record));
             match self.watch_arrivals {

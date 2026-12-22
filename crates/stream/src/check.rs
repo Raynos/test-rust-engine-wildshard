@@ -6,6 +6,7 @@ use crate::layout::mix;
 use crate::pool::State;
 use crate::sim::host::Gpu;
 use crate::sim::model::{RECORD_TIER, World};
+use std::collections::HashMap;
 
 /// One drawn piece of a zone's line, and the group it belongs to.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +36,8 @@ pub struct Checker {
     pieces: Vec<Vec<Piece>>,
     records: Vec<Option<DrawEntry>>,
     covered: Vec<u8>,
+    /// By zone and group of a real file: pages drawn, morph, bits hidden in all of them.
+    real: HashMap<(u16, u32), (u8, u16, u32)>,
 }
 
 impl Checker {
@@ -50,6 +53,7 @@ impl Checker {
         self.records.resize(n, None);
         self.covered.clear();
         self.covered.resize(n, 0);
+        self.real.clear();
         for (i, (mine, theirs)) in gpu.entries.iter().zip(brain.entries()).enumerate() {
             if mine != theirs {
                 return Err(format!("entry {i} changed without being listed: GPU has {mine:?}, brain has {theirs:?}"));
@@ -69,6 +73,7 @@ impl Checker {
                 k => return Err(format!("unknown kind {k}")),
             }
         }
+        self.real_groups(world)?;
         for c in 0..n {
             let p = &mut self.pieces[c];
             if self.covered[c] > 0 {
@@ -97,6 +102,34 @@ impl Checker {
         Ok(())
     }
 
+    /// The file's own rule, which its cook proves leaves no crack or hole: a group is drawn
+    /// whole, only over fully slid coarser groups, and each of them hides what it replaces.
+    fn real_groups(&self, world: &World) -> Result<(), String> {
+        for (&(cell, group), &(pages, _, hidden)) in &self.real {
+            let Some(r) = world.zones[world.places[usize::from(cell)].content as usize].real else { continue };
+            let z = &world.real[r as usize];
+            let bad = |why: &str| Err(format!("zone {cell}, group {group}: {why}"));
+            if pages != z.group_pages[group as usize] {
+                return bad("only part of it is drawn");
+            }
+            for &p in &z.parents[group as usize] {
+                let bit = z.kids(p).iter().position(|k| k.group == group).unwrap_or(32);
+                match self.real.get(&(cell, p)) {
+                    None => return bad("drawn without a coarser group"),
+                    Some(&(_, morph, _)) if morph != u16::MAX => return bad("drawn over a sliding group"),
+                    Some(&(_, _, h)) if h >> bit & 1 == 0 => return bad("drawn twice"),
+                    _ => {}
+                }
+            }
+            for (bit, k) in z.kids(group).iter().enumerate() {
+                if hidden >> bit & 1 == 1 && !self.real.contains_key(&(cell, k.group)) {
+                    return bad("hole where a finer group should be");
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn block(&mut self, brain: &Brain, b: usize) {
         for &c in &brain.members[b] {
             self.covered[c as usize] += 1;
@@ -110,6 +143,18 @@ impl Checker {
         let h = gpu.slots[usize::from(e.slot)];
         if !h.full || h.content != content {
             return Err(format!("zone {c} (file {content}) draws slot {}, which holds {h:?}", e.slot));
+        }
+        if let Some(r) = zone.real {
+            let g = self.real.entry((e.cell, h.group)).or_insert((0, e.morph, e.hidden));
+            if (g.1, g.2) != (e.morph, e.hidden) {
+                return Err(format!("zone {c}: pages of group {} disagree", h.group));
+            }
+            g.0 += 1;
+            // The top group stands for the whole zone; `real_groups` checks the rest.
+            if h.group == world.real[r as usize].info.top.group && h.part == 0 {
+                self.pieces[c].push(Piece { lo: 0.0, hi: 1.0, group: (0.0, 1.0), tier: 0, morph: e.morph });
+            }
+            return Ok(());
         }
         let (t, i) = zone.place_of(h.group);
         let group = zone.stretch(t, i);

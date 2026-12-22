@@ -27,7 +27,7 @@ fn small_world(half: i32) -> World {
             places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: c as u32 });
         }
     }
-    World { places, zones }
+    World { places, zones, real: Vec::new() }
 }
 
 fn small() -> Config {

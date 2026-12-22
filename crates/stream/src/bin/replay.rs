@@ -1,10 +1,11 @@
 //! Flies the brain over a whole world and prints what it needed.
 //!
-//! `replay [--world nine|copies|different] [--net local|internet] [--flight text]
-//!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s]
+//! `replay [--world nine|copies|different|files] [--files a,b] [--shared] [--net local|internet] [--flight text]
+//!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s] [--shader-ahead s] [--seed n]
 //!   [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
 
 use std::collections::VecDeque;
+use stream::real::RealZone;
 use stream::sim::flight::{self, Camera, FRAME, Flight, Rig};
 use stream::sim::host::Net;
 use stream::sim::model::World;
@@ -75,7 +76,12 @@ fn main() {
     let args = Args(std::env::args().skip(1).collect());
     let tris = args.num("--tris", 650);
     let world_name = args.text("--world").unwrap_or("different");
+    let files = |list: &str| -> Vec<RealZone> {
+        let read = |p: &str| std::fs::read(p).map_err(|e| e.to_string()).and_then(|f| RealZone::read(&f));
+        list.split(',').map(|p| read(p).unwrap_or_else(|e| panic!("{p}: {e}"))).collect()
+    };
     let world = match world_name {
+        "files" => World::from_files(40, 81, files(args.text("--files").expect("--files a.wshard,b.wshard")), args.has("--shared")),
         "nine" => World::nine_kinds(40, 81, true, tris),
         "copies" => World::nine_kinds(40, 81, false, tris),
         "different" => World::all_different(40, 81, tris),
@@ -88,6 +94,7 @@ fn main() {
     cfg.lead_s = args.num("--lead", cfg.lead_s);
     cfg.tile_lead_s = args.num("--tile-lead", cfg.tile_lead_s);
     cfg.page_ahead_s = args.num("--ahead", cfg.page_ahead_s);
+    cfg.ahead_s = args.num("--shader-ahead", cfg.ahead_s);
     cfg.frame_bytes = args.num("--frame-kb", cfg.frame_bytes / 1024) * 1024;
     cfg.view_tris = args.num("--view-tris", cfg.view_tris);
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
@@ -98,7 +105,7 @@ fn main() {
         (cfg.kid_chunks, cfg.tex_chunks) = (200_000, 80_000);
     }
     let every: u32 = args.num("--check", 60);
-    let total: u64 = world.zones.iter().map(|z| u64::from(z.pages())).sum();
+    let total: u64 = world.zones.iter().map(|z| u64::from(world.pages(z))).sum();
     println!(
         "world {world_name}: {} zones, {} files, {:.1} GB of pages; {tris} triangles a page; lead {:.2}x + {:.1} s; ahead {:.2} s",
         world.places.len(),
@@ -118,7 +125,7 @@ fn main() {
 }
 
 fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args) -> bool {
-    let mut rig = Rig::new(cfg, net, world, 7);
+    let mut rig = Rig::new(cfg, net, world, args.num("--seed", 7));
     rig.pose_bytes = args.num("--poses", 24_000);
     let mut cam = Camera::new(f);
     let warm = rig.settle(cam.pos, 60.0);

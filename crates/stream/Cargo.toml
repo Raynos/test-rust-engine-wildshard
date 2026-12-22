@@ -9,3 +9,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+format.workspace = true
+bytemuck.workspace = true
