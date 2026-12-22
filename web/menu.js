@@ -770,6 +770,7 @@
     turn++;
     mode = "gone";
     root.remove();
+    document.getElementById("loading")?.removeAttribute("inert");  // its buttons are all there is now
   }
 
   set(cardsName, "Where do you want to start?");
