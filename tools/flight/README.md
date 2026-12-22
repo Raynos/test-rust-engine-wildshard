@@ -247,8 +247,10 @@ picture of 2992 x 1504, and flies `by-hand` in real time: at eye height, 60 m an
 A table names what holds detail down in each part of the way: page slots, nodes, clusters in view or the triangle
 list. Only these make shapes coarser. Frames that take too long make the picture smaller, which has its own table.
 
-The largest share that changes in a second is told and not judged. That the slide of one group takes at least 0.8 s is
-a setting of the streamer (`Config::ease_s`): the ride can't see it, `pops --movie` shows what comes of it.
+The largest share that changes in a second is told and not judged. The ride can't see how
+long one group slides. By the streamer's code that follows distance, over the last quarter of the group's reach: at least
+0.8 s when detail comes back at 0.8 px a second. Only a group that arrives late slides in 0.4 s (`Config::ease_s`), so make
+the film twice: `pops --scenario return --movie`, and the same with `--delivery 40`, where groups do come late.
 
 `ride.md` has the verdict and a table for each leg, `detail.svg` the graph, `--movie` a film. Load on
 the Mac makes `ms` give way sooner, so compare builds at a like load, or add `&ms=0`.
