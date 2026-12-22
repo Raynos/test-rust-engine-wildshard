@@ -554,6 +554,54 @@ fn ground_keeps_its_own_normal() {
     }
 }
 
+/// From far away a zone is its skyline. Sliding down the side of a thin peak looks cheap to the
+/// simplifier, so the far record has to hold on to the top.
+#[test]
+fn a_thin_peak_stands_in_the_far_record() {
+    let (mut pos, tris, col) = cell();
+    let peaks = [(100.0, 60.0, 230.0, 26.0), (-150.0, -120.0, 180.0, 20.0), (-60.0, 150.0, 120.0, 18.0)];
+    // Canyons all over the land, so that there is more than the record can hold.
+    let mut rng = Rng(77);
+    let blocks: Vec<_> = (0..260)
+        .map(|_| (rng.range(-240.0, 240.0), rng.range(-240.0, 240.0), rng.range(-90.0, 60.0), rng.range(6.0, 26.0)))
+        .collect();
+    for p in &mut pos {
+        for &(x, z, high, wide) in &blocks {
+            if (p[0] - x).abs() < wide && (p[2] - z).abs() < wide && p[0].abs().max(p[2].abs()) < 245.0 {
+                p[1] = high;
+            }
+        }
+        for (x, z, high, wide) in peaks {
+            let r = Vec3::new(p[0] - x, 0.0, p[2] - z).length() / wide;
+            p[1] += high * (3.0 * (1.0 - r)).clamp(0.0, 1.0);
+        }
+    }
+    let half = 281.25;
+    let mut b = PackBuilder::new("peaks", [-half, -100.0, -half, half, 300.0, half]);
+    let m = b.mesh("land", &pos, &tris, &col);
+    b.place(m, 0, Kind::Static, &[IDENTITY]);
+    let cooked = cook_pack(&b.finish(), &Options::default()).expect("peaks");
+    let s = format::Shard::parse(&cooked.file).expect("peaks");
+    let (step, bottom) = (2f32.powi(-s.far.header.grid_log2), s.tables.models[0].origin[1]);
+    let places: Vec<Vec3> = s
+        .far
+        .triangles()
+        .iter()
+        .flat_map(|t| format::world::unpack_far_triangle(*t).0)
+        .map(|v| Vec3::from(s.far.points[v as usize].pos().map(|v| v as f32)) * step)
+        .collect();
+    let origin = Vec3::from(s.tables.models[0].origin);
+    for (x, z, high, wide) in peaks {
+        let before = pos.iter().filter(|p| Vec3::new(p[0] - x, 0.0, p[2] - z).length() < wide);
+        let before = before.map(|p| p[1]).fold(0.0, f32::max);
+        let near = places.iter().map(|p| *p + origin).filter(|p| Vec3::new(p.x - x, 0.0, p.z - z).length() < wide);
+        let after = near.map(|p| p.y).fold(bottom, f32::max);
+        println!("a peak of {before:.0} m is {after:.0} m high in the far record");
+        assert!(after > before - (0.1 * high).max(16.0), "the peak at {x}, {z} sank from {before} to {after} m");
+    }
+    Prover::new(&cooked.file).and_then(|mut p| p.run(10, 3)).expect("peaks");
+}
+
 #[test]
 fn everything_with_rocks() {
     prove("all", &[island(60), cave(50), ground(90)], 400, 160);

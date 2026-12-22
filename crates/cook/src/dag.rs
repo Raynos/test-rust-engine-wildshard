@@ -6,7 +6,7 @@
 
 use stream::meta::{MAX_KIDS, MAX_PARENTS};
 use crate::cluster::{GROUP_BYTES, GROUP_VANISHED, Spread, clusterize, clusterize_leaves, gather};
-use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, sphere_around};
+use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, pos_key, sphere_around};
 use crate::simplify::{Goal, gathered_looks, Squares, simplify};
 use format::lod::tier_error;
 use format::world::{FAR_POINTS, FAR_TRIANGLES};
@@ -37,6 +37,13 @@ pub const LAST_TIER: u8 = 9;
 fn most_triangles(error: f32) -> usize {
     (160_000.0 / (error as f64 * error as f64)) as usize
 }
+/// How far the zone's far record may be from the shape before it, in metres: what a large world
+/// allows (`stream`'s limit for a zone's last group).
+const FAR_STRAY: f32 = 36.0;
+/// The side of the squares whose highest places make the skyline, in metres.
+const SKYLINE: f64 = 60.0;
+/// How often the far record is made again with more places held.
+const FAR_ROUNDS: usize = 24;
 /// How far past its error a step may go to get there. The last step has to.
 pub const STRETCH: f64 = 3.0;
 pub const LAST_STRETCH: f64 = 12.0;
@@ -536,12 +543,45 @@ impl Builder<'_> {
         // they are joined: first the ways of shading, then the spaces. Next goes the line
         // where the road ring begins, but never the cell's border.
         let squares = [self.squares, [self.squares[0], None]];
-        let r = squares
-            .iter()
-            .flat_map(|&s| (1..4).map(move |join| (s, join)))
-            .filter_map(|(s, join)| self.simplify_group(&all, &[], &Step { join, squares: Some(s), whole: true, ..step }))
-            .find(fits)
-            .ok_or_else(|| self.too_full(&all))?;
+        let ways = squares.iter().flat_map(|&s| (1..4).map(move |join| (s, join)));
+        let mut best: Option<(f32, Result_)> = None;
+        for (s, join) in ways {
+            // Left to itself this may flatten a mountain, since each slide down its side looks
+            // cheap. So what would be left furthest behind is held, and the rest tried again.
+            let mut held: Vec<u64> = Vec::new();
+            for round in 0..FAR_ROUNDS {
+                let step = Step { join, squares: Some(s), whole: true, ..step };
+                let Some(r) = self.simplify_group(&all, &held, &step).filter(&fits) else { break };
+                let left = self.left_behind(&all, &r.coarse);
+                let worst = left.first().map_or(0.0, |l| l.0);
+                if std::env::var_os("COOK_TRACE").is_some() {
+                    eprintln!("far shape, way {join}, round {round}: {} held, worst {worst:.2} of what is allowed", held.len());
+                }
+                if best.as_ref().is_none_or(|b| worst < b.0) {
+                    best = Some((worst, r));
+                }
+                if worst <= 1.0 {
+                    break;
+                }
+                let mut near: Vec<DVec3> = Vec::new();
+                for (_, pos) in left.iter().take_while(|l| l.0 > worst * 0.6 && l.0 > 1.0) {
+                    let at = self.grid.decode(*pos);
+                    if near.iter().all(|n| n.distance(at) > SKYLINE) {
+                        near.push(at);
+                        held.push(pos_key(*pos));
+                    }
+                    if near.len() == 4 {
+                        break;
+                    }
+                }
+                held.sort_unstable();
+                held.dedup();
+            }
+            if best.as_ref().is_some_and(|b| b.0 <= 1.0) {
+                break;
+            }
+        }
+        let (_, r) = best.ok_or_else(|| self.too_full(&all))?;
         let id = groups.len() as u32;
         let sphere = around(self.sphere(&all), &orphans, groups);
         // Errors add up on the way here, though shapes stray to and fro. This one is worth
@@ -582,6 +622,46 @@ impl Builder<'_> {
             ..c
         });
         Ok(last.collect())
+    }
+
+    /// The places of a shape by how far they are from its far form, as a part of what is allowed
+    /// there, the worst first. The highest place of each square of land is the skyline, all that
+    /// shows of a zone from far away: it may sink by a tenth of its height, or one last error.
+    fn left_behind(&self, fine: &[&Cluster], coarse: &[Cluster]) -> Vec<(f32, [u32; 3])> {
+        let at = |p: [u32; 3]| grid_vec(p).as_vec3();
+        let shape: Vec<_> = coarse
+            .iter()
+            .flat_map(|c| c.tris.iter().map(|t| t.map(|v| at(c.verts[v as usize].pos))))
+            .collect();
+        if shape.is_empty() {
+            return Vec::new();
+        }
+        let tree = crate::bvh::Bvh::new(&shape);
+        let mut all: Vec<[u32; 3]> = fine.iter().flat_map(|c| c.verts.iter().map(|v| v.pos)).collect();
+        all.sort_unstable();
+        all.dedup();
+        let mut tops: FxHashMap<[i64; 2], [u32; 3]> = FxHashMap::default();
+        for &p in &all {
+            let d = self.grid.decode(p);
+            let top = tops.entry([d.x, d.z].map(|v| (v / SKYLINE).floor() as i64)).or_insert(p);
+            if p[1] > top[1] {
+                *top = p;
+            }
+        }
+        let mut tops: Vec<_> = tops.into_values().collect();
+        tops.sort_unstable();
+        let last = tier_error(LAST_TIER + 1);
+        let mut left: Vec<(f32, [u32; 3])> = all
+            .into_iter()
+            .map(|p| {
+                let far = tree.nearest(at(p), 1e9).map_or(1e9, |n| n.0) * self.grid.step() as f32;
+                let high = self.grid.decode(p).y as f32;
+                let top = tops.binary_search(&p).is_ok();
+                (far / if top { last.max(high * 0.1) } else { FAR_STRAY }, p)
+            })
+            .collect();
+        left.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        left
     }
 
     /// Largest distance from a coarse shape to the source and, if asked, back.

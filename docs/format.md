@@ -167,6 +167,10 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
 - The far record has few points. It holds one unbroken path along each side. If that is
   still too much it gives up the 250 m line, never the border. A zone whose border needs
   more is refused, with the number of points on each side.
+- **It keeps the skyline.** The highest place of each 60 m square may be a tenth of its height
+  away from the far record, or 16 m if that is more; any other place 36 m. Where simplifying
+  goes past that, the worst places are held and it is done again, up to 24 times for each way
+  of joining. The best result counts.
 
 ### What the streamer allows
 
