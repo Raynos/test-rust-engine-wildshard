@@ -52,6 +52,9 @@ pub struct ZoneRow {
     pub amb_down: [f32; 4],
     /// `w`: density.
     pub fog: [f32; 4],
+    /// The space's box in zone metres; its fog fills this and nothing else.
+    pub box_min: [f32; 4],
+    pub box_max: [f32; 4],
 }
 
 #[repr(C)]
@@ -93,6 +96,9 @@ pub struct PlacedRow {
 }
 
 impl ZoneRow {
+    /// `box_max` of a space without edges, and with a minus its `box_min`.
+    pub const NO_EDGE: [f32; 4] = [1e9, 1e9, 1e9, 0.0];
+
     /// The engine's own number in `amb_down.w`: the first live value of the zone, and the
     /// material row of the space's sky shader, for mirrors to show. Exact as a 32-bit float.
     pub fn own(first_live: u32, sky: Option<u32>) -> f32 {

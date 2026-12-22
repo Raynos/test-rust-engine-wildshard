@@ -16,6 +16,7 @@ struct Frame {
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
   sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f,
+  box_min: vec4f, box_max: vec4f,   // the engine's own; zones don't know of them
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24.

@@ -582,6 +582,8 @@ fn spaces(sink: &mut impl Sink, r: &mut Rng) {
                 amb_up: w(air * 1.7, 0.0),
                 amb_down: w(Vec3::new(0.45, 0.38, 0.32), 0.0),
                 fog: w(air, 0.000_35),
+                box_min: ZoneRow::NO_EDGE.map(|v| -v),
+                box_max: ZoneRow::NO_EDGE,
             }
         })
         .collect();

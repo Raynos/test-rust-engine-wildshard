@@ -158,7 +158,18 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
 }
 
 fn space_row(s: &format::Space) -> ZoneRow {
-    bytemuck::pod_read_unaligned(&bytemuck::bytes_of(s)[..size_of::<ZoneRow>()])
+    const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
+    let mut row = ZoneRow {
+        box_min: ZoneRow::NO_EDGE.map(|v| -v),
+        box_max: ZoneRow::NO_EDGE,
+        ..Default::default()
+    };
+    bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
+    if s.box_min != s.box_max {
+        row.box_min[..3].copy_from_slice(&s.box_min);
+        row.box_max[..3].copy_from_slice(&s.box_max);
+    }
+    row
 }
 
 impl World {
@@ -335,7 +346,8 @@ impl World {
         let zones = self.layout.places.iter();
         let zones = zones.map(|p| still(p.cell, self.kinds[p.kind as usize].base.spaces));
         let shared = self.shared_space();
-        let blocks_at = self.layout.blocks.iter().map(|b| still(b.cell, shared));
+        let blocks_at = self.layout.blocks.iter().enumerate();
+        let blocks_at = blocks_at.map(|(i, b)| still(b.cell, shared + (i as u32 >= threes) as u32));
         let stills = zones.chain(blocks_at);
         pools.write_instances(0, &stills.collect::<Vec<_>>());
         let mut cells: Vec<CellRow> = Vec::new();
@@ -353,7 +365,7 @@ impl World {
             });
         }
         pools.write_cells(0, &cells);
-        pools.write_spaces(self.shared_space(), &[self.mean_space()]);
+        pools.write_spaces(shared, &[self.mean_space(3.0), self.mean_space(9.0)]);
         let entries = self.brain.entries().iter();
         let entries = entries.map(|e| entry_row(e, places, threes, blocks));
         pools.write_entries(0, &entries.collect::<Vec<_>>());
@@ -399,7 +411,7 @@ impl World {
         self.free_rooms.clear();
         self.free_rooms.extend((0..count).rev());
         for (what, have, most) in [
-            ("spaces", next.spaces + 1, sizes.spaces),
+            ("spaces", next.spaces + 2, sizes.spaces),
             ("materials", next.materials, sizes.materials),
             ("models", next.models, sizes.models),
             ("lamps", next.lamps, sizes.lamps),
@@ -416,13 +428,13 @@ impl World {
         Ok(())
     }
 
-    /// The row of the space that blocks of zones are lit by.
+    /// The row of the space that blocks of 3 x 3 zones are lit by. The next is for 9 x 9.
     fn shared_space(&self) -> u32 {
         self.kinds.iter().map(|k| k.facts.spaces.len() as u32).sum()
     }
 
-    /// Between all the zones' own light, for shapes that belong to several.
-    fn mean_space(&self) -> ZoneRow {
+    /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
+    fn mean_space(&self, side: f32) -> ZoneRow {
         let rows = self.kinds.iter().filter_map(|k| k.facts.spaces.first());
         let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
         for s in rows {
@@ -436,6 +448,10 @@ impl World {
         let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
         row.sun_dir = sun.extend(w).into();
         row.amb_down[3] = 0.0;
+        for k in [0, 2] {
+            row.box_max[k] = side * CELL_METRES * 0.5;
+            row.box_min[k] = -row.box_max[k];
+        }
         row
     }
 
