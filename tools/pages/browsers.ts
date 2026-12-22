@@ -1,0 +1,316 @@
+// Does the page work in Chrome, in Safari's engine and in Firefox, on a computer and on a phone?
+//
+//   PLAYWRIGHT=/path/to/playwright-core node tools/pages/browsers.ts [chrome|safari|firefox] [web folder]
+//   ... node tools/pages/browsers.ts --card <built page> <shard files> [chrome|safari|firefox]
+//
+// It needs Playwright and its browsers (`npx playwright install webkit firefox`), and uses the real
+// Chrome. PLAYWRIGHT isn't needed where `import "playwright-core"` finds it. All run without a window.
+//
+// Without --card a stand-in takes the engine's place: no build, no world, no graphics card. The page is
+// served as GitHub Pages does it (like.ts), and each browser starts as on a first visit. Looked at:
+// menu, sheets, loading screen, flying, pause and error, each with everything in sight and big enough.
+//
+// With --card the real engine loads the real world, one browser at a time and only when nobody else has
+// the graphics card. Where the browser has no WebGPU, the plain error has to show, and never a white page.
+//
+// Playwright's WebKit has Safari's engine, but isn't Safari on an iPhone: no notch, no bars that come and
+// go, another graphics card, more memory.
+import { spawn } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { takeTurn } from '../flight/src/steps.ts';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const words = process.argv.slice(2), card = words[0] === '--card', [built, shards] = card ? words.slice(1, 3) : [];
+const rest = words.slice(card ? 3 : 0), only = rest.find((w) => w in { chrome: 1, safari: 1, firefox: 1 }), folder = rest.find((w) => w !== only);
+if (card && (!built || !shards)) throw new Error('Usage: browsers.ts --card <built page> <shard files> [chrome|safari|firefox]');
+
+const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
+const size = process.env.SIZE;                    // `SIZE=402x714` looks at that one alone
+const SIZES = ([['computer', 1496, 752], ['phone upright', 402, 714], ['small phone upright', 320, 480], ['phone on its side', 750, 341]] as const).filter(([, w, h]) => !size || size === `${w}x${h}`);
+const BROWSERS = [['chrome', 'chromium'], ['safari', 'webkit'], ['firefox', 'firefox']] as const;
+
+const pw = await (async () => {
+  try {
+    return createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
+  } catch (e) {
+    throw new Error(`Playwright isn't here (${(e as Error).message.split('\n')[0]}). Set PLAYWRIGHT to the folder of playwright-core.`);
+  }
+})();
+
+// ---- what is served ----------------------------------------------------------------------------
+
+const work = mkdtempSync(join(tmpdir(), 'browsers-')), pictures = join(root, 'out/browsers');
+mkdirSync(pictures, { recursive: true });
+
+/** The start of a world file: its kinds of zone, and which one stands in each cell. */
+function world(kinds: string[], side: number): Buffer {
+  const head = Buffer.alloc(384), names = Buffer.alloc(kinds.length * 128), cells = Buffer.alloc(side * side * 64);
+  head.write('WSWORLD1');
+  head.writeUInt32LE(192, 12);
+  [['SHRD', 128, 384, kinds.length], ['CELL', 64, 384 + names.length, side * side]].forEach(([tag, stride, from, rows], i) => {
+    head.write(tag as string, 128 + i * 32);
+    [stride, from, rows].forEach((n, k) => head.writeUInt32LE(n as number, 132 + i * 32 + k * 4));
+  });
+  kinds.forEach((k, i) => names.write(k, i * 128 + 40));
+  for (let i = 0; i < side * side; i++) cells.writeUInt32LE((i + Math.floor(kinds.length / 2)) % kinds.length, i * 64);
+  return Buffer.concat([head, names, cells]);
+}
+
+/** In place of the engine. `fault=` in the address is what it stops with; `ready()` lets one fly. */
+const STAND_IN = `export default async () => {};
+export const page_main = () => {
+  const fault = new URLSearchParams(location.search).get("fault");
+  let flies = false;
+  window.heard = [];
+  addEventListener("keydown", (e) => window.heard.push(e.code));
+  window.engine2 = { state: () => (flies ? "running" : "loading"), canFly: () => flies, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {},
+    progress: () => ({ cell: [0, 0], way: 0 }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
+  // The line: it breaks and waits for the page to ask again, and then goes on.
+  const say = (step, value) => window.loadingScreen.port.postMessage({ step, value });
+  window.asked = 0;
+  window.loadingScreen.port.onmessage = ({ data }) => { if (data === "again") window.asked++; };
+  window.line = { breaks(early) { if (!early) say("kinds", ["village"]); say("broken", { why: "Load failed", wait: 0 }); }, comes() { say("bytes", 1e6); } };
+  window.ready = () => { flies = true; window.loadingScreen({ ready: "yes" }); };
+  if (fault) setTimeout(() => window.loadingScreen.fail(fault), 300);
+};
+`;
+let page = built, data = shards;
+if (!card) {
+  [page, data] = [join(work, 'site'), join(work, 'data')];
+  mkdirSync(data);
+  cpSync(folder ?? join(root, 'web'), page, { recursive: true });
+  writeFileSync(join(page, 'client.js'), STAND_IN);
+  writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
+  writeFileSync(join(data, 'world.wsworld'), world(['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'], 9));
+}
+/** A port that nobody uses just now. */
+const port = await new Promise<number>((got) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => got(port)); }); });
+const server = spawn(process.execPath, [join(root, 'tools/pages/like.ts'), String(port), page!, data!], { stdio: ['ignore', 'pipe', 'inherit'] });
+const base = `http://127.0.0.1:${port}/`;
+
+// ---- what is looked at -------------------------------------------------------------------------
+
+/** Runs in the page: what is missing, out of sight, covered, or too small for a finger. */
+function look([need, press, fingers]: [string[], string[], boolean]): string[] {
+  const wrong: string[] = [], w = innerWidth, h = innerHeight, all = document.scrollingElement!;
+  if (all.scrollWidth > w || all.scrollHeight > h) wrong.push(`the page scrolls: ${all.scrollWidth} x ${all.scrollHeight}`);
+  const seen = (e: Element) => (e as any).checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest('[inert]');
+  const name = (e: Element) => `"${(e.textContent ?? '').trim().slice(0, 20) || e.id || e.className}"`;
+  const inside = (r: DOMRect) => r.left >= -0.5 && r.top >= -0.5 && r.right <= w + 0.5 && r.bottom <= h + 0.5;
+  const boxes: [Element, DOMRect][] = [];
+  for (const pick of [...need, ...press]) {
+    const found = [...document.querySelectorAll(pick)].filter(seen);
+    if (!found.length) wrong.push(`missing: ${pick}`);
+    for (const e of found) {
+      const r = e.getBoundingClientRect();
+      if (!inside(r)) wrong.push(`out of sight: ${name(e)}`);
+      boxes.push([e, r]);
+    }
+  }
+  boxes.forEach(([a, r], i) => boxes.slice(i + 1).forEach(([b, q]) => {
+    if (a === b || a.contains(b) || b.contains(a)) return;
+    if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) wrong.push(`${name(a)} lies on ${name(b)}`);
+  }));
+  for (const pick of press) for (const e of [...document.querySelectorAll(pick)].filter(seen)) {
+    const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (inside(r) && hit !== e && !e.contains(hit)) wrong.push(`can't be pressed: ${name(e)}`);
+    if (fingers && (r.width < 43.5 || r.height < 43.5)) wrong.push(`small for a finger: ${name(e)}, ${Math.round(r.width)} x ${Math.round(r.height)}`);
+  }
+  return wrong;
+}
+
+let bad = 0;
+/** One browser in one size. */
+async function visit(name: string, engine: string, [size, width, height]: readonly [string, number, number], run: (v: Visit) => Promise<void>, before = '') {
+  const phone = size !== 'computer', where = `${name}, ${size}`;
+  const browser = await pw[engine].launch({
+    headless: true, ...(engine === 'chromium' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...(card ? [] : ['--disable-gpu'])] } : {}),
+    ...(engine === 'firefox' ? { firefoxUserPrefs: { 'dom.webgpu.enabled': true, 'media.volume_scale': '0.0' } } : {}),
+  });
+  const say = (what: string, wrong: string[] = []) => {
+    if (wrong.length) bad++;
+    console.log(`${wrong.length ? 'WRONG' : 'ok   '} ${where}: ${what}${wrong.length ? `\n        ${wrong.join('\n        ')}` : ''}`);
+  };
+  try {
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 2, hasTouch: phone, ...(phone && engine !== 'firefox' ? { isMobile: true, userAgent: PHONE } : {}) });
+    // Like a person's browser, or there is no menu.
+    await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); ${before}`);
+    const p = await context.newPage(), errors: string[] = [];
+    p.on('pageerror', (e: Error) => errors.push(`error in the page: ${e.message.slice(0, 200)}`));
+    p.on('console', (m: any) => { if (m.type() === 'error') errors.push(`the console: ${m.text().slice(0, 200)}`); });
+    p.on('response', (r: any) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    p.on('crash', () => errors.push('the page crashed'));
+    const file = (what: string) => join(pictures, `${name}-${width}x${height}-${what}.png`);
+    await run({
+      p, phone, engine, errors, say,
+      check: async (what, need, press) => {
+        await sleep(300);
+        const wrong: string[] = await p.evaluate(look, [need, press, phone]);
+        await p.screenshot({ path: file(what.replace(/\W+/g, '-')) });
+        say(what, wrong);
+      },
+      until: async (expression, ms) => p.waitForFunction(expression, null, { timeout: ms }).then(() => true, () => false),
+    });
+  } catch (e) {
+    say('broke off', [String((e as Error).message).replace(/\s+/g, ' ').slice(0, 700)]);
+  } finally { await browser.close(); }
+}
+interface Visit {
+  p: any; phone: boolean; engine: string; errors: string[]; say(what: string, wrong?: string[]): void;
+  check(what: string, need: string[], press: string[]): Promise<void>; until(expression: string, ms: number): Promise<boolean>;
+}
+
+const MODE = `document.getElementById('menu')?.dataset.mode`;
+const ENTRIES = ['#menu .play', '#menu .item'];
+/** Both thumbs, or a key, and back to the menu. The same with the stand-in and with the engine. */
+async function fly(v: Visit) {
+  const { p } = v;
+  if (v.phone) {
+    await v.check('flying', [], ['#touch button']);
+    if (await p.evaluate('!!document.pointerLockElement')) v.say('PLAY by finger', ['it takes the mouse, and then a touch has no place']);
+    const heard = await p.evaluate(async () => {
+      const layer = document.getElementById('touch')!, heard: string[] = [], hear = (e: KeyboardEvent) => heard.push(e.code);
+      let turned = 0;
+      const turn = (e: MouseEvent) => { turned += e.movementX; };
+      addEventListener('keydown', hear);
+      document.addEventListener('mousemove', turn);
+      const at = (type: string, pointerId: number, x: number, y: number) => layer.dispatchEvent(new PointerEvent(type, { pointerId, clientX: x * innerWidth, clientY: y * innerHeight, bubbles: true, cancelable: true, pointerType: 'touch' }));
+      at('pointerdown', 11, 0.2, 0.7); at('pointermove', 11, 0.2, 0.5); at('pointerdown', 12, 0.6, 0.4); // 1 is the mouse
+      for (let i = 1; i <= 8; i++) { at('pointermove', 12, 0.6 + i / 100, 0.4); await new Promise((r) => setTimeout(r, 40)); }
+      at('pointerup', 11, 0.2, 0.5); at('pointerup', 12, 0.68, 0.4);
+      removeEventListener('keydown', hear);
+      document.removeEventListener('mousemove', turn);
+      return { ahead: heard.includes('KeyW'), turned };
+    });
+    v.say('two thumbs', [...(heard.ahead ? [] : ['pushing the left one gives no KeyW']), ...(heard.turned > 0 ? [] : ["the right one doesn't turn the camera"])]);
+    await p.locator('#touch button[aria-label=Menu]').tap();
+  } else await p.keyboard.press('Escape');
+  v.say('back to the menu', (await v.until(`${MODE} === 'paused'`, 3000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+}
+
+async function standIn(v: Visit) {
+  const { p } = v;
+  let loads = 0;
+  p.on('request', (q: any) => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) loads++; });
+  await p.goto(base);
+  await v.until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 10`, 15_000);
+  const [isolated, cards] = await p.evaluate(`[crossOriginIsolated, document.querySelectorAll('#menu .card').length]`);
+  v.say('first visit', [...(isolated ? [] : ['no shared memory']), ...(cards === 10 ? [] : [`${cards} of 10 zones`]), ...(loads <= 2 ? [] : [`${loads} loads`])]);
+  await v.check('menu', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
+  for (const name of ['Controls', 'Settings']) {
+    await p.locator('#menu .item', { hasText: name })[v.phone ? 'tap' : 'click']();
+    await v.check(name, [], ['#menu .sheet .back']);
+    await p.locator('#menu .sheet .back').click();
+  }
+  await p.locator('#menu .play')[v.phone ? 'tap' : 'click']();
+  await v.check('loading screen', ['#loading .mark', '#loading .share', '#loading .top dl', '#loading .bar.all'], []);
+  await line(v);
+  await p.evaluate('window.ready()');
+  v.say('flies by itself', (await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  await fly(v);
+  await v.check('pause', ['#menu .mark'], ENTRIES);
+  v.say('no errors', v.errors.splice(0));
+  for (const [what, fault] of [['no card', 'no graphics card is available'], ['no WebGPU', 'this browser has no WebGPU'], ['no shared memory', 'this browser gives no shared memory'], ['anything else', 'something nobody thought of']] as const) {
+    await p.goto(`${base}?fault=${encodeURIComponent(fault)}`);
+    await v.until(`document.querySelector('#loading .fault')`, 8000);
+    // On a computer the report may lie over it.
+    await p.locator('#menu-report .back').click({ timeout: 700 }).catch(() => {});
+    await v.check(`error, ${what}`, ['#loading .mark', '#loading .fault h1'], v.phone ? [] : ['#loading .fault button']);
+    const text: string = await p.evaluate(`document.querySelector('#loading .fault ol')?.innerText ?? ''`);
+    if (v.phone && v.engine === 'webkit' && /Chrome/.test(text)) v.say(`help for ${what}`, [`sends an iPhone to Chrome: ${text.replace(/\s+/g, ' ')}`]);
+    if (v.phone) {
+      const button = p.locator('#loading .fault button').first();
+      await button.scrollIntoViewIfNeeded();
+      const works = await Promise.all([p.waitForEvent('load', { timeout: 8000 }).then(() => true, () => false), button.tap({ timeout: 3000 }).catch(() => {})]);
+      if (!works[0]) v.say(`"Try again" for ${what}`, ['nothing happens']);
+    }
+  }
+}
+
+const REFUSED = `() => { throw new DOMException('The operation is insecure.', 'SecurityError'); }`;
+/** What a browser may refuse, by its settings or in a private window. */
+const NO_STORAGE = `for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { get: ${REFUSED} }); navigator.storage && (StorageManager.prototype.getDirectory = async () => (${REFUSED})());`;
+const NO_WORKER = `if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = async () => (${REFUSED})();`;
+async function noStorage({ p, say, until, errors }: Visit) {
+  let loads = 0;
+  p.on('request', (q: any) => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) loads++; });
+  await p.goto(base);
+  const there = await until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 10`, 10_000);
+  await sleep(1000);
+  say('storage refused', [...(there ? [] : ['no menu with shared memory']), ...(loads === 2 ? [] : [`${loads} loads, not 2`]), ...errors]);
+}
+async function noWorker({ p, say, until, check }: Visit) {
+  await p.goto(base);
+  const said = await until(`/shared memory/.test(document.querySelector('#loading .fault h1')?.textContent ?? '')`, 5000);
+  say('service worker refused', said ? [] : ['nothing is said within 5 s']);
+  await check('error, service worker refused', ['#loading .mark', '#loading .fault h1'], []);
+}
+
+/** A phone is locked or changes its network, and the download ends. It has to go on by itself. */
+async function line({ p, say, until }: Visit) {
+  const wrong: string[] = [], keys = `document.querySelector('#loading [data-el=keys]').innerText`;
+  for (const early of [true, false]) {
+    const when = early ? 'during the world file' : 'during a zone', before: number = await p.evaluate('window.asked');
+    await p.evaluate(`window.line.breaks(${early})`);
+    if (!(await until(`/broke off/.test(${keys})`, 3000))) wrong.push(`${when}: nothing is said`);
+    // The page can't be hidden from here, so only the browser's word that it may be back.
+    await p.evaluate(`dispatchEvent(new Event('online'))`);
+    if (!(await until(`window.asked === ${before + 1}`, 3000))) wrong.push(`${when}: back on the net, it doesn't ask again`);
+    if (!/broke off/.test(await p.evaluate(keys))) wrong.push(`${when}: no word about it while it tries`);
+    // Still nothing: the loader gives up again, and the page asks by the clock.
+    await p.evaluate(`window.line.breaks(${early})`);
+    if (!(await until(`window.asked === ${before + 2}`, 12_000))) wrong.push(`${when}: it doesn't ask again by the clock`);
+    await p.evaluate('window.line.comes()');
+    if (!(await until(`!/broke off/.test(${keys})`, 3000))) wrong.push(`${when}: it still says so after it goes on`);
+  }
+  say('a broken line goes on by itself', wrong);
+}
+
+async function real(v: Visit) {
+  const { p } = v;
+  await p.goto(base);
+  const began = Date.now(), fault = `document.querySelector('#loading .fault h1')`;
+  await v.until(`${fault} || window.engine2?.canFly?.()`, 180_000);
+  const took = ((Date.now() - began) / 1000).toFixed(1), why = await p.evaluate(`${fault} ? ${fault}.textContent + ': ' + (window.loadingScreen.report?.().match(/^error.*/m)?.[0] ?? '') : ''`);
+  const gpu = await p.evaluate('navigator.gpu ? navigator.gpu.requestAdapter().then((a) => !!a, () => false) : false');
+  if (why) {
+    // Without a card this is right. With one it is what somebody has to look at.
+    v.say(`${gpu ? 'has a card, but stopped' : 'no graphics card here, and says so'} after ${took} s`, gpu ? [why] : []);
+    return v.check('error', ['#loading .mark', '#loading .fault h1'], []);
+  }
+  if (!(await p.evaluate('window.engine2?.canFly?.() ?? false'))) return v.say('loading', [`neither flies nor says why after ${took} s`]);
+  await v.check(`menu`, ['#menu .mark'], ENTRIES);
+  await p.locator('#menu .play')[v.phone ? 'tap' : 'click']();
+  v.say(`could fly after ${took} s, PLAY`, (await v.until(`${MODE} === 'flying'`, 15_000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  await sleep(3000);
+  await fly(v);
+  v.say('no errors', v.errors);
+}
+
+try {
+  await new Promise<void>((up, no) => { server.stdout.once('data', () => up()); server.once('exit', () => no(new Error('like.ts did not start'))); });
+  if (card) for (let said = ''; ;) {
+    const before = takeTurn(join(root, 'out/flight/running'));
+    if (!before) break;
+    if (before.other !== said) console.log(`waiting for ${said = before.other}`);
+    await sleep(2000);
+  }
+  for (const [name, engine] of BROWSERS) {
+    if (only && only !== name) continue;
+    for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : standIn);
+    if (card || (size && size !== '402x714')) continue;
+    await visit(name, engine, ['phone upright', 402, 714], noStorage, NO_STORAGE);
+    await visit(name, engine, ['phone upright', 402, 714], noWorker, NO_WORKER);
+  }
+} finally {
+  server.kill();
+  rmSync(work, { recursive: true, force: true });
+}
+console.log(`${bad ? `${bad} wrong` : 'All right'}. Pictures in ${pictures}`);
+process.exit(bad ? 1 : 0);

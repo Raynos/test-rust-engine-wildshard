@@ -89,6 +89,9 @@
   window.menuWorld = { kinds, spots: SPOTS };
   /** Fingers and no mouse. Then the numbers stay away unless one asks for them. */
   const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
+  /** Whether it was a finger that pressed last: a laptop can have both. */
+  let finger = touch;
+  addEventListener("pointerdown", (e) => { finger = e.pointerType === "touch"; }, true);
   const numbers = () => saved.numbers ?? !touch;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
@@ -376,7 +379,8 @@
     atStart = false;
     setMode("flying");
     // Chrome may refuse, for a moment after Esc. A click on the picture takes the mouse as well.
-    document.getElementById("view").requestPointerLock?.()?.catch?.(() => {});
+    // Never for a finger: while the mouse is taken, a touch has no place, and the thumbs do nothing.
+    if (!finger) document.getElementById("view").requestPointerLock?.()?.catch?.(() => {});
     document.activeElement?.blur();
   }
 

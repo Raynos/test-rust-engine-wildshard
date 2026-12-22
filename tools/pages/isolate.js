@@ -25,11 +25,25 @@ if (typeof document === "undefined") {
     link.searchParams.delete("world");
     history.replaceState(history.state, "", link);
   }
+  // Once only, so a browser that refuses doesn't reload for ever. Where storage is refused, the window's
+  // name lives through a load as well.
   const tried = "isolated-by-reload";
+  const mark = {
+    get: () => { try { return !!sessionStorage.getItem(tried); } catch { return window.name === tried; } },
+    set: () => { try { sessionStorage.setItem(tried, "1"); } catch { window.name = tried; } },
+    clear: () => { try { sessionStorage.removeItem(tried); } catch { if (window.name === tried) window.name = ""; } },
+  };
+  /** The loading screen says it, with a button to try again. */
+  const refused = (why) => {
+    mark.clear();
+    const say = () => window.loadingScreen?.fail?.(`this browser gives no shared memory: ${why}`);
+    if (document.readyState === "complete") say();
+    else addEventListener("load", say, { once: true });
+  };
   if (crossOriginIsolated) {
-    sessionStorage.removeItem(tried);
+    mark.clear();
   } else if (!navigator.serviceWorker) {
-    document.title = "This browser can't run the demo";
+    refused("it has no service workers");
   } else {
     navigator.serviceWorker.register("isolate.js").then(async () => {
       await navigator.serviceWorker.ready;
@@ -39,10 +53,9 @@ if (typeof document === "undefined") {
           setTimeout(done, 3000);
         });
       }
-      // Once only, so a browser that refuses doesn't reload for ever.
-      if (sessionStorage.getItem(tried)) return;
-      sessionStorage.setItem(tried, "1");
+      if (mark.get()) return refused("loading the page again didn't help");
+      mark.set();
       location.reload();
-    });
+    }).catch((e) => refused(String(e?.message ?? e)));
   }
 }

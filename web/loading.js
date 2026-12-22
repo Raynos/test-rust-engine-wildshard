@@ -7,6 +7,8 @@
 // it stands on the screen before the engine's own files are asked for.
 (() => {
   const PAINT_MS = 100, QUIET_MS = 1000, LINES = 12;
+  /** While the line is gone, so often it is tried again. */
+  const AGAIN_MS = 10_000;
   const PAGE = 16_384;                                          // bytes of a page, and of a texture tile
   /** Where on the bar the files begin and end, by the time they take on a laptop. */
   const FILES_FROM = 0.05, FILES_TO = 0.55;
@@ -25,6 +27,9 @@
   const el = (name) => root.querySelector(`[data-el=${name}]`);
   const build = document.querySelector("meta[name=build]").content.replace("@build@", "unknown");
   const mac = /Mac/.test(navigator.platform);
+  // Chrome on an iPhone is Safari inside, and an iPad calls itself a Mac.
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (mac && navigator.maxTouchPoints > 1);
+  const chrome = !ios && /Chrome\//.test(navigator.userAgent);
 
   const count = (n) => Math.round(n).toLocaleString("en");
   const mb = (bytes) => `${bytes < 1e8 ? (bytes / 1e6).toFixed(1) : count(bytes / 1e6)} MB`;
@@ -151,7 +156,7 @@
   const last = real ? [p.lay, p.fill, p.frame, p.shaders, p.shapes, p.tiles, p.calm] : [p.frame, p.shaders, p.calm];
 
   let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", numbers = null;
-  let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
+  let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false, broke = false;
   let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
   const coming = [];                        // [time, groups to come], once a second
   const reads = [];                         // [time, bytes of all files], for the speed
@@ -240,6 +245,7 @@
       reads.push([performance.now(), 0]);
     },
     bytes(bytes, zone) {
+      if (broke) mended();
       if (!zone) return;
       zone.got = bytes;
       if (bytes > zone.size) zone.size = 0;
@@ -265,21 +271,39 @@
       if (next) next.start();
       else p.lay.start();
     },
-    /** The download broke. It goes on by itself after `wait` ms, or only when asked if that is 0. */
+    /** The download broke. The loader goes on by itself after `wait` ms, or when asked if that is 0. */
     broken({ why, wait }, zone) {
-      if (!zone) return;
-      zone.trouble = wait ? `${zone.name} broke off at ${mb(zone.got)}. It goes on in ${took(wait)}.` : `${zone.name} broke off at ${mb(zone.got)}, and trying again didn't help.`;
-      note(`${zone.name} broke off at ${mb(zone.got)}: ${why}`);
-      if (!wait) offer("The download broke off. Look at your connection, then go on where it stopped.", "Go on", goOn);
+      const what = zone ? `${zone.name} broke off at ${mb(zone.got)}` : "The world file broke off";
+      if (zone) zone.trouble = wait ? `${what}. It goes on in ${took(wait)}.` : `${what}. It goes on as soon as the line is back.`;
+      note(`${what}: ${why}`);
+      if (wait) return;
+      [broke, waits] = [true, true];
+      offer("The download broke off. It goes on where it stopped, by itself, as soon as the line is back.", "Try now", goOn);
     },
   };
   const channel = new MessageChannel();
   channel.port1.onmessage = ({ data }) => { if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading()); };
   function goOn() {
+    waits = false;
     channel.port1.postMessage("again");
+    if (broke) return;                       // what is said about it stays until something comes
     el("keys").replaceChildren();
     [offered, asked] = [false, false];
   }
+  function mended() {
+    el("keys").replaceChildren();
+    [broke, waits, offered, asked] = [false, false, false, false];
+  }
+  // A phone that is locked, or changes its network, ends every download. So the page asks again by itself:
+  // when it is seen again, when the browser is back on the net, and every now and then.
+  let waits = false;
+  /** `news`: something happened that may have brought the line back, so also when nothing has come for a while. */
+  const lineBack = (news) => {
+    if (!gone && !faulty && !document.hidden && (waits || (news && asked))) goOn();
+  };
+  document.addEventListener("visibilitychange", () => lineBack(true));
+  for (const name of ["online", "pageshow"]) addEventListener(name, () => lineBack(true));
+  const asking = setInterval(() => (gone || faulty ? clearInterval(asking) : lineBack(false)), AGAIN_MS);
 
   /** The drawing worker. Most of its start goes in small pieces: number `n` of `of`. */
   const WORKER = {
@@ -632,10 +656,14 @@
   }
 
   const RELOAD = "Open this page again.";
-  const QUIT = mac ? "Quit Chrome completely (Cmd+Q). Closing the window is not enough." : "Close every Chrome window. Closing this one is not enough.";
+  /** What has WebGPU, as of December 2026: Safari from iOS 26 and macOS 26 on. */
+  const BROWSER = ios ? "On an iPhone or iPad it needs iOS 26 or newer. Look in Settings, General, Software Update."
+    : mac ? "Open this page in a new version of Chrome, or in Safari on macOS 26 or newer." : "Open this page in a new version of Chrome or Edge.";
+  const CLOSE = `Close other tabs and ${ios ? "apps" : "programs"} that draw a lot.`;
+  const QUIT = !chrome ? CLOSE : mac ? "Quit Chrome completely (Cmd+Q). Closing the window is not enough." : "Close every Chrome window. Closing this one is not enough.";
   /** A sign in what the engine says, a title, and what helps. The first that fits is taken. */
   const FAULTS = [
-    [/graphics process crashed|no graphics card is available/i, "This page gets no graphics card", [
+    [/graphics process crashed|no graphics card is available/i, "This page gets no graphics card", !chrome ? ["The browser gives this page no graphics card, and doesn't say why.", CLOSE, RELOAD] : [
       "Either Chrome's graphics process crashed, or graphics acceleration is off. Chrome doesn't say which.",
       `${QUIT} Then open this page again.`,
       "If it says the same again: Chrome's Settings, System, switch on graphics acceleration. The address chrome://gpu shows what Chrome thinks of the card."]],
@@ -643,16 +671,16 @@
     [/\bBlocked\b/, "The graphics card went away, and a part of the picture didn't come back", ["The engine opened the card again, but it doesn't use the shader again that was running then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/graphics card was lost/, "The graphics card went away again and again", ["Close other pages and programs that draw a lot.", RELOAD]],
     [/isn't secure/, "This address isn't safe enough for WebGPU", ["Browsers give the graphics card only to addresses that begin with https. Open this page that way."]],
-    [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", "Open this page in a new version of Chrome."]],
+    [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", BROWSER]],
     [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC. Every Mac with an Apple chip can, and no Mac with an Intel chip.", "Nothing you set here changes that. Open this page on another computer."]],
     // Both only come after the engine has tried its smallest size by itself.
     [/the pools need/, "This graphics chip can't open the world yet", ["The world needs larger pieces of graphics memory than this chip gives. That is so on many phones, and nothing you set here changes it.", "Open this page on a computer."]],
     [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],
-    [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code. Open this page in a new version of Chrome."]],
+    [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code.", BROWSER]],
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
     [/wsworld.*status 404/, "The world file is missing", ["Look at the world's name in the address."]],
-    [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open this page in a new version of Chrome, not in a private window."]],
+    [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open it in a normal window, not in a private one.", BROWSER]],
     [/can't use .*=/, "The address has a mistake", ["The page doesn't know one of the options in the address. Take it out, or correct it."]],
     [/status \d+|HTTP status|fetch|network|load failed|\.js\b/i, "The server doesn't answer", ["Look at your connection, or whether the server still runs.", RELOAD]],
   ];
