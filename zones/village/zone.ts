@@ -24,7 +24,7 @@ export default defineZone({
   zone.sun({ azimuth: 128, elevation: 42, colour: colour([1, 0.9, 0.74]), intensity: 5 });
   zone.ambient(colour([0.368, 0.66, 1.387]), colour([0.34, 0.34, 0.17]));
   zone.sky({ zenith: colour(SKY.zenith), horizon: colour(SKY.horizon), ground: colour(SKY.below), shader: surface(sky) });
-  zone.fog({ colour: colour([0.52, 0.68, 0.88]), density: 0.00023, start: 60, low: { density: 0.0004, height: 60 } });
+  zone.fog({ colour: colour([0.52, 0.68, 0.88]), density: 0.00023, start: 60, low: { density: 0.00022, height: 60 } });
   zone.halo(colour([0.9, 0.85, 0.6]));
   zone.exposure(1);
 

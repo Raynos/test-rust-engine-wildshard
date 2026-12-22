@@ -1,14 +1,16 @@
 // Everything that grows by the million. Shapes are about a metre tall and the field scales them to the height at each place.
 import { BufferAttribute, BufferGeometry, Mesh } from 'three';
 import type { FieldOptions, SurfaceMaterial, Zone } from '@engine2/sdk';
+import { grade } from '../trailer/grade.js';
 import { noise } from '../trailer/noise.js';
 import { rng } from '../trailer/rng.js';
 import { plantMaterial } from '../shaders/index.ts';
-import { meadow } from './ground.ts';
+import { DEEP, meadowShown } from './ground.ts';
 import { height, map, smooth } from './land.ts';
 
 type C = readonly [number, number, number];
-const GREEN: C = [0.1, 0.17, 0.035], STRAW: C = [0.5, 0.36, 0.13], EAR: C = [0.62, 0.43, 0.15], mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
+const shown = (r: number, g: number, b: number): C => grade([r, g, b]) as unknown as C;
+const GREEN = shown(0.06, 0.1, 0.021), STRAW = shown(0.5, 0.36, 0.13), EAR = shown(0.62, 0.43, 0.15), mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
 
 /** Stems that lean, with things hung on them. The foot is dark, as if deep in the others. */
 class Tuft {
@@ -70,22 +72,22 @@ export function plants(zone: Zone): void {
   }), {
     perM2: 45, reach: 160, density: (x, z) => smooth(0.02, 0.11, tall(x, z)),
     ...span(0.08, 0.95, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); }),
-    tint: (x, z) => meadow(x, z, map('wear', 3, x, z)).map((v) => v / DIM),
+    tint: (x, z) => meadowShown(x, z, map('wear', 3, x, z)).map((v) => v / DIM),
   });
 
-  add('seed', four.map((k) => { const t = new Tuft(), turn = k * 1.7, at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); t.head(at(0.74), at(1), 0.013, STRAW, [0.7, 0.55, 0.28], 0.8); return t.mesh(`seed ${k}`, stalk); }), {
+  add('seed', four.map((k) => { const t = new Tuft(), turn = k * 1.7, at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); t.head(at(0.74), at(1), 0.013, STRAW, shown(0.7, 0.55, 0.28), 0.8); return t.mesh(`seed ${k}`, stalk); }), {
     perM2: 14, reach: 90, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
   });
-  add('plume', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.45 + 0.08 * k, turn: k * 2.1, width: 0.003, parts: 4, foot: GREEN, tip: STRAW }); t.head(at(0.6), at(0.86), 0.016, [0.42, 0.34, 0.19], [0.74, 0.64, 0.44], 0.6); t.head(at(0.76), at(1.02), 0.014, [0.45, 0.36, 0.2], [0.8, 0.7, 0.5], 0.85); return t.mesh(`plume ${k}`, stalk); }), {
+  add('plume', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.45 + 0.08 * k, turn: k * 2.1, width: 0.003, parts: 4, foot: GREEN, tip: STRAW }); t.head(at(0.6), at(0.86), 0.016, shown(0.42, 0.34, 0.19), shown(0.74, 0.64, 0.44), 0.6); t.head(at(0.76), at(1.02), 0.014, shown(0.45, 0.36, 0.2), shown(0.8, 0.7, 0.5), 0.85); return t.mesh(`plume ${k}`, stalk); }), {
     perM2: 14, reach: 80, density: (x, z) => smooth(0.5, 0.66, tall(x, z)) * smooth(0.5, 0.66, noise(x * 0.31 + 31, z * 0.31 + 31)), ...span(0.7, 1.4, (x, z) => tall(x, z) * 1.3 + 0.1),
   });
 
   add('wheat', four.map((k) => {
     const t = new Tuft();
     for (let i = 0; i < 5; i++) {
-      const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.86, 1.04), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by([0.3, 0.24, 0.08], tone), tip: by(STRAW, tone) }), top = at(1);
-      t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.016, by(EAR, tone), by([0.8, 0.6, 0.26], tone), 0.9);
-      if (i % 2) t.petal(at(0.55), r() * 6.28, 0.17, 0.008, 0.05, by(STRAW, tone), by([0.6, 0.46, 0.18], tone), 0.3);
+      const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = DEEP.corn * r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.86, 1.04), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by(shown(0.3, 0.24, 0.08), tone), tip: by(STRAW, tone) }), top = at(1);
+      t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.016, by(EAR, tone), by(shown(0.8, 0.6, 0.26), tone), 0.9);
+      if (i % 2) t.petal(at(0.55), r() * 6.28, 0.17, 0.008, 0.05, by(STRAW, tone), by(shown(0.6, 0.46, 0.18), tone), 0.3);
     }
     return t.mesh(`wheat ${k}`, corn);
   }), { perM2: 34, reach: 220, density: (x, z) => smooth(0.35, 0.75, map('grows', 0, x, z)), ...span(0.86, 1.02, (x, z) => 0.86 + 0.16 * noise(x * 0.35, z * 0.35)) });
@@ -100,12 +102,12 @@ export function plants(zone: Zone): void {
     }
     return t.mesh(`${name} ${k}`, stalk);
   });
-  add('flax', flower('flax', 3, 0.04, 0.012, 4, [0.16, 0.24, 0.7], [0.34, 0.45, 0.95], [0.6, 0.6, 0.3]), { perM2: 34, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
+  add('flax', flower('flax', 3, 0.04, 0.012, 4, shown(0.16, 0.24, 0.7), shown(0.34, 0.45, 0.95), shown(0.6, 0.6, 0.3)), { perM2: 34, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
   const wild: [string, number, number, C, C, C, number, number, number, (x: number, z: number) => number][] = [
-    ['poppy', 1.6, 0.36, [0.75, 0.06, 0.02], [0.95, 0.16, 0.05], [0.03, 0.02, 0.03], 4, 0.09, 0.06, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
-    ['daisy', 5, 0.24, [0.82, 0.82, 0.78], [0.95, 0.95, 0.92], [0.75, 0.45, 0.04], 6, 0.08, 0.015, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
-    ['blue', 2.2, 0.36, [0.1, 0.16, 0.62], [0.22, 0.32, 0.9], [0.16, 0.1, 0.4], 5, 0.055, 0.02, (x, z) => smooth(0.55, 0.72, noise(x * 0.12 + 51, z * 0.12 + 51))],
-    ['butter', 5, 0.28, [0.85, 0.55, 0.02], [0.98, 0.78, 0.08], [0.6, 0.36, 0.02], 4, 0.055, 0.025, (x, z) => smooth(0.5, 0.68, noise(x * 0.1 + 83, z * 0.1 + 83))],
+    ['poppy', 1.6, 0.36, shown(0.75, 0.06, 0.02), shown(0.95, 0.16, 0.05), shown(0.03, 0.02, 0.03), 4, 0.09, 0.06, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
+    ['daisy', 5, 0.24, shown(0.82, 0.82, 0.78), shown(0.95, 0.95, 0.92), shown(0.75, 0.45, 0.04), 6, 0.08, 0.015, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
+    ['blue', 2.2, 0.36, shown(0.1, 0.16, 0.62), shown(0.22, 0.32, 0.9), shown(0.16, 0.1, 0.4), 5, 0.055, 0.02, (x, z) => smooth(0.55, 0.72, noise(x * 0.12 + 51, z * 0.12 + 51))],
+    ['butter', 5, 0.28, shown(0.85, 0.55, 0.02), shown(0.98, 0.78, 0.08), shown(0.6, 0.36, 0.02), 4, 0.055, 0.025, (x, z) => smooth(0.5, 0.68, noise(x * 0.1 + 83, z * 0.1 + 83))],
   ];
   for (const [name, perM2, low, col, tip, eye, petals, size, up, patch] of wild) add(name, flower(name, 1, size, up, petals, col, tip, eye), {
     perM2, reach: 130, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),

@@ -1,19 +1,19 @@
 // The village's own shaders: WGSL for the engine, and a twin in JS for each so the SDK's preview picture looks alike.
 import type { Texture } from 'three';
 import { surface, wgsl, type SurfaceMaterial } from '@engine2/sdk';
+import { gradeLight } from '../trailer/grade.js';
 
 const ground = wgsl({
   name: 'village_ground', textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
 fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let uv = p.pos.xz * 0.002 + 0.5;
-  var col = ws_tex(m, $colour, uv, p.ddx_pos.xz * 0.002, p.ddy_pos.xz * 0.002).rgb;
-  let k = ws_tex(m, $mask, uv, p.ddx_pos.xz * 0.002, p.ddy_pos.xz * 0.002);
+  var col = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv).rgb;
+  let k = ws_tex(m, $mask, p.uv, p.ddx_uv, p.ddy_uv);
   let g = ws_tex(m, $grain, p.pos.xz * 0.2, p.ddx_pos.xz * 0.2, p.ddy_pos.xz * 0.2);
   let near = 1.0 - smoothstep(20.0, 90.0, p.dist);
   col *= mix(1.0, 0.5 + g.r, near);
   col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
-  col *= mix(1.0, mix(0.62, 1.05, smoothstep(30.0, 160.0, p.dist)), k.r);     // under the grass it is dark
+  col *= mix(1.0, mix(0.75, 0.95, smoothstep(30.0, 160.0, p.dist)), k.r);     // under the grass it is dark
   var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(0.75, 1.75, 1.6) * k.g * (0.35 + 0.65 * ws_noise2(p.pos.xz * 0.22));
@@ -89,7 +89,7 @@ fn surface_village_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 export const plantMaterial = (name: string, o: { through: number; lift?: number; rough?: number; sway?: number }): SurfaceMaterial => surface(plant, { through: o.through, lift: o.lift ?? 0, rough: o.rough ?? 0.65, sway: o.sway ?? 1 }, { name, side: 'double' });
 
-export const SKY = { zenith: [0.075, 0.205, 0.56], horizon: [0.5, 0.7, 0.95], warm: [1.28, 1.14, 0.9], glow: [1.5, 1.2, 0.76], below: [0.6, 0.72, 0.88] } as const;
+export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]), cloudShade: gradeLight([0.42, 0.52, 0.7]), cloudLit: gradeLight([1.7, 1.58, 1.4]) };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;
 /** Pale and warm low towards the sun, deep overhead, with heaped clouds in thin streets. */
 export const sky = wgsl({
@@ -105,7 +105,7 @@ fn surface_village_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let thick = ws_fbm2(q, 5); let lee = ws_fbm2(q + normalize(sun.xz) * 0.22, 4);
     let cover = smoothstep(0.53, 0.68, thick) * smoothstep(0.02, 0.12, d.y);
     let lit = clamp(0.75 + (thick - lee) * 3.2 - smoothstep(0.62, 0.85, thick) * 0.35, 0.0, 1.0);
-    let cloud = mix(vec3f(0.42, 0.52, 0.7), vec3f(1.7, 1.58, 1.4), lit) * (1.0 + 0.5 * pow(sd, 8.0));
+    let cloud = mix(${v(SKY.cloudShade)}, ${v(SKY.cloudLit)}, lit) * (1.0 + 0.5 * pow(sd, 8.0));
     c = mix(c, mix(cloud, c, 0.55 * (1.0 - smoothstep(0.05, 0.35, d.y))), cover * 0.92);
   }
   c += ${v(SKY.glow)} * (pow(sd, 9.0) * 0.22 + pow(sd, 90.0) * 0.5 + pow(sd, 1400.0) * 2.2);

@@ -88,7 +88,7 @@ export function village(zone: Zone, clear: Clear): void {
     crop(m, dice, is, 0, 0, 0);
     const geometry = swing(m.geometry(), (_x, y, _z, extra) => extra * extra * Math.min(1, y * 2)); geometry.name = `${is} ${half}`;
     zone.scatter(geometry.name, new Mesh(geometry, mats.leafy), list.length, (at, i) => {
-      const [x, , z] = list[i], light = dice.range(0.82, 1.18);
+      const [x, , z] = list[i], light = dice.range(0.55, 0.8);
       at.position.set(x, height(x, z) + 0.03, z); at.rotation.y = dice() * 6.28; at.scale.setScalar(dice.range(0.85, 1.2)); at.tint.setRGB(light, light, light * 0.95);
     }, { kind: 'plant' });
   }
