@@ -20,7 +20,7 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
-  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500;
+  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
 
@@ -62,6 +62,8 @@
   /** The kinds of zone in this world, each with the cells it stands in, nearest the middle first. */
   let kinds = new Map();
   let cells = 0, sheet = null, turn = 0;
+  /** The camera still stands where the engine put it at the start. */
+  let atStart = true;
   /** What was asked for before the world was there: the benchmark or the tour. */
   let later = null;
   /** For `web/benchmark.js`. */
@@ -229,6 +231,15 @@
     if (other || !art.firstChild) void show();
   }
 
+  /** Sends the camera to a place and waits until it looks right there, but never long. While the world
+   *  is still arriving, the ground near by comes later than that. */
+  function stand(pose) {
+    atStart = false;
+    return Promise.race([engine().pose(pose).catch(() => {}), sleep(whole() ? COVER_MOST_MS : COARSE_MOST_MS)]);
+  }
+  /** Nothing to wait for: the engine drew this view before it let anybody fly. */
+  const homeAlready = (kind) => atStart && kind === HOME && here().kind === HOME;
+
   /** The still picture first; then, if the engine draws already, its own from the same place. */
   async function show() {
     const mine = ++turn, kind = chosen;
@@ -237,8 +248,7 @@
     if (mine !== turn || !canFly()) return;
     await fade();
     if (mine !== turn || mode !== "title") return;
-    const settled = kinds.size ? engine().pose(spot(kind)) : Promise.resolve();
-    await Promise.race([settled.catch(() => {}), sleep(COVER_MOST_MS)]);
+    if (kinds.size && !homeAlready(kind)) await stand(spot(kind));
     if (mine !== turn || mode !== "title") return;
     if (kinds.size) engine().play(drift(spot(kind))).catch(() => {});
     root.classList.add("live");
@@ -267,7 +277,7 @@
       return setMode("waiting");
     }
     turn++;
-    if (root.classList.contains("live")) {
+    if (root.classList.contains("live") || homeAlready(chosen)) {
       engine().stop();                                       // the camera stays where it is
       return fly();
     }
@@ -275,6 +285,7 @@
   }
 
   function fly() {
+    atStart = false;
     setMode("flying");
     // Chrome may refuse, for a moment after Esc. A click on the picture takes the mouse as well.
     document.getElementById("view").requestPointerLock?.()?.catch?.(() => {});
@@ -308,8 +319,7 @@
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
-    const settled = engine().pose(spot(kind, from));
-    await Promise.race([settled.catch(() => {}), sleep(COVER_MOST_MS)]);
+    await stand(spot(kind, from));
     if (mine !== turn) return;
     root.classList.add("live");
     await fade();
@@ -364,7 +374,7 @@
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
-    await Promise.race([engine().pose([0, ...from.slice(1)]).catch(() => {}), sleep(COVER_MOST_MS)]);
+    await stand([0, ...from.slice(1)]);
     if (mine !== turn) return;
     engine().play(way).catch(() => {}).then(() => { if (mine === turn && mode === "touring") setMode("flying"); });
     root.classList.add("live");
@@ -389,6 +399,7 @@
     const mine = ++turn;
     await untilItSteers();
     if (mine !== turn) return;
+    atStart = false;
     const back = mode, was = engine().results(true).view_to?.pose;
     // Not in the menu's own layer: that covers the whole picture, and the picture is what counts.
     const note = say("Benchmark. Esc stops it.");
@@ -401,7 +412,7 @@
     note.remove();
     if (mode === "gone") return;
     showReport(report, async () => {
-      if (was) await Promise.race([engine().pose(was).catch(() => {}), sleep(COVER_MOST_MS)]);
+      if (was) await stand(was);
       if (back === "title") {
         setMode("title");
         void show();
