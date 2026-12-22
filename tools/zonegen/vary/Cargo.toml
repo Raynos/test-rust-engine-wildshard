@@ -1,0 +1,19 @@
+[package]
+name = "vary"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# On its own, so that the engine's workspace doesn't build it.
+[workspace]
+
+[dependencies]
+format = { path = "../../../crates/format" }
+bytemuck = { version = "1.25", features = ["derive"] }
+blake3 = { version = "1.8", default-features = false, features = ["std"] }
+rayon = "1.12"
+zstd = { version = "0.14", default-features = false }
+
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
