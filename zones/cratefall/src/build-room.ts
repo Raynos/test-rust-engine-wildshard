@@ -1,13 +1,16 @@
 // Runs the room's own world code, in the order its src/game.ts and src/content.ts do, and gives back the finished scene.
 // Left behind: people, robots, quests, menus, particles and sound. The game object is a small one that answers "nothing" to the rest.
 import { missing, nothing, useFiles, waiting } from './cuts/browser.ts';
-import { PerspectiveCamera, Scene, Vector3 } from 'three';
+import { PerspectiveCamera, SRGBColorSpace, Scene, Vector3 } from 'three';
 import { rng } from './chance.ts';
+import { lightOf } from './light.ts';
 import { Physics } from './room/core/physics.ts';
+import { ensureDecals } from './room/gfx/decals.ts';
+import { ensureFoliage } from './room/gfx/foliage.ts';
 import { FX } from './room/gfx/fx.ts';
 import { GU, installFog } from './room/gfx/material.ts';
 import { loadModels } from './room/gfx/models.ts';
-import { refinePaint } from './room/gfx/paint-stream.ts';
+import { PaintLoader, refinePaint } from './room/gfx/paint-stream.ts';
 import { buildNoiseTexture, buildTextureArrays, loadPaintedArrays, type TexArrays } from './room/gfx/textures.ts';
 import { Movers } from './room/systems/world.ts';
 import { Chunks } from './room/world/chunks.ts';
@@ -50,7 +53,7 @@ const west: [string, Part][] = [['climb', climb], ['grapple-hooks', hooks], ['gr
 const starts: [string, Part][] = [...world.filter(([n]) => !['outposts', 'strata', 'encounters'].includes(n)), ['outposts', outposts], ...west];
 
 /** The one hour it always is here. */
-export const HOUR = Number(process.env.CRATEFALL_HOUR ?? 9.3);
+export const HOUR = Number(process.env.CRATEFALL_HOUR ?? 8.2);
 
 export async function buildRoom() {
   const chance = Math.random, back = useFiles(), trouble: string[] = [], quiet = { log: console.log, info: console.info, warn: console.warn };
@@ -58,7 +61,8 @@ export async function buildRoom() {
   console.log = console.info = () => {};
   console.warn = (...a: unknown[]) => { trouble.push(a.map((v) => (v instanceof Error ? v.stack?.split('\n').slice(0, 3).join(' ') : String(v))).join(' ')); };
   try {
-    installFog();
+    const tufts = new PaintLoader().load('tex/meadow-stems.webp'); tufts.colorSpace = SRGBColorSpace;
+    installFog(); ensureDecals(); ensureFoliage();
     const painted = buildTextureArrays(4); let tex: TexArrays = painted;
     GU.uTexA.value = tex.albedo; GU.uTexN.value = tex.normal; GU.uNoise.value = buildNoiseTexture();
     await loadPaintedArrays(painted, 512, (t) => { tex = t; GU.uTexA.value = t.albedo; GU.uTexN.value = t.normal; }, undefined, false);
@@ -69,9 +73,12 @@ export async function buildRoom() {
       scene: new Scene(), camera: new PerspectiveCamera(60, 16 / 9, .3, 840), state, systems: [] as { update(dt: number, rdt: number): void }[], floors: [], pois: [], safeSpots: [], plateFns: [], interior: null, started: true, time: 0, simTime: 0,
       activeCourse: null, cratefall: null, audio: null, dev: false, zoneName: '', hooks: {}, travelling: false, paused: false,
       player: answering({ pos: new Vector3(-30, 0, 6), vel: new Vector3(), yaw: 0, mode: null, dead: false, controllable: true, radius: .36 }),
-      mobs: answering({ list: [], camps: [], inCombat: 0 }), renderer: answering({ quality: { name: 'high', shadowDist: 120, shadowSize: 2048, shadowFarEvery: 1, grass: 1 } }),
+      mobs: answering({ list: [], camps: [], inCombat: 0 }), renderer: answering({ frame: answering({ water: new Scene() }), quality: { name: 'high', shadowDist: 120, shadowSize: 2048, shadowFarEvery: 1, grass: 1 } }),
     };
     const game = answering(parts);
+    // Asked to go indoors, the room says how that place is lit. Each is noted, and nobody goes.
+    const looks: Record<string, any> = {};
+    parts.travel = (o: { interior: string | null; look?: unknown }) => { if (o.interior && o.look) looks[o.interior] = o.look; };
     parts.addSystem = (s: unknown) => { parts.systems.push(s); return s; };
     parts.groundY = (x: number, z: number, y: number) => { for (const f of parts.floors) { const h = f(x, z, y); if (h !== null) return h; } return parts.terrain.h(x, z); };
     const physics = (parts.physics = await Physics.init()), terrain = (parts.terrain = new Terrain());
@@ -91,9 +98,10 @@ export async function buildRoom() {
     await placeEscarpments(game);
     run('start east', () => { parts.east = new east.East(game); });
     for (const [name, p] of starts) run(`start ${name}`, () => p.start?.(game));
+    for (const s of parts.systems) if (typeof s.enter === 'function') run('look indoors', () => s.enter());
     await refinePaint(); for (let n = -1; n !== waiting.length;) { n = waiting.length; await Promise.all(waiting); }
     physics.step(1e-4); parts.scene.updateMatrixWorld(true);
-    return { game: parts, scene: parts.scene as Scene, terrain, chunks, physics, movers: parts.movers as Movers, tex, trouble, missing: [...missing] };
+    return { game: parts, water: parts.renderer.frame.water as Scene, scene: parts.scene as Scene, terrain, chunks, physics, movers: parts.movers as Movers, tex, tufts, trouble, missing: [...missing], light: lightOf(parts, looks) };
   } finally { Math.random = chance; back(); Object.assign(console, quiet); }
 }
 

@@ -25,7 +25,7 @@ try {
     const g = game, e = g.env; e.clockRunning = false; e.hour = e.forcedHour = ${hour}; e.forcedWeather = 'clear'; g.renderer.meter.lock = 1; g.renderer.autoRes = false; g.hideHud = true;
     window.__view = { eye: [0, 5, 0], at: [-50, 5, 0] };
     const V = g.camera.position.constructor, p = new V(), l = new V();
-    g.cameraRig.startCine({ pos: () => p.set(...__view.eye), look: () => l.set(...__view.at), fov: 60, letterbox: false });
+    g.cameraRig.startCine({ pos: () => p.set(...__view.eye), look: () => l.set(...__view.at), fov: 60, letterbox: false }, true);
     const c = g.cameraRig.cine, draw = g.renderer.render.bind(g.renderer);
     g.renderer.render = (scene, camera, dt) => {
       g.renderer.post.letterbox = 0; if (c) c.fov = __view.fov ?? 60;
