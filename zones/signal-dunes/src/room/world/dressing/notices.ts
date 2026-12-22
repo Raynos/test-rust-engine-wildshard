@@ -155,7 +155,7 @@ export function noticePages(A:Area,origin?:{x:number;y:number;z:number}) {
 }
 
 function hangPages(parent:THREE.Object3D,g:THREE.BufferGeometry,y:number) {
-  if (!G.stage || typeof document==='undefined') { g.dispose(); return; }
+  if (typeof document==='undefined') { g.dispose(); return; }
   const paper=document.createElement('canvas');
   paper.width=3*width;paper.height=fullHeight;
   const c=paper.getContext('2d');
@@ -182,8 +182,10 @@ function hangPages(parent:THREE.Object3D,g:THREE.BufferGeometry,y:number) {
   mesh.name='Lastwater • witness notices';
   mesh.position.set(2,y,12);
   mesh.receiveShadow=true;
-  mesh.visible=false;
   parent.add(mesh);
+  // Changed for the zone: every sheet is printed once, as a newcomer sees the board. The room reprints them as quests go on.
+  if (!G.stage) { for (let i=0;i<ELITE_BOUNTIES.length;i++) print(c,i,'locked'); return; }
+  mesh.visible=false;
   const last:BountyState[]=[];
   let refresh=0;
   G.stage.late.push((dt:number)=>{

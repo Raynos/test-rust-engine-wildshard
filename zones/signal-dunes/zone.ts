@@ -4,12 +4,14 @@ import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Texture } f
 import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { AMB_GROUND, AMB_SKY, FOG, HORIZON, MOOD, SUN, SUN_DIR, ZENITH } from './shaders/common.ts';
+import { fireMaterial, flames } from './shaders/fire.ts';
 import { groundMaterial } from './shaders/ground.ts';
 import { grade, sky } from './shaders/sky.ts';
 import { buildRoom } from './src/build-room.ts';
 import { convert, cutAt } from './src/convert.ts';
 import { clip, SIDES, walls, type Cut, type Side } from './src/edge.ts';
 import { rockMaterial } from './shaders/rock.ts';
+import { kites } from './src/kites.ts';
 import { land } from './src/land.ts';
 import { saltPlates } from './src/room/render/halite.ts';
 import { sandCombs, sandMinerals } from './src/room/render/sandBed.ts';
@@ -49,13 +51,15 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   if (zone.travel) { travel(zone, noise, height); zone.spawn([-3, height(-3, 238) + 0.1, 238], 0); } else { camels(zone, noise, height, [['start', PLAYER_START.x + 3.5, PLAYER_START.z - 4, PLAYER_START.yaw, 1]]); zone.spawn([PLAYER_START.x, height(PLAYER_START.x, PLAYER_START.z) + 0.1, PLAYER_START.z], PLAYER_START.yaw); }
   const fires: [number, number, number][] = []; room.scene.traverse((o) => { for (const p of o.userData.hearths ?? []) if (!fires.some((q) => Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 0.65)) fires.push([p.x, p.y, p.z]); });
   for (const [x, y, z] of fires) zone.light({ at: [x, y + 0.6, z], colour: '#ff8a3c', intensity: 26, range: 11 });
+  const flame = flames(), hot = fireMaterial(noise); fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); zone.add(m); });
+  kites(zone, height);
   console.log(`${fires.length} fires`);
   for (const lost of [
     'far mountains and dunes beyond the square as solid land: two faint ranks are painted in the sky',
     'the caves under the Sink and the Undercroft', 'sandstorms, night and the room\'s day: it is always the golden afternoon',
     'people, animals and raiders; the camels stand still', 'light shafts, contact shadows, the dark frame, grain and sharpening',
     'footprints and the wind\'s streaming sand', 'shadows and rug patterns the room paints on the ground under its market', 'the well pool mirrors the screen, not things out of sight',
-    'flames over the camp fires, salt kites, notice sheets and the arch banner: not carried over yet',
+    'the smoke over the camp fires; the kites are stiff but for their tails',
   ]) zone.loss(lost);
   if (zone.travel) zone.loss('the raiders\' two stages in the canyon; the canyon walls stand 5 to 7 m further apart and the raiders\' gate spans the wide road');
   console.log(`sand ${(sand.geometry.index!.count / 3).toLocaleString('en')} triangles`);

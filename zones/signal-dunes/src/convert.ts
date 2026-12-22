@@ -2,6 +2,7 @@
 // shape is split by that number, and each part gets the short shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, ShaderLib, Vector3, type Material, type Object3D, type Texture } from 'three';
 import type { SurfaceMaterial } from '@engine2/sdk';
+import { kiteMaterial } from '../shaders/kite.ts';
 import { barkMaterial, castingMaterial, frondMaterial, greenMaterial, poolMaterial } from '../shaders/palms.ts';
 import { propMaterial } from '../shaders/props.ts';
 import { rockMaterial } from '../shaders/rock.ts';
@@ -75,6 +76,7 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
       out.setAttribute('aDepth', p.take(g.getAttribute('aDepth') as Attr)); out.setIndex(new BufferAttribute(Uint32Array.from(p.index), 1)); const u = m.uniforms;
       put('water', 'pool', out, once(`pool ${u.uShallow.value.getHexString()} ${u.uDeep.value.getHexString()}`, () => poolMaterial(maps.noise, u.uShallow.value, u.uDeep.value)), at); return;
     }
+    if (name === 'Lastwater • witness notices') { const p = split(g, () => '').get('')!, out = shape(p, g), n = p.from.length; out.setAttribute('uv', p.take(g.getAttribute('uv') as Attr)); out.setAttribute('color', p.take(g.getAttribute('color') as Attr, (r) => { r[3] = 1; }, 4)); out.setAttribute('aTail', new BufferAttribute(new Float32Array(n * 4), 4)); put('notices', 'notices', out, once('notices', () => kiteMaterial(m.map, 'paper')), at); return; }
     if (m.uniforms?.uStrata) return rock(name, mesh, g, m);
     if (m.isMeshStandardMaterial && !g.getAttribute('aMat')) { const p = split(g, () => '').get('')!, out = shape(p, g), n = p.from.length; dress(out, n, m.color); put('rope', name, out, once('wood rope', () => propMaterial('wood', new Color(0xcfa06a), maps)), at); return; }
     throw new Error(`signal-dunes: nothing here draws '${name}' (${m.type})`);
@@ -84,7 +86,7 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
   }
 
   function props(name: string, g: BufferGeometry, m: Material, at: Matrix4): void {
-    const S = g.getAttribute('aSurf') as Attr, U = g.getAttribute('aUv') as Attr, dust = settingsOf(m).uDustCol.value as Color, kinds = new Map<string, ReturnType<typeof stuffOf>>();
+    const S = g.getAttribute('aSurf') as Attr, U = g.getAttribute('aUv') as Attr, dust = settingsOf(m).uDustCol.value as Color, market = settingsOf(m).uMarket?.value as Texture | undefined, kinds = new Map<string, ReturnType<typeof stuffOf>>();
     const parts = split(g, (i, tri) => {
       let kind = Math.round(S.getX(i)); if (kind > 15) kind -= 16; const s = stuffOf(kind, kind === 14 ? Math.min(...tri.map((k) => U.getX(k))) : U.getX(i)), key = `${s.stuff} ${s.mark ?? 0} ${s.glaze ?? 0} ${s.thin ?? 0}`; kinds.set(key, s); return key;
     });
@@ -93,7 +95,7 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
       out.setAttribute('uv', p.take(U, (r) => { r[0] -= lu; r[1] -= lv; }));
       if (s.stuff === 'yarn') out.setAttribute('aDye', p.take(S, (r) => { const code = Math.round(r[1]) * 256 + Math.round(r[3]), c = [Math.floor(code / 2048) / 31, (Math.floor(code / 32) % 64) / 63, (code % 32) / 31].map((v) => Math.pow(v, 2.2)), sway = r[2] / 255; r.splice(0, 4, ...c, sway); }));
       else out.setAttribute('aThing', p.take(S, (r) => { r.splice(0, 4, r[1] / 32, r[2] / 255, r[3] / 64); }, 3));
-      put(`prop: ${s.stuff}`, `${name} ${s.stuff}`, out, once(`prop ${key} ${dust.getHexString()}`, () => propMaterial(s.stuff, dust, maps, { mark: s.mark ?? 0, glaze: s.glaze ?? 0, thin: s.thin ?? 0 })), at);
+      put(`prop: ${s.stuff}`, `${name} ${s.stuff}`, out, once(`prop ${key} ${dust.getHexString()}${market && s.mark ? ' market' : ''}`, () => propMaterial(s.stuff, dust, maps, { mark: s.mark ?? 0, glaze: s.glaze ?? 0, thin: s.thin ?? 0, ...(market && s.mark && s.stuff === 'paving' ? { market } : {}) })), at);
     }
   }
   function palms(name: string, g: BufferGeometry, at: Matrix4): void {
@@ -119,7 +121,7 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
       put(under ? 'the Sleeper' : 'rock', name, out, once(id, () => rockMaterial(under ? 'sleeper stone' : `range ${look.light.getHexString()}`, look, maps, double, { atX: rootAt.x, atY: rootAt.y, atZ: rootAt.z, yaw })), mesh.matrixWorld); return;
     }
     const H = g.getAttribute('aHollow') as Attr | undefined; out.setAttribute('aDust', D ? p.take(D) : new BufferAttribute(new Float32Array(n), 1)); out.setAttribute('aHollow', H ? p.take(H) : new BufferAttribute(new Float32Array(n * 2), 2));
-    put('rock', name, out, once(id, () => rockMaterial(`rock ${look.light.getHexString()}`, look, maps, double)), mesh.matrixWorld);
+    const toll = m.uniforms.uToll?.value as Texture | undefined; put('rock', name, out, once(`${id}${toll ? ' toll' : ''}`, () => rockMaterial(`rock ${toll ? 'toll ' : ''}${look.light.getHexString()}`, look, maps, double, undefined, toll)), mesh.matrixWorld);
   }
   return report;
 }

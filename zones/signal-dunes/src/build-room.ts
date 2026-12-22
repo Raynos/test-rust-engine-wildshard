@@ -40,7 +40,7 @@ export async function buildRoom(): Promise<Room> {
   G.landforms = buildLandforms();
   const rig = new SleeperRig(), ridge = (G.ridge = sleepingGround());
   rig.ground = ridge; rig.root.position.set(ridge.x, ridge.y, ridge.z); rig.root.rotation.y = ridge.yaw;
-  G.scene.add(rig.root); G.sleeperRig = rig;
+  G.scene.add(rig.root); G.sleeperRig = rig; rig.update(0, 0);
   G.physics.step();
   G.grapplePoints = new GrapplePoints().build(terrain);
   buildTown(G.scene); buildWatchChute(G.scene); buildHuntSites(G.scene);

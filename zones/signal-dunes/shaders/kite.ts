@@ -18,4 +18,4 @@ fn surface_dunes_kite(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface; s.color = c; s.alpha = 1.0; s.nrm = n; s.rough = 1.0; s.glow = c * (${SUNC} * through * p.sun + ${AMBS} * rim); s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
-export const kiteMaterial = (print: Texture): SurfaceMaterial => surface(kite, { print } as any, { name: 'silk', side: 'double' });
+export const kiteMaterial = (print: Texture, name = 'silk'): SurfaceMaterial => surface(kite, { print } as any, { name, side: 'double' });

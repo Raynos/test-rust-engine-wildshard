@@ -10,7 +10,7 @@ import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
 const LIST = `((G) => {
   const out = {}, round = (v) => (Math.round(v * 50) / 50 + 0).toFixed(2); G.scene.updateMatrixWorld(true);
   G.scene.traverse((o) => {
-    if (!o.isMesh || o.isSkinnedMesh) return; let q = o, skip = false; const P = o.geometry.attributes.position, e = o.matrixWorld.elements; if (!P) return;
+    if (!o.isMesh || o.isSkinnedMesh) return; const hidden = /^Sleeper/.test(o.name) || o.parent?.parent?.parent?.parent; if (hidden) for (let q = o; q; q = q.parent) if (!q.visible) return; const P = o.geometry.attributes.position, e = o.matrixWorld.elements; if (!P) return;
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], sum = [0, 0, 0];
     for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); for (let c = 0; c < 3; c++) { const v = e[c] * x + e[4 + c] * y + e[8 + c] * z + e[12 + c]; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; sum[c] += v; } }
     (out[o.name || o.parent?.name || 'thing'] ??= []).push([P.count, ...lo, ...hi, ...sum.map((v) => v / P.count)].map((v, i) => i ? round(v) : v));

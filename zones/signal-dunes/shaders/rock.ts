@@ -4,8 +4,8 @@ import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { AMBS, LIGHT, SUNC, TRI } from './common.ts';
 
 /** `own` stone carries its beds with it, as the Sleeper's do: its extra numbers are where its texture lies, less where it stands. */
-const make = (name: string, own: boolean): Shader => wgsl({
-  name, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds'], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
+const make = (name: string, own: boolean, toll = false): Shader => wgsl({
+  name, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds', ...(toll ? ['toll'] : [])], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
   code: /* wgsl */ `${LIGHT(name)}${TRI(name)}
 fn ${name}_n(p: PixelIn, m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return ws_tex(m, $noise, uv, dx, dy); }
 fn ${name}_slope(axis: i32, t: vec2f) -> vec3f { return select(select(vec3f(t.x, t.y, 0.0), vec3f(t.x, 0.0, t.y), axis == 1), vec3f(0.0, t.y, t.x), axis == 0); }
@@ -36,7 +36,14 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let cavity = clamp(main.tone.x * 0.78 + chip.tone.x * 0.41 + 0.21 * grit.tone.x - 0.29, 0.06, 1.0); let raised = clamp(0.11 + (main.tone.y + chip.tone.y - 1.0) * 0.68, 0.0, 0.73);
   var detail = main.slope * 0.94 + chip.slope * 0.64 + grit.slope * (0.21 + 0.32 * near) + (nFine.bgr - 0.5) * near * 0.32; ${own ? 'detail = vec3f(c * detail.x + s0 * detail.z, detail.y, c * detail.z - s0 * detail.x);' : ''}
   var Nd = normalize(N - detail * (0.48 + 0.42 * steep));
-  // Sand lies in the pockets and at the toe.
+${toll ? `  // The raiders' toll painted on both walls of the Red Gate. The pigment fades across relief and drifts with the bed.
+  let west = wp.z > -2.0; var panel = select(vec2f(wp.x - 198.04, wp.y + 1.49), vec2f(183.0 - wp.x, wp.y - 2.47), west) + 0.097 * (nHi.rg - 0.5) + 0.034 * (nFine.rg - 0.5) + 0.023 * (grit.tone.y - 0.5);
+  let gu = panel / vec2f(7.2, 4.32) + 0.5; if (abs(wp.z + 2.0) < 15.5 && max(abs(gu.x - 0.5), abs(gu.y - 0.5)) < 0.5) {
+    let gs = vec2f(0.5, 1.0) / vec2f(7.2, 4.32); let paint = ws_tex(m, $toll, vec2f((gu.x + select(1.0, 0.0, west)) * 0.5, gu.y), p.ddx_pos.xy * gs, p.ddy_pos.xy * gs);
+    let wash = smoothstep(0.38, 0.63, grit.tone.y * 0.26 + nFine.r * 0.39 + nHi.g * 0.34 + nMid.r * 0.14); let hold = smoothstep(0.12, 0.59, abs(N.z)) * mix(0.18, 1.0, cavity) * (1.0 - smoothstep(0.5, 0.88, abs(N.y)));
+    a = mix(a, paint.rgb * (0.43 + 0.34 * lichen + 0.11 * nFine.b), paint.a * (0.16 + 0.79 * wash) * hold * (0.47 + 0.53 * smoothstep(0.33, 0.54, chip.tone.y * 0.64 + main.tone.y * 0.29 + 0.18 * nMid.g)));
+  }
+` : ''}  // Sand lies in the pockets and at the toe.
   var dustK = smoothstep(0.64, 0.97, N.y + (nMid.b - 0.5) * 0.39 + (nHi.g - 0.5) * 0.26 - raised * 0.22) * $dustAmount; dustK = max(dustK, smoothstep(0.36, 0.69, worn + (nMid.r - 0.5) * 0.41 + (nHi.b - 0.5) * 0.38 + (nFine.r - 0.5) * 0.14));
   var dustC = $dust * (0.71 + nHi.r * 0.34 + nFine.g * 0.19); dustC = mix(dustC, $dark * 0.81, smoothstep(0.66, 0.76, nFine.a) * smoothstep(0.45, 0.6, nHi.a) * 0.7 * near);
   let na = smoothstep(vec3f(17.0, 7.0, -2.82), vec3f(38.0, 16.0, 1.1), vec3f(abs(wp.x - 190.0), abs(wp.z + 2.0), wp.y)); let narrows = (1.0 - na.x) * (1.0 - na.y) * (1.0 - na.z);
@@ -51,7 +58,7 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface; s.color = a * both; s.alpha = 1.0; s.nrm = Nd; s.rough = 1.0; s.glow = g; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
-export const rock = make('dunes_rock', false), stone = make('dunes_sleeper', true);
+export const rock = make('dunes_rock', false), stone = make('dunes_sleeper', true), painted = make('dunes_toll', false, true);
 export interface RockSettings { dark: Color; light: Color; dust: Color; strata: number; dustAmount: number; facet: number }
-export const rockMaterial = (name: string, s: RockSettings, maps: { noise: Texture; beds: Texture }, double: boolean, own?: { atX: number; atY: number; atZ: number; yaw: number }): SurfaceMaterial =>
-  surface(own ? stone : rock, { ...s, noise: maps.noise, beds: maps.beds, ...own } as any, { name, ...(double ? { side: 'double' as const } : {}) });
+export const rockMaterial = (name: string, s: RockSettings, maps: { noise: Texture; beds: Texture }, double: boolean, own?: { atX: number; atY: number; atZ: number; yaw: number }, toll?: Texture): SurfaceMaterial =>
+  surface(own ? stone : toll ? painted : rock, { ...s, noise: maps.noise, beds: maps.beds, ...own, ...(toll ? { toll } : {}) } as any, { name, ...(double ? { side: 'double' as const } : {}) });

@@ -27,7 +27,7 @@ const stuffs: Record<string, Stuff> = {
   stone: { code: /* wgsl */ `
   c *= (0.72 + 0.5 * nA.r) * (0.88 + 0.24 * nB.b) * (1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.02, abs(nA.g - 0.5))) * smoothstep(0.45, 0.6, nA.b));` },
   // Paving. $mark: 0 steps by the water, 1 plain bricks, 2 bricks with an indigo stamp, 3 and 4 the plaza's coloured courses. uv is the place on one block, -0.5 to 0.5.
-  paving: { code: /* wgsl */ `
+  paving: { textures: ['market'], code: /* wgsl */ `
   let P = mat3x2f(vec2f(0.81, -0.43), vec2f(0.0, 1.21), vec2f(0.61, 0.93)); let slab = P * wp; let ax = P * p.ddx_pos; let ay = P * p.ddy_pos; let cs = vec2f(2.72, 6.38);
   let lime = ws_tex(m, $noise, slab * 0.48 + nB.bg * 0.13, ax * 0.48, ay * 0.48); let chisel = ws_tex(m, $noise, slab * cs + lime.gr * 0.57, ax * cs, ay * cs); let pits = ws_tex(m, $noise, slab * 18.2 + chisel.rb * 0.073, ax * 18.2, ay * 18.2);
   let rim0 = smoothstep(0.31, 0.51, max(abs(uv.x), abs(uv.y)) + (chisel.g - 0.5) * 0.081); let close = 1.0 - smoothstep(0.047, 0.29, max(length(p.ddx_uv), length(p.ddy_uv)));
@@ -47,7 +47,14 @@ const stuffs: Record<string, Stuff> = {
     c += smoothstep(0.612, 0.79, 0.4 * pits.b + 0.29 * chisel.g + 0.42 * lime.a) * close * vec3f(0.22, 0.163, 0.113); c *= 1.0 - 0.29 * rim0; polish = clamp(0.49 + 0.85 * glaze - 0.52 * rim0 + 0.65 * (lime.r - 0.47), 0.0, 1.0); wet = 0.32 * polish;
   }
   n = normalize(n + vec3f(uv.x, 0.0, uv.y) * rim0 * close * 0.5 + (vec3f(chisel.r, 0.5, pits.g) - 0.5) * 0.3 * close); let gloss = pow(max(dot(n, normalize(V + L)), 0.0), mix(19.0, 58.0, wet)); var rim = pow(1.0 - abs(dot(n, V)), 3.0); if ($mark > 2.5) { rim *= 0.33; wet *= select(0.23, 0.71, $mark > 3.5); }
-  g += SUNC * (0.05 + 0.21 * wet + 0.061 * polish) * gloss * p.sun + ${AMBS} * (0.078 + 0.28 * wet) * rim; dustK = 0.0;` },
+  g += SUNC * (0.05 + 0.21 * wet + 0.061 * polish) * gloss * p.sun + ${AMBS} * (0.078 + 0.28 * wet) * rim; dustK = 0.0;
+  // The market's floor: a warm bounce where the sun doesn't reach, spilt water, and the dark under jars and posts from the room's own small map.
+  if ($market_on > 0.5) {
+    let at = (wp.xz - vec2f(-17.0, 26.0)) / 14.0; let trace = ws_tex(m, $market, at, p.ddx_pos.xz / 14.0, p.ddy_pos.xz / 14.0).rg * step(max(abs(at.x - 0.5), abs(at.y - 0.5)), 0.498); let shine = max(0.0, dot(wN, normalize(V + L)));
+    let spilt = smoothstep(0.14, 0.62, trace.y + 0.17 * (nB.b - 0.48) + 0.17 * (nA.g - 0.53)) * (0.42 + 0.52 * nB.r); c *= mix(vec3f(1.0), vec3f(0.44, 0.53, 0.57), spilt);
+    g += SUNC * (((0.035 + 0.16 * spilt) * pow(shine, 32.0) + 0.46 * spilt * pow(shine, 92.0)) * p.sun + c * vec3f(0.106, 0.0525, 0.0197) * (1.0 - p.sun * max(0.0, dot(wN, L)))); c *= vec3f(1.115, 1.0, 0.92);
+    let cover = 1.0 - 0.934 * trace.x; c *= vec3f(cover, cover * (1.0 - trace.x * 0.14), cover * (1.0 - trace.x * 0.21)); g *= cover;
+  }` },
   bone: { code: /* wgsl */ `
   c *= (0.84 + 0.22 * nA.g) * (1.0 - 0.3 * smoothstep(0.62, 0.78, nB.r)) * (0.9 + 0.2 * ${N('')('uv * vec2f(2.3, 0.05)', 'vec2f(2.3, 0.05)')}.b); c = mix(c, c * vec3f(0.72, 0.62, 0.5), smoothstep(0.55, 0.75, nA.a) * 0.5); dustK = 0.8;` },
   fossil: { code: /* wgsl */ `
@@ -123,7 +130,7 @@ const wind = `vec2f(${f(WIND.x)}, ${f(WIND.z)})`, amp = f(0.25 + WIND.gust * 0.9
 const build = (id: string, s: Stuff): Shader => {
   const name = `dunes_${id}`, yarn = id === 'yarn', loose = `v.extra.${yarn ? 'w' : 'y'}`;
   return wgsl({
-    name, params: { dust: '#cfa06a', mark: 0, glaze: 0, thin: 0 }, textures: ['noise', ...(s.textures ?? [])], extra: [yarn ? 'aDye' : 'aThing'], ...(s.sway ? { maxOffset: 0.8 } : {}),
+    name, params: { dust: '#cfa06a', mark: 0, glaze: 0, thin: 0, market_on: 0 }, textures: ['noise', ...(s.textures ?? [])], extra: [yarn ? 'aDye' : 'aThing'], ...(s.sway ? { maxOffset: 0.8 } : {}),
     code: /* wgsl */ `${TRI(name)}${s.sway ? `
 fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let ph = v.time * 2.1 + v.pos.x * 0.83 + v.pos.z * 0.71 + v.pos.y * 0.9; let gs = sin(ph) * 0.6 + sin(ph * 2.7 + 1.3) * 0.4; let k = ${amp} * ${loose}; let w = ${wind} * (gs * 0.22 + 0.3) * k;
@@ -141,5 +148,5 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }` });
 };
 export const shaders: Record<string, Shader> = Object.fromEntries(Object.entries(stuffs).map(([id, s]) => [id, build(id, s)]));
-export const propMaterial = (stuff: string, dust: Color, maps: { noise: Texture; weaving: Texture }, o: { mark?: number; glaze?: number; thin?: number } = {}): SurfaceMaterial =>
-  surface(shaders[stuff], { dust, ...o, noise: maps.noise, ...(stuff === 'yarn' ? { weaving: maps.weaving } : {}) } as any, { name: `${stuff}${o.mark ?? ''}${o.glaze ?? ''}${o.thin ? ' thin' : ''} ${dust.getHexString()}` });
+export const propMaterial = (stuff: string, dust: Color, maps: { noise: Texture; weaving: Texture }, o: { mark?: number; glaze?: number; thin?: number; market?: Texture } = {}): SurfaceMaterial =>
+  surface(shaders[stuff], { dust, mark: o.mark ?? 0, glaze: o.glaze ?? 0, thin: o.thin ?? 0, market_on: o.market ? 1 : 0, noise: maps.noise, ...(stuff === 'paving' ? { market: o.market ?? maps.noise } : {}), ...(stuff === 'yarn' ? { weaving: maps.weaving } : {}) } as any, { name: `${stuff}${o.mark ?? ''}${o.glaze ?? ''}${o.thin ? ' thin' : ''}${o.market ? ' market' : ''} ${dust.getHexString()}` });
