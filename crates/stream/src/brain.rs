@@ -1,6 +1,7 @@
 //! The per-frame decisions: the frame's order of work, and the cut. Loading is in `load`.
 //! See the crate notes for the rule that keeps the cut whole.
 
+use crate::costs::Costs;
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
@@ -30,6 +31,8 @@ pub enum Sabotage {
     /// Drop a ground picture's tiles while it still shows.
     CutPicturesShort,
     /// Let moving things take all of what may be sent in a frame.
+    /// Do no more in a long frame than in a short one.
+    SamePace,
     NoShareForPages,
 }
 
@@ -78,6 +81,11 @@ pub struct Config {
     /// What the renderer's list can hold for one view, before culling. Detail drops before
     /// any view could overflow it. The default is 128k clusters of 96 triangles.
     pub view_tris: f32,
+    /// Triangles that the graphics card can afford in one view.
+    pub seen_tris: f32,
+    /// The graphics card's lists drop the farthest things when they are too full. So for their
+    /// sake detail falls to 0.6 and no further.
+    pub lists_drop: bool,
     /// Ask again when an answer takes longer.
     pub timeout_s: f64,
     pub sabotage: Sabotage,
@@ -111,9 +119,11 @@ impl Config {
             cut_budget: 12_288,
             far_first: 0.75,
             want_budget: 3072,
-            coarser_per_s: 0.05,
+            coarser_per_s: 0.04,
             finer_per_s: 0.03,
             view_tris: 12_582_912.0,
+            seen_tris: 9.9e6,
+            lists_drop: false,
             timeout_s: 4.0,
             sabotage: Sabotage::None,
         }
@@ -223,6 +233,18 @@ pub struct Softness {
     pub start: f32,
 }
 
+/// The share of its reach that everything keeps, and how many more halvings far detail may
+/// lose: for the land, and for models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Soft {
+    pub land: [f32; 2],
+    pub models: [f32; 2],
+}
+
+impl Soft {
+    pub const NONE: Soft = Soft { land: [1.0, 0.0], models: [1.0, 0.0] };
+}
+
 /// A geometry page got its near page, or lost it. Write these before drawing the frame, in
 /// order: a slot can be in the list twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +256,7 @@ pub struct NearChange {
     pub near: u16,
 }
 
+pub(crate) const NO_CAP: f32 = f32::MAX;
 pub(crate) const ON: u8 = 1;
 pub(crate) const EASING: u8 = 2;
 /// Part of the always-loaded world.
@@ -248,6 +271,9 @@ pub(crate) struct Node {
     pub bx: Box3,
     /// Metres within which it is drawn.
     pub reach: f32,
+    /// For a part of a model: the reach of the land it hangs on, which it must stay within.
+    /// Models keep their detail longer than the land. `NO_CAP` for the land itself.
+    pub cap: f32,
     /// 0: coarser shape. 1: its own.
     pub w: f32,
     pub cell: u32,
@@ -281,6 +307,7 @@ impl Node {
     pub const EMPTY: Node = Node {
         bx: [0.0; 6],
         reach: 0.0,
+        cap: NO_CAP,
         w: 0.0,
         cell: 0,
         group: 0,
@@ -346,6 +373,8 @@ pub struct Stats {
     pub margin: f32,
     /// 1, or less while the last resort is in use.
     pub quality: f32,
+    /// The same for copies of models.
+    pub models: f32,
     /// What the last sweep found to fit. `quality` slides there, loading is there already.
     pub goal: f32,
     // Totals since the last `forget_history`.
@@ -405,6 +434,8 @@ const STALL_S: f32 = 2.0;
 /// At least this share of what a frame may send, as a divisor, is for the picture, whatever
 /// moving things take.
 const PICTURE_SHARE: u32 = 4;
+/// The most that a long frame does at once, in frames of a 120th of a second.
+const MOST_PACE: f32 = 4.0;
 
 pub struct Brain {
     pub cfg: Config,
@@ -420,11 +451,16 @@ pub struct Brain {
     pub(crate) tiles: Pool,
     pub(crate) kid_lists: Chunks<ChildRef>,
     pub(crate) tex_lists: Chunks<TexRef>,
+    /// What each zone file costs to draw. Empty for one that nobody told about.
+    pub(crate) costs: Vec<Costs>,
     pub(crate) entries: Vec<DrawEntry>,
     pub(crate) entry_next: Vec<u32>,
     pub(crate) free_entries: Vec<u32>,
     changed: Vec<u32>,
     changed_in: Vec<u32>,
+    /// Nodes that a shift of quality has still to reach, from this one on. They come after all
+    /// that flying itself wakes.
+    pub(crate) shifted: u32,
     /// Waiting to be asked for, and waiting to be copied. The top bit marks tiles.
     pub(crate) queued: Vec<u32>,
     pub(crate) held: Vec<u32>,
@@ -477,16 +513,19 @@ pub struct Brain {
     pub(crate) settling: bool,
     /// Seconds since the frame before, at most a tenth.
     pub(crate) dt: f32,
-    /// Where `quality` really is on its way. It is put to use in steps too small to see.
+    /// Where `down` really is on its way. It is put to use in steps too small to see.
     pub(crate) glide: f32,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
     /// halvings far detail may lose.
-    pub(crate) soft: [f32; 2],
+    pub(crate) soft: Soft,
     /// The same for what loads, which is ahead of what is shown.
-    pub(crate) soft_load: [f32; 2],
-    /// The quality that belongs to that.
+    pub(crate) soft_load: Soft,
+    /// How far down the ladder of `steer.rs` the picture is, where it should be, and where
+    /// loading is. 0 is all detail.
+    pub(crate) down: f32,
+    pub(crate) aims: f32,
     pub(crate) loads: f32,
 }
 
@@ -616,10 +655,11 @@ impl Brain {
             }
         }
         let count = nodes.len();
+        let costs = vec![Costs::default(); zones.len()];
         let mut b = Self {
             cfg,
             frame: 0,
-            stats: Stats { slack_min: f32::MAX, quality: 1.0, goal: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
+            stats: Stats { slack_min: f32::MAX, quality: 1.0, models: 1.0, goal: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
             shaders: Shaders::new(places.len()),
             nodes,
             free_nodes: (fixed as u32..count as u32).rev().collect(),
@@ -676,12 +716,16 @@ impl Brain {
             snap: false,
             snap_until: 0.0,
             reach: cfg.reach(),
-            soft: [1.0, 0.0],
-            soft_load: [1.0, 0.0],
-            loads: 1.0,
+            soft: Soft::NONE,
+            soft_load: Soft::NONE,
+            costs,
+            shifted: NONE,
+            down: 0.0,
+            aims: 0.0,
+            loads: 0.0,
             settling: true,
             dt: 0.0,
-            glide: 1.0,
+            glide: 0.0,
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -704,7 +748,39 @@ impl Brain {
     }
     /// What a shader needs to soften reaches just as the brain does.
     pub fn softness(&self) -> Softness {
-        Softness { all: self.soft[0], far: self.soft[1], start: self.reach * NEAR_ERROR }
+        self.softness_from(self.soft.land)
+    }
+    /// The same for copies of models, which keep their detail longer.
+    pub fn softness_of_models(&self) -> Softness {
+        self.softness_from(self.soft.models)
+    }
+    fn softness_from(&self, [all, far]: [f32; 2]) -> Softness {
+        Softness { all, far, start: self.reach * NEAR_ERROR }
+    }
+    /// The detail of models at the present quality.
+    pub fn quality_of_models(&self) -> f32 {
+        self.stats.models
+    }
+
+    /// What the graphics card counts, of what the sweep says: clusters, and triangles.
+    pub fn corrected(&self) -> [f32; 2] {
+        self.sizes.fix
+    }
+
+    /// Tells what a zone file costs to draw. Best before the first frame.
+    pub fn set_costs(&mut self, content: u32, costs: Costs) {
+        self.costs[content as usize] = costs;
+    }
+
+    /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.
+    pub fn look(&mut self, dir: V3) {
+        self.sizes.look(dir, &self.cfg);
+    }
+
+    /// What the graphics card really had on its lists, a few frames ago. `short`: something
+    /// was left out, so there would have been more.
+    pub fn drawn(&mut self, clusters: f32, triangles: f32, short: bool) {
+        self.sizes.compare([clusters * 96.0, triangles], short, self.down, self.dt, self.settling);
     }
     /// Near pages that came or went this frame.
     pub fn near_changes(&self) -> &[NearChange] {
@@ -755,8 +831,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let (quality, goal, margin) = (self.stats.quality, self.stats.goal, self.stats.margin);
-        self.stats = Stats { slack_min: f32::MAX, quality, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let (quality, models, goal, margin) = (self.stats.quality, self.stats.models, self.stats.goal, self.stats.margin);
+        self.stats = Stats { slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.
@@ -799,17 +875,21 @@ impl Brain {
         let mut cuts = 0;
         // The list of what is drawn may take three quarters of what is sent in a frame. One
         // step of the cut changes at most itself and its parents.
-        let least = if self.cfg.sabotage == Sabotage::NoShareForPages { 0 } else { self.cfg.frame_bytes / PICTURE_SHARE };
-        let left = self.cfg.frame_bytes.saturating_sub(i.pose_bytes).max(least);
+        // A long frame has further to catch up, and the limits are meant for 120 a second.
+        let pace = if self.cfg.sabotage == Sabotage::SamePace { 1.0 } else { (self.dt * 120.0).clamp(1.0, MOST_PACE) };
+        let paced = |n: u32| (n as f32 * pace) as u32;
+        let (frame_bytes, cut_budget, want_budget) = (paced(self.cfg.frame_bytes), paced(self.cfg.cut_budget), paced(self.cfg.want_budget));
+        let least = if self.cfg.sabotage == Sabotage::NoShareForPages { 0 } else { frame_bytes / PICTURE_SHARE };
+        let left = frame_bytes.saturating_sub(i.pose_bytes).max(least);
         let most = (left / 4 * 3 / 20) as usize;
         let most = most.saturating_sub(MAX_PAGES * (MAX_PARENTS + 1));
-        while cuts < self.cfg.cut_budget && self.changed.len() < most {
-            let Some(n) = self.cut_due.pop() else { break };
+        while cuts < cut_budget && self.changed.len() < most {
+            let Some(n) = self.cut_due.pop().or_else(|| self.next_shifted()) else { break };
             self.check_cut(n);
             cuts += 1;
         }
         let mut wants = 0;
-        while wants < self.cfg.want_budget {
+        while wants < want_budget {
             let Some(n) = self.want_due.pop() else { break };
             self.check_want(n);
             wants += 1;
@@ -832,6 +912,18 @@ impl Brain {
             zones: &self.zones,
         });
         self.report(cuts, wants);
+    }
+
+    /// The next node that a shift of quality has yet to reach.
+    fn next_shifted(&mut self) -> Option<u32> {
+        while (self.shifted as usize) < self.nodes.len() {
+            self.shifted += 1;
+            if self.nodes[self.shifted as usize - 1].is(USED) {
+                return Some(self.shifted - 1);
+            }
+        }
+        self.shifted = NONE;
+        None
     }
 
     fn begin(&mut self, i: &FrameInput) {
@@ -886,13 +978,11 @@ impl Brain {
     /// Coarse detail, which is only seen from afar, gives way first. It loses at most half a
     /// halving for each doubling of its error, so finer detail never reaches past coarser.
     #[inline]
-    pub(crate) fn soften(&self, reach: f32) -> f32 {
-        self.by(self.soft, reach)
-    }
-    /// The same for loading, which goes ahead while `quality` still slides.
-    #[inline]
-    pub(crate) fn soften_load(&self, reach: f32) -> f32 {
-        self.by(self.soft_load, reach)
+    pub(crate) fn soften(&self, soft: &Soft, reach: f32, cap: f32) -> f32 {
+        if cap == NO_CAP {
+            return self.by(soft.land, reach);
+        }
+        self.by(soft.models, reach).min(self.by(soft.land, cap))
     }
     #[inline]
     fn by(&self, soft: [f32; 2], reach: f32) -> f32 {
@@ -914,7 +1004,7 @@ impl Brain {
         if !n.is(USED) {
             return;
         }
-        let reach = self.soften(n.reach);
+        let reach = self.soften(&self.soft, n.reach, n.cap);
         let d = box_dist(self.local(n.cell), &n.bx);
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
@@ -976,8 +1066,15 @@ impl Brain {
         } else {
             node.w = 0.0;
             self.start_easing(id);
-            let px = self.cfg.limit_px * reach / d.max(0.05);
-            self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
+            // What of it is seen, and from how far. Inside its box the nearest part could be
+            // anywhere, and half the way to its middle is a fair guess.
+            let at = self.local(n.cell);
+            let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
+            let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
+            if self.sizes.in_view(middle, radius) {
+                let px = self.cfg.limit_px * reach / d.max(0.5 * len(middle)).max(0.05);
+                self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
+            }
             if n.is(WAITED) {
                 self.stats.late_pages += 1;
             } else {

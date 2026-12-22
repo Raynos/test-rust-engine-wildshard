@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
+use crate::brain::{Ask, Brain, CopyIn, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
@@ -128,8 +128,8 @@ impl Brain {
 
     /// Is something with this box and reach worth having, and how far can the camera (or
     /// the end of its path) move before the answer could change?
-    fn wanted(&self, at: V3, bx: &Box3, reach: f32, lead_s: f32, have: bool) -> (bool, f32) {
-        let reach = self.soften_load(reach);
+    fn wanted(&self, at: V3, bx: &Box3, [reach, cap]: [f32; 2], lead_s: f32, have: bool) -> (bool, f32) {
+        let reach = self.soften(&self.soft_load, reach, cap);
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
         let all_round = box_dist(at, bx) - (reach * self.cfg.lead_mul + lead_s * self.stats.margin * self.top + keep);
         let on_path = path_dist(at, self.path, bx).0 - (reach + keep);
@@ -156,7 +156,7 @@ impl Brain {
             return;
         }
         let at = self.local(n.cell);
-        let (want, s) = self.wanted(at, &n.bx, n.reach, self.cfg.lead_s, true);
+        let (want, s) = self.wanted(at, &n.bx, [n.reach, n.cap], self.cfg.lead_s, true);
         if want {
             slack = slack.min(s);
         } else if n.kids == 0 && !n.is(ON) {
@@ -176,7 +176,7 @@ impl Brain {
                 let t = self.tex_lists.step(&mut tex, i);
                 let have = n.tex_on >> i & 1 == 1;
                 // Nothing needs a texture before the group that wears it is drawn.
-                let (want, s) = self.wanted(at, &n.bx, t.reach.min(n.reach), self.cfg.tile_lead_s, have);
+                let (want, s) = self.wanted(at, &n.bx, [t.reach.min(n.reach), n.cap], self.cfg.tile_lead_s, have);
                 if want != have {
                     self.use_tiles(id, i, &t, want);
                 }
@@ -186,16 +186,28 @@ impl Brain {
         self.want_wheel.sleep(id, slack);
     }
 
+    /// A finer group's reach, and the cap on it if it's a part of a model.
+    /// Never lets a file's mistake put a finer group ahead of its coarser one.
+    #[inline]
+    pub(crate) fn reach_of(&self, content: u32, k: &ChildRef, above: f32, cap: f32) -> (f32, f32) {
+        let model = self.costs[content as usize].is_model(k.group);
+        let own = k.error * self.reach;
+        // A little less at each step, so that the coarser one always comes first.
+        let cap = if !model { NO_CAP } else if cap == NO_CAP { above * 0.98 } else { cap * 0.98 };
+        (own.min(above * BAND), cap)
+    }
+
     /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
     fn consider(&mut self, parent: u32, bit: u32, cell: u32, k: &ChildRef) -> f32 {
         let bx = k.bounds();
         // Never let a file's mistake put a finer group ahead of its coarser one.
-        let reach = (k.error * self.reach).min(self.nodes[parent as usize].reach * BAND);
-        let (want, slack) = self.wanted(self.local(cell), &bx, reach, self.cfg.lead_s, false);
+        let up = &self.nodes[parent as usize];
+        let (reach, cap) = self.reach_of(self.places[cell as usize].content, k, up.reach, up.cap);
+        let (want, slack) = self.wanted(self.local(cell), &bx, [reach, cap], self.cfg.lead_s, false);
         if !want {
             return slack;
         }
-        let Some(id) = self.by_key.get(key(cell, k.group)).or_else(|| self.create(cell, k, bx, reach)) else {
+        let Some(id) = self.by_key.get(key(cell, k.group)).or_else(|| self.create(cell, k, bx, [reach, cap])) else {
             return 2.0; // no room: try again soon
         };
         let n = &mut self.nodes[id as usize];
@@ -205,12 +217,13 @@ impl Brain {
         n.parents[usize::from(n.linked)] = parent << 5 | bit;
         n.linked += 1;
         n.reach = n.reach.min(reach);
+        n.cap = n.cap.min(cap);
         self.nodes[parent as usize].kids |= 1 << bit;
         self.cut_due.push(id);
         LONG
     }
 
-    fn create(&mut self, cell: u32, k: &ChildRef, bx: Box3, reach: f32) -> Option<u32> {
+    fn create(&mut self, cell: u32, k: &ChildRef, bx: Box3, [reach, cap]: [f32; 2]) -> Option<u32> {
         let content = self.places[cell as usize].content;
         let id = *self.free_nodes.last()?;
         let have = self.pages.table.get(key(content, k.group));
@@ -223,6 +236,7 @@ impl Brain {
         self.nodes[id as usize] = Node {
             bx,
             reach,
+            cap,
             cell,
             group: k.group,
             asset,
@@ -425,7 +439,7 @@ impl Brain {
     fn need_at(&self, who: u32, reach: f32) -> f64 {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
-        let reach = self.soften_load(reach);
+        let reach = self.soften(&self.soft_load, reach, n.cap);
         let mut t = (box_dist(at, &n.bx) - reach) / self.top;
         if t > 0.0 {
             let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);

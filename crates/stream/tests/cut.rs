@@ -180,7 +180,8 @@ fn quality_slides_and_never_steps() {
     assert!(rig.brain.stats.quality > q * 1.1, "it comes back");
     for (name, (worst, full)) in [("down", down), ("up", up)] {
         assert!(worst < 0.07, "{name}: {worst} in a second");
-        assert!(full < 1.03, "{name}: {full}");
+        // The lists have a tenth more room than the limit says.
+        assert!(full < 1.08, "{name}: {full}");
     }
 }
 
@@ -427,4 +428,31 @@ fn a_dead_connection_is_reported_and_a_poor_one_is_not() {
         rig.frame(here, [0.0; 3], false, &mut |work| work());
         assert_eq!(rig.brain.stalled(), None, "frame {f}");
     }
+}
+
+/// Limits are per frame, and meant for 120 of them a second. When frames take longer, each must
+/// do more, or fast flight outruns the work.
+#[test]
+fn long_frames_do_more_each() {
+    let world = small_world(8);
+    let late = |sabotage| {
+        let cfg = Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, view_tris: 1.0e9, sabotage, cut_budget: 2000, ..Config::laptop() };
+        let mut rig = Rig::new(cfg, Net::local(), &world, 1);
+        rig.pose_bytes = 250_000;
+        rig.settle(WorldPos::from_metres([-2000.0, 40.0, 100.0]), 60.0);
+        rig.brain.forget_history();
+        rig.step = 1.0 / 30.0;
+        for i in 1..=600 {
+            let at = WorldPos::from_metres([-2000.0 + 300.0 * f64::from(i) / 30.0, 40.0, 100.0]);
+            rig.frame(at, [300.0, 0.0, 0.0], false, &mut |work| work());
+            if i % 20 == 0 {
+                rig.check().unwrap();
+            }
+        }
+        let s = rig.brain.stats;
+        println!("{sabotage:?}: {} late behind others, {} for want of pages, {:.1} px, quality {}", s.late_after, s.late_pages, s.late_px, s.quality_min);
+        s.late_after + s.late_pages
+    };
+    let (with, without) = (late(Sabotage::None), late(Sabotage::SamePace));
+    assert!(with * 4 < without, "{with} late, and {without} when every frame does the same");
 }

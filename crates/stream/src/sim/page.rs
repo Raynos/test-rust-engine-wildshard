@@ -7,6 +7,7 @@
 //! which the page doesn't do either.
 
 use crate::brain::{Brain, FIXED, NO_SLOT, ON, Softness, USED};
+use crate::costs::{Rows, STILL, carry, chain, stands, turned};
 use crate::pos::{V3, WorldPos, dot, len};
 use crate::real::half_to_f32;
 use format::field::{FieldRow, Fields, Sample, ShapeRow, TILE};
@@ -97,6 +98,12 @@ pub struct Eye {
     pub aspect: f32,
 }
 
+impl Eye {
+    pub fn dir(&self) -> V3 {
+        [-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos()]
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drawn {
     /// Clusters on the list for `cull`: those of the land, of copies and of plants.
@@ -130,30 +137,6 @@ impl Drawn {
         ];
         lists.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).expect("four lists")
     }
-}
-
-type Rows = [[f32; 4]; 3];
-const STILL: Rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
-
-fn carry(r: &Rows, p: V3) -> V3 {
-    std::array::from_fn(|k| r[k][0] * p[0] + r[k][1] * p[1] + r[k][2] * p[2] + r[k][3])
-}
-
-/// `a` after `b`.
-fn chain(a: &Rows, b: &Rows) -> Rows {
-    std::array::from_fn(|k| {
-        std::array::from_fn(|c| (0..3).map(|i| a[k][i] * b[i][c]).sum::<f32>() + if c == 3 { a[k][3] } else { 0.0 })
-    })
-}
-
-fn turned(q: [f32; 4], size: V3, pos: V3) -> Rows {
-    let [x, y, z, w] = q;
-    let columns = [
-        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)],
-        [2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)],
-        [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)],
-    ];
-    std::array::from_fn(|k| [columns[0][k] * size[0], columns[1][k] * size[1], columns[2][k] * size[2], pos[k]])
 }
 
 fn cross(a: V3, b: V3) -> V3 {
@@ -198,16 +181,7 @@ impl PageFile {
         }
         let parts = part_groups.len();
 
-        // Movers stand where their path starts.
-        let mut stands: Vec<Rows> = Vec::new();
-        for m in shard.movers {
-            let own = match shard.clip_keys.get(m.first_key as usize).filter(|_| m.key_count > 0) {
-                Some(k) => turned(k.rot, [1.0; 3], k.pos),
-                None => STILL,
-            };
-            let on = usize::try_from(m.parent).ok().and_then(|p| stands.get(p)).copied().unwrap_or(STILL);
-            stands.push(chain(&on, &own));
-        }
+        let stands = stands(&shard);
 
         let raw = shard.decode_all_pages().map_err(bad)?;
         let mut words = vec![0u32; raw.len() / 4];
@@ -409,13 +383,12 @@ pub struct Counter {
 }
 
 impl Counter {
-    /// Counts one frame. `detail` is how far copies keep their detail, of what they should
-    /// (`Fit::detail`). `each` is told of everything on the list.
-    pub fn count(&mut self, b: &Brain, files: &[PageFile], eye: &Eye, detail: f32, each: &mut dyn FnMut(Item)) -> Drawn {
+    /// Counts one frame. `each` is told of everything on the list.
+    pub fn count(&mut self, b: &Brain, files: &[PageFile], eye: &Eye, each: &mut dyn FnMut(Item)) -> Drawn {
         let mut d = Drawn::default();
         let planes = planes(eye);
         let reach = b.cfg.reach();
-        let soft = b.softness();
+        let soft = b.softness_of_models();
         if self.first.len() != b.places.len() {
             let mut at = 0;
             self.first = b
@@ -535,7 +508,7 @@ impl Counter {
                 }
                 d.copies += 1;
                 let small: Rows = i.rows.map(|r| [r[0] * grow, r[1] * grow, r[2] * grow, r[3]]);
-                let wants = |g: u32| on(cell, g) && wanted(&file.groups[g as usize], &i.rows, stands, i.big, reach * detail, &soft);
+                let wants = |g: u32| on(cell, g) && wanted(&file.groups[g as usize], &i.rows, stands, i.big, reach, &soft);
                 for &g in parts.iter().filter(|&&g| wants(g)) {
                     for c in &file.groups[g as usize].clusters {
                         if self.old_index && c.source != NONE && on(cell, c.source) {
@@ -544,7 +517,7 @@ impl Counter {
                             self.strayed[0] += u32::from(wrong >= file.parts);
                             // Past the end are the parts of whichever zone has the next room.
                             let other = &file.groups[file.part_groups[wrong % file.parts] as usize];
-                            if wanted(other, &i.rows, stands, i.big, reach * detail, &soft) {
+                            if wanted(other, &i.rows, stands, i.big, reach, &soft) {
                                 continue;
                             }
                         } else if c.source != NONE && wants(c.source) {
@@ -638,49 +611,30 @@ impl Meadow {
     }
 }
 
-/// `Fit` of crates/client/src/fit.rs: copies get coarser first, then the land.
-pub struct Fit {
-    pub detail: f32,
-    pub ground: f32,
-    since: u64,
-}
-
-/// The loop between the lists and the detail, as `Draw::frame` and `World::counted` close it:
-/// the answer to a frame comes back three frames later.
+/// Tells the brain what the graphics card counts, as the page does: the answer to a frame comes
+/// back three frames later.
 #[derive(Default)]
 pub struct Loop {
-    pub fit: Fit,
     pub counter: Counter,
     /// The last frame counted.
     pub last: Drawn,
-    asked: Option<(u64, f32)>,
-    quality: f32,
-    since: f64,
+    asked: Option<u64>,
 }
 
 impl Loop {
-    /// Counts one frame in `every`, and gives the brain the room that is left for the land.
-    pub fn frame(&mut self, b: &mut Brain, files: &[PageFile], eye: &Eye, now: f64, number: u64, every: u64) {
-        // World::counted: only once it has stood still for a while.
-        const STEADY: f64 = 0.5;
-        const STILL_EASING: u32 = 64;
-        if (b.stats.quality / self.quality.max(1e-6) - 1.0).abs() > 0.02 {
-            (self.quality, self.since) = (b.stats.quality, now);
-        }
-        if let Some((frame, full)) = self.asked.filter(|a| number >= a.0 + 3) {
+    /// Before the brain's own frame. Counts one frame in `every`.
+    pub fn frame(&mut self, b: &mut Brain, files: &[PageFile], eye: &Eye, number: u64, every: u64) {
+        b.look(eye.dir());
+        if self.asked.is_some_and(|a| number >= a + 3) {
             self.asked = None;
-            let steady = now - self.since > STEADY && b.stats.easing < STILL_EASING;
-            let counted = steady.then_some(b.stats.view_tris);
             // The page hears about every frame.
             for _ in 0..every {
-                self.fit.measured(frame, number + 1, full, counted);
+                b.drawn(self.last.looked_at() as f32, self.last.triangles as f32, false);
             }
-            b.cfg.view_tris = self.fit.ground;
         }
         if number.is_multiple_of(every) && self.asked.is_none() {
-            self.last = self.counter.count(b, files, eye, self.fit.detail, &mut |_| ());
-            // A list that is too full hides how much there was.
-            self.asked = Some((number, self.last.full().0));
+            self.last = self.counter.count(b, files, eye, &mut |_| ());
+            self.asked = Some(number);
         }
     }
 
@@ -691,7 +645,7 @@ impl Loop {
             for k in 0..count {
                 let yaw = k as f32 / count as f32 * std::f32::consts::TAU;
                 let eye = Eye { yaw, pitch: pitch.to_radians(), ..best.1 };
-                let full = self.counter.count(b, files, &eye, self.fit.detail, &mut |_| ()).full().0;
+                let full = self.counter.count(b, files, &eye, &mut |_| ()).full().0;
                 if full > best.0 {
                     best = (full, eye);
                 }
@@ -701,49 +655,6 @@ impl Loop {
     }
 }
 
-const GROUND_MOST: f32 = 96.0 * SEEN;
-
-impl Default for Fit {
-    fn default() -> Self {
-        Self { detail: 1.0, ground: GROUND_MOST, since: 0 }
-    }
-}
-
-impl Fit {
-    pub fn measured(&mut self, frame: u64, next: u64, full: f32, counted: Option<f32>) {
-        const ROOMY: f32 = 0.75;
-        // Copies coarser than the first of these need the land's room too. Finer than the second
-        // they make way for land that once gave some up, so that the way there doesn't matter.
-        const GROUND_NEXT: f32 = 0.5;
-        const GROUND_BACK: f32 = 0.6;
-        if let Some(counted) = counted {
-            let ground = if self.detail < GROUND_NEXT {
-                counted * 0.7 / full.max(0.01)
-            } else {
-                let mut fits = counted * ROOMY / full.max(0.01);
-                if self.detail > GROUND_BACK && full <= GOAL {
-                    fits = fits.max(counted * 1.05);
-                }
-                (self.ground * 1.01).min(fits).max(self.ground)
-            };
-            self.ground = ground.clamp(GROUND_MOST / 16.0, GROUND_MOST);
-        }
-        if frame < self.since {
-            return;
-        }
-        let step = if full > GOAL {
-            (GOAL / full).max(0.5)
-        } else if full < ROOMY && self.detail < 1.0 {
-            1.03
-        } else {
-            return;
-        };
-        self.detail = (self.detail * step).clamp(0.02, 1.0);
-        if step < 1.0 {
-            self.since = next;
-        }
-    }
-}
 
 /// What one whole zone costs from one distance, whichever way the camera looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -827,7 +738,7 @@ impl PageFile {
     }
 }
 
-/// What the page aims to fill of its fullest list: `GOAL` in fit.rs. Past it, detail goes.
+/// What the brain fills of the page's fullest list, with the limits in `Config`. Past it, detail goes.
 pub const GOAL: f32 = 0.85;
 /// Plants round an eye on the ground, counted in one zone with many: clusters and triangles.
 pub const PLANTS: [f32; 2] = [56_026.0, 470_901.0];
@@ -1140,53 +1051,6 @@ mod tests {
         let twice = carry(&chain(&r, &r), [1.0, 2.0, 3.0]);
         let one_by_one = carry(&r, carry(&r, [1.0, 2.0, 3.0]));
         assert!(len(std::array::from_fn(|k| twice[k] - one_by_one[k])) < 1e-4);
-    }
-
-    /// Copies give way first. The land follows only when copies are down to half.
-    #[test]
-    fn copies_give_way_before_the_land() {
-        let mut f = Fit::default();
-        f.measured(1, 5, 1.2, Some(1e7));
-        assert!(f.detail < 0.75 && f.ground == GROUND_MOST);
-        // Frames from before the change say nothing.
-        let before = f.detail;
-        f.measured(4, 6, 1.2, Some(1e7));
-        assert_eq!(f.detail, before);
-        for n in 5..12 {
-            f.measured(n, n + 1, 1.2, Some(1e7));
-        }
-        assert!(f.detail < 0.5 && f.ground < GROUND_MOST);
-    }
-
-    /// Where the page's rule ends must not depend on how it got there: the test of fit.rs, so
-    /// that a change of the rule there which isn't made here shows.
-    #[test]
-    fn the_way_there_does_not_matter() {
-        let settle = |mut fit: Fit, mut land: f32, wants: f32, copies: f32| {
-            let (mut still, mut last) = (0, (0.0, 0.0));
-            for n in 0..20_000 {
-                let was = land;
-                land += (wants.min(fit.ground) - land).clamp(-0.02 * wants, 0.02 * wants);
-                still = if (land / was - 1.0).abs() < 1e-3 { still + 1 } else { 0 };
-                let full = land / GROUND_MOST + copies * fit.detail * fit.detail;
-                fit.measured(n, n + 1, full, (still > 30).then_some(land));
-                if n == 15_000 {
-                    last = (fit.detail, land);
-                }
-            }
-            assert_eq!(last, (fit.detail, land), "still moving after four minutes");
-            last
-        };
-        for (land, copies) in [(0.5, 0.45), (0.7, 0.3), (0.65, 0.9), (0.4, 0.2)] {
-            let wants = land * GROUND_MOST;
-            let fresh = settle(Fit::default(), 1e4, wants, copies);
-            for (detail, ground) in [(0.3, 0.3), (1.0, 0.4), (0.55, 0.2), (0.05, 1.0)] {
-                let ground = ground * GROUND_MOST;
-                let end = settle(Fit { detail, ground, since: 0 }, ground.min(wants), wants, copies);
-                assert!((end.1 / fresh.1 - 1.0).abs() < 0.12, "{end:?} {fresh:?}");
-                assert!(end.1 > 0.95 * wants || end.0 < 0.65, "copies give way first: {end:?} of {wants}");
-            }
-        }
     }
 
     /// Zones that all cost exactly the limits fill the lists to the goal and no further.

@@ -9,6 +9,7 @@
 pub mod brain;
 pub mod check;
 pub mod layout;
+pub mod costs;
 mod load;
 pub mod meta;
 pub mod pool;
@@ -21,5 +22,6 @@ pub mod view;
 pub mod wheel;
 
 pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stall, Stats, TileChange, NearChange, Softness};
+pub use costs::Costs;
 pub use meta::{ChildRef, NEAR, Record, TexRef, WorldSource, ZoneInfo};
 pub use pos::WorldPos;

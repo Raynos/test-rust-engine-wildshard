@@ -5,7 +5,10 @@
 
 use crate::pos::{V3, dot, scale};
 
-pub const VIEWS: usize = 45;
+pub const VIEWS: usize = 48;
+/// The last ones aren't fixed: the first of them is where the camera looks.
+pub const FIXED: usize = 45;
+pub const EYE: usize = FIXED;
 
 /// One number for each direction.
 pub type PerView = [f32; VIEWS];
@@ -53,6 +56,17 @@ impl Views {
         Self { planes: all }
     }
 
+    /// Where the camera looks now.
+    pub fn look(&mut self, dir: V3, aspect: f32, fov_y: f32) {
+        let yaw = dir[0].atan2(dir[2]);
+        let pitch = dir[1].atan2((dir[0] * dir[0] + dir[2] * dir[2]).sqrt());
+        for (p, plane) in planes(axes(yaw, pitch), aspect, fov_y).iter().enumerate() {
+            for axis in 0..3 {
+                self.planes[p][axis][EYE] = plane[axis];
+            }
+        }
+    }
+
     /// `tris` for each direction that a ball at `c` can be seen in, 0 for the others.
     #[inline]
     pub fn of(&self, c: V3, radius: f32, tris: f32) -> PerView {
@@ -67,6 +81,14 @@ impl Views {
     }
 }
 
+/// Adds `more`, `by` times.
+#[inline]
+pub fn add_times(to: &mut PerView, more: &PerView, by: f32) {
+    for (a, b) in to.iter_mut().zip(more) {
+        *a += b * by;
+    }
+}
+
 #[inline]
 pub fn add(to: &mut PerView, more: &PerView) {
     for (a, b) in to.iter_mut().zip(more) {
@@ -75,5 +97,5 @@ pub fn add(to: &mut PerView, more: &PerView) {
 }
 
 pub fn worst(of: &PerView) -> f32 {
-    of.iter().copied().fold(0.0, f32::max)
+    of[..FIXED].iter().copied().fold(0.0, f32::max)
 }

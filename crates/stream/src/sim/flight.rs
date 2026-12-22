@@ -183,6 +183,8 @@ pub struct Rig<'w> {
     pub host: Host,
     pub checker: Checker,
     pub now: f64,
+    /// Seconds from one frame to the next.
+    pub step: f64,
     pub pose_bytes: u32,
 }
 
@@ -190,12 +192,12 @@ impl<'w> Rig<'w> {
     pub fn new(cfg: Config, net: Net, world: &'w World, seed: u64) -> Self {
         let brain = Brain::new(cfg, world).expect("the world is usable");
         let host = Host::new(net, &brain, seed);
-        Self { world, brain, host, checker: Checker::default(), now: 1.0, pose_bytes: 24_000 }
+        Self { world, brain, host, checker: Checker::default(), now: 1.0, step: FRAME, pose_bytes: 24_000 }
     }
 
     /// One frame. `time` wraps the brain's own work, so it can be timed or watched.
     pub fn frame(&mut self, pos: WorldPos, vel: V3, jump: bool, time: &mut dyn FnMut(&mut dyn FnMut())) {
-        self.now += FRAME;
+        self.now += self.step;
         self.host.deliver(&mut self.brain, self.world, self.now);
         let input = FrameInput {
             cam: pos,

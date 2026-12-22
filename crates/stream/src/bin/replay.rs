@@ -121,6 +121,10 @@ fn main() {
     cfg.far_first = args.num("--far-first", cfg.far_first);
     cfg.frame_bytes = args.num("--frame-kb", cfg.frame_bytes / 1024) * 1024;
     cfg.view_tris = args.num("--view-tris", cfg.view_tris);
+    cfg.seen_tris = args.num("--seen-tris", cfg.seen_tris);
+    cfg.lists_drop = args.has("--fit") || args.has("--ride");
+    cfg.entries = args.num("--entries", cfg.entries);
+    cfg.tex_chunks = args.num("--tex-chunks", cfg.tex_chunks);
     cfg.rows = args.num("--rows", cfg.rows);
     cfg.aspect = args.num("--aspect", cfg.aspect);
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
@@ -141,6 +145,10 @@ fn main() {
         cfg.lead_s,
         cfg.page_ahead_s
     );
+    if args.has("--ride") {
+        ride(&world, net, cfg, &args);
+        return;
+    }
     if args.has("--stand") {
         stand(&world, net, cfg, &args);
         return;
@@ -180,7 +188,7 @@ fn layout(text: &str) -> (Vec<String>, Vec<u32>) {
 
 /// Stands still high over the middle and prints what is drawn there, step by step.
 fn stand(world: &World, net: Net, cfg: Config, args: &Args) {
-    let mut rig = Rig::new(cfg, net, world, 7);
+    let mut rig = told(cfg, net, world, args);
     let high = args.num("--stand", 2000.0f32);
     let cam = WorldPos::new(args.num("--cell-x", 0), args.num("--cell-z", 0), [args.num("--x", 0.0), high, args.num("--z", 0.0)]);
     let (mut now, mut quiet, mut level) = (0.0, 0, Vec::new());
@@ -235,9 +243,9 @@ fn stand(world: &World, net: Net, cfg: Config, args: &Args) {
         println!("  parts of models, by file: {:?}", files.iter().map(|f| f.parts).collect::<Vec<_>>());
         let mut counter = Counter::default();
         counter.old_index = args.has("--old-index");
-        counter.count(&rig.brain, &files, &eye, 1.0, &mut |_| ());
+        counter.count(&rig.brain, &files, &eye, &mut |_| ());
         let t = cpu_ns();
-        let d = counter.count(&rig.brain, &files, &eye, 1.0, &mut |_| ());
+        let d = counter.count(&rig.brain, &files, &eye, &mut |_| ());
         println!("  the page: {} looked at, {} seen, {} copies and plants, {} triangles; {:.1} ms of CPU", d.looked_at(), d.seen, d.copies + d.plants, d.triangles, (cpu_ns() - t) as f64 / 1e6);
         println!("  {d:?}, full {:.3?}; asked past the end {:?}", d.full(), counter.strayed);
         return;
@@ -277,13 +285,13 @@ fn stand_fit(rig: &mut Rig, cam: WorldPos, args: &Args) {
         (cfg.page_slots, cfg.page_limit, cfg.nodes) = (65_000, 65_000, 200_000);
         (cfg.tile_slots, cfg.tile_limit, cfg.view_tris) = (65_000, 65_000, 1.0e9);
         (cfg.kid_chunks, cfg.tex_chunks, cfg.entries) = (200_000, 80_000, 400_000);
-        let mut free = Rig::new(cfg, Net::local(), rig.world, 7);
+        let mut free = told(cfg, Net::local(), rig.world, args);
         free.settle(cam, 90.0);
         let mut page = Loop::default();
         let eye = page.worst(&free.brain, &files, cam, aspect);
-        let d = page.counter.count(&free.brain, &files, &eye, 1.0, &mut |_| ());
+        let d = page.counter.count(&free.brain, &files, &eye, &mut |_| ());
         println!("AT FULL QUALITY (streamer {:.3}): {} clusters, {:.2} M triangles, {} copies and plants: {:.2?} of the page's fullest list", free.brain.stats.quality, d.looked_at(), d.triangles as f32 / 1e6, d.copies + d.plants, d.full());
-        by_kind(&mut page.counter, &free.brain, &files, &eye, 1.0);
+        by_kind(&mut page.counter, &free.brain, &files, &eye);
         println!("AS THE PAGE FITS IT");
     }
     rig.settle(cam, 60.0);
@@ -291,13 +299,13 @@ fn stand_fit(rig: &mut Rig, cam: WorldPos, args: &Args) {
     let mut eye = page.worst(&rig.brain, &files, cam, aspect);
     let (mut history, seconds) = (Vec::new(), args.num("--seconds", 60.0));
     for n in 0..(seconds / FRAME) as u64 {
-        rig.frame(cam, [0.0; 3], false, &mut |f| f());
         // What is worst can change as detail goes.
         if n % 600 == 300 {
             eye = page.worst(&rig.brain, &files, cam, aspect);
         }
-        page.frame(&mut rig.brain, &files, &eye, rig.now, n, 4);
-        history.push((rig.brain.stats.quality, page.fit.detail, page.last.full().0));
+        page.frame(&mut rig.brain, &files, &eye, n, 4);
+        rig.frame(cam, [0.0; 3], false, &mut |f| f());
+        history.push((rig.brain.stats.quality, rig.brain.quality_of_models(), page.last.full().0));
     }
     let last = &history[history.len() * 3 / 4..];
     let range = |f: fn(&(f32, f32, f32)) -> f32| last.iter().map(f).fold((f32::MAX, 0.0f32), |a, v| (a.0.min(v), a.1.max(v)));
@@ -308,16 +316,16 @@ fn stand_fit(rig: &mut Rig, cam: WorldPos, args: &Args) {
         cam.m[1], land.0, land.1, copies.0, copies.1, full.0, full.1, d.full().1, eye.yaw.to_degrees(), eye.pitch.to_degrees(),
         if rig.check().is_ok() { "picture good" } else { "BAD PICTURE" }
     );
-    println!("  {d:?}; land may use {:.0} clusters; streamer full {:.2?}; pages {}", page.fit.ground / 96.0, rig.brain.stats.full, rig.brain.stats.pages_needed);
-    by_kind(&mut page.counter, &rig.brain, &files, &eye, page.fit.detail);
+    println!("  {d:?}; streamer full {:.2?}; pages {}", rig.brain.stats.full, rig.brain.stats.pages_needed);
+    by_kind(&mut page.counter, &rig.brain, &files, &eye);
 }
 
 /// Clusters and triangles by file and by step, in thousands.
-fn by_kind(counter: &mut Counter, brain: &stream::Brain, files: &[PageFile], eye: &Eye, detail: f32) {
+fn by_kind(counter: &mut Counter, brain: &stream::Brain, files: &[PageFile], eye: &Eye) {
     const RINGS: [f32; 6] = [400.0, 700.0, 1000.0, 2000.0, 4000.0, f32::MAX];
     let mut by = vec![[[0u32; 2]; 14]; files.len()];
     let mut copies = vec![[[0u32; 2]; 6]; files.len()];
-    counter.count(brain, files, eye, detail, &mut |i: Item| {
+    counter.count(brain, files, eye, &mut |i: Item| {
         let b = &mut by[i.file as usize][i.step];
         *b = [b[0] + i.clusters, b[1] + i.triangles];
         if i.step == Item::COPIES {
@@ -436,7 +444,7 @@ fn probe(world: &World, net: Net, cfg: Config, args: &Args) {
 }
 
 fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args) -> bool {
-    let mut rig = Rig::new(cfg, net, world, args.num("--seed", 7));
+    let mut rig = told(cfg, net, world, args);
     rig.pose_bytes = args.num("--poses", 24_000);
     let mut cam = Camera::new(f);
     let warm = rig.settle(cam.pos, 60.0);
@@ -482,12 +490,12 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
                 }
             }
             eye.at = cam.pos;
-            page.frame(&mut rig.brain, &files, &eye, rig.now, u64::from(frames), 4);
+            page.frame(&mut rig.brain, &files, &eye, u64::from(frames), 4);
             let (full, list) = page.last.full();
             overfull += u32::from(full > 1.0);
-            least = (least.0.min(rig.brain.stats.quality), least.1.min(page.fit.detail));
+            least = (least.0.min(rig.brain.stats.quality), least.1.min(rig.brain.quality_of_models()));
             under[0] += u32::from(rig.brain.stats.quality < 0.98);
-            under[1] += u32::from(page.fit.detail < 0.98);
+            under[1] += u32::from(rig.brain.quality_of_models() < 0.98);
             if full > 0.85 {
                 *binds.entry(list).or_insert(0u32) += 1;
             }
@@ -619,4 +627,130 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
         println!("  peak pages by lap: {laps:?}");
     }
     ok
+}
+
+/// A rig that knows what copies cost, if the page's own files are there.
+fn told<'w>(cfg: Config, net: Net, world: &'w World, args: &Args) -> Rig<'w> {
+    let mut rig = Rig::new(cfg, net, world, args.num("--seed", 7));
+    if let Some(path) = args.text("--layout").map(std::path::Path::new) {
+        let (shards, _) = layout(&std::fs::read_to_string(path).expect("the layout"));
+        for (content, s) in shards.iter().enumerate() {
+            let file = std::fs::read(path.with_file_name(s)).expect("a shard");
+            rig.brain.set_costs(content as u32, stream::Costs::read(&file).expect("its costs"));
+        }
+    }
+    rig
+}
+
+/// One pose of a ride: seconds, cell, place, yaw and pitch.
+type Pose = [f64; 8];
+
+/// Flies along a scenario of `tools/flight`, with the page's own lists, and tells how detail
+/// moves: per second and leg by leg.
+fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
+    let text = std::fs::read_to_string(args.text("--ride").expect("--ride scenario.json")).expect("the scenario");
+    let rows = text.split("\"poses\":").nth(1).expect("poses");
+    let mut poses: Vec<Pose> = Vec::new();
+    for row in rows.split('[').skip(2) {
+        let row = row.split(']').next().unwrap_or("");
+        let v: Vec<f64> = row.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        poses.push(v.try_into().expect("eight numbers"));
+    }
+    let files = page_files(args);
+    let mut rig = told(cfg, net, world, args);
+    let turn = |a: f64, b: f64| (b - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let at = |t: f64| {
+        let k = poses.partition_point(|p| p[0] <= t).clamp(1, poses.len() - 1);
+        let (a, b) = (&poses[k - 1], &poses[k]);
+        let part = ((t - a[0]) / (b[0] - a[0]).max(1.0e-9)).clamp(0.0, 1.0);
+        let pos = |p: &Pose| WorldPos::new(p[1] as i32, p[2] as i32, [p[3] as f32, p[4] as f32, p[5] as f32]);
+        let way = pos(b).rel(&pos(a));
+        (pos(a).moved(way.map(|w| w * part as f32)), (a[6] + turn(a[6], b[6]) * part) as f32, (a[7] + (b[7] - a[7]) * part) as f32)
+    };
+    let aspect = args.num("--picture", 3456.0 / 2234.0);
+    let mut page = Loop::default();
+    let step = 1.0 / args.num("--fps", 120.0);
+    let (from, end) = (args.num("--from", 0.0), args.num("--to", poses[poses.len() - 1][0]));
+    let first = at(from);
+    rig.settle(first.0, 60.0);
+    rig.brain.forget_history();
+    rig.step = step;
+    rig.pose_bytes = args.num("--poses", 24_000);
+    let every: u64 = args.num("--count", 4);
+    let mut before = first.0;
+    // Per frame: land, copies, the fullest list, what the brain says it is.
+    let mut all: Vec<[f32; 5]> = Vec::new();
+    let mut cpu = Vec::new();
+    let (mut holes, mut lists) = (0, std::collections::BTreeMap::new());
+    // Two seconds at the start, as the page has.
+    let mut most = [0u32; 3];
+    for n in 0..((end - from + 2.0) / step) as u64 {
+        let t = from + (n as f64 * step - 2.0).max(0.0);
+        let (pos, yaw, pitch) = at(t);
+        let eye = Eye { at: pos, yaw, pitch, aspect };
+        page.frame(&mut rig.brain, &files, &eye, n, every);
+        let vel = pos.rel(&before).map(|v| v / step as f32);
+        before = pos;
+        let mut ns = 0;
+        rig.frame(pos, vel, false, &mut |work| {
+            let t = cpu_ns();
+            work();
+            ns = cpu_ns() - t;
+        });
+        cpu.push(ns);
+        if n.is_multiple_of(120) {
+            holes += u32::from(rig.check().and_then(|()| check::books(&rig.brain)).is_err());
+        }
+        let s = rig.brain.stats;
+        most = [most[0].max(s.cut_checks), most[1].max(s.cut_left), most[2].max(s.want_left)];
+        if n as f64 * step < 2.0 {
+            continue;
+        }
+        let (full, list) = page.last.full();
+        if full > 0.9 {
+            *lists.entry(list).or_insert(0u32) += 1;
+        }
+        all.push([s.quality, rig.brain.quality_of_models(), full, s.full[6], s.goal]);
+        if args.has("--trace") && all.len().is_multiple_of((0.5 / step) as usize) {
+            let d = page.last;
+            println!(
+                "  {t:5.1} s  {:4.0} m up  land {:.3} goal {:.3} copies {:.3}  real {full:.2} {list}, brain {:.2}, corrected by {:.2?}  land {} copies {} plants {} triangles {:.1} M  entries {:.2} waiting {} late {} + {} by {:.1} px  most cuts {}, left {}, wants left {}",
+                pos.m[1], s.quality, s.goal, rig.brain.quality_of_models(), s.full[6], rig.brain.corrected(), d.land, d.of_copies, d.of_plants, d.triangles as f32 / 1e6, s.full[3], s.queued + s.in_flight, s.late_pages, s.late_after, s.late_px, most[0], most[1], most[2]
+            );
+            most = [0; 3];
+            rig.brain.stats.late_px = 0.0;
+        }
+    }
+    let second = (1.0 / step) as usize;
+    let change = |k: usize| all.windows(second + 1).map(|w| 1.0 - (w[0][k] / w[second][k]).min(w[second][k] / w[0][k])).fold(0.0f32, f32::max);
+    let least = |k: usize| all.iter().map(|a| a[k]).fold(f32::MAX, f32::min);
+    // A swing: turning back by more than a twentieth.
+    let swings = |k: usize| {
+        let (mut count, mut turn, mut up) = (0, all[0][k], None);
+        for v in all.iter().map(|a| a[k]) {
+            if up.is_some() && (if up == Some(true) { v > turn } else { v < turn }) {
+                turn = v;
+            } else if (v / turn - 1.0).abs() > 0.05 {
+                count += u32::from(up.is_some());
+                (up, turn) = (Some(v > turn), v);
+            }
+        }
+        count
+    };
+    let over = all.iter().filter(|a| a[2] > 1.0).count();
+    cpu.sort_unstable();
+    println!(
+        "ride of {:.0} s: land down to {:.3}, at most {:.1}% in a second, {} swings; copies down to {:.3}, at most {:.1}%, {} swings",
+        end - from, least(0), change(0) * 100.0, swings(0), least(1), change(1) * 100.0, swings(1)
+    );
+    println!(
+        "  fullest list {:.2}; too full in {:.1}% of frames; over 0.9: {lists:?}; {holes} bad pictures; {} groups late for want of pages, {} behind others; CPU mean {:.2} ms, worst {:.2} ms",
+        all.iter().map(|a| a[2]).fold(0.0, f32::max), 100.0 * over as f64 / all.len() as f64, rig.brain.stats.late_pages, rig.brain.stats.late_after,
+        cpu.iter().sum::<u64>() as f64 / cpu.len() as f64 / 1e6, cpu[cpu.len() - 1] as f64 / 1e6
+    );
+    if change(0) > 0.0505 || change(1) > 0.0505 || over > 0 || holes > 0 || least(1) < 0.5 {
+        println!("  FAIL");
+        std::process::exit(1);
+    }
+    println!("  PASS");
 }
