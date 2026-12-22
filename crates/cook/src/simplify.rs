@@ -37,8 +37,6 @@ pub struct Simplified {
     pub tris: Vec<[u32; 3]>,
     /// Grid steps between the shapes, at any point of the morph. Measured by sampling.
     pub error: f64,
-    /// The largest colour or light change, as a share of the budget.
-    pub look: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -140,6 +138,8 @@ struct Work<'a> {
     /// Triangles around each position.
     around: Vec<Vec<u32>>,
     locked: Vec<bool>,
+    /// Places with a point that carries a picture.
+    has_uv: Vec<bool>,
     shape: Vec<Quadric>,
     look: Vec<LookQuadric>,
     values: Vec<[f64; ATTRS]>,
@@ -147,7 +147,6 @@ struct Work<'a> {
     stamp: Vec<u32>,
     left: usize,
     points_left: usize,
-    worst_look: f64,
 }
 
 /// `locked` says which positions (by `pos_key`) must stay.
@@ -317,6 +316,7 @@ impl<'a> Work<'a> {
             look: vec![LookQuadric::ZERO; n],
             values: vec![[0.0; ATTRS]; n],
             locked: keys.iter().map(|&k| locked(k)).collect(),
+            has_uv: vec![false; at.len()],
             stamp: vec![0; at.len()],
             points_left: at.len(),
             place,
@@ -328,7 +328,6 @@ impl<'a> Work<'a> {
             normal,
             around,
             to: (0..n as u32).collect(),
-            worst_look: 0.0,
         };
         w.fill_quadrics();
         w
@@ -359,6 +358,7 @@ impl<'a> Work<'a> {
             let n = decode_normal(v.normal);
             let nw = if s.is_flat() { 0.0 } else { self.goal.budget / 0.5 };
             let uv = if s.flags & cluster_flags::HAS_UV != 0 { uv_scale } else { 0.0 };
+            self.has_uv[self.place[i] as usize] |= uv > 0.0;
             let byte = |b: u8| b as f64 / 255.0 * c;
             self.values[i] = [
                 byte(v.color[0]),
@@ -532,7 +532,15 @@ impl<'a> Work<'a> {
         let Some((shape, look)) = self.cost(p, q) else {
             return;
         };
-        let cost = shape + look;
+        // Colour that changes within a few times the error can't be made out: only its mean
+        // counts, and that is kept. So looks start to matter as the steps get longer. A
+        // picture that slides over its surface is a real error at any length.
+        let seen = if self.has_uv[p] {
+            1.0
+        } else {
+            (self.pos[p].distance(self.pos[q]) / (3.0 * self.goal.budget)).min(1.0)
+        };
+        let cost = shape + look * seen * seen;
         let budget2 = self.goal.budget * self.goal.budget;
         if self.goal.target.is_none() && cost > budget2 {
             return;
@@ -578,18 +586,24 @@ impl<'a> Work<'a> {
                 .max(after[1].distance_squared(after[2]))
                 .max(after[2].distance_squared(after[0]));
             let l = n.length();
+            // What is thinner than half the error before and after has no visible side to
+            // turn over: a far branch may fold flat.
+            let b = c.map(|k| self.pos[k]);
+            let was_long = b[0]
+                .distance_squared(b[1])
+                .max(b[1].distance_squared(b[2]))
+                .max(b[2].distance_squared(b[0]));
+            let was = (b[1] - b[0]).cross(b[2] - b[0]).length();
+            let thin = 0.5 * self.goal.budget;
+            if l <= thin * long.sqrt() && was <= thin * was_long.sqrt() {
+                continue;
+            }
             if n.dot(self.normal[t as usize]) < 0.2 * l || l < 1e-9 {
                 return false;
             }
             if l < 0.02 * long {
                 // A sliver, unless it was one already.
-                let b = c.map(|k| self.pos[k]);
-                let m = (b[1] - b[0]).cross(b[2] - b[0]).length();
-                let was = b[0]
-                    .distance_squared(b[1])
-                    .max(b[1].distance_squared(b[2]))
-                    .max(b[2].distance_squared(b[0]));
-                if l / long < 0.8 * m / was.max(1e-9) {
+                if l / long < 0.8 * was / was_long.max(1e-9) {
                     return false;
                 }
             }
@@ -656,7 +670,6 @@ impl<'a> Work<'a> {
     }
 
     fn run(&mut self, careful: bool) {
-        let budget2 = self.goal.budget * self.goal.budget;
         loop {
             let before = self.left;
             let mut heap = BinaryHeap::new();
@@ -680,11 +693,7 @@ impl<'a> Work<'a> {
                 if c.stamp != (self.stamp[p], self.stamp[q]) || !self.allowed(p, q, careful) {
                     continue;
                 }
-                let Some((_, look)) = self.cost(p, q) else {
-                    continue;
-                };
                 if self.collapse(p, q) {
-                    self.worst_look = self.worst_look.max(look);
                     for r in self.neighbours(q) {
                         self.push(&mut heap, r, q);
                         self.push(&mut heap, q, r);
@@ -696,7 +705,6 @@ impl<'a> Work<'a> {
                 break;
             }
         }
-        self.worst_look = self.worst_look.min(budget2);
     }
 
     /// Shrinks whole pieces to a point where that moves nothing further than half the
@@ -728,8 +736,11 @@ impl<'a> Work<'a> {
         }
         let mut pieces: Vec<_> = pieces.into_values().collect();
         pieces.sort_unstable();
+        let mut gone: Vec<(Vec<usize>, usize, f64)> = Vec::new();
+        let mut stays: Vec<usize> = Vec::new();
         for list in pieces {
             if list.iter().any(|&p| self.locked[p]) {
+                stays.extend(list);
                 continue;
             }
             let middle = list.iter().map(|&p| self.pos[p]).sum::<DVec3>() / list.len() as f64;
@@ -741,8 +752,19 @@ impl<'a> Work<'a> {
             };
             let reach = list.iter().map(|&p| self.pos[p].distance(self.pos[c])).fold(0.0, f64::max);
             if reach > self.goal.budget * 0.5 {
-                continue;
+                stays.extend(list);
+            } else {
+                gone.push((list, c, reach));
             }
+        }
+        for (list, own, reach) in gone {
+            // Onto what stays close by, which then takes on its colour. Else to its middle.
+            let near = stays
+                .iter()
+                .map(|&p| (self.pos[p].distance(self.pos[own]), p))
+                .filter(|n| n.0 + reach <= self.goal.budget * 0.95)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let c = near.map_or(own, |n| n.1);
             for &p in &list {
                 for t in std::mem::take(&mut self.around[p]) {
                     if std::mem::take(&mut self.alive[t as usize]) {
@@ -774,7 +796,6 @@ impl<'a> Work<'a> {
             to,
             tris: self.tris.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0).collect(),
             error: 0.0,
-            look: self.worst_look.sqrt() / self.goal.budget.max(1e-12),
         }
     }
 }

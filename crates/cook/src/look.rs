@@ -1,8 +1,10 @@
 //! What a surface looks like from far away: one colour for each point, worked out from
 //! its material, its textures and its shader.
 
+use crate::evaluate::{Evaluator, SpotOut};
 use crate::texture::Pictures;
-use crate::wspack::Pack;
+use crate::wspack::{Pack, Result};
+use rayon::prelude::*;
 use glam::{Vec2, Vec3, Vec4};
 
 /// A place on a surface.
@@ -19,6 +21,10 @@ pub struct Spot {
     /// Sun and sky visibility.
     pub light: [f32; 2],
     pub space: usize,
+    /// Metres of surface this point stands for.
+    pub size: f32,
+    /// Where the copy it belongs to stands.
+    pub origin: Vec3,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -30,14 +36,61 @@ pub struct Look {
 pub struct Looks<'a> {
     pub pack: &'a Pack,
     pub pictures: &'a Pictures,
+    shaders: Option<Evaluator>,
+    /// Materials whose shaders return finished light.
+    unlit: Vec<bool>,
 }
 
 impl<'a> Looks<'a> {
-    pub fn new(pack: &'a Pack, pictures: &'a Pictures) -> Self {
-        Self { pack, pictures }
+    pub fn new(pack: &'a Pack, pictures: &'a Pictures) -> Result<Self> {
+        let shaders = Evaluator::new(pack, pictures)?;
+        let mut unlit = vec![false; pack.json.materials.len()];
+        if let Some(e) = &shaders {
+            // Whether a shader finishes its own light is asked of the shader itself, on
+            // a few spots that have nothing special about them.
+            let mut spots = Vec::new();
+            for (m, _) in pack.json.materials.iter().enumerate().filter(|m| m.1.surface.is_some()) {
+                for k in 0..16 {
+                    let a = k as f32 * 2.4;
+                    let normal = Vec3::new(a.cos(), k as f32 / 8.0 - 1.0, a.sin()).normalize();
+                    spots.push((m as u32, Spot {
+                        pos: normal * (3.0 + k as f32 * 7.0),
+                        normal,
+                        uv: Vec2::new(k as f32 * 0.31, k as f32 * 0.17).fract(),
+                        uv_size: 0.05,
+                        color: Vec4::splat(0.5).with_w(1.0),
+                        extra: Vec4::splat(0.5),
+                        light: [1.0, 1.0],
+                        space: 0,
+                        size: 1.0,
+                        origin: Vec3::ZERO,
+                    }));
+                }
+            }
+            let mut sums = vec![0.0; unlit.len()];
+            for ((m, _), r) in spots.iter().zip(e.run(pack, &spots)?) {
+                sums[*m as usize] += r.lit / 16.0;
+            }
+            unlit = sums.into_iter().map(|l| l > 0.5).collect();
+        }
+        Ok(Self { pack, pictures, shaders, unlit })
     }
-    pub fn is_unlit(&self, _material: usize) -> bool {
-        false
+    pub fn is_unlit(&self, material: usize) -> bool {
+        self.unlit[material]
+    }
+    /// Looks of many spots, each with its material.
+    pub fn many(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
+        let mut out: Vec<Look> =
+            list.par_iter().map(|(m, s)| self.standard(*m as usize, s)).collect();
+        if let Some(e) = &self.shaders {
+            let has = |m: u32| self.pack.json.materials[m as usize].surface.is_some();
+            let ids: Vec<usize> = (0..list.len()).filter(|&i| has(list[i].0)).collect();
+            let spots: Vec<_> = ids.iter().map(|&i| list[i]).collect();
+            for (i, r) in ids.into_iter().zip(e.run(self.pack, &spots)?) {
+                out[i] = SpotOut::look(&r, self.unlit[list[i].0 as usize]);
+            }
+        }
+        Ok(out)
     }
     pub fn needs_uv(&self, material: usize) -> bool {
         let m = &self.pack.json.materials[material];
@@ -63,10 +116,10 @@ impl<'a> Looks<'a> {
             })
         })
     }
-    pub fn at(&self, material: usize, s: &Spot) -> Look {
+    fn standard(&self, material: usize, s: &Spot) -> Look {
         let m = &self.pack.json.materials[material];
         let Some(k) = &m.standard else {
-            return split_glow(s.color.truncate().clamp(Vec3::ZERO, Vec3::ONE), Vec3::ZERO);
+            return Look::default();
         };
         let mut c = Vec3::from(k.color);
         if k.vertex_color {

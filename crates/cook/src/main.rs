@@ -1,6 +1,14 @@
-//! `cook <in.wspack> <out.wshard>`, and `cook check <file.wshard>` for the crack proof.
+//! `cook <in.wspack> <out.wshard>`, `cook check <file.wshard>` for the crack proof, and
+//! `cook world <layout.json> <out.wsworld>`.
 
 use std::process::ExitCode;
+
+/// Written beside and moved, so that a watcher never sees half a file.
+fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let part = format!("{path}.part");
+    std::fs::write(&part, bytes).map_err(|e| format!("{part}: {e}"))?;
+    std::fs::rename(&part, path).map_err(|e| format!("{path}: {e}"))
+}
 
 fn run(args: &[String]) -> Result<(), String> {
     let read = |p: &str| std::fs::read(p).map_err(|e| format!("{p}: {e}"));
@@ -11,21 +19,29 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", p.run(200, 1)?);
             Ok(())
         }
+        [cmd, input, output] if cmd == "world" => {
+            let layout: cook::Layout =
+                serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
+            let folder = std::path::Path::new(input).with_file_name("");
+            let files = layout.shards.iter().map(|s| read(&folder.join(s).to_string_lossy()));
+            let world = cook::cook_world(&layout, &files.collect::<Result<Vec<_>, _>>()?)?;
+            write(output, &world.file)?;
+            println!("{}", world.report);
+            Ok(())
+        }
         [input, output] => {
             let cooked = cook::cook(&read(input)?, &cook::Options::default())?;
-            // Written beside and moved, so that a watcher never sees half a file.
-            let part = format!("{output}.part");
-            std::fs::write(&part, &cooked.file).map_err(|e| format!("{part}: {e}"))?;
-            std::fs::rename(&part, output).map_err(|e| format!("{output}: {e}"))?;
+            write(output, &cooked.file)?;
             println!("{}", cooked.report.text);
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> | cook check <file.wshard>".into()),
+        _ => Err("usage: cook <in.wspack> <out.wshard> | cook check <file.wshard> \
+                  | cook world <layout.json> <out.wsworld>".into()),
     }
 }
 
 fn main() -> ExitCode {
-    cook::limit_threads();
+    cook::set_threads();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,

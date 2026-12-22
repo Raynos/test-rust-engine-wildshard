@@ -35,6 +35,8 @@ pub struct Packed {
     pub pages: Vec<PageEntry>,
     /// Decoded pages, 16 KiB each.
     pub bytes: Vec<u8>,
+    /// What each batch places.
+    pub runs: Vec<Vec<InstanceRun>>,
     /// File number of each model's groups, in `Dag` order.
     pub numbers: Vec<Vec<u32>>,
 }
@@ -211,7 +213,6 @@ pub fn pack(
         /// Which part of its only item, if that item spans pages.
         part: usize,
         bytes: usize,
-        alone: bool,
     }
     let mut sheets: Vec<Sheet> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
@@ -223,12 +224,12 @@ pub fn pack(
             kind = Some(k);
         }
         if i.group.batch.is_some() {
-            sheets.push(Sheet { items: vec![n], part: 0, bytes: PAGE_ROOM, alone: true });
+            sheets.push(Sheet { items: vec![n], part: 0, bytes: PAGE_ROOM });
             continue;
         }
         if i.parts.len() > 1 {
             for part in 0..i.parts.len() {
-                sheets.push(Sheet { items: vec![n], part, bytes: PAGE_ROOM, alone: true });
+                sheets.push(Sheet { items: vec![n], part, bytes: PAGE_ROOM });
             }
             continue;
         }
@@ -245,7 +246,7 @@ pub fn pack(
             }
             None => {
                 open.push(sheets.len());
-                sheets.push(Sheet { items: vec![n], part: 0, bytes, alone: false });
+                sheets.push(Sheet { items: vec![n], part: 0, bytes });
                 // Pages further back are too far away to share with.
                 if open.len() > 48 {
                     open.remove(0);
@@ -253,7 +254,6 @@ pub fn pack(
             }
         }
     }
-    let _ = sheets.iter().filter(|s| s.alone).count();
 
     // Final numbers.
     let mut numbers: Vec<Vec<u32>> = dags.iter().map(|d| vec![NONE; d.groups.len()]).collect();
@@ -274,6 +274,11 @@ pub fn pack(
         let i = &items[n];
         for c in i.group.clusters.iter().filter(|c| c.source != NONE) {
             let child = numbers[i.model][c.source as usize];
+            children[g].push(child);
+            parents[child as usize].push(g as u32);
+        }
+        for &v in &i.group.vanished {
+            let child = numbers[i.model][v];
             children[g].push(child);
             parents[child as usize].push(g as u32);
         }
@@ -343,7 +348,8 @@ pub fn pack(
             }
         })
         .collect();
-    let mut out = Packed { edges, far_edges, roots, numbers, ..Default::default() };
+    let runs = batches.iter().map(|b| b.runs.clone()).collect();
+    let mut out = Packed { edges, far_edges, roots, numbers, runs, ..Default::default() };
     // Near pages go right behind the pages they belong to, tier by tier.
     let mut at = 0;
     while at < written.len() {
@@ -717,7 +723,7 @@ fn bounds(c: &Cluster, targets: &[Vert], grid: Grid) -> ([f32; 4], [i8; 4]) {
     if cutoff.ceil() >= 127.0 {
         return (sphere, NEVER_HIDE);
     }
-    let a = stored.as_vec3() / Vec3::ONE;
+    let a: Vec3 = stored.as_vec3();
     (sphere, [a.x as i8, a.y as i8, a.z as i8, cutoff.ceil() as i8])
 }
 

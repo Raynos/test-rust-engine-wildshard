@@ -1,0 +1,404 @@
+//! Runs a zone's own shaders in the cook, to learn what their surfaces look like from far
+//! away. The same WGSL that draws them near is run as a compute job on this machine's
+//! graphics processor, over the points instead of over pixels.
+
+use crate::look::{Look, Spot, split_glow};
+use crate::texture::Pictures;
+use crate::wspack::{Pack, Result, Screen};
+use bytemuck::{Pod, Zeroable};
+use format::NONE;
+use glam::Vec3;
+use wgpu::util::DeviceExt as _;
+
+const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
+
+/// Spots in one job.
+const BATCH: usize = 128 * 1024;
+
+const FRAME: &str = "
+struct ZoneRow {
+  sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
+  sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f,
+}
+struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
+struct VertexIn {
+  pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
+  origin: vec3f, seed: f32, time: f32, eye: vec3f,
+}
+struct PixelIn {
+  pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
+  view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32,
+  ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f,
+}
+struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
+struct SpotIn {
+  pos: vec3f, material: u32, nrm: vec3f, space: u32, col: vec4f, extra: vec4f,
+  uv: vec2f, uv_size: f32, size: f32, origin: vec3f, sun: f32, sky: f32, a: f32, b: f32, c: f32,
+}
+struct SpotOut { color: vec3f, lit: f32, glow: vec3f, alpha: f32 }
+struct MipIn { first: u32, w: u32, h: u32, repeat: u32 }
+
+@group(0) @binding(0) var<storage, read> ws_spots: array<SpotIn>;
+@group(0) @binding(1) var<storage, read_write> ws_out: array<SpotOut>;
+@group(0) @binding(2) var<storage, read> ws_rows: array<MaterialRow>;
+@group(0) @binding(3) var<storage, read> ws_zones: array<ZoneRow>;
+@group(0) @binding(4) var<storage, read> ws_live_values: array<f32>;
+@group(0) @binding(5) var<storage, read> ws_mips: array<MipIn>;
+@group(0) @binding(6) var<storage, read> ws_texels: array<vec2u>;
+
+var<private> ws_zone: ZoneRow;
+var<private> ws_mirror: bool;
+
+fn ws_live(index: u32) -> f32 { return ws_live_values[index]; }
+fn ws_texel(m: MipIn, at: vec2i) -> vec4f {
+  let size = vec2i(i32(m.w), i32(m.h));
+  let wrapped = ((at % size) + size) % size;
+  let p = select(clamp(at, vec2i(0), size - 1), wrapped, m.repeat != 0u);
+  let t = ws_texels[m.first + u32(p.y) * m.w + u32(p.x)];
+  return vec4f(unpack2x16float(t.x), unpack2x16float(t.y));
+}
+fn ws_level(m: MipIn, uv: vec2f) -> vec4f {
+  let p = uv * vec2f(f32(m.w), f32(m.h)) - 0.5;
+  let i = vec2i(floor(p));
+  let f = p - floor(p);
+  return mix(mix(ws_texel(m, i), ws_texel(m, i + vec2i(1, 0)), f.x),
+             mix(ws_texel(m, i + vec2i(0, 1)), ws_texel(m, i + vec2i(1, 1)), f.x), f.y);
+}
+// Each texture has 16 rows of mips; the ones past its last repeat it.
+fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
+  let id = m.tex[min(slot, 15u)];
+  if (id == 0xffffffffu) { return vec4f(1.0); }
+  let top = ws_mips[id * 16u];
+  let size = vec2f(f32(top.w), f32(top.h));
+  let dx = ddx * size;
+  let dy = ddy * size;
+  let lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12)), 0.0, 14.9);
+  let low = u32(lod);
+  return mix(ws_level(ws_mips[id * 16u + low], uv), ws_level(ws_mips[id * 16u + low + 1u], uv), fract(lod));
+}
+fn ws_screen(p: PixelIn, bend: vec2f) -> vec3f {
+  let ahead = select(-p.view, reflect(-p.view, p.nrm), ws_mirror);
+  return ws_sky(ws_zone.sky_zenith.xyz, ws_zone.sky_horizon.xyz, ws_zone.sky_ground.xyz,
+                normalize(ahead + vec3f(bend.x, bend.y, 0.0)));
+}
+";
+
+/// The mean of four looks from around the surface at different moments, since the far
+/// picture is one colour from everywhere, always.
+fn entry(name: &str, mirror: bool) -> String {
+    format!(
+        "
+@compute @workgroup_size(64) fn ws_main(@builtin(global_invocation_id) id: vec3u) {{
+  let index = id.x;
+  if (index >= arrayLength(&ws_spots)) {{ return; }}
+  let s = ws_spots[index];
+  ws_zone = ws_zones[s.space];
+  ws_mirror = {mirror};
+  let side = normalize(select(cross(s.nrm, vec3f(0.0, 1.0, 0.0)), vec3f(1.0, 0.0, 0.0), abs(s.nrm.y) > 0.99));
+  let up = cross(side, s.nrm);
+  var sum = SpotOut(vec3f(0.0), 0.0, vec3f(0.0), 0.0);
+  for (var k = 0u; k < 4u; k++) {{
+    let turn = f32(k) * 1.5707964 + 0.6;
+    var p: PixelIn;
+    p.pos = s.pos;
+    p.nrm = s.nrm;
+    p.uv = s.uv;
+    p.col = s.col;
+    p.extra = s.extra;
+    p.view = normalize(s.nrm + (side * cos(turn) + up * sin(turn)) * 0.8);
+    p.dist = 400.0;
+    p.sun = s.sun;
+    p.sky = s.sky;
+    p.time = f32(k) * 7.31;
+    p.seed = 0.5;
+    p.ddx_uv = vec2f(s.uv_size, 0.0);
+    p.ddy_uv = vec2f(0.0, s.uv_size);
+    p.ddx_pos = side * s.size;
+    p.ddy_pos = up * s.size;
+    p.origin = s.origin;
+    p.front = true;
+    let r = surface_{name}(p, ws_rows[s.material], ws_zone);
+    sum.color += max(r.color, vec3f(0.0)) * 0.25;
+    sum.glow += max(r.glow, vec3f(0.0)) * 0.25;
+    sum.lit += r.lit * 0.25;
+    sum.alpha += r.alpha * 0.25;
+  }}
+  ws_out[index] = sum;
+}}
+"
+    )
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SpotIn {
+    pos: [f32; 3],
+    material: u32,
+    nrm: [f32; 3],
+    space: u32,
+    col: [f32; 4],
+    extra: [f32; 4],
+    uv: [f32; 2],
+    uv_size: f32,
+    size: f32,
+    origin: [f32; 3],
+    sun: f32,
+    sky: f32,
+    unused: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct SpotOut {
+    pub color: [f32; 3],
+    pub lit: f32,
+    pub glow: [f32; 3],
+    pub alpha: f32,
+}
+impl SpotOut {
+    pub fn look(&self, unlit: bool) -> Look {
+        let c = Vec3::from(self.color);
+        if unlit {
+            // Finished light, which can be brighter than white.
+            let g = (c + Vec3::from(self.glow)).max(Vec3::ZERO);
+            let top = g.max_element().max(1e-4);
+            return Look { color: (g / top).to_array(), glow: top };
+        }
+        split_glow(c.min(Vec3::ONE), Vec3::from(self.glow))
+    }
+}
+
+pub struct Evaluator {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// One for each of the pack's shaders, for refraction and for mirrors.
+    pipelines: Vec<[Option<wgpu::ComputePipeline>; 2]>,
+    rows: wgpu::Buffer,
+    zones: wgpu::Buffer,
+    live: wgpu::Buffer,
+    mips: wgpu::Buffer,
+    texels: wgpu::Buffer,
+}
+
+fn mirrors(pack: &Pack, material: usize) -> bool {
+    pack.json.materials[material].screen == Some(Screen::Mirror)
+}
+
+impl Evaluator {
+    /// None if no material has a shader of its own.
+    pub fn new(pack: &Pack, pictures: &Pictures) -> Result<Option<Self>> {
+        let j = &pack.json;
+        if j.materials.iter().all(|m| m.surface.is_none()) {
+            return Ok(None);
+        }
+        let instance = wgpu::Instance::default();
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
+            .map_err(|e| format!("shaders can't be baked without a graphics processor: {e}"))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .map_err(|e| format!("graphics processor: {e}"))?;
+
+        let mut wanted = vec![[false; 2]; j.shaders.len()];
+        for (i, m) in j.materials.iter().enumerate() {
+            if let Some(s) = &m.surface {
+                wanted[s.shader][mirrors(pack, i) as usize] = true;
+            }
+        }
+        let mut pipelines = Vec::new();
+        for (s, wanted) in j.shaders.iter().zip(wanted) {
+            let mut pair = [None, None];
+            for mirror in [false, true] {
+                if !wanted[mirror as usize] {
+                    continue;
+                }
+                let text = [HELPERS, FRAME, &s.wgsl, &entry(&s.name, mirror)].join("\n");
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(&s.name),
+                    source: wgpu::ShaderSource::Wgsl(text.into()),
+                });
+                let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(&s.name),
+                    layout: Some(&layout(&device)),
+                    module: &module,
+                    entry_point: Some("ws_main"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                });
+                if let Some(e) = pollster::block_on(scope.pop()) {
+                    return Err(format!("shader {}: {e}", s.name));
+                }
+                pair[mirror as usize] = Some(pipeline);
+            }
+            pipelines.push(pair);
+        }
+
+        let mut rows: Vec<u32> = Vec::new();
+        for m in &j.materials {
+            let mut params = [0f32; 32];
+            let mut textures = [NONE; 16];
+            if let Some(s) = &m.surface {
+                params[..s.params.len()].copy_from_slice(&s.params);
+                for (a, b) in textures.iter_mut().zip(&s.textures) {
+                    *a = *b as u32;
+                }
+            }
+            rows.extend(params.map(f32::to_bits));
+            rows.extend(textures);
+        }
+        let mut zones: Vec<[f32; 4]> = Vec::new();
+        for s in &j.spaces {
+            zones.extend(crate::records::zone_row(s));
+        }
+        let mut live: Vec<f32> = j.live.iter().map(|l| l.value).collect();
+        live.push(0.0);
+        let (mut mips, mut texels): (Vec<[u32; 4]>, Vec<[u32; 2]>) = (vec![], vec![[0; 2]]);
+        for p in &pictures.0 {
+            for k in 0..16 {
+                if let Some(m) = p.mips.get(k) {
+                    let first = texels.len() as u32;
+                    // The first layer: shaders can't name another one yet.
+                    texels.extend(m.texels[..m.w * m.h].iter().map(|t| {
+                        let h = t.to_array().map(|v| crate::half::encode(v) as u32);
+                        [h[0] | h[1] << 16, h[2] | h[3] << 16]
+                    }));
+                    mips.push([first, m.w as u32, m.h as u32, p.repeat as u32]);
+                } else if let Some(&last) = mips.last() {
+                    mips.push(last);
+                }
+            }
+        }
+        mips.push([0, 1, 1, 0]);
+        let buffer = |bytes: &[u8]| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytes,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+        };
+        Ok(Some(Self {
+            rows: buffer(bytemuck::cast_slice(&rows)),
+            zones: buffer(bytemuck::cast_slice(&zones)),
+            live: buffer(bytemuck::cast_slice(&live)),
+            mips: buffer(bytemuck::cast_slice(&mips)),
+            texels: buffer(bytemuck::cast_slice(&texels)),
+            pipelines,
+            device,
+            queue,
+        }))
+    }
+
+    /// Looks of many spots, all of materials that have shaders.
+    pub fn run(&self, pack: &Pack, spots: &[(u32, Spot)]) -> Result<Vec<SpotOut>> {
+        let shader = |m: u32| {
+            let m = m as usize;
+            let s = pack.json.materials[m].surface.as_ref().map_or(0, |s| s.shader);
+            (s, mirrors(pack, m) as usize)
+        };
+        let mut order: Vec<u32> = (0..spots.len() as u32).collect();
+        order.sort_by_key(|&i| (shader(spots[i as usize].0), i));
+        let mut out = vec![SpotOut::default(); spots.len()];
+        for same in order.chunk_by(|&a, &b| shader(spots[a as usize].0) == shader(spots[b as usize].0)) {
+            let (s, mirror) = shader(spots[same[0] as usize].0);
+            let pipeline = self.pipelines[s][mirror].as_ref().ok_or("shader wasn't built")?;
+            for ids in same.chunks(BATCH) {
+                let input: Vec<SpotIn> = ids
+                    .iter()
+                    .map(|&i| {
+                        let (material, s) = &spots[i as usize];
+                        SpotIn {
+                            pos: s.pos.to_array(),
+                            material: *material,
+                            nrm: s.normal.normalize_or(Vec3::Y).to_array(),
+                            space: s.space as u32,
+                            col: s.color.to_array(),
+                            extra: s.extra.to_array(),
+                            uv: s.uv.to_array(),
+                            uv_size: s.uv_size,
+                            size: s.size.clamp(0.25, 4.0),
+                            origin: s.origin.to_array(),
+                            sun: s.light[0],
+                            sky: s.light[1],
+                            unused: [0.0; 3],
+                        }
+                    })
+                    .collect();
+                for (&i, r) in ids.iter().zip(self.job(pipeline, &input)?) {
+                    let bad = r.color.iter().chain(&r.glow).any(|v| !v.is_finite());
+                    out[i as usize] = if bad { SpotOut::default() } else { r };
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn job(&self, pipeline: &wgpu::ComputePipeline, input: &[SpotIn]) -> Result<Vec<SpotOut>> {
+        use wgpu::BufferUsages as U;
+        let d = &self.device;
+        let spots = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(input),
+            usage: U::STORAGE,
+        });
+        let size = (input.len() * size_of::<SpotOut>()) as u64;
+        let make = |usage| {
+            let mapped_at_creation = false;
+            d.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation })
+        };
+        let (out, back) = (make(U::STORAGE | U::COPY_SRC), make(U::COPY_DST | U::MAP_READ));
+        let list =
+            [&spots, &out, &self.rows, &self.zones, &self.live, &self.mips, &self.texels];
+        let entries: Vec<_> = list
+            .iter()
+            .enumerate()
+            .map(|(i, b)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource: b.as_entire_binding(),
+            })
+            .collect();
+        let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        let mut e = d.create_command_encoder(&Default::default());
+        {
+            let mut pass = e.begin_compute_pass(&Default::default());
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups((input.len() as u32).div_ceil(64), 1, 1);
+        }
+        e.copy_buffer_to_buffer(&out, 0, &back, 0, size);
+        self.queue.submit([e.finish()]);
+        back.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        d.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("shader bake: {e}"))?;
+        let view = back.slice(..).get_mapped_range().map_err(|e| format!("shader bake: {e}"))?;
+        Ok(bytemuck::pod_collect_to_vec(&view))
+    }
+}
+
+fn layout(device: &wgpu::Device) -> wgpu::PipelineLayout {
+    let entries: Vec<_> = (0..7)
+        .map(|binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: binding != 1 },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        })
+        .collect();
+    let group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: None,
+        entries: &entries,
+    });
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: None,
+        bind_group_layouts: &[Some(&group)],
+        immediate_size: 0,
+    })
+}

@@ -567,6 +567,12 @@ impl<'a> Shard<'a> {
         let bad = |s| Err(Error::Bad(s));
         self.far.check()?;
         check_segments(self.tile_segments.iter(), self.root.header.tile_count, self.root.header)?;
+        if self.spaces.iter().any(|s| {
+            s.sky_material != NONE
+                && self.materials.get(s.sky_material as usize).is_none_or(|m| m.shader == NONE)
+        }) {
+            return bad("sky material");
+        }
         for m in self.materials {
             if m.shader != NONE && m.shader as usize >= self.shader_functions.len() {
                 return bad("material shader");

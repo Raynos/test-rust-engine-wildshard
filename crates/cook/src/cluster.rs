@@ -3,11 +3,54 @@
 use crate::mesh::{Cluster, Mesh, Piece, grid_vec, morton};
 use format::{MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES};
 use glam::DVec3;
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-/// Cuts a mesh into clusters of one surface each, growing each from triangle to triangle.
-/// `source_*` and `own_error` are left for the caller.
+/// Triangles that one thread cuts up on its own.
+const BLOCK_TRIANGLES: usize = 8_192;
+/// Clusters that one thread puts into groups on its own.
+const BLOCK_CLUSTERS: usize = 1_024;
+
+/// Cuts a mesh into clusters of one surface each. Large meshes are first split into blocks
+/// by place. The blocks depend only on the mesh, never on how many threads there are.
 pub fn clusterize(mesh: &Mesh) -> Vec<Cluster> {
+    if mesh.tris.len() <= BLOCK_TRIANGLES * 2 {
+        return clusterize_block(mesh);
+    }
+    let mut order: Vec<(u32, u64, u32)> = mesh
+        .tris
+        .par_iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let v = t.map(|v| &mesh.verts[v as usize]);
+            let middle = v.iter().map(|v| grid_vec(v.pos)).sum::<DVec3>() / 3.0;
+            (v[0].surface, morton(middle), i as u32)
+        })
+        .collect();
+    order.par_sort_unstable();
+    let size = order.len().div_ceil(order.len().div_ceil(BLOCK_TRIANGLES));
+    order
+        .par_chunks(size)
+        .map(|block| {
+            let mut ids: FxHashMap<u32, u32> = FxHashMap::default();
+            let mut m = Mesh::default();
+            for (_, _, t) in block {
+                m.tris.push(mesh.tris[*t as usize].map(|v| {
+                    *ids.entry(v).or_insert_with(|| {
+                        m.verts.push(mesh.verts[v as usize]);
+                        m.verts.len() as u32 - 1
+                    })
+                }));
+            }
+            clusterize_block(&m)
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
+/// Grows clusters from triangle to triangle. `source_*` and `own_error` are left for the
+/// caller.
+fn clusterize_block(mesh: &Mesh) -> Vec<Cluster> {
     let n = mesh.tris.len();
     let surface = |t: usize| mesh.verts[mesh.tris[t][0] as usize].surface;
     let centers: Vec<DVec3> = mesh
@@ -200,9 +243,41 @@ fn merge_small(list: &mut Vec<Cluster>) {
 /// Splits clusters into groups of at most `room` bytes, each as compact and as well joined
 /// as it can be. Edges that were locked last time count extra, so that they end up inside
 /// a group and can be simplified now.
-pub fn gather(clusters: &[Cluster], room: usize) -> Vec<Vec<u32>> {
+///
+/// Many clusters are split into blocks by place first. `turn` moves the blocks, so that
+/// what lies on the edge of one now lies inside another next time.
+pub fn gather(clusters: &[Cluster], room: usize, turn: u8) -> Vec<Vec<u32>> {
     let n = clusters.len();
-    let centers: Vec<DVec3> = clusters.iter().map(Cluster::center).collect();
+    if n <= BLOCK_CLUSTERS * 2 {
+        let all: Vec<u32> = (0..n as u32).collect();
+        return gather_block(clusters, &all, room);
+    }
+    // A different part of the grid each time, in steps that never line up.
+    let shift = DVec3::new(0.381_966, 0.236_068, 0.145_898) * turn as f64;
+    let shift = (shift - shift.floor()) * (format::point::COORD_MAX as f64 / 2.0);
+    let mut order: Vec<(u64, u32)> = clusters
+        .par_iter()
+        .enumerate()
+        .map(|(i, c)| (morton((c.center() + shift) / 2.0), i as u32))
+        .collect();
+    order.par_sort_unstable();
+    let size = n.div_ceil(n.div_ceil(BLOCK_CLUSTERS));
+    order
+        .par_chunks(size)
+        .map(|block| {
+            let mut ids: Vec<u32> = block.iter().map(|b| b.1).collect();
+            ids.sort_unstable();
+            gather_block(clusters, &ids, room)
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
+/// The same for the clusters listed in `ids`.
+fn gather_block(all: &[Cluster], ids: &[u32], room: usize) -> Vec<Vec<u32>> {
+    let clusters: Vec<&Cluster> = ids.iter().map(|&i| &all[i as usize]).collect();
+    let n = clusters.len();
+    let centers: Vec<DVec3> = clusters.iter().map(|c| c.center()).collect();
     let mut order: Vec<u32> = (0..n as u32).collect();
     order.sort_by_cached_key(|&c| (morton(centers[c as usize]), c));
     // Who shares each place.
@@ -216,7 +291,7 @@ pub fn gather(clusters: &[Cluster], room: usize) -> Vec<Vec<u32>> {
     for run in shared.chunk_by(|a, b| a.0 == b.0) {
         for (i, a) in run.iter().enumerate() {
             for b in &run[i + 1..] {
-                let (ca, cb) = (&clusters[a.1 as usize], &clusters[b.1 as usize]);
+                let (ca, cb) = (clusters[a.1 as usize], clusters[b.1 as usize]);
                 let w = if ca.source != cb.source || ca.source == format::NONE { 2.0 } else { 1.0 };
                 *links[a.1 as usize].entry(b.1).or_default() += w;
                 *links[b.1 as usize].entry(a.1).or_default() += w;
@@ -253,7 +328,7 @@ pub fn gather(clusters: &[Cluster], room: usize) -> Vec<Vec<u32>> {
             .copied()
             .min_by_key(|&c| (free(c), rank[c as usize]))
             .unwrap_or(order[next]);
-        let mut group = Vec::new();
+        let mut group: Vec<u32> = Vec::new();
         let mut frontier: Vec<u32> = Vec::new();
         let (mut bytes, mut middle) = (0, DVec3::ZERO);
         let mut pick = Some(seed);
@@ -307,7 +382,7 @@ pub fn gather(clusters: &[Cluster], room: usize) -> Vec<Vec<u32>> {
             score[o as usize] = 0.0;
         }
         edge.extend(frontier);
-        out.push(group);
+        out.push(group.into_iter().map(|c| ids[c as usize]).collect());
     }
     out
 }

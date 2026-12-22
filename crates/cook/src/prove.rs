@@ -491,6 +491,53 @@ impl Prover {
     }
 }
 
+/// Sets of points that folded together, and where each set must be.
+#[derive(Default)]
+struct Folds {
+    root: Vec<u32>,
+    at: Vec<Option<Corner>>,
+    /// For sets that are joined to nothing drawn: any one place will do for all of it.
+    spare: Vec<Corner>,
+}
+impl Folds {
+    fn add(&mut self, spare: Corner) -> u32 {
+        self.spare.push(spare);
+        self.root.push(self.root.len() as u32);
+        self.at.push(None);
+        self.root.len() as u32 - 1
+    }
+    fn find(&mut self, mut i: u32) -> u32 {
+        while self.root[i as usize] != i {
+            self.root[i as usize] = self.root[self.root[i as usize] as usize];
+            i = self.root[i as usize];
+        }
+        i
+    }
+    fn set(&mut self, i: u32, at: Corner) -> Result<(), String> {
+        let i = self.find(i) as usize;
+        if *self.at[i].get_or_insert(at) == at {
+            Ok(())
+        } else {
+            Err("crack: a folded piece is joined to two places".into())
+        }
+    }
+    fn join(&mut self, a: u32, b: u32) -> Result<u32, String> {
+        let (a, b) = (self.find(a), self.find(b));
+        let (to, from) = (a.min(b), a.max(b));
+        if to != from {
+            self.root[from as usize] = to;
+            if let Some(at) = self.at[from as usize] {
+                self.set(to, at)?;
+            }
+        }
+        Ok(to)
+    }
+    fn place(&mut self, i: u32) -> Corner {
+        let i = self.find(i) as usize;
+        self.at[i].unwrap_or(self.spare[i])
+    }
+}
+
 impl Tree {
     fn link(&mut self) {
         // Points were added page by page, so coarse first already, but a page may hold
@@ -520,17 +567,49 @@ impl Tree {
             let s = p.iter().position(|v| *v == k[0])?;
             Some((k, [ids[s], ids[(s + 1) % 3], ids[(s + 2) % 3]]))
         };
-        for c in self.clusters.iter().filter(|c| c.source != NONE).rev() {
+        let solid = |c: &&C| c.source != NONE && c.flags & cluster_flags::LOOSE == 0;
+        for c in self.clusters.iter().filter(solid).rev() {
             for t in c.tris.iter().rev() {
                 if let Some((k, ids)) = turned(c, t, &|p| p.own) {
                     by_triangle.entry((c.source, k)).or_default().push(ids);
                 }
             }
         }
+        // A leaf keeps the order of its points from level to level, so it is known by all of
+        // their places together. Two leaves that match in all of them are the same to see.
+        let leaves = |c: &C| {
+            let mut list: Vec<(u32, u32)> = Vec::new();
+            for t in &c.tris {
+                let (low, high) = (t[0].min(t[1]).min(t[2]) as u32, t[0].max(t[1]).max(t[2]) as u32);
+                match list.last_mut().filter(|l| low <= l.1) {
+                    Some(l) => *l = (l.0.min(low), l.1.max(high)),
+                    None => list.push((low, high)),
+                }
+            }
+            list.into_iter().map(|(a, b)| c.first + a..c.first + b + 1).collect::<Vec<_>>()
+        };
+        let loose = |c: &&C| c.flags & cluster_flags::LOOSE != 0;
+        let mut by_leaf: FxHashMap<(u32, Vec<Corner>), Vec<u32>> = FxHashMap::default();
+        for c in self.clusters.iter().filter(loose).filter(|c| c.source != NONE) {
+            for l in leaves(c) {
+                let at = l.clone().map(|i| self.points[i as usize].own).collect();
+                by_leaf.entry((c.source, at)).or_default().push(l.start);
+            }
+        }
         let mut leaf_next: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
-        for c in self.clusters.iter().filter(|c| c.flags & cluster_flags::LOOSE != 0) {
+        for c in self.clusters.iter().filter(loose) {
+            for l in leaves(c) {
+                let at = l.clone().map(|i| self.points[i as usize].to).collect();
+                if let Some(to) = by_leaf.get_mut(&(c.group, at)).and_then(Vec::pop) {
+                    for (k, i) in l.enumerate() {
+                        leaf_next.insert(i, vec![to + k as u32]);
+                    }
+                }
+            }
+            // The last level isn't leaves any more, only triangles.
             for t in &c.tris {
                 if let Some((k, ids)) = turned(c, t, &|p| p.to)
+                    && ids.iter().any(|i| !leaf_next.contains_key(i))
                     && let Some(to) = by_triangle.get_mut(&(c.group, k)).and_then(Vec::pop)
                 {
                     for (a, b) in ids.into_iter().zip(to) {
@@ -562,22 +641,37 @@ impl Tree {
         }
         // Where every point is now.
         let mut now: Vec<Corner> = Vec::with_capacity(self.points.len());
+        // Points that nothing drawn uses any more, since all that touched them folded flat.
+        // They have no place of their own: they must go wherever the pieces they were
+        // joined to go. If those disagree, that is a crack. Whether what folded really is
+        // flat shows below, where its triangles are expected like all others.
+        let mut idle = vec![NONE; self.points.len()];
+        let mut folds = Folds::default();
+        let mut fold_at: FxHashMap<(u32, u64), u32> = FxHashMap::default();
         let mut victim = None;
         if sabotage == Sabotage::MovePoint {
-            // A point of a drawn group that another group shares.
+            // A still point that triangles of two groups on screen share. One that another
+            // group only holds as a target would move for everybody, and tear nothing.
             let mut seen: FxHashMap<Corner, u32> = FxHashMap::default();
-            for (i, p) in self.points.iter().enumerate() {
-                if drawn(p.group) && p.own == p.to {
-                    match seen.get(&p.own) {
-                        Some(&g) if g != p.group => victim = Some((p.group, p.own)),
-                        _ => {
-                            seen.insert(p.own, p.group);
-                        }
+            let shown = |c: &&C| drawn(c.group) && !(c.source != NONE && drawn(c.source));
+            for c in self.clusters.iter().filter(shown).filter(|c| c.group != FAR) {
+                for v in c.tris.iter().flatten() {
+                    let p = &self.points[c.first as usize + *v as usize];
+                    if p.own == p.to && *seen.entry(p.own).or_insert(p.group) != p.group {
+                        victim = Some((p.group, p.own));
                     }
                 }
-                let _ = i;
             }
         }
+        let owner = |i: usize| {
+            let k = self.clusters.partition_point(|c| c.first as usize <= i) - 1;
+            let c = &self.clusters[k];
+            let kind = if c.source == NONE { "finest shape" } else { "merged copy" };
+            let g = c.group;
+            let tier = groups.get(g as usize).map_or(99, |g| g.tier);
+            let w = cut.get(g as usize).copied().unwrap_or(1.0);
+            format!("{kind} in group {g} (weight {w}, T{tier}, material {}, flags {}, from {})", c.material, c.flags, c.source as i32)
+        };
         for (i, p) in self.points.iter().enumerate() {
             let at = if drawn(p.group) {
                 let w = if p.group == FAR { 1.0 } else { cut[p.group as usize] };
@@ -588,47 +682,99 @@ impl Tree {
                 bits(morph(own, if victim.is_some() && own != p.own { own } else { p.to }, w))
             } else {
                 let mut at = None;
+                let mut mine = NONE;
                 for &n in &self.next[i] {
-                    if n as usize >= i {
+                    let n = n as usize;
+                    if n >= i {
                         return Err("a coarser cluster comes after its finer group".into());
                     }
-                    let a = now[n as usize];
-                    if *at.get_or_insert(a) != a {
+                    if idle[n] != NONE {
+                        mine = if mine == NONE { idle[n] } else { folds.join(mine, idle[n])? };
+                    } else if *at.get_or_insert(now[n]) != now[n] {
+                        let ends: Vec<_> = self.next[i]
+                            .iter()
+                            .map(|&n| (now[n as usize].map(f32::from_bits), owner(n as usize)))
+                            .collect();
                         return Err(format!(
-                            "crack: point {:?} of model {} is in two places",
-                            p.to, self.model
+                            "crack: point {:?} of model {}, from the {}, is in two places: {ends:?}",
+                            p.to,
+                            self.model,
+                            owner(i)
                         ));
                     }
                 }
-                at.unwrap_or_else(|| bits(p.to.map(|v| v as f32)))
+                match at {
+                    Some(at) => {
+                        // Drawn by one neighbour and folded away by another.
+                        if mine != NONE {
+                            folds.set(mine, at)?;
+                        }
+                        at
+                    }
+                    None if p.loose => bits(p.to.map(|v| v as f32)),
+                    None => {
+                        let at = bits(p.to.map(|v| v as f32));
+                        if mine == NONE {
+                            let key = (p.group, pos_key(p.to));
+                            mine = *fold_at.entry(key).or_insert_with(|| folds.add(at));
+                        }
+                        idle[i] = mine;
+                        at
+                    }
+                }
             };
             now.push(at);
         }
         // Joined at the finest level means joined now.
-        let mut place: FxHashMap<Corner, Corner> = FxHashMap::default();
+        let mut place: FxHashMap<Corner, usize> = FxHashMap::default();
+        // Merged copies start where their batch ends.
+        let starts = |c: &C| {
+            c.source == NONE
+                || (groups[c.source as usize].flags & group_flags::BATCH != 0 && !drawn(c.source))
+        };
+        for c in self.clusters.iter().filter(|c| starts(c) && c.flags & cluster_flags::LOOSE == 0) {
+            for v in c.tris.iter().flatten() {
+                let i = c.first as usize + *v as usize;
+                let was = self.points[i].own;
+                let first = *place.entry(was).or_insert(i);
+                match (idle[first], idle[i]) {
+                    (NONE, NONE) if now[first] != now[i] => {
+                        let f = |i: usize| now[i].map(f32::from_bits);
+                        return Err(format!(
+                            "crack: source point {was:?} of model {} is in two places: \
+                             {:?} for the {}, {:?} for the {}",
+                            self.model,
+                            f(first),
+                            owner(first),
+                            f(i),
+                            owner(i)
+                        ));
+                    }
+                    (NONE, NONE) => {}
+                    (NONE, fold) => folds.set(fold, now[first])?,
+                    (fold, NONE) => {
+                        folds.set(fold, now[i])?;
+                        place.insert(was, i);
+                    }
+                    (a, b) => {
+                        folds.join(a, b)?;
+                    }
+                }
+            }
+        }
+        for (at, &fold) in now.iter_mut().zip(&idle) {
+            if fold != NONE {
+                *at = folds.place(fold);
+            }
+        }
         let (mut want, mut have) = (Vec::new(), Vec::new());
         let mut shown = Vec::new();
         let hidden = |s: u32| s != NONE && drawn(s);
         let mut lost = sabotage == Sabotage::LoseCluster;
         for c in &self.clusters {
-            // Merged copies start where their batch ends.
-            let starts = c.source == NONE
-                || (groups[c.source as usize].flags & group_flags::BATCH != 0 && !drawn(c.source));
             let tri = |t: &[u8; 3]| t.map(|v| now[c.first as usize + v as usize]);
-            if starts {
-                for t in &c.tris {
-                    for v in t.iter().filter(|_| c.flags & cluster_flags::LOOSE == 0) {
-                        let i = c.first as usize + *v as usize;
-                        let was = self.points[i].own;
-                        if *place.entry(was).or_insert(now[i]) != now[i] {
-                            return Err(format!(
-                                "crack: source point {was:?} of model {} is in two places",
-                                self.model
-                            ));
-                        }
-                    }
-                    want.extend(canonical(tri(t)));
-                }
+            if starts(c) {
+                want.extend(c.tris.iter().filter_map(|t| canonical(tri(t))));
             }
             let show = drawn(c.group)
                 && (sabotage == Sabotage::KeepReplaced || !hidden(c.source));
@@ -649,7 +795,6 @@ impl Tree {
                     }
                 }
             }
-            let _ = c.material;
         }
         want.sort_unstable();
         have.sort_unstable();

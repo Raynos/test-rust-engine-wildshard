@@ -28,6 +28,9 @@ pub struct Report {
     tiers: Vec<Tier>,
     parts: Vec<(String, usize)>,
     costly: Vec<(String, usize, usize)>,
+    /// For each error: triangles and pages of the zone's own shape, then the same for
+    /// models, counting every copy's triangles.
+    cuts: Vec<[usize; 4]>,
     notes: Vec<String>,
     pub text: String,
 }
@@ -64,6 +67,7 @@ impl Report {
             }
             let _ = i;
         }
+        r.cuts = (0..12).map(|t| full_cut(dags, packed, format::lod::tier_error(t))).collect();
         // What each mesh costs, by its unique triangles and by every copy.
         let mut by_mesh: Vec<(String, usize, usize)> = src
             .iter()
@@ -133,6 +137,23 @@ impl Report {
                 mb(tier.stored),
             );
         }
+        let _ = writeln!(
+            t,
+            "\n  the whole zone at one level (it can be no finer than this at that distance)\n  \
+             error up to     from    own triangles  pages   copies' triangles  pages"
+        );
+        for (i, c) in self.cuts.iter().enumerate().rev() {
+            let error = format::lod::tier_error(i as u8);
+            let _ = writeln!(
+                t,
+                "  cut {error:>7.3} m {:>7.0} m  {:>13}  {:>5}  {:>18}  {:>5}",
+                error * format::lod::K_OVER_LIMIT,
+                c[0],
+                c[1],
+                c[2],
+                c[3],
+            );
+        }
         let far = shard.far.as_ref();
         if let Some(f) = far {
             let _ = writeln!(
@@ -174,4 +195,40 @@ impl Report {
         }
         self.text = t;
     }
+}
+
+/// What is drawn when everything is as coarse as `error` allows, and the pages that must be
+/// loaded for it. The far record is free, since it is always there.
+fn full_cut(dags: &[Dag], packed: &Packed, error: f32) -> [usize; 4] {
+    let mut out = [0; 4];
+    let on = |m: usize, g: usize| {
+        let d = &dags[m];
+        d.groups[g].error == format::NEVER || d.groups[g].error * d.scale > error
+    };
+    let hidden = |m: usize, source: u32| source != NONE && on(m, source as usize);
+    let drawn = |m: usize| -> usize {
+        let groups = dags[m].groups.iter().enumerate().filter(|(g, _)| on(m, *g));
+        let clusters = groups.flat_map(|(_, g)| &g.clusters);
+        clusters.filter(|c| !hidden(m, c.source)).map(|c| c.tris.len()).sum()
+    };
+    out[0] = drawn(0);
+    // Copies count only while their batch is drawn.
+    let mut near: rustc_hash::FxHashSet<usize> = Default::default();
+    for (g, group) in dags[0].groups.iter().enumerate() {
+        if let Some(b) = group.batch.filter(|_| on(0, g)) {
+            for run in &packed.runs[b] {
+                near.insert(run.model as usize);
+                out[2] += run.count as usize * drawn(run.model as usize);
+            }
+        }
+    }
+    let mut pages: [rustc_hash::FxHashSet<u32>; 2] = Default::default();
+    for (m, d) in dags.iter().enumerate().filter(|(m, _)| *m == 0 || near.contains(m)) {
+        for g in (0..d.groups.len()).filter(|&g| on(m, g)) {
+            let f = &packed.groups[packed.numbers[m][g] as usize];
+            pages[(m > 0) as usize].extend(f.first_page..f.first_page + f.page_count as u32);
+        }
+    }
+    (out[1], out[3]) = (pages[0].len(), pages[1].len());
+    out
 }

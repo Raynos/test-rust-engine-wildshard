@@ -2,6 +2,8 @@
 
 use crate::wspack::{Pack, Result, Wrap};
 use glam::{Vec2, Vec4};
+use format::types::{Texture, TextureMip, codec_id};
+use format::write::{PackedSegment, ShardParts};
 use rayon::prelude::*;
 
 pub struct Mip {
@@ -120,4 +122,211 @@ fn halve(m: &Mip, layers: usize) -> Mip {
     Mip { w, h, texels }
 }
 
-pub fn tiles(_pictures: &Pictures, _pack: &Pack, _out: &mut format::write::ShardParts) {}
+pub const TILE: usize = 128;
+/// Texels around the useful part of a tile, so that filtering never needs a neighbour.
+pub const GUTTER: usize = 4;
+pub const USEFUL: usize = TILE - 2 * GUTTER;
+
+/// One tile: which mips it shows, and where.
+#[derive(Clone, Debug)]
+struct Sheet {
+    texture: usize,
+    /// Mip, layer, where its first texel goes, and which texel that is.
+    parts: Vec<(usize, usize, [usize; 2], [usize; 2])>,
+    /// Tails first, then the size of the mip, small to large.
+    order: (bool, usize),
+}
+
+impl Picture {
+    fn tile(&self, sheet: &Sheet) -> Vec<u8> {
+        let mut rgba = vec![[0u8; 4]; TILE * TILE];
+        for &(mip, layer, at, first) in &sheet.parts {
+            let m = &self.mips[mip];
+            let size = [(m.w - first[0]).min(USEFUL), (m.h - first[1]).min(USEFUL)];
+            for y in 0..size[1] + 2 * GUTTER {
+                for x in 0..size[0] + 2 * GUTTER {
+                    let from = |k: usize, v: usize| (first[k] + v) as i64 - GUTTER as i64;
+                    let t = self.texel(mip, layer, from(0, x), from(1, y));
+                    let c = |v: f32| if self.srgb { to_srgb(v) } else { v };
+                    let to = (at[1] - GUTTER + y) * TILE + at[0] - GUTTER + x;
+                    rgba[to] = [c(t.x), c(t.y), c(t.z), t.w]
+                        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(TILE * TILE);
+        for y in (0..TILE).step_by(4) {
+            for x in (0..TILE).step_by(4) {
+                let block = std::array::from_fn(|i| rgba[(y + i / 4) * TILE + x + i % 4]);
+                out.extend(crate::astc::encode(&block));
+            }
+        }
+        out
+    }
+}
+
+/// Cuts every texture into tiles and packs them.
+pub fn tiles(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) {
+    let mut sheets: Vec<Sheet> = Vec::new();
+    // For each mip record, its first sheet and where it is on it.
+    let mut places: Vec<(usize, [usize; 2])> = Vec::new();
+    for (n, (p, t)) in pictures.0.iter().zip(&pack.json.textures).enumerate() {
+        let first_mip = out.texture_mips.len() as u32;
+        let mut first_tail = p.mips.len();
+        for layer in 0..p.layers {
+            // Small mips go side by side on one tile, in rows.
+            let mut tail: Option<usize> = None;
+            let (mut x, mut y, mut row) = (0, 0, 0);
+            for (k, m) in p.mips.iter().enumerate() {
+                let boxed = [m.w, m.h].map(|v| (v + 2 * GUTTER).next_multiple_of(4));
+                let small = boxed.iter().all(|&v| v <= TILE / 2);
+                let (first, at, tiles) = if small {
+                    first_tail = first_tail.min(k);
+                    if x + boxed[0] > TILE {
+                        (x, y, row) = (0, y + row, 0);
+                    }
+                    if y + boxed[1] > TILE {
+                        (x, y, row, tail) = (0, 0, 0, None);
+                    }
+                    let s = *tail.get_or_insert_with(|| {
+                        sheets.push(Sheet { texture: n, parts: vec![], order: (false, 0) });
+                        sheets.len() - 1
+                    });
+                    let at = [x + GUTTER, y + GUTTER];
+                    sheets[s].parts.push((k, layer, at, [0; 2]));
+                    (x, row) = (x + boxed[0], row.max(boxed[1]));
+                    (s, at, [1, 1])
+                } else {
+                    let tiles = [m.w.div_ceil(USEFUL), m.h.div_ceil(USEFUL)];
+                    let first = sheets.len();
+                    for ty in 0..tiles[1] {
+                        for tx in 0..tiles[0] {
+                            sheets.push(Sheet {
+                                texture: n,
+                                parts: vec![(k, layer, [GUTTER; 2], [tx * USEFUL, ty * USEFUL])],
+                                order: (true, m.w * m.h),
+                            });
+                        }
+                    }
+                    (first, [GUTTER; 2], tiles)
+                };
+                places.push((first, tiles));
+                out.texture_mips.push(TextureMip {
+                    first_tile: 0,
+                    tiles_x: tiles[0] as u16,
+                    tiles_y: tiles[1] as u16,
+                    x: at[0] as u16,
+                    y: at[1] as u16,
+                    width: m.w as u16,
+                    height: m.h as u16,
+                });
+            }
+        }
+        out.textures.push(Texture {
+            name: format::name_hash(&t.name),
+            width: t.w as u16,
+            height: t.h as u16,
+            layers: t.layers as u16,
+            mips: p.mips.len() as u16,
+            flags: p.srgb as u32 | (p.repeat as u32) << 1,
+            first_mip,
+            average: p.average().to_array(),
+            first_tail_mip: first_tail as u32,
+            ..Default::default()
+        });
+    }
+    if sheets.is_empty() {
+        return;
+    }
+    let mut order: Vec<usize> = (0..sheets.len()).collect();
+    order.sort_by_key(|&i| (sheets[i].order, i));
+    let mut number = vec![0u32; sheets.len()];
+    for (i, &s) in order.iter().enumerate() {
+        number[s] = i as u32;
+    }
+    for (m, (first, _)) in out.texture_mips.iter_mut().zip(&places) {
+        // A mip's tiles were made together, and stay together since they sort alike.
+        m.first_tile = number[*first];
+    }
+    out.tile_segments = order
+        .par_chunks(format::SEGMENT_PAGES)
+        .map(|run| {
+            let raw: Vec<u8> = run
+                .iter()
+                .flat_map(|&s| pictures.0[sheets[s].texture].tile(&sheets[s]))
+                .collect();
+            let packed = zstd::bulk::compress(&raw, 17).expect("zstd into memory");
+            let small = packed.len() < raw.len();
+            PackedSegment {
+                stored: if small { packed } else { raw },
+                codec: if small { codec_id::ZSTD } else { codec_id::RAW },
+                page_count: run.len() as u16,
+                tier: 0,
+            }
+        })
+        .collect();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Looks every texel of every mip up the way a shader does, in the finished tiles.
+    #[test]
+    fn tiles_hold_every_texel() {
+        let mut b = crate::wspack::PackBuilder::new("tiles", [0.0; 6]);
+        let (w, h) = (300usize, 130usize);
+        let rgba: Vec<[u8; 4]> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                [(x * 255 / w) as u8, (y * 255 / h) as u8, ((x + y) / 4) as u8, 255]
+            })
+            .collect();
+        b.texture("ramp", w as u32, h as u32, &rgba);
+        let bytes = b.finish();
+        let pack = Pack::read(&bytes).expect("pack");
+        let pictures = Pictures::new(&pack).expect("pictures");
+        let mut out = ShardParts::default();
+        tiles(&pictures, &pack, &mut out);
+        let mut raw = Vec::new();
+        for s in &out.tile_segments {
+            let size = s.page_count as usize * format::PAGE_SIZE;
+            raw.extend(match s.codec {
+                codec_id::RAW => s.stored.clone(),
+                _ => zstd::bulk::decompress(&s.stored, size).expect("tiles"),
+            });
+        }
+        let t = &out.textures[0];
+        assert_eq!(t.mips, 9);
+        for k in 0..t.mips as usize {
+            let m = out.texture_mips[t.first_mip as usize + k];
+            // Two texels past each edge too: the gutter must continue the picture.
+            for y in -2..m.height as i64 + 2 {
+                for x in -2..m.width as i64 + 2 {
+                    let (cx, cy) =
+                        (x.clamp(0, m.width as i64 - 1), y.clamp(0, m.height as i64 - 1));
+                    let (tx, ty) = (cx as usize / USEFUL, cy as usize / USEFUL);
+                    let tile = m.first_tile as usize + ty * m.tiles_x as usize + tx;
+                    let px = (m.x as i64 + x - (tx * USEFUL) as i64) as usize;
+                    let py = (m.y as i64 + y - (ty * USEFUL) as i64) as usize;
+                    let at = tile * format::PAGE_SIZE + (py / 4 * 32 + px / 4) * 16;
+                    let block: [u8; 16] = raw[at..at + 16].try_into().expect("16 bytes");
+                    let mut got = [0; 4];
+                    let four = astc_decode::Footprint::new(4, 4);
+                    astc_decode::astc_decode_block(&block, four, |bx, by, c| {
+                        if (bx as usize, by as usize) == (px % 4, py % 4) {
+                            got = c;
+                        }
+                    });
+                    let want = pictures.0[0].texel(k, 0, x, y);
+                    for c in 0..3 {
+                        let off = (to_srgb(want[c]) * 255.0 - got[c] as f32).abs();
+                        // Small mips change fast from texel to texel.
+                        let limit = if k < 3 { 6.0 } else { 60.0 };
+                        assert!(off <= limit, "mip {k} ({x}, {y}): off by {off}");
+                    }
+                }
+            }
+        }
+    }
+}

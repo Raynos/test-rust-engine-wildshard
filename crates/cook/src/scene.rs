@@ -151,6 +151,8 @@ struct Raw {
     surface: u32,
     material: u32,
     tint: Vec4,
+    /// Not compared: points that are otherwise equal are in one place.
+    origin: Vec3,
 }
 
 impl Raw {
@@ -255,7 +257,7 @@ impl<'a> Baker<'a> {
 
     /// Builds one shape out of placed meshes. `in_zone` is false for models, whose points
     /// only shade themselves.
-    pub fn shape(&mut self, parts: &[(&Set, &[Placement])], grid: Grid, in_zone: bool) -> (Mesh, Vec<Piece>) {
+    pub fn shape(&mut self, parts: &[(&Set, &[Placement])], grid: Grid, in_zone: bool) -> Result<(Mesh, Vec<Piece>)> {
         let mut raws: Vec<Raw> = Vec::new();
         let mut index: FxHashMap<[u32; 21], u32> = FxHashMap::default();
         let mut tris: Vec<[u32; 3]> = Vec::new();
@@ -286,6 +288,7 @@ impl<'a> Baker<'a> {
                             surface,
                             material: set.material as u32,
                             tint: p.tint,
+                            origin: p.to.translation.into(),
                         };
                         *index.entry(raw.bits()).or_insert_with(|| {
                             raws.push(raw);
@@ -313,8 +316,8 @@ impl<'a> Baker<'a> {
         let mut done: Vec<([u8; 4], [u8; 2])> = Vec::new();
         for round in 0..=EDGE_ROUNDS {
             let all: Vec<_> = tris.iter().chain(&loose).copied().collect();
-            self.bake(&mut raws, &all, grid, in_zone, &mut done);
-            if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, grid, in_zone, &done) {
+            self.bake(&mut raws, &all, grid, in_zone, &mut done)?;
+            if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, grid, in_zone, &done)? {
                 break;
             }
         }
@@ -377,7 +380,7 @@ impl<'a> Baker<'a> {
             p.tris.push(ids);
             (p.leaf.verts, p.leaf.tris) = (p.verts.len() as u8, p.tris.len() as u8);
         }
-        (Mesh::build(tris.iter().map(|t| t.map(|v| verts[v as usize]))), pieces)
+        Ok((Mesh::build(tris.iter().map(|t| t.map(|v| verts[v as usize]))), pieces))
     }
 
     /// The plan of a crown of loose leaves.
@@ -401,7 +404,7 @@ impl<'a> Baker<'a> {
         grid: Grid,
         in_zone: bool,
         done: &mut Vec<([u8; 4], [u8; 2])>,
-    ) {
+    ) -> Result<()> {
         let first = done.len();
         let new = raws.len() - first;
         // Up to six triangles around each new point.
@@ -439,7 +442,7 @@ impl<'a> Baker<'a> {
                 None => r.nrm,
             })
             .collect();
-        let results: Vec<_> = (0..new)
+        let spots: Vec<(u32, Spot)> = (0..new)
             .into_par_iter()
             .map(|i| {
                 let r = &raws[first + i];
@@ -472,7 +475,7 @@ impl<'a> Baker<'a> {
                 } else {
                     [1.0, 1.0]
                 };
-                let look = self.looks.at(r.material as usize, &Spot {
+                (r.material, Spot {
                     pos: p,
                     normal: normals[i],
                     uv: r.uv,
@@ -481,16 +484,21 @@ impl<'a> Baker<'a> {
                     extra: r.extra,
                     light,
                     space: surface.space as usize,
-                });
-                let c = [0, 1, 2].map(|k| encode_channel(look.color[k]));
-                let light = light.map(|v| (v * 255.0).round() as u8);
-                (([c[0], c[1], c[2], encode_glow(look.glow)], light), normals[i])
+                    size,
+                    origin: r.origin,
+                })
             })
             .collect();
-        for (r, (d, n)) in raws[first..].iter_mut().zip(results) {
+        let looks = self.looks.many(&spots)?;
+        for ((r, n), (look, (_, spot))) in
+            raws[first..].iter_mut().zip(normals).zip(looks.iter().zip(&spots))
+        {
             r.nrm = n;
-            done.push(d);
+            let c = look.color.map(encode_channel);
+            let light = spot.light.map(|v| (v * 255.0).round() as u8);
+            done.push(([c[0], c[1], c[2], encode_glow(look.glow)], light));
         }
+        Ok(())
     }
 
     /// Splits long edges whose middle looks different from its ends. Both triangles at an
@@ -502,7 +510,7 @@ impl<'a> Baker<'a> {
         grid: Grid,
         in_zone: bool,
         done: &[([u8; 4], [u8; 2])],
-    ) -> bool {
+    ) -> Result<bool> {
         let long = (LONG_EDGE as f64 / grid.step()).powi(2);
         type Edge = (u64, u64);
         let edge = |raws: &[Raw], a: u32, b: u32| -> Edge {
@@ -521,13 +529,12 @@ impl<'a> Baker<'a> {
         }
         list.sort_unstable();
         list.dedup();
-        let cut: Vec<Option<Edge>> = list
+        let spots: Vec<(u32, Spot)> = list
             .par_iter()
-            .map(|&(e, a, b)| {
+            .map(|&(_, a, b)| {
                 let (ra, rb) = (&raws[a as usize], &raws[b as usize]);
                 let m = ra.middle(rb);
                 let p = grid.decode(m.pos).as_vec3();
-                let along = grid.decode(ra.pos).as_vec3().distance(grid.decode(rb.pos).as_vec3());
                 let s = &self.surfaces.list[m.surface as usize];
                 let light = if in_zone {
                     let sun = self.pack.json.spaces[s.space as usize].sun.as_ref();
@@ -535,7 +542,7 @@ impl<'a> Baker<'a> {
                 } else {
                     [1.0; 2]
                 };
-                let look = self.looks.at(m.material as usize, &Spot {
+                (m.material, Spot {
                     pos: p,
                     normal: m.nrm,
                     uv: m.uv,
@@ -544,7 +551,17 @@ impl<'a> Baker<'a> {
                     extra: m.extra,
                     light,
                     space: s.space as usize,
-                });
+                    size: grid.decode(ra.pos).distance(grid.decode(rb.pos)) as f32 / 4.0,
+                    origin: m.origin,
+                })
+            })
+            .collect();
+        let looks = self.looks.many(&spots)?;
+        let cut: Vec<Option<Edge>> = list
+            .iter()
+            .zip(spots.iter().zip(&looks))
+            .map(|(&(e, a, b), ((_, spot), look))| {
+                let (along, light) = (spot.size * 4.0, spot.light);
                 let (da, db) = (&done[a as usize], &done[b as usize]);
                 let mut off = 0f32;
                 for k in 0..2 {
@@ -563,7 +580,7 @@ impl<'a> Baker<'a> {
         cut.sort_unstable();
         cut.dedup();
         if cut.is_empty() {
-            return false;
+            return Ok(false);
         }
         let is_cut = |raws: &[Raw], a: u32, b: u32| cut.binary_search(&edge(raws, a, b)).is_ok();
         let mut middles: FxHashMap<(u32, u32), u32> = FxHashMap::default();
@@ -589,7 +606,7 @@ impl<'a> Baker<'a> {
             p[0] != p[1] && p[1] != p[2] && p[2] != p[0]
         });
         *tris = out;
-        true
+        Ok(true)
     }
 }
 

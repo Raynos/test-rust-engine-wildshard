@@ -31,7 +31,7 @@ impl U64 {
 
 pub const MAGIC: [u8; 8] = *b"WSHARD2\n";
 /// Must match exactly.
-pub const MAJOR: u16 = 1;
+pub const MAJOR: u16 = 2;
 /// Newer minor versions only add chunks.
 pub const MINOR: u16 = 0;
 
@@ -84,6 +84,12 @@ pub mod cluster_flags {
     /// Loose leaves: no triangle shares an edge with anything but its own leaf. Between
     /// levels each one shrinks to its middle or grows about it.
     pub const LOOSE: u32 = 128;
+}
+pub mod material_flags {
+    /// `standard` only: the point's colour multiplies `color`.
+    pub const VERTEX_COLOR: u32 = 1;
+    /// Its shader does its own fog: the engine adds none.
+    pub const NO_FOG: u32 = 2;
 }
 pub mod alpha {
     pub const OPAQUE: u8 = 0;
@@ -352,8 +358,8 @@ records! {
         box_min: [f32; 3],
         name: u32,
         box_max: [f32; 3],
-        /// Shader function that draws the sky, or NONE.
-        sky_shader: u32,
+        /// Material whose shader draws the sky, or NONE.
+        sky_material: u32,
         reserved: [f32; 20],
     }
 

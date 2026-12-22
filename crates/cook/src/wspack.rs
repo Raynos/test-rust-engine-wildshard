@@ -118,6 +118,9 @@ json! {
         cutoff: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         screen: Option<Screen>,
+        /// False if its shader does its own fog.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fog: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         standard: Option<Standard>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,6 +165,8 @@ json! {
         fog: Fog,
         halo: V3,
         exposure: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        glow: Option<f32>,
         #[serde(rename = "box")]
         bounds: [f32; 6],
     }
@@ -170,8 +175,9 @@ json! {
         zenith: V3,
         horizon: V3,
         ground: V3,
+        /// A material whose shader draws the sky.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        shader: Option<usize>,
+        material: Option<usize>,
     }
     Ambient { up: V3, down: V3, }
     Fog {
@@ -180,6 +186,8 @@ json! {
         start: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         low: Option<LowFog>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        most: Option<f32>,
     }
     Opening { from: usize, to: usize, quad: Vec<V3>, }
     Mover {
@@ -425,8 +433,12 @@ impl Pack {
             return Err(format!("spaces: {} of them; 1 to 255 allowed", j.spaces.len()));
         }
         for (i, s) in j.spaces.iter().enumerate() {
-            if let Some(k) = s.sky.shader {
-                within(k, j.shaders.len(), format!("spaces[{i}].sky.shader"))?;
+            if let Some(k) = s.sky.material {
+                let what = format!("spaces[{i}].sky.material");
+                within(k, j.materials.len(), what.clone())?;
+                if j.materials[k].surface.is_none() {
+                    return Err(format!("{what}: {} has no shader", j.materials[k].name));
+                }
             }
             let sun = s.sun.as_ref().map_or([[0.0; 3]; 2], |s| [s.dir, s.color]);
             let all = [
@@ -434,6 +446,11 @@ impl Pack {
                 s.ambient.down, s.fog.color, [s.fog.density, s.fog.start, s.exposure], s.halo,
             ];
             finite(&all.concat(), format!("spaces[{i}]"))?;
+            for (what, v) in [("fog.most", s.fog.most), ("glow", s.glow)] {
+                if v.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
+                    return Err(format!("spaces[{i}].{what} must be 0 to 1"));
+                }
+            }
         }
         for (i, o) in j.openings.iter().enumerate() {
             within(o.from, j.spaces.len(), format!("openings[{i}].from"))?;
@@ -572,6 +589,7 @@ impl PackBuilder {
                 alpha: Alpha::Opaque,
                 cutoff: None,
                 screen: None,
+                fog: None,
                 standard: Some(Standard {
                     color: [1.0; 3],
                     rough: 1.0,
@@ -593,12 +611,13 @@ impl PackBuilder {
                     zenith: [0.2, 0.4, 0.8],
                     horizon: [0.6, 0.7, 0.8],
                     ground: [0.2; 3],
-                    shader: None,
+                    material: None,
                 },
                 ambient: Ambient { up: [0.6, 0.7, 0.9], down: [0.2; 3] },
-                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None },
+                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None },
                 halo: [0.5, 0.6, 0.8],
                 exposure: 1.0,
+                glow: None,
                 bounds,
             }],
             openings: vec![],
@@ -659,6 +678,22 @@ impl PackBuilder {
             mover: None,
         });
         self.json.instances.len() - 1
+    }
+    /// An sRGB picture that ends at its edges.
+    pub fn texture(&mut self, name: &str, w: u32, h: u32, rgba: &[[u8; 4]]) -> usize {
+        let at = self.data.len() as u64;
+        self.data.extend(rgba.as_flattened());
+        self.data.resize(self.data.len().next_multiple_of(16), 0);
+        self.json.textures.push(Texture {
+            name: name.into(),
+            w,
+            h,
+            layers: 1,
+            srgb: true,
+            wrap: Wrap::Clamp,
+            rgba: Ref { at, n: rgba.len() as u64 },
+        });
+        self.json.textures.len() - 1
     }
     pub fn finish(self) -> Vec<u8> {
         let text = serde_json::to_vec(&self.json).expect("plain data");

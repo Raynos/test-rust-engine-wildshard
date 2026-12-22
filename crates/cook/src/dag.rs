@@ -13,18 +13,31 @@ use format::world::{FAR_POINTS, FAR_TRIANGLES};
 use format::{NEVER, NONE, PAGE_SIZE};
 use glam::DVec3;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 /// Room for clusters in a page.
 pub const PAGE_ROOM: usize = PAGE_SIZE - size_of::<format::PageHeader>();
 /// Steps at or past this one make shapes that are first seen from at least 250 m, where
 /// only the baked look is drawn. So their surfaces can be joined.
 pub const BAKED_STEP: u8 = 4;
+/// From here on, seen from at least 500 m, only space and light tell surfaces apart: flat
+/// and smooth, one side and two, become one.
+const JOIN_STEP: u8 = 5;
 /// Colours are averaged from this step on.
 const GATHER_STEP: u8 = 3;
 pub const LAST_TIER: u8 = 9;
 /// A model or zone bigger than this at 16 km gets more steps before its far record.
 const FAR_SHAPE_TRIANGLES: usize = 4_500;
+/// Bytes in a group, by step. Points that groups share are locked, so larger groups get
+/// simpler by more. Far zones change detail as a whole anyway.
+fn group_room(step: u8) -> usize {
+    PAGE_ROOM * match step {
+        0..=3 => 1,
+        4 | 5 => 2,
+        6 => 4,
+        _ => 8,
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -51,6 +64,9 @@ pub struct GroupOut {
     pub sphere: [f64; 4],
     /// Set for groups of placements, which have no clusters here.
     pub batch: Option<usize>,
+    /// Finer groups that shrank to nothing. They have no coarser form, so this is what
+    /// leads to them.
+    pub vanished: Vec<usize>,
 }
 
 impl GroupOut {
@@ -58,7 +74,8 @@ impl GroupOut {
         self.clusters.iter().map(|c| c.tris.len()).sum()
     }
     pub fn pinned(&self) -> bool {
-        self.error != NEVER && self.error > tier_error(LAST_TIER + 1)
+        // A hair more, since errors double with a little on top.
+        self.error != NEVER && self.error > tier_error(LAST_TIER + 1) * 1.01
     }
     pub fn page_flags(&self) -> u8 {
         if self.pinned() { page_flags::PINNED } else { 0 }
@@ -103,6 +120,8 @@ pub struct Surfaces {
     pub baked: Vec<u32>,
     /// The twin that isn't loose leaves.
     solid: Vec<u32>,
+    /// The one that stands for all that look alike from far away.
+    alike: Vec<u32>,
     /// How each crown of loose leaves gets simpler.
     pub plans: Vec<Plan>,
     index: FxHashMap<Surface, u32>,
@@ -116,23 +135,32 @@ impl Surfaces {
         self.list.push(s);
         self.baked.push(i);
         self.solid.push(i);
+        self.alike.push(i);
         self.index.insert(s, i);
         self.baked[i as usize] = self.add(s.baked());
         let flags = s.flags & !format::types::cluster_flags::LOOSE;
         self.solid[i as usize] = self.add(Surface { flags, ..s });
+        let baked = s.baked();
+        let flags = baked.flags & !format::types::cluster_flags::FLAT;
+        let flags = flags | format::types::cluster_flags::DOUBLE_SIDED;
+        self.alike[i as usize] = self.add(Surface { flags, ..baked });
         i
     }
-    /// The baked twin of a surface, or one that stands for several.
+    /// The baked twin of a surface, or one that stands for several: 1 for all that look
+    /// alike, 2 for a whole space, 3 for everything.
     fn joined(&self, surface: u32, join: u8) -> u32 {
-        let baked = self.baked[surface as usize];
-        let s = self.list[baked as usize];
+        let alike = self.alike[surface as usize];
+        let s = self.list[alike as usize];
         let unlit = |s: &Surface| s.flags & format::types::cluster_flags::UNLIT;
-        let same = |o: &Surface| match join {
-            0 => false,
-            1 => o.material == format::BAKED && o.space == s.space && unlit(o) == unlit(&s),
-            _ => o.material == format::BAKED,
+        let same = |o: &Surface| {
+            o.material == format::BAKED
+                && (join > 2 || o.space == s.space && unlit(o) == unlit(&s))
         };
-        self.list.iter().position(same).map_or(baked, |i| i as u32)
+        match join {
+            0 => self.baked[surface as usize],
+            1 => alike,
+            _ => self.list.iter().position(same).map_or(alike, |i| i as u32),
+        }
     }
 }
 
@@ -146,7 +174,7 @@ struct Step {
     baked: bool,
     /// Points and triangles to reach whatever the error.
     target: Option<(usize, usize)>,
-    /// 1: only space and glow tell surfaces apart. 2: nothing does.
+    /// See `Surfaces::joined`.
     join: u8,
 }
 
@@ -202,10 +230,15 @@ impl Builder<'_> {
         last_step: u8,
         far_record: bool,
     ) -> Dag {
+        let mut source = if far_record { pending.clone() } else { vec![] };
         let mut pending = pending;
         let mut step = 0;
+        let mut orphans: Vec<usize> = Vec::new();
         loop {
             for j in joining.iter_mut().filter(|j| j.step <= step) {
+                if far_record {
+                    source.extend(j.clusters.iter().cloned());
+                }
                 pending.append(&mut j.clusters);
             }
             let tris: usize = pending.iter().map(|c| c.tris.len()).sum();
@@ -213,31 +246,47 @@ impl Builder<'_> {
             if past && (!far_record || tris <= FAR_SHAPE_TRIANGLES || step > LAST_TIER + 4) {
                 break;
             }
+            let kept = (pending.len() <= 64).then(|| pending.clone());
+            let (had, had_orphans) = (groups.len(), orphans.clone());
             pending = self.step(pending, &mut groups, &Step {
                 tier: step,
                 error: tier_error(step + 1) / self.scale,
                 least: tier_error(step) * 1.0001 / self.scale,
                 baked: step >= BAKED_STEP,
                 target: None,
-                join: 0,
-            });
+                join: (step >= JOIN_STEP) as u8,
+            }, &mut orphans);
+            let more = joining.iter().any(|j| !j.clusters.is_empty());
+            if let Some(kept) = kept
+                && pending.is_empty()
+                && !kept.is_empty()
+                && !more
+            {
+                // Something must be left to stand for it.
+                groups.truncate(had);
+                (pending, orphans) = (kept, had_orphans);
+                break;
+            }
             step += 1;
         }
         let top_group = (!pending.is_empty()).then_some(groups.len());
         if far_record {
-            pending = self.finish(pending, &mut groups);
+            pending = self.finish(pending, &mut groups, orphans, &source);
         } else if !pending.is_empty() {
             let least = pending.iter().map(|c| c.source_error).fold(0.0, f32::max);
             let own_error = pending.iter().map(|c| c.own_error).fold(0.0, f32::max);
             debug_assert!(least < NEVER);
             let targets = pending.iter().map(|c| c.verts.clone()).collect();
+            let own = self.sphere(&pending.iter().collect::<Vec<_>>());
+            let sphere = around(own, &orphans, &groups);
             groups.push(GroupOut {
-                sphere: self.sphere(&pending),
+                sphere,
                 clusters: std::mem::take(&mut pending),
                 targets,
                 error: NEVER,
                 own_error,
                 batch: None,
+                vanished: orphans,
             });
         }
         Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale }
@@ -245,7 +294,13 @@ impl Builder<'_> {
 
     /// Brings everything down to one far record. All of it moves together, so nothing
     /// has to be locked.
-    fn finish(&self, pending: Vec<Cluster>, groups: &mut Vec<GroupOut>) -> Vec<Cluster> {
+    fn finish(
+        &self,
+        pending: Vec<Cluster>,
+        groups: &mut Vec<GroupOut>,
+        orphans: Vec<usize>,
+        source: &[Cluster],
+    ) -> Vec<Cluster> {
         if pending.is_empty() {
             return pending;
         }
@@ -273,17 +328,37 @@ impl Builder<'_> {
         };
         // Points can't leave their surface, so many surfaces can stand in the way. Then
         // they are joined: first the ways of shading, then the spaces.
-        let r = (0..3)
+        let r = (1..4)
             .filter_map(|join| {
-                self.simplify_group(&all, &FxHashSet::default(), &Step { join, ..step })
+                self.simplify_group(&all, &[], &Step { join, ..step })
             })
             .find(fits)
             .expect("one surface can always be made this simple");
         let id = groups.len() as u32;
-        let sphere = self.sphere(&pending);
+        let sphere = around(self.sphere(&all), &orphans, groups);
+        // Errors add up on the way here, though shapes stray to and fro. This one is worth
+        // measuring against the source itself.
+        let halfway: Vec<Cluster> = pending
+            .iter()
+            .zip(&r.targets)
+            .map(|(c, to)| {
+                let mid = |(v, t): (&Vert, &Vert)| {
+                    Vert { pos: [0, 1, 2].map(|k| (v.pos[k] + t.pos[k]) / 2), ..*v }
+                };
+                Cluster { verts: c.verts.iter().zip(to).map(mid).collect(), ..c.clone() }
+            })
+            .collect();
+        let started = source.iter().map(|c| c.own_error).fold(0.0, f32::max);
+        let measured = self.far_from(&r.coarse, source, true);
+        let measured = measured.max(self.far_from(&halfway, source, false)) + started;
+        let own_error = measured.min(r.own_error);
+        let before = pending.iter().map(|c| c.source_error).fold(0.0, f32::max);
+        let below = orphans.iter().map(|&o| groups[o].error).fold(before, f32::max);
+        let error = own_error.max(2.0002 * below);
         groups.push(GroupOut {
+            vanished: orphans,
             targets: r.targets,
-            error: r.error,
+            error,
             own_error: pending.iter().map(|c| c.own_error).fold(0.0, f32::max),
             sphere,
             clusters: pending,
@@ -293,15 +368,50 @@ impl Builder<'_> {
             .into_iter()
             .map(|c| Cluster {
                 source: id,
-                source_error: r.error,
+                source_error: error,
                 source_sphere: sphere,
-                own_error: r.own_error,
+                own_error,
                 ..c
             })
             .collect()
     }
 
-    fn sphere(&self, clusters: &[Cluster]) -> [f64; 4] {
+    /// Largest distance from a coarse shape to the source and, if asked, back.
+    fn far_from(&self, coarse: &[Cluster], source: &[Cluster], both: bool) -> f32 {
+        let shape = |list: &[Cluster]| -> Vec<[glam::Vec3; 3]> {
+            let at = |v: &Vert| grid_vec(v.pos).as_vec3();
+            let tris = list.iter().flat_map(|c| {
+                c.tris.iter().map(|t| t.map(|v| at(&c.verts[v as usize])))
+            });
+            tris.collect()
+        };
+        let (a, b) = (shape(coarse), shape(source));
+        if a.is_empty() || b.is_empty() {
+            return f32::INFINITY;
+        }
+        let tb = crate::bvh::Bvh::new(&b);
+        let from = |list: &[[glam::Vec3; 3]], tree: &crate::bvh::Bvh, n: usize| {
+            list.par_iter()
+                .map(|t| {
+                    let mut worst = 0f32;
+                    for x in 0..=n {
+                        for y in 0..=n - x {
+                            let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
+                            let p = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v;
+                            worst = worst.max(tree.nearest(p, 1e6).map_or(1e6, |d| d.0));
+                        }
+                    }
+                    worst
+                })
+                .reduce(|| 0.0, f32::max)
+        };
+        // Between the places looked at it can be a little more.
+        let there = from(&a, &tb, if both { 24 } else { 3 });
+        let back = if both { from(&b, &crate::bvh::Bvh::new(&a), 2) } else { 0.0 };
+        there.max(back) * 1.02 * self.grid.step() as f32
+    }
+
+    fn sphere(&self, clusters: &[&Cluster]) -> [f64; 4] {
         let mut list = Vec::new();
         for c in clusters {
             if c.source != NONE {
@@ -323,6 +433,7 @@ impl Builder<'_> {
         pending: Vec<Cluster>,
         groups: &mut Vec<GroupOut>,
         step: &Step,
+        orphans: &mut Vec<usize>,
     ) -> Vec<Cluster> {
         let before = count(&pending);
         let (done, mut rest) = self.simplify_all(pending, step);
@@ -336,19 +447,47 @@ impl Builder<'_> {
                 count(&rest)
             );
         }
-        for (members, sphere, r) in done {
+        // Groups that vanished hang from the nearest group that is at least twice as coarse.
+        let mut below: Vec<Vec<usize>> = vec![Vec::new(); done.len()];
+        orphans.retain(|&o| {
+            let g = &groups[o];
+            if 2.0002 * g.error > step.error {
+                return true;
+            }
+            let at = |s: &[f64; 4]| DVec3::new(s[0], s[1], s[2]);
+            let out = |s: &[f64; 4]| (at(s).distance(at(&g.sphere)) + g.sphere[3] - s[3]).max(0.0);
+            let near = done
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| !d.2.coarse.is_empty())
+                .map(|(i, d)| (out(&d.1), i))
+                .filter(|(far, i)| *far <= done[*i].1[3] * 0.25 && below[*i].len() < 8)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            match near {
+                Some((_, i)) => below[i].push(o),
+                None => return true,
+            }
+            false
+        });
+        for ((members, sphere, r), vanished) in done.into_iter().zip(below) {
             let id = groups.len() as u32;
+            if r.coarse.is_empty() {
+                orphans.push(id as usize);
+            }
+            let sphere = around(sphere, &vanished, groups);
+            let error = vanished.iter().map(|&o| groups[o].error * 2.0002).fold(r.error, f32::max);
             groups.push(GroupOut {
                 own_error: members.iter().map(|c| c.own_error).fold(0.0, f32::max),
                 clusters: members,
                 targets: r.targets,
-                error: r.error,
+                error,
                 sphere,
                 batch: None,
+                vanished,
             });
             rest.extend(r.coarse.into_iter().map(|c| Cluster {
                 source: id,
-                source_error: r.error,
+                source_error: error,
                 source_sphere: sphere,
                 own_error: r.own_error,
                 ..c
@@ -367,14 +506,16 @@ impl Builder<'_> {
         let (loose, pending): (Vec<_>, Vec<_>) =
             pending.into_iter().partition(|c| !c.leaves.is_empty());
         // Some room for points that exist only as targets.
-        let room = if step.tier >= GATHER_STEP { PAGE_ROOM * 19 / 20 } else { PAGE_ROOM };
-        let sets = gather(&pending, room);
+        let room = group_room(step.tier);
+        let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
+        let sets = gather(&pending, room, step.tier);
         let locked = shared_places(&pending, &sets);
         let results: Vec<_> = sets
             .par_iter()
             .map(|set| {
                 let members: Vec<&Cluster> = set.iter().map(|&c| &pending[c as usize]).collect();
-                self.simplify_group(&members, &locked, step)
+                let r = self.simplify_group(&members, &locked, step)?;
+                Some((self.sphere(&members), r))
             })
             .collect();
         let mut slots: Vec<Option<Cluster>> = pending.into_iter().map(Some).collect();
@@ -382,11 +523,7 @@ impl Builder<'_> {
         for (set, r) in sets.into_iter().zip(results) {
             let members = set.into_iter().filter_map(|c| slots[c as usize].take());
             match r {
-                Some(r) => {
-                    let members: Vec<_> = members.collect();
-                    let sphere = self.sphere(&members);
-                    done.push((members, sphere, r));
-                }
+                Some((sphere, r)) => done.push((members.collect(), sphere, r)),
                 None => rest.extend(members),
             }
         }
@@ -395,23 +532,20 @@ impl Builder<'_> {
         }
         // Leaves share nothing, so nothing is locked. Most of their targets are extra
         // points, which need room.
-        let sets = gather(&loose, PAGE_ROOM * 6 / 10);
+        let sets = gather(&loose, group_room(step.tier) * 6 / 10, step.tier);
         let results: Vec<_> = sets
             .par_iter()
             .map(|set| {
                 let members: Vec<&Cluster> = set.iter().map(|&c| &loose[c as usize]).collect();
-                self.thin_leaves(&members, step)
+                let r = self.thin_leaves(&members, step)?;
+                Some((self.sphere(&members), r))
             })
             .collect();
         let mut slots: Vec<Option<Cluster>> = loose.into_iter().map(Some).collect();
         for (set, r) in sets.into_iter().zip(results) {
             let members = set.into_iter().filter_map(|c| slots[c as usize].take());
             match r {
-                Some(r) => {
-                    let members: Vec<_> = members.collect();
-                    let sphere = self.sphere(&members);
-                    done.push((members, sphere, r));
-                }
+                Some((sphere, r)) => done.push((members.collect(), sphere, r)),
                 None => rest.extend(members),
             }
         }
@@ -532,7 +666,7 @@ impl Builder<'_> {
     fn simplify_group(
         &self,
         members: &[&Cluster],
-        locked: &FxHashSet<u64>,
+        locked: &[u64],
         step: &Step,
     ) -> Option<Result_> {
         // One mesh out of the clusters, remembering where each point went.
@@ -570,41 +704,20 @@ impl Builder<'_> {
         if step.target.is_none() && (budget <= 0.0 || 2.0 * before > step.error * 1.0001) {
             return None;
         }
-        // More triangles than one for each 2.5 x 2.5 errors can't be seen as shape or
-        // colour, so colour may give way then.
-        let area: f64 = mesh
-            .tris
-            .iter()
-            .map(|t| {
-                let p = t.map(|v| crate::mesh::grid_vec(mesh.verts[v as usize].pos));
-                (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0
-            })
-            .sum::<f64>()
-            * grid
-            * grid;
-        let cap = (area / (2.5 * step.error as f64).powi(2)) as usize;
-        let mut best = None;
-        for loosen in [1.0, 2.5, 10.0] {
-            let goal = Goal {
-                budget: budget.max(1e-3),
-                color_tolerance: self.options.color_tolerance * loosen,
-                target: step.target,
-                enough: 0,
-            };
-            let r = simplify(&mesh, &self.surfaces.list, &|k| locked.contains(&k), goal);
-            let few = r.as_ref().is_some_and(|r| r.tris.len() <= cap.max(8));
-            best = r.or(best);
-            if few || step.target.is_some() || step.least == 0.0 {
-                break;
-            }
-        }
-        let s = best?;
+        let goal = Goal {
+            budget: budget.max(1e-3),
+            color_tolerance: self.options.color_tolerance,
+            target: step.target,
+            enough: 0,
+        };
+        let is_locked = |k| locked.binary_search(&k).is_ok();
+        let s = simplify(&mesh, &self.surfaces.list, &is_locked, goal)?;
         let mut verts = mesh.verts.clone();
         if step.tier >= GATHER_STEP {
             for (i, c) in gathered_colors(&mesh, &s.to).into_iter().enumerate() {
                 let v = &mut verts[i];
                 if let Some(c) = c
-                    && !locked.contains(&v.key())
+                    && locked.binary_search(&v.key()).is_err()
                     && c.iter().zip(&v.color).any(|(a, b)| a.abs_diff(*b) > 5)
                 {
                     v.color = c;
@@ -622,8 +735,7 @@ impl Builder<'_> {
         }
         let moved = (s.error * grid) as f32;
         let own_error = own + moved;
-        let look = own + (s.look * budget * grid) as f32;
-        let error = own_error.max(look.min(step.error)).max(2.0002 * before).max(step.least);
+        let error = own_error.max(2.0002 * before).max(step.least);
         Some(Result_ {
             targets: places
                 .iter()
@@ -634,6 +746,18 @@ impl Builder<'_> {
             own_error,
         })
     }
+}
+
+/// A sphere around another and those of some groups.
+fn around(sphere: [f64; 4], list: &[usize], groups: &[GroupOut]) -> [f64; 4] {
+    if list.is_empty() {
+        return sphere;
+    }
+    let mut all = vec![sphere];
+    all.extend(list.iter().map(|&o| groups[o].sphere));
+    let mut s = sphere_around(&all);
+    s[3] = s[3] * 1.00001 + 1e-3;
+    s
 }
 
 fn piece_area(p: &Piece) -> f64 {
@@ -691,14 +815,16 @@ fn gather_leaf_looks(kept: &mut [Piece], dropped: &[(DVec3, u32, [f64; 6], f64)]
     }
 }
 
-/// Places used by more than one of the sets.
-fn shared_places(clusters: &[Cluster], sets: &[Vec<u32>]) -> FxHashSet<u64> {
-    let mut list: Vec<(u64, u32)> = Vec::new();
-    for (i, set) in sets.iter().enumerate() {
-        for &c in set {
-            list.extend(clusters[c as usize].verts.iter().map(|v| (v.key(), i as u32)));
-        }
-    }
+/// Places used by more than one of the sets, in order.
+fn shared_places(clusters: &[Cluster], sets: &[Vec<u32>]) -> Vec<u64> {
+    let mut list: Vec<(u64, u32)> = sets
+        .par_iter()
+        .enumerate()
+        .flat_map_iter(|(i, set)| {
+            let verts = set.iter().flat_map(|&c| &clusters[c as usize].verts);
+            verts.map(move |v| (v.key(), i as u32))
+        })
+        .collect();
     list.par_sort_unstable();
     list.dedup();
     list.chunk_by(|a, b| a.0 == b.0).filter(|r| r.len() > 1).map(|r| r[0].0).collect()

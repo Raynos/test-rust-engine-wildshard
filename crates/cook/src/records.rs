@@ -27,7 +27,7 @@ impl Swept {
 }
 
 /// Pose of a mover in its parent's frame, `u` of the way through its loop.
-fn pose(keys: &[[f32; 8]], smooth: bool, u: f32) -> (Vec3, Quat) {
+pub fn pose(keys: &[[f32; 8]], smooth: bool, u: f32) -> (Vec3, Quat) {
     let at = |k: &[f32; 8]| {
         let q = Quat::from_slice(&k[4..]);
         (Vec3::from_slice(&k[1..4]), if q.length_squared() > 0.5 { q.normalize() } else { Quat::IDENTITY })
@@ -99,6 +99,24 @@ fn with(v: [f32; 3], w: f32) -> [f32; 4] {
     [v[0], v[1], v[2], w]
 }
 
+/// A space as shaders see it.
+pub fn zone_row(s: &crate::wspack::Space) -> [[f32; 4]; 8] {
+    let (dir, color) = s.sun.as_ref().map_or(([0.0; 3], [0.0; 3]), |s| {
+        (Vec3::from(s.dir).normalize_or(Vec3::Y).to_array(), s.color)
+    });
+    let low = s.fog.low.as_ref().map_or([0.0; 2], |l| [l.density, l.height]);
+    [
+        with(dir, s.fog.start),
+        with(color, s.exposure),
+        with(s.sky.zenith, low[0]),
+        with(s.sky.horizon, low[1]),
+        with(s.sky.ground, s.glow.unwrap_or(0.0)),
+        with(s.ambient.up, 1.0 - s.fog.most.unwrap_or(1.0)),
+        with(s.ambient.down, 0.0),
+        with(s.fog.color, s.fog.density),
+    ]
+}
+
 fn text<const N: usize>(s: &str) -> [u8; N] {
     let mut out = [0; N];
     // Never cut a letter in half, and leave a zero at the end.
@@ -121,23 +139,21 @@ pub fn fill(
     let signed = |v: Option<usize>| v.map_or(-1, |v| v as i32);
     let shaders = group_shaders(pack, out)?;
     for s in &j.spaces {
-        let (dir, color) = s.sun.as_ref().map_or(([0.0; 3], [0.0; 3]), |s| {
-            (Vec3::from(s.dir).normalize_or(Vec3::Y).to_array(), s.color)
-        });
+        let r = zone_row(s);
         out.spaces.push(Space {
-            sun_dir: with(dir, s.fog.start),
-            sun_col: with(color, s.exposure),
-            sky_zenith: with(s.sky.zenith, s.fog.low.as_ref().map_or(0.0, |l| l.density)),
-            sky_horizon: with(s.sky.horizon, s.fog.low.as_ref().map_or(0.0, |l| l.height)),
-            sky_ground: with(s.sky.ground, 0.0),
-            amb_up: with(s.ambient.up, 0.0),
-            amb_down: with(s.ambient.down, 0.0),
-            fog: with(s.fog.color, s.fog.density),
+            sun_dir: r[0],
+            sun_col: r[1],
+            sky_zenith: r[2],
+            sky_horizon: r[3],
+            sky_ground: r[4],
+            amb_up: r[5],
+            amb_down: r[6],
+            fog: r[7],
             halo: with(s.halo, 0.0),
             box_min: [s.bounds[0], s.bounds[1], s.bounds[2]],
             name: name_hash(&s.name),
             box_max: [s.bounds[3], s.bounds[4], s.bounds[5]],
-            sky_shader: s.sky.shader.map_or(NONE, |i| shaders[i]),
+            sky_material: opt(s.sky.material),
             reserved: [0.0; 20],
         });
     }
@@ -169,6 +185,7 @@ pub fn fill(
             shader: NONE,
             cutoff: m.cutoff.unwrap_or(0.5),
             textures: [NONE; 16],
+            flags: if m.fog == Some(false) { material_flags::NO_FOG } else { 0 },
             ..Default::default()
         };
         if let Some(s) = &m.standard {
@@ -176,7 +193,7 @@ pub fn fill(
             r.rough = s.rough;
             r.metal = s.metal;
             r.emissive = s.emissive;
-            r.flags = s.vertex_color as u32;
+            r.flags |= s.vertex_color as u32 * material_flags::VERTEX_COLOR;
             r.textures[0] = opt(s.map);
             r.textures[1] = opt(s.normal);
         }

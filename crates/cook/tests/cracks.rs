@@ -5,6 +5,7 @@ use ::cook::prove::{Prover, Rng, Sabotage};
 use ::cook::wspack::{IDENTITY, Kind, Pack, PackBuilder};
 use ::cook::{Options, cook as cook_pack};
 use glam::Vec3;
+use std::collections::HashMap;
 
 type Shape = (Vec<[f32; 3]>, Vec<[u32; 3]>, Vec<[f32; 4]>);
 
@@ -143,6 +144,24 @@ fn triangles(shapes: &[Shape]) -> Vec<[Vec3; 3]> {
         .collect()
 }
 
+/// Edges with no partner running the other way. On a closed shape each is a tear. This
+/// judges the picture alone and shares nothing with the proof.
+fn open_edges(drawn: &[::cook::prove::Drawn]) -> usize {
+    let mut edges: HashMap<[[u32; 3]; 2], i32> = HashMap::new();
+    for (t, _) in drawn {
+        let t = t.map(|p| p.to_array().map(f32::to_bits));
+        if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] {
+            continue;
+        }
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let (key, way) = if a < b { ([a, b], 1) } else { ([b, a], -1) };
+            *edges.entry(key).or_default() += way;
+        }
+    }
+    edges.values().filter(|n| **n != 0).count()
+}
+
 fn prove(name: &str, shapes: &[Shape], rocks: usize, cuts: usize) {
     let bytes = pack(shapes, rocks);
     let cooked = cook_pack(&bytes, &Options::default()).expect(name);
@@ -153,6 +172,9 @@ fn prove(name: &str, shapes: &[Shape], rocks: usize, cuts: usize) {
     for i in 0..cuts {
         let cut = p.any_cut(i, &mut rng);
         let drawn = p.check(&cut).unwrap_or_else(|e| panic!("{name}, cut {i}: {e}"));
+        if ["island", "cave"].contains(&name) {
+            assert_eq!(open_edges(&drawn), 0, "{name}, cut {i} is torn, and the proof missed it");
+        }
         if rocks == 0 && i % 5 == 0 {
             p.check_distance(&cut, &drawn, &source, &tree, 400, &mut rng)
                 .unwrap_or_else(|e| panic!("{name}, cut {i}: {e}"));
@@ -254,6 +276,26 @@ fn crowns_and_pebbles() {
     assert!(pinned <= 4, "{pinned} pages can never leave memory");
 }
 
+/// Small chips that touch the ground with one corner only, as stones and planks from many
+/// hands do. Where that corner is held in place by a border between groups, the whole chip
+/// shrinks onto it, and the ground moves on without it later.
+#[test]
+fn chips_that_touch_at_one_corner() {
+    let (mut pos, mut tris, mut col) = ground(90);
+    let mut rng = Rng(21);
+    let corners = pos.len();
+    for _ in 0..4000 {
+        let at = Vec3::from(pos[rng.below(corners)]);
+        let mut d = || Vec3::new(rng.range(-0.3, 0.3), rng.range(0.05, 0.3), rng.range(-0.3, 0.3));
+        let (a, b, c) = (at + d(), at + d(), at + d());
+        let first = pos.len() as u32;
+        pos.extend([at, a, b, c].map(|p| p.to_array()));
+        col.extend([[0.4, 0.3, 0.2, 1.0]; 4]);
+        tris.extend([[0, 1, 2], [0, 2, 3]].map(|t: [u32; 3]| t.map(|v| v + first)));
+    }
+    prove("chips", &[(pos, tris, col)], 0, 160);
+}
+
 /// A flight in small steps, down and back up, so that every group morphs both ways.
 #[test]
 fn moving_camera() {
@@ -311,12 +353,14 @@ fn broken_rules_are_noticed() {
         let mut p = Prover::new(&cooked.file).expect("prover");
         p.sabotage = how;
         let mut rng = Rng(3);
-        let caught: Vec<String> = (0..60)
-            .filter_map(|i| {
-                let cut = p.any_cut(i, &mut rng);
-                p.check(&cut).err()
-            })
-            .collect();
+        let mut caught: Vec<String> = Vec::new();
+        for i in 0..60 {
+            let cut = p.any_cut(i, &mut rng);
+            match p.check(&cut) {
+                Ok(drawn) => assert_eq!(open_edges(&drawn), 0, "{how:?}: cut {i} is torn, unnoticed"),
+                Err(e) => caught.push(e),
+            }
+        }
         println!("{how:?}: noticed in {} of 60 cuts, e.g. {:?}", caught.len(), caught.first());
         assert!(caught.len() > 10, "{how:?} was noticed only {} times", caught.len());
     }
@@ -324,9 +368,12 @@ fn broken_rules_are_noticed() {
 
 #[test]
 fn same_input_same_bytes() {
-    let bytes = pack(&[island(40), ground(50)], 60);
+    let bytes = pack(&[island(90), ground(150)], 60);
     let one = cook_pack(&bytes, &Options::default()).expect("cook").file;
-    let two = cook_pack(&bytes, &Options::default()).expect("cook").file;
-    assert!(one == two, "two cooks of one pack differ");
+    for threads in [1, 3, 12] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("pool");
+        let two = pool.install(|| cook_pack(&bytes, &Options::default()).expect("cook").file);
+        assert!(one == two, "{threads} threads make other bytes");
+    }
     assert!(Pack::read(&bytes[..bytes.len() - 64]).is_err());
 }

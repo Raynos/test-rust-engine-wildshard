@@ -41,7 +41,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let all = sets(&pack_file)?;
     let shadows = shade(&pack_file, &src, &all);
     let pictures = Pictures::new(&pack_file)?;
-    let looks = Looks::new(&pack_file, &pictures);
+    let looks = Looks::new(&pack_file, &pictures)?;
     lap("read");
 
     let (body, models): (Vec<&Set>, Vec<&Set>) =
@@ -50,13 +50,13 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let grid = Grid::fit(min, max);
     let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
     let parts: Vec<(&Set, &[Placement])> = body.iter().map(|s| (*s, &s.list[..])).collect();
-    let (body_mesh, body_leaves) = baker.shape(&parts, grid, true);
+    let (body_mesh, body_leaves) = baker.shape(&parts, grid, true)?;
     let mut shapes = Vec::new();
     for s in &models {
         let m = &src[s.mesh];
         let grid = Grid::fit(m.min, m.max);
         let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
-        shapes.push((grid, baker.shape(&[(s, &one[..])], grid, false)));
+        shapes.push((grid, baker.shape(&[(s, &one[..])], grid, false)?));
     }
     let Baker { surfaces, near, .. } = baker;
     lap("light and look");
@@ -265,7 +265,9 @@ fn build_model(
         last += 1;
     };
     let below = dag.top_group.map_or(0.0, |g| {
-        dag.groups[g].clusters.iter().map(|c| c.source_error).fold(0.0, f32::max)
+        let top = &dag.groups[g];
+        let gone = top.vanished.iter().map(|&v| dag.groups[v].error);
+        top.clusters.iter().map(|c| c.source_error).chain(gone).fold(0.0, f32::max)
     });
     let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));
     let points = points.map(|v| grid.decode(v.pos));
@@ -474,6 +476,7 @@ fn make_batch(
         own_error: 0.0,
         sphere,
         batch: None,
+        vanished: vec![],
     };
     if batch.fades {
         return (batch, group, None);
