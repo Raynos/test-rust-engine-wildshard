@@ -50,7 +50,7 @@ export function village(zone: Zone, clear: Clear): void {
     if (list.length) zone.scatter(name, thing, list.length, (at, i) => { const p = list[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); }, of ? { kind: of } : {});
   };
 
-  (HOUSES as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => plot(`house ${i}`, (m) => {
+  (HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => plot(`house ${i}`, (m) => {
     const [x, z] = o.at, hr = rng('house' + i) as any;
     m.turn(x, height(x, z), z, Math.atan2(o.to[0] - x, o.to[1] - z), () => {
       house(m, hr, o);
@@ -72,7 +72,7 @@ export function village(zone: Zone, clear: Clear): void {
   const meadow = (FIELDS as any[]).find((f) => f.kind === 'hay'), sheaves: { x: number; z: number; turn: number }[] = [];
   for (let u = -24; u <= 24; u += 8) for (let v = -18; v <= 18; v += 7) { const [x, z] = fromField(meadow, u + r.range(-1, 1), v + r.range(-1, 1)); sheaves.push({ x, z, turn: r() * 6 }); }
   copies('sheaves', shapes('sheaves', (m) => stook(m, r)), sheaves);
-  plot('washing', (m) => { for (const [a, b] of [[[-27.5, 44], [-20.5, 46.5]], [[-45, 4.5], [-49, 11]], [[26, 33], [33, 35]], [[-25.5, -22], [-28.5, -29]], [[26, -22], [26, -28]]]) washing(m, r, a, b); });
+  plot('washing', (m) => { for (const [a, b] of [[[-27.5, 44], [-20.5, 46.5]], [[-45, 4.5], [-49, 11]], [[26, 33], [33, 35]], [[-25.5, -22], [-28.5, -29]], [[26, -22], [26, -28]]]) washing(m, r, a as [number, number], b as [number, number]); });
 
   plot('fences', (m) => {
     const F = FIELDS as any[], A = (u: number, v: number) => fromField(F[1], u, v), corner = (f: any, s: number) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([u, v]) => fromField(f, u * (f.half[0] + s), v * (f.half[1] + s)));
@@ -117,7 +117,7 @@ export function table(zone: Zone): void {
   const r = rng('table') as any, stone = matterMaterial('stone'), grey = hex(0xa39b8c), [x, z] = PLACES.table, y = height(x, z), m = new Mesher() as any, N = 40, R = 5, p: number[] = [], c: number[] = [], ix: number[] = [];
   for (let i = 0; i <= R + 3; i++) for (let k = 0; k < N; k++) {
     const a = (k / N) * Math.PI * 2, over = Math.max(0, i - R) / 3, u = Math.min(1, i / R), e = 0.95 * (1 + 0.035 * noise2(Math.cos(a) * 2.3, Math.sin(a) * 2.3) + 0.022 * noise2(Math.cos(a) * 9, Math.sin(a) * 9)), d = e * u * (1 - 0.05 * over), h = 0.78 - (over ? 0.012 + 0.175 * over : 0);
-    p.push(Math.cos(a) * d, h, Math.sin(a) * d); c.push(...tint(grey, over ? 0.86 - 0.2 * over : 1.04));
+    p.push(Math.cos(a) * d, h, Math.sin(a) * d); c.push(...tint(grey as [number, number, number], over ? 0.86 - 0.2 * over : 1.04));
     if (i) { const b = i * N + k, n = i * N + ((k + 1) % N); if (i > 1) ix.push(b - N, n - N, n); ix.push(b - N, n, b); }
   }
   const slab = new BufferGeometry(); slab.name = 'table';
