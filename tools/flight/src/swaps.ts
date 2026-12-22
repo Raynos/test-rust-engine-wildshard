@@ -155,7 +155,9 @@ export function spots(): Spot[] {
   for (const [name, cx, cz] of kinds) {
     const x = cx * CELL, z = cz * CELL, yaw = -2.35;       // from the north-west corner towards the middle: to +x and +z
     out.push({ name: `${name} from the road`, x: x - 281, y: 2, z: z - 150, yaw: -1.9, pitch: 0.02, sweep: 30, steps: 60 });
-    out.push({ name: `${name} from 60 m`, x: x - 200, y: 60, z: z - 200, yaw, pitch: -0.25, sweep: 60, steps: 60 });
+    // Nalati's mountain stands in that corner, and at 60 m the camera would be inside it: there from the opposite one.
+    const far = name === "nalati" ? -1 : 1;
+    out.push({ name: `${name} from 60 m`, x: x - 200 * far, y: 60, z: z - 200 * far, yaw: far < 0 ? yaw + Math.PI : yaw, pitch: -0.25, sweep: 60, steps: 60 });
     out.push({ name: `${name} from 400 m`, x: x - 450, y: 400, z: z - 450, yaw, pitch: -0.5, sweep: 150, steps: 75 });
   }
   return out;
