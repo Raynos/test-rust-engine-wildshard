@@ -1,7 +1,7 @@
 // The easy-to-cross version: a road from each gate to a ring round the giant tree, with elk to ride and lanterns to follow.
 // The land at the edges stands 5 to 19 m above the gates, so the roads come in through cuttings.
 import { BufferAttribute, Group, Mesh } from 'three';
-import { solid, type Road, type Zone } from '@engine2/sdk';
+import { far, solid, type Road, type Zone } from '@engine2/sdk';
 import { coatMaterial } from '../shaders/coat.ts';
 import { convert } from './convert.ts';
 import { roots as heartRoots } from './heart.ts';
@@ -117,7 +117,7 @@ export async function furnish(zone: Zone): Promise<void> {
   body.rotateY(Math.PI); body.name = 'canopy elk';
   // In the gate's mouth, and at Elk Meadow inside the ring.
   const elk: [string, number, number, number][] = [['north', 4.2, -232, Math.PI], ['south', 4.2, 232, 0], ['east', 232, 4.2, Math.PI / 2], ['west', -232, 5.2, -Math.PI / 2], ['meadow', -42, 41, 0.6]];
-  for (const [name, x, z, facing] of elk) { const one = new Mesh(body, coat); one.name = 'canopy elk'; const craft = new Group(); craft.add(one); zone.ride(`elk-${name}`, { kind: 'animal', at: [x, zone.heightAt(x, z), z], facing, craft }); }
+  for (const [name, x, z, facing] of elk) { const one = far(new Mesh(body, coat), 'none'); one.name = 'canopy elk'; const craft = new Group(); craft.add(one); zone.ride(`elk-${name}`, { kind: 'animal', at: [x, zone.heightAt(x, z), z], facing, craft }); }
   zone.spawn([0, zone.heightAt(0, 236) + 0.1, 236], 0);
 }
 function convertLit(m: Mesh): void { const n = m.geometry.getAttribute('position').count; m.geometry.setAttribute('aLampLit', new BufferAttribute(new Float32Array(n * 3), 3)); }

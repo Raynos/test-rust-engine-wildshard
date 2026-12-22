@@ -73,6 +73,8 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     const blocks = (o: number): boolean => cliff || !!solids.get(g) && [...solidHulls(solids.get(g)![o / 16])].length > 0, one = new Mesh(g, material);
     // Logs, stumps, roots and branches lie under closed crowns: from 500 m on nobody can see them.
     if (!cliff && !model.startsWith('rock')) far(one, 'none');
+    // Loose rocks are 1 to 3 m wide.
+    if (!cliff && model.startsWith('rock')) far(one, 'none', { thin: 300, gone: 700 });
     // A cliff leaves too, but a plain rock stays in its place.
     const whole = new Group(); whole.add(one);
     if (cliff) { const plain = await plainRock(g, PLAIN); plain.name = `${name} far`; firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false)); }

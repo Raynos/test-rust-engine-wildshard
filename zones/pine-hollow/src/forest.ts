@@ -1,12 +1,12 @@
 // The trees: the room's own models and places, as copies whose crowns thin on to a few big sprays far away.
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, type InstancedMesh, type Material, type MeshStandardMaterial, type Texture } from 'three';
-import { far, leaves, solid, throwsShade, type Zone } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, MeshBasicMaterial, type InstancedMesh, type Material, type MeshStandardMaterial, type Texture } from 'three';
+import { far, kind as sort, leaves, solid, throwsShade, type Zone } from '@engine2/sdk';
 import { barkMaterial, birchMaterial, boughMaterial } from '../shaders/tree.ts';
 import { askedOf, tex, texPair, pending } from './cuts/gfx.ts';
 import { Forest } from './room/world/forest.ts';
 import { Species, type TreeInst } from './room/world/layout.ts';
 import { CELL, type TreeModel } from './room/world/treegen.ts';
-import { boughRings, wideSprays } from './middle.ts';
+import { boughRings, distantForest, wideSprays, type Stand } from './middle.ts';
 
 /** Trees whose trunk stands this near the edge or past it are left out: the room's ground runs on to 330 m. */
 const EDGE = 247;
@@ -76,12 +76,16 @@ export function thin(g: BufferGeometry, share: number, each: number, grow = Math
 
 /** Where a tree's full crown and trunk leave, one copy after another, and from where its stand-in shows: a little before that. */
 const FULL = { thin: 120, gone: 340 }, SHOWN = 105;
-/** A tall spruce has one more stand-in after that. */
-const MIDDLE = { thin: 330, gone: 490 }, FAR_SHOWN = 300;
+/** From 240 m on the engine draws baked points, which no shader can hide: what shows later than that has to lie inside what it stands for. */
+/** Then a middle crown and the plain trunk leave in turn, and a far crown stands alone: no trunk shows under the canopy from there. */
+const MIDDLE = { thin: 330, gone: 490 }, FAR_SHOWN = 230;
+const FAR = [{ rings: 6, round: 8, blunt: 0.4, wide: 0.95 }, { rings: 8, round: 6, blunt: 0.7, wide: 0.95 }, { rings: 6, round: 8, blunt: 0.4, wide: 0.95 }], GIANT_FAR = { rings: 16, round: 6, blunt: 0.7, wide: 0.85 };
 /** The same for a giant's full crown and for its middle one. */
-const GIANT = { thin: 175, gone: 500 }, GIANT_SHOWN = 155, GIANT_MIDDLE = { thin: 600, gone: 1500 }, GIANT_FAR_SHOWN = 800;
-/** The share of a giant's sprays that its middle crown keeps, and how much bigger they get: less than would cover the same, or the gaps between its whorls close. Then the same for its far one. */
-const GIANT_SHARE = 0.4, GIANT_GROW = 1.3, GIANT_FAR_SHARE = 0.13, GIANT_FAR_GROW = 2;
+const GIANT = { thin: 175, gone: 500 }, GIANT_SHOWN = 155, GIANT_MIDDLE = { thin: 600, gone: 1000 };
+/** After this the distant forest stands for all but the giants (src/middle.ts), whose bare trunks show: their far crowns stay. */
+const LAST = { thin: 700, gone: 1100 }, YOUNG = { thin: 250, gone: 600 }, LIMBS = { thin: 300, gone: 800 };
+/** The share of a giant's sprays that its middle crown keeps, and how much bigger they get: less than would cover the same, or the gaps between its whorls close. */
+const GIANT_SHARE = 0.4, GIANT_GROW = 1.3;
 
 /**
  * A crown in two builds. The full one leaves between 120 and 340 m. The middle one is there all the time, inside the full
@@ -106,16 +110,34 @@ function stem(plain: BufferGeometry, tall: number): BufferGeometry {
 interface Made { kinds: { model: TreeModel[]; lodMesh: InstancedMesh[][] }[]; group: Group; all: TreeInst[] }
 const count = (g: BufferGeometry): number => g.index!.count / 3;
 
+/** A giant's trunk by itself, and its limbs, each a loose tube: inside the crown nobody misses them far away. */
+const split = new Map<BufferGeometry, { trunk: BufferGeometry; limbs: BufferGeometry }>();
+function apart(g: BufferGeometry): { trunk: BufferGeometry; limbs: BufferGeometry } {
+  if (split.has(g)) return split.get(g)!;
+  const p = g.getAttribute('position'), idx = g.index!.array, top = Int32Array.from({ length: p.count }, (_, i) => i), same = new Map<string, number>(), size = new Map<number, number>();
+  const root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; }, join = (a: number, b: number): void => { a = root(a); b = root(b); top[Math.max(a, b)] = Math.min(a, b); };
+  for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1000)).join(' '), j = same.get(k); if (j === undefined) same.set(k, i); else join(i, j); }
+  for (let t = 0; t < idx.length; t += 3) { join(idx[t], idx[t + 1]); join(idx[t], idx[t + 2]); }
+  for (let t = 0; t < idx.length; t += 3) { const k = root(idx[t]); size.set(k, (size.get(k) ?? 0) + 1); }
+  const body = [...size].sort((a, b) => b[1] - a[1])[0][0], some = (main: boolean): BufferGeometry => {
+    const out = new BufferGeometry(), used = new Map<number, number>(), list: number[] = [];
+    for (let t = 0; t < idx.length; t += 3) if ((root(idx[t]) === body) === main) for (let k = 0; k < 3; k++) { const i = idx[t + k]; if (!used.has(i)) used.set(i, used.size); list.push(used.get(i)!); }
+    for (const [name, a] of Object.entries(g.attributes)) { const n = a.itemSize, v = new Float32Array(used.size * n); for (const [i, j] of used) for (let k = 0; k < n; k++) v[j * n + k] = a.getComponent(i, k); out.setAttribute(name, new BufferAttribute(v, n)); }
+    out.setIndex(list); out.name = main ? 'giant wood' : 'giant limbs'; return out;
+  };
+  const made = { trunk: some(true), limbs: some(false) }; split.set(g, made); return made;
+}
+
 /** Plants the forest and says how many triangles there were and are. */
 export async function forest(zone: Zone, clear: (x: number, z: number, more?: number) => boolean = () => false, lift: (x: number, z: number, r: number) => number = () => 0): Promise<{ trees: number; left: number; before: number; after: number }> {
   const made = new Forest(false) as unknown as Made;
   await Promise.all(pending);
   const boughs = tex('tex/boughs.webp', true, false), pine = texPair('bark_pine'), fir = texPair('bark_fir'), old = texPair('bark_old');
   await Promise.all(pending);
-  const bark = [barkMaterial('bark pine', pine.map, pine.nra, 27), barkMaterial('bark fir', fir.map, fir.nra, 30), birchMaterial((made.kinds[4].lodMesh[0][0].material as MeshStandardMaterial).map as Texture)], leaf = [27, 30, 15].map((h) => boughMaterial(boughs, h)), last = boughMaterial(boughs, 30, FAR_SHOWN), late = [27, 30, 15].map((h) => boughMaterial(boughs, h, SHOWN));
+  const bark = [barkMaterial('bark pine', pine.map, pine.nra, 27), barkMaterial('bark fir', fir.map, fir.nra, 30), birchMaterial((made.kinds[4].lodMesh[0][0].material as MeshStandardMaterial).map as Texture)], leaf = [27, 30, 15].map((h) => boughMaterial(boughs, h)), last = [27, 30, 15].map((h) => boughMaterial(boughs, h, FAR_SHOWN)), late = [27, 30, 15].map((h) => boughMaterial(boughs, h, SHOWN));
   const wide = made.kinds.map((k) => reaches(k.model[0])), room = (t: TreeInst): number => (t.sp === Species.Giant ? FLARE : Math.max(1 + t.r * 1.3, 0.3 + t.s * wide[t.sp * 2 + (t.variant % 2)][Math.min(100, Math.ceil(HEAD / t.s * 100))]));
   const inside = made.all.filter((t) => Math.abs(t.x) < EDGE && Math.abs(t.z) < EDGE && !clear(t.x, t.z, room(t)));
-  const told = { trees: made.all.length, left: 0, before: 0, after: 0 };
+  const cells = [CELL.pine, CELL.spruce, CELL.birch], told = { trees: made.all.length, left: 0, before: 0, after: 0 }, stands: Stand[] = [];
   made.kinds.forEach((kind, k) => {
     const sp = k >> 1, name = `${['pine', 'spruce', 'birch'][sp]} ${k & 1}`, is = (t: TreeInst): boolean => t.sp === sp && t.variant % 2 === (k & 1), near = kind.model[0];
     told.before += made.all.filter(is).length * (count(near.bark) + count(near.leaf));
@@ -125,24 +147,25 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
       if (!list.length) continue;
       const wood = small ? kind.model[1].bark : near.bark, crown = small ? thin(near.leaf, SAPLING_SHARE, 4) : near.leaf, one = new Group();
       wood.name = `${name}${small ? ' sapling' : ''} wood`; crown.name = `${name}${small ? ' sapling' : ''} boughs`;
-      const whole = new Mesh(wood, bark[sp]); one.add(whole);
+      const whole = new Mesh(wood, bark[sp]); one.add(small ? far(whole, 'none', YOUNG) : whole);
       if (!small) {
-        const plain = stem(kind.model[1].bark, near.height); plain.name = `${name} middle wood`; far(whole, 'none', FULL); one.add(throwsShade(new Mesh(plain, bark[sp]), false));
+        const plain = stem(kind.model[1].bark, near.height); plain.name = `${name} middle wood`; far(whole, 'none', FULL); one.add(far(throwsShade(new Mesh(plain, bark[sp]), false), 'none', MIDDLE));
       }
-      if (sp === Species.Spruce) {
-        const rings = boughRings(near.leaf, CELL.spruce), sprays = wideSprays(near.leaf, CELL.spruce); rings.name = `${name}${small ? ' sapling' : ''} far`; sprays.name = `${name} middle`;
-        if (small) one.add(...crowns(crown, rings, 1.15, leaf[sp], late[sp], true));
-        else { const [full, middle] = crowns(crown, sprays, 1.15, leaf[sp], late[sp], true); one.add(full, far(middle, 'none', MIDDLE), crowns(crown, rings, 1.15, leaf[sp], last, true)[1]); }
-      } else {
-        const middle = kind.model[1].leaf.clone();
-        middle.name = `${name}${small ? ' sapling' : ''} middle`; one.add(...crowns(crown, middle, 1.15, leaf[sp], late[sp]));
+      const rings = boughRings(near.leaf, cells[sp], FAR[sp]); rings.name = `${name}${small ? ' sapling' : ''} far`;
+      if (small) { const [full, rest] = crowns(crown, rings, 1.15, leaf[sp], late[sp], true); one.add(full, far(rest, 'none', YOUNG)); }
+      else {
+        const spruce = sp === Species.Spruce, middle = spruce ? wideSprays(near.leaf, cells[sp]) : kind.model[1].leaf.clone(); middle.name = `${name} middle`;
+        const [full, rest] = crowns(crown, middle, 1.15, leaf[sp], late[sp], spruce);
+        one.add(full, far(rest, 'none', MIDDLE), far(crowns(crown, rings, 1.15, leaf[sp], last[sp], true)[1], 'none', LAST));
       }
-      zone.scatter(`${name}${small ? ' saplings' : ''}`, one, list.length, (at, i) => { const t = list[i]; at.position.set(t.x, t.y + lift(t.x, t.z, t.r * 1.8), t.z); at.rotation.y = t.rot; at.scale.setScalar(t.s / near.height); }, { kind: 'tree' });
+      const place = (at: Pick<Object3D, 'position' | 'rotation' | 'scale'>, i: number): void => { const t = list[i]; at.position.set(t.x, t.y + lift(t.x, t.z, t.r * 1.8), t.z); at.rotation.y = t.rot; at.scale.setScalar(t.s / near.height); };
+      zone.scatter(`${name}${small ? ' saplings' : ''}`, one, list.length, place, { kind: 'tree' });
+      if (!small) stands.push({ crown: near.leaf, sp, at: list.map((_, i) => { const o = new Object3D(); place(o, i); o.updateMatrix(); return o.matrix; }) });
       told.left += list.length; told.after += list.length * (count(wood) + count(crown));
     }
   });
   // The giants, each with three crowns one inside the other: the room's near one, and two with fewer, bigger sprays that take over in turn.
-  const giantBark = barkMaterial('bark old', old.map, old.nra, 165), giantLeaf = boughMaterial(boughs, 165), giantLate = boughMaterial(boughs, 165, GIANT_SHOWN), giantFar = boughMaterial(boughs, 165, GIANT_FAR_SHOWN), done = new Map<BufferGeometry, Mesh[]>();
+  const giantBark = barkMaterial('bark old', old.map, old.nra, 165), giantLeaf = boughMaterial(boughs, 165), giantLate = boughMaterial(boughs, 165, GIANT_SHOWN), giantFar = boughMaterial(boughs, 165, FAR_SHOWN), done = new Map<BufferGeometry, Mesh[]>();
   const group = new Group(); group.name = 'giants';
   for (const o of [...made.group.children] as (Mesh & InstancedMesh)[]) {
     const key = askedOf(o.material as Material)?.key ?? '', crown = key.startsWith('leaf165');
@@ -150,15 +173,16 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
     const n = o.isInstancedMesh ? o.count : 1;
     if (key.endsWith('far')) continue;
     told.before += n * count(o.geometry); told.after += n * count(o.geometry); if (!crown) told.left += n;
-    if (crown && !done.has(o.geometry)) { o.geometry.name = `giant ${done.size} boughs`; const middle = thin(o.geometry, GIANT_SHARE, 4, GIANT_GROW), last = thin(o.geometry, GIANT_FAR_SHARE, 4, GIANT_FAR_GROW); middle.name = `giant ${done.size} middle`; last.name = `giant ${done.size} far`; done.set(o.geometry, [...crowns(o.geometry, middle, 1.23, giantLeaf, giantLate), crowns(o.geometry, last, 1.23, giantLeaf, giantFar)[1]]); }
+    if (crown && !done.has(o.geometry)) { o.geometry.name = `giant ${done.size} boughs`; const middle = thin(o.geometry, GIANT_SHARE, 4, GIANT_GROW), last = boughRings(o.geometry, CELL.spruce, GIANT_FAR); middle.name = `giant ${done.size} middle`; last.name = `giant ${done.size} far`; done.set(o.geometry, [...crowns(o.geometry, middle, 1.23, giantLeaf, giantLate), crowns(o.geometry, last, 1.23, giantLeaf, giantFar, true)[1]]); }
     const parts = crown ? done.get(o.geometry)! : [];
     o.material = crown ? giantLeaf : giantBark; o.geometry.name ||= 'giant wood'; o.userData = {}; o.name = crown ? 'giant boughs' : 'giant wood';
     if (o.isInstancedMesh) { const e = o.instanceMatrix.array; let left = 0; for (let i = 0; i < n; i++) if (!clear(e[i * 16 + 12], e[i * 16 + 14], FLARE)) e.copyWithin(left++ * 16, i * 16, i * 16 + 16); o.count = left; for (let i = 0; i < left; i++) e[i * 16 + 13] += lift(e[i * 16 + 12], e[i * 16 + 14], 7); } else if (clear(o.position.x, o.position.z, FLARE)) continue; else o.position.y += lift(o.position.x, o.position.z, 7);
     if (!crown) solid(o, { surface: 'wood' });
-    if (!crown) { group.add(o); continue; }
+    if (!crown) { const { trunk, limbs } = apart(o.geometry), rest = o.clone(); o.geometry = trunk; rest.geometry = limbs; rest.name = 'giant limbs'; group.add(o, solid(far(rest, 'none', LIMBS), { surface: 'wood' })); continue; }
     for (const part of parts) { const copy = o.clone(); copy.geometry = part.geometry; copy.material = part.material; copy.name = part.name; if (part !== parts[0]) throwsShade(copy, false); group.add(part === parts[2] ? copy : far(copy, 'none', part === parts[0] ? GIANT : GIANT_MIDDLE)); }
   }
   zone.add(group);
+  const distant = new Mesh(distantForest(stands, (x, z) => zone.heightAt(x, z), EDGE), boughMaterial(boughs, 30, FAR_SHOWN, 1)); distant.name = 'distant forest'; zone.add(sort(throwsShade(distant, false), 'tree'));
   // What a body meets is the trunk, by the room's own rule: a post. One mesh of them all, which nothing draws.
   const posts: number[] = [], index: number[] = [];
   for (const t of inside) {

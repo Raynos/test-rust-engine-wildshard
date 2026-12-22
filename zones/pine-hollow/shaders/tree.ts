@@ -30,10 +30,11 @@ fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
 }`;
 
 const bough: Shader = wgsl({
-  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
+  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0, plain: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
   code: /* wgsl */ `${sway('pine_bough', true)}${SHEEN('pine_bough')}
 fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let t = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv);
+  // The distant forest (src/middle.ts) has no picture: its needles' mean colour is in its points.
+  let t = mix(ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv), vec4f(1.0), $plain);
   // A thin spray is lit by the sky through it, and glows yellow-green when the sun stands behind it.
   var n = normalize(p.nrm + vec3f(0.0, max(0.5 - p.nrm.y, 0.0), 0.0)); let sun = z.sun_dir.xyz; let d = dot(n, sun);
   var col = t.rgb * p.col.rgb * min(0.62 + 11.0 * dot(t.rgb, vec3f(0.3, 0.59, 0.11)), 1.5);
@@ -53,7 +54,7 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const boughMaterial = (map: Texture, tall: number, shown = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown }, { name: `bough ${tall}${shown ? ` from ${shown} m` : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
+export const boughMaterial = (map: Texture, tall: number, shown = 0, plain = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown, plain }, { name: `bough ${tall}${shown ? ` from ${shown} m` : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
 
 /** Tilts a normal by a picture's red and green, in the directions the picture lies on the surface. */
 export const BUMP = (name: string): string => /* wgsl */ `

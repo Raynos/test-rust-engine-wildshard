@@ -7,36 +7,35 @@ The clean-room Pine Hollow as an Engine 2 zone, world only. `source.json` names 
 
 - Colours match the room at the floor, ferns, river bank and roof. Missing: the room's sun flecks,
   warm haze and light shafts.
-- Newest packs: `out/pine-hollow.travel.wspack` 15c1e5ff7a31575a, `out/pine-hollow.wspack`
-  bf8e6d096c816e56. They need a cook from 2d34e8c on: older ones refuse `gone` and `thin`.
-- **Still too heavy:** 3.20 times from 400 m, 2.75 from the ground. Measured with a cook around
-  be4497d, without a road ring, load about 60. The version before took 3.78 and 3.28.
-- This pack has no road ring yet, and its border is not proved. The version before was closed as
-  a pack, but its cook opened 44 m of the west border at one far step (cook program 71ddb24).
+- Newest pack: `out/pine-hollow.travel.wspack` 8b4d6ce8bbaeb6c0. With its road ring and cook
+  433e7a7 its proof is clean: no crack and no gap on the border.
+- **Still too heavy:** 1.27 times from 400 m, 1.35 from the ground. The version before took 2.78 and
+  2.47. By `cost --limits`; at 1 km it is 1.6 times the guide, at 8 km 2.5 times.
+- The new far trees haven't been looked at in the engine since they were moved inside the full ones.
+- 400 walks met one place on the west road ring (-218, 9, -95) that nobody gets out of.
 
-| From | Clusters | Guide | Thousand triangles | Guide |
-|---|---:|---:|---:|---:|
-| 500 m | 25,511 | 19,500 | 946 | 680 |
-| 1 km | 19,689 | 8,600 | 621 | 295 |
-| 2 km | 6,615 | 2,950 | 296 | 117 |
-| 4 km | 2,355 | 1,100 | 149 | 55 |
-| 8 km | 1,403 | 200 | 94 | 12 |
+## What stands for a tree far away (travel version; `src/forest.ts`, `src/middle.ts`)
 
-## How a tree is built (`src/forest.ts`, `src/middle.ts`)
+One stand-in inside the other. Past 240 m the engine draws baked points, so no shader can hide a
+stand-in there: it has to lie inside what it stands for.
 
-One stand-in inside the other. Each shader hides its crown until the bigger one starts to leave.
+| Tree | Full one gone by | Then | From about 1 km |
+|---|---:|---|---|
+| Trees | 340 m | middle crown to 490 m, far crown of one cluster | one sheet over all of them |
+| Young ones | 340 m | far crown to 600 m | the same sheet |
+| Giants | 500 m | middle crown to 1 km | far crown and trunk, for good |
 
-- Full crown and trunk leave from 120 to 340 m. A middle crown and a plain trunk follow.
-- Tall spruces have a third crown of 8 rings, and their middle one leaves from 330 to 490 m.
-- Giants have three crowns: they change over at about 175 to 500 m and 600 to 1,500 m.
+- **Far crown:** rings of boughs, one above the other, that hang together. Separate sprays took five
+  to seven clusters a tree.
+- **The sheet** (`distantForest`): a point on nearly every tree's tip, the crowns' flanks between
+  them, and the ground where nothing grows. Loose trees can't be made simpler together. As 34,000
+  triangles in cones they stayed 951 clusters out to 4 km.
+- **Not the giants:** in the sheet they got skirts down to the ground, and their bare trunks went.
+- **Loose rocks** are gone by 700 m. Cliffs leave a plain rock behind.
 
 ## Open, in order of worth
 
-1. **Far trees.** The cook puts loose pieces in one cluster only within 10 m of each other, so a
-   far spruce of 8 loose rings takes 5 clusters, not 1. Linked rings on every tree cut 500 m to
-   14,763 clusters, but then the cook finds no simpler crown and far away it gets much worse:
-   6.18 times in all. Wanted: linked near, still simplified past 2 km.
-2. **8 km and beyond:** 8 times the guide. Forest floor, giants' crowns and joined trunks barely
-   get simpler there. Partly the cook's side.
+1. **Its weight at 1 km.** Giants' boughs and trunks, the forest floor and far crowns weigh most.
+2. **8 km:** the forest floor barely gets simpler there.
 3. Some giants look denser and darker than before from 500 to 1,000 m.
 4. The hollow inside the giant tree, the mines and the canopy town aren't ported.
