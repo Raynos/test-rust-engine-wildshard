@@ -778,6 +778,9 @@ Nothing is open. All settled on 2026-12-22:
 
 - **World:** each zone keeps its own light, fixed at its best time of day. Nine Dragon V1 is
   the nine stacked levels. The first demo is the eight rooms, the village and Nine Dragon V1.
+- **Lighter zones come first,** and they must look the same. All ten go from 688 MB to under 240.
+  All kinds stay close to the start: no regions. The `.tables` files may go online.
+- **After the size:** the spirit with its hoverboard and multiplayer, then a smooth iPhone.
 - **Rides:** roads and village, hoverboard. Sky Reach, flying ship. Pine Hollow, elk. Cratefall,
   its own hoverboard. Signal Dunes, camel. Brasscap and Nalati, horse. Driftwood, sailboat, and
   a manta under water. Mossgate, boar. Nine Dragon V1, neon hoverboard.
@@ -791,6 +794,16 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, the zones themselves get lighter.** Jake: a small download is "more about compressing
+  and optimizing the actual frigging zones". Better packing reaches about 312 MB of 688 for all ten;
+  the rest comes from rebuilding the heaviest things, thirteen of which hold 173 of 529 MB of
+  shapes. The new files ship first, unpacked into today's pages while loading. The packed form on
+  the card follows: with a compute step it draws 1.04 to 1.15 times as slowly as today, with plain
+  shapes only. A first 5 km flight is reckoned at about 220 MB until then.
+- **2026-12-22, a real iPhone got through all shaders** in 11 s, then stopped at the world file for
+  30 s. Slow line or a wait that never ends: every wait gets a limit and a name.
+- **2026-12-22, holes in far water** came from the wrong transparency of painted water. One line.
+- **2026-12-22, every upload is checked in three browsers first,** in computer and phone sizes.
 - **2026-12-22, phones count from now on.** The plan put the iPhone after the laptop; Jake wants
   it on an iPhone 17 Pro now. Safari broke on two things: it can't watch a canvas in device
   pixels, and it refuses a script that our worker imports. Both are repaired, the menu fits a
