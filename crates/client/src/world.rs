@@ -31,6 +31,7 @@ use crate::camera::{Camera, WorldPos};
 use crate::feet;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
+use crate::line;
 use crate::loader::SOLID;
 use crate::mover::{Pose, pose};
 use crate::params::Params;
@@ -65,6 +66,10 @@ const FLY_PX: [f32; 2] = [4.0, 16.0];
 /// Seconds without a single page, while some are missing, before the page says so.
 const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
+/// Metres the camera flies before the line for shaders is looked at again.
+const LINE_STEP: f32 = 60.0;
+/// Metres a second at which a zone's shaders are taken to come nearer.
+const DUE_PACE: f32 = 500.0;
 /// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
 const NEARLY: f32 = 0.7;
 const NO_PART: u32 = u32::MAX;
@@ -127,6 +132,8 @@ struct Kind {
     codes: Vec<JsString>,
     base: Base,
     jobs: Vec<Handle>,
+    /// The draw list of each job, or `u32::MAX` for a sky, which has none.
+    lists: Vec<u32>,
     lamps: Vec<LampRow>,
     spaces: Vec<ZoneRow>,
     /// The first of its tables of final colours, among those of all kinds.
@@ -261,6 +268,15 @@ pub struct World {
     pub plants_lost: u32,
     /// The place the camera is in, or was in last.
     here: usize,
+    /// Where the kinds of zone were last put in line for their own shaders, how far away each was
+    /// then, how many shaders it has, and whether it gets them.
+    lined_up: Option<WorldPos>,
+    far: Vec<f32>,
+    needs: Vec<u32>,
+    own: Vec<bool>,
+    order: Vec<u32>,
+    /// Which kinds show more than their far shape in this frame.
+    shown: Vec<bool>,
     skies: Skies,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
@@ -356,6 +372,7 @@ impl World {
                     codes: codes.iter().map(|c| c.unchecked_into()).collect(),
                     base: Base::default(),
                     jobs: Vec::new(),
+                    lists: Vec::new(),
                     lamps: Vec::new(),
                     spaces: Vec::new(),
                     first_grade: 0,
@@ -413,6 +430,12 @@ impl World {
         let mut world = World {
             own_shaders,
             here: here.unwrap_or(0),
+            lined_up: None,
+            far: Vec::new(),
+            needs: Vec::new(),
+            own: Vec::new(),
+            order: Vec::new(),
+            shown: Vec::new(),
             skies: Skies::default(),
             sky_views: Default::default(),
             sky_look: 0.0,
@@ -605,6 +628,8 @@ impl World {
         }
         self.write_spaces(r);
         r.lot("world", of, of, true).await?;
+        let start = self.last_eye.unwrap_or(self.start().at);
+        self.line_up(r, start);
         self.request_shaders(r);
         self.lists(r)
     }
@@ -806,15 +831,50 @@ impl World {
         names
     }
 
-    /// Asks for every shader, those of the zone we start in first. One that is refused, because it
-    /// was blamed for a lost card or because the list is full, draws as baked.
+    /// Decides which kinds get their own shaders: the nearest, as many as there is room for. Only
+    /// they are waited for, and only theirs never make way for others. Until the streamer does it:
+    /// see "One seat for each kind of zone" in architecture.md.
+    fn line_up(&mut self, r: &Renderer, at: WorldPos) {
+        self.lined_up = Some(at);
+        self.far.clear();
+        self.far.resize(self.kinds.len(), f32::MAX);
+        for p in &self.layout.places {
+            let [x0, y0, z0, x1, y1, z1] = self.kinds[p.kind as usize].facts.head.bounds;
+            let [x, z] = [0, 1].map(|i| (at.cell[i] - p.cell[i]) as f32 * CELL_METRES);
+            let from = [at.pos.x + x, at.pos.y, at.pos.z + z];
+            let far = &mut self.far[p.kind as usize];
+            *far = far.min(line::away(from, [x0, y0, z0], [x1, y1, z1]));
+        }
+        self.needs.clear();
+        let needs = self.kinds.iter().map(|k| k.facts.jobs.len() as u32);
+        self.needs.extend(needs);
+        let room = r.pipelines.scheduler().limits().live as u32;
+        line::serve(&self.far, &self.needs, room, &mut self.order, &mut self.own);
+    }
+
+    /// Asks for the shaders of those kinds, the nearest first, and again if they had to make way.
     fn request_shaders(&mut self, r: &mut Renderer) {
         let now = gpu::js::now_ms() / 1000.0;
-        let here = self.layout.places[self.here].kind as usize;
-        for (i, k) in self.kinds.iter_mut().enumerate() {
-            let due = now + if i == here { 0.0 } else { 1.0 + i as f64 };
-            k.jobs.clear();
-            for (job, code) in k.facts.jobs.iter().zip(&k.codes) {
+        for (k, &own) in self.kinds.iter_mut().zip(&self.own) {
+            k.jobs.resize(k.facts.jobs.len(), Handle::NONE);
+            // What nobody has begun needn't be done. First, since two kinds may share a shader.
+            for &h in k.jobs.iter().filter(|_| !own) {
+                if r.pipelines.state(h) == State::Queued {
+                    r.pipelines.cancel(h);
+                }
+            }
+        }
+        for (i, k) in self.kinds.iter_mut().enumerate().filter(|k| self.own[k.0]) {
+            let due = now + (self.far[i] / DUE_PACE) as f64;
+            for (n, (job, code)) in k.facts.jobs.iter().zip(&k.codes).enumerate() {
+                match r.pipelines.state(k.jobs[n]) {
+                    State::Dropped => {}
+                    State::Queued => {
+                        r.pipelines.set_deadline(k.jobs[n], due);
+                        continue;
+                    }
+                    _ => continue,
+                }
                 let hash = content(job);
                 let handle = if !self.own_shaders {
                     Ok(Handle::NONE)
@@ -824,18 +884,31 @@ impl World {
                     let variant = Variant::from_bits(job.kind as u8);
                     r.pipelines.request(hash, variant, code, due)
                 };
-                k.jobs.push(handle.unwrap_or(Handle::NONE));
+                k.jobs[n] = handle.unwrap_or(Handle::NONE);
+            }
+        }
+    }
+
+    /// Tells the renderer which shader each zone's list has now.
+    fn show_shaders(&self, r: &mut Renderer) {
+        for (k, &own) in self.kinds.iter().zip(&self.own) {
+            for (&list, &h) in k.lists.iter().zip(&k.jobs) {
+                r.set_list(list, (h != Handle::NONE).then_some(h), own);
             }
         }
     }
 
     /// Solid things first, then what you can see through. In each half the engine's own
     /// baked looks come before the zones' shaders.
-    fn lists(&self, r: &mut Renderer) -> Result<(), String> {
+    fn lists(&mut self, r: &mut Renderer) -> Result<(), String> {
         let mut lists = Vec::new();
         let mut baked = [0; 8];
         let mut of_job: Vec<Vec<u32>> = Vec::new();
-        of_job.extend(self.kinds.iter().map(|k| vec![0; k.jobs.len()]));
+        of_job.extend(
+            self.kinds
+                .iter()
+                .map(|k| vec![u32::MAX; k.facts.jobs.len()]),
+        );
         for see_through in [false, true] {
             let here = |v: Variant| matches!(v.alpha, Alpha::Blend | Alpha::Add) == see_through;
             for bits in 0..8u8 {
@@ -845,6 +918,7 @@ impl World {
                     lists.push(DrawList {
                         group: None,
                         variant,
+                        needed: true,
                     });
                 }
             }
@@ -854,8 +928,9 @@ impl World {
                     if job.kind != SKY && here(variant) {
                         of_job[i] = lists.len() as u32;
                         lists.push(DrawList {
-                            group: Some(k.jobs[i]),
+                            group: None, // see `show_shaders`
                             variant,
+                            needed: false,
                         });
                     }
                 }
@@ -863,7 +938,7 @@ impl World {
         }
         for (k, of_job) in self.kinds.iter().zip(&of_job) {
             let bits = k.facts.looks.iter().map(|l| {
-                let list = of_job.get(l.job as usize);
+                let list = of_job.get(l.job as usize).filter(|&&l| l != u32::MAX);
                 l.bits | list.unwrap_or(&baked[l.variant as usize & 7]) << 4
             });
             let bits: Vec<u32> = bits.collect();
@@ -876,6 +951,10 @@ impl World {
             ..Default::default()
         };
         r.set_lists(&lists, warm)?;
+        for (k, of_job) in self.kinds.iter_mut().zip(of_job) {
+            k.lists = of_job;
+        }
+        self.show_shaders(r);
         let copies = self.poses.first + self.poses.len;
         r.show_cut(self.brain.entries().len() as u32, copies);
         Ok(())
@@ -1096,7 +1175,8 @@ impl World {
 
     fn has_shaders(&self, r: &Renderer) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        self.kinds.iter().all(|k| k.jobs.iter().all(done))
+        let mut mine = self.kinds.iter().zip(&self.own).filter(|k| *k.1);
+        mine.all(|(k, _)| k.jobs.iter().all(done))
     }
 
     /// True once nothing more is on its way for this view, and that for a while: after a jump
@@ -1261,6 +1341,12 @@ impl World {
             let _ = self.loader_of(a.content).post_message(&ask);
         }
         self.move_things(r, time);
+        let far = |l: WorldPos| eye.from(l).length() > LINE_STEP;
+        if self.lined_up.is_none_or(far) {
+            self.line_up(r, eye);
+            self.request_shaders(r);
+            self.show_shaders(r);
+        }
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
     }
@@ -1521,7 +1607,13 @@ impl World {
 
     /// Movers, and the lamps they carry.
     fn move_things(&mut self, r: &Renderer, seconds: f64) {
-        for k in &mut self.kinds {
+        // Only of zones that show more than their far shape: nobody sees anything move elsewhere.
+        self.shown.clear();
+        self.shown.resize(self.kinds.len(), false);
+        for (i, p) in self.layout.places.iter().enumerate() {
+            self.shown[p.kind as usize] |= self.opened[i] > 0 || self.rooms.of(i).is_some();
+        }
+        for (k, _) in self.kinds.iter_mut().zip(&self.shown).filter(|k| *k.1) {
             let f = &k.facts;
             for (i, p) in k.poses.iter_mut().enumerate() {
                 *p = pose(&f.movers, &f.keys, i, seconds);

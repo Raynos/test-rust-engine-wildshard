@@ -14,6 +14,7 @@ pub mod flight;
 pub mod grade;
 pub mod hiding;
 pub mod layout;
+pub mod line;
 pub mod links;
 pub mod loss;
 pub mod mover;

@@ -295,12 +295,14 @@ impl PipelineManager {
         self.scheduler.state(h)
     }
 
-    /// The pipeline, if it is ready, marked as used this frame.
-    pub fn draw_with(&mut self, h: Handle, frame: u64) -> Option<&GpuRenderPipeline> {
+    /// The pipeline, if it is ready. `needed`: it can be seen, so it mustn't make way for another.
+    pub fn draw_with(&mut self, h: Handle, frame: u64, needed: bool) -> Option<&GpuRenderPipeline> {
         if self.scheduler.state(h) != State::Ready {
             return None;
         }
-        self.scheduler.touch(h, frame);
+        if needed {
+            self.scheduler.touch(h, frame);
+        }
         self.pipelines[h.index()].as_ref()
     }
 

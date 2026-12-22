@@ -156,6 +156,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
     let lists: Vec<DrawList> = groups
         .iter()
         .map(|&group| DrawList {
+            needed: true,
             group,
             variant: Variant::SOLID,
         })

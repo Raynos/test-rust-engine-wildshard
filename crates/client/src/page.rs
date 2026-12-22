@@ -930,7 +930,11 @@ pub fn start() -> Result<(), JsValue> {
         }
         let text = |name| get(&e.data(), name).as_string();
         if let Some(t) = text("gpu_error") {
-            p.gpu_errors.borrow_mut().push(t);
+            // The first ones say what went wrong, and the numbers count them all.
+            let mut errors = p.gpu_errors.borrow_mut();
+            if errors.len() < 8 {
+                errors.push(t);
+            }
         }
         if let Some(t) = text("warning") {
             web_sys::console::warn_1(&(&t).into());

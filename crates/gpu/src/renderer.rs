@@ -51,6 +51,9 @@ pub struct DrawList {
     /// The zone's shaders. Without them, or until they are ready, the baked look is drawn.
     pub group: Option<Handle>,
     pub variant: Variant,
+    /// Its zone is among those that get their own shaders now. The others still draw with theirs
+    /// while they have them, but make way.
+    pub needed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -392,6 +395,13 @@ impl Renderer {
         self.lists.clear();
         self.lists.extend_from_slice(lists);
         Ok(())
+    }
+
+    /// Another shader for a list, or whether its zone needs it now.
+    pub fn set_list(&mut self, list: u32, group: Option<Handle>, needed: bool) {
+        if let Some(l) = self.lists.get_mut(list as usize) {
+            (l.group, l.needed) = (group, needed);
+        }
     }
 
     /// Draws clusters that somebody has placed: the first `placed` rows of
@@ -739,7 +749,7 @@ impl Renderer {
             if s.share <= 0.0 {
                 break;
             }
-            let ready = own.and_then(|h| self.pipelines.draw_with(h, frame));
+            let ready = own.and_then(|h| self.pipelines.draw_with(h, frame, true));
             report.baked_lists += (own.is_some() && ready.is_none()) as u32;
             *to = Some(ready.unwrap_or(&self.engine.sky).clone());
         }
@@ -771,7 +781,7 @@ impl Renderer {
                 sky_done = true;
             }
             let ready = match l.group {
-                Some(g) => self.pipelines.draw_with(g, frame),
+                Some(g) => self.pipelines.draw_with(g, frame, l.needed),
                 None => None,
             };
             report.baked_lists += (l.group.is_some() && ready.is_none()) as u32;

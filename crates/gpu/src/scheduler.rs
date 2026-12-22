@@ -7,6 +7,8 @@
 //! A group goes `Queued -> Compiling -> Warming -> Ready -> Dropped`. "Warming" means the
 //! browser finished the compile, and the first (hidden) draw has not finished yet.
 
+use std::collections::VecDeque;
+
 /// What a pipeline is made from. The device generation is part of the key, so a pipeline
 /// made on a lost device can never be mistaken for a live one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,6 +177,8 @@ pub struct Scheduler {
     order: u64,
     blocked: [(u64, u8); BLOCK_LIST],
     blocked_len: usize,
+    /// What didn't compile on this device: the same text would only fail again.
+    broken: VecDeque<(u64, u8)>,
     blocked_next: usize,
     totals: Totals,
 }
@@ -191,6 +195,7 @@ impl Scheduler {
             order: 0,
             blocked: [(0, 0); BLOCK_LIST],
             blocked_len: 0,
+            broken: VecDeque::with_capacity(BLOCK_LIST),
             blocked_next: 0,
             totals: Totals::default(),
         }
@@ -272,7 +277,7 @@ impl Scheduler {
         variant: u8,
         deadline: f64,
     ) -> Result<Handle, RequestError> {
-        if self.is_blocked(content, variant) {
+        if self.is_blocked(content, variant) || self.broken.contains(&(content, variant)) {
             return Err(RequestError::Blocked);
         }
         if let Some(h) = self.find(content, variant) {
@@ -418,6 +423,11 @@ impl Scheduler {
         };
         if !ok {
             e.state = State::Dropped;
+            let what = (e.key.content, e.key.variant);
+            if self.broken.len() == BLOCK_LIST {
+                self.broken.pop_front();
+            }
+            self.broken.push_back(what);
             self.totals.failed += 1;
             return Finish::Failed;
         }
@@ -472,6 +482,7 @@ impl Scheduler {
     pub fn lose_device(&mut self, frame: u64, blame: Blame) -> usize {
         self.generation = self.generation.wrapping_add(1);
         self.in_browser = 0;
+        self.broken.clear();
         let mut off = 0;
         for i in 0..self.entries.len() {
             let e = self.entries[i];
@@ -731,6 +742,7 @@ mod tests {
         let t = s.next_start(1).unwrap().ticket;
         assert_eq!(s.finish(t, false), Finish::Failed);
         assert_eq!(s.state(a), State::Dropped);
+        assert_eq!(s.request(1, 0, 1.0), Err(RequestError::Blocked));
         s.request(2, 0, 1.0).unwrap();
         assert!(s.next_start(2).is_some());
     }
