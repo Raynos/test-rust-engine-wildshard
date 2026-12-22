@@ -233,6 +233,23 @@ steps, in order of effort:
 4. **Land:** lawns need care, cliffs far from a road don't. Simplify the two apart, with the edge
    between them locked.
 
+**What took Mossgate from 4.4 times too heavy to 1.3** (from 400 m, measured), with the same look from the ground:
+
+- **Leaf hidden inside other leaf.** A crown is a heap of leaf masses pushed into one another. About half of
+  an oak's triangles lay wholly inside its neighbours, 40% of a birch's, none of a pine's. Leave those out
+  (`unburied` in `zones/mossgate/src/small.ts`). A piece must be closed to hide anything.
+- **Trees in two halves.** Store each tree as one wood mesh and one crown mesh, `kind 'tree'`, with the same
+  places and tints, and mark the crown `leaves(crown, { islands: true })`. Only then does the cook make its
+  simple far crown.
+- **Plants that the room itself hides with distance** are `kind 'plant'`. They thin out and go.
+- **Build props whole.** The room cuts its merged props into tiles, and the cuts hide repeats from
+  `shareRepeats`. Take the tiles out first.
+- **Directions stored on points** keep turned copies apart. Stone only asked how long its grain was, so storing
+  the length alone let its blocks be shared.
+- **Trees that follow a slope** can be copies of the common tree plus a small foot of their own.
+- **Small loose pieces** of what stays merged: cut them out in blocks of 24 m and mark those `far 'none'`
+  (`apart`). They are gone by 500 m.
+
 **To see what makes a zone heavy,** ask for its heaviest parts by name, from 400 m and from its worst distance:
 `cargo run --release -p cook --example parts -- <zone>.wshard <the .wspack it was cooked from>`. Its totals are
 the budget's own. Shares are rough where parts touch, because merged shapes have no names left far away.
