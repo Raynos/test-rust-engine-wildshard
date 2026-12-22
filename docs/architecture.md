@@ -264,8 +264,15 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 
 ## 8. Working together
 
-- Several agents share this working tree. **Edit only your own folders.** Never run
-  `git add`, `commit`, `stash`, `checkout` or `reset`.
+- Several agents share this working tree. **Edit only your own folders.**
+- **Commit early and often, straight on `main`** (Jake, 2026-12-22). Commit only the folders you
+  own, by path: `git add -- <yours>`, then `git commit -m "..." -- <yours>`. Never `git add -A`,
+  `stash`, `checkout`, `reset`, `rebase`, `--amend` or a push: other lanes share this tree. If git
+  says the index is locked, wait a few seconds and try again; never delete the lock. The tests
+  you own pass first, or the message says what is broken. No packs, builds or secrets.
+  Every message ends with these two lines:
+  `Claude-Session: https://claude.ai/code/session_01RWPv9Kw29mpf65SMmf7uzw`
+  `Assisted-by: Claude:claude-opus-5-6`
 - Need something from another folder? Write to its owner or the lead. Don't patch it.
 - Every number in a report says whether it was measured, and how busy the Mac was.
 - Test what can break. Keep each check under about a minute.
