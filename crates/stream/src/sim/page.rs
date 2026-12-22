@@ -711,13 +711,19 @@ impl Default for Fit {
 
 impl Fit {
     pub fn measured(&mut self, frame: u64, next: u64, full: f32, counted: Option<f32>) {
-        const GOAL: f32 = 0.85;
         const ROOMY: f32 = 0.75;
+        // Copies coarser than the first of these need the land's room too. Finer than the second
+        // they make way for land that once gave some up, so that the way there doesn't matter.
+        const GROUND_NEXT: f32 = 0.5;
+        const GROUND_BACK: f32 = 0.6;
         if let Some(counted) = counted {
-            let ground = if self.detail < 0.5 {
+            let ground = if self.detail < GROUND_NEXT {
                 counted * 0.7 / full.max(0.01)
             } else {
-                let fits = counted * ROOMY / full.max(0.01);
+                let mut fits = counted * ROOMY / full.max(0.01);
+                if self.detail > GROUND_BACK && full <= GOAL {
+                    fits = fits.max(counted * 1.05);
+                }
                 (self.ground * 1.01).min(fits).max(self.ground)
             };
             self.ground = ground.clamp(GROUND_MOST / 16.0, GROUND_MOST);
@@ -980,6 +986,37 @@ mod tests {
             f.measured(n, n + 1, 1.2, Some(1e7));
         }
         assert!(f.detail < 0.5 && f.ground < GROUND_MOST);
+    }
+
+    /// Where the page's rule ends must not depend on how it got there: the test of fit.rs, so
+    /// that a change of the rule there which isn't made here shows.
+    #[test]
+    fn the_way_there_does_not_matter() {
+        let settle = |mut fit: Fit, mut land: f32, wants: f32, copies: f32| {
+            let (mut still, mut last) = (0, (0.0, 0.0));
+            for n in 0..20_000 {
+                let was = land;
+                land += (wants.min(fit.ground) - land).clamp(-0.02 * wants, 0.02 * wants);
+                still = if (land / was - 1.0).abs() < 1e-3 { still + 1 } else { 0 };
+                let full = land / GROUND_MOST + copies * fit.detail * fit.detail;
+                fit.measured(n, n + 1, full, (still > 30).then_some(land));
+                if n == 15_000 {
+                    last = (fit.detail, land);
+                }
+            }
+            assert_eq!(last, (fit.detail, land), "still moving after four minutes");
+            last
+        };
+        for (land, copies) in [(0.5, 0.45), (0.7, 0.3), (0.65, 0.9), (0.4, 0.2)] {
+            let wants = land * GROUND_MOST;
+            let fresh = settle(Fit::default(), 1e4, wants, copies);
+            for (detail, ground) in [(0.3, 0.3), (1.0, 0.4), (0.55, 0.2), (0.05, 1.0)] {
+                let ground = ground * GROUND_MOST;
+                let end = settle(Fit { detail, ground, since: 0 }, ground.min(wants), wants, copies);
+                assert!((end.1 / fresh.1 - 1.0).abs() < 0.12, "{end:?} {fresh:?}");
+                assert!(end.1 > 0.95 * wants || end.0 < 0.65, "copies give way first: {end:?} of {wants}");
+            }
+        }
     }
 
     /// Zones that all cost exactly the limits fill the lists to the goal and no further.
