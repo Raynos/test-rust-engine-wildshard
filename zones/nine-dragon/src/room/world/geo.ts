@@ -82,8 +82,8 @@ export class GeoBuilder {
     const reach = this.hidden ? NEAR : kind.startsWith('ground') || this.reach === 'stay' ? '' : this.reach === 'near' ? NEAR : MID;
     // A zone has room for 1,600 models, so only what holds most of the triangles is cut up finely.
     // A block that leaves early must fit one group of the cook at its last step, so the hidden levels' solid ones are cut too:
-    // in cells of twice the side they held 40,000 triangles each.
-    const cell = kind === 'solid' || (kind === 'facade' && !this.hidden) ? this.chunk : this.chunk * 2;
+    // in cells of twice the side they held 40,000 triangles each. Neon there is hundreds of loose boxes, which don't get simpler.
+    const cell = kind === 'solid' || (kind === 'facade' && !this.hidden) || (kind === 'neon' && this.hidden) ? this.chunk : this.chunk * 2;
     const key = this.chunk > 0 && !this.single ? `${kind}|${Math.floor(x / cell)}|${Math.floor(z / cell)}${reach}` : kind;
     let b = this.buckets.get(key);
     if (!b) this.buckets.set(key, (b = new Bucket(kind)));
