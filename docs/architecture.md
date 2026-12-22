@@ -303,8 +303,7 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 
 ### One seat for each kind of zone
 
-> 22 December 2026. The page doesn't keep to it yet. Counts and reasons are in the audits by
-> [Opus](research/fixed-size-audit-opus.md) and [Astra](research/fixed-size-audit-astra.md).
+> Not kept yet. Audits: [Opus](research/fixed-size-audit-opus.md), [Astra](research/fixed-size-audit-astra.md).
 
 A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
@@ -312,7 +311,8 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    finished the last frame that drew it. No list or buffer in the page is as long as the world
    has kinds. A message carries the seat's turn, so that no late answer lands in another's seat.
 2. **Each table has a budget too,** and is written only through a seat. A twelfth of the seats and
-   of every budget stays free for coming and going.
+   budgets stays free for coming and going. A table has half as many rows again as its budget,
+   and field maps lie in blocks of 16,384 words, or the free rows fall into useless pieces.
 3. **One rule for who sits.** Kinds stand in line by how near they come in the next 2 s; who sits
    counts as a tenth nearer. Go down the line and add up the needs, which stand in the world
    file. The first that would break a budget has no seat, nor has anybody behind it. Nobody
