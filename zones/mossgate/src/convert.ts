@@ -160,14 +160,17 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       tall: (x, z) => top(.35 * (.75 + land.grass(x, z).lush * .4)) + .5 * (((x * 12.9898 + z * 78.233) % 1 + 1) % 1 - .5), height: (x, z) => w.H.h(x, z) - 250.03,
     });
     heads.forEach((h, k) => {
-      const from = h.geometry, part = from.attributes.aPart, count = part.count, g2 = plain(from, new Color(1, 1, 1)), parts = new Float32Array(count * 3), kindOf = from.attributes.aKind;
-      for (let i = 0; i < count; i++) { parts.set([part.getY(i), part.getZ(i), from.attributes.aKind.getZ(i)], i * 3); g2.attributes.normal.setXYZ(i, 0, 1, 0); }
-      // From about 7 m off the room swells a spike's bells by 1.4 round their middles and fills the gaps between them. Nearly every spike you see stands further, so they all have it.
-      if (k === 2) for (let i = 0; i < count; i++) if (part.getX(i) > .9) { const p = g2.attributes.position, mid = kindOf.getY(i); p.setXYZ(i, p.getX(i) * 1.4, mid + (p.getY(i) - mid) * 1.4, p.getZ(i) * 1.4); }
-      g2.setAttribute('aPart', new BufferAttribute(parts, 3));
+      const from = h.geometry, part = from.attributes.aPart, count = part.count, g2 = plain(from, new Color(1, 1, 1)), kindOf = from.attributes.aKind;
+      const parts = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) { parts.set([part.getY(i), part.getZ(i), from.attributes.aKind.getZ(i), 0], i * 4); g2.attributes.normal.setXYZ(i, 0, 1, 0); }
+      // From a few metres off the room swells a spike's bells by 1.4 round their middles and fills the gaps between them. They are built that way, and the shader draws them in
+      // again near the eye: 2 added to the tone marks a bell, 4 a filler, and the fourth number is how far its middle lies above the point, for each metre of the point's height.
+      if (k === 2) for (let i = 0; i < count; i++) if (part.getX(i) > .9) { const p = g2.attributes.position, mid = kindOf.getY(i); p.setXYZ(i, p.getX(i) * 1.4, mid + (p.getY(i) - mid) * 1.4, p.getZ(i) * 1.4); parts[i * 4 + 2] += part.getX(i) > 1.5 ? 4 : 2; parts[i * 4 + 3] = (mid - p.getY(i)) / Math.max(p.getY(i), .05); }
+      g2.setAttribute('aPart', new BufferAttribute(parts, 4));
       const what = ['daisies', 'umbels', 'spikes'][k];
       zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
-        perM2: 1.43, reach: 60, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
+        // (the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)
+        perM2: 1.43, reach: 160, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
         tall: (x, z) => ((.82 + .54 * (((x * 41.3 + z * 17.7) % 1 + 1) % 1)) * (1 + .47 * land.flowers(x, z).big) - .82) / 1.18, height: (x, z) => w.H.h(x, z) - 250.02,
       });
     });

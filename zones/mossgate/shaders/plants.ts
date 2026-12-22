@@ -122,18 +122,25 @@ fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 export const flower = shader({
   name: 'flower', uses: ['paint', 'end'], extra: ['aPart'], maxOffset: 1.4, params: { close: 0 },
   code: /* wgsl */ `
+// the blue spikes of the downs, which the room keeps small and dark for longer
+fn @corn(c: vec3f) -> f32 { return step(c.r, .25) * step(.8, c.b); }
 fn move_flower(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // the flat heads are kept smaller beside the eye, and what stands right under it folds away
   let far = distance(v.origin, v.eye);
   let slim = (v.origin - v.pos) * (1.0 - (1.0 - $close * (1.0 - smoothstep(5.0, 17.0, far))) * smoothstep(.9, 3.1, far));
   let up = v.pos.y - v.origin.y;
+  // near the eye a spike's bells hang small with air between them (src/convert.ts builds them swollen)
+  let bell = floor(v.extra.z * .5);
+  let near = (1.0 - mix(smoothstep(3.4, 9.6, far), smoothstep(8.0, 14.0, far), @corn(v.col.rgb))) * select(0.0, select(.2857, 1.0, bell > 1.5), bell > .5);
+  let shrink = vec3f(v.origin.x - v.pos.x, up * v.extra.w, v.origin.z - v.pos.z) * near;
   let k = ((ws_noise2(v.origin.xz * .07 - vec2f(.8, .6) * (v.time * .33)) - .35) * 1.2 + sin(v.time * 2.3 + v.seed * 30.0) * .15) * up * .25;
-  return vec3f(.8 * k, 0.0, .6 * k) + slim;
+  return vec3f(.8 * k, 0.0, .6 * k) + slim + shrink;
 }
 fn surface_flower(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let alb = mix(mix(${hex(0x5f8f45)} * .85, p.col.rgb, p.extra.x), vec3f(1.0, .72, .12), p.extra.y);
+  let petal = mix(p.col.rgb, vec3f(.205, .235, .64), .68 * @corn(p.col.rgb) * step(1.5, p.extra.z) * (1.0 - smoothstep(8.0, 14.0, p.dist)));
+  let alb = mix(mix(${hex(0x5f8f45)} * .85, petal, p.extra.x), vec3f(1.0, .72, .12), p.extra.y);
   let hue = alb / max(max(alb.r, max(alb.g, alb.b)), .001);
-  let tone = p.extra.z;
+  let tone = p.extra.z - 2.0 * floor(p.extra.z * .5);
   let c = @paint(alb, vec3f(0.0, 1.0, 0.0), p.sun, p, z) * (1.0 + p.extra.x * .15) * tone * mix(vec3f(1.0), hue * hue, clamp((1.0 - tone) * 1.6, 0.0, 1.0));
   return @end(c, 1.0, vec3f(0.0, 1.0, 0.0), p, z);
 }`,

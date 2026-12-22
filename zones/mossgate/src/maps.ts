@@ -2,7 +2,7 @@
 // and what the grass and flower fields ask of a place (render/grass.ts).
 import { pixels } from '@engine2/sdk';
 import type { Texture } from 'three';
-import { DAY, rgb } from '../shaders/common.ts';
+import { rgb } from '../shaders/common.ts';
 import { G } from './room/render/globals.ts';
 import type { Heights } from './room/world/heights.ts';
 
@@ -90,19 +90,19 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
     return blend(d, blend(times(d, [.82, .72, .75]), times(d, [1.06, .97, .93]), smooth(.42, .64, p.n1 * .44 + p.n2 * .56)), .82 * smooth(.35, .6, p.road));
   };
 
-  const S = 1024, make = (): Uint8Array => new Uint8Array(S * S * 4), near = make(), off = make(), lay = make(), low = make(), soil = make(), sun = DAY.towards;
-  const graze = 1 - .8 * smooth(.43, .82, sun[1]);
+  const S = 1024, make = (): Uint8Array => new Uint8Array(S * S * 4), near = make(), off = make(), lay = make(), low = make(), soil = make();
   for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
     const x = ((i + .5) / S - .5) * 500, z = ((j + .5) / S - .5) * 500, o = (j * S + i) * 4, p = place(x, z), a = turf(x, z, p, 9), b = turf(x, z, p, 130), e = earth(x, z, p), c = copse(p.u, p.v), w = marshAt(p.u, p.v);
     near.set([screen(a[0]), screen(a[1]), screen(a[2]), 255], o); off.set([screen(b[0]), screen(b[1]), screen(b[2]), 255], o); soil.set([screen(e[0]), screen(e[1]), screen(e[2]), 255], o);
     lay.set([byte(p.road), byte(p.mud), byte(c[0]), byte(c[1])], o); low.set([byte(p.wash), byte(w[0]), byte(w[1]), byte(p.n1)], o);
   }
-  void graze;
-  const map = (data: Uint8Array, name: string, srgb: boolean): Texture => asIs(pixels(data, S, S, { srgb, wrap: 'clamp', name }));
+  const map = (data: Uint8Array, name: string, srgb: boolean, s = S): Texture => asIs(pixels(data, s, s, { srgb, wrap: 'clamp', name }));
+  /** Two maps hold nothing finer than a couple of metres, so a metre a pixel is enough for them. */
+  const half = (data: Uint8Array): Uint8Array => { const h = S / 2, small = new Uint8Array(h * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < h; i++) for (let c = 0; c < 4; c++) { const o = (j * 2 * S + i * 2) * 4 + c; small[(j * h + i) * 4 + c] = (data[o] + data[o + 4] + data[o + S * 4] + data[o + S * 4 + 4] + 2) >> 2; } return small; };
   const copy = noiseTex.image as { data: Uint8Array; width: number; height: number }, plants = reader(plantMask, false);
   const stands = (x: number, z: number): number => { if (Math.max(Math.abs(x), Math.abs(z)) > 249) return 0; for (const [a, b] of [[0, 0], [2.4, 0], [-2.4, 0], [0, 2.4], [0, -2.4]]) if (H.isHole(x + a, z + b)) return 0; return 1; };
   return {
-    textures: { turf: map(near, 'turf near', true), far: map(off, 'turf far off', true), lay: map(lay, 'what lies where', false), low: map(low, 'the lie of the land', false), earth: map(soil, 'road earth', true), noise: asIs(pixels(Uint8Array.from(copy.data), copy.width, copy.height, { srgb: false, wrap: 'repeat', name: 'noise' })) },
+    textures: { turf: map(near, 'turf near', true), far: map(half(off), 'turf far off', true, S / 2), lay: map(lay, 'what lies where', false), low: map(half(low), 'the lie of the land', false, S / 2), earth: map(soil, 'road earth', true), noise: asIs(pixels(Uint8Array.from(copy.data), copy.width, copy.height, { srgb: false, wrap: 'repeat', name: 'noise' })) },
     grass: (x, z) => {
       const p = place(x, z), m = plants(p.u, p.v), k = stands(x, z) * (1 - smooth(.25, .6, m[0])) * (1 - smooth(.3, .7, m[1])) * smooth(.6, .72, 1 - p.slope);
       const g = times(p.biome, mix(.84, 1.1, smooth(.44, .56, p.n2 * .75 + p.n1 * .45 - .08)));
