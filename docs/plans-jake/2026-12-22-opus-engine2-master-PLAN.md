@@ -717,7 +717,7 @@ Each step has a mark to hit before the next one is trusted.
 | Step | State |
 | --- | --- |
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
-| 2 | Cook works; Glowfen has no cracks, the village fails. Pops untested |
+| 2 | Cook works. The village has a real gap, being fixed. Pops untested |
 | 3 | SDK, shader tools done. Glowfen draws; its look isn't right yet |
 | 4 | Started: Nine Dragon V1 builds, 22.3M triangles down to 2.1M |
 | 6 | Started early: village looks right in preview; Sky Reach |
@@ -787,6 +787,10 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, the village's crack is real.** The strict check was right. A piece can fold
+  part of a thin open strip away and leave nothing at a point it shares, and then a coarser
+  neighbour moves that point. The cook gets fixed, the check stays strict, and every zone is
+  checked again after the fix, Glowfen too.
 - **2026-12-22, why frames go missing** ([Astra's report](../research/codex-frame-pacing.md)).
   On a busy Mac even an empty page missed at least 0.38% of frames (20 of 5,280); our mark is
   0.1%. The drawing took 0.4 ms at most. Either Chrome stops calling the page for a moment, or
