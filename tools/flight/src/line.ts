@@ -4,7 +4,15 @@
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 
 export interface Line { url: string; /** Bytes that came from the server so far, heads and all. */ bytes: () => number; /** What was answered with 503. */ refused: string[]; close: () => void }
-export interface LineOptions { /** Megabits a second for everything together; null: as fast as it goes. */ mbit: number | null; /** Until the first byte of an answer, in milliseconds. */ latency: number; /** Every n-th file is answered with 503 the first time it is asked for; never the page itself. */ busy?: number }
+export interface LineOptions { /** Megabits a second for everything together; null: as fast as it goes. */ mbit: number | null; /** Until the first byte of an answer, in milliseconds. */ latency: number; /** Every n-th file is answered with 503 the first time it is asked for; never the page itself. */ busy?: number;
+  /** Seconds that the browser may keep a file for, as a website says it; our own server forbids keeping. */ keep?: number }
+
+/** The head of an answer, with leave to keep the file. A piece that doesn't begin with a head stays as it is. */
+export function mayKeep(d: Buffer, seconds: number): Buffer {
+  if (d.toString("latin1", 0, 9) !== "HTTP/1.1 ") return d;
+  const end = d.indexOf("\r\n\r\n"), head = d.toString("latin1", 0, end < 0 ? Math.min(d.length, 4000) : end);
+  return Buffer.concat([Buffer.from(head.replace(/^cache-control:.*$/im, `Cache-Control: max-age=${seconds}`), "latin1"), d.subarray(Buffer.byteLength(head, "latin1"))]);
+}
 
 /** When a piece of so many bytes has come through a line that is free again at `free`. Milliseconds. */
 export const through = (now: number, free: number, bytes: number, mbit: number) => Math.max(now, free) + bytes * 8 / (mbit * 1000);
@@ -42,7 +50,8 @@ export async function openLine(address: string, o: LineOptions): Promise<Line | 
     // Pieces waiting for their turn; the end comes after the last of them.
     let waiting = 0, ended = false;
     const end = () => { if (ended && !waiting) page.end(); };
-    site.on("data", (d) => {
+    site.on("data", (raw) => {
+      const d = o.keep ? mayKeep(raw as Buffer, o.keep) : raw;
       waiting++;
       site.pause();
       const pass = () => {

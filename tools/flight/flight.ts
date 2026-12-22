@@ -77,7 +77,7 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --small                       50 Mbit/s and 4 times slower; add pools=small yourself
       --poor                        4 Mbit/s, 2 s until the first byte, every 5th file 503
   flight weigh <url>                what the page's memory consists of (--size 3456x2234)
-  flight kinds <url>                fails if 32, 100 or 1,000 different zones take more memory than 9
+  flight kinds <url>                fails if 32, 100 or 1,000 different zones take more memory, disk or download
                                     (worlds from tools/zonegen/kinds.ts, --only 9,32 for a trial)
   flight load-prove                 stalls of known length, and pages that don't come up
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
@@ -274,7 +274,7 @@ async function main(): Promise<number> {
   }
   if (command === "kinds") {
     const { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
-    const r = await flyKinds({ url: await address(), folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds: v.only?.split(",").map(Number) ?? KINDS, world: (n) => `kinds-${n}` });
+    const r = await flyKinds({ url: await address(), folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds: v.only?.split(",").map(Number) ?? KINDS, world: (n) => `kinds-${n}`, cells: 33 });
     console.log(`\n${toldKinds(r)}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }

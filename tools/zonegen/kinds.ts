@@ -13,11 +13,13 @@ const mod = (a: number, n: number): number => ((a % n) + n) % n;
 /** Which source lies in a cell. No two that touch at a side are the same. */
 export const sourceAt = (x: number, z: number): number => mod(x + 2 * z, SOURCES.length);
 export const fileOf = (kind: number): string => `kind-${SOURCES[kind % SOURCES.length]}-${String(Math.floor(kind / SOURCES.length) + 1).padStart(4, '0')}.wshard`;
-/** The cells row by row, as numbers of kinds. The flight's own cells get theirs first, so it meets as many as it can. */
+/** The cells row by row, as numbers of kinds. Those along the flight, which goes north between two columns, get
+ *  theirs first, so it meets as many as there are: from 100 kinds on another one in each cell. */
 export function cellsOf(kinds: number, size: number, line = 0.5): number[] {
   if (kinds < SOURCES.length || kinds > size * size) throw new Error(`${kinds} kinds don't fit ${size} x ${size} cells`);
   const half = (size - 1) / 2, used = SOURCES.map(() => 0), many = SOURCES.map((_, s) => Math.ceil((kinds - s) / SOURCES.length)), out = new Array<number>(size * size);
-  const order = out.fill(-1).map((_, i) => ({ i, x: (i % size) - half, z: Math.floor(i / size) - half })).sort((a, b) => Math.hypot(a.x - line, a.z) - Math.hypot(b.x - line, b.z) || a.i - b.i);
+  const off = (x: number, z: number): number => Math.hypot(Math.max(0, Math.abs(x - line) - 1.5), Math.max(0, Math.abs(z) - 6));
+  const order = out.fill(-1).map((_, i) => ({ i, x: (i % size) - half, z: Math.floor(i / size) - half })).sort((a, b) => off(a.x, a.z) - off(b.x, b.z) || Math.hypot(a.x - line, a.z) - Math.hypot(b.x - line, b.z) || a.i - b.i);
   for (const { i, x, z } of order) { const s = sourceAt(x, z); out[i] = (used[s]++ % many[s]) * SOURCES.length + s; }
   const there = new Set(out).size;
   if (there !== kinds) throw new Error(`only ${there} of ${kinds} kinds have a cell in ${size} x ${size}`);

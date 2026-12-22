@@ -430,21 +430,43 @@ number, a space, the command; made only if it isn't there, and removed at the en
 (`out/flight/running.line/`) and gets the place in the order of asking; after 20 s without asking they are
 out of the line. A program that only looks at the file jumps the line.
 
-## Does a world of more different zones cost more memory?
+## Does a world of more different zones cost more?
 
     node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 1000 takes about 17 GB
     node flight.ts kinds <url> [--only 9,32]
 
-The same flight over the same land, made of 9, 32, 100 and 1,000 different zones. In every world
-a cell comes from the same source, so only the number of kinds differs. Each world gets a fresh
-Chrome. It fails when
+The rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". The same flight
+over the same land, made of 9, 32, 100 and 1,000 different zones. In every world a cell comes from
+the same source, so only the number of kinds differs. Each world gets a fresh Chrome. Every rule is
+a line of its own for every world:
 
-- a world with more kinds takes over 5% more memory than the one with 9, at rest or in flight:
-  the whole browser by the kernel's ledger, the median of the last 30 s of the flight;
-- a world isn't there, isn't ready after 120 s, or its flight breaks off: the reason is told;
-- it draws over 5% fewer triangles or with coarser detail, or leaves anything out: that would buy
-  memory with a poorer picture;
-- the first world, flown twice, doesn't agree with itself within 5%. Then nothing can be judged,
-  and that isn't a pass.
+| Line               | Fails when                                              |
+|--------------------|---------------------------------------------------------|
+| memory             | the whole browser takes over 5% more than with 9 kinds, |
+|                    | at rest or in flight (median of the last 30 s)          |
+| graphics memory    | the graphics process at its highest, loading included,  |
+|                    | takes over 5% more than with 9 kinds                    |
+| disk               | over 250 MB are kept; or, once full, over 5% more than  |
+|                    | the smallest world that fills it; or it never got full, |
+|                    | though not all its zones fit                            |
+| download until you | more came than the whole files of the zones round the   |
+| fly                | start, or over 5% more than in a smaller world          |
+| download in all    | the same for the zones along the way                    |
+| the picture        | over 5% fewer triangles or coarser detail than with 9   |
+|                    | kinds, anything left out, or errors of the card         |
+
+- **A world that isn't there, isn't ready after 120 s or breaks off fails all its lines**, with the
+  reason and with what had come and was kept by then.
+- **The 9-kind world is flown twice.** A measure in which it differs from itself by over 5% can't be
+  judged, and that isn't a pass.
+- **The disk** is what the profile's folders hold for a page: its own files (OPFS), databases, the
+  browser's cache and the service worker's; or `navigator.storage.estimate()` if that is more. It
+  counts as full when it reached 225 MB, or grew by at most 1% in the last 30 s while over 5 MB
+  came in. The 9 kinds all fit in 250 MB, so they needn't fill it.
+- **Our server forbids the browser to keep files.** GitHub Pages allows it for ten minutes, so the
+  tool's line says the same, or the browser's cache would never show.
+- **The download may depend on the way.** From 100 kinds on, another zone lies in each cell of it, so
+  1,000 kinds are compared with 100. Fewer kinds repeat on the way and may take less.
+- **Not counted:** what a page loads from another address than its own.
 
 It can't tell whether the picture is right, only how much was drawn. `--only` is for trials.

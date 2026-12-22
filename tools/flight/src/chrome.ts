@@ -165,6 +165,9 @@ export class Chrome {
     }
   }
 
+  /** The folder with everything this Chrome keeps on disk. */
+  get profile(): string { return this.#profile; }
+
   /** The sessions of the workers, for running something inside one. */
   get workers(): string[] { return [...this.#workers]; }
 
