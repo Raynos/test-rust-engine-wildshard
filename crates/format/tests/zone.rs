@@ -263,7 +263,17 @@ fn a_pack_that_is_too_long_is_refused() {
     p.tiles[0].stored = vec![0; MAX_PACK + 1];
     assert!(p.write(&zstd_off).is_err());
     p.tiles[0].stored.pop();
-    assert!(p.write(&zstd_off).is_ok());
+    // Longer than 16 bits can say, and what lies behind it is still found.
+    let next = p.tiles[0].clone();
+    let next = Pack { stored: next.stored[..900].to_vec(), ..next };
+    p.tiles.push(next.clone());
+    let file = p.write(&zstd_off).expect("just short enough");
+    let room = aligned(&file);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..file.len()]).expect("reads");
+    let mut u = Unpacker::default();
+    assert_eq!(z.pack(TILES, 0, &mut u).expect("long pack"), p.tiles[0].stored);
+    assert_eq!(z.entries(TILES).unwrap().get(1).unwrap().len as usize, next.stored.len());
+    z.pack(TILES, 1, &mut u).expect("the one behind it");
 }
 
 #[test]

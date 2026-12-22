@@ -24,8 +24,9 @@ pub const TILES: u8 = 254;
 pub const SOLIDS: u8 = 255;
 /// No near part.
 pub const NO_NEAR: u16 = u16::MAX;
-/// Most bytes that a pack takes in the file.
-pub const MAX_PACK: usize = u16::MAX as usize;
+/// Most bytes that a pack takes in the file: 16 bits of its length stand by themselves, and 4 more in the
+/// byte that says how it is packed.
+pub const MAX_PACK: usize = (1 << 20) - 1;
 /// The entries write down where every 256th pack starts.
 pub const STRIDE: usize = 256;
 /// Most bytes in an unpacked part.
@@ -391,9 +392,12 @@ fn root_hash(head: &ZoneHead, table: &[u8]) -> [u8; 32] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub offset: u64,
-    pub len: u16,
+    pub len: u32,
     pub check: u32,
     pub packing: u8,
+}
+fn long((low, how): (&u16, &u8)) -> u32 {
+    *low as u32 | (*how as u32 >> 4) << 16
 }
 /// Where the packs of one step lie. 7 bytes each.
 #[derive(Clone, Copy, Debug)]
@@ -424,16 +428,16 @@ impl<'a> Entries<'a> {
         let (packings, starts) = rest.split_at(sizes[2]);
         let lengths = &cast_slice::<u32, u16>(lengths)[..n];
         let mut at = 0u64;
-        for (i, l) in lengths.iter().enumerate() {
+        let packings = &cast_slice::<u32, u8>(packings)[..n];
+        for (i, l) in lengths.iter().zip(packings).enumerate() {
             if i.is_multiple_of(STRIDE) && at != starts[i / STRIDE] as u64 {
                 return Err(Error::Bad("places of packs"));
             }
-            at += *l as u64;
+            at += long(l) as u64;
         }
         if at != data.stored as u64 {
             return Err(Error::Bad("places of packs"));
         }
-        let packings = &cast_slice::<u32, u8>(packings)[..n];
         Ok(Self { first: p.first, data: data.offset.get(), lengths, checks, packings, starts })
     }
     pub fn len(&self) -> usize {
@@ -444,11 +448,12 @@ impl<'a> Entries<'a> {
     }
     /// `i` counts within the step.
     pub fn get(&self, i: usize) -> Option<Entry> {
-        let len = *self.lengths.get(i)?;
+        let of = |r: std::ops::Range<usize>| self.lengths[r.clone()].iter().zip(&self.packings[r]).map(long);
+        let len = of(i..i.checked_add(1).filter(|end| *end <= self.len())?).next()?;
         let from = i / STRIDE;
-        let before: u64 = self.lengths[from * STRIDE..i].iter().map(|l| *l as u64).sum();
+        let before: u64 = of(from * STRIDE..i).map(|l| l as u64).sum();
         let offset = self.data + self.starts[from] as u64 + before;
-        Some(Entry { offset, len, check: self.checks[i], packing: self.packings[i] })
+        Some(Entry { offset, len, check: self.checks[i], packing: self.packings[i] & 15 })
     }
 }
 
@@ -681,15 +686,15 @@ pub(crate) fn entries(step: u8, first: u32, list: &[&Pack], zstd: &dyn Fn(&[u8])
     let (mut lengths, mut checks, mut hows) = (vec![], vec![], vec![]);
     let (mut starts, mut data) = (vec![], vec![]);
     for (i, p) in list.iter().enumerate() {
-        if p.stored.len() > MAX_PACK {
-            return Err(Error::Bad("a pack of more than 65,535 bytes"));
+        if p.stored.len() > MAX_PACK || p.packing > 15 {
+            return Err(Error::Bad("a pack of more than 1 MB, or packed in an unknown way"));
         }
         if i % STRIDE == 0 {
             starts.extend((data.len() as u32).to_le_bytes());
         }
         lengths.extend((p.stored.len() as u16).to_le_bytes());
         checks.extend(pack_check(first + i as u32, &p.stored).to_le_bytes());
-        hows.push(p.packing);
+        hows.push(p.packing | (p.stored.len() >> 16 << 4) as u8);
         data.extend(&p.stored);
     }
     for v in [&mut lengths, &mut hows] {

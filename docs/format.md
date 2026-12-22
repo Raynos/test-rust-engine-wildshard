@@ -559,12 +559,13 @@ models. `cook check` warns past a ninth of the budget, or a quarter for plants a
 A group, a group's near part, a texture tile and a page of solid shapes are one **pack** each,
 fetched and kept by itself. Packs are numbered through the file: steps 11 to 0, in each step
 first its groups and then its near parts, then tiles, then solid pages. A `PACK` part holds, as
-columns: length (u16), checksum (u32), way of packing (u8), and where every 256th pack starts
+columns: length (u16), checksum (u32), way of packing (u8: 4 bits, and the 4 highest of a length
+of 20 bits), and where every 256th pack starts
 (u32, from the start of its `DATA`). 7 bytes a pack, which is all that a loading worker needs.
 
 - **Checksum:** the first 4 bytes of the BLAKE3 of the pack's number (u32) and its bytes. With the
   number in it, a pack from another place is noticed.
-- **No pack is over 65,535 bytes.** The cook refuses such a zone.
+- **No pack is over 1,048,575 bytes**, and nearly all are under 45,000. The largest so far has 66,423.
 - **Way of packing:** 0 plain, 1 zstd, 2 a solid page as in section 9, 3 is kept for a coder with
   tables of its own (`CODE`). A reader refuses a number it doesn't know, so a new packer is a new
   number and no new format. A near part of kind 3 will need its group's base opened first.
