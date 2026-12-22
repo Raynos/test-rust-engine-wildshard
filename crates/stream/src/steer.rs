@@ -744,7 +744,8 @@ impl Brain {
         let (mut new_m, mut which) = (m, 0);
         // What is wanted now is known exactly, once the last change has gone through. The sweep
         // then only has to say how it would change.
-        let said = at(&z.pools[0], self.loads);
+        // On the way down, what is still shown stays loaded, so the pools hold what that needs.
+        let said = at(&z.pools[0], self.loads.min(self.down));
         let steady = self.want_due.len() < 64;
         let real = self.stats.full[..6].iter().copied().fold(0.0, f32::max);
         let scale = if steady && said > 0.01 { (real / said).clamp(0.5, 4.0) } else { 1.0 };

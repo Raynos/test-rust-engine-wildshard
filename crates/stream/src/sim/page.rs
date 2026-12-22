@@ -593,8 +593,9 @@ pub struct Holds {
     pub covered: u32,
     /// Fetched before it is needed.
     pub ahead: u32,
-    /// Of all of the above, near pages.
-    pub near: u32,
+    /// Of all of the above, near pages: seen on turning round and nearer than they count, of shapes
+    /// that are covered, and the rest, which are further off than that or not in use yet.
+    pub near: [u32; 3],
     /// The zones' records, which never leave.
     pub fixed: u32,
     /// Needed by nothing now.
@@ -626,9 +627,12 @@ impl Counter {
             // A group's near pages come in the order of its pages.
             let first = b.pages.assets[shape].first;
             let own = (0..u32::from(b.pages.assets[shape].n)).filter(|k| !near || files[file as usize].has_near[(first + k) as usize]);
-            h.near += if near { u32::from(a.n) } else { 0 };
             let at = |of: &Pages, k: u32| of.get(&(file, first + k)).copied().filter(|&far| on[shape] && (!near || far < LIVE_AT));
             for k in own {
+                if near {
+                    let covered = on[shape] && !around.contains_key(&(file, first + k));
+                    h.near[if at(&around, k).is_some() { 0 } else if covered { 1 } else { 2 }] += 1;
+                }
                 match (at(&seen, k), at(&around, k)) {
                     (Some(far), _) => h.seen[usize::from(far >= 250.0) + usize::from(far >= 1000.0)] += 1,
                     (_, Some(_)) => h.around += 1,
