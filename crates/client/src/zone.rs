@@ -292,6 +292,11 @@ impl Zone {
         Ok((zone, facts, codes))
     }
 
+    /// Leads to every other checksum in the file.
+    pub fn hash(&self) -> [u8; 32] {
+        self.shard.root.header.root_hash
+    }
+
     /// Everything the streamer wants when it asks for a group: see `PAGES_AT`.
     pub fn answer(&mut self, group: u32) -> Result<Vec<u8>, String> {
         let g = *self.shard.tables.groups.get(group).ok_or("no such group")?;

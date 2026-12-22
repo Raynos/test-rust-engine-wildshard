@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Response};
 
-use crate::layout::{self, Layout};
+use crate::layout::{self, KindFile};
 use crate::zone::Zone;
 
 async fn fetch(scope: &DedicatedWorkerGlobalScope, url: &str) -> Result<Vec<u8>, String> {
@@ -29,25 +29,31 @@ async fn open(
     scope: &DedicatedWorkerGlobalScope,
     data: &JsValue,
 ) -> Result<(Vec<Zone>, JsValue), String> {
-    let (names, layout): (Vec<String>, Layout) = match get(data, "world").as_string() {
+    let (files, layout) = match get(data, "world").as_string() {
         Some(url) => {
             let file = fetch(scope, &url).await?;
             layout::from_world(&file).map_err(|e| format!("{url}: {e}"))?
         }
         None => {
             let names: Array = get(data, "zones").unchecked_into();
-            let names: Vec<String> = names.iter().filter_map(|n| n.as_string()).collect();
+            let names = names.iter().filter_map(|n| n.as_string());
+            let files: Vec<_> = names.map(|name| KindFile { name, hash: None }).collect();
             let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;
-            let layout = layout::shuffled(side, names.len() as u32);
-            (names, layout)
+            let layout = layout::shuffled(side, files.len() as u32);
+            (files, layout)
         }
     };
     let mut zones = Vec::new();
     let kinds = Array::new();
-    for name in &names {
+    for KindFile { name, hash } in &files {
         let url = format!("./data/{name}.wshard");
         let file = fetch(scope, &url).await?;
         let (zone, facts, codes) = Zone::open(&file).map_err(|e| format!("{url}: {e}"))?;
+        if hash.is_some_and(|h| h != zone.hash()) {
+            return Err(format!(
+                "{url} has changed since this world was made: cook the world again"
+            ));
+        }
         let codes: Array = codes.iter().map(|c| JsValue::from_str(c)).collect();
         let facts = Uint8Array::from(&facts.to_bytes()[..]);
         kinds.push(&obj(&[("facts", facts.into()), ("codes", codes.into())]));

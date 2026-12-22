@@ -85,15 +85,25 @@ fn block_order(places: &[Place], half: i32, wide: i32) -> [Vec<usize>; 2] {
     ]
 }
 
-/// Reads a world file. Returns the names of its shards too.
-pub fn from_world(file: &[u8]) -> Result<(Vec<String>, Layout), String> {
+/// The file of one kind of zone.
+pub struct KindFile {
+    pub name: String,
+    /// What the file's hash was when the world was made, if there is a world file.
+    pub hash: Option<[u8; 32]>,
+}
+
+/// Reads a world file.
+pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
     let mut words = vec![0u32; file.len().div_ceil(4)];
     bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
     let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
     let w = World::parse(bytes).map_err(|e| e.to_string())?;
     let names = w.shards.iter().map(|s| {
         let name = String::from_utf8_lossy(&s.name);
-        name.trim_end_matches('\0').to_string()
+        KindFile {
+            name: name.trim_end_matches('\0').to_string(),
+            hash: Some(s.root_hash),
+        }
     });
     let side = w.header.side as i32;
     let half = side / 2;
@@ -218,6 +228,7 @@ mod tests {
         };
         let (names, l) = from_world(&std::fs::read(path).unwrap()).unwrap();
         assert!(l.places.iter().all(|p| (p.kind as usize) < names.len()));
+        let names: Vec<_> = names.iter().map(|n| &n.name).collect();
         println!(
             "{names:?}: {} zones, {} blocks",
             l.places.len(),

@@ -53,6 +53,8 @@ const MOST_ROOMS: u32 = 2_048;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
+/// Seconds without a single page, while some are missing, before the page says so.
+const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
 const NO_SLOT: u16 = u16::MAX;
 /// `DrawEntry::kind`.
@@ -149,6 +151,10 @@ pub struct World {
     turn_of_far: usize,
     /// Zones without room for their models right now: those show no models. 0 in a good run.
     pub no_room: u32,
+    /// What the poses of movers took of the last frame's uploads.
+    pose_bytes: u32,
+    /// Seconds without anything new, though something is on its way.
+    stuck_for: f32,
     /// What each page slot holds, as in `PageUse`.
     page_use: Vec<u8>,
     /// `Params::detail`.
@@ -284,6 +290,8 @@ impl World {
             movers: Movers::default(),
             turn_of_far: 0,
             no_room: 0,
+            pose_bytes: 0,
+            stuck_for: 0.0,
             detail: p.detail,
             page_use: vec![0; brain.cfg.page_slots as usize],
             grades: Grades::default(),
@@ -779,16 +787,28 @@ impl World {
         }
         (self.last_at, self.last_time) = (Some(at), now);
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
-        let rooms_used = self.rooms_used();
         self.brain.update(&FrameInput {
             cam: stream_pos(at),
             vel: vel.into(),
             surface: self.surface(at),
             now,
             gpu_done: done,
-            pose_bytes: rooms_used as u32 * self.movers.each * size_of::<InstanceRow>() as u32,
+            pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
         });
+        let s = &self.brain.stats;
+        let stuck = s.in_flight > 0 && self.brain.copies().is_empty();
+        self.stuck_for = if stuck {
+            self.stuck_for + dt.clamp(0.0, 0.1)
+        } else {
+            0.0
+        };
+        if self.stuck_for > STUCK {
+            self.stuck_for = 0.0;
+            let left = s.in_flight + s.queued;
+            let says = format!("nothing has loaded for {STUCK} s, and {left} groups are missing");
+            r.gpu.errors.borrow_mut().add(says);
+        }
         // A hair more or less is still the same picture.
         let quality = self.brain.stats.quality;
         if (quality / self.quality - 1.0).abs() > 0.02 {
@@ -1027,6 +1047,7 @@ impl World {
             transform: pose.rows(),
             ..still(p.cell, k.base.spaces)
         }));
+        self.pose_bytes += size_of_val(&self.moved[..]) as u32;
         r.pools.write_instances(self.poses_of(room), &self.moved);
     }
 
@@ -1049,6 +1070,7 @@ impl World {
             }
         }
         self.turn_of_far = (self.turn_of_far + 1) % FAR_TURNS;
+        self.pose_bytes = 0;
         for place in 0..self.pages_on.len() {
             let Some(room) = self.rooms.of(place) else {
                 continue;
