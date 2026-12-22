@@ -719,7 +719,7 @@ Each step has a mark to hit before the next one is trusted.
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | Village, Glowfen and roads draw as one world. Far detail too heavy |
+| 4 | Village, Glowfen and roads draw as one small world. 81 x 81 next |
 | 6 | Six have travel versions, three more begun, Driftwood to come |
 | 5, 7, 8 | Not started |
 
@@ -835,6 +835,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
   three times over near the ground too. In simulated flights detail settles at about 45% near
   the ground and 86% from 4 km, with no holes. The 4 m and 2 m steps are what is left to slim,
   and Astra has them. With ten shared files, as in the first demo, pages are no problem.
+- **2026-12-22, the first real 81 x 81 grid exists as files.** Village and Glowfen with roads,
+  6,561 zones sharing two files. In simulated flights it stays at full detail if the list of
+  triangle groups holds 262,144; with Brasscap as a third kind, 78 to 87% near the ground. The
+  page hasn't drawn it yet.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
