@@ -127,24 +127,28 @@ function look([need, press, fingers]: [string[], string[], boolean]): string[] {
 
 let bad = 0;
 /** One browser in one size. */
-async function visit(name: string, engine: string, [size, width, height]: readonly [string, number, number], run: (v: Visit) => Promise<void>, before = '') {
+async function visit(name: string, engine: string, [size, width, height]: readonly [string, number, number], run: (v: Visit) => Promise<void>, before = '', disk = false) {
   const phone = size !== 'computer', where = `${name}, ${size}`;
-  const browser = await pw[engine].launch({
+  const how = {
     headless: true, ...(engine === 'chromium' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...(card ? [] : ['--disable-gpu'])] } : {}),
     ...(engine === 'firefox' ? { firefoxUserPrefs: { 'dom.webgpu.enabled': true, 'media.volume_scale': '0.0' } } : {}),
-  });
+  };
+  const what = { viewport: { width, height }, deviceScaleFactor: phone ? 3 : 2, hasTouch: phone, ...(phone && engine !== 'firefox' ? { isMobile: true, userAgent: PHONE } : {}) };
+  // With `disk` a profile like a person's. Otherwise as in a private window, where Safari gives no disk.
+  const profile = disk ? mkdtempSync(join(work, 'profile-')) : '';
+  const browser = disk ? null : await pw[engine].launch(how);
+  const context = browser ? await browser.newContext(what) : await pw[engine].launchPersistentContext(profile, { ...how, ...what });
   const say = (what: string, wrong: string[] = []) => {
     if (wrong.length) bad++;
     console.log(`${wrong.length ? 'WRONG' : 'ok   '} ${where}: ${what}${wrong.length ? `\n        ${wrong.join('\n        ')}` : ''}`);
   };
   try {
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 2, hasTouch: phone, ...(phone && engine !== 'firefox' ? { isMobile: true, userAgent: PHONE } : {}) });
     // Like a person's browser, or there is no menu.
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); ${before}`);
     const p = await context.newPage(), errors: string[] = [];
     p.on('pageerror', (e: Error) => errors.push(`error in the page: ${e.message.slice(0, 200)}`));
-    p.on('console', (m: any) => { if (m.type() === 'error') errors.push(`the console: ${m.text().slice(0, 200)}`); });
-    p.on('response', (r: any) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+    p.on('console', (m: any) => { if (m.type() === 'error' && !(m.location()?.url ?? '').endsWith('.tables')) errors.push(`the console: ${m.text().slice(0, 200)}`); });
+    p.on('response', (r: any) => { if (r.status() >= 400 && !r.url().endsWith('.tables')) errors.push(`${r.status()} ${r.url()}`); });
     p.on('crash', () => errors.push('the page crashed'));
     const file = (what: string) => join(pictures, `${name}-${width}x${height}-${what}.png`);
     await run({
@@ -159,7 +163,10 @@ async function visit(name: string, engine: string, [size, width, height]: readon
     });
   } catch (e) {
     say('broke off', [String((e as Error).message).replace(/\s+/g, ' ').slice(0, 700)]);
-  } finally { await browser.close(); }
+  } finally {
+    await context.close();
+    await browser?.close();
+  }
 }
 interface Visit {
   p: any; phone: boolean; engine: string; errors: string[]; say(what: string, wrong?: string[]): void;
@@ -167,6 +174,8 @@ interface Visit {
 }
 
 const MODE = `document.getElementById('menu')?.dataset.mode`;
+/** What the engine stopped with, as the error screen says it. */
+const REASON = `(document.querySelector('#loading .fault').innerText.match(/^error.*/m)?.[0] ?? 'no reason given')`;
 const ENTRIES = ['#menu .play', '#menu .item'];
 /** Both thumbs, or a key, and back to the menu. The same with the stand-in and with the engine. */
 async function fly(v: Visit) {
@@ -222,6 +231,8 @@ async function standIn(v: Visit) {
     // On a computer the report may lie over it.
     await p.locator('#menu-report .back').click({ timeout: 700 }).catch(() => {});
     await v.check(`error, ${what}`, ['#loading .mark', '#loading .fault h1'], v.phone ? [] : ['#loading .fault button']);
+    const reason: string = await p.evaluate(REASON);
+    if (!reason.includes(fault)) v.say(`the reason for ${what}`, [reason]);
     const text: string = await p.evaluate(`document.querySelector('#loading .fault ol')?.innerText ?? ''`);
     if (v.phone && v.engine === 'webkit' && /Chrome/.test(text)) v.say(`help for ${what}`, [`sends an iPhone to Chrome: ${text.replace(/\s+/g, ' ')}`]);
     if (v.phone) {
@@ -277,7 +288,7 @@ async function real(v: Visit) {
   await p.goto(base);
   const began = Date.now(), fault = `document.querySelector('#loading .fault h1')`;
   await v.until(`${fault} || window.engine2?.canFly?.()`, 180_000);
-  const took = ((Date.now() - began) / 1000).toFixed(1), why = await p.evaluate(`${fault} ? ${fault}.textContent + ': ' + (window.loadingScreen.report?.().match(/^error.*/m)?.[0] ?? '') : ''`);
+  const took = ((Date.now() - began) / 1000).toFixed(1), why = await p.evaluate(`${fault} ? ${fault}.textContent + ': ' + ${REASON} : ''`);
   const gpu = await p.evaluate('navigator.gpu ? navigator.gpu.requestAdapter().then((a) => !!a, () => false) : false');
   if (why) {
     // Without a card this is right. With one it is what somebody has to look at.
@@ -290,6 +301,11 @@ async function real(v: Visit) {
   v.say(`could fly after ${took} s, PLAY`, (await v.until(`${MODE} === 'flying'`, 15_000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
   await sleep(3000);
   await fly(v);
+  // The next visit reads the zones from the disk, if the browser gave one.
+  const again = Date.now();
+  await p.goto(base);
+  const flies = await v.until(`${fault} || window.engine2?.canFly?.()`, 120_000) && !(await p.evaluate(fault));
+  v.say(`next visit${flies ? `, could fly after ${((Date.now() - again) / 1000).toFixed(1)} s` : ''}`, flies ? [] : [await p.evaluate(`${fault} ? ${REASON} : 'it never could fly'`)]);
   v.say('no errors', v.errors);
 }
 
@@ -303,7 +319,9 @@ try {
   }
   for (const [name, engine] of BROWSERS) {
     if (only && only !== name) continue;
-    for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : standIn);
+    // The tables are files that may be missing. Safari's private window is a case of its own: no disk.
+    if (card && engine === 'webkit') await visit('safari-private', engine, SIZES[0]!, real);
+    for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : standIn, '', card);
     if (card || (size && !size.includes('402x714'))) continue;
     await visit(name, engine, ['phone upright', 402, 714], noStorage, NO_STORAGE);
     await visit(name, engine, ['phone upright', 402, 714], noWorker, NO_WORKER);

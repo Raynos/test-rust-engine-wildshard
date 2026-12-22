@@ -58,6 +58,27 @@ kinds of zone in a 9 x 9 world. It needs an Apple-chip Mac and an up-to-date
 Chrome, and the first visit downloads 637 MB. W, A, S, D fly, Q is down, E is
 up, the wheel changes speed, P flies by itself.
 
+**Where it runs,** tried on 22 December 2026 on an Apple-chip Mac with the build
+that comes after the one online:
+
+| Browser or device      | Flies    | Why, or how it was tried           |
+|------------------------|----------|------------------------------------|
+| Chrome on the Mac      | yes      | Chrome 159, whole world            |
+| Safari's engine, Mac   | yes      | Playwright's WebKit 27.2, in phone |
+|                        |          | size; not the Safari app itself    |
+| Safari, private window | not yet  | Gets no disk, and reads one large  |
+|                        |          | zone too big at once; fix written  |
+| Firefox on the Mac     | unknown  | The test's Firefox gets no         |
+|                        |          | graphics card, and the page says so|
+| iPhone, iOS 26 or newer| unknown  | Menu, loading and error screens    |
+|                        |          | are right in the simulator. The    |
+|                        |          | memory of a real one may not do    |
+| iPad, Android, Windows | not tried| Needs WebGPU                       |
+| Any without WebGPU     | no       | The page says what to do           |
+
+`tools/pages/browsers.ts` tries Chrome, Safari's engine and Firefox again, on a
+computer and in phone sizes. `tools/pages/publish.sh` uploads nothing that fails it.
+
 It runs on Jake's laptop, in the browser. The VPS comes later, and so do the
 spirit, the heroes, the hoverboard and the rest of the movement.
 
