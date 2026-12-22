@@ -719,7 +719,7 @@ Each step has a mark to hit before the next one is trusted.
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | Village, Glowfen and roads draw as one small world. 81 x 81 next |
+| 4 | The full 81 x 81 draws, with two kinds of zone. Not flown yet |
 | 6 | Six have travel versions, three more begun, Driftwood to come |
 | 5, 7, 8 | Not started |
 
@@ -838,7 +838,8 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, the first real 81 x 81 grid exists as files.** Village and Glowfen with roads,
   6,561 zones sharing two files. In simulated flights it stays at full detail if the list of
   triangle groups holds 262,144; with Brasscap as a third kind, 78 to 87% near the ground. The
-  page hasn't drawn it yet.
+  engine drew it the same morning, from 400 m and 2 km up. Some far villages came out much
+  coarser than their neighbours, and thin white dashes show in Glowfen. Both are open.
 - **2026-12-22, outlines are a later engine feature.** Mossgate's inked lines are drawn over
   the whole picture from depth, with a mark per pixel that keeps grass and water out. A zone
   will be able to switch them on for its own pixels. Order: after smooth edges, before the halo;
