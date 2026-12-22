@@ -591,10 +591,12 @@ Maelstrom and the storms. Each zone may carry one small WASM module.
 - **We drop** commands made for one feature, such as horse taming.
 - God mode doesn't run zone logic. The format has its place from the start.
 
-**Physics.** Walking, climbing and the hoverboard get our own small capsule code in Rust,
-run 60 times a second, because the server and the browser must reach the same answer.
-Loose tumbling things, such as Cratefall's ball run, can use Rapier, which is already
-Rust and compiles straight in. God mode needs neither.
+**Physics is Rapier** (Jake: "i dont want to write our own physics"). `crates/physics` puts
+it over the solid shapes that stream in, with fixed memory: walking, flying with collisions
+and noclip now, climbing and the hoverboard later, loose tumbling things last. The same code
+gave the same answers in Node as natively, which the server needs. Ours are only the
+streaming, the speeds and the feel. `crates/touch`, our first own version, goes when Rapier
+has passed in the page.
 
 ### How a frame is drawn
 
@@ -719,9 +721,10 @@ Each step has a mark to hit before the next one is trusted.
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
 | 2 | Cracks are checked at every cook. Pop flights are running |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | Full 81 x 81 live with four kinds. Heavy zones being made lighter |
-| 6 | All ten built and crossable; being cooked and made lighter |
-| 5 | The generator exists; its first 81 zones are being cooked to fly |
+| 4 | Full 81 x 81 is online with ten kinds. Heavy zones being made lighter |
+| 5 | Worlds of 9, 32, 100 and 1,000 kinds are made. The page refuses |
+|   | from 14 heavy or 31 light kinds on: seats for zones are being built |
+| 6 | Ten built, crossable and online; still being made lighter |
 | 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
@@ -788,6 +791,33 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, one world, and it is online.** Jake wants "only one world no fucking query
+  params only 81x81". The plain address opens all 6,561 zones, made of ten kinds, with solid
+  shapes in all of them. Test worlds are no longer in the menu.
+- **2026-12-22, the page ran out of graphics memory on Jake's work Mac.** Metal refused a
+  command while the world was loading, and our own restart then refused one of our own shaders
+  and gave up. Now the page sets aside 871 MB instead of 1,382, steps down to 567 after a loss,
+  never gives up over a shader, and loads itself again if Chrome's graphics process dies. Shown
+  only with losses made on purpose. In a still picture the card's memory swings by about 1 GB;
+  the cause isn't known yet.
+- **2026-12-22, not everything streamed.** The plan promised fixed memory, but only shapes and
+  textures on the card kept to it. Files, tables, shaders and lists of every kind of zone were
+  loaded at the start and never left, and tests with ten kinds never showed it. Two audits
+  list every place (`docs/research/fixed-size-audit-*.md`). The cure is a fixed number of seats,
+  one per kind of zone in reach, for everything a zone holds (section 7 of architecture.md).
+  New gate, `flight kinds`: memory, disk, download and work per frame may grow by at most 5%
+  from 9 to 1,000 different zones.
+- **2026-12-22, the streaming is designed anew** (`docs/research/big-streaming-opus.md`): a
+  coarse ladder in all directions that never leaves, the finest detail only where the card says
+  that it is seen, and the disk filled seconds ahead. Groups get their own tight boxes, grown by
+  the cook only where needed; that alone about halves the ladder in three of four zones.
+- **2026-12-22, the disk is a cache of 250 MB.** The first store laid everything out unpacked and
+  took 2.5 GB, which Jake refused. Each piece is now packed alone. The files shrink too: a coder
+  with fixed tables takes the shapes of all ten zones from 463 MB to 170 MB, read back equal.
+  The zone files change once, for all of this together.
+- **2026-12-22, Rapier instead of our own physics.** Our first comparison was unfair to it. With
+  the same rules for both, 1,000 walkers take 21, 21 and 27 ms a step in three zones, against 20,
+  18 and 32 for our own code. The server will need several cores or fewer steps.
 - **2026-12-22, it is online too.** The plan ran only on Jake's laptop. The nine-zone world is
   now on [GitHub Pages](https://raynos.github.io/test-rust-engine-wildshard/), so an unloaded
   Mac can try it. The files (637 MB) come from a release, because one is over git's 100 MB
