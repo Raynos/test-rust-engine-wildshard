@@ -10,7 +10,7 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 - **Copies**: the room merges all it builds into large shapes. `src/room/world/chunks.ts` keeps the
   order things were built in, and `shareRepeats` finds the lamps, crates and benches in it again.
 - **Places**: the vault, the Drowned Locks, the Workings and the arena are spaces of their own, each
-  with its own light (`placeOf` in `src/convert.ts`). No opening leads into them yet.
+  with its own light (`placeOf` in `src/convert.ts`). The travel version has stairs down to all four: see "Under the yard".
 - **Pictures**: `node tools/shoot-zone.ts cratefall <folder> [cameras] [times.json]`, and
   `cratefall.travel` for the other version. `tools/shoot-room.ts` takes the room's own.
 
@@ -24,21 +24,24 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 
 ## How it stands (2026-12-22)
 
-The newest travel pack is `out/cratefall.travel.wspack`, sha256 `8aaf43ecd5ea6313…`. The full version hasn't been built since
-small things got their wide blocks. Measured on the travel version with its road ring, cooked with 433e7a7:
+The four places under the yard are in, with stairs to each. This version isn't online yet. Measured on the travel version
+with its road ring, one build before this one (cook with the line about the last group):
 
-- **At the edge, 250 m**: no crack, and nothing open up to the 2 m step. Seen from 6.7 km and more, 15 to 42 m of the line
-  on the east side is open: 32 m high at the 4 m step, 4.5 and 6.5 m at the next two.
-- **Too heavy**: 1.59 times the goal for a full grid from 400 m up, 1.25 times from the ground. It was 1.95 and 1.56 while
-  the paving at the gates ended on the line itself. Against the guide it is 1.2 times at 0.5 km, 1.6 at 1 km, 1.8 at 2 km,
-  1.5 at 4 km, 3.1 at 8 km and 4.3 at 16 km.
-- **Looks**: against the pack before it, 1.2 to 1.5 % of the land's pixels change in the zone's own viewer.
+- **File**: 95.4 MB; it was 101.5 MB without the four places.
+- **Weight**: 1.54 times the goal for a full grid from 400 m up (131 % of the triangles, 85 % is the goal), 1.24 times from
+  the ground. Against the guide 1.1 times at 0.5 km, 1.6 at 1 km, 1.8 at 2 km, 1.5 at 4 km, 2.8 at 8 km, 3.7 at 16 km.
+- **The last group**: after the cook's step 8 there are 8,919 triangles. It is full at about 11,000, and then the far shape
+  takes over at 32 km instead of 16. Keep it at 9,500 or fewer.
 
 Open, by worth:
 
-1. Its weight. Of 2.75 million placed triangles 1.59 million stay at all distances. Faces nobody can see are only 0.4 %.
-2. A look at old and new side by side since the small things were put into blocks.
-3. The movers that need code of their own, listed below.
+1. **What leaves with distance** (`src/away.ts`): things up to 13 m wide go when about ten pixels of them are left. That can be
+   seen in flight. It is to become two pixels, with a simple shape in between, and the numbers above will change.
+2. Walks: all four stairs and all tunnels were walked both ways. Five places stopped the walker: a crate at the Locks' gate, two
+   gaps at the Ascent's stairs, the pontoon, and two crates at a stair's foot. They are changed here and not walked again yet.
+3. Not done yet with the four places in: the full version's build, the check of the roads, the check of heights, pictures with
+   the zone's own shaders.
+4. Its weight, and the movers that need code of their own, listed below.
 
 ## The travel version
 
@@ -47,9 +50,34 @@ waits at each gate and by the fountain. For the roads the town's gates, clock ar
 wider, and the great wall has two big gates; each such place in the room's code says
 `either(full, wide)`. It also differs in what it leaves out:
 
-- the four places indoors;
+- the lifts and cages down to the four places indoors: stairs lead there instead;
+- the chests;
 - pieces under 0.5 m more than 8 m from a road, and under 0.8 m more than 40 m from one;
 - most kinds of tree, bush and rock: a few of each are grown and stood again and again.
+
+## Under the yard
+
+In the travel version stairs go down to the room's four places (`src/ways.ts`). Each starts at a stone gate with the
+place's name on it, goes round an open shaft, and ends in a tunnel. You can walk all of it, or fly down the shaft's middle.
+
+| Place            | Gate: x, y, z   | Foot of the stairs | First room       |
+| ---------------- | --------------- | ------------------ | ---------------- |
+| Training Vault   | 209, 0.8, 2     | 214, -57, 14       | 200, -70, 70     |
+| Drowned Locks    | 103, 0.6, 114   | 98, -58, 102       | 64, -60, 104     |
+| High Workings    | 143, 7, 88      | 148, -64, 100      | 128, -64, 97     |
+| Test Hall, arena | 30, 0.6, -123   | 19, -124, -113     | 80, -180, -70    |
+
+- **The vault**: Logic, Combat, Ascent and the Examination hall, from south to north. The Ascent has two iron stairs that the
+  room doesn't have, since only shuttles and a lift go up there. Their foot is at x 191, z -34: go round the shuttle's track
+  under the ledge on the west side.
+- **The Drowned Locks**: the lock, the bilge and the graving dock at z 166 to 214. The lock is worked: the pontoon lies across
+  the canal at z 140, and the door to the dock is open.
+- **The High Workings** are 150 m up in the room and lie at y -64 here, in the ground under the Plumb Heights, with
+  their own floor plan (`WORKINGS.y`). A stair along the east wall goes up to the Winding Room's gallery, where the room has a
+  hoist. From there the room's own stairs go up the benches to the Crown. The mouth in the cliff at x 123, z 90 leads nowhere.
+- **The Titan's Test Hall**: the stairs are in the Titan yard, through its open door.
+
+What lies below is gone by 260 m, and the land has a hole at each shaft (`mouth` in `src/ways.ts`).
 
 ## What moves
 

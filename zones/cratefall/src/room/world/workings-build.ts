@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noLift } from '../../travel.ts';
 import { Rng } from '../core/util.ts';
 import type { Game } from '../../cuts/types.ts';
 import { addPool, SKY_FLOORS } from '../gfx/lighting.ts';
@@ -205,14 +206,15 @@ function buildWindingRoom(g: Geo, roof: Geo) {
   // whitewashed walls on a brick plinth, oak posts every bay
   wallX(g, r.x0 - th / 2, th, r.z0, r.z1 + th, 0, r.h, PLASTER, T.PLASTER);
   wallX(g, r.x1 + th / 2, th, r.z0, r.z1 + th, 0, r.h, PLASTER, T.PLASTER);
-  wallZ(g, r.z1 + th / 2, th, r.x0 - th, r.x1 + th, 0, r.h, [], PLASTER, T.PLASTER);
+  wallZ(g, r.z1 + th / 2, th, r.x0 - th, r.x1 + th, 0, r.h, noLift('workings') ? [{ x: 0, w: 5, y: 0, h: 5 }] : [], PLASTER, T.PLASTER);
   for (const s of [-1, 1]) {
     const face = s < 0 ? r.x0 : r.x1;
     g.box(0.2, 1.1, d, { at: [face - s * 0.1, 0.55, cz], color: BRICK, layer: T.REDBRICK, uvScale: 0.4, ...N });
     for (let z = r.z0 + 2; z <= r.z1 - 1; z += 4) g.box(0.34, r.h, 0.42, { at: [face - s * 0.17, r.h / 2, z], color: OAK, layer: T.TIMBER, uvScale: 0.5, ...N });
     g.box(0.3, 0.36, d, { at: [face - s * 0.15, 4.4, cz], color: OAK_DARK, layer: T.TIMBER, uvScale: 0.5, ...N });
   }
-  g.box(w, 1.1, 0.2, { at: [0, 0.55, r.z1 - 0.1], color: BRICK, layer: T.REDBRICK, uvScale: 0.4, ...N });
+  if (noLift('workings')) for (const s of [-1, 1]) g.box(w / 2 - 2.5, 1.1, 0.2, { at: [s * (w / 4 + 1.25), 0.55, r.z1 - 0.1], color: BRICK, layer: T.REDBRICK, uvScale: 0.4, ...N });
+  else g.box(w, 1.1, 0.2, { at: [0, 0.55, r.z1 - 0.1], color: BRICK, layer: T.REDBRICK, uvScale: 0.4, ...N });
   // the gallery along the north wall, on oak joists and two posts
   g.box(w, 0.4, r.galleryZ - r.z0, { at: [0, r.gallery - 0.2, (r.z0 + r.galleryZ) / 2], color: 0x8e6e4c, layer: T.PLANKS, col: true, uvScale: 0.45 });
   for (let x = r.x0 + 1; x < r.x1; x += 2.2) g.box(0.24, 0.42, r.galleryZ - r.z0, { at: [x, r.gallery - 0.6, (r.z0 + r.galleryZ) / 2], color: OAK_DARK, layer: T.TIMBER, ...N });
@@ -223,7 +225,7 @@ function buildWindingRoom(g: Geo, roof: Geo) {
     for (let x = x0 + 0.1; x <= x1; x += 1.4) g.box(0.1, 1.05, 0.1, { at: [x, r.gallery + 0.52, r.galleryZ - 0.08], color: OAK_DARK, layer: T.TIMBER, ...N });
     g.colBox(x1 - x0, 1.4, 0.14, { at: [(x0 + x1) / 2, r.gallery + 0.7, r.galleryZ - 0.08] });
   };
-  rail(r.x0, HOIST.x - HOIST.half - 0.05); rail(HOIST.x + HOIST.half + 0.05, r.x1);
+  rail(r.x0, HOIST.x - HOIST.half - 0.05); rail(HOIST.x + HOIST.half + 0.05, noLift('workings') ? 8.5 : r.x1);   // (the travel version's stairs come up at the east end)
   // the hoist's frame: four posts under a cross-head, the head beam over to the well's rope with its sheaves
   const hp = HOIST.half + 0.3;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box(0.3, HEAD, 0.3, { at: [HOIST.x + sx * hp, HEAD / 2, HOIST.z + sz * hp], color: OAK, layer: T.TIMBER, col: sz > 0, uvScale: 0.5 });
@@ -258,14 +260,14 @@ function buildWindingRoom(g: Geo, roof: Geo) {
     for (const s of [-1, 1]) roof.beam([s * (w / 2 - 0.3), r.h - 1.6, z], [s * 2.2, r.h - 0.1, z], 0.32, 0.3, { color: OAK_DARK, layer: T.TIMBER });
   }
   // the lamps hang outside the jib's sweep (radius MAST.boom about the mast)
-  for (const [x, z] of [[-8, 95], [8, 95], [-9.2, 87.5], [9.2, 87.5], [8.4, 80], [0, 96.5]] as const) pendant(g, x, r.h - 1.85, z, 6.4, 0xffc06a, 0, 6.5, 13);
+  for (const [x, z] of [[-8, 95], [8, 95], [-9.2, 87.5], [9.2, 87.5], [noLift('workings') ? 5.6 : 8.4, 80], [0, 96.5]] as const) pendant(g, x, r.h - 1.85, z, 6.4, 0xffc06a, 0, 6.5, 13);
   pendant(g, 0, r.h - 1.85, 74, 6.0, 0xffc06a, 7, 5, 10);
   // the works' kit along the walls
   g.at(r.x1 - 0.8, 0, 93, -Math.PI / 2, () => workbench(g, 2.4));
   g.at(r.x0 + 0.8, 0, 93.5, Math.PI / 2, () => workbench(g, 2.0));
   for (const [x, z] of [[9.6, 97.6], [9.8, 79.5]] as const) barrel(g, 1, { x, z, col: false });
   for (let i = 0; i < 4; i++) sack(g, 1, { x: -9.6 + (i % 2) * 0.55, z: 97.8 - Math.floor(i / 2) * 0.5, y: i > 1 ? 0.3 : 0 });
-  crate(g, 1.1, { x: 9.5, z: 88.5, ry: 0.3, col: false }); crate(g, 1.1, { x: 9.5, y: 1.1, z: 88.5, ry: 0.7, alt: true, col: false });
+  if (!noLift('workings')) { crate(g, 1.1, { x: 9.5, z: 88.5, ry: 0.3, col: false }); crate(g, 1.1, { x: 9.5, y: 1.1, z: 88.5, ry: 0.7, alt: true, col: false }); }
   // what is through the gallery door
   g.push().translate(DOOR12.x, DOOR12.y + DOOR12.h + 1.1, r.z0 + 0.06); pixelText(g, 'THE BENCHES', 0.1, { color: 0xe8d4a8, emit: 0.3 }); g.pop();
   g.push().translate(0, 7.8, r.z1 - 0.06); g.rotateY(Math.PI); pixelText(g, 'WINDING ROOM', 0.12, { color: 0xe8d4a8, emit: 0.3 }); g.pop();

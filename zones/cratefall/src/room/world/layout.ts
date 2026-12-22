@@ -1,4 +1,4 @@
-import { either, HALF_PAVED, LANES, offRoad, travel } from '../../travel.ts';
+import { either, HALF_PAVED, LANES, noLift, offRoad, travel } from '../../travel.ts';
 import { CAMPS } from '../data/enemies.ts';
 import { OUTPOSTS } from '../data/outposts.ts';
 import { clamp01, fbm, ridged, smooth, vnoise, lerp } from '../core/util.ts';
@@ -102,7 +102,8 @@ export const ARENA = { x: 80, y: -180, z: -140, r: 62 };
  * Plumb Heights' west cliff. Its mouth is cut into that cliff (the face of the ridge at x 120) and reached by
  * a two-pitch climb from the foot at (133, 88): a scramble face to the first bench, a ladder to the second.
  */
-export const WORKINGS = { x: 128, y: 150, z: 0 };
+/** (the travel version has them in the ground under the Plumb Heights, where stairs lead to: src/ways.ts) */
+export const WORKINGS = { x: 128, y: noLift('workings') ? -64 : 150, z: 0 };
 export const WORKINGS_MOUTH = { x: 123.4, y: 21, z: 90, foot: { x: 134, z: 88 }, bench: 13.5 };
 /**
  * The Drowned Locks: the dock dungeon 60 m under the Pallet Docks (x 56..116, y -65..-42, z 102..216). Its way in

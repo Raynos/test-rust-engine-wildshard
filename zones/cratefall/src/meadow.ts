@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Mesh, type Material, type Texture } fr
 import type { Zone } from '@engine2/sdk';
 import { raw } from './maps.ts';
 import { rng } from './chance.ts';
+import { mouth } from './ways.ts';
 import type { buildRoom } from './build-room.ts';
 
 /** Which painted plant stands on each card of the four tufts: 0 and 2 leafy, 1 in seed, 3 in flower. */
@@ -27,7 +28,7 @@ export function meadow(zone: Zone, room: Awaited<ReturnType<typeof buildRoom>>, 
     const mesh = new Mesh(g, m); mesh.name = `tuft ${k}`; return mesh;
   });
   zone.field('meadow', shapes, {
-    perM2: 7, reach: 130, size: [LOW, HIGH], step: 1, upright: .9, height: (x, z) => terrain.h(x, z), density: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? 0 : terrain.grassAt(x, z)),
+    perM2: 7, reach: 130, size: [LOW, HIGH], step: 1, upright: .9, height: (x, z) => terrain.h(x, z), density: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 || mouth(x, z, 1) ? 0 : terrain.grassAt(x, z)),
     tall: (x, z) => { const a = terrain.grassAt(x, z), c = clump(x, z); return Math.min(1, Math.max(0, (.68 * (.85 + .6 * c) * (.7 + .5 * a) * (.42 + .48 * smooth(.19, .75, a)) * (.82 + .27 * c) - LOW) / (HIGH - LOW))); },
     tint: (x, z) => { const i = Math.min(ground.width - 1, Math.max(0, Math.floor((x + 250) / 500 * ground.width))), j = Math.min(ground.height - 1, Math.max(0, Math.floor((z + 250) / 500 * ground.height))), o = (j * ground.width + i) * 4; return [0, 1, 2].map((k) => (ground.data[o + k] / 255) ** 2.2) as [number, number, number]; },
   });

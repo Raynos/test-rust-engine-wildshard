@@ -22,7 +22,7 @@ export function solids(spaces: Record<Place, Space>, physics: Physics): string {
     const world: number[] = [], mid = [0, 0, 0];
     for (let i = 0; i < points.length; i += 3) { v.set(points[i], points[i + 1], points[i + 2]).applyMatrix4(at).toArray(world, i); for (let k = 0; k < 3; k++) mid[k] += world[i + k] / (points.length / 3); }
     if (Math.max(Math.abs(mid[0]), Math.abs(mid[2])) > EDGE) { left++; return; }
-    if (unmissed(mid[0], mid[2], Math.max(...[0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (let i = k; i < world.length; i += 3) { a = Math.min(a, world[i]); b = Math.max(b, world[i]); } return b - a; })))) { left++; return; }
+    if (mid[1] > -30 && unmissed(mid[0], mid[2], Math.max(...[0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (let i = k; i < world.length; i += 3) { a = Math.min(a, world[i]); b = Math.max(b, world[i]); } return b - a; })))) { left++; return; }
     const place = placeOf(mid[0], mid[1], mid[2]); let h = heaps.get(place); if (!h) heaps.set(place, (h = { v: [], i: [] }));
     const base = h.v.length / 3; world.forEach((x, i) => h.v.push(i % 3 === 1 ? x : Math.min(EDGE, Math.max(-EDGE, x)))); for (let i = 0; i < index.length; i++) h.i.push(base + index[i]);
     shapes++; triangles += index.length / 3;

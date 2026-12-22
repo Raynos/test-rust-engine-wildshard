@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noLift } from '../../travel.ts';
 import type { RAPIER } from '../core/physics.ts';
 import { angleDiff, clamp, damp, rand, smooth } from '../core/util.ts';
 import { ENEMIES } from '../data/enemies.ts';
@@ -145,7 +146,7 @@ export class Workings implements System {
   private buildWinding() {
     const g = this.game;
     // arrival: the cage from the mouth, and the way back down
-    new TransferLift(g, this.group, X, Y + 0.02, 97.2, Math.PI, 1.1, 'Cliff Mouth', 'HIGH WORKINGS  ·  DOWN CAGE', false, 1);
+    if (!noLift('workings')) new TransferLift(g, this.group, X, Y + 0.02, 97.2, Math.PI, 1.1, 'Cliff Mouth', 'HIGH WORKINGS  ·  DOWN CAGE', false, 1);
     g.interact.add({ id: 'hw_leave', pos: new THREE.Vector3(X, Y + 1, 96.6), radius: 2.6, icon: 'star', label: 'Take the cage down', enabled: () => g.interior === 'workings', onUse: () => this.leave() });
     // ballast blocks, tons painted on four faces
     BAYS.forEach((b, i) => {

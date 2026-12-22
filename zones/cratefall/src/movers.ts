@@ -22,7 +22,7 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   const hold = (root: Object3D, over: Held | null = null, but: readonly Object3D[] = [], firm = false): Held => {
     const from = rigid(root), group = new Group(), back = from.clone().invert();
     group.applyMatrix4(over ? over.from.clone().invert().multiply(from) : from);
-    for (const [mesh, of] of loose) if (!taken.has(mesh) && within(of, root) && !but.some((b) => within(of, b))) { taken.add(mesh); mesh.removeFromParent(); mesh.applyMatrix4(back); if (firm) solid(mesh, { surface: 'metal' }); group.add(mesh); }
+    for (const [mesh, of] of loose) if (!taken.has(mesh) && within(of, root) && !but.some((b) => within(of, b))) { taken.add(mesh); mesh.removeFromParent(); mesh.applyMatrix4(back); if (firm) solid(mesh, { surface: 'metal' }); if (travel.on && from.elements[13] < -30) far(mesh, 'none'); group.add(mesh); }     // (under the yard: a mover may not be told where to leave)
     minor(group);
     if (over) over.group.add(group);
     if (!group.children.length && !but.length) throw new Error(`cratefall: nothing is drawn for ${root.name || 'a mover'}`);
@@ -105,7 +105,7 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   return told;
 }
 /** What moves but is no more than 3 m across is gone by 500 m, like all small things here. */
-function minor(group: Object3D): void { group.updateMatrixWorld(true); const b = new Box3().setFromObject(group); if (!b.isEmpty() && b.max.distanceTo(b.min) < 3) far(group, 'none'); }
+function minor(group: Object3D): void { group.updateMatrixWorld(true); const b = new Box3().setFromObject(group); if (!b.isEmpty() && b.max.distanceTo(b.min) < (travel.on ? 4.5 : 3)) far(group, 'none'); }
 const find = (from: Object3D, is: (o: Object3D) => boolean): Object3D => { let hit: Object3D | null = null; from.traverse((o) => { if (!hit && is(o)) hit = o; }); if (!hit) throw new Error('cratefall: a moving part is gone'); return hit; };
 /** The four pairs of ropes as two sets: the upper half stays with the trolley, the lower rides with the load, and they overlap a little. */
 function halves(ropes: Mesh): [Mesh, Mesh] {

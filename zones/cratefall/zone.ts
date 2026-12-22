@@ -6,7 +6,8 @@ import { roomGrade } from './src/grade.ts';
 import { HAZE, HAZE_COLOUR } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
 import { grass } from './shaders/things.ts';
-import { travel, ROUTES, WIDTH } from './src/travel.ts';
+import { away } from './src/away.ts';
+import { OPEN, travel, ROUTES, WIDTH } from './src/travel.ts';
 
 /** Takes whatever is hung in a place that is left out. */
 const NOWHERE = { add() {}, mover() {} } as unknown as Space;
@@ -21,8 +22,8 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   const spaces = {} as Record<(typeof PLACES)[number], Space>;
   const worlds = Object.fromEntries(PLACES.map((p) => [p, Object.assign(new Group(), { name: p })])) as Record<(typeof PLACES)[number], Group>;
   for (const p of PLACES) {
-    // No way leads from the roads into the four places indoors yet, so the travel version leaves them out.
-    if (travel.on && p !== 'outside') { spaces[p] = NOWHERE; continue; }
+    // The travel version leaves out the places no stairs lead to.
+    if (travel.on && p !== 'outside' && !OPEN.includes(p)) { spaces[p] = NOWHERE; continue; }
     const space: Space = (spaces[p] = p === 'outside' ? zone : zone.space(p)), l = light[p];
     space.sun({ towards: l.towards, colour: plain(l.sun) }); space.ambient(plain(l.up), plain(l.down)); space.exposure(l.exposure); space.glow(.32); space.grade(roomGrade(l));
     if (p === 'outside') {
@@ -37,12 +38,13 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   zone.halo(plain(room.light.sky.horizon));
   const { report, land, loose, dress, material, picture, board } = convert(room, maps, worlds);
   const moving = movers(zone, spaces, room, loose, dress);
+  if (zone.travel) moving.push(`${away(worlds.outside)} triangles of repeated things leave by the size they are seen at`);
   meadow(zone, room, maps.world.noise, material(grass, { base: picture(room.tufts) }, { side: 'double', alpha: 'mask', cutoff: .36 }));
   for (const m of land) solid(m, { surface: 'ground' });
   const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics);
   for (const g of walls(rim(land))) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
   if (zone.travel) {
-    zone.loss('the vault, the Locks, the Workings and the arena, until ways lead into them'); zone.loss('pieces under half a metre more than 8 m from a road, and under 80 cm more than 40 m from one');
+    zone.loss('the room’s lifts and cages down to the four places: stairs lead there instead'); zone.loss('pieces under half a metre more than 8 m from a road, and under 80 cm more than 40 m from one');
     for (const r of ROUTES) zone.route(r.name, { from: r.from, to: r.to, width: WIDTH, points: r.line.map(([x, z]) => [x, top(x, z) + .06, z] as const) });
     // One 25 m in from each gate, to the right of the road's middle and looking along it, and one by the fountain.
     for (const [name, x, z, facing] of [['west', -225, 5.6, -Math.PI / 2], ['east', 225, -5.6, Math.PI / 2], ['north', -6.6, -226, Math.PI], ['south', .2, 226, 0], ['Mainspring', -29.4, 3.2, -2.2]] as const)

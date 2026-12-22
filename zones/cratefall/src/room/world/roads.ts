@@ -1,3 +1,4 @@
+import { mouth } from '../../ways.ts';
 import { either, offRoad } from '../../travel.ts';
 import * as THREE from 'three';
 import type { Physics } from '../core/physics.ts';
@@ -50,7 +51,7 @@ export function buildRoads(chunks: Chunks, terrain: Terrain, physics?: Physics):
     for (let i = 0; i < P.length - 1; i++) {
       const a = P[i], b = P[i + 1];
       const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
-      if (inTown(mx, mz, -1.2)) continue;
+      if (inTown(mx, mz, -1.2) || mouth(mx, mz)) continue;   // (a trail ends at the collar of the travel version's stairs)
       const g = chunks.solid(mx, mz);
       // a trail takes the colour of the ground it crosses: dark trodden cinder through the Slagworks and Rivet Row
       const band = paved || track ? 0 : bandAt(mx, mz)?.id ?? 0;

@@ -3,6 +3,7 @@ import { examinerColumn, examinersLoft } from './exam-portal.ts';
 import { vaultApproachPortal } from './vault-approach.ts';
 import { BOSS_TAKEN } from '../data/bosses.ts';
 import * as THREE from 'three';
+import { noLift } from '../../travel.ts';
 import type { RAPIER } from '../core/physics.ts';
 import { TAU, clamp, rand } from '../core/util.ts';
 import type { RobotKind, RobotVariant } from '../../cuts/types.ts';
@@ -50,7 +51,7 @@ function stoneArch(g: Geo, rx: number, rise: number, spring: number, depth: numb
 }
 
 /** A shielded glass lamp under a pitched hood, against the wall in local XY. */
-function wallLamp(g: Geo, x: number, y: number, z: number, yaw: number, color = 0xffcd85, emit = 0.90) {
+export function wallLamp(g: Geo, x: number, y: number, z: number, yaw: number, color = 0xffcd85, emit = 0.90) {
   g.at(x,y,z,yaw,()=>{
     g.box(0.55,0.93,0.26,{at:[0,0,-0.03],color:CAST_IRON,layer:T.METAL});
     g.cyl(0.28,0.20,0.66,6,{at:[0,0,0.22],color,emit});
@@ -188,8 +189,8 @@ export function build(game: Game) {
   g.at(X, Y, 0, 0, () => {
     roof.push().translate(X, Y, 0);
     // -------- entry hall --------
-    room(g, roof, -6, 6, 60, 78, 0, 7, [{ side: 'n', w: 5, h: 5, sharedArch: true }]);
-    g.cyl(3.2, 3.5, 0.3, 20, { at: [0, 0.15, 74], color: PAL.concrete, layer: T.CONCRETE, col: true });
+    room(g, roof, -6, 6, 60, 78, 0, 7, [{ side: 'n', w: 5, h: 5, sharedArch: true }, ...(noLift('vault') ? [{ side: 's', w: 5, h: 5 } as const] : [])]);
+    if (!noLift('vault')) g.cyl(3.2, 3.5, 0.3, 20, { at: [0, 0.15, 74], color: PAL.concrete, layer: T.CONCRETE, col: true });
     for (const [cx, cz, n] of [[-4.6, 64, 2], [4.5, 66.5, 3], [-4.4, 70.5, 1]] as const) for (let i = 0; i < n; i++)
       crate(g, 1.3, { x: cx, y: i * 1.3, z: cz, ry: cx + i * 0.6, color: i % 2 ? 0xb98548 : PAL.crate, alt: i % 2 === 0, col: i === 0 });
     // These adjoining end walls form one deep passage. Each order of the arch
@@ -375,9 +376,9 @@ export function build(game: Game) {
       g.box(0.05, len, 0.05, { at: [cx, UP + 8.2 - len / 2, cz], color: CAST_IRON, layer: T.METAL, col: 'none' });
       g.torus(0.16, 0.035, 5, 10, { at: [cx, UP + 8.2 - len - 0.12, cz], color: CAST_IRON, layer: T.METAL, col: 'none' });
     }
-    for (const [cx, cz, n] of [[8.7, -14.2, 2], [-8.6, -30.5, 2], [8.6, -39.6, 1]] as const) for (let i = 0; i < n; i++)
+    for (const [cx, cz, n] of [[8.7, -14.2, 2], ...(noLift('vault') ? [] : [[-8.6, -30.5, 2] as const]), [8.6, -39.6, 1]] as const) for (let i = 0; i < n; i++)
       crate(g, 1.1, { x: cx, y: i * 1.1, z: cz, ry: cx * 0.3 + i * 0.5, color: i % 2 ? 0x8a8f7c : PAL.crate, alt: i % 2 === 0, col: false });
-    barrel(g, 1, { x: 7.4, z: -13.6, color: 0x5d6b63, col: false }); barrel(g, 1, { x: -8.9, z: -28.6, color: 0x5d6b63, col: false });
+    barrel(g, 1, { x: 7.4, z: -13.6, color: 0x5d6b63, col: false }); if (!noLift('vault')) barrel(g, 1, { x: -8.9, z: -28.6, color: 0x5d6b63, col: false });
     const ledge = (x0: number, x1: number, z0: number, z1: number, h: number, sup = true) => {
       const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
       g.box(w, 0.5, d, { at: [cx, h - 0.25, cz], color: PAL.slate, layer: T.PLATE, col: true, uvScale: 0.35, bevel: 0.05 });
@@ -498,7 +499,7 @@ export class Vault implements System {
     // doors: 0 logic exit, 1 combat entry, 2 combat exit, 3 boss entry
     this.doors.push(this.door(30 - 0.8, 0, 2.5, 5), this.door(26 + 0.8, 0, 2.5, 5), this.door(-8 - 0.8, 0, 2.5, 5), this.door(-42 - 0.8, UP, 3, 5.5));
     // arrival portal (the way back out)
-    new TransferLift(g, this.group, X, Y + .3, 74.6, Math.PI, 1.10, 'Surface Landing', 'SLAGWORKS  ·  UP SERVICE', false, 1);
+    if (!noLift('vault')) new TransferLift(g, this.group, X, Y + .3, 74.6, Math.PI, 1.10, 'Surface Landing', 'SLAGWORKS  ·  UP SERVICE', false, 1);
     addEmitter(g, { loop: 'portal', x: X, y: Y + 3.2, z: 76.9, r: 18, vol: 0.7, interior: 'vault' });
     addEmitter(g, { loop: 'portal', x: X, y: Y + UP + 5.6, z: -86.9, r: 22, vol: 0.7, interior: 'vault', on: () => this.stage === 'done' });
     g.interact.add({ id: 'vault_leave', pos: new THREE.Vector3(X, Y + 1, 74.5), radius: 3, icon: 'star', label: 'Leave the vault', enabled: () => g.interior === 'vault', onUse: () => this.leave() });

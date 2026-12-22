@@ -2,12 +2,14 @@
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { far, kind, shareRepeats, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { WIDE, sift, type Goes } from './petty.ts';
-import { travel, unmissed } from './travel.ts';
+import { OPEN, travel, unmissed } from './travel.ts';
+import { cut, inWay } from './ways.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
 import { land } from '../shaders/land.ts';
 import { GU } from './room/gfx/material.ts';
 import { T } from './room/gfx/textures.ts';
+import { WORKINGS } from './room/world/layout.ts';
 import { plainPicture, type Maps } from './maps.ts';
 import type { buildRoom } from './build-room.ts';
 
@@ -19,6 +21,7 @@ export interface Report { [what: string]: { stored: number; placed: number; shap
 /** Which of the room's five places a point is in. */
 export function placeOf(x: number, y: number, z: number): Place {
   if (y < -100) return 'arena';
+  if (WORKINGS.y < 0 && y < -20 && x > 108 && x < 148 && z < 104) return 'workings';
   if (y < -35) return x > 135 ? 'vault' : 'locks';
   return y > 135 && x > 108 && x < 148 && z > -4 && z < 108 ? 'workings' : 'outside';
 }
@@ -26,6 +29,8 @@ const PAINT: Record<number, [Shader, Record<string, number>?]> = {
   [T.METAL]: [W.metal], [T.CONCRETE]: [W.concrete], [T.COBBLE]: [W.paving, { ruts: 1 }], [T.ROOF]: [W.worn, { kind: 2 }], [T.STRIPE]: [W.worn, { kind: 1 }], [T.ROCK]: [W.rock], [T.GRASS]: [W.paving], [T.DIRT]: [W.paving, { ruts: 1 }], [T.PLATE]: [W.plate], [T.GRAVEL]: [W.paving, { ruts: 1 }],
   [T.TILE]: [W.paving], [T.PAVER]: [W.paving], [T.PLASTER]: [W.worn], [T.PANEL]: [W.plate], [T.SAND]: [W.paving], [T.LITTER]: [W.paving], [T.BRASS]: [W.brass], [T.FREESTONE]: [W.paving], [T.YARD_CONCRETE]: [W.paving],
 };
+/** Under the yard nothing is seen from farther than across the largest hall. */
+const INDOORS = { gone: 260, thin: 180 };
 /** Points of one paint in one place, gathered from many of the room's cells. */
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
@@ -42,7 +47,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     return m;
   };
   /** The room's lamps and glow as they are in one place. */
-  const lamps = (at: Place): Record<string, any> => ({ lamp: maps.lamps[at], lamps: light[at].lamps, glow: light[at].glow, under: { outside: -12, vault: -80, locks: -80, workings: 100, arena: -190 }[at] });
+  const lamps = (at: Place): Record<string, any> => ({ lamp: maps.lamps[at], lamps: light[at].lamps, glow: light[at].glow, under: { outside: -12, vault: -80, locks: -80, workings: WORKINGS.y < 0 ? -80 : 100, arena: -190 }[at] });
   const DOUBLE = { side: 'double' }, CUT = { ...DOUBLE, alpha: 'mask' };
   const paint = (layer: number, at: Place, sides: 1 | 2, sways: boolean): SurfaceMaterial => {
     if (layer >= 100) return material(W.leaf, { base: maps.leafSheet }, { ...CUT, cutoff: .42 });
@@ -72,8 +77,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   }
   /** One triangle to the heap of its paint. `ids` are its points as the builder knew them, so that what was joined stays joined. */
   function triangle(part: { name?: string }, st: any, t: number, to: Map<string, Map<number, number>>, ...ids: [number, number, number]): void {
-    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', key = `${at} ${layer} ${SW ? 1 : 0}`;
-    if (travel.on && at !== 'outside') return;
+    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name?.endsWith('_way') ? part.name.slice(0, -4) as Place : part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', key = `${at} ${layer} ${SW ? 1 : 0}`;
+    if (travel.on && at !== 'outside' && !OPEN.includes(at)) return;
     let h = heaps.get(key), m = to.get(key); if (!h) heaps.set(key, (h = new Heap())); if (!m) to.set(key, (m = new Map()));
     for (let n = 0; n < 3; n++) {
       const i = I[t + n]; let k = m.get(ids[n]);
@@ -111,7 +116,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
         else { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); small = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); small.position.copy(mid); }
         small.name = `small ${mesh.name}`; far(small, 'none', wide ? { gone: WIDE.gone, thin: WIDE.thin } : undefined); worlds[at].add(small); tell(`${what}, small`, g.index!.count / 3, places.length);
       }
-      if (stays) { mesh.geometry = stays; worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
+      if (stays) { mesh.geometry = stays; if (travel.on && at !== 'outside') far(mesh, 'none', INDOORS); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
     }
     if (process.env.CRATEFALL_TELL && found.before > 9000) console.log(`${at} ${name}: ${found.before} triangles, ${found.things} things in ${found.copies} copies, ${found.after} stored`);
   }
@@ -119,7 +124,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   // ---- the land ----
   // (its index holds a coarser set and one for shadows as well, behind the one that is drawn)
   const lands: Mesh[] = [];
-  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
+  /** Cuts the land away where a shaft comes up. */
+  const holed = (g: BufferGeometry): void => { const P = g.attributes.position, I = g.index!.array, at = (i: number): [number, number] => [P.getX(i), P.getZ(i)], keep: number[] = []; for (let t = 0; t < I.length; t += 3) if (!cut(at(I[t]), at(I[t + 1]), at(I[t + 2]))) keep.push(I[t], I[t + 1], I[t + 2]); if (keep.length < I.length) g.setIndex(keep); };
+  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); holed(g); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
 
   // ---- everything else, by the material it was drawn with ----
   const shapes = new Map<string, { layer: number; g: BufferGeometry }[]>(), plains = new Map<string, BufferGeometry>(), pics = new Map<Texture, Texture>(), loose = new Map<Object3D, Object3D>(), box = new Vector3(), odd: Record<string, number> = {};
@@ -156,6 +163,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(i, x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(i, c); many.setColorAt(i, c); } } mesh = many; }
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
     if (travel.on && at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', LEAVES[name]);     // (herbs that are copies are firs, up to 11 m high)
+    if (travel.on && at !== 'outside') far(mesh, 'none', INDOORS);
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
   const walk = (o: Object3D, shown: boolean): void => {
@@ -169,7 +177,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     const g = o.geometry, m = (Array.isArray(o.material) ? o.material[0] : o.material) as any; if (!g.attributes.position?.count) return;
     if (!g.boundingBox) g.computeBoundingBox(); g.boundingBox!.getCenter(box).applyMatrix4(o.matrixWorld);
     if ((o as InstancedMesh).isInstancedMesh) { const x = new Matrix4(); if (!(o as InstancedMesh).count) return; (o as InstancedMesh).getMatrixAt(0, x); box.setFromMatrixPosition(x.premultiply(o.matrixWorld)); }
-    const at = placeOf(box.x, box.y, box.z); if (!shown || (at === 'outside' && indoors(o))) return;
+    const at = placeOf(box.x, box.y, box.z); if (!shown || (at === 'outside' && (indoors(o) || inWay(box.x, box.z)))) return;
     if (Math.max(Math.abs(box.x), Math.abs(box.z)) > 252 || m.isMeshDepthMaterial) return;
     const key = String(m.customProgramCacheKey?.() ?? '');
     if (g.attributes.aLayer) { const basic = m.type === 'MeshBasicMaterial'; for (const s of split(g)) put(o, at, basic ? 'glow' : 'parts', s.g, basic ? material(things.glow, { base: maps.base(s.layer) }) : paint(s.layer, at, m.side === 2 ? 2 : 1, false)); return; }

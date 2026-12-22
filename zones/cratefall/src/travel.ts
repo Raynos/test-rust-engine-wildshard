@@ -7,6 +7,11 @@ export const travel = { on: false };
 /** The full version's number, or the travel version's. */
 export const either = <T>(full: T, wide: T): T => (travel.on ? wide : full);
 
+/** The places under the yard that stairs lead to (src/ways.ts), and so are part of the travel version. */
+export const OPEN: readonly string[] = ['vault', 'locks', 'workings', 'arena'];
+/** Whether stairs stand where the room has the lift that takes you to a place, or back up from where you arrive. */
+export const noLift = (place: string): boolean => travel.on && OPEN.includes(place);
+
 /** Half of what is paved, and what a rider may count on. */
 export const HALF_PAVED = 6.5, WIDTH = 12;
 /** The two great gates at the wall's ends, over the north and south roads: the East Gate again, two fifths bigger. */

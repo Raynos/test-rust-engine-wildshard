@@ -2,6 +2,7 @@ import { HallExhaust, exhaustCase } from './titan-exhaust.ts';
 import { hallGlazing, windowWall } from './titan-windows.ts';
 import { BOSS_TAKEN } from '../data/bosses.ts';
 import * as THREE from 'three';
+import { noLift } from '../../travel.ts';
 import type { RAPIER } from '../core/physics.ts';
 import { TAU, angleDiff, clamp, clamp01, lerp, rand, smooth } from '../core/util.ts';
 import type { RobotAction } from '../../cuts/types.ts';
@@ -101,7 +102,7 @@ export function build(game: Game) {
         if (i === 0) {
           receivingPassage(g,W,H);
           roof.box(14.4,1,18,{at:[X,Y+9.1,Z+WR+8.6],color:0x6e675a,layer:T.BRICK});
-          g.cyl(3.4, 3.8, 0.3, 20, { at: [0, 0.15, 14], color: PAL.concrete, layer: T.CONCRETE, col: true });
+          if (!noLift('arena')) g.cyl(3.4, 3.8, 0.3, 20, { at: [0, 0.15, 14], color: PAL.concrete, layer: T.CONCRETE, col: true });
           for (const [cx, cz, n] of [[-4.4, 3, 2], [4.3, 6, 3], [-4.3, 11.5, 1], [4.4, 12.5, 2]] as const) for (let j = 0; j < n; j++)
             crate(g, 1.4, { x: cx, y: j * 1.4, z: cz, ry: cx + j * 0.5, color: j % 2 ? 0xb98548 : PAL.crate, alt: j % 2 === 1, col: j === 0 });
           landingStores(g);
@@ -251,7 +252,7 @@ export class Arena implements System {
   private t = 0;
   // doors / portals
   private door!: { mesh: THREE.Mesh; col: RAPIER.Collider | null; open: number; want: boolean };
-  private exitGate = new THREE.Group(); private exitLift: TransferLift; private entryLift: TransferLift; private exitRise = 0;
+  private exitGate = new THREE.Group(); private exitLift: TransferLift; private entryLift!: TransferLift; private exitRise = 0;
   // look
   private look: Look = { ...LOOKS[1], mirrorHeight: () => this.game.renderer.quality.name === 'low' ? null : Y+.026, reflectionAt: () => 'titan-hall', floorFinish: () => .16, lightDir: [...LOOKS[1].lightDir] as [number, number, number] };
   private lookPhase = 1;
@@ -304,7 +305,7 @@ export class Arena implements System {
       mesh.position.set(X,Y+8.70,DOOR_Z);
       this.group.add(mesh);
       this.door = { mesh, col: null, open: 1, want: true };
-      this.entryLift = new TransferLift(g, this.group, X, Y + .30, Z + WR + 13.7, Math.PI, 1.20, 'Titan Works', 'SURFACE LANDING  ·  UP SERVICE', true, 1);
+      if (!noLift('arena')) this.entryLift = new TransferLift(g, this.group, X, Y + .30, Z + WR + 13.7, Math.PI, 1.20, 'Titan Works', 'SURFACE LANDING  ·  UP SERVICE', true, 1);
       g.interact.add({ id: 'arena_leave', pos: new THREE.Vector3(X, Y + 1, Z + WR + 14), radius: 3.2, icon: 'star', label: 'Leave the arena',
         enabled: () => g.interior === 'arena' && (this.stage === 'wait' || this.stage === 'done'), onUse: () => this.leave() });
     }
@@ -521,7 +522,7 @@ export class Arena implements System {
     g.mobs.clear(); g.combat.clearShots();
     this.stage = 'wait'; this.t = 0; this.transT = 0; this.p3T = 0; this.coreOpen = false; this.shieldT = 0; this.deathT = 0;
     this.looted = false; this.chest.visible = false; this.chestOpen = 0; this.chestLid.rotation.x = 0;
-    this.exitGate.visible = false; this.exitRise = 0; this.exitGate.position.y = Y - 9; this.exitLift.land(false); this.exitLift.setOpen(0); this.entryLift.setOpen(1);
+    this.exitGate.visible = false; this.exitRise = 0; this.exitGate.position.y = Y - 9; this.exitLift.land(false); this.exitLift.setOpen(0); this.entryLift?.setOpen(1);
     this.setLook(1);
     this.setDoor(true, true);
     this.spawnTitan();
@@ -1108,7 +1109,7 @@ export class Arena implements System {
     const g = this.game;
     if (this.stage === 'idle') return;
     const entryReady = this.stage === 'wait' || this.stage === 'done' ? 1 : 0;
-    this.entryLift.setOpen(this.entryLift.open + Math.max(-rdt, Math.min(rdt, entryReady - this.entryLift.open)));
+    this.entryLift?.setOpen(this.entryLift.open + Math.max(-rdt, Math.min(rdt, entryReady - this.entryLift.open)));
     if (g.interior !== 'arena') { if (!g.travelling) this.shutdown(); return; }   // left by some other road (fast travel, dev teleport)
     this.t += rdt;
     this.exhaust.update(dt, this.vents.some(v => v.fire));

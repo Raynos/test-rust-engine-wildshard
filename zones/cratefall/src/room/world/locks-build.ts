@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noLift } from '../../travel.ts';
 import { clamp, Rng } from '../core/util.ts';
 import type { Game } from '../../cuts/types.ts';
 import { addPool, SKY_FLOORS } from '../gfx/lighting.ts';
@@ -207,10 +208,11 @@ function buildLock(g: Geo, roof: Geo) {
   for (const [z0, z1] of [[r.z0, r.lowGate], [r.upGate, r.z1]]) g.box(0.1, 0.6, z1 - z0, { at: [r.cx1 - 0.04, z0 < 120 ? LOW_W + 0.3 : HIGH_W + 0.3, (z0 + z1) / 2], color: SLIME, layer: T.ROCK, ...N });
   // the culvert steps up out of the room, into the dark
   g.at(ARRIVE.x, 0, r.z0 - 1, Math.PI * 0, () => stairs(g, 3.0, 2.4, 3.2, STONE, T.FREESTONE));
-  g.box(3.4, 4.6, 0.4, { at: [ARRIVE.x, 2.3, r.z0 - 4.4], color: 0x0b0d0e, layer: T.FLAT, ...N });
+  const dark = !noLift('locks');          // (the travel version's tunnel comes in here, with room to stand on the top step)
+  if (dark) g.box(3.4, 4.6, 0.4, { at: [ARRIVE.x, 2.3, r.z0 - 4.4], color: 0x0b0d0e, layer: T.FLAT, ...N });
   g.colBox(3.2, 4.2, 0.3, { at: [ARRIVE.x, 2.1, r.z0 - 1.1] });
-  for (const s of [-1, 1]) g.box(0.5, 5, 4.2, { at: [ARRIVE.x + s * 1.85, 2.5, r.z0 - 2.6], color: BRICK, layer: T.REDBRICK, ...N });
-  g.box(4.2, 0.5, 4.2, { at: [ARRIVE.x, 4.6, r.z0 - 2.6], color: STONE_DARK, layer: T.FREESTONE, ...N });
+  for (const s of [-1, 1]) g.box(0.5, dark ? 5 : 6, 4.2, { at: [ARRIVE.x + s * 1.85, dark ? 2.5 : 3, r.z0 - 2.6], color: BRICK, layer: T.REDBRICK, ...N });
+  g.box(4.2, 0.5, 4.2, { at: [ARRIVE.x, dark ? 4.6 : 5.5, r.z0 - 2.6], color: STONE_DARK, layer: T.FREESTONE, ...N });
   // the stair from the low quay to the high one, against the west wall
   g.at((STAIR.x0 + STAIR.x1) / 2, 0, STAIR.z0, Math.PI, () => stairs(g, STAIR.x1 - STAIR.x0, r.hi, STAIR.z1 - STAIR.z0, STONE, T.FREESTONE));
   // quay edges: a yellow lip, bollards, the high quay's rail where it overlooks the low one
