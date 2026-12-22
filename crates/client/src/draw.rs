@@ -173,6 +173,9 @@ struct App {
     job_rows: usize,
     /// Frame numbers of the renderer start again with a new device; these don't.
     row_of_frame: [(u64, usize); 64],
+    /// The same for submits, and the last submit whose finish has been written down.
+    row_of_submit: [usize; 64],
+    done_seen: u64,
     settled_at: Option<f64>,
     measuring_since: Option<f64>,
     streamed: u64,
@@ -500,8 +503,8 @@ impl App {
     }
 
     /// One frame. Returns false when the device was lost.
-    fn frame(&mut self, raf: f64) -> bool {
-        let start = now_ms();
+    /// `start` is when the browser called us.
+    fn frame(&mut self, raf: f64, start: f64) -> bool {
         let allocations = alloc::count();
         let dt = ((raf - self.last_raf) / 1000.0).clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
@@ -573,6 +576,15 @@ impl App {
                 }
             }
         }
+        while self.done_seen < r.submits_done() {
+            self.done_seen += 1;
+            let row = self.row_of_submit[self.done_seen as usize % 64];
+            let at = (row % frame::ROWS * frame::COLUMNS + frame::DONE) as u32;
+            self.shared.frames.set_index(at, r.done_at(self.done_seen));
+        }
+        if report.drawn {
+            self.row_of_submit[report.submit as usize % 64] = self.rows;
+        }
         while let Some(j) = r.pipelines.next_record() {
             let mut row = [0.0; job::COLUMNS];
             row[job::ASKED] = j.asked;
@@ -611,6 +623,8 @@ impl App {
         row[frame::GPU_WARM] = -1.0;
         row[frame::FLAGS] = flags as f64;
         row[frame::NUMBER] = if report.drawn { self.sent as f64 } else { 0.0 };
+        row[frame::SUBMIT] = report.submitted;
+        row[frame::IN_FLIGHT] = report.in_flight as f64;
         row[frame::ALLOCS] = (alloc::count() - allocations) as f64;
         row[frame::CPU] = now_ms() - start;
         Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
@@ -720,6 +734,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     match filled {
         Ok(r) => {
             a.renderer = Some(r);
+            a.done_seen = 0; // it counts its submits from 1 again
             if let Some(r) = &mut a.renderer {
                 r.show_counter(block);
             }
@@ -813,6 +828,7 @@ async fn run(
         (Now::SceneTriangles, triangles as f64),
         (Now::Lists, renderer.lists() as f64),
         (Now::HasTimestamps, renderer.gpu.has_timestamps as u8 as f64),
+        (Now::ClockStart, gpu::js::CLOCK_START.with(|v| *v)),
     ] {
         shared.put(n, v);
     }
@@ -841,6 +857,8 @@ async fn run(
         rows: 0,
         job_rows: 0,
         row_of_frame: [(0, 0); 64],
+        row_of_submit: [0; 64],
+        done_seen: 0,
         settled_at: None,
         measuring_since: None,
         streamed: 0,
@@ -863,6 +881,7 @@ async fn run(
 
     let again = app.clone();
     let on_frame = Closure::<dyn FnMut(f64)>::new(move |raf: f64| {
+        let start = now_ms();
         let mut a = again.borrow_mut();
         a.ask_for_frame();
         if let (Some(after), Some(since)) = (a.lose, a.measuring_since)
@@ -873,7 +892,7 @@ async fn run(
                 r.gpu.device.destroy();
             }
         }
-        if !a.frame(raf) {
+        if !a.frame(raf, start) {
             drop(a);
             wasm_bindgen_futures::spawn_local(restart(again.clone()));
         }

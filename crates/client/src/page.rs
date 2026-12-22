@@ -149,17 +149,24 @@ impl Page {
     fn results(&self, brief: bool) -> String {
         let now = |n| self.shared.get(n) as usize;
         let end = |to: usize, all: usize| if to == 0 { all } else { to };
-        let (first_frame, frames) = match now(Now::State) {
+        let (first_frame, mut frames) = match now(Now::State) {
             0 => (0, Vec::new()),
             _ => self.frames(now(Now::From), end(now(Now::To), now(Now::Frames))),
         };
-        let (_, jobs): (_, Vec<JobRow>) = Shared::rows(
+        let (_, mut jobs): (_, Vec<JobRow>) = Shared::rows(
             &self.shared.jobs,
             job::ROWS,
             now(Now::FromJob),
             end(now(Now::ToJob), now(Now::Jobs)),
         );
         let performance = self.window.performance();
+        let time_origin = performance.map_or(0.0, |p| p.time_origin());
+        // The worker's clock started later than the page's.
+        let later = self.shared.get(Now::ClockStart) - time_origin;
+        let times = [frame::RAF, frame::START, frame::SUBMIT, frame::DONE];
+        report::shift(&mut frames, &times, later);
+        let times = [job::ASKED, job::STARTED, job::FINISHED, job::READY];
+        report::shift(&mut jobs, &times, later);
         report::results(&Facts {
             now: &self.shared.now.to_vec(),
             first_frame,
@@ -176,7 +183,7 @@ impl Page {
                 ("error", self.error.borrow().clone()),
                 ("device_lost", self.lost.borrow().clone()),
             ],
-            time_origin: performance.map_or(0.0, |p| p.time_origin()),
+            time_origin,
             hidden: self.hidden.get(),
             brief,
         })

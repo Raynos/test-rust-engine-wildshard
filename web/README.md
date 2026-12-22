@@ -5,6 +5,7 @@ only passes on the mouse and keys.
 
 ```sh
 web/build.sh                 # builds everything into dist/ (about 40 s from nothing)
+web/build.sh target-gpu/try  # or into another folder
 web/run.sh                   # serves dist/ and prints the address
 web/run.sh --port 8300 --mbps 50 --latency-ms 30   # a slower line
 ```
@@ -13,7 +14,8 @@ You need Rust from `rust-toolchain.toml`, `wasm-bindgen` 0.2.130 and `wasm-opt`
 (`brew install binaryen`). The server listens on this Mac only. `--data out` is the folder
 it serves under `/data/`.
 
-Today the page draws a made-up test world of 12 zones: 4 million triangles, about half of
+`?zone=glowfen` draws real zones; see below. Without it the page draws a made-up test world of
+12 zones: 4 million triangles, about half of
 them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
 pages, so shard files take the same path.
 
@@ -45,10 +47,16 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `cold`          | 0        | 1 makes the first 48 groups new as well        |
 | `seed`          | random   | Seed of the new groups; the results name it    |
 | `lose`          | none     | Kills the graphics device after these seconds  |
+| `zone`          | none     | Shard files from `/data/`: `glowfen,village`   |
+| `copies`        | 1        | Those zones fill this many cells each way      |
+| `world`         | none     | A world file from `/data/`, without `.wsworld` |
 
 `live=240` is the contract's distance. `all` runs the real shaders everywhere, which is
 harder than the engine will ever ask for. The first 48 groups are the same every time, so
 Chrome may remember them. The streamed ones are new in every run.
+
+With several zones, no two neighbours are alike where that can be, and the first one stands
+in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `cam=free`.
 
 ## Keys
 
@@ -116,8 +124,18 @@ interface Results1 {
   memory: { wasm_bytes: number; pool_bytes: number; target_bytes: number; pipelines: number };
   scene: { triangles: number; draw_lists: number; baked_lists: number };
   device_losses: number; gpu_errors: number;
-  series?: { raf_ms: number[]; start_ms: number[]; cpu_ms: number[]; gpu_ms: number[];
-             triangles: number[]; flags: number[] };         // one entry a frame
+  stream: { pages: number; copied: number; late: number; waiting: number;
+            loosened_frames: number;     // drawn with less detail than asked for
+            lists_full: number };        // left out because some list was full; must be 0
+  series?: {                     // one entry a frame, skipped frames too
+    number: number[];            // the picture painted, from 1; 0 if the frame was skipped
+    raf_ms: number[];            // the time the browser gave requestAnimationFrame
+    start_ms: number[];          // when it called us
+    submit_ms: number[];         // when we handed the picture over; 0 if skipped
+    done_ms: number[];           // when we heard that it was finished; 0 if not yet
+    in_flight: number[];         // pictures not finished yet when this frame began
+    cpu_ms: number[]; gpu_ms: number[]; triangles: number[]; flags: number[];
+  };
   jobs?: { asked_ms: number[]; started_ms: number[]; finished_ms: number[]; ready_ms: number[];
            start_cost_ms: number[]; finish_cost_ms: number[];
            start_frame: number[]; warm_frame: number[]; ok: number[] };  // one a compile

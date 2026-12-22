@@ -26,7 +26,13 @@ pub mod frame {
     pub const TONE: usize = 11;
     /// Which picture this was, counting the ones sent; 0 if none was. Test mode paints it.
     pub const NUMBER: usize = 12;
-    pub const COLUMNS: usize = 13;
+    /// When the picture was handed to the graphics card; 0 if none was.
+    pub const SUBMIT: usize = 13;
+    /// When we heard that the card had finished it; 0 until then.
+    pub const DONE: usize = 14;
+    /// Pictures the card hadn't finished when this frame began.
+    pub const IN_FLIGHT: usize = 15;
+    pub const COLUMNS: usize = 16;
     /// The last 18 minutes at 120 frames a second.
     pub const ROWS: usize = 1 << 17;
 }
@@ -111,6 +117,8 @@ pub enum Now {
     Loosened,
     /// Frames sent to the screen since the page opened.
     Sent,
+    /// When the drawing worker's clock read 0, in milliseconds since 1970.
+    ClockStart,
     Playing,
     PlayTime,
     Lap,
@@ -232,6 +240,16 @@ impl Json {
 
 pub type FrameRow = [f64; frame::COLUMNS];
 pub type JobRow = [f64; job::COLUMNS];
+
+/// Moves times from the worker's clock to one that started `ms` earlier. A 0 means that the
+/// thing never happened, and stays.
+pub fn shift<const N: usize>(rows: &mut [[f64; N]], columns: &[usize], ms: f64) {
+    for row in rows {
+        for &c in columns {
+            row[c] += if row[c] == 0.0 { 0.0 } else { ms };
+        }
+    }
+}
 
 /// Frames that came more than one and a half refreshes after the last.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -493,6 +511,9 @@ pub fn results(f: &Facts) -> String {
             ("triangles", frame::TRIANGLES),
             ("flags", frame::FLAGS),
             ("number", frame::NUMBER),
+            ("submit_ms", frame::SUBMIT),
+            ("done_ms", frame::DONE),
+            ("in_flight", frame::IN_FLIGHT),
         ] {
             j.numbers(name, column(c));
         }
@@ -539,6 +560,9 @@ mod tests {
                     0.0,
                     0.0,
                     1.0,
+                    0.0,
+                    0.0,
+                    0.0,
                 ]
             })
             .collect()
@@ -592,6 +616,17 @@ mod tests {
             });
             check_json(&text);
         }
+    }
+
+    #[test]
+    fn times_move_to_the_pages_clock() {
+        let mut rows = frames(&[100.0]);
+        rows[0][frame::SUBMIT] = 101.0;
+        shift(&mut rows, &[frame::RAF, frame::SUBMIT, frame::DONE], 40.0);
+        assert_eq!(rows[0][frame::RAF], 140.0);
+        assert_eq!(rows[0][frame::SUBMIT], 141.0);
+        assert_eq!(rows[0][frame::DONE], 0.0);
+        assert_eq!(rows[0][frame::CPU], 1.0);
     }
 
     #[test]

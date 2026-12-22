@@ -24,6 +24,8 @@ use crate::wgsl::{self, Alpha, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
 const MOST_IN_FLIGHT: u64 = 4;
+/// Finish times remembered; far more than can be waiting.
+const DONE_KEPT: usize = 64;
 const WARM_SIZE: u32 = 16;
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
 const GLOW_SIZES: usize = 5;
@@ -46,6 +48,12 @@ pub struct DrawList {
 pub struct FrameReport {
     /// False if the frame was skipped because the graphics card is too far behind.
     pub drawn: bool,
+    /// When it was handed to the graphics card, on the `performance.now()` clock; 0 if skipped.
+    pub submitted: f64,
+    /// Which submit it was, for `done_at`.
+    pub submit: u64,
+    /// Submits the card hadn't finished when this frame began.
+    pub in_flight: u64,
     pub work: Work,
     pub warmed: bool,
     /// Draw lists that showed the baked look because their shaders weren't ready.
@@ -113,7 +121,8 @@ pub struct Renderer {
     submits: u64,
     submits_done: Rc<Cell<u64>>,
     on_done: Closure<dyn FnMut(JsValue)>,
-    last_done_at: Rc<Cell<f64>>,
+    /// When each of the last submits finished.
+    done_at: Rc<[Cell<f64>; DONE_KEPT]>,
     frame: u64,
     counter: u32,
     test_row: [u32; 4],
@@ -210,11 +219,12 @@ impl Renderer {
             ("timestampWrites", timers.writes(Pass::Tone)),
         ]);
         let submits_done = Rc::new(Cell::new(0));
-        let last_done_at = Rc::new(Cell::new(0.0));
-        let (done, at) = (submits_done.clone(), last_done_at.clone());
+        let done_at = Rc::new([const { Cell::new(0.0) }; DONE_KEPT]);
+        let (done, at) = (submits_done.clone(), done_at.clone());
         let on_done = Closure::new(move |_| {
+            // The browser answers in the order of the submits.
             done.set(done.get() + 1);
-            at.set(now_ms());
+            at[done.get() as usize % DONE_KEPT].set(now_ms());
         });
         Ok(Renderer {
             frame_queue: gpu.queue.clone().unchecked_into(),
@@ -238,7 +248,7 @@ impl Renderer {
             warm_pass,
             submits: 0,
             submits_done,
-            last_done_at,
+            done_at,
             frame: 0,
             counter: 0,
             test_row: [0; 4],
@@ -389,9 +399,14 @@ impl Renderer {
         self.submits - self.submits_done.get()
     }
 
-    /// When the card last finished a frame, on the `performance.now()` clock.
-    pub fn last_done_at(&self) -> f64 {
-        self.last_done_at.get()
+    /// How many submits the card has finished.
+    pub fn submits_done(&self) -> u64 {
+        self.submits_done.get()
+    }
+
+    /// When we heard that a recent submit was finished, on the `performance.now()` clock.
+    pub fn done_at(&self, submit: u64) -> f64 {
+        self.done_at[submit as usize % DONE_KEPT].get()
     }
 
     /// The oldest finished measurement from the graphics card. Call until it returns none.
@@ -419,6 +434,7 @@ impl Renderer {
         let work = self.pipelines.update(frame, self.submits_done.get());
         let mut report = FrameReport {
             work,
+            in_flight: self.in_flight(),
             ..Default::default()
         };
         if !self.has_room() {
@@ -448,6 +464,7 @@ impl Renderer {
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
         self.submits = submit;
+        (report.submit, report.submitted) = (submit, now_ms());
         let _ = self
             .frame_queue
             .work_done()

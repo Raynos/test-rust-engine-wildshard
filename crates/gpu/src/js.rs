@@ -41,6 +41,9 @@ pub fn message(e: &JsValue) -> String {
 extern "C" {
     #[wasm_bindgen(js_namespace = performance, js_name = now)]
     pub fn now_ms() -> f64;
+    /// When this thread's clock read 0, in milliseconds since 1970.
+    #[wasm_bindgen(thread_local_v2, js_namespace = performance, js_name = timeOrigin)]
+    pub static CLOCK_START: f64;
 
     /// The same queue, taking a reused array instead of a new one each frame.
     pub type FrameQueue;
