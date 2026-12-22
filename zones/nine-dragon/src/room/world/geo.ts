@@ -81,7 +81,9 @@ export class GeoBuilder {
     if (this.muted) return new Bucket(kind);
     const reach = this.hidden ? NEAR : kind.startsWith('ground') || this.reach === 'stay' ? '' : this.reach === 'near' ? NEAR : MID;
     // A zone has room for 1,600 models, so only what holds most of the triangles is cut up finely.
-    const cell = this.hidden || !/^(solid|facade)$/.test(kind) ? this.chunk * 2 : this.chunk;
+    // A block that leaves early must fit one group of the cook at its last step, so the hidden levels' solid ones are cut too:
+    // in cells of twice the side they held 40,000 triangles each.
+    const cell = kind === 'solid' || (kind === 'facade' && !this.hidden) ? this.chunk : this.chunk * 2;
     const key = this.chunk > 0 && !this.single ? `${kind}|${Math.floor(x / cell)}|${Math.floor(z / cell)}${reach}` : kind;
     let b = this.buckets.get(key);
     if (!b) this.buckets.set(key, (b = new Bucket(kind)));
@@ -439,10 +441,10 @@ const LEAVES = [250, 150] as const, DEEP = [400, 150] as const;
 /** For a whole part of a level that nobody outside can see. */
 export const deep = (mesh: THREE.Mesh): THREE.Mesh => far(mesh, 'none', { gone: DEEP[0], thin: DEEP[1] });
 /** The houses themselves, down to their large signs. Past this a level is its silhouette, its floor and its largest signs. */
-const HOUSES = [1250, 1000] as const, CROWN = [2500, 2000] as const;
+const HOUSES = [800, 550] as const, CROWN = [1300, 1000] as const;
 const NEAR_KINDS = /^(ac|aerial|awning|balcony|barrel|bracket|cable|column|crate|door|eave|handrail|lamp|lantern|leaves|pot|rail|roof|screen|shop|stall|tank)\|?/;
 /** Triangles. Copies that hold no more than this all together are joined with what stands around them. */
-const FEW = 1000;
+const FEW = 3000;
 /** Square metres. A single face below this is only drawn near by. */
 const SMALL_FACE = 4, SMALL_SIGN = 1.5, BIG_SIGN = 12;
 /** Rods, rails, pipes and small boxes. Long tubes of neon stay: they draw the city's outline. */

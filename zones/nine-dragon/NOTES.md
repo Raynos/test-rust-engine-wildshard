@@ -10,25 +10,27 @@ the clusters a full grid may have that a grid of such zones would take: 85% is t
 | Levels 5+6, file        | 21.4 MB  | 24.3 MB          |
 | Levels 5+6, from 400 m  | 107%     | 40%              |
 | Levels 5+6, worst       | 5.40x    | 1.38x, at 8.7 km |
-| All nine, file          | 231.6 MB | **doesn't cook** |
+| All nine, file          | 231.6 MB | 103.9 MB         |
+| All nine, from 400 m    |          | 2.00 times too heavy |
+| All nine, from the ground |        | 2.29 times too heavy |
 
 "Now" was measured before the far blocks got their rows of lit windows.
 
 ## How it works
 
 `src/room/world/geo.ts` sorts what is built by how far off it is drawn: small things and roofs
-to 250 m, all of levels 1 to 4 to 400 m, the houses of levels 5 to 8 to 1.25 km and of level 9
-to 2.5 km. `silhouette.ts` puts a plain block with lit rows inside each house that shows from
+to 250 m, all of levels 1 to 4 to 400 m, the houses of levels 5 to 8 to 800 m and of level 9
+to 1.3 km. `silhouette.ts` puts a plain block with lit rows inside each house that shows from
 outside. Blocks, floors, slab edges and signs over 12 square metres stay at every distance.
 Copies that hold 1,000 triangles or fewer all together are joined, for fewer models.
 
 ## Open, in order of worth
 
-1. **The city doesn't cook.** The cook finds no room for a block of thin neon on level 7. It is
-   gone by 250 m, but the cook wants a place for it up to 75 m of error. Level 7 alone fails
-   too, with 288 models, so it isn't their number. The cook's owner has the report. A way round
-   it, not tried: smaller cells for `neon` (`cell` in geo.ts), for a few more models.
-2. **Never measured with all nine:** file (aim: under 100 MB), budget, worst distance (aim: 2x).
+1. **Weight.** It cooks since b538dd8. Since the numbers above, houses leave by 800 m instead of 1.25 km
+   and level 9 by 1.3 km instead of 2.5 km, and copies of up to 3,000 triangles are joined. That
+   pack (0c8727771c02ab9c) is built, but not cooked, weighed or looked at.
+2. **The border.** The proof finds no crack, but calls the line open up to 142 m high at far steps.
+   Between the levels it is open by design, so somebody has to look at pictures.
 3. **Models:** 2,117 need a place in the city, where a zone's share is 1,600.
 4. **Never seen in pictures:** the lit rows, and all nine together. Look at the top level's slab
    from the air (it should stay), and for sky between the levels at the border.
