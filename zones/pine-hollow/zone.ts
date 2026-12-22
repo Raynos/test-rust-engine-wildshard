@@ -7,9 +7,11 @@ import { groundMaterial } from './shaders/ground.ts';
 import { grade, HAZE, sky } from './shaders/sky.ts';
 import { SUN_COLOR, SUN_DIR, texPair, pending } from './src/cuts/gfx.ts';
 import { cover } from './src/cover.ts';
+import { crown } from './src/crown.ts';
 import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
+import { sites } from './src/sites.ts';
 import { water } from './src/water.ts';
 // The treetop town clears its own gaps in the crowns when it loads.
 import './src/room/world/canopy.ts';
@@ -39,7 +41,9 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   });
   dress(land.geometry);
   water(zone);
-  const giant = await heart(zone), told = await forest(zone), floor = await cover(zone);
+  const giant = await heart(zone) + await crown(zone);
+  await sites(zone);
+  const told = await forest(zone), floor = await cover(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
   console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge`);
 
@@ -48,7 +52,8 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
     'light shafts, vignette, grain and lens fringes: they depend on the place on screen',
     'bloom: here only light brighter than white glows; in the room it starts below that',
     'the soft second sun from behind became part of the light from above',
-    'the giant tree is only its outside so far: the wooden floor in its crown and the hollow inside are not here yet',
+    'the giant tree is its outside and its crown floor so far: the hollow inside is not here yet',
+    'the lamps on the crown floor light the wood round them, but not what walks or flies past',
     'trees past the edge: the room plants on to 330 m so that the forest never ends; the zone stops at 250 m',
   ]) zone.loss(text);
 });
