@@ -370,3 +370,29 @@ Rules for the page:
   sky out wherever the view ray points down and meets y = 0 inside the world. Then any
   magenta pixel is a hole. Nothing the engine draws may be exactly magenta.
 
+## Does it load without hanging Chrome?
+
+    node flight.ts load 'http://127.0.0.1:8200/?world=all' --wait
+    node flight.ts load-prove
+
+Chrome kills its graphics process, and the picture in every tab with it, when that process's main
+thread doesn't get past one task for 25 s (on macOS). `load` opens the page five times, the first time
+with an empty cache, and stays 5 s after each. A second small page in a window of its own asks the same
+process something every 50 ms: an error scope (its main thread alone) and a tiny piece of work (the card
+too). It fails if
+
+- the page didn't come up each time, or gave an error or lost its card within those 5 s;
+- the graphics process is another one than before;
+- an answer took more than 5 s, a fifth of what Chrome allows;
+- the watchdog wasn't on, or the probe itself fell silent for a second.
+
+Headless Chrome runs **without** that watchdog: it is off in any process with `--headless` on its command
+line, and `--gpu-watchdog-timeout-seconds` alone doesn't change that. `src/gpu-launcher.sh` takes the word
+off the graphics process, and `load` looks for the watchdog's thread to be sure. `load-prove` shows that it
+kills, and that a stall of known length is measured right.
+
+**What it can't tell**: how a visitor's Chrome fares with other heavy tabs, or with a window.
+
+The place in `out/flight/running` is for everything that uses the card, not only for this tool: process
+number, a space, the command; made only if it isn't there, and removed at the end.
+

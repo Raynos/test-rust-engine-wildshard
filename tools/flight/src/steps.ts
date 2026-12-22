@@ -1,6 +1,5 @@
 // Says what the tool is doing, and puts a time limit on every wait, so that a run can
 // never sit silently. Also keeps two flights from running at once: they'd spoil each other.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -34,13 +33,14 @@ export class Steps {
   }
 }
 
-const isFlight = (pid: number) => {
-  try { return /flight\.ts/.test(execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 5000, killSignal: "SIGKILL" })); }
-  catch { return false; }          // ps fails when there is no such process
+/** Others than this tool take the place too, so any living process counts. */
+const lives = (pid: number) => {
+  try { process.kill(pid, 0); return true; }
+  catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 };
 
 /** Takes the only place there is, or says who has it. A place left by a dead run is free. */
-export function takeTurn(file: string, alive: (pid: number) => boolean = isFlight): { other: string } | null {
+export function takeTurn(file: string, alive: (pid: number) => boolean = lives): { other: string } | null {
   mkdirSync(dirname(file), { recursive: true });
   for (let attempt = 0; attempt < 3; attempt++) {
     try {

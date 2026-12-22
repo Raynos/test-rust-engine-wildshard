@@ -64,6 +64,11 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
                                     changes, and how far off (--only <a,b> by name, --bare
                                     without plants, --leaves also what is mostly green,
                                     --mode "hide: 2" without models, --worst <n> of each)
+  flight load <url>                 load it five times by reload (--times), without a window,
+                                    and tell the longest time Chrome's graphics process gave
+                                    no answer, and whether the page came up each time
+                                    (--size 3456x2234; --seconds 180 for each load)
+  flight load-prove                 stalls of known length, and pages that don't come up
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
   flight phone <url>                Simulator, WebKit, and Chrome slowed down
@@ -73,7 +78,7 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
 An address of "test" is the tool's own pretend engine; "test?hole=1&leak=gpu:20" makes it
 misbehave (testpage/engine.js lists how).
 Reports go to out/flight/<time>/. Exit: 0 pass, 1 fail, 2 unfit, 3 incomplete, 4 unreliable,
-5 broke off or did not start. Only one flight runs at a time.`;
+5 broke off or did not start. Only one flight runs at a time; --wait waits for its turn.`;
 
 const { values: v, positionals } = parseArgs({
   allowPositionals: true,
@@ -81,7 +86,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -110,8 +115,10 @@ async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
   if (v["jake-agreed"]) allowWindows();
   if (v.headed) needWindows();
-  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps"].includes(command)) {
-    const busy = takeTurn(join(OUT, "running"));
+  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps", "load", "load-prove"].includes(command)) {
+    let busy = takeTurn(join(OUT, "running"));
+    if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
+    while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(join(OUT, "running")); }
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
   if (command === "run" || command === "series") {
@@ -239,6 +246,17 @@ async function main(): Promise<number> {
     for (const s of r.spots) console.log(`${s.name}: ${s.swaps} changes; land ${s.detail}, copies ${s.copies}${s.full ? `; FAILED: lists full in ${s.full} pictures, up to ${s.leftOut} left out` : ""}`);
     console.log(join(folder, "swaps.md"));
     return r.swaps.length || r.spots.some((s) => s.full) ? 1 : 0;
+  }
+  if (command === "load") {
+    const { loads, told } = await import("./src/load.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
+    const r = await loads({ url: await address(), times: number("times", v.times) ?? 5, folder, steps: new Steps(), width, height, limit: number("seconds", v.seconds) ?? undefined });
+    console.log(`\n${told(r)}\n${folder}`);
+    return r.verdict.some((m) => !m.ok) ? 1 : 0;
+  }
+  if (command === "load-prove") {
+    const { proveLoads } = await import("./src/load.ts");
+    mkdirSync(folder, { recursive: true });
+    return proveLoads(folder, new Steps());
   }
   if (command === "pops-prove") {
     const { provePops } = await import("./src/popprove.ts");

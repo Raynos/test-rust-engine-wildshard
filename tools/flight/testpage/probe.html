@@ -1,0 +1,8 @@
+<!doctype html><title>Probe</title>
+<script>
+// Asks the graphics process something small every 50 ms, from a worker, whose timers nobody slows down.
+const worker = new Worker("probe.js");
+let answer;
+worker.onmessage = (e) => answer(e.data);
+window.ask = () => new Promise((r) => { answer = r; worker.postMessage(0); });
+</script>
