@@ -160,3 +160,24 @@ lines("lamps-out", "A slow turn on a road with lamps, at eye height.", [0, edge,
 lines("moon-out", "The moon over a Glowfen leaves at the side, comes back, and leaves at the top.", [0, CELL, 30, 0, 0.8, 0.1], [2.5, CELL, 30, 0, 1.3, 0.1], [5, CELL, 30, 0, 0.4, 0.05], [9, CELL, 30, 0, 0.4, -0.45]);
 lines("climb-16km", "From 2 km to 16 km over the middle zones, looking down and ahead: the ground becomes a picture, then a block.", ...each(20, (t) => [t, edge, 2000 * Math.exp(Math.log(8) * t / 20), edge, 0.3, -1]));
 lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first.", [0, edge, 8, 2000, 0, -0.02], [20, edge, 8, -2000, 0, -0.02]);
+
+// As somebody flies by hand: three heights, each at three speeds, looking about a little.
+{
+  const legs: { name: string; from: number; to: number }[] = [], points: Point[] = [], speeds = [10, 50, 200], names = ["eye", "60 m", "400 m"], S = 8, GO = 2;
+  let t = 0, x = edge, z = 1000;
+  // Along the road to the north, then east over the zones, then back to the south-west.
+  const ways = [[0, -1, 0], [1, 0, EAST], [-Math.SQRT1_2, Math.SQRT1_2, 2.35619]], heights = [1.7, 60, 400], pitches = [0, -0.12, -0.3];
+  const at = (yaw: number, k: number) => points.push([+t.toFixed(4), x, heights[k], z, yaw + 0.3 * Math.sin(0.9 * t), pitches[k]]);
+  for (const [k, [dx, dz, yaw]] of ways.entries()) {
+    if (k) t += GO;
+    for (const v of speeds) {
+      legs.push({ name: `${names[k]}, ${v} m/s`, from: t, to: t + S });
+      for (let i = points.length && v !== 10 ? 1 : 0; i <= S * 5; i++) {
+        if (i) { t += 0.2; x += dx * v * 0.2; z += dz * v * 0.2; }
+        at(yaw, k);
+      }
+    }
+  }
+  lines("by-hand", "At eye height, 60 m and 400 m, each at 10, 50 and 200 m/s, looking about, as a person flies.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "by-hand.json"), JSON.stringify(legs));
+}

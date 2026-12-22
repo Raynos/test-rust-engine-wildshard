@@ -53,6 +53,9 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
                                     --mode "within: 1" sets testMode for all of them
   flight light <url> --scenario <a,b>
                                     how evenly the brightness changes (--per-second, --moving)
+  flight ride <url> <url> ... [--headed] [--movie]
+                                    fly each page in real time as anybody gets it, and tell
+                                    how its detail moves (--scenario by-hand, --size)
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
   flight phone <url>                Simulator, WebKit, and Chrome slowed down
@@ -70,7 +73,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, mode: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -97,7 +100,7 @@ function scenario() {
 
 async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
-  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light"].includes(command)) {
+  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride"].includes(command)) {
     const busy = takeTurn(join(OUT, "running"));
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
@@ -205,6 +208,16 @@ async function main(): Promise<number> {
       }
       console.log(folder);
     } finally { await page.close(); }
+    return 0;
+  }
+  if (command === "ride") {
+    const { ride, told } = await import("./src/ride.ts"), steps = new Steps(), s = loadScenario(v.scenario ?? "by-hand");
+    const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8"));
+    const [width, height] = (v.size ?? "1496x933").split("x").map(Number);
+    for (const i of rest.keys()) {
+      const to = join(folder, String(i + 1));
+      console.log(`\n${told(await ride({ url: await address(i), scenario: s, legs, headed: !!v.headed, movie: !!v.movie, folder: to, steps, width, height }))}\n${to}`);
+    }
     return 0;
   }
   if (command === "pops-prove") {

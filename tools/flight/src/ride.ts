@@ -1,0 +1,119 @@
+// Rides along in the page as anybody gets it: real time, its own steering of detail, a real window.
+// Notes at every frame how fine it draws, and can make a movie of it.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Chrome, sleep } from "./chrome.ts";
+import { desk, LoadMeter, type LoadSample } from "./mac.ts";
+import type { Scenario } from "./scenario.ts";
+import type { Steps } from "./steps.ts";
+
+export interface Leg { name: string; from: number; to: number }
+/** Numbers of results(true).stream that are noted; null where the build has no such count. */
+const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", "late_px", "left_out", "lists_full", "crowded", "crowded_from", "loosened_frames", "clusters_seen", "copies_seen", "waiting"] as const;
+type Row = { t: number } & Record<(typeof NOTED)[number], number | null>;
+export interface Moves { lowest: number; mean: number; highest: number; /** Frames a second in which it changed. */ changes: number; /** How often a second it turned from finer to coarser or back. */ turns: number; /** Halvings and doublings it went through in a second. */ doublings: number }
+export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; gpu: { p50: number; p95: number } | null; fps: number; late: number | null; after: number | null; px: number | null; leftOut: number }
+export interface RideReport { url: string; build: string; scenario: string; size: string; legs: LegReport[]; all: LegReport; load: LoadSample[]; covered: number | null; rows: Row[]; frames: { t: number; gpu: number }[] }
+
+export function moves(v: number[], seconds: number): Moves {
+  let changes = 0, turns = 0, doublings = 0, way = 0;
+  for (let i = 1; i < v.length; i++) {
+    if (v[i] === v[i - 1]) continue;
+    changes++; doublings += Math.abs(Math.log2(v[i] / v[i - 1]));
+    const now = Math.sign(v[i] - v[i - 1]);
+    if (way && now !== way) turns++;
+    way = now;
+  }
+  const s = Math.max(seconds, 1e-9);
+  return { lowest: Math.min(...v), highest: Math.max(...v), mean: v.reduce((a, b) => a + b, 0) / v.length, changes: changes / s, turns: turns / s, doublings: doublings / s };
+}
+
+const HOW = `(() => { const names = ${JSON.stringify(NOTED)}, rows = window.__ride = []; let on = true; window.__rideStop = () => { on = false; };
+  const look = () => { if (!on) return; const s = engine2.results(true).stream; rows.push([performance.now(), ...names.map((n) => s[n] ?? null)]); requestAnimationFrame(look); }; look(); })()`;
+
+export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; headed: boolean; movie: boolean; folder: string; steps: Steps; width: number; height: number }): Promise<RideReport> {
+  const { steps } = o, chrome = await steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, width: o.width, height: o.height, flags: ["--window-position=0,0", "--start-maximized"] }));
+  mkdirSync(o.folder, { recursive: true });
+  try {
+    await steps.within(`opening ${o.url}`, 240, async () => {
+      await chrome.goto(o.url);
+      if (!await chrome.waitFor("!!window.engine2", 20_000)) throw new Error("the page has no window.engine2");
+      await chrome.evaluate("engine2.ready", 200_000);
+    });
+    const build = await chrome.evaluate<string>(`(async () => { const file = performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.endsWith(".wasm")) ?? "client_bg.wasm";
+      return new Uint8Array(await crypto.subtle.digest("SHA-256", await (await fetch(file)).arrayBuffer())).toHex().slice(0, 12); })()`);
+    await steps.within("going to the start", 130, () => chrome.evaluate(`engine2.pose(${JSON.stringify([0, ...o.scenario.poses[0].slice(1)])})`, 120_000));
+    if (o.headed) await chrome.send("Page.bringToFront");
+    await sleep(2000);
+    const meter = new LoadMeter(), load = [await meter.sample(0)];
+    const pictures: { at: number; file: string }[] = [], temp = join(o.folder, "frames");
+    if (o.movie) {
+      mkdirSync(temp, { recursive: true });
+      chrome.cdp.on("Page.screencastFrame", (p: any) => {
+        void chrome.send("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => {});
+        const file = join(temp, `${String(pictures.length).padStart(5, "0")}.jpg`);
+        writeFileSync(file, Buffer.from(p.data, "base64")); pictures.push({ at: p.metadata.timestamp, file });
+      });
+      await chrome.send("Page.startScreencast", { format: "jpeg", quality: 75, maxWidth: 960, maxHeight: 640, everyNthFrame: 2 });
+    }
+    steps.say(`riding ${o.scenario.name}, ${o.scenario.lapSeconds.toFixed(0)} s`);
+    const wall = Date.now() / 1000;
+    await chrome.evaluate(HOW);
+    const start = await chrome.evaluate<number>(`(() => { window.__rideDone = null; const t = performance.now(); engine2.play(${JSON.stringify(o.scenario)}).then(() => { window.__rideDone = "done"; }, (e) => { window.__rideDone = String(e); }); return t; })()`);
+    const done = await steps.within("riding", o.scenario.lapSeconds + 60, () => chrome.waitFor<string>("window.__rideDone", (o.scenario.lapSeconds + 40) * 1000, 500));
+    if (done !== "done") throw new Error(`the ride broke off: ${done}`);
+    if (o.movie) await chrome.send("Page.stopScreencast");
+    load.push(await meter.sample((Date.now() / 1000 - wall)));
+    const covered = o.headed ? (await desk(chrome.pid)).covered : null;
+    const got = await chrome.evaluate<{ rows: (number | null)[][]; raf: number[]; gpu: number[]; width: number; height: number }>(`(() => { __rideStop(); const r = engine2.results(); return { rows: __ride, raf: r.series?.raf_ms ?? [], gpu: r.series?.gpu_ms ?? [], width: r.width, height: r.height }; })()`, 60_000);
+    const rows = got.rows.map(([t, ...v]) => ({ t: (t! - start) / 1000, ...Object.fromEntries(NOTED.map((n, i) => [n, v[i]])) }) as Row).filter((r) => r.t >= 0 && r.t <= o.scenario.lapSeconds);
+    const frames = got.raf.map((t, i) => ({ t: (t - start) / 1000, gpu: got.gpu[i] })).filter((f) => f.t >= 0 && f.t <= o.scenario.lapSeconds);
+    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, covered, rows, frames, legs: o.legs.map((l) => leg(l, rows, frames)), all: leg({ name: "whole ride", from: 0, to: o.scenario.lapSeconds }, rows, frames) };
+    writeFileSync(join(o.folder, "ride.json"), JSON.stringify(report));
+    writeFileSync(join(o.folder, "ride.md"), told(report));
+    writeFileSync(join(o.folder, "detail.svg"), graph(report, o.legs));
+    if (o.movie && pictures.length > 1) {
+      const list = pictures.map((p, i) => `file '${p.file}'\nduration ${Math.max(0.001, (pictures[i + 1]?.at ?? p.at + 0.03) - p.at).toFixed(4)}`).join("\n");
+      writeFileSync(join(temp, "list.txt"), list);
+      const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", join(temp, "list.txt"), "-vf", "fps=30,scale=960:-2", "-threads", "2", "-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", join(o.folder, "ride.mp4")], { encoding: "utf8" });
+      if (r.status) steps.say(`no movie: ${r.stderr.slice(0, 300)}`); else rmSync(temp, { recursive: true, force: true });
+    }
+    return report;
+  } finally { await steps.within("closing Chrome", 15, () => chrome.close(), true); }
+}
+
+function leg(l: Leg, rows: Row[], frames: { t: number; gpu: number }[]): LegReport {
+  const inside = rows.filter((r) => r.t >= l.from && r.t < l.to), seconds = l.to - l.from, gpu = frames.filter((f) => f.t >= l.from && f.t < l.to && f.gpu > 0).map((f) => f.gpu).sort((a, b) => a - b);
+  if (!inside.length) throw new Error(`no frames in ${l.name}`);
+  const up = (n: "late" | "late_after" | "lists_full") => (inside[0][n] === null ? null : inside.at(-1)![n]! - inside[0][n]!);
+  const px = inside.map((r) => r.late_px).filter((x) => x !== null);
+  return {
+    name: l.name, seconds, detail: moves(inside.map((r) => r.detail ?? 1), seconds), copies: moves(inside.map((r) => r.copy_detail ?? 1), seconds),
+    gpu: gpu.length ? { p50: gpu[gpu.length >> 1], p95: gpu[Math.floor(gpu.length * 0.95)] } : null, fps: frames.filter((f) => f.t >= l.from && f.t < l.to).length / seconds,
+    late: up("late"), after: up("late_after"), px: px.length ? Math.max(...px) : null, leftOut: Math.max(up("lists_full") ?? 0, ...inside.map((r) => r.left_out ?? 0)),
+  };
+}
+
+export function told(r: RideReport): string {
+  const f = (x: number | null | undefined, d = 2) => (x === null || x === undefined ? "-" : x.toFixed(d)), all = [...r.legs, r.all];
+  const row = (l: LegReport, m: Moves) => `| ${l.name.padEnd(16)} | ${f(m.lowest)} | ${f(m.mean)} | ${f(m.changes, 1).padStart(5)} | ${f(m.turns, 1).padStart(4)} | ${f(m.doublings, 1).padStart(4)} |`;
+  const table = (what: string, m: (l: LegReport) => Moves) => [`**${what}**`, "", "| Leg              | Low  | Mean | Moves | Turn | Dbl  |", "|------------------|------|------|-------|------|------|", ...all.map((l) => row(l, m(l))), ""];
+  return [`# ${r.scenario} on ${r.url}`, "",
+    `Build ${r.build}, ${r.size} pixels, load ${r.load.map((l) => l.load1.toFixed(0)).join(" to ")}, window covered: ${r.covered === null ? "no window" : `${Math.round(r.covered * 100)}%`}.`, "",
+    "Moves: frames a second in which it changed. Turn: changes of direction a second. Dbl: halvings and doublings it went through in a second.", "",
+    ...table("Detail of the copies of models (copy_detail)", (l) => l.copies), ...table("Detail of the land (detail)", (l) => l.detail),
+    "| Leg              | Card p50 | p95   | FPS   | Late  | After | Px    | Out |", "|------------------|----------|-------|-------|-------|-------|-------|-----|",
+    ...all.map((l) => `| ${l.name.padEnd(16)} | ${f(l.gpu?.p50, 1).padStart(8)} | ${f(l.gpu?.p95, 1).padStart(5)} | ${f(l.fps, 0).padStart(5)} | ${f(l.late, 0).padStart(5)} | ${f(l.after, 0).padStart(5)} | ${f(l.px, 1).padStart(5)} | ${f(l.leftOut, 0).padStart(3)} |`), ""].join("\n");
+}
+
+/** Both details over time, on a scale of halvings, with the legs marked. */
+function graph(r: RideReport, legs: Leg[]): string {
+  const W = 1200, H = 420, end = r.all.seconds, x = (t: number) => (50 + (t / end) * (W - 70)).toFixed(1), y = (d: number) => (30 + Math.min(6, -Math.log2(Math.max(d, 1 / 64))) / 6 * (H - 80)).toFixed(1);
+  const line = (n: "detail" | "copy_detail", colour: string) => `<polyline fill="none" stroke="${colour}" stroke-width="1.5" points="${r.rows.map((q) => `${x(q.t)},${y(q[n] ?? 1)}`).join(" ")}"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="sans-serif" font-size="12"><rect width="100%" height="100%" fill="#fff"/>`
+    + [1, 0.5, 0.25, 0.125, 0.0625].map((d) => `<path d="M50 ${y(d)}H${W - 20}" stroke="#ddd"/><text x="8" y="${+y(d) + 4}">${d}</text>`).join("")
+    + legs.map((l) => `<path d="M${x(l.from)} 30V${H - 50}" stroke="#bbb"/><text x="${+x(l.from) + 3}" y="${H - 34}" font-size="10">${l.name}</text>`).join("")
+    + line("detail", "#1f77b4") + line("copy_detail", "#d62728")
+    + `<text x="50" y="${H - 10}" fill="#d62728">copies of models</text><text x="170" y="${H - 10}" fill="#1f77b4">land</text><text x="230" y="${H - 10}">${r.url.replaceAll("&", "&amp;")}, ${end.toFixed(0)} s, build ${r.build}</text></svg>`;
+}
