@@ -17,7 +17,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0 }, async (zone) => {
   // The room lays its roads out while its modules load, so they load after the switch is set.
   travel.on = zone.travel;
-  const [{ buildRoom }, { convert, pictures }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts')]);
+  const [{ buildRoom }, { convert, pictures }, { movers }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/movers.ts')]);
   const room = await buildRoom(), T = pictures(), world = new Group();
   world.name = 'world';
   zone.sun({ towards: SKY.towards, colour: light(SKY.sun) });
@@ -31,13 +31,15 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   const { report, rock } = convert(room, world, T);
   for (const m of rock) solid(m, { surface: 'stone' });
   solids(zone, room.physics.solids);
+  const moving = surface(mover, { cloud: T.cloud, air: T.air } as any);
+  movers(zone, moving, (x, z) => room.terrain.heightAt(x, z));
   zone.loss('people, riders, beasts, enemies and quest things the game puts in the zone');
   zone.loss('the eye that adapts, sun shafts, vignette, grain and screen shading in creases');
-  zone.loss('flames, smoke and dust; lamps that flicker');
+  zone.loss('flames, smoke and dust; lamps that flicker, and the light the train and the lifts carry with them');
   zone.spawn([-22, room.terrain.heightAt(228, 36) - MIDDLE + .1, -214], Math.PI);
   if (zone.travel) {
     const list = bridges((x, z) => room.terrain.heightAt(x, z)), hide = surface(mover, { cloud: T.cloud, air: T.air } as any);
-    const horse = (name: string, coat: string, x: number, y: number, z: number, facing: number): void => { const craft = new Group(), body = new Mesh(steed(coat), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x - MIDDLE, y - MIDDLE, z - MIDDLE], facing, cruise: 25, boost: 40, craft }); };
+    const horse = (name: string, coat: string, x: number, y: number, z: number, facing: number): void => { const craft = new Group(), body = new Mesh(steed(coat), moving); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x - MIDDLE, y - MIDDLE, z - MIDDLE], facing, cruise: 25, boost: 40, craft }); };
     const coats = { north: 'horse_palomino', east: 'horse_wild', south: 'horse_grey', west: 'horse_black' };
     for (const b of list) {
       const { way, from: [x, z], along: [ax, az], long } = b, n = Math.ceil(long / 8), points = way.land.map(([px, pz]): [number, number, number] => [px, ROAD_Y, pz]);
@@ -48,7 +50,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
       let left = 27, k = 1; const L = way.land, gap = (i: number): number => Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); while (left > gap(k)) left -= gap(k++);
       const dx = (L[k][0] - L[k - 1][0]) / gap(k), dz = (L[k][1] - L[k - 1][1]) / gap(k); horse(way.gate, coats[way.gate], L[k - 1][0] + dx * left - dz * 3, ROAD_Y, L[k - 1][1] + dz * left + dx * 3, Math.atan2(-dx, -dz));
     }
-    horse('middle', 'horse_bay', HUB[0] + 8.6, ROAD_Y + .09, HUB[1] - 8.6, 2.2);
+    horse('middle', 'horse_bay', HUB[0] + 4.6, ROAD_Y + .09, HUB[1] - 4.6, 2.36);
   }
   if (process.env.BRASSCAP_TELL) { console.table(report); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('stored', sum[0], 'placed', sum[1]); }
 });

@@ -345,7 +345,7 @@ export class Dresser {
     this.count++;
     const k = this.kinds.get(name);
     if (!k) throw new Error(`unknown scatter kind ${name}`);
-    if (travel.on && this.onRoad(x, y, z, this.wide(name, scale) - .7)) return;
+    if (travel.on && (this.onRoad(x, y, z, this.wide(name, scale) - .7) || (name === 'bh_cairn' && y > ROAD_Y + 3 && offRoad(x, z) < 18))) return; // (the last graves of rows the road took hang alone on the cliff)
     const key = cellKey(x, z, this.rockAt(x, y, z, this.ground.heightAt(x, z)), k.cell, y);
     let cell = k.cells.get(key);
     if (!cell) k.cells.set(key, (cell = { m: [], c: [] }));
