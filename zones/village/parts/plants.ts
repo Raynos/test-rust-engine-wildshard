@@ -1,0 +1,114 @@
+// Everything that grows by the million. Shapes are about a metre tall and the field scales them to the height at each place.
+import { BufferAttribute, BufferGeometry, Mesh } from 'three';
+import type { FieldOptions, SurfaceMaterial, Zone } from '@engine2/sdk';
+import { noise } from '../trailer/noise.js';
+import { rng } from '../trailer/rng.js';
+import { plantMaterial } from '../shaders/index.ts';
+import { meadow } from './ground.ts';
+import { height, map, smooth } from './land.ts';
+
+type C = readonly [number, number, number];
+const GREEN: C = [0.1, 0.17, 0.035], STRAW: C = [0.5, 0.36, 0.13], EAR: C = [0.62, 0.43, 0.15], mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
+
+/** Stems that lean, with things hung on them. The foot is dark, as if deep in the others. */
+class Tuft {
+  p: number[] = []; n: number[] = []; c: number[] = []; s: number[] = []; i: number[] = [];
+  #v(x: number, y: number, z: number, n: C, c: C, swing: number): number {
+    const dark = 0.25 + 0.75 * smooth(0, 0.7, y), l = Math.hypot(...n) || 1;
+    this.p.push(x, y, z); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(c[0] * dark, c[1] * dark, c[2] * dark); this.s.push(swing);
+    return this.s.length - 1;
+  }
+  /** A stem from (x, z) up to `tall`, falling over by `lean` towards `turn`. Returns where it is at t, 0 to 1. */
+  stem(x: number, z: number, o: { tall: number; lean: number; turn: number; width: number; parts: number; foot: C; tip: C; to?: number }): (t: number) => C {
+    const cx = Math.cos(o.turn), cz = Math.sin(o.turn), at = (t: number): C => { const b = o.lean * t * t * o.tall; return [x + cx * b, t * (1 - 0.38 * o.lean * o.lean * t) * o.tall, z + cz * b]; };
+    const wx = -cz, wz = cx, nn: C = [cx * 0.9, 0.45, cz * 0.9], end = o.to ?? 1;
+    let a = -1, b = -1;
+    for (let k = 0; k <= o.parts; k++) {
+      const u = k / o.parts, t = u * end, q = at(t), col = mix(o.foot, o.tip, t), w = o.width * Math.min(1, (1 - u) * 1.6) * (0.75 + 0.3 * Math.sin(u * 3)), sw = t * t * o.tall;
+      if (k === o.parts) { this.i.push(a, b, this.#v(...q, nn, col, sw)); break; }
+      const l = this.#v(q[0] - wx * w, q[1], q[2] - wz * w, [nn[0] - wx * 0.5, nn[1], nn[2] - wz * 0.5], col, sw), r = this.#v(q[0] + wx * w, q[1], q[2] + wz * w, [nn[0] + wx * 0.5, nn[1], nn[2] + wz * 0.5], col, sw);
+      if (k) this.i.push(a, b, r, a, r, l);
+      a = l; b = r;
+    }
+    return at;
+  }
+  /** Ears, seed heads and buds: pointed at both ends, three sided. */
+  head(from: C, to: C, radius: number, col: C, tip: C, swing: number): void {
+    const f = 0.35, m: C = [from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f, from[2] + (to[2] - from[2]) * f], a = this.#v(...from, [0, -0.2, 1], col, swing), b = this.#v(...to, [0, 1, 0], tip, swing);
+    const r = [0, 1, 2].map((k) => { const t = k * 2.0944, c = Math.cos(t), s = Math.sin(t); return this.#v(m[0] + c * radius, m[1], m[2] + s * radius, [c, 0.35, s], mix(col, tip, 0.4), swing); });
+    for (let k = 0; k < 3; k++) this.i.push(a, r[(k + 1) % 3], r[k], r[k], r[(k + 1) % 3], b);
+  }
+  /** A petal or thin leaf out from a point. */
+  petal(at: C, turn: number, length: number, width: number, up: number, col: C, tip: C, swing: number): void {
+    const c = Math.cos(turn), s = Math.sin(turn), n: C = [c * -0.3, 1, s * -0.3], v = (l: number, w: number, y: number, q: C): number => this.#v(at[0] + c * l - s * w, at[1] + y, at[2] + s * l + c * w, n, q, swing);
+    const a = v(0, 0, 0, col), l = v(length * 0.55, width, up * 0.65, col), r = v(length * 0.55, -width, up * 0.65, col), e = v(length, 0, up, tip);
+    this.i.push(a, l, r, l, e, r);
+  }
+  mesh(name: string, material: SurfaceMaterial): Mesh {
+    const g = new BufferGeometry(), f = (a: number[], k: number): BufferAttribute => new BufferAttribute(new Float32Array(a), k);
+    g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3)); g.setAttribute('color', f(this.c, 3)); g.setAttribute('swing', f(this.s, 1)); g.setIndex(this.i); g.name = name;
+    const m = new Mesh(g, material); m.name = name; return m;
+  }
+}
+
+/** Grass colour is the meadow's, from the field; blades only say how they differ. Kept dark here and bright there, so dark greens don't fall into steps. */
+const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.55], TIP: C = [1.25, 1.2, 1];
+
+export function plants(zone: Zone): void {
+  const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
+  const grass = plantMaterial('grass', { through: 0.6, lift: 0.62, rough: 0.62, sway: 0.55 }), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 0.6 }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.3 });
+  const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
+  const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: (x, z) => height(x, z) - 0.015, ...o });
+
+  add('grass', four.map((k) => {
+    const t = new Tuft();
+    for (let i = 0; i < 5; i++) {
+      const a = r() * 6.28, d = 0.16 * Math.sqrt(r()), hue = r(), straw = i === 4 && k % 2 === 0, tone: C = straw ? [2.6, 1.7, 1.1] : [1 + 0.7 * hue * hue, 1 + 0.32 * hue * hue, 1 - 0.16 * hue * hue], q = DIM * r.range(0.86, 1.16);
+      t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.55, 1.15), lean: 0.55 * r.range(0.35, 1.45), turn: a + r.range(-0.9, 0.9), width: r.range(0.011, 0.018), parts: 3, foot: [FOOT[0] * tone[0] * q, FOOT[1] * tone[1] * q, FOOT[2] * tone[2] * q], tip: [TIP[0] * tone[0] * q, TIP[1] * tone[1] * q, TIP[2] * tone[2] * q] });
+    }
+    return t.mesh(`grass ${k}`, grass);
+  }), {
+    perM2: 45, reach: 160, density: (x, z) => smooth(0.02, 0.11, tall(x, z)),
+    ...span(0.08, 0.95, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); }),
+    tint: (x, z) => meadow(x, z, map('wear', 3, x, z)).map((v) => v / DIM),
+  });
+
+  add('seed', four.map((k) => { const t = new Tuft(), turn = k * 1.7, at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); t.head(at(0.74), at(1), 0.013, STRAW, [0.7, 0.55, 0.28], 0.8); return t.mesh(`seed ${k}`, stalk); }), {
+    perM2: 14, reach: 90, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
+  });
+  add('plume', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.45 + 0.08 * k, turn: k * 2.1, width: 0.003, parts: 4, foot: GREEN, tip: STRAW }); t.head(at(0.6), at(0.86), 0.016, [0.42, 0.34, 0.19], [0.74, 0.64, 0.44], 0.6); t.head(at(0.76), at(1.02), 0.014, [0.45, 0.36, 0.2], [0.8, 0.7, 0.5], 0.85); return t.mesh(`plume ${k}`, stalk); }), {
+    perM2: 14, reach: 80, density: (x, z) => smooth(0.5, 0.66, tall(x, z)) * smooth(0.5, 0.66, noise(x * 0.31 + 31, z * 0.31 + 31)), ...span(0.7, 1.4, (x, z) => tall(x, z) * 1.3 + 0.1),
+  });
+
+  add('wheat', four.map((k) => {
+    const t = new Tuft();
+    for (let i = 0; i < 5; i++) {
+      const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.86, 1.04), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by([0.3, 0.24, 0.08], tone), tip: by(STRAW, tone) }), top = at(1);
+      t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.016, by(EAR, tone), by([0.8, 0.6, 0.26], tone), 0.9);
+      if (i % 2) t.petal(at(0.55), r() * 6.28, 0.17, 0.008, 0.05, by(STRAW, tone), by([0.6, 0.46, 0.18], tone), 0.3);
+    }
+    return t.mesh(`wheat ${k}`, corn);
+  }), { perM2: 34, reach: 220, density: (x, z) => smooth(0.35, 0.75, map('grows', 0, x, z)), ...span(0.86, 1.02, (x, z) => 0.86 + 0.16 * noise(x * 0.35, z * 0.35)) });
+
+  const flower = (name: string, heads: number, size: number, up: number, petals: number, col: C, tip: C, eye: C): Mesh[] => four.map((k) => {
+    const t = new Tuft();
+    for (let i = 0; i < heads; i++) {
+      const a = r() * 6.28, d = heads > 1 ? 0.2 * Math.sqrt(r()) : 0, at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.8, 1.08), lean: r.range(0.05, 0.4), turn: r() * 6.28, width: 0.005, parts: 1, foot: GREEN, tip: GREEN }), top = at(1);
+      for (let j = 0; j < petals; j++) t.petal(top, (j / petals) * 6.283 + k, size, size * (petals > 4 ? 0.36 : 0.62), up, col, tip, 1);
+      t.head([top[0], top[1] - 0.005, top[2]], [top[0], top[1] + size * 0.3, top[2]], size * 0.26, eye, eye, 1);
+      t.petal(at(0.35), r() * 6.28, 0.14, 0.014, 0.08, GREEN, GREEN, 0.12);
+    }
+    return t.mesh(`${name} ${k}`, stalk);
+  });
+  add('flax', flower('flax', 3, 0.04, 0.012, 4, [0.16, 0.24, 0.7], [0.34, 0.45, 0.95], [0.6, 0.6, 0.3]), { perM2: 34, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
+  const wild: [string, number, number, C, C, C, number, number, number, (x: number, z: number) => number][] = [
+    ['poppy', 1.6, 0.36, [0.75, 0.06, 0.02], [0.95, 0.16, 0.05], [0.03, 0.02, 0.03], 4, 0.09, 0.06, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
+    ['daisy', 5, 0.24, [0.82, 0.82, 0.78], [0.95, 0.95, 0.92], [0.75, 0.45, 0.04], 6, 0.08, 0.015, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
+    ['blue', 2.2, 0.36, [0.1, 0.16, 0.62], [0.22, 0.32, 0.9], [0.16, 0.1, 0.4], 5, 0.055, 0.02, (x, z) => smooth(0.55, 0.72, noise(x * 0.12 + 51, z * 0.12 + 51))],
+    ['butter', 5, 0.28, [0.85, 0.55, 0.02], [0.98, 0.78, 0.08], [0.6, 0.36, 0.02], 4, 0.055, 0.025, (x, z) => smooth(0.5, 0.68, noise(x * 0.1 + 83, z * 0.1 + 83))],
+  ];
+  for (const [name, perM2, low, col, tip, eye, petals, size, up, patch] of wild) add(name, flower(name, 1, size, up, petals, col, tip, eye), {
+    perM2, reach: 130, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
+    density: (x, z) => map('wear', 2, x, z) * patch(x, z) * smooth(0.08, 0.2, tall(x, z)) * (1 - smooth(0.9, 1.2, map('grows', 0, x, z) + map('grows', 1, x, z))),
+  });
+}

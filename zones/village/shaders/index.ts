@@ -1,0 +1,116 @@
+// The village's own shaders: WGSL for the engine, and a twin in JS for each so the SDK's preview picture looks alike.
+import type { Texture } from 'three';
+import { surface, wgsl, type SurfaceMaterial } from '@engine2/sdk';
+
+const ground = wgsl({
+  name: 'village_ground', textures: ['colour', 'mask', 'grain'],
+  code: /* wgsl */ `
+fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let uv = p.pos.xz * 0.002 + 0.5;
+  var col = ws_tex(m, $colour, uv, p.ddx_pos.xz * 0.002, p.ddy_pos.xz * 0.002).rgb;
+  let k = ws_tex(m, $mask, uv, p.ddx_pos.xz * 0.002, p.ddy_pos.xz * 0.002);
+  let g = ws_tex(m, $grain, p.pos.xz * 0.2, p.ddx_pos.xz * 0.2, p.ddy_pos.xz * 0.2);
+  let near = 1.0 - smoothstep(20.0, 90.0, p.dist);
+  col *= mix(1.0, 0.5 + g.r, near);
+  col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
+  col *= mix(1.0, mix(0.62, 1.05, smoothstep(30.0, 160.0, p.dist)), k.r);     // under the grass it is dark
+  var s: Surface;
+  s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
+  s.glow = vec3f(0.75, 1.75, 1.6) * k.g * (0.35 + 0.65 * ws_noise2(p.pos.xz * 0.22));
+  return s;
+}`,
+});
+export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain });
+
+/** What a thing is made of: 0 plaster, 1 stone, 2 wood, 3 straw, 4 anything even. */
+const matter = wgsl({
+  name: 'village_matter', params: { kind: 0, moss: 0, rough: 0.9 },
+  code: /* wgsl */ `
+fn village_matter_fbm(q0: vec3f) -> f32 {
+  var q = q0; var s = 0.0; var a = 0.5;
+  for (var i = 0; i < 4; i++) { s += a * ws_noise3(q); q = q.yzx * 2.03 + vec3f(3.1, 7.7, 1.3); a *= 0.5; }
+  return s;
+}
+fn surface_village_matter(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let q = p.pos; let kind = i32($kind);
+  var col = p.col.rgb; var tone = 1.0;
+  let fine = 1.0 - smoothstep(30.0, 90.0, p.dist);     // the smallest grain fades to its mean
+  if (kind == 0) {
+    let a = village_matter_fbm(q * 0.9);
+    tone = 0.8 + 0.24 * a + 0.12 * village_matter_fbm(q * 5.0) + 0.05 * mix(0.5, ws_noise3(q * 41.0), fine);
+  } else if (kind == 1) {
+    let crack = smoothstep(0.06, 0.0, abs(ws_noise3(q * 1.7 + 9.0) - 0.5));
+    tone = (0.62 + 0.5 * village_matter_fbm(q * 2.3) + 0.22 * ws_noise3(q * 11.0) + 0.16 * mix(0.5, ws_noise3(q * 37.0), fine)) * (1.0 - 0.35 * crack * fine);
+  } else if (kind == 2) {
+    tone = 0.62 + 0.3 * ws_noise3(q * 5.0) + 0.34 * mix(0.5, ws_noise3(q * vec3f(31.0, 7.0, 31.0)), fine) + 0.22 * mix(0.5, ws_noise3(q * vec3f(83.0, 9.0, 83.0)), fine);
+  } else if (kind == 3) {
+    tone = 0.68 + 0.4 * village_matter_fbm(q * 0.8) + 0.22 * mix(0.5, ws_noise3(q * vec3f(23.0, 3.0, 23.0)), fine);
+  } else { tone = 0.86 + 0.28 * village_matter_fbm(q * 3.0); }
+  col *= tone;
+  if ($moss > 0.0) {
+    let grown = smoothstep(0.35, 0.75, p.nrm.y * 0.75 + village_matter_fbm(q * 2.1) * 0.7 - 0.62 + $moss);
+    col = mix(col, vec3f(0.085, 0.12, 0.03) * (0.6 + 0.9 * ws_noise3(q * 17.0)), grown * 0.85);
+  }
+  var s: Surface;
+  s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = $rough; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  return s;
+}`,
+});
+const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9] } as const;
+export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surface(matter, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: is });
+
+/** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
+const plant = wgsl({
+  name: 'village_plant', params: { through: 0.5, lift: 0, rough: 0.65, sway: 1 }, extra: ['swing'], maxOffset: 1.3,
+  code: /* wgsl */ `
+fn village_plant_gust(xz: vec2f, t: f32) -> f32 {
+  let w = vec2f(0.9, -0.42); let a = xz - w * t * 7.0;
+  let q = vec2f(dot(a, w) * 0.055, dot(a, vec2f(0.42, 0.9)) * 0.021);
+  let g = ws_noise2(q); return g * g * 1.3 + ws_noise2(q * vec2f(3.1, 4.7) + 9.0) * 0.35;
+}
+fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let much = v.extra.x * $sway; let g = village_plant_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
+  let phase = v.seed * 6.28 + dot(v.pos, vec3f(0.9, 0.7, 1.1));
+  let f = sin(v.time * 5.2 + phase) * 0.5 + sin(v.time * 8.7 + phase * 1.93) * 0.3;
+  let bend = (vec2f(0.9, -0.42) * (0.12 + g + f * (0.05 + 0.14 * g)) + vec2f(0.42, 0.9) * f * (0.03 + 0.1 * g)) * much;
+  return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y), vec3f(-0.75), vec3f(0.75));
+}
+fn surface_village_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let own = p.nrm * select(-1.0, 1.0, p.front);     // a leaf keeps its own normal, seen from either side
+  var s: Surface;
+  s.nrm = normalize(mix(own, vec3f(0.0, 1.0, 0.0), $lift));
+  // The sun and the sky through a leaf: greener and warmer than off it.
+  let through = 0.35 + 0.65 * pow(clamp(dot(-p.view, z.sun_dir.xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+  let leaf = pow(max(p.col.rgb, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
+  s.glow = leaf * (z.sun_col.rgb * p.sun * through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
+  s.color = p.col.rgb; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
+  return s;
+}`,
+});
+export const plantMaterial = (name: string, o: { through: number; lift?: number; rough?: number; sway?: number }): SurfaceMaterial => surface(plant, { through: o.through, lift: o.lift ?? 0, rough: o.rough ?? 0.65, sway: o.sway ?? 1 }, { name, side: 'double' });
+
+export const SKY = { zenith: [0.075, 0.205, 0.56], horizon: [0.5, 0.7, 0.95], warm: [1.28, 1.14, 0.9], glow: [1.5, 1.2, 0.76], below: [0.6, 0.72, 0.88] } as const;
+const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;
+/** Pale and warm low towards the sun, deep overhead, with heaped clouds in thin streets. */
+export const sky = wgsl({
+  name: 'village_sky',
+  code: /* wgsl */ `
+fn surface_village_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let d = normalize(p.nrm); let sun = z.sun_dir.xyz; let sd = max(dot(d, sun), 0.0);
+  let az = dot(normalize(d.xz + 1e-5), normalize(sun.xz)) * 0.5 + 0.5;
+  var c = mix(mix(${v(SKY.horizon)}, ${v(SKY.warm)}, pow(az, 6.0)), ${v(SKY.zenith)}, 1.0 - pow(1.0 - clamp(d.y, 0.0, 1.0), 2.6));
+  c = mix(c, ${v(SKY.below)}, smoothstep(0.0, -0.35, d.y));
+  if (d.y > 0.01) {
+    let q = d.xz / (d.y + 0.06) * 0.95 + vec2f(3.1, 1.7) + vec2f(0.9, -0.42) * p.time * 0.002;
+    let thick = ws_fbm2(q, 5); let lee = ws_fbm2(q + normalize(sun.xz) * 0.22, 4);
+    let cover = smoothstep(0.53, 0.68, thick) * smoothstep(0.02, 0.12, d.y);
+    let lit = clamp(0.75 + (thick - lee) * 3.2 - smoothstep(0.62, 0.85, thick) * 0.35, 0.0, 1.0);
+    let cloud = mix(vec3f(0.42, 0.52, 0.7), vec3f(1.7, 1.58, 1.4), lit) * (1.0 + 0.5 * pow(sd, 8.0));
+    c = mix(c, mix(cloud, c, 0.55 * (1.0 - smoothstep(0.05, 0.35, d.y))), cover * 0.92);
+  }
+  c += ${v(SKY.glow)} * (pow(sd, 9.0) * 0.22 + pow(sd, 90.0) * 0.5 + pow(sd, 1400.0) * 2.2);
+  var s: Surface;
+  s.color = c; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 1.0; s.glow = vec3f(0.0); s.metal = 0.0; s.lit = 1.0;
+  return s;
+}`,
+});

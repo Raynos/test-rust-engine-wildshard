@@ -1,0 +1,13 @@
+import { Scene } from 'three';
+import { Flows } from '../src/room/world/flow.ts';
+import { Sites } from '../src/room/world/sites.ts';
+import { ZONE } from '../src/room/world/layout.ts';
+import { buildWorld } from '../src/room/game/buildWorld.ts';
+import { Physics } from '../src/cuts/solids.ts';
+let t0 = performance.now();
+const scene = new Scene(), physics = new Physics(ZONE.cloudY);
+const { world, zone } = buildWorld({ scene, physics: physics as any, sites: new Sites(), flows: new Flows(), grassDensity: 1 });
+console.log('build ms', performance.now() - t0);
+let m = 0, inst = 0; const geos = new Map<any, number>(); let placed = 0;
+scene.traverse((o: any) => { if (!o.isMesh) return; m++; const g = o.geometry, n = (g.index?.count ?? g.attributes.position.count) / 3; geos.set(g, n); const k = g.isInstancedBufferGeometry ? g.instanceCount : o.isInstancedMesh ? o.count : 1; if (k !== 1) inst += k; placed += n * k; });
+console.log({ meshes: m, geos: geos.size, unique: [...geos.values()].reduce((a, b) => a + b, 0), placed, inst, solids: physics.solids.length, winds: zone.winds.size, npcs: zone.npcs.actors.size, mem: Math.round(process.resourceUsage().maxRSS / 1024) });
