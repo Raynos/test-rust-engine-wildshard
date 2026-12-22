@@ -19,9 +19,10 @@ node --test 'test/*.test.ts'
 
 Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for programs.
 
-A script that starts a server of its own: ask the system for a free port (`listen(0)`), never take a
-fixed one or one made from the process number, and check with a HEAD request that the zone file is
-served before the page opens. Another server may already hold the port.
+A script with a page of its own: `const { url } = await ownServer({ build, data, worlds: ["world"] })` from
+`src/own.ts`, then `takeTurn` as ever. It gets a free port, and throws if build or world aren't ours, before the
+line and again at your turn. Never take a fixed port: another agent's server may hold it. An address given
+by hand isn't checked, so give flight the build's folder instead: `flight help`.
 
 ## Several pages in one quiet moment
 

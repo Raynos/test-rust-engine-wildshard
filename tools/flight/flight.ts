@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { allowWindows, needWindows } from "./src/chrome.ts";
@@ -89,6 +89,9 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --only <a,b>                  sim, webkit, slow
       --seconds <n>                 time to watch each one (20)
 
+Instead of an address, give a build's folder. flight then serves it itself, and proves that it
+is that build: flight load out/dist?world=world --data <folder with the worlds>
+      --server <program>            if it isn't target/release/server
 An address of "test" is the tool's own pretend engine; "test?hole=1&leak=gpu:20" makes it
 misbehave (testpage/engine.js lists how).
 Reports go to out/flight/<time>/. Exit: 0 pass, 1 fail, 2 unfit, 3 incomplete, 4 unreliable,
@@ -100,7 +103,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -110,9 +113,16 @@ const number = (name: string, text: string | undefined) => {
   return +text;
 };
 const need = (what: string, x: string | undefined) => { if (!x) throw new Error(`${what} is missing; try: flight help`); return x; };
-/** The address given, or our own pretend engine. */
+/** The address given, a build's folder on a server of our own, or our own pretend engine. */
 async function address(i = 0): Promise<string> {
   const url = need("the address", rest[i]);
+  const [build, query = ""] = url.split("?");
+  if (existsSync(join(build, "client_bg.wasm"))) {
+    const { ownServer } = await import("./src/own.ts");
+    const world = need("the world, as in <folder>?world=world,", new URLSearchParams(query).get("world") ?? undefined);
+    const own = await ownServer({ build, data: need("--data <folder with the worlds>", v.data), worlds: [world], server: v.server });
+    return `${own.url}?${query}`;
+  }
   if (!/^test(\?|$)/.test(url)) return url;
   const { serve } = await import("./src/serve.ts");
   return (await serve(join(import.meta.dirname, "testpage"))).url + url.slice(4);

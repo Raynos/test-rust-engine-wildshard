@@ -62,8 +62,15 @@ function ahead(line: string, alive: (pid: number) => boolean): string | null {
   return first?.text ?? null;
 }
 
+const checks = new Set<() => void>();
+/** `takeTurn` calls this when the place is ours. If it throws, the place is free for the next. Gives a way to take it back. */
+export function atMyTurn(check: () => void): () => void {
+  checks.add(check);
+  return () => { checks.delete(check); };
+}
+
 /** Takes the only place there is, or says who has it. A place left by a dead run is free. Whoever asks again
- *  and again stands in a line, and gets it in the order of asking. */
+ *  and again stands in a line, and gets it in the order of asking. Pages of `ownServer` are checked once more. */
 export function takeTurn(file: string, alive: (pid: number) => boolean = lives): { other: string } | null {
   mkdirSync(dirname(file), { recursive: true });
   const before = ahead(`${file}.line`, alive);
@@ -73,6 +80,7 @@ export function takeTurn(file: string, alive: (pid: number) => boolean = lives):
       writeFileSync(file, `${process.pid} ${process.argv.slice(2).join(" ")}`, { flag: "wx" });
       rmSync(join(`${file}.line`, String(process.pid)), { force: true });
       process.on("exit", () => { try { if (readFileSync(file, "utf8").startsWith(`${process.pid} `)) rmSync(file); } catch { /* gone already */ } });
+      try { for (const check of checks) check(); } catch (e) { rmSync(file, { force: true }); throw e; }
       return null;
     } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
     let text = "";
