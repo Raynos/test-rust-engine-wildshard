@@ -3,10 +3,12 @@ import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
 import { leaves, solid, kind, type Zone } from '@engine2/sdk';
 import { boughMaterial, heartBarkMaterial } from '../shaders/tree.ts';
 import { pending, tex, texPair } from './cuts/gfx.ts';
+import { FROND, fronds } from './fronds.ts';
 import { barkHoles } from './heartways.ts';
 import { Heartpine } from './room/world/heartpine.ts';
 import { heartPlan } from './room/world/heartwood.ts';
 import { groundHeight } from './room/world/layout.ts';
+import { HAZE_ENDS, split } from './split.ts';
 import { cutHoles } from './ways.ts';
 
 /** It sways as one with no lean, so its "height" for the wind is endless. */
@@ -30,8 +32,10 @@ export async function heart(zone: Zone): Promise<number> {
   bark.geometry.name = 'giant tree wood'; crown.geometry.name = 'giant tree boughs';
   const group = new Group(); group.name = 'giant tree'; group.position.copy(made.group.position);
   const wood = solid(new Mesh(bark.geometry, heartBarkMaterial(old.map, old.nra)), { surface: 'wood' });
+  // The trunk stays for good; its roots over the ground and the limbs in the crown are loose tubes, and leave in the haze.
   wood.name = bark.geometry.name;
-  group.add(wood);
+  if (!bark.geometry.index) throw new Error('the bark has no index');
+  group.add(...split([wood], { cell: 1000, fine: [{ wide: 30, ...HAZE_ENDS }], name: wood.name }).map((m) => solid(m, { surface: 'wood' })));
   const source = crown.geometry, material = boughMaterial(boughs, STILL);
   // Cards have two segments. Keep their winding, colour, wind and exact position.
   let first = 0;
@@ -45,7 +49,7 @@ export async function heart(zone: Zone): Promise<number> {
     if (indices.some(i => i < 0 || i >= end - first)) throw new Error('Heartpine split a bough across two masses');
     part.setIndex(indices);
     part.name = 'giant tree boughs ' + index;
-    const mass = new Mesh(leaves(part, { each: 8, last: 24 }), material);
+    const mass = new Mesh(leaves(fronds(part), { each: FROND, last: 24 }), material);
     mass.name = part.name;
     kind(mass, 'tree');
     group.add(mass);

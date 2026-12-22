@@ -1,7 +1,6 @@
 // The room's built places: those that dress the water (boulders, a fallen fir and a bench at the falls), the landing of the lift, and
 // the ways in: Brakkenhold Gate and the Maw down to the mines, and the door between the giant tree's roots.
-import type { Mesh, Object3D } from 'three';
-import { Group } from 'three';
+import { Group, Mesh, type Object3D } from 'three';
 import { solid, type Zone } from '@engine2/sdk';
 import { convert } from './convert.ts';
 import { pending } from './cuts/gfx.ts';
@@ -10,6 +9,7 @@ import { Physics } from './cuts/solids.ts';
 import { Heartpine, heartRoots } from './room/world/heartpine.ts';
 import type { Lamp } from './room/world/kit.ts';
 import { buildSites3 } from './room/world/sites3.ts';
+import { intoHaze } from './split.ts';
 import { lampsOf } from './town.ts';
 import { CRAG_HOLES, cutHoles } from './ways.ts';
 
@@ -20,5 +20,6 @@ export async function sites(zone: Zone): Promise<void> {
   for (const o of made.children.filter((c: Object3D) => HERE.includes(c.name))) { const meshes: Mesh[] = []; o.traverse((c) => { if ((c as Mesh).isMesh) meshes.push(c as Mesh); }); if (o.name === 'gate-crag') for (const m of meshes) cutHoles(m.geometry, CRAG_HOLES); convert(meshes); group.add(o); }
   const near = (l: { x: number; z: number }): boolean => WAYS_IN.some(([x, z]) => Math.hypot(l.x - x, l.z - z) < 25);
   lampsOf(zone, lamps.filter(near)); flames(zone, fires.filter(near), 150);
-  zone.add(solid(group, { surface: 'stone' }));
+  group.updateMatrixWorld(true); const all: Mesh[] = []; group.traverse((o) => { const m = o as Mesh; if (!m.isMesh) return; const one = new Mesh(m.geometry.clone().applyMatrix4(m.matrixWorld), m.material); one.name = m.name; all.push(one); });
+  group.clear(); group.add(...intoHaze(all, 'sites')); zone.add(solid(group, { surface: 'stone' }));
 }

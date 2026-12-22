@@ -4,7 +4,10 @@ import { BufferAttribute, BufferGeometry, Mesh, Vector3, type Material } from 't
 import { far } from '@engine2/sdk';
 
 /** From which width on a piece stays for good, and where narrower ones are gone. The first that fits counts. */
-export interface Fineness { wide: number; gone: number }
+export interface Fineness { wide: number; gone: number; thin?: number; /** Another side of a place for these. */ cell?: number }
+/** Where the haze lets 7% and then 2% through. What stands loose is gone by then: single pieces can't be made simpler together, and at 8 km they cost
+ *  as much as all the land. One heap for each material: whatever leaves this far off needs a place in one of the few coarsest groups. */
+export const HAZE_ENDS = { thin: 2000, gone: 3000, cell: 1000 };
 export interface SplitOptions { /** Metres a side of a place. */ cell: number; /** Finest first. */ fine: readonly Fineness[]; name: string; /** Another material for a piece, by its lowest and highest corner; null drops it. */ sort?: (low: Vector3, high: Vector3, material: Material) => Material | null }
 
 /** A piece is what hangs together by its points. A quad stands alone in the room's kit, so its own width counts. */
@@ -22,10 +25,10 @@ export function split(meshes: readonly Mesh[], { cell, fine, name, sort }: Split
       low.setScalar(Infinity); high.setScalar(-Infinity); for (const i of s.points) { a.fromBufferAttribute(p, i); low.min(a); high.max(a); }
       mid.addVectors(low, high).multiplyScalar(0.5);
       const material = sort ? sort(low, high, mesh.material as Material) : mesh.material as Material; if (!material) continue;
-      const wide = width(s.points.map((i) => new Vector3().fromBufferAttribute(p, i)), a, b, c), at = fine.findIndex((f) => wide < f.wide), grade = at < 0 ? fine.length : at;
+      const wide = width(s.points.map((i) => new Vector3().fromBufferAttribute(p, i)), a, b, c), at = fine.findIndex((f) => wide < f.wide), grade = at < 0 ? fine.length : at, side = fine[at]?.cell ?? cell, half = side === cell && cell < 500 ? 0 : 0.5;
       // (a twin from apart() has its first one's uuid)
       if (!ids.has(material)) ids.set(material, ids.size);
-      const key = `${ids.get(material)}/${grade}/${Math.floor(mid.x / cell)}/${Math.floor(mid.y / cell)}/${Math.floor(mid.z / cell)}/${Object.keys(g.attributes).sort().join()}`;
+      const key = `${ids.get(material)}/${grade}/${Math.floor(mid.x / side + half)}/${Math.floor(mid.y / side + half)}/${Math.floor(mid.z / side + half)}/${Object.keys(g.attributes).sort().join()}`;
       let h = heaps.get(key); if (!h) heaps.set(key, (h = { material, grade, from: [] }));
       const last = h.from.at(-1); if (last?.g === g) last.tris.push(...s.tris); else h.from.push({ g, tris: s.tris });
     }
@@ -34,8 +37,16 @@ export function split(meshes: readonly Mesh[], { cell, fine, name, sort }: Split
     const g = gather(h.from), one = new Mesh(g, h.material); one.name = g.name = `${name} ${h.material.name || h.material.type} ${i}`;
     // Its own middle, or its distance would be measured from the middle of the zone.
     g.computeBoundingBox(); const m = g.boundingBox!.getCenter(new Vector3()); g.translate(-m.x, -m.y, -m.z); one.position.copy(m);
-    return h.grade < fine.length ? far(one, 'none', { gone: fine[h.grade].gone }) : one;
+    return h.grade < fine.length ? far(one, 'none', leaving(fine[h.grade])) : one;
   });
+}
+
+const leaving = ({ gone, thin }: Fineness): { gone: number; thin?: number } => (thin === undefined ? { gone } : { gone, thin });
+
+/** Meshes that leave in the haze, one for each material. They have no index of their own at times. */
+export function intoHaze(meshes: readonly Mesh[], name: string): Mesh[] {
+  for (const { geometry: g } of meshes) if (!g.index) g.setIndex(Array.from({ length: g.getAttribute('position').count }, (_, i) => i));
+  return split(meshes, { cell: 1000, fine: [{ wide: Infinity, ...HAZE_ENDS }], name });
 }
 
 /** How wide it is across its length: a plank's width, a pole's thickness. */
