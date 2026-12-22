@@ -91,6 +91,10 @@ impl Report {
         r
     }
 
+    pub fn warn(&mut self, list: Vec<String>) {
+        self.notes.extend(list.into_iter().map(|w| format!("WARNING: {w}")));
+    }
+
     pub fn finish(&mut self, shard: &ShardParts, file: &[u8], clock: Vec<(String, f64)>) {
         for (s, first) in shard.segments.iter().scan(0usize, |at, s| {
             let first = *at;

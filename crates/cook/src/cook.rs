@@ -1,10 +1,10 @@
 //! The whole way from a scene pack to a shard file.
 
-use crate::cluster::{clusterize, clusterize_leaves};
+use crate::cluster::{clusterize, clusterize_leaves, width};
 use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options, Surfaces};
 use crate::light::Shade;
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, Mesh, Piece, Vert, morton, pack_normal, sphere_around};
+use crate::mesh::{Cluster, Grid, Mesh, Piece, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
 use crate::scene::{Baker, Placement, Set, Source, sets, shade, sources};
@@ -69,6 +69,9 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     }
     let Baker { surfaces, near, .. } = baker;
     lap("light and look");
+    if std::env::var_os("COOK_LOOK_ONLY").is_some() {
+        return Err("stopped after light and look, as asked".into());
+    }
 
     let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0 };
     let mut finest = zone.finest(&body_mesh);
@@ -78,6 +81,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         .zip(&shapes)
         .map(|(set, (grid, shape))| build_model(set, *grid, shape, &surfaces, options))
         .collect();
+    let (parted, built) = part_crowds(&models, built);
+    let models: Vec<&Set> = parted.iter().collect();
     lap("models");
 
     // Placements, in batches that are close together. Batches are groups of the zone.
@@ -94,9 +99,14 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             .collect();
         placed.extend(more);
     }
-    for list in batch_up(placed, &models, &built) {
-        let id = groups.len() as u32;
-        let (batch, group, merged) = make_batch(&list, &models, &built, id, &swept, grid);
+    let lists = batch_up(placed, &models, &built);
+    let touches = touching(&lists, &models, &src, grid);
+    let made: Vec<_> = lists
+        .par_iter()
+        .enumerate()
+        .map(|(id, list)| make_batch(list, &models, &built, id as u32, &swept, grid))
+        .collect();
+    for (batch, group, merged) in made {
         groups.push(GroupOut { batch: Some(batches.len()), ..group });
         batches.push(batch);
         joining.extend(merged);
@@ -104,7 +114,18 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let instance_count = batches.iter().map(|b| b.instances.len()).sum::<usize>();
     lap("placements");
 
-    let zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true);
+    let mut zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true);
+    // What ends far away hangs from the zone's last group, together with the models it places,
+    // so it has to end well within that group's reach. Larger movers are in the world file.
+    if let Some(top) = zone_dag.top_group {
+        let most = zone_dag.groups[top].error * stream::meta::BAND * stream::meta::BAND * 0.98;
+        for g in &mut zone_dag.groups {
+            if g.batch.is_some_and(|b| batches[b].fades) {
+                g.error = g.error.min(most);
+            }
+        }
+    }
+    make_room(&mut zone_dag, &batches, &built);
     let far = far_record(&zone_dag, &surfaces);
     let mut dags = vec![zone_dag];
     let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];
@@ -167,10 +188,65 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let file = shard.write().map_err(|e| format!("the cook made a file it can't read: {e}"))?;
     check_all_pages(&file, &packed.bytes)?;
     // What the streamer would refuse must not leave the cook.
-    stream::real::RealZone::read(&file).map_err(|e| format!("the streamer can't use it: {e}"))?;
+    let warnings = streamable(&file)?;
     lap("write and check");
+    report.warn(warnings);
+    if !touches.is_empty() {
+        let worst: Vec<String> = touches
+            .iter()
+            .take(6)
+            .map(|&(m, n)| format!("{} {n}", json.meshes[m].name))
+            .collect();
+        report.warn(vec![format!(
+            "copies of these models share corners with copies of other batches, and a thin slit \
+             can open there: let them overlap a little. Shared corners: {}{}",
+            worst.join(", "),
+            if touches.len() > 6 { format!(", and {} more models", touches.len() - 6) } else { String::new() }
+        )]);
+    }
     report.finish(&shard, &file, clock);
     Ok(Cooked { file, report })
+}
+
+/// One zone alone, or many of it.
+struct Alone {
+    zone: stream::ZoneInfo,
+    places: Vec<stream::meta::Placement>,
+}
+impl stream::WorldSource for Alone {
+    fn placements(&self) -> &[stream::meta::Placement] {
+        &self.places
+    }
+    fn contents(&self) -> u32 {
+        1
+    }
+    fn zone(&self, _: u32) -> stream::ZoneInfo {
+        self.zone
+    }
+}
+
+/// Whether the streamer can use a file, asked of its own code. What comes back are its
+/// warnings: things that only small worlds allow.
+pub fn streamable(file: &[u8]) -> Result<Vec<String>> {
+    let say = |e: String| {
+        let which = e.split("group ").nth(1).and_then(|r| r.split(' ').next()?.parse::<usize>().ok());
+        let about = which.and_then(|i| {
+            let shard = format::Shard::parse(file).ok()?;
+            let g = shard.tables.groups.iter().nth(i)?;
+            Some(format!(
+                " (group {i}: T{}, model {}, error {}, sphere {:?}, {} pages, {} triangles, \
+                 {} coarser and {} finer in the file, flags {})",
+                g.tier, g.model, g.error, g.sphere, g.page_count, g.triangle_count,
+                g.parent_count, g.child_count, g.flags
+            ))
+        });
+        format!("the streamer can't use it: {e}{}", about.unwrap_or_default())
+    };
+    let zone = stream::real::RealZone::read(file).map_err(say)?.info;
+    let origin = stream::WorldPos::new(0, 0, [0.0; 3]);
+    let alone = Alone { zone, places: vec![stream::meta::Placement { origin, content: 0 }] };
+    let brain = stream::Brain::new(stream::Config::laptop(), &alone).map_err(say)?;
+    Ok(brain.warnings().to_vec())
 }
 
 pub fn finest_triangles(d: &Dag) -> usize {
@@ -200,6 +276,88 @@ pub fn page_limits(s: &format::Shard) -> format::PageLimits {
         spaces: s.spaces.len() as u32,
         models: s.root.header.model_count,
         movers: s.movers.len() as u32,
+    }
+}
+
+/// Sees to it that the streamer finds a home for every model and for every batch that ends far
+/// away: a group of the zone round all of it, coarse enough, with fewer than `MAX_KIDS` finer
+/// ones. There are few large groups left far away, so some are made wider. That costs next to
+/// nothing, since they are loaded from kilometres away as it is.
+fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) {
+    use stream::meta::BAND;
+    let n = dag.groups.len();
+    let mut coarser: Vec<Vec<usize>> = vec![vec![]; n];
+    let mut taken = vec![0usize; n];
+    for (q, g) in dag.groups.iter().enumerate() {
+        let from = g.clusters.iter().filter(|c| c.source != NONE).map(|c| c.source as usize);
+        let mut from: Vec<usize> = from.chain(g.vanished.iter().copied()).collect();
+        from.sort_unstable();
+        from.dedup();
+        taken[q] = from.len();
+        for f in from {
+            coarser[f].push(q);
+        }
+    }
+    let of_sphere = |s: &[f64; 4]| {
+        let c = DVec3::new(s[0], s[1], s[2]);
+        (c - DVec3::splat(s[3]), c + DVec3::splat(s[3]))
+    };
+    let mut uses: Vec<Option<(DVec3, DVec3, f32, f32)>> = vec![None; built.len()];
+    let mut wanted: Vec<(f32, DVec3, DVec3)> = vec![];
+    for g in &dag.groups {
+        let Some(b) = g.batch else { continue };
+        let (min, max) = of_sphere(&g.sphere);
+        if batches[b].fades {
+            wanted.push((g.error, min, max));
+        }
+        for run in &batches[b].runs {
+            let list = &batches[b].instances[run.first as usize..(run.first + run.count) as usize];
+            let big = list.iter().flat_map(|i| i.scale).map(|h| half::decode(h).abs()).fold(0.0, f32::max);
+            let u = uses[run.model as usize - 1].get_or_insert((min, max, 0.0, 0.0));
+            *u = (u.0.min(min), u.1.max(max), u.2.max(big), u.3.max(g.error));
+        }
+    }
+    for (b, u) in built.iter().zip(&uses) {
+        let (Some((min, max, scale, error)), Some(_)) = (*u, b.dag.top_group) else { continue };
+        let own = b.dag.groups.iter().map(|g| g.error).filter(|e| *e != format::NEVER);
+        let own = own.fold(0.0, f32::max) * b.dag.scale * scale;
+        wanted.push((own.max(error) * 1.011 / BAND, min, max));
+    }
+    // The most demanding first; the rest have more to choose from.
+    wanted.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (error, min, max) in wanted {
+        // How much wider a group has to be, as a share of the distance it is loaded from.
+        let wider = |g: &GroupOut| {
+            let c = DVec3::new(g.sphere[0], g.sphere[1], g.sphere[2]);
+            let need = (max - c).max(c - min).max_element() * 1.0001 + 1e-3;
+            (need, (need - g.sphere[3]).max(0.0) / (g.error * K_OVER_LIMIT) as f64)
+        };
+        let home = (0..n)
+            .filter(|&q| {
+                let g = &dag.groups[q];
+                // Some room is left over, since the streamer may choose another than this one.
+                g.batch.is_none() && taken[q] + 2 < MAX_KIDS && error * 1.0001 <= g.error * BAND
+            })
+            .min_by(|&a, &b| {
+                let (a, b) = (&dag.groups[a], &dag.groups[b]);
+                wider(a).1.total_cmp(&wider(b).1).then(a.error.total_cmp(&b.error))
+            });
+        let Some(home) = home else { continue };
+        taken[home] += 1;
+        dag.groups[home].sphere[3] = dag.groups[home].sphere[3].max(wider(&dag.groups[home]).0);
+        // Everything above must still be round it.
+        let mut open = vec![home];
+        while let Some(q) = open.pop() {
+            let s = dag.groups[q].sphere;
+            for &up in &coarser[q] {
+                let u = &mut dag.groups[up].sphere;
+                let apart = DVec3::new(s[0] - u[0], s[1] - u[1], s[2] - u[2]).length();
+                if apart + s[3] > u[3] {
+                    u[3] = (apart + s[3]) * 1.00001 + 1e-3;
+                    open.push(up);
+                }
+            }
+        }
     }
 }
 
@@ -237,6 +395,7 @@ fn belongs_to_body(s: &Set, src: &Source) -> bool {
     n < 3 || (n * tris < 20_000 && s.kind == Kind::Static) || (radius > 20.0 && n <= 8)
 }
 
+#[derive(Clone)]
 struct Built {
     dag: Dag,
     /// Largest scale among its placements.
@@ -255,7 +414,7 @@ struct Built {
 
 /// The step at which copies that merge at this error become part of the zone's shape.
 fn joins_at(error: f32) -> u8 {
-    (0..=LAST_TIER).find(|&t| tier_error(t + 1) >= 2.0002 * error).unwrap_or(LAST_TIER + 1)
+    (0..=LAST_TIER).find(|&t| tier_error(t + 1) * 1.0001 >= 2.0 * error).unwrap_or(LAST_TIER + 1)
 }
 
 fn scales(p: &Placement) -> Vec3 {
@@ -277,7 +436,7 @@ fn build_model(
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };
-    let dag = loop {
+    let mut dag = loop {
         let dag = builder.build(finest.clone(), vec![], vec![], last, false);
         let left: usize = dag.top_group.map_or(0, |g| dag.groups[g].triangles());
         if !merges || left * set.list.len() <= MERGED_TRIANGLES || last >= 6 {
@@ -285,6 +444,21 @@ fn build_model(
         }
         last += 1;
     };
+    if merges && last >= BAKED_STEP {
+        // What its copies need to look right at the distance where they merge: a handful of
+        // triangles for each patch as large as the error.
+        let points = mesh.verts.iter().chain(leaves.iter().flat_map(|p| &p.verts));
+        let across = points.map(|v| grid.decode(v.pos));
+        let (min, max) = across
+            .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+        if min.x <= max.x {
+            let patches = (max - min).length() * scale as f64 / tier_error(last + 2) as f64;
+            // Fewer triangles than its error allows would only make it merge further away.
+            let limit = tier_error(last + 2) / 2.0005 / scale;
+            let least = ((patches * patches * 0.5) as usize).max(8);
+            let _ = (0..4).any(|k| builder.trim(&mut dag, least << (2 * k), limit));
+        }
+    }
     let below = dag.top_group.map_or(0.0, |g| {
         let top = &dag.groups[g];
         let gone = top.vanished.iter().map(|&v| dag.groups[v].error);
@@ -448,6 +622,76 @@ fn split_crowds(sets: Vec<Set>) -> Vec<Set> {
         out.extend(list.chunks(size).map(|part| Set { list: part.to_vec(), ..s.clone() }));
     }
     out
+}
+
+/// Each batch counts towards the 32 finer groups of the models it places, and a batch can only
+/// hold so much merged form. So a model whose copies need too many batches becomes several
+/// models of the same shape, each with the copies of one area.
+fn part_crowds(models: &[&Set], built: Vec<Built>) -> (Vec<Set>, Vec<Built>) {
+    let (mut sets, mut out) = (Vec::new(), Vec::new());
+    for (set, b) in models.iter().zip(built) {
+        let n = set.list.len();
+        let by_size = (n * b.merged).div_ceil(b.room.saturating_mul(BATCH_KINDS));
+        // Batches are cut in halves, so they are three quarters full on average.
+        let batches = n.div_ceil(BATCH_INSTANCES).max(by_size) * 4 / 3;
+        let parts = batches.div_ceil(b.batches.max(1)).clamp(1, n.max(1));
+        let mut lists = Vec::new();
+        part(set.list.clone(), parts, &mut lists);
+        for list in lists {
+            sets.push(Set { list, ..(*set).clone() });
+            out.push(b.clone());
+        }
+    }
+    (sets, out)
+}
+
+fn part(mut list: Vec<Placement>, parts: usize, out: &mut Vec<Vec<Placement>>) {
+    if parts <= 1 {
+        out.push(list);
+        return;
+    }
+    let at = |p: &Placement| Vec3::from(p.to.translation);
+    let (min, max) = list
+        .iter()
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(at(p)), b.max(at(p))));
+    let axis = (max - min).max_position();
+    // Stable, so copies in one place stay in the author's order.
+    list.sort_by(|a, b| at(a)[axis].total_cmp(&at(b)[axis]));
+    let rest = list.split_off((list.len() * (parts / 2)).div_ceil(parts));
+    part(list, parts / 2, out);
+    part(rest, parts - parts / 2, out);
+}
+
+/// Corners that copies of different batches share. Such copies have their own detail, so a
+/// thin slit can open between them; authors should let them overlap a little.
+fn touching(batches: &[Vec<Placed>], models: &[&Set], src: &[Source], grid: Grid) -> Vec<(usize, usize)> {
+    let mut spots: Vec<(u64, u32, u32)> = batches
+        .par_iter()
+        .enumerate()
+        .flat_map_iter(|(b, list)| {
+            list.iter().filter(|p| models[p.model].mover.is_none() && !fades(models[p.model])).flat_map(move |p| {
+                let mesh = models[p.model].mesh;
+                src[mesh].pos.iter().map(move |&v| {
+                    let at = p.to.transform_point3(v).as_dvec3();
+                    (pos_key(grid.encode(at)), b as u32, mesh as u32)
+                })
+            })
+        })
+        .collect();
+    spots.par_sort_unstable();
+    spots.dedup();
+    let mut count: std::collections::BTreeMap<usize, usize> = Default::default();
+    for same in spots.chunk_by(|a, b| a.0 == b.0).filter(|s| s[0].1 != s[s.len() - 1].1) {
+        let mut meshes: Vec<u32> = same.iter().map(|s| s.2).collect();
+        meshes.sort_unstable();
+        meshes.dedup();
+        for m in meshes {
+            *count.entry(m as usize).or_default() += 1;
+        }
+    }
+    let mut list: Vec<_> = count.into_iter().collect();
+    list.sort_by_key(|&(m, n)| (std::cmp::Reverse(n), m));
+    list
 }
 
 /// Cuts a list into so many parts, each as compact as can be.
@@ -620,7 +864,7 @@ fn make_batch(
     }
     // Rounding to the zone's grid moves points by up to a step.
     own_error += 2.0 * grid.step() as f32;
-    let clusters: Vec<Cluster> = clusterize(&Mesh::build(corners.into_iter()))
+    let clusters: Vec<Cluster> = clusterize(&Mesh::build(corners.into_iter()), width(error) / grid.step())
         .into_iter()
         .chain(clusterize_leaves(leaves))
         .map(|c| Cluster { source: id, source_error: error, source_sphere: sphere, own_error, ..c })

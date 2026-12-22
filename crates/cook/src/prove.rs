@@ -86,6 +86,22 @@ pub struct Stats {
     /// Largest share of its bound that a distance to the source used.
     pub worst_error: f32,
     pub distances: usize,
+    pub apart: Apart,
+}
+
+/// Corners where separate copies touch, seen apart.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Apart {
+    pub places: usize,
+    /// Metres that one point of the pair has slid away from the other. A point may slide
+    /// far along a flat side and open nothing, so this is no gap: `check_distance` judges that.
+    pub widest: f32,
+}
+impl Apart {
+    fn add(&mut self, o: Self) {
+        self.places += o.places;
+        self.widest = self.widest.max(o.widest);
+    }
 }
 
 pub struct Prover {
@@ -364,8 +380,9 @@ impl Prover {
             self.trees.par_iter().map(|t| t.check(cut, &self.groups, self.sabotage)).collect();
         let mut zone = Vec::new();
         for (i, r) in results.into_iter().enumerate() {
-            let (n, drawn) = r?;
+            let (n, drawn, apart) = r?;
             self.stats.triangles += n;
+            self.stats.apart.add(apart);
             if i == 0 {
                 zone = drawn;
             }
@@ -390,7 +407,11 @@ impl Prover {
         let slack = tree.step * 2.0 + 1e-3;
         let bound = |g: u32| match g {
             FAR => tree.far_error,
-            g if cut[g as usize] < 1.0 => self.groups[g as usize].error,
+            // On its way to the coarser form, which may stray further than this one's limit.
+            g if cut[g as usize] < 1.0 => self.parents[g as usize]
+                .iter()
+                .map(|&p| self.groups[p as usize].own_error)
+                .fold(self.groups[g as usize].error, f32::max),
             g => self.groups[g as usize].own_error,
         };
         let spot = |rng: &mut Rng, t: &[Vec3; 3]| {
@@ -456,6 +477,13 @@ impl Prover {
             s.triangles,
             s.morphing
         );
+        if s.apart.places > 0 {
+            let _ = write!(
+                out,
+                " Corners where separate copies touch: {} seen apart, {:.3} m at most.",
+                s.apart.places, s.apart.widest
+            );
+        }
         Ok(out)
     }
 
@@ -539,14 +567,27 @@ impl Tree {
                 }
             }
         }
+        // Leaves that a coarser form joins into one mesh follow its rule: same place, same way.
+        let one_mesh: rustc_hash::FxHashSet<u32> = self
+            .clusters
+            .iter()
+            .filter(|c| c.source != NONE && c.flags & cluster_flags::LOOSE == 0)
+            .map(|c| c.source)
+            .collect();
         self.next = self
             .points
             .iter()
             .enumerate()
-            .map(|(i, p)| if p.loose {
+            .map(|(i, p)| if p.loose && !one_mesh.contains(&p.group) {
                 leaf_next.remove(&(i as u32)).unwrap_or_default()
             } else { by_place.get(&(p.group, pos_key(p.to))).cloned().unwrap_or_default() })
             .collect();
+    }
+
+    /// The group whose coarser form a point belongs to.
+    fn from(&self, point: usize) -> u32 {
+        let k = self.clusters.partition_point(|c| c.first as usize <= point) - 1;
+        self.clusters[k].source
     }
 
     fn check(
@@ -554,14 +595,15 @@ impl Tree {
         cut: &Cut,
         groups: &[Group],
         sabotage: Sabotage,
-    ) -> Result<(usize, Vec<Drawn>), String> {
+    ) -> Result<(usize, Vec<Drawn>, Apart), String> {
         let bits = |p: [f32; 3]| p.map(f32::to_bits);
         let drawn = |g: u32| g == FAR || cut[g as usize] > 0.0;
         if self.model > 0 && (self.top == NONE || !drawn(self.top)) {
-            return Ok((0, vec![]));
+            return Ok((0, vec![], Apart::default()));
         }
         // Where every point is now.
         let mut now: Vec<Corner> = Vec::with_capacity(self.points.len());
+
         let mut victim = None;
         if sabotage == Sabotage::MovePoint {
             // A still point that triangles of two groups on screen share. One that another
@@ -618,8 +660,13 @@ impl Tree {
             };
             now.push(at);
         }
-        // Joined at the finest level means joined now.
-        let mut place: FxHashMap<Corner, usize> = FxHashMap::default();
+        // Joined at the finest level means joined now. That holds within the zone's own shape
+        // and within the copies of one batch, which become part of it together. Copies of
+        // different batches never were one surface: each has had its own detail all along.
+        // Each stays within its groups' errors of its own source, which `check_distance` tests.
+        let mut place: FxHashMap<(u32, Corner), usize> = FxHashMap::default();
+        let mut touching: FxHashMap<Corner, usize> = FxHashMap::default();
+        let mut apart = Apart::default();
         let (mut want, mut have) = (Vec::new(), Vec::new());
         let mut shown = Vec::new();
         let hidden = |s: u32| s != NONE && drawn(s);
@@ -634,7 +681,13 @@ impl Tree {
                     for v in t.iter().filter(|_| c.flags & cluster_flags::LOOSE == 0) {
                         let i = c.first as usize + *v as usize;
                         let was = self.points[i].own;
-                        let first = *place.entry(was).or_insert(i);
+                        let first = *touching.entry(was).or_insert(i);
+                        if now[first] != now[i] && self.from(first) != c.source {
+                            let at = |i: usize| Vec3::from(now[i].map(f32::from_bits));
+                            let gap = at(first).distance(at(i)) * self.step;
+                            apart.add(Apart { places: 1, widest: gap });
+                        }
+                        let first = *place.entry((c.source, was)).or_insert(i);
                         if now[first] != now[i] {
                             let at = |i: usize| now[i].map(f32::from_bits);
                             return Err(format!(
@@ -682,7 +735,7 @@ impl Tree {
                 want.len()
             ));
         }
-        Ok((have.len(), shown))
+        Ok((have.len(), shown, apart))
     }
 
     /// For each point, how far what stands for it may be from the source.

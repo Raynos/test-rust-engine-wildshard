@@ -317,6 +317,9 @@ impl<'a> Baker<'a> {
         for round in 0..=EDGE_ROUNDS {
             let all: Vec<_> = tris.iter().chain(&loose).copied().collect();
             self.bake(&mut raws, &all, grid, in_zone, &mut done)?;
+            if std::env::var_os("COOK_TRACE").is_some() && in_zone {
+                eprintln!("round {round}: {} triangles, {} points", tris.len(), raws.len());
+            }
             if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, grid, in_zone, &done)? {
                 break;
             }
@@ -576,6 +579,26 @@ impl<'a> Baker<'a> {
                 (off > 0.22 / (along / LONG_EDGE).sqrt()).then_some(e)
             })
             .collect();
+        if std::env::var_os("COOK_TRACE").is_some() && in_zone {
+            // What the cuts are for: light alone, colour alone, or both.
+            let mut why = [0usize; 4];
+            for (&(_, a, b), ((_, spot), look)) in list.iter().zip(spots.iter().zip(&looks)) {
+                let limit = 0.22 / (spot.size * 4.0 / LONG_EDGE).sqrt();
+                let (da, db) = (&done[a as usize], &done[b as usize]);
+                let light = (0..2).any(|k| {
+                    (spot.light[k] - (da.1[k] as f32 + db.1[k] as f32) / 510.0).abs() * 0.7 > limit
+                });
+                let color = (0..3).any(|k| {
+                    let ends = (decode_channel(da.0[k]) + decode_channel(db.0[k])) / 2.0;
+                    (look.color[k].clamp(0.0, 1.0).sqrt() - ends.sqrt()).abs() > limit
+                });
+                why[light as usize + 2 * color as usize] += 1;
+            }
+            eprintln!(
+                "cut_edges: {} triangles, {} long edges: {} stay, cut for light {}, colour {}, both {}",
+                tris.len(), list.len(), why[0], why[1], why[2], why[3]
+            );
+        }
         let mut cut: Vec<Edge> = cut.into_iter().flatten().collect();
         cut.sort_unstable();
         cut.dedup();

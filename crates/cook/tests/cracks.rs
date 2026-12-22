@@ -297,6 +297,86 @@ fn chips_that_touch_at_one_corner() {
 }
 
 /// A flight in small steps, down and back up, so that every group morphs both ways.
+/// Walls of panels that share their corners but not their triangles: two kinds, placed many
+/// times, merging at different distances. Each panel must stay as close to where it was as
+/// its groups say, so what opens between two of them is never more than their errors.
+#[test]
+fn separate_copies_that_touch() {
+    let mut b = PackBuilder::new("panels", [-160.0, -10.0, -160.0, 160.0, 30.0, 160.0]);
+    let panel = |n: u32, thick: f32, rough: f32| -> Shape {
+        let (mut pos, mut tris, mut col) = (vec![], vec![], vec![]);
+        let at = |x: u32, y: u32, side: u32| side * (n + 1) * (n + 1) + y * (n + 1) + x;
+        for side in 0..2 {
+            for y in 0..=n {
+                for x in 0..=n {
+                    let edge = x == 0 || y == 0 || x == n || y == n;
+                    let bump = if edge { 0.0 } else { noise(Vec3::new(x as f32, y as f32, 0.0) * 1.7) * rough };
+                    let z = if side == 0 { 0.0 } else { thick + bump };
+                    pos.push([x as f32 * 4.0 / n as f32, y as f32 * 4.0 / n as f32, z]);
+                    col.push([0.6, 0.5, 0.4, 1.0]);
+                }
+            }
+        }
+        let mut quad = |a, b, c, d| tris.extend([[a, b, c], [a, c, d]]);
+        for y in 0..n {
+            for x in 0..n {
+                quad(at(x, y, 1), at(x + 1, y, 1), at(x + 1, y + 1, 1), at(x, y + 1, 1));
+                quad(at(x, y, 0), at(x, y + 1, 0), at(x + 1, y + 1, 0), at(x + 1, y, 0));
+            }
+        }
+        for i in 0..n {
+            quad(at(i, 0, 0), at(i + 1, 0, 0), at(i + 1, 0, 1), at(i, 0, 1));
+            quad(at(i, n, 0), at(i, n, 1), at(i + 1, n, 1), at(i + 1, n, 0));
+            quad(at(0, i, 0), at(0, i, 1), at(0, i + 1, 1), at(0, i + 1, 0));
+            quad(at(n, i, 0), at(n, i + 1, 0), at(n, i + 1, 1), at(n, i, 1));
+        }
+        (pos, tris, col)
+    };
+    let kinds = [panel(6, 0.5, 0.05), panel(24, 1.5, 2.0)];
+    let mut source = vec![];
+    for (k, shape) in kinds.iter().enumerate() {
+        let m = b.mesh(&format!("panel{k}"), &shape.0, &shape.1, &shape.2);
+        let mut list: Vec<[f32; 12]> = vec![];
+        for row in 0..6 {
+            for i in 0..60 {
+                for floor in 0..4 {
+                    if (i + floor) as usize % 2 == k {
+                        let at = Vec3::new(i as f32 * 4.0 - 120.0, floor as f32 * 4.0, row as f32 * 30.0 - 75.0);
+                        list.push([1.0, 0.0, 0.0, at.x, 0.0, 1.0, 0.0, at.y, 0.0, 0.0, 1.0, at.z]);
+                        source.extend(triangles(std::slice::from_ref(shape)).iter().map(|t| t.map(|v| v + at)));
+                    }
+                }
+            }
+        }
+        b.place(m, 0, Kind::Static, &list);
+    }
+    let cooked = cook_pack(&b.finish(), &Options::default()).expect("cook");
+    println!("{}", cooked.report.text);
+    let shard = format::Shard::parse(&cooked.file).expect("shard");
+    let batches: Vec<usize> = (shard.tables.groups.iter().enumerate())
+        .filter(|(_, g)| g.flags & format::group_flags::BATCH != 0)
+        .map(|(i, _)| i)
+        .collect();
+    let tree = Bvh::new(&source);
+    let mut p = Prover::new(&cooked.file).expect("prover");
+    let mut rng = Rng(9);
+    let mut whole = 0;
+    for i in 0..400 {
+        let cut = p.any_cut(i, &mut rng);
+        let drawn = p.check(&cut).unwrap_or_else(|e| panic!("cut {i}: {e}"));
+        // Only once every copy is part of the zone's own shape can that be measured alone.
+        if batches.iter().all(|&g| cut[g] <= 0.0) {
+            whole += 1;
+            p.check_distance(&cut, &drawn, &source, &tree, 1500, &mut rng)
+                .unwrap_or_else(|e| panic!("cut {i}: {e}"));
+        }
+    }
+    let s = &p.stats;
+    println!("panels: {} batches, {whole} of 400 cuts measured, {} distances, worst {:.0}% of its bound, {:?}",
+        batches.len(), s.distances, s.worst_error * 100.0, s.apart);
+    assert!(whole > 20 && s.apart.places > 0, "the case never came up");
+}
+
 #[test]
 fn moving_camera() {
     let bytes = pack(&[island(70), ground(100)], 0);

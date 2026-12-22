@@ -218,7 +218,8 @@ records! {
         /// Metres of error if the coarser form is shown instead. At least twice that of
         /// every finer group below it. `NEVER` if there is no coarser form.
         error: f32,
-        /// Metres between this group's own shape and the source.
+        /// Metres between this group's own shape and the source. Far away it can be more than
+        /// `error`, which only says when the coarser form takes over.
         own_error: f32,
         first_page: u32,
         page_count: u16,

@@ -13,9 +13,9 @@ const BLOCK_CLUSTERS: usize = 1_024;
 
 /// Cuts a mesh into clusters of one surface each. Large meshes are first split into blocks
 /// by place. The blocks depend only on the mesh, never on how many threads there are.
-pub fn clusterize(mesh: &Mesh) -> Vec<Cluster> {
+pub fn clusterize(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
     if mesh.tris.len() <= BLOCK_TRIANGLES * 2 {
-        return clusterize_block(mesh);
+        return clusterize_block(mesh, wide);
     }
     let mut order: Vec<(u32, u64, u32)> = mesh
         .tris
@@ -42,7 +42,7 @@ pub fn clusterize(mesh: &Mesh) -> Vec<Cluster> {
                     })
                 }));
             }
-            clusterize_block(&m)
+            clusterize_block(&m, wide)
         })
         .collect::<Vec<_>>()
         .concat()
@@ -50,7 +50,7 @@ pub fn clusterize(mesh: &Mesh) -> Vec<Cluster> {
 
 /// Grows clusters from triangle to triangle. `source_*` and `own_error` are left for the
 /// caller.
-fn clusterize_block(mesh: &Mesh) -> Vec<Cluster> {
+fn clusterize_block(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
     let n = mesh.tris.len();
     let surface = |t: usize| mesh.verts[mesh.tris[t][0] as usize].surface;
     let centers: Vec<DVec3> = mesh
@@ -141,7 +141,11 @@ fn clusterize_block(mesh: &Mesh) -> Vec<Cluster> {
                     .take(400)
                     .copied()
                     .take_while(|&o| surface(o as usize) == s)
-                    .find(|&o| !used[o as usize] && verts.len() + fresh(o) <= MAX_CLUSTER_POINTS);
+                    .find(|&o| {
+                        !used[o as usize]
+                            && verts.len() + fresh(o) <= MAX_CLUSTER_POINTS
+                            && centers[o as usize].distance(middle) <= wide
+                    });
                 pick = near;
             }
         }
@@ -164,7 +168,7 @@ fn clusterize_block(mesh: &Mesh) -> Vec<Cluster> {
             leaves: vec![],
         });
     }
-    merge_small(&mut out);
+    merge_small(&mut out, wide);
     out
 }
 
@@ -201,7 +205,7 @@ pub fn clusterize_leaves(mut list: Vec<Piece>) -> Vec<Cluster> {
 }
 
 /// Joins leftovers of the same surface that are close together.
-fn merge_small(list: &mut Vec<Cluster>) {
+fn merge_small(list: &mut Vec<Cluster>, wide: f64) {
     let mut i = 0;
     while i < list.len() {
         if list[i].tris.len() < MAX_CLUSTER_TRIANGLES / 3 {
@@ -214,6 +218,7 @@ fn merge_small(list: &mut Vec<Cluster>) {
                         <= MAX_CLUSTER_POINTS
             });
             let c = list[i].center();
+            let near = near.filter(|&j| c.distance(list[j].center()) <= wide);
             let best = near.min_by(|&a, &b| {
                 c.distance(list[a].center()).total_cmp(&c.distance(list[b].center()))
             });
@@ -273,7 +278,7 @@ impl Spread {
         let mut bytes: Vec<usize> = Vec::new();
         let mut parts: FxHashMap<(u32, bool), Vec<(usize, usize)>> = FxHashMap::default();
         for (i, set) in sets.iter().enumerate() {
-            bytes.push(set.iter().map(|&c| clusters[c as usize].bytes()).sum());
+            bytes.push(set.iter().map(|&c| clusters[c as usize].room()).sum());
             for c in set.iter().map(|&c| &clusters[c as usize]) {
                 let list = parts.entry(Self::key(c)).or_default();
                 match list.last_mut().filter(|l| l.0 == i) {
@@ -297,7 +302,7 @@ impl Spread {
                     set.into_iter().partition(|&c| Self::key(&clusters[c as usize]) == *key);
                 sets[from] = rest;
                 for c in moved {
-                    let (size, at) = (clusters[c as usize].bytes(), clusters[c as usize].center());
+                    let (size, at) = (clusters[c as usize].room(), clusters[c as usize].center());
                     bytes[from] -= size;
                     let far = |i: usize| {
                         let near = sets[i].iter().map(|&o| clusters[o as usize].center().distance(at));
@@ -307,8 +312,9 @@ impl Spread {
                         .iter()
                         .map(|s| s.0)
                         .min_by(|&a, &b| {
-                            let full = |i: usize| bytes[i] + size > GROUP_BYTES;
-                            (full(a).cmp(&full(b))).then(far(a).total_cmp(&far(b))).then(a.cmp(&b))
+                            // The nearest with room, or else the emptiest.
+                            let over = |i: usize| (bytes[i] + size).saturating_sub(GROUP_BYTES);
+                            (over(a).cmp(&over(b))).then(far(a).total_cmp(&far(b))).then(a.cmp(&b))
                         })
                         .unwrap_or(from);
                     sets[to].push(c);
@@ -331,6 +337,13 @@ impl Spread {
     }
 }
 
+/// How far apart, in metres, separate things in one cluster may be; and twice that in one
+/// group. A twentieth of the distance where the shape takes over: a wide group is loaded for
+/// the sake of its nearest corner.
+pub fn width(error: f32) -> f64 {
+    (error as f64 * 50.0).max(10.0)
+}
+
 /// Splits clusters into groups of at most `room` bytes, each as compact and as well joined
 /// as it can be. Edges that were locked last time count extra, so that they end up inside
 /// a group and can be simplified now.
@@ -338,11 +351,11 @@ impl Spread {
 /// Many clusters are split into blocks by place first. `turn` moves the blocks, so that
 /// what lies on the edge of one now lies inside another next time.
 /// A group is the coarser form of few enough groups, too: see `GROUP_SOURCES`.
-pub fn gather(clusters: &[Cluster], room: usize, turn: u8) -> Vec<Vec<u32>> {
+pub fn gather(clusters: &[Cluster], room: usize, turn: u8, wide: f64) -> Vec<Vec<u32>> {
     let n = clusters.len();
     if n <= BLOCK_CLUSTERS * 2 {
         let all: Vec<u32> = (0..n as u32).collect();
-        return gather_block(clusters, &all, room);
+        return gather_block(clusters, &all, room, wide);
     }
     // A different part of the grid each time, in steps that never line up.
     let shift = DVec3::new(0.381_966, 0.236_068, 0.145_898) * turn as f64;
@@ -359,14 +372,14 @@ pub fn gather(clusters: &[Cluster], room: usize, turn: u8) -> Vec<Vec<u32>> {
         .map(|block| {
             let mut ids: Vec<u32> = block.iter().map(|b| b.1).collect();
             ids.sort_unstable();
-            gather_block(clusters, &ids, room)
+            gather_block(clusters, &ids, room, wide)
         })
         .collect::<Vec<_>>()
         .concat()
 }
 
 /// The same for the clusters listed in `ids`.
-fn gather_block(all: &[Cluster], ids: &[u32], room: usize) -> Vec<Vec<u32>> {
+fn gather_block(all: &[Cluster], ids: &[u32], room: usize, wide: f64) -> Vec<Vec<u32>> {
     let clusters: Vec<&Cluster> = ids.iter().map(|&i| &all[i as usize]).collect();
     let n = clusters.len();
     let centers: Vec<DVec3> = clusters.iter().map(|c| c.center()).collect();
@@ -467,7 +480,11 @@ fn gather_block(all: &[Cluster], ids: &[u32], room: usize) -> Vec<Vec<u32>> {
                 .or_else(|| {
                     // Nothing joined fits: take what is close by.
                     let at = rank[seed as usize];
-                    let near = |c: &u32| !taken[*c as usize] && fits(*c);
+                    let near = |c: &u32| {
+                        !taken[*c as usize]
+                            && fits(*c)
+                            && centers[*c as usize].distance(middle) <= wide * 2.0
+                    };
                     let after = order[at..].iter().take(200).copied().filter(near).take(12);
                     let before =
                         order[..at].iter().rev().take(200).copied().filter(near).take(12);

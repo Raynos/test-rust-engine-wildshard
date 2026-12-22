@@ -24,11 +24,22 @@ pub const BAKED_STEP: u8 = 4;
 /// From here on, seen from at least 500 m, only space and light tell surfaces apart: flat
 /// and smooth, one side and two, become one.
 const JOIN_STEP: u8 = 5;
+/// From here on, seen from at least 1 km, separate pieces may join.
+const REACH_STEP: u8 = 6;
+/// Farthest that a corner of a loose leaf may be from its middle, in errors of the step: such
+/// leaves are 4 to 8 pixels wide.
+const CARD: f64 = 4.0;
 /// Colours are averaged from this step on.
 const GATHER_STEP: u8 = 3;
 pub const LAST_TIER: u8 = 9;
-/// A model or zone bigger than this at 16 km gets more steps before its far record.
-const FAR_SHAPE_TRIANGLES: usize = 4_500;
+/// Triangles that a zone's shape may have when it is first seen at this error. A zone is
+/// 562 m wide, so that is one for every two pixels. More can't be seen, and costs pages.
+fn most_triangles(error: f32) -> usize {
+    (160_000.0 / (error as f64 * error as f64)) as usize
+}
+/// How far past its error a step may go to get there. The last step has to.
+const STRETCH: f64 = 3.0;
+const LAST_STRETCH: f64 = 12.0;
 /// Finer groups that a model's last group has at most, besides the batches that place it.
 pub const MODEL_SOURCES: usize = 10;
 /// Bytes in a group, by step. Points that groups share are locked, so larger groups get
@@ -82,9 +93,6 @@ impl GroupOut {
         // A hair more, since errors double with a little on top.
         self.error != NEVER && self.error > tier_error(LAST_TIER + 1) * 1.01
     }
-    pub fn page_flags(&self) -> u8 {
-        if self.pinned() { page_flags::PINNED } else { 0 }
-    }
 }
 
 /// The tier whose band `(E(t), E(t + 1)]` holds an error.
@@ -92,6 +100,7 @@ pub fn tier_of(error: f32) -> u8 {
     (0..11).find(|&t| error <= tier_error(t + 1)).unwrap_or(11)
 }
 
+#[derive(Clone)]
 pub struct Dag {
     pub grid: Grid,
     pub groups: Vec<GroupOut>,
@@ -174,6 +183,10 @@ impl Surfaces {
 #[derive(Clone, Copy)]
 struct Step {
     tier: u8,
+    /// Triangles that may be left of all those in this step, and how many there are. 0 for
+    /// no such limit.
+    aim: usize,
+    of: usize,
     /// Largest error allowed after this step, metres.
     error: f32,
     /// Smallest error a group of this step gets, metres.
@@ -206,7 +219,7 @@ struct Result_ {
 impl Builder<'_> {
     /// The finest level: the source with what can't be seen taken out.
     pub fn finest(&self, mesh: &Mesh) -> Vec<Cluster> {
-        let clusters = clusterize(mesh);
+        let clusters = clusterize(mesh, self.wide(0.0));
         if self.options.source_error <= 0.0 {
             return clusters;
         }
@@ -216,6 +229,8 @@ impl Builder<'_> {
             least: 0.0,
             baked: false,
             target: None,
+            aim: 0,
+            of: 0,
             join: 0,
             halve: false,
         };
@@ -260,19 +275,20 @@ impl Builder<'_> {
                 open.spread.open(&j.clusters, j.most);
                 pending.append(&mut j.clusters);
             }
-            let tris: usize = pending.iter().map(|c| c.tris.len()).sum();
-            let past = step > last_step;
-            if past && (!far_record || tris <= FAR_SHAPE_TRIANGLES || step > LAST_TIER + 4) {
+            if step > last_step {
                 break;
             }
-            let kept = (pending.len() <= 64).then(|| pending.clone());
+            let kept = (pending.len() <= 64 || step >= REACH_STEP).then(|| pending.clone());
             let (had, had_orphans) = (groups.len(), open.orphans.clone());
+            let of = count(&pending);
             pending = self.step(pending, &mut groups, &Step {
                 tier: step,
                 error: tier_error(step + 1) / self.scale,
                 least: tier_error(step) * 1.0001 / self.scale,
                 baked: step >= BAKED_STEP,
                 target: None,
+                aim: if far_record { most_triangles(tier_error(step + 1)) } else { 0 },
+                of,
                 join: (step >= JOIN_STEP) as u8,
                 halve: false,
             }, &mut open);
@@ -296,7 +312,7 @@ impl Builder<'_> {
             let mut from: Vec<u32> = pending.iter().map(|c| c.source).collect();
             from.sort_unstable();
             from.dedup();
-            let bytes: usize = pending.iter().map(Cluster::bytes).sum();
+            let bytes: usize = pending.iter().map(Cluster::room).sum();
             if from.len() + open.orphans.len() <= most && bytes <= GROUP_BYTES {
                 break;
             }
@@ -306,6 +322,8 @@ impl Builder<'_> {
                 least: 0.0,
                 baked: last_step >= BAKED_STEP,
                 target: None,
+                aim: 0,
+                of: 0,
                 join: 0,
                 halve: true,
             }, &mut open);
@@ -334,6 +352,75 @@ impl Builder<'_> {
         Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale }
     }
 
+    /// Makes the last form of a model simpler still: down to about so many triangles, if that
+    /// can be done within an error of `limit`.
+    pub fn trim(&self, dag: &mut Dag, triangles: usize, limit: f32) -> bool {
+        let Some(top) = dag.top_group else { return false };
+        let members = std::mem::take(&mut dag.groups[top].clusters);
+        let (loose, solid): (Vec<Cluster>, Vec<Cluster>) = (vec![], members);
+        let step = Step {
+            tier: LAST_TIER,
+            error: f32::INFINITY,
+            least: 0.0,
+            baked: true,
+            target: Some((triangles, triangles)),
+            aim: 0,
+            of: 0,
+            join: 1,
+            halve: false,
+        };
+        let list: Vec<&Cluster> = solid.iter().collect();
+        let done = (count(&solid) > triangles).then(|| self.simplify_group(&list, &[], &step)).flatten();
+        let below = solid.iter().map(|c| c.source_error).fold(0.0, f32::max);
+        let less = |d: &Result_| {
+            (1..count(&solid) * 3 / 4).contains(&count(&d.coarse))
+                && d.error.max(2.0002 * below) <= limit.max(2.0005 * below)
+        };
+        let Some(done) = done.filter(less) else {
+            // As it was, in the order the targets have.
+            let g = &mut dag.groups[top];
+            g.clusters = solid.into_iter().chain(loose).collect();
+            g.targets = g.clusters.iter().map(|c| c.verts.clone()).collect();
+            return false;
+        };
+        let id = top as u32;
+        let own_error = loose.iter().map(|c| c.own_error).fold(done.own_error, f32::max);
+        let g = &mut dag.groups[top];
+        let before = solid.iter().chain(&loose).map(|c| c.source_error);
+        let gone = g.vanished.clone();
+        let below = before.fold(0.0, f32::max);
+        let sphere = g.sphere;
+        g.clusters = solid.into_iter().chain(loose.iter().cloned()).collect();
+        g.targets = done.targets;
+        g.targets.extend(loose.iter().map(|c| c.verts.clone()));
+        let below = gone.iter().map(|&v| dag.groups[v].error).fold(below, f32::max);
+        let error = done.error.max(2.0002 * below);
+        dag.groups[top].error = error;
+        let clusters: Vec<Cluster> = done
+            .coarse
+            .into_iter()
+            .chain(loose)
+            .map(|c| Cluster {
+                source: id,
+                source_error: error,
+                source_sphere: sphere,
+                own_error,
+                ..c
+            })
+            .collect();
+        dag.top_group = Some(dag.groups.len());
+        dag.groups.push(GroupOut {
+            sphere,
+            targets: clusters.iter().map(|c| c.verts.clone()).collect(),
+            clusters,
+            error: NEVER,
+            own_error,
+            batch: None,
+            vanished: vec![],
+        });
+        true
+    }
+
     /// Brings everything down to one far record. All of it moves together, so nothing
     /// has to be locked.
     fn finish(
@@ -353,6 +440,8 @@ impl Builder<'_> {
             least: 0.0,
             baked: true,
             target: Some((FAR_POINTS, FAR_TRIANGLES)),
+            aim: 0,
+            of: 0,
             join: 0,
             halve: false,
         };
@@ -395,9 +484,11 @@ impl Builder<'_> {
         let measured = self.far_from(&r.coarse, source, true);
         let measured = measured.max(self.far_from(&halfway, source, false)) + started;
         let own_error = measured.min(r.own_error);
+        // The far record takes over at a fixed distance, however far it strays: by then a zone
+        // is small, and the change slides. Its own header states the real error.
         let before = pending.iter().map(|c| c.source_error).fold(0.0, f32::max);
         let below = orphans.iter().map(|&o| groups[o].error).fold(before, f32::max);
-        let error = own_error.max(2.0002 * below);
+        let error = own_error.min(tier_error(LAST_TIER + 1)).max(2.0002 * below);
         groups.push(GroupOut {
             vanished: orphans,
             targets: r.targets,
@@ -452,6 +543,11 @@ impl Builder<'_> {
         let there = from(&a, &tb, if both { 24 } else { 3 });
         let back = if both { from(&b, &crate::bvh::Bvh::new(&a), 2) } else { 0.0 };
         there.max(back) * 1.02 * self.grid.step() as f32
+    }
+
+    /// `cluster::width` for a step's error, in grid steps.
+    fn wide(&self, error: f32) -> f64 {
+        crate::cluster::width(error * self.scale) / self.scale as f64 / self.grid.step()
     }
 
     fn sphere(&self, clusters: &[&Cluster]) -> [f64; 4] {
@@ -550,11 +646,15 @@ impl Builder<'_> {
         spread: &Spread,
     ) -> (Vec<(Vec<Cluster>, [f64; 4], Result_)>, Vec<Cluster>) {
         let (loose, pending): (Vec<_>, Vec<_>) =
-            pending.into_iter().partition(|c| !c.leaves.is_empty() && !step.halve);
+            pending.into_iter().partition(|c| {
+                // Far away the last few leaves of each crown join the mesh round them. Else whole
+                // groups of them vanish at once, and take a forest's colour with them.
+                !c.leaves.is_empty() && !step.halve && step.tier < REACH_STEP
+            });
         // Some room for points that exist only as targets.
         let room = group_room(step.tier);
         let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
-        let mut sets = gather(&pending, room, step.tier);
+        let mut sets = gather(&pending, room, step.tier, self.wide(step.error));
         spread.settle(&pending, &mut sets);
         let locked = shared_places(&pending, &sets);
         let results: Vec<_> = sets
@@ -579,7 +679,7 @@ impl Builder<'_> {
         }
         // Leaves share nothing, so nothing is locked. Most of their targets are extra
         // points, which need room.
-        let mut sets = gather(&loose, group_room(step.tier) * 6 / 10, step.tier);
+        let mut sets = gather(&loose, group_room(step.tier) * 6 / 10, step.tier, self.wide(step.error));
         spread.settle(&loose, &mut sets);
         let results: Vec<_> = sets
             .par_iter()
@@ -604,8 +704,8 @@ impl Builder<'_> {
     fn thin_leaves(&self, members: &[&Cluster], step: &Step) -> Option<Result_> {
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
-        let budget = (step.error - own) as f64 / self.grid.step();
-        if step.target.is_some() || budget <= 0.0 || 2.0 * before > step.error * 1.0001 {
+        let limit = step.error as f64 / self.grid.step();
+        if step.target.is_some() || 2.0 * before > step.error * 1.0001 {
             return None;
         }
         let pieces: Vec<Vec<Piece>> = members.iter().map(|c| c.pieces()).collect();
@@ -622,13 +722,13 @@ impl Builder<'_> {
             .iter()
             .map(|(&(plan, at), &r)| {
                 let steps = &self.surfaces.plans[plan as usize].steps;
-                let (keep, scale) = steps[at as usize];
+                let (_, scale) = steps[at as usize];
                 let to = (at as usize + 1..steps.len())
-                    .take_while(|&k| {
-                        let dropped = if steps[k].0 < keep { r } else { 0.0 };
-                        // The very last leaves go only when they can't be seen.
-                        let dropped = if steps[k].0 == 0 { r * 2.0 } else { dropped };
-                        dropped.max(r * (steps[k].1 / scale - 1.0)) <= budget
+                    .take_while(|&k| match steps[k].0 {
+                        // The very last leaves go only when they can't be seen, as large as
+                        // they have grown by then, and never just to have fewer groups.
+                        0 => limit.is_finite() && r * (steps[k - 1].1 / scale) * 2.0 <= limit,
+                        _ => r * (steps[k].1 / scale) <= CARD * limit,
                     })
                     .last();
                 ((plan, at), to.map_or(at, |k| k as u8))
@@ -637,7 +737,6 @@ impl Builder<'_> {
         if next.iter().all(|(from, to)| from.1 == *to) {
             return None;
         }
-        let mut moved = 0f64;
         let mut kept: Vec<Piece> = Vec::new();
         // For each leaf, where its form in `kept` is, or the point it shrinks to.
         let mut ends: Vec<Vec<Result<usize, Vert>>> = Vec::new();
@@ -662,7 +761,6 @@ impl Builder<'_> {
                     p.to_array().map(|v| v.round().clamp(0.0, max) as u32)
                 };
                 if p.leaf.index >= keep {
-                    moved = moved.max(reach(p, m) + 1.0);
                     dropped.push((m, p.leaf.plan, mean_look(p), piece_area(p)));
                     e.push(Err(Vert { pos: at(m), ..baked(&p.verts[0]) }));
                     continue;
@@ -673,7 +771,6 @@ impl Builder<'_> {
                     .iter()
                     .map(|v| {
                         let q = m + (grid_vec(v.pos) - m) * grow;
-                        moved = moved.max(q.distance(grid_vec(v.pos)) + 1.0);
                         Vert { pos: at(q), ..baked(v) }
                     })
                     .collect();
@@ -706,8 +803,11 @@ impl Builder<'_> {
         if coarse_bytes * 100 > fine_bytes * 78 {
             return None;
         }
-        let own_error = own + (moved * self.grid.step()) as f32;
-        let error = own_error.max(2.0002 * before).max(step.least).min(step.error);
+        // A crown is a cloud that keeps its area, so the way one leaf goes isn't its error: how
+        // large the leaves look is, and that was held to the step's limit above.
+        let own_error = own.max(step.error * 0.5);
+        // The limit may be a hair under twice the last error.
+        let error = own_error.max(2.0002 * before).max(step.least).min(step.error).max(2.0 * before);
         Some(Result_ { targets, coarse, error: error.max(own_error), own_error })
     }
 
@@ -728,14 +828,13 @@ impl Builder<'_> {
                 .map(|v| {
                     let mut v = *v;
                     if step.baked {
-                        let mut s = self.surfaces.joined(v.surface, step.join);
-                        if step.target.is_some() || step.halve {
-                            s = self.surfaces.solid[s as usize];
-                        }
+                        let s = self.surfaces.joined(v.surface, step.join);
                         if s != v.surface {
                             v = Vert { surface: s, uv: [0; 2], near: NONE, ..v };
                         }
                     }
+                    // What comes out here is one mesh, never loose leaves.
+                    v.surface = self.surfaces.solid[v.surface as usize];
                     *index.entry(v).or_insert_with(|| {
                         mesh.verts.push(v);
                         mesh.verts.len() as u32 - 1
@@ -754,7 +853,8 @@ impl Builder<'_> {
             step.target
         };
         let nominal = if step.halve { 2.0002 * before } else { step.error };
-        let budget = (nominal - own) as f64 / grid;
+        // A shape that had to stray further than its step allows still gets some room.
+        let budget = (nominal - own).max(if step.aim > 0 { nominal * 0.5 } else { f32::MIN }) as f64 / grid;
         if target.is_none() && (budget <= 0.0 || 2.0 * before > step.error * 1.0001) {
             return None;
         }
@@ -763,6 +863,9 @@ impl Builder<'_> {
             color_tolerance: self.options.color_tolerance,
             target,
             enough: 0,
+            reach: if step.tier >= REACH_STEP { 0.6 * budget.max(1e-3) } else { 0.0 },
+            aim: (mesh.tris.len() * step.aim).div_ceil(step.of.max(1)),
+            stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         let s = simplify(&mesh, &self.surfaces.list, &is_locked, goal)?;
@@ -779,7 +882,7 @@ impl Builder<'_> {
             }
         }
         let coarse_mesh = Mesh::build(s.tris.iter().map(|t| t.map(|v| verts[v as usize])));
-        let coarse = clusterize(&coarse_mesh);
+        let coarse = clusterize(&coarse_mesh, self.wide(step.error));
         let bytes = |l: &mut dyn Iterator<Item = usize>| l.sum::<usize>();
         let fine_bytes = bytes(&mut members.iter().map(|c| c.bytes()));
         let coarse_bytes = bytes(&mut coarse.iter().map(Cluster::bytes));
@@ -796,7 +899,15 @@ impl Builder<'_> {
                 .map(|ids| ids.iter().map(|&v| verts[s.to[v as usize] as usize]).collect())
                 .collect(),
             coarse,
-            error: if target.is_none() { error.min(step.error) } else { error },
+            // The limit may be a hair under twice the last error. Halving is for the far end,
+            // where the next form takes over at a fixed distance, as in `finish`.
+            error: if step.halve {
+                error.min(tier_error(LAST_TIER + 1) / self.scale).max(2.0002 * before)
+            } else if target.is_none() {
+                error.min(step.error).max(2.0 * before)
+            } else {
+                error
+            },
             own_error,
         })
     }

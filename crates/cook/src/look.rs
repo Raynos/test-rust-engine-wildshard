@@ -132,15 +132,39 @@ impl<'a> Looks<'a> {
     }
 }
 
-/// A point holds one colour and how strongly it glows. Where glow and paint differ, the
-/// stronger one sets the colour.
+/// A point holds one colour and how strongly it glows: `colour * light + colour * glow`. That
+/// is as bright as paint and glow are, in any light, and in full light the hue is right too.
 pub fn split_glow(paint: Vec3, glow: Vec3) -> Look {
-    let (p, g) = (paint.max_element(), glow.max_element());
-    if g <= 0.001 {
+    let bright = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let (p, g) = (bright(paint), bright(glow));
+    if g <= 0.0005 {
         return Look { color: paint.to_array(), glow: 0.0 };
     }
-    if g < p * 0.25 {
-        return Look { color: paint.to_array(), glow: g / p };
+    // What glows without any paint still needs a colour to glow in.
+    let strength = (g / p.max(1e-6)).min(MOST_GLOW);
+    Look { color: ((paint + glow) / (1.0 + strength)).to_array(), glow: strength }
+}
+/// The strongest glow a point can hold.
+const MOST_GLOW: f32 = 16.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A leaf that lets light through once came out ten times too bright.
+    #[test]
+    fn baked_is_never_brighter_than_live() {
+        let shades = [0.0, 0.01, 0.1, 0.4, 1.0];
+        for (p, g) in shades.iter().flat_map(|p| shades.map(|g| (*p, g))) {
+            let (paint, glow) = (Vec3::new(p, p * 0.5, 0.0), Vec3::new(g * 0.3, g, 0.0));
+            let look = split_glow(paint, glow);
+            let bright = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+            for light in [0.0, 0.3, 1.0] {
+                let live = bright(paint * light + glow);
+                let baked = bright(Vec3::from(look.color) * (light + look.glow));
+                // Nearly black paint with a strong glow is held as a little paint.
+                assert!((baked - live).abs() <= live * 0.06 + 0.001, "{p} {g} {light}: {baked} for {live}");
+            }
+        }
     }
-    Look { color: (glow / g).to_array(), glow: g }
 }

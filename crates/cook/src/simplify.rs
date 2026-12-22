@@ -27,6 +27,13 @@ pub struct Goal {
     pub target: Option<(usize, usize)>,
     /// Stop when this few triangles are left.
     pub enough: usize,
+    /// Points of separate pieces may slide onto each other over so many grid steps. Else a
+    /// thousand trees far away keep a few triangles each for ever.
+    pub reach: f64,
+    /// More triangles than this are more than can be seen: go on past the budget until so
+    /// many are left, but to no more than `stretch` times the budget. 0 for no such limit.
+    pub aim: usize,
+    pub stretch: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -170,14 +177,35 @@ pub fn simplify(
         }
         w.run(true);
         w.vanish();
+        w.join();
+        let mut stretch = 1.0;
+        while w.left > goal.aim && goal.aim > 0 && stretch < goal.stretch {
+            stretch = (stretch * 1.3).min(goal.stretch);
+            w.goal.budget = budget * stretch;
+            w.goal.reach = goal.reach * stretch;
+            w.goal.enough = goal.aim;
+            w.run(true);
+            w.vanish();
+            w.join();
+        }
         if goal.target.is_some() && !w.reached_target() {
             w.run(false);
+            // What is apart can only get simpler together.
+            for _ in 0..12 {
+                if w.reached_target() || w.goal.reach <= 0.0 {
+                    break;
+                }
+                w.goal.reach *= 1.5;
+                w.goal.budget *= 1.5;
+                w.join();
+                w.run(false);
+            }
         }
         if w.left == mesh.tris.len() && goal.target.is_none() {
             return None;
         }
         let out = w.finish();
-        let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget };
+        let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget * stretch };
         match measure(mesh, &fine, &fine_tree, &out, limit) {
             Ok(error) => return Some(Simplified { error, ..out }),
             Err(mut misses) => {
@@ -578,6 +606,10 @@ impl<'a> Work<'a> {
         if !open.is_empty() && (open.len() != 2 || !open.iter().any(|e| e.0 == q)) {
             return false;
         }
+        self.turns_none(p, q)
+    }
+    /// Whether every triangle that would move keeps the way it faces.
+    fn turns_none(&self, p: usize, q: usize) -> bool {
         for &t in &self.around[p] {
             let c = self.corners(t);
             if c.contains(&q) {
@@ -729,6 +761,56 @@ impl<'a> Work<'a> {
         }
     }
 
+    /// Slides points onto close ones that no edge leads to, then along edges again.
+    fn join(&mut self) {
+        let reach = self.goal.reach;
+        if reach <= 0.0 {
+            return;
+        }
+        let cell = |p: DVec3| (p / reach).floor().as_i64vec3().to_array();
+        for _ in 0..8 {
+            let before = self.left;
+            let live: Vec<usize> = (0..self.at.len()).filter(|&p| !self.around[p].is_empty()).collect();
+            let mut near: FxHashMap<[i64; 3], Vec<usize>> = FxHashMap::default();
+            for &p in &live {
+                near.entry(cell(self.pos[p])).or_default().push(p);
+            }
+            let mut heap = BinaryHeap::new();
+            for &p in live.iter().filter(|&&p| !self.locked[p]) {
+                let [x, y, z] = cell(self.pos[p]);
+                let linked = self.neighbours(p);
+                let mut found: Vec<(f64, usize)> = Vec::new();
+                for (dx, dy, dz) in (0..27).map(|i| (i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1)) {
+                    for &q in near.get(&[x + dx, y + dy, z + dz]).into_iter().flatten() {
+                        let d = self.pos[p].distance(self.pos[q]);
+                        if q != p && d <= reach && !linked.contains(&q) {
+                            found.push((d, q));
+                        }
+                    }
+                }
+                found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                for &(_, q) in found.iter().take(4) {
+                    self.push(&mut heap, p, q);
+                }
+            }
+            let points = self.points_left;
+            while let Some(c) = heap.pop() {
+                let (p, q) = (c.from as usize, c.to as usize);
+                if c.stamp == (self.stamp[p], self.stamp[q]) && self.turns_none(p, q) {
+                    self.collapse(p, q);
+                }
+            }
+            if self.points_left == points {
+                break;
+            }
+            self.run(true);
+            self.vanish();
+            if (before - self.left) * 50 < before {
+                break;
+            }
+        }
+    }
+
     /// Shrinks whole pieces to a point where that moves nothing further than half the
     /// budget. Sliding along edges alone can't: the last four faces of a closed piece
     /// would have to turn over.
@@ -779,7 +861,15 @@ impl<'a> Work<'a> {
                 gone.push((list, c, reach));
             }
         }
+        // With a number of triangles to keep, the smallest go first, and only down to that.
+        let floor = self.goal.target.map_or(0, |t| t.1).max(self.goal.enough);
+        if floor > 0 {
+            gone.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.1.cmp(&b.1)));
+        }
         for (list, own, reach) in gone {
+            if floor > 0 && self.left <= floor {
+                break;
+            }
             // Onto what stays close by, which then takes on its colour. Else to its middle.
             let near = stays
                 .iter()

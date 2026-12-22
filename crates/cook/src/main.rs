@@ -15,10 +15,17 @@ fn run(args: &[String]) -> Result<(), String> {
     match args {
         [cmd, path] if cmd == "check" => {
             let file = read(path)?;
-            stream::real::RealZone::read(&file).map_err(|e| format!("the streamer can't use it: {e}"))?;
-            let mut p = cook::prove::Prover::new(&file)?;
-            println!("{}", p.run(200, 1)?);
-            Ok(())
+            // The proof runs whatever the streamer says, so that both are known.
+            let fits = cook::streamable(&file);
+            for w in fits.iter().flatten() {
+                println!("WARNING: {w}");
+            }
+            let proof = cook::prove::Prover::new(&file).and_then(|mut p| p.run(200, 1));
+            if let (Err(e), Err(_)) = (&fits, &proof) {
+                println!("{e}");
+            }
+            println!("{}", proof?);
+            fits.map(|_| ())
         }
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =

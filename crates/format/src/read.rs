@@ -362,7 +362,7 @@ impl<'a> Tables<'a> {
             if !finite(&g.sphere) || g.sphere[3] < 0.0 || !g.error.is_finite() || g.error <= 0.0 {
                 return bad("group numbers");
             }
-            if !g.own_error.is_finite() || g.own_error < 0.0 || g.own_error > g.error {
+            if !g.own_error.is_finite() || g.own_error < 0.0 {
                 return bad("group error");
             }
             if g.model as usize >= self.models.len() || far != (g.tier >= FAR_TIER) {

@@ -51,6 +51,12 @@ struct Item<'a> {
     place: u64,
     parts: Vec<Part>,
 }
+impl Item<'_> {
+    /// Only the zone's own shape stays loaded: models come with the batches that place them.
+    fn pinned(&self) -> bool {
+        self.model == 0 && self.group.pinned()
+    }
+}
 
 /// The clusters of one group that share one page.
 #[derive(Default)]
@@ -194,7 +200,7 @@ pub fn pack(
     // Coarse first. The zone's own groups before the models', so that they don't mix.
     items.sort_by(|a, b| {
         let key = |i: &Item| {
-            let past = i.group.pinned();
+            let past = i.pinned();
             (!past, std::cmp::Reverse(i.tier), i.group.batch.is_some(), i.model > 0)
         };
         key(a)
@@ -218,7 +224,7 @@ pub fn pack(
     let mut open: Vec<usize> = Vec::new();
     let mut kind = None;
     for (n, i) in items.iter().enumerate() {
-        let k = (i.tier, i.group.pinned(), i.model > 0, i.group.batch.is_some());
+        let k = (i.tier, i.pinned(), i.model > 0, i.group.batch.is_some());
         if kind != Some(k) {
             open.clear();
             kind = Some(k);
@@ -314,7 +320,7 @@ pub fn pack(
                 flags |= group_flags::FADES;
             }
         }
-        if i.group.pinned() {
+        if i.pinned() {
             flags |= group_flags::PINNED;
         }
         groups.push(Group {
@@ -551,7 +557,7 @@ impl Writer<'_> {
         assert!(end <= PAGE_SIZE, "page of {end} bytes");
         let first = list[0];
         let first_group = self.numbers[first.model][first.index];
-        let flags = first.group.page_flags();
+        let flags = if first.pinned() { page_flags::PINNED } else { 0 };
         let header = PageHeader {
             kind: page_kind::GEOMETRY,
             version: 1,

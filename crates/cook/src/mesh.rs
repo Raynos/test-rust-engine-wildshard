@@ -220,6 +220,10 @@ impl Cluster {
     pub fn bytes(&self) -> usize {
         size_of::<format::Cluster>() + self.verts.len() * 20 + self.tris.len() * 4
     }
+    /// Bytes with room for its targets. Those of loose leaves are mostly points of their own.
+    pub fn room(&self) -> usize {
+        if self.leaves.is_empty() { self.bytes() } else { self.bytes() * 5 / 3 }
+    }
     pub fn center(&self) -> DVec3 {
         let mut c = DVec3::ZERO;
         for v in &self.verts {

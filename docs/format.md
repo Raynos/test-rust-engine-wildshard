@@ -111,6 +111,35 @@ pinned, then falling tier. Pages and segments follow the same order.
   every group. If none was close, the group is a root.
 - `PINNED` groups are needed beyond 16 km. Load them with the world, never drop them.
 
+### Far shapes
+
+- From the 2 m step on, separate things that are close together join into one surface.
+- A zone's shape gets about one triangle for every two pixels it covers when it is first
+  seen at a step: 160,000 / error², with the error in metres. To get there, a step may
+  stray up to 3 times past its error, and the last one 12 times.
+- So `own_error` may be larger than `error` there. `error` says when the coarser form takes
+  over, and nothing else. `own_error` says how far the shape really is from the source.
+- The last form of a model or a zone is never removed. Only what is smaller than the
+  error can vanish.
+
+### What the streamer allows
+
+The limits are the streamer's own constants (`stream::meta`). The cook builds its groups
+to fit them, then opens each finished file with the streamer's own code. A file that it
+refuses is never written.
+
+- A group has at most 16 pages, 32 finer groups and 8 coarser ones, and its error is at
+  most 0.75 of each coarser group's.
+- A batch counts as a finer group of the last group of every model it places. So a model
+  with very many copies is written as several models of the same shape, one for each area.
+- A group that vanishes, or a batch that fades, must have a coarser group of the zone
+  round it that reaches further. So such a batch never reaches past about half of what
+  the zone's last group does. Larger movers are in the world file.
+- Some far groups have wider spheres than their shape needs, so that every model and every
+  fading batch has such a group.
+- The zone's last group may be 36 m wrong at most, or 72 m in a world of up to 9 x 9
+  cells. `cook check` warns about the second case.
+
 ## 3. Page contents
 
 Every page of `GEOM` starts with a 64-byte `PageHeader`.
@@ -218,6 +247,16 @@ bug in the cook would be hashed too.
 finest level through random cuts, moving cameras and every order of loading. What is
 drawn must be exactly those triangles, each once, with its points where the cut puts
 them. Points that were one at the finest level must be in one place in every cut.
+
+**What "no crack" covers.** It holds within the zone's own shape, and among the copies of
+one batch. Copies of different batches that only touch were never one surface: each has
+its own detail, and they join the zone's shape at different distances.
+
+- A thin slit can open between two such copies. Each stays within its groups' errors, so
+  the slit is at most the two errors together: about two pixels.
+- In a dark wall a slit can show bright sky, so **let separate wall panels overlap a
+  little**. The report names the models that share the most corners across batches.
+- `separate_copies_that_touch` in `cracks.rs` measures it, on walls made of panels.
 
 A piece can fold flat onto its neighbour while that neighbour is still moving. Nothing
 drawn uses the folded points any more, so they go wherever the pieces they were joined
