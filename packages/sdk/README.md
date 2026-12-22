@@ -197,6 +197,20 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 **The same input gives the same bytes.** Maths functions are replaced by fixed ones.
 `Math.random`, the current date and the network throw. `performance.now()` returns 0.
 
+## Land with fewer triangles
+
+`zone.ground()` makes a grid with the same small triangles everywhere. `thinLand` leaves them
+where the land bends and makes large ones where it doesn't:
+
+```ts
+land.geometry = thinLand(land.geometry);   // before anything else changes the grid
+```
+
+- Nothing is off by more than its limits: `height` (0.02 m), `facing` (0.05, which is 3 degrees)
+  and `rest` (0.03: colours and whatever else a point carries).
+- The rim, the edges of holes and those of another material keep every corner. `keep(x, z)`
+  keeps all points of a place.
+
 ## Things merged again and again
 
 A room often builds its props straight into a few large shapes. The cook then can't see that

@@ -21,3 +21,5 @@ export { LiveValue, surface, SurfaceMaterial, wgsl } from './shader.ts';
 export type { ParamSlot, ParamValue, Shader, SurfaceOptions, WgslOptions } from './shader.ts';
 export { image, paint, pixels } from './texture.ts';
 export type { TextureOptions } from './texture.ts';
+export { thinLand } from './thin-land.ts';
+export type { ThinLand } from './thin-land.ts';
