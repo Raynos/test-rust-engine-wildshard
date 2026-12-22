@@ -40,8 +40,9 @@ pub struct GpuSample {
     /// Clusters in view, and clusters looked at, whether or not there was room for them.
     pub seen: u32,
     pub looked_at: u32,
-    /// Copies of models in view.
+    /// Copies of models in view, and copies looked at.
     pub copies: u32,
+    pub copies_looked_at: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
     pub lost: u32,
 }
@@ -54,6 +55,7 @@ impl GpuSample {
         let most = part(self.looked_at, sizes.placed)
             .max(part(self.seen, sizes.seen))
             .max(part(self.copies, sizes.instances))
+            .max(part(self.copies_looked_at, sizes.spots))
             .max(part(self.triangles, triangles));
         // A full list hides how much there was.
         if self.lost > 0 { most.max(1.25) } else { most }
@@ -232,8 +234,9 @@ impl Timers {
             bloom,
             tone: span(Pass::Tone),
             warm,
-            triangles: args.iter().map(|a| a.count / 3).sum(),
+            triangles: args[..self.lists - 1].iter().map(|a| a.count / 3).sum(),
             // The last row is a note from share.wgsl.
+            copies_looked_at: args[self.lists - 1].count,
             seen: args[self.lists - 1].instances,
             lost: args[self.lists - 1].first,
             looked_at: args[self.lists - 1].base as u32,

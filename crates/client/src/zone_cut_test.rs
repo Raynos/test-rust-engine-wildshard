@@ -196,19 +196,22 @@ fn on_the_card(
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
     let steps = gpu::wgsl::cut_steps(&gpu::rows::PoolSizes::LAPTOP);
-    let (entry, code) = steps.iter().find(|s| s.0 == "place").unwrap();
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: None,
-        source: wgpu::ShaderSource::Wgsl(code.into()),
-    });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: None,
-        layout: None,
-        module: &module,
-        entry_point: Some(entry),
-        compilation_options: Default::default(),
-        cache: None,
-    });
+    let pipeline = |name: &str| {
+        let (entry, code) = steps.iter().find(|s| s.0 == name).unwrap();
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(code.into()),
+        });
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    };
+    let (place, choose) = (pipeline("place"), pipeline("choose"));
 
     let still = InstanceRow {
         transform: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
@@ -236,32 +239,53 @@ fn on_the_card(
     let next = store(&[0; 32]);
     let done = [0, 0, 0, spots.len() as u32, 0, 0, 0, 0];
     let uniform = wgpu::BufferUsages::UNIFORM;
-    let buffers = [
-        (0, buffer(bytemuck::bytes_of(&frame), uniform)),
-        (1, store(cast_slice(pages))),
-        (3, store(cast_slice(spots))),
-        (4, store(cast_slice(tables))),
-        (5, store(cast_slice(parts))),
-        (6, placed.clone()),
-        (7, instances.clone()),
-        (8, next.clone()),
-        (9, store(cast_slice(&done))),
+    let (chores, chores_next) = (store(&vec![0; MOST * 16]), store(&[0; 32]));
+    let frame = buffer(bytemuck::bytes_of(&frame), uniform);
+    let pages_there = store(cast_slice(pages));
+    let (tables, parts) = (store(cast_slice(tables)), store(cast_slice(parts)));
+    let (copies, done) = (store(cast_slice(spots)), store(cast_slice(&done)));
+    let group = |pipeline: &wgpu::ComputePipeline, own: [&wgpu::Buffer; 7]| {
+        let own = own.into_iter().zip(3..);
+        let all = [(&frame, 0), (&pages_there, 1)].into_iter().chain(own);
+        let entries = all.map(|(b, binding)| wgpu::BindGroupEntry {
+            binding,
+            resource: b.as_entire_binding(),
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries.collect::<Vec<_>>(),
+        })
+    };
+    let first = [
+        &copies,
+        &tables,
+        &parts,
+        &chores,
+        &instances,
+        &chores_next,
+        &done,
     ];
-    let entries = buffers.iter().map(|(binding, b)| wgpu::BindGroupEntry {
-        binding: *binding,
-        resource: b.as_entire_binding(),
-    });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &entries.collect::<Vec<_>>(),
-    });
+    let then = [
+        &chores,
+        &tables,
+        &parts,
+        &placed,
+        &instances,
+        &next,
+        &chores_next,
+    ];
+    let (first, then) = (group(&place, first), group(&choose, then));
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let mut pass = encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_pipeline(&place);
+        pass.set_bind_group(0, &first, &[]);
         pass.dispatch_workgroups(spots.len().div_ceil(64) as u32, 1, 1);
+        // The page lets the first step say how many. All there is room for is as good here.
+        pass.set_pipeline(&choose);
+        pass.set_bind_group(0, &then, &[]);
+        pass.dispatch_workgroups(MOST.div_ceil(64) as u32, 1, 1);
     }
     queue.submit([encoder.finish()]);
 

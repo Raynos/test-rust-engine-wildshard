@@ -37,6 +37,7 @@ const PLANT_ERROR: f32 = 6.0;
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
 const STOCK: usize = 24;
+const STILL_AT: f64 = 100.0;
 /// Frames a new window size must hold still before the screen targets are made again.
 const RESIZE_AFTER: u32 = 12;
 const LOADING: f64 = 0.0;
@@ -203,6 +204,8 @@ struct App {
     /// `View::test`, and whether fields go without plants.
     test: (u32, u32),
     bare: bool,
+    /// The time stands at `STILL_AT`, so that two pictures can be compared.
+    still: bool,
     fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
@@ -258,8 +261,9 @@ impl App {
         } else if let Some(mode) = n("mode") {
             let mode = mode as u32;
             self.show_holes = mode & 2 != 0;
-            self.test = (mode >> 2 & 3, mode >> 5);
+            self.test = (mode >> 2 & 3, mode >> 5 & 127);
             self.bare = mode & 16 != 0;
+            self.still = mode >> 12 & 1 != 0;
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
@@ -540,7 +544,11 @@ impl App {
         let allocations = alloc::count();
         let dt = ((raf - self.last_raf) / 1000.0).clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
-        self.time += dt as f64;
+        self.time = if self.still {
+            STILL_AT
+        } else {
+            self.time + dt as f64
+        };
 
         self.resize();
         self.fly(raf, dt);
@@ -615,6 +623,7 @@ impl App {
                 (Now::LookedAt, s.looked_at),
                 (Now::Seen, s.seen),
                 (Now::Copies, s.copies),
+                (Now::CopiesLookedAt, s.copies_looked_at),
                 (Now::LeftOut, s.lost),
             ] {
                 self.shared.put(now, v as f64);
@@ -978,6 +987,7 @@ async fn run(
         pace: Pace::new(params.ms),
         test: (params.hide, params.within),
         bare: false,
+        still: false,
         most_pipelines: 0,
         on_frame: None,
         params,

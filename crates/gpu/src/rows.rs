@@ -275,6 +275,8 @@ pub struct PoolSizes {
     pub entries: u32,
     /// Copies of models near enough to be looked at.
     pub spots: u32,
+    /// `Chore`s of wgsl/cut.wgsl: portions of 16 parts of the copies in view.
+    pub chores: u32,
     pub parts: u32,
     pub models: u32,
     pub lamps: u32,
@@ -343,6 +345,7 @@ impl PoolSizes {
         // The list of the streamer, and one for each zone and block of zones.
         entries: 131_072,
         spots: 131_072,
+        chores: 131_072,
         // Of 900 zones at once, high up. The village has 1,617.
         parts: 1_310_720,
         models: 4_096,
@@ -371,7 +374,7 @@ impl PoolSizes {
             + n(self.pages, 4)
             + n(self.placed, size_of::<PlacedRow>())
             + n(self.seen, size_of::<SeenRow>())
-            + n(self.entries + self.spots, 16)
+            + n(self.entries + self.spots + self.chores, 16)
             + n(self.parts, size_of::<PartRow>())
             + n(self.lamps, size_of::<LampRow>())
             + n(self.table_words(), 4)

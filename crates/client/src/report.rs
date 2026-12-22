@@ -119,6 +119,8 @@ pub enum Now {
     /// In the last frame the graphics card answered for: clusters looked at, clusters and
     /// copies in view, and how much was left out.
     LookedAt,
+    /// Copies looked at, in the same frame.
+    CopiesLookedAt,
     /// How far everything keeps its detail, of the distance it should.
     Quality,
     /// How full each of the streamer's own limits is, in the order of `STREAM_LIMITS`.
@@ -567,6 +569,7 @@ pub fn results(f: &Facts) -> String {
         ("clusters_looked_at", Now::LookedAt),
         ("clusters_seen", Now::Seen),
         ("copies_seen", Now::Copies),
+        ("copies_looked_at", Now::CopiesLookedAt),
         ("left_out", Now::LeftOut),
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),

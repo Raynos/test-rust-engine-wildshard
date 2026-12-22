@@ -17,6 +17,7 @@ const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
 const OFFER: &str = include_str!("wgsl/offer.wgsl");
 const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
 const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
+const CUT_PARTS: &str = include_str!("wgsl/cut_parts.wgsl");
 const PLANT: &str = include_str!("wgsl/plant.wgsl");
 const GROW: &str = include_str!("wgsl/grow.wgsl");
 const CULL: &str = include_str!("wgsl/cull.wgsl");
@@ -163,8 +164,9 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
 }
 
 /// The steps from the streamer's list of pages to the draws, in order. Each is one small
-/// compute shader: pages, copies of models, clusters, sizes of the draw lists, indices.
-pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 6] {
+/// compute shader: pages, copies of models, their parts, plants, clusters, sizes of the draw
+/// lists, indices.
+pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 7] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\n",
         sizes.indices, sizes.seen
@@ -176,7 +178,11 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 6] 
         ),
         (
             "place",
-            format!("{WORLD}{HELPERS}{CUT}{CELL_TABLE}{OFFER}{CUT_COPIES}"),
+            format!("{WORLD}{HELPERS}{CUT}{CELL_TABLE}{CUT_COPIES}"),
+        ),
+        (
+            "choose",
+            format!("{WORLD}{CUT}{CELL_TABLE}{OFFER}{CUT_PARTS}"),
         ),
         (
             "grow",

@@ -151,6 +151,8 @@ pub struct World {
     pub no_room: u32,
     /// What each page slot holds, as in `PageUse`.
     page_use: Vec<u8>,
+    /// `Params::detail`.
+    detail: f32,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -271,7 +273,7 @@ impl World {
             infos: kinds.iter().map(|k| k.facts.head.info()).collect(),
         };
         let shapes = shape_slots(&kinds, &layout);
-        let brain = new_brain(&source, r, shapes)?;
+        let brain = new_brain(&source, r, shapes, p.detail)?;
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
@@ -282,6 +284,7 @@ impl World {
             movers: Movers::default(),
             turn_of_far: 0,
             no_room: 0,
+            detail: p.detail,
             page_use: vec![0; brain.cfg.page_slots as usize],
             grades: Grades::default(),
             grades_far: Vec::new(),
@@ -316,7 +319,7 @@ impl World {
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.kinds, &self.layout);
-        self.brain = new_brain(&self.source, r, shapes)?;
+        self.brain = new_brain(&self.source, r, shapes, self.detail)?;
         self.showed.fill(NO_ENTRY);
         self.pages_on.fill(0);
         self.last_at = None;
@@ -1096,16 +1099,18 @@ fn write_fields(pools: &Pools, f: &Facts, b: Base) {
 }
 
 /// `shapes`: pages that never leave. They get the last slots.
-fn new_brain(source: &Source, r: &Renderer, shapes: u32) -> Result<Brain, String> {
+fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let page_slots = sizes.pages.saturating_sub(shapes);
     let part = |n: u32| (n as f32 * 0.85) as u32;
+    let usual = Config::laptop();
     let config = Config {
         page_slots,
         page_limit: part(page_slots),
         tile_slots: sizes.tiles,
         tile_limit: part(sizes.tiles),
-        ..Config::laptop()
+        limit_px: usual.limit_px / detail,
+        ..usual
     };
     let brain = Brain::new(config, source)?;
     if brain.entries().len() > sizes.entries as usize {

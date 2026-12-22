@@ -461,16 +461,20 @@ fn models(t: &Tables) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>) {
     let mut parts = Vec::new();
     let models = t.models.iter().enumerate().map(|(m, model)| {
         let first = parts.len();
-        // Groups are sorted coarse first. Model 0 is the zone itself, which isn't a model here.
-        for (i, g) in t.groups.iter().enumerate() {
-            if m > 0 && g.model as usize == m {
-                first_part[i] = parts.len() as u32;
-                parts.extend((0..g.page_count).map(|_| PartRow {
-                    sphere: g.sphere,
-                    error: g.error,
-                    ..Default::default()
-                }));
-            }
+        // Model 0 is the zone itself, which isn't a model here. The largest error comes first:
+        // `cut_copies.wgsl` stops at the first part that is too fine for a copy.
+        let own = t.groups.iter().enumerate();
+        let mut own: Vec<_> = own
+            .filter(|(_, g)| m > 0 && g.model as usize == m)
+            .collect();
+        own.sort_by(|a, b| b.1.error.total_cmp(&a.1.error));
+        for (i, g) in own {
+            first_part[i] = parts.len() as u32;
+            parts.extend((0..g.page_count).map(|_| PartRow {
+                sphere: g.sphere,
+                error: g.error,
+                ..Default::default()
+            }));
         }
         ModelRow {
             first_part: first as u32,

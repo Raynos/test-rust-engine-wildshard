@@ -36,6 +36,7 @@ pub struct Pools {
     tables: GpuBuffer,
     parts: GpuBuffer,
     spots: GpuBuffer,
+    chores: GpuBuffer,
     jobs: GpuBuffer,
     fields: GpuBuffer,
     lamps: GpuBuffer,
@@ -63,9 +64,10 @@ pub struct Pools {
 /// wants it.
 pub(crate) struct Steps {
     pub spots: GpuBuffer,
+    pub chores: GpuBuffer,
     pub clusters: GpuBuffer,
     pub fill: GpuBuffer,
-    /// What the first two start each frame with: `STEP_BYTES` for each.
+    /// What the first three start each frame with: `STEP_BYTES` for each.
     pub fresh: GpuBuffer,
 }
 pub(crate) const STEP_BYTES: u32 = 32;
@@ -141,6 +143,7 @@ impl Pools {
         let tables = store("cut tables", sizes.table_words(), 4, 0)?;
         let parts = store("model parts", sizes.parts, size_of::<PartRow>(), 0)?;
         let spots = store("copies", sizes.spots, 16, 0)?;
+        let chores = store("copies' parts", sizes.chores, 16, 0)?;
         let jobs = store("field jobs", sizes.jobs, size_of::<FieldJob>(), 0)?;
         let fields = store("fields", sizes.field_words, 4, 0)?;
         let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
@@ -148,9 +151,10 @@ impl Pools {
         let step = |label: &str| store(label, 1, STEP_BYTES as usize, INDIRECT);
         let steps = Steps {
             spots: step("copies step")?,
+            chores: step("parts step")?,
             clusters: step("clusters step")?,
             fill: step("fill step")?,
-            fresh: store("fresh steps", 2, STEP_BYTES as usize, COPY_SRC)?,
+            fresh: store("fresh steps", 3, STEP_BYTES as usize, COPY_SRC)?,
         };
         let instances = store("instances", sizes.instances, size_of::<InstanceRow>(), 0)?;
         let zones = store("spaces", sizes.spaces, size_of::<ZoneRow>(), 0)?;
@@ -280,10 +284,19 @@ impl Pools {
                 (&spots, ro),
                 (&tables, ro),
                 (&parts, ro),
-                (&placed, rw),
+                (&chores, rw),
                 (&instances, rw),
-                (&steps.clusters, rw),
+                (&steps.chores, rw),
                 (&steps.spots, ro),
+            ]),
+            step(&[
+                (&chores, ro),
+                (&tables, ro),
+                (&parts, ro),
+                (&placed, rw),
+                (&instances, ro),
+                (&steps.clusters, rw),
+                (&steps.chores, ro),
             ]),
             step(&[
                 (&jobs, ro),
@@ -292,6 +305,7 @@ impl Pools {
                 (&placed, rw),
                 (&instances, rw),
                 (&steps.clusters, rw),
+                (&steps.chores, rw),
             ]),
             step(&[
                 (&placed, ro),
@@ -308,6 +322,7 @@ impl Pools {
                 (&steps.fill, rw),
                 (&steps.clusters, ro),
                 (&steps.spots, ro),
+                (&steps.chores, ro),
             ]),
             step(&[(&lists, rw), (&seen, ro), (&indices, rw)]),
         ];
@@ -330,6 +345,7 @@ impl Pools {
             tables,
             parts,
             spots,
+            chores,
             jobs,
             fields,
             lamps,
@@ -490,7 +506,7 @@ impl Pools {
     pub(crate) fn write_fresh(&self, placed: u32) {
         let none = [0, 1, 1, 0, 0, 0, 0, 0u32];
         let some = [placed.div_ceil(64), 1, 1, placed, 0, 0, 0, 0];
-        self.write(&self.steps.fresh, 0, &[none, some]);
+        self.write(&self.steps.fresh, 0, &[none, none, some]);
         self.write(&self.steps.fill, 0, &none);
     }
     pub(crate) fn write_seen(&self, rows: &[SeenRow]) {
@@ -509,9 +525,11 @@ impl Pools {
             &self.tables,
             &self.parts,
             &self.spots,
+            &self.chores,
             &self.lamps,
             &self.lists,
             &self.steps.spots,
+            &self.steps.chores,
             &self.steps.clusters,
             &self.steps.fill,
             &self.steps.fresh,

@@ -36,6 +36,8 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
+| `detail`        | 1        | share of the full distance at which every step |
+|                 |          | of detail is shown, 0.25 to 2                  |
 | `ms`            | 6        | milliseconds a frame may take on the card      |
 |                 |          | before detail gives way; 0: no limit           |
 | `hide`          | 0        | to find out what costs what: 1 hides the       |
@@ -80,7 +82,8 @@ This page adds:
 
 ```ts
 state(): "loading" | "running" | "done" | "error" | "restarting"
-// `testMode` also takes `hide` and `within`, as in the address, and `bare`: no plants.
+// `testMode` also takes `hide` and `within`, as in the address, `bare`: no plants, and
+// `still`: wind, water and light stand still, for comparing pictures.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
 ```
@@ -144,6 +147,7 @@ interface Results1 {
             lists_full: number;          // left out because some list was full; must be 0
             // the last frame measured; the lists hold 262,144, 262,140 and 262,144
             clusters_looked_at: number; clusters_seen: number; copies_seen: number;
+            copies_looked_at: number;    // near enough to be tested, of 131,072 at most
             left_out: number;
             // 1 is full detail. When those lists would fill, everything changes to coarser
             // shapes nearer to the eye (detail), and copies of models more so (copy_detail),

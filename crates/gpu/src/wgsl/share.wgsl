@@ -7,14 +7,14 @@ const LISTS = 255u;   // the last row of the draws is a note for the CPU
 @group(0) @binding(5) var<storage, read_write> ws_fill_next: Steps;
 @group(0) @binding(6) var<storage, read> ws_clusters_done: array<u32, 8>;
 @group(0) @binding(7) var<storage, read> ws_spots_done: array<u32, 8>;
-
+@group(0) @binding(8) var<storage, read> ws_chores_done: array<u32, 8>;
 
 @compute @workgroup_size(1)
 fn share() {
   // The last few indices belong to the hidden first draws.
   let room = INDICES - WARM_CLUSTERS * 3u;
   var first = 0u;
-  var lost = atomicLoad(&ws_lists.lost) + ws_clusters_done[5] + ws_spots_done[5];
+  var lost = atomicLoad(&ws_lists.lost) + ws_clusters_done[5] + ws_spots_done[5] + ws_chores_done[5];
   for (var i = 0u; i < LISTS; i++) {
     var count = atomicLoad(&ws_lists.rows[i]);
     if (first + count > room) {
@@ -27,5 +27,5 @@ fn share() {
   }
   let seen = min(atomicLoad(&ws_lists.seen), SEEN - WARM_CLUSTERS);
   atomicStore(&ws_fill_next.x, (seen + 3u) / 4u);
-  ws_args[LISTS] = DrawArgs(0u, atomicLoad(&ws_lists.seen), lost, ws_clusters_done[3], ws_clusters_done[4]);
+  ws_args[LISTS] = DrawArgs(ws_spots_done[3], atomicLoad(&ws_lists.seen), lost, ws_clusters_done[3], ws_chores_done[4]);
 }

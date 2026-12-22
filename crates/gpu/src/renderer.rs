@@ -517,7 +517,8 @@ impl Renderer {
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
     fn cut(&self, encoder: &web_sys::GpuCommandEncoder) {
         let steps = &self.pools.steps;
-        for (i, to) in [&steps.spots, &steps.clusters].into_iter().enumerate() {
+        let first = [&steps.spots, &steps.chores, &steps.clusters];
+        for (i, to) in first.into_iter().enumerate() {
             let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
                 &steps.fresh,
                 i as u32 * STEP_BYTES,
@@ -530,7 +531,7 @@ impl Renderer {
         let pass = encoder.begin_compute_pass_with_descriptor(self.cull_pass.unchecked_ref());
         let cut = self.pools.cut.iter().zip(&self.engine.cut);
         for (step, ((_, buffers), pipeline)) in cut.enumerate() {
-            if step < 2 && self.entries == 0 || step == 2 && self.jobs == 0 {
+            if step < 3 && self.entries == 0 || step == 3 && self.jobs == 0 {
                 continue; // the clusters are already placed, or nothing grows here
             }
             pass.set_pipeline(pipeline);
@@ -538,9 +539,10 @@ impl Renderer {
             match step {
                 0 => pass.dispatch_workgroups(self.entries.div_ceil(64)),
                 1 => pass.dispatch_workgroups_indirect_with_u32(&steps.spots, 0),
-                2 => pass.dispatch_workgroups(self.jobs),
-                3 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
-                4 => pass.dispatch_workgroups(1),
+                2 => pass.dispatch_workgroups_indirect_with_u32(&steps.chores, 0),
+                3 => pass.dispatch_workgroups(self.jobs),
+                4 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
+                5 => pass.dispatch_workgroups(1),
                 _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
             }
         }

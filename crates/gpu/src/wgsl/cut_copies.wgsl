@@ -1,23 +1,10 @@
 @group(0) @binding(3) var<storage, read> ws_spots: array<Spot>;
 @group(0) @binding(4) var<storage, read> ws_tables: array<u32>;
 @group(0) @binding(5) var<storage, read> ws_parts: array<PartRow>;
-@group(0) @binding(6) var<storage, read_write> ws_placed: array<PlacedRow>;
+@group(0) @binding(6) var<storage, read_write> ws_chores: array<Chore>;
 @group(0) @binding(7) var<storage, read_write> ws_instances: array<InstanceRow>;
-@group(0) @binding(8) var<storage, read_write> ws_clusters_next: Steps;
+@group(0) @binding(8) var<storage, read_write> ws_chores_next: Steps;
 @group(0) @binding(9) var<storage, read> ws_spots_done: array<u32, 8>;
-
-// The weight this copy wants from a group by its own distance: the streamer's own rule, with
-// the group's ball carried to where the copy stands.
-fn ws_wanted(part: u32, inst: InstanceRow, big: f32) -> f32 {
-  let sphere = ws_parts[part].sphere;
-  if (ws_parts[part].error > 1e30) { return 1.0; }   // nothing coarser replaces it
-  let full = ws_parts[part].error * big * ws_frame.cut.x;
-  // `stream::Softness`: what is seen from far away gives way more.
-  let soft = ws_frame.soft;
-  let reach = full * soft.x * exp2(-min(soft.y, 0.5 * log2(max(full / soft.z, 1.0))));
-  let far = max(length(ws_from_eye(inst, sphere.xyz)) - sphere.w * big, 0.0);
-  return clamp((reach - far) / max(reach * 0.25, 1e-6), 0.0, 1.0);
-}
 
 @compute @workgroup_size(64)
 fn place(@builtin(global_invocation_id) id: vec3u) {
@@ -38,6 +25,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let w5 = ws_pages[r + 5u];
   let w6 = ws_pages[r + 6u];
   let size = vec3f(unpack2x16float(w5), unpack2x16float(w6).x);
+  let big = max(size.x, max(size.y, size.z)) * length(vec3f(carrier.r0.x, carrier.r1.x, carrier.r2.x));
+  let ball = vec4f(ws_f32_of(model + 4u), ws_f32_of(model + 5u), ws_f32_of(model + 6u), ws_f32_of(model + 7u));
 
   // Copies with nothing to replace them shrink away one by one, in a fixed order.
   var grow = 1.0;
@@ -63,36 +52,40 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   inst.space = (carrier.space & 0xffffu) + ((ws_pages[spot.run + 1u] >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
   inst.seed = ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u));
 
-  let big = max(size.x, max(size.y, size.z)) * length(vec3f(carrier.r0.x, carrier.r1.x, carrier.r2.x));
-  let ball = vec4f(ws_f32_of(model + 4u), ws_f32_of(model + 5u), ws_f32_of(model + 6u), ws_f32_of(model + 7u));
   if (!ws_in_view(inst, ball.xyz, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m
 
-  // Shrinking away doesn't change which detail it asks for: that goes by `inst`, at full size.
+  // Shrinking away doesn't change which detail it asks for: that goes by its full size.
   var small = inst;
   small.r0 = vec4f(inst.r0.xyz * grow, inst.r0.w);
   small.r1 = vec4f(inst.r1.xyz * grow, inst.r1.w);
   small.r2 = vec4f(inst.r2.xyz * grow, inst.r2.w);
-  let mine = ws_frame.counts.z + atomicAdd(&ws_clusters_next.instances, 1u);
-  if (mine >= arrayLength(&ws_instances)) { atomicAdd(&ws_clusters_next.lost, 1u); return; }
+  let mine = ws_frame.counts.z + atomicAdd(&ws_chores_next.instances, 1u);
+  if (mine >= arrayLength(&ws_instances)) { atomicAdd(&ws_chores_next.lost, 1u); return; }
   ws_instances[mine] = small;
-  for (var i = first_part; i < first_part + parts; i++) {
-    if (ws_parts[i].frame != ws_frame.counts.x) { continue; }
-    let news = ws_parts[i].slot_morph;
-    let weight = min(ws_wanted(i, inst, big), f32(news >> 16u) / 65535.0);
-    if (weight <= 0.0) { continue; }
-    let page = (news & 0xffffu) * PAGE_WORDS;
-    let clusters = ws_pages[page + 3u] >> 16u;
-    let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
-    for (var k = 0u; k < clusters; k++) {
-      let c = records + k * 16u;
-      let finer = ws_pages[c + 14u];
-      if (finer == SKIP) { continue; }
-      if (finer < 32u && ((ws_parts[i].hidden >> finer) & 1u) == 1u) {
-        let by = cell.parts + ws_pages[c + 13u];   // counted over all models of its zone
-        if (ws_wanted(by, inst, big) > 0.0) { continue; }
-      }
-      ws_offer(c, mine, row, u32(round(weight * 65535.0)));
+  // Parts come with the largest error first, and no part of it is nearer than this: the first few
+  // are all it can want.
+  let nearest = length(ws_from_eye(inst, ball.xyz)) - ball.w * big;
+  var few = 0u;
+  var most = parts;
+  while (few < most) {
+    let mid = (few + most) / 2u;
+    if (min(ws_parts[first_part + mid].error, 1e30) * big * ws_frame.cut.x >= nearest) {
+      few = mid + 1u;
+    } else {
+      most = mid;
     }
+  }
+  // Shared out in even portions, or all threads would wait for the one with the nearest tree.
+  let chores = (few + CHORE - 1u) / CHORE;
+  let at = atomicAdd(&ws_chores_next.items, chores);
+  let end = min(at + chores, arrayLength(&ws_chores));
+  if (at + chores > end) { atomicAdd(&ws_chores_next.lost, at + chores - end); }
+  if (end <= at) { return; }
+  atomicMax(&ws_chores_next.x, (end - 1u) / THREADS + 1u);
+  let shrunk = row | (u32(round(grow * 65535.0)) << 16u);
+  for (var i = at; i < end; i++) {
+    let past = (i - at) * CHORE;
+    ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u), shrunk, big);
   }
 }
 fn ws_f32_of(at: u32) -> f32 { return bitcast<f32>(ws_tables[at]); }

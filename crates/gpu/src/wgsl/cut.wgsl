@@ -1,6 +1,6 @@
 // Turns the streamer's list of pages into clusters that may be drawn. `main` looks at one page
-// at a time, `place` at one copy of a model. Neither waits for the CPU, and neither sees a
-// single cluster out of view: cull.wgsl does that.
+// at a time, `place` at one copy of a model, `choose` at a few parts of one copy. None of them
+// waits for the CPU, and none tests a copy's single clusters: cull.wgsl does that.
 
 // One page the streamer says is drawn: stream::DrawEntry.
 struct Entry { slot_morph: u32, cell_space: u32, hidden: u32, kind: u32 }
@@ -10,6 +10,10 @@ struct PartRow { sphere: vec4f, error: f32, slot_morph: u32, hidden: u32, frame:
 // One copy of a model: where its record and its run are, what carries it, and its zone's row
 // in the cells table with the weight of the batch << 16.
 struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }
+// Up to `CHORE` parts of one copy in view: the first of them with their number - 1 << 24, its
+// zone's row in the cells table with how far it has shrunk away << 16, and its size.
+struct Chore { instance: u32, parts: u32, cell_grow: u32, big: f32 }
+const CHORE = 16u;
 // How many workgroups the next step needs, and how many items it has.
 struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32> }
 

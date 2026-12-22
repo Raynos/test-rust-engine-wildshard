@@ -8,6 +8,7 @@ struct Job { field_block: u32, x: i32, z: i32, cell: u32 }   // field row, then 
 @group(0) @binding(6) var<storage, read_write> ws_placed: array<PlacedRow>;
 @group(0) @binding(7) var<storage, read_write> ws_instances: array<InstanceRow>;
 @group(0) @binding(8) var<storage, read_write> ws_clusters_next: Steps;
+@group(0) @binding(9) var<storage, read_write> ws_chores_next: Steps;   // counts all copies
 
 const FIELD_WORDS = 32u;
 const SHAPES_AT = 4096u;   // after 128 fields
@@ -80,7 +81,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let wide = mat2x2f(vec2f(thin.y, 0.0) - more, vec2f(0.0, thin.y) - more_z) * tallness;
   let sides = mat2x3f(x, z) * wide;
 
-  let mine = ws_frame.counts.z + atomicAdd(&ws_clusters_next.instances, 1u);
+  let mine = ws_frame.counts.z + atomicAdd(&ws_chores_next.instances, 1u);
   if (mine >= arrayLength(&ws_instances)) { atomicAdd(&ws_clusters_next.lost, 1u); return; }
   var inst: InstanceRow;
   inst.r0 = vec4f(sides[0].x, up.x * tallness, sides[1].x, pos.x);

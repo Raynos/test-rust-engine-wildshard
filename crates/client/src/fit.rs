@@ -16,6 +16,10 @@ const COARSEST: f32 = 0.02;
 /// come back.
 const GROUND_NEXT: f32 = 0.5;
 const GROUND_GOAL: f32 = 0.7;
+/// While copies are finer than this they make way for the ground, a step at a time. Higher than
+/// `GROUND_NEXT`, or the two would take turns for good.
+const GROUND_BACK: f32 = 0.6;
+const GROUND_STEP: f32 = 1.05;
 const GROUND_MORE: f32 = 1.01;
 /// The ground always gets this much. While a world loads the streamer has counted next to
 /// nothing, and a limit made from that would let nothing more in, for good.
@@ -61,7 +65,12 @@ impl Fit {
                 // Up, gently, and no further than fits, or the streamer overshoots, is cut back,
                 // and tries again. Never down: a view that needs little says nothing about the
                 // next one, which would then have to wait for its detail.
-                let fits = counted * ROOMY / full.max(0.01);
+                let mut fits = counted * ROOMY / full.max(0.01);
+                // Or else what the ground once had to give up would stay lost while copies are
+                // at their finest: where this ends must not depend on how it got there.
+                if self.detail > GROUND_BACK && full <= GOAL {
+                    fits = fits.max(counted * GROUND_STEP);
+                }
                 (self.ground * GROUND_MORE).min(fits).max(self.ground)
             };
             self.ground = ground.clamp(GROUND_LEAST, GROUND_MOST);
@@ -244,6 +253,53 @@ mod tests {
             // With so many plants there is no room for all of it, but always for some.
             let least = if plants < 0.5 { 3e6 } else { GROUND_LEAST };
             assert!(counted >= least, "{plants}: {counted}");
+        }
+    }
+
+    /// Lists shared by copies and ground, where the ground follows its limit within a second.
+    fn shared(mut fit: Fit, mut land: f32, wants: f32, copies: f32) -> (f32, f32) {
+        let mut still = 0;
+        let mut last = (0.0, 0.0);
+        for n in 0..20_000 {
+            let goes = wants.min(fit.ground);
+            let was = land;
+            land += (goes - land).clamp(-0.02 * wants, 0.02 * wants);
+            still = if (land / was - 1.0).abs() < 1e-3 {
+                still + 1
+            } else {
+                0
+            };
+            let full = land / GROUND_MOST + copies * fit.detail * fit.detail;
+            fit.measured(n, n + 1, full, (still > 30).then_some(land));
+            if n == 15_000 {
+                last = (fit.detail, land);
+            }
+        }
+        assert_eq!(last, (fit.detail, land), "still moving after four minutes");
+        last
+    }
+
+    #[test]
+    fn where_it_ends_does_not_depend_on_how_it_got_there() {
+        for (land, copies) in [(0.5, 0.45), (0.7, 0.3), (0.65, 0.9), (0.4, 0.2)] {
+            let wants = land * GROUND_MOST;
+            let fresh = shared(Fit::default(), 1e4, wants, copies);
+            for (detail, ground) in [(0.3, 0.3), (1.0, 0.4), (0.55, 0.2), (0.05, 1.0)] {
+                let ground = ground * GROUND_MOST;
+                let fit = Fit {
+                    detail,
+                    ground,
+                    ..Fit::default()
+                };
+                let end = shared(fit, ground.min(wants), wants, copies);
+                // Copies may stop anywhere between `ROOMY` and `GOAL`, or detail would breathe.
+                let full = |e: (f32, f32)| e.1 / GROUND_MOST + copies * e.0 * e.0;
+                assert!((end.1 / fresh.1 - 1.0).abs() < 0.12, "{end:?} {fresh:?}");
+                assert!(end.0 == 1.0 || full(end) >= ROOMY - 0.01, "{end:?}");
+                assert!(full(end) <= GOAL, "{end:?}");
+                // Copies give way first.
+                assert!(end.1 > 0.95 * wants || end.0 < 0.65, "{end:?} of {wants}");
+            }
         }
     }
 
