@@ -7,7 +7,6 @@ import type { Physics } from '../../cuts/types.ts';
 import { HALF } from '../world/layout.ts';
 import type { Zone } from '../world/layout.ts';
 import type { PropCollider } from '../world/props.ts';
-import { BUTTS, BUTT_Y, LANE_MARKS } from './placements.ts';
 
 export interface SolidSource {
   zone: Zone;
@@ -18,9 +17,6 @@ export interface SolidSource {
   /** Height to stand on (terrain or the bridge deck). */
   ground(x: number, z: number): number;
 }
-
-/** A camp butt's stand, in its own frame (worldviews buttGeometry): its legs reach this far ahead of the face and back. */
-const BUTT_STAND = { front: 0.2, back: 0.77 };
 
 /** Terrain, trees, boulders, props, the archery butts and the four edge walls. */
 export function addSolids(physics: Physics, src: SolidSource): void {
@@ -35,18 +31,7 @@ export function addSolids(physics: Physics, src: SolidSource): void {
     else if (c.kind === 'box') physics.addStaticBox(c.x, c.y, c.z, c.hx, c.hy, c.hz, c.yaw);
     else if (c.verts && c.tris) physics.addStaticTrimesh(c.verts, c.tris);
   }
-  // the archery butts (Director.targets puts them at the same place; WorldViews draws them)
-  // (clip QA B: a horse ran through their stands. From the ground to the top of the face, so the horse's look ahead
-  // meets them and his long shape is held off them, as a wall; a camp butt's stand reaches back to its third leg)
-  for (const b of BUTTS) {
-    const g = src.ground(b.x, b.z), top = BUTT_Y + 0.63, back = BUTT_STAND.back;
-    const lz = (BUTT_STAND.front - back) / 2;
-    physics.addStaticBox(b.x + Math.sin(b.yaw) * lz, g + top / 2, b.z + Math.cos(b.yaw) * lz, 0.63, top / 2, (BUTT_STAND.front + back) / 2, b.yaw, GROUP.STATIC);
-  }
-  for (const b of LANE_MARKS) {
-    const top = BUTT_Y + 0.63;
-    physics.addStaticBox(b.x, src.ground(b.x, b.z) + top / 2, b.z, 0.63, top / 2, 0.16, b.yaw, GROUP.STATIC);
-  }
+  // (cut: the archery butts and the lane's marks; the game draws them, so here they would be unseen walls)
   // the zone ends where the map does: four unseen walls a stride past the edge (the lens passes through them)
   for (const s of [-1, 1]) {
     physics.addStaticBox(s * (HALF + 11.5), 0, 0, 10, 600, HALF + 40, 0, GROUP.EDGE);

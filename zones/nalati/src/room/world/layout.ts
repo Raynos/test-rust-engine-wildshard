@@ -7,6 +7,7 @@
 //
 // Pure TypeScript, no three.js: gameplay, AI and tests import this directly.
 
+import { HALF_ROAD, either, fromTrack, isMain, travel } from '../../travel.ts';
 import { catmull, clamp, clamp01, distToPolyline, fbm, lerp, ridged, smoothstep, vnoise } from '../core/math.ts';
 import type { P2 } from '../core/math.ts';
 import { HERDER_FIRES } from '../play/falling.ts';
@@ -100,11 +101,13 @@ const P = (x: number, z: number): P2 => ({ x, z });
 
 function road(id: string, name: string, kind: 'road' | 'trail', half: number, ctrl: P2[]): Road {
   const pts = catmull(ctrl, 12);
+  if (isMain(id)) half = HALF_ROAD;   // travel
   return { id, name, half, pts, y: new Float32Array(pts.length), field: new LineField(pts, half + 14), bridges: [], kind };
 }
 
 export const ROADS: Road[] = [
-  road('south', 'River Road', 'road', 2.6, [P(0, 312), P(0, 250), P(3, 216), P(0, 176), P(-5, 142), P(-9, 114), P(-7, 80), P(-3, 42), P(0, 0)]),
+  // travel: straight over the river, so the long bridge is one straight deck
+  road('south', 'River Road', 'road', 2.6, [P(0, 312), P(0, 250), ...either([P(3, 216), P(0, 176), P(-5, 142)], [P(2, 224), P(0, 198), P(-2, 172), P(-4, 146), P(-5, 133)]), P(-9, 114), P(-7, 80), P(-3, 42), P(0, 0)]),
   road('north', 'Panlong Road', 'road', 2.6, [
     P(0, 0), P(13, -27), P(-5, -56), P(-21, -86), P(-2, -114), P(21, -140), P(9, -170), P(-11, -198), P(-4, -226), P(0, -250), P(0, -312),
   ]),
@@ -290,7 +293,7 @@ export const POIS: Poi[] = [
   { id: 'lotus_ledge', name: 'Lotus Ledge', kind: 'secret', x: -212, z: -150, r: 10 },
   { id: 'riders_ridge', name: 'Ridge of Riders', kind: 'landmark', x: -150, z: -62, r: 40, desc: 'At night, do not stand on the skyline.' },
   { id: 'ridge_cairn', name: 'Cairn of the Nine Tails', kind: 'vista', x: -186, z: -78, r: 7 },
-  { id: 'pass_shrine', name: 'Shrine of the Pass', kind: 'landmark', x: 6, z: -172, r: 8 },
+  { id: 'pass_shrine', name: 'Shrine of the Pass', kind: 'landmark', x: either(6, -15), z: -172, r: 8 },
 ];
 const poiById = new Map(POIS.map((p) => [p.id, p]));
 export const getPoi = (id: string): Poi => {
@@ -380,7 +383,7 @@ export const FOLD = ((): {
   // east of a flock going north
   const ex = -fz;
   const ez = fx;
-  const width = 3;
+  const width = either(3, 15.7);   // travel
   const reach = width / 2 + 0.1;
   const west = P(g.x - ex * reach, g.z - ez * reach);
   const east = P(g.x + ex * reach, g.z + ez * reach);
@@ -396,7 +399,7 @@ export const FOLD = ((): {
     gate: { x: g.x, z: g.z, width, fx, fz },
     posts: [west, east],
     wings: [wing(west, -1, 50), wing(east, 1, 25)],
-    pen: { x: 7, z: 140, r: 5, mouth: 2.4, mx: -1, mz: 0 },
+    pen: { x: either(7, 14), z: 140, r: 5, mouth: 2.4, mx: -1, mz: 0 },
   };
 })();
 
@@ -973,11 +976,12 @@ export class Zone {
       for (let i = 0; i < m; i++) {
         const p = r.pts[i];
         const edge = Math.max(Math.abs(p.x), Math.abs(p.z));
-        if (edge > 215 && r.kind === 'road') out[i] = lerp(out[i], 0, smoothstep(215, 246, edge));
+        if (edge > either(215, 165) && r.kind === 'road') out[i] = lerp(out[i], 0, smoothstep(either(215, 165), 246, edge));
       }
     }
 
-    // cut the roads into the terrain
+    // cut the roads into the terrain (travel: the main roads last, so no side path bends them)
+    const order = [...ROADS.filter((r) => !isMain(r.id)), ...ROADS.filter((r) => isMain(r.id))];
     const q = { d: 0, s: 0 };
     for (let j = 0; j < n; j++) {
       const z = GRID_MIN + j * CELL;
@@ -985,13 +989,13 @@ export class Zone {
         const x = GRID_MIN + i * CELL;
         let h = raw[j * n + i];
         let rd = 99;
-        for (const r of ROADS) {
+        for (const r of order) {
           if (!r.field.query(x, z, q)) continue;
           const si = Math.floor(q.s);
           let onBridge = false;
           for (const [a, b] of r.bridges) if (si >= a && si < b) onBridge = true;
           if (onBridge) continue;
-          if (q.d < rd) rd = q.d;
+          rd = Math.min(rd, fromTrack(r.id, q.d));   // travel
           const ry = lerp(r.y[si], r.y[Math.min(si + 1, r.y.length - 1)], q.s - si);
           const shoulder = r.kind === 'road' ? 9 : 6;
           const k = 1 - smoothstep(r.half + 0.4, r.half + shoulder, q.d);
@@ -1006,7 +1010,7 @@ export class Zone {
       }
     }
     // the corner's ford and ramps (order 2.2), cut last: they lie between the land's extremes, on no road but the gate's own
-    cutCorner(this.heights, n);
+    if (!travel.on) cutCorner(this.heights, n);   // travel: the ford's ramp would cut the wide road's side away
   }
 
   /** Terrain height (bilinear on the 2 m grid). Valid over the zone + margin. */
@@ -1043,7 +1047,7 @@ export class Zone {
    */
   roadLineDistAt(x: number, z: number): number {
     let rd = 99;
-    for (const r of ROADS) if (r.field.query(x, z, roadQ) && roadQ.d < rd) rd = roadQ.d;
+    for (const r of ROADS) if (r.field.query(x, z, roadQ)) rd = Math.min(rd, fromTrack(r.id, roadQ.d));   // travel
     return rd;
   }
 
@@ -1095,8 +1099,8 @@ export class Zone {
     // the red camp, and the picket line east of it where the stolen mares stand (order 3.6 and 6.5; props.ts redCamp;
     // the places are src/play/mares.ts MARES_AT): trodden to earth among the tents and under the rope
     if (x > 160 && x < 214 && z > -34 && z < 6) {
-      pad = Math.max(pad, (1 - smoothstep(8.5, 13, Math.hypot(x - 179.5, z + 11.5) + (n2 - 0.5) * 4)) * 0.85);
-      pad = Math.max(pad, (1 - smoothstep(2.4, 4.6, Math.hypot(Math.max(0, Math.abs(x - 196.3) - 11), z + 19.6) + (n2 - 0.5) * 2.2)) * 0.85);
+      pad = Math.max(pad, (1 - smoothstep(8.5, 13, Math.hypot(x - 179.5, z + either(11.5, 21.5)) + (n2 - 0.5) * 4)) * 0.85);
+      pad = Math.max(pad, (1 - smoothstep(2.4, 4.6, Math.hypot(Math.max(0, Math.abs(x - 196.3) - 11), z + either(19.6, 29.6)) + (n2 - 0.5) * 2.2)) * 0.85);
     }
     // the ring at the high camp where the feast's bout is fought (order 7.1; src/play/feast.ts FEAST.ring): the grass
     // inside the rope is trodden to earth

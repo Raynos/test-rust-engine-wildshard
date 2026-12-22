@@ -9,6 +9,7 @@ import type { buildRoom } from './build-room.ts';
 import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { rockKit } from './room/world/rocks.ts';
 import { rng } from './chance.ts';
+import { travel } from './travel.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 type Settings = Record<string, any>;
@@ -104,7 +105,7 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
   scene.traverse((o: any) => {
     if (!o.isMesh || o.isInstancedMesh) return;
     const u = (o.material as ShaderMaterial).uniforms ?? {}, a = o.geometry.attributes, defines = (o.material as ShaderMaterial).defines ?? {};
-    const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, g.applyMatrix4(o.matrixWorld), m); if (name === 'barrow') under.add(mesh); };
+    const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, openMiddle(g.applyMatrix4(o.matrixWorld)), m); if (name === 'barrow') under.add(mesh); };
     if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }));
     else if (a.aKit && a.aColor) put('camp', plain(o.geometry, 'aColor', ['uv', 'aKit']), material(things.camp));
     else if (a.aData && u.uBrush) put(u.uSway.value ? 'cloth' : 'props', plain(o.geometry, 'aColor', ['aData']), material(things.paint, { sway: u.uSway.value, wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y, glow: u.uEmissive.value }, { side: o.material.side === 2 ? 'double' : 'front' }));
@@ -144,6 +145,14 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
 const fract = (v: number): number => v - Math.floor(v);
 const hash = (x: number, y: number): number => { let a = fract(x * .1031), b = fract(y * .1031), c = a; const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fract((a + b) * c); };
 
+/** Travel: nothing stands in the middle of the crossing (in the full version, a low ring of stones). */
+function openMiddle(g: BufferGeometry): BufferGeometry {
+  if (!travel.on) return g;
+  const P = g.attributes.position, I = g.index!.array, near = (i: number): boolean => Math.hypot(P.getX(i), P.getZ(i)) < 3, keep: number[] = [];
+  for (let t = 0; t < I.length; t += 3) if (!(near(I[t]) && near(I[t + 1]) && near(I[t + 2]))) keep.push(I[t], I[t + 1], I[t + 2]);
+  if (keep.length < I.length) g.setIndex(new BufferAttribute(Uint32Array.from(keep), 1));
+  return g;
+}
 /** Splits copies into groups buried alike, and gives each group the shape without what the ground hides in all of it. */
 function unburied(g: BufferGeometry, at: Matrix4[], groups: number, height: (x: number, z: number) => number): { g: BufferGeometry; at: Matrix4[] }[] {
   if (!groups || !at.length) return [{ g, at }];

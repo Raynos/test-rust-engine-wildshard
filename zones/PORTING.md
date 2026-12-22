@@ -86,6 +86,16 @@ Reach. A second room pays mostly for shaders and colour.
 - Quests lock things. Choose a state on purpose ("everything open, nothing running") and write it
   down. It makes a few pictures differ from the room's for a good reason.
 
+- Many rooms draw by the camera: three builds of a tree, grass in rings, 200 rocks out of 1,300. The
+  finished scene then holds only what one camera saw. Read the *placement lists* behind it, and use
+  the best build of each thing once. The engine does the rest.
+- Read what the game changes while it runs (weather, wind, time) from the running room, not from the
+  starting value in the code. Nalati's clouds are 0.4 in the code and 0.62 to 0.66 in the room's
+  pictures, and at 0.4 the sky was almost empty. `tools/room-pictures.ts` prints such values.
+- `fetch()` is refused during a build. Nalati's importer points it at files in `assets/` instead.
+- The game's solids can stand for things only the game draws (archery targets). Without the picture
+  they are unseen walls, so leave them out.
+
 **Movers**
 
 - A short shift always looks like a repeat. The first period finder gave kites a 0.5 s loop. Start
@@ -122,6 +132,13 @@ Reach. A second room pays mostly for shaders and colour.
   everything if your shader makes its own mist and stops using distance beyond 240 m.
 - A shader may move a point 2 m. Anything bigger has to be a mover or a gentler movement.
 - 600 steps is the limit for one shader (1,200 for one ground shader). Count as you write.
+- Decoding a leaf picture turns see-through pixels black, and then every leaf seen small has a black
+  rim. Fill them with the colour of the leaves beside them (`bled` in Nalati's `src/maps.ts`). This one
+  step made the broadleaf trees match.
+- A `DataTexture` from a room starts at the bottom row. The SDK turns pictures over as three.js does,
+  so set `flipY = false` on maps you made from numbers. Look at a road map first: it shows at once.
+- Mountains round a valley can be one picture in the sky, worked out from the room's own height
+  function. Sample the same coarse mesh the room draws. The raw function gave jagged bars.
 - The room's noise isn't the engine's. The pattern differs; match its size and contrast instead.
 
 **Slimming**
@@ -130,6 +147,13 @@ Reach. A second room pays mostly for shaders and colour.
   `tools/density.ts` charges every part to the line that asked for it.
 - The waste was in small round things: 9-sided stems 2 cm thick. Fix it in the two or three helper
   functions that every prop uses (`src/slim.ts` answers "how many sides for this radius?").
+- Rock walls stand half inside their hill. Every copy hides a different half, so little can go from the
+  shape they share. Sort the copies into 8 groups buried alike and trim each group's shape: Nalati's
+  cliffs went from 4.34 M placed triangles to 3.13 M. Ground only hides things where your zone *has*
+  ground: the first try cut holes in walls that lean out past the edge, and only the picture
+  comparison showed it.
+- Grass is a field. Its plants are scaled whole, so a blade drawn short also gets thin. Make one plant
+  for short grass and one for tall.
 - Most parts are under 50 cm. Those are what to thin out, not the land.
 
 ## Giving repeats back as copies
@@ -217,3 +241,14 @@ What made Sky Reach calm, in order of effect:
 - **Check what flies.** After moving islands, compare each long flight path with them. The whale went
   through one of ours.
 - **Leave the ride where the player looks,** about 27 m in from the gate, facing along the road.
+
+What Nalati added:
+
+- **If the room already has roads to the middle, widen those.** Change the road's own width and let the
+  room lay the land, paint and plants round it. Make the paint fit too: a wide road is two cart tracks
+  side by side, not one stretched track.
+- **Lay the main roads into the land last,** or a side path tilts them where it joins.
+- **The travel check only sees solid things.** Tents and a fire stood on the road with nothing solid in
+  them. `tools/on-road.ts` in Nalati lists everything *drawn* over a road.
+- **Set the switch before the room's modules load** if they lay out roads as they load: set it in
+  `zone.ts`, then `await import(...)` the room.
