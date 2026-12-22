@@ -13,6 +13,7 @@ const set = (p: PixelLook, c: readonly number[]): void => { [p.r, p.g, p.b] = c 
 function tar(round: boolean): Look {
   return { shade: (p) => {
     const x = p.u, y = p.v, ax = Math.abs(x), ay = Math.abs(y), s = 0.001 + p.dist * 0.0009, n1 = fbm(x * 0.31, y * 0.31), n4 = mix(0.5, noise(x * 41, y * 41), 1 - smooth(10, 60, p.dist));
+    if (ax > 90) { const stone = y / 1.25, f = (stone - Math.floor(stone)) * 1.25, g = (0.72 + 0.4 * noise(Math.floor(stone), 7)) * (0.9 + 0.2 * n4) * (1 - 0.6 * (line(f, 0, 0.03, s) + line(f, 1.25, 0.03, s))); set(p, [0.323 * g, 0.332 * g, 0.314 * g]); return; }
     let yellow = 0, white = 0, ruts = 0.4;
     if (!round) {
       if (ax < 7.6) { ruts = 0; for (let k = 0; k < 4; k++) ruts = Math.max(ruts, Math.exp(-(((ax - (1 + 1.63 * k)) / 0.42) ** 2))); yellow = line(ax, 0.17, 0.12, s); white = Math.max(line(ax, 3.55, 0.12, s) * dash(y - 5, 12, 1.5, 3, s), line(ax, 7, 0.15, s) * (ay < 4 ? dash(y, 2, 0.5, 1, s) : 1)); } else white = line(ay, 3.75, 0.15, s);

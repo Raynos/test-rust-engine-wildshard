@@ -16,6 +16,12 @@ fn surface_road_tar(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let n1 = ws_fbm2(q * 0.31, 3); let n4 = mix(0.5, ws_noise2(q * 41.0), near);
   var ruts = 0.4;
   var yellow = 0.0; var white = 0.0;
+  if (a.x > 90.0) {
+    // A kerb: stones a metre and a quarter long, each of its own grey, with a dark joint between them.
+    let stone = q.y / 1.25; let shade = ws_noise2(vec2f(floor(stone), 7.0)); let joint = road_tar_line(fract(stone) * 1.25, 0.0, 0.03, s.y) + road_tar_line(fract(stone) * 1.25, 1.25, 0.03, s.y);
+    let grey = vec3f(0.323, 0.332, 0.314) * (0.72 + 0.4 * shade) * (0.9 + 0.2 * n4) * (1.0 - 0.6 * joint);
+    return Surface(grey, 1.0, p.nrm, 0.9, vec3f(0.0), 0.0, 0.0);
+  }
   if ($round < 0.5) {
     if (a.x < 7.6) {
       ruts = 0.0;

@@ -25,8 +25,14 @@ Cook it like any other. Use the travel version, which has four gates.
 - The land's edge is the floor nearest to road level. Rocks that float over the border, and the
   other floors of a zone with many, don't count.
 - **No slit at the border:** the verge and the land only touch, up to half a metre apart in height.
-  A lip (`src/lip.ts`) closes that: a low wall between the two, and a sheet that runs 1 m in and at
+  A lip (`src/bank.ts`) closes that: a low wall between the two, and a sheet that runs 1 m in and at
   least 0.1 m down under the land. At the gates nothing stands up out of the ground.
+- **Cliffs:** one stands wherever the verge can't climb to the land's edge. Where the zone has a closed
+  wall of its own there, the ring builds none; where that wall is only partly closed, the cliff stands
+  0.4 m behind it. This goes by stretches of 2.5 m.
+- **The check:** `ring` looks for holes under the land's edge, seen from the road, and for parts of the
+  ring within 20 cm of a zone surface that faces the same way (`src/faults.ts`). If it finds any, it
+  lists them and leaves the pack as `<out>.faulty`. `--anyway` lists them and goes on.
 - A zone with roads fills its cell exactly, 281.25 m each way. The cook refuses neighbours that
   overlap at all.
 

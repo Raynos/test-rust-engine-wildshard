@@ -29,7 +29,7 @@ Build one with `node packages/sdk/src/cli.ts build zones/roads/strip` from the r
 `bend.ts` holds these rules as plain functions. `test/bend.test.ts` says what must hold.
 
 1. **Read the edge.** For each side of a square, take the height of the solid ground every
-   2.5 m, 1.5 m in from the border. Each sample is the middle one of five, 0.8 m apart, so a
+   2.5 m, on the border itself, or 1.5 m in where the land ends short of it. Each sample is the middle one of five, 0.8 m apart, so a
    post doesn't count. No ground counts as -60 m.
 2. **Work out the verge.** It is the edge, held to 12 m up or down, and level within 6 m of the
    gate, easing in until 16 m. Over the last 40 m it goes over to the corner's height.
@@ -40,8 +40,9 @@ Build one with `node packages/sdk/src/cli.ts build zones/roads/strip` from the r
    - Strip: `y += verge(s) * slope(x)`.
    - Roundabout: `y += corner * slope(x) * slope(z)`, for each corner.
    - Cliff: `y = verge(s) + y * (edge(s) - verge(s))`.
-5. **Copies** such as lamps and kerbs stay whole: move their origin by the same rule. All of
-   them stand on level ground, bar the roundabout's kerbs, which move 1 cm or so at most.
+5. **Copies** such as lamps stay whole: move their origin by the same rule. All of them stand
+   on level ground. The kerbs are closed blocks about 10 m long that bend with the verge; the
+   shader draws the stones.
 6. **Add a cliff** where the verge misses the land by more than 0.4 m anywhere along a side.
 7. **After bending,** work out the normals again, and bend the solid shapes too.
 

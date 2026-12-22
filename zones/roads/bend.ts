@@ -29,12 +29,12 @@ export function edgeAt(edge: Edge, s: number): number {
   return mix(a, b, u - i);
 }
 /**
- * Reads a land's edge from its solid ground, a metre and a half in from the border, a sample every 2.5 m. Each sample is
- * the middle one of five heights along the side, so a post or a trunk on the border doesn't count as ground.
- * `ground` gives the top of the ground at a place in the square, or null.
+ * Reads a land's edge from its solid ground at the border itself, or a metre and a half in where it ends sooner, a sample
+ * every 2.5 m. Each sample is the middle one of five heights along the side, so a post or a trunk on the border doesn't count
+ * as ground. `ground` gives the top of the ground at a place in the square, or null.
  */
 export function readEdge(ground: (x: number, z: number) => number | null, side: 'north' | 'east' | 'south' | 'west'): Edge {
-  const D = SIDE - 1.5, at = (s: number): number | null => { const c = Math.min(D, Math.max(-D, s)); return side === 'north' ? ground(c, -D) : side === 'south' ? ground(c, D) : side === 'west' ? ground(-D, c) : ground(D, c); };
+  const from = (D: number, s: number): number | null => { const c = Math.min(D, Math.max(-D, s)); return side === 'north' ? ground(c, -D) : side === 'south' ? ground(c, D) : side === 'west' ? ground(-D, c) : ground(D, c); }, at = (s: number): number | null => from(SIDE - 0.05, s) ?? from(SIDE - 1.5, s);
   return Array.from({ length: 201 }, (_, i) => {
     const five = [-2, -1, 0, 1, 2].map((k) => at(i * 2.5 - SIDE + k * 0.8)).map((y) => y ?? VOID).sort((a, b) => a - b);
     return five[2] <= VOID ? null : five[2];

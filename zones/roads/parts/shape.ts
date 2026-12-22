@@ -56,17 +56,38 @@ export const outside = (radius: number) => (corners: Spot[]): Spot[] => {
   return out;
 };
 
-/** A kerb stone a metre and a quarter long, lying along z. */
-export function kerbStone(): BufferGeometry { const g = new BoxGeometry(0.26, 0.22, 1.235).translate(0, 0.05, 0); g.name = 'kerb'; return g; }
-export interface Stone { x: number; z: number; turn: number; long: number }
-/** Kerb stones along a line of points. */
-export function stonesAlong(points: readonly Spot[]): Stone[] {
-  const out: Stone[] = [];
-  for (let k = 1; k < points.length; k++) {
-    const [a, b] = [points[k - 1], points[k]], long = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(long / 1.25)), turn = Math.atan2(b[0] - a[0], b[1] - a[1]);
-    for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; out.push({ x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, turn, long: long / n / 1.25 }); }
+/** Fills between two lines of points that run the same way, whatever the number of points on each. */
+export function zip(sheet: Sheet, a: readonly Spot[], b: readonly Spot[]): void {
+  const far = (l: readonly Spot[]): number[] => { let d = 0; const out = l.map((p, i) => (d += i ? Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0)); return out.map((v) => v / d); };
+  const u = far(a), v = far(b);
+  for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) if (k + 1 >= b.length || (i + 1 < a.length && u[i + 1] <= v[k + 1])) { sheet.tri(a[i], a[i + 1], b[k]); i++; } else { sheet.tri(a[i], b[k], b[k + 1]); k++; }
+}
+
+/** How high a kerb stands over the road, how deep it goes in, and where its texture starts: the asphalt's shader draws stones past this u. */
+export const HIGH = 0.16, FOOT = 0.05, STONES = 100;
+/**
+ * Kerbs, as closed blocks about 10 m long that stand on the road's edge. The shader draws the stones of a metre and a quarter.
+ * A block is a small thing of its own, so far away the cook can let it go. As one strip with the road and the verge its light
+ * colour kept both from becoming simple, and as single stones there were 12 triangles for each.
+ */
+export class Kerb {
+  p: number[] = []; uv: number[] = []; i: number[] = [];
+  /** One block between two lines: along the road, and along the land beside it. `start` is where its stones are counted from. */
+  block(road: readonly Spot[], land: readonly Spot[], start = 0): void {
+    const last = road.length - 1; if (land.length !== last + 1) throw new Error('A kerb needs as many points on the land as on the road');
+    let along = start; const rows = road.map((r, k) => { if (k) along += Math.hypot(r[0] - road[k - 1][0], r[1] - road[k - 1][1]); const l = land[k]; return { along, at: [[r[0], -FOOT, r[1]], [r[0], HIGH, r[1]], [l[0], HIGH, l[1]], [l[0], -FOOT, l[1]]] }; });
+    const [r0, r1, l0] = [road[0], road[1], land[0]], turned = (r1[0] - r0[0]) * (l0[1] - r0[1]) - (r1[1] - r0[1]) * (l0[0] - r0[0]) > 0, across = [0, FOOT + HIGH, FOOT + HIGH + KERB, 2 * (FOOT + HIGH) + KERB, 2 * (FOOT + HIGH + KERB)];
+    // Every face has points of its own, so its edges stay sharp.
+    const quad = (q: [at: number[], u: number, v: number][]): void => { const n = this.p.length / 3; for (const [at, u, v] of q) { this.p.push(...at); this.uv.push(STONES + u, v); } this.i.push(...(turned ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]).map((k) => n + k)); };
+    for (let k = 1; k <= last; k++) { const a = rows[k - 1], b = rows[k]; for (let f = 0; f < 4; f++) quad([[a.at[f], across[f], a.along], [a.at[(f + 1) % 4], across[f + 1], a.along], [b.at[(f + 1) % 4], across[f + 1], b.along], [b.at[f], across[f], b.along]]); }
+    for (const [row, order] of [[rows[0], [3, 2, 1, 0]], [rows[last], [0, 1, 2, 3]]] as const) quad(order.map((f) => [row.at[f], across[f], row.along]));
   }
-  return out;
+  geometry(): BufferGeometry {
+    const g = new BufferGeometry(); g.name = 'kerb';
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.p), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
+    g.setIndex(this.i); g.computeVertexNormals();
+    return g;
+  }
 }
 
 /** A street lamp 8.3 m tall; its arm reaches to +x. */

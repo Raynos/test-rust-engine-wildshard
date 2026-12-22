@@ -5,6 +5,6 @@ import { round } from '../parts/pieces.ts';
 
 export default defineZone({ slug: 'road-round', name: 'Roundabout', seed: 12, source: SOURCE }, (zone) => {
   air(zone);
-  round(zone, zone.scene);
+  round(zone.scene);
   zone.spawn([0, 0.1, 12]);
 });

@@ -28,7 +28,7 @@ export default defineZone({ ...village.identity, slug: 'road-demo', name: 'Road 
     // Turned a quarter so that its z runs to the west: its low side is then the north square, and s runs from east to west.
     const part = new Group(), z = along === 'z', back = (e: Edge): Edge => [...e].reverse(), a = z ? edgeOf(i, j, 'east') : back(edgeOf(i, j, 'south')), b = z ? edgeOf(i + 1, j, 'west') : back(edgeOf(i, j + 1, 'north'));
     const low: Beside = { edge: a, corners: z ? [corner(i, j - 1, -1, 1), corner(i, j, -1, -1)] : [corner(i, j, -1, -1), corner(i - 1, j, 1, -1)] }, high: Beside = { edge: b, corners: z ? [corner(i, j - 1, 1, 1), corner(i, j, 1, -1)] : [corner(i, j, -1, 1), corner(i - 1, j, 1, 1)] };
-    strip(zone, part); fit(part, bendStrip(low, high));
+    strip(part); fit(part, bendStrip(low, high));
     tint(part, /verge low/, landAt(i, j).colour); tint(part, /verge high/, (z ? landAt(i + 1, j) : landAt(i, j + 1)).colour);
     for (const [side, land, colour] of [[-1, low, landAt(i, j).colour], [1, high, (z ? landAt(i + 1, j) : landAt(i, j + 1)).colour]] as const) if (needsCliff(land.edge, land.corners)) {
       // On the low side the cliff is the same piece turned half round, so its edge is read the other way.
@@ -39,7 +39,7 @@ export default defineZone({ ...village.identity, slug: 'road-demo', name: 'Road 
     part.name = `strip ${i},${j} ${along}`; zone.scene.add(part);
   }
   for (const [i, j] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
-    const part = new Group(); round(zone, part); fit(part, bendRound((x, z) => corner(i, j, x < 0 ? -1 : 1, z < 0 ? -1 : 1)));
+    const part = new Group(); round(part); fit(part, bendRound((x, z) => corner(i, j, x < 0 ? -1 : 1, z < 0 ? -1 : 1)));
     for (const [name, dx, dz] of [['north-west', 0, 0], ['north-east', 1, 0], ['south-west', 0, 1], ['south-east', 1, 1]] as const) tint(part, new RegExp(name), landAt(i + dx, j + dz).colour);
     part.position.set((i + 0.5) * PITCH, 0, (j + 0.5) * PITCH); part.name = `round ${i},${j}`; zone.scene.add(part);
   }

@@ -45,7 +45,9 @@ export class Border {
    * Planks laid level with the road count whichever way their triangles face.
    */
   ground = (x: number, z: number): number | null => {
-    const hits = this.hits(x, z), roof = hits.find((h) => !h.up && h.y > 1)?.y ?? Infinity;
+    const hits = this.hits(x, z);
+    // A rock overhead has a top for every underside. One that is sunk into the land has the land's surface above it as well.
+    const roof = hits.find((h, i) => !h.up && h.y > 1 && hits.slice(i).reduce((n, o) => n + (o.up ? 1 : -1), 0) <= 0)?.y ?? Infinity;
     let best: number | null = null;
     for (const h of hits) if ((h.up || Math.abs(h.y) < 0.5) && h.y <= roof && (best === null || Math.abs(h.y) < Math.abs(best))) best = h.y;
     return best;

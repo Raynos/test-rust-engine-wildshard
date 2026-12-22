@@ -5,18 +5,19 @@
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { cornerOf, edgeAt, GAP, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
-import { lipFor } from './lip.ts';
+import { bankFor, GATE, IN } from './bank.ts';
 import { Border, gateHeight, SIDES, type Side } from './solid.ts';
+import { Curtain } from './curtain.ts';
 
 export const HALF = PITCH / 2;
 export interface Pieces { strip: OpenPack; round: OpenPack; cliff: OpenPack }
-export interface Land { edges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number }; ground: Border['ground'] }
+export interface Land { edges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number }; ground: Border['ground']; curtain: Curtain }
 export type Colours = Record<Side, Vec3>;
 
 /** What a zone's sides look like to a road. */
 export function landOf(open: OpenPack): Land {
   const border = new Border(open), edges = Object.fromEntries(SIDES.map((s) => [s, border.edge(s)])) as Record<Side, Edge>, { north, east, south, west } = edges;
-  return { edges, ground: border.ground, corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
+  return { edges, ground: border.ground, curtain: new Curtain(open), corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
 }
 /** The gates, by side: how high the land is there, and whether a road can go in. */
 export const gatesOf = (land: Land): Record<Side, { height: number | null; open: boolean }> => Object.fromEntries(SIDES.map((s) => [s, gateHeight(land.edges[s])])) as Record<Side, { height: number | null; open: boolean }>;
@@ -31,31 +32,41 @@ export function lift(land: Land, x: number, z: number): number {
   return vergeAt(land.edges[side], endsOf(land, side), along) * slope(HALF - Math.max(ax, az));
 }
 
-/** The columns of a cliff piece, in metres along the border. */
+/** The readings of a land's edge stand this far apart. */
 const COLUMN = 2.5;
-/** How far a cliff would have to climb or fall at a place along a side. */
-const climb = (land: Land, side: Side, along: number): number => edgeAt(land.edges[side], along) - vergeAt(land.edges[side], endsOf(land, side), along);
-/** Whether a cliff stands at a place: only in the columns that need one. Elsewhere the lip hides what is left. */
-function cliffAt(land: Land, side: Side, along: number): boolean {
-  const i = Math.floor((along + SIDE) / COLUMN), tall = (k: number): boolean => Math.abs(climb(land, side, k * COLUMN - SIDE)) > STEP;
-  return tall(i) || tall(i + 1);
+/** A cliff behind part of a wall of the zone's own stands this much further in, so that the two never share a plane. */
+const BEHIND = 0.4;
+/**
+ * The cliffs of a side, by reading: how high each ends, and how far in it stands. One is needed where the verge ends away from
+ * the land and the zone has no closed wall of its own; it goes on to the next reading either way, so it leaves no gap beside one.
+ */
+export function cliffsOf(land: Land, side: Side): ({ top: number; back: number } | null)[] {
+  const wide = side === 'west' || side === 'east', d = (side === 'west' || side === 'north' ? -1 : 1) * (SIDE - 0.05);
+  // Beside a reading as well: walls end anywhere. Just under the verge the lip does it.
+  const closed = (s: number) => (e: number): boolean => {
+    const a = Math.max(0.05 - SIDE, Math.min(SIDE - 0.05, s + e)), foot = vergeAt(land.edges[side], endsOf(land, side), a), top = (wide ? land.ground(d, a) : land.ground(a, d)) ?? edgeAt(land.edges[side], a);
+    return Math.abs(top - foot) <= STEP || land.curtain.closed(side, a, top > foot ? foot : land.curtain.below(side, a, foot, 11) ?? foot, top);
+  };
+  const all = Array.from({ length: 2 * SIDE / COLUMN + 1 }, (_, k) => {
+    const s = k * COLUMN - SIDE, foot = vergeAt(land.edges[side], endsOf(land, side), s), top = edgeAt(land.edges[side], s);
+    if (Math.abs(s) <= GATE) return { s, foot, top, need: false };
+    return { s, foot, top, need: Math.abs(top - foot) > STEP && ![-1.2, -0.6, 0, 0.6, 1.2].every(closed(s)) };
+  });
+  return all.map(({ s, foot, top }, k) => {
+    if (!all.slice(Math.max(0, k - 1), k + 2).some((r) => r.need) || Math.abs(s) <= GATE) return null;
+    const own = Math.max(...[-COLUMN, 0, COLUMN].map((e) => land.curtain.depth(side, s + e, foot, top)));
+    return { top, back: own > 0 ? own + BEHIND : IN };
+  });
 }
-/** Where there is a cliff, it is the cliff that ends at the land. The edge of the road piece at a place along a side, straight between its points as the mesh is. */
-function ringEdge(land: Land, side: Side, along: number): number {
-  if (cliffAt(land, side, along - 0.01) && cliffAt(land, side, along + 0.01)) return edgeAt(land.edges[side], along);
-  const i = Math.min(2 * SIDE / COLUMN - 1, Math.floor((along + SIDE) / COLUMN)), t = (along + SIDE) / COLUMN - i, at = (k: number): number => vergeAt(land.edges[side], endsOf(land, side), k * COLUMN - SIDE);
-  return at(i) + (at(i + 1) - at(i)) * t;
-}
-/** A cliff this tall bulges as much as its piece does; a lower one less, or it would lie across the land. */
-const BULGE = 4;
+
+/** The height of the ring's own edge at a place along a side: straight between its points. */
+export const vergeOf = (land: Land) => (side: Side, along: number): number => { const u = (along + SIDE) / COLUMN, k = Math.min(2 * SIDE / COLUMN - 1, Math.floor(u)), at = (i: number): number => vergeAt(land.edges[side], endsOf(land, side), i * COLUMN - SIDE); return at(k) + (at(k + 1) - at(k)) * (u - k); };
 
 /** Quarter turns about y, as whole numbers, so that a border at 281.25 stays exactly there. */
 type Turn = 0 | 1 | 2 | 3;
 const turnPoint = (t: Turn, x: number, z: number): [number, number] => (t === 0 ? [x, z] : t === 1 ? [z, -x] : t === 2 ? [-x, -z] : [-z, x]);
 interface Place { turn: Turn; x: number; z: number }
 const STRIPS: Record<Side, Place> = { east: { turn: 0, x: HALF, z: 0 }, west: { turn: 0, x: -HALF, z: 0 }, south: { turn: 3, x: 0, z: HALF }, north: { turn: 3, x: 0, z: -HALF } };
-/** The face stands at +31.25 of its piece; here at the border of the zone itself. */
-const CLIFFS: Record<Side, Place> = { west: { turn: 0, x: -HALF, z: 0 }, east: { turn: 2, x: HALF, z: 0 }, north: { turn: 3, x: 0, z: -HALF }, south: { turn: 1, x: 0, z: HALF } };
 const ROUNDS = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]): Place => ({ turn: 0, x: x * HALF, z: z * HALF }));
 
 /** One corner of a triangle: place, normal, uv. */
@@ -74,20 +85,23 @@ function clip(poly: P[], axis: 0 | 2, sign: 1 | -1): P[] {
 const CLEAR = 0.01;
 
 /** The zone with its roads, as one pack. `colours` are the land's own, linear, for its verges and cliffs. */
-export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[] } {
-  const data = new PackData(), pack = structuredClone(zone.pack), notes: string[] = [];
+export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number } {
+  const data = new PackData(), pack = structuredClone(zone.pack), first = pack.instances.length, notes: string[] = [];
   copyArrays(pack, zone, data);
-  const cliffs = SIDES.filter((s) => needsCliff(land.edges[s], endsOf(land, s)));
+  const stand = Object.fromEntries(SIDES.map((s) => [s, cliffsOf(land, s)])) as Record<Side, ReturnType<typeof cliffsOf>>, cliffs = SIDES.filter((s) => stand[s].some(Boolean)), walled = SIDES.filter((s) => !stand[s].some(Boolean) && needsCliff(land.edges[s], endsOf(land, s)));
   let low = Infinity, high = -Infinity;
   const see = (y: number): void => { low = Math.min(low, y); high = Math.max(high, y); };
 
-  const lay = (from: OpenPack, places: { place: Place; name: string; face?: Side }[]): number[] => {
+  // Ground of the pieces, held back until the banks have said where its edge needs more points.
+  interface Ground { mesh: string; points: number[]; uvs: number[]; turned: number[]; tris: number[]; put: (mesh: number) => void }
+  const grounds: Ground[] = [];
+  const lay = (from: OpenPack, places: { place: Place; name: string }[]): number[] => {
     const p = from.pack;
     if (p.textures.length || p.lights.length || p.movers.length || p.fields.length) throw new Error(`Road piece ${p.zone.slug} holds more than ground and copies, and this tool would lose it`);
     const same = <T>(list: T[], item: T): number => { const text = JSON.stringify(item), i = list.findIndex((o) => JSON.stringify(o) === text); return i < 0 ? list.push(item) - 1 : i; };
     const shaders = p.shaders.map((s) => same(pack.shaders, s)), materials = p.materials.map((m) => same(pack.materials, m.surface ? { ...m, surface: { ...m.surface, shader: shaders[m.surface.shader] } } : m));
     const shared = new Map<number, number>();
-    for (const { place, name, face } of places) p.instances.forEach((g, gi) => {
+    for (const { place, name } of places) p.instances.forEach((g, gi) => {
       const mesh = p.meshes[g.mesh], xf = from.f32(g.xf, 12), tint = g.tint && from.f32(g.tint, 4), solid = p.colliders.find((c) => c.instances === gi) ?? p.colliders.find((c) => c.mesh === g.mesh && c.instances === undefined), n = xf.length / 12;
       const put = (m: number, at: Float32Array, colour?: Float32Array): void => {
         const i = pack.instances.push({ mesh: m, material: materials[g.material], space: 0, xf: data.add(at, 12), ...(colour && { tint: data.add(colour, 4) }), kind: g.kind, ...(g.far && { far: g.far }) }) - 1;
@@ -111,52 +125,65 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
         return;
       }
       // Ground: laid out in the zone's metres, cut at the middle of the road, then bent.
-      const pos = from.f32(mesh.pos, 3), uv = mesh.uv ? from.f32(mesh.uv, 2) : new Float32Array((pos.length / 3) * 2), idx = from.u32(mesh.idx), points: number[] = [], uvs: number[] = [], tris: number[] = [], known = new Map<string, number>();
-      const at = (i: number): P => { const w = [0, 1, 2].map((r) => xf[r * 4] * pos[i * 3] + xf[r * 4 + 1] * pos[i * 3 + 1] + xf[r * 4 + 2] * pos[i * 3 + 2] + xf[r * 4 + 3]), [x, z] = turnPoint(place.turn, w[0], w[2]); return [x + place.x, w[1], z + place.z, uv[i * 2], uv[i * 2 + 1]]; };
+      const pos = from.f32(mesh.pos, 3), uv = mesh.uv ? from.f32(mesh.uv, 2) : new Float32Array((pos.length / 3) * 2), idx = from.u32(mesh.idx), own = /kerb/.test(mesh.name) && mesh.nrm ? from.f32(mesh.nrm, 3) : null, points: number[] = [], uvs: number[] = [], turned: number[] = [], tris: number[] = [], known = new Map<string, number>();
+      const at = (i: number): P => { const w = [0, 1, 2].map((r) => xf[r * 4] * pos[i * 3] + xf[r * 4 + 1] * pos[i * 3 + 1] + xf[r * 4 + 2] * pos[i * 3 + 2] + xf[r * 4 + 3]), [x, z] = turnPoint(place.turn, w[0], w[2]), n = own ? own.subarray(i * 3, i * 3 + 3) : [0, 0, 0], [nx, nz] = turnPoint(place.turn, n[0], n[2]); return [x + place.x, w[1], z + place.z, uv[i * 2], uv[i * 2 + 1], nx, n[1], nz]; };
       const number = (q: P): number => {
-        const wide = face === 'west' || face === 'east', c = wide ? 0 : 2, along = q[2 - c], y = q[1], [u, v] = [q[3], q[4]];
-        const flat = face ? [...q] : q; if (face) { const border = Math.sign(q[c]) * SIDE; flat[c] = border + (q[c] - border) * Math.min(1, Math.abs(climb(land, face, along)) / BULGE); }
-        const x = flat[0], z = flat[2], foot = face ? vergeAt(land.edges[face], endsOf(land, face), along) : 0;
-        const Y = face ? foot + y * (edgeAt(land.edges[face], along) - foot) : y + lift(land, x, z), key = [x, Y, z, u, v].map((k) => Math.round(k * 4096)).join();
-        let i = known.get(key); if (i === undefined) { i = points.push(x, Y, z) / 3 - 1; uvs.push(u, v); known.set(key, i); see(Y); }
+        const [x, y, z, u, v, ...n] = q, Y = y + lift(land, x, z), key = [x, Y, z, u, v, ...n].map((k) => Math.round(k * 4096)).join();
+        let i = known.get(key); if (i === undefined) { i = points.push(x, Y, z) / 3 - 1; uvs.push(u, v); turned.push(...n); known.set(key, i); see(Y); }
         return i;
       };
       for (let t = 0; t < idx.length; t += 3) {
         let poly = [at(idx[t]), at(idx[t + 1]), at(idx[t + 2])];
-        if (face) { const c = face === 'west' || face === 'east' ? 2 : 0; if (!cliffAt(land, face, (poly[0][c] + poly[1][c] + poly[2][c]) / 3)) continue; }
         for (const axis of [0, 2] as const) for (const sign of [1, -1] as const) poly = clip(poly, axis, sign);
         for (let k = 2; k < poly.length; k++) { const tri = [number(poly[0]), number(poly[k - 1]), number(poly[k])]; if (area(points, tri) > 1e-5) tris.push(...tri); }
       }
       if (!tris.length) return;
-      const pos2 = Float32Array.from(points), m = pack.meshes.push({ name: `${mesh.name}, ${name}`, pos: data.add(pos2, 3), idx: data.add(Uint32Array.from(tris), 1), nrm: data.add(normals(pos2, tris), 3), uv: data.add(Float32Array.from(uvs), 2) }) - 1;
       let colour = tint && Float32Array.from(tint);
-      if (/verge|cliff/.test(mesh.name)) { const [x, , z] = middle(points, tris), sides: Side[] = face ? [face] : Math.min(Math.abs(x), Math.abs(z)) > SIDE ? [x < 0 ? 'west' : 'east', z < 0 ? 'north' : 'south'] : [sideAt(x, z)]; colour = Float32Array.from([0, 1, 2].map((k) => sides.reduce((a, s) => a + colours[s][k], 0) / sides.length).concat(1)); }
-      put(m, Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), colour);
+      if (/verge/.test(mesh.name)) { const [x, , z] = middle(points, tris), sides: Side[] = Math.min(Math.abs(x), Math.abs(z)) > SIDE ? [x < 0 ? 'west' : 'east', z < 0 ? 'north' : 'south'] : [sideAt(x, z)]; colour = Float32Array.from([0, 1, 2].map((k) => sides.reduce((a, s) => a + colours[s][k], 0) / sides.length).concat(1)); }
+      grounds.push({ mesh: `${mesh.name}, ${name}`, points, uvs, turned, tris, put: (m) => put(m, Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), colour) });
     });
     return materials;
   };
   const looks = lay(pieces.strip, SIDES.map((s) => ({ place: STRIPS[s], name: s })));
   lay(pieces.round, ROUNDS.map((place) => ({ place, name: `${place.z < 0 ? 'north' : 'south'}-${place.x < 0 ? 'west' : 'east'} corner` })));
-  if (cliffs.length) lay(pieces.cliff, cliffs.map((s) => ({ place: CLIFFS[s], name: s, face: s })));
 
-  const strip = pieces.strip.pack, verge = strip.instances.find((g) => strip.meshes[g.mesh].name.startsWith('verge'));
+  const strip = pieces.strip.pack, verge = strip.instances.find((g) => strip.meshes[g.mesh].name.startsWith('verge')), whole = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0);
   if (!verge) throw new Error('The strip has no verge');
+  // Of the cliff piece only the rock's look is used: every bank makes its own shape.
+  const rocks = pieces.cliff.pack, rock = cliffs.length ? lay(pieces.cliff, [])[rocks.instances[0].material] : -1;
+  const add = (name: string, points: number[], uvs: number[], tris: number[], nrm: Float32Array): number => pack.meshes.push({ name, pos: data.add(Float32Array.from(points), 3), idx: data.add(Uint32Array.from(tris), 1), nrm: data.add(nrm, 3), uv: data.add(Float32Array.from(uvs), 2) }) - 1;
   for (const s of SIDES) {
-    const lip = lipFor(s, (along) => ringEdge(land, s, along), land.ground);
-    if (!lip.tris.length) continue;
-    for (let i = 1; i < lip.pos.length; i += 3) see(lip.pos[i]);
-    const up = Float32Array.from(lip.pos, (_, i) => (i % 3 === 1 ? 1 : 0));
-    const m = pack.meshes.push({ name: `lip, ${s}`, pos: data.add(Float32Array.from(lip.pos), 3), idx: data.add(Uint32Array.from(lip.tris), 1), nrm: data.add(up, 3), uv: data.add(Float32Array.from(lip.uv), 2) }) - 1;
-    pack.instances.push({ mesh: m, material: looks[verge.material], space: 0, xf: data.add(Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), 12), tint: data.add(Float32Array.of(...colours[s], 1), 4), kind: verge.kind });
+    const c = s === 'east' || s === 'west' ? 0 : 2, sign = s === 'east' || s === 'south' ? 1 : -1, on = (p: number[], i: number): boolean => Math.abs(p[i * 3 + c] - sign * SIDE) < 1e-3 && Math.abs(p[i * 3 + 2 - c]) <= SIDE + 1e-3;
+    // The ring's own points along the land. Where several stand above one another, the lowest is the ground.
+    const edge = new Map<number, number>();
+    for (const g of grounds) for (let i = 0; i < g.points.length / 3; i++) if (on(g.points, i)) { const a = Math.round(g.points[i * 3 + 2 - c] * 1e4) / 1e4; edge.set(a, Math.min(edge.get(a) ?? Infinity, g.points[i * 3 + 1])); }
+    const bank = bankFor(s, [...edge].sort((a, b) => a[0] - b[0]), {
+      ground: land.ground, wall: (along, y) => land.curtain.meets(s, along, y).some((m) => m.out && Math.abs(m.inwards) < 0.5), below: (along, y, most) => land.curtain.below(s, along, y, most),
+      cliff: (along) => {
+        const u = (along + SIDE) / COLUMN, k = Math.floor(u + 1e-6), at = stand[s][k], next = u - k > 1e-6 ? stand[s][k + 1] : at;
+        return at && next ? { top: edgeAt(land.edges[s], along), back: Math.max(at.back, next.back) } : null;
+      },
+    });
+    for (const g of grounds) splitEdge(g, (i) => on(g.points, i), 2 - c, bank.stops);
+    for (const [name, sheet, material] of [['cliff', bank.cliff, rock], ['lip', bank.lip, looks[verge.material]]] as const) {
+      if (!sheet.tris.length) continue;
+      for (let i = 1; i < sheet.pos.length; i += 3) see(sheet.pos[i]);
+      // The lip is lit like the ground beside it.
+      const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, name === 'lip' ? Float32Array.from(sheet.pos, (_, i) => (i % 3 === 1 ? 1 : 0)) : normals(Float32Array.from(sheet.pos), sheet.tris));
+      const i = pack.instances.push({ mesh: m, material, space: 0, xf: data.add(whole, 12), tint: data.add(Float32Array.of(...colours[s], 1), 4), kind: verge.kind }) - 1;
+      if (name === 'cliff') pack.colliders.push({ mesh: m, instances: i, surface: 'rock' });
+    }
   }
+  for (const g of grounds) g.put(add(g.mesh, g.points, g.uvs, g.tris, /kerb/.test(g.mesh) ? Float32Array.from(g.turned) : normals(Float32Array.from(g.points), g.tris)));
 
   const grown = (b: readonly number[]): Pack['zone']['bounds'] => [Math.min(b[0], -HALF), Math.min(b[1], low), Math.min(b[2], -HALF), Math.max(b[3], HALF), Math.max(b[4], high), Math.max(b[5], HALF)];
   pack.zone.bounds = grown(pack.zone.bounds); pack.spaces[0].box = grown(pack.spaces[0].box);
   if (pack.zone.bounds.some((v, k) => k % 3 !== 1 && Math.abs(v) > HALF)) notes.push(`It reaches past its own cell: ${pack.zone.bounds.map((v) => v.toFixed(2)).join(', ')}.`);
+  if (walled.length) notes.push(`Walls of its own, so no cliffs, on the ${walled.join(', ')}.`);
   notes.push(cliffs.length ? `Cliffs on the ${cliffs.join(', ')}.` : 'No cliffs needed.');
   const gates = gatesOf(land), shut = SIDES.filter((s) => !gates[s].open);
   if (shut.length) notes.push(`No road can go in on the ${shut.map((s) => `${s} (${gates[s].height === null ? 'no ground there' : `the land is at ${gates[s].height!.toFixed(2)} m`})`).join(', ')}.`);
-  return { pack, data, notes };
+  return { pack, data, notes, first };
 }
 
 /** Whether a copy belongs to this cell. One that would cross the middle of the road is cut short, or moved a little. */
@@ -179,6 +206,24 @@ function fits(m: number[], pos: Float32Array): boolean {
     else m[r + 3] -= sign * over;
   }
   return true;
+}
+
+/** Gives every triangle with an edge along the land the bank's points on it, so the two share all of them. */
+function splitEdge(g: { points: number[]; uvs: number[]; turned: number[]; tris: number[] }, on: (i: number) => boolean, axis: number, stops: readonly number[]): void {
+  const out: number[] = [], known = new Map<string, number>();
+  for (let t = 0; t < g.tris.length; t += 3) {
+    const tri = g.tris.slice(t, t + 3), k = [0, 1, 2].find((e) => on(tri[e]) && on(tri[(e + 1) % 3]) && !on(tri[(e + 2) % 3]));
+    if (k === undefined) { out.push(...tri); continue; }
+    const [a, b, c] = [tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]], from = g.points[a * 3 + axis], to = g.points[b * 3 + axis];
+    const between = stops.filter((s) => s > Math.min(from, to) + 1e-3 && s < Math.max(from, to) - 1e-3); if (to < from) between.reverse();
+    const chain = [a, ...between.map((s) => {
+      const key = `${Math.min(a, b)},${Math.max(a, b)},${s}`; let i = known.get(key);
+      if (i === undefined) { const f = (s - from) / (to - from), mix = (l: number[], n: number): void => { for (let j = 0; j < n; j++) l.push(l[a * n + j] + (l[b * n + j] - l[a * n + j]) * f); }; i = g.points.length / 3; mix(g.points, 3); mix(g.uvs, 2); mix(g.turned, 3); g.points[i * 3 + axis] = s; known.set(key, i); }
+      return i;
+    }), b];
+    for (let i = 1; i < chain.length; i++) out.push(chain[i - 1], chain[i], c);
+  }
+  g.tris.length = 0; for (const i of out) g.tris.push(i);
 }
 
 function area(p: number[], [a, b, c]: number[]): number {
