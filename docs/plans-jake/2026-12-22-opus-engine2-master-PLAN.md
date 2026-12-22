@@ -720,7 +720,7 @@ Each step has a mark to hit before the next one is trusted.
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
 | 4 | The full 81 x 81 draws, with two kinds of zone. Not flown yet |
-| 6 | Six have travel versions, three more begun, Driftwood to come |
+| 6 | Seven have travel versions; Cratefall, Mossgate, Driftwood begun |
 | 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
