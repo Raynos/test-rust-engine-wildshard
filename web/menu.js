@@ -1,0 +1,521 @@
+// The main menu: there at once, over the loading screen, while the world loads behind it. Later the
+// same menu is the pause, over the running picture. `web/README.md` describes it.
+//
+// A plain script and not a module, so that it stands on the screen before anything else is asked
+// for. It comes before `loading.js` in the page, because it must hear the keys first.
+(() => {
+  /** Where the camera stands in each kind of zone: metres in the zone, then the way it looks.
+   *  The pictures in `web/menu/` are taken from here. A zone without a line gets ELSEWHERE. */
+  const SPOTS = {
+    village: [0, 0, 0, 0, 0],
+  };
+  const ELSEWHERE = [0, 150, 265, 0, -0.38];
+  const HOME = "village";
+  const POLL_MS = 100, SWAP_MS = 450, COVER_MOST_MS = 6000;
+  const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
+  const PLAYED = "menu-played", SAVED = "engine2-settings";
+
+  const flag = new URLSearchParams(location.search).get("menu");
+  // Test tools drive the page without a person, and must not meet a menu.
+  if (flag === "0" || flag === "false" || (flag === null && navigator.webdriver)) return;
+
+  // ---- small helpers -------------------------------------------------------------------------
+
+  const make = (tag, className = "", ...inside) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.append(...inside);
+    return node;
+  };
+  const button = (className, run, ...inside) => {
+    const b = make("button", className, ...inside);
+    b.type = "button";
+    b.addEventListener("click", run);
+    return b;
+  };
+  const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  const count = (n) => Math.round(n).toLocaleString("en");
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const option = (name) => new URLSearchParams(location.search).get(name);
+  /** `81-four-pine-hollow` in the world `81-four`, and `all-pine-hollow`, are `pine-hollow`. */
+  const kindOf = (file, world) => (file.startsWith(`${world}-`) ? file.slice(world.length + 1) : file).replace(/\.travel$/, "");
+  const nameOf = (kind) => kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const inside = (kind) => (kind === HOME ? "in the village" : `in ${nameOf(kind)}`);
+  const picture = (kind, wide) => (wide && kind === HOME ? "./loading.webp" : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
+
+  // ---- what the menu knows -------------------------------------------------------------------
+
+  /** `title`, then `waiting` if somebody plays before the world is there, then `flying` or `paused`. */
+  let mode = "title";
+  let chosen = HOME;
+  /** The kinds of zone in this world, each with the cells it stands in, nearest the middle first. */
+  let kinds = new Map();
+  let cells = 0, sheet = null, turn = 0;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
+
+  const engine = () => window.engine2;
+  /** You can fly: the loading screen has left, or, where there is none, the engine runs. */
+  const canFly = () => {
+    if (!engine()) return false;
+    const loading = document.getElementById("loading");
+    if (loading) return loading.classList.contains("leaving");
+    return ["running", "done"].includes(engine().state());
+  };
+
+  /** Reads which zones the world has from the start of its own file, `crates/format/src/world.rs`. */
+  async function learnWorld(world) {
+    // Not through the cache: the engine asks for the same file, and one would wait for the other.
+    const answer = await fetch(`./data/${world}.wsworld`, { cache: "no-store" });
+    if (!answer.ok) return;
+    const reader = answer.body.getReader();
+    let bytes = new Uint8Array(0);
+    const upTo = async (length) => {
+      while (bytes.length < length) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("the world file ends too early");
+        const more = new Uint8Array(bytes.length + value.length);
+        more.set(bytes);
+        more.set(value, bytes.length);
+        bytes = more;
+      }
+      return new DataView(bytes.buffer);
+    };
+    const text = (at, length) => new TextDecoder().decode(bytes.subarray(at, at + length)).replace(/\0.*$/s, "");
+    let view = await upTo(128);
+    if (text(0, 8) !== "WSWORLD1") return;
+    const root = view.getUint32(12, true);
+    view = await upTo(root);
+    const tables = {};
+    for (let at = 128; at < root; at += 32) {
+      tables[text(at, 4)] = { stride: view.getUint32(at + 4, true), from: view.getUint32(at + 8, true), rows: view.getUint32(at + 12, true) };
+    }
+    const { SHRD: shards, CELL: places } = tables;
+    view = await upTo(Math.max(shards.from + shards.rows * shards.stride, places.from + places.rows * places.stride));
+    void reader.cancel();
+    const side = Math.round(Math.sqrt(places.rows)), half = Math.floor(side / 2);
+    const found = new Map();
+    for (let i = 0; i < shards.rows; i++) found.set(i, { kind: kindOf(text(shards.from + i * shards.stride + 40, 40), world), at: [] });
+    for (let i = 0; i < places.rows; i++) {
+      const zone = found.get(view.getUint32(places.from + i * places.stride, true));
+      if (!zone) continue;                               // an empty cell
+      zone.at.push([i % side - half, Math.floor(i / side) - half]);
+      cells++;
+    }
+    const all = [...found.values()].filter((z) => z.at.length);
+    all.sort((a, b) => (b.kind === HOME) - (a.kind === HOME));
+    kinds = new Map(all.map((z) => [z.kind, z.at]));
+    if (!kinds.has(chosen)) chosen = all[0]?.kind ?? HOME;
+    fillCards();
+    choose(chosen);
+  }
+
+  /** The spot of a kind of zone, in the cell nearest to `from`, as `engine2.pose()` takes it. */
+  function spot(kind, from = [0, 0]) {
+    const far = ([x, z]) => Math.hypot(x - from[0], z - from[1]);
+    const cell = (kinds.get(kind) ?? [[0, 0]]).reduce((a, b) => (far(b) < far(a) ? b : a));
+    return [0, ...cell, ...(SPOTS[kind] ?? ELSEWHERE)];
+  }
+
+  /** A slow way to the side and back with the eye on the same place, for ever. */
+  function drift(pose) {
+    const [, cx, cz, x, y, z, yaw, pitch] = pose, poses = [];
+    for (let i = 0; i <= DRIFT_STEPS; i++) {
+      const swing = Math.sin((i / DRIFT_STEPS) * 2 * Math.PI), aside = swing * DRIFT_M;
+      poses.push([(i / DRIFT_STEPS) * DRIFT_S, cx, cz, x + Math.cos(yaw) * aside, y, z - Math.sin(yaw) * aside, yaw + swing * 0.035, pitch]);
+    }
+    return { name: "menu", poses, laps: 1e6, lapSeconds: DRIFT_S };
+  }
+
+  // ---- what stands on the screen -------------------------------------------------------------
+
+  const root = make("div");
+  root.id = "menu";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "Main menu");
+  root.dataset.mode = mode;
+
+  const art = make("div", "art");
+  const tag = make("div", "tag", "Fly anywhere. The world never stops to load.");
+  const playName = make("b", "", "Play"), playFact = make("small");
+  const play = button("play", () => (mode === "paused" ? resume(true) : go()), playName, playFact);
+  const come = make("div", "come"), bar = make("i"), comeText = make("span", "", "Loading");
+  come.append(make("div", "bar", bar), comeText);
+
+  const items = {};
+  const item = (name, build) => {
+    const fact = make("span");
+    const b = button("item", () => (sheet === name ? closeSheet() : openSheet(name, build)), make("b", "", name), fact);
+    b.setAttribute("aria-expanded", "false");
+    items[name] = { button: b, fact };
+    return b;
+  };
+  const nav = make("nav", "", play, come, item("World", worldSheet), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  items.World.button.hidden = true;
+  const board = make("section", "sheet");
+  board.hidden = true;
+
+  const cards = make("div", "cards"), cardsName = make("span"), cardsHelp = make("small");
+  const zones = make("section", "zones", make("h2", "", cardsName, cardsHelp), cards);
+  zones.hidden = true;
+  const page = make("div", "page", make("div", "mark", "WILD", make("b", "", "SHARD")), tag, make("div", "middle", nav, board), zones);
+  root.append(art, make("div", "shade"), page);
+  // Neither reaches the engine: it turns the camera when the mouse is dragged anywhere on the page.
+  root.addEventListener("mousemove", (e) => e.stopPropagation());
+
+  function fillCards() {
+    cards.replaceChildren(...[...kinds].map(([kind, at]) => {
+      const img = make("img");
+      img.alt = "";
+      img.addEventListener("error", () => img.remove());      // a new zone: its name will do
+      img.src = picture(kind);
+      const card = button("card", () => (mode === "paused" ? travel(kind) : choose(kind)), img, make("b", "", nameOf(kind)), make("small", "", `${count(at.length)} of ${count(cells)} zones`));
+      card.dataset.kind = kind;
+      card.addEventListener("dblclick", () => { if (mode === "title") go(); });
+      return card;
+    }));
+    zones.hidden = kinds.size < 2;
+  }
+
+  /** Marks a card and opens it wide. */
+  function mark(kind) {
+    for (const card of cards.children) {
+      const on = card.dataset.kind === kind;
+      card.setAttribute("aria-pressed", String(on));
+      if (on) card.scrollIntoView({ block: "nearest", inline: "center" });
+    }
+  }
+
+  /** Lays the still picture of a zone over all the others. */
+  async function still(kind) {
+    if (art.lastChild?.dataset.kind === kind) return;
+    const img = make("img");
+    img.alt = "";
+    img.dataset.kind = kind;
+    img.src = picture(kind, true);
+    if (!art.firstChild) img.decoding = "sync";              // the first picture, with the page itself
+    else if (!await img.decode().then(() => true, () => false)) return;
+    img.className = art.firstChild ? "next" : "";
+    art.append(img);
+    setTimeout(() => { while (art.children.length > 1 && art.lastChild === img) art.firstChild.remove(); }, SWAP_MS);
+  }
+
+  function choose(kind) {
+    const other = kind !== chosen;
+    chosen = kind;
+    mark(kind);
+    set(playFact, kinds.size > 1 || kind === HOME ? `Start ${inside(kind)}` : "");
+    if (other || !art.firstChild) void show();
+  }
+
+  /** The still picture first; then, if the engine draws already, its own from the same place. */
+  async function show() {
+    const mine = ++turn, kind = chosen;
+    if (art.firstChild) root.classList.remove("live");
+    await still(kind);
+    if (mine !== turn || !canFly()) return;
+    await sleep(SWAP_MS);
+    if (mine !== turn || mode !== "title") return;
+    const settled = kinds.size ? engine().pose(spot(kind)) : Promise.resolve();
+    await Promise.race([settled.catch(() => {}), sleep(COVER_MOST_MS)]);
+    if (mine !== turn || mode !== "title") return;
+    if (kinds.size) engine().play(drift(spot(kind))).catch(() => {});
+    root.classList.add("live");
+  }
+
+  // ---- playing -------------------------------------------------------------------------------
+
+  function setMode(next) {
+    mode = root.dataset.mode = next;
+    const open = next === "title" || next === "paused";
+    root.hidden = next === "flying";
+    page.inert = !open;
+    document.getElementById("loading")?.toggleAttribute("inert", next === "title");
+    engine()?.overlay?.(next === "flying" && saved.numbers !== false);
+    if (!open) closeSheet(false);
+  }
+
+  /** From the title into the world, or first to the loading screen if there is nothing to see yet. */
+  function go() {
+    // Online, the first visit loads the page twice. Who has played already doesn't do it again.
+    if (!crossOriginIsolated) try { sessionStorage.setItem(PLAYED, chosen); } catch { /* no storage */ }
+    if (!canFly()) return setMode("waiting");
+    turn++;
+    if (root.classList.contains("live")) {
+      engine().stop();                                       // the camera stays where it is
+      return fly();
+    }
+    void arrive(chosen);
+  }
+
+  function fly() {
+    setMode("flying");
+    // Chrome may refuse, for a moment after Esc. A click on the picture takes the mouse as well.
+    document.getElementById("view").requestPointerLock?.()?.catch?.(() => {});
+    document.activeElement?.blur();
+  }
+
+  /** Puts the camera into a zone, behind its still picture until the zone is all there. */
+  async function arrive(kind, from) {
+    const mine = ++turn;
+    setMode("arriving");
+    root.classList.remove("live");
+    await still(kind);
+    await sleep(SWAP_MS);
+    engine().stop();
+    const settled = engine().pose(spot(kind, from));
+    await Promise.race([settled.catch(() => {}), sleep(COVER_MOST_MS)]);
+    if (mine !== turn) return;
+    root.classList.add("live");
+    await sleep(SWAP_MS);
+    if (mine === turn) fly();
+  }
+
+  /** The cell and the kind of zone the camera is in now. */
+  function here() {
+    const cell = engine()?.progress?.().cell ?? [0, 0];
+    const kind = [...kinds].find(([, at]) => at.some(([x, z]) => x === cell[0] && z === cell[1]))?.[0];
+    return { cell, kind };
+  }
+
+  function pause() {
+    if (mode !== "flying" || !canFly()) return;
+    // The engine lets go of all keys, as when the window loses them.
+    window.dispatchEvent(new Event("blur"));
+    if (document.pointerLockElement) document.exitPointerLock();
+    const { kind } = here();
+    root.setAttribute("aria-label", "Pause");
+    set(playName, "Resume");
+    set(playFact, kind ? `You are ${inside(kind)}` : "");
+    set(cardsName, "Go to a zone");
+    set(cardsHelp, "Enter goes there, Esc resumes");
+    for (const card of cards.children) card.lastChild.textContent = card.dataset.kind === kind ? "You are here" : "Go there";
+    root.classList.add("live");
+    setMode("paused");
+    mark(kind);
+    play.focus({ preventScroll: true });
+  }
+
+  function resume() { fly(); }
+  function travel(kind) { void arrive(kind, here().cell); }
+
+  // ---- the sheets ----------------------------------------------------------------------------
+
+  function openSheet(name, build) {
+    closeSheet(false);
+    sheet = name;
+    const close = button("back", () => closeSheet(), "Back");
+    board.replaceChildren(make("h2", "", make("b", "", name), close), ...build());
+    board.setAttribute("aria-label", name);
+    board.hidden = false;
+    items[name].button.setAttribute("aria-expanded", "true");
+    (board.querySelector("[aria-pressed=true], input, a, .choice") ?? close).focus({ preventScroll: true });
+  }
+  function closeSheet(focus = true) {
+    if (!sheet) return;
+    const { button: opener } = items[sheet];
+    opener.setAttribute("aria-expanded", "false");
+    board.hidden = true;
+    sheet = null;
+    if (focus) opener.focus({ preventScroll: true });
+  }
+
+  function controlsSheet() {
+    const keys = [
+      [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
+      [["Wheel"], "how fast"], [["N"], "fly through things, or bump into them"], [["F"], "walk, or fly again"],
+      [["Shift"], "run, on foot"], [["Space"], "jump, on foot"], [["Esc"], "this menu"],
+    ];
+    const list = make("dl", "keys");
+    for (const [names, what] of keys) list.append(make("dt", "", ...names.map((k) => make("kbd", "", k))), make("dd", "", what));
+    return [list];
+  }
+
+  /** A row of choices, of which one is on. */
+  function choices(name, now, options, pick) {
+    const row = make("div", "choices");
+    for (const [text, value] of options) {
+      const b = button("choice", () => {
+        for (const other of row.children) other.setAttribute("aria-pressed", String(other === b));
+        pick(value);
+      }, text);
+      b.setAttribute("aria-pressed", String(value === now));
+      row.append(b);
+    }
+    return make("div", "setting", make("span", "", name), row);
+  }
+  function save() { try { localStorage.setItem(SAVED, JSON.stringify(saved)); } catch { /* until the page closes */ } }
+
+  function settingsSheet() {
+    const rows = [];
+    if (!engine() || engine().overlay) {
+      rows.push(choices("Numbers in the corner", saved.numbers !== false, [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
+    }
+    if (!engine() || engine().mouseSpeed) {
+      const now = make("output", "", `${(saved.mouse ?? 1).toFixed(1)} ×`), range = make("input");
+      Object.assign(range, { type: "range", min: 0.2, max: 3, step: 0.1, value: saved.mouse ?? 1 });
+      range.setAttribute("aria-label", "Mouse speed");
+      range.addEventListener("input", () => {
+        saved.mouse = Number(range.value);
+        set(now, `${saved.mouse.toFixed(1)} ×`);
+        engine()?.mouseSpeed?.(saved.mouse);
+        save();
+      });
+      rows.push(make("div", "setting", make("span", "", "Mouse speed"), make("div", "slide", range, now)));
+    }
+    // These are read once, when the engine starts.
+    const query = new URLSearchParams(location.search);
+    const again = button("again", () => location.assign(`?${query}`), "Load again with these");
+    again.hidden = true;
+    const later = (name, key, usual, options) => {
+      const was = query.get(key) ?? usual;
+      return choices(name, was, options, (value) => {
+        if (value === usual) query.delete(key);
+        else query.set(key, value);
+        again.hidden = `?${query}` === `?${new URLSearchParams(location.search)}`;
+      });
+    };
+    rows.push(make("p", "", "These need the world to load again:"),
+      later("Detail far away", "detail", "1", [["Less", "0.5"], ["Normal", "1"], ["More", "1.5"]]),
+      later("Smooth edges", "aa", "4", [["On", "4"], ["Off", "1"]]),
+      later("Glow round lights", "bloom", "1", [["On", "1"], ["Off", "0"]]), again);
+    return rows;
+  }
+
+  let worlds = [];
+  function worldSheet() {
+    return worlds.map(({ file, name, about }) => {
+      const query = new URLSearchParams(location.search), now = file === query.get("world");
+      query.set("world", file);
+      const row = button("world", () => (now ? closeSheet() : location.assign(`?${query}`)), make("b", "", name), make("span", "", now ? `${about}. This one is open.` : about));
+      row.setAttribute("aria-pressed", String(now));
+      return row;
+    });
+  }
+  /** `data/worlds.json` lists the worlds that stand beside it. Without it there is no choice. */
+  async function learnWorlds() {
+    const answer = await fetch("./data/worlds.json", { cache: "no-cache" }).catch(() => null);
+    if (!answer?.ok) return;
+    ({ worlds } = await answer.json());
+    // An address without anything opens the first of them, and not the made-up test world.
+    if (!location.search && worlds.length) return location.replace(`?world=${worlds[0].file}`);
+    set(items.World.fact, worlds.find((w) => w.file === option("world"))?.name ?? "");
+    items.World.button.hidden = worlds.length < 2;
+  }
+
+  // ---- keys ----------------------------------------------------------------------------------
+
+  const canFocus = (list) => list.filter((b) => !b.hidden && !b.disabled);
+  function step(list, by) {
+    const at = list.indexOf(document.activeElement);
+    list[at < 0 ? 0 : (at + by + list.length) % list.length]?.focus({ preventScroll: true });
+  }
+  function onKey(e) {
+    const { code } = e, focus = document.activeElement;
+    if (code === "Escape") {
+      if (sheet) closeSheet();
+      else if (mode === "paused") resume();
+      return true;
+    }
+    const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[code];
+    if (by && sheet) {
+      if (focus?.type === "range") return false;
+      step(canFocus([...board.querySelectorAll("button, input")]), by);
+      return true;
+    }
+    if ((code === "ArrowLeft" || code === "ArrowRight") && !zones.hidden) {
+      const all = [...cards.children];
+      const next = all[(all.findIndex((c) => c.getAttribute("aria-pressed") === "true") + by + all.length) % all.length];
+      if (mode === "title") choose(next.dataset.kind);
+      else mark(next.dataset.kind);
+      if (mode === "paused" || cards.contains(focus)) next.focus({ preventScroll: true });
+      return true;
+    }
+    if (code === "ArrowUp" || code === "ArrowDown") {
+      const card = cards.querySelector("[aria-pressed=true]");
+      const list = [...nav.querySelectorAll("button"), ...(card && !zones.hidden ? [card] : [])];
+      step(canFocus(list), by);
+      return true;
+    }
+    // Enter plays from everywhere but from a button with a meaning of its own.
+    if (code === "Enter" && !sheet && mode === "title" && (!root.contains(focus) || cards.contains(focus))) {
+      if (cards.contains(focus)) choose(focus.dataset.kind);
+      go();
+      return true;
+    }
+    return false;
+  }
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (mode === "title" || mode === "paused") {
+      e.stopImmediatePropagation();                          // the camera hears none of it
+      if ((e.repeat && e.code === "Enter") || onKey(e)) e.preventDefault();
+    } else if (e.code === "Escape" && !e.repeat) {
+      e.stopImmediatePropagation();
+      if (mode === "waiting" && !canFly()) {
+        setMode("title");
+        play.focus({ preventScroll: true });
+      } else pause();
+    }
+  }, { capture: true });
+  addEventListener("wheel", (e) => { if (mode === "title" || mode === "paused") e.stopImmediatePropagation(); }, { capture: true, passive: true });
+  // The Esc that gives the mouse back never comes as a key.
+  document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement) pause(); });
+
+  // ---- the start -----------------------------------------------------------------------------
+
+  function watchLoading() {
+    const now = window.loadingScreen?.progress?.();
+    if (now?.trouble) set(comeText, now.trouble);
+    else if (now?.total) set(comeText, `Loading ${Math.floor(now.share * 100)}%, ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB`);
+    else if (now) set(comeText, `Loading ${Math.floor(now.share * 100)}%`);
+    if (now) bar.style.transform = `scaleX(${now.share.toFixed(4)})`;
+  }
+  async function start() {
+    const loading = window.loadingScreen;
+    if (loading) {
+      // An error is the loading screen's to tell, and nothing may lie over it.
+      const fail = loading.fail;
+      loading.fail = (error) => { leave(); fail(error); };
+      document.getElementById("loading")?.toggleAttribute("inert", mode === "title");
+    }
+    void learnWorlds();
+    if (option("world")) learnWorld(option("world")).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
+    while (!canFly()) {
+      if (engine()?.state() === "error") return leave();
+      if (mode === "title") watchLoading();
+      await sleep(POLL_MS);
+    }
+    if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
+    root.dataset.ready = "";
+    set(comeText, "Ready to fly");
+    if (mode === "title") {
+      engine().overlay?.(false);
+      void show();
+    } else if (chosen === HOME || !kinds.has(chosen)) fly();
+    else void arrive(chosen);
+  }
+  /** For good: the page goes on without a menu. */
+  function leave() {
+    turn++;
+    mode = "gone";
+    root.remove();
+  }
+
+  set(cardsName, "Where do you want to start?");
+  set(cardsHelp, "← → to choose, Enter to play");
+  let before = null;
+  try {
+    before = sessionStorage.getItem(PLAYED);
+    if (crossOriginIsolated) sessionStorage.removeItem(PLAYED);
+  } catch { /* no storage */ }
+  if (before) chosen = before;
+  void still(chosen);
+  choose(chosen);
+  document.body.append(root);
+  if (before) setMode("waiting");
+  else play.focus({ preventScroll: true });
+  // `isolate.js` online puts the world into the address, and `loading.js` runs, before this.
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+  else void start();
+})();
