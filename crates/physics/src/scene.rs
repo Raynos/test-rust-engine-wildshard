@@ -98,7 +98,14 @@ fn front(co: &Collider, p: Vector) -> bool {
 pub(crate) const SKIN: f32 = 0.002;
 impl Touch {
     pub fn slide(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Moved {
-        self.slide_by(near, body, from, way, &mut |_| {})
+        // Noclip can end with the eye just inside a wall. Resolve the
+        // overlap even when the next input points along it or is zero.
+        let free = if body.half == Vec3::ZERO && self.has_pages() {
+            from + self.out_of(near, body, from)
+        } else {
+            from
+        };
+        self.slide_by(near, body, free, way, &mut |_| {})
     }
     pub fn slide_by(
         &self,
@@ -141,21 +148,38 @@ impl Touch {
         let mut queries = scene.queries();
         let keep = |_: ColliderHandle, c: &Collider| front(c, p);
         queries.filter = QueryFilter::default().predicate(&keep);
+        // Ground and surface kind are sampled by the walker below. If
+        // Parry sees a clear path, KCC would only repeat that cast and
+        // generate two sets of unused ground manifolds.
+        let shape = body.shape();
+        let pose = Pose::from_translation(p);
+        if way != Vec3::ZERO
+            && queries
+                .cast_shape(
+                    &pose,
+                    v(way),
+                    &shape,
+                    query::ShapeCastOptions {
+                        target_distance: SKIN,
+                        max_time_of_impact: 1.,
+                        stop_at_penetration: false,
+                        ..Default::default()
+                    },
+                )
+                .is_none()
+        {
+            let to = from + way;
+            corner(to);
+            return Moved { to, touched: None };
+        }
         let mut touched = None;
-        let movement = kcc.move_shape(
-            1. / 120.,
-            &queries,
-            &body.shape(),
-            &Pose::from_translation(p),
-            v(way),
-            |hit| {
-                touched = Some((
-                    scene.colliders[hit.handle].user_data as u8,
-                    g(hit.hit.normal1),
-                ));
-                corner(from + g(hit.translation_applied));
-            },
-        );
+        let movement = kcc.move_shape(1. / 120., &queries, &shape, &pose, v(way), |hit| {
+            touched = Some((
+                scene.colliders[hit.handle].user_data as u8,
+                g(hit.hit.normal1),
+            ));
+            corner(from + g(hit.translation_applied));
+        });
         let to = from + g(movement.translation);
         corner(to);
         Moved { to, touched }
@@ -164,7 +188,13 @@ impl Touch {
     pub fn out_of(&self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
         let mut scene = self.scene.borrow_mut();
         let mut out = Vec3::ZERO;
-        let shape = body.shape();
+        let capsule = body.shape();
+        let ball = Ball::new(body.radius);
+        let shape: &dyn Shape = if body.half == Vec3::ZERO {
+            &ball
+        } else {
+            &capsule
+        };
         for _ in 0..8 {
             scene.prepare(
                 self,
@@ -181,7 +211,7 @@ impl Touch {
             {
                 if front(co, pose.translation)
                     && let Ok(Some(hit)) =
-                        query::contact(co.position(), co.shape(), &pose, &shape, 0.)
+                        query::contact(co.position(), co.shape(), &pose, shape, 0.)
                     && hit.dist < deepest
                 {
                     deepest = hit.dist;
@@ -198,6 +228,31 @@ impl Touch {
 }
 
 impl Touch {
+    // The controller prepared this region, including the full snap distance.
+    pub(crate) fn ground(&self, at: Vec3, down: f32) -> Option<crate::Hit> {
+        let scene = self.scene.borrow();
+        let p = v(at - scene.origin);
+        let mut queries = scene.queries();
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p);
+        queries.filter = QueryFilter::default().predicate(&keep);
+        let (handle, h) = queries.cast_shape(
+            &Pose::from_translation(p),
+            -Vector::Y,
+            &crate::walker::body().shape(),
+            query::ShapeCastOptions {
+                max_time_of_impact: down,
+                stop_at_penetration: false,
+                ..Default::default()
+            },
+        )?;
+        Some(crate::Hit {
+            part: h.time_of_impact / down,
+            point: g(h.witness1) + scene.origin,
+            normal: g(h.normal1),
+            kind: scene.colliders[handle].user_data as u8,
+            depth: 0.,
+        })
+    }
     // At the lip of a step the capsule normal points out diagonally.
     // Ask Parry for the touching tread before deciding it is too steep.
     pub(crate) fn support(&self, at: Vec3, normal: Vec3) -> Vec3 {

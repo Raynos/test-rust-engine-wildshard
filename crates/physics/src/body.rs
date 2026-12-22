@@ -94,7 +94,7 @@ pub(crate) fn cast(
             && !t.contains_point(h.witness1)
         {
             // Parallel to the face, either end can be the support point.
-            let other = h.witness1 - 2. * h.witness2 + 2. * normal * shape.radius * (-1.);
+            let other = h.witness1 - 2. * (h.witness2 + normal * shape.radius);
             if t.contains_point(other) {
                 h.witness1 = other;
                 h.witness2 = -h.witness2 - 2. * normal * shape.radius;
@@ -113,13 +113,26 @@ pub(crate) fn cast(
     let end = pos.translation + way * options.max_time_of_impact;
     let low = shape.segment.a;
     let high = shape.segment.b;
-    let cap = if low == high || t.a.y.max(t.b.y).max(t.c.y) <= pos.translation.y.min(end.y) + low.y
+    // A vertical sweep adds only the volume swept by the leading cap.
+    // In particular the side already resting against a riser cannot
+    // block an upward cast because of a noisy grazing GJK normal.
+    let vertical = way.x == 0. && way.z == 0.;
+    let cap = if vertical && way.y > 0. {
+        high
+    } else if vertical
+        || low == high
+        || t.a.y.max(t.b.y).max(t.c.y) <= pos.translation.y.min(end.y) + low.y
     {
         low
     } else if t.a.y.min(t.b.y).min(t.c.y) >= pos.translation.y.max(end.y) + high.y {
         high
     } else {
         let mut hit = details::cast_shapes_support_map_support_map(pos, way, t, shape, options)?;
+        // When sliding parallel to a face, casting a rounded support map
+        // can report a slight inward tilt even on a straight wall.
+        if way.dot(normal) >= 0. && hit.normal1.dot(normal) > 0.95 {
+            return None;
+        }
         if hit.normal1.dot(normal) > 0.999 {
             hit.normal1 = normal;
             hit.normal2 = -normal;

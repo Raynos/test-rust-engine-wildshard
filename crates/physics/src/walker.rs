@@ -107,7 +107,7 @@ pub struct Walker {
     pub counts: Counts,
 }
 
-fn body() -> Body {
+pub(crate) fn body() -> Body {
     Body::capsule(RADIUS, TALL)
 }
 fn middle(feet: Vec3) -> Vec3 {
@@ -377,8 +377,22 @@ impl Walker {
         }
         let kcc = KinematicCharacterController {
             offset: Absolute(SKIN),
-            max_slope_climb_angle: angle,
-            min_slope_slide_angle: angle,
+            // Once the tread carries us, let Rapier round its lip under a low ceiling.
+            max_slope_climb_angle: if face.is_some()
+                && !self.settled
+                && touch
+                    .sweep(near, &body(), middle(start), Vec3::Y * CLIMB)
+                    .is_some()
+            {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                angle
+            },
+            min_slope_slide_angle: if face.is_some() {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                angle
+            },
             autostep: face.map(|_| CharacterAutostep {
                 max_height: Absolute(CLIMB),
                 min_width: Absolute(RADIUS + 0.03),
@@ -402,9 +416,13 @@ impl Walker {
         let down = if face.is_some() { CLIMB } else { 0.01 };
         self.ground = None;
         if velocity.y <= 0.
-            && let Some(h) = touch.sweep(near, &body(), middle(self.feet), -Vec3::Y * down)
+            && let Some(h) = touch.ground(middle(self.feet), down)
             && h.normal.y > 0.02
-            && let support = touch.support(h.point, h.normal)
+            && let support = if h.normal.y > 0.99999 {
+                h.normal
+            } else {
+                touch.support(h.point, h.normal)
+            }
             && support.y >= slope
         {
             self.ground = Some(support);
@@ -413,10 +431,13 @@ impl Walker {
             self.feet.y -= h.part * down - SKIN / support.y;
             velocity.y = 0.;
         }
+        if movement.touched.is_some() {
+            self.feet += touch.out_of(near, &body(), middle(self.feet));
+        }
         if face.is_some() {
             let most = self.lag.abs().max(CLIMB);
             self.lag = (self.lag - (self.feet.y - start.y - way.y)).clamp(-most, most);
-            if self.feet == start {
+            if self.feet.distance(start) < 0.0001 {
                 velocity = Vec3::ZERO;
             }
         } else {

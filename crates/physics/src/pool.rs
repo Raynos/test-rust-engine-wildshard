@@ -149,6 +149,10 @@ impl Touch {
             + size_of_val(&*self.slots)
     }
 
+    pub(crate) fn has_pages(&self) -> bool {
+        self.used != 0
+    }
+
     pub fn stats(&self) -> Stats {
         let pages = self.slots[..self.used]
             .iter()
@@ -291,6 +295,7 @@ impl Touch {
             })
             .min_by_key(|&t| (self.tables[t].state != State::Free, self.tables[t].used))?;
         if self.tables[t].state != State::Free {
+            self.changes = self.changes.wrapping_add(1);
             self.slot_of[t * MAX_PAGES..(t + 1) * MAX_PAGES].fill(NONE);
             for s in self.slots[..self.used]
                 .iter_mut()

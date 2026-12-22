@@ -54,3 +54,8 @@ Streaming replays 3,600 frames per speed with new cell IDs, six requests
 per frame and decoded pages in memory. First p99 below 30 us at all
 three speeds, but individual calls exceeded 1 ms. Timing will be
 repeated after the last controller changes.
+
+Update: all 26 inherited movement and walk tests now pass in release,
+plus a new partial-overlap test for the flying ball. Vertical movement
+sweeps the leading cap. This stops a noisy side normal from blocking
+the step-up cast on a 48 cm riser. Clear paths skip ground manifolds.

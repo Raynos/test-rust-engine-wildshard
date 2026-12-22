@@ -223,3 +223,13 @@ fn what_is_not_there_yet_is_counted_and_stops_nothing() {
     assert_eq!(t.has_shapes(4), Some(false));
     assert!(t.bytes() <= 33 << 20);
 }
+
+#[test]
+fn ending_noclip_partway_through_a_wall_pushes_the_ball_out() {
+    let t = land(&block(Vec3::ZERO, Vec3::splat(10.0)), false);
+    let at = Vec3::new(-0.2, 5., 5.);
+    for d in [Vec3::ZERO, Vec3::Z * 0.1, Vec3::X * 0.1] {
+        let to = t.slide(&HERE, &BALL, at, d).to;
+        assert!((-0.51..=-0.5).contains(&to.x), "{to}");
+    }
+}
