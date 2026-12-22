@@ -919,6 +919,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   half, Glowfen's lake, and the 3 x 3 blocks.
 - **2026-12-22, Nalati's trees, first trial.** All 1,742 tree copies bring 6,968 triangles to
   the 8 m step; one spruce model alone brought 291,720. Crack check and pictures still to come.
+- **2026-12-22, Cratefall moves and can be crossed.** Decks, lift, freighter, drones and the
+  hoist run on the clock. Its travel version stores 1.57 million triangles, from 3.45 million.
+  The freighter flies a shorter oval inside its zone: things that cross borders would belong to
+  the world, a later idea. Conveyors, ziplines and ladders wait for the walking stage.
+- **2026-12-22, Nalati with the new trees** costs 2,129, 640 and 103 triangle groups from 4, 8
+  and 16 km, against 7,530, 2,953 and 1,000. Its trees go in first; its land is looked at apart.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
