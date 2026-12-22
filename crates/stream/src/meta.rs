@@ -73,15 +73,20 @@ pub const PICTURE: u32 = 1 << 16;
 pub struct TexRef {
     /// Number of its first tile, in the zone's file.
     pub block: u32,
-    /// Metres within which this sharpness can be seen.
+    /// Metres within which this sharpness can be seen. For near pages: see [`TexRef::near`].
     pub reach: f32,
     pub tiles: u32,
 }
 
 impl TexRef {
-    /// The near pages of `group`. Bit `i` of `which` is set if its page `i` has one.
-    pub fn near(group: u32, which: u16, reach: f32) -> Self {
-        Self { block: NEAR | group, reach, tiles: u32::from(which) << 16 | which.count_ones() }
+    /// The near pages of `group`. Bit `i` of `which` is set if its page `i` has one. `bare` is the
+    /// least error, in metres, of the finer groups that stand in for all of it: nearer than the
+    /// reach of that, nothing of the group is drawn. 0 if some of it always is.
+    pub fn near(group: u32, which: u16, bare: f32) -> Self {
+        Self { block: NEAR | group, reach: bare, tiles: u32::from(which) << 16 | which.count_ones() }
+    }
+    pub fn is_near(&self) -> bool {
+        self.block & NEAR != 0
     }
     pub fn count(&self) -> u32 {
         self.tiles & 0xFFFF

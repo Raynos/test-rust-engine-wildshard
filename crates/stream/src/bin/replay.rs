@@ -120,6 +120,7 @@ fn main() {
     cfg.lead_mul = args.num("--lead-mul", cfg.lead_mul);
     cfg.lead_s = args.num("--lead", cfg.lead_s);
     cfg.tile_lead_s = args.num("--tile-lead", cfg.tile_lead_s);
+    cfg.near_lead_s = args.num("--near-lead", cfg.near_lead_s);
     cfg.page_ahead_s = args.num("--ahead", cfg.page_ahead_s);
     cfg.ahead_s = args.num("--shader-ahead", cfg.ahead_s);
     cfg.far_first = args.num("--far-first", cfg.far_first);

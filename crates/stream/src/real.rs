@@ -18,7 +18,6 @@
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, PICTURE, Record, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::Box3;
-use crate::shaders::LIVE_AT;
 use format::field::{Fields, WIDEST};
 use format::codec::Decoder;
 use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
@@ -79,11 +78,13 @@ struct Piece {
     pages: usize,
 }
 
-/// Where a model stands, how big at most, and the largest error of the batches placing it.
+/// Where a model stands, how big, and the largest error of the batches placing it.
 #[derive(Clone, Copy, Debug)]
 struct Use {
     bx: Box3,
     scale: f32,
+    /// The size of the smallest.
+    least: f32,
     error: f32,
 }
 
@@ -164,6 +165,9 @@ struct Inside {
     uses: Vec<Option<Use>>,
     /// By group: clusters that it takes the place of.
     coarser: Vec<u32>,
+    /// By group: the finer groups that take the place of its clusters, and `NONE` if some cluster
+    /// has no finer version.
+    finer: Vec<Vec<u32>>,
     /// By group: the texture blocks that its own clusters wear.
     wears: Vec<Blocks>,
 }
@@ -178,6 +182,7 @@ impl Inside {
         let mut all = Self {
             uses: vec![None; t.models.len()],
             coarser: vec![0; pieces.len()],
+            finer: vec![Vec::new(); pieces.len()],
             wears: vec![Blocks::new(); pieces.len()],
         };
         let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
@@ -207,11 +212,13 @@ impl Inside {
             let m = usize::from(r.model);
             let model = shard.tables.models.get(m).filter(|_| m > 0).ok_or("a batch places a model that isn't there")?;
             let run = placed.get(usize::from(r.first)..usize::from(r.first) + usize::from(r.count)).ok_or("placements out of range")?;
-            let big = run.iter().flat_map(|i| i.scale).map(|s| half_to_f32(s).abs()).fold(0.0, f32::max);
+            let sizes = run.iter().map(|i| i.scale.map(|s| half_to_f32(s).abs()).into_iter().fold(0.0, f32::max));
+            let (big, small) = sizes.fold((0.0f32, f32::MAX), |(big, small), s| (big.max(s), small.min(s)));
             let at = pieces.get_mut(batch).ok_or("a batch without a group")?;
-            let u = self.uses[m].get_or_insert(Use { bx: at.bx, scale: 0.0, error: 0.0 });
+            let u = self.uses[m].get_or_insert(Use { bx: at.bx, scale: 0.0, least: f32::MAX, error: 0.0 });
             join(&mut u.bx, &at.bx);
             u.scale = u.scale.max(big);
+            u.least = u.least.min(small);
             u.error = u.error.max(at.error);
             // Without a top group the model vanishes far off, so there's nothing to wait for.
             if model.top != NONE && !at.parents.contains(&model.top) {
@@ -223,6 +230,10 @@ impl Inside {
 
     fn geometry(&mut self, shard: &Shard<'_>, p: &Page<'_>) -> Result<(), String> {
         for c in p.clusters {
+            let finer = self.finer.get_mut(c.group as usize).ok_or("a cluster of a group that isn't there")?;
+            if !finer.contains(&c.source) {
+                finer.push(c.source);
+            }
             if c.source != NONE {
                 *self.coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += 1;
             }
@@ -279,7 +290,7 @@ impl RealZone {
             })
             .collect();
 
-        let Inside { uses, coarser, wears } = Inside::read(shard, &mut pieces)?;
+        let Inside { uses, coarser, finer, wears } = Inside::read(shard, &mut pieces)?;
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
         let (mut tex, mut unlisted) = spread(&pieces, wears);
         let mut picture = None;
@@ -293,11 +304,20 @@ impl RealZone {
         let (blocks, field_blocks) = plants_wear(shard)?;
         unlisted += hang(&mut tex[top as usize], blocks);
         unlisted += hang(&mut tex[top as usize], skies_wear(shard));
+        // Nearer than this error can be seen, finer groups stand in for all of a group. Of a model's
+        // copies the smallest counts, whose finer parts come in nearest.
+        let bare = |i: usize| {
+            let errors = finer[i].iter().map(|&k| {
+                let Some(k) = pieces.get(k as usize) else { return 0.0 };
+                k.error * uses[k.model].map_or(1.0, |u| u.least / u.scale.max(1.0e-6))
+            });
+            errors.reduce(f32::min).unwrap_or(0.0)
+        };
         for (i, (list, g)) in tex.iter_mut().zip(&groups).enumerate() {
             let has = |k: &u32| t.pages.get(g.first_page + k).is_some_and(|p| p.near_page != NONE);
             let which = (0..u32::from(g.page_count).min(16)).filter(has).fold(0u16, |all, k| all | 1 << k);
             if which != 0 {
-                list.push(TexRef::near(i as u32, which, LIVE_AT));
+                list.push(TexRef::near(i as u32, which, bare(i)));
             }
         }
         let describe = |i: u32| {
@@ -639,7 +659,7 @@ mod tests {
             piece(1.0, 0.25, &[5], 1, false),
         ];
         let bx = p[4].bx;
-        (p, vec![None, Some(Use { bx, scale: 2.0, error: 2.0 })])
+        (p, vec![None, Some(Use { bx, scale: 2.0, least: 2.0, error: 2.0 })])
     }
 
     #[test]

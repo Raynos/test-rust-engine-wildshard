@@ -827,6 +827,7 @@ impl Brain {
         let pools = self.stats.full[..3].iter().copied().fold(0.0, f32::max);
         self.loads = if pools > POOLS_FULL { self.aims } else { self.aims.min(self.down) };
         self.soft_load = self.soft_at(self.loads);
+        self.soft_least = self.soft_at(self.aims.max(self.down));
     }
 
     /// Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.

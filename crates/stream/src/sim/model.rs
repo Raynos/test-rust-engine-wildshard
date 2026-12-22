@@ -299,7 +299,7 @@ impl Zone {
             _ => &[],
         };
         if self.kind.near && t <= 3 {
-            out.tex_push(TexRef::near(group, 1, crate::shaders::LIVE_AT));
+            out.tex_push(TexRef::near(group, 1, 0.0));
         }
         for &(step, tiles) in steps {
             for x in used {

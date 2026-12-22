@@ -1,5 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
+use crate::shaders::LIVE_AT;
 use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -192,6 +193,26 @@ impl Brain {
         (gap <= 0.0, gap.abs())
     }
 
+    /// The same for the near pages of a group. They count where some of it is drawn within
+    /// [`LIVE_AT`]: further off than the reach of the finer groups that stand in for it. `bare`
+    /// comes from [`TexRef::near`].
+    fn near_wanted(&self, at: V3, n: &Node, bare: f32, have: bool) -> (bool, f32) {
+        let (want, slack) = self.wanted(at, &n.bx, [LIVE_AT.min(n.reach), n.cap], self.cfg.near_lead_s, have);
+        if bare <= 0.0 {
+            return (want, slack);
+        }
+        let cap = if n.cap == NO_CAP { NO_CAP } else { n.cap * 0.98 };
+        let finer = self.soften(&self.soft_least, (bare * self.reach).min(n.reach * BAND), cap);
+        if finer > LIVE_AT {
+            return (false, LONG); // a change of detail wakes it
+        }
+        // Its furthest corner, and how much nearer than those reaches it is.
+        let far = len(std::array::from_fn(|k| (at[k] - n.bx[k]).abs().max((at[k] - n.bx[k + 3]).abs())));
+        let keep = if have { 4.0 } else { 0.0 };
+        let inside = finer - far - self.cfg.near_lead_s * self.stats.margin * self.top - keep;
+        if inside > 0.0 { (false, inside) } else { (want, slack.min(-inside)) }
+    }
+
     pub(crate) fn check_want(&mut self, id: u32) {
         let n = self.nodes[id as usize];
         if !n.is(USED) || id < self.supers {
@@ -231,7 +252,11 @@ impl Brain {
                 let t = self.tex_lists.step(&mut tex, i);
                 let have = n.tex_on >> i & 1 == 1;
                 // Nothing needs a texture before the group that wears it is drawn.
-                let (want, s) = self.wanted(at, &n.bx, [t.reach.min(n.reach), n.cap], self.cfg.tile_lead_s, have);
+                let (want, s) = if t.is_near() {
+                    self.near_wanted(at, &n, t.reach, have)
+                } else {
+                    self.wanted(at, &n.bx, [t.reach.min(n.reach), n.cap], self.cfg.tile_lead_s, have)
+                };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
                 }
@@ -354,7 +379,8 @@ impl Brain {
             let Some(a) = have.or_else(|| pool.add(key(content, t.block), first, t.count() as u8)) else { return };
             pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
             self.nodes[id as usize].tex_on |= 1 << i;
-            self.acquire(a | flag, have.is_none(), id, t.reach.min(self.nodes[id as usize].reach));
+            let reach = if t.is_near() { LIVE_AT } else { t.reach };
+            self.acquire(a | flag, have.is_none(), id, reach.min(self.nodes[id as usize].reach));
         } else if let Some(a) = have {
             self.nodes[id as usize].tex_on &= !(1 << i);
             self.release(a | flag);

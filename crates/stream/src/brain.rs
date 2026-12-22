@@ -65,6 +65,9 @@ pub struct Config {
     pub lead_s: f32,
     /// The same margin for texture tiles.
     pub tile_lead_s: f32,
+    /// And for near pages. All round, within a few hundred metres, they fill more of the pool than
+    /// anything else at eye height, and a late one costs only a moment of the plainer look.
+    pub near_lead_s: f32,
     /// How far ahead along the flight path to look for shaders, which are slow to compile.
     pub ahead_s: f32,
     /// The same for pages and tiles. The margin all round nearly always covers them.
@@ -121,6 +124,7 @@ impl Config {
             lead_mul: 1.0,
             lead_s: 1.0,
             tile_lead_s: 1.0,
+            near_lead_s: 0.4,
             // The queue (56 groups at 11 a second) plus the last compile's own 1.6 s.
             ahead_s: 6.5,
             page_ahead_s: 0.0,
@@ -547,6 +551,8 @@ pub struct Brain {
     pub(crate) soft: Soft,
     /// The same for what loads, which is ahead of what is shown.
     pub(crate) soft_load: Soft,
+    /// The coarsest of what is shown and what is aimed at.
+    pub(crate) soft_least: Soft,
     /// How far down the ladder of `steer.rs` the picture is, where it should be, and where
     /// loading is. 0 is all detail.
     pub(crate) down: f32,
@@ -745,6 +751,7 @@ impl Brain {
             reach: cfg.reach(),
             soft: Soft::NONE,
             soft_load: Soft::NONE,
+            soft_least: Soft::NONE,
             costs,
             shifted: NONE,
             down: 0.0,
