@@ -211,6 +211,92 @@ fn flat_ground_with_border() {
     prove("ground", &[ground(170)], 0, 240);
 }
 
+/// Hills with a flat strip around them that ends on the border of the zone's cell, and
+/// walls of another colour that stand on the ground, close to it but not part of it.
+fn cell() -> Shape {
+    let half = 281.25;
+    let n = 150;
+    let mut pos = Vec::new();
+    for i in 0..=n {
+        for k in 0..=n {
+            let at = |v: i32| (v as f32 / n as f32 * 2.0 - 1.0) * half;
+            let (x, z) = (at(i), at(k));
+            let inside = ((262.0 - x.abs().max(z.abs())) / 40.0).clamp(0.0, 1.0);
+            pos.push(Vec3::new(x, inside * (4.0 + 5.0 * noise(Vec3::new(x, 0.0, z) * 0.5)), z));
+        }
+    }
+    let mut tris = Vec::new();
+    for i in 0..n as u32 {
+        for k in 0..n as u32 {
+            let a = i * (n as u32 + 1) + k;
+            let (b, c, d) = (a + 1, a + n as u32 + 1, a + n as u32 + 2);
+            tris.extend([[a, b, d], [a, d, c]]);
+        }
+    }
+    let mut col: Vec<[f32; 4]> = pos.iter().map(|&p| paint(p)).collect();
+    let mut rng = Rng(9);
+    for _ in 0..900 {
+        let (x, z, l) = (rng.range(-240.0, 240.0), rng.range(-240.0, 240.0), rng.range(1.0, 5.0));
+        let first = pos.len() as u32;
+        let y = 4.3 + 5.0 * noise(Vec3::new(x, 0.0, z) * 0.5);
+        for (dx, dy) in [(-l, 0.0), (l, 0.0), (l, 3.0), (-l, 3.0)] {
+            pos.push(Vec3::new(x + dx, y + dy, z));
+            col.push([0.02, 0.02, 0.02, 1.0]);
+        }
+        tris.extend([[0, 1, 2], [0, 2, 3]].map(|t| t.map(|v| v + first)));
+    }
+    (pos.iter().map(|p| p.to_array()).collect(), tris, col)
+}
+
+#[test]
+fn neighbouring_cells_meet() {
+    let cooked = cook_pack(&pack(&[cell()], 0), &Options::default()).expect("cell");
+    let mut p = Prover::new(&cooked.file).expect("cell");
+    let said = p.run(60, 3).expect("cell");
+    assert!(said.contains("end to end"), "the border wasn't checked: {said}");
+    // A shape that moved in by a hand's breadth at one place is noticed.
+    let mut drawn = p.check(&vec![0.0; p.group_count()]).expect("far record");
+    assert_eq!(::cook::prove::outline(&drawn), Ok(()));
+    let east = |v: &Vec3| v.x == 281.25 && v.z.abs() < 281.0;
+    let place = drawn.iter().flat_map(|d| d.0).find(east).expect("a point on the border");
+    drawn.iter_mut().flat_map(|d| &mut d.0).filter(|v| **v == place).for_each(|v| v.x -= 0.1);
+    assert!(::cook::prove::outline(&drawn).is_err());
+}
+
+/// Ground that takes on the normal of a wall it slid onto turns dark over its whole width.
+#[test]
+fn ground_keeps_its_own_normal() {
+    use format::types::cluster_flags;
+    let cooked = cook_pack(&pack(&[cell()], 0), &Options::default()).expect("cell");
+    let s = format::Shard::parse(&cooked.file).expect("cell");
+    let bytes = s.decode_all_pages().expect("pages");
+    let (mut all, mut turned) = ([0f32; 16], [0f32; 16]);
+    for (page, e) in bytes.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(s.tables.pages.iter()) {
+        if e.kind != format::page_kind::GEOMETRY {
+            continue;
+        }
+        let p = format::Page::parse(page).expect("page");
+        for c in p.clusters.iter().filter(|c| c.flags & cluster_flags::FLAT == 0) {
+            let tier = p.header.tier as usize;
+            let points = &p.points[c.first_point as usize..][..c.point_count as usize];
+            for t in &p.triangles[c.first_triangle as usize..][..c.triangle_count as usize] {
+                let q = [t[0], t[1], t[2]].map(|v| &points[v as usize]);
+                let w = q.map(|q| Vec3::from(q.pos().map(|v| v as f32)));
+                let n = (w[1] - w[0]).cross(w[2] - w[0]);
+                if n.y > 0.7 * n.length() {
+                    let up = |q: &&format::Point| format::point::decode_normal(q.normal())[1] > 0.3;
+                    all[tier] += n.length();
+                    turned[tier] += if q.iter().all(up) { 0.0 } else { n.length() };
+                }
+            }
+        }
+    }
+    for (t, (all, turned)) in all.iter().zip(&turned).enumerate().filter(|(_, a)| *a.0 > 0.0) {
+        println!("step {t}: {:.2}% of the ground has a corner that faces sideways", 100.0 * turned / all);
+        assert!(turned / all < 0.03, "step {t}: {turned} of {all}");
+    }
+}
+
 #[test]
 fn everything_with_rocks() {
     prove("all", &[island(60), cave(50), ground(90)], 400, 160);

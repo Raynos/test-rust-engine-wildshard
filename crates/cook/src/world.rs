@@ -3,6 +3,7 @@
 //! Past 16 km a zone is its far record. Past 32 km it is a part of a 3 x 3 block, whose
 //! points are some of the far record's own, so a far record can slide into it.
 
+use crate::cook::HALF_CELL;
 use crate::mesh::{Grid, Mesh, NO_NEAR, Surface, Vert, sphere_around};
 use crate::simplify::{Goal, simplify};
 use format::point::{Point, decode_channel, decode_normal, encode_channel, encode_normal};
@@ -120,7 +121,8 @@ impl Shape {
 
     /// Slides points onto each other until so few are left. Gives the new shape, and where
     /// each point went.
-    fn reduced(&self, points: usize, tris: usize) -> Result<(Shape, Vec<u32>), String> {
+    /// `half` is half the width of the square of cells it covers.
+    fn reduced(&self, points: usize, tris: usize, half: f64) -> Result<(Shape, Vec<u32>), String> {
         if self.points.len() <= points && self.tris.len() <= tris {
             return Ok((self.clone(), (0..self.points.len() as u32).collect()));
         }
@@ -144,7 +146,7 @@ impl Shape {
         let mut budget = BLOCK_ERROR / grid.step();
         for _ in 0..8 {
             let goal =
-                Goal { budget, color_tolerance: 0.25, target: Some((points, tris)), enough: 0, reach: 0.0, aim: 0, stretch: 1.0 };
+                Goal { budget, color_tolerance: 0.25, target: Some((points, tris)), enough: 0, reach: 0.0, aim: 0, stretch: 1.0, cell: grid.square(half), carry: false };
             budget *= 2.0;
             let Some(s) = simplify(&mesh, &all, &|_| false, goal) else { continue };
             let place = |v: u32| mesh.verts[v as usize].pos;
@@ -264,7 +266,7 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
     let s = Shard::parse(file).map_err(|e| e.to_string())?;
     let h = &s.root.header;
     let far = *s.far;
-    let (small, to) = shape_of(&far).reduced(CELL_POINTS, CELL_TRIANGLES)?;
+    let (small, to) = shape_of(&far).reduced(CELL_POINTS, CELL_TRIANGLES, HALF_CELL)?;
     let mut morph = FarMorph([0; 160]);
     for (m, t) in morph.0.iter_mut().zip(&to) {
         *m = *t as u8;
@@ -609,7 +611,7 @@ mod tests {
     #[test]
     fn reduced_shapes_fit_and_slide() {
         let s = boxes(18);
-        let (small, to) = s.reduced(CELL_POINTS, CELL_TRIANGLES).expect("fits");
+        let (small, to) = s.reduced(CELL_POINTS, CELL_TRIANGLES, HALF_CELL).expect("fits");
         assert!(!small.tris.is_empty() && small.points.len() <= CELL_POINTS);
         assert!(small.tris.len() <= CELL_TRIANGLES);
         // The finer shape with its points moved is the coarser one, triangle by triangle.

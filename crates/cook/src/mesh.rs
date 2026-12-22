@@ -90,6 +90,14 @@ impl Grid {
         }
         panic!("shape is larger than 4,000 km")
     }
+    /// The border of a square around the origin, `half` metres to each side, in grid steps:
+    /// least and most x, then z. None if the grid can't hold it exactly.
+    pub fn square(&self, half: f64) -> Option<[[u32; 2]; 2]> {
+        let (lo, hi) = (DVec3::splat(-half), DVec3::splat(half));
+        let (a, b) = (self.encode(lo), self.encode(hi));
+        let exact = |p: [u32; 3], at: f64| self.decode(p).x == at && self.decode(p).z == at;
+        (exact(a, -half) && exact(b, half)).then_some([[a[0], b[0]], [a[2], b[2]]])
+    }
     pub fn step(&self) -> f64 {
         2f64.powi(-self.log2)
     }

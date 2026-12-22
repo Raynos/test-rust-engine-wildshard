@@ -34,12 +34,19 @@ pub struct Goal {
     /// many are left, but to no more than `stretch` times the budget. 0 for no such limit.
     pub aim: usize,
     pub stretch: f64,
+    /// The outer border of the zone's cell in grid steps: least and most x, then z. The next
+    /// cell starts there, so the shape's outline must stay on it from end to end.
+    pub cell: Option<[[u32; 2]; 2]>,
+    /// A point that slides onto one that faces another way may stay a point of its own there.
+    pub carry: bool,
 }
 
 #[derive(Clone, Debug)]
 pub struct Simplified {
     /// Where each point of the input goes: the number of another point, or its own.
     pub to: Vec<u32>,
+    /// Where each point of the input is now, if it is still a point: see `Goal::carry`.
+    pub pos: Vec<[u32; 3]>,
     /// Triangles left, in input point numbers.
     pub tris: Vec<[u32; 3]>,
     /// Grid steps between the shapes, at any point of the morph. Measured by sampling.
@@ -148,6 +155,8 @@ struct Work<'a> {
     /// Places that other groups use too. The coarser shape must go on using them, or
     /// nothing would tie this group to whatever moves them later.
     shared: Vec<bool>,
+    /// Which sides of the cell the outline of the shape follows at each place, as bits.
+    sides: Vec<u8>,
     /// Places with a point that carries a picture.
     has_uv: Vec<bool>,
     shape: Vec<Quadric>,
@@ -245,7 +254,7 @@ fn measure(
     let moved: Vec<[Vec3; 3]> = mesh
         .tris
         .iter()
-        .map(|t| corner_places(mesh, t.map(|v| out.to[v as usize])))
+        .map(|t| t.map(|v| grid_vec(out.pos[out.to[v as usize] as usize]).as_vec3()))
         .collect();
     let moved_tree = Bvh::new(&moved);
     // Below this there is no need to know the exact distance.
@@ -348,6 +357,7 @@ impl<'a> Work<'a> {
             values: vec![[0.0; ATTRS]; n],
             locked: keys.iter().map(|&k| locked(k)).collect(),
             shared: keys.iter().map(|&k| locked(k)).collect(),
+            sides: vec![0; at.len()],
             has_uv: vec![false; at.len()],
             stamp: vec![0; at.len()],
             points_left: at.len(),
@@ -363,6 +373,44 @@ impl<'a> Work<'a> {
         };
         w.fill_quadrics();
         w
+    }
+
+    /// The sides of the cell that a place lies on.
+    fn on_sides(&self, p: usize) -> u8 {
+        let Some(cell) = self.goal.cell else { return 0 };
+        let at = self.mesh.verts[self.at[p][0] as usize].pos;
+        let on = [at[0] == cell[0][0], at[0] == cell[0][1], at[2] == cell[1][0], at[2] == cell[1][1]];
+        on.iter().enumerate().map(|(i, &on)| u8::from(on) << i).sum()
+    }
+
+    /// Marks the places on the cell's border, from the open edges that lie on it. The cell's
+    /// corners stay for good, and so does whatever isn't between two such edges.
+    fn hold_border(&mut self, edges: &[(usize, usize)]) {
+        let mut ends = vec![[0u32; 4]; self.at.len()];
+        for &(a, b) in edges {
+            let both = self.on_sides(a) & self.on_sides(b);
+            for p in [a, b] {
+                self.sides[p] |= both;
+                for (side, n) in ends[p].iter_mut().enumerate() {
+                    *n += u32::from(both >> side & 1);
+                }
+            }
+        }
+        for (p, ends) in ends.iter().enumerate() {
+            self.locked[p] |= self.sides[p].count_ones() > 1 || ends.iter().any(|&n| n != 0 && n != 2);
+        }
+    }
+
+    /// Whether a triangle would go that alone holds a piece of the cell's border.
+    fn opens_border(&self, p: usize, q: usize) -> bool {
+        self.around[p].iter().any(|&t| {
+            let c = self.corners(t);
+            let Some(&r) = c.iter().find(|&&k| k != p && k != q).filter(|_| c.contains(&q)) else {
+                return false;
+            };
+            self.sides[q] & self.sides[r] & !self.sides[p] != 0
+                && !self.around[p].iter().any(|&o| o != t && self.corners(o).contains(&r))
+        })
     }
 
     fn corners(&self, t: u32) -> [usize; 3] {
@@ -435,6 +483,7 @@ impl<'a> Work<'a> {
                     != self.mesh.verts[t[0] as usize].surface;
             }
         }
+        let mut open = Vec::new();
         // Fixed order, since the sums depend on it in the last bits.
         let mut edges: Vec<_> = edges.into_iter().collect();
         edges.sort_unstable();
@@ -448,7 +497,11 @@ impl<'a> Work<'a> {
             let q = Quadric::plane(side, -side.dot(pa), w);
             self.shape[a as usize].add(&q);
             self.shape[b as usize].add(&q);
+            if net != 0 && self.goal.cell.is_some() {
+                open.push((a as usize, b as usize));
+            }
         }
+        self.hold_border(&open);
     }
 
     fn look_quadric(&self, t: &[u32; 3], p: [usize; 3], w: f64) -> LookQuadric {
@@ -535,7 +588,13 @@ impl<'a> Work<'a> {
             // Off a UV seam: the picture would slide.
             return None;
         }
-        same.map(|b| (b, true))
+        // Ground that slides onto a wall would take on its normal, and a wide triangle would
+        // turn dark. It keeps its own look, and the place gets one more point.
+        let faces = |v: u32| glam::Vec3::from(decode_normal(self.mesh.verts[v as usize].normal));
+        same.map(|b| {
+            let turns = !self.surface(a).is_flat() && faces(a).dot(faces(b)) < 0.5;
+            (if self.goal.carry && turns { a } else { b }, true)
+        })
     }
 
     /// Cost of moving everything at `p` onto `q`, squared: shape, look.
@@ -558,7 +617,7 @@ impl<'a> Work<'a> {
     }
 
     fn push(&self, heap: &mut BinaryHeap<Candidate>, p: usize, q: usize) {
-        if self.locked[p] || self.around[p].is_empty() {
+        if self.locked[p] || self.around[p].is_empty() || self.sides[p] & !self.sides[q] != 0 {
             return;
         }
         let Some((shape, look)) = self.cost(p, q) else {
@@ -663,7 +722,7 @@ impl<'a> Work<'a> {
         })
     }
     fn collapse(&mut self, p: usize, q: usize) -> bool {
-        if self.lets_go(p, q) {
+        if self.lets_go(p, q) || self.opens_border(p, q) {
             return false;
         }
         let mut moves = Vec::with_capacity(self.at[p].len());
@@ -691,6 +750,11 @@ impl<'a> Work<'a> {
             self.around[q].push(t);
         }
         for (a, b) in moves {
+            if a == b {
+                self.place[a as usize] = q as u32;
+                self.at[q].push(a);
+                continue;
+            }
             self.to[a as usize] = b;
             let l = self.look[a as usize];
             self.look[b as usize].add(&l);
@@ -843,7 +907,7 @@ impl<'a> Work<'a> {
         let mut gone: Vec<(Vec<usize>, usize, f64)> = Vec::new();
         let mut stays: Vec<usize> = Vec::new();
         for list in pieces {
-            if list.iter().any(|&p| self.locked[p]) {
+            if list.iter().any(|&p| self.locked[p] || self.sides[p] != 0) {
                 stays.extend(list);
                 continue;
             }
@@ -904,7 +968,9 @@ impl<'a> Work<'a> {
                 *v = self.to[*v as usize];
             }
         }
+        let first = |&p: &u32| self.mesh.verts[self.at[p as usize][0] as usize].pos;
         Simplified {
+            pos: self.place.iter().map(first).collect(),
             to,
             tris: self.tris.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0).collect(),
             error: 0.0,
@@ -916,10 +982,11 @@ fn cross(pos: &[DVec3], t: [usize; 3]) -> DVec3 {
     (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]])
 }
 
-/// Mean stored colour of the points that end at each point, weighted by the area around
-/// them. This is what keeps a far view from picking one odd colour out of many.
-pub fn gathered_colors(mesh: &Mesh, to: &[u32]) -> Vec<Option<[u8; 4]>> {
-    let mut sums = vec![[0f64; 5]; mesh.verts.len()];
+/// Mean stored colour and light of the points that end at each point, weighted by the area
+/// around them. This is what keeps a far view from picking one odd colour or one shadow out
+/// of many.
+pub fn gathered_looks(mesh: &Mesh, to: &[u32]) -> Vec<Option<([u8; 4], [u8; 2])>> {
+    let mut sums = vec![[0f64; 7]; mesh.verts.len()];
     for t in &mesh.tris {
         let p = t.map(|v| grid_vec(mesh.verts[v as usize].pos));
         let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
@@ -929,11 +996,16 @@ pub fn gathered_colors(mesh: &Mesh, to: &[u32]) -> Vec<Option<[u8; 4]>> {
                 *s += area * (c as f64) * (c as f64);
             }
             s[4] += area;
+            for (s, l) in s[5..].iter_mut().zip(mesh.verts[v as usize].light) {
+                *s += area * l as f64;
+            }
         }
     }
     sums.iter()
         .map(|s| {
-            (s[4] > 0.0).then(|| [0, 1, 2, 3].map(|i| (s[i] / s[4]).sqrt().round() as u8))
+            let color = |i: usize| (s[i] / s[4]).sqrt().round() as u8;
+            let light = |i: usize| (s[i] / s[4]).round() as u8;
+            (s[4] > 0.0).then(|| ([0, 1, 2, 3].map(color), [5, 6].map(light)))
         })
         .collect()
 }

@@ -7,9 +7,8 @@
 use stream::meta::{MAX_KIDS, MAX_PARENTS};
 use crate::cluster::{GROUP_BYTES, GROUP_VANISHED, Spread, clusterize, clusterize_leaves, gather};
 use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, sphere_around};
-use crate::simplify::{Goal, gathered_colors, simplify};
+use crate::simplify::{Goal, gathered_looks, simplify};
 use format::lod::tier_error;
-use format::types::page_flags;
 use format::world::{FAR_POINTS, FAR_TRIANGLES};
 use format::{NEVER, NONE, PAGE_SIZE};
 use glam::DVec3;
@@ -130,6 +129,8 @@ pub struct Builder<'a> {
     /// Largest scale the shape is placed at. Error limits apply at that size; the errors
     /// that come out are for size 1.
     pub scale: f32,
+    /// For a zone's own shape: the border of its cell, see `Goal`.
+    pub cell: Option<[[u32; 2]; 2]>,
 }
 
 /// The surfaces of a zone, each followed by its baked twin.
@@ -918,18 +919,24 @@ impl Builder<'_> {
             reach: if step.tier >= REACH_STEP { 0.6 * budget.max(1e-3) } else { 0.0 },
             aim: if step.halve { 0 } else { (mesh.tris.len() * step.aim).div_ceil(step.of.max(1)) },
             stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
+            cell: self.cell,
+            carry: true,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         let s = simplify(&mesh, &self.surfaces.list, &is_locked, goal)?;
         let mut verts = mesh.verts.clone();
+        for (v, &pos) in verts.iter_mut().zip(&s.pos) {
+            v.pos = pos;
+        }
         if step.tier >= GATHER_STEP {
-            for (i, c) in gathered_colors(&mesh, &s.to).into_iter().enumerate() {
+            for (i, c) in gathered_looks(&mesh, &s.to).into_iter().enumerate() {
                 let v = &mut verts[i];
-                if let Some(c) = c
+                let differs = |a: &[u8], b: &[u8]| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 5);
+                if let Some((color, light)) = c
                     && locked.binary_search(&v.key()).is_err()
-                    && c.iter().zip(&v.color).any(|(a, b)| a.abs_diff(*b) > 5)
+                    && (differs(&color, &v.color) || differs(&light, &v.light))
                 {
-                    v.color = c;
+                    (v.color, v.light) = (color, light);
                 }
             }
         }

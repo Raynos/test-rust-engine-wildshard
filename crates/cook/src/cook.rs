@@ -109,7 +109,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         return Err("stopped after light and look, as asked".into());
     }
 
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0 };
+    let cell = grid.square(HALF_CELL);
+    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, cell };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
     let built: Vec<Built> = models
@@ -554,6 +555,9 @@ fn still_bounds(all: &[Set], src: &[Source]) -> (Vec3, Vec3) {
     (min, max)
 }
 
+/// Metres from the middle of a zone's cell to its sides.
+pub const HALF_CELL: f64 = stream::pos::PITCH as f64 / 2.0;
+
 /// Metres. What moves and is this large never fades early.
 const LANDMARK: f32 = 16.0;
 
@@ -651,7 +655,7 @@ fn build_model(
     let scale = set.list.iter().map(|p| scales(p).max_element()).fold(0.0, f32::max);
     let merges = set.mover.is_none() && set.kind != Kind::Plant && set.far != Far::None;
     // Errors are counted at the largest size, so that tiers mean the same as the zone's.
-    let builder = Builder { grid, surfaces, options, scale };
+    let builder = Builder { grid, surfaces, options, scale, cell: None };
     let mut finest = builder.finest(mesh);
     finest.extend(clusterize_leaves(leaves.clone()));
     let mut last = if merges { BAKED_STEP - 1 } else { LAST_TIER - 2 };

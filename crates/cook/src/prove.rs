@@ -110,6 +110,8 @@ pub struct Prover {
     pages: Vec<(u32, u32)>,
     trees: Vec<Tree>,
     page_count: usize,
+    /// The source fills its cell, so every cut has to cover the cell's border.
+    whole_cell: bool,
     pub sabotage: Sabotage,
     pub stats: Stats,
 }
@@ -251,6 +253,7 @@ impl Prover {
             page_count: s.root.header.page_count as usize,
             sabotage: Sabotage::None,
             stats: Stats::default(),
+            whole_cell: false,
         };
         p.check_ends()?;
         p.stats = Stats::default();
@@ -387,6 +390,9 @@ impl Prover {
                 zone = drawn;
             }
         }
+        if self.whole_cell {
+            outline(&zone)?;
+        }
         self.stats.cuts += 1;
         self.stats.morphing += cut.iter().filter(|&&w| w > 0.0 && w < 1.0).count();
         Ok(zone)
@@ -461,6 +467,22 @@ impl Prover {
     /// A mix of flights, late pages and random states.
     pub fn run(&mut self, cuts: usize, seed: u64) -> Result<String, String> {
         let mut rng = Rng(seed);
+        // First every step on its own, from the finest to the far record alone.
+        let g = self.groups.iter().find(|g| g.model == 0).map_or([0.0; 4], |g| g.sphere);
+        let mut steps = vec![self.camera_cut([g[0], g[1], g[2]], &|_| true, &|_| 1.0)];
+        steps[0].iter_mut().for_each(|w| *w = 1.0);
+        steps.extend((0..=14).map(|t| {
+            let away = 1000.5 * 2f32.powi(t) / 64.0 * 1.5 + g[3];
+            self.camera_cut([g[0], g[1] + away, g[2]], &|_| true, &|_| 1.0)
+        }));
+        steps.push(vec![0.0; self.groups.len()]);
+        self.whole_cell = false;
+        let source = self.check(&steps[0]).map_err(|e| format!("the source: {e}"))?;
+        let border = outline(&source);
+        self.whole_cell = border.is_ok();
+        for (i, cut) in steps.iter().enumerate() {
+            self.check(cut).map_err(|e| format!("step cut {i}: {e}"))?;
+        }
         for i in 0..cuts {
             let cut = self.any_cut(i, &mut rng);
             self.check(&cut).map_err(|e| format!("cut {i}: {e}"))?;
@@ -477,6 +499,10 @@ impl Prover {
             s.triangles,
             s.morphing
         );
+        let _ = match border {
+            Ok(()) => write!(out, " The outline covers the cell's border from end to end at every step and cut."),
+            Err(e) => write!(out, " Border not checked, the source doesn't fill its cell: {e}."),
+        };
         if s.apart.places > 0 {
             let _ = write!(
                 out,
@@ -517,6 +543,34 @@ impl Prover {
             }
         }
     }
+}
+
+/// Whether triangles have edges along the whole border of a zone's cell. Where they don't,
+/// the sky shows between it and the next cell.
+pub fn outline(drawn: &[Drawn]) -> Result<(), String> {
+    let half = crate::cook::HALF_CELL as f32;
+    for (side, (axis, at)) in [(0, -half), (0, half), (2, -half), (2, half)].into_iter().enumerate() {
+        let along = 2 - axis;
+        let mut spans: Vec<(f32, f32)> = Vec::new();
+        for (t, _) in drawn {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                if a[axis] == at && b[axis] == at {
+                    spans.push((a[along].min(b[along]), a[along].max(b[along])));
+                }
+            }
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut end = -half;
+        for (a, b) in spans.into_iter().chain([(half, half)]) {
+            if a > end + 1e-3 {
+                let side = ["west", "east", "north", "south"][side];
+                return Err(format!("the {side} border is open from {end} to {a} m"));
+            }
+            end = end.max(b);
+        }
+    }
+    Ok(())
 }
 
 impl Tree {
