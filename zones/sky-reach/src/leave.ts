@@ -4,8 +4,8 @@
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Vector3, type InstancedMesh, type Object3D } from 'three';
 import { far, type SurfaceMaterial } from '@engine2/sdk';
 
-/** Loose pieces shorter than this, in metres, leave. */
-const SMALL = 1;
+/** Loose pieces shorter than this, in metres, leave: at 500 m they are six pixels long. */
+const SMALL = 1.6;
 /** About how many triangles a block holds. Each needs a place in the zone's coarse groups, and a thousand find none. */
 const BLOCK = 3000;
 /** The cook keeps a block of more than 10 m from middle to corner whole until it ends. */
@@ -72,6 +72,38 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     if (g.boundingSphere!.radius > LEAST) leaves(mesh); else { mesh.name += ' that stays'; stay += g.index!.count / 3; }
   }
   return { blocks, triangles, stay };
+}
+
+/** The same for what moves: a whale, ships and skiffs with a thousand planks, rails and rivets. Each thing that moves keeps one shape of small pieces for each material. */
+export function gatherMoving(root: Object3D): { shapes: number; triangles: number } {
+  root.updateMatrixWorld(true);
+  const loose = new Map<Object3D, Map<SurfaceMaterial, Loose[]>>(), out = { shapes: 0, triangles: 0 }, todo: (() => void)[] = [];
+  const walk = (o: Object3D, mover: Object3D | null): void => {
+    if (!o.visible) return;
+    if (o.userData.moves) mover = o;
+    if (mover && (o as Mesh).isMesh) take(o as Mesh, mover);
+    o.children.forEach((c) => walk(c, mover));
+  };
+  const take = (mesh: Mesh, mover: Object3D): void => {
+    const material = mesh.material as SurfaceMaterial; if (!material.shader || !PLAIN.has(material.shader.module.name) || !mesh.geometry.index) return;
+    const g = mesh.geometry, all = piecesOf(g), many = (mesh as InstancedMesh).isInstancedMesh ? mesh as InstancedMesh : null, to = mover.matrixWorld.clone().invert().multiply(mesh.matrixWorld), at = new Matrix4();
+    let most = to.getMaxScaleOnAxis(); if (many) { most = 0; for (let i = 0; i < many.count; i++) { many.getMatrixAt(i, at); most = Math.max(most, at.premultiply(to).getMaxScaleOnAxis()); } }
+    const small = all.filter((p) => p.size * most < SMALL); if (!small.length) return;
+    const triangles = small.reduce((s, p) => s + p.tris.length, 0);
+    if (small.length === all.length) { far(mesh, 'none'); out.triangles += triangles * (many?.count ?? 1); return; }     // it is a shape of its own already
+    if (many) return;
+    let by = loose.get(mover); if (!by) loose.set(mover, (by = new Map())); const into = by.get(material) ?? []; by.set(material, into);
+    for (const p of small) into.push({ geometry: g, tris: p.tris, to, tint: null, middle: p.middle.clone().applyMatrix4(to) });
+    todo.push(() => { if (by.has(material)) { const gone = new Set(small); mesh.geometry = picked([{ geometry: g, tris: all.filter((p) => !gone.has(p)).flatMap((p) => p.tris), to: new Matrix4(), tint: null }]); } });
+  };
+  walk(root, null);
+  const made: (() => void)[] = [];
+  for (const [mover, by] of loose) for (const [material, list] of [...by]) {
+    const triangles = list.reduce((s, l) => s + l.tris.length, 0); if (triangles < 100) { by.delete(material); continue; }     // not worth a shape
+    made.push(() => { const mesh = new Mesh(picked(list), material); mesh.name = `small ${material.shader.module.name}`; mover.add(leaves(mesh)); out.shapes++; out.triangles += triangles; });
+  }
+  for (const f of made) f(); for (const f of todo) f();
+  return out;
 }
 
 /** Halves a list along its longest side until each part is small enough, or would be too narrow to stay whole. */

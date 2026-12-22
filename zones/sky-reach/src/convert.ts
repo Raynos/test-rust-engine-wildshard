@@ -101,6 +101,7 @@ export function convert(root: Object3D, zone: Zone): Report {
 
   // ---- grass: every tuft in the zone is one shape with one material ----
   const tuft = tuftOf(), turf = surface(land.grass, {}, { side: 'double' });
+  const LAWN = { gone: 400, thin: 120 };
   const grass = (mesh: Mesh): void => {
     const g = mesh.geometry as any, at = g.attributes.aPos.array, info = g.attributes.aInfo.array, n = g.instanceCount as number, u = (mesh.material as ShaderMaterial).uniforms;
     const one = u.uGrass.value as Vector3, two = u.uGrass2.value as Vector3, m = new Matrix4(), c = new Color();
@@ -111,7 +112,7 @@ export function convert(root: Object3D, zone: Zone): Report {
         tufts.push({ x: at[i * 4], y: at[i * 4 + 1], z: at[i * 4 + 2], size: at[i * 4 + 3], turn: info[i * 4], nx: info[i * 4 + 2], nz: info[i * 4 + 3], colour: [r + (l * 1.38 - r) * .34, gr + (l * 1.06 - gr) * .34, b + (l * .62 - b) * .34] });
       }
       let moving = false; for (let o: Object3D | null = mesh; o; o = o.parent) moving ||= !!o.userData.moves;
-      const made = moving ? [kind(new Mesh(looseBlades(tufts), turf), 'tree')] : clumps(tufts).map(([shape, matrices, colours]) => { const many = new InstancedMesh(shape, turf, matrices.length); matrices.forEach((x, i) => { many.setMatrixAt(i, x); many.setColorAt(i, c.setRGB(...colours[i])); }); return kind(many, 'plant'); });
+      const made = moving ? [far(kind(new Mesh(looseBlades(tufts), turf), 'tree'), 'none')] : clumps(tufts).map(([shape, matrices, colours]) => { const many = new InstancedMesh(shape, turf, matrices.length); matrices.forEach((x, i) => { many.setMatrixAt(i, x); many.setColorAt(i, c.setRGB(...colours[i])); }); return kind(far(many, 'none', LAWN), 'tree'); });     // (a 'plant' can't say where it leaves, and what is 'static' is solid)
       for (const o of made) { o.name = 'grass'; o.matrixAutoUpdate = false; o.matrix.copy(mesh.matrix); mesh.parent!.add(o); }
       report.tufts += n; count('grass', moving ? 7 * n : 21 * n); return;
     }
