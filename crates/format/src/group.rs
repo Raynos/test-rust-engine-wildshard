@@ -126,16 +126,9 @@ impl Point {
         }
     }
     fn set_part(&mut self, k: usize, v: [i32; 4]) {
-        let bytes = v.map(|v| v as u8);
-        match k {
-            0 => self.normal = [v[0] as i8, v[1] as i8],
-            1 => self.light = [bytes[0], bytes[1]],
-            2 => self.uv = [v[0], v[1]],
-            3 => self.aim = v[0] as u16,
-            4 => self.color = bytes,
-            5 => self.lit = bytes,
-            6 => self.author = bytes,
-            _ => self.extra = v.map(|v| v as u16),
+        let first = [7, 9, 11, 13, 14, 18, 22, 26][k];
+        for i in (0..4).filter(|i| FULL[k][*i] > 0) {
+            self.set_column(first + i, v[i]);
         }
     }
     fn columns(&self) -> [i32; COLUMNS] {
@@ -155,33 +148,53 @@ impl Point {
         }
         c
     }
-    /// None if a number is out of its range, or belongs to a part the cluster doesn't have.
-    fn from_columns(c: &[i32; COLUMNS], parts: u8) -> Option<Self> {
-        let mut p = Self { place: [c[0], c[1], c[2]], ..Default::default() };
-        let bits = u8::try_from(c[6]).ok().filter(|b| *b <= 16)?;
-        p.fine_bits = bits;
-        for k in 0..3 {
-            p.fine[k] = u16::try_from(c[3 + k]).ok().filter(|v| (*v as u32) < 1 << bits)?;
+    /// Sets a number of the line form. False if it doesn't even fit its field: see [`Point::good`].
+    fn set_column(&mut self, k: usize, v: i32) -> bool {
+        let (byte, short) = (v as u8, v as u16);
+        match k {
+            0..3 => self.place[k] = v,
+            3..6 => self.fine[k - 3] = short,
+            6 => self.fine_bits = byte,
+            7 | 8 => self.normal[k - 7] = v as i8,
+            9 | 10 => self.light[k - 9] = byte,
+            11 | 12 => self.uv[k - 11] = v,
+            13 => self.aim = short,
+            14..18 => self.color[k - 14] = byte,
+            18..22 => self.lit[k - 18] = byte,
+            22..26 => self.author[k - 22] = byte,
+            _ => self.extra[k - 26] = short,
         }
-        let mut at = 7;
-        for (k, full) in FULL.iter().enumerate() {
-            let mut v = [0; 4];
-            let has = parts >> k & 1 == 1;
-            for (v, bits) in v.iter_mut().zip(full).filter(|(_, bits)| **bits > 0) {
-                *v = c[at];
-                at += 1;
-                let good = match k {
-                    0 => (-63..=63).contains(v),
-                    2 => true,
-                    _ => *v >= 0 && *v < 1 << bits,
-                };
-                if !good || !has && *v != 0 {
-                    return None;
-                }
-            }
-            p.set_part(k, v);
+        match k {
+            0..3 | 11 | 12 => true,
+            7 | 8 => v == v as i8 as i32,
+            6 | 9 | 10 | 14..26 => v == byte as i32,
+            _ => v == short as i32,
         }
-        Some(p)
+    }
+    /// Whether every number is in its range, and none belongs to a part the cluster doesn't have.
+    fn good(&self, has: u8) -> bool {
+        let no = |part: u8| has & part == 0;
+        let word = u32::from_le_bytes;
+        let bits = self.fine_bits as u32;
+        let fine = self.fine[0] | self.fine[1] | self.fine[2];
+        let extra = self.extra[0] | self.extra[1] | self.extra[2] | self.extra[3];
+        let wrong = bits > 16
+            || fine as u32 >> bits.min(16) != 0
+            || self.normal[0] == i8::MIN
+            || self.normal[1] == i8::MIN
+            || self.normal[0].abs().max(self.normal[1].abs()) > 63
+            || (self.light[0] | self.light[1]) > 31
+            || (word(self.color) | word(self.lit)) & 0xc0c0_c0c0 != 0
+            || extra > 1023;
+        let more = no(parts::NORMAL) && self.normal != [0; 2]
+            || no(parts::LIGHT) && self.light != [0; 2]
+            || no(parts::UV) && self.uv != [0; 2]
+            || no(parts::AIM) && self.aim != 0
+            || no(parts::COLOR) && self.color != [0; 4]
+            || no(parts::LIT) && self.lit != [0; 4]
+            || no(parts::AUTHOR) && self.author != [0; 4]
+            || no(parts::EXTRA) && extra != 0;
+        !wrong && !more
     }
 }
 
@@ -328,14 +341,12 @@ impl Group {
             if self.kind == Kind::Near && (c.parts & parts::AIM != 0 || list.iter().any(|p| p.place != [0; 3] || p.fine_bits != 0)) {
                 return Err(BAD);
             }
-            for k in 0..3 {
-                let (lo, hi) = list.iter().fold((i32::MAX, i32::MIN), |a, p| (a.0.min(p.place[k]), a.1.max(p.place[k])));
-                if !list.is_empty() && (hi as i64 - lo as i64) >= 1 << 31 {
-                    return Err(Error::Bad("place"));
-                }
+            let (lo, hi) = box_of(list);
+            if (0..3).any(|k| !list.is_empty() && (hi[k] as i64 - lo[k] as i64) >= 1 << 31) {
+                return Err(Error::Bad("place"));
             }
             for p in list {
-                if Point::from_columns(&p.columns(), c.parts).as_ref() != Some(p) {
+                if !p.good(c.parts) {
                     return Err(Error::Bad("point"));
                 }
                 // What it points at inside another group only that group can tell.
@@ -464,29 +475,34 @@ impl Group {
                 next = next.wrapping_add((v == next) as u8);
             }
         }
-        let mut columns: [&[u8]; COLUMNS] = [&[]; COLUMNS];
-        for c in &mut columns {
+        self.points.resize(points, Point::default());
+        for k in 0..COLUMNS {
             let bytes = take(1)?[0] as usize;
             if bytes > 4 {
                 return Err(Error::Bad("column"));
             }
-            *c = take(bytes * points)?;
+            let b = take(bytes * points)?;
+            if bytes == 0 {
+                continue;
+            }
+            let (mut now, mut fits) = (0i32, true);
+            let mut add = |p: &mut Point, d: u32| {
+                now = now.wrapping_add(unzigzag(d));
+                fits &= p.set_column(k, now);
+            };
+            if bytes == 1 {
+                self.points.iter_mut().zip(b).for_each(|(p, d)| add(p, *d as u32));
+            } else {
+                for (i, p) in self.points.iter_mut().enumerate() {
+                    add(p, (0..bytes).fold(0, |d, k| d | (b[k * points + i] as u32) << (8 * k)));
+                }
+            }
+            if !fits {
+                return Err(Error::Bad("point"));
+            }
         }
         if !rest.is_empty() {
             return Err(Error::Bad("bytes after a group"));
-        }
-        let mut now = [0i32; COLUMNS];
-        for c in &self.clusters {
-            for i in c.first_point as usize..c.first_point as usize + c.points as usize {
-                for (v, b) in now.iter_mut().zip(&columns) {
-                    let mut d = 0u32;
-                    for k in 0..b.len() / points {
-                        d |= (b[k * points + i] as u32) << (8 * k);
-                    }
-                    *v = v.wrapping_add(unzigzag(d));
-                }
-                self.points.push(Point::from_columns(&now, c.parts).ok_or(Error::Bad("point"))?);
-            }
         }
         self.check()
     }
@@ -523,11 +539,22 @@ impl Group {
             if at > u16::MAX as usize {
                 return Err(Error::Bad("group is too large for the card"));
             }
-            let lo: [i32; 3] = std::array::from_fn(|k| list.iter().map(|p| p.place[k]).min().unwrap_or(0));
-            let w: [u32; 3] = std::array::from_fn(|k| width(lo[k], list.iter().map(|p| p.place[k]).max().unwrap_or(0)));
+            let (lo, hi) = box_of(list);
+            let w: [u32; 3] = std::array::from_fn(|k| width(lo[k], hi[k]));
             let corner = width(0, list.len() as i32 - 1);
             let fine = list.iter().map(|p| p.fine_bits as u32).max().unwrap_or(0);
-            let heads = self.write_heads(c, list, out);
+            let coded: [Option<Coded>; PARTS] = std::array::from_fn(|k| (c.parts >> k & 1 == 1).then(|| Coded::new(k, list)));
+            let from = out.len();
+            if self.kind == Kind::Near {
+                out.push(c.parts as u32 | (c.points as u32) << 8);
+            }
+            for (k, coded) in coded.iter().enumerate().filter_map(|(k, c)| Some((k, c.as_ref()?))) {
+                coded.head(k, out);
+                if k == 2 {
+                    out.push(c.uv_unit as i32 as u32);
+                }
+            }
+            let heads = out.len() - from;
             let mut b = Bits::new(out);
             if self.kind == Kind::Base {
                 for &v in self.corners_of(c) {
@@ -549,9 +576,7 @@ impl Group {
                     }
                 }
             }
-            for k in (0..PARTS).filter(|k| c.parts >> k & 1 == 1) {
-                Coded::new(k, list).bits(k, list, &mut b);
-            }
+            coded.iter().flatten().for_each(|c| c.bits(list.len(), &mut b));
             b.end();
             let row = start + HEAD_WORDS + i * per;
             if self.kind == Kind::Near {
@@ -576,22 +601,18 @@ impl Group {
         out.resize(start + (out.len() - start).next_multiple_of(RUN_WORDS), 0);
         Ok((out.len() - start) / RUN_WORDS)
     }
+}
 
-    /// Writes how each part is stored. Returns how many words that took.
-    fn write_heads(&self, c: &Cluster, list: &[Point], out: &mut Vec<u32>) -> usize {
-        let from = out.len();
-        if self.kind == Kind::Near {
-            out.push(c.parts as u32 | (c.points as u32) << 8);
+/// The lowest and the highest place.
+fn box_of(list: &[Point]) -> ([i32; 3], [i32; 3]) {
+    let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+    for p in list {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p.place[k]);
+            hi[k] = hi[k].max(p.place[k]);
         }
-        for k in (0..PARTS).filter(|k| c.parts >> k & 1 == 1) {
-            let coded = Coded::new(k, list);
-            coded.head(k, out);
-            if k == 2 {
-                out.push(c.uv_unit as i32 as u32);
-            }
-        }
-        out.len() - from
     }
+    (lo, hi)
 }
 
 /// Bits that hold every number from `lo` to `hi`.
@@ -632,15 +653,26 @@ impl<'a> Bits<'a> {
 struct Coded {
     lo: [i32; 4],
     widths: [u32; 4],
-    palette: [[i32; 4]; MAX_CLUSTER_POINTS],
+    values: [[i32; 4]; MAX_CLUSTER_POINTS],
+    /// For each different value, in their order, a point that has it.
+    palette: [u8; MAX_CLUSTER_POINTS],
+    /// For each point its value's place in the palette.
+    rank: [u8; MAX_CLUSTER_POINTS],
     /// 0: differences.
     count: usize,
 }
 impl Coded {
     fn new(k: usize, list: &[Point]) -> Self {
-        let mut c = Self { lo: [i32::MAX; 4], widths: [0; 4], palette: [[0; 4]; MAX_CLUSTER_POINTS], count: 0 };
+        let mut c = Self {
+            lo: [i32::MAX; 4],
+            widths: [0; 4],
+            values: [[0; 4]; MAX_CLUSTER_POINTS],
+            palette: [0; MAX_CLUSTER_POINTS],
+            rank: [0; MAX_CLUSTER_POINTS],
+            count: 0,
+        };
         let mut hi = [i32::MIN; 4];
-        for (p, to) in list.iter().zip(&mut c.palette) {
+        for (p, to) in list.iter().zip(&mut c.values) {
             let v = p.part(k);
             *to = v;
             for i in 0..4 {
@@ -649,14 +681,23 @@ impl Coded {
             }
         }
         c.widths = std::array::from_fn(|i| width(c.lo[i], hi[i]));
-        let all = &mut c.palette[..list.len()];
-        all.sort_unstable();
-        let mut n = 1;
-        for i in 1..all.len() {
-            if all[i] != all[n - 1] {
-                all[n] = all[i];
+        // One number for each value, in the same order: no part has more than 64 bits.
+        let mut keys = [(0u64, 0u8); MAX_CLUSTER_POINTS];
+        let keys = &mut keys[..list.len()];
+        for (i, (key, v)) in keys.iter_mut().zip(&c.values).enumerate() {
+            let one = (0..4).fold(0u64, |a, d| a << FULL[k][d] | v[d].wrapping_sub(c.lo[d]) as u32 as u64);
+            *key = (one, i as u8);
+        }
+        if keys.iter().any(|v| v.0 != keys[0].0) {
+            keys.sort_unstable();
+        }
+        let mut n = 0;
+        for i in 0..keys.len() {
+            if i == 0 || keys[i].0 != keys[i - 1].0 {
+                c.palette[n] = keys[i].1;
                 n += 1;
             }
+            c.rank[keys[i].1 as usize] = n as u8 - 1;
         }
         let full: u32 = FULL[k].iter().sum();
         let index = (n as u32 * full).next_multiple_of(32) + list.len() as u32 * width(0, n as i32 - 1);
@@ -682,24 +723,26 @@ impl Coded {
         }
         out.push(1 | width(0, self.count as i32 - 1) << 2 | (self.count as u32) << 7);
         let mut b = Bits::new(out);
-        for v in &self.palette[..self.count] {
-            for (v, bits) in v.iter().zip(FULL[k]) {
+        for &at in &self.palette[..self.count] {
+            for (v, bits) in self.values[at as usize].iter().zip(FULL[k]) {
                 b.put(*v as u32, bits);
             }
         }
         b.end();
     }
-    fn bits(&self, k: usize, list: &[Point], b: &mut Bits) {
-        let index = width(0, self.count as i32 - 1);
-        for p in list {
-            let v = p.part(k);
-            if self.count == 0 {
-                for i in 0..4 {
-                    b.put(v[i].wrapping_sub(self.lo[i]) as u32, self.widths[i]);
-                }
+    fn bits(&self, points: usize, b: &mut Bits) {
+        if self.count > 0 {
+            let index = width(0, self.count as i32 - 1);
+            self.rank[..points].iter().for_each(|&at| b.put(at as u32, index));
+            return;
+        }
+        let w = self.widths;
+        for v in &self.values[..points] {
+            let d: [u32; 4] = std::array::from_fn(|i| v[i].wrapping_sub(self.lo[i]) as u32);
+            if w[0] + w[1] + w[2] + w[3] < 32 {
+                b.put(d[0] | d[1] << w[0] | d[2] << (w[0] + w[1]) | d[3] << (w[0] + w[1] + w[2]), w[0] + w[1] + w[2] + w[3]);
             } else {
-                let at = self.palette[..self.count].binary_search(&v).unwrap_or(0);
-                b.put(at as u32, index);
+                (0..4).for_each(|i| b.put(d[i], w[i]));
             }
         }
     }
