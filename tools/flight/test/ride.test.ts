@@ -21,7 +21,8 @@ test("a calm ride passes, and each way to be restless fails by its name", () => 
   assert.deepEqual(wrong((t) => ({ detail: t > 8 ? 0.98 : 1 })), ["At rest, eye, still: land"]);
   assert.deepEqual(wrong((t) => ({ left_out: t === 4 ? 9 : 0 })), ["Everything was drawn"]);
   assert.deepEqual(wrong((t) => ({ lists_full: t > 4 ? 9 : 0 })), ["Everything was drawn"]);
-  assert.deepEqual(wrong((t) => ({ crowded_from: t > 4 ? 800 : 0 })), ["Zones without their models"]);
+  assert.deepEqual(wrong((t) => ({ crowded_from: t > 4 ? 800 : 0 })), ["Zones without all their models"]);
+  assert.deepEqual(wrong((t) => ({ crowded_from: t > 4 ? 6300 : 0 })), []);
   assert.ok(wrong(() => ({ copy_detail: null, lists_full: null })).length >= 2);
 });
 test("collapses are counted once each, and the fastest second is found", () => {

@@ -11,10 +11,10 @@ import type { Steps } from "./steps.ts";
 
 export interface Leg { name: string; from: number; to: number; /** The camera stands still. */ rest?: boolean }
 /** Numbers of results(true).stream that are noted; null where the build has no such count. */
-const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", "late_px", "left_out", "lists_full", "crowded", "crowded_from", "loosened_frames", "clusters_seen", "copies_seen", "waiting"] as const;
+const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", "late_px", "left_out", "lists_full", "crowded", "crowded_from", "loosened_frames", "clusters_seen", "copies_seen", "waiting", "picture"] as const;
 type Row = { t: number } & Record<(typeof NOTED)[number], number | null>;
 export interface Moves { lowest: number; mean: number; highest: number; /** Frames a second in which it changed. */ changes: number; /** How often a second it turned from finer to coarser or back. */ turns: number; /** Halvings and doublings it went through in a second. */ doublings: number }
-export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; gpu: { p50: number; p95: number } | null; fps: number; late: number | null; after: number | null; px: number | null; leftOut: number }
+export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; /** The picture's size as a part of the screen's; null if the page doesn't say. */ picture: Moves | null; gpu: { p50: number; p95: number } | null; fps: number; late: number | null; after: number | null; px: number | null; leftOut: number }
 export interface RideReport { url: string; build: string; scenario: string; size: string; legs: LegReport[]; all: LegReport; verdict: Mark[]; page: PageSays; load: LoadSample[]; rows: Row[]; frames: { t: number; gpu: number }[] }
 
 /** What the page says about itself at the end, so that a ride that stops drawing can be explained. */
@@ -32,7 +32,7 @@ export function judgeDrawing(engine: number[], page: number[], end: number, says
 }
 
 /** What detail has to do for nobody to see it move. */
-export const MARKS = { lowest: 0.5, perSecond: 0.05, settle: 2, atRest: 0.005 };
+export const MARKS = { lowest: 0.5, perSecond: 0.05, settle: 2, atRest: 0.005, /** Metres: nearer than this every zone has its models. */ near: 1000 };
 export interface Mark { name: string; ok: boolean; detail: string }
 
 /** Times at which it fell below `lowest`, having been back above 0.9 of its best since the last. */
@@ -69,8 +69,8 @@ export function judgeRide(rows: Row[], legs: Leg[]): Mark[] {
   // lists_full only goes up, left_out is of one frame; crowded is what a newer build leaves out on purpose, and from how far.
   const lost = rows.filter((r, i) => (r.left_out ?? 0) > 0 || (i > 0 && r.lists_full! > rows[i - 1].lists_full!)), most = Math.max(0, ...rows.map((r) => r.left_out ?? 0));
   add("Everything was drawn", !lost.length && rows[0].lists_full !== null, rows[0].lists_full === null ? "the page doesn't say" : lost.length ? `up to ${most} things left out of one picture, first at ${lost[0].t.toFixed(1)} s, last at ${lost.at(-1)!.t.toFixed(1)} s` : "nothing left out");
-  const near = rows.filter((r) => (r.crowded_from ?? 0) > 0);
-  if (rows[0].crowded_from !== null) add("Zones without their models", !near.length, near.length ? `in ${(near.length / rows.length * 100).toFixed(1)}% of frames, from ${Math.min(...near.map((r) => r.crowded_from!)).toFixed(0)} m at the nearest` : "none");
+  const short = rows.filter((r) => (r.crowded_from ?? 0) > 0), nearest = Math.min(...short.map((r) => r.crowded_from!));
+  if (rows[0].crowded_from !== null) add("Zones without all their models", !short.length || nearest >= MARKS.near, short.length ? `in ${(short.length / rows.length * 100).toFixed(1)}% of frames, from ${nearest.toFixed(0)} m at the nearest (allowed from ${MARKS.near} m)` : "none");
   return marks;
 }
 
@@ -104,6 +104,8 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; mo
       return new Uint8Array(await crypto.subtle.digest("SHA-256", await (await fetch(file)).arrayBuffer())).toHex().slice(0, 12); })()`);
     await steps.within("going to the start", 130, () => chrome.evaluate(`engine2.pose(${JSON.stringify([0, ...o.scenario.poses[0].slice(1)])})`, 120_000));
     await sleep(2000);
+    await chrome.evaluate("engine2.reset()");   // or the leap to the start counts as the ride's
+    await sleep(4000);                          // it settles before it writes frames down again
     const meter = new LoadMeter(), load = [await meter.sample(0)];
     const pictures: { at: number; file: string }[] = [], temp = join(o.folder, "frames");
     if (o.movie) {
@@ -149,7 +151,7 @@ function leg(l: Leg, rows: Row[], frames: { t: number; gpu: number }[]): LegRepo
   const up = (n: "late" | "late_after" | "lists_full") => (inside[0][n] === null ? null : inside.at(-1)![n]! - inside[0][n]!);
   const px = inside.map((r) => r.late_px).filter((x) => x !== null);
   return {
-    name: l.name, seconds, detail: moves(inside.map((r) => r.detail ?? 1), seconds), copies: moves(inside.map((r) => r.copy_detail ?? 1), seconds),
+    name: l.name, seconds, detail: moves(inside.map((r) => r.detail ?? 1), seconds), copies: moves(inside.map((r) => r.copy_detail ?? 1), seconds), picture: inside[0].picture === null || inside[0].picture === undefined ? null : moves(inside.map((r) => r.picture ?? 1), seconds),
     gpu: gpu.length ? { p50: gpu[gpu.length >> 1], p95: gpu[Math.floor(gpu.length * 0.95)] } : null, fps: frames.filter((f) => f.t >= l.from && f.t < l.to).length / seconds,
     late: up("late"), after: up("late_after"), px: px.length ? Math.max(...px) : null, leftOut: Math.max(up("lists_full") ?? 0, ...inside.map((r) => r.left_out ?? 0)),
   };
@@ -164,7 +166,7 @@ export function told(r: RideReport): string {
     ...(r.page.console.length ? [`The console said: ${r.page.console.slice(0, 5).join("; ")}`, ""] : []),
     ...r.verdict.map((m) => `- ${m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`), "",
     "Moves: frames a second in which it changed. Turn: changes of direction a second. Dbl: halvings and doublings it went through in a second.", "",
-    ...table("Detail of the copies of models (copy_detail)", (l) => l.copies), ...table("Detail of the land (detail)", (l) => l.detail),
+    ...table("Detail of the copies of models (copy_detail)", (l) => l.copies), ...table("Detail of the land (detail)", (l) => l.detail), ...(r.all.picture ? table("Size of the picture, as a part of the screen's (picture)", (l) => l.picture!) : []),
     "| Leg              | Card p50 | p95   | FPS   | Late  | After | Px    | Out |", "|------------------|----------|-------|-------|-------|-------|-------|-----|",
     ...all.map((l) => `| ${l.name.padEnd(16)} | ${f(l.gpu?.p50, 1).padStart(8)} | ${f(l.gpu?.p95, 1).padStart(5)} | ${f(l.fps, 0).padStart(5)} | ${f(l.late, 0).padStart(5)} | ${f(l.after, 0).padStart(5)} | ${f(l.px, 1).padStart(5)} | ${f(l.leftOut, 0).padStart(3)} |`), ""].join("\n");
 }
