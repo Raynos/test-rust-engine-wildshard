@@ -122,7 +122,7 @@ Today a place is stored to 3.9 mm (models: 0.2 to 0.7 mm) at every step, also wh
 - **Solid shapes (35.5 MB).** 6.95 million triangles of land at 4.6 bytes [m]. Larger zstd frames gain 2% [m]. Rounded like the points above, without look: about 13 MB [r].
 - **Tables (16.9 MB).** Stored by column as differences: 4.2 MB [m]. `PTAB` (7.5 MB) goes with the pages.
 - **Triangle list:** 4 bytes each instead of 20, as `big-streaming-opus.md` 2.9 has it.
-- **Corners.** The card keeps every corner it hands on until the picture is done. We hand on 144 bytes. A page with the scene has 1,373 MB "unmapped" in the graphics process, without it 23 [m, by the lane that weighs]. 4.7 million triangles x 3 x 160 bytes x 0.6 facing us is 1.36 GB [r]. That fits, but it isn't proof. Handing on two numbers (cluster and triangle) and fetching the look per pixel would make it about 100 MB [r].
+- **Corners.** The card keeps every corner it hands on until the picture is done. We hand on 144 bytes. A page with the scene has 1,373 MB "unmapped" in the graphics process, without it 23 [m, by the lane that weighs]. 4.7 million triangles x 3 x 160 bytes x 0.6 facing us is 1.36 GB [r]. That fits, but it isn't proof. Handing on two numbers (cluster and triangle) and fetching the look per pixel would make it about 100 MB [r]. A first try in the engine with 48 to 50 bytes a corner, one Chrome for each on a busy Mac, took 113 to 868 MB less in five of six places and 227 more at rest [m, by the lane that weighs]. The process swings by hundreds of MB in a still picture, and only 8 of 117 pipelines can be lean so far. So it is a hint, not proof.
 - **The canvas.** Writing it from a compute shader costs 250 MB more than drawing to it [m]. Always draw.
 
 ## 3. The budget
@@ -137,7 +137,7 @@ Memory in MB, nine zones, 3456 x 2234. "Cheap" is steps 1 to 3 of section 6.
 | Texture tiles | 268 | 64 | 64 |
 | Triangle list | 164 | 32 | 32 |
 | Plants and parts (not looked at) | 92 | 92 | 92 |
-| Corners handed on [r] | 1,370 | 460 | 100 |
+| Corners handed on [r, unproven] | 1,370 | 460 | 100 |
 | Page and workers [r] | 1,160 | 200 | 100 |
 | No explanation yet | 400 | 400 | 0 to 400 |
 | **Sum** | **4,900** | **2,200** | **1,200 to 1,600** |
@@ -247,7 +247,7 @@ Each step makes the live page better alone.
 | 8. Textures as AVIF | cook, client | 100 to 25 MB, looks equal |
 | 9. Entropy coder | format | only if lines need it |
 
-- 1 is the biggest win for the least work, if the corners are what I think. 2 needs no new reader: the same page format with rounder numbers simply packs better. With live light everywhere my line form takes 341 MB [m]; old pages also copy aims, so I expect about 390 [r].
+- 1 could be the biggest win for the least work, but the first try is only a hint (2.6). Measure it steadily before building on it: 30 s still, lowest, middle and highest, several fresh Chromes each. If it fails, the page stays about 1.3 GB larger than the table says. 2 needs no new reader: the same page format with rounder numbers simply packs better. With live light everywhere my line form takes 341 MB [m]; old pages also copy aims, so I expect about 390 [r].
 - 4 changes the files for good, so 2 comes first: it shows the looks before the format is cast.
 - **Thrown away:** the 16 KB page and its slots, near pages as pages of their own, `PTAB`, `SEGS`, aims copied into clusters, live light from the 1/2 m step on. **Kept:** clusters, groups, the tree, both rules of what is drawn, the morph, the far record, zstd.
 
