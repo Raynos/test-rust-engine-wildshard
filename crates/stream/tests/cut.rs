@@ -258,3 +258,26 @@ fn a_rough_zone_may_stand_in_a_small_world_only() {
         rig.check().unwrap_or_else(|e| panic!("frame {f}, {up:.0} m up: {e}"));
     }
 }
+
+/// A world far too heavy for its pools gets softer from the horizon inwards. It never gets a
+/// hole, and never sends more in a frame than it may.
+#[test]
+fn too_heavy_a_world_softens_from_afar() {
+    let world = small_world(5);
+    let near_steps = |far_first: f32| {
+        let cfg = Config { page_slots: 2600, page_limit: 2200, far_first, ..small() };
+        let mut rig = Rig::new(cfg, Net::local(), &world, 3);
+        let at = WorldPos::new(0, 0, [60.0, 12.0, 60.0]);
+        for f in 0..2400 {
+            rig.frame(at, [0.0; 3], false, &mut |work| work());
+            rig.check().unwrap_or_else(|e| panic!("frame {f}: {e}"));
+            let s = rig.brain.stats;
+            assert!(s.copied_bytes + s.entry_bytes + rig.pose_bytes <= cfg.frame_bytes, "frame {f} sends too much");
+        }
+        assert!(rig.brain.stats.quality < 0.9, "the world was meant to be too heavy");
+        // Groups wanted at the four finest steps, all within 250 m or so.
+        check::by_step(&rig.brain)[..4].iter().map(|s| s[0]).sum::<u32>()
+    };
+    let (evenly, far_first) = (near_steps(0.0), near_steps(0.75));
+    assert!(far_first > evenly + evenly / 10, "{far_first} fine groups near the camera, and {evenly} when all soften alike");
+}

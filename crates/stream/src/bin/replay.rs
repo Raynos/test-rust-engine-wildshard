@@ -2,7 +2,7 @@
 //!
 //! `replay [--world nine|copies|different|files] [--files a,b] [--shared] [--swap kind=file] [--net local|internet] [--flight text]
 //!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s] [--shader-ahead s] [--seed n]
-//!   [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
+//!   [--half cells] [--far-first share] [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
 
 use std::collections::VecDeque;
 use stream::real::RealZone;
@@ -84,7 +84,7 @@ fn main() {
         list.split(',').map(|p| read(p).unwrap_or_else(|e| panic!("{p}: {e}"))).collect()
     };
     let mut world = match world_name {
-        "files" => World::from_files(40, 81, files(args.text("--files").expect("--files a.wshard,b.wshard")), args.has("--shared")),
+        "files" => World::from_files(args.num("--half", 40), 81, files(args.text("--files").expect("--files a.wshard,b.wshard")), args.has("--shared")),
         "nine" => World::nine_kinds(40, 81, true, tris),
         "copies" => World::nine_kinds(40, 81, false, tris),
         "different" => World::all_different(40, 81, tris),
@@ -104,6 +104,7 @@ fn main() {
     cfg.tile_lead_s = args.num("--tile-lead", cfg.tile_lead_s);
     cfg.page_ahead_s = args.num("--ahead", cfg.page_ahead_s);
     cfg.ahead_s = args.num("--shader-ahead", cfg.ahead_s);
+    cfg.far_first = args.num("--far-first", cfg.far_first);
     cfg.frame_bytes = args.num("--frame-kb", cfg.frame_bytes / 1024) * 1024;
     cfg.view_tris = args.num("--view-tris", cfg.view_tris);
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);

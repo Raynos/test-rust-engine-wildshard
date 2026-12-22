@@ -64,6 +64,8 @@ pub struct Config {
     /// The smallest slide worth sending to the GPU. 1/32 is a twentieth of a pixel.
     pub morph_step: f32,
     pub cut_budget: u32,
+    /// How much of a loss of quality far detail takes before near detail does, 0 to 1.
+    pub far_first: f32,
     pub want_budget: u32,
     /// What the renderer's list can hold for one view, before culling. Detail drops before
     /// any view could overflow it. The default is 128k clusters of 96 triangles.
@@ -99,6 +101,7 @@ impl Config {
             ease_s: 0.4,
             morph_step: 1.0 / 32.0,
             cut_budget: 12_288,
+            far_first: 0.75,
             want_budget: 3072,
             view_tris: 12_582_912.0,
             timeout_s: 4.0,
@@ -400,6 +403,9 @@ pub struct Brain {
     steer_at: f64,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
+    /// From the quality: the share of its reach that everything keeps, and how many more
+    /// halvings far detail may lose.
+    soft: [f32; 2],
 }
 
 pub(crate) fn key(a: u32, b: u32) -> u64 {
@@ -407,6 +413,8 @@ pub(crate) fn key(a: u32, b: u32) -> u64 {
 }
 
 const NO_BOX: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
+/// Metres of error that far detail starts from, seen about 500 m away.
+const NEAR_ERROR: f32 = 0.5;
 /// The loading margin never shrinks below this share.
 const MARGIN_MIN: f32 = 0.4;
 /// Room for a zone whose always-loaded record is up to 36 m wrong.
@@ -576,6 +584,7 @@ impl Brain {
             jump: false,
             steer_at: 0.0,
             reach: cfg.reach(),
+            soft: [1.0, 0.0],
         };
         for n in 0..fixed as u32 {
             b.cut_due.push(n);
@@ -661,7 +670,11 @@ impl Brain {
             self.cut_due.push(self.easing[k]);
         }
         let mut cuts = 0;
-        while cuts < self.cfg.cut_budget {
+        // The list of what is drawn may take three quarters of what is sent in a frame. One
+        // step of the cut changes at most itself and its parents.
+        let most = (self.cfg.frame_bytes.saturating_sub(i.pose_bytes) / 4 * 3 / 20) as usize;
+        let most = most.saturating_sub(MAX_PAGES * (MAX_PARENTS + 1));
+        while cuts < self.cfg.cut_budget && self.changed.len() < most {
             let Some(n) = self.cut_due.pop() else { break };
             self.check_cut(n);
             cuts += 1;
@@ -764,6 +777,8 @@ impl Brain {
             return;
         }
         (self.stats.quality, self.stats.margin) = (new_q, new_m);
+        let halvings = -new_q.log2();
+        self.soft = [(-halvings * (1.0 - self.cfg.far_first)).exp2(), halvings * self.cfg.far_first];
         self.steer_at = self.now + 0.25;
         // Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
         for n in 0..self.nodes.len() as u32 {
@@ -778,6 +793,18 @@ impl Brain {
 
     // ---- The cut ----
 
+    /// How far something is wanted in the end, when the pools are too full for all of it.
+    /// Coarse detail, which is only seen from afar, gives way first. It loses at most half a
+    /// halving for each doubling of its error, so finer detail never reaches past coarser.
+    #[inline]
+    pub(crate) fn soften(&self, reach: f32) -> f32 {
+        if self.stats.quality >= 1.0 {
+            return reach;
+        }
+        let doublings = (reach / (self.reach * NEAR_ERROR)).max(1.0).log2();
+        reach * self.soft[0] * (-(0.5 * doublings).min(self.soft[1])).exp2()
+    }
+
     /// The camera, seen from a placed zone's origin.
     #[inline]
     pub(crate) fn local(&self, cell: u32) -> V3 {
@@ -789,7 +816,7 @@ impl Brain {
         if !n.is(USED) {
             return;
         }
-        let reach = n.reach * self.stats.quality;
+        let reach = self.soften(n.reach);
         let d = box_dist(self.local(n.cell), &n.bx);
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
