@@ -18,6 +18,9 @@
   if (!phone) return;
   // The numbers would cover the whole picture, and once they stand in it the engine doesn't take them away.
   // So it hears that they are off before its first picture.
+  const style = document.createElement("style");
+  style.textContent = "#overlay { display: none; }";
+  document.head.append(style);
   const soon = setInterval(() => {
     if (!window.engine2?.overlay) return;
     clearInterval(soon);
