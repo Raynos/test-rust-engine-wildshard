@@ -25,7 +25,7 @@ export function trees(zone: Zone, clear: (x: number, z: number) => boolean): voi
   for (const [id, list] of kinds) {
     const made = tree(list[0].kind, 'tree-' + id, 0, MANY[list[0].kind]) as { wood: BufferGeometry; leaf: BufferGeometry }, one = new Group();
     made.wood.deleteAttribute('extra'); made.wood.name = `${id} wood`; made.leaf.name = `${id} leaves`;
-    one.add(new Mesh(made.wood, bark), new Mesh(leaves(swing(made.leaf, (_x, y) => Math.min(0.45, y * 0.045)), { each: 2, last: 130 }), leaf));
+    one.add(new Mesh(made.wood, bark), new Mesh(leaves(swing(made.leaf, (_x, y) => Math.min(0.45, y * 0.045)), { each: 2, last: 24 }), leaf));
     zone.scatter(id, one, list.length, (at, i) => stand(at, list[i]), { kind: 'tree' });
   }
   // What people bump into: a plain post inside each trunk.
