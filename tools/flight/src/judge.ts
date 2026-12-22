@@ -49,6 +49,8 @@ export interface Facts {
   page: PageResults | null;
   picture: { flatness: number; follows: number | null } | null;
   holes: HoleFacts | null;
+  /** Why holes could not be looked for, when it was tried. */
+  noHoles?: string | null;
   crashed: string | null;
   consoleErrors: string[];
 }
@@ -188,7 +190,7 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
   }
   if (f.consoleErrors.length) add("world", "Browser console", "fail", `${f.consoleErrors.length}: ${f.consoleErrors[0].slice(0, 160)}`);
 
-  if (!f.holes) add("holes", "Holes", "missing", "not looked for (use --holes)");
+  if (!f.holes) add("holes", "Holes", "missing", f.noHoles ? `could not be looked for: ${f.noHoles}` : "not looked for (use --holes)");
   else {
     const h = f.holes, seen = h.framesShown ? h.framesSeen / h.framesShown : 0;
     add("holes", "Holes", h.framesWithHoles ? "fail" : seen >= 0.95 && h.framesSeen > 100 ? "pass" : "missing",

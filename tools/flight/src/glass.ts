@@ -28,14 +28,14 @@ export class Glass {
     // macOS's screen recorder sometimes doesn't answer the first time.
     for (let attempt = 1; ; attempt++) {
       const glass = new Glass(spawn(helper("glass"), args, { stdio: ["pipe", "pipe", "pipe"] }));
-      const until = Date.now() + 8000;
+      const until = Date.now() + 20_000;
       let code: number | null | undefined;
       while (!glass.#text.startsWith("ready") && code === undefined && Date.now() < until) {
         code = await Promise.race([glass.#ended, new Promise<undefined>((r) => setTimeout(r, 50))]);
       }
       if (glass.#text.startsWith("ready")) return glass;
       glass.kill();
-      if (code !== undefined || attempt === 3) throw new Error(glass.#err.trim() || "macOS's screen recorder did not answer");
+      if (code !== undefined || attempt === 2) throw new Error(glass.#err.trim() || "macOS's screen recorder did not answer");
     }
   }
   async stop(): Promise<Seen> {

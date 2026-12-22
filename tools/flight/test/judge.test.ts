@@ -134,6 +134,10 @@ test("memory: up and down is not climbing, and tiny heaps are noise", () => {
   assert.equal(gpu(laps((lap) => 500e6 + (lap % 2) * 15e6)).verdict, "pass");
   assert.equal(gpu(laps((lap) => 2e6 + lap * 0.3e6)).verdict, "pass");
 });
+test("memory: the page's process may warm up a little, but not a lot", () => {
+  const page = (per: number) => memoryTrend(laps((lap) => 40e6 + lap * per), "renderer", 6).verdict;
+  assert.deepEqual([page(5e6), page(10e6)], ["pass", "fail"]);
+});
 test("memory: too few laps, or a dead process, is not checked", () => {
   assert.equal(gpu(laps(() => 1e8, 3), 3).verdict, "missing");
   assert.equal(memoryTrend(laps(() => 1e8).map((s) => ({ ...s, gpu: s.lap > 4 ? null : s.gpu })), "gpu", 6).verdict, "missing");

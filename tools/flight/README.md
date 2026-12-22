@@ -37,8 +37,9 @@ The marks:
 - **Frames:** 99.9% of refreshes show a new frame, and never two in a row without one. A
   run under 60 seconds can fail but not pass. Every miss is listed with its time.
 - **Memory:** the last lap within 5% of lap 2, and not climbing lap after lap. Needs four
-  whole laps. Changes under 5 MB are noise. A page that flies itself has no laps, so a run
-  of 120 seconds or more is cut into six parts instead.
+  whole laps. Changes under 5 MB are noise, or 30 MB for the page's process, which grew
+  25 MB in four minutes on a page that leaks nothing. A page that flies itself has no
+  laps, so a run of 120 seconds or more is cut into six parts instead.
 - **Busy:** processor over 60%, load average over one for each core, or the graphics chip
   already over 25% busy before Chrome starts.
 
@@ -103,7 +104,8 @@ The Simulator uses the Mac's graphics chip. None of this can prove a phone's fra
 - `flight shoot <url> --scenario corner-dive --at 0,20,40` takes pictures at poses.
 - `flight compare a.png b.png` gives the greatest and mean difference, and a picture of it.
 - `flight holes a.png`, or `shoot --holes`, counts pure magenta pixels.
-- `run --holes` flies a second time and looks at **every** picture macOS showed.
+- `run --holes` flies a second time and looks at every picture macOS showed. On a busy Mac
+  it can't keep up; if it saw under 95% of the frames, holes count as not checked.
 
 ## Scenarios
 

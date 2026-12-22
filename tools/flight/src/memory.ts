@@ -58,8 +58,10 @@ export interface MemoryTrend {
   verdict: "pass" | "fail" | "missing";
   why: string;
 }
-/** Below this many bytes a change is noise, however large its share. */
-const NOISE = 5e6;
+/** Below this many bytes a change is noise, however large its share. The page's process gets
+ *  more: a page that leaks nothing grew 25 MB in four minutes (measured), as Chrome puts off
+ *  tidying up. Real leaks there also show in the WASM memory or the JS heap. */
+const NOISE: Record<Series, number> = { gpu: 5e6, wasm: 5e6, jsHeap: 5e6, renderer: 30e6 };
 
 /** The plan's mark: the last lap within 5% of lap 2, and not climbing. Lap 1 fills the
  *  pools, so it doesn't count. Compares each lap's middle value: every lap flies the same path. */
@@ -80,8 +82,8 @@ export function memoryTrend(samples: MemorySample[], series: Series, lapsDone: n
   for (let i = 0; i < later.length; i++) for (let j = i + 1; j < later.length; j++) {
     if (later[j].median > later[i].median) up++; else if (later[j].median < later[i].median) down++;
   }
-  const rise = last - first, climbing = (up - down) / (up + down || 1) >= 0.6 && rise > Math.max(NOISE, first * 0.01);
-  const over = rise > first * 0.05 && rise > NOISE;
+  const rise = last - first, climbing = (up - down) / (up + down || 1) >= 0.6 && rise > Math.max(NOISE[series], first * 0.01);
+  const over = rise > first * 0.05 && rise > NOISE[series];
   const pct = `${change >= 0 ? "+" : ""}${(change * 100).toFixed(1)}% from lap 2 to lap ${lapsDone}`;
   return { ...base, change, climbing, verdict: over || climbing ? "fail" : "pass", why: climbing ? `${pct}, climbing lap after lap` : change > 0.05 ? `${pct}, but only ${(rise / 1e6).toFixed(1)} MB` : pct };
 }

@@ -185,7 +185,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     if (noScreen === null && !screen) noScreen = "the screen record was lost";
 
     // Pictures, after the flight so that they can't disturb it.
-    let shot: Buffer | null = null, picture: Facts["picture"] = null, holes: HoleFacts | null = null;
+    let shot: Buffer | null = null, picture: Facts["picture"] = null, holes: HoleFacts | null = null, noHoles: string | null = null;
     if (!chrome.crashed) {
       if (hook === "full") await chrome.evaluate("engine2.testMode({})", 15_000);
       shot = await chrome.screenshot();
@@ -198,7 +198,11 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         follows = Math.max(compare(one, await see(0.35)).changed, compare(one, await see(0.6)).changed);
       }
       picture = { flatness: flatness(a), follows };
-      if (o.holes && !cutShort && hook === "full" && o.scenario && o.headed) holes = await holesFlight(chrome, o, Math.min(wanted, whole));
+      if (o.holes && !cutShort && hook === "full" && o.scenario && o.headed) {
+        // Its failure must not cost us the report of the first flight.
+        try { holes = await holesFlight(chrome, o, Math.min(wanted, whole)); }
+        catch (e) { noHoles = (e as Error).message; o.log(`could not look for holes: ${noHoles}`); }
+      }
     }
     const breakAfter = chrome.crashed ? null : await memory.breakdown();
     let lapsDone = o.scenario ? Math.floor(seconds / o.scenario.lapSeconds + 1e-3) : 0;
@@ -217,7 +221,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         headed: o.headed, seconds, desks, mainsPower, visible, before, loads, cores: CORES,
         ruler: screen ? "screen" : "trace", frames, trace: screen ? parts : null,
         memory: lapsDone || hook === "full" ? SERIES.map((s) => memoryTrend(memorySamples, s, lapsDone)) : null,
-        page, picture, holes, crashed: chrome.crashed,
+        page, picture, holes, noHoles, crashed: chrome.crashed,
         consoleErrors: chrome.console.filter((c) => c.level !== "warning" && !/favicon\.ico/.test(c.text)).map((c) => c.text),
       },
     };
@@ -246,6 +250,7 @@ function refuse(d: Desk) {
 async function holesFlight(chrome: Chrome, o: RunOptions, seconds: number): Promise<HoleFacts> {
   o.log("flying again, looking for holes");
   await chrome.evaluate("engine2.testMode({ holes: true })", 15_000);
+  await sleep(3000);             // macOS often ignores a second recording that starts right after the first
   const glass = await Glass.start(chrome, o.folder);
   try {
     // The time comes from the trace's clock again, through a second mark.
