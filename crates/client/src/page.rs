@@ -21,7 +21,7 @@ use crate::spawn_worker;
 /// How often the page looks whether the worker still gets frames, and how many such looks without
 /// one mean that it doesn't.
 const LOOK_MS: i32 = 250;
-const ASLEEP_LOOKS: u32 = 4;
+const ASLEEP_LOOKS: u32 = 10;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
 const LEAVE_MS: f64 = 250.0;
@@ -1098,7 +1098,8 @@ pub fn start() -> Result<(), JsValue> {
 }
 
 /// When its graphics process has died, Chrome may never give the drawing worker a frame again, nor
-/// show what it draws, while the page itself goes on. Only a new page helps then.
+/// show what it draws, while the page itself goes on. Only a new page helps then. The page can't
+/// see why there are no frames, and a busy computer may hold them back for a while too.
 fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result<(), JsValue> {
     let (d, p) = (document.clone(), page.clone());
     let (last, still, asleep) = (Cell::new(0.0), Cell::new(0), Cell::new(0.0));
@@ -1116,7 +1117,7 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
         }
         if says >= asleep.get() + ASLEEP_LOOKS as f64 {
             asleep.set(f64::INFINITY);
-            p.again("Chrome's graphics process ended, and the page gets no pictures any more");
+            p.again("the browser stopped asking for pictures, though the page still answers");
         }
     });
     window.set_interval_with_callback_and_timeout_and_arguments_0(
