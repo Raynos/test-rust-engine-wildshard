@@ -1065,6 +1065,16 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, cut-out leaves were drawn as full rectangles far away.** Pine Hollow's tree tips
   were blocks. Its cards get the outline of what their picture covers; a rule for every zone
   comes later.
+- **2026-12-22, land and road meet at every step.** The verge takes the land's own border points
+  (66d02e9), and `cook check` refuses a zone where the two differ in height (8dcadcc). A fresh
+  Glowfen passes; files with the old ring fail, as they should.
+- **2026-12-22, far trees have plain trunks** where that costs less (9b5012c): Pine Hollow's
+  worst ratio 21.5 to 7.7, the village's 1.87 to 1.49.
+- **2026-12-22, Brasscap's edge is one wall** (622baac), 1.0 times its share at 500 m and 1.6 at
+  1 km. Past 4 km it is at 5.7: room made for things that end far away raises the error of land
+  groups, and that doubles up to the top, so far shapes are drawn too long. Being fixed.
+- **2026-12-22, Nine Dragon's bays are dropped.** One model for each bay made level 5 heavier.
+  Roofs, thin things and swaying lanterns are its far weight.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
