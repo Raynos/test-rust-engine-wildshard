@@ -3,8 +3,9 @@
 
 use crate::brain::{BLOCK_RECORD, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD};
 use crate::layout::mix;
+use crate::meta::NEAR;
 use crate::pool::State;
-use crate::sim::host::Gpu;
+use crate::sim::host::{Gpu, Held};
 use crate::sim::model::{RECORD_TIER, World};
 use std::collections::HashMap;
 
@@ -51,6 +52,27 @@ impl Checker {
             if holds != Some(tile) {
                 return Err(format!("tile {tile:?} should be in slot {slot}, which holds {holds:?}"));
             }
+        }
+        // Every loaded near page is tied to the right shape, and nothing else is.
+        let mut tied = 0;
+        for a in brain.pages.assets.iter().filter(|a| a.state == State::Live && a.key as u32 & NEAR != 0) {
+            let shape = brain.pages.table.get(a.key ^ u64::from(NEAR)).map(|i| &brain.pages.assets[i as usize]);
+            let Some(shape) = shape.filter(|s| s.state == State::Live) else { continue };
+            let parts = (0..shape.n).filter(|i| a.first >> i & 1 == 1);
+            for (part, i) in parts.enumerate() {
+                let slot = shape.slots[usize::from(i)];
+                let near = gpu.near[usize::from(slot)];
+                let holds = gpu.slots[usize::from(a.slots[part])];
+                let want = Held { content: (a.key >> 32) as u32, group: a.key as u32, part: part as u8, full: true };
+                if near != a.slots[part] || holds != want {
+                    return Err(format!("slot {slot} has near page {near}, not {}, which holds {holds:?} and not {want:?}", a.slots[part]));
+                }
+                tied += 1;
+            }
+        }
+        let all = gpu.near.iter().filter(|&&s| s != NO_SLOT).count();
+        if all != tied {
+            return Err(format!("{all} slots have near pages, but {tied} should"));
         }
         let n = world.places.len();
         self.pieces.resize(n, Vec::new());
@@ -228,10 +250,11 @@ pub fn books(b: &Brain) -> Result<(), String> {
     for (what, pool) in [("page", &b.pages), ("tile", &b.tiles)] {
         let (mut needed, mut spare, mut slots) = (0, 0, 0);
         for (i, a) in pool.assets.iter().enumerate().filter(|(_, a)| a.state != State::Free) {
-            if what == "page" && a.refs != refs[i] {
+            let near = what == "page" && a.key as u32 & NEAR != 0;
+            if what == "page" && !near && a.refs != refs[i] {
                 return Err(format!("page group {i} counts {} users, has {}", a.refs, refs[i]));
             }
-            if what == "tile" {
+            if what == "tile" || near {
                 tile_refs -= a.refs;
             }
             if a.refs > 0 { needed += u32::from(a.n) } else { spare += u32::from(a.n) }

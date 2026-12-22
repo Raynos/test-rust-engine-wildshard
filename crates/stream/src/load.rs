@@ -1,7 +1,7 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, Node, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Record, TexRef};
+use crate::brain::{Ask, Brain, CopyIn, Node, NO_SLOT, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
 use crate::wheel::NONE;
@@ -25,6 +25,28 @@ impl Brain {
     }
     fn asset_mut(&mut self, h: u32) -> &mut Asset {
         &mut self.pool_mut(h).assets[(h & !TILE) as usize]
+    }
+    /// Near pages live in the page pool but load like texture tiles.
+    fn is_near(&self, h: u32) -> bool {
+        h & TILE == 0 && self.asset(h).key as u32 & NEAR != 0
+    }
+    /// Says which geometry pages now have near pages, or no longer do. `h` is either of the
+    /// two, and nothing is said until both are there.
+    fn pair(&mut self, h: u32, loaded: bool) {
+        let a = &self.pages.assets[h as usize];
+        let Some(b) = self.pages.table.get(a.key ^ u64::from(NEAR)).map(|b| &self.pages.assets[b as usize]) else { return };
+        if a.state != State::Live || b.state != State::Live {
+            return;
+        }
+        let (shape, near) = if a.key as u32 & NEAR == 0 { (a, b) } else { (b, a) };
+        let which = near.first;
+        let mut k = 0;
+        for (i, &slot) in shape.slots[..usize::from(shape.n)].iter().enumerate() {
+            if which >> i & 1 == 1 {
+                self.near_changes.push(NearChange { slot, near: if loaded { near.slots[k] } else { NO_SLOT } });
+                k += 1;
+            }
+        }
     }
     fn number(&self, ticket: u32) -> u32 {
         self.tickets[ticket as usize].serial * TICKETS as u32 + ticket
@@ -70,7 +92,7 @@ impl Brain {
                 && k.error >= 0.0
                 && (0..3).all(|i| k.bounds[i] <= k.bounds[i + 3])
         };
-        let good_tex = |t: &TexRef| (1..=MAX_PAGES as u32).contains(&t.tiles) && t.reach.is_finite();
+        let good_tex = |t: &TexRef| (1..=MAX_PAGES as u32).contains(&t.count()) && t.reach.is_finite();
         if r.kids.len() > MAX_KIDS || r.tex.len() > MAX_TEX || !r.kids.iter().all(good_kid) || !r.tex.iter().all(good_tex) {
             return None;
         }
@@ -255,14 +277,17 @@ impl Brain {
 
     fn use_tiles(&mut self, id: u32, i: usize, t: &TexRef, want: bool) {
         let content = self.places[self.nodes[id as usize].cell as usize].content;
-        let have = self.tiles.table.get(key(content, t.block));
+        // For near pages, what goes where a first tile would is the list of pages with one.
+        let (flag, first) = if t.block & NEAR == 0 { (TILE, t.block) } else { (0, t.tiles >> 16) };
+        let pool = self.pool_mut(flag);
+        let have = pool.table.get(key(content, t.block));
         if want {
-            let Some(a) = have.or_else(|| self.tiles.add(key(content, t.block), t.block, t.tiles as u8)) else { return };
+            let Some(a) = have.or_else(|| pool.add(key(content, t.block), first, t.count() as u8)) else { return };
             self.nodes[id as usize].tex_on |= 1 << i;
-            self.acquire(a | TILE, have.is_none(), id, t.reach.min(self.nodes[id as usize].reach));
+            self.acquire(a | flag, have.is_none(), id, t.reach.min(self.nodes[id as usize].reach));
         } else if let Some(a) = have {
             self.nodes[id as usize].tex_on &= !(1 << i);
-            self.release(a | TILE);
+            self.release(a | flag);
         }
     }
 
@@ -336,6 +361,8 @@ impl Brain {
         let a = *self.asset(h);
         if h & TILE != 0 && a.state == State::Live {
             self.tile_change(h, false);
+        } else if h & TILE == 0 {
+            self.pair(h, false);
         }
         if a.has_record {
             self.kid_lists.drop_list(a.kids);
@@ -362,8 +389,8 @@ impl Brain {
                 let ready = (p.slots.free() + p.slots.waiting()) as u32;
                 let short = p.needed + p.spare > limit || ready < p.promised + low || (h == 0 && self.lists_short());
                 let Some(id) = p.oldest().filter(|_| short) else { break };
-                // Tiles keep no record of when they were drawn, so assume the last frame.
-                let drawn = if h == 0 { p.assets[id as usize].drawn } else { self.frame - 1 };
+                // Only groups keep a record of when they were drawn. Else assume the last frame.
+                let drawn = if h == 0 && !self.is_near(id) { p.assets[id as usize].drawn } else { self.frame - 1 };
                 self.pool_mut(h).unpark(id);
                 self.unload(id | h, Some(drawn));
             }
@@ -408,7 +435,7 @@ impl Brain {
     fn rank(&self, h: u32) -> f64 {
         let a = self.asset(h);
         // Finish what was started.
-        if a.copied > 0 { f64::MIN } else { a.need_at + if h & TILE == 0 { 0.0 } else { TILE_WAITS } }
+        if a.copied > 0 { f64::MIN } else { a.need_at + if h & TILE == 0 && !self.is_near(h) { 0.0 } else { TILE_WAITS } }
     }
 
     pub(crate) fn copy_in(&mut self, pose_bytes: u32) {
@@ -451,7 +478,10 @@ impl Brain {
         a.sharp_from = now;
         if h & TILE != 0 {
             self.tile_change(h, true);
+        } else {
+            self.pair(h, true);
         }
+        let near = self.is_near(h);
         let a = self.asset(h);
         let mut user = a.users;
         let s = &mut self.stats;
@@ -460,7 +490,7 @@ impl Brain {
         if h & TILE == 0 {
             s.slack_min = s.slack_min.min(slack);
             s.copied_pages += n;
-            s.overdue_pages += if slack < 0.0 { n } else { 0 };
+            s.overdue_pages += if slack < 0.0 && !near { n } else { 0 };
         } else {
             s.copied_tiles += n;
             s.late_tiles += if slack < 0.0 { n } else { 0 };
@@ -525,11 +555,13 @@ impl Brain {
         let x = self.asset_mut(h);
         (x.state, x.ticket, x.asked_at) = (State::Sent, ticket, now);
         self.stats.asked += 1;
+        let near = self.is_near(h);
         self.asks.push(Ask {
             ticket: self.number(ticket),
             tiles: h & TILE != 0,
             content: (a.key >> 32) as u32,
-            what: a.key as u32,
+            near,
+            what: if near { a.key as u32 ^ NEAR } else { a.key as u32 },
             first_page: a.first,
             pages: a.n,
             due_in: (a.need_at - now) as f32,

@@ -6,7 +6,7 @@ use stream::meta::{Placement, WorldSource, ZoneInfo};
 use stream::pos::WorldPos;
 use stream::sim::flight::{Camera, Flight, Rig, Stop, jumpy};
 use stream::sim::host::Net;
-use stream::sim::model::{LIGHT, MIDDLING, World, Zone};
+use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
 use stream::{Brain, Config, Sabotage, check};
 
 /// Step counts chosen so groups have up to seven coarser ones, unlike the tidy real mix.
@@ -23,7 +23,7 @@ fn small_world(half: i32) -> World {
         for x in -half..=half {
             let c = zones.len();
             let kind = if c % 3 == 0 { MIDDLING[0] } else { LIGHT[0] };
-            zones.push(Zone::exact(kind, mix(c as u64), AWKWARD[c % 3], 1 + (c % 5) as u8, 650));
+            zones.push(Zone::exact(Kind { near: true, ..kind }, mix(c as u64), AWKWARD[c % 3], 1 + (c % 5) as u8, 650));
             places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: c as u32 });
         }
     }
@@ -64,6 +64,7 @@ fn whole_through_jumps_losses_and_damage() {
         let s = rig.brain.stats;
         assert!(s.retries > 20 && s.timeouts > 5 && s.cancelled > 20, "the rough parts were flown: {s:?}");
         assert!(s.late_pages > 100);
+        assert!(rig.host.gpu.near.iter().any(|&n| n != stream::brain::NO_SLOT), "near pages came too");
     }
 }
 
@@ -100,6 +101,37 @@ fn a_pool_far_too_small_gets_coarser_and_recovers() {
     }
     assert_eq!(rig.brain.stats.quality, 1.0, "quality comes back");
     rig.check().unwrap();
+}
+
+/// The setting that fits is worked out, not felt for: nobody should watch it creep.
+#[test]
+fn quality_finds_its_level_at_once_and_stays() {
+    let world = small_world(8);
+    // Room for about a quarter of what is in view.
+    let mut free = Rig::new(Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, ..Config::laptop() }, Net::local(), &world, 1);
+    let near = WorldPos::new(0, 0, [20.0, 40.0, 20.0]);
+    free.settle(near, 60.0);
+    let tris = free.brain.stats.view_tris;
+    assert_eq!(free.brain.stats.quality, 1.0);
+    let mut rig = Rig::new(Config { view_tris: tris * 0.25, ..free.brain.cfg }, Net::local(), &world, 1);
+    let high = WorldPos::new(-6, 6, [0.0, 9000.0, 0.0]);
+    for (name, at) in [("cold start", near), ("into the sky", high), ("back down", near)] {
+        let mut q = Vec::new();
+        for i in 0..1200 {
+            rig.frame(at, [0.0; 3], i == 0, &mut |work| work());
+            rig.check().unwrap();
+            q.push(rig.brain.stats.quality);
+        }
+        let end = q[1199];
+        let settled = q.iter().rposition(|v| (v / end - 1.0).abs() > 0.1).map_or(0, |i| i + 1);
+        let ups = q.windows(2).filter(|w| w[1] > w[0] * 1.05).count();
+        let downs = q.windows(2).filter(|w| w[1] < w[0] * 0.95).count();
+        println!("{name}: {end:.3} after {settled} frames, {ups} up, {downs} down, full {:.2?}", rig.brain.stats.full);
+        assert!(settled < 240, "{name}: {settled} frames to find {end}");
+        assert!(ups == 0 || downs == 0, "{name}: swings");
+        assert!(rig.brain.stats.full[6] <= 1.03, "{name}: too much is drawn");
+        assert!(end == 1.0 || rig.brain.stats.full[6] > 0.8, "{name}: far too little is drawn");
+    }
 }
 
 #[test]

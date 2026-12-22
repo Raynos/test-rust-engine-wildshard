@@ -1,18 +1,18 @@
-//! The most triangles any view direction could show, kept up to date a little each frame.
+//! Which of many view directions can see a thing.
 //!
 //! Detail must not depend on where the camera looks, or turning round would pop. So the
 //! limit is checked against the worst of many directions, not the current one.
 
 use crate::pos::{V3, dot, scale};
 
-const VIEWS: usize = 45;
+pub const VIEWS: usize = 45;
+
+/// One number for each direction.
+pub type PerView = [f32; VIEWS];
 
 pub struct Views {
     /// Four side planes for each direction, as x, y and z runs.
-    planes: [[[f32; VIEWS]; 3]; 4],
-    sum: [f32; VIEWS],
-    pub at: usize,
-    pub worst: f32,
+    planes: [[PerView; 3]; 4],
 }
 
 /// Forward, right and up for a yaw and pitch in radians.
@@ -50,11 +50,12 @@ impl Views {
                 v += 1;
             }
         }
-        Self { planes: all, sum: [0.0; VIEWS], at: 0, worst: 0.0 }
+        Self { planes: all }
     }
 
+    /// `tris` for each direction that a ball at `c` can be seen in, 0 for the others.
     #[inline]
-    pub fn add(&mut self, c: V3, radius: f32, tris: f32) {
+    pub fn of(&self, c: V3, radius: f32, tris: f32) -> PerView {
         let mut inside = [tris; VIEWS];
         for [x, y, z] in &self.planes {
             for (v, i) in inside.iter_mut().enumerate() {
@@ -62,15 +63,17 @@ impl Views {
                 *i = if d < -radius { 0.0 } else { *i };
             }
         }
-        for (s, i) in self.sum.iter_mut().zip(inside) {
-            *s += i;
-        }
+        inside
     }
+}
 
-    /// Ends a sweep over everything drawn.
-    pub fn finish(&mut self) {
-        self.worst = self.sum.iter().copied().fold(0.0, f32::max);
-        self.sum = [0.0; VIEWS];
-        self.at = 0;
+#[inline]
+pub fn add(to: &mut PerView, more: &PerView) {
+    for (a, b) in to.iter_mut().zip(more) {
+        *a += b;
     }
+}
+
+pub fn worst(of: &PerView) -> f32 {
+    of.iter().copied().fold(0.0, f32::max)
 }

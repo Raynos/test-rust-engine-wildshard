@@ -215,6 +215,10 @@ pub struct Asset {
     /// Copied too late: a texture block then sharpens slowly from `sharp_from`.
     pub late: bool,
     pub sharp_from: f64,
+    /// Pages only: where the sweep numbered `swept` has counted it so far, at the margin in
+    /// use and at the least one. See `steer`.
+    pub counted: [u8; 2],
+    pub swept: u32,
 }
 
 impl Asset {
@@ -245,6 +249,8 @@ impl Asset {
         newer: NONE,
         late: false,
         sharp_from: 0.0,
+        counted: [0; 2],
+        swept: 0,
     };
 }
 

@@ -14,6 +14,7 @@
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Record, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::Box3;
+use crate::shaders::LIVE_AT;
 use format::{BAKED, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
 
 type Sphere = [f32; 4];
@@ -169,7 +170,15 @@ impl RealZone {
         let mut words = vec![0u32; raw.len() / 4];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
         let mut uses: Vec<Option<Use>> = vec![None; t.models.len()];
+        // Triangles that each group takes the place of.
+        let mut coarser = vec![0u32; groups.len()];
         for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(t.pages.iter()) {
+            if e.kind == page_kind::GEOMETRY {
+                let clusters = Page::parse(page).map_err(|e| format!("{e:?}"))?.clusters;
+                for c in clusters.iter().filter(|c| c.source != NONE) {
+                    *coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += u32::from(c.triangle_count);
+                }
+            }
             if e.kind != page_kind::INSTANCES {
                 continue;
             }
@@ -193,13 +202,17 @@ impl RealZone {
         }
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
         let wears = wears(shard, bytemuck::cast_slice(&words), groups.len());
-        let (tex, unlisted) = spread(&pieces, wears);
+        let (mut tex, unlisted) = spread(&pieces, wears);
+        for (i, (list, g)) in tex.iter_mut().zip(&groups).enumerate() {
+            let has = |k: &u32| t.pages.get(g.first_page + k).is_some_and(|p| p.near_page != NONE);
+            let which = (0..u32::from(g.page_count).min(16)).filter(has).fold(0u16, |all, k| all | 1 << k);
+            if which != 0 {
+                list.push(TexRef::near(i as u32, which, LIVE_AT));
+            }
+        }
         let describe = |i: u32| {
             let g = groups[i as usize];
-            let below: u32 = t.children(g).iter().map(|&k| groups[k as usize].triangle_count).sum();
-            // Triangles this group's clusters lose when they are replaced aren't stored; the
-            // usual half is close enough for the list estimate.
-            let coarse = if below > 0 || g.model == 0 { 127 } else { 0 };
+            let coarse = (coarser[i as usize] * 255).div_ceil(g.triangle_count.max(1)).min(255) as u8;
             ChildRef {
                 bounds: ChildRef::pack_bounds(&pieces[i as usize].bx),
                 group: i,
@@ -318,6 +331,9 @@ fn add_mips(to: &mut Blocks, shard: &Shard<'_>, t: &format::Texture, texels: f32
     }
 }
 
+/// One place in each list is for the group's near pages.
+const MOST_BLOCKS: usize = MAX_TEX - 1;
+
 /// Lists each block on as few groups as possible. A coarser group is never further away and
 /// is always loaded first, so it can hold a block for all the finer ones that wear it. It
 /// shouldn't be far coarser, or it would hold the block for land that is nowhere near. But a
@@ -335,9 +351,9 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
         let mut list: Vec<_> = std::mem::take(&mut wears[i]).into_iter().collect();
         list.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
         for (at, &(block, (n, seen))) in list.iter().enumerate() {
-            let full = list.len() - at + wears[i].len() > MAX_TEX;
+            let full = list.len() - at + wears[i].len() > MOST_BLOCKS;
             let to = &wears[up as usize];
-            let suits = above <= 4.0 * seen && to.len() < MAX_TEX;
+            let suits = above <= 4.0 * seen && to.len() < MOST_BLOCKS;
             let home = if full || suits || to.contains_key(&block) { up as usize } else { i };
             let b = wears[home].entry(block).or_insert((0, 0.0));
             *b = (b.0.max(n), b.1.max(seen));
@@ -348,8 +364,8 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
         let mut list: Vec<TexRef> = w.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach, tiles }).collect();
         // The ones seen from furthest matter most: the rest only sharpen them.
         list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
-        unlisted += list.len().saturating_sub(MAX_TEX) as u32;
-        list.truncate(MAX_TEX);
+        unlisted += list.len().saturating_sub(MOST_BLOCKS) as u32;
+        list.truncate(MOST_BLOCKS);
         list
     });
     (lists.collect(), unlisted)

@@ -34,6 +34,8 @@ pub struct Kind {
     pub shaders: u8,
     /// 512 x 512 textures, or the same area in other sizes.
     pub textures: u32,
+    /// Its fine groups have near pages.
+    pub near: bool,
 }
 
 const HALF: f32 = PITCH / 2.0;
@@ -48,6 +50,7 @@ const PLAIN: Kind = Kind {
     far_pages: 0,
     shaders: 4,
     textures: 32,
+    near: false,
 };
 
 // Measured counts (docs/research/shard-format.md section 3.2).
@@ -84,6 +87,7 @@ pub const FLOOR_STACK: Kind = Kind {
     far_pages: 6,
     shaders: 8,
     textures: 120,
+    near: false,
 };
 pub const ISLAND_SET: Kind = Kind {
     label: "islands",
@@ -281,6 +285,9 @@ impl Zone {
             2 => &[(2, 1)],
             _ => &[],
         };
+        if self.kind.near && t <= 3 {
+            out.tex_push(TexRef::near(group, 1, crate::shaders::LIVE_AT));
+        }
         for &(step, tiles) in steps {
             for x in used {
                 out.tex_push(TexRef { block: x * 4 + step, reach: 27.2 * (1 << step) as f32, tiles });

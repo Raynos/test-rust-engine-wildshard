@@ -9,7 +9,7 @@ use stream::real::RealZone;
 use stream::sim::flight::{self, Camera, FRAME, Flight, Rig};
 use stream::sim::host::Net;
 use stream::sim::model::World;
-use stream::{Config, check};
+use stream::{Config, WorldPos, check};
 
 /// Processor time of this thread, so other work on a shared Mac doesn't count.
 fn cpu_ns() -> u64 {
@@ -125,12 +125,80 @@ fn main() {
         cfg.lead_s,
         cfg.page_ahead_s
     );
+    if args.has("--probe") {
+        probe(&world, net, cfg, &args);
+        return;
+    }
     let mut failed = false;
     for f in flight::all().iter().filter(|f| args.text("--flight").is_none_or(|t| f.name.contains(t))) {
         failed |= !fly(f, &world, net, cfg, every, &args);
     }
     if failed {
         std::process::exit(1);
+    }
+}
+
+/// How soon quality finds its level, after a cold start, a jump across the world, an
+/// instant turn at full speed and a dive out of the sky, and whether it swings on the way.
+fn probe(world: &World, net: Net, cfg: Config, args: &Args) {
+    let mut rig = Rig::new(cfg, net, world, 7);
+    let far = args.num("--half", 40) - 1;
+    let at = |cell: i32, high: f32| WorldPos::new(cell, cell, [20.0, high, 20.0]);
+    let steps = [
+        ("cold start", at(0, 60.0), 0.0, true),
+        ("jump across the world", at(far, 60.0), 0.0, true),
+        ("fly at 100 m/s", at(far, 60.0), -100.0, false),
+        ("turn round at once", at(far, 60.0), 100.0, false),
+        ("jump to 4 km up", at(0, 4000.0), 0.0, true),
+        ("jump back down", at(0, 60.0), 0.0, true),
+    ];
+    let seconds = args.num("--seconds", 10.0);
+    let mut pos = steps[0].1;
+    for (name, start, speed, jump) in steps {
+        if jump {
+            pos = start;
+        }
+        let vel = [speed, 0.0, 0.0];
+        let (mut q, mut worst, mut cpu, mut holes) = (Vec::new(), 0.0f32, 0u64, 0);
+        for i in 0..(seconds / FRAME) as usize {
+            pos = pos.moved([speed * FRAME as f32, 0.0, 0.0]);
+            let mut ns = 0;
+            rig.frame(pos, vel, jump && i == 0, &mut |work| {
+                let t = cpu_ns();
+                work();
+                ns = cpu_ns() - t;
+            });
+            cpu = cpu.max(ns);
+            let s = rig.brain.stats;
+            q.push(s.quality);
+            worst = worst.max(s.full[6]);
+            if i % 30 == 0 {
+                holes += u32::from(rig.check().is_err());
+                if args.has("--trace") {
+                    let f = s.full.map(|f| (f * 100.0) as u32);
+                    println!("    {:5.2} s quality {:.3} margin {:.2} full {f:?} waiting {} drawn {:.1} M", i as f64 * FRAME, s.quality, s.margin, s.queued + s.in_flight, s.view_tris / 1e6);
+                }
+            }
+        }
+        let end = *q.last().expect("some frames");
+        let settled = q.iter().rposition(|&v| (v / end - 1.0).abs() > 0.1).map_or(0, |i| i + 1);
+        // A swing: turning back by more than a twentieth.
+        let (mut swings, mut turn, mut up) = (0, q[0], None);
+        for &v in &q {
+            let ahead = if up == Some(true) { v > turn } else { v < turn };
+            if up.is_some() && ahead {
+                turn = v;
+            } else if (v / turn - 1.0).abs() > 0.05 {
+                swings += u32::from(up.is_some());
+                (up, turn) = (Some(v > turn), v);
+            }
+        }
+        println!(
+            "  {name:22} level {end:.3} after {:.2} s, lowest {:.3}, {swings} swings, triangles at most {worst:.2}, worst CPU {:.1} ms, {holes} bad pictures",
+            settled as f64 * FRAME,
+            q.iter().copied().fold(1.0, f32::min),
+            cpu as f64 / 1e6
+        );
     }
 }
 

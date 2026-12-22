@@ -3,9 +3,9 @@
 
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
-use crate::pos::{Box3, V3, WorldPos, box_dist, len, scale, top_speed, travel};
+use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
 use crate::shaders::{ShaderInput, Shaders};
-use crate::view::Views;
+use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
 use std::collections::BTreeMap;
 
@@ -168,6 +168,9 @@ pub(crate) const NOTHING: DrawEntry =
 pub struct Ask {
     pub ticket: u32,
     pub tiles: bool,
+    /// The near pages of group `what`. `first_page` has bit `i` set if the group's page `i`
+    /// has one; answer with those, in order.
+    pub near: bool,
     pub content: u32,
     /// Group number, or texture block number.
     pub what: u32,
@@ -199,6 +202,26 @@ pub struct TileChange {
     pub loaded: bool,
     /// Where each one is, if `loaded`.
     pub slots: [u16; MAX_PAGES],
+}
+
+/// How far things are seen when not everything fits. Something seen within `r` metres at full
+/// quality is now seen within `r * all * 2^-min(far, log2(max(r / start, 1)) / 2)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Softness {
+    pub all: f32,
+    pub far: f32,
+    pub start: f32,
+}
+
+/// A geometry page got its near page, or lost it. Write these before drawing the frame, in
+/// order: a slot can be in the list twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct NearChange {
+    /// The slot of the geometry page.
+    pub slot: u16,
+    /// The slot of its near page, or `NO_SLOT`.
+    pub near: u16,
 }
 
 pub(crate) const ON: u8 = 1;
@@ -357,7 +380,7 @@ pub struct Brain {
     pub(crate) tex_lists: Chunks<TexRef>,
     pub(crate) entries: Vec<DrawEntry>,
     pub(crate) entry_next: Vec<u32>,
-    free_entries: Vec<u32>,
+    pub(crate) free_entries: Vec<u32>,
     changed: Vec<u32>,
     changed_in: Vec<u32>,
     /// Waiting to be asked for, and waiting to be copied. The top bit marks tiles.
@@ -381,10 +404,11 @@ pub struct Brain {
     pub(crate) members: Vec<Vec<u32>>,
     far_slot: Vec<u16>,
     fixed_pages: u32,
-    views: Views,
+    pub(crate) sizes: Sizes,
     pub(crate) asks: Vec<Ask>,
     pub(crate) copies: Vec<CopyIn>,
     pub(crate) tile_changes: Vec<TileChange>,
+    pub(crate) near_changes: Vec<NearChange>,
     pub(crate) drops: Vec<u32>,
     warnings: Vec<String>,
     // This frame.
@@ -399,13 +423,16 @@ pub struct Brain {
     pub(crate) speed: f32,
     pub(crate) top: f32,
     pub(crate) now: f64,
-    jump: bool,
-    steer_at: f64,
+    pub(crate) jump: bool,
+    /// For a moment after a jump nothing slides. The new place would else take a slide for
+    /// each step of detail to appear.
+    snap: bool,
+    snap_until: f64,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
     /// halvings far detail may lose.
-    soft: [f32; 2],
+    pub(crate) soft: [f32; 2],
 }
 
 pub(crate) fn key(a: u32, b: u32) -> u64 {
@@ -414,17 +441,18 @@ pub(crate) fn key(a: u32, b: u32) -> u64 {
 
 const NO_BOX: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
 /// Metres of error that far detail starts from, seen about 500 m away.
-const NEAR_ERROR: f32 = 0.5;
+pub(crate) const NEAR_ERROR: f32 = 0.5;
 /// The loading margin never shrinks below this share.
-const MARGIN_MIN: f32 = 0.4;
+const SNAP_S: f64 = 1.0;
+pub(crate) const MARGIN_MIN: f32 = 0.4;
 /// Room for a zone whose always-loaded record is up to 36 m wrong.
 const BLOCK_ERROR: f32 = 48.0;
 const SUPER_ERROR: f32 = 128.0;
 /// Worlds of at most so many cells each way may hold rougher zones, with a warning.
 const SMALL_WORLD: i32 = 9;
-const ZONE_TRIS: f32 = 224.0;
-const FAR_PAGE_TRIS: f32 = 700.0;
-const BLOCK_TRIS: f32 = 448.0;
+pub(crate) const ZONE_TRIS: f32 = 224.0;
+pub(crate) const FAR_PAGE_TRIS: f32 = 700.0;
+pub(crate) const BLOCK_TRIS: f32 = 448.0;
 
 impl Brain {
     pub fn new(cfg: Config, world: &dyn WorldSource) -> Result<Self, String> {
@@ -563,10 +591,11 @@ impl Brain {
             super_blocks,
             members,
             far_slot,
-            views: Views::new(cfg.aspect, cfg.fov_y),
+            sizes: Sizes::new(&cfg),
             asks: Vec::with_capacity(TICKETS),
             copies: Vec::with_capacity(256),
             tile_changes: Vec::with_capacity(1024),
+            near_changes: Vec::with_capacity(16_384),
             drops: Vec::with_capacity(TICKETS * 2),
             places,
             zones,
@@ -582,7 +611,8 @@ impl Brain {
             top: 100.0,
             now: 0.0,
             jump: false,
-            steer_at: 0.0,
+            snap: false,
+            snap_until: 0.0,
             reach: cfg.reach(),
             soft: [1.0, 0.0],
         };
@@ -604,6 +634,14 @@ impl Brain {
     }
     pub fn asks(&self) -> &[Ask] {
         &self.asks
+    }
+    /// What a shader needs to soften reaches just as the brain does.
+    pub fn softness(&self) -> Softness {
+        Softness { all: self.soft[0], far: self.soft[1], start: self.reach * NEAR_ERROR }
+    }
+    /// Near pages that came or went this frame.
+    pub fn near_changes(&self) -> &[NearChange] {
+        &self.near_changes
     }
     pub fn tile_changes(&self) -> &[TileChange] {
         &self.tile_changes
@@ -659,6 +697,7 @@ impl Brain {
         self.asks.clear();
         self.copies.clear();
         self.tile_changes.clear();
+        self.near_changes.clear();
         self.drops.clear();
         self.begin(i);
         let done = if self.cfg.sabotage == Sabotage::IgnoreGpu { u32::MAX } else { i.gpu_done };
@@ -688,7 +727,7 @@ impl Brain {
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
         self.copy_in(i.pose_bytes + self.changed.len() as u32 * 20);
         self.ask();
-        self.sweep_views();
+        self.measure();
         self.shaders.update(&ShaderInput {
             frame: self.frame,
             now: self.now,
@@ -709,6 +748,10 @@ impl Brain {
         let dt = if first { 0.0 } else { (i.now - self.now) as f32 };
         self.now = i.now;
         self.jump = i.jump || first;
+        if self.jump {
+            self.snap_until = i.now + SNAP_S;
+        }
+        self.snap = i.now < self.snap_until;
         self.cam = i.cam;
         // How fast the nearest surface is coming, for each metre flown.
         if self.jump || self.moved > 500.0 {
@@ -739,58 +782,6 @@ impl Brain {
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
     }
 
-    /// When a pool runs short, first load less far ahead. Only when that isn't enough does
-    /// everything get coarser together, by one number: the last resort, and a failed run.
-    fn steer(&mut self) {
-        let part = |used: u32, limit: u32| used as f32 / limit.max(1) as f32;
-        let c = &self.cfg;
-        let parts = [
-            part(self.pages.needed, c.page_limit),
-            part(self.tiles.needed, c.tile_limit),
-            part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32),
-            part(c.entries - self.free_entries.len() as u32, c.entries - c.entries / 32),
-            part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
-            part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
-        ];
-        let pools = parts.into_iter().fold(0.0, f32::max);
-        let view = self.views.worst / c.view_tris;
-        self.stats.full = [parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], view];
-        let load = pools.max(view);
-        let (q, m) = (self.stats.quality, self.stats.margin);
-        self.stats.quality_frames += u32::from(q < 1.0);
-        self.stats.quality_min = self.stats.quality_min.min(q);
-        self.stats.margin_min = self.stats.margin_min.min(m);
-        if self.now < self.steer_at {
-            return;
-        }
-        let (mut new_q, mut new_m) = (q, m);
-        if pools > 0.96 && m > MARGIN_MIN {
-            new_m = (m * 0.8).max(MARGIN_MIN);
-        } else if load > 1.0 {
-            new_q = (q * (1.0 / load).sqrt().clamp(0.85, 0.98)).max(1.0 / 64.0);
-        } else if load < 0.92 && q < 1.0 {
-            new_q = (q * 1.01).min(1.0);
-        } else if pools < 0.85 && m < 1.0 && q == 1.0 {
-            new_m = (m * 1.05).min(1.0);
-        }
-        if (new_q, new_m) == (q, m) {
-            return;
-        }
-        (self.stats.quality, self.stats.margin) = (new_q, new_m);
-        let halvings = -new_q.log2();
-        self.soft = [(-halvings * (1.0 - self.cfg.far_first)).exp2(), halvings * self.cfg.far_first];
-        self.steer_at = self.now + 0.25;
-        // Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
-        for n in 0..self.nodes.len() as u32 {
-            if self.nodes[n as usize].is(USED) {
-                self.want_due.push(n);
-                if new_q != q {
-                    self.cut_due.push(n);
-                }
-            }
-        }
-    }
-
     // ---- The cut ----
 
     /// How far something is wanted in the end, when the pools are too full for all of it.
@@ -801,7 +792,7 @@ impl Brain {
         if self.stats.quality >= 1.0 {
             return reach;
         }
-        let doublings = (reach / (self.reach * NEAR_ERROR)).max(1.0).log2();
+        let doublings = (reach / (self.reach * NEAR_ERROR)).max(1.0).log2(); // see `Softness`
         reach * self.soft[0] * (-(0.5 * doublings).min(self.soft[1])).exp2()
     }
 
@@ -869,7 +860,7 @@ impl Brain {
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
-        if t <= follow || self.jump {
+        if t <= follow || self.snap {
             node.w = t;
         } else {
             node.w = 0.0;
@@ -903,13 +894,13 @@ impl Brain {
         if n.is(EASING) {
             let step = ((self.now - n.eased) as f32 / self.cfg.ease_s).min(0.1);
             self.nodes[id as usize].eased = self.now;
-            if (goal - w).abs() <= step || self.jump {
+            if (goal - w).abs() <= step || self.snap {
                 w = goal;
                 self.stop_easing(id);
             } else {
                 w += step.copysign(goal - w);
             }
-        } else if (goal - w).abs() <= follow || self.jump || (goal < w && reach < 0.15 * d) {
+        } else if (goal - w).abs() <= follow || self.snap || (goal < w && reach < 0.15 * d) {
             // The last case: the whole slide is under a quarter of a pixel.
             w = goal;
         } else {
@@ -1070,40 +1061,6 @@ impl Brain {
 
     // ---- Reports ----
 
-    fn sweep_views(&mut self) {
-        let (cells, blocks) = (self.places.len(), self.blocks as usize);
-        let first_entry = (self.supers + self.blocks) as usize;
-        let (mut looks, mut adds) = (2048, 256);
-        while looks > 0 && adds > 0 {
-            looks -= 1;
-            let i = self.views.at;
-            self.views.at += 1;
-            if i < cells + blocks {
-                let (e, cell, tris) = if i < cells {
-                    let e = &self.entries[first_entry + i];
-                    (e, i, ZONE_TRIS + FAR_PAGE_TRIS * f32::from(e.far_pages))
-                } else {
-                    (&self.entries[self.supers as usize + i - cells], self.members[i - cells][0] as usize, BLOCK_TRIS)
-                };
-                if e.slot != NO_SLOT {
-                    self.views.add(scale(self.local(cell as u32), -1.0), 500.0, tris);
-                    adds -= 1;
-                }
-            } else if let Some(n) = self.nodes.get(i - cells - blocks) {
-                if n.is(ON) && !n.is(FIXED) && n.net > 0.0 {
-                    let at = self.local(n.cell);
-                    let c = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
-                    let r = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
-                    self.views.add(c, r, n.net);
-                    adds -= 1;
-                }
-            } else {
-                self.views.finish();
-                break;
-            }
-        }
-    }
-
     fn report(&mut self, cuts: u32, wants: u32) {
         let s = &mut self.stats;
         s.pages_needed = self.pages.needed;
@@ -1121,6 +1078,6 @@ impl Brain {
         s.want_left = self.want_due.len() as u32;
         s.copied_bytes = self.copies.len() as u32 * PAGE_BYTES;
         s.entry_bytes = self.changed.len() as u32 * 20;
-        s.view_tris = self.views.worst;
+        s.view_tris = self.sizes.view_now;
     }
 }

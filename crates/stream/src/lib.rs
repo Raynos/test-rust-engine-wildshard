@@ -16,9 +16,10 @@ pub mod pos;
 pub mod real;
 pub mod shaders;
 pub mod sim;
+mod steer;
 pub mod view;
 pub mod wheel;
 
-pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stats, TileChange};
-pub use meta::{ChildRef, Record, TexRef, WorldSource, ZoneInfo};
+pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stats, TileChange, NearChange, Softness};
+pub use meta::{ChildRef, NEAR, Record, TexRef, WorldSource, ZoneInfo};
 pub use pos::WorldPos;

@@ -56,6 +56,11 @@ impl ChildRef {
     }
 }
 
+/// Marks a [`TexRef`] that isn't a texture: the near pages of a group, which hold the points'
+/// extra values. They live in the page pool. The rest of `block` is the group's number, and
+/// `tiles` is their count, plus one bit from bit 16 for each of the group's pages that has one.
+pub const NEAR: u32 = 1 << 31;
+
 /// Up to 16 texture tiles in a row that load together: one sharpness step of a texture, or
 /// a run of a big one. 12 bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -66,6 +71,16 @@ pub struct TexRef {
     /// Metres within which this sharpness can be seen.
     pub reach: f32,
     pub tiles: u32,
+}
+
+impl TexRef {
+    /// The near pages of `group`. Bit `i` of `which` is set if its page `i` has one.
+    pub fn near(group: u32, which: u16, reach: f32) -> Self {
+        Self { block: NEAR | group, reach, tiles: u32::from(which) << 16 | which.count_ones() }
+    }
+    pub fn count(&self) -> u32 {
+        self.tiles & 0xFFFF
+    }
 }
 
 /// Arrives with a group's pages: what can replace them, and the textures they use.

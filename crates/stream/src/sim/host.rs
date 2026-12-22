@@ -4,6 +4,7 @@
 use super::model::{Lists, World};
 use crate::brain::{Brain, DrawEntry, FrameInput, NO_SLOT, PAGE};
 use crate::layout::Rng;
+use crate::meta::NEAR;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -73,6 +74,7 @@ struct Answer {
     content: u32,
     what: u32,
     tiles: bool,
+    near: bool,
     good: bool,
 }
 
@@ -92,6 +94,8 @@ pub struct Gpu {
     users: Vec<u16>,
     last_drawn: Vec<u32>,
     /// What each tile slot holds, and the table that shaders look tiles up in: file and tile.
+    /// By slot of a geometry page: the slot of its near page.
+    pub near: Vec<u16>,
     pub tile_slots: Vec<Option<(u32, u32)>>,
     pub tile_table: HashMap<(u32, u32), u16>,
     /// Slots overwritten while a frame on its way to the screen still used them.
@@ -126,6 +130,7 @@ impl Host {
                 slots: vec![Held::default(); brain.cfg.page_slots as usize],
                 users: vec![0; brain.cfg.page_slots as usize],
                 last_drawn: vec![0; brain.cfg.page_slots as usize],
+                near: vec![NO_SLOT; brain.cfg.page_slots as usize],
                 tile_slots: vec![None; brain.cfg.tile_slots as usize],
                 tile_table: HashMap::new(),
                 overwrites: 0,
@@ -151,7 +156,7 @@ impl Host {
             && t.0 <= now
         {
             self.answers.pop();
-            let record = if a.tiles {
+            let record = if a.tiles || a.near {
                 Default::default()
             } else {
                 world.record(a.content, a.what, &mut self.lists)
@@ -197,6 +202,9 @@ impl Host {
             assert_eq!(number, c.ticket, "copying something nobody asked for");
             self.gpu.tile_slots[usize::from(c.slot)] = Some((content, block + u32::from(c.part)));
         }
+        for c in brain.near_changes() {
+            self.gpu.near[usize::from(c.slot)] = c.near;
+        }
         for c in brain.tile_changes() {
             for (i, &slot) in c.slots[..usize::from(c.count)].iter().enumerate() {
                 let tile = (c.content, c.first + i as u32);
@@ -224,7 +232,9 @@ impl Host {
             let mut ready = 0.0f64;
             let n = self.net;
             let seg = |p: u32| if a.tiles { a.what } else { p / n.segment };
-            for s in seg(a.first_page)..=seg(a.first_page + if a.tiles { 0 } else { u32::from(a.pages) - 1 }) {
+            // Near pages are taken to lie together, one segment for a group.
+            let segments = if a.near { NEAR | a.what..=NEAR | a.what } else { seg(a.first_page)..=seg(a.first_page + if a.tiles { 0 } else { u32::from(a.pages) - 1 }) };
+            for s in segments {
                 let key = (a.content, s, a.tiles);
                 let have = self.segments.get(&key).copied();
                 let t = have.unwrap_or_else(|| {
@@ -241,10 +251,10 @@ impl Host {
                 self.segments.insert(key, t);
                 ready = ready.max(t);
             }
-            self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, a.what];
+            self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, if a.near { NEAR | a.what } else { a.what }];
             if self.rng.unit() >= n.lost {
                 let good = self.rng.unit() >= n.broken;
-                let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, good };
+                let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, near: a.near, good };
                 self.answers.push(Reverse((Time(ready.max(now)), answer)));
             }
         }
