@@ -6,6 +6,9 @@
 const LOOKS = 32u;
 // The look of several skies at once. Behind the table stand the place and the share of each.
 const SKY_LOOK = 31u;
+// Behind those: the size of the picture in pixels, which may fill only the top left of its
+// texture, and that size as a part of the screen's.
+const PICTURE = LOOKS + 4u;
 
 // The number of a code, or LOOKS if this is none.
 fn ws_look_of(alpha: f32) -> u32 {

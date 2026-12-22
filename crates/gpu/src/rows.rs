@@ -416,7 +416,7 @@ impl PoolSizes {
         seen: 262_140,
         // The list of the streamer, and one for each zone and block of zones.
         entries: 196_608,
-        spots: 131_072,
+        spots: 262_144,
         chores: 131_072,
         // Of 900 zones at once, high up. The village has 1,617.
         parts: 1_310_720,

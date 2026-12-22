@@ -281,8 +281,15 @@ impl Cover {
         })
     }
 
-    /// Everything up to the grid. `pages` is the number of pages in the cut.
-    pub(crate) fn draw(&self, encoder: &GpuCommandEncoder, screen: &Screen, pages: u32) {
+    /// Everything up to the grid. `pages` is the number of pages in the cut, `size` that of the
+    /// picture, which may be smaller than the screen.
+    pub(crate) fn draw(
+        &self,
+        encoder: &GpuCommandEncoder,
+        screen: &Screen,
+        size: [u32; 2],
+        pages: u32,
+    ) {
         let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
             &self.fresh,
             0,
@@ -300,6 +307,8 @@ impl Cover {
         if let Ok(pass) = encoder.begin_render_pass(screen.depth_pass.unchecked_ref()) {
             pass.set_pipeline(&self.draw.0);
             pass.set_bind_group(0, Some(&self.draw.1));
+            let half = size.map(|n| n.div_ceil(2) as f32);
+            pass.set_viewport(0.0, 0.0, half[0], half[1], 0.0, 1.0);
             pass.draw_indirect_with_u32(&self.args, 0);
             pass.end();
         }

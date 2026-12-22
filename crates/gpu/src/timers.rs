@@ -74,13 +74,13 @@ impl GpuSample {
     }
 
     /// How much of the fullest list this frame asked for, or of the triangles it may draw: over 1
-    /// is too much.
+    /// is too much. The list of copies to look at doesn't count, since coarser copies are no
+    /// fewer.
     pub fn full(&self, sizes: &PoolSizes, triangles: u32) -> f32 {
         let part = |n: u32, room: u32| n as f32 / room as f32;
         let most = part(self.looked_at, sizes.placed)
             .max(part(self.seen, sizes.seen))
             .max(part(self.copies, sizes.instances))
-            .max(part(self.copies_looked_at, sizes.spots))
             .max(part(self.triangles, triangles));
         // A full list, or one that had to go short, hides how much there was.
         if self.lost > 0 || self.short > 0 {

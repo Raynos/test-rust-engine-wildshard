@@ -11,7 +11,8 @@ use glam::Vec3;
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
-    CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, PoolSizes, SkyView, View, ZoneRow,
+    CELL_METRES, InstanceRow, Looks, MOST_TRIANGLES, MaterialRow, PlacedRow, PoolSizes, SkyView,
+    View, ZoneRow,
 };
 use gpu::scheduler::{Handle, Limits, State};
 use gpu::wgsl::Variant;
@@ -20,7 +21,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Input, WorldPos};
-use crate::fit::{Fit, Pace};
+use crate::fit::{Fit, GROUND, Pace};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hiding::Hiding;
 use crate::params::{Mode, Params};
@@ -31,6 +32,9 @@ use crate::world::World;
 use crate::{alloc, scene, spawn_worker};
 
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
+/// Error in metres of the first shapes without a live look: `BAKED_STEP` in crates/cook, and a
+/// little less.
+const PAINTED: f32 = 0.24;
 const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
 /// so nobody sees the shape of one.
@@ -210,6 +214,7 @@ struct App {
     lost_rows: f64,
     /// Frames in which far zones had to go short.
     crowded: f64,
+    copies_lowest: f32,
     pace: Pace,
     /// `View::test`, and whether fields go without plants.
     test: (u32, u32),
@@ -219,11 +224,14 @@ struct App {
     /// Draw also what is hidden.
     show_hidden: bool,
     names: bool,
+    /// Size of the picture for tests, whatever the frames take.
+    part: Option<f32>,
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
     /// Where the camera looked in the last frame.
     looked: Vec3,
+    was_at: WorldPos,
     fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
@@ -290,6 +298,7 @@ impl App {
             let from: Float64Array = get(data, "detailFrom").unchecked_into();
             let from = from.to_vec();
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
+            self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
@@ -593,10 +602,10 @@ impl App {
             && r.has_room()
         {
             w.still = self.still;
+            w.limit_ground(GROUND);
             let eye = self.detail_from.unwrap_or(self.camera.at);
             w.update(r, self.camera.at, eye, raf / 1000.0, self.time);
         }
-        let far = self.params.live.unwrap_or(1e9);
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
         let one = SkyView {
@@ -618,9 +627,28 @@ impl App {
         // Somewhere else, or a view from the side of the last one: more than 3 degrees in a frame.
         let looks = self.camera.rotation() * Vec3::NEG_Z;
         let turned = self.looked.dot(looks) < 0.9986;
-        self.looked = looks;
+        let before = std::mem::replace(&mut self.looked, looks);
         if turned || world.as_deref().is_some_and(|w| w.jumped) {
             self.hiding.jumped();
+        }
+        if world.as_deref().is_some_and(|w| w.jumped) {
+            self.fit.jumped();
+        }
+        let stands = looks == before && here.from(self.was_at).length() < 1e-3;
+        self.was_at = here;
+        if !self.still {
+            self.pace.passed(dt, r.frame_number() + 1, stands);
+        }
+        // Pictures for comparing are always whole.
+        let part = if self.still { 1.0 } else { self.pace.part };
+        r.set_part(self.part.unwrap_or(part));
+        let copies = self.fit.detail.min(self.pace.copies);
+        // Shapes from this error on only know the painted look. They come nearer as detail gives way,
+        // and the live look has to be gone by then, or the change would show.
+        let mut far = self.params.live.unwrap_or(1e9);
+        if let Some(w) = world.as_deref().filter(|_| self.params.live.is_some()) {
+            let detail = copies.min(crate::zone::LAND * w.stats().quality);
+            far = far.min(PAINTED * w.reach() * detail);
         }
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
@@ -636,7 +664,7 @@ impl App {
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
-            reach: world.as_deref().map_or(1.0, World::reach) * self.fit.detail,
+            reach: world.as_deref().map_or(1.0, World::reach) * copies,
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             test: self.test,
             names: self.names,
@@ -669,23 +697,17 @@ impl App {
         // Where to put this frame's times when the graphics card answers.
         let number = r.frame_number();
         self.row_of_frame[number as usize % 64] = (number, self.rows);
+        let mut newest = None;
         while let Some(s) = r.take_sample() {
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
             self.lost_rows += s.lost as f64;
             self.crowded += (s.short > 0) as u32 as f64;
             self.shared.put(Now::CrowdedFrom, s.short_from() as f64);
-            let counted = self.world.as_ref().and_then(World::counted);
-            self.pace.frame(s.total, s.triangles as f32);
-            let full = s.full(&r.pools.sizes, self.pace.triangles as u32);
-            self.shared
-                .put(Now::TrianglesMost, self.pace.triangles as f64);
-            let of_copies = s.of_copies as f32 / s.looked_at.max(1) as f32;
+            self.pace.took(s.frame, s.total);
+            let full = s.full(&r.pools.sizes, MOST_TRIANGLES);
             self.hiding
                 .counted(s.frame, s.hidden, s.hidden_copies, full);
-            if !self.still {
-                self.fit
-                    .measured(s.frame, number + 1, full, of_copies, counted);
-            }
+            newest = Some(full);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
                 (Now::Seen, s.seen),
@@ -698,12 +720,15 @@ impl App {
             ] {
                 self.shared.put(now, v as f64);
             }
-            if let Some(w) = &mut self.world {
-                w.limit_ground(self.fit.ground);
+            self.copies_lowest = self.copies_lowest.min(copies);
+            for (now, v) in [
+                (Now::CopyDetail, copies),
+                (Now::CopyDetailLowest, self.copies_lowest),
+                (Now::Picture, self.part.unwrap_or(part)),
+                (Now::PictureLowest, self.pace.smallest),
+            ] {
+                self.shared.put(now, v as f64);
             }
-            self.shared.put(Now::CopyDetail, self.fit.detail as f64);
-            self.shared
-                .put(Now::CopyDetailLowest, self.fit.lowest as f64);
             if n == s.frame {
                 let at = (row % frame::ROWS * frame::COLUMNS) as u32;
                 for (c, v) in [
@@ -718,6 +743,10 @@ impl App {
                     self.shared.frames.set_index(at + c as u32, v as f64);
                 }
             }
+        }
+        // Once a frame, or detail would go twice as fast where two answers come together.
+        if let Some(full) = newest.filter(|_| !self.still) {
+            self.fit.measured(full, dt, stands);
         }
         while self.done_seen < r.submits_done() {
             self.done_seen += 1;
@@ -800,6 +829,7 @@ impl App {
             (Now::Late, t.late as f64),
             (Now::Refused, t.refused as f64),
             (Now::BakedLists, baked_lists as f64),
+            (Now::TrianglesMost, MOST_TRIANGLES as f64),
             (Now::GpuErrors, r.gpu.errors.borrow().count as f64),
             (Now::WasmBytes, alloc::memory_bytes() as f64),
             (Now::CellX, at.cell[0] as f64),
@@ -1059,6 +1089,7 @@ async fn run(
         told_errors: 0,
         lost_rows: 0.0,
         crowded: 0.0,
+        copies_lowest: 1.0,
         fit: Fit::default(),
         pace: Pace::new(params.ms),
         test: (params.hide, params.within),
@@ -1066,9 +1097,11 @@ async fn run(
         still: false,
         show_hidden: false,
         names: false,
+        part: None,
         detail_from: None,
         hiding: Hiding::default(),
         looked: Vec3::ZERO,
+        was_at: Default::default(),
         most_pipelines: 0,
         on_frame: None,
         params,

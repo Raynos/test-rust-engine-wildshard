@@ -10,7 +10,7 @@
 
 // The spaces' own tables of final colours, one behind the other.
 @group(0) @binding(5) var ws_grades: texture_3d<f32>;
-@group(0) @binding(6) var<uniform> ws_looks: array<vec4f, 36>;   // looks.wgsl
+@group(0) @binding(6) var<uniform> ws_looks: array<vec4f, 37>;   // looks.wgsl
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -41,7 +41,7 @@ fn ws_final(light: vec3f, place: u32) -> vec3f {
 fn ws_look(at: vec2i, here: f32) -> u32 {
   var look = ws_look_of(here);
   if (look < LOOKS) { return look; }
-  let last = vec2i(textureDimensions(ws_light)) - 1;
+  let last = vec2i(ws_looks[PICTURE].xy) - 1;
   const beside = array(vec2i(-1, 0), vec2i(1, 0), vec2i(0, -1), vec2i(0, 1));
   for (var i = 0u; i < 4u; i++) {
     look = ws_look_of(textureLoad(ws_light, clamp(at + beside[i], vec2i(0), last), 0).a);
@@ -50,20 +50,56 @@ fn ws_look(at: vec2i, here: f32) -> u32 {
   return ws_nearest_look(here);
 }
 
+// A picture smaller than the screen, scaled up at `at` in its pixels: Catmull-Rom, without the four
+// corners, which hardly count. Light is squeezed below 1 first, or one bright pixel would outweigh
+// all others, and nothing gets brighter or darker than the four pixels around it.
+fn ws_scaled(at: vec2f) -> vec3f {
+  let last = vec2i(ws_looks[PICTURE].xy) - 1;
+  let first = floor(at - 0.5);
+  let f = at - 0.5 - first;
+  let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+  let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  let w3 = f * f * (-0.5 + 0.5 * f);
+  let x = vec4f(w0.x, w1.x, w2.x, w3.x);
+  let y = vec4f(w0.y, w1.y, w2.y, w3.y);
+  var sum = vec4f(0.0);
+  var least = vec3f(1.0);
+  var most = vec3f(0.0);
+  for (var j = 0; j < 4; j++) {
+    for (var i = 0; i < 4; i++) {
+      let inner = vec2<bool>(i == 1 || i == 2, j == 1 || j == 2);
+      if (!any(inner)) { continue; }
+      let c = textureLoad(ws_light, clamp(vec2i(first) + vec2i(i, j) - 1, vec2i(0), last), 0).rgb;
+      let low = c / (1.0 + max(c.r, max(c.g, c.b)));
+      sum += vec4f(low, 1.0) * x[i] * y[j];
+      if (all(inner)) {
+        least = min(least, low);
+        most = max(most, low);
+      }
+    }
+  }
+  let low = clamp(sum.rgb / sum.a, least, most);
+  return low / max(1.0 - max(low.r, max(low.g, low.b)), 1e-4);
+}
+
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
   if ((ws_test.x & 1u) != 0u) {
     let block = vec2u(at.xy) / max(ws_test.z, 1u);
     if (block.y == 0u && block.x < 16u) { return vec4f(vec3f(f32((ws_test.y >> block.x) & 1u)), 1.0); }
   }
-  let seen = textureLoad(ws_light, vec2u(at.xy), 0);
-  let light = seen.rgb;
+  let smaller = ws_looks[PICTURE].z < 1.0;
+  let p = select(at.xy, at.xy * ws_looks[PICTURE].zw, smaller);
+  let seen = textureLoad(ws_light, min(vec2u(p), vec2u(ws_looks[PICTURE].xy) - 1u), 0);
+  var light = seen.rgb;
   if ((ws_test.x & 2u) != 0u && light.r > 50000.0 && light.b > 50000.0 && light.g < 10000.0) {
     return vec4f(1.0, 0.0, 1.0, 1.0);
   }
   if ((ws_test.x & 4u) != 0u) { return vec4f(light, 1.0); }
-  let uv = at.xy / vec2f(textureDimensions(ws_light));
+  if (smaller) { light = ws_scaled(p); }
+  let uv = p / vec2f(textureDimensions(ws_light));
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
-  let look = ws_look(vec2i(at.xy), seen.a);
+  let look = ws_look(vec2i(p), seen.a);
   var srgb = vec3f(0.0);
   if (look == SKY_LOOK) {
     for (var i = LOOKS; i < LOOKS + 4u; i++) {

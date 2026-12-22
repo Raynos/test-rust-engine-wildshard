@@ -219,6 +219,7 @@ impl Page {
              gpu     {:6.2} ms   p99 {:5.2}\n\
              cpu     {:6.2} ms   p99 {:5.2}\n\
              drawn   {:6.2} M triangles of {:.2}\n\
+             detail  land {:.0}%   copies {:.0}%   picture {:.0}%\n\
              shaders {:6.0} ready  {:.0} compiling  {:.0} warming  {:.0} waiting\n\
              \x20       {:6.0} done  {:.0} late  {:.0} failed  {:.0} dropped\n\
              memory  {:6.0} MB pools  {:.0} screen  {:.0} wasm\n\
@@ -232,6 +233,9 @@ impl Page {
             cpu.p99,
             triangles / 1e6,
             now(Now::SceneTriangles) / 1e6,
+            now(Now::Quality) * 100.0 * crate::zone::LAND as f64,
+            now(Now::CopyDetail) * 100.0,
+            now(Now::Picture) * 100.0,
             now(Now::Ready),
             now(Now::Compiling),
             now(Now::Warming),
@@ -480,6 +484,7 @@ fn publish(page: &Rc<Page>) {
             &[
                 ("mode", bits.into()),
                 ("block", block.round().into()),
+                ("size", get(&mode, "size")),
                 ("detailFrom", Float64Array::new(&from).into()),
             ],
         )

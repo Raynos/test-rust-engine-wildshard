@@ -81,6 +81,8 @@ struct Targets {
 }
 
 struct GlowPass {
+    /// How many times its picture is half of the whole one.
+    halved: u32,
     pass: Object,
     pipeline: GpuRenderPipeline,
     bind: GpuBindGroup,
@@ -147,6 +149,10 @@ pub struct Renderer {
     counter: u32,
     test_row: [u32; 4],
     panel_edge: u32,
+    /// Part of the screen's width and height that the world is drawn at, and what the shaders
+    /// were last told of it.
+    part: f32,
+    scaled: [f32; 4],
 }
 
 impl Renderer {
@@ -281,11 +287,29 @@ impl Renderer {
             counter: 0,
             test_row: [0; 4],
             panel_edge: 0,
+            part: 1.0,
+            scaled: [0.0; 4],
         })
     }
 
     pub fn size(&self) -> (u32, u32) {
         (self.targets.width, self.targets.height)
+    }
+
+    /// Draws the world smaller than the screen from the next frame on, and scales it up. Costs
+    /// nothing to change: the targets stay, and only their top left is used.
+    pub fn set_part(&mut self, part: f32) {
+        self.part = part.clamp(0.1, 1.0);
+    }
+
+    /// The size the world is drawn at.
+    pub fn picture(&self) -> [u32; 2] {
+        let size = [self.targets.width, self.targets.height];
+        if self.part >= 1.0 {
+            return size;
+        }
+        // Even, since the picture for hiding has half as many.
+        size.map(|n| ((n as f32 * self.part * 0.5).round() as u32 * 2).clamp(2, n))
     }
 
     /// Makes new screen targets. Not for use while flying: call it when the window changes.
@@ -511,6 +535,19 @@ impl Renderer {
             return report;
         }
         let mut row = view.row(self.targets.width, self.targets.height);
+        let [w, h] = self.picture().map(|n| n as f32);
+        row.screen = [w, h, 1.0 / w, 1.0 / h];
+        let scaled = [
+            w,
+            h,
+            w / self.targets.width as f32,
+            h / self.targets.height as f32,
+        ];
+        if scaled != self.scaled {
+            let after = (LOOKS + SKIES) as u32;
+            self.pools.write(&self.engine.looks, after, &[scaled]);
+            self.scaled = scaled;
+        }
         row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
         let hiding = view.hiding && self.entries > 0;
         row.soft[3] = hiding as u32 as f32;
@@ -563,7 +600,8 @@ impl Renderer {
         encoder.clear_buffer(&self.pools.lists);
         let mut timed = &self.cull_pass;
         if hiding {
-            self.cover.draw(encoder, &self.targets.cover, self.entries);
+            self.cover
+                .draw(encoder, &self.targets.cover, self.picture(), self.entries);
             timed = &self.cull_last;
         }
         let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
@@ -617,6 +655,8 @@ impl Renderer {
             return;
         };
         main.set_bind_group(0, Some(&self.pools.world));
+        let [w, h] = self.picture().map(|n| n as f32);
+        main.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
         let mut skies = [const { None }; SKIES];
         for ((to, &own), s) in skies.iter_mut().zip(&self.skies).zip(&view.skies) {
@@ -676,6 +716,8 @@ impl Renderer {
             };
             pass.set_pipeline(&g.pipeline);
             pass.set_bind_group(0, Some(&g.bind));
+            let [w, h] = self.picture().map(|n| (n >> g.halved).max(1) as f32);
+            pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
             pass.draw(3);
             pass.end();
         }
@@ -873,6 +915,7 @@ impl Targets {
                 ]);
                 let times = timers.writes_part(Pass::Bloom, step == 0, step == last);
                 glow.push(GlowPass {
+                    halved: to as u32 + 1,
                     pass: obj(&[
                         ("colorAttachments", list(&[&target])),
                         ("timestampWrites", times),
@@ -1070,7 +1113,7 @@ impl Engine {
             looks: buffer(
                 gpu,
                 "looks",
-                16 * (LOOKS + SKIES) as u64,
+                16 * (LOOKS + SKIES + 1) as u64,
                 UNIFORM | COPY_DST,
             )?,
             panel: texture(gpu, "panel", PANEL_FORMAT, 1, 1, TEXTURE_BINDING)?,

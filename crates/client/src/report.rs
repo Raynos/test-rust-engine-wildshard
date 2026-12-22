@@ -148,6 +148,9 @@ pub enum Now {
     /// its lowest.
     CopyDetail,
     CopyDetailLowest,
+    /// The picture's width and height as a part of the screen's, and its lowest.
+    Picture,
+    PictureLowest,
     TrianglesMost,
     /// The streamer's own account of itself, `stream::Stats` by name.
     Margin,
@@ -594,6 +597,8 @@ pub fn results(f: &Facts) -> String {
         ("copy_detail", Now::CopyDetail),
         ("copy_detail_lowest", Now::CopyDetailLowest),
         ("triangles_most", Now::TrianglesMost),
+        ("picture", Now::Picture),
+        ("picture_lowest", Now::PictureLowest),
         ("plant_blocks", Now::PlantBlocks),
         ("plant_blocks_lost", Now::PlantBlocksLost),
         ("model_rooms", Now::ModelRooms),

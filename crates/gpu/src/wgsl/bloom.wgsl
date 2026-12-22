@@ -1,7 +1,7 @@
 // The glow round bright things: halve the picture a few times, then add the sizes back up.
 @group(0) @binding(0) var ws_from: texture_2d<f32>;
 @group(0) @binding(1) var ws_linear: sampler;
-@group(0) @binding(2) var<uniform> ws_looks: array<vec4f, 36>;   // looks.wgsl
+@group(0) @binding(2) var<uniform> ws_looks: array<vec4f, 37>;   // looks.wgsl
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -33,7 +33,7 @@ fn ws_bright(at: vec2i, size: vec2i) -> vec4f {
   return vec4f(over, 1.0) / (1.0 + max(over.r, max(over.g, over.b)));
 }
 @fragment fn first(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  let size = vec2i(textureDimensions(ws_from));
+  let size = vec2i(ws_looks[PICTURE].xy);
   let p = vec2i(at.xy) * 2;
   let sum = ws_bright(p + vec2i(-1, -1), size) + ws_bright(p + vec2i(1, -1), size)
     + ws_bright(p + vec2i(-1, 1), size) + ws_bright(p + vec2i(1, 1), size);

@@ -40,8 +40,10 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 |                 |          | of detail is shown, 0.25 to 2                  |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
-| `ms`            | 6        | milliseconds a frame may take on the card      |
-|                 |          | before detail gives way; 0: no limit           |
+| `ms`            | 6        | milliseconds a frame may take on the card; 0   |
+|                 |          | for no limit. The picture gets smaller first,  |
+|                 |          | down to 0.7 of the screen each way, then       |
+|                 |          | copies of models coarser, down to 0.85         |
 | `hide`          | 0        | to find out what costs what: 1 hides the       |
 |                 |          | zones' own shapes, 2 the copies of models      |
 | `within`        | 0        | draws only zones so many away; 0 draws all     |
@@ -89,6 +91,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `showHidden` draws also what near ground and buildings hide; the picture must stay the same.
 // `names` gives every pixel a colour that names its cluster and copy instead of its light, the
 // same in every frame; black is sky. Use it with `aa=1&bloom=0`, or edges mix two names.
+// `size: 0.7` draws the picture at that part of the screen's width and height, whatever it takes;
+// `still` alone always draws it whole.
 // `detailFrom: pose` picks all detail as seen from there, while the camera is elsewhere.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
@@ -159,7 +163,7 @@ interface Results1 {
             late_px: number;             // the worst since the last reset() or testMode()
             // the last frame measured; the lists hold 262,144, 262,140 and 262,144
             clusters_looked_at: number; clusters_seen: number; copies_seen: number;
-            copies_looked_at: number;    // near enough to be tested, of 131,072 at most
+            copies_looked_at: number;    // near enough to be tested, of 262,144 at most
             // left out because near ground or buildings hide them; copies counts plants too
             clusters_hidden: number; copies_hidden: number;
             hiders: number;       // clusters large enough to hide others; the first 8,192 are used
@@ -173,7 +177,9 @@ interface Results1 {
             copy_detail: number; copy_detail_lowest: number;
             // 64 plants of a field each; `lost` found no room and must be 0
             plant_blocks: number; plant_blocks_lost: number;
-            triangles_most: number;   // what a frame may draw now, steered by `ms`
+            triangles_most: number;   // what a frame may draw
+            // the picture's width and height as a part of the screen's, steered by `ms`
+            picture: number; picture_lowest: number;
             // zones that show models, and those that found no room for them (0 in a good run)
             model_rooms: number; model_rooms_short: number;
             // rows of parts and of movers that those zones hold

@@ -46,10 +46,6 @@ const GRADE_WORDS: usize = gpu::rows::GRADE_SIDE.pow(3) as usize;
 const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
-/// The streamer's count is of what is drawn once its quality has been the same for so many
-/// seconds, and fewer groups than this are sliding.
-const STEADY: f64 = 0.5;
-const STILL_EASING: u32 = 64;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
@@ -189,9 +185,6 @@ pub struct World {
     last_time: f64,
     /// When something was last on its way.
     busy_at: f64,
-    /// The streamer's quality, and since when.
-    quality: f32,
-    quality_since: f64,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
 }
 
@@ -346,8 +339,6 @@ impl World {
             last_eye: None,
             last_time: 0.0,
             busy_at: 0.0,
-            quality: 1.0,
-            quality_since: 0.0,
             _on_message: on_message,
         };
         world.fill(r)?;
@@ -840,13 +831,6 @@ impl World {
         self.brain.cfg.view_tris = triangles;
     }
 
-    /// The streamer's count of triangles, once it describes what is drawn.
-    pub fn counted(&self) -> Option<f32> {
-        let s = &self.brain.stats;
-        let steady = self.last_time - self.quality_since > STEADY && s.easing < STILL_EASING;
-        steady.then_some(s.view_tris)
-    }
-
     /// What the streamer let in although a full world wouldn't, in plain words.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
@@ -944,10 +928,6 @@ impl World {
             r.gpu.errors.borrow_mut().add(says);
         }
         // A hair more or less is still the same picture.
-        let quality = self.brain.stats.quality;
-        if (quality / self.quality - 1.0).abs() > 0.02 {
-            (self.quality, self.quality_since) = (quality, now);
-        }
         for &t in self.brain.drops() {
             self.held[t as usize % TICKETS] = None;
         }
