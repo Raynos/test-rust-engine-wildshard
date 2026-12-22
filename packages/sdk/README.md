@@ -79,7 +79,8 @@ A space has the same calls as the zone, from `part` to `mover`.
 **Marks on objects:** `solid(object, { shape, surface })`, `kind(object, 'tree')` and
 `far(object, 'none')`. On a group they cover everything inside. `solid` works on hidden
 objects too, so you can give a complex thing a simple shape. `shape` is `'mesh'`, `'box'`
-or `'none'`.
+or `'none'`. `throwsShade(object, false)` is for a solid sheet that light comes through, such
+as the sea seen from below: it is lit, but it darkens nothing.
 
 **Roads.** Lay them before `zone.ground`, which then bends the land to meet them. With `from`
 and `to` a road is a route between gates too.

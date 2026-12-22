@@ -143,6 +143,9 @@ Reach. A second room pays mostly for shaders and colour.
 - A `DataTexture` from a room starts at the bottom row. The SDK turns pictures over as three.js does,
   so set `flipY = false` on every data picture made in code: land masks, noise, leaf strokes, skies, not
   only road maps. Look at a road map first, because there it shows at once.
+- A solid sheet that light should come through (water seen from below, a cloud sheet, a glass roof)
+  darkens everything under it when the light is baked. Mark it `throwsShade(sheet, false)`. Things
+  drawn with `blend` or `add`, plants and movers never throw baked shade, so they need no mark.
 - Check which way water and other flat sheets face. The room may draw both sides, and a sheet facing
   down simply disappears. Nalati's stream and Brasscap's river were both invisible for hours.
 - Lines thinner than a pixel need fading to their average, because rooms often smooth them over several
@@ -208,8 +211,22 @@ Dragon had 22.3 M triangles and almost no copies. Now it has 2.06 M of its own a
 11. **Compare with the whole original loaded.** Nine Dragon draws cheap stand-ins for levels that
     aren't loaded, and for a while the port was compared with those.
 
-When it isn't worth it: in Sky Reach exact repeats are at most 22% of the prop triangles, spread over
-some 2,200 shapes. `tools/repeats.ts` counts them. We left those merged.
+**When the props are already merged,** call `shareRepeats(root)` from the SDK. It finds things that were
+merged again and again and stores each once. We first left Sky Reach's repeats merged because they
+looked too few to matter. That was wrong: it cooked to 224 MB, about three times too heavy. Four
+steps, in order of effort:
+
+1. **`shareRepeats`** for exact repeats. Sky Reach's props went from 3.22 to 1.98 million triangles.
+2. **Stamps** for things that grow at random (trees, roots, bushes, boulders). No two are alike, so
+   nothing can find them. Build 2 to 4 of each kind and place those: `zones/sky-reach/src/stamps.ts`.
+   Keep lengths that the room gives in metres out of the scaling. Our roots swung 4 m off their cliff.
+3. **The room's own detail levels.** Many rooms mark what to draw only up close. In the travel version,
+   use the level the room would show from the nearest point of a road. See `settleArt` in Sky Reach.
+4. **Land:** lawns need care, cliffs far from a road don't. Simplify the two apart, with the edge
+   between them locked.
+
+Keep a copy's tint at 1 or less: the engine clips it there, and a preview that reads the pack doesn't
+show it. Hang new objects after the movers are found, if those are looked up by child number.
 
 ## Working on this Mac
 
@@ -230,8 +247,8 @@ Most wanted first.
    merges look-alikes and chooses what to bake.
 6. **A point-data report** at build time: for each material, megabytes of extra data and whether the
    shader's result could be baked.
-7. **Finding repeats in merged scenery.** In Sky Reach 22% of prop triangles are exact copies that
-   the room merged. A build step could turn them back into copies by itself.
+7. **Finding repeats in merged scenery.** Done: `shareRepeats` in the SDK. A build could call it by
+   itself, and warn when a zone stores the same thing many times.
 8. **A shader step counter** in `wshard build`, with the limit beside it.
 9. **A road finder** for travel versions. `road-map.ts` draws what blocks the way at road height and
    `road-find.ts` finds a line through it. Both only need a scene and a height.

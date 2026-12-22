@@ -94,6 +94,7 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
   tint?: Ref /*f32x4*/;
   kind: "static" | "plant" | "tree" | "rock";   // plants and trees thin out from a fixed list
   far?: "auto" | "none" | "card";
+  shade?: false;                                // throws no shade on its space; it is still lit
   mover?: number }                              // moves with this mover; xf is relative to it
 interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
   cutoff?: number;

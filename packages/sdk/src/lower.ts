@@ -19,8 +19,8 @@ const MIRROR = new Matrix4().makeScale(-1, 1, 1);
 const PLAIN: Need = { flat: false, back: false, mirror: false, uv: null, extra: [], group: null };
 
 /** Where the walk is: matrices are relative to `mover`, or to the zone when that is -1. */
-interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; solid: Marks['solid']; hidden: boolean }
-interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; surface: string | null; xf: number[]; tint: number[] | null }
+interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; shade: boolean; solid: Marks['solid']; hidden: boolean }
+interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; shade: boolean; surface: string | null; xf: number[]; tint: number[] | null }
 interface Bounds { min: Vector3; max: Vector3 }
 
 export interface Lowering { pack: Pack; data: PackData; notes: string[] }
@@ -111,9 +111,9 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         if (size < 0) matrix = matrix.clone().multiply(MIRROR);
         const mesh = meshFor(geometry, { ...row.need, mirror: size < 0, group: number }, who);
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
-        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, surface, Boolean(tinted)].join();
+        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.shade, surface, Boolean(tinted)].join();
         let group = groups.get(key);
-        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, surface, xf: [], tint: tinted ? [] : null });
+        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, shade: place.shade, surface, xf: [], tint: tinted ? [] : null });
         const e = matrix.elements;
         group.xf.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]);
         if (group.tint) {
@@ -145,7 +145,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (object.matrixAutoUpdate) object.updateMatrix();
     const place: Place = {
       path, matrix: new Matrix4().multiplyMatrices(parent.matrix, object.matrix), space: parent.space, mover: parent.mover,
-      kind: marks.kind ?? parent.kind, far: marks.far ?? parent.far, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
+      kind: marks.kind ?? parent.kind, far: marks.far ?? parent.far, shade: marks.shade ?? parent.shade, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
     };
     if (marks.motion) {
       const moving = compileMotion(object, marks.motion, parent.matrix, path), inner = new Vector3();
@@ -205,7 +205,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     visitScene(space, index);
   });
   function visitScene(space: Space, index: number): void {
-    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', far: undefined, solid: undefined, hidden: false };
+    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', far: undefined, shade: true, solid: undefined, hidden: false };
     if (scene.environment) lose(space.name, 'scene.environment is left out; add its light with ambient()');
     if (scene.background && !(scene.background as Color).isColor) lose(space.name, 'a picture as scene.background is left out; use sky()');
     if (scene.overrideMaterial) lose(space.name, 'scene.overrideMaterial is left out');
@@ -217,7 +217,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface });
     return {
       mesh: g.mesh, material: g.material, space: g.space, xf: data.add(Float32Array.from(g.xf), 12), ...(g.tint ? { tint: data.add(Float32Array.from(g.tint), 4) } : {}),
-      kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.mover >= 0 ? { mover: g.mover } : {}),
+      kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.mover >= 0 ? { mover: g.mover } : {}),
     };
   });
 

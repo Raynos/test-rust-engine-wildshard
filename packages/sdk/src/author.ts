@@ -21,7 +21,7 @@ export interface SolidOptions {
   surface?: string;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; shade?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
@@ -34,6 +34,8 @@ export function solid<T extends Object3D>(object: T, options: SolidOptions = {})
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
 /** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. */
 export const far = <T extends Object3D>(object: T, how: Far): T => mark(object, { far: how });
+/** Whether it throws shade on the rest of its space. It is lit either way. Turn it off for sheets that light comes through and that must still be solid: a sea seen from below, a cloud sheet, glass. */
+export const throwsShade = <T extends Object3D>(object: T, does: boolean): T => mark(object, { shade: does });
 /** Makes a point or spot light waver. */
 export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T { mark(light as Object3D, { pulse: how }); return light; }
 

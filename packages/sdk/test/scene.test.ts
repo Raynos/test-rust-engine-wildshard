@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { kind, Random, solid } from '../src/index.ts';
+import { kind, Random, solid, throwsShade } from '../src/index.ts';
 import { box, build, close, faceNormal, soup } from './helpers.ts';
 
 /** What three.js itself would draw: corners in world metres, turned the right way round for mirrored objects. */
@@ -145,6 +145,14 @@ test('scatter stores one shape, keeps the parts of a thing together, and passes 
   for (const g of open.pack.instances) { assert.equal(g.kind, 'tree'); assert.equal(g.xf.n, 9); assert.equal(open.f32(g.tint!, 4)[3 + 4 * 3], 4); }
   const crowns = open.f32(open.pack.instances[1].xf, 12);
   close([crowns[3 + 12], crowns[7 + 12], crowns[11 + 12]], [1, 2, -100]);       // the thing's own offset turns with it
+});
+
+test('only what is marked so throws no shade, and one shape with and without the mark stays two sets', async () => {
+  const shape = new THREE.BoxGeometry(), look = new THREE.MeshStandardMaterial(), at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(shape, look); m.position.x = x; return m; };
+  const sheets = throwsShade(new THREE.Group(), false), inside = throwsShade(at(9), true); sheets.add(at(3), at(6), inside);
+  const { pack } = await build((zone) => { zone.add(at(0)); zone.add(sheets); });
+  assert.equal(pack.meshes.length, 1);
+  assert.deepEqual(pack.instances.map((i) => [i.xf.n, 'shade' in i ? i.shade : 'left out']).sort(), [[2, 'left out'], [2, false]].sort());
 });
 
 test('spaces keep their own light, and lamps, cones and openings come through', async () => {
