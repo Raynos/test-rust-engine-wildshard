@@ -2,8 +2,12 @@
 import { BufferAttribute, BufferGeometry, Matrix4, Vector3 } from 'three';
 
 export const EDGE = 250;
-/** Cuts a shape at the square, in the zone's own metres, and gives it back; null if nothing is left. `at` places it. */
+/** Everything but the land ends this far inside the line, too little to see. What lies exactly on it counts as the land's own edge there, and the air under an overhang as a hole in it. */
+const TUCK = .02;
+export const ROCK_EDGE = EDGE - TUCK;
+/** Cuts a rock or a thing at the square, in the zone's own metres, and gives it back; null if nothing is left. `at` places it. */
 export function clip(g: BufferGeometry, at: Matrix4): BufferGeometry | null {
+  const EDGE = ROCK_EDGE;
   const P = g.getAttribute('position'), n = P.count, X = new Float32Array(n), Z = new Float32Array(n), v = new Vector3(); let out = false;
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(at); X[i] = v.x; Z[i] = v.z; out ||= Math.abs(v.x) > EDGE || Math.abs(v.z) > EDGE; }
   if (!out) return g;
@@ -40,27 +44,27 @@ export function clip(g: BufferGeometry, at: Matrix4): BufferGeometry | null {
 /** A road's bank climbs or falls this much at most, so nothing further from 0 is hidden by it (zones/roads/bend.ts). */
 export const BANK = 12;
 /**
- * A wall's top and bottom rows lie exactly on the border, on the ends of the rock's own cut edges. The cook holds what lies there in place, so
- * wall and rock can't part as detail changes. The rows between, and a canyon's mouth, stay this far inside, so that they may get simpler.
+ * Where the land is cut, a wall's top row lies exactly on the border, on the ends of the land's own cut edges. The cook holds what lies
+ * there in place, so wall and land can't part as detail changes. All the rest stays `TUCK` inside, so that it may get simpler.
  */
-const TUCK = .02;
 const TALL = 7, OUT = 1.1, SECTION = 125, WIDE = 6.25;
-/** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. */
-export interface Cut { a: [number, number]; b: [number, number]; under: boolean }
+/** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it, and whether it is the land's edge. */
+export interface Cut { a: [number, number]; b: [number, number]; under: boolean; land: boolean }
 export type Side = 'west' | 'east' | 'north' | 'south';
 export const SIDES: readonly Side[] = ['west', 'east', 'north', 'south'];
 const AXIS = { west: [0, -1], east: [0, 1], north: [2, -1], south: [2, 1] } as const;
 
 /** Finds the cuts of a clipped shape: `row` holds a place and more for each point. */
-export function cutsOf(row: readonly number[], width: number, index: readonly number[], into: Record<Side, Cut[]>): void {
+export function cutsOf(row: readonly number[], width: number, index: readonly number[], into: Record<Side, Cut[]>, land: boolean): void {
+  const edge = land ? EDGE : ROCK_EDGE;
   for (const side of SIDES) {
-    const [axis, sign] = AXIS[side], along = 2 - axis, on = (i: number): boolean => Math.abs(row[i * width + axis] - sign * EDGE) < 1e-4, at = (i: number): [number, number] => [row[i * width + along], row[i * width + 1]];
+    const [axis, sign] = AXIS[side], along = 2 - axis, on = (i: number): boolean => Math.abs(row[i * width + axis] - sign * edge) < 1e-4, at = (i: number): [number, number] => [row[i * width + along], row[i * width + 1]];
     for (let t = 0; t < index.length; t += 3) for (let k = 0; k < 3; k++) {
       const p = index[t + k], q = index[t + (k + 1) % 3], r = index[t + (k + 2) % 3]; if (!on(p) || !on(q) || on(r)) continue;
       const [a, b] = [at(p), at(q)]; if (Math.abs(a[0] - b[0]) < 1e-5) continue;
       // The way the face looks, up or down, from the turn of its corners.
       const u = [0, 1, 2].map((c) => row[q * width + c] - row[p * width + c]), v = [0, 1, 2].map((c) => row[r * width + c] - row[p * width + c]), ny = u[2] * v[0] - u[0] * v[2];
-      into[side].push({ a: a[0] < b[0] ? a : b, b: a[0] < b[0] ? b : a, under: ny > 0 });
+      into[side].push({ a: a[0] < b[0] ? a : b, b: a[0] < b[0] ? b : a, under: ny > 0, land });
     }
   }
 }
@@ -68,7 +72,7 @@ export function cutsOf(row: readonly number[], width: number, index: readonly nu
 export interface Wall { points: number[]; index: number[]; mouth: boolean }
 const wave = (s: number, y: number): number => .5 + .25 * Math.sin(s * .41 + y * .17 + 1.3) + .15 * Math.sin(s * .13 - y * .31) + .1 * Math.sin(s * 1.1 + y * .73);
 
-interface Band { from: [number, number]; to: [number, number]; open: boolean }
+interface Band { from: [number, number]; to: [number, number]; open: boolean; land: boolean }
 
 /**
  * The walls of one side, in lengths of 125 m. Each is one joined surface: rows at the same heights all along, and points shared
@@ -85,16 +89,16 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
     // Rock faces out of the zone, a canyon's mouth into it.
     const flip = (sign > 0) === (axis === 0) !== mouth;
     // It starts at the ground above and swells a little below, so it stands before the plain cliff of the road's own bank.
-    const point = (s: number, y: number, low: number, top: number): number => {
+    const point = (s: number, y: number, low: number, top: number, land = false): number => {
       const key = `${s} ${y.toFixed(2)}`; let j = known.get(key); if (j !== undefined) return j;
-      const d = sign * (EDGE - (!mouth && (y === top || y === low) ? 0 : TUCK) + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
+      const d = sign * (EDGE - (land && !mouth && y === top ? 0 : TUCK) + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
       known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d])); return j;
     };
     const face = (a: number, b: number, c: number): void => { if (a !== b && b !== c && c !== a) w.index.push(...(flip ? [a, c, b] : [a, b, c])); };
     /** The points up one stop: its ends, and the rows between them. */
-    const column = (s: number, from: number, to: number, low: number, top: number): [number, number][] => {
+    const column = (s: number, from: number, to: number, low: number, top: number, land = false): [number, number][] => {
       const ys = [from]; for (let y = (Math.floor(from / TALL) + 1) * TALL; y < to - .3; y += TALL) if (y > from + .3) ys.push(y); if (to > from) ys.push(to);
-      return ys.map((y) => [y, point(s, y, low, top)]);
+      return ys.map((y) => [y, point(s, y, low, top, land)]);
     };
     /** Fills between two stops, from the bottom up. */
     const strip = (l: [number, number][], r: [number, number][]): void => {
@@ -108,13 +112,13 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
         for (let k = 0; k <= here.length; k++) {
           const low = k ? here[k - 1] : null, top = here[k] ?? null, rock = top ? top.under : false; if (rock === mouth) continue;
           const under = (s: number): number => (mouth ? (low ? high(low, s) - .1 : -EDGE) : Math.max(low ? high(low, s) : -Infinity, -BANK - 1)), over = (s: number): number => (mouth ? Math.min(top ? high(top, s) : Infinity, -BANK) : high(top!, s));
-          const from = [under(s0), under(s1)] as [number, number], to = [over(s0), over(s1)] as [number, number]; if (to[0] - from[0] >= .02 || to[1] - from[1] >= .02) bands.push({ from, to, open: mouth ? !top || to[0] === -BANK && to[1] === -BANK : from[0] === -BANK - 1 && from[1] === -BANK - 1 });
+          const from = [under(s0), under(s1)] as [number, number], to = [over(s0), over(s1)] as [number, number]; if (to[0] - from[0] >= .02 || to[1] - from[1] >= .02) bands.push({ from, to, land: !!top?.land, open: mouth ? !top || to[0] === -BANK && to[1] === -BANK : from[0] === -BANK - 1 && from[1] === -BANK - 1 });
         }
         return { s0, s1, bands };
       });
-      const fill = (s0: number, s1: number, { from, to, open }: Band, a: [number, number], b: [number, number]): void => {
-        const [l, r] = [0, 1].map((e) => (b[e] <= a[e] ? null : column(e ? s1 : s0, a[e], b[e], open && !mouth ? -Infinity : from[e], to[e])));
-        const end = (e: 0 | 1): [number, number][] => [[a[e], point(e ? s1 : s0, a[e], open && !mouth ? -Infinity : from[e], Math.max(to[e], a[e]))]];
+      const fill = (s0: number, s1: number, { from, to, open, land }: Band, a: [number, number], b: [number, number]): void => {
+        const [l, r] = [0, 1].map((e) => (b[e] <= a[e] ? null : column(e ? s1 : s0, a[e], b[e], open && !mouth ? -Infinity : from[e], to[e], land)));
+        const end = (e: 0 | 1): [number, number][] => [[a[e], point(e ? s1 : s0, a[e], open && !mouth ? -Infinity : from[e], Math.max(to[e], a[e]), land)]];
         strip(l ?? end(0), r ?? end(1));
       };
       // Where the wall is one plain piece here, only the rows along the ground follow every bend of it; the rest is wide squares.

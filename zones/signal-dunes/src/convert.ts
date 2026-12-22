@@ -6,7 +6,7 @@ import { kiteMaterial } from '../shaders/kite.ts';
 import { barkMaterial, castingMaterial, frondMaterial, greenMaterial, poolMaterial } from '../shaders/palms.ts';
 import { propMaterial } from '../shaders/props.ts';
 import { rockMaterial } from '../shaders/rock.ts';
-import { cutsOf, clip, type Cut, type Side } from './edge.ts';
+import { cutsOf, clip, EDGE, ROCK_EDGE, type Cut, type Side } from './edge.ts';
 import type { Room } from './build-room.ts';
 
 export interface Maps { noise: Texture; beds: Texture; weaving: Texture; spray: Texture }
@@ -132,7 +132,8 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
 
 const spot = new Vector3();
 /** Adds where a shape was cut by the square's sides. */
-export function cutAt(g: BufferGeometry, at: Matrix4, into: Record<Side, Cut[]>): void {
-  const P = g.getAttribute('position'), row = new Array<number>(P.count * 3); for (let i = 0; i < P.count; i++) { spot.fromBufferAttribute(P, i).applyMatrix4(at); for (const [c, v] of [spot.x, spot.y, spot.z].entries()) row[i * 3 + c] = c !== 1 && Math.abs(Math.abs(v) - 250) < 2e-3 ? Math.sign(v) * 250 : v; }
-  cutsOf(row, 3, g.index!.array as unknown as number[], into);
+export function cutAt(g: BufferGeometry, at: Matrix4, into: Record<Side, Cut[]>, land = false): void {
+  const edge = land ? EDGE : ROCK_EDGE;
+  const P = g.getAttribute('position'), row = new Array<number>(P.count * 3); for (let i = 0; i < P.count; i++) { spot.fromBufferAttribute(P, i).applyMatrix4(at); for (const [c, v] of [spot.x, spot.y, spot.z].entries()) row[i * 3 + c] = c !== 1 && Math.abs(Math.abs(v) - edge) < 2e-3 ? Math.sign(v) * edge : v; }
+  cutsOf(row, 3, g.index!.array as unknown as number[], into, land);
 }

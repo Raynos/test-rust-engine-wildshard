@@ -43,7 +43,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   const maps = { noise: plain(noise), beds: plain(sandstone()), weaving: weaving(), spray: dateAtlas() };
   const sand = new Mesh(land(room.terrain.heights, GRID_N, 500, 0.05), groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }));
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
-  const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts);
+  const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
   const told = convert(room, maps, (m) => zone.add(m), cuts);
   told['cut edges'] = edges(zone, cuts, maps);
   solids(zone);
