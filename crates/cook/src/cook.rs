@@ -470,24 +470,23 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(u
     let top = (0..n).filter(|&q| dag.groups[q].batch.is_none() && coarser[q].is_empty());
     let top = top.max_by(|&a, &b| dag.groups[a].error.total_cmp(&dag.groups[b].error));
     let most = top.map_or(0.0, |t| dag.groups[t].error.max(35.9));
-    // What the groups above `q` need, from the bottom up, if it gets this error.
+    // What the groups above `q` need, from the bottom up, if it gets this error. A coarser
+    // group always comes later in the list, so each is looked at once, with its final need.
     let raise = |groups: &[GroupOut], q: usize, error: f32| -> Option<Vec<(usize, f32)>> {
-        let mut out = vec![(q, error)];
-        let mut k = 0;
-        while let Some(&(q, error)) = out.get(k) {
+        let mut out = vec![];
+        let mut open = std::collections::BTreeMap::from([(q, error)]);
+        while let Some((q, error)) = open.pop_first() {
             if error > most {
                 return None;
             }
             for &up in &coarser[q] {
                 let need = error * 2.0002;
                 if groups[up].error < need {
-                    match out.iter_mut().skip(k + 1).find(|o| o.0 == up) {
-                        Some(o) => o.1 = o.1.max(need),
-                        None => out.push((up, need)),
-                    }
+                    let e = open.entry(up).or_insert(need);
+                    *e = e.max(need);
                 }
             }
-            k += 1;
+            out.push((q, error));
         }
         Some(out)
     };
@@ -516,18 +515,25 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(u
             }
         }
         // Some room is left over, since the streamer may choose another than this one.
-        let home = (0..n)
+        let mut homes: Vec<(f64, f32, usize)> = (0..n)
             .filter(|&q| dag.groups[q].batch.is_none() && taken[q] + 2 < MAX_KIDS)
-            .filter_map(|q| {
+            .map(|q| {
                 let g = &dag.groups[q];
-                let up = if g.error >= need { vec![] } else { raise(&dag.groups, q, need)? };
                 // How much further away it is loaded from than now, as a share.
                 let reach = |e: f32| (e * K_OVER_LIMIT) as f64;
                 let far = reach(g.error.max(need)) + wider(g).max(g.sphere[3]);
-                Some((far / (reach(g.error) + g.sphere[3]), g.error, q, up))
+                (far / (reach(g.error) + g.sphere[3]), g.error, q)
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let Some((_, _, home, up)) = home else {
+            .collect();
+        homes.sort_unstable_by(|a, b| {
+            a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+        });
+        // The best one that can be raised: going up from all of them would take too long.
+        let home = homes.into_iter().find_map(|(_, error, q)| {
+            let up = if error >= need { vec![] } else { raise(&dag.groups, q, need)? };
+            Some((q, up))
+        });
+        let Some((home, up)) = home else {
             let last = top.map_or(0.0, |t| dag.groups[t].error);
             return Err(format!(
                 "no group of the zone has room for {}, which is drawn up to an error of {} m; \
