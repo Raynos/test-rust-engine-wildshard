@@ -183,6 +183,32 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             ready.push(b);
         }
     }
+    // The last settled copy and the incoming batch use the same triangles.
+    // Moving ownership needs no extra morph. Keep the packed scale bound,
+    // the live-material band, and the original fade distances of small copies.
+    for (s, b) in choices.iter().zip(&mut ready) {
+        if !large_rock(s, src[s.mesh].tris.len()) || b.capped || src[s.mesh].leaf.is_some() {
+            continue;
+        }
+        let Some(id) = b.dag.top_group else { continue };
+        let top = &b.dag.groups[id];
+        let below = top.clusters.iter().map(|c| c.source_error)
+            .chain(top.vanished.iter().map(|&v| b.dag.groups[v].error)).fold(0., f32::max);
+        let scale = b.scale.max(half::decode(half::encode(b.scale)));
+        let floor = tier_error(joins_at(b.error).saturating_sub(1).max(BAKED_STEP));
+        let earlier = (below * scale).max(floor);
+        if earlier >= b.error { continue; }
+        let old = b.error;
+        let price = rock_cost(b, s, &surfaces);
+        b.error = earlier;
+        let next = rock_cost(b, s, &surfaces);
+        if (0..3).all(|k| next[k] < price[k]) {
+            b.room = crate::dag::group_room(joins_at(earlier)) * 3 / 4;
+        } else {
+            b.error = old;
+        }
+    }
+
     let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, ground: ground.as_ref() };
     let mut finest = zone.finest(&body_mesh);
     finest.extend(clusterize_leaves(body_leaves));
@@ -991,7 +1017,7 @@ fn belongs_to_body(s: &Set, src: &Source) -> bool {
     }
     let (n, tris) = (s.list.len(), src.tris.len());
     let radius = (src.max - src.min).length() / 2.0;
-    n < 3 || (n * tris < 20_000 && s.kind == Kind::Static) || (radius > 20.0 && n <= 8)
+    n < 3 || (n * tris < 20_000 && (s.kind == Kind::Static || large_rock(s, tris))) || (radius > 20.0 && n <= 8)
 }
 
 #[derive(Clone)]
@@ -1033,6 +1059,51 @@ fn scales(p: &Placement) -> Vec3 {
     Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length())
 }
 
+/// A detailed stone or wall, not the handful of triangles in a pebble.
+fn large_rock(s: &Set, triangles: usize) -> bool {
+    s.kind == Kind::Rock && s.far == Far::Auto && s.mover.is_none()
+        && triangles > format::MAX_CLUSTER_TRIANGLES
+}
+
+/// Compare the whole approach. The number of zones in a band grows with
+/// its area. After the first merged band assume a quarter as many triangles
+/// per octave, the zone builder's one-triangle-per-area target.
+fn rock_cost(b: &Built, set: &Set, surfaces: &Surfaces) -> [f64; 3] {
+    let end = b.error.min(16.) as f64;
+    let area = |d: f32| (d as f64).min(end).powi(2);
+    let n = set.list.len();
+    let mut clusters = 0.;
+    let mut triangles = 0.;
+    let mut pages = n.div_ceil(BATCH_INSTANCES) as f64 * end.powi(2);
+    let sizes: Vec<_> = set.list.iter().map(|p| scales(p).max_element()).collect();
+    for g in &b.dag.groups {
+        for c in &g.clusters {
+            let span: f64 = sizes.iter().map(|s| area(g.error * s) - area(c.source_error * s)).sum();
+            clusters += span;
+            triangles += span * c.tris.len() as f64;
+        }
+        pages += crate::pages::model_pages(g, surfaces) as f64 * area(g.error * b.scale);
+    }
+    if let Some(i) = b.dag.top_group {
+        let g = &b.dag.groups[i];
+        let verts: usize = g.clusters.iter().map(|c| c.verts.len()).sum();
+        let folded = (n * verts).div_ceil(format::MAX_CLUSTER_POINTS)
+            .max((n * g.triangles()).div_ceil(format::MAX_CLUSTER_TRIANGLES));
+        let mut a = end;
+        let mut share = 1.;
+        while a > 0. && a < 16. {
+            let next = (a * 2.).min(16.);
+            let span = (next * next - a * a) * share;
+            clusters += folded as f64 * span;
+            triangles += (n * g.triangles()) as f64 * span;
+            pages += (b.merged * n).div_ceil(crate::dag::PAGE_ROOM) as f64 * span;
+            a = next;
+            share *= 0.25;
+        }
+    }
+    [clusters, triangles, pages]
+}
+
 fn build_model(
     set: &Set,
     grid: Grid,
@@ -1065,6 +1136,11 @@ fn build_model(
     } else {
         LAST_TIER - 2
     };
+    // Spend the former wait between the final model morph and its handover
+    // on one more simplification. Baked corners only appear outside live reach.
+    if large_rock(set, mesh.tris.len()) && !islands {
+        last = BAKED_STEP;
+    }
     let mut capped = false;
     let mut dag = 'fits: loop {
         let dag = builder.build(finest.clone(), vec![], vec![], last, false)?;

@@ -7,6 +7,7 @@ import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
 import { FLOWERS, bled, type Meadow } from './maps.ts';
+import { CLIFF_NAMES } from './room/world/cliffs.ts';
 import { rockKit } from './room/world/rocks.ts';
 import { rng } from './chance.ts';
 import { HALF_ROAD, isMain, travel } from './travel.ts';
@@ -77,7 +78,10 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
   copies('reeds', plain((S[6].chunks[0].hi[0] ?? S[6].chunks[0].lo[0]).geometry, 'aColor', ['aData']), material(things.paint, { sway: .16, wrap: .7, sheen: .35, brush: 0 }, { side: 'double' }), matrices(S[6]));
   const kit = rockKit()!, stone = material(land.rock), rocky = new Map<string, BufferGeometry>();
   const rock = (name: string): BufferGeometry => { let g = rocky.get(name); if (!g) { const k = (kit as any)[name]; rocky.set(name, (g = plain(k.near ?? k.mid, 'aColor'))); } return g; };
-  ['boulder', 'slab', 'block'].forEach((_n, v) => copies('rocks', rockOf(S[7 + v]), stone, matrices(S[7 + v])));
+  ['boulder', 'slab', 'block'].forEach((_n, v) => {
+    const rocks = copies('rocks', rockOf(S[7 + v]), stone, matrices(S[7 + v]));
+    if (rocks) kind(rocks, 'rock');
+  });
   function rockOf(s: any): BufferGeometry {
     const far = (s.chunks[0].lo[0] ?? s.chunks[0].hi[0]).geometry, name = Object.keys(kit).find((k) => Object.values((kit as any)[k]).includes(far));
     if (!name) throw new Error('nalati: a scattered rock is not in the kit');
@@ -90,7 +94,11 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
   const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
   for (const s of w.cliffs.sets) for (const rim of [false, true]) {
     const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
-    if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) copies('cliffs', g, rim ? both : stone, at);
+    const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
+    if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) {
+      const part = copies('cliffs', g, rim ? both : stone, at);
+      if (part && wall) kind(part, 'rock');
+    }
   }
   // (the room never draws these from more than its middle build)
   copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), stone, w.cliffs.talusAt.map((t: any) => t.m));
