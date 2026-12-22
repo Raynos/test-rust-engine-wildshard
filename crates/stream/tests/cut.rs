@@ -375,12 +375,18 @@ fn too_heavy_a_world_softens_from_afar() {
         let cfg = Config { page_slots: 2600, page_limit: 2200, far_first, ..small() };
         let mut rig = Rig::new(cfg, Net::local(), &world, 3);
         let at = WorldPos::new(0, 0, [60.0, 12.0, 60.0]);
+        let mut calm = 0;
         for f in 0..2400 {
+            let open = rig.brain.stats.seen_px.iter().all(|&px| px < 4.0) && f > 0;
             rig.frame(at, [0.0; 3], false, &mut |work| work());
             rig.check().unwrap_or_else(|e| panic!("frame {f}: {e}"));
             let s = rig.brain.stats;
-            assert!(s.copied_bytes + s.entry_bytes + rig.pose_bytes <= cfg.frame_bytes, "frame {f} sends too much");
+            // The first picture may come in faster.
+            let most = cfg.frame_bytes + if open { 0 } else { cfg.open_bytes };
+            calm += u32::from(open);
+            assert!(s.copied_bytes + s.entry_bytes + rig.pose_bytes <= most, "frame {f} sends too much");
         }
+        assert!(calm > 2000, "the first picture took {} frames", 2400 - calm);
         assert!(rig.brain.stats.quality < 0.9, "the world was meant to be too heavy");
         // Groups wanted at the four finest steps, all within 250 m or so.
         check::by_step(&rig.brain)[..4].iter().map(|s| s[0]).sum::<u32>()
@@ -396,7 +402,8 @@ fn moving_things_never_stop_the_loading() {
     let world = small_world(2);
     let here = WorldPos::new(0, 0, [10.0, 30.0, 0.0]);
     let load = |sabotage, times: u32| {
-        let cfg = Config { sabotage, ..small() };
+        // Not the first picture, which has a limit of its own.
+        let cfg = Config { sabotage, open_bytes: 0, ..small() };
         let mut rig = Rig::new(cfg, Net::local(), &world, 3);
         rig.pose_bytes = cfg.frame_bytes * times;
         let took = rig.settle(here, 60.0);
@@ -482,4 +489,30 @@ fn a_light_place_gets_its_detail_after_a_jump() {
         println!("{fps} a second: {low} in the heavy place, {high} in the light one");
         assert!(low < 0.8 && high == 1.0, "{fps} a second: {low}, then {high}");
     }
+}
+
+/// From an empty start, what is near and in view gets sharp long before everything is loaded.
+#[test]
+fn what_is_near_loads_first() {
+    let world = small_world(8);
+    let cfg = Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, open_bytes: 0, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, Net::local(), &world, 1);
+    rig.step = 1.0 / 60.0;
+    let at = WorldPos::from_metres([40.0, 3.0, 30.0]);
+    let (mut pages, mut near, mut seen) = (0, None, None);
+    for f in 0..6000 {
+        rig.brain.look([0.8, 0.0, 0.6]);
+        rig.frame(at, [0.0; 3], false, &mut |work| work());
+        let s = rig.brain.stats;
+        pages += s.copied_pages;
+        rig.brain.forget_history();
+        near = if s.near_px[0] < 4.0 { near.or(Some(pages)) } else { None };
+        seen = if s.seen_px[0] < 16.0 { seen.or(Some(pages)) } else { None };
+        if f > 60 && s.queued + s.in_flight + s.want_left == 0 {
+            break;
+        }
+    }
+    let (near, seen) = (near.unwrap(), seen.unwrap());
+    println!("{near} of {pages} pages until what is near is sharp, {seen} until nothing in view is far off");
+    assert!(pages > 3000 && near * 2 < pages && seen * 2 < pages);
 }

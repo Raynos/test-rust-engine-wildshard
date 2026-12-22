@@ -205,6 +205,10 @@ pub struct Asset {
     pub who: u32,
     pub reach: f32,
     pub need_at: f64,
+    /// Its place in the order of loading, least first: see `Brain::score`.
+    pub rank: f64,
+    /// Pixels that the coarser version is wrong by, if that is in view. Below zero if it isn't near.
+    pub off: f32,
     pub not_before: f64,
     pub asked_at: f64,
     pub drawn: u32,
@@ -245,6 +249,8 @@ impl Asset {
         who: NONE,
         reach: 0.0,
         need_at: 0.0,
+        rank: 0.0,
+        off: 0.0,
         not_before: 0.0,
         asked_at: 0.0,
         drawn: 0,

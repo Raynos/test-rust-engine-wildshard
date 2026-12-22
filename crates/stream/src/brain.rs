@@ -51,6 +51,9 @@ pub struct Config {
     pub tex_chunks: u32,
     /// Bytes copied to the GPU in one frame, poses included.
     pub frame_bytes: u32,
+    /// The same for pages and tiles alone while the first picture comes in, or the first after a
+    /// jump: see [`Stats::seen_px`].
+    pub open_bytes: u32,
     /// Pages that may be asked for and not yet copied: the download and unpack memory.
     pub ring_pages: u32,
     pub rows: f32,
@@ -109,6 +112,7 @@ impl Config {
             kid_chunks: 98_304,
             tex_chunks: 32_768,
             frame_bytes: 512 * 1024,
+            open_bytes: 8 << 20,
             ring_pages: 2048,
             rows: 1964.0,
             aspect: 3024.0 / 1964.0,
@@ -412,6 +416,11 @@ pub struct Stats {
     pub delay_sum: f64,
     /// Least time to spare when a page was copied.
     pub slack_min: f32,
+    /// The most pixels that anything still missing leaves the picture wrong by, in view and
+    /// within [`NEAR_BY`] metres: shapes, and textures. Below about 4 a player may be let in.
+    pub near_px: [f32; 2],
+    /// The same at any distance.
+    pub seen_px: [f32; 2],
 }
 
 /// Nothing has come in for a while although something is waiting: see [`Brain::stalled`].
@@ -442,6 +451,8 @@ const STALL_S: f32 = 2.0;
 /// At least this share of what a frame may send, as a divisor, is for the picture, whatever
 /// moving things take.
 const PICTURE_SHARE: u32 = 4;
+/// How near counts for [`Stats::near_px`].
+pub const NEAR_BY: f32 = 60.0;
 /// The part of a slide that one small shift of quality moves, with a little to spare.
 const SHIFT: f32 = 0.06;
 /// The most that a long frame does at once, in frames of a 120th of a second.
@@ -475,6 +486,8 @@ pub struct Brain {
     pub(crate) queued: Vec<u32>,
     pub(crate) held: Vec<u32>,
     pub(crate) rescore: usize,
+    pub(crate) missing: [[f32; 2]; 2],
+    pub(crate) line: crate::load::Line,
     pub(crate) tickets: Vec<Ticket>,
     pub(crate) free_tickets: Vec<u32>,
     pub(crate) timeout_at: usize,
@@ -687,6 +700,8 @@ impl Brain {
             queued: Vec::with_capacity((cfg.page_slots + cfg.tile_slots + 32_768) as usize),
             held: Vec::with_capacity(TICKETS),
             rescore: 0,
+            missing: [[0.0; 2]; 2],
+            line: crate::load::Line::default(),
             tickets: vec![Ticket::default(); TICKETS],
             free_tickets: (0..TICKETS as u32).rev().collect(),
             timeout_at: 0,
@@ -703,7 +718,7 @@ impl Brain {
             far_slot,
             sizes: Sizes::new(&cfg),
             asks: Vec::with_capacity(TICKETS),
-            copies: Vec::with_capacity(256),
+            copies: Vec::with_capacity((cfg.open_bytes.max(cfg.frame_bytes * MOST_PACE as u32) / PAGE_BYTES) as usize + MAX_PAGES),
             tile_changes: Vec::with_capacity(1024),
             near_changes: Vec::with_capacity(16_384),
             drops: Vec::with_capacity(TICKETS * 2),
@@ -841,8 +856,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let (quality, models, goal, margin) = (self.stats.quality, self.stats.models, self.stats.goal, self.stats.margin);
-        self.stats = Stats { slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let Stats { quality, models, goal, margin, near_px, seen_px, .. } = self.stats;
+        self.stats = Stats { near_px, seen_px, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.
@@ -902,7 +917,8 @@ impl Brain {
             wants += 1;
         }
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
-        self.copy_in(left.saturating_sub(self.changed.len() as u32 * 20));
+        let left = left.saturating_sub(self.changed.len() as u32 * 20);
+        self.copy_in(if self.opening() { left.max(self.cfg.open_bytes) } else { left });
         if !self.copies.is_empty() || (self.held.is_empty() && self.queued.is_empty() && self.stats.in_flight == 0) {
             self.still_s = 0.0;
         }
@@ -1310,5 +1326,9 @@ impl Brain {
         s.copied_bytes = self.copies.len() as u32 * PAGE_BYTES;
         s.entry_bytes = self.changed.len() as u32 * 20;
         s.view_tris = self.sizes.view_now;
+        // What was just loaded may lead to more that nobody has looked at yet, so it falls in steps.
+        let keep = if s.want_left > 0 { 0.7 } else { 0.0 };
+        s.near_px = std::array::from_fn(|k| self.missing[0][k].max(keep * s.near_px[k]));
+        s.seen_px = std::array::from_fn(|k| self.missing[1][k].max(keep * s.seen_px[k]));
     }
 }

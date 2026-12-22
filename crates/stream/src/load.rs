@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
@@ -12,6 +12,61 @@ pub(crate) const TILE: u32 = 1 << 31;
 const TILE_WAITS: f64 = 0.1;
 /// How long to ignore something that nothing but a wake-up can change.
 const LONG: f32 = 4096.0;
+/// Nothing counts as nearer to the eye than this, in metres.
+const AT_LEAST: f32 = 1.5;
+/// What the camera doesn't look at waits as if it were this many times 2 less wrong.
+const UNSEEN: f32 = 1.0;
+/// Whatever is missing comes before whatever will be needed.
+const BEFORE: f64 = 8.0;
+/// The first picture is there once nothing in view is this many pixels off.
+const OPEN_PX: f32 = 4.0;
+
+/// How much to have on its way at once. More than the line needs to stay busy only makes a queue,
+/// and what turns out to be urgent then waits behind all of it. So this measures how much comes in
+/// and how long the quickest answers take, and leaves room for that and a little more.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Line {
+    /// Pages a second.
+    rate: f32,
+    /// The shortest time from asking to copying, in this stretch and the one before.
+    quickest: [f32; 2],
+    turned_at: f64,
+    came: u32,
+    since: f64,
+    /// Something had to wait for lack of room. Without that, a low rate says nothing.
+    pressed: bool,
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Self { rate: 0.0, quickest: [f32::MAX; 2], turned_at: 0.0, came: 0, since: 0.0, pressed: false }
+    }
+}
+
+impl Line {
+    /// Seconds of work that may wait in the line.
+    const QUEUE_S: f32 = 0.05;
+    const LEAST: f32 = 128.0;
+
+    fn copied(&mut self, pages: u32, delay: f32) {
+        self.came += pages;
+        self.quickest[0] = self.quickest[0].min(delay);
+    }
+
+    fn room(&mut self, now: f64) -> u32 {
+        let over = (now - self.since) as f32;
+        if over >= 0.1 {
+            let rate = self.came as f32 / over;
+            self.rate = if rate > self.rate { rate } else if self.pressed { self.rate + (rate - self.rate) * 0.3 } else { self.rate };
+            (self.came, self.since, self.pressed) = (0, now, false);
+        }
+        if now - self.turned_at > 4.0 {
+            (self.quickest, self.turned_at) = ([f32::MAX, self.quickest[0]], now);
+        }
+        let quickest = self.quickest[0].min(self.quickest[1]).min(1.0);
+        (self.rate * (quickest + Self::QUEUE_S) * 1.5).max(Self::LEAST) as u32
+    }
+}
 
 impl Brain {
     pub(crate) fn pool(&self, h: u32) -> &Pool {
@@ -307,12 +362,12 @@ impl Brain {
     }
 
     fn acquire(&mut self, h: u32, new: bool, who: u32, reach: f32) {
-        let need_at = self.need_at(who, reach);
+        let (need_at, rank, off) = self.score(who, reach);
         let a = self.asset_mut(h);
         a.refs += 1;
         let first = a.refs == 1;
-        if first || need_at < a.need_at {
-            (a.who, a.reach, a.need_at) = (who, reach, need_at);
+        if first || rank < a.rank {
+            (a.who, a.reach, a.need_at, a.rank, a.off) = (who, reach, need_at, rank, off);
         }
         let n = u32::from(a.n);
         if first {
@@ -435,7 +490,7 @@ impl Brain {
     // ---- The order of loading ----
 
     /// The earliest moment this could be wanted: at top speed straight at it, or sooner
-    /// along the path being flown. Overdue coarse things come out earliest of all.
+    /// along the path being flown.
     fn need_at(&self, who: u32, reach: f32) -> f64 {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
@@ -455,17 +510,42 @@ impl Brain {
         self.now + f64::from(t)
     }
 
+    /// When it's needed, its place in the order of loading, and what its absence costs near by.
+    fn score(&self, who: u32, reach: f32) -> (f64, f64, f32) {
+        let need_at = self.need_at(who, reach);
+        let n = &self.nodes[who as usize];
+        let at = self.local(n.cell);
+        let away = box_dist(at, &n.bx);
+        let px = self.cfg.limit_px * reach / away.max(AT_LEAST);
+        let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
+        let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
+        let seen = self.sizes.in_view(middle, radius);
+        // What is missing already goes by how much it hurts, most pixels first, and what will be
+        // needed comes after it, soonest first. A coarser group always hurts more than the finer
+        // ones inside it, so the way down to what is at one's feet comes in the right order.
+        let rank = if need_at > self.now { need_at } else { f64::from(-px.max(1.0).log2() + if seen { 0.0 } else { UNSEEN }) - BEFORE };
+        (need_at, rank, if !seen || need_at > self.now { 0.0 } else if away < NEAR_BY { px } else { -px })
+    }
+
     fn rescore(&mut self, h: u32) {
         let (who, reach) = (self.asset(h).who, self.asset(h).reach);
         if self.nodes[who as usize].is(USED) {
-            self.asset_mut(h).need_at = self.need_at(who, reach);
+            let (need_at, rank, off) = self.score(who, reach);
+            let a = self.asset_mut(h);
+            (a.need_at, a.rank, a.off) = (need_at, rank, off);
         }
     }
 
     fn rank(&self, h: u32) -> f64 {
         let a = self.asset(h);
         // Finish what was started.
-        if a.copied > 0 { f64::MIN } else { a.need_at + if h & TILE == 0 && !self.is_near(h) { 0.0 } else { TILE_WAITS } }
+        if a.copied > 0 { f64::MIN } else { a.rank + if h & TILE == 0 && !self.is_near(h) { 0.0 } else { TILE_WAITS } }
+    }
+
+    /// Is it still the first picture, or the first after a jump? Then nothing moves smoothly yet
+    /// that a large copy could disturb.
+    pub(crate) fn opening(&self) -> bool {
+        self.settling && self.stats.seen_px.iter().any(|&px| px >= OPEN_PX)
     }
 
     pub(crate) fn copy_in(&mut self, bytes: u32) {
@@ -504,6 +584,8 @@ impl Brain {
         a.state = State::Live;
         a.tries = 0;
         let (delay, slack, n) = ((now - a.asked_at) as f32, (a.need_at - now) as f32, u32::from(a.n));
+        self.line.copied(n, delay);
+        let a = self.asset_mut(h);
         a.late = slack < 0.0;
         a.sharp_from = now;
         (a.shown, a.turned_at, a.coming) = (0.0, now, true);
@@ -532,6 +614,12 @@ impl Brain {
         }
     }
 
+    fn miss(&mut self, h: u32) {
+        let (off, kind) = (self.asset(h).off, usize::from(h & TILE != 0 || self.is_near(h)));
+        self.missing[0][kind] = self.missing[0][kind].max(off);
+        self.missing[1][kind] = self.missing[1][kind].max(off.abs());
+    }
+
     pub(crate) fn ask(&mut self) {
         // Deadlines drift slowly, so refresh a few each frame.
         for _ in 0..self.queued.len().min(self.paced(192) as usize) {
@@ -540,9 +628,20 @@ impl Brain {
         }
         const PICK: usize = 32;
         let mut most = [(f64::MAX, NONE); PICK * MOST_PACE as usize];
-        let n = self.paced(PICK as u32) as usize;
+        let n = if self.opening() { most.len() } else { self.paced(PICK as u32) as usize };
         let best = &mut most[..n];
-        for &h in &self.queued {
+        self.missing = [[0.0; 2]; 2];
+        for i in 0..self.held.len() {
+            self.miss(self.held[i]);
+        }
+        for i in 0..TICKETS {
+            if self.tickets[i].open {
+                self.miss(self.tickets[i].asset);
+            }
+        }
+        for i in 0..self.queued.len() {
+            let h = self.queued[i];
+            self.miss(h);
             let at = self.rank(h);
             if at < best[n - 1].0 && self.asset(h).not_before <= self.now {
                 let mut i = n - 1;
@@ -553,11 +652,13 @@ impl Brain {
                 best[i] = (at, h);
             }
         }
+        let room = self.line.room(self.now).min(self.cfg.ring_pages);
         for &mut (_, h) in best {
-            if h == NONE {
+            // Without room for this one, smaller ones that matter less must not take what comes free.
+            if h == NONE || !self.send(h, room) {
+                self.line.pressed |= h != NONE;
                 break;
             }
-            self.send(h);
         }
         for _ in 0..16 {
             self.timeout_at = (self.timeout_at + 1) % TICKETS;
@@ -570,14 +671,14 @@ impl Brain {
         }
     }
 
-    fn send(&mut self, h: u32) {
+    fn send(&mut self, h: u32, ring: u32) -> bool {
         let a = *self.asset(h);
         let (p, n) = (self.pool(h), u32::from(a.n));
         let room = (p.slots.free() + p.slots.waiting()) as u32 + p.spare;
-        if self.ring_used + n > self.cfg.ring_pages || room < p.promised + n {
-            return;
+        if self.ring_used + n > ring || room < p.promised + n {
+            return false;
         }
-        let Some(ticket) = self.free_tickets.pop() else { return };
+        let Some(ticket) = self.free_tickets.pop() else { return false };
         let t = &mut self.tickets[ticket as usize];
         // Serials wrap long after any answer could still be on its way.
         *t = Ticket { asset: h, serial: (t.serial + 1) % (u32::MAX / TICKETS as u32), open: true };
@@ -599,5 +700,6 @@ impl Brain {
             pages: a.n,
             due_in: (a.need_at - now) as f32,
         });
+        true
     }
 }

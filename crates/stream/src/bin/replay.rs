@@ -655,6 +655,42 @@ type Pose = [f64; 8];
 
 /// Flies along a scenario of `tools/flight`, with the page's own lists, and tells how detail
 /// moves: per second and leg by leg.
+/// Stands still from the first frame on with nothing loaded, as when the page has just opened, and
+/// says when what is near stops being wrong.
+fn from_empty(mut rig: Rig, files: &[PageFile], eye: &Eye, step: f32, args: &Args) {
+    let mut page = Loop::default();
+    rig.step = step.into();
+    let every: u64 = args.num("--count", 4);
+    let (mut pages, mut near, mut told) = (0, [None; 4], 0.0);
+    for n in 0..(args.num("--seconds", 40.0) / step) as u64 {
+        let t = n as f32 * step;
+        page.frame(&mut rig.brain, files, eye, n, every);
+        rig.frame(eye.at, [0.0; 3], false, &mut |work| work());
+        let s = rig.brain.stats;
+        pages += s.copied_pages + s.copied_tiles;
+        rig.brain.forget_history();
+        for (first, px) in near.iter_mut().zip(s.near_px.into_iter().chain(s.seen_px).zip([4.0, 4.0, 16.0, 16.0])) {
+            // It has to stay so.
+            let (px, most) = px;
+            *first = if px < most { first.or(Some((t, pages))) } else { None };
+        }
+        let done = s.queued + s.in_flight + s.want_left == 0 && t > 0.5;
+        if t >= told || done {
+            told += 1.0;
+            println!("  {t:5.1} s  {pages} pages and tiles in, {} needed, {} waiting; off by {:.1} px near by, textures {:.1}, {:.1} anywhere; quality {:.2}", s.pages_needed + s.tiles_needed, s.queued + s.in_flight, s.near_px[0], s.near_px[1], s.seen_px[0], s.quality);
+        }
+        if done {
+            break;
+        }
+    }
+    for (what, at) in ["near shapes less than 4", "near textures less than 4", "all shapes less than 16", "all textures less than 16"].into_iter().zip(near) {
+        match at {
+            Some((t, pages)) => println!("{what} px off after {t:.2} s and {pages} pages"),
+            None => println!("{what} px off: never"),
+        }
+    }
+}
+
 fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     let text = std::fs::read_to_string(args.text("--ride").expect("--ride scenario.json")).expect("the scenario");
     let rows = text.split("\"poses\":").nth(1).expect("poses");
@@ -680,6 +716,9 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     let step = 1.0 / args.num("--fps", 120.0);
     let (from, end) = (args.num("--from", 0.0), args.num("--to", poses[poses.len() - 1][0]));
     let first = at(from);
+    if args.has("--from-empty") {
+        return from_empty(rig, &files, &Eye { at: first.0, yaw: first.1, pitch: first.2, aspect }, step as f32, args);
+    }
     rig.brain.look(Eye { at: first.0, yaw: first.1, pitch: first.2, aspect }.dir());
     rig.settle(first.0, 60.0);
     rig.brain.forget_history();
