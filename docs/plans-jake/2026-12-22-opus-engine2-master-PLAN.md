@@ -881,6 +881,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
   one-off meshes: 299,729 loose pieces, but only about 23,000 kinds. A loose piece keeps all its
   triangles until it is about as small as the allowed error. The zone will place whole props as
   copies instead. Goal: 2.5 million stored triangles, from 6.0 million.
+- **2026-12-22, Brasscap's props are heavy for two reasons.** About half of their 1.05 million
+  triangles repeat a shape that could be stored once. And seams in the wood grain stop pieces
+  from merging: without them a test piece halved, 57,902 to 28,297 triangles. Astra is building
+  the second fix in the cook, for far steps only.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
