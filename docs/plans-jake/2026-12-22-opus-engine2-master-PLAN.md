@@ -717,7 +717,7 @@ Each step has a mark to hit before the next one is trusted.
 | Step | State |
 | --- | --- |
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
-| 2 | Cook works. The village has a real gap, being fixed. Pops untested |
+| 2 | Cook works. The village's gap is closed. Pops untested |
 | 3 | SDK, shader tools done. Glowfen draws; its look isn't right yet |
 | 4 | Started: Nine Dragon V1 builds, 22.3M triangles down to 2.1M |
 | 6 | Started early: village looks right in preview; Sky Reach |
@@ -787,10 +787,16 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, painted detail is lost past 240 m.** The plan had baked pictures for the far
+  look. The cook stores one colour per point, so rows of windows, signs and ground patterns
+  fade away with distance. Astra is choosing the fix. Zones shouldn't have to work around it.
+- **2026-12-22, 25 zones at once.** A shuffled 5 x 5 grid draws in the engine, all Glowfen:
+  0.79 ms on the graphics chip at 1600 x 900. The big zones are refused for now, because a
+  group may have 32 finer groups and the cook made 35.
 - **2026-12-22, the village's crack is real.** The strict check was right. A piece can fold
   part of a thin open strip away and leave nothing at a point it shares, and then a coarser
-  neighbour moves that point. The cook gets fixed, the check stays strict, and every zone is
-  checked again after the fix, Glowfen too.
+  neighbour moves that point. Fixed in the cook, and the check stays strict. The village and
+  both Glowfens pass it.
 - **2026-12-22, why frames go missing** ([Astra's report](../research/codex-frame-pacing.md)).
   On a busy Mac even an empty page missed at least 0.38% of frames (20 of 5,280); our mark is
   0.1%. The drawing took 0.4 ms at most. Either Chrome stops calling the page for a moment, or
