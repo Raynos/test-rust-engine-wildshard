@@ -1,6 +1,7 @@
 // Trees: bark and boughs, from the room's src/world/forest.ts, and the wind both share.
 import type { Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { DIM, SKYLIGHT } from './light.ts';
 
 /** The whole tree leans with slow gusts, the more the higher; twigs flutter on top. `extra.x` says how loose a point is. */
 const sway = (name: string, leaf: boolean): string => /* wgsl */ `
@@ -29,7 +30,7 @@ fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
 }`;
 
 const bough: Shader = wgsl({
-  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
+  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
   code: /* wgsl */ `${sway('pine_bough', true)}${SHEEN('pine_bough')}
 fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv);
@@ -40,13 +41,19 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Smaller copies of the picture blur needles into gaps: give the cover back, or far crowns go bald.
   let step = max(dot(p.ddx_uv, p.ddx_uv), dot(p.ddy_uv, p.ddy_uv)) * $size * $size;
   var s: Surface;
-  s.color = col; s.alpha = t.a * (1.0 + 0.16 * clamp(0.5 * log2(max(step, 1.0)), 0.0, 6.0)); s.nrm = n; s.rough = 0.82; s.metal = 0.0; s.lit = 0.0;
-  // The room casts no crown shadows past 110 m, so its far crowns stay bright: here light comes through them instead.
-  s.glow = col * z.sun_col.rgb * max(dot(n, sun), 0.0) * (1.0 - p.sun) * smoothstep(70.0, 170.0, p.dist) * $through * 0.3183 + pine_bough_sheen(p, n, 0.82, z);
+  // It lights itself: needles are so dark that the engine's gloss would turn sunlit boughs beige, and light coming
+  // through has none. The room keeps most boughs in each other's shade; the bake gives nearly all of them full sun.
+  // Past 110 m the room casts no crown shadows, so its far crowns stay bright: here more light comes through them.
+  let direct = p.sun * 0.45; let through = smoothstep(70.0, 170.0, p.dist) * $through;
+  let light = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * mix(1.0, p.sky, ${DIM}) + z.sun_col.rgb * max(dot(n, sun), 0.0) * (direct + (1.0 - direct) * through);
+  s.color = vec3f(0.0); s.alpha = t.a * (1.0 + 0.16 * clamp(0.5 * log2(max(step, 1.0)), 0.0, 6.0)); s.nrm = n; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0;
+  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z);
+  // A middle crown stands inside the full one, unseen until that starts to leave (src/forest.ts).
+  if (p.dist < $shown * (1.0 + 0.1 * p.seed)) { s.alpha = 0.0; }
   return s;
 }`,
 });
-export const boughMaterial = (map: Texture, tall: number): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1.4 : 0.6, size: (map.image as { width: number }).width }, { name: `bough ${tall}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
+export const boughMaterial = (map: Texture, tall: number, shown = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1.4 : 0.6, size: (map.image as { width: number }).width, shown }, { name: `bough ${tall}${shown ? ' far' : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
 
 /** Tilts a normal by a picture's red and green, in the directions the picture lies on the surface. */
 export const BUMP = (name: string): string => /* wgsl */ `
@@ -66,6 +73,7 @@ fn surface_pine_bark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // In shade bark is lit evenly, so its cracks have to be in its colour.
   s.color = a * mix(0.42, 1.2, smoothstep(0.66, 0.93, k.a)) * (0.7 + 2.2 * min(dot(a, vec3f(0.3, 0.59, 0.11)), 0.25)) * mix(1.0, k.a, 0.5);
   s.nrm = pine_bark_bump(p, (k.xy * 2.0 - 1.0) * $bump); s.alpha = 1.0; s.rough = k.b; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });
@@ -77,6 +85,7 @@ const birch: Shader = wgsl({
 fn surface_pine_birch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface;
   s.color = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv).rgb * p.col.rgb; s.nrm = p.nrm; s.alpha = 1.0; s.rough = 0.75; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });
@@ -103,6 +112,7 @@ fn surface_pine_heartbark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface;
   s.color = col * p.col.rgb * mix(1.0, k.a, 0.5); s.nrm = pine_heartbark_bump(p, (k.xy * 2.0 - 1.0) * $bump); s.alpha = 1.0; s.rough = k.b; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(1.0, 0.5, 0.12) * furrow * (0.6 + 0.4 * sin(p.time * 0.5 + p.pos.y * 0.05)) * 1.1;
+  ${SKYLIGHT}
   return s;
 }`,
 });

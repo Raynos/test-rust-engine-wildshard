@@ -1,5 +1,6 @@
 // A groomed coat, from the room's src/world/rigs.ts: hair fine enough to see up close, in patches a hand wide.
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { SKYLIGHT } from './light.ts';
 
 const coat: Shader = wgsl({
   name: 'pine_coat', extra: ['aRest'],
@@ -16,6 +17,7 @@ fn surface_pine_coat(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface;
   s.color = p.col.rgb * 1.104 * k; s.nrm = p.nrm; s.alpha = 1.0; s.rough = 0.6; s.metal = 0.0; s.lit = 0.0;
   s.glow = pow(1.0 - abs(dot(p.nrm, p.view)), 3.0) * vec3f(0.3, 0.34, 0.36) * 0.085;
+  ${SKYLIGHT}
   return s;
 }`,
 });

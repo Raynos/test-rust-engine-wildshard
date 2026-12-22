@@ -2,6 +2,7 @@
 import type { Color, Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { BUMP } from './tree.ts';
+import { SKYLIGHT } from './light.ts';
 
 const kit: Shader = wgsl({
   name: 'pine_kit', params: { tint: '#ffffff', rough: 1, metal: 0, keep: 1 }, textures: ['map', 'nra'], extra: ['aLampLit'],
@@ -13,6 +14,7 @@ fn surface_pine_kit(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let l = dot(p.extra.xyz, vec3f(0.3333)); let lamps = mix(l * vec3f(1.12, 0.9, 0.66), p.extra.xyz, 0.3) / (1.0 + l * 0.5);
   var s: Surface;
   s.color = a * mix(1.0, k.a, 0.5); s.nrm = pine_kit_bump(p, k.xy * 2.0 - 1.0); s.alpha = 1.0; s.rough = k.b * $rough; s.metal = $metal; s.lit = 0.0; s.glow = a * lamps * 0.6;
+  ${SKYLIGHT}
   return s;
 }`,
 });

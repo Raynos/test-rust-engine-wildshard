@@ -1,5 +1,6 @@
 // River, pond and waterfall, from the room's src/world/water.ts.
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { SKYLIGHT } from './light.ts';
 
 const NOISE = (name: string): string => /* wgsl */ `
 fn ${name}_h(q: vec2f) -> f32 { var p = fract(q * vec2f(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -64,6 +65,7 @@ fn surface_pine_fall(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.color = mix(vec3f(0.36, 0.48, 0.5), vec3f(1.15, 1.18, 1.2), white) * vec3f(0.738, 0.855, 0.855);
   s.alpha = edge * smoothstep(tear, tear + 0.22, strands) * mix(0.5, 0.96, white) * smoothstep(0.0, 0.04, u.y) * mix(1.0, 0.8, sheet * 0.5);
   s.nrm = p.nrm; s.rough = 0.35; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });

@@ -2,6 +2,7 @@
 import type { Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { BUMP } from './tree.ts';
+import { SKYLIGHT } from './light.ts';
 
 /** Small plants nod, the more the taller. A field's copies carry their scale, so this works in metres where the room used the plant's own size. */
 const nod = (name: string): string => /* wgsl */ `
@@ -20,6 +21,7 @@ fn surface_pine_fern(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Lit as the ground under it is, or the underside of a frond would be black.
   var s: Surface;
   s.color = col; s.nrm = vec3f(0.0, 1.0, 0.0); s.alpha = t.a; s.rough = 0.7; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });
@@ -36,6 +38,7 @@ fn surface_pine_grass(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   col = mix(vec3f(dot(col, vec3f(0.3, 0.59, 0.11))) * vec3f(0.98, 1.0, 0.8), col, 0.6) * 0.96;
   var s: Surface;
   s.color = col; s.nrm = vec3f(0.0, 1.0, 0.0); s.alpha = t.a; s.rough = 0.8; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });
@@ -51,6 +54,7 @@ fn surface_pine_scan(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // glTF's green points against v.
   s.color = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv).rgb * p.col.rgb; s.nrm = pine_scan_bump(p, (k.xy * 2.0 - 1.0) * vec2f(1.0, -1.0));
   s.alpha = 1.0; s.rough = k.b; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });
@@ -71,6 +75,7 @@ fn surface_pine_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let green = ws_tex(m, $mossA, p.pos.xz * 0.3, p.ddx_pos.xz * 0.3, p.ddy_pos.xz * 0.3).rgb * vec3f(0.7, 0.9, 0.55);
   var s: Surface;
   s.color = mix(a * p.col.rgb, green, moss) * mix(1.0, k.a, 0.5); s.nrm = n; s.rough = mix(k.b, 0.95, moss); s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });

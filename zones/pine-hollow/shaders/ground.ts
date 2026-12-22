@@ -1,6 +1,7 @@
 // The forest floor, from the room's src/world/terrain.ts: litter, moss, trodden earth and granite, mixed by four numbers on each point.
 import type { Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { SKYLIGHT } from './light.ts';
 
 export const LAYERS = ['needA', 'needN', 'mossA', 'mossN', 'dirtA', 'dirtN', 'rockA', 'rockN'] as const;
 const ground: Shader = wgsl({
@@ -39,6 +40,7 @@ fn surface_pine_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   col *= mix(1.0, 0.55, k.a) * (1.0 - 0.4 * pud); rough = mix(mix(rough, 0.28, k.a * 0.8), 0.06, pud);
   var s: Surface;
   s.color = col * mix(1.0, mix(ao, 1.0, pud), 0.5); s.nrm = n; s.alpha = 1.0; s.rough = rough; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+  ${SKYLIGHT}
   return s;
 }`,
 });
