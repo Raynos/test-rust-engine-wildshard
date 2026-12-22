@@ -718,7 +718,7 @@ Each step has a mark to hit before the next one is trusted.
 | --- | --- |
 | 1 | Not passed: 92 to 96% on time, but the ruler overcounts misses |
 | 2 | Cook works; Glowfen has no cracks, the village fails. Pops untested |
-| 3 | SDK, shader tools and Glowfen's draws in the engine. Its look isn't right yet |
+| 3 | SDK, shader tools done. Glowfen draws; its look isn't right yet |
 | 4 | Started: Nine Dragon V1 builds, 22.3M triangles down to 2.1M |
 | 6 | Started early: village looks right in preview; Sky Reach |
 | 5, 7, 8 | Not started |
