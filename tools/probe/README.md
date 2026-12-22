@@ -19,6 +19,7 @@ target/release/win $F                        # about 2 minutes on 4 cores
 | `wide` | how wide groups' boxes are against their own points |
 | `tight` | the ladder with boxes, with balls, with own points only |
 | `close [--least px]` | the ladder with own boxes that never leave a parent out |
+| `seats` | how far out a zone's parts matter, and who gets a seat for its tables |
 | `middle` | one coarse version of each zone, loaded whole |
 | `seen [--q x] [--fly]` | pages and clusters that win a pixel |
 | `win` | from the ladder to full detail, by six ways to ask "seen" |
