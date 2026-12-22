@@ -113,8 +113,8 @@ export class World {
     this.fires = new FireSystem(this.flames, this.particles, this.map, bus);
     this.surfaceGroups.push(terrain, water, this.grass.group, this.flora.field.group);
     const hollow = this.addProps(buildHollow(this.H), 'hollow');
-    this.surfaceGroups.push(hollow, this.addProps(buildLandmarks(this.H), 'landmarks', false, 84), this.addProps(buildDressing(this.H), 'dressing', false, 64));
-    this.surfaceGroups.push(this.addProps(buildGiant(this.H), 'giant', true, 48));
+    this.surfaceGroups.push(hollow, this.addProps(buildLandmarks(this.H), 'landmarks', false), this.addProps(buildDressing(this.H), 'dressing', false));
+    this.surfaceGroups.push(this.addProps(buildGiant(this.H), 'giant', true));
     this.surfaceGroups.push(this.addProps(buildStampedeWall(this.H), 'stampede'));
     // the Giant's five cold bowls, boots to crown: the last is the old beacon on his head
     GIANT_FIRES.forEach((id, i) => { const b = GIANT.braziers[i]; this.fires.add(id, b.x, b.y, b.z); });

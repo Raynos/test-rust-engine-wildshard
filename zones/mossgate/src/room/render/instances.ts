@@ -12,6 +12,8 @@ export interface KindDef {
   lodAt?: number;
   /** Beyond this the cell is hidden. */
   maxDist?: number;
+  /** The zone draws this one as a copy of that shape, with roots of its own (convert.ts). */
+  like?: THREE.BufferGeometry;
   /** Close-spaced groups can exchange detail over shorter distances. */
   smallCells?: boolean;
   /** Use the far geometry for the close shadow when the leaf detail is subpixel in the shadow map. */

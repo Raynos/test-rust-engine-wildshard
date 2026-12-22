@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
@@ -11,6 +11,7 @@ import type { Land } from './maps.ts';
 import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
 import { CELL } from './room/world/heights.ts';
+import { apart, part, trunkAndCrown, unburied } from './small.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y } from './room/world/layout.ts';
 
 type Room = ReturnType<typeof buildRoom>;
@@ -34,7 +35,7 @@ function plain(g: BufferGeometry, tint: Color | null, keep: Record<string, numbe
 /** Every triangle on its own points, lit flat. */
 const faceted = (g: BufferGeometry): BufferGeometry => { const f = g.toNonIndexed(); f.computeVertexNormals(); f.setIndex([...Array(f.attributes.position.count).keys()]); return f; };
 
-export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMaterial, world: Object3D): { report: Report; boar: () => Mesh } {
+export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMaterial, world: Object3D): { report: Report; boar: () => Mesh; dress: (name: string, mesh: Mesh) => Mesh } {
   const { scene, world: w } = room as any, T = land.textures as Record<string, Texture>, report: Report = {};
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, triangles: 0 }); r.shapes++; r.copies += copies; r.triangles += tris * copies; };
   const made = new Map<string, SurfaceMaterial>(), pictures = new Map<Texture, Texture>();
@@ -65,17 +66,35 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     if ('TREE' in d) return { m: material(plants.tree, { wind, rim, mottle, dabs: on('DABS'), oak: on('OAK_FOLIAGE'), pasture: on('PASTURE_OAK'), frond: u.uOakPigment ? picture(u.uOakPigment.value) : T.noise }, look), tint, keep: leaf, flat };
     return { m: material(plants.plant, { wind, rim, mottle, dabs: on('DABS'), thin: on('THIN_GRASS') }, look), tint, keep: leaf, flat };
   };
-  const shapeOf = (g: BufferGeometry, p: ReturnType<typeof paintOf>): BufferGeometry => { const s = plain(g, p.tint, p.keep); return p.flat ? faceted(s) : s; };
+  const shapeOf = (g: BufferGeometry, p: ReturnType<typeof paintOf>): BufferGeometry => {
+    const s = plain(g, p.tint, p.keep), grain = s.attributes.aGrain;
+    // (stone asks only how long this is; without a direction, a block that stands somewhere else turned is still the same block)
+    if (grain && p.m.name.startsWith('stone')) for (let i = 0; i < grain.count; i++) grain.setXYZ(i, 0, Math.round(Math.hypot(grain.getX(i), grain.getY(i), grain.getZ(i)) * 100) / 100, 0);
+    return p.flat ? faceted(s) : s; };
 
   // ---- everything planted: one set of copies for each kind, from its near build ----
-  const kinds = new Map<string, InstancedMesh[]>();
-  for (const c of w.flora.field.cells) kinds.set(`${c.near.name} ${c.near.geometry.uuid}`, [...(kinds.get(`${c.near.name} ${c.near.geometry.uuid}`) ?? []), c.near]);
-  const TREES = /oak|birch|pine|willow|hawthorn|apple|pollard|hazel|coppice/i;
-  for (const sets of kinds.values()) {
-    const name = sets[0].name.replace(/[\d.-]+$/, ''), paint = paintOf(sets[0].material as ShaderMaterial), g = shapeOf(sets[0].geometry, paint), n = sets.reduce((s, m) => s + m.count, 0), mesh = new InstancedMesh(g, paint.m, n), at = new Matrix4(), tint = new Color();
-    let k = 0; for (const s of sets) for (let i = 0; i < s.count; i++, k++) { s.getMatrixAt(i, at); mesh.setMatrixAt(k, at); s.getColorAt(i, tint); mesh.setColorAt(k, tint); }
-    mesh.name = name; if (TREES.test(name)) kind(mesh, 'tree'); world.add(mesh); tell(name, g.index!.count / 3, n);
+  // A tree is stored in two halves, wood and crown: the cook makes one simple far shape of them. What the room itself hides from 80 to 330 m on thins
+  // out with distance here too. An oak on a bank is a common oak, with a foot of its own that follows the slope.
+  interface Planted { name: string; shape: BufferGeometry; paint: ReturnType<typeof paintOf>; at: Matrix4[]; tint: Color[]; leaves: boolean }
+  const kinds = new Map<string, Planted>(), feet = new Group(); feet.name = 'bank roots';
+  for (const c of w.flora.field.cells) {
+    const { near, def } = c as { near: InstancedMesh; def: { like?: BufferGeometry; maxDist?: number } }, from = def.like ?? near.geometry, paint = paintOf(near.material as unknown as ShaderMaterial);
+    let k = kinds.get(from.uuid); if (!k) kinds.set(from.uuid, (k = { name: '', shape: 'aSway' in paint.keep ? unburied(shapeOf(from, paint)) : shapeOf(from, paint), paint, at: [], tint: [], leaves: !!def.maxDist && 'aSway' in paint.keep }));
+    if (!def.like) k.name = near.name.replace(/[\d.-]+$/, '');
+    for (let i = 0; i < near.count; i++) {
+      const at = new Matrix4(), tint = new Color(1, 1, 1); near.getMatrixAt(i, at); if (near.instanceColor) near.getColorAt(i, tint); k.at.push(at); k.tint.push(tint);
+      if (def.like) { const all = near.geometry, own: number[] = []; for (let t = 0; t < all.index!.count; t += 3) if (all.index!.getX(t) < all.userData.roots) own.push(t); feet.add(new Mesh(part(shapeOf(all, { ...paint, tint: tint.clone().multiply(paint.tint) }), own).applyMatrix4(at), paint.m)); }
+    }
   }
+  const TREES = /oak|birch|pine|willow|hawthorn|apple|pollard|hazel|coppice/i;
+  for (const { name, shape, paint, at, tint, leaves: thins } of kinds.values()) {
+    const plant = (g: BufferGeometry, as?: 'tree' | 'plant'): void => {
+      const mesh = new InstancedMesh(g, paint.m, at.length); at.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint[i]); }); mesh.name = name; if (as) kind(mesh, as); world.add(mesh); tell(name, g.index!.count / 3, at.length);
+    };
+    if (TREES.test(name)) { const { trunk, crown } = trunkAndCrown(shape); if (trunk.index!.count) plant(trunk, 'tree'); if (crown.index!.count) plant(leaves(crown, { islands: true }), 'tree'); } else plant(shape, thins ? 'plant' : undefined);
+  }
+  for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);
+  if (feet.children.length) world.add(feet);
 
   // ---- everything built ----
   const LATER = /^(under$|under:|underfires|sky$|grass$|flames$|water$|far-country$|contact)/;      // (what lies under the hills has its own part, still to come)
@@ -83,7 +102,11 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     if (LATER.test(o.name) || o === w.flora.field.group || o === w.particles.group || o === w.millWheel || o === w.glowworms) return;
     if (o.isLOD) { walk(o.levels[0].object, 'road stones'); return; }
     const here = o.parent === scene ? o.name || set : set;
-    if (o.isMesh && !o.isInstancedMesh) {
+    if (o.isInstancedMesh) {
+      const from = o as InstancedMesh, paint = paintOf(from.material as unknown as ShaderMaterial), g = unburied(shapeOf(from.geometry, paint)), mesh = new InstancedMesh(paint.keep.aSway ? leaves(g, { islands: true }) : g, paint.m, from.count);
+      const at = new Matrix4(), tint = new Color(); for (let i = 0; i < from.count; i++) { from.getMatrixAt(i, at); mesh.setMatrixAt(i, at.premultiply(o.matrixWorld)); from.getColorAt(i, tint); mesh.setColorAt(i, tint); }
+      mesh.name = from.name; kind(mesh, 'tree'); world.add(mesh); tell(from.name, g.index!.count / 3, from.count);
+    } else if (o.isMesh) {
       const m = o.material as ShaderMaterial, g = o.geometry as BufferGeometry;
       if (m.uniforms?.uBiomeTex) { if ('EXPOSED_GRANITE' in m.defines) add('granite', plain(g, null).applyMatrix4(o.matrixWorld), material(landing.ground, { granite: 1 })); }      // (the land itself is the zone's ground)
       else if (g.getAttribute('position') && m.uniforms) { const paint = paintOf(m); add(here, shapeOf(g, paint).applyMatrix4(o.matrixWorld), paint.m); }
@@ -94,14 +117,37 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   void ground;
   scene.updateMatrixWorld(true);
   for (const c of scene.children) walk(c, '');
+  // What was built again and again and then merged is stored once. Of the rest, small loose pieces leave with distance (nobody sees a pot from 500 m).
+  const SMALL = 1.5, built = world.children.filter((o: any) => o.isMesh && !o.isInstancedMesh && !['granite'].includes(o.name)) as Mesh[], own = new Group(); own.name = 'built';
+  for (const m of built) own.add(m);
+  world.add(own); const found = shareRepeats(own); report['built, shared again'] = { shapes: found.things, copies: found.copies, triangles: found.after - found.before };
+  for (const m of [...own.children] as Mesh[]) {
+    if ((m as InstancedMesh).isInstancedMesh) {
+      const g = m.geometry, at = new Matrix4(), list = m as InstancedMesh; g.computeBoundingSphere(); let size = 0; for (let i = 0; i < list.count; i++) { list.getMatrixAt(i, at); size = Math.max(size, at.getMaxScaleOnAxis()); }
+      if (list.count < 32 && 2 * g.boundingSphere!.radius * size < SMALL) far(m, 'none');
+      continue;
+    }
+    // (what lies wholly in the ground, nobody sees: 7% of the dressing)
+    const P = m.geometry.attributes.position, I = m.geometry.index!, deep = Array.from({ length: P.count }, (_, i) => P.getY(i) < w.H.h(P.getX(i), P.getZ(i)) - .05), seen: number[] = [];
+    for (let t = 0; t < I.count; t += 3) if (!(deep[I.getX(t)] && deep[I.getX(t + 1)] && deep[I.getX(t + 2)])) seen.push(t);
+    if (seen.length * 3 < I.count) m.geometry = part(m.geometry, seen);
+    const { rest, blocks } = apart(m.geometry, SMALL); if (!blocks.length) continue;
+    m.removeFromParent(); if (rest.index!.count) { const r = new Mesh(rest, m.material); r.name = m.name; own.add(r); }
+    for (const b of blocks) { const s = new Mesh(b, m.material); s.name = `${m.name} small`; own.add(far(s, 'none')); }
+  }
 
   water(); fires(); meadow();
-  return { report, boar };
+  return { report, boar, dress };
 
   /** The room's saddled boar, standing at rest. Its nose looks to +z there, and to -z here. */
   function boar(): Mesh {
     const from = new Boar(true).rig.mesh, paint = paintOf(from.material as unknown as ShaderMaterial), m = new Mesh(shapeOf(from.geometry, paint).rotateY(Math.PI), paint.m);
     m.name = 'boar'; m.geometry.name = 'boar'; return m;
+  }
+
+  /** One of the room's own meshes in this zone's materials, about its own middle. */
+  function dress(name: string, mesh: Mesh): Mesh {
+    const paint = paintOf(mesh.material as unknown as ShaderMaterial), g = shapeOf(mesh.geometry, paint), m = new Mesh('aSway' in paint.keep ? unburied(g) : g, paint.m); m.name = m.geometry.name = name; tell('walking hill', m.geometry.index!.count / 3, 1); return m;
   }
 
   /** Water on the land's own grid, only where it is wet, so its depth is right at every point. The mill stream is the room's ribbon, eight strips wide. */

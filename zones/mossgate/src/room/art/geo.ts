@@ -51,6 +51,10 @@ export class Geo {
   private stack: THREE.Matrix4[] = [];
   private m = new THREE.Matrix4();
   rigged = false;
+  /** The zone stores these once and places copies, instead of merging them. Only where `stamping` is on. */
+  stamping = false;
+  readonly stamps: { name: string; at: THREE.Matrix4; tint: THREE.Color; make: () => THREE.BufferGeometry }[] = [];
+  stamp(name: string, tint: THREE.Color, make: () => THREE.BufferGeometry): void { this.stamps.push({ name, at: this.m.clone(), tint, make }); }
   hasSway = false;
 
   // ---- transform stack

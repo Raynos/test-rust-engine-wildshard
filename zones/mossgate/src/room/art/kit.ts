@@ -54,6 +54,7 @@ export class PropSet {
   private m = new THREE.Matrix4();
   private yaw = 0;
   private stack: { m: THREE.Matrix4; yaw: number }[] = [];
+  constructor() { this.oldOak.stamping = true; }
   private geos = [this.stone, this.wood, this.leaf, this.glowG, this.air, this.oldOak, this.turf];
 
   /** Run `fn` with everything placed at (x,y,z), turned by ry, scaled by s. */
@@ -102,6 +103,8 @@ export class PropSet {
     g.name = name;
     const m = bare ? { ...mats(), stone: (_bare ??= toon({ vertexColors: true, mottle: 0.45, cracks: true })) } : mats();
     const add = (geo: Geo, mat: THREE.Material, shadow: boolean) => {
+      const same = new Map<string, Geo['stamps']>(); for (const s of geo.stamps) same.set(s.name, [...(same.get(s.name) ?? []), s]);
+      for (const [name, all] of same) { const copies = new THREE.InstancedMesh(all[0].make(), mat, all.length); copies.name = name; all.forEach((s, i) => { copies.setMatrixAt(i, s.at); copies.setColorAt(i, s.tint); }); if (shadow) castShadow(copies); g.add(copies); }
       if (!geo.vertexCount) return;
       const bo = { grain: geo === this.wood, course: geo === this.stone };
       for (const part of cell > 0 ? splitByCell(geo.build(bo), cell) : [geo.build(bo)]) {
@@ -114,7 +117,7 @@ export class PropSet {
     add(this.stone, m.stone, true);
     add(this.wood, m.wood, true);
     add(this.leaf, m.leaf, true);
-    if (this.oldOak.vertexCount) {
+    if (this.oldOak.vertexCount || this.oldOak.stamps.length) {
       if (!oldOakMaterial) {
         oldOakMaterial = toon({ vertexColors: true, wind: 0.12, rim: 0.10 });
         oldOakMaterial.defines.OAK_FOLIAGE = '';

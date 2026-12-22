@@ -178,6 +178,7 @@ function buildTree(kind: TreeKind, lod: 0 | 1, seed: number, sheltered = false, 
     mesh.computeVertexNormals();
     // The crown retains the original artist-authored normals and pigment.
     (normals.array as Float32Array).set(original.subarray(rootVertices*3),rootVertices*3);
+    mesh.userData.roots = rootVertices;
   }
   return mesh;
 }
@@ -467,7 +468,7 @@ export function buildFlora(H: Heights): Flora {
       };
       const parent=oakKinds.get(name)!, seed=103+v*7;
       name=`bankOak-${x.toFixed(2)}-${z.toFixed(2)}`;
-      field.define(name,{...parent,geo:buildTree(kind,0,seed,model==='woodlandOak',bed),
+      field.define(name,{...parent,like:parent.geo,geo:buildTree(kind,0,seed,model==='woodlandOak',bed),
         far:buildTree(kind,1,seed,model==='woodlandOak',bed)});
     }
     field.add(name,x,y,z,yaw,scale,sy,scale,tint,tilt,tiltDir);
