@@ -24,6 +24,8 @@ pub enum In {
     Noclip,
     Walk,
     Jump,
+    /// How fast the mouse turns the camera, in hundredths. 0 counts as 100.
+    MouseSpeed,
     Count,
 }
 
@@ -91,9 +93,13 @@ impl Shared {
 
     /// Everything the player did since the last call.
     pub fn take_input(&self) -> Input {
+        let speed = match self.load(In::MouseSpeed) {
+            0 => 1.0,
+            n => n as f32 / 100.0,
+        };
         Input {
             keys: self.load(In::Keys),
-            look: [self.take(In::LookX) as f32, self.take(In::LookY) as f32],
+            look: [In::LookX, In::LookY].map(|i| self.take(i) as f32 * speed),
             wheel: self.take(In::Wheel) as f32 / 100.0,
         }
     }

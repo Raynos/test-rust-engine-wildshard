@@ -190,6 +190,7 @@ impl Params {
             }
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,
+            "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
             "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,

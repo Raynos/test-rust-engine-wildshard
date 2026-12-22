@@ -44,6 +44,8 @@ struct Page {
     next_id: Cell<u32>,
     /// Requests made before the worker could take them.
     early: RefCell<Option<Vec<JsValue>>>,
+    /// Whether the numbers show in the corner.
+    numbers: Cell<bool>,
 }
 
 struct Open {
@@ -97,7 +99,9 @@ impl Page {
         let (Ok(picture), Some(worker)) = (panel.picture(text), &*self.worker.borrow()) else {
             return;
         };
-        let edge = (Panel::EDGE * panel.ratio).round();
+        // Without an edge it isn't drawn.
+        let shown = self.numbers.get() as u8 as f64;
+        let edge = (Panel::EDGE * panel.ratio).round() * shown;
         let message = obj(&[("panel", (&picture).into()), ("edge", edge.into())]);
         let _ = worker.post_message_with_transfer(&message, &Array::of1(&picture));
     }
@@ -590,6 +594,17 @@ fn publish(page: &Rc<Page>) {
     set(&api, "stop", stop.as_ref());
     stop.forget();
     let p = page.clone();
+    let overlay = Closure::<dyn FnMut(bool)>::new(move |on: bool| p.numbers.set(on));
+    set(&api, "overlay", overlay.as_ref());
+    overlay.forget();
+    let p = page.clone();
+    let speed = Closure::<dyn FnMut(f64)>::new(move |factor: f64| {
+        let hundredths = (factor.clamp(0.05, 10.0) * 100.0).round();
+        p.shared.store(In::MouseSpeed, hundredths as i32);
+    });
+    set(&api, "mouseSpeed", speed.as_ref());
+    speed.forget();
+    let p = page.clone();
     let pose = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |pose: JsValue| {
         let poses = Float64Array::new(&pose).into();
         p.ask(String::new(), &[("poses", poses)])
@@ -724,6 +739,7 @@ pub fn start() -> Result<(), JsValue> {
         open: RefCell::default(),
         next_id: Cell::new(0),
         early: RefCell::new(Some(Vec::new())),
+        numbers: Cell::new(true),
     });
     publish(&page);
 
@@ -826,8 +842,17 @@ pub fn start() -> Result<(), JsValue> {
     let show = Params::parse(&query).map_or(true, |p| p.overlay);
     if show {
         let panel = Panel::new(&window)?;
+        let shown = Cell::new(true);
         let tick = Closure::<dyn FnMut()>::new(move || {
             let text = page.overlay_text();
+            if !page.numbers.get() {
+                if shown.replace(false) {
+                    overlay.set_hidden(true);
+                    page.send_panel(&panel, &text); // now without an edge, so it goes
+                }
+                return;
+            }
+            shown.set(true);
             if page.flying() {
                 if panel.hid.replace(true) {
                     page.send_panel(&panel, &text);
