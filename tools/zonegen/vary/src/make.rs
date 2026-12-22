@@ -611,12 +611,11 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     parts.header.seed = r.next() as u32;
     parts.header.ground = bend.at32([0.0, h.ground, 0.0])[1];
     if let Some(f) = &mut parts.far {
-        let g = Grid {
-            origin: v3(f.header.origin),
-            step: 2f64.powi(-f.header.grid_log2),
-            seed: r.next(),
-            by: Move::Zone(bend),
-        };
+        // The coarsest group turns into exactly this shape, so both must move alike.
+        if f.header.origin != t.models[0].origin || f.header.grid_log2 != t.models[0].grid_log2 {
+            return Err("the far record isn't on the zone's own grid".into());
+        }
+        let g = &grids[0];
         let mut b = middle(0, f.header.sphere);
         for p in &mut f.points[..f.header.point_count as usize] {
             p.set_pos(g.place(p.pos()));
