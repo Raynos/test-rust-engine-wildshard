@@ -26,9 +26,12 @@ const STREAMER_FILLS: f32 = 0.9;
 const GROUND_MORE: f32 = 1.01;
 /// The ground always gets this much. While a world loads the streamer has counted next to
 /// nothing, and a limit made from that would let nothing more in, for good.
-const GROUND_LEAST: f32 = GROUND_MOST / 16.0;
+const GROUND_LEAST: f32 = GROUND_FIRST / 16.0;
 /// All of the list of clusters: the streamer counts each as 96 triangles.
-const GROUND_MOST: f32 = 96.0 * PoolSizes::LAPTOP.seen as f32;
+const GROUND_FIRST: f32 = 96.0 * PoolSizes::LAPTOP.seen as f32;
+/// It also counts what near ground and buildings hide, which never gets into the list. So where
+/// the list has room, it may count this much.
+const GROUND_MOST: f32 = 2.0 * GROUND_FIRST;
 
 pub struct Fit {
     /// Multiplies the distance at which a copy changes to its next coarser shape.
@@ -45,7 +48,7 @@ impl Default for Fit {
         Fit {
             detail: 1.0,
             lowest: 1.0,
-            ground: GROUND_MOST,
+            ground: GROUND_FIRST,
             since: 0,
         }
     }
@@ -260,7 +263,7 @@ mod tests {
                 if counted < fit.ground {
                     counted = (counted * 1.02).min(3e6);
                 }
-                let full = plants + counted / GROUND_MOST;
+                let full = plants + counted / GROUND_FIRST;
                 fit.measured(n, n + 1, full, 0.0, Some(counted));
             }
             // With so many plants there is no room for all of it, but always for some.
@@ -284,7 +287,7 @@ mod tests {
             land += step.clamp(-0.02 * wants, 0.02 * wants);
             still = if step == 0.0 { still + 1 } else { 0 };
             let theirs = copies * fit.detail * fit.detail;
-            let full = land / GROUND_MOST + theirs;
+            let full = land / GROUND_FIRST + theirs;
             let counted = (still > 30).then_some(land);
             fit.measured(n, n + 1, full, theirs / full, counted);
             if n == 15_000 {
@@ -298,10 +301,10 @@ mod tests {
     #[test]
     fn where_it_ends_does_not_depend_on_how_it_got_there() {
         for (land, copies) in [(0.5, 0.45), (0.7, 0.3), (0.65, 0.9), (0.4, 0.2)] {
-            let wants = land * GROUND_MOST;
+            let wants = land * GROUND_FIRST;
             let fresh = shared(Fit::default(), 1e4, wants, copies);
             for (detail, ground) in [(0.3, 0.3), (1.0, 0.4), (0.55, 0.2), (0.05, 1.0)] {
-                let ground = ground * GROUND_MOST;
+                let ground = ground * GROUND_FIRST;
                 let fit = Fit {
                     detail,
                     ground,
@@ -309,7 +312,7 @@ mod tests {
                 };
                 let end = shared(fit, ground.min(wants), wants, copies);
                 // Copies may stop anywhere between `ROOMY` and `GOAL`, or detail would breathe.
-                let full = |e: (f32, f32)| e.1 / GROUND_MOST + copies * e.0 * e.0;
+                let full = |e: (f32, f32)| e.1 / GROUND_FIRST + copies * e.0 * e.0;
                 assert!((end.1 / fresh.1 - 1.0).abs() < 0.2, "{end:?} {fresh:?}");
                 assert!(end.0 == 1.0 || full(end) >= ROOMY - 0.01, "{end:?}");
                 assert!(full(end) <= GOAL, "{end:?}");
@@ -326,7 +329,7 @@ mod tests {
         for n in 0..600 {
             fit.measured(n, n + 1, 0.3, 0.5, Some(3.6e6));
         }
-        assert_eq!(fit.ground, GROUND_MOST);
+        assert!(fit.ground >= GROUND_FIRST);
     }
 
     /// A streamer that counts three times what is in view and follows its limit slowly.

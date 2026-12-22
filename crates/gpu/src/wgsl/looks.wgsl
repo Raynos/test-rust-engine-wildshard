@@ -4,6 +4,8 @@
 // x = place of the space's table of final colours, from 1, or 0 for the engine's curve;
 // y = strength of the glow; z = the code, or far below zero for an empty row.
 const LOOKS = 32u;
+// The look of several skies at once. Behind the table stand the place and the share of each.
+const SKY_LOOK = 31u;
 
 // The number of a code, or LOOKS if this is none.
 fn ws_look_of(alpha: f32) -> u32 {

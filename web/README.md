@@ -38,7 +38,8 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `bloom`         | 0        | 1 adds the glow round bright things            |
 | `detail`        | 1        | share of the full distance at which every step |
 |                 |          | of detail is shown, 0.25 to 2                  |
-| `hiding`        | 0        | leave out what near ground and buildings hide  |
+| `hiding`        | 1        | leave out what near ground and buildings hide, |
+|                 |          | where that saves time                          |
 | `ms`            | 6        | milliseconds a frame may take on the card      |
 |                 |          | before detail gives way; 0: no limit           |
 | `hide`          | 0        | to find out what costs what: 1 hides the       |
@@ -152,7 +153,7 @@ interface Results1 {
             copies_looked_at: number;    // near enough to be tested, of 131,072 at most
             // left out because near ground or buildings hide them; copies counts plants too
             clusters_hidden: number; copies_hidden: number;
-            hiders: number;       // clusters large enough to hide others; the first 6,144 are used
+            hiders: number;       // clusters large enough to hide others; the first 8,192 are used
             left_out: number;
             // 1 is full detail. When those lists would fill, everything changes to coarser
             // shapes nearer to the eye (detail), and copies of models more so (copy_detail),

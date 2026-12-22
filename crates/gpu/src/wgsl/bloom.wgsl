@@ -1,7 +1,7 @@
 // The glow round bright things: halve the picture a few times, then add the sizes back up.
 @group(0) @binding(0) var ws_from: texture_2d<f32>;
 @group(0) @binding(1) var ws_linear: sampler;
-@group(0) @binding(2) var<uniform> ws_looks: array<vec4f, 32>;   // looks.wgsl
+@group(0) @binding(2) var<uniform> ws_looks: array<vec4f, 36>;   // looks.wgsl
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -17,7 +17,10 @@ fn ws_bright(uv: vec2f) -> vec4f {
   let look = textureLoad(ws_from, min(vec2u(max(uv, vec2f(0.0)) * vec2f(size)), size - 1u), 0).a;
   var number = ws_look_of(look);
   if (number == LOOKS) { number = ws_nearest_look(look); }
-  let strength = ws_looks[number].y;
+  // Nothing beyond the edge can glow, so what comes near it fades first, or the glow of a lamp
+  // would go in a single frame.
+  let inside = smoothstep(vec2f(0.0), vec2f(0.05), min(uv, 1.0 - uv));
+  let strength = ws_looks[number].y * inside.x * inside.y;
   let most = max(c.r, max(c.g, c.b));
   let over = c.rgb * (max(most - 1.0, 0.0) / max(most, 1e-4)) * strength;
   // Very bright pixels count for less, or a single one would flicker as the camera moves.

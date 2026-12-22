@@ -10,7 +10,7 @@
 
 // The spaces' own tables of final colours, one behind the other.
 @group(0) @binding(5) var ws_grades: texture_3d<f32>;
-@group(0) @binding(6) var<uniform> ws_looks: array<vec4f, 32>;   // looks.wgsl
+@group(0) @binding(6) var<uniform> ws_looks: array<vec4f, 36>;   // looks.wgsl
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -29,6 +29,12 @@ fn ws_grade(light: vec3f, place: u32) -> vec3f {
   let at = clamp((log2(max(light, vec3f(0.0)) + exp2(-10.0)) + 10.0) * (31.0 / 16.0), vec3f(0.0), vec3f(31.0));
   let to = at + vec3f(0.5, 0.5, 0.5 + f32(place - 1u) * 32.0);
   return textureSampleLevel(ws_grades, ws_linear, to / vec3f(textureDimensions(ws_grades)), 0.0).rgb;
+}
+
+fn ws_final(light: vec3f, place: u32) -> vec3f {
+  if (place != 0u) { return ws_grade(light, place); }
+  let c = aces(light);
+  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
 }
 
 // The look of a pixel. On an edge between two spaces, that of a pixel beside it.
@@ -56,13 +62,15 @@ fn ws_look(at: vec2i, here: f32) -> u32 {
   }
   let uv = at.xy / vec2f(textureDimensions(ws_light));
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
-  let place = u32(ws_looks[ws_look(vec2i(at.xy), seen.a)].x);
-  var srgb: vec3f;
-  if (place != 0u) {
-    srgb = ws_grade(light + glow, place);
+  let look = ws_look(vec2i(at.xy), seen.a);
+  var srgb = vec3f(0.0);
+  if (look == SKY_LOOK) {
+    for (var i = LOOKS; i < LOOKS + 4u; i++) {
+      let one = ws_looks[i];
+      if (one.y > 0.0) { srgb += ws_final(light + glow, u32(one.x)) * one.y; }
+    }
   } else {
-    let c = aces(light + glow);
-    srgb = select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+    srgb = ws_final(light + glow, u32(ws_looks[look].x));
   }
   let dither = (fract(52.9829189 * fract(dot(at.xy, vec2f(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   let spot = vec2u(at.xy) - vec2u(ws_test.w);   // wraps to something huge above and left of it

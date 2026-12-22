@@ -32,6 +32,7 @@ pub struct FrameRow {
     pub cut: [f32; 4],
     pub soft: [f32; 4],
     pub counts: [u32; 4],
+    pub skies: [[f32; 4]; SKIES],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -102,21 +103,23 @@ pub const GRADE_SIDE: u32 = 32;
 
 /// Looks that can be on the card at once: see [`Looks`].
 pub const LOOKS: usize = 32;
+/// The last of them is for several skies at once.
+const SKY_LOOK: usize = LOOKS - 1;
 
 /// How the spaces want their light turned into colours: the place of a table of final colours,
 /// counted from 1, or 0 for the engine's curve; and the strength of the glow. Every solid pixel
 /// leaves the code of its space's look in the light picture's alpha.
 #[derive(Clone, Debug)]
 pub struct Looks {
-    /// Place, strength and code, as looks.wgsl has them.
-    pub rows: [[f32; 4]; LOOKS],
+    /// Place, strength and code, as looks.wgsl has them. Then place and share of each sky.
+    pub rows: [[f32; 4]; LOOKS + SKIES],
     used: usize,
 }
 
 impl Default for Looks {
     fn default() -> Self {
         Looks {
-            rows: [[0.0, 0.0, -1e9, 0.0]; LOOKS],
+            rows: [[0.0, 0.0, -1e9, 0.0]; LOOKS + SKIES],
             used: 0,
         }
     }
@@ -133,7 +136,7 @@ impl Looks {
         if let Some(row) = same {
             return row[2];
         }
-        if self.used < LOOKS {
+        if self.used < SKY_LOOK {
             let code = Self::code_of(self.used as u32);
             self.rows[self.used] = [place as f32, glow, code, 0.0];
             self.used += 1;
@@ -142,6 +145,23 @@ impl Looks {
         let far = |r: &[f32; 4]| (r[0] - place as f32).abs() * 2.0 + (r[1] - glow).abs();
         let near = used.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
         near.map_or(0.0, |r| r[2])
+    }
+
+    /// The code for the skies the camera sees, from the code and the share of each.
+    pub fn sky(&mut self, skies: [(f32, f32); SKIES]) -> f32 {
+        if skies[1].1 <= 0.0 {
+            return skies[0].0;
+        }
+        let mut glow = 0.0;
+        for (i, (code, share)) in skies.into_iter().enumerate() {
+            let own = self.rows[..self.used].iter().find(|r| r[2] == code);
+            let [place, own_glow, ..] = own.copied().unwrap_or_default();
+            self.rows[LOOKS + i] = [place, share, 0.0, 0.0];
+            glow += own_glow * share;
+        }
+        let code = Self::code_of(SKY_LOOK as u32);
+        self.rows[SKY_LOOK] = [0.0, glow, code, 0.0];
+        code
     }
 
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
@@ -387,7 +407,7 @@ impl PoolSizes {
         placed: 262_144,
         seen: 262_140,
         // The list of the streamer, and one for each zone and block of zones.
-        entries: 131_072,
+        entries: 196_608,
         spots: 131_072,
         chores: 131_072,
         // Of 900 zones at once, high up. The village has 1,617.
@@ -434,6 +454,22 @@ impl PoolSizes {
     }
 }
 
+/// Skies that can blend into each other: four zones meet at a corner.
+pub const SKIES: usize = 4;
+
+/// One of the skies the camera sees.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SkyView {
+    /// The space it belongs to.
+    pub space: u32,
+    /// Parameters and textures of that space's own sky shader, if it has one.
+    pub material: u32,
+    /// The middle of its zone, in metres from the middle of the camera's cell.
+    pub from: [f32; 2],
+    /// All of them together make 1. The first is never 0, and after a 0 comes nothing.
+    pub share: f32,
+}
+
 /// Where the camera is and how it looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
@@ -444,10 +480,9 @@ pub struct View {
     /// Top to bottom, in radians.
     pub fov_y: f32,
     pub near: f32,
-    /// The space the camera is in, which owns the sky.
-    pub space: u32,
-    /// Parameters and textures of that space's own sky shader, if it has one.
-    pub sky_material: u32,
+    pub skies: [SkyView; SKIES],
+    /// The code of their look, from [`Looks::sky`].
+    pub sky_look: f32,
     /// Seconds.
     pub time: f32,
     /// The real shaders are fully in at `.0` metres and gone at `.1`.
@@ -500,19 +535,14 @@ impl View {
             view_proj: view_proj.to_cols_array_2d(),
             planes,
             cam_pos: self.pos.extend(self.time).into(),
-            cam_cell: [
-                self.cell[0],
-                self.cell[1],
-                self.space as i32,
-                self.holes.is_some() as i32,
-            ],
+            cam_cell: [self.cell[0], self.cell[1], 0, self.holes.is_some() as i32],
             screen: [
                 width as f32,
                 height as f32,
                 1.0 / width as f32,
                 1.0 / height as f32,
             ],
-            blend: [self.blend.0, self.blend.1, self.sky_material as f32, 0.0],
+            blend: [self.blend.0, self.blend.1, self.sky_look, 0.0],
             right: axis(Vec3::X, aspect / f),
             up: axis(Vec3::Y, 1.0 / f),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
@@ -525,6 +555,9 @@ impl View {
             ],
             soft: [self.soft[0], self.soft[1], self.soft[2], 0.0],
             counts: [0; 4],
+            skies: self
+                .skies
+                .map(|s| [s.space as f32, s.material as f32, s.from[0], s.from[1]]),
         }
     }
 }
@@ -540,8 +573,8 @@ mod tests {
             rotation: Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.3),
             fov_y: 60f32.to_radians(),
             near: 0.1,
-            space: 0,
-            sky_material: 0,
+            skies: Default::default(),
+            sky_look: 0.0,
             time: 0.0,
             blend: (160.0, 240.0),
             holes: None,
@@ -585,6 +618,15 @@ mod tests {
         let code = looks.code(4, 0.9);
         let row = looks.rows.iter().find(|r| r[2] == code).unwrap();
         assert_eq!(row[0], 4.0);
+        // One sky has its space's own look; two have one of their own.
+        assert_eq!(
+            looks.sky([(code, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]),
+            code
+        );
+        let both = looks.sky([(code, 0.75), (first, 0.25), (0.0, 0.0), (0.0, 0.0)]);
+        assert!(both != code && both != first);
+        assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
+        assert_eq!(looks.rows[LOOKS + 1][..2], [3.0, 0.25]);
     }
 
     #[test]

@@ -5,9 +5,9 @@ struct Frame {
   view_proj: mat4x4f,        // from metres relative to the camera
   planes: array<vec4f, 5>,   // the view's sides and front, relative to the camera
   cam_pos: vec4f,            // metres inside the camera's cell; w = time in seconds
-  cam_cell: vec4i,           // xy = cell; z = the camera's space; w = 1 while looking for holes
+  cam_cell: vec4i,           // xy = cell; w = 1 while looking for holes
   screen: vec4f,             // width, height, 1/width, 1/height
-  blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's material
+  blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
                              // = metres to the near plane
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
@@ -16,6 +16,7 @@ struct Frame {
   soft: vec4f,               // when not all fits: see ws_wanted in cut_parts.wgsl; w = 1 while hidden
                              // things are left out
   counts: vec4u,             // frame number, entries in the cut, first instance the cut may write
+  skies: array<vec4f, 4>,    // space, material, and x and z of the zone's middle in the camera's cell
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,

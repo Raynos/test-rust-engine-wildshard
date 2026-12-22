@@ -11,6 +11,7 @@ pub mod camera;
 pub mod fit;
 pub mod flight;
 pub mod grade;
+pub mod hiding;
 pub mod layout;
 pub mod mover;
 pub mod params;
@@ -19,6 +20,7 @@ pub mod report;
 pub mod rooms;
 pub mod scene;
 pub mod shadergen;
+pub mod skies;
 pub mod zone;
 
 #[cfg(target_arch = "wasm32")]

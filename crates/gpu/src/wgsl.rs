@@ -158,7 +158,8 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
     let body = match shader {
         None => "  let light = ws_space_sky(d, z);\n".to_string(),
         Some(s) => format!(
-            "  let m = ws_materials[u32(ws_frame.blend.z)];\n  let eye = ws_frame.cam_pos.xyz;\n  \
+            "  let m = ws_materials[u32(own.y)];\n  \
+             let eye = ws_frame.cam_pos.xyz - vec3f(own.z, 0.0, own.w);\n  \
              let p = PixelIn(eye, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, \
              ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), \
              across, down, vec3f(0.0), true, v.clip.xy, 1e6);\n  \

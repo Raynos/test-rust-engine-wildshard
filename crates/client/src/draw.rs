@@ -11,7 +11,7 @@ use glam::Vec3;
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
-    CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, PoolSizes, View, ZoneRow,
+    CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, PoolSizes, SkyView, View, ZoneRow,
 };
 use gpu::scheduler::{Handle, Limits, State};
 use gpu::wgsl::Variant;
@@ -22,6 +22,7 @@ use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCa
 use crate::camera::{Camera, Input, WorldPos};
 use crate::fit::{Fit, Pace};
 use crate::flight::{POSE, Pose, Route, camera_at};
+use crate::hiding::Hiding;
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
 use crate::shared::{In, Shared};
@@ -215,6 +216,7 @@ struct App {
     still: bool,
     /// Draw also what is hidden.
     show_hidden: bool,
+    hiding: Hiding,
     fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
@@ -573,27 +575,44 @@ impl App {
         if let Some(w) = &mut self.world
             && r.has_room()
         {
+            w.still = self.still;
             w.update(r, self.camera.at, raf / 1000.0, self.time);
         }
         let far = self.params.live.unwrap_or(1e9);
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
-        let (space, sky_material) = world.as_deref().map_or((0, 0), World::space);
+        let one = SkyView {
+            share: 1.0,
+            ..Default::default()
+        };
+        let one = (
+            [
+                one,
+                Default::default(),
+                Default::default(),
+                Default::default(),
+            ],
+            0.0,
+        );
+        let (skies, sky_look) = world.as_deref().map_or(one, World::skies);
+        // Pictures for comparing have it on all the time, or never.
+        let pays = self.hiding.now(r.frame_number() + 1) || self.still;
+        let hiding = self.params.hiding && !self.show_hidden && pays;
         let view = View {
             cell: self.camera.at.cell,
             pos: self.camera.at.pos,
             rotation: self.camera.rotation(),
             fov_y: FOV_Y,
             near: NEAR,
-            space,
-            sky_material,
+            skies,
+            sky_look,
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
             reach: world.as_deref().map_or(1.0, World::reach) * self.fit.detail,
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             test: self.test,
-            hiding: self.params.hiding && !self.show_hidden,
+            hiding,
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
@@ -630,6 +649,7 @@ impl App {
             self.shared
                 .put(Now::TrianglesMost, self.pace.triangles as f64);
             let of_copies = s.of_copies as f32 / s.looked_at.max(1) as f32;
+            self.hiding.counted(s.frame, s.hidden, s.hidden_copies);
             if !self.still {
                 self.fit
                     .measured(s.frame, number + 1, full, of_copies, counted);
@@ -1007,6 +1027,7 @@ async fn run(
         bare: false,
         still: false,
         show_hidden: false,
+        hiding: Hiding::default(),
         most_pipelines: 0,
         on_frame: None,
         params,

@@ -13,7 +13,7 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks,
     MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow, PlacedRow,
-    PlantShapeRow, TILE_BYTES, ZoneRow,
+    PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::wgsl::{Alpha, Variant};
@@ -32,6 +32,7 @@ use crate::mover::{Pose, pose};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
 use crate::rooms::{Room, Rooms};
+use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::zone::{Facts, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
 
@@ -53,6 +54,8 @@ const MOST_ROOMS: u32 = 2_048;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
+/// Seconds without anything on its way before a view counts as complete.
+const CALM: f64 = 0.3;
 /// Seconds without a single page, while some are missing, before the page says so.
 const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
@@ -168,8 +171,17 @@ pub struct World {
     pub plants_lost: u32,
     /// The place the camera is in, or was in last.
     here: usize,
+    skies: Skies,
+    /// What the renderer gets of them.
+    sky_views: [SkyView; SKIES],
+    sky_look: f32,
+    looks: Looks,
+    /// Nothing may take time, for comparing pictures.
+    pub still: bool,
     last_at: Option<WorldPos>,
     last_time: f64,
+    /// When something was last on its way.
+    busy_at: f64,
     /// The streamer's quality, and since when.
     quality: f32,
     quality_since: f64,
@@ -284,6 +296,11 @@ impl World {
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
             here: here.unwrap_or(0),
+            skies: Skies::default(),
+            sky_views: Default::default(),
+            sky_look: 0.0,
+            looks: Looks::default(),
+            still: false,
             showed: vec![NO_ENTRY; entries],
             pages_on: vec![0; layout.places.len()],
             rooms: Rooms::new(0, 0, 0),
@@ -313,6 +330,7 @@ impl World {
             block_counts: (0, 0, 0),
             last_at: None,
             last_time: 0.0,
+            busy_at: 0.0,
             quality: 1.0,
             quality_since: 0.0,
             _on_message: on_message,
@@ -475,12 +493,14 @@ impl World {
 
     /// Writes every zone's own light, and how it is turned into colours.
     fn write_spaces(&mut self, r: &Renderer) {
-        let mut looks = Looks::default();
         let mut shared = [self.mean_space(3.0), self.mean_space(9.0)];
+        let first = self.shared_space();
+        let looks = &mut self.looks;
+        *looks = Looks::default();
         for row in &mut shared {
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
         }
-        r.pools.write_spaces(self.shared_space(), &shared);
+        r.pools.write_spaces(first, &shared);
         for k in &mut self.kinds {
             for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
                 let own = s.grade.checked_sub(1);
@@ -489,7 +509,7 @@ impl World {
             }
             r.pools.write_spaces(k.base.spaces, &k.spaces);
         }
-        r.write_looks(&looks);
+        r.write_looks(looks);
     }
 
     /// Gives every kind its place in the tables, or says which table is too small.
@@ -707,9 +727,62 @@ impl World {
         [s.all, s.far, s.start]
     }
 
-    /// The space the camera is in, and the material of its sky.
-    pub fn space(&self) -> (u32, u32) {
-        let k = self.kind_here();
+    /// Moves the skies to where the camera is and gives them to the renderer.
+    fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>) {
+        let places = &self.layout.places;
+        let kind_of = |cell| Some(places.iter().find(|p| p.cell == cell)?.kind);
+        // Outside the world the last zone's sky stays.
+        let here = places[self.here].cell;
+        let from = |cell: [i32; 2]| [0, 1].map(|i| (cell[i] - at.cell[i]) as f32 * CELL_METRES);
+        let [x, z] = from(here);
+        let inside = [at.pos.x - x, at.pos.z - z];
+        if self
+            .skies
+            .step(here, inside, |cell| kind_of(cell).is_some(), dt)
+        {
+            self.busy_at = self.last_time;
+        }
+        let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
+        self.sky_views = Default::default();
+        let mut light = [0.0; SKIES];
+        for (i, s) in self.skies.shown.iter().enumerate() {
+            let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
+                continue;
+            };
+            let k = &self.kinds[kind as usize];
+            let (space, material) = Self::sky_of(k);
+            self.sky_views[i] = SkyView {
+                space,
+                material,
+                from: from(s.cell),
+                share: s.share,
+            };
+            let job = k.facts.skies.first();
+            shaders[i] = job.and_then(|&j| k.jobs.get(j as usize)).copied();
+            if let Some(row) = k.spaces.first() {
+                looks[i] = (row.sky_ground[3], s.share);
+                let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
+                light[i] = (both[0] + both[1]) * row.sun_col[3];
+            }
+        }
+        let shares = shares_of_light(self.sky_views.map(|s| s.share), light);
+        for (view, share) in self.sky_views.iter_mut().zip(shares) {
+            view.share = share;
+        }
+        r.set_skies(shaders);
+        self.sky_look = self.looks.sky(looks);
+        if looks[1].1 > 0.0 {
+            r.write_looks(&self.looks);
+        }
+    }
+
+    /// The skies the camera sees, and the code of their look.
+    pub fn skies(&self) -> ([SkyView; SKIES], f32) {
+        (self.sky_views, self.sky_look)
+    }
+
+    /// A zone's first space and the material of its sky.
+    fn sky_of(k: &Kind) -> (u32, u32) {
         let sky = k.facts.spaces.first().map_or(0, |s| s.sky_material);
         let sky = if (sky as usize) < k.facts.materials.len() {
             sky
@@ -755,10 +828,11 @@ impl World {
         s.queued + s.in_flight + s.easing + s.cut_left + s.want_left
     }
 
-    /// True once nothing more is on its way for this view.
+    /// True once nothing more is on its way for this view, and that for a while: after a jump
+    /// the streamer needs a few frames to ask for everything, and its steering comes in steps.
     pub fn settled(&self, r: &Renderer) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        self.unsettled() == 0
+        self.last_time - self.busy_at >= CALM
             && self.brain.frame > 2
             && self.kinds.iter().all(|k| k.jobs.iter().all(done))
     }
@@ -800,6 +874,9 @@ impl World {
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
         });
+        if jump || self.unsettled() > 0 {
+            self.busy_at = now;
+        }
         let s = &self.brain.stats;
         let stuck = s.in_flight > 0 && self.brain.copies().is_empty();
         self.stuck_for = if stuck {
@@ -873,9 +950,8 @@ impl World {
             let _ = self.worker.post_message(&ask);
         }
         self.move_things(r, time);
-        let k = self.kind_here();
-        let sky = k.facts.skies.first();
-        r.set_sky(sky.and_then(|&j| k.jobs.get(j as usize)).copied());
+        let known = !self.still && self.skies.shown[0].share > 0.0;
+        self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
     }
 
     /// Names the plants near the camera for the next frame. `planes` as in `FrameRow`.
@@ -1136,6 +1212,8 @@ fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<
         tile_slots: sizes.tiles,
         tile_limit: part(sizes.tiles),
         limit_px: usual.limit_px / detail,
+        // The rest is for the zones' records and what comes and goes.
+        entries: sizes.entries / 8 * 7,
         ..usual
     };
     let brain = Brain::new(config, source)?;

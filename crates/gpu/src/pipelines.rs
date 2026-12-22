@@ -87,8 +87,16 @@ impl WorldDescriptor {
     }
 
     /// The sky covers whatever nothing else has.
+    /// Several blend by the constant the pass sets; alpha is `Looks::sky` in all of them.
     pub fn sky(gpu: &Gpu, layout: &GpuPipelineLayout) -> Self {
-        let target = vec![("format", JsValue::from(gpu.light_format))];
+        let blend = obj(&[
+            ("color", blend_add("constant", "one-minus-constant").into()),
+            ("alpha", blend_add("one", "zero").into()),
+        ]);
+        let target = vec![
+            ("format", JsValue::from(gpu.light_format)),
+            ("blend", blend.into()),
+        ];
         Self::with(gpu, layout, target, "none", depth_state(false, "equal"))
     }
 

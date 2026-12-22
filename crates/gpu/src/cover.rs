@@ -19,7 +19,7 @@ use crate::timers::{Pass, Timers};
 use crate::wgsl;
 
 /// Clusters that may hide others. The nearest ones come from the first pages of the cut.
-pub const HIDERS: u32 = 6_144;
+pub const HIDERS: u32 = 8_192;
 /// Points of a cluster with all its 96 triangles.
 const POINTS: u32 = 288;
 const LEVELS: u32 = 4;

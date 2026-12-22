@@ -21,7 +21,7 @@ web-sys = { workspace = true, features = [
   "GpuAdapter", "GpuAdapterInfo", "GpuBindGroup", "GpuBindGroupDescriptor",
   "GpuBindGroupLayout", "GpuBindGroupLayoutDescriptor", "GpuBuffer",
   "GpuBufferDescriptor", "GpuCanvasConfiguration", "GpuCanvasContext",
-  "GpuCommandBuffer", "GpuCommandEncoder", "GpuComputePassDescriptor",
+  "GpuColorDict", "GpuCommandBuffer", "GpuCommandEncoder", "GpuComputePassDescriptor",
   "GpuComputePassEncoder", "GpuComputePipeline", "GpuComputePipelineDescriptor",
   "GpuDevice", "GpuDeviceDescriptor", "GpuDeviceLostInfo", "GpuDeviceLostReason",
   "GpuExtent3dDict", "GpuIndexFormat", "GpuPipelineLayout",

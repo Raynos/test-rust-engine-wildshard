@@ -1,11 +1,16 @@
 const HOLE = vec4f(60000.0, 0.0, 60000.0, 0.0);   // the tone pass turns this into magenta
 
-struct SkyVarying { @builtin(position) clip: vec4f, @location(0) dir: vec3f }
+// Drawn once for each sky the camera sees; the pipeline's blend mixes them by their shares.
+struct SkyVarying {
+  @builtin(position) clip: vec4f,
+  @location(0) dir: vec3f,
+  @location(1) @interpolate(flat) which: u32,
+}
 
-@vertex fn vs(@builtin(vertex_index) i: u32) -> SkyVarying {
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) which: u32) -> SkyVarying {
   let at = vec2f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0);
   let dir = ws_frame.forward.xyz + ws_frame.right.xyz * at.x + ws_frame.up.xyz * at.y;
-  return SkyVarying(vec4f(at, 0.0, 1.0), dir);   // depth 0 is infinitely far
+  return SkyVarying(vec4f(at, 0.0, 1.0), dir, which);   // depth 0 is infinitely far
 }
 
 @fragment fn fs(v: SkyVarying) -> @location(0) vec4f {
@@ -13,7 +18,8 @@ struct SkyVarying { @builtin(position) clip: vec4f, @location(0) dir: vec3f }
   // Before any branch, as WGSL demands.
   let across = dpdx(d);
   let down = dpdy(d);
-  let z = ws_zones[ws_frame.cam_cell.z];
+  let own = ws_frame.skies[v.which & 3u];
+  let z = ws_zones[u32(own.x)];
   ws_first_live = ws_own(z).x;
   // Looking for holes: no sky where the ground should have been.
   if (ws_frame.cam_cell.w != 0 && d.y < 0.0 && ws_frame.cam_pos.y > 0.0) {
@@ -21,5 +27,5 @@ struct SkyVarying { @builtin(position) clip: vec4f, @location(0) dir: vec3f }
     if (all(hit > ws_frame.world.xy) && all(hit < ws_frame.world.zw)) { return HOLE; }
   }
 //@SKY
-  return vec4f(light * z.sun_col.w, z.sky_ground.w);
+  return vec4f(light * z.sun_col.w, ws_frame.blend.z);
 }

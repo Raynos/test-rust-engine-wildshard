@@ -9,8 +9,9 @@ use js_sys::{Array, Object};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCanvasContext, GpuComputePipeline,
-    GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline, GpuSampler, GpuTexture, OffscreenCanvas,
+    GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuCanvasContext, GpuColorDict,
+    GpuComputePipeline, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline, GpuSampler,
+    GpuTexture, OffscreenCanvas,
 };
 
 use crate::cover::{self, Cover};
@@ -102,6 +103,8 @@ struct Engine {
     smooth: GpuSampler,
     test: GpuBuffer,
     looks: GpuBuffer,
+    /// Four ones: the blend constant of the first sky.
+    whole: GpuColorDict,
     black: GpuTexture,
     /// `GRADES` tables of final colours, one behind the other.
     grades: GpuTexture,
@@ -118,8 +121,8 @@ pub struct Renderer {
     targets: Targets,
     timers: Timers,
     lists: Vec<DrawList>,
-    /// The sky shader of the space the camera is in.
-    sky: Option<Handle>,
+    /// The shaders of the skies in `View::skies`.
+    skies: [Option<Handle>; SKIES],
     /// Pages in the cut, or 0 while somebody else has placed the clusters.
     entries: u32,
     first_copy: u32,
@@ -261,7 +264,7 @@ impl Renderer {
             targets,
             timers,
             lists: Vec::with_capacity(sizes.draw_lists as usize),
-            sky: None,
+            skies: [None; SKIES],
             entries: 0,
             first_copy: 0,
             jobs: 0,
@@ -359,8 +362,8 @@ impl Renderer {
         self.jobs = jobs.len() as u32;
     }
 
-    pub fn set_sky(&mut self, sky: Option<Handle>) {
-        self.sky = sky;
+    pub fn set_skies(&mut self, skies: [Option<Handle>; SKIES]) {
+        self.skies = skies;
     }
 
     /// False while the graphics card is too far behind to take another frame. Then nothing
@@ -516,7 +519,7 @@ impl Renderer {
 
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);
-        self.draw_world(&encoder, frame, &mut report);
+        self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);
         self.draw_tone(&encoder);
         let submit = self.submits + 1;
@@ -588,6 +591,7 @@ impl Renderer {
     fn draw_world(
         &mut self,
         encoder: &web_sys::GpuCommandEncoder,
+        view: &View,
         frame: u64,
         report: &mut FrameReport,
     ) {
@@ -596,14 +600,40 @@ impl Renderer {
         };
         main.set_bind_group(0, Some(&self.pools.world));
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
-        let own = self.sky.and_then(|h| self.pipelines.draw_with(h, frame));
-        report.baked_lists += (self.sky.is_some() && own.is_none()) as u32;
-        let sky = own.unwrap_or(&self.engine.sky).clone();
+        let mut skies = [const { None }; SKIES];
+        for ((to, &own), s) in skies.iter_mut().zip(&self.skies).zip(&view.skies) {
+            if s.share <= 0.0 {
+                break;
+            }
+            let ready = own.and_then(|h| self.pipelines.draw_with(h, frame));
+            report.baked_lists += (own.is_some() && ready.is_none()) as u32;
+            *to = Some(ready.unwrap_or(&self.engine.sky).clone());
+        }
+        // Each covers so much of those before it that in the end all have their share.
+        let draw_skies = || {
+            let mut sum = 0.0;
+            for (i, (sky, s)) in skies.iter().zip(&view.skies).enumerate() {
+                let Some(sky) = sky else { break };
+                sum += s.share;
+                let k = (s.share / sum) as f64;
+                let new;
+                let blend = if i == 0 {
+                    &self.engine.whole
+                } else {
+                    new = GpuColorDict::new(k, k, k, k);
+                    &new
+                };
+                let _ = main.set_blend_constant_with_gpu_color_dict(blend);
+                main.set_pipeline(sky);
+                main.draw_with_instance_count_and_first_vertex_and_first_instance(
+                    3, 1, 0, i as u32,
+                );
+            }
+        };
         let mut sky_done = false;
         for (i, l) in self.lists.iter().enumerate() {
             if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
-                main.set_pipeline(&sky);
-                main.draw(3);
+                draw_skies();
                 sky_done = true;
             }
             let ready = match l.group {
@@ -616,8 +646,7 @@ impl Renderer {
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
         }
         if !sky_done {
-            main.set_pipeline(&sky);
-            main.draw(3);
+            draw_skies();
         }
         main.end();
     }
@@ -1019,7 +1048,13 @@ impl Engine {
             glow_layout,
             smooth,
             test: buffer(gpu, "test", 16, UNIFORM | COPY_DST)?,
-            looks: buffer(gpu, "looks", 16 * LOOKS as u64, UNIFORM | COPY_DST)?,
+            whole: GpuColorDict::new(1.0, 1.0, 1.0, 1.0),
+            looks: buffer(
+                gpu,
+                "looks",
+                16 * (LOOKS + SKIES) as u64,
+                UNIFORM | COPY_DST,
+            )?,
             panel: texture(gpu, "panel", PANEL_FORMAT, 1, 1, TEXTURE_BINDING)?,
             black,
             grades: grades.map_err(|e| message(&e))?,
