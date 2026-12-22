@@ -16,8 +16,9 @@ const wrong = (f: (t: number) => Record<string, number | null>) => judgeRide(row
 test("a calm ride passes, and each way to be restless fails by its name", () => {
   assert.deepEqual(wrong(() => ({})), []);
   assert.deepEqual(wrong((t) => ({ copy_detail: 1 - 0.03 * Math.min(t, 5) })), []);
-  assert.deepEqual(wrong((t) => ({ copy_detail: t > 2 && t < 3 ? 0.1 : 1 })), ["Collapses of copies of models", "Speed of copies of models"]);
-  assert.deepEqual(wrong((t) => ({ detail: t > 2 ? 0.8 : 1 })), ["Speed of land"]);
+  assert.deepEqual(wrong((t) => ({ copy_detail: t > 4 && t < 5 ? 0.1 : 1 })), ["Collapses of copies of models", "Speed of copies of models"]);
+  assert.deepEqual(wrong((t) => ({ detail: t > 4 ? 0.8 : 1 })), ["Speed of land"]);
+  assert.deepEqual(wrong((t) => ({ detail: t > 2 ? 0.8 : 1 })), []);   // it may find its measure in the first 3 s
   assert.deepEqual(wrong((t) => ({ detail: t > 8 ? 0.98 : 1 })), ["At rest, eye, still: land"]);
   assert.deepEqual(wrong((t) => ({ left_out: t === 4 ? 9 : 0 })), ["Everything was drawn"]);
   assert.deepEqual(wrong((t) => ({ lists_full: t > 4 ? 9 : 0 })), ["Everything was drawn"]);

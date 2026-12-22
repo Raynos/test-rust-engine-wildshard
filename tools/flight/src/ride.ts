@@ -32,7 +32,7 @@ export function judgeDrawing(engine: number[], page: number[], end: number, says
 }
 
 /** What detail has to do for nobody to see it move. */
-export const MARKS = { lowest: 0.5, perSecond: 0.05, settle: 2, atRest: 0.005, /** Metres: nearer than this every zone has its models. */ near: 1000 };
+export const MARKS = { lowest: 0.5, perSecond: 0.05, /** Seconds in which it may still find its measure. */ start: 3, settle: 2, atRest: 0.005, /** Metres: nearer than this every zone has its models. */ near: 1000 };
 export interface Mark { name: string; ok: boolean; detail: string }
 
 /** Times at which it fell below `lowest`, having been back above 0.9 of its best since the last. */
@@ -58,7 +58,7 @@ export function judgeRide(rows: Row[], legs: Leg[]): Mark[] {
   const marks: Mark[] = [], add = (name: string, ok: boolean, detail: string) => { marks.push({ name, ok, detail }); };
   for (const [what, name] of [["copies of models", "copy_detail"], ["land", "detail"]] as const) {
     if (rows.some((r) => r[name] === null)) { add(`Detail of ${what}`, false, "the page doesn't say"); continue; }
-    const v = rows.map((r) => ({ t: r.t, v: r[name]! })), falls = collapses(v), most = fastest(v);
+    const v = rows.map((r) => ({ t: r.t, v: r[name]! })), falls = collapses(v), most = fastest(v.filter((r) => r.t >= MARKS.start));
     add(`Collapses of ${what}`, !falls.length, falls.length ? `${falls.length} times below ${MARKS.lowest}, at ${falls.map((t) => t.toFixed(1)).join(", ")} s` : `never below ${MARKS.lowest}`);
     add(`Speed of ${what}`, most.change <= MARKS.perSecond, `at most ${(most.change * 100).toFixed(1)}% in a second${most.change ? `, from ${most.at.toFixed(1)} s` : ""}`);
     for (const l of legs.filter((l) => l.rest)) {
