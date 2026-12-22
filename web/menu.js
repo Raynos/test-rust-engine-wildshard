@@ -87,6 +87,9 @@
   let later = null;
   /** For `web/benchmark.js`. */
   window.menuWorld = { kinds, spots: SPOTS };
+  /** Fingers and no mouse. Then the numbers stay away unless one asks for them. */
+  const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
+  const numbers = () => saved.numbers ?? !touch;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
 
@@ -347,7 +350,7 @@
     root.hidden = ["flying", "touring", "measuring"].includes(next);
     page.inert = !open;
     document.getElementById("loading")?.toggleAttribute("inert", next === "title");
-    engine()?.overlay?.((next === "flying" || next === "touring") && saved.numbers !== false);
+    engine()?.overlay?.((next === "flying" || next === "touring") && numbers());
     if (!open) closeSheet(false);
   }
 
@@ -490,6 +493,8 @@
 
   // ---- the benchmark: `web/benchmark.js` flies and counts, this shows what it says ------------
 
+  /** There is no Esc on a phone. */
+  const howToStop = (text) => (touch ? text.replace("Esc stops", "A tap stops") : text);
   async function measure() {
     if (!canFly()) {
       later = measure;
@@ -501,12 +506,12 @@
     atStart = false;
     const back = mode, was = engine().results(true).view_to?.pose;
     // Not in the menu's own layer: that covers the whole picture, and the picture is what counts.
-    const note = say("Benchmark. Esc stops it.");
+    const note = say(howToStop("Benchmark. Esc stops."));
     root.classList.add("live");
     setMode("measuring");
     engine().stop();
     engine().overlay?.(false);
-    const report = await window.benchmark.start({ onProgress: ({ text }) => { if (text) set(note, text); else note.remove(); } })
+    const report = await window.benchmark.start({ onProgress: ({ text }) => { if (text) set(note, howToStop(text)); else note.remove(); } })
       .catch((error) => window.benchmark.facts(error));
     note.remove();
     if (mode === "gone") return;
@@ -548,7 +553,7 @@
         box.querySelector("pre")?.remove();
         box.append(whole);
         getSelection().selectAllChildren(whole);
-        set(copy, `Press ${/Mac/.test(navigator.platform) ? "Cmd" : "Ctrl"}+C`);
+        set(copy, touch ? "Marked below: hold it to copy" : `Press ${/Mac/.test(navigator.platform) ? "Cmd" : "Ctrl"}+C`);
       }
     }, "Copy report");
     const list = make("dl", "facts");
@@ -588,7 +593,11 @@
   }
 
   function controlsSheet() {
-    const keys = [
+    // What `web/touch.js` puts on the picture, by the names it has there.
+    const keys = touch && document.querySelector('script[src$="touch.js"]') ? [
+      [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
+      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["MENU"], "this menu"],
+    ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
       [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"],
       [["Shift"], "run, on foot"], [["Space"], "jump, on foot"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
@@ -616,19 +625,19 @@
   function settingsSheet() {
     const rows = [];
     if (!engine() || engine().overlay) {
-      rows.push(choices("Numbers in the corner", saved.numbers !== false, [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
+      rows.push(choices("Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
     }
     if (!engine() || engine().mouseSpeed) {
-      const now = make("output", "", `${(saved.mouse ?? 1).toFixed(1)} ×`), range = make("input");
+      const speed = touch ? "Look speed" : "Mouse speed", now = make("output", "", `${(saved.mouse ?? 1).toFixed(1)} ×`), range = make("input");
       Object.assign(range, { type: "range", min: 0.2, max: 3, step: 0.1, value: saved.mouse ?? 1 });
-      range.setAttribute("aria-label", "Mouse speed");
+      range.setAttribute("aria-label", speed);
       range.addEventListener("input", () => {
         saved.mouse = Number(range.value);
         set(now, `${saved.mouse.toFixed(1)} ×`);
         engine()?.mouseSpeed?.(saved.mouse);
         save();
       });
-      rows.push(make("div", "setting", make("span", "", "Mouse speed"), make("div", "slide", range, now)));
+      rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
     return rows;
   }
@@ -704,7 +713,10 @@
     }
   }, { capture: true });
   addEventListener("wheel", (e) => { if (mode === "title" || mode === "paused") e.stopImmediatePropagation(); }, { capture: true, passive: true });
-  addEventListener("pointerdown", () => { if (mode === "touring") endTour(); }, true);
+  addEventListener("pointerdown", (e) => {
+    if (mode === "touring") endTour();
+    else if (mode === "measuring" && touch && !e.target.closest?.("#menu-report")) window.benchmark.stop();
+  }, true);
   // The Esc that gives the mouse back never comes as a key.
   document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement) pause(); });
 
@@ -726,6 +738,8 @@
       loading.fail = (error) => {
         leave();
         fail(error);
+        // On a phone it would lie over the error, and that one has the details to copy as well.
+        if (matchMedia("(max-width: 760px), (max-height: 500px)").matches) return;
         window.benchmark?.facts(error).then((report) => {
           showReport(report);
           document.getElementById("menu-report").className = "beside";

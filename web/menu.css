@@ -6,7 +6,10 @@
   --text: #e6f2f8; --dim: rgba(196, 220, 232, .78); --glass: rgba(6, 10, 18, .66); --navy: #071420;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   --wide: Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif;
-  user-select: none; font: 12px/1.55 var(--mono); color: var(--text); font-variant-numeric: tabular-nums;
+  -webkit-user-select: none; user-select: none; font: 12px/1.55 var(--mono); color: var(--text); font-variant-numeric: tabular-nums;
+  /* Small screens keep clear of the notch and the home bar. */
+  --left: max(14px, env(safe-area-inset-left)); --right: max(14px, env(safe-area-inset-right));
+  --top: max(12px, env(safe-area-inset-top)); --bottom: max(24px, calc(env(safe-area-inset-bottom) + 4px));
 }
 #menu { position: fixed; inset: 0; z-index: 20; overflow: hidden; }
 #menu[hidden], #menu [hidden] { display: none; }
@@ -134,13 +137,13 @@
   #menu-report.beside { place-items: end; padding: 36px; background: none; pointer-events: none; }
   #menu-report.beside .sheet { width: calc(100vw - 72px - 860px - 16px); pointer-events: auto; }
 }
-#menu-report pre { max-height: 180px; overflow: auto; margin: 14px 0 0; padding: 10px; border: 1px solid var(--line); font: 11px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#menu-report pre { max-height: 180px; overflow: auto; margin: 14px 0 0; padding: 10px; border: 1px solid var(--line); font: 11px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 
 @media (max-width: 1100px) and (min-width: 761px) {
   #menu nav { width: 320px; }
   #menu .card b { left: 8px; letter-spacing: .02em; }
 }
-@media (max-height: 700px) and (min-width: 761px) {
+@media (max-height: 700px) and (min-height: 501px) and (min-width: 761px) {
   #menu .page { padding-top: 20px; }
   #menu .mark { font-size: 54px; }
   #menu .play { height: 72px; }
@@ -148,10 +151,11 @@
   #menu .middle { padding-bottom: 14px; }
   #menu .cards { height: 120px; }
 }
-@media (max-width: 760px) {
-  #menu .page { padding: 20px 14px 12px; }
+/* A phone upright, or a narrow window. */
+@media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px) {
+  #menu .page { padding: calc(var(--top) + 8px) var(--right) var(--bottom) var(--left); }
   #menu .mark, #menu[data-mode=paused] .mark { font-size: min(14.4vw, 64px); }
-  #menu .tag { font-size: 12px; margin-top: 6px; }
+  #menu .tag { font-size: min(12px, 3.2vw); margin-top: 6px; }
   #menu .shade { background: linear-gradient(180deg, rgba(3, 8, 15, .55), rgba(3, 8, 15, 0) 26%, rgba(3, 8, 15, 0) 38%, rgba(4, 8, 14, .86) 66%, rgba(4, 8, 14, .96) 100%); }
   #menu .art img { object-position: 62% 50%; }
   #menu .middle { padding-bottom: 18px; }
@@ -160,7 +164,7 @@
   #menu .play b { font-size: 34px; }
   #menu .item { padding-left: 15px; }
   #menu h2 small { display: none; }
-  #menu .cards { height: 148px; margin: 0 -14px; padding: 0 14px; overflow: auto hidden; scrollbar-width: none; scroll-padding: 0 14px; }
+  #menu .cards { height: 148px; margin: 0 -14px; padding: 0 14px; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-padding: 0 14px; }
   #menu .card { flex: none; width: 104px; transition: width .32s cubic-bezier(.2, .8, .2, 1); }
   #menu .card img { width: 264px; }
   #menu .card b { font-size: 14px; left: 10px; }
@@ -168,9 +172,85 @@
   #menu .card[aria-pressed=true] b { font-size: 23px; left: 13px; }
   #menu .card[aria-pressed=true] small { left: 13px; }
   #menu .sheet .back { margin-right: 0; }
-  #menu .sheet { position: fixed; inset: 14px; width: auto; max-height: none; padding: 12px 16px 16px; background: rgba(6, 10, 18, .98); z-index: 2; }
+  #menu .sheet { position: fixed; inset: var(--top) var(--right) var(--bottom) var(--left); width: auto; max-height: none; padding: 12px 16px 16px; background: rgba(6, 10, 18, .98); z-index: 2; }
   #menu .setting { flex-wrap: wrap; padding: 8px 0; gap: 8px 14px; }
   #menu .choice { min-width: 62px; padding: 11px 12px; }
+}
+/* Upright and short: the four entries stand two by two, so that PLAY and the cards both show. */
+@media (max-width: 760px) and (max-height: 660px) and (max-aspect-ratio: 1/1) {
+  #menu .page { padding-top: var(--top); }
+  #menu .tag { margin-top: 3px; }
+  #menu .middle { padding-bottom: 10px; }
+  #menu nav { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
+  #menu .play, #menu .come { grid-column: 1 / -1; }
+  #menu .play { height: 64px; gap: 3px; }
+  #menu .play b { font-size: 28px; }
+  #menu .come { height: 38px; padding-top: 6px; margin-bottom: 2px; }
+  #menu .item { margin: 0; padding: 8px 6px 8px 11px; }
+  #menu .item b { font-size: 16px; letter-spacing: .05em; white-space: nowrap; }
+  #menu .item span { display: none; }
+  #menu h2 { margin-bottom: 6px; }
+  #menu .cards { height: clamp(104px, 22vh, 148px); }
+}
+/* A phone on its side: what you can do on the left, the zones on the right. */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  #menu .page {
+    display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 46fr) minmax(0, 54fr); column-gap: 20px;
+    padding: var(--top) var(--right) max(12px, env(safe-area-inset-bottom)) var(--left);
+  }
+  #menu .page > :not(.zones) { grid-column: 1; }
+  #menu .page > .middle { grid-row: 3; }
+  #menu .mark, #menu[data-mode=paused] .mark { font-size: min(5.6vw, 44px); line-height: 1; white-space: nowrap; }
+  #menu .tag { margin-top: 4px; font-size: min(1.5vw, 11px); }
+  #menu .shade { background: linear-gradient(90deg, rgba(3, 8, 15, .72), rgba(3, 8, 15, .3) 60%, rgba(3, 8, 15, .5)); }
+  #menu .middle { padding-bottom: 12px; }
+  #menu nav { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
+  #menu .play, #menu .come { grid-column: 1 / -1; }
+  #menu .play { height: 60px; padding: 0 18px; gap: 3px; }
+  #menu .play b { font-size: 28px; }
+  #menu .play small { font-size: 11px; }
+  #menu .come { height: 36px; padding-top: 6px; margin-bottom: 2px; }
+  #menu .come span { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #menu .item { margin: 0; padding: 8px 4px 8px 10px; }
+  #menu .item b { font-size: clamp(12px, 2vw, 17px); letter-spacing: .05em; white-space: nowrap; }
+  #menu .item span, #menu h2 small { display: none; }
+  #menu .zones { grid-column: 2; grid-row: 1 / -1; min-height: 0; display: flex; flex-direction: column; }
+  #menu .zones[hidden] { display: none; }
+  #menu .zones h2 { margin-bottom: 6px; text-shadow: 0 1px 8px rgba(3, 8, 15, .95); }
+  #menu .cards { flex: 1; min-height: 0; height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(52px, 1fr); gap: 5px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+  #menu .card { transition: none; }
+  #menu .card img { left: 0; width: 100%; transform: none; }
+  #menu .card b { left: 8px; right: 4px; bottom: 6px; font-size: clamp(11px, 1.7vw, 14px); letter-spacing: .02em; }
+  #menu .card[aria-pressed=true] { grid-column: span 2; }
+  #menu .card[aria-pressed=true] b { left: 10px; bottom: 21px; font-size: clamp(15px, 2.4vw, 21px); }
+  #menu .card[aria-pressed=true] small { left: 10px; bottom: 5px; font-size: 10.5px; }
+  #menu .sheet { position: fixed; inset: var(--top) var(--right) max(12px, env(safe-area-inset-bottom)) var(--left); width: auto; max-height: none; padding: 6px 16px 12px; background: rgba(6, 10, 18, .98); z-index: 2; }
+  #menu .sheet h2 { margin-bottom: 4px; }
+  #menu .sheet .back { margin-right: 0; }
+  #menu .keys { grid-template-columns: auto 1fr auto 1fr; gap: 0 14px; font-size: 12px; }
+}
+/* What a finger has to meet, and no line about keys where there are none. */
+@media (hover: none) {
+  #menu .sheet .back, #menu-report .sheet .back, #menu .choice { min-width: 44px; min-height: 44px; }
+  #menu .slide input { height: 44px; }
+  #menu h2 small { display: none; }
+  #menu .play:focus-visible { filter: none; box-shadow: 0 0 34px rgba(143, 227, 255, .34), 0 14px 44px rgba(0, 0, 0, .4); }
+}
+@media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px), (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  #menu .slide { min-width: 0; }
+  #menu .slide input { width: min(210px, 50vw); }
+  #menu-note { top: max(14px, calc(env(safe-area-inset-top) + 6px)); max-width: calc(100vw - 150px); text-align: center; }
+  #menu-report { padding: var(--top) var(--right) var(--bottom) var(--left); }
+  #menu-report .sheet { max-height: 100%; padding: 8px 16px 16px; }
+  #menu-report .sheet h2 { margin-bottom: 6px; }
+  #menu-report .sheet h2 b { font-size: 22px; }
+  #menu-report .sheet .back { margin-right: 0; }
+  #menu-report .sheet .verdict { margin-bottom: 10px; font-size: 13px; }
+  #menu-report .facts { grid-template-columns: minmax(96px, 38%) minmax(0, 1fr); font-size: 12px; }
+  #menu-report dt, #menu-report dd { overflow-wrap: anywhere; }
+  #menu-report dt { padding-right: 12px; }
+  #menu-report dd b { font-size: 15px; }
+  #menu-report dd span { display: block; margin: 2px 0 0; }
 }
 #menu:not([data-ready]) *, #menu:not([data-ready]) *::after { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) {

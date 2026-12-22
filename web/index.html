@@ -9,8 +9,10 @@
 <script src="./phone.js"></script>
 <link rel="stylesheet" href="./menu.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  #view { display: block; width: 100vw; height: 100vh; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  /* A phone neither zooms, nor marks words, nor pulls the page down to load it again. */
+  body { touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #view { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
   #overlay {
     position: fixed; left: 8px; top: 8px; margin: 0; padding: 8px 10px;
     font: 12px/1.45 ui-monospace, Menlo, monospace; color: #fff;
@@ -23,7 +25,7 @@
     --text: #e6f2f8; --dim: rgba(196, 220, 232, .72); --amber: #ffcd73;
     --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
     --wide: Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif;
-    position: fixed; inset: 0; z-index: 10; overflow: hidden auto; user-select: none; background: #0d1a26;
+    position: fixed; inset: 0; z-index: 10; overflow: hidden auto; -webkit-user-select: none; user-select: none; background: #0d1a26;
     font: 11px/1.55 var(--mono); color: var(--text); font-variant-numeric: tabular-nums;
   }
   .bare #loading { display: none; }
@@ -81,21 +83,22 @@
   }
   #loading button:hover, #loading .keys a:hover { background: rgba(143, 227, 255, .16); }
   #loading button:focus-visible, #loading .keys a:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
-  #loading .fault { width: min(860px, 100%); margin-top: auto; padding: 20px 24px 22px; background: rgba(6, 10, 18, .9); border-color: var(--amber); font-size: 14px; line-height: 1.6; user-select: text; }
+  #loading .fault { width: min(860px, 100%); margin-top: auto; padding: 20px 24px 22px; background: rgba(6, 10, 18, .9); border-color: var(--amber); font-size: 14px; line-height: 1.6; -webkit-user-select: text; user-select: text; }
   #loading .fault h1 { margin: 0; font: 700 30px/1.2 var(--wide); letter-spacing: .03em; color: var(--amber); }
   #loading .fault ol { margin: 12px 0 16px; padding-left: 24px; }
-  #loading pre { user-select: text; } #loading .fault pre, #loading .keys pre { margin: 16px 0 0; color: var(--dim); font: 11px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #loading pre { -webkit-user-select: text; user-select: text; } #loading .fault pre, #loading .keys pre { margin: 16px 0 0; color: var(--dim); font: 11px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   #loading footer { display: flex; justify-content: space-between; gap: 20px; font-size: 10.5px; color: var(--dim); }
   #loading footer > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #loading footer > :last-child { white-space: nowrap; }
   @media (max-width: 1150px) { #loading .cols { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 760px) {
-    #loading .page { padding: 18px 14px 12px; }
+  /* A phone upright, or a narrow window. */
+  @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px) {
+    #loading .page { padding: max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(26px, calc(env(safe-area-inset-bottom) + 6px)) max(14px, env(safe-area-inset-left)); }
     #loading .mark { font-size: 32px; }
     #loading .world { font-size: 16px; }
     #loading .tag { font-size: 11px; }
     #loading .shade { background: linear-gradient(180deg, rgba(3, 8, 15, .5), rgba(3, 8, 15, 0) 22%, rgba(4, 8, 14, .82) 44%, rgba(4, 8, 14, .97) 100%); }
-    #loading .top { margin-top: 90px; flex-direction: column; align-items: stretch; gap: 12px; }
+    #loading .top { margin-top: clamp(0px, 100vh - 450px, 90px); flex-direction: column; align-items: stretch; gap: 12px; }
     #loading .share { font-size: 64px; }
     #loading dl { gap: 8px; }
     #loading dd { font-size: 16px; }
@@ -106,6 +109,32 @@
     #loading .row:not(.zone) > :nth-child(4), #loading .row.zone > :nth-child(5) { display: none; }
     #loading .row.zone { grid-template-columns: 12px 88px 1fr 104px 44px; }
     #loading footer { flex-direction: column; gap: 2px; }
+    #loading .fault { margin-top: 12px; padding: 14px 16px 16px; font-size: 13px; }
+    #loading .fault h1 { font-size: 24px; }
+    #loading .fault .keys > * { flex: 1; }
+  }
+  /* A phone on its side: how far it is and the buttons first, the rest by scrolling. */
+  @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+    #loading .page { padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(26px, calc(env(safe-area-inset-bottom) + 6px)) max(16px, env(safe-area-inset-left)); gap: 9px; }
+    #loading header { display: flex; align-items: baseline; gap: 16px; }
+    #loading .mark { font-size: 30px; }
+    #loading .world { margin: 0; font-size: 15px; white-space: nowrap; }
+    #loading .tag { display: none; }
+    #loading .shade { background: linear-gradient(180deg, rgba(3, 8, 15, .5), rgba(3, 8, 15, .1) 24%, rgba(4, 8, 14, .8) 56%, rgba(4, 8, 14, .96) 100%); }
+    #loading .top { margin-top: clamp(0px, 100vh - 270px, 120px); padding-top: 0; gap: 24px; }
+    #loading .share { min-width: 116px; font-size: 60px; }
+    #loading dl { gap: 0 20px; }
+    #loading dt { letter-spacing: .06em; }
+    #loading dd { font-size: 18px; }
+    #loading .cols { grid-template-columns: 1fr 1fr; gap: 8px; }
+    #loading section { padding: 9px 12px 11px; }
+    #loading .row { grid-template-columns: 12px minmax(0, 1fr) auto 44px; font-size: 10.5px; }
+    #loading .row:not(.zone) > :nth-child(3) { text-align: right; }
+    #loading .row:not(.zone) > :nth-child(4), #loading .row.zone > :nth-child(5) { display: none; }
+    #loading .row.zone { grid-template-columns: 12px 88px 1fr 104px 44px; }
+    #loading .fault { width: 100%; margin-top: 0; padding: 10px 16px 14px; font-size: 13px; }
+    #loading .fault h1 { font-size: 22px; }
+    #loading .fault ol { margin: 6px 0 10px; }
   }
   #sharpening {
     position: fixed; right: 12px; bottom: 10px; padding: 5px 10px; font: 12px/1.45 ui-monospace, Menlo, monospace;
@@ -117,6 +146,15 @@
     color: #e8f4fa; background: rgba(4, 8, 14, .55); border-radius: 3px; text-decoration: none; opacity: .8;
   }
   #version:hover { opacity: 1; text-decoration: underline; }
+  /* On a phone at the lower edge, beside the home bar, where the menu leaves room for it. */
+  @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px), (max-height: 500px) and (min-aspect-ratio: 1/1) {
+    #version { left: max(14px, env(safe-area-inset-left), calc(env(safe-area-inset-bottom) * .8)); right: auto; top: auto; bottom: max(3px, calc(env(safe-area-inset-bottom) - 16px)); padding: 0; font-size: 9.5px; background: none; text-shadow: 0 0 4px #000; }
+  }
+  /* Over the loading screen, which scrolls, it needs a ground. */
+  @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px), (max-height: 500px) and (min-aspect-ratio: 1/1) {
+    html:has(#loading:not([inert])) #version { left: 0; right: 0; bottom: 0; opacity: 1; background: #060b13; padding: 3px 14px max(3px, calc(env(safe-area-inset-bottom) - 16px)) max(14px, env(safe-area-inset-left), calc(env(safe-area-inset-bottom) * .8)); }
+  }
+  @media (hover: none) { #version { pointer-events: none; } }
 </style>
 <script>if (/[?&]loading=(0|false)(&|$)/.test(location.search)) document.documentElement.className = "bare";</script>
 </head>
