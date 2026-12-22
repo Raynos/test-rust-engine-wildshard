@@ -28,6 +28,8 @@ struct Page {
     query: String,
     seed: RefCell<String>,
     card: RefCell<String>,
+    /// What the browser says about the machine, a line for each fact.
+    machine: RefCell<String>,
     /// The names of the kinds of zone, a line for each.
     zones: RefCell<String>,
     error: RefCell<String>,
@@ -181,6 +183,7 @@ impl Page {
                 ("query", self.query.clone()),
                 ("seed", self.seed.borrow().clone()),
                 ("card", self.card.borrow().clone()),
+                ("machine", self.machine.borrow().clone()),
                 (
                     "browser",
                     self.window.navigator().user_agent().unwrap_or_default(),
@@ -698,7 +701,7 @@ pub fn start() -> Result<(), JsValue> {
         .unchecked_into();
     let isolated = get(&window, "crossOriginIsolated").is_truthy();
     if !isolated {
-        let text = "This page needs shared memory. Open it through the engine's own server.";
+        let text = "This page has no shared memory. Open it through the engine's own server.";
         overlay.set_text_content(Some(text));
         return Err(text.into());
     }
@@ -709,6 +712,7 @@ pub fn start() -> Result<(), JsValue> {
         query: query.clone(),
         seed: RefCell::default(),
         card: RefCell::default(),
+        machine: RefCell::default(),
         error: RefCell::default(),
         zones: RefCell::default(),
         lost: RefCell::default(),
@@ -781,6 +785,7 @@ pub fn start() -> Result<(), JsValue> {
         for (name, place) in [
             ("seed", &p.seed),
             ("card", &p.card),
+            ("machine", &p.machine),
             ("zones", &p.zones),
             ("error", &p.error),
             ("lost", &p.lost),

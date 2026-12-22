@@ -20,6 +20,8 @@ pub mod gently;
 #[cfg(target_arch = "wasm32")]
 pub mod js;
 #[cfg(target_arch = "wasm32")]
+pub(crate) mod machine;
+#[cfg(target_arch = "wasm32")]
 pub mod pipelines;
 #[cfg(target_arch = "wasm32")]
 pub mod pools;

@@ -23,6 +23,7 @@ web-sys = { workspace = true, features = [
   "GpuBufferDescriptor", "GpuCanvasConfiguration", "GpuCanvasContext",
   "GpuColorDict", "GpuCommandBuffer", "GpuCommandEncoder", "GpuComputePassDescriptor",
   "GpuComputePassEncoder", "GpuComputePipeline", "GpuComputePipelineDescriptor",
+  "GpuError", "GpuErrorFilter",
   "GpuDevice", "GpuDeviceDescriptor", "GpuDeviceLostInfo", "GpuDeviceLostReason",
   "GpuExtent3dDict", "GpuIndexFormat", "GpuPipelineLayout",
   "GpuPipelineLayoutDescriptor", "GpuQuerySet", "GpuQuerySetDescriptor", "GpuQueue",

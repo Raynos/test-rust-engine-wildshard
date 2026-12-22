@@ -129,6 +129,7 @@ fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, resources: &[(u32, JsValue)]) ->
 
 impl Pools {
     pub async fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
+        gpu.watch_room();
         let store = |label: &str, count: u32, size: usize, extra: u32| {
             buffer(
                 gpu,
@@ -178,6 +179,7 @@ impl Pools {
             INDIRECT | COPY_SRC,
         )?;
 
+        gpu.had_room(sizes.bytes() as f64).await?;
         first_use(
             gpu,
             &[
@@ -211,10 +213,12 @@ impl Pools {
             ),
             ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
         ]);
+        gpu.watch_room();
         let tiles = gpu
             .device
             .create_texture(d.unchecked_ref())
             .map_err(|e| message(&e))?;
+        gpu.had_room(sizes.bytes() as f64).await?;
         first_use_of_tiles(gpu, &tiles, TILE_BYTES * TILES_PER_LAYER).await?;
         let view = |format: &str| {
             let d = obj(&[("dimension", "2d-array".into()), ("format", format.into())]);

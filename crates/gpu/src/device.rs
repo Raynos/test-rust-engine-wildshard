@@ -6,7 +6,7 @@ use std::rc::Rc;
 use js_sys::Object;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{GpuAdapter, GpuDevice, GpuQueue};
+use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue};
 
 use crate::js::{get, list, message, now_ms, obj, set};
 use crate::rows::{PAGE_BYTES, PoolSizes, TILES_PER_LAYER};
@@ -18,8 +18,11 @@ const KEPT_ERRORS: usize = 8;
 const PAUSES: [i32; 5] = [0, 500, 1_000, 2_000, 4_000];
 
 /// What helps when the browser gives us no card, although it knows WebGPU.
-pub const NO_CARD: &str = "Chrome's graphics process crashed. \
-    Quit Chrome completely (Cmd+Q) and open this page again.";
+pub const NO_CARD: &str = "no graphics card is available. Either the browser's graphics process \
+    crashed, or its graphics acceleration is off";
+
+/// How the error begins when the card has too little memory.
+pub const NO_ROOM: &str = "the graphics card has no room for the pools";
 
 /// Errors the browser reported, newest dropped once a few are kept.
 #[derive(Default)]
@@ -81,7 +84,13 @@ impl Gpu {
     ) -> Result<Gpu, String> {
         let gpu = get(&get(&js_sys::global(), "navigator"), "gpu");
         if gpu.is_undefined() {
-            return Err("this browser has no WebGPU".into());
+            crate::machine::tell(None);
+            // Browsers hide WebGPU from pages that came over plain http.
+            return Err(if get(&js_sys::global(), "isSecureContext").is_truthy() {
+                "this browser has no WebGPU".into()
+            } else {
+                "this address isn't secure: WebGPU needs https, or localhost".into()
+            });
         }
         let gpu: web_sys::Gpu = gpu.unchecked_into();
         let mut found = Err(NO_CARD.into());
@@ -107,13 +116,19 @@ impl Gpu {
         let adapter = JsFuture::from(gpu.request_adapter_with_options(ask.unchecked_ref()));
         let adapter: JsValue = adapter.await.map_err(|_| NO_CARD)?.into();
         if adapter.is_null() {
+            crate::machine::tell(None);
             return Err(NO_CARD.into());
         }
         let adapter: GpuAdapter = adapter.unchecked_into();
+        crate::machine::tell(Some(&adapter));
 
         let has = |name: &str| adapter.features().has(name);
         if !has("texture-compression-astc") {
-            return Err("this graphics card can't read ASTC textures".into());
+            return Err(
+                "this graphics card can't read ASTC textures. Every Apple chip can, \
+                and no Intel Mac"
+                    .into(),
+            );
         }
         let has_timestamps = has("timestamp-query");
         let small_light = has("rg11b10ufloat-renderable");
@@ -159,7 +174,7 @@ impl Gpu {
         ]);
         let device = JsFuture::from(adapter.request_device_with_descriptor(ask.unchecked_ref()))
             .await
-            .map_err(|e| message(&e))?;
+            .map_err(|e| format!("the graphics card refused to open: {}", message(&e)))?;
         let device: GpuDevice = device.unchecked_into();
 
         let lost = Rc::new(Cell::new(false));
@@ -208,6 +223,20 @@ impl Gpu {
             longest_wait: Rc::default(),
             errors: errors.clone(),
         })
+    }
+
+    /// From here to `had_room`, note whether the card has memory for what is made.
+    pub(crate) fn watch_room(&self) {
+        self.device.push_error_scope(GpuErrorFilter::OutOfMemory);
+    }
+
+    pub(crate) async fn had_room(&self, bytes: f64) -> Result<(), String> {
+        let refused = JsFuture::from(self.device.pop_error_scope()).await;
+        if refused.is_ok_and(|e| !e.is_null() && !e.is_undefined()) {
+            let mb = (bytes / 1048576.0).ceil();
+            return Err(format!("{NO_ROOM} of {mb} MB"));
+        }
+        Ok(())
     }
 
     pub fn longest_wait(&self) -> f64 {

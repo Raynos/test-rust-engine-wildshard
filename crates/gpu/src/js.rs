@@ -65,7 +65,7 @@ extern "C" {
 
     /// From a worker to whoever started it.
     #[wasm_bindgen(js_name = postMessage)]
-    fn post(message: &JsValue);
+    pub(crate) fn post(message: &JsValue);
 
     /// The same queue, taking a reused array instead of a new one each frame.
     pub type FrameQueue;

@@ -1,0 +1,68 @@
+//! What the page can find out about the machine, for the report a player can copy. It's sent
+//! before anything can go wrong, so the report also has it when the engine never starts.
+
+use web_sys::GpuAdapter;
+
+use crate::js::{get, obj, post};
+
+/// Everything the engine asks for, may ask for, or once missed.
+const FEATURES: [&str; 6] = [
+    "texture-compression-astc",
+    "texture-compression-bc",
+    "timestamp-query",
+    "rg11b10ufloat-renderable",
+    "shader-f16",
+    "subgroups",
+];
+const LIMITS: [&str; 7] = [
+    "maxBufferSize",
+    "maxStorageBufferBindingSize",
+    "maxStorageBuffersPerShaderStage",
+    "maxTextureArrayLayers",
+    "maxTextureDimension2D",
+    "maxComputeWorkgroupsPerDimension",
+    "maxComputeInvocationsPerWorkgroup",
+];
+
+/// Tells the page: a line for each fact, its name first.
+pub(crate) fn tell(adapter: Option<&GpuAdapter>) {
+    let scope = js_sys::global();
+    let navigator = get(&scope, "navigator");
+    let yes = |on: bool| if on { "yes" } else { "no" };
+    let number = |of: &wasm_bindgen::JsValue, name: &str| match get(of, name).as_f64() {
+        Some(n) => format!("{n}"),
+        None => "unknown".into(),
+    };
+    let mut lines = vec![
+        format!("secure {}", yes(get(&scope, "isSecureContext").is_truthy())),
+        format!(
+            "isolated {}",
+            yes(get(&scope, "crossOriginIsolated").is_truthy())
+        ),
+        format!("webgpu {}", yes(get(&navigator, "gpu").is_truthy())),
+        // Browsers round this, and stop at some number of their own.
+        format!("memory {} GB or more", number(&navigator, "deviceMemory")),
+        format!("cores {}", number(&navigator, "hardwareConcurrency")),
+    ];
+    if let Some(a) = adapter {
+        let info = a.info();
+        let about = [
+            info.vendor(),
+            info.architecture(),
+            info.device(),
+            info.description(),
+        ];
+        let about: Vec<_> = about.into_iter().filter(|t| !t.is_empty()).collect();
+        lines.push(format!("adapter {}", about.join(" ")));
+        if get(&info, "isFallbackAdapter").is_truthy() {
+            lines.push("software yes".into());
+        }
+        for f in FEATURES {
+            lines.push(format!("{f} {}", yes(a.features().has(f))));
+        }
+        for l in LIMITS {
+            lines.push(format!("{l} {}", number(&a.limits(), l)));
+        }
+    }
+    post(&obj(&[("machine", lines.join("\n").into())]));
+}
