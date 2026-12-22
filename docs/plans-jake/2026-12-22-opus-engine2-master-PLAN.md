@@ -913,6 +913,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   page's fault: only 81 of about 860 zones had space for their models' detail, now all have.
 - **2026-12-22, next is time.** At eye height a frame takes 7 to 16 ms on the busy card, against
   a goal of 6. Detail gives way before the frame rate does.
+- **2026-12-22, ground pictures work on the village.** In a test drawing of the cooked file its
+  fields, paths and roads are back at 8 km, and the mean colour moves by at most 1.4 of 255. It
+  costs 96 KiB per zone and 2 to 3 s of cooking. Still to do: the cook's joins, the renderer's
+  half, Glowfen's lake, and the 3 x 3 blocks.
+- **2026-12-22, Nalati's trees, first trial.** All 1,742 tree copies bring 6,968 triangles to
+  the 8 m step; one spruce model alone brought 291,720. Crack check and pictures still to come.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
