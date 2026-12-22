@@ -30,8 +30,11 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   const earth = surface(ground, land.textures as any);
   zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
   zone.add(world);
-  const { report, boar } = convert(room, zone, land, earth, world);
+  const { report, boar, dress } = convert(room, zone, land, earth, world);
   solids();
+  const { walkingHill } = await import('./src/walking-hill.ts'), hill = walkingHill((x, z) => Math.max(H.h(x, z), room.world.waterAt(x, z) - 1.2));
+  for (const { name, mesh, poses } of hill.parts) zone.mover(`walking hill, ${name}`, dress(`walking hill ${name}`, mesh), { seconds: hill.lap, samples: hill.steps, pose: (t, o) => { const { p, q } = poses[Math.min(hill.steps, Math.round(t * hill.steps))]; o.position.set(p.x, p.y - UP, p.z); o.quaternion.copy(q); } });
+  if (process.env.MOSSGATE_TELL) console.log(`the Walking Hill: ${hill.lap.toFixed(1)} s a round, ${hill.steps} poses, feet put right by ${hill.seam.toFixed(2)} m`);
   zone.loss('everything under the hills, for now');
   zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
   zone.loss('night, rain and the sleeping grey land: it is always half past eight on a clear morning with every fire lit');
