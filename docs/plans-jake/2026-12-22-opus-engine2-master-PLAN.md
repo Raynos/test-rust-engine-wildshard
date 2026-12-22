@@ -997,6 +997,17 @@ Newest first. Each line says what the plan said, what happened, and what replace
   the cook will name every marked tree that gets no crown.
 - **2026-12-22, the final Nalati is proven** and takes the trial's place in the four-kind grid.
   Its spruces for 300 to 1,000 m wait: the newest check refuses one of them.
+- **2026-12-22, Pine Hollow's first light forest is held for its look.** It passes 218 cuts
+  and the world's 36 m limit (its last shape is 32 m off), but the Heartpine turns too dark at
+  1 km and the outer giants become diamonds without trunks at 4 km.
+- **2026-12-22, copies join the land unsimplified.** Pine Hollow costs about 340,000 triangles
+  all the way from 5 to 8.2 km, 247,000 of them raw copies, and 14,000 at 8.6 km. Next in the
+  cook: simplify copies before they join. To be measured on Nalati and Brasscap too.
+- **2026-12-22, four kinds fail the simulated dive from 16 km.** No land is missing, but
+  quality falls to 0.78 and 120 groups come late, because the draw limits are nearly full near
+  the ground. Nalati's land and Brasscap have to get lighter.
+- **2026-12-22, ten of eleven zones get a ground picture.** Only Nine Dragon doesn't: under a
+  tenth of its land has a single floor. The tone fix was measured and dropped.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
