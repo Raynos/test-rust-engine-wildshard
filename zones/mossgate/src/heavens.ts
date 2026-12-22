@@ -47,7 +47,7 @@ export function heavens(width = 4096, height = 1024): Texture {
     const erosion = (cut - smooth(.38, .94, Math.sin(a + .12)) * (18 * middle + 26 * range)) * smooth(245, 465, o);
     return mix(140, 182 + erosion + fbm(x * .003, z * .003, 4, 601) * 59 + middle * (52 + fold * 111) + range * (146 + fold * 178), smooth(120, 330, o));
   };
-  const COLS = 1440, dist: number[] = []; for (let o = 130; o < 1300; o += o < 700 ? 9 : 14) dist.push(o);
+  const FINE = 8, COLS = 1440, dist: number[] = []; for (let o = 130; o < 1300; o += o < 700 ? 9 : 14) dist.push(o);
   const at = (r: number, k: number): number => r * COLS + ((k + COLS) % COLS), P = new Float32Array(dist.length * COLS * 3);
   dist.forEach((o, r) => { for (let k = 0; k < COLS; k++) { const a = k / COLS * TURN, c = Math.cos(a), s = Math.sin(a), R = 250 / Math.max(Math.abs(c), Math.abs(s)) + o; P.set([c * R, land(c * R, s * R), s * R], at(r, k) * 3); } });
   const low = blend(DAY.fog, AIR, .45), haze = blend(DAY.fog, AIR, .9);
@@ -64,23 +64,27 @@ export function heavens(width = 4096, height = 1024): Texture {
   };
 
   for (let i = 0; i < width; i++) {
-    const a = ((i + .5) / width - .5) * TURN, c = Math.cos(a), s = Math.sin(a), column: (C | undefined)[] = new Array(height), k = ((a / TURN + 1) % 1) * COLS, k0 = Math.floor(k), kf = k - k0;
-    let lowest = height, last: number[] | null = null;                       // rows run from the top down; hills fill from the bottom up
-    for (let r = 0; r < dist.length && lowest > 0; r++) {
+    const a = ((i + .5) / width - .5) * TURN, c = Math.cos(a), s = Math.sin(a), hills = new Float32Array(height * 3), share = new Float32Array(height), k = ((a / TURN + 1) % 1) * COLS, k0 = Math.floor(k), kf = k - k0;
+    // Rows run from the top down; hills fill from the bottom up. Their edge is found at FINE places across the column, and a texel takes the part of it they cover.
+    const lowest = new Float32Array(FINE).fill(height); let last: number[] | null = null, before: number[][] | null = null;
+    for (let r = 0; r < dist.length; r++) {
       const p = at(r, k0) * 3, q = at(r, k0 + 1) * 3, here = [0, 1, 2].map((m) => mix(P[p + m], P[q + m], kf));
       const e = P.subarray(at(r, k0 + 2) * 3), w = P.subarray(at(r, k0 - 1) * 3), f = P.subarray(at(Math.min(dist.length - 1, r + 1), k0) * 3), b = P.subarray(at(Math.max(0, r - 1), k0) * 3);
       const A = [e[0] - w[0], e[1] - w[1], e[2] - w[2]], B = [f[0] - b[0], f[1] - b[1], f[2] - b[2]]; let n = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]; const len = Math.hypot(...n) * (n[1] < 0 ? -1 : 1); n = n.map((v) => v / len);
-      const now = [...here, ...n], parts = last ? 8 : 1;
+      const now = [...here, ...n], parts = last ? 8 : 1, fine = Array.from({ length: FINE }, (_, j) => { const f = kf + ((j + .5) / FINE - .5) * COLS / width; return [0, 1, 2].map((m) => mix(P[p + m], P[q + m], f)); });
       for (let t = 1; t <= parts; t++) {
-        const v = last ? now.map((w2, m) => mix(last![m], w2, t / parts)) : now, rise = v[1] - eye, sine = rise / Math.hypot(v[0], rise, v[2]), row = Math.max(0, Math.ceil((HIGH - sine) / (HIGH - LOW) * height - .5));
-        if (row >= lowest) continue;
-        const colour = blend(low, paint(v[0], v[1], v[2], v.slice(3)), smooth(-.09, .015, sine));   // (from high up you see past the zone's edge, where other zones or only air stand)
-        for (let y = row; y < lowest; y++) column[y] = colour; lowest = row;
+        const v = last ? now.map((w2, m) => mix(last![m], w2, t / parts)) : now, sine = (v[1] - eye) / Math.hypot(v[0], v[1] - eye, v[2]); let colour: C | null = null;
+        for (let j = 0; j < FINE; j++) {
+          const e = fine[j], o = before?.[j] ?? e, g = t / parts, x = mix(o[0], e[0], g), y = mix(o[1], e[1], g) - eye, z = mix(o[2], e[2], g), edge = Math.max(0, (HIGH - y / Math.hypot(x, y, z)) / (HIGH - LOW) * height), foot = lowest[j]; if (edge >= foot) continue;
+          colour ??= blend(low, paint(v[0], v[1], v[2], v.slice(3)), smooth(-.09, .015, sine));   // (from high up you see past the zone's edge, where other zones or only air stand)
+          for (let y = Math.floor(edge); y < foot; y++) { const part = (Math.min(foot, y + 1) - Math.max(edge, y)) / FINE; share[y] += part; for (let m = 0; m < 3; m++) hills[y * 3 + m] += colour[m] * part; }
+          lowest[j] = edge;
+        }
       }
-      last = now;
+      last = now; before = fine;
     }
     for (let y = 0; y < height; y++) {
-      const up = HIGH - (y + .5) / height * (HIGH - LOW), flat = Math.sqrt(1 - up * up), v = column[y] ?? blue([c * flat, up, s * flat]);
+      const up = HIGH - (y + .5) / height * (HIGH - LOW), flat = Math.sqrt(1 - up * up), sky = share[y] < .999 ? blue([c * flat, up, s * flat]) : null, v = [0, 1, 2].map((m) => hills[y * 3 + m] + (sky ? sky[m] * (1 - share[y]) : 0));
       out.set([screen(v[0]), screen(v[1]), screen(v[2]), 255], (y * width + i) * 4);
     }
   }

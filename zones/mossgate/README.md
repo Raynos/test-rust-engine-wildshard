@@ -12,6 +12,34 @@ node_modules/.bin/wshard check .                              # add --variant tr
 Heights: the room runs from 0 to 500 m with its gates at 250. The zone takes 250 off, so the
 gates are at 0. The time is always half past eight on a clear morning.
 
+## How it stands (2026-12-22)
+
+Newest pack: `out/mossgate.travel.wspack`, sha256 `ed7929d958328f59`, built from 7a31d07. It passes
+`wshard check --variant travel`. The full version hasn't been built or checked since the changes below.
+
+| Whole grid of it, travel | Morning | Now | Goal |
+| --- | --- | --- | --- |
+| From 400 m, times too heavy | 4.38 | 1.27 | 1 |
+| From the ground | 3.19 | fits | 1 |
+| Worst distance, times the guide | 9.26 | 2.33 | 2 |
+
+Cooked and measured on a pack that differs only in the Walking Hill's steps. It stores 913,944
+triangles and places 4.3 million.
+
+Open, most worth first:
+
+1. **Look at it in the engine,** above all the Walking Hill's walk and the Great Oak's boughs. So far
+   they were seen in the zone's own viewer and in a plain drawing.
+2. **The next pack:** the painted ranges have soft edges now (`src/heavens.ts`), which isn't in the pack yet.
+3. **Broad trees** are a third of the triangles from 400 m. The cook's extra step for broad crowns
+   should help most. Land is the next heaviest, at 13%.
+4. **The underground and its mill wheel** are written but not finished, and not in here. They
+   took the zone from 1.27 to 1.32 from 400 m, before their things were told to leave nearer.
+5. **Lantern grain** waits until the engine draws it, and pen lines are to be an engine feature.
+
+The Walking Hill walks the room's own round in 90.7 s (`src/walking-hill.ts`). The zone sets his feet
+itself: closer in on steep land, and off the wide roads where it can.
+
 ## The pen lines
 
 The room draws a dark line round things. The zone doesn't: it's to be an engine feature that a
