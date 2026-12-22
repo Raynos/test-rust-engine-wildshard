@@ -7,6 +7,8 @@ import type { Steps } from "./steps.ts";
 
 // On the border of a village and a Glowfen, over the road.
 const HERE: Pose = [0, 0, 0, -281.25, 30, 281.25, 0.3, -0.1];
+// Higher, away from the edges of the roads, where two surfaces fight for the same place.
+const HIGH: Pose = [0, 0, 0, -281.25, 120, 281.25, 0.3, -0.3];
 // Low over a village.
 const LOW: Pose = [0, 0, 0, -200, 12, 200, -0.8, -0.35];
 const path = (name: string, to: Partial<Record<number, number>>, seconds: number, from = HERE): Scenario => {
@@ -21,7 +23,7 @@ const CASES: { what: string; scenario: Scenario; faults?: Fault[]; expect: numbe
   { what: "a still view", scenario: path("still", {}, 0.5), expect: [] },
   { what: "a quarter turn in 1.5 s", scenario: path("turn", { 6: 0.3 + Math.PI / 2 }, 1.5), expect: [] },
   { what: "zones beyond the next one shown late, standing still", scenario: path("late-zones", {}, 0.5), faults: [{ at: 0, mode: "{within:1}" }, { at: at(15), mode: "{}" }], expect: [15] },
-  { what: "the copies of models gone at once, in flight at 60 m/s", scenario: path("copies", { 5: 231.25 }, 50 / 60), faults: [{ at: at(25), mode: "{hide:2}" }], expect: [25] },
+  { what: "the copies of models gone at once, in flight at 60 m/s", scenario: path("copies", { 5: 231.25 }, 50 / 60, HIGH), faults: [{ at: at(25), mode: "{hide:2}" }], expect: [25] },
   { what: "all plants gone at once, turning low over a village", scenario: path("plants", { 6: -0.4 }, 50 / 60, LOW), faults: [{ at: at(25), mode: "{bare:true}" }], expect: [25] },
   { what: "copies missing from one single frame", scenario: path("flicker", {}, 0.5), faults: [{ at: at(15), mode: "{hide:2}" }, { at: at(16), mode: "{}" }], expect: [15] },
 ];

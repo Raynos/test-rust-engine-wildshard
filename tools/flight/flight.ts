@@ -28,7 +28,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --anyway                      go on when the Mac isn't fit; can't pass
   flight series <url> <url> ... [options of run]
                                     several pages in one window, with the control before,
-                                    between and after them; judges frames unless --checks
+                                    between and after them; judges frames unless --checks.
+                                    "<url>#road" flies the scenario road on that page
   flight prove [--headed] [--overlay] [--trace]
                                     stall on purpose, check the stalls are found
   flight shoot <url> --scenario <name> --at <s,s,...>
@@ -108,13 +109,16 @@ async function main(): Promise<number> {
     };
     if (command === "series") {
       if (v["no-control"]) throw new Error("a series always flies its controls");
-      const { flySeries, seriesExit } = await import("./src/series.ts");
-      const urls = await Promise.all(rest.map((_, i) => address(i)));
-      const r = await flySeries(options, urls, meta);
+      const { flySeries, ownPath, seriesExit } = await import("./src/series.ts");
+      const pages = await Promise.all(rest.map(async (_, i) => {
+        const { url, path } = ownPath(await address(i));
+        return { url, scenario: path ? loadScenario(path) : s };
+      }));
+      const r = await flySeries(options, pages, meta);
       console.log("");
       r.controls.forEach((c, i) => console.log(`control ${i + 1}  ${c}`));
       for (const f of r.flights) {
-        console.log(`\n${f.judgement?.verdict ?? "BROKE OFF"}  ${f.url}`);
+        console.log(`\n${f.judgement?.verdict ?? "BROKE OFF"}  ${f.scenario}  ${f.url}`);
         if (f.error) console.log(`  ${f.error}`);
         for (const c of f.judgement?.checks ?? []) if (c.status !== "pass") console.log(`  ${c.status.padEnd(8)} ${c.name}: ${c.detail}`);
         if (f.judgement?.load.length) console.log(`  busy     ${f.judgement.load.join("; ")}`);

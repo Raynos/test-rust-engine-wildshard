@@ -33,6 +33,18 @@ control that breaks off is flown once more, and the pages fly even if it never w
 Every report folder also holds `evidence.json.gz`: macOS's samples and the page's diary as they
 came, so a finished run can be looked at again.
 
+Each page can fly a path of its own, named after a `#`. This is the whole test of the full grid:
+
+```sh
+W="http://127.0.0.1:8200/?world=81"; F="$W-four"
+node flight.ts series "$W#long-flight" "$W#dive-16km" "$W#corner-dive" "$W#diagonal" \
+  "$W#skim-dive" "$W#reversals" "$F#long-flight" "$F#dive-16km" "$F#corner-dive" \
+  "$F#diagonal" "$F#skim-dive" "$F#reversals" --headed --fullscreen --seconds 60
+```
+
+These are six of the seven flights that `crates/stream` simulates. The seventh, between nine
+floors, needs a zone with floors in the world. Paths shorter than `--seconds` end by themselves.
+
 ## The verdict
 
 | Verdict    | Exit | Meaning                                                  |
@@ -150,11 +162,42 @@ The Simulator uses the Mac's graphics chip. None of this can prove a phone's fra
 - `run --holes` flies a second time and looks at every picture macOS showed. On a busy Mac
   it can't keep up; if it saw under 95% of the frames, holes count as not checked.
 
+## Pops
+
+```sh
+node flight.ts pops "http://127.0.0.1:8200/?world=81&ms=0&bloom=0" --scenario approach
+node flight.ts pops-prove "http://127.0.0.1:8200/?world=81&ms=0&bloom=0"
+```
+
+A pop is a patch of the picture that changes from one frame to the next by more than the camera's
+own movement explains. This runs without a window and needs no quiet Mac.
+
+- **Fixed steps.** The tool takes over the clock of the page's drawing worker, over DevTools. The
+  engine sees 1/60 s pass for each picture, however long the Mac takes. The picture is copied in the
+  same task that drew it, so it can't be another frame's.
+- **Movement.** For each patch of 16 x 16 pixels it tries all distances the thing there could have
+  (as a wall, and as a floor) and works out where the known camera movement brings it from. What
+  still differs is change that no movement makes. Pictures are smoothed over 3 x 3 pixels first.
+- **A pop** differs by 4 of 255 or more, and by 2.5 times what the same thing shows in the five
+  frames before and after. `step` stays, `flash` goes back in the next frame, `unsteady` changes
+  several times within those frames.
+- **The cause** is tried, not guessed. The page goes back 0.4 s, loads everything there, and flies
+  the same steps again: once as before, once in quarter steps (a jump stays as strong, a slide gets
+  weaker), and once each without plants, the zones' own shapes, and the copies of models.
+- **Use `bloom=0` to look for changes of detail.** With bloom the glow of a lamp appears at once when
+  the lamp enters the picture. Such changes touch the edge and are only counted.
+
+**What it can't see:** changes smaller than a patch can show at 1152 x 745 (`--size` makes it
+larger); detail that arrives late because the line or the Mac was slow, since in fixed steps files
+have more real time to arrive than in a real flight; many small steps in a row at one place, which
+it counts as unsteady and not as pops.
+
 ## Scenarios
 
 `scenarios/*.json`, written by `node src/make-scenarios.ts`: `long-flight` (469 s a lap),
-`corner-dive` (65 s), `diagonal` (197 s) and `reversals` (155 s). They keep to the
-contract's camera speed. Any other file of the same shape works: `--scenario my.json`.
+`corner-dive` (65 s), `diagonal` (197 s), `reversals` (155 s), `dive-16km` and `skim-dive`. They
+keep to the contract's camera speed. The pop finder has short ones: `approach`, `road`, `fly-by`,
+`high-dive`, `climb` and `turn`. Any other file of the same shape works: `--scenario my.json`.
 
 ## The hook: what the page gives us
 

@@ -88,6 +88,11 @@ export function residual(a: Ready, b: Ready, only?: ArrayLike<number>, hints?: H
       const ix = Math.min(W - 2, sx | 0), iy = Math.min(H - 2, sy | 0), fx = sx - ix, fy = sy - iy;
       const at = (iy * W + ix) * 3, to = (y * W + x) * 3, down = W * 3;
       const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+      if (every > 1) {                                       // green alone is enough to search by
+        sum += Math.abs(a.rgb[at + 1] * w00 + a.rgb[at + 4] * w10 + a.rgb[at + down + 1] * w01 + a.rgb[at + down + 4] * w11 - b.rgb[to + 1]);
+        n++;
+        continue;
+      }
       let most = 0;
       for (let c = 0; c < 3; c++) {
         const s = a.rgb[at + c] * w00 + a.rgb[at + 3 + c] * w10 + a.rgb[at + down + c] * w01 + a.rgb[at + down + 3 + c] * w11;
@@ -125,6 +130,8 @@ export function residual(a: Ready, b: Ready, only?: ArrayLike<number>, hints?: H
     at(0);
     if (still || best < 0.5) return best;
     if (hints?.w[i]) {
+      const same = cost(px, py, hints.w[i], hints.level[i], 1);
+      if (same < 1.5) { at(hints.w[i]); return same; }
       const [c, w] = refine(px, py, hints.w[i], hints.level[i], hints.w[i] * 0.03);
       if (c < 1.5) { hints.w[i] = w; at(w); return c; }
     }

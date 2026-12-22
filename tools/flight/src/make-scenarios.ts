@@ -104,3 +104,33 @@ const road = (n: number) => (n + 0.5) * CELL;   // a crossroads is at the corner
   f.hold(2, [0, -0.3], 12);
   save("reversals", "Sudden about-turns, dives cut short and climbs, looking the new way at once.", f, 5);
 }
+
+// Two more of the flights that crates/stream simulates (crates/stream/src/sim/flight.rs).
+{
+  const f = new Flight(20, 16000, 20, 0, -1.45);
+  f.to(20, 25, 20, [0, -1.45]).to(900, 25, 20);
+  save("dive-16km", "From 16 km straight down to the middle zone, then along it.", f, 1);
+}
+{
+  const f = new Flight(-4000, 750, -4000, -2.35619, -0.3), c = road(0);
+  f.to(c, 750, c, [-2.35619, -0.3]).to(c, 20, c, [-2.35619, -1.2]).to(1500, 20, c);
+  save("skim-dive", "Over the zones at 750 m, then down at once onto a crossroads.", f, 1);
+}
+
+// Short paths for the pop finder, slower than the camera's top speed: that is how people look.
+/** Straight lines between a few points: seconds, metres x, y, z in the world, yaw, pitch. */
+function lines(name: string, about: string, ...points: [number, number, number, number, number, number][]) {
+  const f = new Flight(0, 1, 0, 0, 0), r = (n: number) => +n.toFixed(5);
+  f.poses = points.map(([t, x, y, z, yaw, pitch]) => {
+    const cx = Math.round(x / CELL), cz = Math.round(z / CELL);
+    return [t, cx, cz, r(x - cx * CELL), r(y), r(z - cz * CELL), r(yaw), r(pitch)];
+  });
+  save(name, about, f, 1);
+}
+const EAST = -Math.PI / 2, edge = road(0), each = (n: number, f: (t: number) => [number, number, number, number, number, number]) => Array.from({ length: n * 2 + 1 }, (_, i) => f(i / 2));
+lines("approach", "Slowly towards the middle village, from 2 km to 50 m.", [0, -2050, 120, 0, EAST, -0.05], [40, -50, 25, 0, EAST, -0.05]);
+lines("road", "Along a road at 40 m/s, 8 m up, past four zones on each side.", [0, edge, 8, 1125, 0, -0.02], [56.25, edge, 8, -1125, 0, -0.02]);
+lines("fly-by", "Over the zones at 100 m/s, 60 m up.", [0, -1500, 60, 120, EAST, -0.12], [20, 500, 60, 120, EAST, -0.12]);
+lines("high-dive", "From 8 km straight down onto a crossroads, ever slower.", ...each(21, (t) => [t, edge, Math.max(40, 8000 * Math.exp(-0.25 * t)), edge, 0.3, -1.45]));
+lines("climb", "Straight up from a crossroads to 1.8 km, looking ahead and down.", ...each(15, (t) => [t, -edge, 20 * Math.exp(0.3 * t), edge, 0.3, -0.5]));
+lines("turn", "A quarter turn at the eye height of somebody on the road.", [0, edge, 1.7, 100, 0.6, 0], [1.5, edge, 1.7, 100, 0.6 - Math.PI / 2, 0]);
