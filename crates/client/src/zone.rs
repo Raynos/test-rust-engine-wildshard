@@ -90,6 +90,8 @@ pub struct Facts {
     pub field_maps: Vec<u32>,
     /// The tiles of each field, one field after another: see `plants::grid`.
     pub field_tiles: Vec<Tile>,
+    /// A field and a texture block that its plants can't show without: `RealZone::field_blocks`.
+    pub field_blocks: Vec<[u32; 2]>,
 }
 
 #[repr(C)]
@@ -194,6 +196,7 @@ impl Facts {
         put(cast_slice(&self.plant_pages));
         put(cast_slice(&self.field_maps));
         put(cast_slice(&self.field_tiles));
+        put(cast_slice(&self.field_blocks));
         out
     }
 
@@ -231,6 +234,7 @@ impl Facts {
             plant_pages: take(b)?,
             field_maps: take(b)?,
             field_tiles: take(b)?,
+            field_blocks: take(b)?,
         })
     }
 }
@@ -238,7 +242,7 @@ impl Facts {
 /// The share of its full distance out to which a zone's ground and buildings keep each step of
 /// detail. In pictures at 3456 x 2234 nobody can tell it from 1. Copies of models keep all of
 /// theirs: from above, a tree's next step turns its leaves into a ball.
-const LAND: f32 = 0.85;
+pub const LAND: f32 = 0.85;
 
 /// Every group's error for the streamer. `links` are a coarser group and a finer one each, and
 /// `own` says which groups are the zone's ground and buildings.
@@ -317,6 +321,7 @@ impl Zone {
         (facts.textures, facts.mips) = textures(&shard);
         facts.record = record_page(shard.far)?;
         add_fields(&shard, &mut facts)?;
+        facts.field_blocks = real.field_blocks.clone();
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,

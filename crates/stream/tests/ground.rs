@@ -1,10 +1,11 @@
-//! A ground picture may only come and go slowly, however few tiles there is room for.
+//! A ground picture may only come and go slowly, however few tiles there is room for. And the
+//! texture of plants is there while any of them stand.
 
 use stream::meta::Placement;
 use stream::pos::WorldPos;
 use stream::sim::flight::{FRAME, Rig};
 use stream::sim::host::Net;
-use stream::sim::model::{Kind, LIGHT, PICTURE_MIPS, World, Zone};
+use stream::sim::model::{Kind, LIGHT, PICTURE_MIPS, PLANTS, World, Zone};
 use stream::{Config, Sabotage};
 
 /// Flies up and down over one zone, past where its picture goes, turning back at different
@@ -59,4 +60,37 @@ fn a_ground_picture_comes_and_goes_slowly() {
     let e = up_and_down(Sabotage::CutPicturesShort).expect_err("the check must notice");
     println!("without the rule: {e}");
     assert!(e.contains("at once"), "{e}");
+}
+
+/// Flies past a zone with plants, over and over, with this much room for tiles. Returns in how
+/// many frames their texture was missing within their reach, and how often it went.
+fn past_plants(tiles: u32) -> (u32, u32) {
+    let zone = Zone::new(Kind { plants: true, ..LIGHT[0] }, 5, 0.0, 650);
+    let edge = zone.info().bounds[3];
+    let places = vec![Placement { origin: WorldPos::new(0, 0, [0.0; 3]), content: 0 }];
+    let world = World { places, zones: vec![zone], real: Vec::new() };
+    let cfg = Config { tile_slots: tiles, tile_limit: tiles, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, Net::local(), &world, 7);
+    let (mut x, mut speed) = (edge + 1500.0, -120.0f32);
+    let (mut had, mut missing, mut went) = (false, 0, 0);
+    for _ in 0..7_000 {
+        x += speed * FRAME as f32;
+        if x < edge - 100.0 || x > edge + 1500.0 {
+            speed = -speed;
+        }
+        rig.frame(WorldPos::new(0, 0, [x, 60.0, 0.0]), [speed, 0.0, 0.0], false, &mut |work| work());
+        let has = rig.brain.tile_block(0, PLANTS.block).is_some();
+        missing += u32::from(!has && x < edge + PLANTS.reach);
+        went += u32::from(had && !has);
+        had = has;
+    }
+    (missing, went)
+}
+
+/// Without their texture they'd be whole cards.
+#[test]
+fn plants_have_their_texture_wherever_they_stand() {
+    assert_eq!(past_plants(64), (0, 0), "with room, it comes in time and stays as a spare");
+    let (_, went) = past_plants(32);
+    assert!(went > 0, "without room, it goes when nobody is near");
 }

@@ -67,6 +67,20 @@ pub fn tiles(f: &FieldRow, map: &[Sample]) -> Vec<Tile> {
     out
 }
 
+/// Seconds in which a field spreads from the eye to its full reach.
+const SPREAD_S: f32 = 1.0;
+
+/// How much of its reach a field has, 0 to 1. Without the picture that cuts its plants out it has
+/// none, or they would stand there as whole cards. Then it spreads, and plants grow at its edge as
+/// they always do there.
+pub fn spread(was: f32, pictured: bool, dt: f32) -> f32 {
+    if pictured {
+        (was + dt.clamp(0.0, 0.1) / SPREAD_S).min(1.0)
+    } else {
+        0.0
+    }
+}
+
 /// Where the camera is in the zone's own metres, and what it sees.
 #[derive(Clone, Copy, Debug)]
 pub struct Eye {
@@ -238,6 +252,38 @@ mod tests {
             standing > 5_000 && looked_at < standing * 3,
             "{looked_at} for {standing}"
         );
+    }
+
+    #[test]
+    fn a_field_waits_for_its_picture_and_then_spreads() {
+        let (f, map) = meadow();
+        let t = tiles(&f, &map);
+        let eye = Eye {
+            at: Vec3::new(30.0, 2.0, 0.0),
+            detail: Vec3::ZERO,
+            planes: ALL_ROUND,
+            more: 1.0,
+        };
+        let count = |share: f32| {
+            let f = FieldRow {
+                reach: f.reach * share,
+                ..f
+            };
+            seen(&f, &t, &eye, 100_000).0.len()
+        };
+        let (mut share, mut last) = (spread(1.0, false, 0.016), 0);
+        assert_eq!(share, 0.0, "gone at once, whatever it had");
+        for _ in 0..5 {
+            share = spread(share, true, 9.0);
+            let now = count(share);
+            assert!(now >= last && share < 1.0, "{now} after {last}");
+            last = now;
+        }
+        for _ in 0..5 {
+            share = spread(share, true, 9.0);
+        }
+        assert_eq!((share, count(share)), (1.0, count(1.0)));
+        assert!(last > 0 && last < count(1.0));
     }
 
     #[test]

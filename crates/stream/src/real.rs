@@ -11,12 +11,15 @@
 //!   and the file doesn't say by how much, so it is a guess; a wrong one only blurs.
 //! - **The picture of the ground** is worn by no material, only by land seen from afar. Its
 //!   mips hang from the zone's top group, each as far as its band of distances reaches.
+//! - **The textures of plants** in a field are worn by no group either. They hang from the zone's
+//!   top group too, as far as the field's last plant stands.
 //! - **Batches** of placements wait for the top group of every model they place.
 
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, PICTURE, Record, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::Box3;
 use crate::shaders::LIVE_AT;
+use format::field::{Fields, WIDEST};
 use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
 
 type Sphere = [f32; 4];
@@ -36,6 +39,9 @@ pub struct RealZone {
     /// The first tile of each mip of the zone's picture of its ground, sharpest first. Ask
     /// [`crate::Brain::tile_block`] which are loaded, and [`crate::Brain::picture`] how much shows.
     pub picture: Option<[u32; 3]>,
+    /// A field and the first tile of a block that must be loaded before its plants may show,
+    /// for each such block. [`crate::Brain::tile_block`] says which are.
+    pub field_blocks: Vec<[u32; 2]>,
     /// Pieces that were hung from a group the file doesn't tie them to.
     pub hung: u32,
 }
@@ -216,6 +222,8 @@ impl RealZone {
             unlisted += hang_picture(&mut tex[top as usize], blocks);
             picture = Some(blocks.map(|b| b.0));
         }
+        let (blocks, field_blocks) = plants_wear(shard)?;
+        unlisted += hang(&mut tex[top as usize], blocks);
         for (i, (list, g)) in tex.iter_mut().zip(&groups).enumerate() {
             let has = |k: &u32| t.pages.get(g.first_page + k).is_some_and(|p| p.near_page != NONE);
             let which = (0..u32::from(g.page_count).min(16)).filter(has).fold(0u16, |all, k| all | 1 << k);
@@ -257,6 +265,7 @@ impl RealZone {
             tiles: h.tile_count,
             unlisted,
             picture,
+            field_blocks,
             parents: pieces.into_iter().map(|p| p.parents).collect(),
             group_pages: groups.iter().map(|g| g.page_count as u8).collect(),
             hung,
@@ -305,23 +314,7 @@ fn wears(shard: &Shard<'_>, raw: &[u8], groups: usize) -> Vec<Blocks> {
         let Ok(p) = Page::parse(page) else { continue };
         for c in p.clusters.iter().filter(|c| c.material != BAKED) {
             let Some(m) = shard.materials.get(usize::from(c.material)) else { continue };
-            // Metres a unit of texture coordinate covers, from the areas of the triangles.
-            let (mut metres, mut units) = (0.0f64, 0.0f64);
-            let points = p.points.get(usize::from(c.first_point)..).unwrap_or(&[]);
-            let tris = p.triangles.get(usize::from(c.first_triangle)..).unwrap_or(&[]);
-            for t in tris.iter().take(usize::from(c.triangle_count)) {
-                let Some([a, b, d]) = corners(points, t) else { continue };
-                let grid = 2f64.powi(-i32::from(c.grid_log2));
-                let side = |q: &format::Point| std::array::from_fn::<f64, 3, _>(|k| (f64::from(q.pos()[k]) - f64::from(a.pos()[k])) * grid);
-                let (u, v) = (side(b), side(d));
-                let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-                metres += cross.iter().map(|x| x * x).sum::<f64>().sqrt();
-                let flat = |q: &format::Point| std::array::from_fn::<f64, 2, _>(|k| {
-                    (f64::from(q.uv()[k]) - f64::from(a.uv()[k])) * 2f64.powi(-i32::from(c.uv_log2[k]))
-                });
-                let (u, v) = (flat(b), flat(d));
-                units += (u[0] * v[1] - u[1] * v[0]).abs();
-            }
+            let [metres, units] = wrapping(&p, c);
             let wrapped = c.flags & cluster_flags::HAS_UV != 0 && units > 0.0 && metres > 0.0;
             for &t in m.textures.iter().filter(|&&t| t != NONE) {
                 let Some(t) = shard.textures.get(t as usize) else { continue };
@@ -338,6 +331,90 @@ fn wears(shard: &Shard<'_>, raw: &[u8], groups: usize) -> Vec<Blocks> {
         }
     }
     out
+}
+
+/// Twice the area of a cluster's triangles, in square metres and in units of texture coordinates.
+fn wrapping(p: &Page<'_>, c: &format::Cluster) -> [f64; 2] {
+    let (mut metres, mut units) = (0.0f64, 0.0f64);
+    let points = p.points.get(usize::from(c.first_point)..).unwrap_or(&[]);
+    let tris = p.triangles.get(usize::from(c.first_triangle)..).unwrap_or(&[]);
+    for t in tris.iter().take(usize::from(c.triangle_count)) {
+        let Some([a, b, d]) = corners(points, t) else { continue };
+        let grid = 2f64.powi(-i32::from(c.grid_log2));
+        let side = |q: &format::Point| std::array::from_fn::<f64, 3, _>(|k| (f64::from(q.pos()[k]) - f64::from(a.pos()[k])) * grid);
+        let (u, v) = (side(b), side(d));
+        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        metres += cross.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let flat = |q: &format::Point| std::array::from_fn::<f64, 2, _>(|k| {
+            (f64::from(q.uv()[k]) - f64::from(a.uv()[k])) * 2f64.powi(-i32::from(c.uv_log2[k]))
+        });
+        let (u, v) = (flat(b), flat(d));
+        units += (u[0] * v[1] - u[1] * v[0]).abs();
+    }
+    [metres, units]
+}
+
+/// Texels on a texture's longer side that are enough to draw a plant: its outline is there,
+/// if a little soft.
+const PLANT_TEXELS: u16 = 256;
+
+/// The texture blocks that plants of fields wear, and those of each field without which its
+/// plants would be whole cards.
+fn plants_wear(shard: &Shard<'_>) -> Result<(Vec<TexRef>, Vec<[u32; 2]>), String> {
+    let odd = |e: format::Error| format!("fields: {e:?}");
+    let (materials, spaces) = (shard.materials.len() as u32, shard.spaces.len() as u32);
+    let fields = Fields::parse(shard.fields, materials, spaces).map_err(odd)?;
+    let (mut blocks, mut needed) = (Blocks::new(), Vec::new());
+    if fields.rows.is_empty() {
+        return Ok((Vec::new(), needed));
+    }
+    let bytes = fields.unpack_pages(materials, spaces).map_err(odd)?;
+    let mut words = vec![0u32; bytes.len() / 4];
+    bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&bytes);
+    let pages = bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<{ format::PAGE_SIZE }>().0;
+    for (i, f) in fields.rows.iter().enumerate() {
+        // All its shapes at their finest step.
+        let mut worn = [0.0f64; 2];
+        for shape in 0..f.shapes {
+            let s = fields.shapes.get((f.first_shape + shape * f.steps) as usize).ok_or("a field without its shapes")?;
+            let page = Page::parse(pages.get(s.page as usize).ok_or("a plant without its page")?).map_err(odd)?;
+            for c in page.clusters.iter().skip(s.first_cluster.into()).take(s.clusters.into()) {
+                let [metres, units] = wrapping(&page, c);
+                worn = [worn[0] + metres, worn[1] + units];
+            }
+        }
+        let worn_by = shard.materials.get(f.material as usize).ok_or("a field without its material")?;
+        for t in worn_by.textures.iter().filter(|&&t| t != NONE).filter_map(|&t| shard.textures.get(t as usize)) {
+            // The biggest plants, at their widest, show a level from furthest off.
+            let across = f64::from(f.size[1]) * f64::from(WIDEST).sqrt();
+            let texels = if worn[0] > 0.0 && worn[1] > 0.0 {
+                (worn[1] / worn[0] * f64::from(t.width) * f64::from(t.height)).sqrt() / across
+            } else {
+                f64::from(PLAIN_TEXELS)
+            };
+            let mut worn = Blocks::new();
+            add_mips(&mut worn, shard, t, (texels as f32 / STRETCH).max(1.0e-3));
+            for k in 0..u32::from(t.mips) {
+                let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else { continue };
+                if m.width.max(m.height) > PLANT_TEXELS {
+                    continue;
+                }
+                let first = m.first_tile..m.first_tile + u32::from(m.tiles_x) * u32::from(m.tiles_y);
+                for (&block, seen) in worn.range_mut(first) {
+                    seen.1 = f32::MAX; // as long as there are plants
+                    needed.push([i as u32, block]);
+                }
+            }
+            for (block, (tiles, seen)) in worn {
+                let b = blocks.entry(block).or_insert((0, 0.0));
+                *b = (tiles.max(b.0), b.1.max(seen.min(f.reach)));
+            }
+        }
+    }
+    let mut list: Vec<_> = blocks.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach, tiles }).collect();
+    list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
+    needed.dedup();
+    Ok((list, needed))
 }
 
 fn corners<'p>(points: &'p [format::Point], t: &[u8; 4]) -> Option<[&'p format::Point; 3]> {
@@ -416,6 +493,24 @@ fn hang_picture(list: &mut Vec<TexRef>, mips: [(u32, u32); 3]) -> u32 {
     lost as u32
 }
 
+/// Lets a group hold these blocks besides its own. What it holds already it keeps holding, as far
+/// as either needs. Returns how many of its own lost their place: those that only sharpen.
+fn hang(list: &mut Vec<TexRef>, blocks: Vec<TexRef>) -> u32 {
+    let own = list.iter().take_while(|t| t.tiles & PICTURE != 0).count();
+    let mut new = 0;
+    for t in blocks {
+        if let Some(has) = list.iter_mut().find(|x| x.block == t.block) {
+            has.reach = has.reach.max(t.reach);
+        } else {
+            list.insert(own + new, t);
+            new += 1;
+        }
+    }
+    let lost = list.len().saturating_sub(MOST_BLOCKS);
+    list.truncate(MOST_BLOCKS);
+    lost as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,6 +527,20 @@ mod tests {
         let mut list = old(MOST_BLOCKS);
         assert_eq!(hang_picture(&mut list, [(7, 4), (11, 1), (12, 1)]), 3);
         assert_eq!((list.len(), list[0].block), (MOST_BLOCKS, 7));
+    }
+
+    #[test]
+    fn plants_get_their_textures_from_the_top_group() {
+        let t = |block, reach| TexRef { block, reach, tiles: 1 };
+        let mut list = vec![t(100, 50.0), t(101, 40.0)];
+        hang_picture(&mut list, [(7, 4), (11, 1), (12, 1)]);
+        assert_eq!(hang(&mut list, vec![t(200, 130.0), t(101, 130.0), t(201, 20.0)]), 0);
+        let blocks: Vec<_> = list.iter().map(|t| (t.block, t.reach)).collect();
+        assert_eq!(blocks[3..], [(200, 130.0), (201, 20.0), (100, 50.0), (101, 130.0)]);
+        // A full list keeps the plants', and says what it lost.
+        let mut list: Vec<_> = (0..MOST_BLOCKS as u32).map(|i| t(100 + i, 50.0)).collect();
+        assert_eq!(hang(&mut list, vec![t(7, 130.0), t(8, 130.0)]), 2);
+        assert_eq!((list.len(), list[0].block, list[1].block), (MOST_BLOCKS, 7, 8));
     }
 
     fn piece(half: f32, error: f32, parents: &[u32], model: usize, batch: bool) -> Piece {

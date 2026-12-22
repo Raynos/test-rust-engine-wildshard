@@ -38,8 +38,12 @@ pub struct Kind {
     pub near: bool,
     /// It has a picture of its ground: see [`PICTURE_MIPS`].
     pub picture: bool,
+    /// It has a field of plants with a texture of their own: see [`PLANTS`].
+    pub plants: bool,
 }
 
+/// The made-up texture of plants: its first tile, and as far as the last plant stands.
+pub const PLANTS: TexRef = TexRef { block: 1 << 22, reach: 130.0, tiles: 9 };
 /// First tiles of the made-up ground pictures' mips.
 pub const PICTURE_MIPS: [u32; 3] = [1 << 21, (1 << 21) + 4, (1 << 21) + 5];
 
@@ -57,6 +61,7 @@ const PLAIN: Kind = Kind {
     textures: 32,
     near: false,
     picture: false,
+    plants: false,
 };
 
 // Measured counts (docs/research/shard-format.md section 3.2).
@@ -95,6 +100,7 @@ pub const FLOOR_STACK: Kind = Kind {
     textures: 120,
     near: false,
     picture: false,
+    plants: false,
 };
 pub const ISLAND_SET: Kind = Kind {
     label: "islands",
@@ -305,6 +311,9 @@ impl Zone {
             for x in used {
                 out.tex_push(TexRef { block: 1 << 20 | (x / 48), reach: 1.0e5, tiles: 16 });
             }
+        }
+        if self.kind.plants && t == TIERS - 1 {
+            out.tex_push(PLANTS);
         }
         if self.kind.picture && t == TIERS - 1 {
             for ((block, tiles), reach) in PICTURE_MIPS.into_iter().zip([4, 1, 1]).zip([12_000.0, 23_000.0, f32::MAX]) {

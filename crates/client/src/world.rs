@@ -124,6 +124,8 @@ struct Kind {
     first_grade: u32,
     /// This frame's pose of each mover. Copies of a zone move together.
     poses: Vec<Pose>,
+    /// How much of its reach each field of plants has: `plants::spread`.
+    spread: Vec<f32>,
 }
 
 pub struct World {
@@ -267,6 +269,9 @@ impl World {
                 spaces: Vec::new(),
                 first_grade: 0,
                 poses: vec![Pose::NONE; facts.movers.len()],
+                spread: (0..facts.fields.len() as u32)
+                    .map(|n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32)
+                    .collect(),
                 facts,
             });
         }
@@ -427,7 +432,7 @@ impl World {
             let mut row = f.head.picture_row;
             row[0] += b.tiles;
             pools.write_tex_table(b.tiles + f.head.tiles, &row);
-            write_fields(pools, f, b);
+            write_fields(pools, f, b, &k.spread);
         }
 
         let (places, threes, blocks) = self.block_counts;
@@ -994,6 +999,19 @@ impl World {
                 r.pools.write_spaces(k.base.spaces, &k.spaces);
             }
         }
+        // Plants show once the picture that cuts them out is there.
+        for (i, k) in self.kinds.iter_mut().enumerate() {
+            for n in 0..k.spread.len() {
+                let mut needs = k.facts.field_blocks.iter().filter(|b| b[0] == n as u32);
+                let there = needs.all(|b| self.brain.tile_block(i as u32, b[1]).is_some());
+                let share = plants::spread(k.spread[n], there, dt);
+                if share != k.spread[n] {
+                    k.spread[n] = share;
+                    write_field(&r.pools, &k.facts, k.base, n, share);
+                    self.busy_at = now;
+                }
+            }
+        }
         for n in self.brain.near_changes() {
             let near = if n.near == NO_SLOT {
                 NONE
@@ -1053,6 +1071,13 @@ impl World {
                 let count = (size[0] * size[1]) as usize;
                 let tiles: &[Tile] = &k.facts.field_tiles[first..first + count];
                 first += count;
+                if k.spread[n] <= 0.0 {
+                    continue;
+                }
+                let f = &FieldRow {
+                    reach: f.reach * k.spread[n],
+                    ..*f
+                };
                 let row = (k.base.fields + n as u32, i as u32);
                 self.plants_lost += plants::blocks(f, tiles, &eye, row, &mut self.jobs);
             }
@@ -1298,16 +1323,23 @@ fn shape_slots(kinds: &[Kind], layout: &Layout) -> u32 {
     (kinds.len() + layout.blocks.len() + plants.sum::<usize>()) as u32
 }
 
+/// One field of a kind of zone, with this share of its reach.
+fn write_field(pools: &Pools, f: &Facts, b: Base, i: usize, share: f32) {
+    let row = &f.fields[i];
+    let row = FieldRow {
+        first_shape: b.plant_shapes + row.first_shape,
+        map: b.field_maps + row.map,
+        reach: row.reach * share,
+        ..*row
+    };
+    let words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&row));
+    pools.write_field(b.fields + i as u32, words);
+}
+
 /// The fields of a kind of zone, for `wgsl/grow.wgsl`.
-fn write_fields(pools: &Pools, f: &Facts, b: Base) {
-    for (i, row) in f.fields.iter().enumerate() {
-        let row = FieldRow {
-            first_shape: b.plant_shapes + row.first_shape,
-            map: b.field_maps + row.map,
-            ..*row
-        };
-        let words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&row));
-        pools.write_field(b.fields + i as u32, words);
+fn write_fields(pools: &Pools, f: &Facts, b: Base, spread: &[f32]) {
+    for (i, &share) in spread.iter().enumerate() {
+        write_field(pools, f, b, i, share);
     }
     let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
         cluster: PlacedRow::cluster_word(b.plant_pages + s.page, 64, s.first_cluster as u32),
