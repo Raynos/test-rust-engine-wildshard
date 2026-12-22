@@ -3,8 +3,8 @@
 // among them: a slow frame makes the picture smaller, and never the shapes coarser.
 
 /** Pools hold what is loaded. The two lists hold what the card may look at and draw in one picture. */
-export const POOLS = { pages: "page slots", nodes: "nodes", entries: "entries", finer: "lists of finer groups", textures: "lists of textures" } as const;
-export const LISTS = { clusters: "clusters in view", triangles: "triangle list" } as const;
+export const POOLS = { pages: "page slots", nodes: "nodes", entries: "entries", finer: "finer lists", textures: "textures" } as const;
+export const LISTS = { clusters: "clusters", triangles: "triangles" } as const;
 export type Limit = keyof typeof POOLS | keyof typeof LISTS;
 export const NAMES: Record<Limit, string> = { ...POOLS, ...LISTS };
 /** One frame: shares of each limit, 1 is full; null where the page doesn't say. */
@@ -15,7 +15,8 @@ const AT_WORK = 0.84;
 /** For the lists the land goes down to 0.6 and no further. Whatever is below that, a pool did. */
 const LADDER = 0.6;
 
-/** The limit that is at work in a frame, or null: then detail is full, or still low from a limit before. */
+/** The limit that is at work in a frame, or null: then detail is full, or still low from a limit before. It comes
+ *  back by about 3% a second, copies and land in turn, and only while the camera moves (`slide_quality`). */
 export function atWork(f: Fill): Limit | null {
   if (f.detail > 0.995 && f.copies > 0.995) return null;
   const names = [...Object.keys(POOLS), ...(f.detail < LADDER * 0.99 ? [] : Object.keys(LISTS))] as Limit[];

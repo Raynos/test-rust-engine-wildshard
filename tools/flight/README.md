@@ -462,6 +462,8 @@ a line of its own for every world:
 | frame              | takes over 5% more, by the page's own clock             |
 | draws a frame      | over 5% more, counted in the worker from outside        |
 | free page slots    | over 5% fewer at the fewest, by the page's own report   |
+| rows visited       | over 5% more at the most, by the page's own report, or  |
+|                    | a page that doesn't say                                 |
 | the picture        | over 5% fewer triangles or coarser detail, anything     |
 |                    | left out, or errors of the card                         |
 | disk               | over 250 MB are kept; or, once full, over 5% more than  |
