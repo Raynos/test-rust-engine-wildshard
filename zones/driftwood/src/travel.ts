@@ -39,9 +39,13 @@ function out(x: number, z: number): number {
   const across = Math.min(Math.abs(x), Math.abs(z)), along = Math.max(Math.abs(x), Math.abs(z));
   return Math.min(Math.hypot(x, z) - MIDDLE, Math.hypot(Math.max(0, across - SAND), Math.max(0, BRIDGE.open - Math.abs(along - BRIDGE.at))));
 }
-/** A tongue of low sand from the east way to Port Barnacle's beach, dry all along: its middle bends a little, and its sides fall like a beach. */
-const SPIT = { x: 184, from: 6, to: 34, half: 2.5, top: -.7 } as const;
-const spit = (x: number, z: number): number => (z < SPIT.from || z > SPIT.to ? -999 : beach(Math.max(0, Math.abs(x - SPIT.x - 2.5 * Math.sin((z - SPIT.from) * .16)) - SPIT.half - .8 * bend(z * 3, 2.2)), SPIT.top));
+/** Tongues of low sand from a way to an island's beach, dry all along: to Port Barnacle from the east way, to Driftwood Isle's horn from the south
+ * way. `mid` is where the tongue lies across its run. Its middle bends a little, and its sides fall like a beach. */
+const SPITS = [{ along: 'z', mid: 184, from: 6, to: 34 }, { along: 'x', mid: 57, from: -34, to: -6 }] as const, HALF = 2.5, TOP = -.7;
+const spit = (x: number, z: number): number => Math.max(...SPITS.map(({ along, mid, from, to }) => {
+  const s = along === 'z' ? z : x, off = (along === 'z' ? x : z) - mid;
+  return s < from || s > to ? -999 : beach(Math.max(0, Math.abs(off - 2.5 * Math.sin((s - from) * .16)) - HALF - .8 * bend(s * 3, 2.2)), TOP);
+}));
 /** The land of the travel version, from what the room has there. */
 export function shape(x: number, z: number, was: number): number {
   const steep = (d: number): number => d + soft(7, 16, d) * 5.5 * knob(x, z);

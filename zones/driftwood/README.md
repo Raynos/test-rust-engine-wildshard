@@ -59,7 +59,8 @@ Counted by the build itself.
 - The air is clearer: 40% less fog, over and under water.
 - Emberpeak stands in the north-west, since the Maelstrom needs the north-east. The pirate ship
   sails round the Maelstrom's rim with the current.
-- On foot from the boardwalks: `spit` in `src/travel.ts` is a dry tongue of sand to Port Barnacle.
+- Two dry tongues of sand lead from the boardwalks to Driftwood Isle and to Port Barnacle (`SPITS`
+  in `src/travel.ts`). Only Wrecker's Teeth and Gullwing Shoals need a boat.
 - Root lifts whose island moved are left out.
 
 ## What leaves with distance
