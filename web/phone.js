@@ -16,10 +16,17 @@
   // is picked by hand afterwards stays.
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
   if (!phone) return;
+  // The numbers would cover the whole picture, and once they stand in it the engine doesn't take them away.
+  // So it hears that they are off before its first picture.
+  const soon = setInterval(() => {
+    if (!window.engine2?.overlay) return;
+    clearInterval(soon);
+    try { if (JSON.parse(localStorage.getItem("engine2-settings"))?.numbers === false) window.engine2.overlay(false); } catch { /* none */ }
+  }, 5);
   try {
     if (localStorage.getItem("engine2.phone")) return;
     localStorage.setItem("engine2.pools", "small");
-    // The numbers would cover the whole picture. They can be switched on in the settings.
+    // They can be switched on in the settings.
     const settings = JSON.parse(localStorage.getItem("engine2-settings") ?? "{}");
     localStorage.setItem("engine2-settings", JSON.stringify({ ...settings, numbers: false }));
     localStorage.setItem("engine2.phone", "1");

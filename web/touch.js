@@ -154,17 +154,6 @@
     for (const end of free) end();
     for (const code of [...held]) key(code, false);
   }
-  // The engine can miss that the numbers are off, when it hears so before it draws. Told again, on and off,
-  // it takes them away.
-  let cleared = false;
-  function clear() {
-    let wanted = true;
-    try { wanted = JSON.parse(localStorage.getItem("engine2-settings"))?.numbers !== false; } catch { /* none */ }
-    if (cleared || wanted || layer.hidden || !window.engine2?.overlay) return;
-    cleared = true;
-    window.engine2.overlay(true);
-    setTimeout(() => window.engine2.overlay(false), 700);
-  }
   function show() {
     const menu = document.getElementById("menu"), loading = document.getElementById("loading");
     const flying = menu ? menu.dataset.mode === "flying" : !loading;
@@ -172,7 +161,6 @@
     if (hide === layer.hidden) return;
     if (hide) letGo();
     layer.hidden = hide;
-    if (!hide && !cleared) setTimeout(clear, 1500);
   }
   addEventListener("touchstart", () => { touched = true; show(); }, { capture: true, passive: true });
   // Two fingers are two thumbs here, never a zoom of the page.
