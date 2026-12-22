@@ -88,7 +88,7 @@ export function addHorseBody(g: Geo) {
     const y = (top + bottom) * .5 + (top - bottom) * .5 * Math.sin(a);
     return surface.point(x,y,z,coat(x,y,z));
   }));
-  const sockets = [];
+  const sockets: { front: boolean; side: number; lo: number; hi: number; a0: number; a1: number }[] = [];
   for (const front of [false, true]) for (const side of [-1, 1]) {
     sockets.push({ front, side, lo: front ? 9 : 1, hi: front ? 14 : 6,
       a0: side > 0 ? 25 : 14, a1: side > 0 ? 34 : 23 });

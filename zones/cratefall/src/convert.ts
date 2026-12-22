@@ -4,6 +4,7 @@ import { kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
 import { land } from '../shaders/land.ts';
+import { GU } from './room/gfx/material.ts';
 import { T } from './room/gfx/textures.ts';
 import { plainPicture, type Maps } from './maps.ts';
 import type { buildRoom } from './build-room.ts';
@@ -27,7 +28,7 @@ const PAINT: Record<number, [Shader, Record<string, number>?]> = {
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
 
-export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>): { report: Report; land: Mesh[]; loose: Map<Object3D, Object3D>; material: (s: Shader, settings?: Record<string, any>, look?: object) => SurfaceMaterial; picture: (t: Texture | null) => Texture } {
+export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>): { report: Report; land: Mesh[]; loose: Map<Object3D, Object3D>; dress: (g: BufferGeometry, at: Place) => Mesh[]; material: (s: Shader, settings?: Record<string, any>, look?: object) => SurfaceMaterial; picture: (t: Texture | null) => Texture } {
   const report: Report = {}, tell = (what: string, tris: number, copies: number, fresh = true): void => { const r = (report[what] ??= { stored: 0, placed: 0, shapes: 0 }); if (fresh) { r.stored += tris; r.shapes++; } r.placed += tris * copies; };
   const terrain = room.terrain as any, made = new Map<string, SurfaceMaterial>(), light = room.light.spaces;
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
@@ -101,15 +102,18 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     shapes.set(g.uuid, (s = [...by].sort((a, b) => a[0] - b[0]).map(([layer, h]) => ({ layer, g: shape(h) })))); return s;
   };
   /** A geometry as ordinary numbers, its point colours multiplied by one more. */
-  const plain = (g: BufferGeometry, by: Color, keep: readonly string[] = []): BufferGeometry => {
-    const key = `${g.uuid} ${by.getHex()}`; let out = plains.get(key); if (out) return out; out = new BufferGeometry();
+  const plain = (g: BufferGeometry, by: Color, keep: readonly string[] = [], map: Texture | null = null): BufferGeometry => {
+    const across = map?.repeat.x ?? 1, up = map?.repeat.y ?? 1, key = `${g.uuid} ${by.getHex()} ${across} ${up}`; let out = plains.get(key); if (out) return out; out = new BufferGeometry();
     const P = g.attributes.position, C = g.attributes.color, n = P.count, c = new Float32Array(n * 3);
     out.setAttribute('position', floats(P)); if (g.attributes.normal) out.setAttribute('normal', floats(g.attributes.normal)); out.setAttribute('uv', g.attributes.uv ? floats(g.attributes.uv) : new BufferAttribute(new Float32Array(n * 2), 2));
     for (let i = 0; i < n; i++) { c[i * 3] = by.r * (C ? C.getX(i) : 1); c[i * 3 + 1] = by.g * (C ? C.getY(i) : 1); c[i * 3 + 2] = by.b * (C ? C.getZ(i) : 1); }
+    if (across !== 1 || up !== 1) { const U = out.attributes.uv as BufferAttribute; for (let i = 0; i < n; i++) U.setXY(i, U.getX(i) * across, U.getY(i) * up); }
     out.setAttribute('color', new BufferAttribute(c, 3)); for (const k of keep) out.setAttribute(k, floats(g.attributes[k]));
     out.setIndex(new BufferAttribute(Uint32Array.from(g.index ? g.index.array : [...Array(n).keys()]), 1)); if (!out.attributes.normal) out.computeVertexNormals();
     plains.set(key, out); return out;
   };
+  /** The hoverboard, each point in the colour its slot of the palette has. */
+  const dyed = (g: BufferGeometry, m: any): BufferGeometry => { const out = plain(g, new Color(1, 1, 1), ['aMRE']), S = g.attributes.aSlot, C = out.attributes.color as BufferAttribute; for (let i = 0; i < S.count; i++) { const p = Math.round(S.getX(i)) % 32 * 3, dye = m.palette.value; C.setXYZ(i, dye[p], dye[p + 1], dye[p + 2]); } return out; };
   const seen = new Set<BufferGeometry>();
   const put = (from: Mesh, at: Place, name: string, g: BufferGeometry, m: Material): void => {
     const im = from as InstancedMesh, copies = im.isInstancedMesh ? im.count : 1; if (!copies || !g.index!.count) return;
@@ -134,7 +138,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     const key = String(m.customProgramCacheKey?.() ?? '');
     if (g.attributes.aLayer) { const basic = m.type === 'MeshBasicMaterial'; for (const s of split(g)) put(o, at, basic ? 'glow' : 'parts', s.g, basic ? material(things.glow, { base: maps.base(s.layer) }) : paint(s.layer, at, m.side === 2 ? 2 : 1, false)); return; }
     if (g.attributes.aFlutter) return put(o, at, 'standards', plain(g, m.color, ['aFlutter']), material(things.cloth, { base: picture(m.map) }, DOUBLE));
-    if (g.attributes.aMRE) return;      // (the three boards that lie about are placed with the hoverboard itself)
+    if (g.attributes.aMRE) return put(o, at, 'hoverboards', dyed(g, m), material(things.board, { base: picture(m.map2.value) }));
     if (m.type === 'MeshStandardMaterial' && m.normalMap && m.roughnessMap) { const p = plain(g, m.color); return put(o, at, 'stones', p, material(things.stone, { base: picture(m.map), detail: picture(m.normalMap), arm: picture(m.roughnessMap) }, m.side === 2 ? DOUBLE : {})); }
     if (m.type === 'MeshStandardMaterial' && m.alphaTest > 0 && m.side === 2) return put(o, at, 'herbs', plain(g, m.color), material(things.herb, { base: picture(m.map) }, { ...CUT, cutoff: m.alphaTest }));
     if (m.type === 'MeshStandardMaterial' && at === 'outside' && under(o, 'Mainspring')) {
@@ -143,7 +147,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     }
     if (m.type === 'MeshStandardMaterial') {
       const hot = m.emissive.r + m.emissive.g + m.emissive.b, look = m.alphaTest > 0 ? { ...(m.side === 2 ? DOUBLE : {}), alpha: 'mask', cutoff: m.alphaTest } : m.side === 2 ? DOUBLE : {};
-      return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color), material(things.thing, { base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, look));
+      // (a belt's picture runs on with the clock: a tenth of a second says how fast)
+      let flow = 0; if (/offset\.x/.test(String(m.onBeforeRender))) { const was = GU.uTime.value; GU.uTime.value = .1; m.onBeforeRender(); flow = -m.map.offset.x / .1; GU.uTime.value = was; }
+      return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color, [], m.map), material(things.thing, { flow: +flow.toFixed(3), base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, look));
     }
     if (m.type === 'MeshBasicMaterial' && m.blending === 1 && !m.transparent) return put(o, at, 'glow', plain(g, m.color), material(things.glow, { base: picture(m.map) }, m.side === 2 ? DOUBLE : {}));
     if (m.uniforms?.uAbsorb) return void waters.push([o, at]);
@@ -165,10 +171,12 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       const a = id(xs[i], zs[j]), c = id(xs[i + 1], zs[j]), d = id(xs[i], zs[j + 1]), e = id(xs[i + 1], zs[j + 1]); I.push(a, d, c, c, d, e);
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
-    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value) }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
+    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), ...(bed ? { bank: [.3, .25, .17], banks: .46 } : o.name === 'Movers Run coolant' ? { bank: [.2, .22, .19], banks: .3 } : {}) }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
   if (process.env.CRATEFALL_TELL) { console.log('buried triangles left out:', gone.under); console.log('not carried over:', odd); }
-  return { report, land: lands, loose, material, picture };
+  /** One of the room's packed shapes, ready to be hung on something that moves. */
+  const dress = (g: BufferGeometry, at: Place): Mesh[] => split(g).map((s) => { const m = new Mesh(s.g, paint(s.layer, at, 1, false)); m.name = 'moving parts'; tell('moving parts', s.g.index!.count / 3, 1); return m; });
+  return { report, land: lands, loose, dress, material, picture };
 }
 const under = (o: Object3D, name: string): boolean => { for (let p: Object3D | null = o; p; p = p.parent) if (p.name === name) return true; return false; };
 const tuple = (c: Color): Row => [c.r, c.g, c.b];

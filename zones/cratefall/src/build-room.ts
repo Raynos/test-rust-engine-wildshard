@@ -100,6 +100,8 @@ export async function buildRoom() {
     for (const [name, p] of starts) run(`start ${name}`, () => p.start?.(game));
     for (const s of parts.systems) if (typeof s.enter === 'function') run('look indoors', () => s.enter());
     await refinePaint(); for (let n = -1; n !== waiting.length;) { n = waiting.length; await Promise.all(waiting); }
+    // the range's targets lie flat until somebody comes: here they stand, as you find them
+    parts.scene.traverse((o: any) => { if (o.isMesh && o.rotation.order === 'YXZ' && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6 && o.position.z < -98 && o.position.z > -120 && o.position.x < -50) o.rotation.x = 0; });
     physics.step(1e-4); parts.scene.updateMatrixWorld(true);
     return { game: parts, water: parts.renderer.frame.water as Scene, scene: parts.scene as Scene, terrain, chunks, physics, movers: parts.movers as Movers, tex, tufts, trouble, missing: [...missing], light: lightOf(parts, looks) };
   } finally { Math.random = chance; back(); Object.assign(console, quiet); }

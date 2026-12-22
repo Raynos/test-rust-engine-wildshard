@@ -90,7 +90,7 @@ export class ModelMaterial extends WorldMaterial {
   brim = { value: new THREE.Vector2(0, 0) };
   /** the height of the head's centre in the model's rest pose (0 = not a person): the face's regions are found from it */
   headY = { value: 0 };
-  private readonly groom = false;
+  private readonly groom: boolean = false;
   private readonly skinRow?: number;
   constructor(texture: THREE.Texture, o: WorldMatOpts = {}, groom = false, skinRow?: number) {
     super({ rim: true, ...o }); this.groom = groom; this.skinRow = skinRow;

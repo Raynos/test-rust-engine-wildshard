@@ -2,12 +2,12 @@
 import { shader } from './common.ts';
 
 const LIT = ['noise', 'clouds', 'lit', 'end'] as const;
-/** three.js's standard material: one picture, one colour, one roughness. `shine` lights the picture itself, as on a sign. */
+/** three.js's standard material: one picture, one colour, one roughness. `shine` lights the picture itself, as on a sign; `flow` runs it along, as on a belt. */
 export const thing = shader({
-  name: 'thing', uses: [...LIT], textures: ['base'], params: { rough: .8, metal: 0, shine: 0 },
+  name: 'thing', uses: [...LIT], textures: ['base'], params: { rough: .8, metal: 0, shine: 0, flow: 0 },
   code: `
 fn surface_thing(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let t = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
+  let t = ws_tex(m, $base, p.uv - vec2f(fract(p.time * $flow), 0.0), p.ddx_uv, p.ddy_uv);
   let alb = p.col.rgb * t.rgb;
   return @end(@lit(alb, p.nrm, $rough, $metal, 1.0, p.sun * @clouds(p, m, z), p, z) + alb * $shine, t.a, p.nrm, p, z);
 }` });
@@ -100,11 +100,11 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let paint = smoothstep(.02, .9, t.a);
   let alb = t.rgb * mix(vec3f(1.0), p.col.rgb, paint);
   let c = @lit(alb, p.nrm, mix(.42, p.extra.y, paint), max(p.extra.x, 1.0 - paint), 1.0, p.sun * @clouds(p, m, z), p, z);
-  return @end(c + p.col.rgb * t.rgb * p.extra.z, 1.0, p.nrm, p, z);
+  return @end(c + p.col.rgb * t.rgb * (p.extra.z * .4), 1.0, p.nrm, p, z);
 }` });
 /** Open water. extra: metres of water over the bed. */
 export const water = shader({
-  name: 'water', uses: ['end'], textures: ['noise'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], bed: [.021, .063, .074] },
+  name: 'water', uses: ['end'], textures: ['noise'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], bed: [.021, .063, .074], dye: [.5, .2, .24], bank: [.2, .17, .11], banks: 0 },
   code: `
 fn @r(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o * p.time, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -120,16 +120,19 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let sky = mix(z.sky_horizon.rgb, z.sky_zenith.rgb, .45) * 2.381;
   let day = clamp(dot(sky, vec3f(.21, .72, .07)), .025, 1.2);
   let through = max(d, 0.0) / max(p.view.y, .2);
-  let pass_ = exp(-through * vec3f(.5, .2, .24));
+  let pass_ = exp(-through * $dye);
   let keep = dot(pass_, vec3f(.3333));
-  let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.15 + .85 * day) * (.94 + .1 * n1.g));
+  let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.13 + .7 * day) * (.94 + .1 * n1.g));
   let under = vec3f(.3, .25, .17) * (z.sun_col.rgb * (z.sun_dir.y * p.sun) + z.amb_up.rgb) * .3183;
   var a = 1.0 - keep;
   var c = max(body * (1.0 - pass_) + under * (pass_ - keep), vec3f(0.0)) / max(a, .02);
   let shine = .025 + .975 * e * e * e * e * e;
   let seen = mix(z.fog.rgb, sky, clamp(R.y * 1.7, 0.0, 1.0)) * (.82 + .22 * ws_tex(m, $noise, R.xz / (max(.16, R.y) + .15) * .19, vec2f(.02, 0.0), vec2f(0.0, .02)).b);
+  // what stands round it, mirrored: the room marches through its finished frame for this
+  let shore = (1.0 - smoothstep($banks * .55, $banks, R.y + .3 * (n2.r - .5) * $banks)) * step(.001, $banks);
+  let round_ = mix(seen, $bank * ((z.sun_col.rgb * .55 + z.amb_up.rgb) * .3183) * (.72 + .56 * n1.b), shore * .9);
   let all = a + shine * (1.0 - a);
-  c = (c * a * (1.0 - shine) + seen * shine) / max(all, .02);
+  c = (c * a * (1.0 - shine) + round_ * shine) / max(all, .02);
   a = all;
   let S = z.sun_dir.xyz;
   let Rf = reflect(-p.view, normalize(vec3f(rp.x * .15, 1.0, rp.y * .15)));

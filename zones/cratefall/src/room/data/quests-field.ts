@@ -63,7 +63,7 @@ export type FieldStep =
 
 export interface FieldQuest extends QuestDef { band: number; steps: FieldStep[]; /** minutes the XP is priced at */ min: number }
 
-const F = (q: Omit<FieldQuest, 'tier' | 'xp'> & { xp?: number }): FieldQuest => ({ tier: q.band <= 2 ? 1 : q.band <= 4 ? 2 : 3, xp: fieldQuestXp(q.band, q.level, q.min), ...q });
+const F = (q: Omit<FieldQuest, 'tier' | 'xp'> & { xp?: number }): FieldQuest => ({ tier: q.band <= 2 ? 1 : q.band <= 4 ? 2 : 3, xp: fieldQuestXp(q.band, q.level, q.min), ...q }) as unknown as FieldQuest;
 const k = (id: string, i: number) => `flag:fq:${id}:${i}`;
 
 export const FIELD_QUESTS: FieldQuest[] = [

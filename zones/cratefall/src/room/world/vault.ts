@@ -475,7 +475,7 @@ export class Vault implements System {
   private wave = -1; private waveMobs: Mob[] = []; private waveDelay = 0;
   // ascent
   private liftDrives: Array<(floorY: number) => void> = [];
-  private express!: import('../systems/world').Mover; private expressLamp!: THREE.Mesh; private reachedGallery = false;
+  private express!: import('../systems/world.ts').Mover; private expressLamp!: THREE.Mesh; private reachedGallery = false;
   // boss
   private warden: Mob | null = null; private chest!: THREE.Group; private chestLid!: THREE.Mesh; private chestOpen = 0; private looted = false;
   private exitLift: TransferLift;

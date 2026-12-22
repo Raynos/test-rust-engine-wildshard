@@ -14,7 +14,7 @@ export const pixels: typeof fromTop = (...a) => Object.assign(fromTop(...a), { f
 interface Raw { data: ArrayLike<number>; width: number; height: number }
 /** The numbers behind any of the room's pictures, always with four channels, and never upside down. */
 export function raw(t: Texture): Raw {
-  const i = t.image as any; let { width, height } = i, data: any = i.data;
+  const i = t.image as any; let { width, height } = i, data: any = typeof i.data === 'function' ? null : i.data; // (a canvas here has a data() of its own)
   if (!data) {
     const c = i.canvas ?? i; data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; width = c.width; height = c.height;
     // (a picture is stored from the top; three.js turns it over unless told not to)
@@ -24,9 +24,25 @@ export function raw(t: Texture): Raw {
   const out = new Uint8Array(width * height * 4); for (let k = 0; k < width * height; k++) { for (let j = 0; j < 4; j++) out[k * 4 + j] = j < n ? data[k * n + j] : j === 3 ? 255 : 0; }
   return { data: out, width, height };
 }
+/** A canvas forgets the colour of what is see-through, and smaller copies of the picture then darken at every edge. This spreads the nearest colour into it. */
+function bleed(d: Uint8Array, w: number, h: number): Uint8Array {
+  let clear = false; for (let i = 3; i < d.length && !clear; i += 4) clear = d[i] < 8; if (!clear) return d;
+  const steps: { w: number; h: number; c: Float32Array }[] = [{ w, h, c: new Float32Array(w * h * 4) }], base = steps[0].c;
+  for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; for (let k = 0; k < 3; k++) base[i + k] = d[i + k] * a; base[i + 3] = a; }
+  for (let s = steps[0]; s.w > 1 || s.h > 1; s = steps.at(-1)!) {
+    const nw = Math.max(1, s.w >> 1), nh = Math.max(1, s.h >> 1), c = new Float32Array(nw * nh * 4);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) for (let j = 0; j < 4; j++) { const q = Math.min(s.h - 1, y * 2 + (j >> 1)) * s.w + Math.min(s.w - 1, x * 2 + (j & 1)); for (let k = 0; k < 4; k++) c[(y * nw + x) * 4 + k] += s.c[q * 4 + k] / 4; }
+    steps.push({ w: nw, h: nh, c });
+  }
+  for (let i = 0; i < w * h; i++) {
+    if (d[i * 4 + 3] >= 8) continue; const x = i % w, y = Math.floor(i / w);
+    for (const s of steps) { const q = (Math.min(s.h - 1, Math.floor(y * s.h / h)) * s.w + Math.min(s.w - 1, Math.floor(x * s.w / w))) * 4, a = s.c[q + 3]; if (a > .02) { for (let k = 0; k < 3; k++) d[i * 4 + k] = Math.min(255, s.c[q + k] / a); break; } }
+  }
+  return d;
+}
 export function plainPicture(t: Texture, name: string): Texture {
   const { data, width, height } = raw(t);
-  return pixels(Uint8Array.from(data), width, height, { name, srgb: t.colorSpace === SRGBColorSpace, wrap: t.wrapS === ClampToEdgeWrapping ? 'clamp' : 'repeat' });
+  return pixels(bleed(Uint8Array.from(data), width, height), width, height, { name, srgb: t.colorSpace === SRGBColorSpace, wrap: t.wrapS === ClampToEdgeWrapping ? 'clamp' : 'repeat' });
 }
 const NAMES = ['flat', 'metal', 'planks', 'crate', 'concrete', 'cobble', 'brick', 'roof', 'stripe', 'canvas', 'rock', 'grass', 'dirt', 'plate', 'grate', 'bark', 'gravel', 'tile', 'rubber', 'leaves', 'paver', 'plaster', 'crate2', 'panel', 'sand', 'litter', 'redbrick', 'timber', 'brass', 'freestone', 'straw', 'endgrain', 'yard'];
 

@@ -262,6 +262,7 @@ const frameBinds = zoneBufs.map((zoneBuf) => gpu.createBindGroup({ layout: frame
 const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
 const mulQ = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const poses = new Float32Array(Math.max(1, pack.movers.length) * 12), keys = pack.movers.map((m) => floats(m.keys, 8));
+const placeAt = ([x, y, z]) => { const n = y < -100 ? 'arena' : y < -35 ? (x > 135 ? 'vault' : 'locks') : y > 135 && x > 108 && x < 148 && z > -4 && z < 108 ? 'workings' : null, i = n ? pack.spaces.findIndex((s) => s.name === n) : 0; return Math.max(0, i); };
 function moveAll(time) {
   pack.movers.forEach((m, i) => {
     const k = keys[i], n = k.length / 8, raw = m.kind === 'track' ? time / m.period + m.phase : 0, t = raw - Math.floor(raw); let lo = 0, hi = n - 1;
@@ -295,8 +296,9 @@ function draw(now) {
   f.set([...e, time], 48); f.set(right.map((v) => v * tx), 52); f.set(up.map((v) => v * ty), 56); f.set(fwd, 60); f.set([62, 88, 2.1 / SHADE, 1.2 / SHADE], 64);
   gpu.queue.writeBuffer(frameBuf, 0, f);
   { const r = rowOf(space); if (cam.clear) r[31] = r[11] = 0; gpu.queue.writeBuffer(zoneBufs[0], 0, r); }
-  const enc = gpu.createCommandEncoder(), k1 = Math.hypot(1, tx), k2 = Math.hypot(1, ty); let calls = 0, triangles = 0;
-  const seen = (g) => { if (g.field) return g.copies > 0; if (g.mover >= 0) return true; const d = sub(g.centre, e), x = dot(d, right), y = dot(d, up), zz = dot(d, fwd); if (g.plant && Math.hypot(...d) - g.radius > 90) return false; return zz > -g.radius && Math.abs(x) - zz * tx < g.radius * k1 && Math.abs(y) - zz * ty < g.radius * k2; };
+  // only the place the eye is in is drawn: the four indoor ones hang over and under the yard
+  const inside = placeAt(e), enc = gpu.createCommandEncoder(), k1 = Math.hypot(1, tx), k2 = Math.hypot(1, ty); let calls = 0, triangles = 0;
+  const seen = (g) => { if (g.space !== inside) return false; if (g.field) return g.copies > 0; if (g.mover >= 0) return true; const d = sub(g.centre, e), x = dot(d, right), y = dot(d, up), zz = dot(d, fwd); if (g.plant && Math.hypot(...d) - g.radius > 90) return false; return zz > -g.radius && Math.abs(x) - zz * tx < g.radius * k1 && Math.abs(y) - zz * ty < g.radius * k2; };
   const put = (pass, g) => { pass.setBindGroup(1, g.bind); pass.drawIndexed(g.count, g.copies, g.start, g.first, g.firstCopy); calls++; triangles += g.count / 3 * g.copies; };
   boxes.forEach((b, k) => {
     const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadeTex.createView({ dimension: '2d', baseArrayLayer: k, arrayLayerCount: 1 }), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });

@@ -47,7 +47,7 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   if (h < .19) {
     let side = sign(sin(${num(Math.atan2(S.sunDir[2], S.sunDir[0]))} - az * 6.283185));
     let ga = vec2f(length(p.ddx_pos) * .16, 0.0);
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 2; i++) {
       let fi = f32(2 - i);
       let f1 = 3.0 + fi * 2.0;
       let pa = vec2f(az * f1 + fi * .37, .2 + fi * .3);
@@ -63,7 +63,7 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       r = mix(r, ${v3(mix(S.horizon, [1, 1, 1], .6))} * (.78 + .22 * lit), snow);
       r += sunc * (${num(S.sunset * .2)} * sd * sd * sd);
       r = mix(${v3(S.horizon)}, r, .45 + .55 * smoothstep(0.0, rh * .7 + .01, h));
-      c = mix(c, r, on);
+      c = mix(c, r, on * .62 * smoothstep(-.01, .075, h));
     }
   }
   if (h > -.12) {
