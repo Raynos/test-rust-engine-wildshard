@@ -21,15 +21,16 @@ Counted by the build itself.
 
 | | Full | Travel |
 | --- | ---: | ---: |
-| Triangles stored | 1.61 M | 1.76 M |
-| Triangles placed | 5.99 M | 6.66 M |
-| Copies | 45,511 | 50,295 |
+| Triangles stored | 1.65 M | 1.80 M |
+| Triangles placed | 6.02 M | 6.72 M |
+| Copies | 46,304 | 51,215 |
 | Shaders, and groups of them | 20 in 8 | 20 in 8 |
 | Things that move | 1 | 11 |
 
 - **The same shapes as the room.** `tools/prove.ts` builds both worlds with the same chance.
   All 1,983,069 triangles of land, buildings, shore and cliffs, and all 49,008 scattered copies,
-  are the same in both, number for number.
+  are the same in both, number for number. The conversion then changes a few of them so that the
+  zone stays light far away: see "What leaves with distance".
 - **Four spaces.** The air, the sea, the Trench and the Dry Deep each have their own light and fog.
   Every shape is cut at the still water (-1.25 m) and at the Deep's ceiling (-80 m).
 - **Water sheets.** Only the sea from above is seen through. The other three are solid, because
@@ -52,6 +53,31 @@ Counted by the build itself.
   the zone with rock, outside and inside the Deep.
 - The air is clearer: 40% less fog, over and under water.
 - Root lifts whose island moved are left out, and the ship has a shorter round by Turtle Rock.
+
+## What leaves with distance
+
+One zone among 6,561 has to be light from far away. Marked `far(thing, 'none')`, a thing is gone
+by 500 m, unless it names its own distance with `gone` and `thin`.
+
+- **Everything under the surface:** the sea bed, the Trench and the Dry Deep. From 220 to 370 m
+  the sea closes and takes the colour of its bed (`surface_sea` in `shaders/water.ts`), so an
+  empty bed is never seen. Each thing in the sea measures from its own middle, or it would leave
+  in front of a camera at a corner.
+- **Loose small things:** building parts up to 3 m, slabs up to 6 m, stones up to 8 m. They go in
+  blocks up to 96 m wide with up to 1,800 triangles (`apart` in `src/small.ts`). Few and full
+  blocks matter: each is a model, and with 1,233 models the cook found no room for them all.
+- **All loose stones of the peak.** Land hidden inside a stone is moved out to 40 cm below the
+  stone's face and takes its colour (`src/under-rocks.ts`), so the mountain keeps its outline.
+  The other islands keep their large stones: without them the grey twin rocks turned into cones.
+- **The boardwalk's planks,** over a plain deck in the same colours that stays.
+- **Props made only of small pieces,** such as lantern posts and fish racks, leave whole.
+- **The molten seam and the hot air** are see-through. A plain strip in the seam's far colour lies
+  12 cm behind it and stays (`seamBed` in `src/convert.ts`). The hot air thins out from 300 m.
+- **Palms** stay longer: they thin out from 1.5 km and are gone by 4 km.
+- **Wide floors of the hidden places** come in tiles of 125 m that overlap by 1.5 m, since a model
+  must fit one group at its last step.
+
+At the zone's edge: the rock walls stand 2 cm inside the line, and jetties end 1.6 m before it.
 
 ## What differs from the room
 

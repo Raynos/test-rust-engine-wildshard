@@ -12,18 +12,26 @@ const V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
 export const LONG = 6;
 const PLANKS = 10, BAND = 2.1;
 /** One length of the walk, standing in many places. Its top is at 0 and it runs along z. */
-export interface Lengths { shape: BufferGeometry; at: Matrix4[] }
+export interface Lengths { planks: BufferGeometry; deck: BufferGeometry; at: Matrix4[] }
 export interface Causeway { lengths: Lengths[]; site: { mesh: Mesh; lights: Site['lights']; layer: 'upper' } }
 
-/** Planks laid across the way, their ends painted: a road that still reads as one line from half a kilometre. */
+/** Planks laid across the way, their ends painted. They leave with distance; the deck under them stays. */
 function length(hue: number): BufferGeometry {
   const s = new Site('walk', 41), d = LONG / PLANKS;
   for (let i = 0; i < PLANKS; i++) {
     const z = -LONG / 2 + d * (i + .5), tone = mixc(WOOD.pale, i % 2 ? 0x000000 : 0xffffff, .05 + ((i * 7) % 3) * .025), paint = mixc(hue, i % 2 ? 0x000000 : 0xffffff, .04 + ((i * 5) % 3) * .03);
     s.b.box(2 * (WALK - BAND), .14, d - .05, tone, T(0, -.07, z), { jitter: .05 });
+    // (a dark strip hides the deck in the gap)
+    if (i) s.b.box(2 * WALK, .04, .05, mixc(WOOD.dark, WOOD.pale, .4), T(0, -.06, z - d / 2));
     for (const k of [1, -1]) s.b.box(BAND, .14, d - .05, paint, T(k * (WALK - BAND / 2), -.07, z), { jitter: .04 });
   }
-  for (const k of [1, -1]) s.b.box(.3, .34, LONG, WOOD.dark, T(k * (WALK - .5), -.31, 0));
+  return s.build().geometry;
+}
+/** The beams, and inside the planks one plain board in each colour, 5 cm below their tops: from afar the road is this, one line of three stripes. */
+function deck(hue: number): BufferGeometry {
+  const s = new Site('deck', 43), gap = .05 * PLANKS / LONG, plain = (c: number) => mixc(mixc(c, 0x808080, .07), WOOD.dark, gap);
+  s.b.box(2 * (WALK - BAND), .08, LONG, plain(WOOD.pale), T(0, -.09, 0));
+  for (const k of [1, -1]) { s.b.box(BAND - .02, .08, LONG, plain(hue), T(k * (WALK - BAND / 2 - .01), -.09, 0)); s.b.box(.3, .34, LONG, WOOD.dark, T(k * (WALK - .5), -.31, 0)); }
   return s.build().geometry;
 }
 /** The same length as one unbroken floor, for feet and hoverboards: planks have gaps. */
@@ -42,12 +50,12 @@ export function headroom(way: Causeway, world: GameWorld, tall: number): number 
 }
 
 export function buildCauseway(land: Terrain): Causeway {
-  const hues = [...new Set(WAYS.map((w) => w.hue))], lengths = hues.map((hue): Lengths => ({ shape: length(hue), at: [] })), s = new Site('causeway', 97);
+  const hues = [...new Set(WAYS.map((w) => w.hue))], lengths = hues.map((hue): Lengths => ({ planks: length(hue), deck: deck(hue), at: [] })), s = new Site('causeway', 97);
   for (const { dir: [dx, dz], hue } of WAYS) {
     const at = (r: number, side: number, y: number): Vector3 => V(dx * r - dz * side, y, dz * r + dx * side), yaw = Math.atan2(dx, dz), list = lengths[hues.indexOf(hue)].at, ground = (p: Vector3): number => land.upperAt(p.x, p.z);
     for (let r = 250; r > MIDDLE - 1; r -= LONG) {
       const y0 = roadY(r), y1 = roadY(r - LONG), mid = r - LONG / 2;
-      list.push(T(dx * mid, (y0 + y1) / 2, dz * mid, 0, yaw, 0).multiply(T(0, 0, 0, -Math.atan2(y0 - y1, LONG), 0, 0)).multiply(new Matrix4().makeScale(1, 1, Math.hypot(LONG, y0 - y1) / LONG)));
+      list.push(T(dx * mid, (y0 + y1) / 2, dz * mid, 0, yaw, 0).multiply(T(0, 0, 0, -Math.atan2(y0 - y1, LONG), 0, 0)).multiply(new Matrix4().makeScale(1, 1, (Math.hypot(LONG, y0 - y1) + .01) / LONG)));
     }
     // the bridge: piles in the sand and the shallows, none in the middle where boats pass, and a rope along each side
     const near = BRIDGE.at - BRIDGE.flat - BRIDGE.ramp + 4, far = BRIDGE.at + BRIDGE.flat + BRIDGE.ramp - 4;

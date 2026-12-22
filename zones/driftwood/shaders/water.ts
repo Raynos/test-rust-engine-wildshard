@@ -35,6 +35,8 @@ fn @chop(q: vec2f, t: f32) -> vec3f {
   let g = c * cos(ph) * vec3f(.5, .3, .2);
   return vec3f(dot(g, vec3f(.8, .94, .33)), dot(g, vec3f(.6, -.34, .94)), dot(c * c, vec3f(.5, .3, .2)));
 }`;
+/** Sunlit sand as it looks from afar through shallow water and through deep. */
+const BED = [srgb(0xc4dcb0), srgb(0x2a8fa0)];
 const COL = { shore: srgb(0x9ff5e3), shallow: srgb(0x35d9c9), mid: srgb(0x1396c9), deep: srgb(0x0b4fa6) };
 
 export const sea = raw({
@@ -148,11 +150,15 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   foam = max(foam, smoothstep(.05, .3, depth) * max(max(1.0 - smoothstep(e0, e0 + .06 + px, cd), (1.0 - smoothstep(e1 - .15, e1, cd)) * smoothstep(thr - .04, thr + .04, lace) * .95), smoothstep(.14, .26, lee * (.4 + 1.2 * wind.y)) * smoothstep(.5, .6, lace) * .8));
   c = mix(c, ${v3(mix3([.93, .98, 1], DAY.sun, .25).map((v) => v * 1.05))}, foam);
 
-  // clear over the shoals, the bed showing through; closing with depth; wet sand above the wash
+  // clear over the shoals, the bed showing through; closing with depth, for good from 300 m on, where the bed under deep water is left out; wet sand above the wash
   let wet = (1.0 - smoothstep(f1 - .06 - px, f1, out)) * (1.0 - smoothstep(.2, .5, fall)) * (1.0 - foam);
   c = mix(c, vec3f(.2, .17, .16), wet);
-  var a = mix(.12 + .2 * smoothstep(.03, .8, depth) + .54 * smoothstep(.9, 4.6, depth), .97, d3);
+  var a = mix(.12 + .2 * smoothstep(.03, .8, depth) + .54 * smoothstep(.9, 4.6, depth), .97 + .03 * far, d3);
   a = max(mix(max(a, fres * .8), .42 * smoothstep(-.14, -.06, run), wet), foam) * smoothstep(-.13, -.08, run);
+  // far away nothing shows through any more: the bed is left out there, and the water wears its colour
+  let shut = smoothstep(220.0, 370.0, p.dist) * step(-.08, run);
+  c = mix(c, mix(mix(${BED[0]}, ${BED[1]}, smoothstep(.6, 5.0, depth)), c, clamp(a, 0.0, 1.0)), shut);
+  a = mix(a, 1.0, shut);
   return Surface(@undo(@haze(c, p.air, p), c, p, z), a, nn, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
