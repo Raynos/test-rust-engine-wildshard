@@ -14,7 +14,8 @@ You need Rust from `rust-toolchain.toml`, `wasm-bindgen` 0.2.130 and `wasm-opt`
 (`brew install binaryen`). The server listens on this Mac only. `--data out` is the folder
 it serves under `/data/`.
 
-`?zone=glowfen` draws real zones; see below. Without it the page draws a made-up test world of
+An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
+zones; see below. With `?mode=scene` and no zone or world the page draws a made-up test world of
 12 zones: 4 million triangles, about half of
 them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
 pages, so shard files take the same path.

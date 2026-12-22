@@ -872,7 +872,8 @@ pub fn start() -> Result<(), JsValue> {
         open: RefCell::default(),
         next_id: Cell::new(0),
         early: RefCell::new(Some(Vec::new())),
-        numbers: Cell::new(true),
+        // The menu switches them on when one flies.
+        numbers: Cell::new(get(&window, "menuWorld").is_undefined()),
     });
     publish(&page);
 

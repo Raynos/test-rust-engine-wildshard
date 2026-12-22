@@ -136,7 +136,12 @@ impl Params {
             let all = query.trim_start_matches('?').split('&');
             all.filter(|s| !s.is_empty())
         };
-        if parts().any(|s| s.starts_with("zone=") || s.starts_with("world=")) {
+        let any = |names: &[&str]| parts().any(|s| names.iter().any(|n| s.starts_with(n)));
+        // The made-up test world is only for who asks for a `mode` and no zone.
+        if !any(&["zone=", "world=", "mode="]) {
+            p.world = Some(WORLD.into());
+        }
+        if p.real() || any(&["zone=", "world="]) {
             // A real zone starts out as the contract says it should look.
             (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
             p.warmup = 0.0; // it settles first anyway
@@ -227,6 +232,9 @@ impl Params {
     }
 }
 
+/// The world an address without any option opens.
+pub const WORLD: &str = "world";
+
 /// A plain file name, which can't lead out of the data folder.
 fn file_name(s: &str) -> Option<String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
@@ -240,7 +248,10 @@ mod tests {
 
     #[test]
     fn reads_the_address() {
-        assert_eq!(Params::parse(""), Ok(Params::default()));
+        assert_eq!(Params::parse("?mode=scene"), Ok(Params::default()));
+        let p = Params::parse("").unwrap();
+        assert_eq!(p, Params::parse("?world=world").unwrap());
+        assert!(p.real() && Params::parse("?menu=0").unwrap().real());
         let p = Params::parse("?mode=compile&rate=12&secs=60&live=240&cam=free&cold").unwrap();
         assert_eq!((p.mode, p.rate, p.secs), (Mode::Compile, 12.0, 60.0));
         assert_eq!((p.live, p.autopilot, p.cold), (Some(240.0), false, true));
