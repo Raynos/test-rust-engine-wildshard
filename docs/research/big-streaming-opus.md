@@ -246,7 +246,15 @@ So each line carries this ladder, today / if every step shrinks as the whole fil
 | The file's ball | 64 MB, 21.7/s | 35 MB, 5.6/s | 78 MB, 4.2/s |
 | Own points only (floor) | 33 MB, 14.1/s | 19 MB, 2.3/s | 42 MB, 3.5/s |
 
-The second row needs one change in the streamer and today's files. Towards the third: from the 1/2 m step on the cook groups by squares, twice as wide at each step, and stores a box instead of a ball. The grid moves by half a square a step, so a line that was locked once is free at the next step, and a box is at most about two squares wide [r]. Fixed squares would keep fine points on their lines for good. What it costs in triangles isn't measured. 4 to 7 MB/s of the first column are near pages, which today come for everything within 240 m; they should come below winners only. A cap on the bytes of a step helps against one dear zone, not here.
+The second row needs one change in the streamer and today's files. Towards the third row: **the cook stores a grown box.** Wherever a finer group is wanted, all above it must be wanted too. That needs no box round the finer one: the coarser is wanted from further away, by (its error - the finer's error) x 1,000.5 m x `q`. So the cook takes the group's own box, and adds only what a finer box sticks out by more than that at 27 px. It is then right at every finer setting too. The walk from the top stays as it is. A world of one file each, 27 px, 60 m / 400 m, MB on the card [m]:
+
+| Box | Nalati | Village | Cratefall | Sky Reach |
+| --- | ---: | ---: | ---: | ---: |
+| Round all finer, today | 97 / 65 | 64 / 26 | 96 / 67 | 257 / 209 |
+| **Grown for 27 px** | 62 / 29 | 45 / 9 | 54 / 28 | 166 / 118 |
+| Own box, wants passed up | 51 / 19 | 42 / 8 | 48 / 24 | 145 / 101 |
+
+Coarser than 27 px a few groups are wanted without all above them (37 to 426 at 109 px, 60 m); they must wait, as today. Grouping by squares was tried by the cook's lane on Nalati: 2 MB less, 16% more triangles at the 4 m step. Dropped. 4 to 7 MB/s of the first column are near pages, which today come for everything within 240 m; they should come below winners only. A cap on the bytes of a step helps against one dear zone, not here.
 
 ### 2.11 The start
 
@@ -298,7 +306,7 @@ Bytes, today and after all steps: always loaded for the world up to 40 MB, then 
 
 ## 4. What I measured, and how to repeat it
 
-Ten real files of `out/v2/roads/look` (764 MB with all files, copied at 13:29), placed as 6,561 *different* zones: no two share anything. The Mac was busy with others all the time (load 30 to 100): speeds are lower bounds, counts are exact. The programs are in [tools/probe](../../tools/probe/README.md): `need` walks today's rule; `seen` draws in software and finds winners; `win` goes down from the ladder; `turn` turns and passes walls; `floor` and `middle` are the ladder; `wide`, `coarse` and `tight` its boxes; `again` how long a group stays out of sight; `line` what a flight sees for the first time; `score` orders the line; `round` lists for blocks; `tiles`, `heads`, `pack`, `tree` tiles, tables and packing; `store/` Chrome's storage and the card's answer. Leaves and glass never hide anything in `seen`, and grass isn't counted. The replay is the engine's own, with a counter for requests added:
+Ten real files of `out/v2/roads/look` (764 MB with all files, copied at 13:29), placed as 6,561 *different* zones: no two share anything. The Mac was busy with others all the time (load 30 to 100): speeds are lower bounds, counts are exact. The programs are in [tools/probe](../../tools/probe/README.md): `need` walks today's rule; `seen` draws in software and finds winners; `win` goes down from the ladder; `turn` turns and passes walls; `floor` and `middle` are the ladder; `wide`, `coarse`, `tight` and `close` its boxes; `again` how long a group stays out of sight; `line` what a flight sees for the first time; `score` orders the line; `round` lists for blocks; `tiles`, `heads`, `pack`, `tree` tiles, tables and packing; `store/` Chrome's storage and the card's answer. Leaves and glass never hide anything in `seen`, and grass isn't counted. The replay is the engine's own, with a counter for requests added:
 
 | Unit on the line | Mean | Worst second | Unpacked but unused | File size |
 | --- | ---: | ---: | ---: | ---: |
@@ -322,7 +330,7 @@ Web sources: [Nanite's talk][nanite] (loading by group, two forms, coarse root a
 | Safari's store is slow | the same page on an iPhone |
 | 850 requests a second | replay against the real CDN; join on the curve |
 | Free room falls apart (runs) | an hour's flight in the simulator, 95% full |
-| Squares cost too many triangles | cook one zone so; `wide` and `tight` again |
+| Grown boxes open a crack | `cook check`: no group wanted without parents |
 
 - The picture now depends on what the card saw. Tests that compare pictures need a switch: "wait until nothing is missing".
 - What is seen only in a reflection or shadow counts as unseen. The ladder has to do for it.
@@ -335,7 +343,7 @@ Web sources: [Nanite's talk][nanite] (loading by group, two forms, coarse root a
 | 1. Unpacked pages on disk, 4 readers | small | 24 MB cold in under 60 ms |
 | 2. Winners, ladder, balls for boxes | medium | turn as in 2.4; no hole |
 | 3. Tables by zone, two sizes of seat | medium | 100 kinds, same memory +-2% |
-| 4. New files: groups, links, squares | large | 21 MB/s in the replay |
+| 4. New files: groups, links, own boxes | large | 21 MB/s in the replay |
 | 5. Tree in bricks | medium | 6,561 kinds: under 3 MB held |
 | 6. Runs, not slots; 4-byte triangles | medium | shapes 160 MB, lists 32 |
 | 7. Own shaders only for those who stay | small | 48 at most, none at 500 m/s |
