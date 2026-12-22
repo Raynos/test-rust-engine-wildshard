@@ -1138,8 +1138,60 @@ impl Builder<'_> {
         add(center - extent * DVec3::Y);
         add(center + extent * DVec3::Y);
         let broad = !tall && !pointed && islands.len() >= 48 && pending.iter().any(|c| !c.leaves.is_empty());
+        // Before taking the eight-triangle shape, each clump contracts to
+        // the same corner as its root. No loose edge can span the cap.
+        let mut clumps = vec![];
         if broad {
             (shell, faces) = self.round(pending, v.iter().collect())?;
+            let count = (islands.len().saturating_sub(faces.len()) / 4).min(24);
+            if count >= 8 {
+                // The solid part is in the shade, well inside the sprays.
+                // Put the bright tips back on their real outer envelope.
+                let original = shell.clone();
+                clumps.extend(0..shell.len());
+                for (j, a) in shell.iter_mut().enumerate() {
+                    let t = 0.83 + 0.085 * (j as f64 * 31.71 + 0.3).cos();
+                    a.pos = center.lerp(grid_vec(a.pos), t).round().as_uvec3().to_array();
+                    for x in &mut a.color[..3] {
+                        *x = (*x as f64 * (0.81 + 0.12 * (j as f64 * 7.2).sin())).round() as u8;
+                    }
+                }
+                for k in 0..count {
+                    // Walk the 24 ring points and top pole in a coprime stride.
+                    let top = original.len() - 2;
+                    let root = (k * 11 + top) % (top + 1);
+                    let a = original[root];
+                    let unit = (grid_vec(a.pos) - center) / extent;
+                    let n = unit.try_normalize()?;
+                    let (u, w) = n.any_orthonormal_pair();
+                    let theta = (root as f64 * 2.39996 + unit.x * 7.).rem_euclid(std::f64::consts::TAU);
+                    let (s, c) = theta.sin_cos();
+                    let (right, up) = (u * c + w * s, w * c - u * s);
+                    let radius = 0.35 + 0.065 * (theta * 17.).sin();
+                    let start = shell.len();
+                    for j in 0..6 {
+                        let t = j as f64 * std::f64::consts::TAU / 6.;
+                        let (y, x) = t.sin_cos();
+                        let jitter = (j as f64 * 27.23 + theta * 11.).sin();
+                        let point = n * (0.926 + 0.087 * jitter + 0.072 * x)
+                            + radius * (1. + 0.18 * jitter) * (right * x + up * y * 0.82);
+                        let mut q = a;
+                        q.pos = (center + point * extent).clamp(lo, hi).round().as_uvec3().to_array();
+                        let d = (n + right * (0.5 * x + 0.36 * jitter) + up * (0.35 * y)).normalize();
+                        q.normal = crate::mesh::pack_normal(
+                            (d * DVec3::new(-1., 1., -1.) + DVec3::Y * 0.32).as_vec3(),
+                        );
+                        for b in &mut q.color[..3] {
+                            *b = (*b as f64 * (0.86 + 0.16 * jitter + 0.12 * x + 0.12 * c)).round() as u8;
+                        }
+                        shell.push(q);
+                        clumps.push(root);
+                    }
+                    for f in [[0, 1, 5], [5, 1, 2], [5, 2, 4], [4, 2, 3]] {
+                        faces.push(f.map(|i| start + i));
+                    }
+                }
+            }
         }
         if tall {
             // Seven separate whorls. The first starts at the lower tail
@@ -1263,7 +1315,7 @@ impl Builder<'_> {
         }
         // A fringe of actual tips keeps a broad crown uneven. Budget in
         // triangles so strips and single triangles cost the same as quads.
-        if broad {
+        if broad && clumps.is_empty() {
             let mut left = 32;
             for i in 0..16 {
                 let a = (i as f64 + 0.25 + 0.33 * (i / 8) as f64) * std::f64::consts::TAU / 8.;
@@ -1328,7 +1380,11 @@ impl Builder<'_> {
             for c in &coarse {
                 let mut row = Vec::new();
                 for a in &c.verts {
-                    let corner = match shell.iter().position(|b| b == a) {
+                    let corner = match shell
+                        .iter()
+                        .position(|b| b == a)
+                        .map(|i| clumps.get(i).copied().unwrap_or(i))
+                    {
                         Some(24) => tip[0],
                         Some(25) => tip[3],
                         Some(j) => tip[(j % 8) * 3 / 8 + if j < 8 { 0 } else { 3 }],
