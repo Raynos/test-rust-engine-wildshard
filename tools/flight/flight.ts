@@ -78,7 +78,7 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --poor                        4 Mbit/s, 2 s until the first byte, every 5th file 503
   flight weigh <url>                what the page's memory consists of (--size 3456x2234)
   flight kinds <url>                fails if 32, 100 or 1,000 different zones take more memory, disk or download
-                                    (worlds from tools/zonegen/kinds.ts, --only 9,32 for a trial)
+                                    (worlds from tools/zonegen/kinds.ts, --only 9,32 for a trial, --set heavy for heavy zones)
   flight load-prove                 stalls of known length, and pages that don't come up
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
@@ -97,7 +97,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -273,8 +273,8 @@ async function main(): Promise<number> {
     return 0;
   }
   if (command === "kinds") {
-    const { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
-    const r = await flyKinds({ url: await address(), folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds: v.only?.split(",").map(Number) ?? KINDS, world: (n) => `kinds-${n}`, cells: 33 });
+    const set = v.set === "heavy" ? "heavy" : "light", { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
+    const r = await flyKinds({ url: await address(), folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds: v.only?.split(",").map(Number) ?? (set === "heavy" ? [9, 32] : KINDS), set, cells: 33 });
     console.log(`\n${toldKinds(r)}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }

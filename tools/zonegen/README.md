@@ -39,6 +39,8 @@ cd vary && cargo build --release      # a small program of its own, outside the 
 vary make in.wshard var-00001-07.wshard --variant 7 --level 9
 vary check *.wshard                   # nothing is shared? The same marks as check.ts
 vary alike a.wshard b.wshard          # if something is: which part
+vary count *.wshard                   # what each asks of the engine's tables
+vary heavy in.wshard donor.wshard out.wshard   # topped up to the heaviest: see src/heavy.rs
 node honest.ts world --size 27 --zones <folder>
 ```
 

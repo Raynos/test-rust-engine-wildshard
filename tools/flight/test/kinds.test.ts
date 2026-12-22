@@ -6,31 +6,34 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { along, type Drew, type Flown, judgeKinds } from "../src/kinds.ts";
+import { runInNewContext } from "node:vm";
+import { along, COUNT, type Drew, type Flown, judgeKinds, madeFor } from "../src/kinds.ts";
 import { mayKeep, openLine } from "../src/line.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { full, type Look, storedIn } from "../src/stored.ts";
-import { cellsOf, fileOf, SOURCES, sourceAt } from "../../zonegen/kinds.ts";
+import { cellsOf, fileOf, SOURCES, sourceAt, worldOf } from "../../zonegen/kinds.ts";
 
 const MB = 1e6, bytes = (mb: number) => ({ gpu: mb * 6e5, page: mb * 3e5, rest: mb * 1e5 });
-const drew = (o: Partial<Drew> = {}): Drew => ({ detail: 1, copies: 0.9, triangles: 4e6, leftOut: 0, waiting: 0, ...o });
+const drew = (o: Partial<Drew> = {}): Drew => ({ detail: 1, copies: 0.9, triangles: 4e6, leftOut: 0, waiting: 0, spare: 5000, ...o });
 /** A store that fills up at `most` MB while the flight goes on downloading 2 MB a second; `speed` is what it keeps. */
 const kept = (most: number, speed = 10): Look[] => Array.from({ length: 50 }, (_, i) => ({ at: i * 2, disk: Math.min(most, i * speed) * MB, told: Math.min(most, i * speed) * MB * 0.9, came: i * 4 * MB }));
 /** What a good page does: 9 kinds fit on the disk, from 32 on it is full at 240 MB, and the way decides the download. */
 const flown = (kinds: number, mb: number, o: Partial<Flown> = {}): Flown => {
   const zones = Math.min(kinds, 30);
-  return { kinds, again: false, failed: "", seconds: 5, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
+  return { kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
     start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, load: 3, build: "a", ...o };
 };
 const WORLDS = [9, 32, 100, 1000];
 /** All worlds as a good page flies them, but for what is said here. */
 const all = (change: Record<number, Partial<Flown>> = {}, twin: Partial<Flown> = {}) => judgeKinds([...WORLDS.map((k) => flown(k, 1000, change[k])), flown(9, 1010, { again: true, ...twin })], WORLDS);
+/** One for the twin, four for the first world, eleven for each of the others. */
+const LINES = 1 + 4 + 3 * 11;
 const failed = (marks: { name: string; ok: boolean }[]) => { assert.ok(marks.length > 0); return marks.filter((m) => !m.ok).map((m) => m.name); };
 
 test("a page that takes the same for any number of kinds passes, with a line for each rule and world", () => {
   const marks = all();
   assert.deepEqual(failed(marks), []);
-  assert.equal(marks.length, 1 + 3 + 3 * 6);
+  assert.equal(marks.length, LINES);
 });
 test("memory: no more kinds may take over 5% more, at rest or in flight", () => {
   assert.deepEqual(failed(all({ 1000: { rest: bytes(1049), flying: bytes(1049) } })), []);
@@ -42,6 +45,54 @@ test("graphics memory: the highest value counts, on a line of its own", () => {
   assert.deepEqual(failed(all({ 100: { card: 2101 * MB } })), ["100 kinds: graphics memory"]);
   // The first world swings there: then nothing is said about that, but memory is still judged.
   assert.deepEqual(failed(all({}, { card: 2300 * MB })), ["9 kinds, flown twice", "32 kinds: graphics memory", "100 kinds: graphics memory", "1000 kinds: graphics memory"]);
+});
+test("a frame's work: the drawing worker's time and its draws may not grow with the kinds", () => {
+  assert.deepEqual(failed(all({ 1000: { cpu: 1.6 } })), ["1000 kinds: processor time a frame"]);
+  assert.deepEqual(failed(all({ 100: { draws: 127 } })), ["100 kinds: draws a frame"]);
+  assert.deepEqual(failed(all({ 100: { draws: 125, cpu: 1.57 } })), []);
+  assert.deepEqual(failed(all({ 32: { draws: null }, 100: { cpu: null } })), ["32 kinds: draws a frame", "100 kinds: processor time a frame"]);
+  // A busy Mac: the same world twice takes 1.5 and 2 ms, so nobody's time is judged, but the draws are.
+  assert.deepEqual(failed(all({}, { cpu: 2 })), ["9 kinds, flown twice", "32 kinds: processor time a frame", "100 kinds: processor time a frame", "1000 kinds: processor time a frame"]);
+});
+test("room for pages: the fewest free slots of the flight, and fewer is worse", () => {
+  assert.deepEqual(failed(all({ 1000: { drew: [drew(), drew({ spare: 4700 }), drew()] } })), ["1000 kinds: free page slots"]);
+  assert.deepEqual(failed(all({ 1000: { drew: [drew({ spare: 9000 })] } })), []);
+});
+test("a world that is refused fails a line of its own, with the page's words; so do tables of another build", () => {
+  const said = "never got ready: \"error\" after 9 s; 12913010 words of field maps, and there is room for 12582912";
+  const marks = all({ 32: { failed: said, started: false, rest: null, flying: null, drew: [] } });
+  assert.deepEqual(marks.find((m) => m.name === "32 kinds: starts"), { name: "32 kinds: starts", ok: false, detail: said });
+  assert.deepEqual(failed(all({ 9: { tables: false }, 100: { tables: null } })), ["9 kinds: starts", "100 kinds: starts"]);
+  // It started, and broke off later: that is another line's matter.
+  assert.ok(!failed(all({ 100: { failed: "it lost the card" } })).includes("100 kinds: starts"));
+  assert.deepEqual(failed(all({ 1000: { seconds: 7.3 } })), ["1000 kinds: time until you fly"]);
+});
+test("tables belong to a build if it holds the number they begin with", () => {
+  const tables = (print: bigint) => { const b = Buffer.alloc(40, 7); b.write("WSTABLE1", 0, "latin1"); b.writeBigUInt64LE(print, 8); return b; };
+  // 14300764533500441676 as the compiler writes it, taken from a real build: i64.const, SLEB128.
+  const page = (print: bigint) => { const out: number[] = [1, 2, 0x42]; let v = BigInt.asIntN(64, print); for (;;) { const b = Number(v & 127n); v >>= 7n; if ((v === 0n && b < 64) || (v === -1n && b >= 64)) { out.push(b); break; } out.push(b + 128); } return Uint8Array.from([...out, 0x0b]); };
+  for (const print of [14300764533500441676n, 1129433540387982483n, 5n]) { assert.ok(madeFor(tables(print), page(print))); assert.ok(!madeFor(tables(print + 1n), page(print))); }
+  assert.ok(!madeFor(null, page(5n)));
+  assert.ok(!madeFor(Buffer.from("<!doctype html>, not found"), page(5n)));
+});
+test("draws are counted by frame, in the worker that draws", () => {
+  let now = 0;
+  class Pass { draw() {} drawIndexed() {} drawIndirect() {} drawIndexedIndirect() { return 5; } }
+  class Canvas { getCurrentTexture() { return "picture"; } }
+  const worker: Record<string, any> = { GPURenderPassEncoder: Pass, GPUCanvasContext: Canvas, performance: { now: () => now } };
+  worker.globalThis = worker;
+  runInNewContext(COUNT, worker);
+  runInNewContext(COUNT, worker);              // twice does no harm
+  const pass = new Pass(), canvas = new Canvas();
+  for (let frame = 0; frame < 100; frame++) {
+    now = frame * 10;
+    assert.equal(canvas.getCurrentTexture(), "picture");
+    for (let i = 0; i < (frame < 50 ? 900 : 7); i++) assert.equal(pass.drawIndexedIndirect(), 5);
+  }
+  assert.equal(worker.__drawn(300), 7);
+  const other: Record<string, any> = {};
+  runInNewContext(COUNT, other);
+  assert.equal(other.__drawn, undefined);
 });
 test("disk: never over 250 MB, and no more for more kinds once it is full", () => {
   assert.deepEqual(failed(all({ 1000: { kept: kept(251, 20) } })), ["1000 kinds: disk"]);
@@ -76,14 +127,14 @@ test("download: it may depend on the way, never on the number of kinds in the wo
   assert.deepEqual(failed(all({ 1000: { route: null } })).includes("1000 kinds: download in all"), true);
 });
 test("a world that never got ready, wasn't made or wasn't flown fails every line, with its reason and what had come", () => {
-  const marks = all({ 1000: { failed: "never got ready: 42 shaders queued", rest: null, flying: null, drew: [], came: 16_000 * MB, kept: kept(300, 20) } }), bad = marks.filter((m) => !m.ok);
-  assert.equal(bad.length, 6);
+  const marks = all({ 1000: { failed: "never got ready: 42 shaders queued", started: false, rest: null, flying: null, drew: [], came: 16_000 * MB, kept: kept(300, 20) } }), bad = marks.filter((m) => !m.ok);
+  assert.equal(bad.length, 11);
   assert.ok(bad.every((m) => m.name.startsWith("1000 kinds") && m.detail.includes("never got ready: 42 shaders queued")));
   assert.match(bad.find((m) => m.name.endsWith("in all"))!.detail, /16000 MB had come by then/);
   assert.match(bad.find((m) => m.name.endsWith("disk"))!.detail, /300 MB kept until then/);
-  assert.equal(failed(judgeKinds([9, 32, 100].map((k) => flown(k, 1000)).concat(flown(9, 1000, { again: true })), WORLDS)).length, 6);
-  assert.equal(failed(judgeKinds([], WORLDS)).length, 1 + 3 + 3 * 6);
-  assert.ok(failed(all({ 1000: { drew: [] } })).length === 6);
+  assert.equal(failed(judgeKinds([9, 32, 100].map((k) => flown(k, 1000)).concat(flown(9, 1000, { again: true })), WORLDS)).length, 11);
+  assert.equal(failed(judgeKinds([], WORLDS)).length, LINES);
+  assert.ok(failed(all({ 1000: { drew: [] } })).length === 10);
   // The world to compare the download with failed: the larger ones can't pass there.
   assert.ok(failed(all({ 32: { failed: "x" } })).includes("1000 kinds: download in all"));
 });
@@ -132,7 +183,7 @@ test("the worlds hold every kind, and each cell comes from the same source in al
   for (const { k, cells } of worlds) {
     assert.equal(cells.length, size * size);
     assert.equal(new Set(cells).size, k);
-    assert.equal(new Set(cells.map(fileOf)).size, k);
+    assert.equal(new Set(cells.map((k) => fileOf(k))).size, k);
     cells.forEach((kind, i) => assert.equal(kind % SOURCES.length, sourceAt((i % size) - 16, Math.floor(i / size) - 16)));
   }
   // The flight passes between two columns: many kinds have to lie there.

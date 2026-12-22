@@ -433,7 +433,8 @@ out of the line. A program that only looks at the file jumps the line.
 ## Does a world of more different zones cost more?
 
     node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 1000 takes about 17 GB
-    node flight.ts kinds <url> [--only 9,32]
+    node tools/zonegen/kinds.ts --set heavy          # 32 zones as heavy as the heaviest real one, 2 GB
+    node flight.ts kinds <url> [--set heavy] [--only 9,32]
 
 The rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". The same flight
 over the same land, made of 9, 32, 100 and 1,000 different zones. In every world a cell comes from
@@ -442,19 +443,32 @@ a line of its own for every world:
 
 | Line               | Fails when                                              |
 |--------------------|---------------------------------------------------------|
+| starts             | the page refuses the world, or isn't ready after 120 s; |
+|                    | or the .tables are missing or of another build          |
+| time until you fly | over 5% and 2 s more than with 9 kinds                  |
 | memory             | the whole browser takes over 5% more than with 9 kinds, |
 |                    | at rest or in flight (median of the last 30 s)          |
 | graphics memory    | the graphics process at its highest, loading included,  |
-|                    | takes over 5% more than with 9 kinds                    |
+|                    | takes over 5% more                                      |
+| processor time a   | the drawing worker's middle frame of the last 30 s      |
+| frame              | takes over 5% more, by the page's own clock             |
+| draws a frame      | over 5% more, counted in the worker from outside        |
+| free page slots    | over 5% fewer at the fewest, by the page's own report   |
+| the picture        | over 5% fewer triangles or coarser detail, anything     |
+|                    | left out, or errors of the card                         |
 | disk               | over 250 MB are kept; or, once full, over 5% more than  |
 |                    | the smallest world that fills it; or it never got full, |
 |                    | though not all its zones fit                            |
 | download until you | more came than the whole files of the zones round the   |
 | fly                | start, or over 5% more than in a smaller world          |
 | download in all    | the same for the zones along the way                    |
-| the picture        | over 5% fewer triangles or coarser detail than with 9   |
-|                    | kinds, anything left out, or errors of the card         |
 
+- **Two sets of zones.** The usual ones are 16 MB each. `--set heavy` flies 9 and 32 zones made from
+  Nalati, each with as many materials (136), lamps (550), shaders (8) and words of plant maps (4.0
+  million) as the most that a real zone has. What was added is listed and compiled, but no ground
+  wears it. Their models (81) and textures (15) are Nalati's own: Brasscap has 3,523 models.
+- **The .tables have to be of the page's build**, or the page works them out itself, which visitors
+  never see. Give `kinds.ts --tables` the `tables` program that was built with the page.
 - **A world that isn't there, isn't ready after 120 s or breaks off fails all its lines**, with the
   reason and with what had come and was kept by then.
 - **The 9-kind world is flown twice.** A measure in which it differs from itself by over 5% can't be

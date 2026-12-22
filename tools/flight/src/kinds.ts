@@ -1,6 +1,7 @@
 // Does a world of more different zones cost more memory, more disk or more download? The same flight over the same land, made of 9, 32, 100
 // and 1,000 kinds of zones, each in a fresh Chrome. The first world is flown twice: if it doesn't agree with
 // itself, nothing can be said about the others, and that isn't a pass. The worlds come from tools/zonegen/kinds.ts.
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { join } from "node:path";
@@ -11,51 +12,68 @@ import type { Scenario } from "./scenario.ts";
 import type { Steps } from "./steps.ts";
 import { full, type Look, mostKept, storedIn } from "./stored.ts";
 import { type Bytes, emptyChrome, most, total, usual, WholeMeter } from "./whole.ts";
-import { cellsOf, fileOf } from "../../zonegen/kinds.ts";
+import { cellsOf, fileOf, type Kind, worldOf } from "../../zonegen/kinds.ts";
 
 export const KINDS = [9, 32, 100, 1000];
 /** Jake's rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". How much more more kinds may
- *  take, how much poorer their picture may be, seconds until ready, and bytes kept on the player's disk. */
-export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, disk: 250e6 };
+ *  take, how much poorer their picture may be, seconds until ready, seconds of chance in that, and bytes kept on
+ *  the player's disk. */
+export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 250e6 };
 /** Seconds of standing still before the flight, and the part of its end that is judged. */
 const STAND = 10, END = 30;
 
 /** What the engine drew, twice a second. */
-export interface Drew { detail: number; copies: number; triangles: number; leftOut: number; waiting: number }
+export interface Drew { detail: number; copies: number; triangles: number; leftOut: number; waiting: number; /** Free page slots. */ spare: number }
 /** Different zones within one cell of a place or a way, and the size of their whole files. */
 export interface Met { zones: number; bytes: number }
 export interface Flown {
   kinds: number; again: boolean; /** Why it never got ready, or didn't fly to its end. */ failed: string; seconds: number;
+  /** One could fly; the .tables beside the zones are of this build. */ started: boolean; tables: boolean | null;
   /** Bytes of the whole browser. */ empty: Bytes; rest: Bytes | null; flying: Bytes | null; peak: Bytes | null;
   /** The graphics process at its highest, loading included. */ card: number | null;
+  /** Milliseconds of the drawing worker, and draws, in the middle frame of the end. */ cpu: number | null; draws: number | null;
   /** Bytes that came from the site until one could fly, and in all. */ until: number | null; came: number | null;
   /** What lies round the start, and along the start and the whole flight. */ start: Met | null; route: Met | null;
   /** The disk, every two seconds. */ kept: Look[];
   drew: Drew[]; errors: number; load: number; build: string;
 }
-const nothing = (kinds: number, again: boolean): Flown => ({ kinds, again, failed: "", seconds: 0, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, load: loadavg()[0], build: "" });
+const nothing = (kinds: number, again: boolean): Flown => ({ kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, kept: [], drew: [], errors: 0, load: loadavg()[0], build: "" });
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const size = (b: number | null) => (b === null ? "-" : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`);
 const mb = (b: Bytes | null) => size(b && total(b));
 const percent = (x: number) => `${x > 0 ? "+" : ""}${(100 * x).toFixed(1)}%`;
 const MORE = `at most +${100 * LIMITS.more}%`;
 
+/** What is compared with the first world, each a line of its own. Each has to agree with itself in the world that
+ *  is flown twice, before it can say anything about the others. */
+type Measure = { name: string; of: (f: Flown) => (number | null)[]; told: (f: Flown, d: number[]) => string; /** Less is worse. */ less?: true };
+const least = (a: number[]) => (a.length ? Math.min(...a) : null);
+const MEASURES: Measure[] = [
+  { name: "memory", of: (f) => [f.rest && total(f.rest), f.flying && total(f.flying)], told: (_, d) => `the browser ${percent(d[0])} at rest, ${percent(d[1])} in flight` },
+  { name: "graphics memory", of: (f) => [f.card], told: (f, d) => `${size(f.card)} at its highest, ${percent(d[0])}` },
+  { name: "processor time a frame", of: (f) => [f.cpu], told: (f, d) => `${f.cpu!.toFixed(2)} ms in the drawing worker, ${percent(d[0])}` },
+  { name: "draws a frame", of: (f) => [f.draws], told: (f, d) => `${f.draws}, ${percent(d[0])}` },
+  { name: "free page slots", of: (f) => [least(f.drew.map((x) => x.spare))], told: (f, d) => `${least(f.drew.map((x) => x.spare))} at the fewest, ${percent(d[0])}`, less: true },
+];
+
 /** `asked`: the worlds that have to be there, the one to compare with first. Each rule is a line of its own. */
 export function judgeKinds(flown: Flown[], asked: number[]): Mark[] {
-  type Good = Flown & { rest: Bytes; flying: Bytes; card: number };
   const marks: Mark[] = [], add = (name: string, ok: boolean, detail: string) => marks.push({ name, ok, detail });
-  const good = (f?: Flown): f is Good => !!f && !f.failed && !!f.rest && !!f.flying && !!f.card && f.drew.length > 0;
+  const good = (f?: Flown): f is Flown => !!f && !f.failed && !!f.rest && !!f.flying && !!f.card && f.drew.length > 0;
   const why = (f?: Flown) => f?.failed || "it wasn't measured";
   const base = flown.find((f) => f.kinds === asked[0] && !f.again), twin = flown.find((f) => f.kinds === asked[0] && f.again), worlds = asked.map((kinds) => flown.find((f) => f.kinds === kinds && !f.again));
-  const apart = (a: Good, b: Good) => ({ rest: total(a.rest) / total(b.rest) - 1, flying: total(a.flying) / total(b.flying) - 1, card: a.card / b.card - 1 });
+  /** How much more than in the first world; null if one of them has no number. */
+  const apart = (m: Measure, a: Flown, b: Flown) => { const [x, y] = [m.of(a), m.of(b)], d = x.map((v, i) => (v === null || !y[i] ? NaN : v / y[i]! - 1)); return d.every(Number.isFinite) ? d : null; };
 
-  // Does the first world agree with itself? Each measure has to, before it can say anything about the others.
-  let sure = { memory: false, card: false };
+  const sure = new Set<Measure>();
   if (!good(base) || !good(twin)) add(`${asked[0]} kinds, flown twice`, false, `nothing to compare with: ${why(good(base) ? twin : base)}`);
   else {
-    const d = apart(twin, base);
-    sure = { memory: Math.max(Math.abs(d.rest), Math.abs(d.flying)) <= LIMITS.more, card: Math.abs(d.card) <= LIMITS.more };
-    add(`${asked[0]} kinds, flown twice`, sure.memory && sure.card, `browser ${percent(d.rest)} at rest, ${percent(d.flying)} in flight; graphics process at its highest ${percent(d.card)}${sure.memory && sure.card ? "" : ": it doesn't agree with itself, so that can't be judged"}`);
+    const told = MEASURES.map((m) => {
+      const d = apart(m, twin, base);
+      if (d?.every((x) => Math.abs(x) <= LIMITS.more)) sure.add(m);
+      return `${m.name} ${d ? d.map(percent).join(" and ") : "not measured"}${sure.has(m) ? "" : " (can't be judged)"}`;
+    });
+    add(`${asked[0]} kinds, flown twice`, sure.size === MEASURES.length, told.join(", "));
   }
 
   // The disk is compared among the worlds that fill it: a small one may have less to keep than there is room for.
@@ -65,14 +83,21 @@ export function judgeKinds(flown: Flown[], asked: number[]): Mark[] {
   const meets = Math.max(0, ...worlds.map((f) => f?.route?.zones ?? 0)), wide = worlds.find((f) => f?.route && f.route.zones === meets);
 
   for (const [i, kinds] of asked.entries()) {
-    const f = worlds[i], name = (what: string) => `${kinds} kinds: ${what}`, untrusted = (ok: boolean) => (ok ? "" : ", but not to be trusted");
+    const f = worlds[i], name = (what: string) => `${kinds} kinds: ${what}`;
+    // A page that refuses a world, or that works out for itself what visitors get ready-made, isn't the page they see.
+    add(name("starts"), !!f?.started && f.tables === true, !f?.started ? why(f) : f.tables ? `ready after ${f.seconds.toFixed(0)} s` : "it got ready, but with .tables that are missing or made for another build: make them again");
     if (i) {
-      if (!good(f)) for (const what of ["memory", "graphics memory", "the picture"]) add(name(what), false, why(f));
-      else if (!good(base)) for (const what of ["memory", "graphics memory", "the picture"]) add(name(what), false, `nothing to compare with; ${mb(f.rest)} at rest, ${mb(f.flying)} in flight, graphics process ${size(f.card)} at most`);
+      const compare = good(f) && good(base);
+      add(name("time until you fly"), compare && f.seconds <= base.seconds * (1 + LIMITS.more) + LIMITS.slower, !good(f) ? why(f) : `${f.seconds.toFixed(1)} s${good(base) ? ` against ${base.seconds.toFixed(1)} s (at most +${100 * LIMITS.more}% and ${LIMITS.slower} s)` : ", with nothing to compare with"}`);
+      for (const m of MEASURES) {
+        const d = compare ? apart(m, f, base) : null;
+        if (!good(f)) add(name(m.name), false, why(f));
+        else if (!good(base)) add(name(m.name), false, `nothing to compare with; it has ${m.of(f).map((v) => (v === null ? "-" : v > 1e6 ? size(v) : +v.toFixed(2))).join(" and ")}`);
+        else if (!d) add(name(m.name), false, "it wasn't measured");
+        else add(name(m.name), sure.has(m) && d.every((x) => (m.less ? -x : x) <= LIMITS.more), `${m.told(f, d)} (${m.less ? `at most -${100 * LIMITS.more}%` : MORE})${sure.has(m) ? "" : ", but not to be trusted"}`);
+      }
+      if (!compare) add(name("the picture"), false, good(f) ? "nothing to compare with" : why(f));
       else {
-        const d = apart(f, base);
-        add(name("memory"), sure.memory && Math.max(d.rest, d.flying) <= LIMITS.more, `the browser ${percent(d.rest)} at rest, ${percent(d.flying)} in flight (${MORE})${untrusted(sure.memory)}`);
-        add(name("graphics memory"), sure.card && d.card <= LIMITS.more, `${size(f.card)} at its highest, ${percent(d.card)} (${MORE})${untrusted(sure.card)}`);
         // Memory saved by drawing less isn't saved.
         const of = (g: Flown, k: keyof Drew) => middle(g.drew.map((x) => x[k])), sorts = ["detail", "copies", "triangles"] as const, poorer = sorts.some((k) => !(of(f, k) >= of(base, k) * (1 - LIMITS.poorer)));
         const out = Math.max(...f.drew.map((x) => x.leftOut));
@@ -113,19 +138,43 @@ export function along(size: number, poses: readonly (readonly number[])[], start
   return [...out];
 }
 
+/** Whether a zone's .tables were made by the code of this build. They begin with `WSTABLE1` and the code's
+ *  fingerprint, and the page holds the same number as a constant, written as WebAssembly writes numbers. */
+export function madeFor(tables: Uint8Array | null, wasm: Uint8Array): boolean {
+  if (!tables || tables.length < 16 || Buffer.from(tables.subarray(0, 8)).toString("latin1") !== "WSTABLE1") return false;
+  const code: number[] = [];
+  for (let v = new DataView(tables.buffer, tables.byteOffset).getBigInt64(8, true);;) {
+    const b = Number(v & 127n); v >>= 7n;
+    if ((v === 0n && !(b & 64)) || (v === -1n && b & 64)) { code.push(b); break; }
+    code.push(b | 128);
+  }
+  return Buffer.from(wasm.buffer, wasm.byteOffset, wasm.length).includes(Buffer.from(code));
+}
+
+/** Runs in a worker: counts every draw it gives the card, by frame, from outside the engine. A frame begins when
+ *  the worker asks for the canvas's next picture. */
+export const COUNT = `(() => {
+  if (typeof GPURenderPassEncoder === "undefined" || globalThis.__drawn) return;
+  const frames = []; let now = 0;
+  for (const k of ["draw", "drawIndexed", "drawIndirect", "drawIndexedIndirect"]) { const old = GPURenderPassEncoder.prototype[k]; GPURenderPassEncoder.prototype[k] = function (...a) { now++; return old.apply(this, a); }; }
+  const next = GPUCanvasContext.prototype.getCurrentTexture;
+  GPUCanvasContext.prototype.getCurrentTexture = function () { frames.push([performance.now(), now]); now = 0; return next.call(this); };
+  globalThis.__drawn = (last) => { const end = frames.at(-1)?.[0], a = frames.filter((f) => f[0] > end - last).map((f) => f[1]).sort((x, y) => x - y); return a[a.length >> 1] ?? 0; };
+})()`;
+
 /** What a page that isn't ready is waiting for, in words. */
 const WHY = `(() => { const r = engine2.results(true), c = r.compile, s = r.stream, b = s?.brain ?? {}; return [r.error, r.device_lost, "shaders " + c.ready + " ready, " + c.queued + " queued, " + c.compiling + " compiling", "waiting for " + (s?.waiting ?? "?") + " pages, " + (b.queued ?? "?") + " queued", ...(r.warnings ?? [])].filter(Boolean).join("; "); })()`;
-const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setInterval(() => { const r = engine2.results(true), s = r.stream; rows.push({ detail: s.detail, copies: s.copy_detail, triangles: r.frames.triangles.p50 ?? 0, leftOut: s.left_out, waiting: s.waiting }); }, 500); })()`;
+const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setInterval(() => { const r = engine2.results(true), s = r.stream; rows.push({ detail: s.detail, copies: s.copy_detail, triangles: r.frames.triangles.p50 ?? 0, leftOut: s.left_out, waiting: s.waiting, spare: s.brain.pages_spare }); }, 500); })()`;
 
-export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** The name of a world of so many kinds, and its cells each way. */ world: (kinds: number) => string; cells: number }
+export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** Which zones, and the cells of a world each way. */ set: Kind; cells: number }
 
 async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<Flown> {
   const { steps, scenario: s } = o, f = nothing(kinds, again), site = new URL(o.url);
-  site.searchParams.set("world", o.world(kinds));
+  site.searchParams.set("world", worldOf(kinds, o.set));
   const weigh = async (file: string) => { const r = await fetch(new URL(`data/${file}`, site), { method: "HEAD" }).catch(() => null); return r?.ok ? Number(r.headers.get("content-length")) : null; };
-  if (await weigh(`${o.world(kinds)}.wsworld`) === null) { f.failed = `the world ${o.world(kinds)} isn't there`; return f; }
+  if (await weigh(`${worldOf(kinds, o.set)}.wsworld`) === null) { f.failed = `the world ${worldOf(kinds, o.set)} isn't there`; return f; }
   const cells = cellsOf(kinds, o.cells), met = async (start: boolean): Promise<Met | null> => {
-    const zones = [...new Set(along(o.cells, s.poses, start).map((i) => cells[i]))], bytes = await Promise.all(zones.map((k) => weigh(fileOf(k))));
+    const zones = [...new Set(along(o.cells, s.poses, start).map((i) => cells[i]))], bytes = await Promise.all(zones.map((k) => weigh(fileOf(k, o.set))));
     return bytes.some((b) => !b) ? null : { zones: zones.length, bytes: bytes.reduce<number>((a, b) => a + b!, 0) };
   };
   f.start = await met(true);
@@ -148,6 +197,9 @@ async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<F
       const told = await look<number | null>("navigator.storage?.estimate().then((e) => e.usage ?? null) ?? null");
       f.kept.push({ at: (Date.now() - from) / 1000, disk: Math.max(0, storedIn(chrome.profile).all - had), told, came: line.bytes() });
     };
+    const wasm = new Uint8Array(await (await fetch(new URL("client_bg.wasm", site))).arrayBuffer());
+    f.build = createHash("sha256").update(wasm).digest("hex").slice(0, 12);
+    f.tables = madeFor(await fetch(new URL(`data/${fileOf(0, o.set).replace(".wshard", ".tables")}`, site)).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null), () => null), wasm);
     // Whatever way this ends, what came and what was kept until then is told.
     const finish = async () => { clearInterval(reading); await read(); f.came = line.bytes(); f.card = Math.max(...meter.samples.filter((x) => x.at >= from).map((x) => x.gpu)); };
     reading = setInterval(() => void read().catch(() => {}), 2000);
@@ -165,10 +217,13 @@ async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<F
       await sleep(200);
     }
     f.until = line.bytes();
+    f.started = true;
     await chrome.evaluate(`engine2.pose(${JSON.stringify([0, ...s.poses[0].slice(1)])})`, 120_000).catch((e: Error) => { f.failed = `didn't get to the start: ${e.message}`; });
     await sleep(STAND * 1000);
     f.rest = usual(meter.samples, Date.now() - STAND * 500, Infinity);
     await look(NOTE);
+    const inside = <T>(what: string) => Promise.all(chrome.workers.map((id) => chrome.cdp.send("Runtime.evaluate", { expression: what, returnByValue: true }, id, 10_000).then((r) => (r.result?.value ?? null) as T | null, () => null)));
+    await inside(COUNT);
     await look(`(() => { window.__flown = ""; engine2.play(${JSON.stringify(s)}).then(() => { window.__flown = "done"; }, (e) => { window.__flown = String(e); }); })()`);
     let said: string | null = "";
     const began = Date.now();
@@ -180,7 +235,9 @@ async function flyOne(o: KindsOptions, kinds: number, again: boolean): Promise<F
     f.peak = most(meter.samples, from, end);
     f.drew = last?.rows ?? [];
     f.errors = last?.errors ?? 0;
-    f.build = await look<string>(`(async () => { const n = performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.endsWith(".wasm")) ?? "client_bg.wasm"; return new Uint8Array(await crypto.subtle.digest("SHA-256", await (await fetch(n)).arrayBuffer())).toHex().slice(0, 12); })()`) ?? "";
+    f.cpu = await look<number>(`(() => { const s = engine2.results().series, end = s.start_ms.at(-1), a = s.cpu_ms.filter((_, i) => s.start_ms[i] > end - ${END * 1000}).sort((x, y) => x - y); return a.length > 100 ? a[a.length >> 1] : null; })()`);
+    // Only the drawing worker has drawn anything.
+    f.draws = Math.max(0, ...(await inside<number>(`globalThis.__drawn?.(${END * 1000}) ?? 0`)).map((n) => n ?? 0)) || null;
     if (said !== "done" || !last || last.lost || last.error) f.failed ||= `the flight didn't end well: ${chrome.crashed || last?.error || (last?.lost ? "it lost the card" : said || "it never ended")}`;
     return f;
   } finally {
