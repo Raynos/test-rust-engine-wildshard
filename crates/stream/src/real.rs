@@ -320,7 +320,8 @@ fn add_mips(to: &mut Blocks, shard: &Shard<'_>, t: &format::Texture, texels: f32
 
 /// Lists each block on as few groups as possible. A coarser group is never further away and
 /// is always loaded first, so it can hold a block for all the finer ones that wear it. It
-/// shouldn't be far coarser, or it would hold the block for land that is nowhere near.
+/// shouldn't be far coarser, or it would hold the block for land that is nowhere near. But a
+/// block that finds no room goes up all the same.
 fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
     let mut order: Vec<usize> = (0..p.len()).collect();
     order.sort_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
@@ -328,12 +329,17 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
         let own = p[i].error * lod::K_OVER_LIMIT;
         // Nothing is worn beyond the group's own reach.
         wears[i].values_mut().for_each(|b| b.1 = b.1.min(own));
-        let Some(&up) = p[i].parents.first() else { continue };
+        let Some(&up) = p[i].parents.iter().min_by(|&&a, &&b| p[a as usize].error.total_cmp(&p[b as usize].error)) else { continue };
         let above = p[up as usize].error * lod::K_OVER_LIMIT;
-        let (go, stay): (Blocks, Blocks) = std::mem::take(&mut wears[i]).into_iter().partition(|(_, b)| above <= 4.0 * b.1);
-        wears[i] = stay;
-        for (block, (n, seen)) in go {
-            let b = wears[up as usize].entry(block).or_insert((0, 0.0));
+        // Those seen from furthest go first: they suit a coarser group best.
+        let mut list: Vec<_> = std::mem::take(&mut wears[i]).into_iter().collect();
+        list.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+        for (at, &(block, (n, seen))) in list.iter().enumerate() {
+            let full = list.len() - at + wears[i].len() > MAX_TEX;
+            let to = &wears[up as usize];
+            let suits = above <= 4.0 * seen && to.len() < MAX_TEX;
+            let home = if full || suits || to.contains_key(&block) { up as usize } else { i };
+            let b = wears[home].entry(block).or_insert((0, 0.0));
             *b = (b.0.max(n), b.1.max(seen));
         }
     }
@@ -422,16 +428,17 @@ mod tests {
         wears[6].insert(80, (1, f32::MAX));
         wears[2].extend((1000..1100).map(|b| (b, (16, 8000.0))));
         let (lists, unlisted) = spread(&p, wears.clone());
-        assert_eq!(unlisted, 100 - MAX_TEX as u32, "more than one group can list");
+        assert_eq!(unlisted, 0, "what one group can't list, the next one up does");
+        assert!(lists.iter().all(|l| l.len() <= MAX_TEX));
         // From every wearer, some group at or above it must hold the block at least as far.
         let reach = |i: usize| p[i].error * lod::K_OVER_LIMIT;
         for (i, w) in wears.iter().enumerate() {
-            for (&block, &(_, seen)) in w.iter().filter(|(b, _)| **b < 1000) {
+            for (&block, &(_, seen)) in w {
                 let (mut at, mut held) = (Some(i), 0.0f32);
                 while let Some(g) = at {
                     let here = lists[g].iter().find(|t| t.block == block);
                     held = held.max(here.map_or(0.0, |t| t.reach));
-                    at = p[g].parents.first().map(|&g| g as usize);
+                    at = p[g].parents.iter().map(|&g| g as usize).min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
                 }
                 assert!(held >= seen.min(reach(i)), "group {i}, block {block}: {held}");
             }
