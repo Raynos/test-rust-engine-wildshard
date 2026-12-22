@@ -7,6 +7,7 @@ import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/
 import { BANK, SIDE } from '../../../zones/roads/bend.ts';
 import { addRing, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
 import { GATE_STEP, SIDES } from '../src/solid.ts';
+import { overRing } from '../src/over.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../out'), has = (f: string): boolean => existsSync(join(OUT, f));
 const built = ['road-strip.wspack', 'road-round.wspack', 'road-cliff.wspack'].every(has), skip = built ? false : 'build zones/roads/strip, round and cliff first';
@@ -85,4 +86,14 @@ test('the ground is the floor nearest the road: not a rock overhead, not a cella
 });
 test('the real zones\' gates are level with the road', { skip }, () => {
   for (const f of ['village', 'glowfen', 'sky-reach', 'nine-dragon'].map((n) => `${n}.travel.wspack`).filter(has)) { const g = gatesOf(landOf(readPack(join(OUT, f)))); for (const s of SIDES) assert.ok(g[s].open, `${f}, ${s}: ${g[s].height}`); }
+});
+test('what stands on a road is told from what hangs high over it or stays on the verge', () => {
+  const wall = (x: number, y0: number, y1: number, z: number): number[] => [x, y0, z, x + 4, y0, z, x, y1, z];
+  const list = (...more: number[][]): ReturnType<typeof overRing> => { const l = land(() => 0, more); return overRing(l, landOf(land(() => 0))); };
+  assert.deepEqual(list(), []);
+  const [trunk] = list(wall(275, 0.2, 9, 60)); assert.ok(trunk.bad && trunk.road < 1);
+  const [bough] = list(wall(275, 12, 20, 60)); assert.ok(!bough.bad && bough.road > 11.9);
+  const [bush] = list(wall(252, 0.2, 1, 60)); assert.ok(!bush.bad && bush.road === Infinity && bush.verge > 0.5);
+  const [past] = list(wall(279, 12, 20, 60)); assert.ok(past.bad, 'reaches into the next cell');
+  const [floor] = list([250, 0, -3, 251, 0, 3, 251, 0, -3]); assert.ok(floor.level && !floor.bad);
 });

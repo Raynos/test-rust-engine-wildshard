@@ -25,6 +25,11 @@ Cook it like any other. Use the travel version, which has four gates.
 - A zone with roads fills its cell exactly, 281.25 m each way. The cook refuses neighbours that
   overlap at all.
 
+**Look first at what stands in the way.** `node tools/world/world.ts over <zone.wspack>` lists what a
+zone puts past its own 250 m. Tarmac starts 23 m further out, except at the gates, so low rocks
+and bushes on the verge are fine, and so are boughs from 5 m up. Trunks on the tarmac aren't.
+Nothing may reach past 281.25 m: the cook refuses it.
+
 ## 2. Lay out the world
 
 ```bash

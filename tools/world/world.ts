@@ -2,6 +2,8 @@
 //
 //   node tools/world/world.ts ring <zone.wspack> <out.wspack> [--look zone.wshard]
 //     The zone with its own half of the roads round it. `--look` takes the colour of its sides from an earlier cook.
+//   node tools/world/world.ts over <zone.wspack>
+//     Lists what the zone puts past its own 250 m, where the roads go. Give it the pack without roads.
 //   node tools/world/world.ts layout <layout.json> --size 81 [--seed 81] [--kinds a,b,c] [--middle village] [--packs out]
 //                             [--ending .travel] [--shards .wshard] [--turn] [--no-trailer]
 //     The file that `cook world` reads. Zones are looked for as <packs>/<kind><ending>.wspack, to read their gates.
@@ -14,6 +16,7 @@ import { build, show, type Kind } from './src/layout.ts';
 import { NINE } from './src/shuffle.ts';
 import { addRing, gatesOf, landOf, type Colours, type Pieces } from './src/ring.ts';
 import { SIDES } from './src/solid.ts';
+import { overRing, sayOver } from './src/over.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer']), known = new Set([...alone, 'look', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'packs', 'ending', 'shards']);
@@ -59,7 +62,14 @@ function layout(to: string): void {
   console.log(to);
 }
 
+function over(from: string): void {
+  const zone = readPack(from), list = overRing(zone, landOf(zone));
+  console.log(`${from}: ${list.length ? `${list.filter((o) => o.bad).length} of ${list.length} things past 250 m are in the way of the roads` : 'nothing reaches past 250 m'}`);
+  for (const o of list) console.log(`  ${sayOver(o)}`);
+}
+
 const [command, a, b] = words;
 if (command === 'ring' && a && b && words.length === 3) ring(a, b);
+else if (command === 'over' && a && words.length === 2) over(a);
 else if (command === 'layout' && a && words.length === 2) layout(a);
-else { console.error('usage: world.ts ring <zone.wspack> <out.wspack> [--look zone.wshard] | world.ts layout <layout.json> --size 81 [--kinds a,b,c]'); process.exitCode = 1; }
+else { console.error('usage: world.ts ring <zone.wspack> <out.wspack> [--look zone.wshard] | world.ts over <zone.wspack> | world.ts layout <layout.json> --size 81 [--kinds a,b,c]'); process.exitCode = 1; }
