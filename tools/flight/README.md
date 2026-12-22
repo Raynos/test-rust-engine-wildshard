@@ -237,6 +237,9 @@ picture of 2992 x 1504, and flies `by-hand` in real time: at eye height, 60 m an
 - nothing changes while the camera is at rest (from 2 s after it stops),
 - and nothing is left out because a list is full.
 
+A table names what holds detail down in each part of the way: page slots, nodes, clusters in view or the triangle
+list. Only these make shapes coarser. Frames that take too long make the picture smaller, which has its own table.
+
 `ride.md` has the verdict and a table for each leg, `detail.svg` the graph, `--movie` a film. Load on
 the Mac makes `ms` give way sooner, so compare builds at a like load, or add `&ms=0`.
 
