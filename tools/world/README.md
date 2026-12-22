@@ -49,6 +49,32 @@ zone puts past its own 250 m. Tarmac starts 23 m further out, except at the gate
 and bushes on the verge are fine, and so are boughs from 5 m up. Trunks on the tarmac aren't.
 Nothing may reach past 281.25 m: the cook refuses it.
 
+### A new ring, step by step
+
+1. **Build** the zone's travel pack. Its hash is what counts: `shasum -a 256 out/<zone>.travel.wspack`.
+2. **Ring it** with the command above, and read what it prints. "Stale" is a warning about commits, and
+   harmless if the builder just made the pack. Each line with "within 20 cm" is a place that may flicker.
+3. **Cook it and run the height test.** It looks at both lines, 250 m and 281.25 m, at every step of detail.
+   A test in the pack alone isn't enough: most gaps open only once shapes are simplified.
+4. **For each line the test refuses,** look there:
+
+```bash
+node tools/world/look.ts line  <ringed pack> west 170 182    # every point on the line, by shape
+node tools/world/look.ts edge  <zone's pack> west 170 182    # the land's own points
+node tools/world/look.ts sides <zone's pack> west 170 182    # verge, cliff and the zone's walls
+```
+
+| What you see | Whose it is |
+| --- | --- |
+| Two shapes meet, but one lacks a point or differs in the last digit | The later shape's |
+| `cliff` stands more than 0.02 m in, and its top isn't on the line | The ring's, `src/ring.ts` |
+| `NOT JOINED` in the land's edge, or no edge at all | The zone's: its land has a slit |
+| Only a wall of the zone's own there | The zone's |
+| All points equal, open only at far steps | The cook's |
+
+5. **After a change to `src/`,** ring the finished zones again and compare the hashes. If one that is
+   proven comes out different, it has to be cooked and proven again.
+
 ## 2. Lay out the world
 
 ```bash
