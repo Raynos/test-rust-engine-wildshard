@@ -62,6 +62,35 @@ fn a_capsule_stops_with_its_side_and_its_ends() {
     );
 }
 
+/// The middle of a small triangle is met as soon as it is reached, wherever the body starts.
+/// A place that rounding puts 0.1 micrometres off the triangle's plane still lies on it.
+#[test]
+fn a_capsule_meets_small_triangles_in_time() {
+    let mut rng = Rng(11);
+    let body = Body::capsule(0.3, 1.8);
+    for _ in 0..12 {
+        let mut p = |x: f32, z: f32| {
+            let p = Vec3::new(
+                x + rng.next() * 0.2,
+                rng.next() * 0.25,
+                z + rng.next() * 0.2,
+            );
+            (p * 128.0).round() / 128.0
+        };
+        let tri = [p(0., 0.), p(0., 0.5), p(0.5, 0.)];
+        let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
+        let t = land(&[tri], false);
+        for _ in 0..400 {
+            let (u, v) = (0.1 + rng.next() * 0.35, 0.1 + rng.next() * 0.35);
+            let on = tri[0] + (tri[1] - tri[0]) * u + (tri[2] - tri[0]) * v;
+            let high = 0.002 + rng.next() * 0.4;
+            let from = on + n * 0.3 + Vec3::Y * (0.6 + high);
+            let h = t.sweep(&HERE, &body, from, Vec3::Y * -0.5).unwrap();
+            assert!((h.part * 0.5 - high).abs() < 1e-4, "{high} m above: {h:?}");
+        }
+    }
+}
+
 #[test]
 fn backs_let_out_and_double_sides_do_not() {
     let list = block(Vec3::ZERO, Vec3::splat(10.0));

@@ -231,6 +231,42 @@ fn stays_on_the_ground_down_a_slope() {
     }
 }
 
+/// The same ground gives the same walk, whatever was walked before: it goes on at every
+/// picture, also over small triangles.
+#[test]
+fn goes_down_a_slope_of_small_triangles_without_a_stop() {
+    let mut rng = made::Rng(5);
+    let mut p = [[Vec3::ZERO; 11]; 19];
+    for (i, row) in p.iter_mut().enumerate() {
+        for (k, p) in row.iter_mut().enumerate() {
+            let (x, z) = (
+                i as f32 * 0.5 + rng.next() * 0.2,
+                k as f32 * 0.5 + rng.next() * 0.2,
+            );
+            *p = Vec3::new(x, x * -0.36 + z * 0.1, z);
+        }
+    }
+    let mut list: Vec<Tri> = vec![];
+    for i in 0..18 {
+        for k in 0..10 {
+            let (a, b, c, d) = (p[i][k], p[i][k + 1], p[i + 1][k], p[i + 1][k + 1]);
+            list.extend([[a, b, c], [b, d, c]]);
+        }
+    }
+    let t = land(&list, false);
+    for i in 0..40 {
+        let (x, z) = (1.0 + rng.next() * 0.5, 1.5 + rng.next() * 2.0);
+        let mut w = on(Vec3::new(x, x * -0.36 + z * 0.1 + 0.05, z));
+        go(&t, &mut w, Wish::default(), 0.3);
+        go(&t, &mut w, walk(Vec3::X), 0.4);
+        while w.feet().x < 8.0 {
+            let x = w.feet().x;
+            go(&t, &mut w, walk(Vec3::X), DT);
+            assert!(w.feet().x - x > 4.5 * DT, "walk {i} stops at {w:?}");
+        }
+    }
+}
+
 #[test]
 fn goes_through_a_doorway_and_over_a_bridge() {
     let wall = |a: [f32; 3], b: [f32; 3]| block(a.into(), b.into());

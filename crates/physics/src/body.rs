@@ -66,6 +66,15 @@ pub fn ray(from: Vec3, way: Vec3, tri: [Vec3; 3]) -> Option<(f32, bool)> {
     Some((hit.time_of_impact, t.scaled_normal().dot(v(way)) > 0.))
 }
 
+/// Whether a place in the triangle's plane lies within its edges. Parry's `contains_point` also
+/// asks how far off the plane it is, and allows a small triangle less than an `f32` can tell a
+/// metre away: then rounding decides, and with it where the scene was last built.
+fn holds(t: &Triangle, p: Vector) -> bool {
+    let n = t.scaled_normal();
+    let inside = |a: Vector, b: Vector| n.dot((b - a).cross(p - a)) >= 0.;
+    inside(t.a, t.b) && inside(t.b, t.c) && inside(t.c, t.a)
+}
+
 // The supporting plane gives an exact first hit when its witness is
 // on the triangle. Only edges and vertices need the general GJK cast.
 pub(crate) fn cast(
@@ -89,18 +98,15 @@ pub(crate) fn cast(
     );
     if let Some(h) = &mut plane {
         h.witness1 += t.a;
-        if way.dot(normal) < 0.
-            && normal.dot(shape.segment.a) == 0.
-            && !t.contains_point(h.witness1)
-        {
+        if way.dot(normal) < 0. && normal.dot(shape.segment.a) == 0. && !holds(t, h.witness1) {
             // Parallel to the face, either end can be the support point.
             let other = h.witness1 - 2. * (h.witness2 + normal * shape.radius);
-            if t.contains_point(other) {
+            if holds(t, other) {
                 h.witness1 = other;
                 h.witness2 = -h.witness2 - 2. * normal * shape.radius;
             }
         }
-        if way.dot(normal) < 0. && t.contains_point(h.witness1) {
+        if way.dot(normal) < 0. && holds(t, h.witness1) {
             return plane;
         }
     } else if normal.dot(relative.translation)
