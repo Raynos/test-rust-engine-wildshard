@@ -18,7 +18,7 @@ export class Rim {
   readonly segs: Record<Side, Seg[]> = { north: [], east: [], south: [], west: [] };
   constructor({ pack, f32, u32 }: OpenPack) {
     const uses = pack.meshes.map(() => 0); for (const g of pack.instances) uses[g.mesh] += g.xf.n;
-    const twice = new Map<string, { side: Side; seg: Seg; n: number }>();
+    const twice = new Map<string, { side: Side; seg: Seg; n: number }>(), walls = new Map<string, { side: Side; seg: Seg; n: number }>();
     for (const g of pack.instances) {
       // A shape with several copies can't get points for one of them alone.
       if (g.mover !== undefined || g.space !== 0 || uses[g.mesh] !== 1 || pack.meshes[g.mesh].leaves || leafy(pack, g)) continue;
@@ -29,15 +29,22 @@ export class Rim {
           const c = side === 'east' || side === 'west' ? 0 : 2, a = 2 - c, line = side === 'east' || side === 'south' ? SIDE : -SIDE, on = q.map((v) => Math.abs(v[c] - line) < ON), e = [0, 1, 2].find((i) => on[i] && on[(i + 1) % 3] && !on[(i + 2) % 3]);
           if (e === undefined) continue;
           const [u, v, o] = [q[e], q[(e + 1) % 3], q[(e + 2) % 3]], up = (v[2] - u[2]) * (o[0] - u[0]) - (v[0] - u[0]) * (o[2] - u[2]);
-          if (up <= 0 || Math.abs(u[a] - v[a]) < ON || Math.max(Math.abs(u[a]), Math.abs(v[a])) > SIDE + ON || Math.abs(o[1] - u[1] - (v[1] - u[1]) * (o[a] - u[a]) / (v[a] - u[a])) > STEEP * Math.abs(o[c] - line)) continue;
+          if (up <= 0 || Math.abs(u[a] - v[a]) < ON || Math.max(Math.abs(u[a]), Math.abs(v[a])) > SIDE + ON) continue;
+          const steep = Math.abs(o[1] - u[1] - (v[1] - u[1]) * (o[a] - u[a]) / (v[a] - u[a])) > STEEP * Math.abs(o[c] - line);
           const turned = u[a] > v[a], [lo, hi] = turned ? [v, u] : [u, v], seg: Seg = { s0: lo[a], y0: lo[1], s1: hi[a], y1: hi[1], mesh: g.mesh, tri: t, edge: e, turned, plain, axis: c };
-          const key = side + [seg.s0, seg.y0, seg.s1, seg.y1].map((x) => Math.round(x * 256)).join(), known = twice.get(key);
-          if (known) known.n++; else twice.set(key, { side, seg, n: 1 });
+          const key = side + [seg.s0, seg.y0, seg.s1, seg.y1].map((x) => Math.round(x * 256)).join(), to = steep ? walls : twice, known = to.get(key);
+          if (known) known.n++; else to.set(key, { side, seg, n: 1 });
         }
       }
     }
     // An edge with land on both of its sides, or with two sheets on it, is nobody's end.
     for (const { side, seg, n } of twice.values()) if (n === 1) this.segs[side].push(seg);
+    // Land may rise like a wall right behind its edge. It's still the land where its edge goes on from the land's, in the same shape.
+    const ends = new Set<string>(), end = (side: Side, g: Seg, s: number, y: number): string => `${side} ${g.mesh} ${Math.round(s * 256)} ${Math.round(y * 256)}`, both = (side: Side, g: Seg): string[] => [end(side, g, g.s0, g.y0), end(side, g, g.s1, g.y1)];
+    for (const s of SIDES) for (const g of this.segs[s]) both(s, g).forEach((e) => ends.add(e));
+    const covered = (side: Side, g: Seg): boolean => this.segs[side].some((o) => o.s0 < g.s1 - ON && o.s1 > g.s0 + ON);
+    let left = [...walls.values()].filter((w) => w.n === 1 && !covered(w.side, w.seg));
+    for (let more = true; more;) { more = false; left = left.filter(({ side, seg }) => { if (!both(side, seg).some((e) => ends.has(e)) || covered(side, seg)) return true; this.segs[side].push(seg); both(side, seg).forEach((e) => ends.add(e)); more = true; return false; }); }
     for (const s of SIDES) this.segs[s].sort((a, b) => a.s0 - b.s0);
   }
   /** The height of the land's edge at a place along a side, the one nearest to `near`. */
