@@ -37,6 +37,11 @@ impl Bvh {
 
     /// Distance to the nearest triangle, and which one. Gives up beyond `limit`.
     pub fn nearest(&self, p: Vec3, limit: f32) -> Option<(f32, u32)> {
+        self.near_enough(p, limit, 0.0)
+    }
+
+    /// The same, but content with the first one that is within `enough`.
+    pub fn near_enough(&self, p: Vec3, limit: f32, enough: f32) -> Option<(f32, u32)> {
         let mut best = limit * limit;
         let mut found = None;
         let mut stack = [0u32; 64];
@@ -55,6 +60,9 @@ impl Bvh {
                         best = d;
                         found = Some(self.ids[k as usize]);
                     }
+                }
+                if found.is_some() && best <= enough * enough {
+                    break;
                 }
             } else {
                 let (a, b) = (i + 1, n.at);

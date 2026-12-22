@@ -126,6 +126,8 @@ pub struct Dag {
     pub top_group: Option<usize>,
     /// `Builder::scale`.
     pub scale: f32,
+    /// How full a zone's last group is, for the report.
+    pub note: String,
 }
 
 /// Merged copies of placements that join the zone's shape at step `step`.
@@ -302,12 +304,15 @@ impl Builder<'_> {
             (_, true) => FEW_SOURCES,
             _ => MODEL_SOURCES,
         };
-        let fits = |pending: &[Cluster], open: &Open| {
+        let room = |pending: &[Cluster], open: &Open| {
             let mut from: Vec<u32> = pending.iter().map(|c| c.source).collect();
             from.sort_unstable();
             from.dedup();
-            let bytes: usize = pending.iter().map(Cluster::room).sum();
-            from.len() + open.orphans.len() <= most && bytes <= GROUP_BYTES
+            (from.len() + open.orphans.len(), pending.iter().map(Cluster::room).sum::<usize>())
+        };
+        let fits = |pending: &[Cluster], open: &Open| {
+            let (from, bytes) = room(pending, open);
+            from <= most && bytes <= GROUP_BYTES
         };
         loop {
             for j in joining.iter_mut().filter(|j| j.step <= step) {
@@ -354,10 +359,12 @@ impl Builder<'_> {
             }
             step += 1;
         }
+        let ((from, bytes), left, mut added) = (room(&pending, &open), count(&pending), 0);
         for _ in 0..8 {
             if fits(&pending, &open) {
                 break;
             }
+            added += 1;
             // Straight to what one group can hold, since each time doubles the error.
             let left = most_triangles(tier_error(LAST_TIER));
             let of = count(&pending);
@@ -396,7 +403,19 @@ impl Builder<'_> {
                 vanished: orphans,
             });
         }
-        Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale })
+        let mut note = String::new();
+        if let Some(top) = top_group.filter(|_| far_record) {
+            let full = (bytes as f32 / GROUP_BYTES as f32).max(from as f32 / most as f32);
+            let km = groups[top].error * format::lod::K_OVER_LIMIT / 1000.0;
+            let sign = if added > 0 || full >= 0.9 { "WARNING: " } else { "" };
+            let then = match added {
+                0 if full >= 0.9 => ". A little more and a coarser step is added, which makes a full grid of such zones much heavier".into(),
+                0 => String::new(),
+                n => format!(". TOO MUCH: {n} coarser step(s) were added, so the far shape takes over only at {km:.0} km, and a full grid of such zones is much heavier"),
+            };
+            note = format!("{sign}the zone's last group is {:.0}% full after the last regular step: {left} triangles in {bytes} bytes of {GROUP_BYTES}, from {from} groups of {most}{then}", full * 100.0);
+        }
+        Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale, note })
     }
 
     /// Makes the last form of a model simpler still: down to about so many triangles, if that
@@ -945,7 +964,7 @@ impl Builder<'_> {
             batch: None,
             vanished: vec![],
         };
-        Dag { grid: self.grid, groups: vec![g], top: vec![], top_group: Some(0), scale: self.scale }
+        Dag { grid: self.grid, groups: vec![g], top: vec![], top_group: Some(0), scale: self.scale, note: String::new() }
     }
     /// A foliage mesh can mix quads, curved sprays and an entire leader.
     /// Leave its live levels to ordinary edge collapse. Only the last model group
@@ -2257,6 +2276,7 @@ impl Builder<'_> {
             squares: step.squares.unwrap_or(self.squares),
             whole: step.whole,
             carry: !step.whole,
+            rough: false,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         let s = simplify(&mesh, &self.surfaces.list, &is_locked, goal)?;

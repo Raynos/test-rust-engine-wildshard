@@ -205,7 +205,7 @@ fn one_group(grid: Grid, mut clusters: Vec<Cluster>) -> Dag {
         batch: None,
         vanished: vec![],
     };
-    Dag { grid, groups: vec![group], top: vec![], top_group: Some(0), scale: 1.0 }
+    Dag { grid, groups: vec![group], top: vec![], top_group: Some(0), scale: 1.0, note: String::new() }
 }
 
 /// Puts every page's near page right behind it, or a plain one. Also gives the new number

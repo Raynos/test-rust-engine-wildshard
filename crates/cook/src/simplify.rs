@@ -7,6 +7,7 @@
 //! measured, and redone with the worst places locked if it misses its bound.
 
 use crate::bvh::Bvh;
+use rayon::prelude::*;
 use crate::mesh::{Mesh, Surface, Vert, grid_vec, pos_key};
 use format::point::decode_normal;
 use format::types::cluster_flags;
@@ -52,6 +53,8 @@ pub struct Goal {
     pub whole: bool,
     /// A point that slides onto one that faces another way may stay a point of its own there.
     pub carry: bool,
+    /// Nobody asks how far the shapes are apart, only that it's within the budget: much faster.
+    pub rough: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -243,7 +246,7 @@ pub fn simplify(
         }
         let out = w.finish();
         let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget * stretch };
-        match measure(mesh, &fine, &fine_tree, &out, limit) {
+        match measure(mesh, &fine, &fine_tree, &out, limit, goal.rough) {
             Ok(error) => return Some(Simplified { error, ..out }),
             Err(mut misses) => {
                 extra.resize(w.at.len(), false);
@@ -276,6 +279,7 @@ fn measure(
     fine_tree: &Bvh,
     out: &Simplified,
     limit: f64,
+    rough: bool,
 ) -> Result<f64, Vec<(f32, u32)>> {
     use glam::Vec3;
     // Triangles that shrank to a line or a point count: that is where a small thing went.
@@ -286,16 +290,10 @@ fn measure(
         .collect();
     let moved_tree = Bvh::new(&moved);
     // Below this there is no need to know the exact distance.
-    let fine_enough = if limit.is_finite() { limit as f32 * 0.4 } else { 0.0 };
-    let mut worst = 0f32;
-    let mut misses = Vec::new();
+    let share = if rough { 1.0 } else { 0.4 };
+    let fine_enough = if limit.is_finite() { limit as f32 * share } else { 0.0 };
+    let enough = if rough && limit.is_finite() { limit as f32 } else { 0.0 };
     let limit = limit as f32;
-    let mut check = |d: f32, t: u32| {
-        worst = worst.max(d);
-        if d > limit {
-            misses.push((d, t));
-        }
-    };
     let third = Vec3::splat(1.0 / 3.0);
     let spots = [
         Vec3::X,
@@ -307,11 +305,19 @@ fn measure(
         Vec3::new(0.5, 0.0, 0.5),
     ];
     let on = |t: &[Vec3; 3], b: Vec3| t[0] * b.x + t[1] * b.y + t[2] * b.z;
-    for (i, (a, b)) in fine.iter().zip(&moved).enumerate() {
-        if a == b {
-            continue;
-        }
+    let one = |i: usize, misses: &mut Vec<(f32, u32)>| -> f32 {
+        let (a, b) = (&fine[i], &moved[i]);
         let i = i as u32;
+        let mut worst = 0f32;
+        let mut check = |d: f32, t: u32| {
+            worst = worst.max(d);
+            if d > limit {
+                misses.push((d, t));
+            }
+        };
+        if a == b {
+            return worst;
+        }
         for (k, s) in spots.iter().enumerate() {
             let (p, q) = (on(a, *s), on(b, *s));
             let gap = p.distance(q);
@@ -319,10 +325,10 @@ fn measure(
                 check(gap, i);
                 continue;
             }
-            check(moved_tree.nearest(p, gap * 1.001 + 1e-3).map_or(gap, |n| n.0), i);
-            check(fine_tree.nearest((p + q) * 0.5, gap).map_or(gap * 0.5, |n| n.0), i);
+            check(moved_tree.near_enough(p, gap * 1.001 + 1e-3, enough).map_or(gap, |n| n.0), i);
+            check(fine_tree.near_enough((p + q) * 0.5, gap, enough).map_or(gap * 0.5, |n| n.0), i);
             if k < 4 {
-                check(fine_tree.nearest(q, gap * 1.001 + 1e-3).map_or(gap, |n| n.0), i);
+                check(fine_tree.near_enough(q, gap * 1.001 + 1e-3, enough).map_or(gap, |n| n.0), i);
             }
         }
         // Big triangles that are left stand for many small ones: look closely at them.
@@ -334,12 +340,26 @@ fn measure(
                 let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
                 let q = on(b, Vec3::new(u, v, 1.0 - u - v));
                 let far = longest.max(1.0);
-                if let Some((d, t)) = fine_tree.nearest(q, far) {
+                if let Some((d, t)) = fine_tree.near_enough(q, far, enough) {
                     check(d, t);
                 }
             }
         }
-    }
+        worst
+    };
+    // A model of the solid shapes is one piece, however large.
+    const PART: usize = 1024;
+    let parts: Vec<(f32, Vec<(f32, u32)>)> = (0..fine.len().div_ceil(PART))
+        .into_par_iter()
+        .map(|k| {
+            let mut misses = Vec::new();
+            let list = k * PART..((k + 1) * PART).min(fine.len());
+            let worst = list.map(|i| one(i, &mut misses)).fold(0f32, f32::max);
+            (worst, misses)
+        })
+        .collect();
+    let worst = parts.iter().map(|p| p.0).fold(0f32, f32::max);
+    let misses: Vec<(f32, u32)> = parts.into_iter().flat_map(|p| p.1).collect();
     if misses.is_empty() { Ok(worst as f64) } else { Err(misses) }
 }
 
