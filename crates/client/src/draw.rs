@@ -30,6 +30,9 @@ use crate::{alloc, scene, spawn_worker};
 
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
 const NEAR: f32 = 0.1;
+/// How much more error a plant in a field may have than anything else. They stand close together,
+/// so nobody sees the shape of one.
+const PLANT_ERROR: f32 = 6.0;
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
@@ -548,9 +551,9 @@ impl App {
             w.update(r, self.camera.at, raf / 1000.0, self.time);
         }
         let far = self.params.live.unwrap_or(1e9);
-        let world = self.world.as_ref();
-        let cells = world.map_or(scene::CELLS, World::cells);
-        let (space, sky_material) = world.map_or((0, 0), World::space);
+        let mut world = self.world.as_mut();
+        let cells = world.as_deref().map_or(scene::CELLS, World::cells);
+        let (space, sky_material) = world.as_deref().map_or((0, 0), World::space);
         let view = View {
             cell: self.camera.at.cell,
             pos: self.camera.at.pos,
@@ -562,8 +565,19 @@ impl App {
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
-            reach: world.map_or(1.0, World::reach) * self.fit.detail,
+            reach: world.as_deref().map_or(1.0, World::reach) * self.fit.detail,
+            soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
+            plants: (
+                world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
+                1.0,
+            ),
         };
+        if let Some(w) = &mut world {
+            let (width, height) = r.size();
+            let planes = view.row(width, height).planes;
+            w.grow(r, self.camera.at, planes, view.plants.1);
+        }
+        let world = self.world.as_ref();
         let report = r.draw(&view, self.sent + 1);
         self.sent += report.drawn as u32;
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
@@ -583,7 +597,7 @@ impl App {
         while let Some(s) = r.take_sample() {
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
             self.lost_rows += s.lost as f64;
-            let counted = self.world.as_ref().map_or(0.0, |w| w.stats().view_tris);
+            let counted = self.world.as_ref().and_then(World::counted);
             let full = s.full(&r.pools.sizes);
             self.fit.measured(s.frame, number + 1, full, counted);
             for (now, v) in [
@@ -720,6 +734,8 @@ impl App {
             (Now::PagesCopied, s.copied_pages as f64),
             (Now::PagesLate, s.late_pages as f64),
             (Now::PagesWaiting, (s.queued + s.in_flight) as f64),
+            (Now::PlantBlocks, w.plant_blocks() as f64),
+            (Now::PlantBlocksLost, w.plants_lost as f64),
             (Now::Loosened, s.quality_frames as f64),
             (Now::Quality, s.quality as f64),
             (Now::LimitPages, s.full[0] as f64),

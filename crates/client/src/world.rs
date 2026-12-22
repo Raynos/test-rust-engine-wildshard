@@ -6,11 +6,14 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use format::field::FieldRow;
 use gpu::js::{get, message};
+use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
-    CELL_METRES, CellRow, EntryRow, InstanceRow, LampRow, MaterialRow, ModelRow, NONE, PAGE_BYTES,
-    PartRow, PlacedRow, TILE_BYTES, ZoneRow,
+    CELL_METRES, CellRow, EntryRow, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow,
+    MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PartRow, PlacedRow, PlantShapeRow,
+    TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::wgsl::{Alpha, Variant};
@@ -27,18 +30,25 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::mover::{Pose, pose};
 use crate::params::Params;
+use crate::plants::{self, Eye, Tile};
 use crate::spawn_worker;
 use crate::zone::{Facts, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
 
+const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 /// Words in a table of final colours.
 const GRADE_WORDS: usize = gpu::rows::GRADE_SIDE.pow(3) as usize;
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
+/// The streamer's count is of what is drawn once its quality has been the same for so many
+/// seconds, and fewer groups than this are sliding.
+const STEADY: f64 = 0.5;
+const STILL_EASING: u32 = 64;
 /// Most zones that can have pages loaded at once.
 const MOST_ROOMS: usize = 512;
 const NO_ENTRY: u16 = u16::MAX;
+const NO_SLOT: u16 = u16::MAX;
 /// `DrawEntry::kind`.
 const PAGE: u8 = 0;
 const ZONE_RECORD: u8 = 1;
@@ -82,6 +92,10 @@ struct Base {
     textures: u32,
     mips: u32,
     tiles: u32,
+    fields: u32,
+    plant_shapes: u32,
+    plant_pages: u32,
+    field_maps: u32,
 }
 
 struct Kind {
@@ -134,10 +148,16 @@ pub struct World {
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
     grades_wait: bool,
+    /// This frame's blocks of plants, and how many found no room.
+    jobs: Vec<FieldJob>,
+    pub plants_lost: u32,
     /// The place the camera is in, or was in last.
     here: usize,
     last_at: Option<WorldPos>,
     last_time: f64,
+    /// The streamer's quality, and since when.
+    quality: f32,
+    quality_since: f64,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
 }
 
@@ -243,7 +263,7 @@ impl World {
             places: layout.places.iter().map(place).collect(),
             infos: kinds.iter().map(|k| k.facts.head.info()).collect(),
         };
-        let shapes = (kinds.len() + layout.blocks.len()) as u32;
+        let shapes = shape_slots(&kinds, &layout);
         let brain = new_brain(&source, r, shapes)?;
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
@@ -263,6 +283,8 @@ impl World {
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
+            jobs: Vec::with_capacity(r.pools.sizes.jobs as usize),
+            plants_lost: 0,
             kinds,
             layout,
             source,
@@ -277,6 +299,8 @@ impl World {
             block_counts: (0, 0, 0),
             last_at: None,
             last_time: 0.0,
+            quality: 1.0,
+            quality_since: 0.0,
             _on_message: on_message,
         };
         world.fill(r)?;
@@ -288,7 +312,7 @@ impl World {
         self.turn += 1;
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
-        let shapes = (self.kinds.len() + self.layout.blocks.len()) as u32;
+        let shapes = shape_slots(&self.kinds, &self.layout);
         self.brain = new_brain(&self.source, r, shapes)?;
         self.showed.fill(NO_ENTRY);
         self.pages_on.fill(0);
@@ -356,6 +380,7 @@ impl World {
             let mips = mips.map(|&[tile, a, c, d]| [b.tiles + tile, a, c, d]);
             pools.write_tex_table(b.mips, mips.collect::<Vec<_>>().as_flattened());
             pools.write_tex_table(b.tiles, &vec![NONE; f.head.tiles as usize]);
+            write_fields(pools, f, b);
         }
 
         let (places, threes, blocks) = self.block_counts;
@@ -460,6 +485,9 @@ impl World {
             .sum();
         let mips: u32 = self.kinds.iter().map(|k| k.facts.mips.len() as u32).sum();
         (next.mips, next.tiles) = (textures * 4, (textures + mips) * 4);
+        next.field_maps = FIELD_MAPS;
+        next.plant_pages =
+            self.brain.cfg.page_slots + (self.kinds.len() + self.layout.blocks.len()) as u32;
         let (mut parts, mut movers) = (1, 0);
         for k in &mut self.kinds {
             let f = &k.facts;
@@ -472,6 +500,10 @@ impl World {
             next.textures += f.textures.len() as u32;
             next.mips += f.mips.len() as u32 * 4;
             next.tiles += f.head.tiles;
+            next.fields += f.fields.len() as u32;
+            next.plant_shapes += f.plant_shapes.len() as u32;
+            next.plant_pages += (f.plant_pages.len() / PAGE_WORDS) as u32;
+            next.field_maps += f.field_maps.len() as u32;
             parts = parts.max(f.parts.len() as u32);
             movers = movers.max(f.movers.len() as u32);
         }
@@ -495,6 +527,9 @@ impl World {
             ("words about textures", next.tiles, sizes.tex_table),
             ("zones and blocks", stills, gpu::rows::CELLS),
             ("parts of models", parts, sizes.parts),
+            ("fields of plants", next.fields, FIELD_ROWS),
+            ("shapes of plants", next.plant_shapes, PLANT_SHAPES),
+            ("words of field maps", next.field_maps, sizes.field_words),
             ("movers", stills + count * movers, sizes.instances / 2),
         ] {
             if have > most {
@@ -650,7 +685,13 @@ impl World {
 
     /// Metres of reach for each metre of error, for `View::reach`.
     pub fn reach(&self) -> f32 {
-        self.brain.cfg.reach() * self.brain.stats.quality
+        self.brain.cfg.reach()
+    }
+
+    /// How much less that is while not everything fits.
+    pub fn soft(&self) -> [f32; 3] {
+        let s = self.brain.softness();
+        [s.all, s.far, s.start]
     }
 
     /// The space the camera is in, and the material of its sky.
@@ -671,6 +712,13 @@ impl World {
     }
 
     /// What the streamer let in although a full world wouldn't, in plain words.
+    /// The streamer's count of triangles, once it describes what is drawn.
+    pub fn counted(&self) -> Option<f32> {
+        let s = &self.brain.stats;
+        let steady = self.last_time - self.quality_since > STEADY && s.easing < STILL_EASING;
+        steady.then_some(s.view_tris)
+    }
+
     pub fn warnings(&self) -> &[String] {
         self.brain.warnings()
     }
@@ -731,6 +779,11 @@ impl World {
             pose_bytes: rooms_used as u32 * self.rooms.movers * size_of::<InstanceRow>() as u32,
             jump,
         });
+        // A hair more or less is still the same picture.
+        let quality = self.brain.stats.quality;
+        if (quality / self.quality - 1.0).abs() > 0.02 {
+            (self.quality, self.quality_since) = (quality, now);
+        }
         for &t in self.brain.drops() {
             self.held[t as usize % TICKETS] = None;
         }
@@ -762,9 +815,18 @@ impl World {
             let first = self.kinds[t.content as usize].base.tiles + t.first;
             r.pools.write_tex_table(first, &slots[..t.count as usize]);
         }
+        for n in self.brain.near_changes() {
+            let near = if n.near == NO_SLOT {
+                NONE
+            } else {
+                n.near as u32
+            };
+            r.pools.write_near_pages(n.slot as u32, &[near]);
+        }
         self.send_entries(r);
         for a in self.brain.asks() {
             let tiles = if a.tiles { a.pages as u32 } else { 0 };
+            let near = if a.near { a.first_page } else { 0 };
             let ask = Array::of5(
                 &self.turn.into(),
                 &a.ticket.into(),
@@ -772,12 +834,43 @@ impl World {
                 &a.what.into(),
                 &tiles.into(),
             );
+            ask.set(5, near.into());
             let _ = self.worker.post_message(&ask);
         }
         self.move_things(r, time);
         let k = self.kind_here();
         let sky = k.facts.skies.first();
         r.set_sky(sky.and_then(|&j| k.jobs.get(j as usize)).copied());
+    }
+
+    /// Names the plants near the camera for the next frame. `planes` as in `FrameRow`.
+    pub fn grow(&mut self, r: &mut Renderer, at: WorldPos, planes: [[f32; 4]; 5], more: f32) {
+        self.jobs.clear();
+        self.plants_lost = 0;
+        for (i, p) in self.layout.places.iter().enumerate() {
+            let away = [0, 1].map(|k| at.cell[k] - p.cell[k]);
+            if away.iter().any(|a| a.abs() > 1) {
+                continue; // no field reaches further than a zone
+            }
+            let k = &self.kinds[p.kind as usize];
+            let moved = glam::Vec3::new(away[0] as f32, 0.0, away[1] as f32) * CELL_METRES;
+            let at = at.pos + moved;
+            let eye = Eye { at, planes, more };
+            let mut first = 0;
+            for (n, f) in k.facts.fields.iter().enumerate() {
+                let (_, size) = plants::grid(f);
+                let count = (size[0] * size[1]) as usize;
+                let tiles: &[Tile] = &k.facts.field_tiles[first..first + count];
+                first += count;
+                let row = (k.base.fields + n as u32, i as u32);
+                self.plants_lost += plants::blocks(f, tiles, &eye, row, &mut self.jobs);
+            }
+        }
+        r.grow(&self.jobs);
+    }
+
+    pub fn plant_blocks(&self) -> u32 {
+        self.jobs.len() as u32
     }
 
     fn take_answers(&mut self) {
@@ -923,7 +1016,43 @@ impl World {
     }
 }
 
-/// `shapes`: far shapes of zones and blocks, which never leave. They get the last slots.
+/// Pages that never leave: far shapes of zones and blocks, and plants.
+fn shape_slots(kinds: &[Kind], layout: &Layout) -> u32 {
+    let plants = kinds.iter().map(|k| k.facts.plant_pages.len() / PAGE_WORDS);
+    (kinds.len() + layout.blocks.len() + plants.sum::<usize>()) as u32
+}
+
+/// The fields of a kind of zone, for `wgsl/grow.wgsl`.
+fn write_fields(pools: &Pools, f: &Facts, b: Base) {
+    for (i, row) in f.fields.iter().enumerate() {
+        let row = FieldRow {
+            first_shape: b.plant_shapes + row.first_shape,
+            map: b.field_maps + row.map,
+            ..*row
+        };
+        let words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&row));
+        pools.write_field(b.fields + i as u32, words);
+    }
+    let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
+        cluster: PlacedRow::cluster_word(b.plant_pages + s.page, 64, s.first_cluster as u32),
+        clusters: s.clusters as u32,
+        error: s.error,
+        radius: s.radius,
+    });
+    pools.write_plant_shapes(b.plant_shapes, &shapes.collect::<Vec<_>>());
+    for (i, page) in f.plant_pages.as_chunks::<PAGE_WORDS>().0.iter().enumerate() {
+        let slot = b.plant_pages + i as u32;
+        pools.write_page(slot, bytemuck::cast_slice(page));
+        if i % 2 == 0 {
+            pools.write_near_pages(slot, &[slot + 1]);
+        }
+    }
+    if !f.field_maps.is_empty() {
+        pools.write_field_maps(b.field_maps, &f.field_maps);
+    }
+}
+
+/// `shapes`: pages that never leave. They get the last slots.
 fn new_brain(source: &Source, r: &Renderer, shapes: u32) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let page_slots = sizes.pages.saturating_sub(shapes);

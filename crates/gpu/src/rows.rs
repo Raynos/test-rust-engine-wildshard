@@ -30,6 +30,7 @@ pub struct FrameRow {
     pub forward: [f32; 4],
     pub world: [f32; 4],
     pub cut: [f32; 4],
+    pub soft: [f32; 4],
     pub counts: [u32; 4],
 }
 
@@ -265,7 +266,7 @@ pub struct PoolSizes {
     pub tiles: u32,
     /// Clusters that may be drawn, before culling.
     pub placed: u32,
-    /// Clusters in view. At most 131,070: two for each of the most workgroups in a row.
+    /// Clusters in view. At most 262,140: four for each of the most workgroups in a row.
     pub seen: u32,
     /// Pages in the cut.
     pub entries: u32,
@@ -281,6 +282,38 @@ pub struct PoolSizes {
     pub tex_table: u32,
     pub indices: u32,
     pub draw_lists: u32,
+    /// Blocks of 64 plants looked at in a frame. At most 65,535, a workgroup for each.
+    pub jobs: u32,
+    /// Rows, shapes and maps of the fields of plants.
+    pub field_words: u32,
+}
+
+/// Fields and shapes of plants, at the start of their buffer. `wgsl/grow.wgsl` has the same
+/// numbers.
+pub const FIELD_ROWS: u32 = 128;
+pub const FIELD_ROW_WORDS: u32 = 32;
+pub const PLANT_SHAPES: u32 = 2_048;
+pub const FIELD_MAPS: u32 = FIELD_ROWS * FIELD_ROW_WORDS + PLANT_SHAPES * 4;
+
+/// One shape of a plant at one step of detail.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct PlantShapeRow {
+    /// Where its first cluster's record starts in the page pool, in words.
+    pub cluster: u32,
+    pub clusters: u32,
+    pub error: f32,
+    pub radius: f32,
+}
+
+/// 64 plants of one tile of a field.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct FieldJob {
+    /// The field's row, then which 64 << 16.
+    pub field_block: u32,
+    pub tile: [i32; 2],
+    pub cell: u32,
 }
 
 /// Words before the cells in the cut's tables: the eight baked draw lists, and the bits of every
@@ -300,20 +333,22 @@ impl PoolSizes {
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
         tiles: 16_384,
-        placed: 131_072,
-        seen: 131_070,
+        placed: 262_144,
+        seen: 262_140,
         entries: 98_304,
         spots: 131_072,
         parts: 131_072,
         models: 4_096,
         lamps: 4_096,
-        instances: 131_072,
+        instances: 262_144,
         spaces: 1_024,
         materials: 8_192,
         live: 1_024,
         tex_table: 65_536,
         indices: 12 * 1024 * 1024,
         draw_lists: 256,
+        jobs: 16_384,
+        field_words: 12 * 1024 * 1024,
     };
     /// Same shape, small enough for a quick check or a phone.
     pub const SMALL: PoolSizes = PoolSizes {
@@ -336,7 +371,11 @@ impl PoolSizes {
             + n(self.instances, size_of::<InstanceRow>())
             + n(self.spaces, size_of::<ZoneRow>())
             + n(self.materials, size_of::<MaterialRow>())
-            + n(self.live + self.tex_table + self.indices, 4)
+            + n(
+                self.live + self.tex_table + self.indices + self.field_words,
+                4,
+            )
+            + n(self.jobs, size_of::<FieldJob>())
             + 2 * n(self.draw_lists, size_of::<DrawArgs>())
     }
 }
@@ -364,6 +403,10 @@ pub struct View {
     pub holes: Option<([i32; 2], [i32; 2])>,
     /// Metres of reach for each metre of error: how far off detail is still worth having.
     pub reach: f32,
+    /// `stream::Softness`: how much less that is when not everything fits.
+    pub soft: [f32; 3],
+    /// The same for plants in fields, and how much further out than usual all of them stand.
+    pub plants: (f32, f32),
 }
 
 impl View {
@@ -415,7 +458,8 @@ impl View {
             up: axis(Vec3::Y, 1.0 / f),
             forward: axis(Vec3::NEG_Z, 1.0),
             world,
-            cut: [self.reach, 0.0, 0.0, 0.0],
+            cut: [self.reach, self.plants.1, self.plants.0, 0.0],
+            soft: [self.soft[0], self.soft[1], self.soft[2], 0.0],
             counts: [0; 4],
         }
     }
@@ -438,6 +482,8 @@ mod tests {
             blend: (160.0, 240.0),
             holes: None,
             reach: 1000.0,
+            soft: [1.0, 0.0, 1.0],
+            plants: (1000.0, 1.0),
         }
     }
 
@@ -488,6 +534,6 @@ mod tests {
         let p = PoolSizes::LAPTOP;
         assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 768 << 20);
         assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
-        assert!(p.bytes() <= 1_144 << 20, "{} bytes", p.bytes());
+        assert!(p.bytes() <= 1_176 << 20, "{} bytes", p.bytes());
     }
 }

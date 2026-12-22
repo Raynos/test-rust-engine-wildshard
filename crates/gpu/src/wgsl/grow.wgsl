@@ -1,0 +1,94 @@
+// `grow` plants fields of grass and flowers near the eye. One workgroup looks at 64 plants of one
+// tile, and the CPU only names tiles in view that have plants (crates/client/src/fields.rs).
+struct Job { field_block: u32, x: i32, z: i32, cell: u32 }   // field row, then block << 16
+
+@group(0) @binding(3) var<storage, read> ws_jobs: array<Job>;
+@group(0) @binding(4) var<storage, read> ws_tables: array<u32>;
+@group(0) @binding(5) var<storage, read> ws_fields: array<u32>;   // rows, shapes, then maps
+@group(0) @binding(6) var<storage, read_write> ws_placed: array<PlacedRow>;
+@group(0) @binding(7) var<storage, read_write> ws_instances: array<InstanceRow>;
+@group(0) @binding(8) var<storage, read_write> ws_clusters_next: Steps;
+
+const FIELD_WORDS = 32u;
+const SHAPES_AT = 4096u;   // after 128 fields
+const TALL = 1u;
+
+fn ws_ff(at: u32) -> f32 { return bitcast<f32>(ws_fields[at]); }
+
+@compute @workgroup_size(64)
+fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) thread: u32) {
+  let job = ws_jobs[wg.x];
+  let f = (job.field_block & 0xffffu) * FIELD_WORDS;
+  let reach = ws_ff(f + 11u);
+  let n = u32(ceil(ws_ff(f + 14u) * TILE * TILE));
+  let i = (job.field_block >> 16u) * 64u + thread;
+  if (i >= n) { return; }
+  let shapes = ws_fields[f + 3u];
+  let start = ws_tile_start(ws_fields[f + 5u], vec2i(job.x, job.z));
+  let plant = ws_plant(start, i, n, shapes);
+
+  // Its place on the map, between four samples.
+  let flat = vec2f(vec2i(job.x, job.z)) * TILE + vec2f(plant.at) * (TILE / 4294967296.0);
+  let step = ws_ff(f + 10u);
+  let on = (flat - vec2f(ws_ff(f + 8u), ws_ff(f + 9u))) / step;
+  let last = vec2f(f32(ws_fields[f + 12u] - 1u), f32(ws_fields[f + 13u] - 1u));
+  if (any(on < vec2f(0.0)) || any(on >= last)) { return; }
+  let whole = vec2u(on);
+  let part = on - vec2f(whole);
+  let first = ws_fields[f + 7u] + (whole.y * ws_fields[f + 12u] + whole.x) * 2u;
+  let below = first + ws_fields[f + 12u] * 2u;
+  let a = vec4u(ws_fields[first], ws_fields[first + 2u], ws_fields[below], ws_fields[below + 2u]);
+  let b = vec4u(ws_fields[first + 1u], ws_fields[first + 3u], ws_fields[below + 1u], ws_fields[below + 3u]);
+  let mixed = vec4f((1.0 - part.x) * (1.0 - part.y), part.x * (1.0 - part.y), (1.0 - part.x) * part.y, part.x * part.y);
+  if (plant.chance >= dot(vec4f((a >> vec4u(16u)) & vec4u(255u)), mixed) / 255.0) { return; }
+
+  let h = ws_ff(f + 18u) + ws_ff(f + 19u) / 65535.0 * vec4f(a & vec4u(0xffffu));
+  let pos = vec3f(flat.x, dot(h, mixed), flat.y);
+  let cell = ws_cell_row(job.cell);
+  let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
+  let from_eye = pos + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
+  let far = length(from_eye);
+  let thin = ws_thin(far, reach, ws_frame.cut.y);
+  let grown = ws_grown(thin.x, plant.rank);
+  if (grown <= 0.0) { return; }
+  let tall = select(plant.tall, dot(vec4f(a >> vec4u(24u)), mixed) / 255.0, (ws_fields[f + 6u] & TALL) != 0u);
+  let size = mix(ws_ff(f + 16u), ws_ff(f + 17u), tall);
+
+  // The coarsest step that looks the same from here. Plants hide each other's mistakes, so more
+  // is allowed than elsewhere: `cut.z` metres away for each metre of error.
+  let steps = ws_fields[f + 4u];
+  let shape = SHAPES_AT + (ws_fields[f + 2u] + plant.shape * steps) * 4u;
+  var chosen = shape;
+  for (var s = 1u; s < steps; s++) {
+    // Not all at one distance, or a line would run over the field.
+    if (ws_ff(shape + s * 4u + 2u) * size * ws_frame.cut.z * (0.8 + 0.4 * plant.tall) < far) { chosen = shape + s * 4u; }
+  }
+  if (!ws_ball_in_view(from_eye, ws_ff(chosen + 3u) * size * thin.y + 0.5)) { return; }
+
+  // It leans with the ground as much as the field says.
+  let slope = vec2f(mix(h.y - h.x, h.w - h.z, part.y), mix(h.z - h.x, h.w - h.y, part.x)) / step;
+  let up = normalize(mix(normalize(vec3f(-slope.x, 1.0, -slope.y)), vec3f(0.0, 1.0, 0.0), ws_ff(f + 15u)));
+  let turn = plant.turn * 2.0 * PI;
+  let x = normalize(cross(up, vec3f(sin(turn), 0.0, cos(turn))));
+  let z = cross(x, up);
+  let tallness = size * grown;
+  let wide = tallness * thin.y;
+
+  let mine = ws_frame.counts.z + atomicAdd(&ws_clusters_next.instances, 1u);
+  if (mine >= arrayLength(&ws_instances)) { atomicAdd(&ws_clusters_next.lost, 1u); return; }
+  var inst: InstanceRow;
+  inst.r0 = vec4f(x.x * wide, up.x * tallness, z.x * wide, pos.x);
+  inst.r1 = vec4f(x.y * wide, up.y * tallness, z.y * wide, pos.y);
+  inst.r2 = vec4f(x.z * wide, up.z * tallness, z.z * wide, pos.z);
+  let tint = mat4x3f(unpack4x8unorm(b.x).rgb, unpack4x8unorm(b.y).rgb, unpack4x8unorm(b.z).rgb, unpack4x8unorm(b.w).rgb) * mixed;
+  inst.tint = vec4f(tint, 1.0);
+  inst.cell = cell.cell;
+  let sun = dot(vec4f((b >> vec4u(24u)) & vec4u(15u)), mixed) * 17.0;
+  let sky = dot(vec4f(b >> vec4u(28u)), mixed) * 17.0;
+  inst.space = (cell.spaces + ws_fields[f + 1u]) | (u32(sun + 0.5) << 16u) | (u32(sky + 0.5) << 24u);
+  inst.seed = ws_unit(ws_pcg(plant.last));
+  ws_instances[mine] = inst;
+  for (var k = 0u; k < ws_fields[chosen + 1u]; k++) {
+    ws_offer(ws_fields[chosen] + k * 16u, mine, job.cell, 65535u);
+  }
+}

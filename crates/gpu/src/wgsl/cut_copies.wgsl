@@ -11,7 +11,10 @@
 fn ws_wanted(part: u32, inst: InstanceRow, big: f32) -> f32 {
   let sphere = ws_parts[part].sphere;
   if (ws_parts[part].error > 1e30) { return 1.0; }   // nothing coarser replaces it
-  let reach = ws_parts[part].error * big * ws_frame.cut.x;
+  let full = ws_parts[part].error * big * ws_frame.cut.x;
+  // `stream::Softness`: what is seen from far away gives way more.
+  let soft = ws_frame.soft;
+  let reach = full * soft.x * exp2(-min(soft.y, 0.5 * log2(max(full / soft.z, 1.0))));
   let far = max(length(ws_from_eye(inst, sphere.xyz)) - sphere.w * big, 0.0);
   return clamp((reach - far) / max(reach * 0.25, 1e-6), 0.0, 1.0);
 }

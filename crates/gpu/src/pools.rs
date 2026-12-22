@@ -36,6 +36,8 @@ pub struct Pools {
     tables: GpuBuffer,
     parts: GpuBuffer,
     spots: GpuBuffer,
+    jobs: GpuBuffer,
+    fields: GpuBuffer,
     lamps: GpuBuffer,
     pub(crate) lists: GpuBuffer,
     pub(crate) steps: Steps,
@@ -139,6 +141,8 @@ impl Pools {
         let tables = store("cut tables", sizes.table_words(), 4, 0)?;
         let parts = store("model parts", sizes.parts, size_of::<PartRow>(), 0)?;
         let spots = store("copies", sizes.spots, 16, 0)?;
+        let jobs = store("field jobs", sizes.jobs, size_of::<FieldJob>(), 0)?;
+        let fields = store("fields", sizes.field_words, 4, 0)?;
         let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
         let lists = store("lists", LIST_WORDS, 4, 0)?;
         let step = |label: &str| store(label, 1, STEP_BYTES as usize, INDIRECT);
@@ -282,6 +286,14 @@ impl Pools {
                 (&steps.spots, ro),
             ]),
             step(&[
+                (&jobs, ro),
+                (&tables, ro),
+                (&fields, ro),
+                (&placed, rw),
+                (&instances, rw),
+                (&steps.clusters, rw),
+            ]),
+            step(&[
                 (&placed, ro),
                 (&tables, ro),
                 (&instances, ro),
@@ -318,6 +330,8 @@ impl Pools {
             tables,
             parts,
             spots,
+            jobs,
+            fields,
             lamps,
             lists,
             steps,
@@ -418,6 +432,23 @@ impl Pools {
     }
     pub fn write_entries(&self, first: u32, rows: &[EntryRow]) {
         self.write(&self.entries, first, rows);
+    }
+    pub fn write_jobs(&self, rows: &[FieldJob]) {
+        self.write(&self.jobs, 0, rows);
+    }
+    /// A field: `format::field::FieldRow` with its numbers in this pool.
+    pub fn write_field(&self, row: u32, words: &[u32]) {
+        assert!(row < FIELD_ROWS && words.len() == FIELD_ROW_WORDS as usize);
+        self.write(&self.fields, row * FIELD_ROW_WORDS, words);
+    }
+    pub fn write_plant_shapes(&self, first: u32, rows: &[PlantShapeRow]) {
+        let at = FIELD_ROWS * FIELD_ROW_WORDS + first * 4;
+        self.write::<u32>(&self.fields, at, bytemuck::cast_slice(rows));
+    }
+    /// Maps of fields, from a word that is at least `FIELD_MAPS`.
+    pub fn write_field_maps(&self, first: u32, words: &[u32]) {
+        assert!(first >= FIELD_MAPS);
+        self.write(&self.fields, first, words);
     }
     pub fn write_parts(&self, first: u32, rows: &[PartRow]) {
         self.write(&self.parts, first, rows);

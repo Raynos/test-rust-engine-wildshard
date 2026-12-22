@@ -43,17 +43,20 @@ impl Fit {
     /// `full` is how much of the fullest list frame `frame` asked for: over 1 is too much.
     /// `next` is the number of the next frame to be drawn.
     /// `counted` is what the streamer counts for the ground now: more than one view shows, but
-    /// it falls in step with it.
-    pub fn measured(&mut self, frame: u64, next: u64, full: f32, counted: f32) {
+    /// it falls in step with it. None while that is changing: then the two speak of different
+    /// pictures.
+    pub fn measured(&mut self, frame: u64, next: u64, full: f32, counted: Option<f32>) {
         // What the streamer would count with that much of the lists in use. It takes seconds to
         // get there, and this asks for the same all the while.
-        let counted_at = |goal: f32| (counted * goal / full.max(0.01)).min(GROUND_MOST);
-        self.ground = if self.detail < GROUND_NEXT {
-            // Up as well as down: while a world loads, the streamer has counted little of it.
-            counted_at(GROUND_GOAL)
-        } else {
-            (self.ground * GROUND_MORE).min(counted_at(ROOMY))
-        };
+        if let Some(counted) = counted {
+            let counted_at = |goal: f32| (counted * goal / full.max(0.01)).min(GROUND_MOST);
+            self.ground = if self.detail < GROUND_NEXT {
+                // Up as well as down: while a world loads, the streamer has counted little of it.
+                counted_at(GROUND_GOAL)
+            } else {
+                (self.ground * GROUND_MORE).min(counted_at(ROOMY))
+            };
+        }
         if frame < self.since {
             return;
         }
@@ -84,7 +87,12 @@ mod tests {
         for n in frames.clone() {
             asked.push(cost(fit.detail));
             if n >= frames.start + 3 {
-                fit.measured(n - 3, n + 1, asked[(n - 3 - frames.start) as usize], 1e6);
+                fit.measured(
+                    n - 3,
+                    n + 1,
+                    asked[(n - 3 - frames.start) as usize],
+                    Some(1e6),
+                );
             }
         }
         asked
@@ -119,7 +127,7 @@ mod tests {
                 counted = (counted * 1.01).min(9e6);
             }
             let full = counted / 3.0 / 2e6 + 0.3 * fit.detail;
-            fit.measured(n, n + 1, full, counted);
+            fit.measured(n, n + 1, full, Some(counted));
             fulls.push(full);
         }
         let end = &fulls[600..];
@@ -133,7 +141,7 @@ mod tests {
         let mut fit = Fit::default();
         for n in 0..400 {
             let counted = 9e6 * (n as f32 / 120.0).min(1.0);
-            fit.measured(n, n + 1, 1.25, counted);
+            fit.measured(n, n + 1, 1.25, Some(counted));
         }
         assert!((fit.ground / (9e6 * GROUND_GOAL / 1.25) - 1.0).abs() < 0.01);
     }

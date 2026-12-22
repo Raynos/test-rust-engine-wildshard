@@ -17,6 +17,8 @@ const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
 const OFFER: &str = include_str!("wgsl/offer.wgsl");
 const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
 const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
+const PLANT: &str = include_str!("wgsl/plant.wgsl");
+const GROW: &str = include_str!("wgsl/grow.wgsl");
 const CULL: &str = include_str!("wgsl/cull.wgsl");
 const SHARE: &str = include_str!("wgsl/share.wgsl");
 const FILL: &str = include_str!("wgsl/fill.wgsl");
@@ -162,7 +164,7 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
 
 /// The steps from the streamer's list of pages to the draws, in order. Each is one small
 /// compute shader: pages, copies of models, clusters, sizes of the draw lists, indices.
-pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 5] {
+pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 6] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\n",
         sizes.indices, sizes.seen
@@ -176,10 +178,19 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 5] 
             "place",
             format!("{WORLD}{HELPERS}{CUT}{CELL_TABLE}{OFFER}{CUT_COPIES}"),
         ),
+        (
+            "grow",
+            format!("{WORLD}{HELPERS}{CUT}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
+        ),
         ("cull", format!("{WORLD}{CUT}{CELL_TABLE}{CULL}")),
         ("share", format!("{sizes}{WORLD}{CUT}{SHARE}")),
         ("fill", format!("{sizes}{WORLD}{CUT}{FILL}")),
     ]
+}
+
+/// The rule for where plants stand, for a test that compares it with the cook's.
+pub fn plant_rule() -> String {
+    format!("{HELPERS}{PLANT}")
 }
 
 fn uses_screen(shaders: &[ZoneShader]) -> bool {

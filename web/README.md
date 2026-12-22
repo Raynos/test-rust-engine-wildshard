@@ -134,7 +134,7 @@ interface Results1 {
   stream: { pages: number; copied: number; late: number; waiting: number;
             loosened_frames: number;     // drawn with less detail than asked for
             lists_full: number;          // left out because some list was full; must be 0
-            // the last frame measured; the lists hold 131,072, 131,070 and 131,072
+            // the last frame measured; the lists hold 262,144, 262,140 and 262,144
             clusters_looked_at: number; clusters_seen: number; copies_seen: number;
             left_out: number;
             // 1 is full detail. When those lists would fill, everything changes to coarser
@@ -143,7 +143,9 @@ interface Results1 {
             detail: number;
             // how full each of the streamer's own limits is; over 1 lowers `detail`
             full: { pages; tiles; nodes; entries; finer; textures; view: number };
-            copy_detail: number; copy_detail_lowest: number };
+            copy_detail: number; copy_detail_lowest: number;
+            // 64 plants of a field each; `lost` found no room and must be 0
+            plant_blocks: number; plant_blocks_lost: number };
   series?: {                     // one entry a frame, skipped frames too
     number: number[];            // the picture painted, from 1; 0 if the frame was skipped
     raf_ms: number[];            // the time the browser gave requestAnimationFrame

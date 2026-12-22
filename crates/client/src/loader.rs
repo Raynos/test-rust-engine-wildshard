@@ -59,9 +59,10 @@ async fn open(
 }
 
 /// Sends `{kinds: [{facts, codes}], layout}` once, or `{error}`. After that each message
-/// `[turn, ticket, kind, what, tiles]` is answered with `[turn, ticket, bytes]`, or without
+/// `[turn, ticket, kind, what, tiles, near]` is answered with `[turn, ticket, bytes]`, or without
 /// `bytes` if the file is broken there. `what` is a group if `tiles` is 0, and otherwise the
-/// first of so many texture tiles.
+/// first of so many texture tiles. If `near` isn't 0, it is the near pages of that group which
+/// are wanted, with a bit for each page that has one.
 pub async fn start(data: &JsValue) {
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let (zones, answer) = match open(&scope, data).await {
@@ -79,6 +80,7 @@ pub async fn start(data: &JsValue) {
         let mut zones = zones.borrow_mut();
         let bytes = match (zones.get_mut(n(2) as usize), n(4)) {
             (None, _) => Err("no such zone".into()),
+            (Some(z), 0) if n(5) != 0 => z.near_pages(n(3), n(5)),
             (Some(z), 0) => z.answer(n(3)),
             (Some(z), tiles) => z.tiles(n(3), tiles),
         };

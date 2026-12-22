@@ -136,6 +136,9 @@ pub enum Now {
     /// its lowest.
     CopyDetail,
     CopyDetailLowest,
+    /// Blocks of 64 plants looked at, and how many found no room.
+    PlantBlocks,
+    PlantBlocksLost,
     /// Pages in graphics memory.
     Pages,
     PagesCopied,
@@ -549,6 +552,8 @@ pub fn results(f: &Facts) -> String {
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),
         ("copy_detail_lowest", Now::CopyDetailLowest),
+        ("plant_blocks", Now::PlantBlocks),
+        ("plant_blocks_lost", Now::PlantBlocksLost),
     ] {
         j.key(k).number(now(n));
     }

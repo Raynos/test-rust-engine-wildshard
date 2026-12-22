@@ -115,6 +115,8 @@ pub struct Renderer {
     /// Pages in the cut, or 0 while somebody else has placed the clusters.
     entries: u32,
     first_copy: u32,
+    /// Blocks of plants in the next frame.
+    jobs: u32,
     // Reused every frame.
     cull_pass: Object,
     tone_target: Object,
@@ -248,6 +250,7 @@ impl Renderer {
             sky: None,
             entries: 0,
             first_copy: 0,
+            jobs: 0,
             cull_pass,
             tone_target,
             tone_pass,
@@ -324,6 +327,12 @@ impl Renderer {
     pub fn show_cut(&mut self, entries: u32, first_copy: u32) {
         (self.entries, self.first_copy) = (entries, first_copy);
         self.pools.write_fresh(0);
+    }
+
+    /// Plants of fields near the camera, for the next frame. Only with `show_cut`.
+    pub fn grow(&mut self, jobs: &[FieldJob]) {
+        self.pools.write_jobs(jobs);
+        self.jobs = jobs.len() as u32;
     }
 
     pub fn set_sky(&mut self, sky: Option<Handle>) {
@@ -519,16 +528,17 @@ impl Renderer {
         let pass = encoder.begin_compute_pass_with_descriptor(self.cull_pass.unchecked_ref());
         let cut = self.pools.cut.iter().zip(&self.engine.cut);
         for (step, ((_, buffers), pipeline)) in cut.enumerate() {
-            if step < 2 && self.entries == 0 {
-                continue; // the clusters are already placed
+            if step < 2 && self.entries == 0 || step == 2 && self.jobs == 0 {
+                continue; // the clusters are already placed, or nothing grows here
             }
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, Some(buffers));
             match step {
                 0 => pass.dispatch_workgroups(self.entries.div_ceil(64)),
                 1 => pass.dispatch_workgroups_indirect_with_u32(&steps.spots, 0),
-                2 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
-                3 => pass.dispatch_workgroups(1),
+                2 => pass.dispatch_workgroups(self.jobs),
+                3 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
+                4 => pass.dispatch_workgroups(1),
                 _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
             }
         }

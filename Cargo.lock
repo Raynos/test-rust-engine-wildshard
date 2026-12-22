@@ -320,9 +320,11 @@ dependencies = [
  "glam",
  "js-sys",
  "naga",
+ "pollster",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "wgpu",
 ]
 
 [[package]]

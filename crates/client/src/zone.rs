@@ -6,6 +6,7 @@
 
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
+use format::field::{FieldRow, Fields, ShapeRow};
 use format::world::{
     FAR_TRI_FLAT, FAR_TRI_UNLIT, FarBlock, FarHeader, FarRecord, unpack_far_triangle,
     unpack_triangle,
@@ -20,6 +21,8 @@ use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::meta::MAX_TEX;
 use stream::real::RealZone;
 use stream::{ChildRef, TexRef, ZoneInfo};
+
+use crate::plants::{self, Tile};
 
 /// Stands in for `Variant::bits` for a sky.
 pub const SKY: u32 = 8;
@@ -78,6 +81,14 @@ pub struct Facts {
     pub mips: Vec<[u32; 4]>,
     /// The far record as an ordinary page.
     pub record: Vec<u32>,
+    /// Fields of plants. `map` counts from the first word of `field_maps`.
+    pub fields: Vec<FieldRow>,
+    pub plant_shapes: Vec<ShapeRow>,
+    /// Whole pages, each followed by its near page.
+    pub plant_pages: Vec<u32>,
+    pub field_maps: Vec<u32>,
+    /// The tiles of each field, one field after another: see `plants::grid`.
+    pub field_tiles: Vec<Tile>,
 }
 
 #[repr(C)]
@@ -171,6 +182,11 @@ impl Facts {
         put(cast_slice(&self.textures));
         put(cast_slice(&self.mips));
         put(cast_slice(&self.record));
+        put(cast_slice(&self.fields));
+        put(cast_slice(&self.plant_shapes));
+        put(cast_slice(&self.plant_pages));
+        put(cast_slice(&self.field_maps));
+        put(cast_slice(&self.field_tiles));
         out
     }
 
@@ -203,6 +219,11 @@ impl Facts {
             textures: take(b)?,
             mips: take(b)?,
             record: take(b)?,
+            fields: take(b)?,
+            plant_shapes: take(b)?,
+            plant_pages: take(b)?,
+            field_maps: take(b)?,
+            field_tiles: take(b)?,
         })
     }
 }
@@ -252,6 +273,7 @@ impl Zone {
         (facts.models, facts.parts) = (models, parts);
         (facts.textures, facts.mips) = textures(&shard);
         facts.record = record_page(shard.far)?;
+        add_fields(&shard, &mut facts)?;
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
@@ -301,6 +323,24 @@ impl Zone {
         Ok(cast_slice(&out).to_vec())
     }
 
+    /// The near pages of a group's pages that have a bit in `which`, laid out like an answer
+    /// without finer groups or textures.
+    pub fn near_pages(&mut self, group: u32, which: u32) -> Result<Vec<u8>, String> {
+        let g = *self.shard.tables.groups.get(group).ok_or("no such group")?;
+        let mut out = vec![0u32; PAGES_AT / 4];
+        for part in (0..32).filter(|p| which >> p & 1 == 1) {
+            let pages = self.shard.tables.pages;
+            let owner = (part < g.page_count as u32).then(|| pages.get(g.first_page + part));
+            let number = owner.flatten().ok_or("no such page")?.near_page;
+            let entry = *pages.get(number).ok_or("no such near page")?;
+            let page = self.page(number, entry.segment)?.to_vec();
+            format::check_page(cast_slice(&page), number, &entry, &self.limits)
+                .map_err(|e| format!("near page {number}: {e}"))?;
+            out.extend(page);
+        }
+        Ok(cast_slice(&out).to_vec())
+    }
+
     /// `count` texture tiles in a row, one after another.
     pub fn tiles(&mut self, first: u32, count: u32) -> Result<Vec<u8>, String> {
         let mut out = Vec::with_capacity(count as usize * TILE);
@@ -345,6 +385,26 @@ impl Zone {
             .get(at..at + PAGE_SIZE / 4)
             .ok_or("a page outside its segment".into())
     }
+}
+
+/// Fields are unpacked once and stay: they are small, and grow at the camera's feet.
+fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
+    let (materials, spaces) = (shard.materials.len() as u32, shard.spaces.len() as u32);
+    let odd = |e: format::Error| format!("fields: {e}");
+    let fields = Fields::parse(shard.fields, materials, spaces).map_err(odd)?;
+    if fields.rows.is_empty() {
+        return Ok(());
+    }
+    facts.plant_shapes = fields.shapes.to_vec();
+    facts.plant_pages = words(&fields.unpack_pages(materials, spaces).map_err(odd)?);
+    for (i, row) in fields.rows.iter().enumerate() {
+        let map = fields.unpack_map(i).map_err(odd)?;
+        let first = facts.field_maps.len() as u32;
+        facts.fields.push(FieldRow { map: first, ..*row });
+        facts.field_tiles.extend(plants::tiles(row, &map));
+        facts.field_maps.extend_from_slice(cast_slice(&map));
+    }
+    Ok(())
 }
 
 /// Changes a page so that it stands on its own:
@@ -821,10 +881,30 @@ mod tests {
         for g in 0..groups {
             let answer = zone.answer(g).unwrap_or_else(|e| panic!("group {g}: {e}"));
             assert!(answer.len() > PAGES_AT);
+            let shard = &zone.shard;
+            let group = shard.tables.groups.get(g).unwrap();
+            let pages = &shard.tables.pages;
+            let near = |p: &u32| pages.get(group.first_page + p).unwrap().near_page != NONE;
+            let which = (0..group.page_count as u32)
+                .filter(near)
+                .fold(0, |w, p| w | 1 << p);
+            if which != 0 {
+                let answer = zone
+                    .near_pages(g, which)
+                    .unwrap_or_else(|e| panic!("{g}: {e}"));
+                assert_eq!(
+                    answer.len(),
+                    PAGES_AT + which.count_ones() as usize * PAGE_SIZE
+                );
+            }
         }
         let record: Vec<u32> = facts.record.clone();
         let p = format::Page::parse(cast_slice(&record)).unwrap();
         assert_eq!(p.triangles.len(), zone.shard.far.triangles().len());
-        println!("{groups} groups, {} jobs", codes.len());
+        println!(
+            "{groups} groups, {} jobs, {} fields",
+            codes.len(),
+            facts.fields.len()
+        );
     }
 }

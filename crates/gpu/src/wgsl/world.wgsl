@@ -10,7 +10,9 @@ struct Frame {
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's material
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
-  cut: vec4f,                // x = metres of reach for each metre of error
+  cut: vec4f,                // x = metres of reach for each metre of error; z = the same for plants in
+                             // fields; y = how much further out than usual all of them stand
+  soft: vec4f,               // when not all fits: see ws_wanted in cut_copies.wgsl
   counts: vec4u,             // frame number, entries in the cut, first instance the cut may write
 }
 struct ZoneRow {
