@@ -11,9 +11,9 @@
 //     The file that `cook world` reads. Zones are looked for as <packs>/<kind><ending>.wspack, to read their gates.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { writePack } from '../../packages/sdk/src/pack.ts';
+import { writePack, type Pack } from '../../packages/sdk/src/pack.ts';
 import { checkPack, openPack, readPack } from '../../packages/sdk/src/read.ts';
 import { build, show, type Kind } from './src/layout.ts';
 import { NINE } from './src/shuffle.ts';
@@ -33,19 +33,36 @@ for (let i = 2; i < process.argv.length; i++) {
 /** What a verge looks like beside no land in particular: the road kit's own green. */
 const GREEN: [number, number, number] = [0.14, 0.17, 0.05];
 
-function coloursFrom(shard: string | undefined): Colours {
+/**
+ * The ground of a zone that lights itself is known by what it gives off. This is the colour that gives off as much under the
+ * zone's sun and sky, so that a verge beside it looks the same. Nothing outdoors throws back more than `MOST`.
+ */
+const MOST = 0.7;
+function coloursFrom(shard: string | undefined, space: Pack['spaces'][number]): Colours {
   const plain = Object.fromEntries(SIDES.map((s) => [s, GREEN])) as Colours;
   if (!shard) { console.log('  No --look given, so the verges are plain green.'); return plain; }
   const audit = flags.get('audit') ?? join(ROOT, 'target-stream/release/audit');
-  const found = JSON.parse(execFileSync(audit, ['--sides', shard], { encoding: 'utf8' })) as Record<string, [number, number, number] | null>;
-  for (const s of SIDES) if (found[s]) plain[s] = found[s]; else console.log(`  No ground colour on the ${s}: plain green there.`);
+  const found = JSON.parse(execFileSync(audit, ['--sides', shard], { encoding: 'utf8' })) as Record<string, { lit: number[]; own: number[] } | null>, onLevel = [0, 1, 2].map((k) => (space.ambient.up[k] + (space.sun ? space.sun.color[k] * Math.max(0, space.sun.dir[1]) : 0)) / Math.PI);
+  for (const s of SIDES) { const f = found[s]; if (f) plain[s] = [0, 1, 2].map((k) => Math.min(MOST, f.lit[k] * f.lit[3] + (f.own[k] / Math.max(1e-3, onLevel[k])) * f.own[3])) as [number, number, number]; else console.log(`  No ground colour on the ${s}: plain green there.`); }
+  console.log(`  Verges: ${SIDES.map((s) => `${s} ${plain[s].map((v) => v.toFixed(2)).join(' ')}`).join(', ')}.`);
   return plain;
+}
+
+/** A pack that was built before the last change to its zone or to the SDK may lack what the code says today. */
+function sayStale(from: string, slug: string): void {
+  const folders = [`zones/${slug}`, 'packages/sdk/src'], built = statSync(from).mtimeMs / 1000;
+  if (!existsSync(join(ROOT, folders[0]))) { console.log(`  No folder ${folders[0]}, so nobody knows whether this pack is up to date.`); return; }
+  const git = (...args: string[]): string => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim();
+  const newer = folders.flatMap((f) => { const [at, id, what] = git('log', '-1', '--format=%ct%x09%h%x09%s', '--', f).split('\t'); return Number(at) > built ? [`${f}: ${id} ${what}`] : []; });
+  if (newer.length) console.log(`\n  !!! THIS PACK IS STALE: ${from} is older than\n${newer.map((n) => `  !!!   ${n}`).join('\n')}\n  !!! Build it again first, or the cook gets what the zone was, not what it is.\n`);
+  const open = git('status', '--porcelain', '--', ...folders); if (open) console.log(`  Not committed yet in ${folders.join(' or ')}:\n    ${open.split('\n').join('\n    ')}`);
 }
 
 function ring(from: string, to: string): void {
   const at = flags.get('pieces') ?? join(ROOT, 'out'), pieces: Pieces = { strip: readPack(join(at, 'road-strip.wspack')), round: readPack(join(at, 'road-round.wspack')), cliff: readPack(join(at, 'road-cliff.wspack')) };
   // Read once: a pack may be rebuilt at any moment, and the hash must be of what was used.
-  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone), { pack, data, notes, first, verge } = addRing(zone, pieces, land, coloursFrom(flags.get('look')));
+  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone), { pack, data, notes, first, verge } = addRing(zone, pieces, land, coloursFrom(flags.get('look'), zone.pack.spaces[0]));
+  sayStale(from, zone.pack.zone.slug);
   // Under another name until it has been looked at, so nobody cooks one with faults by mistake.
   const { bytes } = writePack(`${to}.faulty`, pack, data), made = readPack(`${to}.faulty`);
   for (const n of notes) console.log(`  ${n}`);

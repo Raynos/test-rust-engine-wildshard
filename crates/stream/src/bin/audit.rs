@@ -49,25 +49,67 @@ fn aligned(path: &str) -> Result<(Vec<u32>, usize), String> {
     Ok((words, file.len()))
 }
 
-/// The colour of the ground along each side of a zone, from its far shape, as a line of JSON.
-/// The roads beside it take that colour (`tools/world`).
+/// The colour of the ground along each side of a zone, as a line of JSON: `lit` where the zone's
+/// sun lights it, `own` where a zone draws its own light and the file holds what the ground gives
+/// off. Each is red, green, blue and its share. The roads beside it take that colour (`tools/world`).
 fn sides(path: &str) -> Result<String, String> {
+    use format::point::{decode_channel, decode_glow};
+    use format::types::cluster_flags;
+    use format::{NONE, PAGE_SIZE, Page, page_kind};
     let (words, len) = aligned(path)?;
     let shard = Shard::parse(&bytemuck::cast_slice::<u32, u8>(&words)[..len]).map_err(|e| format!("{e:?}"))?;
-    let far = shard.far;
-    let named = [("north", 2, -1.0), ("east", 0, 1.0), ("south", 2, 1.0), ("west", 0, -1.0)].map(|(name, axis, sign)| {
-        let (mut sum, mut all) = ([0f32; 3], 0f32);
-        // What glows has its colour scaled up, and isn't bare ground anyway.
-        for p in far.points().iter().filter(|p| format::point::decode_glow(p.color()[3]) < 0.02) {
-            // Level ground counts most, and so does what is nearest to the side.
-            let up = format::point::decode_normal(p.normal())[1].max(0.0);
-            let away = (250.0 - far.position(p)[axis] * sign).abs();
-            let weight = up * up * (1.0 - away / 120.0).max(0.0);
-            (0..3).for_each(|k| sum[k] += weight * format::point::decode_channel(p.color()[k]));
-            all += weight;
+    let groups: Vec<_> = shard.tables.groups.iter().collect();
+    let raw = shard.decode_all_pages().map_err(|e| format!("{e:?}"))?;
+    let mut whole = vec![0u32; raw.len() / 4];
+    bytemuck::cast_slice_mut::<u32, u8>(&mut whole).copy_from_slice(&raw);
+    let mut sums = [[[0f64; 4]; 2]; 4];
+    for (page, e) in bytemuck::cast_slice::<u32, u8>(&whole).as_chunks::<PAGE_SIZE>().0.iter().zip(shard.tables.pages.iter()) {
+        if e.kind != page_kind::GEOMETRY {
+            continue;
         }
-        if all > 0.0 { format!("\"{name}\":{:.4?}", sum.map(|v| v / all)) } else { format!("\"{name}\":null") }
-    });
+        let page = Page::parse(page).map_err(|e| format!("{e:?}"))?;
+        // The finest shape of what stands once: the land, not the copies on it.
+        for c in page.clusters.iter().filter(|c| c.source == NONE && groups[c.group as usize].model == 0) {
+            let grid = 2f32.powi(-i32::from(c.grid_log2));
+            let points = &page.points[usize::from(c.first_point)..][..usize::from(c.point_count)];
+            for t in &page.triangles[usize::from(c.first_triangle)..][..usize::from(c.triangle_count)] {
+                let corner = [t[0], t[1], t[2]].map(|k| &points[usize::from(k)]);
+                // What gives off light has its colour scaled up, and how strong it is beside it.
+                let glow = corner.iter().map(|p| decode_glow(p.color()[3])).sum::<f32>() / 3.0;
+                let at = corner.map(|p| std::array::from_fn::<f32, 3, _>(|a| c.origin[a] + p.pos()[a] as f32 * grid));
+                // The zone's own land, not the road ring it may have already: that takes its colour from
+                // here, and reaches a metre in under the land.
+                if at.iter().all(|p| p[0].abs().max(p[2].abs()) > 248.9) || at.iter().any(|p| p[0].abs().max(p[2].abs()) > 250.001) {
+                    continue;
+                }
+                let (u, v) = ([0, 1, 2].map(|k| at[1][k] - at[0][k]), [0, 1, 2].map(|k| at[2][k] - at[0][k]));
+                let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                let area = n.iter().map(|v| v * v).sum::<f32>().sqrt() / 2.0;
+                let up = if area > 0.0 { n[1] / 2.0 / area } else { 0.0 };
+                if up < 0.7 {
+                    continue;
+                }
+                for (side, (axis, sign)) in [(2, -1.0), (0, 1.0), (2, 1.0), (0, -1.0)].into_iter().enumerate() {
+                    let away = 250.0 - at.iter().map(|p| p[axis]).sum::<f32>() / 3.0 * sign;
+                    let weight = f64::from(area * up * (1.0 - away / 20.0).max(0.0));
+                    let (own, scale) = if c.flags & cluster_flags::UNLIT != 0 { (1, glow) } else { (0, 1.0) };
+                    let sum = &mut sums[side][own];
+                    (0..3).for_each(|k| sum[k] += weight * f64::from(scale * corner.iter().map(|p| decode_channel(p.color()[k])).sum::<f32>() / 3.0));
+                    sum[3] += weight;
+                }
+            }
+        }
+    }
+    let named: Vec<String> = ["north", "east", "south", "west"]
+        .iter()
+        .zip(sums)
+        .map(|(name, sums)| {
+            let all = sums[0][3] + sums[1][3];
+            let [lit, own] = sums.map(|s| [s[0] / s[3].max(1e-9), s[1] / s[3].max(1e-9), s[2] / s[3].max(1e-9), s[3] / all.max(1e-9)]);
+            // Less than this is a stone or two, not the side of a land.
+            if all > 100.0 { format!("\"{name}\":{{\"lit\":{lit:.4?},\"own\":{own:.4?}}}") } else { format!("\"{name}\":null") }
+        })
+        .collect();
     Ok(format!("{{{}}}", named.join(",")))
 }
 

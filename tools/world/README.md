@@ -20,7 +20,11 @@ Cook it like any other. Use the travel version, which has four gates.
 - `<out.wspack>.from.json` beside the result names the source pack and its sha256, the same number
   that `wshard check` prints the start of. If they differ, ring the zone again.
 - `--look` takes the colour of the verges from an earlier cook of the zone, with
-  `target-stream/release/audit --sides`. Without it they are plain green.
+  `target-stream/release/audit --sides`: the zone's own level ground within 20 m of each side. It prints
+  the colours. Where a zone lights itself, they are worked back from the light its ground gives off.
+  Without `--look` the verges are plain green.
+- It warns with `!!!` when the pack is older than the last commit to the zone's folder or to
+  `packages/sdk/src`.
 - The road pieces come from `out/road-{strip,round,cliff}.wspack`. Build those first.
 - The land's edge is the floor nearest to road level. Rocks that float over the border, and the
   other floors of a zone with many, don't count.
