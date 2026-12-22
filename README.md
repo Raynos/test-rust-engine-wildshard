@@ -1,3 +1,66 @@
 # Wildshard Engine 2
 
 This is the rust engine prototype to demonstrate it works.
+
+---
+
+<!-- agents-below: everything above this line is human-written (Jake); agents
+     only edit below it -->
+
+## Agent-written
+
+> Written by: Claude. Everything above the line is Jake's; agents never edit it.
+
+### The point of Engine 2
+
+Jake, 2026-12-22: turn the Wildshard MMO trailer into a real, high-performance,
+multiplayer engine tech demo. It must prove that you can go from zone to zone to
+zone, for as long as you like, like Minecraft: the world just keeps loading,
+with no hitches and no memory growth. The MMO on staging can't do that. It runs
+out of memory or fails to load.
+
+- **All in Rust.** The engine, the game and the server are Rust.
+- **It runs in the browser.** The client compiles to WebAssembly, whatever it
+  takes.
+- **120 FPS** in desktop Chrome first, and an iPhone 17 Pro as the later goal. Phone
+  tests run on a Mac for now: iOS Simulator, Safari, and Chrome slowed down.
+- **The grid is 81 x 81:** 6,561 cells. The centre is the grassy village from
+  the trailer. The eight clean rooms and Nine Dragon V1 are shuffled over the rest,
+  and no zone touches a copy of itself.
+- **You arrive as a spirit** in the village, and you can walk around it.
+- **You shapeshift, exactly like the trailer.** On the road you are the spirit.
+  Go into a zone and you become its main hero.
+- **You have a hoverboard,** and it is fast. It is for zooming along the roads
+  and across zones, which is also how we test loading and performance.
+- **Zones are built from TypeScript and ship as data.** Each is a shard file, in a new
+  format designed from scratch to solve the streaming problem. Each brings its own
+  shaders, sun and sky.
+- **It is multiplayer.** One Rust process on the VPS runs the whole world, with
+  Cloudflare in front.
+- **Movement is the whole game:** run, jump, double jump, climb, hoverboard,
+  each zone's other ways to get around, and mounts and boats where they belong.
+- **Up and down, too.** Every zone keeps its underbelly, and its places in the
+  trees or the sky, and you can move through all of it fast.
+- **Left out on purpose:** quests, NPCs, enemies and level-ups.
+
+### The first demo: God mode
+
+Jake, 2026-12-22: a free-flying camera over the whole 81 x 81 grid is enough for
+the first demo. No character, movement or physics. It must feel like magic:
+
+- steady frame rate, no loading and no streaming problems;
+- no pop-in at all;
+- a great render distance, with the neighbouring zones and the ones beyond them
+  always visible.
+
+It runs on Jake's laptop, in the browser. The VPS comes later, and so do the
+spirit, the heroes, the hoverboard and the rest of the movement.
+
+### Why Rust
+
+Jake, 2026-12-22: huge performance, stable memory, no garbage collector, and no
+memory problems, because we control the memory ourselves.
+
+The plan is
+[docs/plans-jake/2026-12-22-opus-engine2-master-PLAN.md](docs/plans-jake/2026-12-22-opus-engine2-master-PLAN.md),
+written from the research in `docs/research/`.

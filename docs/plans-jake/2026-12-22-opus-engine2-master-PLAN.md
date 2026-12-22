@@ -1,0 +1,810 @@
+# Engine 2 master plan: an endless world in Rust
+
+> Written by: Claude
+
+> **State:** approved by Jake, 2026-12-22, and being built. Progress is in section 10.
+> **This plan is alive.** The goal is fixed, the parts are not: when something here
+> doesn't work in practice, change it and say so in section 14. Sections marked
+> **settled** come from Jake or were checked. **Proposed** ones are my design, based on
+> the reports in `docs/research/`. No speed here has been measured unless it says so.
+
+## 1. The goal (settled)
+
+Fly a free God-mode camera over a world of 81 x 81 zones, in the browser, on
+Jake's laptop. Steady frames, no loading, no pop-in, and distant zones always in
+view. The client is Rust compiled to WebAssembly.
+
+**The engine is generic, closer to Unreal than to a game.** It knows pages, shaders,
+lights, movers and spaces. It doesn't know what a Pine Hollow is. A zone author can
+build any world the budgets allow, with their own shaders and their own logic. It is
+designed as if all 6,561 zones came from different people.
+
+**The first demo holds** the eight clean rooms, the village and Nine Dragon V1 (the
+nine stacked levels), each fixed at its best time of day.
+
+Why Rust, in Jake's words: huge performance, stable memory, no garbage
+collector, no memory issues "because you control the memory".
+
+**Later, in this order:** phone checks, other players, then the spirit, the heroes,
+the hoverboard and all the ways to move. The first demo must not block any of them.
+
+**Left out:** quests, NPCs, enemies, levels, and the VPS for now.
+
+### What changed from version 1
+
+| Version 1 | Version 2 |
+| --- | --- |
+| About eight engine materials | Every zone brings its own shaders |
+| Rooms exported from a browser | Zones are TypeScript, built by a command |
+| One sun for the whole world | Each zone has its own sun, sky and halo |
+| Movers left for later | Movers run in the first demo |
+| Eight rooms | Eight rooms, Nine Dragon V1, live zones as tests |
+| Copies with a stamped number | 6,561 zones that are really different |
+| Tests on a real iPhone | All phone tests run on this Mac |
+
+## 2. How we know it works
+
+One command starts the demo on the laptop. One key starts **the long flight**:
+an automatic route over the whole grid that climbs until tens of kilometres are
+in view, dives to the ground, and crosses zones fast. It writes a report.
+
+| Check | Pass mark in desktop Chrome (proposed) |
+| --- | --- |
+| Frame rate | 120 FPS; 99.9% of frames shown on time |
+| Worst hitch | never two missed frames in a row; every miss listed |
+| Memory | within 5% from lap 2 to the last lap, and not climbing |
+| Browser's graphics memory | levels off, even with endless new shaders |
+| Holes in the world | none, in any frame |
+| Pop-in | none seen by eye, or by the pop test in section 7 |
+| Late shaders | none; every zone's own look is ready in time |
+| Quality | the detail rule never had to be loosened |
+| Honest run | still passes with 6,561 different zones |
+
+**The honest run matters most.** The demo repeats nine zones, so a cache could make
+bad streaming look good. So a generator, written with the same tools as real zones,
+makes 6,561 different ones:
+
+- Each seed picks a kind of land and makes new shapes, 5 to 64 new shaders, new
+  pictures, a new sky and new movers. Nothing is shared, and a program checks that.
+- Sizes follow the real zones: 70% light, 25% middling, 5% heavy. The worst nine are
+  also put side by side on purpose.
+- That is about 96 GB of files, and this Mac has 1.6 TB free. We start with 81
+  zones, then 729, then all.
+
+The picture is fixed for every test: the laptop's full screen, 1,964 pixels high,
+with a 60 degree view. An hour is 432,000 frames, so even 99.9% allows 432 misses.
+The report shows the worst minute as well as the total.
+
+## 3. The world (settled)
+
+- 6,561 cells, 562.5 m apart, about 45.6 km a side. A zone is 500 m square, with
+  a 62.5 m strip of road and verge between neighbours, as in the alpha.
+- The village from the trailer is the centre. The eight squares round it are
+  the trailer's own map, once.
+- **Everything else is shuffled.** I tested it with nine kinds: every cell filled, no
+  zone touching a copy of itself even at a corner, 728 to 730 copies of each, and no
+  3 x 3 block that appears twice anywhere.
+
+```text
+  CRATEFALL    | PINE HOLLOW | MOSSGATE
+  SIGNAL DUNES | THE VILLAGE | NALATI
+  BRASSCAP     | SKY REACH   | DRIFTWOOD
+```
+
+- **Seams are wanted.** Each zone keeps its own sun, sky and haze, with a halo round
+  its edge, so from the air you can see where one world ends and the next begins.
+- **The grid is only one layout.** The world file gives each zone a position, a
+  height and its real bounds. A bigger or different world is a different file.
+- **Nine Dragon V1 reaches 310 m from its centre,** past its 500 m square. It hangs
+  over the road but stops 2.5 m short of a neighbour that keeps to its own square.
+  The build refuses a layout where two zones overlap.
+- Positions are a cell number plus metres inside the cell. Plain 32-bit numbers
+  lose precision 22 km from the centre, and this avoids it.
+
+## 4. The engine's five rules (proposed)
+
+1. **The engine takes its memory once, at the start.** Every pool has a fixed size. New
+   detail overwrites old detail. What the browser holds for us, such as compiled
+   shaders, has a fixed limit and is watched.
+2. **The whole world is always there in simple form.** Detail is only ever added
+   on top, so a slow load looks soft and never leaves a hole.
+3. **Nothing is ever waited for.** A zone's shapes, pictures, shaders and logic all
+   start loading long before they are needed. Until each is ready, you see a simpler
+   version that already looks right.
+4. **Every frame has a budget for loading work.** What doesn't fit waits for the
+   next frame.
+5. **The engine has no zone in it.** Anything only one zone needs lives in that
+   zone's file. Today 41 of 46 server hosts serve a single zone; that is the trap.
+
+**How can zones with completely different shaders load without a freeze?** A shader
+is data in the zone's file, like a shape. The slow part is the browser compiling it,
+so that starts in the background at 1,000 m. From far away you see a baked picture of
+what the shader does, painted onto the shapes by the build tool. Between 240 m and
+160 m the real shader blends in. If it is late, you keep the baked look. Section 8
+has the details.
+
+## 5. From clean room code to shard file (proposed)
+
+**A zone is a folder of TypeScript.** It imports three.js, builds an ordinary scene
+and hands it over. No browser is involved. This is how the live zones are already
+built, and Engine 2 keeps that shape and replaces what is behind it.
+Details: [authoring-pipeline.md](../research/authoring-pipeline.md).
+
+```text
+zone.ts + three.js  ->  Node  ->  scene pack  ->  Rust cook  ->  .wshard
+```
+
+- **`zone.ts`** makes the world: meshes, groups, instances, maths, any library that
+  runs in Node.
+- **A small SDK** adds what three.js has no word for: ground, spaces, openings,
+  movers, solid shapes, and the zone's own sun, sky and shaders.
+- **The scene pack** is plain arrays plus a table. It replaces GLB as the hand-over.
+- **The Rust cook** makes the detail steps, bakes the far look, compresses, and
+  writes the file with a report of what each part costs.
+
+| Command | Does |
+| --- | --- |
+| `wshard new` | Makes a small working zone |
+| `wshard watch` | Live preview in the real engine, under a second |
+| `wshard build` | Writes `.wshard` and the report |
+| `wshard check` | Checks edges, builds twice, compares pictures |
+
+**What is better than today's SDK:** it takes a zone's own shaders, solid shapes other
+than boxes, and interiors. Preview and build use one cook, because today's two drifted
+apart. The build never imports the engine. The same input always gives the same bytes.
+
+### Moving the rooms over
+
+**All eight clean rooms already build their world in plain Node, with no browser and no
+graphics card.** I had each one run twice, and both runs gave the same shapes and
+placements. Details: [rooms-as-code.md](../research/rooms-as-code.md).
+
+| Room | Seconds, two runs | Unique triangles | Copies placed |
+| --- | ---: | ---: | ---: |
+| Nalati | 4 / 5 | 1.08 million | 12,336, no bushes yet |
+| Brasscap | 5 / 5 | 4.99 million | 428,035, some hidden |
+| Driftwood | 6 / 7 | 2.05 million | 48,847 |
+| Sky Reach | 10 / 12 | 7.38 million | 522,340 |
+| Mossgate | 12 / 14 | 2.90 million | 103,074 |
+| Signal Dunes | 15 / 13 | 2.51 million | none |
+| Cratefall | 26 / 18 | 4.85 million | 1,993 |
+| Pine Hollow | 32 / 73 | 1.81 million | 135,875 |
+
+- **What's left is colour.** Seven of the eight work out their ground colour in shaders,
+  so those must be ported.
+- **Small gaps:** seven Cratefall textures came out empty, Pine Hollow's far-tree
+  pictures need drawing by the cook, and Signal Dunes needs a ground mesh made from its
+  height map.
+- **A trap:** some plants only appear as the camera moves. The build must read the full
+  lists.
+- **Nine Dragon V1 wasn't run.** Its own test tool builds all nine levels without a
+  browser, so it should work.
+- **Sky Reach goes first,** since version 1's browser export is there to check against.
+  Cratefall goes last: its world is tangled up with about 38,000 lines of other code.
+- **Each room is pinned to one commit,** because some are still being changed.
+
+**The order of work for one room:**
+
+1. Copy the room's world-building modules into a zone folder. Leave the game behind.
+2. Pin its commit, and read its full lists, not what is near the camera.
+3. Port its shaders to graphs (section 8). This is probably the largest cost.
+4. Add its movers, spaces and openings through the SDK.
+5. Compare pictures of the room and the shard from the same places, and list every
+   loss. Nothing disappears quietly.
+
+"Placed" is millions of triangles in the still world, every copy counted.
+
+| Zone | Placed | What makes it hard |
+| --- | ---: | --- |
+| Sky Reach | 7.0 | Many shaders; far too dense; no ground |
+| Driftwood | 5.1 | Two kinds of light, and a moving sea |
+| Nalati | 3.6 | Ground colour exists only per pixel; grass |
+| Brasscap | 4.0 | Newer shader type |
+| Mossgate | 7.3 | Very large ground shader; big halls below |
+| Signal Dunes | 2.3 | No ground mesh; rebuilt from its height map |
+| Cratefall | 3.8 | 134 materials; the most movers |
+| Pine Hollow | 57.1 | The forest: 44.8 million triangles of trees |
+| Nine Dragon V1 | 22.5 | Almost no repeats; nine skies; past its edge |
+
+- **Trees, plants and rocks stay as copies of one model,** never merged. Pine Hollow
+  then needs far lighter trees at every distance: crowns made for each step, not the
+  original simplified blindly. It is the first real test of the forest rules in
+  section 7.
+- **Nine Dragon V1 would be about 300 MB** at Sky Reach's size per triangle. Its parts
+  are built by code and then merged, so keeping them as copies should shrink it a lot.
+  That saving is a guess until one level is built.
+- **The village** comes from the trailer's code the same way. From 1 km up its
+  grass is only colour; real blades are needed within about 120 m. Details:
+  [village.md](../research/village.md).
+
+### The live zones are tests, not demo content
+
+I measured 30 different places, including all 27 zones on staging:
+[zone-samples.md](../research/zone-samples.md). None breaks the basic design.
+Three jobs come from them:
+
+- **Glowfen is the first zone built,** because it is small and touches every step.
+- **Their 198 shader graphs, using 111 operations,** are the test for the new shader
+  tools. If all of them convert, the language is wide enough for the live zones.
+- **The 16 plain "open plots" are skipped.** One generator made them all.
+
+### The travel version of each zone (settled)
+
+Jake, 2026-12-22: you have to get *through* a zone to reach the next one, so each zone
+gets a version that is easy to cross. The grid uses these. Rules, rides and the Sky Reach
+redesign: [crossing-zones.md](../crossing-zones.md).
+
+- **Two wide roads** join four gates, with no gaps and nothing in the way.
+- **One clean ride in each zone,** waiting at every gate, for one button press. No quests.
+- **Sky Reach gets the biggest change:** free flying ships, two sky roads, and far less
+  clutter. It has 38 designed islands, buried in 128 random ones and 548 loose rocks.
+
+### Joining zones together
+
+- **Borders don't match in height,** and some edges are cliffs of 45 to 100 m. The
+  62.5 m road strip slopes where it can. Sky Reach, Driftwood and the steep edges get
+  a bridge, a causeway or an honest cliff.
+- **Most rooms are open sheets** seen from the side or below. The cook adds side
+  walls and an underside, because this camera goes everywhere.
+- **Hidden places.** The mines of Pine Hollow and rooms in Cratefall, Signal Dunes
+  and Nalati are reached by teleport today, and hang in empty space. In God mode
+  you fly straight in through the rock, so they load by distance to the space
+  itself. They are hidden from outside. Real shafts are cut when walking arrives.
+
+## 6. The new shard file: `.wshard` (proposed)
+
+Full design with byte layouts: [shard-format.md](../research/shard-format.md).
+Where that report and this plan differ, this plan wins. **The layout is frozen only
+after step 4,** when Nine Dragon V1 and an 81-zone flight have been through it.
+
+**Why a new format.** Today's shard file is a tar of JSON, models, images and
+scripts of any size. Each one becomes many objects of any size in memory, so
+memory depends on the content. Pine Hollow alone has 16.7 MB of JSON. And what the
+bytes mean is decided by about 230,000 lines of engine code, so nothing else can read
+them. `.wshard` gets a written spec with test files.
+
+**The idea: shapes come in 16 KiB pages.** All pages are the same size, so any
+page fits any slot, memory never breaks into gaps, and the pools never grow.
+
+- **A page holds triangles in full 3D,** not a height per spot. Caves, stacked
+  floors, treetops and the undersides of islands need no special case.
+- **Detail is a tree.** A page of fine triangles knows the coarser page it
+  replaces, and how wrong that coarser page is in metres.
+- **Every point knows where it goes in the coarser version.** That is what lets
+  detail slide in without a pop. The file also lists exactly which fine pages
+  replace which coarse ones, so no surface is drawn twice or left out.
+- **A zone can add its own data to each point,** but only up close. Distant shapes always
+  use the common 20-byte point. Extra data sits in separate pages that load only near
+  you, because wide points everywhere would overflow the memory.
+- **Bad files are refused.** Every part has a checksum, checked before use. If a
+  part fails, the coarser version stays on screen.
+
+**What one file holds:**
+
+| Part | Holds |
+| --- | --- |
+| Pages | Shapes, coarse to fine, with the baked look |
+| Shaders | The zone's own, already turned into GPU code |
+| Textures | In tiles, so only what is on screen loads |
+| Spaces | Each with its own sun, sky, haze and openings |
+| Movers | Paths, clips, links and the box each can sweep |
+| Live values | A few numbers shaders follow: tide, weather, fires |
+| Logic | At most one small sandboxed WASM module |
+| Traversal | Solid shapes, ziplines, ladders, water, mounts |
+
+- **A space, not a zone, owns the light.** Most zones have one space. Cratefall has
+  five and Nine Dragon V1 has nine skies, stacked, and you can see from one into the
+  next. So every piece of a shape carries the number of its space.
+- **Time of day is fixed for the first demo.** The live values are how it would come
+  back later.
+- `world.wsworld` holds the map, roads and the far view of all cells.
+
+Textures ship as ASTC only at first, which Chrome on this laptop and iPhones both
+read. Windows machines need a second build later.
+
+**Size is a warning, not a wall.** About 26 MB is the aim for an average zone, and the
+cook warns past 52 MB with the parts that cost most. Memory is protected by the fixed
+pools, whatever the file size. A big file costs download time and disk.
+
+## 7. Streaming and the far view (proposed)
+
+### What broke on staging
+
+From [engine-failures.md](../research/engine-failures.md). The crash itself
+was not reproduced; this is the best-supported explanation.
+
+| What happens today | What Engine 2 does instead |
+| --- | --- |
+| Entering a zone restarts the game | One start; crossing is not an event |
+| One zone nearly fills a phone (1.33 GB) | Small pages in pools of fixed size |
+| On the road, two whole zones are held | Detail by distance, never by zone |
+| About 5 MB held for each 1 MB of data | No scene objects, no garbage |
+| Shaders are built as you arrive | Built ahead; a baked look until then |
+| Far zones are separate, uglier models | Far view is the same zone, coarser |
+| Tested one zone at a time | Tested by long flights, from step 4 |
+
+### What is on screen at each distance
+
+The rule is one number: **how many pixels wrong would the coarser version look?**
+The limit is 1.7 of the laptop's physical pixels, a bit under one ordinary pixel.
+That gives ten steps of detail, each covering twice the distance of the last:
+
+| Distance | Shape is right to within | Where it lives |
+| --- | --- | --- |
+| Under 31 m | everything the room has | page pool |
+| 31 m to 1 km | 3 cm to 50 cm | page pool |
+| 1 to 16 km | 1 m to 8 m | page pool |
+| Past 16 km | 16 m | **always loaded** |
+| Past 32 km | 32 m, in 3 x 3 blocks | **always loaded** |
+
+- **Every cell has a tiny record that never unloads,** 40 MB for the whole world with its
+  big movers and lights. It is on screen first, so there is always land.
+- **Better far shapes are rationed.** One extra page for each of 6,561 different zones
+  would cost 103 MB, so only zones that need one get it. They live in the page pool and
+  never unload. The cook prints the exact total and refuses to go over.
+- **That record alone is too crude for some rooms.** With 224 triangles, Sky Reach
+  could look about 7 pixels wrong at 16 km, and Pine Hollow would lose its skyline.
+  So those get better far shapes, always loaded: about 2,100 to 4,700 triangles for
+  Sky Reach, and separate tree crowns for Pine Hollow. Nine Dragon V1, with nine open floors, needs one
+  too. Step 2 picks the cheapest
+  ones that pass, compared from 16, 24, 32 and 45 km.
+
+### Fixed memory
+
+| Pool | Laptop |
+| --- | ---: |
+| Pages | 768 MB |
+| Whole-world records, big movers, lights | 40 MB |
+| Textures, in tiles | 256 MB |
+| Draw lists and tables | 48 MB |
+| Download and unpack | 32 MB |
+| **Total, never grows** | **1,144 MB** |
+
+Screen buffers, compiled shaders (a guess of about 100 MB), the page's own memory and
+the browser come on top, and are measured separately. Here 1 MB is 1,048,576 bytes.
+
+- **Why 768 MB for pages.** Astra modelled the honest run with Sky Reach's real
+  numbers. It needs 405 to 538 MB before any spare, and distance is what costs: the
+  far steps are most of it. The pool must stay under 85% full, which is 41,779 pages.
+- **Point size decides whether that holds.** With 20-byte points the model needs 24,741
+  pages. With 48-byte points everywhere it needs 45,011 and fails. That is why extra
+  point data only loads up close.
+- **Why textures come in tiles.** Pine Hollow and Nalati need about 70 MB each, so
+  loading whole zones can't work. Only the tiles near you load, on all sides, at the
+  sharpness you could see them at. A tile is 16 KiB, like a page. 256 MB is a first guess; the replay below checks
+  it together with the shapes, since both share the loading budget.
+- **Checked before it is locked.** A small program replays the flight over the real
+  layout, page by page, and prints the peak. That needs no engine.
+- **Lists of what is in each file are streamed too.** Holding them for every nearby
+  cell would take 1 GB by itself in the honest run.
+- **If a pool still runs short,** detail gets slightly coarser everywhere at once.
+  No land goes missing, but the flight counts as failed.
+- **The phone needs its own lighter build.** Shorter distances alone aren't enough:
+  the same model needs 199 MB of pages there, and a safe graphics total may be under
+  256 MB. Phone mode on the laptop enforces those limits.
+
+### Zero pop-in
+
+1. **Detail slides, it doesn't switch.** A fine page first appears in exactly the
+   shape and colour of the coarse one, then moves to its own shape as you
+   approach. Only distance drives this, so stopping halfway shows a still picture.
+2. **Neighbours move together.** If one page arrives before the page beside it,
+   their shared edge could tear open. So a group only starts to slide when every
+   page it replaces is loaded and settled, and a shared edge has one position that
+   both sides use. Going back out follows the same order in reverse.
+3. **Late pages ease in** over 0.4 seconds. Only this case uses time. On the laptop
+   the count of late pages must be zero.
+4. **Grass and trees thin out from one fixed list.** A plant never moves or changes
+   kind; it shrinks away as others widen to cover for it. The ground beneath takes
+   on the grass's colour at the same rate, or fields would visibly brighten.
+5. **Far trees become pictures, then part of the land's shape and colour.** The
+   pictures include views from above and below. This is one of the two riskiest
+   changes, so step 2 tests it on a real grove.
+6. **The world's edge is a sea of cloud,** as in the trailer, so there is no hard
+   end.
+
+**The pop test.** Ordinary movement changes the picture too, so comparing one frame
+with the next can't find every pop. Instead, at each change of detail the test draws
+both versions from the same spot and compares shape, depth and colour. It also
+compares streamed frames with the same frames drawn slowly, with every page they need
+already loaded. They must match. A separate check looks for holes.
+
+### Loading order and speed
+
+- A background worker downloads, checks and unpacks. The drawing thread only
+  copies finished pages into free slots, at most 512 KB a frame.
+- Order: missing coarse land first, then whichever page will be needed soonest at
+  the current speed. Pages load on all sides, so turning round is safe.
+- A page is only dropped when nothing finer depends on it.
+- The camera's top speed is 0.3 x its height each second, from 100 m/s near the
+  ground up to 2,000 m/s. "Height" means distance to the nearest surface, so a
+  tower or the underside of an island counts too.
+
+With every cell a different file, using Astra's corrected numbers:
+
+| | Download | Copied per frame |
+| --- | ---: | ---: |
+| 100 m/s near the ground | 4.1 to 6.5 MB/s | 76 to 109 KB |
+| Dive from 16 km, average | 7.9 MB/s | |
+| Dive, worst moment | 23 MB/s or more | 476 to 656 KB |
+
+- **The dive is the hard case,** not the flat run. It takes 18 seconds and brings in
+  about 142 MB. Its worst moment can pass the 512 KB limit, so pages for a dive are
+  asked for earlier. That moment comes about 5 km up, so slowing down near the ground
+  wouldn't help.
+- On the laptop the files come from the laptop itself, so download speed is no
+  limit. Over the internet, a fast dive would look soft for a moment.
+
+### Where Codex and I differed
+
+Codex first proposed keeping all nine places fully in graphics memory, so that flying
+needs no network. After seeing the real room sizes it withdrew that: the shapes alone
+are about 450 MB before any coarser steps. We now agree on this:
+
+- **Normal run:** copies share pages, and the far shapes of every kind of zone stay
+  loaded. Astra put the first nine places at about 9 to 23 MB. Nine Dragon V1 adds more.
+- **Honest run:** every cell is a different file. Nothing is shared, and the same
+  pools must stream and evict for the whole flight.
+
+## 8. Renderer, shaders and frame budget (proposed)
+
+Evidence and sources: [platform.md](../research/platform.md),
+[unreal.md](../research/unreal.md) and Astra's shader design,
+[codex-custom-shaders.md](../research/codex-custom-shaders.md).
+
+### What it is built on
+
+- **Our own thin renderer in Rust.** Not Bevy, which takes over the frame loop and the
+  memory, the two things this project must control.
+- **It talks to the browser's WebGPU directly where it has to.** wgpu 31 can't compile
+  shaders in the background, and rule 3 depends on that. wgpu stays for native tests if
+  the two can share code; step 1 decides.
+- **It draws from a background worker from day one,** so nothing on the page can
+  hold up a frame.
+- **No WebAssembly threads at first.** They still need nightly Rust. Separate
+  workers download and unpack, then hand finished pages over without copying.
+
+### Every zone's own shaders
+
+**Authors write shader graphs in TypeScript,** in the style of three.js's own shader
+language. They can move points, invent their own lighting, and make their own water,
+glow, haze and sky. The cook turns each graph into GPU code.
+
+**Why graphs and not raw shader code:** the cook must work out a shader's cost, bake its
+far look and make a simpler version. It can only do that with code it can read. Both run
+equally fast. **When a graph can't say something,** the author can drop in a small piece of
+raw GPU code as one step of it, checked by the cook. If a shader still isn't allowed, the
+build stops and names the line. It never swaps in an engine material quietly.
+
+| Distance | What you see |
+| --- | --- |
+| Past 1,000 m | Baked look; nothing compiled |
+| 1,000 to 240 m | Baked look; real shaders compile in the background |
+| 240 to 160 m | The two blend, driven by distance only |
+| Under 160 m | The zone's real shaders |
+
+- **The baked look is alive.** Waves, wind and pulsing light keep moving at any
+  distance, in step with the real shader, so the blend doesn't show.
+- **Late means baked, not broken.** A shader that misses its moment waits until you
+  leave and come back. It never pops in. The long flight counts it as a failure.
+- **Up to eight shaders share one group,** compiled as one job. A zone gets at most 8
+  groups and should aim for 4. At most four zones draw their own shaders at once.
+- **Old shaders are dropped.** At most 192 groups are kept, about 100 MB, so 6,561 zones
+  never pile up. At most 32 draw at once, counting every variant.
+- **A mover far from home** could bring a fifth zone's shaders along. The cook checks for
+  that, and gives such movers a shared shader or refuses the layout.
+- **The old graph system cost 4 to 5 times more per draw** than plain shaders, because
+  of work done for every object. Here nothing is done per object.
+
+**What a zone may use (first guess, tuned in step 2):**
+
+| Limit | Aim | Most allowed |
+| --- | ---: | ---: |
+| Shader groups in a zone | 4 | 8 |
+| Shaders in a group | 8 | 8 |
+| Graph steps in a group | 1,200 | 1,200 |
+| Graph steps in one shader | 600 | 1,200, for one ground shader |
+| Textures in one shader | 8 | 16, for the same one |
+| How far a shader moves a point | | 2 m; more is a mover |
+
+Heavy shaders therefore share a group with fewer others. The cook also times each group in
+Chrome. If one is too dear, it splits it, simplifies it, or stops and names the line.
+Tints and settings don't count: a hundred colours share one shader.
+
+**The clean rooms should mostly fit.** Together they use 638 GPU programs today, but that
+counts passes we don't need: only 25 of Sky Reach's 61 draw its world. Two thirds of all
+638 converted to the new kind of shader code automatically.
+
+**What a zone can't do:** its own drawing passes, its own depth, or its own simulation on
+the graphics card. See-through water and mirrors are allowed, but must be declared.
+
+**Can Chrome compile that fast?** Measured on this laptop, while it was busy with other
+work, using real groups of eight shaders that were all different:
+[custom-shaders.md](../research/custom-shaders.md).
+
+| Question | Result |
+| --- | --- |
+| How many groups a second? | 11 to 16, with 16 going at once |
+| Can it keep that up? | 12 a second for 4 minutes |
+| Frame timer late meanwhile, no screen attached | 181 of 29,092 |
+| Does graphics memory keep growing? | No: 515 MB, back to 516 MB after |
+| First use of a new group | 1.5 to 3.3 ms usually, 64 ms at worst |
+
+- **It is fast enough only by starting early.** Zones with 8 groups each need about 7
+  groups a second at 100 m/s. Loading starts at 1,000 m, soonest-needed zone first.
+- **The worst case is a dive onto a crossroads.** Four zones then need all 32 groups at
+  once, with 4.6 seconds to go, and Chrome needs about 4.7. So a dive looks 5.35 seconds
+  ahead, about 1,250 m, and asks for those first.
+- **That is why a zone should aim for 4 groups.** Zones with 8 are allowed only after cold
+  dives, sharp turns and diagonal flights pass with nothing late.
+- **A slower computer** would show the baked look for longer.
+- **Not proven yet:** if those late timers were real frames, 0.6% would be six times our
+  pass mark, and a 64 ms first use is a visible hitch. Step 1 repeats the test on a quiet laptop, in a visible window,
+  with each new group first drawn on a tiny hidden picture.
+- **Compiling the ordinary way** held up frames by about 0.9 seconds per group, even in a
+  background worker. So the background way is a must.
+
+**A shader could still hang the graphics card.** Every one is tested in a throwaway
+browser before it ships. If the card is lost anyway, the engine restarts it, shows the
+baked world first, and keeps the suspect shader switched off.
+
+### Suns, skies and halos
+
+- **Every surface is lit by its own space's sun,** even when seen from another zone.
+  That costs one 128-byte row for each space.
+- **A halo and a thin haze** follow each zone's edge. Together they may cover at most a
+  tenth of the picture. There is no solid dome, so you can always see in and out.
+- **The sky behind you is the local one,** and blends as you cross the road. The road
+  has its own neutral light.
+- **Ink lines and other full-screen looks,** as in Nine Dragon V1 and Driftwood, move
+  into the zone's surface shaders, since several zones share one picture. If that
+  doesn't look right, one shared pass reads which zone each pixel belongs to.
+
+### Things that move
+
+I counted 93 kinds of moving part. Five building blocks cover 85 of them:
+[movers.md](../research/movers.md).
+
+| Block | Kinds | What it is | First demo |
+| --- | ---: | --- | --- |
+| Track | 28 | Position worked out from the clock | **moving** |
+| Switch | 25 | A move that someone starts | at rest |
+| Craft | 12 | Steered by a player | parked |
+| Line | 11 | You ride or hold it | scenery |
+| Flow | 9 | It pushes you | its look only |
+
+- **Tracks run in the first demo,** because they affect the pages, the culling, the bake
+  and the far view. Trains, airships and the whale move even kilometres away.
+- **They need no network messages.** Everyone works out the same place from the same
+  clock. I timed 19 billionths of a second each in native Rust.
+- **They can cross zone borders,** and load by the whole box they sweep.
+- **Solid riding, switches and steering** come with walking.
+
+**Zone logic.** The other eight kinds need code: four in Cratefall (the crane, the
+Drowned Locks, the ball run and the see-saws), the sandworm, the flying town, the
+Maelstrom and the storms. Each zone may carry one small WASM module.
+
+- **From WASM host V2 we keep** the script budget, the byte check, the replay test and
+  Jake's rule that a call goes in once and comes out once, with no trips to JavaScript
+  in the middle.
+- **We add** scripts that can drive solid things, which V2 can't do.
+- **We drop** commands made for one feature, such as horse taming.
+- God mode doesn't run zone logic. The format has its place from the start.
+
+**Physics.** Walking, climbing and the hoverboard get our own small capsule code in Rust,
+run 60 times a second, because the server and the browser must reach the same answer.
+Loose tumbling things, such as Cratefall's ball run, can use Rapier, which is already
+Rust and compiles straight in. God mode needs neither.
+
+### How a frame is drawn
+
+1. Pick the pages for this camera, and copy in the few that just arrived.
+2. Work out where the nearby movers are. The graphics card does the distant ones from the
+   clock, so their positions don't eat the loading budget.
+3. The graphics card drops what is out of view, and writes one draw list per group of
+   shaders.
+4. Draw solid things, then leaves and grass, then water and glass.
+5. Add sky, halos and tone, and show the frame.
+
+If a list would overflow, the engine picks coarser detail before drawing; it never cuts
+a list short. Nothing is drawn object by object, so more zones in view doesn't mean more
+draw calls. In a test on this laptop, 10,000 separate draws took 4.8 ms, and one draw
+with 10,000 copies took 0.5 ms.
+
+### Budget for one frame
+
+120 FPS allows 8.33 ms. These are targets, not results:
+
+| Per frame | Laptop | Phone |
+| --- | ---: | ---: |
+| Graphics time | 4 ms | 5 ms when cold |
+| Our own code | 3 ms | 3 ms |
+| of which loading work | 0.5 ms | 0.5 ms |
+| of which movers | 0.4 ms | 0.4 ms |
+| Triangles drawn | 2 million | 600,000 |
+| Draw calls | under 100 | under 100 |
+| Screen scale | full | about 0.7 |
+
+**The triangle budget is tight.** Astra's model puts about 2.1 million triangles in
+front of a level camera, before hidden ones are dropped, and 1.5 to 2.6 million when
+looking down from 25 km. That is before better tree crowns, stacked floors and movers.
+Steps 2 to 4 measure how many really get drawn, and whether sorting them fits in the
+4 ms. Four rooms draw more than 2 million today, even on phone
+settings: Sky Reach 3.4 million, Mossgate 2.7, Nalati 2.4 and Brasscap 2.4.
+
+## 9. Running it on the laptop (proposed)
+
+One command builds everything, starts a small Rust server on localhost and prints
+the address to open in Chrome. The server hands out the page and the shard files.
+It can slow itself down on purpose to imitate a phone connection, and later grows
+into the multiplayer server.
+
+| Part | Job |
+| --- | --- |
+| `sdk` | TypeScript: what a zone author imports |
+| `wshard` | The command that builds, previews and checks a zone |
+| `format` | Reads and checks shard files; shared by all the rest |
+| `cook` | Turns a scene pack into `.wshard`; builds the world file |
+| `engine` | Pages, shaders, movers, streaming, camera and drawing |
+| `client` | The WebAssembly page |
+| `server` | The localhost server |
+| `flight` | Flies the long flight in Chrome and writes the report |
+| `zonegen` | Makes the 6,561 different test zones |
+
+**The tools are installed.** rustup with Rust 1.100.1, its WebAssembly target,
+wasm-bindgen 0.2.130 and wasm-opt 134. I built a small function with them and ran it.
+They sit beside the Homebrew Rust, which other projects still use, and this repo pins
+its own version.
+
+**In flight:** mouse to look, WASD to move, Q and E for down and up, the wheel for
+speed. One key each for the long flight, the honest run, phone mode, and an overlay
+with frame time, memory, pages and shaders.
+
+### Phone tests, all on this Mac (settled)
+
+Jake, 2026-12-22: no test page on a real iPhone. Use the iOS Simulator, Safari, WebKit,
+and Chrome slowed down to act like a phone.
+
+| Tool | What it can tell us |
+| --- | --- |
+| iOS Simulator, iPhone 17 Pro | It loads, draws and streams in iOS Safari |
+| Safari on this Mac | WebKit's own limits and faults |
+| Chrome with a slowed processor | Our code fits a phone's 3 ms |
+| Phone mode in the engine | It fits a phone's memory and triangle limits |
+
+**What none of them can prove:** the Simulator draws with this Mac's graphics chip. So
+a real phone's graphics speed, heat, memory limit and true 120 FPS stay unknown until
+someone opens the demo on one. The plan says "ready for the phone", not "120 on the
+phone", until then.
+
+## 10. Order of work (proposed)
+
+Each step has a mark to hit before the next one is trusted.
+
+| Step | What you see | Done when |
+| --- | --- | --- |
+| 1 | A test page on the laptop | 120 FPS, also while compiling |
+| 2 | Three small, hard pieces | No cracks, no pops |
+| 3 | Glowfen, built from its code | The whole path works end to end |
+| 4 | Nine Dragon V1, and 81 zones | It fits in 4 ms; format frozen |
+| 5 | 6,561 different made-up zones | The long flight passes |
+| 6 | Sky Reach, Pine Hollow, Nalati, village | They look right; no pops |
+| 7 | All nine zones and the village | **First demo:** both runs pass |
+| 8 | Phone checks on this Mac | Passes in the Simulator and Safari |
+| 9 | Other players, heroes, movement | Gets its own plan |
+
+- **Step 1** is two small tests: a steady picture at 120 from a worker, and the real
+  compile test with shaders that are truly different, counting frames that reach the
+  screen. It also opens in Safari, to see what WebKit can't do.
+- **Step 2 is the one that can sink the design,** so each piece is tested alone: the edge
+  of one Sky Reach island with three steps of detail, one Pine Hollow grove, and one
+  moving, glowing surface blending into its baked look. Pages arrive in every order, late,
+  and while the camera reverses.
+- **Step 4 freezes the format,** so it holds the worst cases: one detailed level of Nine
+  Dragon V1 with all nine levels in simple form, a mover that crosses a border, and a
+  flight over 81 made-up zones with the nine heaviest side by side.
+- **If sliding detail fails in step 2,** detail swaps under the pixel limit instead.
+  That can still flash on sharp edges, so Astra gets the problem first.
+- **Beside step 2,** we write a small program that replays a flight page by page and tile by
+  tile. It gets real data from step 3 on, and has to stay inside every pool.
+- **Step 5** goes to 729 zones and then all of them. It also breaks things on purpose:
+  lost, late and damaged pages, and a lost graphics card.
+- **Moving the rooms over starts beside step 3,** as soon as the SDK can build Glowfen.
+  Each room is separate work, so several Opus agents can do them at once.
+
+### Progress
+
+| Step | State |
+| --- | --- |
+| 1 | Being built: renderer, test page, frame-measuring tool |
+| 2 | Being built: format, cook, streaming core |
+| 3 | SDK done; Glowfen's scene pack done. Shader tools being built |
+| 6 | Started early: Sky Reach, the pilot room |
+| 4, 5, 7, 8 | Not started |
+
+Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
+
+## 11. Who builds it: Opus and Astra (settled)
+
+Jake, 2026-12-22: Opus 5.6 and Codex 6.3 Astra work together. There is far more
+Opus usage than Astra usage, so:
+
+- **Opus 5.6 does the volume:** the engine, the SDK, the cook, the nine zones, tests and
+  reviews.
+- **Codex 6.3 Astra (high) is the performance specialist:** it benchmarks, and it
+  takes the hard frame-rate, memory and streaming problems.
+
+**When to call Astra.** At any point where it helps, and always when a pass mark
+in this plan is still missed after two honest tries by Opus. The call has a
+fixed shape, so no usage is wasted on finding out what the problem is:
+
+1. one command that reproduces the problem and prints the number;
+2. the number now, and the target: **ten times better**, not "faster";
+3. what was already tried, with results;
+4. the files it may change, and the tests that must stay green.
+
+Astra also reviews this plan, and each step's result before the next one starts.
+The benchmark never changes during a call, so a win is a real win.
+
+## 12. Biggest risks
+
+| Risk | What we do about it |
+| --- | --- |
+| Compiling makes some frames late | Step 1, on a quiet laptop; then Astra |
+| Rooms use more shaders than allowed | Merge look-alikes; split or simplify |
+| The blend to the baked look shows | Step 2, with water, leaves and glow |
+| Sliding detail tears or can't be built | Step 2, before anything big |
+| Porting every room's shaders is slow | Glowfen first; several agents at once |
+| Room code is tangled with its game | Copy the world part; Cratefall last |
+| Far trees and islands visibly change | Step 2, on real trees and rock |
+| Too many triangles in view | Timed at full load in step 4 |
+| Page or texture pool too small | Replayed with real data from step 3 |
+| A steep dive outruns loading | Look further ahead when diving |
+| Pine Hollow's forest is too heavy | Lighter trees; first room in step 6 |
+| Nine Dragon V1 is too big | Tested in step 4, before freezing |
+| A real phone behaves differently | Unknown until one opens the demo |
+
+Astra's reviews: [version 1](../research/codex-plan-review.md) and
+[version 2](../research/codex-plan-review-2.md).
+
+## 13. Questions for Jake
+
+Answer in the chat by number, like "1 yes, private". The build carries on in the meantime.
+
+### I need these two
+
+1. **Where should I push the code?** You said to commit and push often. It's being committed
+   on `main`, but this project has no remote yet. I can make a private GitHub repo for it.
+   *Until you answer: commits stay on this laptop.*
+2. **When can the laptop be quiet for the real 120 FPS test?** Other heavy work has to be
+   closed, and a Chrome window will open while it runs. The test page isn't ready yet, so a
+   rough time is enough. *Until then: every speed I give you is only rough.*
+
+### Only if you'd change something
+
+3. **Are these the right rides?** Roads and village: hoverboard. Sky Reach: flying ship. Pine
+   Hollow: elk. Cratefall: its own hoverboard. Signal Dunes: camel. Brasscap and Nalati: horse.
+   Driftwood: sailboat, and a manta under water. Mossgate: boar. Nine Dragon V1: neon
+   hoverboard. *If you say nothing: I build these.*
+4. **How calm should Sky Reach be?** The version on the grid gets two wide sky roads, bigger
+   and flatter islands, and only about a third of the small filler islands. The original
+   stays untouched, to compare. *If you say nothing: I build it like that.*
+5. **Should this page stay public?** Anyone with the link can read it. Only you can change
+   that, from the page's share menu. *If you say nothing: it stays public.*
+
+### Already settled
+
+**Settled on 2026-12-22:** each zone keeps its own light; Nine Dragon V1 is the nine
+stacked levels; every zone is fixed at its best time of day; the first demo is the eight
+rooms, the village and Nine Dragon V1; phone tests run on this Mac; build it all; commit on `main`, early and often.
+
+## 14. What changed while building
+
+Newest first. Each line says what the plan said, what happened, and what replaced it.
+
+- **2026-12-22, fields of plants.** The plan kept every plant as a listed copy. The village
+  alone would need over 100 million blades. Grass, crops and flowers are now a map that the
+  engine grows plants from near the camera, always the same ones. Trees stay listed.
+- **2026-12-22, travel versions.** The plan moved each room over as it is. Jake pointed out
+  that Sky Reach is chaotic and hard to cross. Every zone now has a travel version, and
+  the grid uses those.

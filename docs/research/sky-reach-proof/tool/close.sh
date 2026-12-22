@@ -1,0 +1,1 @@
+S=/private/tmp/claude-501/s/418837297372/scratchpad; pkill -f "$S/tool/open.mjs"; [ -f $S/out/pid ] && kill -9 -$(cat $S/out/pid) 2>/dev/null; pkill -f "user-data-dir=$S/profile"; rm -f $S/out/pid; true

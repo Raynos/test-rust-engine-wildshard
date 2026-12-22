@@ -1,0 +1,272 @@
+# Engine 2 architecture and contracts
+
+> Written by: Claude. The shared contract between everyone building Engine 2. The
+> goal and the reasons are in the
+> [master plan](plans-jake/2026-12-22-opus-engine2-master-PLAN.md). Where a research
+> report and the plan differ, the plan wins. To change a contract here, tell the lead.
+
+## 1. The path of a zone
+
+```text
+zones/<slug>/zone.ts -> Node -> out/<slug>.wspack -> cook -> out/<slug>.wshard
+all .wshard + the layout ------------------------> cook -> out/world.wsworld
+server (localhost) -> client worker (WASM) -> WebGPU
+```
+
+No TypeScript and no JSON reach the game. JSON is allowed in `.wspack` only.
+
+## 2. Who owns what
+
+| Folder | Holds |
+| --- | --- |
+| `crates/format` | `.wshard` and `.wsworld`: types, reader, checks, writer |
+| `crates/cook` | `.wspack` to `.wshard`; world file; reports |
+| `crates/stream` | Layout, cut selection, pools, priorities, replay |
+| `crates/gpu` | WebGPU through web-sys: device, pipelines, passes |
+| `crates/client` | The WASM page: worker, camera, input, overlay |
+| `crates/server` | Static localhost server, throttling |
+| `web` | `index.html` and the small worker loaders |
+| `packages/sdk` | What a zone imports; writes `.wspack`; `wshard` CLI |
+| `packages/shader` | Shader graphs, WGSL, grouping, cost, checks |
+| `zones/<slug>` | One zone each |
+| `tools/flight` | Drives Chrome, Safari and the Simulator; reports |
+
+**Rules**
+
+- `format` and `stream` have no browser code. They run natively and in WASM, and never
+  allocate in per-frame calls.
+- `packages/shader/prelude/helpers.wgsl` is the only home of shader code that both sides run:
+  noise, hashes and `ws_sky(zenith, horizon, ground, dir)`. The shader lane owns it and
+  `crates/gpu` includes it, with no copy. A name or signature changes only after both agree.
+- `stream` decides; `gpu` obeys. `stream` never touches WebGPU.
+- The SDK never imports the engine. The engine never imports three.js.
+- Nothing in `crates/` names a zone.
+- Use `pnpm`, Node 24.18 or later, TypeScript run directly by Node, and three.js 0.187.
+- Rust: `export PATH=/opt/homebrew/opt/rustup/bin:$PATH`. Set
+  `CARGO_TARGET_DIR=target-<your lane>` so builds don't block each other.
+
+## 3. Units and axes
+
+- Metres, seconds, radians. Y is up, right-handed, the same as three.js.
+- A zone's origin is the centre of its cell. **Y 0 is road level.**
+- Cells are 562.5 m apart; a zone's own square is 500 m. Cell (0, 0) is the village; x
+  grows east, z grows south; both run from -40 to 40.
+- A world position is a cell (2 x i32) plus metres inside it (3 x f32).
+- Colours in files are **linear**. The SDK converts from sRGB. Light is linear and
+  unclamped; tone mapping is the last step in the renderer.
+- Matrices for placements are 3 x 4, row major, 12 x f32: `[r00 r01 r02 tx  r10 ...]`.
+- Everything binary is little-endian and aligned to 16 bytes.
+
+## 4. The scene pack, `.wspack`
+
+Written by `packages/sdk`, read by `crates/cook`. Never shipped.
+
+```text
+0   8  magic "WSPACK1\n"
+8   4  u32 length of the JSON, in bytes
+12  4  u32 zero
+16  .  JSON (UTF-8), then zeros up to the next multiple of 16
+.   .  data: raw arrays, each starting on a multiple of 16
+```
+
+An **array reference** in the JSON is `{"at": byteOffsetInData, "n": elementCount}`. The
+element type is fixed by the field, as below. `n` counts whole elements: for `f32x3` it is
+the number of points, for `f32x12` the number of placements. Unknown fields are an error in the cook,
+so nothing is dropped quietly.
+
+```ts
+interface Pack {
+  zone: { slug: string; name: string; variant: "full" | "travel"; seed: number; source: string;   // source = git commit or hash
+          bounds: [number, number, number, number, number, number];   // min xyz, max xyz, everything solid
+          ground: number };                                           // height of the main ground
+  meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
+  instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
+  lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
+  fields: Field[];                        // grass, crops, flowers: too many to list one by one
+  rides: Ride[]; routes: Route[];         // see crossing-zones.md; may be empty
+  losses: string[];                       // anything the author's scene had that the pack can't hold
+}
+interface Mesh { name: string; pos: Ref /*f32x3*/; idx: Ref /*u32*/;
+  nrm?: Ref /*f32x3*/; uv?: Ref /*f32x2*/; col?: Ref /*f32x4 linear rgba*/;
+  extra?: { name: string; size: 1 | 2 | 3 | 4; data: Ref /*f32 x size*/ }[];
+  leaves?: { each: number; steps: [keep: number, scale: number][] } }
+interface Instances { mesh: number; material: number; space: number; xf: Ref /*f32x12*/;
+  tint?: Ref /*f32x4*/;
+  kind: "static" | "plant" | "tree" | "rock";   // plants and trees thin out from a fixed list
+  far?: "auto" | "none" | "card";
+  mover?: number }                              // moves with this mover; xf is relative to it
+interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
+  cutoff?: number;
+  screen?: "refract" | "mirror";           // reads the picture behind it, or a flat mirror
+  standard?: { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean };
+  surface?: { shader: number; params: number[] /* up to 32 */; textures: number[] } }
+interface ShaderModule { name: string; wgsl: string;          // the functions of section 5
+  hash: string; nodes: number; textures: number; maxOffset: number;
+  usesExtra: string[]; animated: boolean }
+interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean;
+  wrap: "repeat" | "clamp"; rgba: Ref /*u8x4*/ }
+interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3 } | null;
+  sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; shader?: number };
+  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number } };
+  halo: Vec3; exposure: number;
+  box: [number, number, number, number, number, number] }
+interface Opening { from: number; to: number; quad: Vec3[] /*4*/ }
+interface Mover { name: string; kind: "track" | "switch" | "craft"; parent: number /*-1*/;
+  period: number; phase: number;
+  keys: Ref /*f32x8: time 0..1, xyz, quaternion xyzw*/; ease: "linear" | "smooth";
+  spin?: { axis: Vec3; turnsPerPeriod: number };
+  wave?: { axis: Vec3; metres: number; times: number } }
+interface Light { space: number; pos: Vec3; color: Vec3; range: number; cone?: { dir: Vec3; inner: number; outer: number }; pulse?: { period: number; min: number };
+  mover?: number; live?: number /*multiplies the colour*/ }
+interface Live { name: string; value: number }
+interface Collider { mesh: number; instances?: number; mover?: number; surface: string }
+interface Spawn { pos: Vec3; facing: number }
+interface Field { name: string; meshes: number[] /*1 to 4 shapes of one plant*/; material: number; space: number;
+  origin: [number, number] /*x, z of the first sample*/; step: number /*metres a sample*/; w: number; h: number;
+  height: Ref /*f32, w x h, the ground under the plants*/; density: Ref /*u8, 255 = perM2*/;
+  tint?: Ref /*u8x4 linear*/; tall?: Ref /*u8, 0 to 255 between size[0] and size[1]*/;
+  perM2: number; size: [number, number]; upright: number /*1 straight up, 0 along the slope*/;
+  reach: number /*metres at which the last plant is gone*/ }
+interface Ride { name: string; kind: "board" | "animal" | "boat" | "flyer" | "swimmer";
+  pos: Vec3; facing: number; mover: number /*its parked craft, or -1*/; cruise: number; boost: number }
+interface Route { name: string; pts: Ref /*f32x3, centre line*/; width: number;
+  from: "north" | "south" | "east" | "west" | "middle"; to: "north" | "south" | "east" | "west" | "middle" }
+```
+
+`Vec3` is `[number, number, number]`.
+
+### Loose leaves
+
+Simplifying a crown by sliding points makes far trees go thin. So a mesh may say it is loose
+leaves of `each` triangles, stored in a fixed random order, and give its own detail steps:
+
+- Step `k` draws the first `keep` leaves, each scaled by `scale` about its own middle. Step 0
+  is every leaf at scale 1. `keep` only falls and `scale` only grows.
+- Between steps, a dropped leaf shrinks to its middle while the kept ones grow. The error of a
+  step in metres is the furthest any point moves, so the cook picks where each step belongs.
+- `keep` x `scale`² should stay near the full count. The cook warns when the leaf area of a step
+  is more than 15% off.
+- Trunks and branches are separate meshes with ordinary detail. Past the last step the crown
+  becomes part of the zone's coarse shape, with the same area and colour.
+
+### Fields of plants
+
+A field is a map, not a list. The engine grows the plants near the camera from it, always
+the same ones:
+
+- The land is cut into 8 m tiles in zone metres. Plant `i` of a tile gets its place, turn,
+  size, shape and **rank** (0 to 1) from a hash of zone seed, field, tile and `i`. Nothing
+  depends on the camera.
+- `size` is the smallest and biggest scale of the plant mesh. Without `tall`, a hash picks
+  between them.
+- A plant exists if its hash is under the density at its place.
+- It thins by rank: past a distance set by `reach`, higher ranks shrink away first while the
+  rest widen to cover for them. Up to `reach` / 8 everything stands.
+- The cook tints the ground under a field with the field's own average colour, by the same
+  rule, so thinning never brightens or darkens the land.
+- At most 32 bytes a grown plant, from a fixed pool. The hash and the thinning rule live in
+  `crates/format`, so the cook, the renderer and the tests share one version.
+
+### What the numbers mean
+
+- **Light** uses three.js units. `sun.color` and `ambient` are colour times intensity. A
+  finished matte surface is `albedo * (sun * max(N.L, 0) + ambient) / PI`. A lamp's colour
+  is colour times candela: it falls off as 1/d² and fades to 0 at `range`.
+- **Fog** amount is `1 - exp(-(density * max(0, dist - start))^2)`. The SDK fits linear fog
+  to that. `low` adds haze that lies in the valleys: density `low.density * exp(-y / low.height)`
+  summed along the line of sight, with y in zone metres, multiplied onto the same result.
+- **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
+  offset are baked into the points.
+- **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
+  a mirrored mesh. Front faces are counter-clockwise.
+- **`tint`** multiplies the point colour, and `tint.a` is opacity. A shader sees
+  `col` = point colour x tint.
+- **A mover's keys** give its pose in its parent's frame, or in zone metres. Whatever it
+  carries (instances, colliders, lights) is relative to that pose.
+- **A collider without `instances`** is already in its mover's frame or zone metres, and is
+  never drawn.
+- **A mover's `phase`** is a part of its loop, 0 to 1. **`seed`** in shader inputs is 0 to 1 and the
+  same in `move_` and `surface_`.
+- **Angles:** `cone.dir` is the way the lamp shines; `inner` and `outer` are half angles.
+  `facing` 0 looks north (-z) and grows anti-clockwise from above, like `rotation.y`.
+
+## 5. A zone's shader functions, in WGSL
+
+A module supplies `surface_<name>`, and `move_<name>` if it moves points. The engine
+supplies everything around them and packs up to eight into a group.
+
+```wgsl
+struct ZoneRow {            // one for each space
+  sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
+  sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f,   // fog: rgb, density
+}                           // sun_dir.w = fog start, sun_col.w = exposure,
+                            // sky_zenith.w and sky_horizon.w = low fog density and height, other w = 0
+struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }     // params, texture ids
+struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
+                  origin: vec3f, seed: f32, time: f32, eye: vec3f }  // pos, eye: zone metres
+struct PixelIn  { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f,
+                  view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32,
+                  ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f,
+                  origin: vec3f, front: bool }
+struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
+
+fn move_NAME(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f      // offset in metres
+fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
+```
+
+- `lit` 0 means the engine lights `color`. `lit` 1 means `color` is finished light.
+- `sun` and `sky` are baked sun and sky visibility, 0 to 1.
+- `view` always points from the surface to the eye.
+- In `PixelIn`, `pos` is the place **after** movement. `ddx_pos` and `ddy_pos` are how far
+  `pos` moves across one pixel. `origin` is where the placed copy stands.
+- `extra` holds the values named in `usesExtra`, packed one after another in list order into
+  `xyzw`: four numbers at most in total.
+- Movement may depend on `eye`, for things that turn to face you, but never past `maxOffset`.
+- A live value reaches a shader as a parameter holding its index: `ws_live(u32(param))`.
+- **A sky shader** is an ordinary `surface_NAME`. `nrm` is the direction you look, so
+  `view` is `-nrm`. It returns finished light with `lit` 1 and has no parameters.
+- Helpers the engine supplies: `ws_noise2(vec2f)`, `ws_noise3(vec3f)`, `ws_hash2(vec2f)`,
+  `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
+  `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`.
+- `ws_screen(p: PixelIn, bend: vec2f) -> vec3f`, only for materials that declare `screen`.
+  `"refract"` returns the solid picture behind the surface, `"mirror"` the reflected one.
+  `bend` shifts the lookup, in parts of the screen height. Where no picture exists (far away,
+  in the bake, or when one mirror is already in use) it returns the space's sky gradient in
+  that direction, so a shader must look right with only that.
+- A module may define its own private helpers, prefixed with its name. No bindings, buffer
+  writes, `discard`, derivatives, recursion or loops over 16 steps.
+
+## 6. The shard file, `.wshard`
+
+Start from [shard-format.md](research/shard-format.md) section 5, with the plan's
+changes: a `SHDR` chunk (grouped WGSL), textures in 128 x 128 ASTC tiles of 16 KiB, light
+per space, `MOVR`/`CLIP` for movers, extra near attributes in separate pages, and real
+bounds that may pass 250 m. `crates/format` owns the exact layout and writes it down in
+`docs/format.md`. It isn't frozen until step 4 of the plan.
+
+## 7. Numbers everyone shares
+
+| Name | Value |
+| --- | ---: |
+| Page | 16,384 bytes |
+| Page pool, laptop | 49,152 slots; fail above 41,779 |
+| Texture tile pool | 16,384 slots |
+| Always-loaded records | 40 MiB |
+| Cluster | up to 64 points, 96 triangles |
+| Detail tiers | T0 to T9; error doubles from 1/64 m |
+| Screen error limit | 1.7 physical pixels at 1,964 rows, 60 degrees |
+| Page uploads per frame | 32 |
+| Shader blend | 240 m to 160 m |
+| Shader fetch | from 1,000 m; 5.35 s ahead in a dive |
+| Compile jobs at once | 16; one start and one warm draw a frame |
+| Shader groups kept | 192 |
+| Camera speed | 0.3 x height a second, 100 to 2,000 m/s |
+
+## 8. Working together
+
+- Several agents share this working tree. **Edit only your own folders.** Never run
+  `git add`, `commit`, `stash`, `checkout` or `reset`.
+- Need something from another folder? Write to its owner or the lead. Don't patch it.
+- Every number in a report says whether it was measured, and how busy the Mac was.
+- Test what can break. Keep each check under about a minute.
+- Say what failed or was skipped as plainly as what worked.

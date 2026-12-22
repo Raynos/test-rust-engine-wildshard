@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><title>plain viewer</title>
+<style>html,body{margin:0;background:#000}canvas{display:block;width:100vw;height:100vh}</style><canvas id="c"></canvas>
+<script type="module">
+// Shows raw buffers: position (float32 x3), colour (sqrt-coded rgb8, range 4), index (uint32). No room code: only the haze and
+// the film curve are here as formulas, with the room's constants from stats.json.
+const cv = document.getElementById('c'); cv.width = 1280; cv.height = 720;
+const gl = cv.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true });
+const get = async (n) => (await fetch('/__mmo/out/sky/' + n)).arrayBuffer();
+const st = JSON.parse(new TextDecoder().decode(await get('stats.json')));
+const VS = `#version 300 es
+layout(location=0) in vec3 p; layout(location=1) in vec4 c; layout(location=2) in vec2 t; uniform mat4 M; out vec3 w; out vec3 col; out vec2 uv;
+void main(){ w=p; col=c.rgb*c.rgb*4.0; uv=t; gl_Position=M*vec4(p,1.0); }`;
+const FS = `#version 300 es
+precision highp float; in vec3 w; in vec3 col; in vec2 uv; uniform vec3 eye, sun, sunC, fSun, fAway, fLow; uniform vec4 fog; uniform float thin; uniform bool leaf; uniform sampler2D tx; uniform vec2 res; uniform float vigK, expo; out vec4 o;
+vec3 haze(vec3 d){ float s=max(dot(d,sun),0.); s=s*s; s=s*s*0.65+max(dot(d,sun),0.)*max(dot(d,sun),0.)*0.35; return mix(fAway,fSun,s); }
+vec3 applyFog(vec3 c, vec3 p){ vec3 v=p-eye; float d=length(v); vec3 dir=v/max(d,1e-4); float k=fog.y,h0=eye.y-fog.z,h1=p.y-fog.z,dh=h1-h0; float e0=exp(-k*max(h0,-40.)),e1=exp(-k*max(h1,-40.));
+ float od=fog.x*d*(abs(dh)>.05?(e0-e1)/(k*dh):e0); od+=fog.w*d; od*=thin*smoothstep(0.,26.,d)*(1.-smoothstep(320.,520.,p.y)*.25); float f=min(.86,1.-exp(-od));
+ vec3 fc=haze(dir); fc=mix(fc,fLow,(1.-smoothstep(0.,140.,h1))*.55); float gl=pow(max(dot(dir,sun),0.),24.); fc+=sunC*gl*.12*f; float cool=smoothstep(14.,95.,d)*(1.-smoothstep(120.,290.,d)); fc=mix(fc,vec3(.44,.37,.59),cool*.72); return mix(c,fc,f); }
+vec3 tm(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.2+.06); vec3 b=x*(x*2.05+.62)+.11; return clamp(a/b,0.,1.); }
+vec3 film(vec3 col){ col*=expo; const vec3 L=vec3(.2126,.7152,.0722); float pk=max(max(col.r,col.g),max(col.b,1e-4)); col=mix(tm(col),col*tm(vec3(pk)).r/pk,.55*(1.-smoothstep(2.8,6.,pk))); float l=dot(col,L); col=mix(vec3(l),col,1.02);
+ float sh=1.-smoothstep(.14,.52,l); vec3 f=mix(col*col*(3.-2.*col),col*l*(3.-2.*l),sh); col=mix(col,f,.34); col+=vec3(.010,.006,.017)*sh; col*=vec3(1.035,1.002,.944); vec2 q=gl_FragCoord.xy/res-.5; float r2=dot(q,q); col=mix(col,col*vec3(.62,.5,.6),smoothstep(.18,.78,r2*1.35)*vigK); return pow(clamp(col,0.,1.),vec3(1./2.2)); }
+void main(){ vec3 c=col; if(leaf){ vec4 s=texture(tx,uv); if(s.a<.37) discard; vec4 m=textureLod(tx,uv,5.); float a=.32+1.23*s.r/max(.32,s.a), b=.32+1.23*m.r/max(.32,m.a); c*=a/b; } o=vec4(film(applyFog(c,w)),1.); }`;
+const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P); gl.useProgram(P);
+const U = (n) => gl.getUniformLocation(P, n), F = st.fog;
+const V = window.V = { sets: {}, bytes: {} };
+V.load = async (name) => {
+  if (V.sets[name]) return; const [p, c, i] = await Promise.all(['pos', 'col', 'idx'].map((e) => get(name + '.' + e))); const uv = name === 'leaf' ? await get('leaf.uv') : null;
+  const va = gl.createVertexArray(); gl.bindVertexArray(va); const buf = (t, d) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); gl.bufferData(t, d, gl.STATIC_DRAW); };
+  buf(gl.ARRAY_BUFFER, p); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); buf(gl.ARRAY_BUFFER, c); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+  if (uv) { buf(gl.ARRAY_BUFFER, uv); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0); } buf(gl.ELEMENT_ARRAY_BUFFER, i); gl.bindVertexArray(null);
+  V.sets[name] = { va, n: i.byteLength / 4, leaf: !!uv }; V.bytes[name] = p.byteLength + c.byteLength + i.byteLength + (uv?.byteLength ?? 0);
+  if (uv) { const [w, h] = st.leafTex, d = new Uint8Array(await get('leaf.tex')); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+};
+const sub = (a, b) => a.map((v, i) => v - b[i]), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+V.draw = (names, { pos, at, fov, thin = 1, near = 0.5, far = 6000 }) => {
+  const z = norm(sub(pos, at)), x = norm(cross([0, 1, 0], z)), y = cross(z, x), f = 1 / Math.tan(fov * Math.PI / 360), a = 1280 / 720;
+  const view = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, pos), -dot(y, pos), -dot(z, pos), 1], proj = [f / a, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+  gl.viewport(0, 0, 1280, 720); gl.clearColor(...V.clear, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.uniformMatrix4fv(U('M'), false, mul(proj, view));
+  gl.uniform3fv(U('eye'), pos); gl.uniform3fv(U('sun'), F.uSunDir); gl.uniform3fv(U('sunC'), F.uSunColor); gl.uniform3fv(U('fSun'), F.uFogSun); gl.uniform3fv(U('fAway'), F.uFogAway); gl.uniform3fv(U('fLow'), F.uFogLow); gl.uniform4fv(U('fog'), F.uFogParams); gl.uniform1f(U('thin'), thin); gl.uniform2f(U('res'), 1280, 720); gl.uniform1f(U('vigK'), st.post.vignette); gl.uniform1f(U('expo'), st.post.exposure);
+  let tris = 0; for (const n of names) { const s = V.sets[n]; gl.uniform1i(U('leaf'), s.leaf ? 1 : 0); gl.bindVertexArray(s.va); gl.drawElements(gl.TRIANGLES, s.n, gl.UNSIGNED_INT, 0); tris += s.n / 3; } gl.bindVertexArray(null); return { tris, err: gl.getError() };
+};
+V.clear = [0.93, 0.74, 0.5]; V.stats = st; V.ready = true;
+</script>

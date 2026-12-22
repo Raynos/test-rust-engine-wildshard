@@ -1,0 +1,37 @@
+const Z = MMO_ZONES[ZONE], O = ORIGIN, M = MEDIA, A = MEDIA_ADAPTER, H = __media, scene = Z.scene(), R = {};
+if (!TRAILER.booted) await TRAILER.boot({ name: 'x' }); const hp = H.post; H.post = (f) => { X.tick(); if (hp && !hp.__x) hp(f); }; H.post.__x = 1; H.real = 3; H.fast = true;
+const F = (n) => M.frames(n), lab = X.lab;
+const avg = () => { const l = X.calls.slice(-10), s = {}; for (const f of l) for (const k in f) s[k] = (s[k] || 0) + f[k] / l.length; for (const k in s) s[k] = Math.round(s[k]); return s; };
+const gpu = () => { let t = 0, rt = 0, un = 0, b = 0, r = 0, big = []; for (const [k, x] of X.tex) { t += x.bytes; if (x.unk) un++; big.push([Math.round(x.bytes / 1e4) / 100, x.w, x.h, x.d, x.l, '0x' + (x.f || 0).toString(16)].join(' ')); } for (const x of X.buf.values()) b += x.bytes; for (const x of X.rb.values()) r += x.bytes; big.sort((a, c) => parseFloat(c) - parseFloat(a)); return { texMB: +(t / 1048576).toFixed(1), texN: X.tex.size, unk: un, bufMB: +(b / 1048576).toFixed(1), bufN: X.buf.size, rbMB: +(r / 1048576).toFixed(1), big: big.slice(0, 14) }; };
+const path = (o) => { const p = []; for (let q = o; q && q !== scene; q = q.parent) p.unshift(q.name || lab.get(q) || q.type); return p.join('/'); };
+const triOf = (g) => { if (!g?.attributes) return 0; const n = g.index ? g.index.count : g.attributes.position?.count ?? 0; const d = g.drawRange; return Math.min(n, d && isFinite(d.count) ? d.count : n) / 3; };
+const vis = (q) => { for (let p = q; p; p = p.parent) if (!p.visible) return false; return true; };
+const yr = (q, g) => { const p = g.attributes.position; if (!p || !p.array || p.count > 4e6) return null; let lo = 1e9, hi = -1e9, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; q.updateWorldMatrix(true, false); const e = q.matrixWorld.elements, st = Math.max(1, Math.floor(p.count / 400));
+  const put = (x, y, z, m) => { const X1 = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13], Z1 = m[2] * x + m[6] * y + m[10] * z + m[14]; return [X1, Y, Z1]; };
+  const acc = (v) => { const w = put(...v, e); if (!isFinite(w[1])) return; lo = Math.min(lo, w[1]); hi = Math.max(hi, w[1]); x0 = Math.min(x0, w[0]); x1 = Math.max(x1, w[0]); z0 = Math.min(z0, w[2]); z1 = Math.max(z1, w[2]); };
+  if (q.isInstancedMesh) { const a = q.instanceMatrix?.array; if (!a) return null; const s2 = Math.max(1, Math.floor(q.count / 200)); for (let i = 0; i < q.count; i += s2) acc([a[i * 16 + 12], a[i * 16 + 13], a[i * 16 + 14]]); }
+  else for (let i = 0; i < p.count; i += st) acc([p.getX(i), p.getY(i), p.getZ(i)]);
+  return lo > hi ? null : [lo, hi, x0, x1, z0, z1].map((v) => +v.toFixed(1)); };
+const seenG = new Map(), mats = new Map(), texs = new Map();
+const addTex = (t) => { if (!t?.isTexture || texs.has(t.uuid)) return; const i = t.image ?? t.source?.data, a = Array.isArray(i) ? i[0] : i; const w = a?.width ?? 0, h = a?.height ?? 0, d = a?.depth ?? 1; let b = 0; if (t.isCompressedTexture || t.mipmaps?.length) for (const m of t.mipmaps) b += m.data?.byteLength ?? 0; if (!b) b = a?.data?.byteLength ?? w * h * 4 * (Array.isArray(i) ? i.length : 1) * (t.generateMipmaps ? 4 / 3 : 1); texs.set(t.uuid, { n: t.name, w, h, d: Array.isArray(i) ? i.length : d, b: Math.round(b), rt: !!t.isRenderTargetTexture }); };
+const mat = (m) => { if (!m) return ''; if (!mats.has(m.uuid)) { for (const k in m) { const v = m[k]; if (v?.isTexture) addTex(v); } if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k]?.value; if (v?.isTexture) addTex(v); else if (Array.isArray(v)) v.forEach((x) => x?.isTexture && addTex(x)); }
+  const own = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') && String(m.onBeforeCompile).length > 30; mats.set(m.uuid, { type: m.type, name: m.name, obc: own, node: !!m.isNodeMaterial, tr: m.transparent, at: m.alphaTest || 0, side: m.side, fl: m.fragmentShader?.length ?? 0 }); } return m.uuid; };
+const take = () => { const rec = []; scene.traverse((q) => { if (!(q.isMesh || q.isPoints || q.isLine || q.isSprite)) return; const g = q.geometry; const ms = Array.isArray(q.material) ? q.material : [q.material];
+  let verts = g?.attributes?.position?.count ?? 0, gb = 0; if (g && !seenG.has(g.uuid)) { for (const k in g.attributes) { const a = g.attributes[k]; gb += (a.isInterleavedBufferAttribute ? 0 : a.array?.byteLength) ?? 0; } gb += g.index?.array?.byteLength ?? 0; seenG.set(g.uuid, { v: verts, t: triOf(g), b: gb, at: Object.keys(g.attributes || {}).join(',') }); }
+  const inst = q.isInstancedMesh ? q.count : g?.isInstancedBufferGeometry ? (isFinite(g.instanceCount) ? g.instanceCount : 1) : 1; const cap = q.isInstancedMesh ? q.instanceMatrix.count : inst;
+  rec.push({ p: path(q), g: g?.uuid, t: triOf(g), i: inst, cap, I: !!(q.isInstancedMesh || g?.isInstancedBufferGeometry), B: !!q.isBatchedMesh, bi: q.isBatchedMesh ? (q._instanceInfo ?? q._drawInfo ?? []).length : 0, sk: !!q.isSkinnedMesh, L: !!q.isLOD, k: q.isMesh ? 'm' : q.isPoints ? 'p' : 'l', v: vis(q), m: ms.map(mat), y: g?.attributes ? yr(q, g) : null, id: q.uuid, cs: q.castShadow }); }); return rec; };
+A.clean && A.clean(true); A.god && A.god(true); A.clear && A.clear(); if (A.hour && A.defaults?.hour !== undefined) await A.hour(A.defaults.hour); if (A.weather && A.defaults?.weather) await A.weather(A.defaults.weather);
+await F(120);
+R.boot = take(); R.bootF = avg(); R.bootGpu = gpu();
+R.lights = {}; let pl = 0; scene.traverse((o) => { if (o.isLight) R.lights[o.type + (o.castShadow ? '+shadow' : '')] = (R.lights[o.type + (o.castShadow ? '+shadow' : '')] || 0) + 1; });
+// tour
+const ids = new Set(R.boot.map((r) => r.id)), gs = new Set(R.boot.map((r) => r.g)); R.tour = []; R.added = [];
+const hold = Z.hold ?? ((h) => M.cam(h));
+const stops = [[0, 0], [-160, -160], [160, -160], [160, 160], [-160, 160]].map((s) => [s[0] + O[0], s[1] + O[2], s[2]]).concat({'pine-hollow':[[58,-22,-58]],'signal-dunes':[[64,110,-38]],brasscap:[[140,56,120]],driftwood:[[0,40,-212]],nalati:[[130,44,-7]],mossgate:[[-50,10,150]]}[ZONE] ?? []);
+for (const [x, z, y] of stops) { try { A.place(x, z, 0, y ?? null); } catch (e) { R.tour.push('place ' + e); } await F(150); if (A.clear) try { A.clear(); } catch {} await F(20); const now = take(); let nm = 0, ng = 0, inst = 0, vis = 0; for (const r of now) { inst += r.I ? r.i : 0; vis += r.v ? 1 : 0; if (!ids.has(r.id)) { nm++; ids.add(r.id); R.added.push(r); } if (r.g && !gs.has(r.g)) { ng++; gs.add(r.g); } } const p = Z.feet(); R.tour.push({ at: [x, z], feet: [p.x, p.y, p.z].map(Math.round), meshes: now.length, vis, inst, newMeshes: nm, newGeoms: ng, f: avg(), gpu: { ...gpu(), big: undefined } }); }
+// from the air
+try { A.place(O[0], O[2], 0, null); } catch {} await F(20);
+hold({ pos: () => [O[0] + 330, O[1] + 280, O[2] + 330], at: () => [O[0], O[1], O[2]], fov: 60 }); await F(120); R.air = avg(); R.airInst = take().reduce((a, r) => a + (r.I && r.v ? r.i : 0), 0);
+R.last = take(); R.gpu = gpu(); R.geoms = [...seenG]; R.mats = [...mats]; R.texs = [...texs.values()]; R.errs = X.errors.slice(0, 5);
+await fetch('/__mmo/put?path=survey-' + ZONE + (window.__SUF || '') + '.json', { method: 'POST', body: JSON.stringify(R) });
+return JSON.stringify({ meshes: R.boot.length, tour: R.tour, bootF: R.bootF, air: R.air, airInst: R.airInst, lights: R.lights, gpu: R.gpu, tex: [R.texs.length, Math.round(R.texs.reduce((a, t) => a + t.b, 0) / 1048576)], errs: R.errs }, null, 0);
