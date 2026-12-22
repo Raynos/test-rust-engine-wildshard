@@ -7,6 +7,7 @@ import type { GeoBuilder, RGB } from './geo.ts';
 import type { SignTile } from './signs.ts';
 import { NEON } from './theme.ts';
 import type { Theme } from './theme.ts';
+import { overRoad, ROAD_AIR, roadRoom } from '../../travel.ts';
 
 const UP = [0, 1, 0];
 export const SIDES = [
@@ -34,6 +35,7 @@ export function bladeSign(c: LevelCtx, x: number, y: number, z: number, nx: numb
   const t = tile ?? c.rng.pick(c.atlas.vertical);
   const w = h * t.aspect;
   const gap = c.rng.range(0.25, 0.9);
+  if (gap + w > roadRoom(c.level, x, z, nx, nz)) y = Math.max(y, c.y0 + ROAD_AIR);
   const tx = -nz, tz = nx;
   const color = col ?? c.neonColor();
   const x0 = x + nx * gap, z0 = z + nz * gap, x1 = x + nx * (gap + w), z1 = z + nz * (gap + w);
@@ -95,7 +97,8 @@ export function lantern(c: LevelCtx, x: number, y: number, z: number, s = 0.3, c
 
 /** string of lanterns sagging between two points */
 export function lanternString(c: LevelCtx, a: number[], b: number[], n: number, col?: RGB, size = 0.26, sagK = 0.09) {
-  const sag = Math.hypot(b[0] - a[0], b[2] - a[2]) * sagK;
+  let sag = Math.hypot(b[0] - a[0], b[2] - a[2]) * sagK;
+  [a, b, sag] = clearRoad(c, a, b, sag, size * 2.2);
   cable(c, a, b, sag, 0.03);
   for (let i = 1; i <= n; i++) {
     const t = i / (n + 1);
@@ -105,8 +108,16 @@ export function lanternString(c: LevelCtx, a: number[], b: number[], n: number, 
   c.glow((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, cl, 0.22 * n, 10);
 }
 
+/** Over a road of the travel version a line hangs less deep, and higher if that isn't enough. `below` is what hangs from it. */
+function clearRoad(c: LevelCtx, a: number[], b: number[], sag: number, below: number): [number[], number[], number] {
+  if (!overRoad(c.level, a, b)) return [a, b, sag];
+  const spare = Math.min(a[1], b[1]) - (c.y0 + ROAD_AIR + below), less = Math.min(sag, Math.max(spare, 0.3)), up = Math.max(0, less - spare);
+  return up > 0 ? [[a[0], a[1] + up, a[2]], [b[0], b[1] + up, b[2]], less] : [a, b, less];
+}
+
 /** sagging cable (bundle) between two points */
 export function cable(c: LevelCtx, a: number[], b: number[], sag = 1.2, w = 0.05) {
+  [a, b, sag] = clearRoad(c, a, b, sag, w);
   const along = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = along.length();
   if (len < 0.05) return;
   if (Math.hypot(along.x, along.z) < 0.05 * len) { c.g.beam('solid', a, b, w, w, c.theme.dark); return; }
@@ -331,6 +342,7 @@ function shopfront(c: LevelCtx, wx: number, wz: number, nx: number, nz: number, 
 
 function awning(c: LevelCtx, wx: number, wz: number, nx: number, nz: number, w: number, y: number, depth: number) {
   const th = c.theme, cloth = c.rng.pick(th.cloth), cloth2 = c.rng.chance(0.6) ? mix3(cloth, th.plaster, 0.75) : cloth;
+  depth = Math.min(depth, roadRoom(c.level, wx, wz, nx, nz));
   const strips = Math.min(13, Math.max(3, Math.round(w / 0.6) | 1)), D = depth < 1.3 ? 1.1 : depth < 1.8 ? 1.55 : 2.2, k = depth / D;
   c.g.place(`awning|${strips}|${D}|${hue(cloth, cloth2)}`, { x: wx, y, z: wz, rot: facing(nx, nz), sx: w, sy: k, sz: k }, (q) => {
     const drop = D * 0.42;
@@ -356,12 +368,12 @@ function balcony(c: LevelCtx, wx: number, y: number, wz: number, nx: number, nz:
   });
   // clutter: laundry, plants
   if (k === 0) {
-    const n = r.int(2, 4);
+    const n = r.int(2, 4), out = Math.min(d + 0.08, roadRoom(c.level, wx, wz, nx, nz));
     for (let i = 0; i < n; i++) {
       const o = -w / 2 + 0.3 + (i * (w - 0.6)) / Math.max(1, n - 1);
       const lw = r.range(0.35, 0.55), lh = r.range(0.5, 0.95);
       const col = r.chance(0.3) ? r.pick(th.cloth) : mul(th.plaster, r.range(0.8, 1.1));
-      const px = wx + nx * (d + 0.08) + tx * o, pz = wz + nz * (d + 0.08) + tz * o;
+      const px = wx + nx * out + tx * o, pz = wz + nz * out + tz * o;
       c.g.quad('solid_sway_ds', [px - tx * lw / 2, y + rh - lh, pz - tz * lw / 2], [px + tx * lw / 2, y + rh - lh, pz + tz * lw / 2], [px + tx * lw / 2, y + rh, pz + tz * lw / 2], [px - tx * lw / 2, y + rh, pz - tz * lw / 2], col, 0, undefined, [0, 0, 0, 0.5]);
     }
   } else if (k === 1) {
@@ -701,12 +713,12 @@ export function megapillar(c: LevelCtx, x: number, z: number, s: number, tun?: {
 }
 
 /** paifang: the ceremonial gate. Runs along local X, you walk through along Z. */
-export function paifang(c: LevelCtx, x: number, z: number, rot: number, span = 16, name?: SignTile) {
+export function paifang(c: LevelCtx, x: number, z: number, rot: number, span = 16, name?: SignTile, up = 0) {
   const y = c.y0, id = c.g.nextId();
   const cs = Math.cos(rot), sn = Math.sin(rot);
   const L = (lx: number, lz: number): [number, number] => [x + lx * cs + lz * sn, z - lx * sn + lz * cs];
   const cols = [-span / 2, -span / 5, span / 5, span / 2];
-  const hs = [7.2, 9.6, 9.6, 7.2];
+  const hs = [7.2 + up, 9.6 + up, 9.6 + up, 7.2 + up], top = y + up;
   cols.forEach((lx, i) => {
     const [px, pz] = L(lx, 0);
     c.g.box('solid', px, y + 0.6, pz, 1.3, 1.2, 1.3, c.theme.stone, { rotY: rot, id, grad: 0.3 });
@@ -718,27 +730,27 @@ export function paifang(c: LevelCtx, x: number, z: number, rot: number, span = 1
     const [ax, az] = L(l0, 0), [bx, bz] = L(l1, 0);
     c.g.beam('solid', [ax, by, az], [bx, by, bz], 0.55, th, col, id);
   };
-  beam(-span / 2 - 0.8, span / 2 + 0.8, y + 6.3, 0.6, mul(c.theme.cinnabar, 0.8));
-  beam(-span / 5 - 0.6, span / 5 + 0.6, y + 8.6, 0.7, mul(c.theme.cinnabar, 0.8));
-  beam(-span / 2 - 0.8, span / 2 + 0.8, y + 5.7, 0.14, c.theme.gold);
-  beam(-span / 5 - 0.6, span / 5 + 0.6, y + 8.0, 0.14, c.theme.gold);
+  beam(-span / 2 - 0.8, span / 2 + 0.8, top + 6.3, 0.6, mul(c.theme.cinnabar, 0.8));
+  beam(-span / 5 - 0.6, span / 5 + 0.6, top + 8.6, 0.7, mul(c.theme.cinnabar, 0.8));
+  beam(-span / 2 - 0.8, span / 2 + 0.8, top + 5.7, 0.14, c.theme.gold);
+  beam(-span / 5 - 0.6, span / 5 + 0.6, top + 8.0, 0.14, c.theme.gold);
   // roofs
   const [cx0, cz0] = L(0, 0);
-  c.g.roof(cx0, y + 9.6, cz0, span * 0.4 + 3.4, 3.6, 1.7, c.theme.roof, { rotY: rot, lift: 0.9, id });
+  c.g.roof(cx0, top + 9.6, cz0, span * 0.4 + 3.4, 3.6, 1.7, c.theme.roof, { rotY: rot, lift: 0.9, id });
   for (const s of [-1, 1]) {
     const [rx, rz] = L(s * span * 0.35, 0);
-    c.g.roof(rx, y + 7.2, rz, span * 0.3 + 2.6, 3.2, 1.4, c.theme.roof, { rotY: rot, lift: 0.8, id });
+    c.g.roof(rx, top + 7.2, rz, span * 0.3 + 2.6, 3.2, 1.4, c.theme.roof, { rotY: rot, lift: 0.8, id });
   }
   // plaque, both faces
   const t = name ?? c.atlas.horizontal[1];
   for (const s of [-1, 1]) {
     const [px, pz] = L(0, s * 0.3);
     const nx = sn * s, nz = cs * s;
-    c.g.box('solid', px, y + 7.35, pz, Math.abs(cs) * 5.4 + 0.2, 1.5, Math.abs(sn) * 5.4 + 0.2, c.theme.dark, { id });
+    c.g.box('solid', px, top + 7.35, pz, Math.abs(cs) * 5.4 + 0.2, 1.5, Math.abs(sn) * 5.4 + 0.2, c.theme.dark, { id });
     const pw = 5, ph = pw / t.aspect;
     const rx = nz, rz = -nx;
     const ox = px + nx * 0.14, oz = pz + nz * 0.14;
-    c.g.quad('sign', [ox - rx * pw / 2, y + 7.35 - ph / 2, oz - rz * pw / 2], [ox + rx * pw / 2, y + 7.35 - ph / 2, oz + rz * pw / 2], [ox + rx * pw / 2, y + 7.35 + ph / 2, oz + rz * pw / 2], [ox - rx * pw / 2, y + 7.35 + ph / 2, oz - rz * pw / 2], NEON.gold, id, [t.u0, t.v0, t.u1, t.v0, t.u1, t.v1, t.u0, t.v1], [2.4, 0, 0, 0]);
+    c.g.quad('sign', [ox - rx * pw / 2, top + 7.35 - ph / 2, oz - rz * pw / 2], [ox + rx * pw / 2, top + 7.35 - ph / 2, oz + rz * pw / 2], [ox + rx * pw / 2, top + 7.35 + ph / 2, oz + rz * pw / 2], [ox - rx * pw / 2, top + 7.35 + ph / 2, oz - rz * pw / 2], NEON.gold, id, [t.u0, t.v0, t.u1, t.v0, t.u1, t.v1, t.u0, t.v1], [2.4, 0, 0, 0]);
   }
   c.glow(x, z, NEON.gold, 2.2, 14);
   for (const lx of [-span / 2, span / 2]) { const [px, pz] = L(lx, 0); lantern(c, px + sn * 1.0, y + 5.3, pz + cs * 1.0, 0.42); lantern(c, px - sn * 1.0, y + 5.3, pz - cs * 1.0, 0.42); }

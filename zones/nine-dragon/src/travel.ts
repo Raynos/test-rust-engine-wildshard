@@ -12,6 +12,21 @@ const CLEAR = 8;
 export const onRoad = (level: number, x: number, z: number): boolean => travel.on && level === 5 && (Math.abs(x) < CLEAR || Math.abs(z) < CLEAR);
 
 /**
+ * The air over the two roads stays free: 12 m wide and 6 m high, with a little to spare for cloth that sways.
+ * `roadRoom` is how far something may reach out from a wall at (x, z) before it hangs over a road; `overRoad` asks
+ * whether a line from one spot to another crosses one.
+ */
+const ROAD_HALF = 6.15;
+export const ROAD_AIR = 6.1;
+export function roadRoom(level: number, x: number, z: number, nx: number, nz: number): number {
+  if (!travel.on || level !== 5) return Infinity;
+  const room = (at: number, dir: number): number => (Math.abs(at) >= ROAD_HALF && at * dir < 0 ? Math.abs(at) - ROAD_HALF : Infinity);
+  return Math.min(room(x, nx), room(z, nz));
+}
+export const overRoad = (level: number, a: readonly number[], b: readonly number[]): boolean => travel.on && level === 5
+  && [0, 2].some((i) => Math.min(a[i], b[i]) < ROAD_HALF && Math.max(a[i], b[i]) > -ROAD_HALF);
+
+/**
  * Two columns of lifts in the Dragon's Throat, just inside its rim where no bridge crosses. Nine discs in each, a
  * level apart, all move one level at the same time: up in one column, down in the other. So half the time
  * there is a disc waiting on every level, whichever way you want to go.

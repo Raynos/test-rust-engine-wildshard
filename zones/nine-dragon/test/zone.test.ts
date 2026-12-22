@@ -10,6 +10,7 @@ import { buildZone, reopen } from '@engine2/sdk/run';
 import * as solids from '../shaders/city.ts';
 import { screen } from '../shaders/sky.ts';
 import { LEVEL_COUNT } from '../src/room/core/constants.ts';
+import { inTheWay } from '../tools/roads.ts';
 import { CELL_EDGE, LIFT_LOOP, LIFTS, liftY } from '../src/travel.ts';
 
 const file = fileURLToPath(new URL('../zone.ts', import.meta.url));
@@ -44,6 +45,7 @@ test('the travel version stays in its cell and can be crossed', () => {
   const [x0, , z0, x1, , z1] = travel.pack.zone.bounds;
   assert.ok(Math.max(-x0, -z0, x1, z1) <= CELL_EDGE + 0.001, `it reaches ${travel.pack.zone.bounds}`);
   assert.deepEqual(checkTravel(reopen(travel)), []);
+  assert.deepEqual(inTheWay(reopen(travel)), []);
 });
 
 test('the lifts stop at every level, and one waits on each at the same time', () => {

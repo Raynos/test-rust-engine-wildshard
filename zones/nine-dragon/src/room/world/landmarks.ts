@@ -131,7 +131,7 @@ export function cityGate(c: LevelCtx, dirX: number, dirZ: number, placeId: strin
   K.boardSign(c, gx - dirX * 6.6, y + 9.2, gz - dirZ * 6.6, -dirX, -dirZ, 9, NEON.gold, t, 2.4);
   // bridge off the edge of the world, into mist; in the travel version the shared road begins here instead
   if (!travel.on) bridge(c, dirX * H, dirZ * H, dirX * (H + 60), dirZ * (H + 60), 13, 'stone');
-  c.g.box('ground', dirX * (H - 3), y - 0.3, dirZ * (H - 3), alongX ? 8 : 14, 0.6, alongX ? 14 : 8, c.theme.ground, { id });
+  if (!travel.on) c.g.box('ground', dirX * (H - 3), y - 0.3, dirZ * (H - 3), alongX ? 8 : 14, 0.6, alongX ? 14 : 8, c.theme.ground, { id });
   c.glow(gx - dirX * 8, gz - dirZ * 8, NEON.gold, 2.4, 16);
   c.place(placeId, gx - dirX * 14, gz - dirZ * 14, 10);
 }
@@ -166,17 +166,18 @@ const L5: LandmarkDef = {
     const y = c.y0, r = c.rng;
     const st = c.theme.stone;
     // --- Nine Dragon Square: pale stone dais with a gold-ringed medallion
-    const idS = c.g.nextId();
-    c.g.box('ground', 0, y + 0.06, 92, 78, 0.12, 70, mul(st, 1.05), { id: idS, params: [1, 0, 0, 0] });
-    c.g.cyl('ground', 0, y + 0.12, 92, 13, 13, 0.06, 40, mul(st, 1.25), { id: idS, params: [1, 0, 0, 0] });
-    c.g.cyl('solid', 0, y + 0.13, 92, 13.4, 13.4, 0.06, 40, c.theme.gold, { caps: false, params: [0.15, 0, 0, 0] });
-    c.g.cyl('ground', 0, y + 0.18, 92, 4.2, 4.2, 0.05, 24, mul(st, 0.7), { id: idS, params: [1, 0, 0, 0] });
-    c.g.cyl('solid', 0, y + 0.19, 92, 4.4, 4.4, 0.05, 24, c.theme.gold, { caps: false, params: [0.15, 0, 0, 0] });
+    // A road crosses it in the travel version, so there it is paving a wheel does not feel.
+    const idS = c.g.nextId(), k = travel.on ? 0.6 : 1;
+    c.g.box('ground', 0, y + 0.06 * k, 92, 78, 0.12 * k, 70, mul(st, 1.05), { id: idS, params: [1, 0, 0, 0] });
+    c.g.cyl('ground', 0, y + 0.12 * k, 92, 13, 13, 0.06 * k, 40, mul(st, 1.25), { id: idS, params: [1, 0, 0, 0] });
+    c.g.cyl('solid', 0, y + 0.13 * k, 92, 13.4, 13.4, 0.06 * k, 40, c.theme.gold, { caps: false, params: [0.15, 0, 0, 0] });
+    c.g.cyl('ground', 0, y + 0.18 * k, 92, 4.2, 4.2, 0.05 * k, 24, mul(st, 0.7), { id: idS, params: [1, 0, 0, 0] });
+    c.g.cyl('solid', 0, y + 0.19 * k, 92, 4.4, 4.4, 0.05 * k, 24, c.theme.gold, { caps: false, params: [0.15, 0, 0, 0] });
     c.place('square', 0, 92, 30);
     c.place('spawn', 0, 106, 3);
 
     // --- paifang + lions on the south side
-    K.paifang(c, 0, 131, 0, travel.on ? 37 : 18, c.atlas.horizontal[1]);
+    K.paifang(c, 0, 131, 0, travel.on ? 37 : 18, c.atlas.horizontal[1], travel.on ? 0.5 : 0);
     K.stoneLion(c, travel.on ? -13 : -11.5, 126, Math.PI);
     K.stoneLion(c, travel.on ? 13 : 11.5, 126, Math.PI);
 
@@ -277,29 +278,30 @@ const L5: LandmarkDef = {
         const isMouth = Math.abs(Math.sin(mid * 2)) < 0.3; // faces N/E/S/W
         if (!isMouth) K.balustrade(c, [[a[0] * 0.97, a[1] * 0.97], [(a[0] + b[0]) * 0.485, (a[1] + b[1]) * 0.485], [b[0] * 0.97, b[1] * 0.97]], y, false, 'red');
       }
-      // columns + two-tier roof
+      // columns + two-tier roof, which in the travel version clears 6 m over the crossing
+      const up = big ? 1.2 : 0, top = y + up;
       for (let i = 0; i < posts; i++) {
         const a = (i / posts) * Math.PI * 2 + Math.PI / posts;
         const px = Math.cos(a) * (big ? 13.2 : 6.4), pz = Math.sin(a) * (big ? 13.2 : 6.4);
-        c.g.cyl('solid', px, y, pz, 0.34, 0.3, 6.2, 8, c.theme.cinnabar, { id });
-        c.col(px, y + 3.1, pz, 0.7, 6.2, 0.7);
-        K.lantern(c, Math.cos(a) * (big ? 14.6 : 7.6), y + 5.6, Math.sin(a) * (big ? 14.6 : 7.6), 0.36);
+        c.g.cyl('solid', px, y, pz, 0.34, 0.3, 6.2 + up, 8, c.theme.cinnabar, { id });
+        c.col(px, y + 3.1 + up / 2, pz, 0.7, 6.2 + up, 0.7);
+        K.lantern(c, Math.cos(a) * (big ? 14.6 : 7.6), top + 5.6, Math.sin(a) * (big ? 14.6 : 7.6), 0.36);
       }
-      c.g.cyl('solid', 0, y + 5.8, 0, 6.9 * S * (big ? 1.25 : 1), 6.9 * S * (big ? 1.25 : 1), 0.5, 8, mul(c.theme.cinnabar, 0.75), { id, rot: Math.PI / 8 });
-      c.g.cyl('solid', 0, y + 5.5, 0, 7.0 * S * (big ? 1.25 : 1), 7.0 * S * (big ? 1.25 : 1), 0.14, 8, c.theme.gold, { id, rot: Math.PI / 8, params: [0.15, 0, 0, 0] });
-      c.g.roof(0, y + 6.3, 0, 19.5 * S, 19.5 * S, 2.6, c.theme.roof, { lift: 1.5, ridge: 0, id });
-      c.g.cyl('solid', 0, y + 7.6, 0, 3.6, 3.6, 2.6, 8, c.theme.plaster, { id, rot: Math.PI / 8 });
-      c.g.cyl('solid', 0, y + 7.9, 0, 3.66, 3.66, 1.4, 8, rgb(0xb89860), { id, rot: Math.PI / 8, caps: false, params: [1.2, 0, 0, 0] });
-      c.g.roof(0, y + 10.2, 0, 11.5, 11.5, 3.6, c.theme.roof, { lift: 1.1, ridge: 0, id });
-      c.g.cyl('solid', 0, y + 13.6, 0, 0.3, 0.05, 3.4, 6, c.theme.gold, { id, params: [0.4, 0, 0, 0] });
-      c.g.ball('solid', 0, y + 14.2, 0, 0.6, 0.6, 0.6, c.theme.gold, { id, params: [0.4, 0, 0, 0] });
-      c.anchor(0, y + 17, 0);
+      c.g.cyl('solid', 0, top + 5.8, 0, 6.9 * S * (big ? 1.25 : 1), 6.9 * S * (big ? 1.25 : 1), 0.5, 8, mul(c.theme.cinnabar, 0.75), { id, rot: Math.PI / 8 });
+      c.g.cyl('solid', 0, top + 5.5, 0, 7.0 * S * (big ? 1.25 : 1), 7.0 * S * (big ? 1.25 : 1), 0.14, 8, c.theme.gold, { id, rot: Math.PI / 8, params: [0.15, 0, 0, 0] });
+      c.g.roof(0, top + 6.3, 0, 19.5 * S, 19.5 * S, 2.6, c.theme.roof, { lift: 1.5, ridge: 0, id });
+      c.g.cyl('solid', 0, top + 7.6, 0, 3.6, 3.6, 2.6, 8, c.theme.plaster, { id, rot: Math.PI / 8 });
+      c.g.cyl('solid', 0, top + 7.9, 0, 3.66, 3.66, 1.4, 8, rgb(0xb89860), { id, rot: Math.PI / 8, caps: false, params: [1.2, 0, 0, 0] });
+      c.g.roof(0, top + 10.2, 0, 11.5, 11.5, 3.6, c.theme.roof, { lift: 1.1, ridge: 0, id });
+      c.g.cyl('solid', 0, top + 13.6, 0, 0.3, 0.05, 3.4, 6, c.theme.gold, { id, params: [0.4, 0, 0, 0] });
+      c.g.ball('solid', 0, top + 14.2, 0, 0.6, 0.6, 0.6, c.theme.gold, { id, params: [0.4, 0, 0, 0] });
+      c.anchor(0, top + 17, 0);
       // the dragon seal altar
       if (!big) {
         c.g.cyl('solid', 0, y, 0, 1.6, 1.3, 1.0, 8, mul(st, 0.8), { id });
         c.col(0, y + 0.5, 0, 2.6, 1, 2.6);
       }
-      c.g.ball('neon', 0, y + (big ? 4.6 : 2.0), 0, 0.42, 0.42, 0.42, NEON.jade, { params: [3.5, 0, 0, 0], seg: 8, rings: 5 });
+      c.g.ball('neon', 0, y + (big ? 6.6 : 2.0), 0, 0.42, 0.42, 0.42, NEON.jade, { params: [3.5, 0, 0, 0], seg: 8, rings: 5 });
       c.spot('seal', 0, y + 2.0, 0, 0, { level: 5 });
       c.glow(0, 0, NEON.jade, 3.0, 22);
       c.glow(0, 0, c.theme.lantern, 2.5, 26);
