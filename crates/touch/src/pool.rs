@@ -423,6 +423,13 @@ impl Touch {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.01);
         let mut best: Option<Hit> = None;
         self.triangles(near, close, &Line { from, way, wide }, &mut |(tri, double, kind), most| {
+            // A box holds eight triangles, and most of them are out of reach.
+            let to = from + way * *most;
+            let (low, high) = (from.min(to) - wide, from.max(to) + wide);
+            let (min, max) = (tri[0].min(tri[1]).min(tri[2]), tri[0].max(tri[1]).max(tri[2]));
+            if min.cmpgt(high).any() || max.cmplt(low).any() {
+                return;
+            }
             if let Some(h) = against(body, from, way, *most, tri, double, kind) {
                 // Of two at once, the one that is more in the way.
                 let first = best.is_none_or(|b| {

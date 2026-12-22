@@ -75,6 +75,8 @@ pub struct Walker {
     /// Seconds left over for the next step.
     rest: f32,
     wedged: f32,
+    /// Where it last found no step to climb, and which way it went.
+    no_step: Option<[Vec3; 2]>,
     pub counts: Counts,
 }
 
@@ -102,6 +104,7 @@ impl Walker {
             lag_before: 0.0,
             rest: 0.0,
             wedged: 0.0,
+            no_step: None,
             counts: Counts::default(),
         }
     }
@@ -128,6 +131,7 @@ impl Walker {
         self.feet -= by;
         self.before -= by;
         self.firm = self.firm.map(|f| f - by);
+        self.no_step = None;
     }
 
     /// Goes on for `dt` seconds.
@@ -243,7 +247,10 @@ impl Walker {
             // Along the ground, as fast over it as on the level.
             at = self.along(touch, near, start, Vec3::new(way.x, up, way.z), STANDS);
             let got = |to: Vec3| (to - start).dot(way) / way.length_squared();
-            if got(at) < 0.95 {
+            // Whoever leans on a wall needn't look for a step there 120 times a second.
+            let same = |[a, b]: [Vec3; 2]| a.distance(start) < 1e-4 && b.distance(way) < 1e-4;
+            if got(at) < 0.95 && !self.no_step.is_some_and(same) {
+                self.no_step = Some([start, way]);
                 // Up, on, and down again: a step.
                 let lift = Vec3::Y * CLIMB;
                 let part = touch.sweep(near, &body(), middle(start), lift).map_or(1.0, |h| h.part);
@@ -255,6 +262,7 @@ impl Walker {
                     && hit.point.y - start.y < CLIMB + 0.02
                 {
                     at = over - Vec3::Y * (far - SKIN).max(0.0);
+                    self.no_step = None;
                 }
             }
         }

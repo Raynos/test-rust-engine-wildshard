@@ -133,6 +133,15 @@ pub fn against(
     if n == Vec3::ZERO {
         return None;
     }
+    // How far its inner line is from the surface's plane, at both ends of both, on the way.
+    let (start, end) = ((from - tri[0]).dot(n), (from + way * most - tri[0]).dot(n));
+    let lean = body.half.dot(n).abs();
+    let (low, high) = (start.min(end) - lean, start.max(end) + lean);
+    let reach = body.radius + 2.0 * TOUCHING;
+    if low > reach || high < -reach || (!double && high < -2e-4) {
+        // Never near the plane, or always behind what is solid from its front only.
+        return None;
+    }
     let mut part = 0.0f32;
     for step in 0..32 {
         let (p, q) = apart(from + way * part, body.half, tri, n);
