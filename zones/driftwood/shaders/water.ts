@@ -1,6 +1,7 @@
 // The sea from above and from below, the sheet of water that holds it up over the Dry Deep, and falling water (the room: seaSurface.ts,
 // world/sea.ts, water.ts, worldFx.ts). The room's waves are carried over number for number; its paint is the room's with fewer layers.
 import { DAY, DEEP, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
+import { MAELSTROM as M } from '../src/room/world/layout.ts';
 import { SWELL_RIDE, WAVES, swellTab, waveK, waveW } from '../src/room/world/sea.ts';
 
 const mix3 = (a: readonly number[], b: readonly number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t);
@@ -35,13 +36,26 @@ fn @chop(q: vec2f, t: f32) -> vec3f {
   let g = c * cos(ph) * vec3f(.5, .3, .2);
   return vec3f(dot(g, vec3f(.8, .94, .33)), dot(g, vec3f(.6, -.34, .94)), dot(c * c, vec3f(.5, .3, .2)));
 }`;
+/** How far the Maelstrom's bowl lies under the still sea, and how steeply it falls to the middle. The sheet has its shape (src/sea-mesh.ts). */
+const BOWL = /* wgsl */ `
+fn @bowl(mr: f32) -> vec2f {
+  let k = clamp((${n(M.rOuter)} - mr) / ${n(M.rOuter - M.rWall)}, 0.0, 1.0);
+  return vec2f(${n(M.dishDepth)} * pow(k, 2.2), ${n(M.dishDepth * 2.2 / (M.rOuter - M.rWall))} * pow(k, 1.2));
+}
+/** One of its ridges, a wave that breaks inward on a spiral: c runs -.5 to .5 across it, 0 on its crest; g is its strength, teeth the feathers combed out behind it. */
+fn @ridge(c: f32, e: f32, g: f32, teeth: f32) -> f32 {
+  let b = -c / max(g, .001);
+  let core = 1.0 - smoothstep(.07, .07 + e / max(g, .05), b - (teeth - .5) * .06);
+  let thr = mix(.36, .9, clamp((b - .05) / .5, 0.0, 1.0));
+  return (1.0 - smoothstep(0.0, e, c)) * max(core, (1.0 - smoothstep(.5, .56, b)) * smoothstep(thr - .05, thr + .05, teeth) * .95) * step(.02, g);
+}`;
 /** Sunlit sand as it looks from afar through shallow water and through deep. */
 const BED = [srgb(0xc4dcb0), srgb(0x2a8fa0)];
 const COL = { shore: srgb(0x9ff5e3), shallow: srgb(0x35d9c9), mid: srgb(0x1396c9), deep: srgb(0x0b4fa6) };
 
 export const sea = raw({
   name: 'sea', extra: ['aSea'], textures: ['noise', 'shore', 'foam'], maxOffset: 2,
-  code: MOVE + CHOP + piece('undo') + piece('haze') + /* wgsl */ `
+  code: MOVE + CHOP + BOWL + piece('undo') + piece('haze') + /* wgsl */ `
 fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
 /** A sheet of wash: x metres out from its front, w how deep its lace runs, line how thick its edge is. */
 fn @sheet(x: f32, w: f32, line: f32, px: f32, lace: f32) -> f32 {
@@ -71,10 +85,14 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let big = ws_tex(m, $noise, q * .0037 + t * vec2f(.0011, -.0007), gx * .0037, gy * .0037).rgb;
   let wind = ws_tex(m, $noise, vec2f(dot(q, vec2f(.8, .6)) * .008 - t * .03, dot(q, vec2f(-.6, .8)) * .06), vec2f(dot(gx, vec2f(.8, .6)) * .008, dot(gx, vec2f(-.6, .8)) * .06), vec2f(dot(gy, vec2f(.8, .6)) * .008, dot(gy, vec2f(-.6, .8)) * .06)).gb;
 
+  // the Maelstrom: how near its middle, and its bowl's own depth and fall, which are no wave's
+  let mp = q - vec2f(${n(M.x)}, ${n(M.z)});
+  let mr = max(length(mp), 1.0);
+  let bowl = @bowl(mr);
   // the swell as the mesh stands: its height, and the lean of its faces
-  let wh = select((p.pos.y - ${n(SEA)} - p.extra.w) / ${n(AMP)}, (nz.g - .5) * .5 + (big.r - .5) * .4, far > .5);
+  let wh = select((p.pos.y + bowl.x - ${n(SEA)} - p.extra.w) / ${n(AMP)}, (nz.g - .5) * .5 + (big.r - .5) * .4, far > .5);
   let fn_ = cross(p.ddy_pos, p.ddx_pos);
-  let lean = select(vec2f(0.0), clamp(-fn_.xz / select(-1.0, 1.0, fn_.y > 0.0) / max(abs(fn_.y), 1e-9), vec2f(-.5), vec2f(.5)), far < .5) * (1.0 - smoothstep(120.0, 220.0, p.dist));
+  let lean = select(vec2f(0.0), clamp(-fn_.xz / select(-1.0, 1.0, fn_.y > 0.0) / max(abs(fn_.y), 1e-9) - mp / mr * bowl.y, vec2f(-.5), vec2f(.5)), far < .5) * (1.0 - smoothstep(120.0, 220.0, p.dist));
   let vd = normalize(V.xz + vec2f(1e-5));
 
   // wavelets sized to the eye: some three metres at the bow, long dashes far off
@@ -92,6 +110,48 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let deepC = mix(${COL.deep}, vec3f(.006, .125, .55), .7);
   var c = mix(mix(${COL.shore}, shallow, .6), shallow, d1) * (1.0 + .5 * smoothstep(.03, .5, depth) * (1.0 - smoothstep(.9, 4.6, depth)));
   c = mix(mix(c, ${COL.mid}, d2), deepC, d3);
+
+  // the Maelstrom's bowl: deep blue at the rim, lit turquoise at the throat, and seven ridges wound inward with the current
+  let maelK = 1.0 - smoothstep(${n(M.rWall)}, ${n(M.rOuter * 1.2)}, mr);
+  let armK = 1.0 - smoothstep(${n(M.rWall)}, 128.0, mr);
+  var mael = 0.0;
+  if (armK > 0.0) {
+    c = mix(c, mix(vec3f(.01, .14, .5), vec3f(.06, .66, .78), maelK * maelK * maelK * maelK), smoothstep(0.0, .3, maelK));
+    let fp = length(abs(gx) + abs(gy));
+    let lzg = 1.0 - ws_tex(m, $foam, q * min(sA, 1.0) * .16 + (nz.rg - .5) * .08, gx * min(sA, 1.0) * .16, gy * min(sA, 1.0) * .16).a;
+    let lr = log(mr);
+    let th = atan2(mp.y, mp.x);
+    // the far side leans at the eye and is lit through, the near side leans away and is in its own shade
+    let bank = -dot(mp / mr, vd) * pow(clamp((${n(M.rOuter)} - mr) / ${n(M.rOuter - M.rWall)}, 0.0, 1.0), 1.2) + (nz.r - .5) * .08;
+    let be = clamp(fp * .03, .006, .1);
+    c = mix(c, c * vec3f(.5, .62, .86), (1.0 - smoothstep(-.52 - be, -.52 + be, bank)) * .75);
+    c = mix(c, c * vec3f(.72, .82, .95), (1.0 - smoothstep(-.4, -.08, bank)) * .6);
+    c = mix(c, vec3f(.07, .62, .8), smoothstep(.1, .5, bank) * .5);
+    c = mix(c, vec3f(.2, .84, .88), smoothstep(.58 - be, .58 + be, bank) * .55);
+    let sp = (7.0 * th - 14.0 * lr + t * .9 + (nz.r - .5) * .9 + (big.g - .5) * 2.4) * .15915494;
+    let nr = floor(sp + .5);
+    let cr = sp - nr;
+    let hs = fract(sin((nr - 7.0 * floor(nr / 7.0)) * 12.9898 + 1.7) * 43758.5453);
+    // each ridge swells and dies along its length, on its own beat
+    let g = min((.25 + 1.25 * armK * armK) * smoothstep(0.0, .1, armK) * smoothstep(-.55, .5, sin(th * 2.0 + hs * 6.2832 + lr * 3.0 + t * .25)) * (.75 + .5 * hs), .8);
+    // (whole turns of the picture round the circle, and its coarseness by hand: no seam where the angle wraps)
+    let turn = th * .15915494 + t * .03;
+    let tg = vec2f(fp * 3.1 / mr, 0.0);
+    let teeth = ws_tex(m, $noise, vec2f(turn * 3.0 + hs, lr * 4.6), tg, tg.yx).r * .62 + ws_tex(m, $noise, vec2f(turn * 8.0, lr * 13.0 + hs), tg * 2.8, tg.yx * 2.8).g * .5;
+    mael = @ridge(cr - ((lzg - .4) * .07 + max(teeth - .6, 0.0) * .16) * g, fp * 2.49 / mr, g, teeth);
+    // spray flung inward off the fronts, and threads of foam along the turn between them
+    let torn_ = lzg + (nz.b - .5) * .24 + (ch.z - .4) * .5;
+    mael = max(mael, smoothstep(.84, .9, torn_ + (teeth - .5) * .3) * smoothstep(0.0, .012, cr) * (1.0 - smoothstep(.03, .085, cr)) * min(g * 2.0, 1.0) * .92);
+    c = mix(c, c * vec3f(.34, .48, .8), smoothstep(0.0, .04, cr) * (1.0 - smoothstep(.1, .36, cr)) * .9 * min(g * 1.4, 1.0));
+    c = mix(c, vec3f(.16, .8, .84), (1.0 - smoothstep(0.0, .5, -cr)) * step(cr, 0.0) * .66 * min(g * 1.4, 1.0));
+    let thread = ws_tex(m, $noise, vec2f(turn * 5.0 - lr * 1.6, lr * 21.0 + hs * 3.0), tg * 1.4, tg.yx * 1.4).b;
+    let te2 = clamp(fp * 30.0 / mr, .01, .12);
+    mael = max(mael, smoothstep(.74 - te2, .74 + te2, thread + (teeth - .5) * .2) * smoothstep(.3, .75, armK) * step(cr, 0.0) * (1.0 - smoothstep(.2, .45, -cr)) * min(g * 2.0, 1.0) * .7);
+    c = mix(c, vec3f(.42, .92, .9), (1.0 - smoothstep(${n(M.rWall)}, ${n(M.rWall + 5)}, mr)) * (.45 + .4 * smoothstep(.45, .7, teeth)));
+    // (behind a front the white water is full of holes; the lip itself is whole)
+    mael *= mix(1.0, smoothstep(.22, .3, torn_), smoothstep(.015, .06, -cr) * step(${n(M.rWall + 1.5)}, mr));
+    mael = max(mael, (1.0 - smoothstep(${n(M.rWall + .2)}, ${n(M.rWall + 1.1)}, mr + (teeth - .5) * 1.6)) * .95);
+  }
 
   // the surface in flat shapes: crests and faces that look away light, hollows and faces that look here dark
   let low = 1.0 - smoothstep(7.0, 24.0, p.pos.y + V.y * p.dist - ${n(SEA)});
@@ -148,6 +208,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let thr = mix(.2, .78, clamp((cd - e0) / (e1 - e0), 0.0, 1.0));
   let lee = max(sh.a * 2.0 - 1.0, 0.0) * (1.0 - smoothstep(.55, .9, sh.b));
   foam = max(foam, smoothstep(.05, .3, depth) * max(max(1.0 - smoothstep(e0, e0 + .06 + px, cd), (1.0 - smoothstep(e1 - .15, e1, cd)) * smoothstep(thr - .04, thr + .04, lace) * .95), smoothstep(.14, .26, lee * (.4 + 1.2 * wind.y)) * smoothstep(.5, .6, lace) * .8));
+  foam = max(foam, mael);
   c = mix(c, ${v3(mix3([.93, .98, 1], DAY.sun, .25).map((v) => v * 1.05))}, foam);
 
   // clear over the shoals, the bed showing through; closing with depth, for good from 300 m on, where the bed under deep water is left out; wet sand above the wash
@@ -188,6 +249,70 @@ fn surface_under(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   o = mix(o, mix(${v3(WATER.shallow.map((v) => v * 1.2))}, sky, .2), smoothstep(.36, .48, h) * .45) + ${v3(DAY.sun)} * (.35 * smoothstep(.15, .7, pool));
   o = mix(o, mix(vec3f(.8, .97, 1.0), vec3f(1.0), pool), smoothstep(.54, .66, h) * (.62 + .38 * pool));
   return Surface(@veil(o, vec3f(0.0), p, z), 1.0, vec3f(0.0, -1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/**
+ * The Maelstrom's throat: a wall of standing water, pale at the lip and deep below, in three flat values by how it faces the eye, wound with strokes
+ * of white water that the spin drags round and down (the room: makeWaterWall). Its inner side stands in the open air, its outer side in the sea and in the Dry Deep.
+ * uv: once round, and 0 at the lip to 1 at the foot. It is drawn from both sides and cut to the one its place looks at, so that it shares a group with
+ * the leaves: the zone's eight groups are full.
+ */
+export const throat = raw({
+  name: 'throat', textures: ['noise'], maxOffset: .5, params: { place: 0 },
+  code: piece('undo') + piece('haze') + piece('veil_sea').replaceAll('@veil(', '@veil_sea(') + piece('veil_deep').replaceAll('@veil(', '@veil_deep(') + /* wgsl */ `
+fn move_throat(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let d = v.pos.xz - vec2f(${n(M.x)}, ${n(M.z)});
+  return vec3f(d.x, 0.0, d.y) * (.012 * sin(v.uv.x * 31.415927 + v.time * 1.7 + v.uv.y * 9.0) * step(.02, v.uv.y) * step(v.uv.y, 1.0));
+}
+fn @h1(k: f32) -> f32 { return fract(sin(k * 127.1 + 3.7) * 43758.5453); }
+/** Strokes on so many helices: pitch turns of winding down the wall, len strokes along it, w half the width of one. */
+fn @strokes(uv: vec2f, px: f32, t: f32, lanes: f32, pitch: f32, len: f32, w: f32, speed: f32, tear: f32) -> f32 {
+  let h = uv.x * lanes + (uv.y * pitch - t * speed) * lanes;
+  let l = floor(h);
+  // (counted round, so no seam shows where the turn begins)
+  let lane = l - lanes * floor(l / lanes);
+  let r = @h1(lane + lanes * 3.0);
+  let v = uv.y * len * (.7 + .6 * r) - t * speed * (1.0 + r) * 2.0 + r * 9.0;
+  let k = floor(v);
+  let u = v - k;
+  let r2 = @h1(lane * 7.3 + k * 13.7);
+  let wid = w * smoothstep(0.0, .08, u) * pow(1.0 - u, 1.1) * step(r2, .62) * (.5 + r2 * 1.4) * (.55 + .9 * tear);
+  let e = clamp(px * lanes * .8, .004, .2);
+  return 1.0 - smoothstep(wid - e, wid + e, abs(h - l - .5 + (r - .5) * .4));
+}
+fn surface_throat(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let t = p.time;
+  let eye = p.pos + p.view * p.dist;
+  let over = step(${n(SEA - M.dishDepth)}, eye.y);
+  // the turn from the place itself, and how much of it a pixel spans: across the picture's own seam nothing jumps
+  let mid = p.pos.xz - vec2f(${n(M.x)}, ${n(M.z)});
+  let r = max(length(mid), 1.0);
+  let uv = vec2f(atan2(mid.y, mid.x) * .15915494 + .5, p.uv.y);
+  let px = (length(p.ddx_pos.xz) + length(p.ddy_pos.xz)) / r * .15915494;
+  let py = (abs(p.ddx_pos.y) + abs(p.ddy_pos.y)) * ${n(1 / (SEA - M.dishDepth - M.floorY))};
+  let nn = ws_tex(m, $noise, vec2f(uv.x * 6.0 + uv.y * 2.0, uv.y * 9.0 - t * .2), vec2f(px * 6.0, 0.0), vec2f(0.0, py * 9.0)).r;
+  let depth = ${n(SEA)} - p.pos.y;
+  var base = mix(mix(vec3f(.07, .66, .74), vec3f(.14, .78, .82), over), vec3f(.02, .3, .66), smoothstep(10.0, mix(40.0, 62.0, over), depth));
+  base = mix(base, vec3f(.01, .1, .34), smoothstep(40.0, 95.0, depth));
+  let face = abs(dot(mid / r, normalize(eye.xz - vec2f(${n(M.x)}, ${n(M.z)}) + vec2f(1e-3)))) + (nn - .5) * .16;
+  let fe = clamp(px * 8.0, .01, .1);
+  var c = base * (.74 + .16 * smoothstep(.42 - fe, .42 + fe, face) + .14 * smoothstep(.82 - fe, .82 + fe, face));
+  c = mix(c, mix(base, vec3f(.3, .9, .92), .5), @strokes(uv, px, t, 9.0, .42, 3.2, .34, .05, nn) * .6);
+  let white = max(@strokes(uv, px, t, 9.0, .42, 3.2, .2, .05, nn), max(@strokes(uv, px, t, 17.0, .55, 4.6, .19, .07, nn), @strokes(uv, px, t, 29.0, .3, 6.4, .15, .09, 1.0 - nn)));
+  // bands of broken water round it, closer set the deeper they go
+  let cb = log2(depth + 6.0) * 5.0 + uv.x * 2.0 - t * .35 + (nn - .5) * .7;
+  let ce = clamp(py * ${n((SEA - M.dishDepth - M.floorY) * 7.2)} / (depth + 6.0) + px * 2.4, .02, .3);
+  let churn = (1.0 - smoothstep(.1 - ce, .1 + ce, abs(fract(cb) - .5) - .37)) * smoothstep(8.0, 20.0, depth) * smoothstep(.5, .66, nn + .25 * sin(uv.x * 37.699112 + cb * 2.0));
+  c = mix(mix(c, vec3f(.92, .99, 1.0), white), mix(vec3f(.55, .92, .95), vec3f(.92, .99, 1.0), smoothstep(.55, .75, nn)), churn * .7);
+  c = mix(c, vec3f(.95, 1.0, 1.0), (1.0 - smoothstep(.004, .014 + nn * .02, uv.y)) * .85);
+  let place = $place;
+  let outer = step(.5, place);
+  var o = vec3f(0.0);
+  if (place < .5) { o = @undo(@haze(c, p.air, p), c, p, z); } else if (place < 1.5) { o = @veil_sea(c, vec3f(0.0), p, z); } else { o = @veil_deep(c, vec3f(0.0), p, z); }
+  // (the dark floor under it has no other side)
+  let here = select(step(0.0, dot(mid, eye.xz - p.pos.xz) * (outer * 2.0 - 1.0)), 1.0, uv.y > .999);
+  return Surface(o, here, vec3f(mid / r * (outer * 2.0 - 1.0), 0.0).xzy, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 

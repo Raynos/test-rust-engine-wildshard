@@ -8,8 +8,8 @@ export const travel = { on: false };
 
 /** How far each island steps aside, in metres east and south. The rest stay where the chart has them. */
 export const ASIDE: Record<string, readonly [number, number]> = {
-  port: [-88, 14], lighthouse: [-20, 0], shoals: [-12, -26], stiltwick: [8, -62], twinpalms: [-24, 40], mossback: [-106, -18],
-  ember: [-42, -120], skull: [66, 120], turtle: [28, -22], atoll: [8, 0], wreck: [0, 14], sands: [0, 8],
+  port: [170, 290], lighthouse: [73, -93], shoals: [16, -4], stiltwick: [8, -46], twinpalms: [-24, 40], mossback: [-106, -18],
+  ember: [-356, -145], skull: [23, 286], turtle: [0, 0], atoll: [8, 0], wreck: [0, 14], sands: [0, 8],
 };
 /** The road's half width, the sand's beside it, and where the bridges stand, so that boats and mantas get from one quarter of the sea to the next. */
 export const WALK = 6.8, SAND = 9, ROAD = 12, BRIDGE = { at: 100, high: 8.4, flat: 12, ramp: 40, open: 20 } as const, MIDDLE = 17;
@@ -39,13 +39,16 @@ function out(x: number, z: number): number {
   const across = Math.min(Math.abs(x), Math.abs(z)), along = Math.max(Math.abs(x), Math.abs(z));
   return Math.min(Math.hypot(x, z) - MIDDLE, Math.hypot(Math.max(0, across - SAND), Math.max(0, BRIDGE.open - Math.abs(along - BRIDGE.at))));
 }
+/** A tongue of low sand from the east way to Port Barnacle's beach, dry all along: its middle bends a little, and its sides fall like a beach. */
+const SPIT = { x: 184, from: 6, to: 34, half: 2.5, top: -.7 } as const;
+const spit = (x: number, z: number): number => (z < SPIT.from || z > SPIT.to ? -999 : beach(Math.max(0, Math.abs(x - SPIT.x - 2.5 * Math.sin((z - SPIT.from) * .16)) - SPIT.half - .8 * bend(z * 3, 2.2)), SPIT.top));
 /** The land of the travel version, from what the room has there. */
 export function shape(x: number, z: number, was: number): number {
   const steep = (d: number): number => d + soft(7, 16, d) * 5.5 * knob(x, z);
   const ax = Math.abs(x), az = Math.abs(z), side = EDGE - Math.max(ax, az), s = ax > az ? z + Math.sign(x) * 700 : x + Math.sign(z) * 300, off = out(x, z), along = Math.max(ax, az);
   // by the gates the beach is narrow, so a boat can lie close to the road
   const near = soft(26, 48, Math.min(ax, az)), rim = beach(steep(side - 3 - near * 12 * bend(s, 1.3)), 0), bar = beach(steep(off - soft(18, 26, Math.min(Math.abs(along - BRIDGE.at), 250 - along)) * 6 * bend(along + Math.sign(ax > az ? x : z) * 90 + Math.sign(ax > az ? z : x) * 41, 4.1) * soft(20, 34, along)), -.6);
-  let h = Math.max(was, rim, bar);
+  let h = Math.max(was, rim, bar, spit(x, z));
   // no cliff stands in the zone's edge, and nothing stands on the road
   h += (0 - h) * (1 - soft(2, 14, side)) * (h > 0 ? 1 : 0);
   if (off <= 0) h = -.6; else if (h > bar && Math.min(ax, az) < SAND + 5 && was > bar) h += (bar - h) * (1 - soft(0, 5, off));
@@ -60,8 +63,8 @@ export function clear(): { x: number; z: number; r: number; layer: 'upper' }[] {
   for (const { dir: [dx, dz] } of WAYS) for (let r = 18; r <= 250; r += 4) list.push({ x: dx * r, z: dz * r, r: 10.5, layer: 'upper' });
   return list;
 }
-/** The pirate ship keeps to one quarter of the sea, round Turtle Rock. */
-export const ROUND: readonly (readonly [number, number])[] = [[44, -74], [60, -68], [76, -80], [80, -108], [82, -140], [76, -168], [58, -178], [41, -166], [37, -138], [38, -104]];
+/** The pirate ship sails round the rim of the Maelstrom with its current, a little inside it where Kraken's Teeth stand close. */
+export const ROUND: readonly (readonly [number, number])[] = [[219.5, -145], [213.9, -164.8], [200, -179.7], [186, -191], [175.2, -205.9], [160, -219.5], [140, -224.6], [119.3, -222.3], [100, -214.3], [83.4, -201.6], [70.7, -185], [62.7, -165.7], [60, -145], [62.7, -124.3], [70.7, -105], [83.4, -88.4], [100, -75.7], [119.3, -67.7], [140, -65], [160.7, -67.7], [180, -75.7], [196.6, -88.4], [209.3, -105], [217.2, -124.3]];
 /** Where the nine stones of the Crown stand: angle and distance. Two in each quarter, clear of the ways and the channel; the ninth on the sand inside. */
 export function stone(i: number): { a: number; r: number } {
   if (!travel.on) return { a: (i / 9) * 6.283, r: 50 };

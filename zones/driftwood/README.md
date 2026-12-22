@@ -21,10 +21,10 @@ Counted by the build itself.
 
 | | Full | Travel |
 | --- | ---: | ---: |
-| Triangles stored | 1.65 M | 1.80 M |
-| Triangles placed | 6.02 M | 6.72 M |
-| Copies | 46,304 | 51,215 |
-| Shaders, and groups of them | 20 in 8 | 20 in 8 |
+| Triangles stored | 1.65 M | 1.78 M |
+| Triangles placed | 6.02 M | 6.59 M |
+| Copies | 46,304 | 50,489 |
+| Shaders, and groups of them | 21 in 8 | 21 in 8 |
 | Things that move | 1 | 11 |
 
 - **The same shapes as the room.** `tools/prove.ts` builds both worlds with the same chance.
@@ -36,6 +36,11 @@ Counted by the build itself.
 - **Water sheets.** Only the sea from above is seen through. The other three are solid, because
   see-through things are drawn after everything else. They are marked `throwsShade(sheet, false)`.
 - **The pirate ship** sails the room's own round, lifted by the room's own waves.
+- **The Maelstrom:** the sea's sheet has the room's bowl, 14 m deep, with an
+  open throat 56 m wide. A wall of standing water goes down to the Deep's floor, 120 m below, and
+  Maelstrom Keep stands at its foot (`bowl` and `throat` in `src/sea-mesh.ts`, `throat` in
+  `shaders/water.ts`). It pulls nothing in yet, and boats ride level over the bowl: both need the
+  engine.
 
 `pictures/beside/` has the room on the left and the zone on the right.
 
@@ -52,7 +57,10 @@ Counted by the build itself.
 - **The edge** is a beach that rises to the road on all four sides. Below it `src/edge.ts` closes
   the zone with rock, outside and inside the Deep.
 - The air is clearer: 40% less fog, over and under water.
-- Root lifts whose island moved are left out, and the ship has a shorter round by Turtle Rock.
+- Emberpeak stands in the north-west, since the Maelstrom needs the north-east. The pirate ship
+  sails round the Maelstrom's rim with the current.
+- On foot from the boardwalks: `spit` in `src/travel.ts` is a dry tongue of sand to Port Barnacle.
+- Root lifts whose island moved are left out.
 
 ## What leaves with distance
 
@@ -85,7 +93,7 @@ At the zone's edge: the rock walls stand 2 cm inside the line, and jetties end 1
   with plain sky colour beyond. That is expected: neighbours stand there in the grid. In the travel
   version the beach closes the sea.
 - Left out: people, beasts, enemies, quest things, small moored boats, bubbles and embers.
-- Left out because they need zone code: the Maelstrom, storm fronts, waterspouts, rain.
+- Left out because they need zone code: storm fronts, waterspouts, rain.
 - The net of light doesn't fall on built things in the Deep, only on its floor. It would need a
   ninth group of shaders, and the cook takes eight.
 - The Deep's ceiling lacks the room's finest white threads.

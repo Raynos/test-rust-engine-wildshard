@@ -57,7 +57,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   }
   zone.spawn([-70, room.world.terrain.upperAt(-70, 103) + .1, 103], 0);
   zone.loss('people, beasts, enemies and quest things the game puts in the zone');
-  zone.loss('the Maelstrom, storm fronts, waterspouts and rain: they need zone code');
+  zone.loss('storm fronts, waterspouts and rain: they need zone code');
   zone.loss('the tide and the hours, which stand still at their middle and at mid-morning');
   zone.loss('ink lines over the picture, the vignette, and the dark rim and slow wobble a diver sees');
   if (process.env.DRIFTWOOD_TELL) { console.table(report); console.log('tiles a place has no picture for:', Object.fromEntries(missing)); }
