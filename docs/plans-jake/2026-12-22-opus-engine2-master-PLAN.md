@@ -830,6 +830,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   and the triangle groups at its worst spot from 345,719 to 67,826, with the strict crack proof
   passed. One village still wants 5,165 pages at its worst spot; our aim is 4,000. Files cooked
   before this are refused, so every zone is cooked again.
+- **2026-12-22, the full grid counted with merged triangles.** 6,561 different villages at full
+  detail want 135,144 pages from 25 m up and 6,744 from 8 km; we have 41,779. Clusters are about
+  three times over near the ground too. In simulated flights detail settles at about 45% near
+  the ground and 86% from 4 km, with no holes. The 4 m and 2 m steps are what is left to slim,
+  and Astra has them. With ten shared files, as in the first demo, pages are no problem.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
