@@ -33,6 +33,8 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `warmup`        | 2        | Seconds to settle first                        |
 | `cam`           | `auto`   | `free` starts with the camera in your hands    |
 | `overlay`       | 1        | 0 hides the numbers                            |
+| `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
+| `walk`          | 0        | 1 starts on foot. Key F                        |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
@@ -75,6 +77,18 @@ in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `ca
 
 Click to take the mouse (Esc gives it back), or drag to look. W A S D move, Q goes down,
 E goes up, the wheel changes speed, P goes back to the autopilot.
+
+**N** is noclip. On, as at the start, the camera goes through everything. Off, it is a ball
+of half a metre that slides along ground, rock, buildings and trunks. Leaves, plants, water,
+glass, fire and smoke stop nobody. Switched off inside something, it moves freely until it is
+out.
+
+**F** changes between flying and walking. On foot, W A S D walk, Shift runs, Space jumps, and
+Space again in the air jumps once more. F in the air drops you, F again flies on from there.
+
+Both need the zone's solid shapes, which come after the picture. A zone cooked before
+2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
+Scripts' poses and flights, and P, always switch noclip on.
 
 ## For scripts: `window.engine2`
 

@@ -321,3 +321,96 @@ fn damaged_worlds_never_crash() {
         true
     });
 }
+
+#[test]
+fn damaged_solid_shapes_never_crash() {
+    use format::solid::{COPIES, SLOT, SHAPES, Solid, SolidPage};
+    use glam::Vec3;
+    use touch::{Ask, Body, Near, Touch};
+    let file = zone();
+    let s = Shard::parse(&file).expect("reads");
+    let whole: Vec<u32> = s.solid.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+    let data = s.solid_pages;
+    let tables = Solid::parse(bytemuck::cast_slice(&whole), data.len() as u64).expect("solid");
+    for k in [SHAPES, COPIES] {
+        assert!(tables.pages.iter().any(|p| p.kind == k), "no solid page of kind {k}");
+    }
+    let near = [Near { zone: 0, at: Vec3::ZERO }];
+    // Takes pages in as the client does, and moves about in what comes through.
+    let mut touch = Touch::new();
+    let mut zone = 0;
+    let mut go = |words: &[u32], data: &[u8], page_harm: &mut dyn FnMut(&mut [u32; SLOT], usize) -> usize| {
+        let bytes: &[u8] = bytemuck::cast_slice(words);
+        let Ok(solid) = Solid::parse(bytes, data.len() as u64) else { return false };
+        // Another zone each time, so that the last one's pages go.
+        zone += 1;
+        let near = [Near { zone, ..near[0] }];
+        let mut good = true;
+        let mut asks = [Ask::Tables { zone }; 8];
+        for _ in 0..40 {
+            let n = touch.plan(&near, Vec3::ZERO, Vec3::ZERO, &mut asks);
+            for a in &asks[..n] {
+                match *a {
+                    Ask::Tables { zone } => touch.put_tables(zone, bytes),
+                    Ask::Page { zone, page } => {
+                        let mut out = [0; SLOT];
+                        let e: &SolidPage = &solid.pages[page as usize];
+                        let stored = &data[e.offset as usize..][..e.stored as usize];
+                        let mut ok = solid.unpack(page as usize, stored, &mut out).is_ok();
+                        let len = page_harm(&mut out, page as usize);
+                        if ok && len > 0 {
+                            ok = solid.finish(page as usize, len, &mut out).is_ok();
+                        }
+                        good &= ok;
+                        touch.put_page(zone, page, ok.then_some(&out[..]));
+                    }
+                }
+            }
+        }
+        for i in 0..6 {
+            let from = Vec3::new(i as f32 * 30.0 - 90.0, 20.0, 10.0);
+            let m = touch.slide(&near, &Body::ball(0.5), from, Vec3::new(3.0, -40.0, 2.0));
+            touch.slide(&near, &Body::capsule(0.3, 1.8), m.to, Vec3::new(40.0, -1.0, 9.0));
+            std::hint::black_box(touch.inside(&near, m.to));
+        }
+        good
+    };
+    assert!(go(&whole, data, &mut |_, _| 0), "the whole one is good");
+    many("solid tables", 1_500, |dice, did| {
+        let mut bad = whole.clone();
+        *did += &dice.harm(bytemuck::cast_slice_mut(&mut bad), 0);
+        go(&bad, data, &mut |_, _| 0)
+    });
+    many("packed solid pages", 1_000, |dice, did| {
+        let (mut bad, mut packed) = (whole.clone(), data.to_vec());
+        *did += &dice.harm(&mut packed, 0);
+        // Each page's own hash, made right again.
+        let first = size_of::<format::solid::SolidHead>() / 4;
+        for (i, p) in tables.pages.iter().enumerate() {
+            let hash = format::solid::hash8(&packed[p.offset as usize..][..p.stored as usize]);
+            bad[first + i * size_of::<SolidPage>() / 4 + 8..][..2].copy_from_slice(&hash);
+        }
+        go(&bad, &packed, &mut |_, _| 0)
+    });
+    many("solid pages", 2_000, |dice, did| {
+        let pick = dice.below(tables.pages.len());
+        go(&whole, data, &mut |page, i| {
+            if i != pick {
+                return 0;
+            }
+            // Without its boxes, which are made again.
+            let len = 4 * SLOT - page.iter().rev().take_while(|w| **w == 0).count() * 4;
+            let boxes = page[3] as usize * 12;
+            let len = (32..=len).rev().step_by(4).find(|l| {
+                let mut copy = *page;
+                copy[l / 4..].fill(0);
+                l + boxes <= 4 * SLOT && tables.finish(i, *l, &mut copy).is_ok()
+            });
+            let Some(len) = len else { return 0 };
+            page[len / 4..].fill(0);
+            let part = if dice.below(2) == 0 { 64 } else { len };
+            *did += &dice.harm(&mut bytemuck::cast_slice_mut(page)[..part], 0);
+            len
+        })
+    });
+}

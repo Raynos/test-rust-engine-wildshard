@@ -189,6 +189,23 @@ pub enum Now {
     Playing,
     PlayTime,
     Lap,
+    /// How the camera moves: 0 noclip, 1 along solid things, 2 on foot.
+    Way,
+    /// The solid shapes where it is: 0 loading, 1 the zone has none, 2 here.
+    SolidHere,
+    /// Pages of them, those that weren't there when something passed, and wanted without room.
+    SolidPages,
+    SolidMissed,
+    SolidShort,
+    /// On foot: steps held for want of ground, falls out of the world, and whether it stands.
+    WalkHeld,
+    WalkRescued,
+    Stands,
+    /// Somebody wanted to walk where nothing is solid, a moment ago.
+    WalkRefused,
+    /// Milliseconds that solid shapes took in the last frame, and the most ever.
+    SolidMs,
+    SolidMsMost,
     Count,
 }
 
@@ -616,6 +633,11 @@ pub fn results(f: &Facts) -> String {
     j.key("brain").open('{');
     for (k, n) in [
         ("margin", Now::Margin),
+        ("way", Now::Way),
+        ("solid_pages", Now::SolidPages),
+        ("solid_missed", Now::SolidMissed),
+        ("solid_short", Now::SolidShort),
+        ("solid_ms_most", Now::SolidMsMost),
         ("view_tris", Now::ViewTris),
         ("view_tris_most", Now::ViewTrisMost),
         ("pages_needed", Now::PagesNeeded),

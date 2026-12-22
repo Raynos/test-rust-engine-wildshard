@@ -394,6 +394,10 @@ A page unpacks to at most 16 KiB, with the boxes that `Solid::unpack` adds:
 .     12n  Box16            not in the file: made by `Solid::unpack`
 ```
 
+- **Packed.** Before zstd, points become the difference from the point before, and a corner
+  how far it is below the next new point: 0 for one that wasn't used yet. Then points,
+  triangles and copies are stored byte by byte: the first byte of every record, then the
+  second. `filter` does that and `Solid::unpack` undoes it.
 - **Kinds of page.** 0 is land, triangles where they stand. 1 is shapes, triangles of
   models round their own origin. 2 is copies, which say where models stand. A copy of a
   model that takes several shapes has one record for each.

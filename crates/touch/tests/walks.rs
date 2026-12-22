@@ -1,0 +1,252 @@
+//! Somebody on foot in small made-up zones.
+
+mod made;
+
+use glam::Vec3;
+use made::{HERE, Rng, block, floor, land};
+use touch::{EYES, Near, Touch, Walker, Wish};
+
+const DT: f32 = 1.0 / 60.0;
+
+fn on(at: Vec3) -> Walker {
+    Walker::new(at + Vec3::Y * EYES, Vec3::ZERO)
+}
+fn walk(way: Vec3) -> Wish {
+    Wish { way, ..Default::default() }
+}
+
+/// Goes on for so many seconds; returns the most its eyes rose or sank from one picture to
+/// the next.
+fn go(t: &Touch, w: &mut Walker, wish: Wish, secs: f32) -> f32 {
+    let mut most = 0.0f32;
+    for i in 0..(secs / DT).round() as u32 {
+        let y = w.eyes().y;
+        w.go(t, &HERE, Wish { jump: wish.jump && i == 0, ..wish }, DT);
+        most = most.max((w.eyes().y - y).abs());
+    }
+    most
+}
+
+fn near(a: Vec3, b: Vec3, d: f32) -> bool {
+    a.distance(b) < d
+}
+
+/// A slope that rises along x, so many degrees, from x = 0.
+fn slope(degrees: f32) -> Vec<[Vec3; 3]> {
+    let up = degrees.to_radians().tan() * 40.0;
+    let p = |x: f32, z: f32| Vec3::new(x, x / 40.0 * up, z);
+    vec![[p(0., -9.), p(0., 9.), p(40., 9.)], [p(0., -9.), p(40., 9.), p(40., -9.)]]
+}
+
+#[test]
+fn walks_and_runs_at_its_speed_and_stops() {
+    let t = land(&floor(0.0), false);
+    let mut w = on(Vec3::Y);
+    go(&t, &mut w, Wish::default(), 1.0);
+    assert!(near(w.feet(), Vec3::ZERO, 0.01) && w.stands_on() == Some(2), "{w:?}");
+    go(&t, &mut w, walk(Vec3::X), 1.0);
+    let x = w.feet().x;
+    go(&t, &mut w, walk(Vec3::X), 2.0);
+    assert!((w.feet().x - x - 10.0).abs() < 0.05, "{w:?}");
+    let x = w.feet().x;
+    go(&t, &mut w, Wish { run: true, ..walk(Vec3::X) }, 0.5);
+    let x2 = w.feet().x;
+    assert!(x2 - x > 4.0);
+    go(&t, &mut w, Wish { run: true, ..walk(Vec3::X) }, 1.0);
+    assert!((w.feet().x - x2 - 10.0).abs() < 0.1);
+    go(&t, &mut w, Wish::default(), 1.0);
+    let at = w.feet();
+    go(&t, &mut w, Wish::default(), 1.0);
+    assert!(near(w.feet(), at, 1e-4), "{at} {w:?}");
+}
+
+#[test]
+fn jumps_and_jumps_again_but_not_a_third_time() {
+    let t = land(&floor(0.0), false);
+    let top = |jumps: &[u32]| {
+        let mut w = on(Vec3::ZERO);
+        go(&t, &mut w, Wish::default(), 0.5);
+        let mut top = 0.0f32;
+        for i in 0..150 {
+            let wish = Wish { jump: jumps.contains(&i), ..Default::default() };
+            w.go(&t, &HERE, wish, DT);
+            top = top.max(w.feet().y);
+        }
+        assert!(near(w.feet(), Vec3::ZERO, 0.01), "came down again");
+        top
+    };
+    let (one, two) = (top(&[0]), top(&[0, 18]));
+    assert!((1.2..1.4).contains(&one), "{one}");
+    assert!((2.3..2.8).contains(&two), "{two}");
+    assert!((top(&[0, 18, 34]) - two).abs() < 0.01);
+}
+
+#[test]
+fn climbs_stairs_up_and_down_without_jerks() {
+    for rise in [0.18f32, 0.3, 0.48] {
+        let mut list = floor(0.0);
+        for i in 0..10 {
+            let x = 2.0 + i as f32 * 0.6;
+            let y = (i + 1) as f32 * rise;
+            list.extend(block(Vec3::new(x, -1.0, -3.0), Vec3::new(20.0, y, 3.0)));
+        }
+        let t = land(&list, false);
+        let mut w = on(Vec3::ZERO);
+        let jerk = go(&t, &mut w, walk(Vec3::X), 3.0);
+        assert!(w.feet().x > 12.0 && (w.feet().y - rise * 10.0).abs() < 0.02, "{rise}: {w:?}");
+        // The stairs' own slope, and a little.
+        let steady = rise / 0.6 * 5.0 * DT;
+        assert!(jerk < steady * 2.2 + 0.02, "{rise} jerks {jerk}, against {steady}");
+        let mut low = 0;
+        for _ in 0..180 {
+            w.go(&t, &HERE, walk(-Vec3::X), DT);
+            low += u32::from(w.stands_on().is_none());
+        }
+        assert!(near(w.feet().with_x(0.0), Vec3::ZERO, 0.02), "{rise}: {w:?}");
+        assert_eq!(low, 0, "{rise}: left the ground on the way down");
+    }
+}
+
+#[test]
+fn a_wall_too_high_for_a_step_stops_it() {
+    let list = [floor(0.0), block(Vec3::new(3., -1., -9.), Vec3::new(9., 0.6, 9.))].concat();
+    let t = land(&list, false);
+    let mut w = on(Vec3::ZERO);
+    go(&t, &mut w, walk(Vec3::X), 3.0);
+    assert!((w.feet().x - 2.7).abs() < 0.02 && w.feet().y < 0.02, "{w:?}");
+    // A jump gets it up there.
+    go(&t, &mut w, Wish { jump: true, ..walk(Vec3::X) }, 1.0);
+    assert!((w.feet().y - 0.6).abs() < 0.02, "{w:?}");
+}
+
+#[test]
+fn holds_on_slopes_and_slides_off_steep_ones() {
+    for (degrees, holds) in [(20.0, true), (45.0, true), (49.0, true), (55.0, false), (70.0, false)] {
+        let t = land(&[slope(degrees), floor(-0.01)].concat(), false);
+        let x = 8.0f32;
+        let mut w = on(Vec3::new(x, x * degrees.to_radians().tan() + 0.3, 0.0));
+        go(&t, &mut w, Wish::default(), 1.0);
+        let at = w.feet();
+        go(&t, &mut w, Wish::default(), 3.0);
+        assert_eq!(near(w.feet(), at, 0.001), holds, "{degrees}: {at} {w:?}");
+        if !holds {
+            assert!(w.feet().x < 1.0, "{degrees}: {w:?}");
+            // Nor can it be walked up.
+            go(&t, &mut w, Wish { run: true, ..walk(Vec3::X) }, 3.0);
+            assert!(w.feet().y < 0.6, "{degrees}: {w:?}");
+        }
+    }
+}
+
+#[test]
+fn stays_on_the_ground_down_a_slope() {
+    let t = land(&[slope(40.0), floor(-0.01)].concat(), false);
+    let mut w = on(Vec3::new(20.0, 20.0 * 40f32.to_radians().tan() + 0.1, 0.0));
+    go(&t, &mut w, Wish::default(), 0.5);
+    while w.feet().x > 1.0 {
+        w.go(&t, &HERE, Wish { run: true, ..walk(-Vec3::X) }, DT);
+        assert!(w.stands_on().is_some(), "{w:?}");
+    }
+}
+
+#[test]
+fn goes_through_a_doorway_and_over_a_bridge() {
+    let wall = |a: [f32; 3], b: [f32; 3]| block(a.into(), b.into());
+    let list = [
+        floor(0.0),
+        // A door 0.9 m wide and 2 m high, with a sill.
+        wall([5., -1., -9.], [5.3, 4., -0.45]),
+        wall([5., -1., 0.45], [5.3, 4., 9.]),
+        wall([5., 2., -0.45], [5.3, 4., 0.45]),
+        wall([4.9, -1., -0.45], [5.4, 0.1, 0.45]),
+        // A bridge 1.5 m wide and 0.2 m thick, 3 m up.
+        wall([10., 2.8, -0.75], [30., 3., 0.75]),
+    ];
+    let t = land(&list.concat(), false);
+    // Not quite straight at the door: it finds its way in along the frame.
+    let mut w = on(Vec3::new(0.0, 0.0, 0.1));
+    go(&t, &mut w, walk(Vec3::X), 1.8);
+    assert!(w.feet().x > 8.0 && w.feet().y < 0.01, "{w:?}");
+    // Under the bridge and out again, without touching it.
+    go(&t, &mut w, walk(Vec3::X), 5.0);
+    assert!(w.feet().x > 32.0 && w.feet().y < 0.01, "{w:?}");
+    let mut w = on(Vec3::new(11.0, 3.5, 0.0));
+    go(&t, &mut w, Wish { run: true, ..walk(Vec3::X) }, 1.5);
+    assert!((w.feet().y - 3.0).abs() < 0.01 && w.feet().x > 24.0, "{w:?}");
+}
+
+#[test]
+fn edges_between_triangles_do_not_catch_it() {
+    // A floor of many small triangles, each corner a millimetre or so off.
+    let mut rng = Rng(3);
+    let up: Vec<f32> = (0..15 * 15).map(|_| rng.next() * 0.002).collect();
+    let p = |x: usize, z: usize| {
+        Vec3::new(x as f32 - 7.0, up[z * 15 + x], z as f32 - 7.0)
+    };
+    let mut list = vec![];
+    for z in 0..14 {
+        for x in 0..14 {
+            list.push([p(x, z), p(x, z + 1), p(x + 1, z + 1)]);
+            list.push([p(x, z), p(x + 1, z + 1), p(x + 1, z)]);
+        }
+    }
+    let t = land(&list, false);
+    for i in 0..16 {
+        let turn = i as f32 * 0.4;
+        let way = Vec3::new(turn.cos(), 0.0, turn.sin());
+        let mut w = on(way * -6.5 + Vec3::Y * 0.1);
+        go(&t, &mut w, walk(way), 0.4);
+        let at = w.feet();
+        go(&t, &mut w, walk(way), 2.0);
+        assert!((w.feet().distance(at) - 10.0).abs() < 0.1, "{i}: {w:?}");
+    }
+}
+
+#[test]
+fn goes_the_same_way_at_any_number_of_pictures() {
+    let mut list = floor(0.0);
+    list.extend(block(Vec3::new(3., -1., -9.), Vec3::new(9., 0.4, 1.)));
+    let t = land(&list, false);
+    let run = |pictures: u32| {
+        let mut w = on(Vec3::ZERO);
+        for _ in 0..pictures * 3 {
+            w.go(&t, &HERE, walk(Vec3::new(1.0, 0.0, 0.1)), 1.0 / pictures as f32);
+        }
+        w.eyes()
+    };
+    let at = run(120);
+    for pictures in [30, 60, 144, 240] {
+        assert!(near(run(pictures), at, 0.05), "{pictures}: {} and {at}", run(pictures));
+    }
+}
+
+#[test]
+fn waits_for_the_ground_and_comes_back_from_below() {
+    let none = Touch::new();
+    let mut w = on(Vec3::Y * 5.0);
+    let mut asks = [touch::Ask::Tables { zone: 0 }; 2];
+    let mut none = none;
+    none.plan(&HERE, Vec3::ZERO, Vec3::ZERO, &mut asks);
+    go(&none, &mut w, Wish::default(), 1.0);
+    assert!(w.counts.held > 100 && w.feet().y == 5.0, "{w:?}");
+    // Off the edge of the world, and back on it.
+    let t = land(&block(Vec3::new(-5., -2., -5.), Vec3::new(5., 0., 5.)), false);
+    let mut w = on(Vec3::ZERO);
+    go(&t, &mut w, walk(Vec3::X), 1.95);
+    assert_eq!(w.counts.rescued, 1);
+    assert!(w.feet().y >= -0.1 && w.feet().x > 4.0, "{w:?}");
+}
+
+#[test]
+fn may_count_from_another_place() {
+    let t = land(&floor(0.0), false);
+    let mut w = on(Vec3::ZERO);
+    go(&t, &mut w, walk(Vec3::X), 1.0);
+    let by = Vec3::new(562.5, 0.0, 0.0);
+    let (feet, eyes) = (w.feet(), w.eyes());
+    w.shift(by);
+    assert!(near(w.feet(), feet - by, 1e-3) && near(w.eyes(), eyes - by, 1e-3));
+    let moved = [Near { zone: 3, at: -by }];
+    w.go(&t, &moved, walk(Vec3::X), DT);
+    assert!(w.stands_on().is_some());
+}

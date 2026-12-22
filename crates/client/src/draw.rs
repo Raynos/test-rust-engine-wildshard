@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
@@ -17,10 +17,12 @@ use gpu::rows::{
 use gpu::scheduler::{Handle, Limits, State};
 use gpu::wgsl::Variant;
 use js_sys::{Array, Float64Array, JsString};
+use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
-use crate::camera::{Camera, Input, WorldPos};
+use crate::camera::{Camera, Input, WorldPos, keys};
+use crate::feet::{Feet, Known, Way};
 use crate::fit::{Fit, GROUND, Pace};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hiding::Hiding;
@@ -181,6 +183,15 @@ struct App {
     camera: Camera,
     autopilot: bool,
     autopilot_asks: i32,
+    /// Whether it flies through things, and whether it is on foot.
+    noclip: bool,
+    walking: bool,
+    /// Presses of N, F and Space so far.
+    presses: [i32; 3],
+    feet: Feet,
+    /// When somebody wanted to walk where nothing is solid.
+    refused_at: f64,
+    solid_ms: [f64; 2],
     resets: i32,
     /// Seconds of flight, and of the route.
     time: f64,
@@ -306,6 +317,7 @@ impl App {
         } else {
             self.end_play(false);
             self.autopilot = false;
+            self.go_free();
             let list: Float64Array = get(data, "poses").unchecked_into();
             let list = list.to_vec();
             if let Some(laps) = n("laps") {
@@ -347,6 +359,12 @@ impl App {
             late_before: self.late(),
         });
         self.put(Now::Playing, 1.0);
+    }
+
+    /// Whoever sets the camera's place wants it to go there, whatever is in the way.
+    fn go_free(&mut self) {
+        (self.noclip, self.walking) = (true, false);
+        self.feet.set(Way::Noclip, self.camera.at, Vec3::ZERO);
     }
 
     fn end_play(&mut self, finished: bool) {
@@ -405,6 +423,7 @@ impl App {
         if asks != self.autopilot_asks {
             self.autopilot_asks = asks;
             self.autopilot = self.world.is_none();
+            self.go_free();
         } else if input != Input::default() {
             self.autopilot = false;
         }
@@ -412,9 +431,80 @@ impl App {
             self.route_time += dt as f64;
             self.camera = route(self.route_time);
         } else {
+            self.choose(raf);
             let at = self.camera.at;
-            self.camera.step(input, dt, self.height_above(at));
+            let height = self.height_above(at);
+            if self.feet.way == Way::Noclip || self.world.is_none() {
+                self.camera.step(input, dt, height);
+            } else {
+                self.among_solids(input, raf, dt, height);
+            }
         }
+    }
+
+    /// Keys N, F and Space.
+    fn choose(&mut self, raf: f64) {
+        let presses = [In::Noclip, In::Walk, In::Jump].map(|k| self.shared.load(k));
+        let new = |i: usize| presses[i] != self.presses[i];
+        let (n, f, jump) = (new(0), new(1), new(2));
+        // A jump waits for `among_solids`.
+        self.presses = [presses[0], presses[1], self.presses[2]];
+        if !self.walking && jump {
+            self.presses[2] = presses[2];
+        }
+        if n && !self.walking {
+            self.noclip = !self.noclip;
+        }
+        if f {
+            self.walking = !self.walking;
+        }
+        let way = match (self.walking, self.noclip) {
+            (true, _) => Way::Walking,
+            (false, true) => Way::Noclip,
+            (false, false) => Way::Solid,
+        };
+        self.feet.set(way, self.camera.at, self.camera.velocity());
+        if self.walking && self.feet.known() == Known::Nothing {
+            // Nothing to stand on here: on through the air.
+            (self.walking, self.refused_at) = (false, raf);
+            self.choose(raf);
+        }
+    }
+
+    fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
+        let began = now_ms();
+        let (Some(w), feet) = (&self.world, &mut self.feet) else { return };
+        w.solid_answers(|ticket, bytes| {
+            let len = bytes.as_ref().map(|b| b.byte_length() as usize);
+            feet.arrived(ticket, len, |to| {
+                if let Some(b) = bytes {
+                    b.copy_to(to);
+                }
+            });
+        });
+        let (at, calm) = (self.camera.at, w.unsettled() == 0);
+        feet.load(w.places(), at, self.camera.velocity(), calm, &mut |a| w.ask_solid(a));
+        if self.walking && feet.known() == Known::Nothing {
+            return self.choose(raf);
+        }
+        if self.walking {
+            self.camera.look(input);
+            let axis = |plus: i32, minus: i32| {
+                (input.keys & plus != 0) as i32 as f32 - (input.keys & minus != 0) as i32 as f32
+            };
+            let (x, z) = (axis(keys::RIGHT, keys::LEFT), axis(keys::BACK, keys::FORWARD));
+            let jumps = self.shared.load(In::Jump);
+            let jump = std::mem::replace(&mut self.presses[2], jumps) != jumps;
+            let way = Quat::from_rotation_y(self.camera.yaw) * Vec3::new(x, 0.0, z);
+            let way = way.normalize_or_zero();
+            let run = input.keys & keys::RUN != 0;
+            self.camera.at = feet.walk(at, Wish { way, run, jump }, dt);
+            self.camera.moving(feet.velocity());
+        } else {
+            self.camera.step_by(input, dt, height, |at, way| feet.fly(at, way));
+        }
+        let ms = now_ms() - began;
+        self.solid_ms = [ms, self.solid_ms[1].max(ms)];
     }
 
     /// Metres to the nearest surface, near enough for the camera's speed.
@@ -842,6 +932,17 @@ impl App {
             (Now::Autopilot, self.autopilot as u8 as f64),
             (Now::ListsFull, self.lost_rows),
             (Now::Crowded, self.crowded),
+            (Now::Way, self.feet.way as u8 as f64),
+            (Now::SolidHere, self.feet.known() as u8 as f64),
+            (Now::SolidPages, self.feet.stats().pages as f64),
+            (Now::SolidMissed, self.feet.stats().missed as f64),
+            (Now::SolidShort, self.feet.stats().short as f64),
+            (Now::WalkHeld, self.feet.counts()[0] as f64),
+            (Now::WalkRescued, self.feet.counts()[1] as f64),
+            (Now::Stands, self.feet.stands() as u8 as f64),
+            (Now::WalkRefused, (self.last_raf - self.refused_at < 5000.0) as u8 as f64),
+            (Now::SolidMs, self.solid_ms[0]),
+            (Now::SolidMsMost, self.solid_ms[1]),
         ] {
             self.put(n, v);
         }
@@ -935,6 +1036,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     match filled {
         Ok(r) => {
             a.renderer = Some(r);
+            a.feet.forget();
             a.done_seen = 0; // it counts its submits from 1 again
             if let Some(r) = &mut a.renderer {
                 r.show_counter(block);
@@ -1064,6 +1166,12 @@ async fn run(
         // The autopilot's lap is round the made-up scene.
         autopilot: params.autopilot && !params.real(),
         autopilot_asks: 0,
+        noclip: params.noclip,
+        walking: params.walk,
+        presses: [In::Noclip, In::Walk, In::Jump].map(|k| shared.load(k)),
+        feet: Feet::default(),
+        refused_at: f64::NEG_INFINITY,
+        solid_ms: [0.0; 2],
         resets: 0,
         time: 0.0,
         route_time: 0.0,

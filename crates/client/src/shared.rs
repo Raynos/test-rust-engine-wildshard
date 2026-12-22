@@ -20,6 +20,10 @@ pub enum In {
     Autopilot,
     /// Goes up by one to start measuring again.
     Reset,
+    /// Each goes up by one with a press of N, F and Space.
+    Noclip,
+    Walk,
+    Jump,
     Count,
 }
 

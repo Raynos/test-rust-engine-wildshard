@@ -23,4 +23,5 @@ wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgs
 pollster = "1.0.3"
 
 [dev-dependencies]
+touch.workspace = true
 astc-decode = "0.3.1"

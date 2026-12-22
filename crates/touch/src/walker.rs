@@ -1,0 +1,332 @@
+//! Somebody on foot: a capsule with gravity, on the shapes of [`Touch`].
+//!
+//! It moves in steps of a fixed length, and what is shown lies between the last two, so it
+//! goes the same way and as smoothly at any number of pictures a second.
+
+use crate::body::{Body, Hit};
+use crate::pool::{Near, Touch};
+use glam::Vec3;
+
+/// Seconds in a step.
+pub const STEP: f32 = 1.0 / 120.0;
+/// Steps in one picture at most: after a long pause it goes on from where it was.
+const MOST_STEPS: u32 = 12;
+pub const TALL: f32 = 1.8;
+pub const EYES: f32 = 1.7;
+const RADIUS: f32 = 0.3;
+const WALK: f32 = 5.0;
+const RUN: f32 = 10.0;
+const GRAVITY: f32 = 22.0;
+/// Speed upwards of a jump: 1.3 m high.
+const JUMP: f32 = 7.6;
+const JUMPS: u8 = 2;
+/// Metres per second falling at most.
+const FALL: f32 = 60.0;
+/// What it climbs without a jump, and how far down it stays on the ground.
+const CLIMB: f32 = 0.5;
+/// Cosine of the steepest slope it can stand on, 50 degrees.
+const STANDS: f32 = 0.6428;
+/// Seconds in which speed follows the keys on the ground and in the air, and the eyes a step.
+const GRIP: f32 = 0.06;
+const AIR: f32 = 0.35;
+const EYE_EASE: f32 = 0.07;
+/// Kept free around it.
+const SKIN: f32 = 0.002;
+/// Metres below the lowest solid thing where a fall ends.
+const LOST: f32 = 5.0;
+/// Seconds in the air without getting anywhere, after which it may stand: it is wedged.
+const WEDGED: f32 = 0.25;
+
+/// What the keys ask for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wish {
+    /// Level, and no longer than 1.
+    pub way: Vec3,
+    pub run: bool,
+    /// Pressed since the last call.
+    pub jump: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Steps in which it was held because the ground wasn't there yet.
+    pub held: u32,
+    /// Times it was put back after falling below everything.
+    pub rescued: u32,
+}
+
+/// All places are its feet, in metres from the same point as `Near::at`.
+#[derive(Clone, Copy, Debug)]
+pub struct Walker {
+    feet: Vec3,
+    before: Vec3,
+    velocity: Vec3,
+    /// The way the ground faces, if it stands.
+    ground: Option<Vec3>,
+    kind: u8,
+    /// Its weight rests on that, and not only a side of it on an edge.
+    settled: bool,
+    jumps: u8,
+    /// The last place it stood firmly.
+    firm: Option<Vec3>,
+    /// The eyes are this much away from where they should be, after a step.
+    lag: f32,
+    lag_before: f32,
+    /// Seconds left over for the next step.
+    rest: f32,
+    wedged: f32,
+    pub counts: Counts,
+}
+
+fn body() -> Body {
+    Body::capsule(RADIUS, TALL)
+}
+fn middle(feet: Vec3) -> Vec3 {
+    feet + Vec3::Y * (TALL * 0.5)
+}
+
+impl Walker {
+    /// With its eyes at `eyes`. It falls from there.
+    pub fn new(eyes: Vec3, velocity: Vec3) -> Self {
+        let feet = eyes - Vec3::Y * EYES;
+        Self {
+            feet,
+            before: feet,
+            velocity: velocity.clamp_length_max(FALL),
+            ground: None,
+            kind: 0,
+            settled: false,
+            jumps: 0,
+            firm: None,
+            lag: 0.0,
+            lag_before: 0.0,
+            rest: 0.0,
+            wedged: 0.0,
+            counts: Counts::default(),
+        }
+    }
+
+    pub fn eyes(&self) -> Vec3 {
+        let part = self.rest / STEP;
+        let feet = self.before.lerp(self.feet, part);
+        let lag = self.lag_before + (self.lag - self.lag_before) * part;
+        feet + Vec3::Y * (EYES + lag)
+    }
+    pub fn feet(&self) -> Vec3 {
+        self.feet
+    }
+    pub fn velocity(&self) -> Vec3 {
+        self.velocity
+    }
+    /// The kind of surface it stands on.
+    pub fn stands_on(&self) -> Option<u8> {
+        self.ground.map(|_| self.kind)
+    }
+
+    /// Counts its places from another point, `by` away from the old one.
+    pub fn shift(&mut self, by: Vec3) {
+        self.feet -= by;
+        self.before -= by;
+        self.firm = self.firm.map(|f| f - by);
+    }
+
+    /// Goes on for `dt` seconds.
+    pub fn go(&mut self, touch: &Touch, near: &[Near], wish: Wish, dt: f32) {
+        self.rest = (self.rest + dt.max(0.0)).min(STEP * MOST_STEPS as f32);
+        let mut jump = wish.jump;
+        while self.rest >= STEP {
+            self.rest -= STEP;
+            self.step(touch, near, Wish { jump, ..wish });
+            jump = false;
+        }
+        // Too short a picture for a step: the next one jumps.
+        if jump {
+            self.jump();
+        }
+    }
+
+    fn stand(&mut self, face: Vec3, on: &Hit) {
+        (self.ground, self.kind) = (Some(face), on.kind);
+        self.settled = on.normal.dot(face) > 0.95;
+    }
+
+    /// Lifts it to what is on top here, if it stands in the middle of something.
+    pub fn unstick(&mut self, touch: &Touch, near: &[Near]) {
+        if touch.inside(near, middle(self.feet)) {
+            self.firm = None;
+            self.rescue(touch, near);
+        }
+    }
+
+    fn jump(&mut self) {
+        if self.ground.is_some() || self.jumps < JUMPS {
+            // Walking off an edge uses up the first jump.
+            self.jumps = if self.ground.is_some() { 1 } else { self.jumps.max(1) + 1 };
+            self.velocity.y = JUMP;
+            self.ground = None;
+        }
+    }
+
+    fn step(&mut self, touch: &Touch, near: &[Near], wish: Wish) {
+        self.before = self.feet;
+        self.lag_before = self.lag;
+        self.lag *= (-STEP / EYE_EASE).exp();
+        if !touch.ready(near, middle(self.feet), RADIUS + 1.0, 3.0 + -self.velocity.y.min(0.0) * 0.1) {
+            self.counts.held += 1;
+            self.velocity = Vec3::ZERO;
+            return;
+        }
+        if wish.jump {
+            self.jump();
+        }
+        let top = if wish.run { RUN } else { WALK };
+        let want = Vec3::new(wish.way.x, 0.0, wish.way.z).clamp_length_max(1.0) * top;
+        let level = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
+        if let Some(face) = self.ground {
+            let mut v = level + (want - level) * (1.0 - (-STEP / GRIP).exp());
+            if want == Vec3::ZERO && v.length() < 0.05 {
+                v = Vec3::ZERO;
+            }
+            self.velocity = v;
+            self.walk(touch, near, v, face);
+        } else {
+            let v = level + (want - level) * (1.0 - (-STEP / AIR).exp());
+            let fall = (self.velocity.y - GRAVITY * STEP).max(-FALL);
+            self.fly(touch, near, Vec3::new(v.x, fall, v.z));
+        }
+        if self.ground.is_some() {
+            self.jumps = 0;
+            self.wedged = 0.0;
+            if self.settled {
+                self.firm = Some(self.feet);
+            }
+        }
+        if let Some(low) = touch.lowest(near)
+            && self.feet.y < low - LOST
+        {
+            self.rescue(touch, near);
+        }
+    }
+
+    /// Back to the last firm ground, or to whatever is on top here.
+    fn rescue(&mut self, touch: &Touch, near: &[Near]) {
+        self.counts.rescued += 1;
+        let above = Vec3::new(self.feet.x, self.feet.y + 1000.0, self.feet.z);
+        let top = touch.sweep(near, &Body::ball(RADIUS), above, Vec3::Y * -1100.0);
+        let top = top.map(|h| Vec3::new(above.x, h.point.y + 0.1, above.z));
+        let to = self.firm.or(top).unwrap_or(above);
+        let shifted = Self { counts: self.counts, firm: self.firm, ..Self::new(to, Vec3::ZERO) };
+        *self = Self { feet: to, before: to, ..shifted };
+    }
+
+    /// The ground within `down` metres below `feet`: how far, and how it faces.
+    fn ground_below(
+        &self,
+        touch: &Touch,
+        near: &[Near],
+        feet: Vec3,
+        down: f32,
+    ) -> Option<(f32, Hit, Vec3)> {
+        let hit = touch.sweep(near, &body(), middle(feet), Vec3::Y * -down)?;
+        // On an edge the way out of it may be steep though the ground beside it is level.
+        let face = touch.flattest(near, hit.point).unwrap_or(hit.normal);
+        (face.y >= STANDS).then_some((hit.part * down, hit, face))
+    }
+
+    fn walk(&mut self, touch: &Touch, near: &[Near], v: Vec3, face: Vec3) {
+        let start = self.feet;
+        let way = v * STEP;
+        let mut at = start;
+        // How it rises along the ground.
+        let up = -(face.x * way.x + face.z * way.z) / face.y.max(STANDS);
+        if way != Vec3::ZERO {
+            // Along the ground, as fast over it as on the level.
+            at = self.along(touch, near, start, Vec3::new(way.x, up, way.z), STANDS);
+            let got = |to: Vec3| (to - start).dot(way) / way.length_squared();
+            if got(at) < 0.95 {
+                // Up, on, and down again: a step.
+                let lift = Vec3::Y * CLIMB;
+                let part = touch.sweep(near, &body(), middle(start), lift).map_or(1.0, |h| h.part);
+                let raised = start + lift * (part - SKIN / CLIMB).max(0.0);
+                let over = self.along(touch, near, raised, way, 1.0);
+                let down = raised.y - start.y + 0.02;
+                if got(over) > got(at) + 0.01
+                    && let Some((far, hit, _)) = self.ground_below(touch, near, over, down)
+                    && hit.point.y - start.y < CLIMB + 0.02
+                {
+                    at = over - Vec3::Y * (far - SKIN).max(0.0);
+                }
+            }
+        }
+        // It stays on the ground where that falls away, and lets go at a real edge.
+        match self.ground_below(touch, near, at, CLIMB) {
+            Some((far, hit, face)) => {
+                if (far - SKIN).abs() > 1e-4 {
+                    at.y -= far - SKIN;
+                }
+                self.stand(face, &hit);
+            }
+            None => self.ground = None,
+        }
+        // What isn't the slope of the ground is a step: the eyes take a moment.
+        self.lag = (self.lag - (at.y - start.y - up)).clamp(-CLIMB, CLIMB);
+        self.feet = at;
+        if way != Vec3::ZERO {
+            // Running against a wall uses up the speed.
+            let real = (at - start).with_y(0.0) / STEP;
+            self.velocity = real.clamp_length_max(v.length());
+        }
+    }
+
+    /// Slides along walls, which count as upright however they lean, so that nobody is
+    /// pushed up them. A wall is what is steeper than `level`: held up for a step, it may
+    /// not roll over an edge that is higher still.
+    fn along(&self, touch: &Touch, near: &[Near], from: Vec3, way: Vec3, level: f32) -> Vec3 {
+        let (mut at, mut left) = (from, way);
+        let mut walls = [Vec3::ZERO; 4];
+        for n in 0..walls.len() {
+            let Some(hit) = touch.sweep(near, &body(), middle(at), left) else {
+                return at + left;
+            };
+            let into = -left.dot(hit.normal);
+            let part = (hit.part - SKIN / into.max(1e-6)).max(0.0);
+            at += left * part;
+            left *= 1.0 - part;
+            let flat = hit.normal.with_y(0.0).normalize_or_zero();
+            let steep = hit.normal.y < level && flat != Vec3::ZERO;
+            walls[n] = if steep { flat } else { hit.normal };
+            left = crate::slide::along(left, &walls[..=n]);
+            if steep && left.dot(hit.normal) < 0.0 {
+                // The ground's rise would take it into what leans over it.
+                left.y = left.y.min(0.0);
+            }
+            if left.dot(way) <= 1e-9 || left.length_squared() < 1e-12 {
+                return at;
+            }
+        }
+        at
+    }
+
+    fn fly(&mut self, touch: &Touch, near: &[Near], mut v: Vec3) {
+        let start = self.feet;
+        let m = touch.slide(near, &body(), middle(start), v * STEP);
+        self.feet = start + (m.to - middle(start));
+        if v.y <= 0.0
+            && let Some((far, hit, face)) = self.ground_below(touch, near, self.feet, 0.02)
+        {
+            self.feet.y -= far - SKIN;
+            self.stand(face, &hit);
+            v.y = 0.0;
+        } else if let Some((kind, normal)) = m.touched {
+            // Off ceilings, and down slopes too steep to stand on.
+            v -= normal * v.dot(normal).min(0.0);
+            let stuck = self.feet.distance(start) < 0.1 * STEP;
+            self.wedged = if stuck { self.wedged + STEP } else { 0.0 };
+            if self.wedged > WEDGED {
+                (self.ground, self.kind) = (Some(Vec3::Y), kind);
+                v = Vec3::ZERO;
+            }
+        }
+        self.velocity = v;
+    }
+}

@@ -50,6 +50,8 @@ pub mod keys {
     pub const RIGHT: i32 = 8;
     pub const DOWN: i32 = 16;
     pub const UP: i32 = 32;
+    /// Only on foot.
+    pub const RUN: i32 = 64;
 }
 
 /// What the player did since the last frame.
@@ -104,12 +106,35 @@ impl Camera {
         self.velocity.length()
     }
 
-    pub fn step(&mut self, input: Input, dt: f32, height: f32) {
+    /// Turns by what the mouse did, and lets the wheel pick the speed.
+    pub fn look(&mut self, input: Input) {
         use std::f32::consts::TAU;
         self.yaw = (self.yaw - input.look[0] * RADIANS_PER_PIXEL).rem_euclid(TAU);
         self.pitch = (self.pitch - input.look[1] * RADIANS_PER_PIXEL).clamp(-STEEPEST, STEEPEST);
         self.share = (self.share * 1.25f32.powf(input.wheel)).clamp(SLOWEST_SHARE, 1.0);
+    }
 
+    pub fn velocity(&self) -> Vec3 {
+        self.velocity
+    }
+    /// It goes on from here with this speed.
+    pub fn moving(&mut self, velocity: Vec3) {
+        self.velocity = velocity;
+    }
+
+    pub fn step(&mut self, input: Input, dt: f32, height: f32) {
+        self.step_by(input, dt, height, |_, way| way);
+    }
+
+    /// `goes` says how far it gets from a place on the way it wants to go.
+    pub fn step_by(
+        &mut self,
+        input: Input,
+        dt: f32,
+        height: f32,
+        goes: impl FnOnce(WorldPos, Vec3) -> Vec3,
+    ) {
+        self.look(input);
         let axis = |plus: i32, minus: i32| {
             (input.keys & plus != 0) as i32 as f32 - (input.keys & minus != 0) as i32 as f32
         };
@@ -124,7 +149,13 @@ impl Camera {
         let keep = (-dt / EASE).exp();
         // Coming down fast, the limit drops faster than the easing would.
         self.velocity = (wanted + (self.velocity - wanted) * keep).clamp_length_max(top);
-        self.at = self.at.moved(self.velocity * dt);
+        let way = self.velocity * dt;
+        let by = goes(self.at, way);
+        self.at = self.at.moved(by);
+        if by != way && dt > 0.0 {
+            // What it ran into takes the speed that led there.
+            self.velocity = (by / dt).clamp_length_max(top);
+        }
     }
 }
 
@@ -143,6 +174,52 @@ mod tests {
                 height,
             );
         }
+    }
+
+    /// The camera as it was before anything could stop it.
+    fn step_before(c: &mut Camera, input: Input, dt: f32, height: f32) {
+        use std::f32::consts::TAU;
+        c.yaw = (c.yaw - input.look[0] * RADIANS_PER_PIXEL).rem_euclid(TAU);
+        c.pitch = (c.pitch - input.look[1] * RADIANS_PER_PIXEL).clamp(-STEEPEST, STEEPEST);
+        c.share = (c.share * 1.25f32.powf(input.wheel)).clamp(SLOWEST_SHARE, 1.0);
+        let axis = |plus: i32, minus: i32| {
+            (input.keys & plus != 0) as i32 as f32 - (input.keys & minus != 0) as i32 as f32
+        };
+        let (x, z) = (axis(keys::RIGHT, keys::LEFT), axis(keys::BACK, keys::FORWARD));
+        let push = c.rotation() * Vec3::new(x, 0.0, z) + Vec3::Y * axis(keys::UP, keys::DOWN);
+        let top = top_speed(height);
+        let wanted = push.normalize_or_zero() * top * c.share;
+        let keep = (-dt / EASE).exp();
+        c.velocity = (wanted + (c.velocity - wanted) * keep).clamp_length_max(top);
+        c.at = c.at.moved(c.velocity * dt);
+    }
+
+    #[test]
+    fn with_noclip_on_nothing_changes_to_the_bit() {
+        let mut rng = crate::shadergen::Rng::new(9);
+        let mut one = Camera::new(WorldPos::new([3, -2], Vec3::new(40.0, 90.0, 7.0)), 0.4, -0.2);
+        let mut two = one;
+        for _ in 0..20_000 {
+            let mut some = |n: usize| rng.below(n) as f32;
+            let input = Input {
+                keys: some(64) as i32,
+                look: [some(41) - 20.0, some(41) - 20.0],
+                wheel: (some(9) - 4.0) * 0.25,
+            };
+            let (dt, height) = (some(400) / 10_000.0, some(9000));
+            one.step(input, dt, height);
+            step_before(&mut two, input, dt, height);
+            assert_eq!(one, two);
+        }
+    }
+
+    #[test]
+    fn a_wall_takes_the_speed_that_led_into_it() {
+        let mut c = Camera::new(WorldPos::default(), 0.0, 0.0);
+        fly(&mut c, keys::FORWARD | keys::RIGHT, 1.0, 100.0);
+        let ahead = Input { keys: keys::FORWARD | keys::RIGHT, ..Default::default() };
+        c.step_by(ahead, 0.01, 100.0, |_, way| way.with_x(0.0));
+        assert!(c.velocity.x == 0.0 && c.velocity.z < -60.0);
     }
 
     #[test]

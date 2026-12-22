@@ -43,6 +43,10 @@ pub struct Params {
     pub cap: usize,
     pub autopilot: bool,
     pub overlay: bool,
+    /// The camera goes through everything. Key N.
+    pub noclip: bool,
+    /// Starts on foot. Key F.
+    pub walk: bool,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -88,6 +92,8 @@ impl Default for Params {
             cap: 192,
             autopilot: true,
             overlay: true,
+            noclip: true,
+            walk: false,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -180,6 +186,8 @@ impl Params {
                 }
             }
             "overlay" => self.overlay = on()?,
+            "noclip" => self.noclip = on()?,
+            "walk" => self.walk = on()?,
             "aa" if matches!(value, "1" | "4") => self.aa = value.parse().ok()?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,

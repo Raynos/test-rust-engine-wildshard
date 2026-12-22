@@ -45,7 +45,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Largest header plus chunk table a reader accepts.
 pub const MAX_ROOT: usize = 16_384;
 
-const KNOWN: [([u8; 4], usize); 31] = [
+const KNOWN: [([u8; 4], usize); 33] = [
     (tag::GRAD, size_of::<GradeTable>()),
     (tag::WRLD, crate::world::FAR_RECORD_SIZE),
     (tag::SPAC, size_of::<Space>()),
@@ -77,6 +77,8 @@ const KNOWN: [([u8; 4], usize); 31] = [
     (tag::COLI, 4),
     (tag::FELD, 1),
     (tag::GRND, size_of::<Ground>()),
+    (tag::SOLI, 1),
+    (tag::SOLD, 1),
 ];
 
 pub(crate) fn cast<T: Pod>(bytes: &[u8]) -> Result<&[T]> {
@@ -519,6 +521,10 @@ pub struct Shard<'a> {
     pub route_points: &'a [RoutePoint],
     /// For `field::Fields::parse`, which checks it. Empty without fields.
     pub fields: &'a [u8],
+    /// For `solid::Solid::parse`, which has checked it. Empty without solid shapes.
+    pub solid: &'a [u8],
+    /// Their pages, each with a hash of its own.
+    pub solid_pages: &'a [u8],
 }
 
 impl<'a> Shard<'a> {
@@ -569,6 +575,11 @@ impl<'a> Shard<'a> {
             routes: root.chunk_in_file(tag::ROUT, 0, file)?,
             route_points: root.chunk_in_file(tag::ROPT, 0, file)?,
             fields: root.chunk_in_file::<u8>(tag::FELD, 0, file)?,
+            solid: root.chunk_in_file::<u8>(tag::SOLI, 0, file)?,
+            solid_pages: match root.find(tag::SOLD, 0) {
+                Some(c) => slice(file, c.offset.get(), c.len as u64, "chunk")?,
+                None => &[],
+            },
         };
         s.check()?;
         Ok(s)
@@ -577,6 +588,9 @@ impl<'a> Shard<'a> {
     fn check(&self) -> Result<()> {
         let bad = |s| Err(Error::Bad(s));
         self.far.check()?;
+        if !self.solid.is_empty() {
+            crate::solid::Solid::parse(self.solid, self.solid_pages.len() as u64)?;
+        }
         check_segments(self.tile_segments.iter(), self.root.header.tile_count, self.root.header)?;
         if self.spaces.iter().any(|s| {
             s.sky_material != NONE

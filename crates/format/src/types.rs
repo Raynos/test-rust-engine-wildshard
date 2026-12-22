@@ -626,4 +626,7 @@ pub mod tag {
     pub const GRND: [u8; 4] = *b"GRND";
     /// Fields of plants: see field.rs.
     pub const FELD: [u8; 4] = *b"FELD";
+    /// What is solid: see solid.rs. The tables, and the pages.
+    pub const SOLI: [u8; 4] = *b"SOLI";
+    pub const SOLD: [u8; 4] = *b"SOLD";
 }

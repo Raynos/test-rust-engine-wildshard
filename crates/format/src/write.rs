@@ -54,6 +54,9 @@ pub struct ShardParts {
     pub collider_indices: Vec<u32>,
     /// The whole `FELD` chunk, as `field::write` makes it.
     pub fields: Vec<u8>,
+    /// The `SOLI` and `SOLD` chunks, both or neither.
+    pub solid: Vec<u8>,
+    pub solid_pages: Vec<u8>,
 }
 
 /// How pages should be cut into segments: no more than 16 to a segment, and never two
@@ -165,6 +168,7 @@ impl ShardParts {
             // the ground's own colours.
             let optional = |c: Chunk| Chunk { entry: ChunkEntry { flags: 0, ..c.entry }, ..c };
             let fields = optional(table(tag::FELD, 0, &self.fields));
+            let solid = optional(table(tag::SOLI, 0, &self.solid));
             let ground = optional(table(tag::GRND, 0, self.ground.as_slice()));
             let mut v = vec![
                 table(tag::WRLD, 0, &far_record),
@@ -200,6 +204,7 @@ impl ShardParts {
                 table(tag::COLP, 0, &self.collider_points),
                 table(tag::COLI, 0, &self.collider_indices),
                 fields,
+                solid,
             ];
             v.retain(|c| c.entry.count > 0);
             v
@@ -207,7 +212,7 @@ impl ShardParts {
         let mut chunks = build(&segs, &tile_segs);
         let data = [(tag::GEOM, &self.segments), (tag::TEXD, &self.tile_segments)];
         let data: Vec<_> = data.into_iter().filter(|d| !d.1.is_empty()).collect();
-        let root_len = size_of::<Header>() + (chunks.len() + data.len()) * size_of::<ChunkEntry>();
+        let root_len = size_of::<Header>() + (chunks.len() + data.len() + usize::from(!self.solid_pages.is_empty())) * size_of::<ChunkEntry>();
         let mut at = root_len as u64;
         for c in &mut chunks {
             at = at.next_multiple_of(16);
@@ -234,6 +239,15 @@ impl ShardParts {
                 ..Default::default()
             });
         }
+        // Last, since a picture doesn't need them.
+        let solid_at = at.next_multiple_of(16);
+        if !self.solid_pages.is_empty() {
+            let len = self.solid_pages.len() as u32;
+            let offset = U64::new(solid_at);
+            let tag = tag::SOLD;
+            data_entries.push(ChunkEntry { tag, offset, len, count: len, stride: 1, ..Default::default() });
+            at = solid_at + len as u64;
+        }
         let offsets: Vec<_> = chunks.iter().map(|c| c.entry.offset).collect();
         chunks = build(&segs, &tile_segs);
         for (c, o) in chunks.iter_mut().zip(offsets) {
@@ -241,7 +255,7 @@ impl ShardParts {
         }
 
         h.root_len = root_len as u32;
-        h.chunk_count = (chunks.len() + data.len()) as u32;
+        h.chunk_count = (chunks.len() + data_entries.len()) as u32;
         h.file_len = U64::new(at);
         h.root_hash = [0; 32];
         let entries: Vec<ChunkEntry> =
@@ -261,6 +275,9 @@ impl ShardParts {
             for (p, s) in list.iter().zip(table) {
                 put(s.offset.get(), &p.stored);
             }
+        }
+        if !self.solid_pages.is_empty() {
+            out[solid_at as usize..][..self.solid_pages.len()].copy_from_slice(&self.solid_pages);
         }
         Shard::parse(&out)?;
         Ok(out)

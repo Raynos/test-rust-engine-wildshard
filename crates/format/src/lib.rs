@@ -13,6 +13,7 @@ pub mod field;
 pub mod lod;
 pub mod point;
 pub mod read;
+pub mod solid;
 pub mod types;
 pub mod world;
 pub mod write;

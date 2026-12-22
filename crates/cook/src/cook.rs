@@ -289,7 +289,11 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     }
     lap("picture of the ground");
     shard.fields = crate::fields::fields(&pack_file, &src, &looks, &shadows, options)?;
+    let solids = crate::solid::solid(&pack_file, &src, &crate::scene::sets(&pack_file)?)?;
+    (shard.solid, shard.solid_pages) = (solids.tables, solids.pages);
+    lap("what is solid");
     let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
+    report.notes.extend(solids.notes);
     shard.groups = packed.groups;
     shard.edges = packed.edges;
     shard.pages = packed.pages;

@@ -26,8 +26,10 @@ use stream::meta::{ChildRef, MAX_TEX, Placement, Record, TexRef, WorldSource, Zo
 use stream::{Brain, Config, DrawEntry, FrameInput};
 
 use crate::camera::{Camera, WorldPos};
+use crate::feet;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
+use crate::loader::SOLID;
 use crate::mover::{Pose, pose};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
@@ -131,6 +133,8 @@ pub struct World {
     brain: Brain,
     worker: Worker,
     inbox: Inbox,
+    /// The same for solid shapes: see `feet`.
+    solid_inbox: Inbox,
     /// Goes up when the device is lost, so that old answers can't be taken for new ones.
     turn: u32,
     held: Vec<Option<(u32, Uint8Array)>>,
@@ -271,9 +275,12 @@ impl World {
 
         let inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
         let to = inbox.clone();
+        let solid_inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
+        let to_solid = solid_inbox.clone();
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
             let a: Array = e.data().unchecked_into();
             let n = |i| a.get(i).as_f64().unwrap_or(0.0) as u32;
+            let to = if n(1) & feet::TICKET != 0 { &to_solid } else { &to };
             to.borrow_mut().push_back(Answer {
                 turn: n(0),
                 ticket: n(1),
@@ -329,6 +336,7 @@ impl World {
             brain,
             worker,
             inbox,
+            solid_inbox,
             turn: 0,
             held: vec![None; TICKETS],
             changed: Vec::with_capacity(entries),
@@ -350,6 +358,7 @@ impl World {
         self.turn += 1;
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
+        self.solid_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.kinds, &self.layout);
         self.brain = new_brain(&self.source, r, shapes, self.detail)?;
         self.showed.fill(NO_ENTRY);
@@ -741,6 +750,35 @@ impl World {
     }
 
     /// The first and last cell that hold a zone.
+    pub fn places(&self) -> &[Place] {
+        &self.layout.places
+    }
+
+    /// Asks the loader for solid shapes.
+    pub fn ask_solid(&self, ask: touch::Ask) {
+        let (zone, what) = match ask {
+            touch::Ask::Tables { zone } => (zone, 0),
+            touch::Ask::Page { zone, page } => (zone, page + 1),
+        };
+        let ask = Array::of5(
+            &self.turn.into(),
+            &feet::ticket(ask).into(),
+            &zone.into(),
+            &what.into(),
+            &SOLID.into(),
+        );
+        let _ = self.worker.post_message(&ask);
+    }
+
+    /// Hands over what came of that: a ticket and the bytes, if there are any.
+    pub fn solid_answers(&self, mut take: impl FnMut(u32, Option<Uint8Array>)) {
+        while let Some(a) = self.solid_inbox.borrow_mut().pop_front() {
+            if a.turn == self.turn {
+                take(a.ticket, a.bytes);
+            }
+        }
+    }
+
     pub fn cells(&self) -> ([i32; 2], [i32; 2]) {
         let p = &self.layout.places;
         (p[0].cell, p[p.len() - 1].cell)

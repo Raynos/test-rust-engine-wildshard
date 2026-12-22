@@ -312,12 +312,6 @@ pub fn fill(
     Ok(())
 }
 
-/// Colliders aren't stored yet: they come with walking, in their own pages. The report
-/// says how many were left out.
-pub fn colliders_left_out(pack: &Pack) -> usize {
-    pack.json.colliders.len()
-}
-
 /// Kinds of placement that thin out rather than merge.
 pub fn is_plant(kind: Kind) -> bool {
     kind == Kind::Plant

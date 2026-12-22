@@ -7,6 +7,7 @@
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
 use format::field::{FieldRow, Fields, ShapeRow};
+use format::solid::{SLOT, Solid};
 use format::world::{
     FAR_TRI_FLAT, FAR_TRI_UNLIT, FarBlock, FarHeader, FarRecord, unpack_far_triangle,
     unpack_triangle,
@@ -398,6 +399,24 @@ impl Zone {
             out.extend(page);
         }
         Ok(cast_slice(&out).to_vec())
+    }
+
+    /// What is solid: the tables if `what` is 0, empty if the zone has none, and otherwise
+    /// page `what - 1` with its boxes.
+    pub fn solid(&self, what: u32) -> Result<Vec<u8>, String> {
+        let (tables, pages) = (self.shard.solid, self.shard.solid_pages);
+        let Some(page) = what.checked_sub(1) else {
+            return Ok(tables.to_vec());
+        };
+        let bad = |e: format::Error| format!("solid page {page}: {e}");
+        let solid = Solid::trusted(tables).map_err(bad)?;
+        let p = solid.pages.get(page as usize).ok_or("no such solid page")?;
+        let stored = pages.get(p.offset as usize..).and_then(|b| b.get(..p.stored as usize));
+        let mut out = Box::new([0; SLOT]);
+        solid
+            .unpack(page as usize, stored.ok_or("no such solid page")?, &mut out)
+            .map_err(bad)?;
+        Ok(cast_slice(&out[..]).to_vec())
     }
 
     /// `count` texture tiles in a row, one after another.

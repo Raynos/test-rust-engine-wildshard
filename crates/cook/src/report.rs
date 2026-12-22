@@ -31,7 +31,7 @@ pub struct Report {
     /// For each error: triangles and pages of the zone's own shape, then the same for
     /// models, counting every copy's triangles.
     cuts: Vec<[usize; 4]>,
-    notes: Vec<String>,
+    pub(crate) notes: Vec<String>,
     pub text: String,
 }
 
@@ -83,10 +83,6 @@ impl Report {
         r.costly = by_mesh;
         for l in &pack.json.losses {
             r.notes.push(format!("lost on the way into the pack: {l}"));
-        }
-        let c = crate::records::colliders_left_out(pack);
-        if c > 0 {
-            r.notes.push(format!("{c} colliders are left out until walking arrives"));
         }
         r
     }

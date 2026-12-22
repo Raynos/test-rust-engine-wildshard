@@ -191,6 +191,32 @@ impl Page {
         })
     }
 
+    /// How the camera moves, and what the keys would change.
+    fn moves(&self) -> String {
+        let now = |n| self.shared.get(n);
+        let way = now(Now::Way) as u32;
+        let keys = match way {
+            0 => "noclip on    N off, F walk",
+            1 => "noclip off   N on, F walk",
+            _ => "walking      F fly, Shift run, Space jump",
+        };
+        let solid = match now(Now::SolidHere) as u32 {
+            _ if now(Now::WalkRefused) == 1.0 => "no walking here: this zone has no solid shapes yet",
+            0 if way != 0 => "solid shapes are loading",
+            1 if way != 0 => "this zone has no solid shapes yet",
+            _ => "",
+        };
+        let mut text = format!("moves   {keys}");
+        if !solid.is_empty() {
+            text = format!("{text}\n        {solid}");
+        }
+        let (missed, held) = (now(Now::SolidMissed), now(Now::WalkHeld));
+        if missed + held > 0.0 {
+            text = format!("{text}\n        late: passed {missed:.0} solid pages, held {held:.0} steps");
+        }
+        text
+    }
+
     fn overlay_text(&self) -> String {
         let now = |n| self.shared.get(n);
         let state = STATES[(now(Now::State) as usize).min(4)];
@@ -213,6 +239,7 @@ impl Page {
         } else {
             "free"
         };
+        let moves = self.moves();
         format!(
             "{state}   {:.0} x {:.0}\n\
              fps     {:6.1}   worst {worst:5.1} ms in 5 s\n\
@@ -223,7 +250,8 @@ impl Page {
              shaders {:6.0} ready  {:.0} compiling  {:.0} warming  {:.0} waiting\n\
              \x20       {:6.0} done  {:.0} late  {:.0} failed  {:.0} dropped\n\
              memory  {:6.0} MB pools  {:.0} screen  {:.0} wasm\n\
-             camera  {camera}  {:.0} m up  {:.0} m/s  cell {:.0} {:.0}",
+             camera  {camera}  {:.0} m up  {:.0} m/s  cell {:.0} {:.0}\n\
+             {moves}",
             now(Now::Width),
             now(Now::Height),
             1000.0 / gaps.mean,
@@ -273,6 +301,7 @@ fn key_bit(code: &str) -> i32 {
         "KeyD" => keys::RIGHT,
         "KeyQ" => keys::DOWN,
         "KeyE" => keys::UP,
+        "ShiftLeft" | "ShiftRight" => keys::RUN,
         _ => 0,
     }
 }
@@ -284,8 +313,16 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
         if e.meta_key() || e.ctrl_key() || e.alt_key() || e.repeat() {
             return;
         }
-        if e.code() == "KeyP" {
-            s.add(In::Autopilot, 1);
+        match e.code().as_str() {
+            "KeyP" => s.add(In::Autopilot, 1),
+            "KeyN" => s.add(In::Noclip, 1),
+            "KeyF" => s.add(In::Walk, 1),
+            "Space" => {
+                // Else the browser scrolls, or presses whatever was clicked last.
+                e.prevent_default();
+                s.add(In::Jump, 1);
+            }
+            _ => {}
         }
         h.set(h.get() | key_bit(&e.code()));
         s.store(In::Keys, h.get());
@@ -500,6 +537,18 @@ fn publish(page: &Rc<Page>) {
             ("lap", n(Now::Lap)),
             ("frames", n(Now::Sent)),
             ("wasmBytes", n(Now::WasmBytes)),
+            ("way", n(Now::Way)),
+            ("solidHere", n(Now::SolidHere)),
+            ("solidPages", n(Now::SolidPages)),
+            ("solidMissed", n(Now::SolidMissed)),
+            ("solidMs", n(Now::SolidMs)),
+            ("solidMsMost", n(Now::SolidMsMost)),
+            ("held", n(Now::WalkHeld)),
+            ("rescued", n(Now::WalkRescued)),
+            ("stands", n(Now::Stands)),
+            ("cell", js_sys::Array::of2(&n(Now::CellX), &n(Now::CellZ)).into()),
+            ("at", js_sys::Array::of3(&n(Now::X), &n(Now::Y), &n(Now::Z)).into()),
+            ("speed", n(Now::Speed)),
         ])
         .into()
     });
