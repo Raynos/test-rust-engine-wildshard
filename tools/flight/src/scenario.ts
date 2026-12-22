@@ -6,6 +6,7 @@ import { join } from "node:path";
 export type Pose = [number, number, number, number, number, number, number, number];
 export interface Scenario {
   name: string; about: string; laps: number; lapSeconds: number; loop: boolean; poses: Pose[];
+  /** Goes below 1 m on purpose: some ground lies lower than the roads. */ low?: boolean;
 }
 
 export const CELL = 562.5;
@@ -27,7 +28,7 @@ export function problems(s: Scenario): string[] {
     if (i && p[0] <= s.poses[i - 1][0]) bad.push(`${at}: time must rise`);
     if (!Number.isInteger(p[1]) || !Number.isInteger(p[2]) || Math.abs(p[1]) > 40 || Math.abs(p[2]) > 40) bad.push(`${at}: cell must be whole and within 40`);
     if (Math.abs(p[3]) > CELL / 2 + 0.01 || Math.abs(p[5]) > CELL / 2 + 0.01) bad.push(`${at}: metres must stay inside the cell`);
-    if (p[4] < 1) bad.push(`${at}: below 1 m`);
+    if (p[4] < 1 && !s.low) bad.push(`${at}: below 1 m`);
     if (Math.abs(p[7]) > Math.PI / 2) bad.push(`${at}: pitch past straight up or down`);
   }
   if (s.loop) {

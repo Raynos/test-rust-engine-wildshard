@@ -1,0 +1,11 @@
+{
+  "name": "lamps-out",
+  "about": "A slow turn on a road with lamps, at eye height.",
+  "laps": 1,
+  "lapSeconds": 8,
+  "loop": false,
+  "poses": [
+    [0,1,0,-281.25,1.7,100,0.6,0.05],
+    [8,1,0,-281.25,1.7,100,-1.8,0.05]
+  ]
+}

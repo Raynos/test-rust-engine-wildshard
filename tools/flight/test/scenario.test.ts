@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadScenario, problems, scenarioNames, worldX, worldZ, type Scenario } from "../src/scenario.ts";
 
-for (const name of scenarioNames()) test(`${name} can be flown`, () => {
+// These leap or go faster on purpose.
+const WILD = ["jumps", "sky-jump", "sky-200"];
+for (const name of scenarioNames().filter((n) => !WILD.includes(n))) test(`${name} can be flown`, () => {
   const s = loadScenario(name);                 // throws on any problem
   for (let i = 1; i < s.poses.length; i++) {
     const a = s.poses[i - 1], b = s.poses[i], dt = b[0] - a[0];
@@ -11,7 +13,11 @@ for (const name of scenarioNames()) test(`${name} can be flown`, () => {
     assert.ok(Math.abs(b[6] - a[6]) / dt < 12.1, `${b[0]} s: turns too fast`);
   }
 });
-test("the ones asked for are there", () => assert.deepEqual(scenarioNames(), ["approach", "climb", "corner-dive", "diagonal", "dive-16km", "fly-by", "high-dive", "long-flight", "reversals", "road", "skim-dive", "turn"]));
+test("the ones asked for are there", () => {
+  const all = scenarioNames();
+  for (const name of ["approach", "climb", "corner-dive", "diagonal", "dive-16km", "fly-by", "high-dive", "long-flight", "reversals", "road", "skim-dive", "turn"]) assert.ok(all.includes(name), name);
+  for (const name of WILD) loadScenario(name);
+});
 test("the long flight reaches far corners, 24 km up and the ground", () => {
   const p = loadScenario("long-flight").poses;
   assert.ok(Math.max(...p.map((x) => x[4])) > 20_000 && Math.min(...p.map((x) => x[4])) < 5);

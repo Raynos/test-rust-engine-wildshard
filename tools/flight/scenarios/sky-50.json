@@ -1,0 +1,11 @@
+{
+  "name": "sky-50",
+  "about": "Over a border at 50 m/s, looking up.",
+  "laps": 1,
+  "lapSeconds": 3,
+  "loop": false,
+  "poses": [
+    [0,0,0,206.25,40,60,-1.5708,0.62],
+    [3,1,0,-206.25,40,60,-1.5708,0.62]
+  ]
+}

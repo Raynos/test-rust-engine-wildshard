@@ -269,7 +269,7 @@ export interface Work {
 }
 const here: Work = { compare: async (a, b) => residual(a, b), jump: async (f, j, p) => jumpAt(f, j, p) };
 /** Pairs of pictures compared at the same time, each on a thread of its own. */
-const THREADS = Math.min(2, availableParallelism());
+const THREADS = Math.min(3, availableParallelism());
 
 /** Compares on other threads. Close it at the end, or the program never does. */
 export class Comparers implements Work {

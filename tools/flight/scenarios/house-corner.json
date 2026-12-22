@@ -1,0 +1,11 @@
+{
+  "name": "house-corner",
+  "about": "A walk past the corner of a house, looking to where the things behind it come out.",
+  "laps": 1,
+  "lapSeconds": 10,
+  "loop": false,
+  "poses": [
+    [0,0,0,-8,1.65,-28,2.4,0],
+    [10,0,0,-8,1.65,-8,2.4,0]
+  ]
+}

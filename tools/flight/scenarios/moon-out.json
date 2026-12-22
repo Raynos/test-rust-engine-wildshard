@@ -1,0 +1,13 @@
+{
+  "name": "moon-out",
+  "about": "The moon over a Glowfen leaves at the side, comes back, and leaves at the top.",
+  "laps": 1,
+  "lapSeconds": 9,
+  "loop": false,
+  "poses": [
+    [0,1,0,0,30,0,0.8,0.1],
+    [2.5,1,0,0,30,0,1.3,0.1],
+    [5,1,0,0,30,0,0.4,0.05],
+    [9,1,0,0,30,0,0.4,-0.45]
+  ]
+}

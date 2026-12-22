@@ -50,8 +50,8 @@ class Flight {
   }
 }
 
-function save(name: string, about: string, f: Flight, laps: number) {
-  const s: Scenario = { name, about, laps, lapSeconds: f.poses.at(-1)![0], loop: laps > 1, poses: f.poses };
+function save(name: string, about: string, f: Flight, laps: number, low?: boolean) {
+  const s: Scenario = { name, about, laps, lapSeconds: f.poses.at(-1)![0], loop: laps > 1, ...(low ? { low } : {}), poses: f.poses };
   const bad = problems(s);
   if (bad.length) throw new Error(`${name}: ${bad.join("; ")}`);
   const { poses, ...head } = s;
@@ -119,13 +119,14 @@ const road = (n: number) => (n + 0.5) * CELL;   // a crossroads is at the corner
 
 // Short paths for the pop finder, slower than the camera's top speed: that is how people look.
 /** Straight lines between a few points: seconds, metres x, y, z in the world, yaw, pitch. */
-function lines(name: string, about: string, ...points: [number, number, number, number, number, number][]) {
+type Point = [number, number, number, number, number, number];
+function lines(name: string, about: string, ...points: Point[]) {
   const f = new Flight(0, 1, 0, 0, 0), r = (n: number) => +n.toFixed(5);
   f.poses = points.map(([t, x, y, z, yaw, pitch]) => {
     const cx = Math.round(x / CELL), cz = Math.round(z / CELL);
     return [t, cx, cz, r(x - cx * CELL), r(y), r(z - cz * CELL), r(yaw), r(pitch)];
   });
-  save(name, about, f, 1);
+  save(name, about, f, 1, points.some((p) => p[2] < 1));
 }
 const EAST = -Math.PI / 2, edge = road(0), each = (n: number, f: (t: number) => [number, number, number, number, number, number]) => Array.from({ length: n * 2 + 1 }, (_, i) => f(i / 2));
 lines("approach", "Slowly towards the middle village, from 2 km to 50 m.", [0, -2050, 120, 0, EAST, -0.05], [40, -50, 25, 0, EAST, -0.05]);
@@ -134,3 +135,26 @@ lines("fly-by", "Over the zones at 100 m/s, 60 m up.", [0, -1500, 60, 120, EAST,
 lines("high-dive", "From 8 km straight down onto a crossroads, ever slower.", ...each(21, (t) => [t, edge, Math.max(40, 8000 * Math.exp(-0.25 * t)), edge, 0.3, -1.45]));
 lines("climb", "Straight up from a crossroads to 1.8 km, looking ahead and down.", ...each(15, (t) => [t, -edge, 20 * Math.exp(0.3 * t), edge, 0.3, -0.5]));
 lines("turn", "A quarter turn at the eye height of somebody on the road.", [0, edge, 1.7, 100, 0.6, 0], [1.5, edge, 1.7, 100, 0.6 - Math.PI / 2, 0]);
+
+// For the skipping of hidden things: flown with it and without, and compared picture by picture.
+/** Stands at each place for four pictures of 1/60 s, and is at the next one in a single picture. */
+const jumps = (places: [number, number, number, number, number][]): Point[] => places.flatMap((p, i): Point[] => [[i ? i / 15 - 0.002 : 0, ...p], [(i + 1) / 15 - 0.003, ...p]]);
+const about = ([x, y, z, yaw]: number[]): [number, number, number, number, number][] => [[x, y, z, yaw, 0], [x, y, z, yaw + Math.PI, 0]];
+lines("jumps", "Eye height in and round a village and a Glowfen: half turns and jumps, each in a single picture.",
+  ...jumps([[0, 1.6, 0, 0.8], [-8, 1.7, -8, 0.9], [-26, 1.7, -15, -1.2], [-37, 1.7, 20, 2.8], [10, 1.7, 8, -2.2], [-60, 1.7, 0, -1.57], [150, 8.3, -200, 1.9], [edge, 1.7, 100, 0.6], [edge, 1.7, edge, 2.3], [CELL + 20, 3, 30, 0.4], [CELL - 60, 3, -80, -0.9]].flatMap(about)));
+lines("house-corner", "A walk past the corner of a house, looking to where the things behind it come out.", [0, -8, 1.65, -28, 2.4, 0], [10, -8, 1.65, -8, 2.4, 0]);
+lines("woods", "A walk through the thickest wood of the village.", ...[4.9, 5.3, 5.5, 5.9, 6.1, 6.6, 6.9, 7.4, 7.6].map((y, i): Point => [i * 1.5, 130 + 4 * i, y + 1.7, -200, EAST + 0.3, 0.02]));
+// The Nalati next to the middle of 81-four: cell -1, 1. The water lies at -7.6, the deck near -3.
+lines("bridge", "Along the river, under the long bridge of a Nalati (only in 81-four).", [0, -CELL - 30, -5.4, CELL + 184, EAST, 0.05], [12, -CELL + 30, -5.4, CELL + 184, EAST, 0.05]);
+
+// For the sky: over the border of a village and a Glowfen, looking up, so that nothing else changes.
+const over = (from: number, to: number, speed: number, t = 0): Point[] => [[t, edge + from, 40, 60, EAST, 0.62], [t + (to - from) / speed, edge + to, 40, 60, EAST, 0.62]];
+lines("sky-10", "Over a border at 10 m/s, looking up.", ...over(-45, 45, 10));
+lines("sky-50", "Over a border at 50 m/s, looking up.", ...over(-75, 75, 50));
+lines("sky-200", "Over a border at 200 m/s, looking up.", ...over(-150, 150, 200));
+lines("sky-stop", "To the middle of a border at 50 m/s, a stop of 3 s, and on.", ...over(-75, 5, 50), ...over(5, 75, 50, 4.6));
+lines("sky-jump", "From one side of a border to the other in a single picture.", ...jumps([[edge - 60, 40, 60, EAST, 0.62]]), [0.066, edge + 60, 40, 60, EAST, 0.62], [1.5, edge + 60, 40, 60, EAST, 0.62]);
+
+// For the glow: lamps and the moon leave the picture, slowly, at the side and at the top. The moon stands at yaw 0.38, 0.31 up.
+lines("lamps-out", "A slow turn on a road with lamps, at eye height.", [0, edge, 1.7, 100, 0.6, 0.05], [8, edge, 1.7, 100, -1.8, 0.05]);
+lines("moon-out", "The moon over a Glowfen leaves at the side, comes back, and leaves at the top.", [0, CELL, 30, 0, 0.8, 0.1], [2.5, CELL, 30, 0, 1.3, 0.1], [5, CELL, 30, 0, 0.4, 0.05], [9, CELL, 30, 0, 0.4, -0.45]);

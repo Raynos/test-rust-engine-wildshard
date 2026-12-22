@@ -43,9 +43,15 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --worst <n>                   show so many, and look for their causes (10)
       --delivery <MB/s>             let files in only so fast, by the engine's clock
       --unpack <MB/s>               and unpack them so fast after that (300)
+      --edges                       look at the edge of the picture only (the glow of lamps)
       --moving                      let wind, water and light move, not only detail
       --fault <s>:<mode>            change testMode in flight, as "3:{hide:2}"
   flight pops-prove <url>           a still scene, a turn, and pops made on purpose
+  flight twin <url> --scenario <name>
+                                    fly it with the skipping of hidden things and without,
+                                    and compare every picture (--per-second, --size, --fault)
+  flight light <url> --scenario <a,b>
+                                    how evenly the brightness changes (--per-second, --moving)
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
   flight holes <a.png>              magenta pixels in a picture
   flight phone <url>                Simulator, WebKit, and Chrome slowed down
@@ -63,7 +69,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -90,7 +96,7 @@ function scenario() {
 
 async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
-  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove"].includes(command)) {
+  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light"].includes(command)) {
     const busy = takeTurn(join(OUT, "running"));
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
@@ -165,12 +171,38 @@ async function main(): Promise<number> {
     const page = await Page.open(await address(), v.size ?? "1152x745", steps);
     const r = await flyPops(page, {
       scenario: scenario(), perSecond: number("per-second", v["per-second"]) ?? 60, folder, steps,
-      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving, delivery,
+      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving, edges: v.edges, delivery,
     }).finally(() => page.close());
     console.log(`\n${r.pops} pops that stay, ${r.flashes} flickers, ${r.unsteady} changes at unsteady things (${r.edges} of all these at the edge) in ${r.frames} pictures`);
     for (const p of r.found) if (!p.cause || p.cause.real || p.kind === "unsteady") console.log(`  ${p.t.toFixed(3)} s ${p.kind.padEnd(8)}  strength ${p.most.toFixed(0).padStart(3)}, ${String(p.patches.length).padStart(4)} patches at ${p.box.join(",")}  ${p.cause?.words ?? ""}`);
     console.log(join(folder, "pops.md"));
     return r.pops ? 1 : 0;
+  }
+  if (command === "twin") {
+    const { Page } = await import("./src/popfly.ts"), { flyTwins, told } = await import("./src/twin.ts"), steps = new Steps();
+    const faults = v.fault?.map((f) => ({ at: +f.slice(0, f.indexOf(":")), mode: f.slice(f.indexOf(":") + 1) }));
+    const page = await Page.open(await address(), v.size ?? "1152x745", steps);
+    let bad = 0;
+    try {
+      for (const name of need("--scenario", v.scenario).split(",")) {
+        const r = await flyTwins(page, { scenario: loadScenario(name), perSecond: number("per-second", v["per-second"]) ?? 60, folder: join(folder, name), steps, faults });
+        if (r.differs.length) bad = 1;
+        console.log(`\n${name}, build ${r.build}: ${told(r)}\n${join(folder, name, "twin.md")}`);
+      }
+    } finally { await page.close(); }
+    return bad;
+  }
+  if (command === "light") {
+    const { Page } = await import("./src/popfly.ts"), { flyLight } = await import("./src/light.ts"), steps = new Steps();
+    const page = await Page.open(await address(), v.size ?? "576x372", steps);
+    try {
+      for (const name of need("--scenario", v.scenario).split(",")) {
+        const r = await flyLight(page, { scenario: loadScenario(name), perSecond: number("per-second", v["per-second"]) ?? 120, folder: join(folder, name), steps, moving: !!v.moving });
+        console.log(`${name}, build ${r.build}: brightness ${r.light[0].toFixed(1)} to ${r.light.at(-1)!.toFixed(1)}, in ${r.takes.toFixed(2)} s; at most ${r.step.toFixed(2)} in one picture (at ${r.at.toFixed(3)} s); one way and back: ${r.pumped.toFixed(2)}`);
+      }
+      console.log(folder);
+    } finally { await page.close(); }
+    return 0;
   }
   if (command === "pops-prove") {
     const { provePops } = await import("./src/popprove.ts");

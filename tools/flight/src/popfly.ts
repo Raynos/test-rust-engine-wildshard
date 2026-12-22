@@ -19,6 +19,7 @@ export interface PopOptions {
   /** Let files in only as fast as this. Without it they are there at once. */
   delivery?: Delivery | null;
   seconds?: number | null; from?: number | null; worst: number; faults?: Fault[];
+  /** Look at what changes along the edge of the picture, and at nothing else. */ edges?: boolean;
 }
 type Stream = Record<string, unknown>;
 /** `came` lists what a delivery brought for this frame; `coming` is what was still on its way, in bytes. */
@@ -130,7 +131,7 @@ export class Page {
   stream() { return this.chrome.evaluate<Stream>("engine2.results(true).stream"); }
 }
 
-const LAYERS: [string, string][] = [["plants", "{ bare: true }"], ["zones' own shapes", "{ hide: 1 }"], ["copies of models", "{ hide: 2 }"]];
+const LAYERS: [string, string][] = [["plants", "{ bare: true }"], ["zones' own shapes", "{ hide: 1 }"], ["copies of models", "{ hide: 2 }"], ["skipping of what is hidden", "{ showHidden: true }"]];
 /** From how long before a pop it is flown again. */
 const RUN_UP = 0.4;
 
@@ -152,7 +153,7 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
       // The way back from a flicker is the same flicker.
       if (all.some((q) => q.kind === "flash" && q.frame === p.frame - 1 && overlap(q, p))) return;
       all.push({ frame: p.frame, box: p.box, most: Math.round(p.most), patches: p.patches.length, kind: p.kind, edge: p.edge });
-      if (!p.edge) found.push({ ...p, a, b });
+      if (!p.edge === !o.edges) found.push({ ...p, a, b });
       if (found.length > 8 * o.worst) found = worst(found, 4 * o.worst);
     };
     const faults = [...(o.faults ?? [])].sort((a, b) => a.at - b.at);
