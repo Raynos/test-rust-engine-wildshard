@@ -552,9 +552,11 @@ impl Prover {
         let g = self.groups.iter().find(|g| g.model == 0).map_or([0.0; 4], |g| g.sphere);
         let mut steps = vec![self.camera_cut([g[0], g[1], g[2]], &|_| true, &|_| 1.0)];
         steps[0].iter_mut().for_each(|w| *w = 1.0);
+        // The camera stands clear of the whole zone, so the finest steps draw coarser shapes far
+        // out than their name says: about a thousandth of the distance.
+        let away = |t: i32| 1000.5 * 2f32.powi(t) / 64.0 * 1.5 + g[3];
         steps.extend((0..=14).map(|t| {
-            let away = 1000.5 * 2f32.powi(t) / 64.0 * 1.5 + g[3];
-            self.camera_cut([g[0], g[1] + away, g[2]], &|_| true, &|_| 1.0)
+            self.camera_cut([g[0], g[1] + away(t), g[2]], &|_| true, &|_| 1.0)
         }));
         steps.push(vec![0.0; self.groups.len()]);
         self.whole.clear();
@@ -577,7 +579,8 @@ impl Prover {
             for (slits, finest, half) in [(outer.slits_to(&lines[0], most), &finest[0], cell), (inner.slits(), &finest[1], land)] {
                 // From 16 m of error on it's the last shape, again and again.
                 if error <= 16.0 && let Err(e) = shut(&slits, finest, most, half) {
-                    parted.push(format!("\n  {error} m of error: {e}"));
+                    let from = if i == 0 { 0.0 } else { away(i as i32 - 1) };
+                    parted.push(format!("\n  {error} m of error, seen from {from:.0} m above: {e}"));
                 }
             }
         }
@@ -705,6 +708,7 @@ const KERB: f32 = 0.2;
 /// The heights along the four sides of a square, one entry for each spot.
 pub struct Outline {
     /// The highest edge on the line, of what lies inside the square and of what lies outside.
+    /// A crease of a wall counts only where no ground of the same side meets the line.
     tops: Vec<[f32; 2]>,
     /// The edges on the line of all that lies inside and faces up.
     floors: Vec<Vec<f32>>,
@@ -721,6 +725,33 @@ impl Outline {
         let along = 2 - axis;
         let mut tops = vec![[f32::NEG_INFINITY; 2]; n];
         let mut floors: Vec<Vec<f32>> = vec![vec![]; n];
+        let mut creases = vec![[f32::NEG_INFINITY; 2]; n];
+        let mut grounds = vec![[false; 2]; n];
+        // A wall that touches the line and goes on both above and below, on the same side of it,
+        // has a crease there and no end. For each such edge and side: goes on above, below, and
+        // is an edge of ground.
+        let edge = |a: Vec3, b: Vec3| {
+            let [a, b] = [a, b].map(|p| p.to_array().map(f32::to_bits));
+            if a < b { (a, b) } else { (b, a) }
+        };
+        let on_line = |t: &[Vec3; 3], k: usize| {
+            let off = t.map(|p| (p[axis] - at) * at.signum());
+            let (a, b, c) = (t[k], t[(k + 1) % 3], off[(k + 2) % 3]);
+            (off[k] == 0.0 && off[(k + 1) % 3] == 0.0 && c != 0.0 && a[along] != b[along]).then_some((a, b, c > 0.0))
+        };
+        let ground = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().y > 0.5;
+        let mut goes_on: FxHashMap<_, [bool; 3]> = FxHashMap::default();
+        for (t, ..) in drawn {
+            for k in 0..3 {
+                if let Some((a, b, outside)) = on_line(t, k) {
+                    let e = goes_on.entry((edge(a, b), outside)).or_default();
+                    let third = t[(k + 2) % 3].y;
+                    e[0] |= third > a.y.max(b.y);
+                    e[1] |= third < a.y.min(b.y);
+                    e[2] |= ground(t);
+                }
+            }
+        }
         let mut closed: [Vec<Vec<(f32, f32)>>; 2] = [vec![vec![]; n], vec![vec![]; n]];
         let out = at.signum();
         let spot = |k: usize| (k as f32 + 0.73) * SPOTS - half;
@@ -738,13 +769,13 @@ impl Outline {
             let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
             let up = normal.y > 0.5;
             for k in 0..3 {
-                let (a, b, c) = (t[k], t[(k + 1) % 3], off[(k + 2) % 3]);
-                if off[k] == 0.0 && off[(k + 1) % 3] == 0.0 && c != 0.0 && a[along] != b[along] {
-                    let outside = c > 0.0;
+                if let Some((a, b, outside)) = on_line(t, k) {
+                    let crease = goes_on[&(edge(a, b), outside)] == [true, true, false];
                     for i in spots(a[along].min(b[along]), a[along].max(b[along])) {
                         let y = a.y + (b.y - a.y) * (spot(i) - a[along]) / (b[along] - a[along]);
-                        let top = &mut tops[i][outside as usize];
+                        let top = &mut if crease { &mut creases } else { &mut tops }[i][outside as usize];
                         *top = top.max(y);
+                        grounds[i][outside as usize] |= up;
                         if !outside && up {
                             floors[i].push(y);
                         }
@@ -781,6 +812,13 @@ impl Outline {
                     }
                     let (e0, e1) = if d0 == d1 { (y0, y1) } else { (y(d0.clamp(from, to)), y(d1.clamp(from, to))) };
                     closed[k][i].push((e0.min(e1), e0.max(e1)));
+                }
+            }
+        }
+        for ((top, crease), ground) in tops.iter_mut().zip(&creases).zip(&grounds) {
+            for side in 0..2 {
+                if !ground[side] {
+                    top[side] = top[side].max(crease[side]);
                 }
             }
         }

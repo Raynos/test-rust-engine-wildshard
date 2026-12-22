@@ -661,6 +661,31 @@ fn a_face_behind_the_line_closes_it() {
     assert!(open(&sheet([[11.0, 5.0], [2.0, 0.0]], false)) > 4.0, "ground that rises behind");
 }
 
+/// A wall outside may touch the line with a crease, a little above the ground, and go on above
+/// and below. The land ends where its ground does, and the crease hides no gap in that.
+#[test]
+fn a_crease_of_a_wall_is_no_end_of_the_land() {
+    use ::cook::prove::{Drawn, Outline};
+    let half = 250.0;
+    let sheet = |[a, b]: [[f32; 2]; 2]| -> [Drawn; 2] {
+        let p = [[half + a[0], a[1], -9.0], [half + a[0], a[1], 9.0], [half + b[0], b[1], 9.0], [half + b[0], b[1], -9.0]].map(Vec3::from);
+        [([p[0], p[1], p[2]], 0, false), ([p[0], p[2], p[3]], 0, false)]
+    };
+    let open = |parts: &[[Drawn; 2]]| {
+        let slits = Outline::of(&parts.concat(), half).slits();
+        (slits.into_iter().fold(0.0, f32::max) * 1000.0).round() / 1000.0
+    };
+    let inside = sheet([[-20.0, 0.0], [0.0, 0.0]]);
+    let outside = |y: f32| sheet([[0.0, y], [31.0, y]]);
+    // Both face away from the zone.
+    let (over, under) = (sheet([[0.2, 7.0], [0.0, 0.14]]), sheet([[0.0, 0.14], [0.5, -7.0]]));
+    assert!(over.iter().chain(&under).all(|(t, ..)| (t[1] - t[0]).cross(t[2] - t[0]).x > 0.0));
+    assert_eq!(open(&[inside, outside(0.0), over, under]), 0.0, "the ground meets");
+    assert_eq!(open(&[inside, outside(0.5), over, under]), 0.5, "the ground is torn behind a crease");
+    assert_eq!(open(&[inside, over, under]), 0.14, "no ground outside");
+    assert_eq!(open(&[inside, outside(0.0), over]), 0.14, "the wall ends at the line");
+}
+
 /// Kerbs, posts and slabs of all heights along the whole border, some with gaps between
 /// them, on ground that reaches it. The far record has 156 points for all of it.
 #[test]

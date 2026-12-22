@@ -183,8 +183,12 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
 - `cook check` also tests that the two sides meet in height, at every step. At 250 m the
   land and the ring do, or who looks level across the line from the lower side sees a face
   there: at most 1.5 m away, or up to 12 m behind the line if it is steep. Backs count only
-  where they are drawn. At 281.25 m each step meets the finest shape in the same way. Open may be a sixteenth of the step's error, or 5 cm if that
-  is more. Two surfaces that share their edge points pass; two that only touch don't.
+  where they are drawn. At 281.25 m each step meets the finest shape in the same way. Open
+  may be a sixteenth of the step's error, or 5 cm if that is more. Two surfaces that share
+  their edge points pass; two that only touch don't. Where the ground of a side reaches the
+  line, a wall that touches it there and goes on above and below doesn't count as that
+  side's end. The camera stands above the whole zone, so the finest steps already draw
+  shapes with up to about half a metre of error near the line.
   At 281.25 m a thing up to 0.2 m high, such as a kerb, may be gone if the ground under it
   meets. Nothing taller should cross that line.
   What is reported is what a step opens past the finest shape, with that one's own opening
