@@ -13,7 +13,7 @@ import type { Mark } from "./ride.ts";
 import { loadScenario } from "./scenario.ts";
 import { serve } from "./serve.ts";
 import type { Steps } from "./steps.ts";
-import { type Bytes, heaviestOf, less, most, processOf, total, usual, WholeMeter } from "./whole.ts";
+import { type Bytes, emptyChrome, heaviestOf, less, most, processOf, total, usual, WholeMeter } from "./whole.ts";
 
 /** What Chrome's watchdog allows on macOS. */
 export const WATCHDOG = 25;
@@ -29,7 +29,7 @@ export interface Phase { name: string; from_ms: number; to_ms: number }
 /** What a page may take, from the plan of 2026-12-22 (performance): megabytes and seconds. Told, not judged yet. */
 export const GOALS = { until: 60, all: 300, local: 5, line: 12, memory: 1500, small: 1000 };
 /** Memory of the whole page, without what Chrome took before it. Bytes. */
-export interface WholePage { /** Chrome and the probe before the page was opened. */ before: Bytes; loading: Bytes; rest: Bytes | null; flying: Bytes | null; after: Bytes | null; /** What each process has at rest, by macOS's names. */ kinds: { of: string; kinds: Record<string, number> }[] }
+export interface WholePage { /** Chrome and the probe before the page was opened. */ before: Bytes; /** Whether that stood still. */ settled: boolean; loading: Bytes; rest: Bytes | null; flying: Bytes | null; after: Bytes | null; /** What each process has at rest, by macOS's names. */ kinds: { of: string; kinds: Record<string, number> }[] }
 /** How the Mac was made to look smaller. Megabits a second; milliseconds until the first byte; every n-th file
  *  answered with 503 at first, 0 for none; times slower. */
 export interface Small { mbit: number | null; latency: number; busy: number; slower: number }
@@ -106,8 +106,7 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
     await steps.within("waiting for the probe's first answer", 60, async () => { while (!((await hear().catch(() => null))?.answers)) await sleep(100); });
     const whole = meter2 = new WholeMeter(chrome);
     whole.not.add(await processOf(chrome, probe));
-    for (let i = 0; i < 6; i++) { await whole.look(); await sleep(200); }
-    const before = usual(whole.samples, 0, Infinity)!;
+    const { before, settled } = await steps.within("waiting until the empty Chrome's memory stands still", 120, () => emptyChrome(whole));
     // Both processes that work for the page: its own, and the one that talks to the card.
     whole.onLook = ({ gpu, page }) => {
       if (small.slower > 1) for (const pid of [...gpu, ...page]) if (!slowed.has(pid)) slowed.set(pid, spawn(helper("slow"), [String(pid), String(small.slower)], { stdio: ["pipe", "ignore", "ignore"] }));
@@ -175,7 +174,7 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
     clearInterval(listening);
     await whole.stop();
     const mem = (b: Bytes | null) => b && less(b, before), up = all.filter((l) => l.up), last = all.at(-1)!;
-    const wholePage: WholePage = { before, loading: mem(most(whole.samples, all[0].from, last.to))!, rest: up.length ? mem(usual(whole.samples, last.to - 2500, last.to)) : null,
+    const wholePage: WholePage = { before, settled, loading: mem(most(whole.samples, all[0].from, last.to))!, rest: up.length ? mem(usual(whole.samples, last.to - 2500, last.to)) : null,
       flying: flown && mem(most(whole.samples, flown.from, flown.to)), after: flown && mem(usual(whole.samples, flown.to + 2500, Infinity)), kinds };
     writeFileSync(join(o.folder, "memory.json"), JSON.stringify(whole.samples));
     const heard = await hear(), thread = longest(heard.thread, all), card = longest(heard.card, all);
@@ -211,7 +210,8 @@ export function goals(r: Pick<LoadReport, "loads" | "whole" | "small" | "flight"
     row("Memory, most in flight", "MB", m(w?.flying), goal), row("Memory at rest after it", "MB", m(w?.after), goal), "",
     ...(w ? ["Memory in MB, every process of that Chrome, less what it took before the page was opened:", "",
       ...w.kinds.map(({ of, kinds }) => `- at rest, ${of}, by macOS's names: ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => `${k} ${(v / 1e6).toFixed(0)}`).join(", ")}`),
-      `- while loading: ${parts(w.loading)}`, `- at rest: ${parts(w.rest)}`, `- in flight: ${parts(w.flying)}`, `- after it: ${parts(w.after)}`, `- before the page: ${parts(w.before)}`] : [])];
+      `- while loading: ${parts(w.loading)}`, `- at rest: ${parts(w.rest)}`, `- in flight: ${parts(w.flying)}`, `- after it: ${parts(w.after)}`, `- before the page: ${parts(w.before)}${w.settled ? "" : " (it did not stand still, so the numbers without it are uncertain)"}`,
+      `- whole, with the empty Chrome in it: ${mb(total(w.loading) + total(w.before))!.toFixed(0)} at most while loading${w.rest ? `, ${mb(total(w.rest) + total(w.before))!.toFixed(0)} at rest` : ""}`] : [])];
 }
 
 export function told(r: LoadReport): string {

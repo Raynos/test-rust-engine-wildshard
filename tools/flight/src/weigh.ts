@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
 import { kindsOf } from "./memory.ts";
 import type { Steps } from "./steps.ts";
-import { type Bytes, less, total, usual, WholeMeter } from "./whole.ts";
+import { type Bytes, emptyChrome, less, most, total, usual, WholeMeter } from "./whole.ts";
 
 /** Notes every buffer and texture of WebGPU, and everything written, in the scope it runs in. */
 const HOOK = `(() => {
@@ -34,7 +34,7 @@ interface Made { kind: string; label: string; bytes: number; about: string }
 interface Hooked { all: Made[]; written: number; modules: number; /** Shaders that count in half floats. */ halves: number; code: number; pipelines: number }
 /** One thread of the page: bytes. */
 export interface Thread { name: string; heap: number; wasm: number[]; buffers: number[]; shared: number[]; gpu: Hooked | null }
-export interface Weight { url: string; /** The start of the sha256 of its WebAssembly, and what the page calls itself. */ build: string; size: string; chrome: string; load: number; before: Bytes; rest: Bytes; tidy: Bytes; kinds: { of: string; kinds: Record<string, number> }[]; infra: { of: string; parts: Record<string, number> }[]; threads: Thread[]; engine: Record<string, number> | null }
+export interface Weight { url: string; /** The start of the sha256 of its WebAssembly, and what the page calls itself. */ build: string; size: string; chrome: string; load: number; before: Bytes; /** Whether the empty Chrome stood still, and after how many seconds. */ settled: boolean; seconds: number; /** The moment with the most in all, without the empty Chrome. */ peak: Bytes; /** What the engine drew at rest. */ drew: Record<string, number> | null; rest: Bytes; tidy: Bytes; kinds: { of: string; kinds: Record<string, number> }[]; infra: { of: string; parts: Record<string, number> }[]; threads: Thread[]; engine: Record<string, number> | null }
 
 /** Chrome's bookkeeping: what each root of its list holds, from the sizes nearest to that root. */
 export function roots(allocators: Record<string, { attrs?: Record<string, { value: string; units: string }> }>): Record<string, number> {
@@ -56,8 +56,7 @@ export async function weigh(o: { url: string; folder: string; steps: Steps; widt
     const run = async <T>(session: string, expression: string): Promise<T> => (await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, session, 60_000)).result?.value as T;
     await chrome.exactSize(o.width, o.height);
     const meter = new WholeMeter(chrome);
-    for (let i = 0; i < 6; i++) { await meter.look(); await sleep(250); }
-    const before = usual(meter.samples, 0, Infinity)!;
+    const { before, settled, seconds } = await o.steps.within("waiting until the empty Chrome's memory stands still", 120, () => emptyChrome(meter));
     cdp.on("Target.attachedToTarget", (p) => {
       if (!/worker/.test(p.targetInfo.type)) return;
       sessions.push({ id: p.sessionId, name: p.targetInfo.title || p.targetInfo.url.split("/").pop() || "worker" });
@@ -71,6 +70,7 @@ export async function weigh(o: { url: string; folder: string; steps: Steps; widt
       })();
     });
     await chrome.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    meter.start();
     await o.steps.within(`loading ${o.url}`, o.limit, async () => {
       await chrome.goto(o.url);
       for (;;) {
@@ -81,6 +81,9 @@ export async function weigh(o: { url: string; folder: string; steps: Steps; widt
       }
     });
     await sleep(6000);
+    await meter.stop();
+    const peak = less(most(meter.samples, 0, Infinity)!, before);
+    const drew = await chrome.evaluate<Record<string, number>>(`(() => { const r = engine2.results(true), s = r.stream; return { triangles: r.frames.triangles.p50, clusters_seen: s.clusters_seen, clusters_looked_at: s.clusters_looked_at, copies_seen: s.copies_seen, detail: s.detail, copy_detail: s.copy_detail, picture: s.picture, card_ms: r.frames.gpu_ms.p50, errors: r.gpu_errors, lost: r.device_losses }; })()`).catch(() => null);
     const middle = async () => { const from = Date.now(); for (let i = 0; i < 5; i++) { await meter.look(); await sleep(250); } return usual(meter.samples, from, Infinity)!; };
     const rest = less(await middle(), before), kinds: Weight["kinds"] = [];
     for (const [of, pids] of [["graphics process", meter.pids.gpu], ["page", meter.pids.page]] as const) for (const pid of pids) kinds.push({ of, kinds: await kindsOf(pid) });
@@ -119,7 +122,7 @@ export async function weigh(o: { url: string; folder: string; steps: Steps; widt
       const file = performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.endsWith(".wasm")) ?? "client_bg.wasm";
       return new Uint8Array(await crypto.subtle.digest("SHA-256", await (await fetch(file)).arrayBuffer())).toHex().slice(0, 12) + (window.__build ? " " + window.__build : "");
     })()`).catch(() => "not known");
-    const w: Weight = { url: o.url, build, size: `${o.width}x${o.height}`, chrome: chrome.version, load: loadavg()[0], before, rest, tidy, kinds, infra, threads, engine };
+    const w: Weight = { url: o.url, build, size: `${o.width}x${o.height}`, chrome: chrome.version, load: loadavg()[0], before, settled, seconds, peak, drew, rest, tidy, kinds, infra, threads, engine };
     writeFileSync(join(o.folder, "weight.json"), JSON.stringify(w, null, 1));
     writeFileSync(join(o.folder, "infra.json"), JSON.stringify(full));
     writeFileSync(join(o.folder, "weight.md"), weightOf(w));
@@ -132,7 +135,10 @@ export function weightOf(w: Weight): string {
   const list = (r: Record<string, number>, n = 12) => Object.entries(r).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `  - ${k}: ${mb(v)}`);
   const lines = [`# What the memory of ${w.url} consists of`, "", `Build ${w.build}, ${w.size}, ${w.chrome}, headless, load average ${w.load.toFixed(0)}. MB of a million bytes, 6 s after ready. Chrome before the page was opened is taken off the first list, not off the others.`, "",
     `- In all: **${mb(total(w.rest))}** (graphics process ${mb(w.rest.gpu)}, page ${mb(w.rest.page)}, rest of Chrome ${mb(w.rest.rest)})`,
-    `- After every heap was tidied: ${mb(total(w.tidy))} (${mb(w.tidy.gpu)}, ${mb(w.tidy.page)}, ${mb(w.tidy.rest)})`, `- Before the page: graphics process ${mb(w.before.gpu)}, page ${mb(w.before.page)}`, "", "## The page's threads", ""];
+    `- After every heap was tidied: ${mb(total(w.tidy))} (${mb(w.tidy.gpu)}, ${mb(w.tidy.page)}, ${mb(w.tidy.rest)})`, `- Whole, with the empty Chrome in it: **${mb(total(w.rest) + total(w.before))}** (${mb(w.rest.gpu + w.before.gpu)}, ${mb(w.rest.page + w.before.page)}, ${mb(w.rest.rest + w.before.rest)})`,
+    `- At the moment with the most: ${mb(total(w.peak))} (${mb(w.peak.gpu)}, ${mb(w.peak.page)}, ${mb(w.peak.rest)}); whole ${mb(total(w.peak) + total(w.before))} (${mb(w.peak.gpu + w.before.gpu)}, ${mb(w.peak.page + w.before.page)}, ${mb(w.peak.rest + w.before.rest)})`,
+    `- Drawn at rest: ${w.drew ? Object.entries(w.drew).map(([k, v]) => `${k} ${typeof v === "number" ? +v.toFixed(3) : v}`).join(", ") : "not known"}`,
+    `- The empty Chrome: ${mb(total(w.before))} (${mb(w.before.gpu)}, ${mb(w.before.page)}, ${mb(w.before.rest)}), ${w.settled ? `standing still after ${w.seconds.toFixed(0)} s` : `**not standing still after ${w.seconds.toFixed(0)} s, so the numbers without it are uncertain**`}`, "", "## The page's threads", ""];
   for (const t of w.threads) lines.push(`- ${t.name}: heap ${mb(t.heap)}; WebAssembly ${t.wasm.map(mb).join(" + ") || "none"}; buffers ${mb(sum(t.buffers))} in ${t.buffers.length} (largest ${t.buffers.slice(0, 6).map(mb).join(", ") || "-"}); shared ${mb(sum(t.shared))}`);
   for (const t of w.threads) if (t.gpu?.all.length) {
     const g = t.gpu, group = new Map<string, { n: number; bytes: number; about: string }>();

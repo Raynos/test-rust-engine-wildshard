@@ -53,6 +53,26 @@ export class WholeMeter {
   async stop() { this.#running = false; await this.#done; }
 }
 
+/** Whether the last readings lie this near together, all processes added up. */
+export const calm = (samples: WholeSample[], readings = 3, within = 10e6) => {
+  const last = samples.slice(-readings).map(total);
+  return last.length === readings && Math.max(...last) - Math.min(...last) <= within;
+};
+/** An empty Chrome swings by hundreds of MB after its start, so what comes off is read once it stands still. */
+export async function emptyChrome(meter: WholeMeter, limit = 90, every = 1500): Promise<{ before: Bytes; settled: boolean; seconds: number }> {
+  const from = Date.now(), seconds = () => (Date.now() - from) / 1000;
+  for (;;) {
+    await meter.look().catch(() => {});
+    const settled = calm(meter.samples);
+    if (settled || seconds() > limit) {
+      const last = meter.samples.slice(-3);
+      if (!last.length) throw new Error("the memory of the empty Chrome couldn't be read");
+      return { before: usual(last, 0, Infinity)!, settled, seconds: seconds() };
+    }
+    await new Promise((r) => setTimeout(r, every));
+  }
+}
+
 /** The process that a session's page lives in: the one whose work grows when that page works. */
 export async function processOf(chrome: Chrome, session: string): Promise<number> {
   const before = new Map((await chrome.processes()).map((p) => [p.id, p.cpuTime]));
