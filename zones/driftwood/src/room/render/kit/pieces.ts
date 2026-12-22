@@ -134,7 +134,8 @@ export function loadKit(): Promise<void> {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const phone = pageTier().name === 'phone';
     const base = '/' ?? '/';
-    await Promise.all(SETS.map(async (set) => {
+    // (one after another: their pictures are given places in the order they arrive)
+    for (const set of SETS) {
       try {
         const gltf = await loader.parseAsync(roomFile(`public${base}models/kit/${set}${phone ? '.phone' : ''}.glb`).buffer, '');
         gltf.scene.updateMatrixWorld(true);
@@ -152,7 +153,7 @@ export function loadKit(): Promise<void> {
         failed.push(set);
         console.warn(`kit set ${set} not loaded, the sites draw their primitives:`, (e as Error)?.message ?? e);
       }
-    }));
+    }
     buildAtlas();
     settled(false, failed);
   })());
