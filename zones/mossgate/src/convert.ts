@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, leaves, shareRepeats, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
@@ -11,7 +11,8 @@ import type { Land } from './maps.ts';
 import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
 import { CELL } from './room/world/heights.ts';
-import { apart, part, trunkAndCrown, unburied } from './small.ts';
+import { apart, crownSkin, part, trunkAndCrown, unburied } from './small.ts';
+import { travel } from './travel.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y } from './room/world/layout.ts';
 
 type Room = ReturnType<typeof buildRoom>;
@@ -88,10 +89,14 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   }
   const TREES = /oak|birch|pine|willow|hawthorn|apple|pollard|hazel|coppice/i;
   for (const { name, shape, paint, at, tint, leaves: thins } of kinds.values()) {
-    const plant = (g: BufferGeometry, as?: 'tree' | 'plant'): void => {
-      const mesh = new InstancedMesh(g, paint.m, at.length); at.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint[i]); }); mesh.name = name; if (as) kind(mesh, as); world.add(mesh); tell(name, g.index!.count / 3, at.length);
+    const plant = (g: BufferGeometry, as?: 'tree' | 'plant'): Mesh => {
+      const mesh = new InstancedMesh(g, paint.m, at.length); at.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint[i]); }); mesh.name = name; if (as) kind(mesh, as); world.add(mesh); tell(name, g.index!.count / 3, at.length); return mesh;
     };
-    if (TREES.test(name)) { const { trunk, crown } = trunkAndCrown(shape); if (trunk.index!.count) plant(trunk, 'tree'); if (crown.index!.count) plant(leaves(crown, { islands: true }), 'tree'); } else plant(shape, thins ? 'plant' : undefined);
+    if (TREES.test(name)) { const { trunk, crown } = trunkAndCrown(shape); if (trunk.index!.count) plant(trunk, 'tree'); if (crown.index!.count) {
+      const full = plant(leaves(crown, { islands: true }), 'tree');
+      // From 430 m on a skin stands for each crown of leaf masses. A pine's few tiers are cheap as they are.
+      if (travel.on && crown.index!.count / 3 > 800) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(crownSkin(crown), 'tree'), false).name = `${name} from afar`; }
+    } } else plant(shape, thins ? 'plant' : undefined);
   }
   for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);
   if (feet.children.length) world.add(feet);

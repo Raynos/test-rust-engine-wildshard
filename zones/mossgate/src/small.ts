@@ -79,3 +79,30 @@ export function apart(g: BufferGeometry, size: number, block = BLOCK): { rest: B
   }
   return blocks.size ? { rest: part(g, rest), blocks: [...blocks.values()].map((l) => part(g, l)) } : { rest: g, blocks: [] };
 }
+
+/** Rings of points round a far crown, and points in each: with the two poles 56 points and 108 triangles, which fits one cluster. */
+const RINGS = 6, ROUND = 9;
+/**
+ * A crown from afar: one closed skin round all its leaf masses, a little inside them, so that the full crown hides it near by.
+ * The cook simplifies each mass by itself, so a heap of thirty stayed at 575 triangles 1 km away.
+ */
+export function crownSkin(g: BufferGeometry): BufferGeometry {
+  const P = g.attributes.position, n = P.count, used = new Set(g.index!.array); g.computeBoundingBox();
+  const { min, max } = g.boundingBox!, mid = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2], half = [(max.x - min.x) / 2, (max.y - min.y) / 2, (max.z - min.z) / 2];
+  // Seen from its middle and scaled to a ball: how far the crown reaches each way, and the point that does.
+  const at = [...used].filter((i) => i < n).map((i) => { const v = [(P.getX(i) - mid[0]) / half[0], (P.getY(i) - mid[1]) / half[1], (P.getZ(i) - mid[2]) / half[2]], far = Math.hypot(...v) || 1e-6; return { i, far, v: v.map((q) => q / far) }; });
+  const ways = [[0, -1, 0]]; for (let j = 0; j < RINGS; j++) for (let k = 0; k < ROUND; k++) { const a = Math.PI * ((j + 1) / (RINGS + 1) - .5), b = 2 * Math.PI * (k + (j % 2) / 2) / ROUND; ways.push([Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b)]); } ways.push([0, 1, 0]);
+  const index: number[] = [], top = ways.length - 1, id = (j: number, k: number): number => 1 + j * ROUND + (k + ROUND) % ROUND;
+  for (let k = 0; k < ROUND; k++) {
+    index.push(0, id(0, k), id(0, k + 1), top, id(RINGS - 1, k + 1), id(RINGS - 1, k));
+    for (let j = 0; j + 1 < RINGS; j++) { const o = j % 2; index.push(id(j, k), id(j + 1, k + o), id(j, k + 1), id(j, k + 1), id(j + 1, k + o), id(j + 1, k + o + 1)); }
+  }
+  const from: number[] = [], pos: number[] = [];
+  for (const w of ways) {
+    const close = at.map((q) => ({ ...q, dot: q.v[0] * w[0] + q.v[1] * w[1] + q.v[2] * w[2] })).sort((a, b) => b.dot - a.dot), near = close.filter((q, k) => q.dot > .93 || k < 8).sort((a, b) => a.far - b.far), pick = near[Math.floor(near.length * .85)];
+    from.push(pick.i); w.forEach((d, k) => pos.push(mid[k] + half[k] * d * pick.far * .98));
+  }
+  const out = new BufferGeometry(); out.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); out.setIndex(index); out.computeVertexNormals();
+  for (const [name, a] of Object.entries(g.attributes)) if (name !== 'position' && name !== 'normal') { const v = new Float32Array(from.length * a.itemSize); from.forEach((i, k) => { for (let c = 0; c < a.itemSize; c++) v[k * a.itemSize + c] = a.getComponent(i, c); }); out.setAttribute(name, new BufferAttribute(v, a.itemSize)); }
+  return out;
+}
