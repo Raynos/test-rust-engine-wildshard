@@ -9,13 +9,15 @@
 //! - **Textures** load in blocks of up to 16 tiles in a row. How near a mip must be loaded
 //!   comes from how tightly the texture is wrapped round the shape. Shaders may scale that,
 //!   and the file doesn't say by how much, so it is a guess; a wrong one only blurs.
+//! - **The picture of the ground** is worn by no material, only by land seen from afar. Its
+//!   mips hang from the zone's top group, each as far as its band of distances reaches.
 //! - **Batches** of placements wait for the top group of every model they place.
 
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Record, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::Box3;
 use crate::shaders::LIVE_AT;
-use format::{BAKED, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
+use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
 
 type Sphere = [f32; 4];
 
@@ -31,6 +33,9 @@ pub struct RealZone {
     pub unlisted: u32,
     pub parents: Vec<Vec<u32>>,
     pub group_pages: Vec<u8>,
+    /// The first tile of each mip of the zone's picture of its ground, sharpest first. Ask
+    /// [`crate::Brain::tile_block`] which are loaded.
+    pub picture: Option<[u32; 3]>,
     /// Pieces that were hung from a group the file doesn't tie them to.
     pub hung: u32,
 }
@@ -202,7 +207,15 @@ impl RealZone {
         }
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
         let wears = wears(shard, bytemuck::cast_slice(&words), groups.len());
-        let (mut tex, unlisted) = spread(&pieces, wears);
+        let (mut tex, mut unlisted) = spread(&pieces, wears);
+        let mut picture = None;
+        if let Some(g) = shard.ground {
+            let first = shard.textures.get(g.texture as usize).ok_or("a ground picture without its texture")?.first_mip as usize;
+            let mips = shard.texture_mips.get(first..first + GROUND_MIPS.len()).ok_or("a ground picture without its mips")?;
+            let blocks = std::array::from_fn(|i| (mips[i].first_tile, u32::from(mips[i].tiles_x) * u32::from(mips[i].tiles_y)));
+            unlisted += hang_picture(&mut tex[top as usize], blocks);
+            picture = Some(blocks.map(|b| b.0));
+        }
         for (i, (list, g)) in tex.iter_mut().zip(&groups).enumerate() {
             let has = |k: &u32| t.pages.get(g.first_page + k).is_some_and(|p| p.near_page != NONE);
             let which = (0..u32::from(g.page_count).min(16)).filter(has).fold(0u16, |all, k| all | 1 << k);
@@ -243,6 +256,7 @@ impl RealZone {
             tex,
             tiles: h.tile_count,
             unlisted,
+            picture,
             parents: pieces.into_iter().map(|p| p.parents).collect(),
             group_pages: groups.iter().map(|g| g.page_count as u8).collect(),
             hung,
@@ -388,9 +402,37 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
     (lists.collect(), unlisted)
 }
 
+/// Puts the ground picture's mips (first tile, tiles) before all else that the zone's top
+/// group lists. Returns how many blocks lost their place.
+fn hang_picture(list: &mut Vec<TexRef>, mips: [(u32, u32); 3]) -> u32 {
+    let refs = mips.iter().enumerate().map(|(i, &(block, tiles))| {
+        // A mip is seen until the next one has taken over from it. The last never ends.
+        let reach = GROUND_BANDS.get(i + 1).map_or(f32::MAX, |band| band[1]);
+        TexRef { block, reach, tiles }
+    });
+    list.splice(0..0, refs);
+    let lost = list.len().saturating_sub(MOST_BLOCKS);
+    list.truncate(MOST_BLOCKS);
+    lost as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ground_picture_is_there_for_its_bands() {
+        let old = |n: usize| (0..n as u32).map(|i| TexRef { block: 100 + i, reach: 50.0, tiles: 1 }).collect::<Vec<_>>();
+        let mut list = old(2);
+        assert_eq!(hang_picture(&mut list, [(7, 4), (11, 1), (12, 1)]), 0);
+        let seen: Vec<_> = list.iter().map(|t| (t.block, t.reach, t.tiles)).collect();
+        assert_eq!(seen[..3], [(7, 12_000.0, 4), (11, 23_000.0, 1), (12, f32::MAX, 1)]);
+        assert_eq!(list.len(), 5);
+        // A full list keeps the picture, and says what it lost.
+        let mut list = old(MOST_BLOCKS);
+        assert_eq!(hang_picture(&mut list, [(7, 4), (11, 1), (12, 1)]), 3);
+        assert_eq!((list.len(), list[0].block), (MOST_BLOCKS, 7));
+    }
 
     fn piece(half: f32, error: f32, parents: &[u32], model: usize, batch: bool) -> Piece {
         let bx = [-half, -half, -half, half, half, half];

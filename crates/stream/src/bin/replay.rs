@@ -222,6 +222,11 @@ fn stand(world: &World, net: Net, cfg: Config, args: &Args) {
         s.full,
         rig.check()
     );
+    let mips = pictures(world, &rig.brain);
+    if mips.iter().any(|m| m[1] > 0) {
+        let list = mips.map(|[ready, all]| format!("{ready} of {all}"));
+        println!("  ground pictures loaded, by mip: {}; texture tiles needed {}, spare {}, limit {}", list.join(", "), s.tiles_needed, s.tiles_spare, rig.brain.cfg.tile_limit);
+    }
     if let Some(pose) = args.text("--look") {
         // As the page counts it, looking one way: yaw and pitch.
         let v: Vec<f32> = pose.split(',').map(|n| n.parse().expect("--look yaw,pitch")).collect();
@@ -330,6 +335,18 @@ fn by_kind(counter: &mut Counter, brain: &stream::Brain, files: &[PageFile], eye
         print!("; copies by zone's distance, under 0.4, 0.7, 1, 2, 4 km, more: {}", near.join("  "));
         println!();
     }
+}
+
+/// For each mip of the ground pictures: in how many files it is loaded, of those with one.
+fn pictures(world: &World, brain: &stream::Brain) -> [[u32; 2]; 3] {
+    let mut out = [[0; 2]; 3];
+    for (content, z) in world.zones.iter().enumerate() {
+        let Some(blocks) = z.real.and_then(|r| world.real[r as usize].picture) else { continue };
+        for (o, block) in out.iter_mut().zip(blocks) {
+            *o = [o[0] + u32::from(brain.tile_block(content as u32, block).is_some()), o[1] + 1];
+        }
+    }
+    out
 }
 
 /// Clusters in the worst view, by file, by step and by distance.
