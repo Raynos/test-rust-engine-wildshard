@@ -41,7 +41,7 @@ try {
       r.cine = { pos: new V(${c.eye}), look: new V(${c.at}), fov: ${c.fov}, blend: 1, raw: true }; r.cineW = 1;
     })()`;
     for (const until = Date.now() + 6000; Date.now() < until;) { await chrome.evaluate(hold); await sleep(60); }
-    const seen = await chrome.evaluate(`(() => { const e = __game.engine, c = e.camera; return JSON.stringify({ at: c.position.toArray().map((v) => +v.toFixed(1)), fov: +c.fov.toFixed(1), hour: __game.world.sky.hour, calls: e.drawCalls, triangles: e.triangles }); })()`);
+    const seen = await chrome.evaluate(`(() => { const e = __game.engine, c = e.camera; let u = null; e.scene.traverse((o) => { u ??= o.material?.uniforms?.uCloud?.value; }); return JSON.stringify({ cloud: u?.toArray().map((v) => +v.toFixed(3)), weather: +__game.weather.cloud.toFixed(3), at: c.position.toArray().map((v) => +v.toFixed(1)), fov: +c.fov.toFixed(1), hour: __game.world.sky.hour, calls: e.drawCalls, triangles: e.triangles }); })()`);
     const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
     writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen);
   }

@@ -54,7 +54,9 @@ fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let line = smoothstep(96.0, 124.0, p.pos.y) * smoothstep(.45, .9, n.y) * .7 * $snowy;
   c = mix(c, ${hex(244, 247, 255)}, line);
   // A crown's shade is flecked, never shut: a quarter of the sun still comes down through it.
-  let shadow = mix(.27, 1.0, p.sun) * @clouds(p, m);
+  // Its sunward side shades itself only in blotches the room never shows, and far crowns stand in full sun.
+  let sunward = smoothstep(-.15, .45, dot(p.nrm * select(-1.0, 1.0, p.front), z.sun_dir.xyz));
+  let shadow = mix(.27, 1.0, max(max(p.sun, sunward * .85), smoothstep(60.0, 120.0, p.dist))) * @clouds(p, m);
   return @end(@lit(c, n, $wrap * leafy, $thin * leafy * d.a, 0.0, ao, shadow, 1.0, p, z), alpha, n, p, z);
 }`,
 });

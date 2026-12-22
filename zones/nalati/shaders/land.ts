@@ -56,8 +56,9 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let rise = p.pos.y - $level;
   let river = step(96.0, xz.y) * step(xz.y, 262.0);
   let bars = @q(.45, what.g + e * .35);
+  let sand = mix(mix(${hex(150, 146, 140)}, ${hex(190, 184, 172)}, @q(.5, slow.g + (fine.b - .5) * .3)), ${hex(110, 108, 112)}, @q(.7, fine.g + (slow.r - .5) * .2) * .55);
   let st = ws_tex(m, $stones, xz / ${STONES}.0, gx / ${STONES}.0, gy / ${STONES}.0);
-  c = mix(c, st.rgb * mix(.9, 1.1, slow.b), bars);
+  c = mix(c, mix(sand, st.rgb * mix(.9, 1.1, slow.b), 1.0 - smoothstep(9.0, 32.0, p.dist)), bars);
   // Rock where it shows through, scree below it, snow on top.
   let rock_v = what.b + e * .4 + (fine.g - .5) * .35;
   let steep = 1.0 - p.nrm.y;
@@ -130,8 +131,11 @@ fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let streak = smoothstep(.5, .78, ws_noise2(vec2f(along * 4.0, p.pos.y * .12))) * steep;
   c = mix(c, c * vec3f(.26, .29, .28), streak * .4);
   let line = smoothstep(96.0, 124.0, p.pos.y + (sm.r - .5) * 30.0);
-  let snow = max(line * smoothstep(.35, .65, n.y + (sm.r - .5) * .4), (1.0 - p.col.a) * smoothstep(-.1, .5, n.y));
-  c = mix(c, ${hex(244, 247, 255)}, snow);
+  // On the walls it lies on every ledge; from afar the room's simpler walls show little of it.
+  c = mix(c, ${hex(244, 247, 255)}, line * smoothstep(.35, .65, n.y + (sm.r - .5) * .4) * mix(1.0, .2, smoothstep(50.0, 150.0, p.dist)));
+  let lies = 1.0 - p.col.a;
+  let snow = smoothstep(.3, .62, lies + (sf.r - .5) * .3 * step(lies, .97));
+  c = mix(c, mix(${hex(206, 220, 242)}, ${hex(248, 250, 254)}, smoothstep(.3, .9, p.col.r) * (.5 + .5 * smoothstep(.25, .7, sm.r))), snow);
   let ao = mix(.35, 1.0, p.col.r);
   return @end(@lit(c, n, .08, 0.0, 0.0, ao, p.sun * @clouds(p, m), 0.0, p, z), 1.0, n, p, z);
 }`,

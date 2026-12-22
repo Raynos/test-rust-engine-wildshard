@@ -6,7 +6,7 @@ import * as land from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
-import { FLOWERS, type Meadow } from './maps.ts';
+import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { rockKit } from './room/world/rocks.ts';
 import { rng } from './chance.ts';
 
@@ -52,6 +52,7 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
   const matrices = (s: any): Matrix4[] => s.chunks.flatMap((c: any) => { const im = (c.lo[0] ?? c.hi[0]) as InstancedMesh; return Array.from({ length: im.count }, (_, i) => { const m = new Matrix4(); im.getMatrixAt(i, m); return m; }); });
 
   // ---- trees: the near build of each, its wood and its loose leaves apart ----
+  const cut: Record<string, Texture> = { broadleaf: bled(trees.maps.broadleaf_base.value), conifer: bled(trees.maps.conifer_base.value) };
   const KINDS = ['spruce', 'spruce-b', 'spruce-c', 'poplar', 'poplar-b', 'elm'], S = w.flora.scatters;
   KINDS.forEach((name, k) => {
     const tree = trees.trees[name], { wood, leaf } = tree.levels[0], conifer = tree.atlas === 'conifer', at = matrices(S[k]), map = (n: string): Texture => trees.maps[n].value;
@@ -61,7 +62,7 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
       return c.setRGB(v * (1 + .12 * q), v, v * (1 - .2 * q));
     };
     const crown = plain(leaf, 'aColor', ['uv', 'aTree']);
-    const m = copies('leaves', crown, material(plants.leaf, { base: map(`${tree.atlas}_base`), detail: map(`${tree.atlas}_nrm`), bend, ...(conifer ? { thin: .3, wrap: .45, limb: .05, flutter: .012, snowy: 1 } : { thin: .75, wrap: .5, limb: .09, flutter: .03 }) }, { side: 'double', alpha: 'mask', cutoff: .42 }), at, tint);
+    const m = copies('leaves', crown, material(plants.leaf, { base: cut[tree.atlas], detail: map(`${tree.atlas}_nrm`), bend, ...(conifer ? { thin: .3, wrap: .45, limb: .05, flutter: .012, snowy: 1 } : { thin: .75, wrap: .5, limb: .09, flutter: .03 }) }, { side: 'double', alpha: 'mask', cutoff: .42 }), at, tint);
     if (m) kind(m, 'tree');
     const b = copies('wood', plain(wood, 'aColor', ['uv', 'aTree']), material(plants.bark, { base: map(`bark_${tree.bark}_base`), detail: map(`bark_${tree.bark}_nrm`), bend, limb: conifer ? .05 : .09 }), at, tint);
     if (b) kind(b, 'tree');
@@ -78,8 +79,11 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
     return rock(name);
   }
   // ---- cliffs, scree, fallen blocks, the crag, and grass on the ledges ----
-  for (const s of w.cliffs.sets) copies('cliffs', plain(s.near.geometry, 'aColor'), stone, s.places.map((p: any) => p.m));
-  copies('fallen blocks', rock('block'), stone, w.cliffs.talusAt.map((t: any) => t.m));
+  // Half of every wall is inside the hill, a different half each time: copies buried alike share a mesh without that part.
+  const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
+  for (const s of w.cliffs.sets) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14])), whole ? 0 : 8, height)) copies('cliffs', g, stone, at);
+  // (the room never draws these from more than its middle build)
+  copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), stone, w.cliffs.talusAt.map((t: any) => t.m));
   const crag = w.cliffs.crag, peak = add('crag', plain(crag.full ?? crag.blocks, 'aColor'), material(land.rock, { granite: 1 })); peak.position.copy(crag.mesh.position);
   copies('ledge grass', tuft(plain(kit.tuft!.mid, 'aColor')), material(plants.grass, {}, { side: 'double' }), w.cliffs.tuftAt.map((t: any) => t.m));
   function tuft(g: BufferGeometry): BufferGeometry {
@@ -140,6 +144,35 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
 const fract = (v: number): number => v - Math.floor(v);
 const hash = (x: number, y: number): number => { let a = fract(x * .1031), b = fract(y * .1031), c = a; const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fract((a + b) * c); };
 
+/** Splits copies into groups buried alike, and gives each group the shape without what the ground hides in all of it. */
+function unburied(g: BufferGeometry, at: Matrix4[], groups: number, height: (x: number, z: number) => number): { g: BufferGeometry; at: Matrix4[] }[] {
+  if (!groups || !at.length) return [{ g, at }];
+  const P = g.attributes.position, I = g.index!.array, N = I.length / 3, W = Math.ceil(N / 32), v = new Vector3(), DEEP = .2;
+  const bits = (n: number): number => { n -= (n >>> 1) & 0x55555555; n = (n & 0x33333333) + ((n >>> 2) & 0x33333333); return (((n + (n >>> 4)) & 0xf0f0f0f) * 0x1010101) >>> 24; };
+  const shown = at.map((m) => {
+    const deep = Array.from({ length: P.count }, (_, i) => { v.fromBufferAttribute(P, i).applyMatrix4(m); return v.y < height(v.x, v.z) - DEEP; }), seen = new Uint32Array(W);
+    // The ground bends between corners, so a triangle counts as hidden only when its middle is under as well.
+    for (let t = 0; t < N; t++) { const a = I[t * 3], b = I[t * 3 + 1], c = I[t * 3 + 2]; let hid = deep[a] && deep[b] && deep[c]; if (hid) { v.set((P.getX(a) + P.getX(b) + P.getX(c)) / 3, (P.getY(a) + P.getY(b) + P.getY(c)) / 3, (P.getZ(a) + P.getZ(b) + P.getZ(c)) / 3).applyMatrix4(m); hid = v.y < height(v.x, v.z) - DEEP; } if (!hid) seen[t >> 5] |= 1 << (t & 31); }
+    return seen;
+  });
+  // Join the two groups that cost the fewest extra triangles, until few enough are left.
+  interface G { seen: Uint32Array; of: number[]; n: number }
+  const size = (a: Uint32Array, b: Uint32Array): number => { let n = 0; for (let k = 0; k < W; k++) n += bits(a[k] | b[k]); return n; };
+  const list: G[] = shown.map((seen, i) => ({ seen, of: [i], n: size(seen, seen) })), cost = (a: G, b: G): number => size(a.seen, b.seen) * (a.of.length + b.of.length) - a.n * a.of.length - b.n * b.of.length;
+  const table = list.map((a, i) => list.map((b, j) => (j < i ? cost(a, b) : Infinity)));
+  while (list.length > groups) {
+    let bi = 1, bj = 0; for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (table[i][j] < table[bi][bj]) { bi = i; bj = j; }
+    const a = list[bj], b = list[bi]; for (let k = 0; k < W; k++) a.seen[k] |= b.seen[k]; a.of.push(...b.of); a.n = size(a.seen, a.seen);
+    list.splice(bi, 1); table.splice(bi, 1); for (const row of table) row.splice(bi, 1);
+    for (let k = 0; k < list.length; k++) if (k !== bj) { const c = cost(list[k], a); if (k > bj) table[k][bj] = c; else table[bj][k] = c; }
+  }
+  return list.filter((q) => q.n).map((q) => {
+    const used = new Map<number, number>(), index: number[] = []; for (let t = 0; t < N; t++) if (q.seen[t >> 5] >>> (t & 31) & 1) for (let c = 0; c < 3; c++) { const i = I[t * 3 + c]; let k = used.get(i); if (k === undefined) used.set(i, (k = used.size)); index.push(k); }
+    const out = new BufferGeometry(); for (const [name, a] of Object.entries(g.attributes)) { const d = f32(used.size * a.itemSize); for (const [from, to] of used) for (let k = 0; k < a.itemSize; k++) d[to * a.itemSize + k] = (a as BufferAttribute).getComponent(from, k); out.setAttribute(name, new BufferAttribute(d, a.itemSize)); }
+    out.setIndex(new BufferAttribute(Uint32Array.from(index), 1)); return { g: out, at: q.of.map((i) => at[i]) };
+  });
+}
+
 // ---- grass and flowers, as fields ----
 
 /** One plant from curved strips: every point has a colour (three times too bright, for the field's dark tint) and how far up it is. */
@@ -153,10 +186,10 @@ class Plant {
       if (k) { const a = base + (k - 1) * 2; if (k === parts) this.i.push(a, a + 1, a + 2); else this.i.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
   }
-  /** A round head of petals, tipped towards the light. */
+  /** A round head of petals, a little domed, so it shows from the side too. */
   head(x: number, y: number, z: number, r: number, petals: number, tone: readonly number[], heart: readonly number[]): void {
     const mid = this.p.length / 3; this.p.push(x, y, z); this.n.push(0, 1, 0); this.c.push(...heart, 1);
-    for (let k = 0; k < petals * 2; k++) { const a = k / petals * Math.PI, q = k % 2 ? r * .55 : r; this.p.push(x + Math.cos(a) * q, y + r * .35, z + Math.sin(a) * q); this.n.push(0, 1, 0); this.c.push(...tone, 1); this.i.push(mid, mid + 1 + (k + 1) % (petals * 2), mid + 1 + k); }
+    for (let k = 0; k < petals * 2; k++) { const a = k / petals * Math.PI, q = k % 2 ? r * .55 : r; this.p.push(x + Math.cos(a) * q, y - q * .45, z + Math.sin(a) * q); this.n.push(0, 1, 0); this.c.push(...tone, 1); this.i.push(mid, mid + 1 + (k + 1) % (petals * 2), mid + 1 + k); }
   }
   mesh(m: Material, name: string): Mesh {
     const g = new BufferGeometry(), put = (k: string, a: number[], n: number): void => void g.setAttribute(k, new BufferAttribute(Float32Array.from(a), n));
@@ -164,28 +197,33 @@ class Plant {
     const mesh = new Mesh(g, m); mesh.name = name; return mesh;
   }
 }
-/** Blades to a clump, and clumps to a square metre: the room has 150 blades near the eye. */
-const BLADES = 9, CLUMPS = 15, REACH = 120;
+/** Blades to a clump, and clumps to a square metre: the room has 150 blades a square metre near the eye. */
+const BLADES = 9, CLUMPS = 18, REACH = 120;
 function meadowPlants(zone: Zone, maps: Meadow, m: Material): void {
   const r = rng('meadow'), pick = (a: number, b: number): number => a + r() * (b - a);
-  const clump = (k: number): Mesh => {
-    const plant = new Plant(), way = pick(0, 6.28);
+  // A plant is drawn at its height, its width with it, so short grass and tall grass are two plants: `real` is the height each is made for.
+  const clump = (k: number, real: number, tall: boolean): Mesh => {
+    const plant = new Plant(), way = pick(0, 6.28), hue = (k + .5) / 5;
     for (let i = 0; i < BLADES; i++) {
-      // Yellow-green to blue-green by the clump, a few blades gone to straw.
-      const a = pick(0, 6.28), d = .13 * Math.sqrt(r()), straw = r() < .06, hue = k / 3, v = pick(.75, 1.1), tone = straw ? [1.5, 1.1, 1.0].map((x) => x * v) : [1.1 - .26 * hue, 1.02 - .04 * hue, .74 + .36 * hue].map((x) => x * v);
-      const tip = straw ? tone.map((x) => x * 1.2) : [tone[0] * 1.3 + .1, tone[1] * 1.24 + .1, tone[2] * .92];
-      plant.blade(Math.cos(a) * d, Math.sin(a) * d, pick(.62, 1.2), pick(.009, .02), pick(.25, .75), r() < .5 ? a + pick(-.7, .7) : way + pick(-.6, .6), tone, tip);
+      // A fan: each blade is rooted on the side it leans to, the long ones outermost. Yellow-green to blue-green by the clump, a few gone to straw.
+      const out = r(), a = i / BLADES * 6.28 + pick(-.4, .4), d = .19 / real * Math.sqrt(out), straw = r() < (tall ? .16 : .05), v = pick(.8, 1.15), broad = r() ** 3;
+      const tone = (straw ? [1.5, 1.1, 1.0] : [1.1 - .26 * hue, 1.02 - .04 * hue, .74 + .36 * hue]).map((x) => x * v), tip = straw ? tone.map((x) => x * 1.2) : [tone[0] * 1.3 + .1, tone[1] * 1.24 + .1, tone[2] * .92];
+      plant.blade(Math.cos(a) * d, Math.sin(a) * d, tall ? 1.16 - out * .46 : .85 + out * .7, .019 * (.7 + 1.0 * broad) * (tall ? .75 : 1) / real, (tall ? .3 : .45) + out * (tall ? .4 : .65), r() < .75 ? a + pick(-.3, .3) : way, tone, tip, tall ? 4 : 3);
     }
-    return plant.mesh(m, `grass ${k}`);
+    return plant.mesh(m, `${tall ? 'tall ' : ''}grass ${k}`);
   };
-  const LOW = .12, HIGH = 1.6;
-  zone.field('grass', [0, 1, 2, 3].map(clump), {
-    perM2: CLUMPS, reach: REACH, size: [LOW, HIGH], step: 1, upright: .7,
-    density: (x, z) => (maps.cover(x, z) - .19) / .3, tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW), tint: (x, z) => maps.blade(x, z).map((v) => v * 3),
-  });
-  const SIZE = [.022, .03, .028, .04, .026, .022], PETALS = [5, 5, 9, 4, 5, 3];
+  const share = (x: number, z: number): number => { const v = Math.min(1, Math.max(0, (maps.wild(x, z) - .35) / .3)); return v * v * (3 - 2 * v); }, tint = (x: number, z: number): [number, number, number] => maps.blade(x, z).map((v) => v * 3) as [number, number, number];
+  for (const tall of [false, true]) {
+    const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1;
+    zone.field(tall ? 'tall grass' : 'grass', [0, 1, 2, 3].map((k) => clump(k, tall ? 1 : .42, tall)), {
+      perM2: CLUMPS, reach: REACH, size: [LOW, HIGH], step: 1, upright: .7, tint,
+      density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
+    });
+  }
+  // Heads this wide in metres, on a stalk made for .5 m.
+  const SIZE = [.036, .042, .046, .056, .04, .038], PETALS = [5, 5, 9, 4, 5, 3];
   FLOWERS.forEach((colour, k) => {
-    const plant = (): Mesh => { const f = new Plant(), h = pick(.85, 1.1), t = colour.map((v) => v * 3); f.blade(0, 0, h, .006, .15, pick(0, 6.28), [.2, .45, .12], [.3, .6, .2], 2); f.head(0, h * .98, 0, SIZE[k] * 2, PETALS[k], t, k === 3 ? [.15, .12, .1] : [2.4, 1.1, .1]); return f.mesh(m, `flower ${k}`); };
-    zone.field(`flowers ${k}`, [plant(), plant()], { perM2: 9, reach: 80, size: [.2, .9], step: 1, density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return kindOf === k ? thick * .9 : 0; }, tall: (x, z) => (maps.tall(x, z) * 1.05 - .15) / .75 });
+    const plant = (): Mesh => { const f = new Plant(), h = pick(.95, 1.15), t = colour.map((v) => v * 3); f.blade(0, 0, h, .006, .15, pick(0, 6.28), [.2, .45, .12], [.3, .6, .2], 2); f.head(.13, h * .95, 0, SIZE[k] * 2, PETALS[k], t, k === 3 ? [.15, .12, .1] : [2.4, 1.1, .1]); return f.mesh(m, `flower ${k}`); };
+    zone.field(`flowers ${k}`, [plant(), plant()], { perM2: 12, reach: 110, size: [.25, 1.3], step: 1, density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return kindOf === k ? thick * 1.2 : 0; }, tall: (x, z) => (maps.tall(x, z) * 1.15 + .06 - .25) / 1.05 });
   });
 }

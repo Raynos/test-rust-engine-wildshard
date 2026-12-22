@@ -134,16 +134,36 @@ export function meadow(): Meadow {
 /** Buttercup, cranesbill, aster, poppy, gentian, lousewort. */
 export const FLOWERS: readonly C[] = [paintOf(236, 190, 36), paintOf(128, 92, 196), paintOf(236, 232, 222), paintOf(206, 54, 40), paintOf(78, 116, 214), paintOf(204, 108, 164)];
 
-/** The country beyond 700 m, all the way round, as it looks from the middle of the valley: colour with its light and haze, and where it is. */
-export function ranges(width = 2048, height = 256): Texture {
-  const out = new Uint8Array(width * height * 4), noise = reader(G.uNoiseTex.value!, true), eye = [0, 20, 0], sun = DAY.sun, to = DAY.towards;
-  const n = (x: number, z: number, k: number, c: number, o = 0): number => noise(x * k + o, z * k + o)[c], land = (x: number, z: number): number => { const y = baseHeight(x, z); return y + farCrag(x, z, y); };
-  const colour = (x: number, y: number, z: number, d: number, dir: number[]): C => {
-    const s = 6 + d * .006, nx = land(x - s, z) - land(x + s, z), nz = land(x, z - s) - land(x, z + s), l = Math.hypot(nx, 2 * s, nz), N = [nx / l, 2 * s / l, nz / l];
-    const big = n(x, z, .0009, 0), mid = n(x, z, .0047, 1), fine = n(x, z, .019, 2), gully = farGully(x, z), fold = gully - .42;
+/** The country beyond the valley, all the way round, as it looks from its middle: colour with its light and haze, and where it is. */
+export function ranges(width = 4096, height = 512): Texture {
+  const out = new Uint8Array(width * height * 4), noise = reader(G.uNoiseTex.value!, true), eye = 20, sun = DAY.sun, to = DAY.towards;
+  // Far off it reads the noise averaged to about a pixel's ground, as the room does, or the snow line breaks into specks.
+  let away = 0;
+  const levels = [noise]; { let t = G.uNoiseTex.value!; for (let k = 1; k < 8; k++) levels.push(reader((t = halved(t)), true)); }
+  const n = (x: number, z: number, k: number, c: number, o = 0): number => { const lod = Math.min(6.99, Math.max(0, Math.log2(away / 300 * k * 256))), l = Math.floor(lod), u = x * k + o, v = z * k + o; return mix(levels[l](u, v)[c], levels[l + 1](u, v)[c], lod - l); };
+  // The room draws it as square rings of 576 points, which rounds the crags off. The same rings here (its world/terrain.ts).
+  const SIDE = 144, LOOP = SIDE * 4, sizes: number[] = []; for (let s = 307; s < 9000; s *= s < 700 ? 1.05 : s < 3600 ? 1.036 : 1.13) sizes.push(s);
+  const place = (r: number, k: number): [number, number] => { const s = sizes[r], t = (k % SIDE) / SIDE * 2 - 1; return [[t * s, -s], [s, t * s], [-t * s, s], [-s, -t * s]][Math.floor(k / SIDE) % 4] as [number, number]; };
+  const at = (r: number, k: number): number => Math.min(sizes.length - 1, Math.max(0, r)) * LOOP + ((k + LOOP) % LOOP), P = new Float64Array(sizes.length * LOOP * 9);
+  for (let r = 0; r < sizes.length; r++) for (let k = 0; k < LOOP; k++) {
+    // Nearer than 900 m it sinks away: other zones stand there, and a hill cut off short would be a wall.
+    const [x, z] = place(r, k), d = Math.hypot(x, z), base = baseHeight(x, z), low = smooth(420, 1000, d), y = mix(-60, base + farCrag(x, z, base), low);
+    P.set([x, y, z, farForest(x, z, y), farGully(x, z)], at(r, k) * 9);
+  }
+  for (let r = 0; r < sizes.length; r++) for (let k = 0; k < LOOP; k++) {
+    const o = at(r, k) * 9, near = [at(r, k + 1), at(r, k - 1), at(r - 1, k), at(r + 1, k)].map((i) => P.subarray(i * 9, i * 9 + 3));
+    const [e, w, i, f] = near, a = [e[0] - w[0], e[1] - w[1], e[2] - w[2]], b = [f[0] - i[0], f[1] - i[1], f[2] - i[2]];
+    let N = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const l = Math.hypot(...N) * (N[1] < 0 ? -1 : 1); N = N.map((v) => v / l);
+    const mean = near.reduce((s, q) => s + q[1] / 4, 0), far = near.reduce((s, q) => s + Math.hypot(q[0] - P[o], q[2] - P[o + 2]) / 4, 0);
+    P.set([...N, Math.min(1.12, Math.max(.5, .8 + (P[o + 1] - mean) * .045 * 26 / Math.max(far, 1)))], o + 5);
+  }
+  const colour = (q: Float64Array, d: number, dir: number[]): C => {
+    away = d; const [x, y, z, forest, gully] = q, l = Math.hypot(q[5], q[6], q[7]), N = [q[5] / l, q[6] / l, q[7] / l];
+    const big = n(x, z, .0009, 0), mid = n(x, z, .0047, 1), fine = n(x, z, .019, 2), fold = gully - .42;
     let g = blend(paintOf(62, 92, 44), paintOf(100, 124, 58), smooth(.2, .8, big * .45 + mid * .35 + .1 - fold * .5));
     g = blend(g, paintOf(128, 124, 78), smooth(230, 330, y + (mid - .5) * 80));
-    const wood = smooth(.3, .42, farForest(x, z, y) + (n(x, z, .0127, 0, .2) - .5) * .4), steep = 1 - N[1];
+    g = blend(g, paintOf(146, 138, 82), smooth(.55, .75, n(x, z, .0013, 2, .37) + (big - .5) * .3) * .35 * (1 - smooth(190, 230, y)));
+    const wood = smooth(.3, .42, forest + (n(x, z, .0127, 0, .2) - .5) * .4), steep = 1 - N[1];
     let c = blend(g, paintOf(26, 46, 36), wood);
     const rock = Math.max(smooth(.36, .48, steep + (mid - .5) * .16), smooth(320, 380, y + (big - .5) * 120));
     let r = times(blend(paintOf(84, 78, 72), paintOf(128, 120, 110), smooth(.2, .75, mid * .6 + fine * .4 - fold * .4)), 1 - .14 * smooth(.75, .95, fract((y + x * .08 + z * .05) / 23 + (fine - .5) * .3)));
@@ -152,27 +172,55 @@ export function ranges(width = 2048, height = 256): Texture {
     const line = 372 + (big - .5) * 110 - gully * 170;
     const snow = Math.max(smooth(-10, 20, y - line + (fine - .5) * 40) * smooth(.4 - gully * .16, .58 - gully * .16, N[1] + (fine - .5) * .2), smooth(90, 140, y - line) * smooth(.34, .5, N[1] + (fine - .5) * .25));
     c = blend(c, blend(paintOf(214, 222, 236), paintOf(240, 243, 248), smooth(.3, .8, 1.02 - gully + (mid - .5) * .2)), snow);
-    const key = Math.max(0, N[0] * to[0] + N[1] * to[1] + N[2] * to[2]), up = N[1] * .5 + .5, ao = 1 - wood * .3;
+    const key = Math.max(0, N[0] * to[0] + N[1] * to[1] + N[2] * to[2]), up = N[1] * .5 + .5, ao = Math.min(1, Math.max(.45, q[8])) * (1 - wood * .3);
     const lit = c.map((v, k) => v * ((mix(DAY.down[k], DAY.up[k], up) + sun[k] * [.085, .105, .04][k] * (1 - up * .75)) * ao + sun[k] * key * (.5 + .5 * ao)));
     // The room's own air: thin near the eye, thick low down, blue on its way to the horizon's colour.
-    const f = .96 * clamp(1 - Math.exp(-(d * d / (d + 140)) * .0013 * mix(.3, 1, Math.exp(-Math.max((y + eye[1]) / 2 + 10, 0) * .012)))), warm = Math.pow(clamp(dir[0] * to[0] + dir[1] * to[1] + dir[2] * to[2]), 5) * .75;
-    const air = blend(times(DAY.fog, blend([.7, .84, 1.02], [1, 1, 1], smooth(0, .8, f))), DAY.fogSun, warm);
-    return blend(lit, air, f);
+    const f = .96 * clamp(1 - Math.exp(-(d * d / (d + 140)) * .0013 * mix(.3, 1, Math.exp(-Math.max((y + eye) / 2 + 10, 0) * .012)))), warm = Math.pow(clamp(dir[0] * to[0] + dir[1] * to[1] + dir[2] * to[2]), 5) * .75;
+    return blend(lit, blend(times(DAY.fog, blend([.7, .84, 1.02], [1, 1, 1], smooth(0, .8, f))), DAY.fogSun, warm), f);
   };
+  const q = new Float64Array(9), last = new Float64Array(9), here = new Float64Array(9);
   for (let i = 0; i < width; i++) {
     // Texture u is the turn from +x towards +z.
-    const a = (i + .5) / width * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+    const a = (i + .5) / width * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), wide = Math.max(Math.abs(cx), Math.abs(cz)), ux = cx / wide, uz = cz / wide;
+    const side = uz <= -1 + 1e-12 ? 0 : ux >= 1 - 1e-12 ? 1 : uz >= 1 - 1e-12 ? 2 : 3, k = side * SIDE + ([ux, uz, -ux, -uz][side] + 1) / 2 * SIDE, k0 = Math.floor(k), kf = k - k0;
     let row = 0;
-    for (let d = 700; d < 9000 && row < height; d *= 1.012) {
-      const x = cx * d, z = cz * d, y = land(x, z), rise = y - eye[1], sine = rise / Math.hypot(d, rise), top = (sine - RANGE.low) / (RANGE.high - RANGE.low) * height;
-      if (top <= row) continue;
-      const flat = Math.sqrt(1 - sine * sine), c = colour(x, y, z, Math.hypot(d, rise), [cx * flat, sine, cz * flat]);
-      for (; row < top && row < height; row++) out.set([screen(c[0]), screen(c[1]), screen(c[2]), 255], (row * width + i) * 4);
+    for (let r = 0; r < sizes.length && row < height; r++) {
+      const p0 = at(r, k0) * 9, p1 = at(r, k0 + 1) * 9; for (let c = 0; c < 9; c++) here[c] = mix(P[p0 + c], P[p1 + c], kf);
+      const parts = r ? 24 : 1;
+      for (let s = 1; s <= parts && row < height; s++) {
+        for (let c = 0; c < 9; c++) q[c] = r ? mix(last[c], here[c], s / parts) : here[c];
+        const d = Math.hypot(q[0], q[2]), rise = q[1] - eye, sine = rise / Math.hypot(d, rise), top = (sine - RANGE.low) / (RANGE.high - RANGE.low) * height;
+        if (top <= row) continue;
+        const flat = Math.sqrt(1 - sine * sine), c = colour(q, Math.hypot(d, rise), [cx * flat, sine, cz * flat]);
+        for (; row < top && row < height; row++) out.set([screen(c[0]), screen(c[1]), screen(c[2]), 255], (row * width + i) * 4);
+      }
+      last.set(here);
     }
     // Colour goes on above the skyline, so its edge never takes a dark rim.
-    const last = Math.max(0, row - 1); for (let j = row; j < height; j++) out.set([...out.slice((last * width + i) * 4, (last * width + i) * 4 + 3), 0], (j * width + i) * 4);
+    const end = Math.max(0, row - 1) * width + i; for (let j = row; j < height; j++) out.set([out[end * 4], out[end * 4 + 1], out[end * 4 + 2], 0], (j * width + i) * 4);
   }
   return asIs(pixels(out, width, height, { srgb: true, wrap: 'repeat', name: 'ranges' }));
+}
+/** A picture at half its size, each pixel the mean of four. */
+function halved(t: Texture): Texture {
+  const { data, width: w, height: h } = t.image as { data: Uint8Array; width: number; height: number }, W = w >> 1, H = h >> 1, out = new Uint8Array(W * H * 4);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) for (let c = 0; c < 4; c++) out[(j * W + i) * 4 + c] = (data[(j * 2 * w + i * 2) * 4 + c] + data[(j * 2 * w + i * 2 + 1) * 4 + c] + data[((j * 2 + 1) * w + i * 2) * 4 + c] + data[((j * 2 + 1) * w + i * 2 + 1) * 4 + c]) / 4;
+  return pixels(out, W, H, { srgb: false, wrap: 'repeat', name: 'half' });
+}
+/** Fills the colour of see-through pixels from the leaves beside them: decoding leaves them black, and black rims every leaf seen small. */
+export function bled(t: Texture): Texture {
+  const { data, width, height } = t.image as { data: Uint8Array; width: number; height: number }, all = [{ w: width, h: height, c: Float32Array.from({ length: width * height * 4 }, (_, i) => (i % 4 === 3 ? data[i] / 255 : data[i] * data[i | 3] / 255)) }];
+  while (all.at(-1)!.w > 1 && all.at(-1)!.h > 1) {
+    const { w, h, c } = all.at(-1)!, W = w >> 1, H = h >> 1, o = new Float32Array(W * H * 4);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) for (let k = 0; k < 4; k++) o[(j * W + i) * 4 + k] = c[(j * 2 * w + i * 2) * 4 + k] + c[(j * 2 * w + i * 2 + 1) * 4 + k] + c[((j * 2 + 1) * w + i * 2) * 4 + k] + c[((j * 2 + 1) * w + i * 2 + 1) * 4 + k];
+    all.push({ w: W, h: H, c: o });
+  }
+  const out = Uint8Array.from(data);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const o = (y * width + x) * 4; if (data[o + 3] >= 128) continue;
+    for (let l = 1; l < all.length; l++) { const { w, h, c } = all[l], p = (Math.min(h - 1, y >> l) * w + Math.min(w - 1, x >> l)) * 4; if (c[p + 3] < .5) continue; for (let k = 0; k < 3; k++) out[o + k] = c[p + k] / c[p + 3]; break; }
+  }
+  const made = t.clone(); made.image = { data: out, width, height } as any; made.name = t.name; return made;
 }
 /** Row 0 is v 0, as in a DataTexture. Without this the SDK turns a picture over, as three.js does with photographs. */
 function asIs(t: Texture): Texture { t.flipY = false; return t; }

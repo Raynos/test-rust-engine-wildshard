@@ -8,8 +8,8 @@ export const DAY = {
   fog: [.4184, .5363, .6828], fogSun: [1.3333, .9543, .5503], zenith: [.0223, .1247, .5542], horizon: [.6026, .6422, .7228],
   cloudLit: [1, .8366, .6385], cloudShade: [.2508, .296, .4016], exposure: 1.0733,
 } as const;
-/** How much of the sky is cloud on a clear day, and how fast the clouds drift, in texture widths a second. */
-export const CLOUDS = { cover: .4, at: [.13, .42], drift: [.0018, 0] } as const;
+/** How much of the sky is cloud on a clear day (0.4, and what the room's weather adds: read from the running room), and how fast the clouds drift, in texture widths a second. */
+export const CLOUDS = { cover: .65, at: [.13, .42], drift: [.0018, 0] } as const;
 /** The air's colour by the engine: the room's, turned blue as it is over a few hundred metres. */
 export const AIR = [.36, .49, .69] as const;
 
