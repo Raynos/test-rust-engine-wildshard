@@ -1080,6 +1080,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
   ground, rock and buildings; leaves, plants and water let it through. The solid shapes come from
   what is drawn and stream in their own chunk, and walking will use the same ones later.
   Automatic flights and tests always run with noclip on.
+- **2026-12-22, walking comes into the first demo (asked for by Jake).** Key F switches between
+  flying and walking: gravity, run, jump and double jump, first person. Swimming, climbing, the
+  hoverboard and rides still come later, on the same solid shapes.
 - **2026-12-22, small things leave by size** once they are about 2 pixels wide, where that costs
   less than folding them into the land: Nalati 45% lighter at 2 km.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
