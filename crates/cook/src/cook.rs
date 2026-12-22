@@ -225,7 +225,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             }
         }
     }
-    let early = make_room(&mut zone_dag, &batches, &built)?;
+    let names: Vec<&str> = models.iter().map(|s| &json.meshes[s.mesh].name[..]).collect();
+    let early = make_room(&mut zone_dag, &batches, &built, &names)?;
     let far = far_record(&zone_dag, &surfaces);
     let mut dags = vec![zone_dag];
     let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];
@@ -239,7 +240,6 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         };
         model_records.push((name_hash(&json.meshes[set.mesh].name), kind));
     }
-    let names: Vec<&str> = models.iter().map(|s| &json.meshes[s.mesh].name[..]).collect();
     check_groups(&dags, &batches, &names)?;
     lap("detail tree");
 
@@ -304,6 +304,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let warnings = streamable(&file)?;
     lap("write and check");
     report.warn(warnings);
+    report.warn(crate::tables::over_share(&file)?);
     report.warn(crown_notes);
     report.warn(
         early
@@ -457,21 +458,32 @@ fn check_groups(dags: &[Dag], batches: &[Batch], names: &[&str]) -> Result<()> {
 ///
 /// A small thing that fades goes a little early when there is no room, rather than have a
 /// group kept for longer. Those come back: the model, and its errors before and after.
-fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(usize, f32, f32)>> {
+fn make_room(
+    dag: &mut Dag,
+    batches: &[Batch],
+    built: &[Built],
+    names: &[&str],
+) -> Result<Vec<(usize, f32, f32)>> {
     let before: Vec<_> = dag.groups.iter().map(|g| (g.error, g.sphere)).collect();
-    if let Ok((early, false)) = find_room(dag, batches, built, false) {
+    if let Ok((early, false)) = find_room(dag, batches, built, names, false) {
         return Ok(early);
     }
     for (g, (error, sphere)) in dag.groups.iter_mut().zip(before) {
         (g.error, g.sphere) = (error, sphere);
     }
-    Ok(find_room(dag, batches, built, true)?.0)
+    Ok(find_room(dag, batches, built, names, true)?.0)
 }
 
 /// What `make_room` returns, and whether a group had to be kept for longer.
 type Room = (Vec<(usize, f32, f32)>, bool);
 
-fn find_room(dag: &mut Dag, batches: &[Batch], built: &[Built], with_holders: bool) -> Result<Room> {
+fn find_room(
+    dag: &mut Dag,
+    batches: &[Batch],
+    built: &[Built],
+    names: &[&str],
+    with_holders: bool,
+) -> Result<Room> {
     use stream::meta::BAND;
     let n = dag.groups.len();
     let mut coarser: Vec<Vec<usize>> = vec![vec![]; n];
@@ -577,6 +589,7 @@ fn find_room(dag: &mut Dag, batches: &[Batch], built: &[Built], with_holders: bo
     }
     // The holders, and how many each has.
     let mut holders: Vec<(usize, usize)> = vec![];
+    let (count, models) = (wanted.len(), wanted.iter().filter(|w| w.model.is_some()).count());
     for w in wanted {
         let (min, max) = (w.min, w.max);
         let wider = |g: &GroupOut| {
@@ -661,9 +674,11 @@ fn find_room(dag: &mut Dag, batches: &[Batch], built: &[Built], with_holders: bo
             let last = top.map_or(0.0, |t| dag.groups[t].error);
             return Err(format!(
                 "no group of the zone has room for {}, which is drawn up to an error of {} m; \
-                 the zone's last group has {last} m",
-                w.model.map_or("a batch".into(), |m| format!("model {m}")),
-                w.error
+                 the zone's last group has {last} m. {models} models and {} batches that fade need \
+                 a place each: merge small ones into fewer, or let more of them leave early",
+                w.model.map_or("a batch".into(), |m| format!("model {m} ({})", names[m])),
+                w.error,
+                count - models
             ));
         };
         raised |= !up.is_empty();

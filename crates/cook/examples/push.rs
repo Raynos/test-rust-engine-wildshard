@@ -75,14 +75,16 @@ fn main() {
         let steps = (minutes * 3600.0) as u32;
         for step in 0..steps {
             // Each half minute from another place, a metre off some surface.
-            while step % 1800 == 0 {
-                let i = (rng.next() * tris.len() as f32) as usize % tris.len();
-                let to = (tris[i][0] + tris[i][1] + tris[i][2]) / 3.0 + face(i as u32);
-                fetch(&mut touch, near, to, Vec3::ZERO, &tables_of, tables, &made.pages);
-                let room = truth.nearest(to, 0.7).is_none() && !touch.inside(near, to);
-                if room && to.x.abs().max(to.z.abs()) < CELL / 2.0 {
-                    (at, velocity, left) = (to, Vec3::ZERO, 0.0);
-                    break;
+            if step % 1800 == 0 {
+                loop {
+                    let i = (rng.next() * tris.len() as f32) as usize % tris.len();
+                    let to = (tris[i][0] + tris[i][1] + tris[i][2]) / 3.0 + face(i as u32);
+                    fetch(&mut touch, near, to, Vec3::ZERO, &tables_of, tables, &made.pages);
+                    let room = truth.nearest(to, 0.7).is_none() && !touch.inside(near, to);
+                    if room && to.x.abs().max(to.z.abs()) < CELL / 2.0 {
+                        (at, velocity, left) = (to, Vec3::ZERO, 0.0);
+                        break;
+                    }
                 }
             }
             fetch(&mut touch, near, at, velocity, &tables_of, tables, &made.pages);

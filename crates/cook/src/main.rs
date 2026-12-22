@@ -19,7 +19,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cook::cooked_by(&file)?);
             // The proof runs whatever the streamer says, so that both are known.
             let fits = cook::streamable(&file);
-            for w in fits.iter().flatten() {
+            for w in fits.iter().flatten().chain(&cook::tables::over_share(&file)?) {
                 println!("WARNING: {w}");
             }
             // What it costs the page. A heavy zone may pass: lighter ones can make up for it.

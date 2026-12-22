@@ -21,6 +21,7 @@ pub mod scene;
 pub mod shader;
 pub mod simplify;
 pub mod solid;
+pub mod tables;
 pub mod texture;
 pub mod world;
 pub mod wspack;

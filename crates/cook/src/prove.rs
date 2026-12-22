@@ -833,9 +833,10 @@ impl Outline {
     }
 }
 
-/// Says where a line is open by more than `most`, or more than the finest shape already is.
+/// Says where a line is open by more than `most` past what the finest shape already is, and by
+/// how much more.
 fn shut(slits: &[f32], finest: &[f32], most: f32, half: f32) -> Result<(), String> {
-    let over: Vec<f32> = slits.iter().zip(finest).map(|(s, f)| if s - f > most { *s } else { 0.0 }).collect();
+    let over: Vec<f32> = slits.iter().zip(finest).map(|(s, f)| if s - f > most { s - f } else { 0.0 }).collect();
     let (at, worst) = over.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0));
     if worst == 0.0 {
         return Ok(());
@@ -843,10 +844,11 @@ fn shut(slits: &[f32], finest: &[f32], most: f32, half: f32) -> Result<(), Strin
     let n = slits.len() / 4;
     let length = over.iter().filter(|v| **v > 0.0).count() as f32 * SPOTS;
     Err(format!(
-        "at {half} m, up to {worst:.2} m high on the {} side at {:.0} m, where {most:.2} m is allowed; \
+        "at {half} m, up to {worst:.2} m high on the {} side at {:.0} m, where {most:.2} m is allowed{}; \
          {length:.0} m of the line in all, {:.0} m2",
         ["west", "east", "north", "south"][at / n],
         (at % n) as f32 * SPOTS - half,
+        if finest[at] >= 0.01 { format!(" (and {:.2} m in the finest shape)", finest[at]) } else { String::new() },
         over.iter().sum::<f32>() * SPOTS
     ))
 }
