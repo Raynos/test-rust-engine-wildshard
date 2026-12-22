@@ -461,7 +461,9 @@ records! {
         share: f32,
         /// Linear mean colour of what is ground.
         average: [f32; 3],
-        reserved: [u32; 8],
+        /// Light on the ground in clusters that light themselves (`UNLIT`), before exposure.
+        light: [f32; 3],
+        reserved: [u32; 5],
     }
 
     /// Where one mip of one layer lives.

@@ -28,6 +28,7 @@ fn parts() -> ShardParts {
             width: GROUND_CELL,
             corner: [-GROUND_CELL / 2.0; 2],
             share: 0.5,
+            light: [1.0; 3],
             ..Default::default()
         }),
         ..Default::default()

@@ -85,6 +85,8 @@ pub struct Painted {
     /// Mean of what is ground.
     pub average: Vec3,
     pub share: f32,
+    /// What ground that lights itself is divided by.
+    pub light: Vec3,
 }
 
 fn column_at(x: f32, z: f32) -> [f32; 2] {
@@ -134,7 +136,7 @@ impl Union {
 
 impl Ground {
     /// None if the zone has too little ground for a picture.
-    pub fn find(pack: &Pack, sources: &[Source], sets: &[Set], looks: &Looks) -> Option<Self> {
+    pub fn find(pack: &Pack, sources: &[Source], sets: &[Set], _: &Looks) -> Option<Self> {
         let counts = |s: &Set| {
             let m = &pack.json.materials[s.material];
             s.mover.is_none()
@@ -163,8 +165,7 @@ impl Ground {
             a.column.cmp(&b.column).then(b.y.total_cmp(&a.y)).then(key(a).cmp(&key(b)))
         });
         let water = waters(&layers, placed.len());
-        let unlit = |l: &Layer| looks.is_unlit(sets[placed[l.placed as usize].0].material);
-        let columns = ground_of(layers, &water, unlit);
+        let columns = ground_of(layers, &water);
         let found = columns.iter().flatten().count();
         let share = found as f32 / columns.len() as f32;
         let edge = ((GROUND_CELL / 2.0 - HALF_LAND) / STEP) as usize;
@@ -223,14 +224,17 @@ impl Ground {
             .filter_map(|(i, l)| Some((i, self.spot(i, l.as_ref()?, sources, sets)?)))
             .collect();
         let list: Vec<(u32, Spot)> = spots.iter().map(|s| s.1).collect();
-        let day: Vec<Vec3> = pack.json.spaces.iter().map(from_above).collect();
-        let is_unlit = |m: u32| looks.is_unlit(m as usize);
-        let looks = looks.many(&list)?;
+        let looks = looks_of(looks, &list)?;
+        let light = light_for(pack, &list, &looks);
         let texels = GROUND_MIPS[0] as usize;
         let mut sums = vec![(Vec3::ZERO, 0.0f32); texels * texels];
         let mut all = glam::DVec3::ZERO;
-        for ((i, (material, spot)), look) in spots.iter().zip(&looks) {
-            let color = paint_of(look, is_unlit(*material).then(|| day[spot.space]));
+        for ((i, _), look) in spots.iter().zip(&looks) {
+            let color = match look {
+                Seen::Paint(c) => *c,
+                Seen::Light(c) => *c / light,
+            };
+            let color = color.clamp(Vec3::ZERO, Vec3::ONE);
             let s = &mut sums[i / SIDE / FINE * texels + i % SIDE / FINE];
             s.0 += color;
             s.1 += 1.0;
@@ -240,6 +244,7 @@ impl Ground {
             mips: filled(sums, texels),
             average: (all / looks.len().max(1) as f64).as_vec3(),
             share: self.share,
+            light,
         })
     }
 
@@ -291,15 +296,34 @@ fn from_above(s: &crate::wspack::Space) -> Vec3 {
     (Vec3::from(s.ambient.up) + sun) / std::f32::consts::PI
 }
 
-/// The picture is always lit. What a shader has lit already is stored as the paint that looks
-/// the same in the zone's own light, `day`.
-fn paint_of(look: &Look, day: Option<Vec3>) -> Vec3 {
-    let color = Vec3::from(look.color);
-    let paint = match day {
-        Some(day) => color * look.glow / day.max(Vec3::splat(1e-3)),
-        None => color,
+/// What a spot looks like: paint that waits for light, or light that a shader has finished.
+enum Seen {
+    Paint(Vec3),
+    Light(Vec3),
+}
+
+fn looks_of(looks: &Looks, list: &[(u32, Spot)]) -> Result<Vec<Seen>> {
+    let see = |(m, look): (u32, Look)| {
+        let color = Vec3::from(look.color);
+        if looks.is_unlit(m as usize) { Seen::Light(color * look.glow) } else { Seen::Paint(color) }
     };
-    paint.clamp(Vec3::ZERO, Vec3::ONE)
+    Ok(list.iter().map(|s| s.0).zip(looks.many(list)?).map(see).collect())
+}
+
+/// The light to divide finished light by: the zone's own on level ground, so that paint and
+/// light fit together where they meet. Brighter where too much would come out over white.
+fn light_for(pack: &Pack, list: &[(u32, Spot)], looks: &[Seen]) -> Vec3 {
+    let mut in_space = vec![0u32; pack.json.spaces.len()];
+    list.iter().for_each(|s| in_space[s.1.space] += 1);
+    let most = (0..in_space.len()).max_by_key(|&s| (in_space[s], std::cmp::Reverse(s)));
+    let day = most.map_or(Vec3::ONE, |s| from_above(&pack.json.spaces[s])).max(Vec3::splat(1e-3));
+    let mut over: Vec<f32> = looks
+        .iter()
+        .filter_map(|l| if let Seen::Light(c) = l { Some((*c / day).max_element()) } else { None })
+        .collect();
+    over.sort_unstable_by(f32::total_cmp);
+    let nearly_all = over.get(over.len() * 199 / 200).copied().unwrap_or(1.0);
+    day * nearly_all.max(1.0)
 }
 
 fn layers_of(src: &Source, set: &Set, place: usize, placed: u32, both: bool) -> Vec<Layer> {
@@ -487,7 +511,7 @@ fn waters(layers: &[Layer], placed: usize) -> Water {
 
 /// The columns through which exactly one wide sheet passes, besides water, and the top layer
 /// there. `layers` go column by column, from the top down.
-fn ground_of(layers: Vec<Layer>, water: &Water, unlit: impl Fn(&Layer) -> bool) -> Vec<Option<Layer>> {
+fn ground_of(layers: Vec<Layer>, water: &Water) -> Vec<Option<Layer>> {
     let is_water = |l: &Layer| water.is[l.placed as usize];
     let land = tops(layers.iter().filter(|l| !is_water(l)).copied());
     let sheet = sheets(&land);
@@ -506,11 +530,9 @@ fn ground_of(layers: Vec<Layer>, water: &Water, unlit: impl Fn(&Layer) -> bool) 
     for l in layers.iter().filter(|l| is_water(l)) {
         add(&mut out[l.column as usize].1, *l);
     }
-    // Of what lights itself, only water is still enough to be painted once and for all.
-    let known = |l: &Layer| is_water(l) || !unlit(l);
     out.into_iter()
         .zip(&water.roofed)
-        .map(|((floors, top), roofed)| top.filter(|l| floors <= 1 && !roofed && known(l)))
+        .map(|((floors, top), roofed)| top.filter(|_| floors <= 1 && !roofed))
         .collect()
 }
 
@@ -634,6 +656,7 @@ impl Painted {
             corner: [-GROUND_CELL / 2.0; 2],
             share: self.share,
             average: self.average.to_array(),
+            light: self.light.to_array(),
             ..Default::default()
         });
         out.textures.push(Texture {
@@ -780,12 +803,28 @@ mod tests {
     }
 
     #[test]
-    fn what_lights_itself_comes_out_as_bright_in_the_light_of_day() {
-        let day = Vec3::new(0.8, 1.0, 0.5);
-        let look = Look { color: [0.5, 1.0, 0.25], glow: 0.4 };
-        let seen = paint_of(&look, Some(day)) * day;
-        assert!((seen - Vec3::new(0.2, 0.4, 0.1)).abs().max_element() < 1e-6, "{seen}");
-        assert_eq!(paint_of(&look, None), Vec3::from(look.color));
+    fn what_lights_itself_comes_back_as_it_was() {
+        let bytes = PackBuilder::new("light", [-1.0, 0.0, -1.0, 1.0, 1.0, 1.0]).finish();
+        let pack = Pack::read(&bytes).expect("pack");
+        let day = from_above(&pack.json.spaces[0]);
+        let spot = Spot {
+            pos: Vec3::ZERO,
+            normal: Vec3::Y,
+            uv: Vec2::ZERO,
+            uv_size: 0.0,
+            color: glam::Vec4::ONE,
+            extra: glam::Vec4::ZERO,
+            light: [1.0; 2],
+            space: 0,
+            size: 1.0,
+            origin: Vec3::ZERO,
+        };
+        for bright in [0.5, 4.0] {
+            let looks: Vec<Seen> = (0..200).map(|_| Seen::Light(day * bright)).collect();
+            let light = light_for(&pack, &vec![(0, spot); 200], &looks);
+            assert!((light - day * bright.max(1.0)).abs().max_element() < 1e-5, "{bright}: {light}");
+        }
+        assert_eq!(light_for(&pack, &[(0, spot)], &[Seen::Paint(Vec3::ONE)]), day);
     }
 
     #[test]

@@ -627,6 +627,9 @@ impl<'a> Shard<'a> {
             if g.width != GROUND_CELL || g.corner != [-GROUND_CELL / 2.0; 2] {
                 return bad("a ground picture that isn't one cell");
             }
+            if !g.light.iter().all(|v| v.is_finite() && *v > 0.0) {
+                return bad("light on the ground picture");
+            }
         }
         for m in self.texture_mips {
             let n = m.tiles_x as u32 * m.tiles_y as u32;
