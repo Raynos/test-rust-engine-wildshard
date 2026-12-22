@@ -800,6 +800,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   all seven flights. Real zones don't yet: they need far fewer triangles and groups far away,
   not only fewer pages. A world that is too heavy goes soft, far detail first, and no frame we
   checked had missing land. It loads by speed, one second ahead, and shaders 6.5 seconds ahead.
+- **2026-12-22, the coloured blocks look right but are too slow.** From 650 m the village is
+  hard to tell from its triangles. With separate data for every zone and the page lookup in
+  the path, the worst view (1 km up, looking ahead) takes 18.8 ms, 14.2 at best, on a very busy
+  Mac; the aim is 4 ms. It also fills 31,887 of our 41,779 pages. Astra is working on both. The
+  fallback, merged far triangles, is being tried at the same time.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
