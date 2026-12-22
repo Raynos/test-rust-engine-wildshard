@@ -329,7 +329,8 @@ pub struct Stats {
     pub copied_bytes: u32,
     /// Changed entries, each sent as 4 bytes of position and 16 of entry.
     pub entry_bytes: u32,
-    /// Triangles before culling, in the worst view direction.
+    /// Triangles before culling, in the worst view direction, as if every cluster were full:
+    /// divide by 96 for clusters.
     pub view_tris: f32,
     /// 1, or less while loading less far ahead to save room.
     pub margin: f32,
@@ -426,13 +427,18 @@ pub struct Brain {
     pub(crate) jump: bool,
     /// For a moment after a jump nothing slides. The new place would else take a slide for
     /// each step of detail to appear.
-    snap: bool,
+    pub(crate) snap: bool,
     snap_until: f64,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
     /// halvings far detail may lose.
     pub(crate) soft: [f32; 2],
+}
+
+/// What a node adds to the triangles drawn all round, over what it takes the place of.
+fn added(n: &Node) -> f64 {
+    if n.is(FIXED) { 0.0 } else { f64::from(f32::from(n.tris) - n.coarse) }
 }
 
 pub(crate) fn key(a: u32, b: u32) -> u64 {
@@ -853,6 +859,9 @@ impl Brain {
         if !settled && self.cfg.sabotage != Sabotage::DontWaitForParents {
             return; // a coarser group wakes it on settling
         }
+        if !n.is(FIXED) && self.sizes.no_room(self.cfg.view_tris) {
+            return; // the end of the sweep wakes it
+        }
         if !n.is(FIXED) && !self.give_entries(id) {
             self.cut_due.push(id);
             return;
@@ -860,6 +869,7 @@ impl Brain {
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
+        self.sizes.drawn_all += added(&n);
         if t <= follow || self.snap {
             node.w = t;
         } else {
@@ -918,6 +928,7 @@ impl Brain {
     }
 
     fn turn_off(&mut self, id: u32) {
+        self.sizes.drawn_all -= added(&self.nodes[id as usize]);
         if self.nodes[id as usize].is(EASING) {
             self.stop_easing(id);
         }

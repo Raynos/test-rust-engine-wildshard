@@ -14,6 +14,7 @@ use crate::pool::State;
 use crate::pos::{Box3, V3, box_dist, len, scale};
 use crate::view::{PerView, VIEWS, Views, add, worst};
 use crate::wheel::NONE;
+use std::cell::Cell;
 
 /// Levels of quality, eight to each halving, from 1 down to 1/64.
 const PER_HALVING: f32 = 8.0;
@@ -79,6 +80,11 @@ pub(crate) struct Sizes {
     blind: Levels,
     /// Triangles really drawn when all was quiet, against what the sweep said.
     true_tris: f32,
+    /// Triangles drawn all round, kept up to date with every group that comes and goes.
+    pub drawn_all: f64,
+    /// The share of those that the worst direction sees, from the last sweep.
+    seen: f64,
+    refused: Cell<bool>,
     changed_at: f64,
     raised_at: f64,
     /// Seconds to wait before taking detail back. Doubles each time it had to go again soon.
@@ -122,10 +128,20 @@ impl Sizes {
             pools: [[0.0; LEVELS]; 2],
             blind: [0.0; LEVELS],
             true_tris: 1.0,
+            drawn_all: 0.0,
+            seen: 1.0,
+            refused: Cell::new(false),
             changed_at: 0.0,
             raised_at: f64::MIN,
             patience: 0.0,
         }
+    }
+    /// After a jump a whole new place can come in at once, before a sweep has seen any of it.
+    /// Rather than flood the renderer's list, finer groups then wait for the sweep.
+    pub fn no_room(&self, view_tris: f32) -> bool {
+        let full = self.drawn_all * self.seen > f64::from(view_tris) * 1.05;
+        self.refused.set(self.refused.get() | full);
+        full
     }
     fn restart(&mut self, now: f64) {
         *self.sum = Curves::EMPTY;
@@ -303,10 +319,12 @@ impl Brain {
         if self.jump {
             let now = self.now;
             self.sizes.patience = 0.0;
+            // It might all be in one view.
+            self.sizes.seen = 1.0;
             self.sizes.restart(now);
         }
         // Hurry while things are changing. That is when an old answer does harm.
-        let hurry = self.stats.quality < 1.0 || self.queued.len() + self.held.len() > 64;
+        let hurry = self.snap || self.stats.quality < 1.0 || self.queued.len() + self.held.len() > 64;
         let budget = if hurry { 12_288 } else { 3072 };
         let (cells, blocks) = (self.places.len(), self.blocks as usize);
         let first_entry = (self.supers + self.blocks) as usize;
@@ -384,7 +402,15 @@ impl Brain {
             z.drawn[k] = z.drawn[k].max((z.sum.entries[k] + always) * part(c.entries - c.entries / 32));
         }
         z.blind = z.sum.blind;
+        z.seen = (f64::from(z.view_now) / z.drawn_all.max(1.0)).clamp(0.05, 1.0);
         self.choose();
+        if self.sizes.refused.take() {
+            for n in 0..self.nodes.len() as u32 {
+                if self.nodes[n as usize].is(USED) {
+                    self.cut_due.push(n);
+                }
+            }
+        }
         let now = self.now;
         self.sizes.restart(now);
     }

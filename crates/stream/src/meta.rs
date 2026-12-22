@@ -26,6 +26,7 @@ pub struct ChildRef {
     pub first_page: u32,
     /// Metres wrong if the coarser version is shown instead.
     pub error: f32,
+    /// Room it takes in the renderer's list: 96 for each cluster, full or not.
     pub tris: u16,
     pub pages: u8,
     pub parents: u8,

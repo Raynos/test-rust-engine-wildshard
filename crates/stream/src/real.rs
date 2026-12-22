@@ -170,13 +170,13 @@ impl RealZone {
         let mut words = vec![0u32; raw.len() / 4];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
         let mut uses: Vec<Option<Use>> = vec![None; t.models.len()];
-        // Triangles that each group takes the place of.
+        // Clusters that each group takes the place of.
         let mut coarser = vec![0u32; groups.len()];
         for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(t.pages.iter()) {
             if e.kind == page_kind::GEOMETRY {
                 let clusters = Page::parse(page).map_err(|e| format!("{e:?}"))?.clusters;
                 for c in clusters.iter().filter(|c| c.source != NONE) {
-                    *coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += u32::from(c.triangle_count);
+                    *coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += 1;
                 }
             }
             if e.kind != page_kind::INSTANCES {
@@ -212,13 +212,14 @@ impl RealZone {
         }
         let describe = |i: u32| {
             let g = groups[i as usize];
-            let coarse = (coarser[i as usize] * 255).div_ceil(g.triangle_count.max(1)).min(255) as u8;
+            // The list holds clusters, however full they are, so count each as a full one.
+            let coarse = (coarser[i as usize] * 255).div_ceil(u32::from(g.cluster_count).max(1)).min(255) as u8;
             ChildRef {
                 bounds: ChildRef::pack_bounds(&pieces[i as usize].bx),
                 group: i,
                 first_page: g.first_page,
                 error: pieces[i as usize].error,
-                tris: g.triangle_count.min(65_535) as u16,
+                tris: (u32::from(g.cluster_count) * CLUSTER_TRIS).min(65_535) as u16,
                 pages: g.page_count as u8,
                 parents: if i == top { 1 } else { pieces[i as usize].parents.len() as u8 },
                 coarse,
@@ -330,6 +331,9 @@ fn add_mips(to: &mut Blocks, shard: &Shard<'_>, t: &format::Texture, texels: f32
         }
     }
 }
+
+/// Triangles in a full cluster.
+const CLUSTER_TRIS: u32 = 96;
 
 /// One place in each list is for the group's near pages.
 const MOST_BLOCKS: usize = MAX_TEX - 1;
