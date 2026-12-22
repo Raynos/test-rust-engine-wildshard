@@ -717,7 +717,7 @@ Each step has a mark to hit before the next one is trusted.
 | Step | State |
 | --- | --- |
 | 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
-| 2 | Cook works, no cracks in three zones. Pops untested |
+| 2 | No cracks in five zones. A test for pops is being built |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
 | 4 | Full 81 x 81 live, two kinds, full detail. Too slow at the ground |
 | 6 | All ten have travel versions; five never cooked yet |
@@ -979,6 +979,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, Cratefall and Driftwood are finished as zones** and wait for the cook. All
   1.98 million triangles of Driftwood's land and buildings match the room exactly. One agent
   now runs the cook's queue, so the one who writes the cook can keep to the code.
+- **2026-12-22, all seven simulated flights pass** on the full grid of villages and Glowfens,
+  standing copies included: no land missing in 3,357 frames, nothing late, land at full detail
+  throughout. Trees and props drop to 0.60 at the lowest. Pages fill a quarter of their pool.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
