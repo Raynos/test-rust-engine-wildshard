@@ -151,10 +151,16 @@ test('where the land ends on the border, its edge and the ring are the same poin
 });
 /** An upright sheet along the east side, facing the road, in columns of 5 m; `skipped` leaves some out. */
 const sheet = (x: number, y0: number, y1: number, skipped: (z: number) => boolean = () => false): number[][] => Array.from({ length: 100 }, (_, i) => i * 5 - SIDE).filter((z) => !skipped(z)).flatMap((z) => [[x, y0, z, x, y1, z, x, y0, z + 5], [x, y1, z, x, y1, z + 5, x, y0, z + 5]]);
+/** The same without the ring's cliff beside the gate, where the land of a test jumps 60 m between two readings. */
+const away = (o: OpenPack, first: number): OpenPack => {
+  const cut = new Map(o.pack.instances.slice(first).map((g) => o.pack.meshes[g.mesh]).filter((m) => m.name.startsWith('cliff, ')).map((m) => {
+    const p = o.f32(m.pos, 3), idx = Uint32Array.from(o.u32(m.idx)); for (let t = 0; t < idx.length; t += 3) if ([0, 1, 2].some((k) => Math.min(Math.abs(p[idx[t + k] * 3]), Math.abs(p[idx[t + k] * 3 + 2])) < 20)) idx.fill(idx[t], t, t + 3); return [m.idx, idx] as const; }));
+  return { ...o, u32: (r) => cut.get(r) ?? o.u32(r) };
+};
 test('a zone with its own closed wall gets no cliff there, and one with half a wall gets it well behind', { skip }, () => {
   const on = (l: OpenPack): { cliff: number[] | null; faults: string; holes: string[] } => {
     const side = landOf(l), made = addRing(l, pieces(), side, colours), open = reopen(made), m = open.pack.meshes.find((m) => m.name === 'cliff, east'), p = m && open.f32(m.pos, 3);
-    return { cliff: p ? Array.from({ length: p.length / 3 }, (_, i) => i).filter((i) => Math.abs(p[i * 3 + 2]) > 20).map((i) => SIDE - p[i * 3]) : null, faults: overlaps(open, made.first).filter((o) => o.ring === 'cliff, east' && o.patch > LEEWAY).map((o) => JSON.stringify(o)).join(), holes: holes(open, made.first, side.ground, made.verge).filter((h) => h.side === 'east' && Math.abs(h.from) > 20).map((h) => [h.from, h.to, h.low, h.high].map((v) => v.toFixed(1)).join(' ')) };
+    return { cliff: p ? Array.from({ length: p.length / 3 }, (_, i) => i).filter((i) => Math.abs(p[i * 3 + 2]) > 20).map((i) => SIDE - p[i * 3]) : null, faults: overlaps(away(open, made.first), made.first).filter((o) => o.ring === 'cliff, east' && o.patch > LEEWAY).map((o) => JSON.stringify(o)).join(), holes: holes(open, made.first, side.ground, made.verge).filter((h) => h.side === 'east' && Math.abs(h.from) > 20).map((h) => [h.from, h.to, h.low, h.high].map((v) => v.toFixed(1)).join(' ')) };
   };
   const high = gated(() => 60), gate = (z: number): boolean => Math.abs(z + 2.5) < 14, closed = on(land(high, sheet(249.98, -13, 60, gate))), half = on(land(high, sheet(249.98, -13, 40, gate))), none = on(land(high));
   assert.ok(!closed.cliff?.length); assert.equal(closed.faults, ''); assert.ok(half.cliff && Math.max(...half.cliff) > 0.3); assert.equal(half.faults, ''); assert.ok(none.cliff);
@@ -198,4 +204,11 @@ test('what stands on a road is told from what hangs high over it or stays on the
   const [bush] = list(wall(252, 0.2, 1, 60)); assert.ok(!bush.bad && bush.road === Infinity && bush.verge > 0.5);
   const [past] = list(wall(279, 12, 20, 60)); assert.ok(past.bad, 'reaches into the next cell');
   const [floor] = list([250, 0, -3, 251, 0, 3, 251, 0, -3]); assert.ok(floor.level && !floor.bad);
+});
+test('a cliff that stands back behind a rock still ends in the land\'s own edge', { skip }, () => {
+  // A rock face 10 cm behind the line, up to 40 m under land at 60 m, and 1 m wide.
+  const l = land(gated(() => 60), [[249.9, -13, 102, 249.9, 40, 102, 249.9, -13, 103], [249.9, 40, 102, 249.9, 40, 103, 249.9, -13, 103]]), side = landOf(l), open = reopen(addRing(l, pieces(), side, colours)), m = open.pack.meshes.find((x) => x.name === 'cliff, east')!, p = open.f32(m.pos, 3);
+  const all = Array.from({ length: p.length / 3 }, (_, i) => [...p.subarray(i * 3, i * 3 + 3)]).filter((v) => Math.abs(v[2]) > 30), tops = all.filter((v) => Math.abs(v[1] - 60) < 1e-3);
+  assert.ok(tops.length > 50 && tops.every((v) => v[0] === SIDE)); const behind = all.filter((v) => v[2] >= 101 && v[2] <= 104 && v[1] > 12.1 && v[1] < 58.4);
+  assert.ok(behind.length && behind.every((v) => SIDE - v[0] > 0.3));
 });

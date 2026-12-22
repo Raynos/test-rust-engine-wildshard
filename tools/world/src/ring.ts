@@ -39,6 +39,8 @@ const COLUMN = 2.5;
 const TOP = 3;
 /** A cliff behind part of a wall of the zone's own stands this much further in, so that the two never share a plane. */
 const BEHIND = 0.4;
+/** Only so many readings in a row lean out to the land's edge, and only from so far behind it. */
+const LEANS = 4, REACHES = 3;
 /**
  * The cliffs of a side, by reading: how high each ends, and how far in it stands. One is needed where the verge ends away from
  * the land and the zone has no closed wall of its own; it goes on to the next reading either way, so it leaves no gap beside one.
@@ -160,20 +162,28 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   const rocks = pieces.cliff.pack, rock = cliffs.length ? lay(pieces.cliff, [])[rocks.instances[0].material] : -1;
   const add = (name: string, points: number[], uvs: number[], tris: number[], nrm: Float32Array): number => pack.meshes.push({ name, pos: data.add(Float32Array.from(points), 3), idx: data.add(Uint32Array.from(tris), 1), nrm: data.add(nrm, 3), uv: data.add(Float32Array.from(uvs), 2) }) - 1;
   const rims = {} as Record<Side, [number, number, (number | null)?][]>, wanted = new Map<Seg, Set<number>>();
-  const cliffAt = (s: Side, along: number): { top: number; back: number } | null => {
+  // A short stretch that stands back between two that end in the land leans out to it, or it would be the one place that comes apart.
+  const leans = Object.fromEntries(SIDES.map((s) => {
+    const l = stand[s], yes = new Set<number>(), joins = (k: number): boolean => { const c = l[k], y = c && land.rim.height(s, k * COLUMN - SIDE, c.top); return !!c && y !== null && Math.abs(y - c.top) <= TOP; }, held = (k: number): boolean => !!l[k] && l[k].back > IN;
+    // Behind the edge the land stays level or climbs away from the leaning face, and never lies along it.
+    const steady = (k: number): boolean => [0.5, 1].every((part) => [-1, 0, 1].every((e) => { const c = l[k]!, a = k * COLUMN - SIDE + e * COLUMN, d = (SIDE - c.back * part) * (s === 'west' || s === 'north' ? -1 : 1), g = s === 'west' || s === 'east' ? land.ground(d, a) : land.ground(a, d), y = land.rim.height(s, a, edgeAt(land.edges[s], a)); return g !== null && y !== null && Math.abs(g - y) < 0.4 * part + (g > y ? 2 : 0); }));
+    for (let k = 1; k < l.length - 1; k++) if (held(k) && !held(k - 1)) { let e = k; while (e + 1 < l.length && held(e + 1)) e++; const run = Array.from({ length: e - k + 1 }, (_, i) => k + i); if (run.length <= LEANS && [k - 1, ...run, e + 1].every((q) => q < l.length && joins(q)) && run.every((q) => l[q]!.back <= REACHES && steady(q))) run.forEach((q) => yes.add(q)); k = e; }
+    return [s, yes];
+  })) as Record<Side, Set<number>>;
+  const cliffAt = (s: Side, along: number): { top: number; back: number; leans: boolean } | null => {
     const u = (along + SIDE) / COLUMN, k = Math.min(2 * SIDE / COLUMN, Math.floor(u + 1e-6)), at = stand[s][k], next = u - k > 1e-6 ? stand[s][k + 1] : at;
-    return at && next ? { top: edgeAt(land.edges[s], along), back: Math.max(at.back, next.back) } : null;
+    return at && next ? { top: edgeAt(land.edges[s], along), back: Math.max(at.back, next.back), leans: [at, next].every((c, i) => c.back <= IN || leans[s].has(k + (next === at ? 0 : i))) } : null;
   };
   // The land's own edge at a place, if the ring can end right there: the verge itself, or the top of a cliff.
   const meets = (s: Side, along: number, ring: number): { ring: number; top: number } | null => {
     const near = land.rim.height(s, along, ring); if (near !== null && Math.abs(near - ring) <= MEET) return { ring: near, top: near };
-    const cliff = cliffAt(s, along); if (!cliff || cliff.back > IN) return null;
+    const cliff = cliffAt(s, along); if (!cliff || (cliff.back > IN && !cliff.leans)) return null;
     const y = land.rim.height(s, along, cliff.top); return y !== null && Math.abs(y - cliff.top) <= TOP ? { ring, top: y } : null;
   };
-  // Two sides share each corner, and it has one height: the land's if both can end there.
-  const corner = (s: Side, along: number, ring: number): number | null => {
+  // Two sides share each corner, and it has one height: the land's if both can end there, or the verge's with two cliffs that end in the land's corner.
+  const corner = (s: Side, along: number, ring: number): { ring: number; top: number } | null => {
     const wide = s === 'west' || s === 'east', other: Side = wide ? (along < 0 ? 'north' : 'south') : along < 0 ? 'west' : 'east', a = meets(s, along, ring), b = meets(other, s === 'west' || s === 'north' ? -SIDE : SIDE, ring);
-    return a && b && a.ring === a.top && a.top === b.top && b.ring === b.top ? a.top : null;
+    return a && b && a.top === b.top && a.ring === b.ring ? a : null;
   };
   for (const s of SIDES) {
     const c = s === 'east' || s === 'west' ? 0 : 2, sign = s === 'east' || s === 'south' ? 1 : -1, on = (p: number[], i: number): boolean => Math.abs(p[i * 3 + c] - sign * SIDE) < 1e-3 && Math.abs(p[i * 3 + 2 - c]) <= SIDE + 1e-3;
@@ -184,7 +194,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     // And the land's points, wherever the ring can end in them.
     const all = [...line.map((e) => e[0]), ...land.rim.places(s).filter((a) => Math.abs(a) < SIDE - 1e-3 && !line.some((e) => Math.abs(e[0] - a) < 2e-3) && meets(s, a, level(a)))].sort((a, b) => a - b);
     const before = new Map(all.map((a) => [a, level(a)] as const)), edge = rims[s] = all.map((a): [number, number, (number | null)?] => {
-      const r = before.get(a)!; if (Math.abs(a) > SIDE - 1e-3) { const y = corner(s, a, r) ?? null; return [a, y ?? r, y]; }
+      const r = before.get(a)!; if (Math.abs(a) > SIDE - 1e-3) { const m = corner(s, a, r); return m ? [a, m.ring, m.top] : [a, r, null]; }
       const m = meets(s, a, r); return m ? [a, m.ring, m.top] : [a, r, null];
     });
     const joined = (a: readonly [number, number], b: readonly [number, number]): boolean => land.rim.between(s, a, b) !== null;

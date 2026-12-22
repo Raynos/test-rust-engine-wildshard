@@ -86,7 +86,12 @@ export function convert(room: Room, zone: Zone, maps: Meadow, world: Object3D): 
   // ---- cliffs, scree, fallen blocks, the crag, and grass on the ledges ----
   // Half of every wall is inside the hill, a different half each time: copies buried alike share a mesh without that part.
   const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
-  for (const s of w.cliffs.sets) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14])), whole ? 0 : 8, height)) copies('cliffs', g, stone, at);
+  // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
+  const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
+  for (const s of w.cliffs.sets) for (const rim of [false, true]) {
+    const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
+    if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) copies('cliffs', g, rim ? both : stone, at);
+  }
   // (the room never draws these from more than its middle build)
   copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), stone, w.cliffs.talusAt.map((t: any) => t.m));
   const crag = w.cliffs.crag, peak = add('crag', plain(crag.full ?? crag.blocks, 'aColor'), material(land.rock, { granite: 1 })); peak.position.copy(crag.mesh.position);
