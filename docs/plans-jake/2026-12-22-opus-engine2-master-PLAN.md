@@ -826,6 +826,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
   colour. The 10.9 ms seen earlier wasn't our drawing: an almost empty sky was slow then too.
   But detail stood at 4 to 13% of full, because the lists of triangle groups fill up. The merged
   triangles must fix that.
+- **2026-12-22, merged triangles are in.** The village's 8 m tier went from 1,259 pages to 15,
+  and the triangle groups at its worst spot from 345,719 to 67,826, with the strict crack proof
+  passed. One village still wants 5,165 pages at its worst spot; our aim is 4,000. Files cooked
+  before this are refused, so every zone is cooked again.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
