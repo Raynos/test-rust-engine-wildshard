@@ -44,11 +44,15 @@ pub struct Taken {
     /// A loss has been answered with another try at the same size, and no minute of peace has
     /// followed yet.
     again: bool,
+    /// One sample for each pixel. With four, large's graphics process held 600 MB more while
+    /// loading, and rough edges are a far smaller loss than a smaller size.
+    plain: bool,
     /// How many of `SUSPECTS` are given up.
     without: usize,
 }
 
 const AGAIN: &str = "again";
+const PLAIN: &str = "plain";
 
 impl Taken {
     /// `known`: what an earlier visit remembered.
@@ -61,13 +65,14 @@ impl Taken {
             share,
             clock,
             again: rest.contains(&AGAIN),
+            plain: rest.contains(&PLAIN),
             without: without.unwrap_or(0).min(SUSPECTS.len()),
         }
     }
 
     /// What to try after a loss: first without the clock, which costs nobody anything, or once more
-    /// the same, then the smaller sizes, then without one suspect more each time. None if nothing
-    /// is left to give up.
+    /// the same, then without smooth edges, then the smaller sizes, then without one suspect more
+    /// each time. None if nothing is left to give up.
     pub fn less(self) -> Option<Taken> {
         if self.clock {
             let (clock, again) = (false, true);
@@ -80,6 +85,12 @@ impl Taken {
         if !self.again {
             return Some(Taken {
                 again: true,
+                ..self
+            });
+        }
+        if !self.plain && self.share.samples() > 1 {
+            return Some(Taken {
+                plain: true,
                 ..self
             });
         }
@@ -102,7 +113,7 @@ impl Taken {
 
     pub fn setup(self, samples: u32) -> Setup {
         Setup {
-            samples: samples.min(self.share.samples()),
+            samples: samples.min(if self.plain { 1 } else { self.share.samples() }),
             clock: self.clock,
             transient: self.without < 1,
             warm_draws: self.without < 2,
@@ -124,7 +135,8 @@ impl Taken {
             n => format!(" {n}"),
         };
         let again = if self.again { " again" } else { "" };
-        format!("{} {EDITION}{without}{again}", self.share.name())
+        let plain = if self.plain { " plain" } else { "" };
+        format!("{} {EDITION}{without}{again}{plain}", self.share.name())
     }
 
     /// For the loading screen and for the details that a player can copy.
@@ -134,7 +146,8 @@ impl Taken {
             0 => String::new(),
             n => format!(", without {}", SUSPECTS[..n].join(", ")),
         };
-        format!("pools {}{clock}{without}", self.share.name())
+        let plain = if self.plain { ", one sample" } else { "" };
+        format!("pools {}{plain}{clock}{without}", self.share.name())
     }
 }
 
@@ -264,10 +277,12 @@ mod tests {
             all.push(taken.says());
         }
         assert_eq!(all[0], "pools middle, passes timed");
-        assert_eq!(all[1..3], ["pools middle", "pools small"]);
-        assert_eq!(all[3], "pools small, without transient targets");
-        let last = "pools small, without transient targets, warm draws, own shaders, hiding";
-        assert_eq!((all.len(), all[6].as_str()), (7, last));
+        assert_eq!(all[1..3], ["pools middle", "pools middle, one sample"]);
+        assert_eq!(all[3], "pools small, one sample");
+        assert_eq!(all[4], "pools small, one sample, without transient targets");
+        let last =
+            "pools small, one sample, without transient targets, warm draws, own shaders, hiding";
+        assert_eq!((all.len(), all[7].as_str()), (8, last));
         assert!(!taken.setup(4).transient && !taken.own_shaders() && !taken.hiding());
         assert_eq!(taken.setup(4).samples, 1);
 
@@ -284,7 +299,10 @@ mod tests {
         let one = Taken::new(Share::named("large").unwrap(), false, None);
         assert_eq!(one.less().unwrap().says(), one.says());
         assert_eq!(one.less().unwrap().proven(), one);
-        assert_eq!(one.less().unwrap().less().unwrap().says(), "pools middle");
+        let two = one.less().and_then(Taken::less).unwrap();
+        assert_eq!(two.says(), "pools large, one sample");
+        assert_eq!((two.setup(4).samples, one.setup(4).samples), (1, 4));
+        assert_eq!(two.less().unwrap().says(), "pools middle, one sample");
     }
 
     #[test]
@@ -301,5 +319,19 @@ mod tests {
         let mb = |i: usize| SIZES[i].1.bytes() >> 20;
         assert!((1..SIZES.len()).all(|i| mb(i) < mb(i - 1)));
         println!("{:?}", [0, 1, 2, 3].map(mb));
+    }
+
+    /// The streamer loads what the card then chooses, so both have to know the same rule.
+    #[test]
+    fn card_and_streamer_keep_the_same_copies_whole() {
+        let steps = gpu::wgsl::cut_steps(&gpu::rows::PoolSizes::LAPTOP);
+        let choose = &steps.iter().find(|(name, _)| *name == "choose").unwrap().1;
+        for (name, value) in [
+            ("WHOLE_WITHIN", stream::WHOLE_WITHIN),
+            ("NEAR_POWER", stream::NEAR_POWER),
+        ] {
+            let line = format!("const {name} = {value:?};");
+            assert!(choose.contains(&line), "{line}");
+        }
     }
 }

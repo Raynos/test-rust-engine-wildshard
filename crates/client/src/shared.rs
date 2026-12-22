@@ -26,6 +26,9 @@ pub enum In {
     Jump,
     /// How fast the mouse turns the camera, in hundredths. 0 counts as 100.
     MouseSpeed,
+    /// A thumb's push to the right and ahead, in thousandths.
+    PushRight,
+    PushAhead,
     Count,
 }
 
@@ -99,6 +102,7 @@ impl Shared {
         };
         Input {
             keys: self.load(In::Keys),
+            push: [In::PushRight, In::PushAhead].map(|i| self.load(i) as f32 / 1000.0),
             look: [In::LookX, In::LookY].map(|i| self.take(i) as f32 * speed),
             wheel: self.take(In::Wheel) as f32 / 100.0,
         }
