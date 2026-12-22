@@ -891,6 +891,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   of the big zones, 4 m and coarser, have to get lighter before ten kinds can share the grid.
 - **2026-12-22, the slits beside the roads are closed.** 12 stray pixels over 18 cameras, from
   2,989. All nine zones that exist have new road rings.
+- **2026-12-22, Nalati's leaves fill the far grid.** Its file from before the round crowns holds
+  300,590 triangles at the 8 m step, 217,459 of them leaves. At 32 m, 53,764 of 61,305. Whether
+  the crowns fix it is being tested. Brasscap's far steps are mostly solid rock.
+- **2026-12-22, Driftwood has its first version,** so all ten places exist as zones. Two builds
+  in a row still differ, and shadows have to stay inside their own space before it's cooked.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
