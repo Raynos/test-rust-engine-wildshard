@@ -250,10 +250,10 @@ pub fn books(b: &Brain) -> Result<(), String> {
 }
 
 /// Pages wanted now, by step of detail: all of them, and those being drawn.
-pub fn by_step(b: &Brain) -> [[u32; 2]; 10] {
-    let mut out = [[0; 2]; 10];
+pub fn by_step(b: &Brain) -> [[u32; 2]; 12] {
+    let mut out = [[0; 2]; 12];
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
-        let row = &mut out[usize::from(n.tier.min(9))];
+        let row = &mut out[usize::from(n.tier.min(11))];
         row[0] += u32::from(n.pages);
         row[1] += if n.is(ON) { u32::from(n.pages) } else { 0 };
     }

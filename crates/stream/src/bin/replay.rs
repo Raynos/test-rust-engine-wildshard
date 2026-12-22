@@ -1,6 +1,6 @@
 //! Flies the brain over a whole world and prints what it needed.
 //!
-//! `replay [--world nine|copies|different|files] [--files a,b] [--shared] [--net local|internet] [--flight text]
+//! `replay [--world nine|copies|different|files] [--files a,b] [--shared] [--swap kind=file] [--net local|internet] [--flight text]
 //!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s] [--shader-ahead s] [--seed n]
 //!   [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
 
@@ -80,13 +80,19 @@ fn main() {
         let read = |p: &str| std::fs::read(p).map_err(|e| e.to_string()).and_then(|f| RealZone::read(&f));
         list.split(',').map(|p| read(p).unwrap_or_else(|e| panic!("{p}: {e}"))).collect()
     };
-    let world = match world_name {
+    let mut world = match world_name {
         "files" => World::from_files(40, 81, files(args.text("--files").expect("--files a.wshard,b.wshard")), args.has("--shared")),
         "nine" => World::nine_kinds(40, 81, true, tris),
         "copies" => World::nine_kinds(40, 81, false, tris),
         "different" => World::all_different(40, 81, tris),
         w => panic!("no world called {w}"),
     };
+    // A real file in place of one made-up kind: `--swap label=file`.
+    if let Some((label, file)) = args.text("--swap").and_then(|t| t.split_once('=')) {
+        let n = world.swap_in(label, files(file).remove(0));
+        println!("{n} of the {label} zones' files are now {file}");
+        assert!(n > 0, "no zone is called {label}");
+    }
     let mut net = if args.text("--net") == Some("internet") { Net::internet() } else { Net::local() };
     net.segment = args.num("--segment", net.segment);
     let mut cfg = Config::laptop();

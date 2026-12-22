@@ -427,14 +427,7 @@ impl World {
     pub fn from_files(half: i32, seed: u64, files: Vec<RealZone>, shared: bool) -> Self {
         let mut rng = Rng(seed);
         let (mut places, mut zones) = (Vec::new(), Vec::new());
-        let zone = |r: u32| {
-            let i = &files[r as usize].info;
-            let b = i.bounds;
-            let half = b[3].max(b[5]).max(-b[0]).max(-b[2]);
-            let base = files[r as usize].ground;
-            let kind = Kind { label: "real", half, base, tall: b[4] - base, ..PLAIN };
-            Zone { real: Some(r), ..Zone::exact(kind, u64::from(r), [1; TIERS], 1, 650) }
-        };
+        let zone = |r: u32| Self::cooked(&files, r);
         if shared {
             zones.extend((0..files.len() as u32).map(zone));
         }
@@ -449,6 +442,26 @@ impl World {
             }
         }
         Self { places, zones, real: files }
+    }
+
+    fn cooked(files: &[RealZone], r: u32) -> Zone {
+        let b = files[r as usize].info.bounds;
+        let half = b[3].max(b[5]).max(-b[0]).max(-b[2]);
+        let base = files[r as usize].ground;
+        let kind = Kind { label: "real", half, base, tall: b[4] - base, ..PLAIN };
+        Zone { real: Some(r), ..Zone::exact(kind, u64::from(r), [1; TIERS], 1, 650) }
+    }
+
+    /// Puts a cooked file wherever the made-up zones of one kind stood. Returns how many.
+    pub fn swap_in(&mut self, label: &str, file: RealZone) -> usize {
+        self.real.push(file);
+        let r = self.real.len() as u32 - 1;
+        let mut n = 0;
+        for z in self.zones.iter_mut().filter(|z| z.kind.label == label) {
+            *z = Self::cooked(&self.real, r);
+            n += 1;
+        }
+        n
     }
 
     pub fn record<'a>(&'a self, content: u32, group: u32, out: &'a mut Lists) -> Record<'a> {
