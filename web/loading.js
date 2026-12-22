@@ -338,7 +338,7 @@
     if (typeof data.lost === "string") {
       back = true;
       const why = data.lost.trim().replace(/:$/, "") || "the browser gave no reason";
-      losses.push(`after ${took(clock())}: ${why}`);
+      losses.push(`after ${took(clock())}: ${why}`); send("lost", report());
       note(`The graphics card went away: ${why}`);
     }
     if (gone || faulty) return;
@@ -546,6 +546,20 @@
       ...(machine ? [machine.trim()] : [])].join("\n");
   }
 
+  // Our own collector, tools/reports. It keeps the text and nothing about who sent it.
+  const REPORTS = "https://wildshard-engine2-reports.wildshard.workers.dev/";
+  const sent = new Set();
+  /** Sends a report once for each kind, and gives its number, or "" if it didn't get there. On this
+   *  computer nothing is sent, or our tests would fill it. */
+  async function send(kind, text) {
+    if (sent.has(kind) || ["127.0.0.1", "localhost"].includes(location.hostname)) return "";
+    sent.add(kind);
+    try {
+      const answer = await fetch(`${REPORTS}?kind=${kind}`, { method: "POST", body: text.slice(0, 60_000), headers: { "content-type": "text/plain" } });
+      return answer.ok ? await answer.text() : "";
+    } catch { return ""; }
+  }
+
   /** Kept while it loads, so that the next visit knows of a tab or a browser that died. */
   function remember(now) {
     if (now - saved < 1000) return;
@@ -560,13 +574,17 @@
     try { old = JSON.parse(localStorage.getItem(LAST)); } catch { /* no storage, or not ours */ }
     // Younger than that, and it is another tab that is still loading.
     if (!old?.text || Date.now() - old.at < 3000) return;
+    send("died", `The page before this one stopped at ${Math.floor(old.share * 100)} % and said nothing.\n${old.text}`);
     offer(`Last time this page stopped at ${Math.floor(old.share * 100)} %. The details help us find out why.`, "Copy details", (b) => copy(b, old.text));
   }
 
   function offers(now, n) {
     if (silent !== (now - news > SILENT_MS)) {
       silent = !silent;
-      if (silent) offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));
+      if (silent) {
+        offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));
+        send("silent", report());
+      }
       else el("keys").replaceChildren();
     }
     const zone = reading();
@@ -655,7 +673,9 @@
       keys.append(small);
     }
     keys.append(button("Copy details", (b) => copy(b, text)));
-    box.append(make("h1", "", name), list, keys, make("pre", "", text));
+    const told = make("p", "told", "");
+    box.append(make("h1", "", name), list, keys, told, make("pre", "", text));
+    send("fault", text).then((number) => { if (number) told.textContent = `We have this report. Its number is ${number}.`; });
     for (const part of [root.querySelector(".top"), root.querySelector(".bar.all"), el("keys"), el("cols")]) part.remove();
     root.querySelector("footer").before(box);
     root.setAttribute("role", "alert");
