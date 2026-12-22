@@ -799,6 +799,23 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, a world's number of zone kinds is no longer limited by the card's tables.** 32
+  kinds start and fly for the first time, without errors, with the same 168 draw lists as ten
+  kinds: tables, plants and shaders sit in a fixed number of seats that change hands in flight.
+  Tested in a copy, not on main yet. 100 kinds are not flown yet, and every kind's facts still
+  load at the start.
+- **2026-12-22, the start was serial.** The engine's code, the card, the shaders and the world
+  file waited for each other, and the loading screen hid what did run. Now a tiny first page
+  starts the download before the second load, and everything runs side by side. It ships in
+  steps: first the page, then one file for "Fly early", then the merged loader.
+- **2026-12-22, everything within 5 x 5 cells comes ahead at full speed.** Jake: loading a zone
+  only when it is near risks a wall. What is seen decides the order, never whether it comes.
+  Heavy zones stay near the start. PLAY waits for all of it; "Fly early" doesn't.
+- **2026-12-22, detail drops in flight because fixed room runs out,** not because frames are
+  slow: page slots near the ground, probably the card's lists higher up. Measured next.
+- **2026-12-22, our own coder brings all ten zones from 532 to 406 MB** with nothing lost.
+- **2026-12-22, only committed files go online.** For three minutes an unfinished first page was
+  live, because the upload took the working copy. The upload now builds from the commit.
 - **2026-12-22, the zones themselves get lighter.** Jake: a small download is "more about compressing
   and optimizing the actual frigging zones". Better packing reaches about 312 MB of 688 for all ten;
   the rest comes from rebuilding the heaviest things, thirteen of which hold 173 of 529 MB of
