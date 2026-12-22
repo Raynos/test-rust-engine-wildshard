@@ -525,14 +525,15 @@ impl App {
         let far = self.params.live.unwrap_or(1e9);
         let world = self.world.as_ref();
         let cells = world.map_or(scene::CELLS, World::cells);
+        let (space, sky_material) = world.map_or((0, 0), World::space);
         let view = View {
             cell: self.camera.at.cell,
             pos: self.camera.at.pos,
             rotation: self.camera.rotation(),
             fov_y: FOV_Y,
             near: NEAR,
-            space: 0,
-            sky_material: world.map_or(0, World::sky_material),
+            space,
+            sky_material,
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
@@ -652,7 +653,10 @@ impl App {
             (Now::Speed, self.camera.speed() as f64),
             (Now::HeightAbove, self.height_above(at) as f64),
             (Now::Autopilot, self.autopilot as u8 as f64),
-            (Now::ListsFull, self.lost_rows),
+            (
+                Now::ListsFull,
+                self.lost_rows + self.world.as_ref().map_or(0, |w| w.no_room) as f64,
+            ),
         ] {
             self.put(n, v);
         }
@@ -744,7 +748,7 @@ async fn run(
     data: &JsValue,
 ) -> Result<(), String> {
     let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
-    if params.zone.is_some() {
+    if params.real() {
         params.pipelines = 0;
         params.swap = false; // streamed test shaders have no place in a real zone
     }
@@ -766,12 +770,10 @@ async fn run(
     let mut renderer = Renderer::open(canvas, sizes, limits, width, height, params.bloom).await?;
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
-    let world = match &params.zone {
-        Some(name) => {
-            let url = format!("./data/{name}.wshard");
-            Some(World::open(&url, params.copies, &mut renderer).await?)
-        }
-        None => None,
+    let world = if params.real() {
+        Some(World::open(&params, &mut renderer).await?)
+    } else {
+        None
     };
     let triangles = match world {
         Some(_) => 0,
@@ -830,7 +832,7 @@ async fn run(
         next_list: 0,
         camera,
         // The autopilot's lap is round the made-up scene.
-        autopilot: params.autopilot && params.zone.is_none(),
+        autopilot: params.autopilot && !params.real(),
         autopilot_asks: 0,
         resets: 0,
         time: 0.0,

@@ -360,9 +360,7 @@ impl Pools {
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
     pub fn write_tile(&self, slot: u32, tile: &[u8]) {
         assert!(slot < self.sizes.tiles && tile.len() == TILE_BYTES as usize);
-        set(&self.tile_origin, "x", &((slot & 3) * 128).into());
-        set(&self.tile_origin, "y", &(((slot >> 2) & 1) * 128).into());
-        set(&self.tile_origin, "z", &(slot / TILES_PER_LAYER).into());
+        self.aim_tile(slot, 0);
         let _ = self
             .queue
             .write_texture_with_u8_slice_and_gpu_extent_3d_dict(
@@ -371,6 +369,26 @@ impl Pools {
                 &self.tile_layout,
                 &self.tile_size,
             );
+    }
+
+    /// The same, from byte `at` of a buffer JavaScript holds.
+    pub fn write_tile_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+        assert!(slot < self.sizes.tiles);
+        self.aim_tile(slot, at);
+        let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
+        let _ = queue.write_texture(
+            self.tile_to.unchecked_ref(),
+            from,
+            self.tile_layout.unchecked_ref(),
+            self.tile_size.unchecked_ref(),
+        );
+    }
+
+    fn aim_tile(&self, slot: u32, at: u32) {
+        set(&self.tile_origin, "x", &((slot & 3) * 128).into());
+        set(&self.tile_origin, "y", &(((slot >> 2) & 1) * 128).into());
+        set(&self.tile_origin, "z", &(slot / TILES_PER_LAYER).into());
+        set(&self.tile_layout, "offset", &at.into());
     }
 
     /// Says which slot holds the NEAR page of each geometry page, or `NONE`.

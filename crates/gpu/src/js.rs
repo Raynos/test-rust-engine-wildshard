@@ -57,6 +57,14 @@ extern "C" {
         first: u32,
         size: u32,
     );
+    #[wasm_bindgen(method, catch, js_name = writeTexture)]
+    pub fn write_texture(
+        this: &FrameQueue,
+        to: &Object,
+        from: &js_sys::Uint8Array,
+        layout: &Object,
+        size: &Object,
+    ) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = copyExternalImageToTexture)]
     pub fn copy_picture(
         this: &FrameQueue,

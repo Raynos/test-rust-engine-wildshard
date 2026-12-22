@@ -25,8 +25,14 @@ struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, 
 
 // ---- helpers a zone may call; the noise ones are in packages/shader/prelude ----
 
+var<private> ws_first_live: u32;     // of the zone being drawn
 fn ws_live(index: u32) -> f32 {
-  return ws_live_values[index];
+  return ws_live_values[ws_first_live + index];
+}
+// What ZoneRow::own packed: the zone's first live value, and 1 + the row of the sky's material.
+fn ws_own(z: ZoneRow) -> vec2u {
+  let own = u32(z.amb_down.w);
+  return vec2u(own >> 14u, own & 0x3fffu);
 }
 
 // A texture is cut into 128 x 128 tiles: 120 useful texels and a gutter of 4, so filtering

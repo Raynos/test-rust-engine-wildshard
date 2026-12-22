@@ -193,7 +193,7 @@ fn far_sky(sky: Option<&ZoneShader>) -> String {
         // A sky's derivatives only pick a mip. A mirror's are rough anyway, so a fixed size does.
         write!(
             far,
-            "  if (z.amb_down.w > 0.0) {{\n    let m = ws_materials[u32(z.amb_down.w) - 1u];\n    \
+            "  let sky = ws_own(z).y;\n  if (sky > 0u) {{\n    let m = ws_materials[sky - 1u];\n    \
              let p = PixelIn(ws_frame.cam_pos.xyz, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, \
              1.0, 1.0, ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), vec3f(0.002), \
              vec3f(0.002), vec3f(0.0), true, vec2f(0.0));\n    \

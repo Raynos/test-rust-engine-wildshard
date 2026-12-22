@@ -14,6 +14,7 @@ struct SkyVarying { @builtin(position) clip: vec4f, @location(0) dir: vec3f }
   let across = dpdx(d);
   let down = dpdy(d);
   let z = ws_zones[ws_frame.cam_cell.z];
+  ws_first_live = ws_own(z).x;
   // Looking for holes: no sky where the ground should have been.
   if (ws_frame.cam_cell.w != 0 && d.y < 0.0 && ws_frame.cam_pos.y > 0.0) {
     let hit = d.xz * (ws_frame.cam_pos.y / -d.y);

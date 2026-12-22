@@ -48,7 +48,7 @@ pub struct ZoneRow {
     /// `w`: strength of the glow round things brighter than white. 0 means none.
     pub sky_ground: [f32; 4],
     pub amb_up: [f32; 4],
-    /// `w` is ours: 1 + the material row of the space's sky shader, for mirrors to show; or 0.
+    /// `w` is ours: see `ZoneRow::own`.
     pub amb_down: [f32; 4],
     /// `w`: density.
     pub fog: [f32; 4],
@@ -90,6 +90,15 @@ pub struct PlacedRow {
     /// See [`PlacedRow::material`].
     pub material: u32,
     pub bits: u32,
+}
+
+impl ZoneRow {
+    /// The engine's own number in `amb_down.w`: the first live value of the zone, and the
+    /// material row of the space's sky shader, for mirrors to show. Exact as a 32-bit float.
+    pub fn own(first_live: u32, sky: Option<u32>) -> f32 {
+        debug_assert!(first_live < 1024 && sky.is_none_or(|s| s < 16_383));
+        (first_live * 16_384 + sky.map_or(0, |s| s + 1)) as f32
+    }
 }
 
 impl PlacedRow {
@@ -257,7 +266,8 @@ pub struct PoolSizes {
 /// material. `wgsl/cells.wgsl` has the same numbers.
 pub const TABLE_MATERIALS: u32 = 8;
 pub const TABLE_CELLS: u32 = TABLE_MATERIALS + 8_192;
-pub const CELLS: u32 = 6_564;
+/// 81 x 81 zones, and their blocks of 3 x 3 and 9 x 9.
+pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
 
 impl PoolSizes {
@@ -273,10 +283,10 @@ impl PoolSizes {
         seen: 65_535,
         entries: 98_304,
         spots: 131_072,
-        parts: 16_384,
+        parts: 131_072,
         models: 4_096,
         lamps: 4_096,
-        instances: 65_536,
+        instances: 131_072,
         spaces: 1_024,
         materials: 8_192,
         live: 1_024,

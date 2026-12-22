@@ -1,7 +1,7 @@
 // Small tables of the cut, in one buffer because a shader may only have eight.
 const CELLS_AT = 8200u;      // after the 8 baked lists and the bits of 8,192 materials
 const CELL_WORDS = 16u;
-const MODELS_AT = 113224u;   // after 6,564 cells
+const MODELS_AT = 131080u;   // after 7,680 cells
 struct Cell {
   instance: u32, spaces: u32, materials: u32, models: u32,
   parts: u32, movers: u32, lamps: u32, lamp_count: u32, record: u32,

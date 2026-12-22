@@ -41,6 +41,7 @@ fn ws_point(at: u32) -> Stored {
   let space = (inst.space & 0xffffu) + c.space;
   let material = placed.material & 0xffffu;
   let z = ws_zones[space];
+  ws_first_live = ws_own(z).x;
   let m = ws_materials[material];
   let at = c.points_at + (index & 63u) * 5u;
   var own = ws_point(at);
@@ -135,6 +136,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];
+  ws_first_live = ws_own(z).x;
   let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
   ws_lamps_here = v.lamps;
 //@SCREEN

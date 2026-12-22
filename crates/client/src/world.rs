@@ -9,41 +9,51 @@ use std::rc::Rc;
 use gpu::js::{get, message};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
-    CELL_METRES, CellRow, EntryRow, InstanceRow, LampRow, PartRow, PlacedRow, ZoneRow,
+    CELL_METRES, CellRow, EntryRow, InstanceRow, LampRow, MaterialRow, ModelRow, NONE, PAGE_BYTES,
+    PartRow, PlacedRow, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::wgsl::{Alpha, Variant};
-use js_sys::{Array, JsString, Uint8Array};
+use js_sys::{Array, JsString, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{MessageEvent, Worker};
 
-use stream::meta::{ChildRef, Placement, Record, WorldSource, ZoneInfo};
+use stream::meta::{ChildRef, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
 use stream::{Brain, Config, DrawEntry, FrameInput};
 
 use crate::camera::{Camera, WorldPos};
-use crate::mover::pose;
+use crate::layout::{Layout, Place};
+use crate::mover::{Pose, pose};
+use crate::params::Params;
 use crate::spawn_worker;
-use crate::zone::{Facts, MOST_KIDS, PAGES_AT, SKY, kid_from};
+use crate::zone::{Facts, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
 
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
+/// Most zones that can have pages loaded at once.
+const MOST_ROOMS: usize = 512;
+const NO_ENTRY: u16 = u16::MAX;
+/// `DrawEntry::kind`.
+const PAGE: u8 = 0;
+const ZONE_RECORD: u8 = 1;
+const BLOCK_RECORD: u8 = 2;
+const SUPER_RECORD: u8 = 3;
 
 struct Answer {
     turn: u32,
     ticket: u32,
-    /// Empty if the page was damaged.
+    /// Empty if the file was damaged there.
     bytes: Option<Uint8Array>,
 }
 
 type Inbox = Rc<RefCell<VecDeque<Answer>>>;
 
-/// Copies of one zone, side by side.
 struct Source {
     places: Vec<Placement>,
-    info: ZoneInfo,
+    infos: Vec<ZoneInfo>,
 }
 
 impl WorldSource for Source {
@@ -51,16 +61,48 @@ impl WorldSource for Source {
         &self.places
     }
     fn contents(&self) -> u32 {
-        1
+        self.infos.len() as u32
     }
-    fn zone(&self, _: u32) -> ZoneInfo {
-        self.info
+    fn zone(&self, content: u32) -> ZoneInfo {
+        self.infos[content as usize]
     }
 }
 
-pub struct World {
-    pub facts: Facts,
+/// Where a kind of zone's rows start in each of the renderer's tables.
+#[derive(Clone, Copy, Debug, Default)]
+struct Base {
+    spaces: u32,
+    materials: u32,
+    models: u32,
+    lamps: u32,
+    live: u32,
+    textures: u32,
+    mips: u32,
+    tiles: u32,
+}
+
+struct Kind {
+    facts: Facts,
     codes: Vec<JsString>,
+    base: Base,
+    jobs: Vec<Handle>,
+    lamps: Vec<LampRow>,
+    /// This frame's pose of each mover. Copies of a zone move together.
+    poses: Vec<Pose>,
+}
+
+/// Room for what a placed zone only needs while some of its pages are loaded.
+#[derive(Clone, Copy, Debug)]
+struct Rooms {
+    parts: u32,
+    movers: u32,
+    count: u32,
+    first_mover: u32,
+}
+
+pub struct World {
+    kinds: Vec<Kind>,
+    layout: Layout,
     source: Source,
     brain: Brain,
     worker: Worker,
@@ -68,11 +110,22 @@ pub struct World {
     /// Goes up when the device is lost, so that old answers can't be taken for new ones.
     turn: u32,
     held: Vec<Option<(u32, Uint8Array)>>,
-    jobs: Vec<Handle>,
     changed: Vec<u32>,
     rows: Vec<EntryRow>,
-    poses: Vec<InstanceRow>,
-    lamps: Vec<LampRow>,
+    moved: Vec<InstanceRow>,
+    /// Zones, 3 x 3 blocks, and all blocks.
+    block_counts: (u32, u32, u32),
+    /// For each entry, the place whose page it showed, or `NO_ENTRY`.
+    showed: Vec<u16>,
+    /// For each place, how many of its pages are on.
+    pages_on: Vec<u16>,
+    room_of: Vec<u32>,
+    free_rooms: Vec<u32>,
+    rooms: Rooms,
+    /// Zones that found no room, ever. Always 0 in a good run.
+    pub no_room: u32,
+    /// The place the camera is in, or was in last.
+    here: usize,
     last_at: Option<WorldPos>,
     last_time: f64,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
@@ -85,19 +138,41 @@ fn stream_pos(p: WorldPos) -> stream::WorldPos {
     }
 }
 
-fn entry_row(e: &DrawEntry) -> EntryRow {
+/// Blocks have their own cell rows, after those of the zones: 3 x 3 ones, then 9 x 9 ones.
+/// There a block is a far record like any other.
+fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
+    let (cell, kind) = match e.kind {
+        BLOCK_RECORD => (places + e.cell as u32, ZONE_RECORD),
+        SUPER_RECORD => (places + threes + e.cell as u32, ZONE_RECORD),
+        k => (e.cell as u32, k),
+    };
+    if cell >= places + blocks {
+        return EntryRow::NOTHING; // a world with no cooked blocks
+    }
     EntryRow([
         e.slot as u32 | (e.morph as u32) << 16,
-        e.cell as u32 | (e.space as u32) << 16 | (e.shader as u32) << 24,
+        cell | (e.space as u32) << 16 | (e.shader as u32) << 24,
         e.hidden,
-        e.kind as u32 | (e.far_pages as u32) << 8,
+        kind as u32 | (e.far_pages as u32) << 8,
     ])
 }
 
+fn space_row(s: &format::Space) -> ZoneRow {
+    bytemuck::pod_read_unaligned(&bytemuck::bytes_of(s)[..size_of::<ZoneRow>()])
+}
+
 impl World {
-    /// Loads a zone and stands `side` x `side` copies of it round the middle of the world.
-    pub async fn open(url: &str, side: i32, r: &mut Renderer) -> Result<World, String> {
-        let worker = spawn_worker("zone", &[("url", url.into())], &Array::new());
+    /// Loads what the address asks for: a world file, or a few zones side by side.
+    pub async fn open(p: &Params, r: &mut Renderer) -> Result<World, String> {
+        let world = p.world.as_ref();
+        let world = world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into());
+        let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
+        let fields = [
+            ("world", world),
+            ("zones", zones.into()),
+            ("copies", p.copies.into()),
+        ];
+        let worker = spawn_worker("zone", &fields, &Array::new());
         let worker = worker.map_err(|e| message(&e))?;
         let first = js_sys::Promise::new(&mut |done, _| worker.set_onmessage(Some(&done)));
         let first = JsFuture::from(first).await.map_err(|e| message(&e))?;
@@ -105,9 +180,23 @@ impl World {
         if let Some(e) = get(&first, "error").as_string() {
             return Err(e);
         }
-        let bytes = get(&first, "facts").unchecked_into::<Uint8Array>().to_vec();
-        let facts = Facts::from_bytes(&bytes).ok_or("the loader sent something odd")?;
-        let codes: Array = get(&first, "codes").unchecked_into();
+        let odd = "the loader sent something odd";
+        let layout = get(&first, "layout").unchecked_into::<Uint32Array>();
+        let layout = Layout::from_words(&layout.to_vec()).ok_or(odd)?;
+        let mut kinds = Vec::new();
+        for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
+            let bytes = get(&k, "facts").unchecked_into::<Uint8Array>().to_vec();
+            let facts = Facts::from_bytes(&bytes).ok_or(odd)?;
+            let codes: Array = get(&k, "codes").unchecked_into();
+            kinds.push(Kind {
+                codes: codes.iter().map(|c| c.unchecked_into()).collect(),
+                base: Base::default(),
+                jobs: Vec::new(),
+                lamps: Vec::new(),
+                poses: vec![Pose::NONE; facts.movers.len()],
+                facts,
+            });
+        }
 
         let inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
         let to = inbox.clone();
@@ -122,34 +211,46 @@ impl World {
         });
         worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
-        let low = -(side / 2);
-        let cells = (0..side * side).map(|i| [low + i % side, low + i / side]);
-        let places: Vec<Placement> = cells
-            .map(|cell| Placement {
-                origin: stream::WorldPos { cell, m: [0.0; 3] },
-                content: 0,
-            })
-            .collect();
-        let source = Source {
-            places,
-            info: facts.head.info(),
+        let place = |p: &Place| Placement {
+            origin: stream::WorldPos {
+                cell: p.cell,
+                m: [0.0; 3],
+            },
+            content: p.kind,
         };
-        let brain = new_brain(&source, r)?;
+        let source = Source {
+            places: layout.places.iter().map(place).collect(),
+            infos: kinds.iter().map(|k| k.facts.head.info()).collect(),
+        };
+        let shapes = (kinds.len() + layout.blocks.len()) as u32;
+        let brain = new_brain(&source, r, shapes)?;
         let entries = brain.entries().len();
+        let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
-            lamps: facts.lamps.clone(),
-            poses: Vec::with_capacity(facts.movers.len() * source.places.len()),
-            codes: codes.iter().map(|c| c.unchecked_into()).collect(),
-            facts,
+            here: here.unwrap_or(0),
+            showed: vec![NO_ENTRY; entries],
+            pages_on: vec![0; layout.places.len()],
+            room_of: vec![NONE; layout.places.len()],
+            free_rooms: Vec::new(),
+            rooms: Rooms {
+                parts: 0,
+                movers: 0,
+                count: 0,
+                first_mover: 0,
+            },
+            no_room: 0,
+            kinds,
+            layout,
             source,
             brain,
             worker,
             inbox,
             turn: 0,
             held: vec![None; TICKETS],
-            jobs: Vec::new(),
             changed: Vec::with_capacity(entries),
             rows: Vec::with_capacity(entries),
+            moved: Vec::with_capacity(gpu::rows::CELLS as usize),
+            block_counts: (0, 0, 0),
             last_at: None,
             last_time: 0.0,
             _on_message: on_message,
@@ -163,97 +264,223 @@ impl World {
         self.turn += 1;
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
-        self.brain = new_brain(&self.source, r)?;
+        let shapes = (self.kinds.len() + self.layout.blocks.len()) as u32;
+        self.brain = new_brain(&self.source, r, shapes)?;
+        self.showed.fill(NO_ENTRY);
+        self.pages_on.fill(0);
+        self.room_of.fill(NONE);
         self.last_at = None;
         self.fill(r)
     }
 
-    fn record_slot(&self) -> u32 {
-        self.brain.cfg.page_slots
+    /// Zones, and then the blocks of zones: 3 x 3 ones and all of them.
+    fn counts(&self) -> (u32, u32, u32) {
+        let blocks = self.layout.blocks.len() as u32;
+        // The streamer lists the 9 x 9 records first, then the 3 x 3 ones.
+        let is_three = |e: &&DrawEntry| e.kind == BLOCK_RECORD;
+        let threes = self.brain.entries().iter().filter(is_three).count() as u32;
+        (self.layout.places.len() as u32, threes, blocks)
     }
 
     /// Everything that doesn't change while flying.
     fn fill(&mut self, r: &mut Renderer) -> Result<(), String> {
-        let f = &self.facts;
-        let sizes = r.pools.sizes;
-        let (places, movers) = (self.source.places.len(), f.movers.len());
-        let parts = f.parts.len() * places;
-        for (what, have, most) in [
-            ("materials", f.materials.len(), sizes.materials),
-            ("spaces", f.spaces.len(), sizes.spaces),
-            ("lamps", f.lamps.len(), sizes.lamps),
-            ("models", f.models.len(), sizes.models),
-            ("parts of models", parts, sizes.parts),
-            ("live values", f.live.len(), sizes.live),
-            ("movers", places * (1 + movers), sizes.instances / 2),
-        ] {
-            if have > most as usize {
-                return Err(format!("{have} {what}, and there is room for {most}"));
-            }
-        }
+        self.block_counts = self.counts();
+        self.check_room(r)?;
         let pools = &r.pools;
-        let none = vec![gpu::rows::NONE; sizes.pages as usize];
-        pools.write_near_pages(0, &none);
-        let slot = self.record_slot();
-        pools.write_page(slot, bytemuck::cast_slice(&f.record));
-        let spaces = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
-            let bytes = &bytemuck::bytes_of(s)[..size_of::<ZoneRow>()];
-            let mut row: ZoneRow = bytemuck::pod_read_unaligned(bytes);
-            // Mirrors only know the first space's sky shader.
-            let known = sky != gpu::rows::NONE && sky == f.skies[0];
-            row.amb_down[3] = if known {
-                s.sky_material as f32 + 1.0
-            } else {
-                0.0
-            };
-            row
-        });
-        pools.write_spaces(0, &spaces.collect::<Vec<_>>());
-        pools.write_materials(0, &f.materials);
-        pools.write_lamps(0, &f.lamps);
-        pools.write_live(0, &f.live);
-        pools.write_models(0, &f.models);
-        for (i, place) in self.source.places.iter().enumerate() {
-            let one = |n: usize| n as u32;
-            pools.write_parts(one(i * f.parts.len()), &f.parts);
-            let cell = CellRow {
-                instance: one(i),
-                parts: one(i * f.parts.len()),
-                movers: one(places + i * movers),
-                lamp_count: one(f.lamps.len()),
-                record: slot,
-                ..Default::default()
-            };
-            pools.write_cells(one(i), &[cell]);
-            pools.write_instances(one(i), &[still(place.origin.cell)]);
-        }
-        let entries: Vec<EntryRow> = self.brain.entries().iter().map(entry_row).collect();
-        pools.write_entries(0, &entries);
+        pools.write_near_pages(0, &vec![NONE; pools.sizes.pages as usize]);
+        let first_shape = self.brain.cfg.page_slots;
+        for (i, k) in self.kinds.iter_mut().enumerate() {
+            let (f, b) = (&k.facts, k.base);
+            pools.write_page(first_shape + i as u32, bytemuck::cast_slice(&f.record));
+            let spaces = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
+                let mut row = space_row(s);
+                // Mirrors only know the first space's sky shader.
+                let known = sky != NONE && sky == f.skies[0];
+                row.amb_down[3] =
+                    ZoneRow::own(b.live, known.then_some(b.materials + s.sky_material));
+                row
+            });
+            pools.write_spaces(b.spaces, &spaces.collect::<Vec<_>>());
+            let materials = f.materials.iter().map(|m| MaterialRow {
+                textures: m
+                    .textures
+                    .map(|t| if t == NONE { NONE } else { b.textures + t }),
+                ..*m
+            });
+            pools.write_materials(b.materials, &materials.collect::<Vec<_>>());
+            k.lamps.clear();
+            k.lamps.extend(f.lamps.iter().map(|l| LampRow {
+                live: if l.live < 0 {
+                    -1
+                } else {
+                    b.live as i32 + l.live
+                },
+                ..*l
+            }));
+            pools.write_lamps(b.lamps, &k.lamps);
+            pools.write_live(b.live, &f.live);
+            let models: &[ModelRow] = &f.models;
+            pools.write_models(b.models, models);
 
-        // Shaders. All of a zone's groups start at once here; with many zones the streamer
-        // will say which comes first.
-        let due = gpu::js::now_ms() / 1000.0;
-        self.jobs.clear();
-        for (job, code) in f.jobs.iter().zip(&self.codes) {
-            let hash = job.hash[0] as u64 | (job.hash[1] as u64) << 32;
-            let handle = if job.kind == SKY {
-                r.pipelines.request_sky(hash, code, due)
-            } else {
-                let variant = Variant::from_bits(job.kind as u8);
-                r.pipelines.request(hash, variant, code, due)
-            };
-            self.jobs.push(handle.map_err(|e| format!("{e:?}"))?);
+            let textures = f.textures.iter();
+            let textures = textures.map(|&[mip, a, c, d]| [b.mips + mip * 4, a, c, d]);
+            pools.write_tex_table(b.textures * 4, textures.collect::<Vec<_>>().as_flattened());
+            let mips = f.mips.iter();
+            let mips = mips.map(|&[tile, a, c, d]| [b.tiles + tile, a, c, d]);
+            pools.write_tex_table(b.mips, mips.collect::<Vec<_>>().as_flattened());
+            pools.write_tex_table(b.tiles, &vec![NONE; f.head.tiles as usize]);
         }
+
+        let (places, threes, blocks) = self.block_counts;
+        let stills = self.source.places.iter().map(|p| still(p.origin.cell));
+        let stills = stills.chain(self.layout.blocks.iter().map(|b| still(b.cell)));
+        pools.write_instances(0, &stills.collect::<Vec<_>>());
+        let mut cells: Vec<CellRow> = Vec::new();
+        for i in 0..places as usize {
+            cells.push(self.cell_row(i, 0));
+        }
+        let shape = first_shape + self.kinds.len() as u32;
+        for (i, b) in self.layout.blocks.iter().enumerate() {
+            pools.write_page(shape + i as u32, bytemuck::cast_slice(&b.page));
+            cells.push(CellRow {
+                instance: places + i as u32,
+                spaces: self.shared_space(),
+                record: shape + i as u32,
+                ..Default::default()
+            });
+        }
+        pools.write_cells(0, &cells);
+        pools.write_spaces(self.shared_space(), &[self.mean_space()]);
+        let entries = self.brain.entries().iter();
+        let entries = entries.map(|e| entry_row(e, places, threes, blocks));
+        pools.write_entries(0, &entries.collect::<Vec<_>>());
+        self.request_shaders(r)?;
         self.lists(r)
     }
 
+    /// Gives every kind its place in the tables, or says which table is too small.
+    fn check_room(&mut self, r: &Renderer) -> Result<(), String> {
+        let sizes = r.pools.sizes;
+        let mut next = Base::default();
+        let textures: u32 = self
+            .kinds
+            .iter()
+            .map(|k| k.facts.textures.len() as u32)
+            .sum();
+        let mips: u32 = self.kinds.iter().map(|k| k.facts.mips.len() as u32).sum();
+        (next.mips, next.tiles) = (textures * 4, (textures + mips) * 4);
+        let (mut parts, mut movers) = (1, 0);
+        for k in &mut self.kinds {
+            let f = &k.facts;
+            k.base = next;
+            next.spaces += f.spaces.len() as u32;
+            next.materials += f.materials.len() as u32;
+            next.models += f.models.len() as u32;
+            next.lamps += f.lamps.len() as u32;
+            next.live += f.live.len() as u32;
+            next.textures += f.textures.len() as u32;
+            next.mips += f.mips.len() as u32 * 4;
+            next.tiles += f.head.tiles;
+            parts = parts.max(f.parts.len() as u32);
+            movers = movers.max(f.movers.len() as u32);
+        }
+        let (places, _, blocks) = self.block_counts;
+        let stills = places + blocks;
+        let count = (sizes.parts / parts).min(places).min(MOST_ROOMS as u32);
+        self.rooms = Rooms {
+            parts,
+            movers,
+            count,
+            first_mover: stills,
+        };
+        self.free_rooms.clear();
+        self.free_rooms.extend((0..count).rev());
+        for (what, have, most) in [
+            ("spaces", next.spaces + 1, sizes.spaces),
+            ("materials", next.materials, sizes.materials),
+            ("models", next.models, sizes.models),
+            ("lamps", next.lamps, sizes.lamps),
+            ("live values", next.live, sizes.live),
+            ("words about textures", next.tiles, sizes.tex_table),
+            ("zones and blocks", stills, gpu::rows::CELLS),
+            ("parts of models", parts, sizes.parts),
+            ("movers", stills + count * movers, sizes.instances / 2),
+        ] {
+            if have > most {
+                return Err(format!("{have} {what}, and there is room for {most}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The row of the space that blocks of zones are lit by.
+    fn shared_space(&self) -> u32 {
+        self.kinds.iter().map(|k| k.facts.spaces.len() as u32).sum()
+    }
+
+    /// Between all the zones' own light, for shapes that belong to several.
+    fn mean_space(&self) -> ZoneRow {
+        let rows = self.kinds.iter().filter_map(|k| k.facts.spaces.first());
+        let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
+        for s in rows {
+            let row = space_row(s);
+            for (to, from) in sum.iter_mut().zip(bytemuck::cast_slice::<_, f32>(&[row])) {
+                *to += from / self.kinds.len() as f32;
+            }
+        }
+        let mut row: ZoneRow = bytemuck::cast(sum);
+        let [x, y, z, w] = row.sun_dir;
+        let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
+        row.sun_dir = sun.extend(w).into();
+        row.amb_down[3] = 0.0;
+        row
+    }
+
+    fn cell_row(&self, place: usize, room: u32) -> CellRow {
+        let kind = self.layout.places[place].kind;
+        let (k, rooms) = (&self.kinds[kind as usize], self.rooms);
+        CellRow {
+            instance: place as u32,
+            spaces: k.base.spaces,
+            materials: k.base.materials,
+            models: k.base.models,
+            parts: room * rooms.parts,
+            movers: rooms.first_mover + room * rooms.movers,
+            lamps: k.base.lamps,
+            lamp_count: k.facts.lamps.len() as u32,
+            record: self.brain.cfg.page_slots + kind,
+            ..Default::default()
+        }
+    }
+
+    /// Asks for every shader, those of the zone we start in first.
+    fn request_shaders(&mut self, r: &mut Renderer) -> Result<(), String> {
+        let now = gpu::js::now_ms() / 1000.0;
+        let here = self.layout.places[self.here].kind as usize;
+        for (i, k) in self.kinds.iter_mut().enumerate() {
+            let due = now + if i == here { 0.0 } else { 1.0 + i as f64 };
+            k.jobs.clear();
+            for (job, code) in k.facts.jobs.iter().zip(&k.codes) {
+                let hash = job.hash[0] as u64 | (job.hash[1] as u64) << 32;
+                let handle = if job.kind == SKY {
+                    r.pipelines.request_sky(hash, code, due)
+                } else {
+                    let variant = Variant::from_bits(job.kind as u8);
+                    r.pipelines.request(hash, variant, code, due)
+                };
+                k.jobs.push(handle.map_err(|e| format!("{e:?}"))?);
+            }
+        }
+        Ok(())
+    }
+
     /// Solid things first, then what you can see through. In each half the engine's own
-    /// baked looks come before the zone's shaders.
+    /// baked looks come before the zones' shaders.
     fn lists(&self, r: &mut Renderer) -> Result<(), String> {
-        let f = &self.facts;
         let mut lists = Vec::new();
         let mut baked = [0; 8];
-        let mut of_job = vec![0; f.jobs.len()];
+        let mut of_job: Vec<Vec<u32>> = Vec::new();
+        of_job.extend(self.kinds.iter().map(|k| vec![0; k.jobs.len()]));
         for see_through in [false, true] {
             let here = |v: Variant| matches!(v.alpha, Alpha::Blend | Alpha::Add) == see_through;
             for bits in 0..8u8 {
@@ -266,56 +493,62 @@ impl World {
                     });
                 }
             }
-            for (i, job) in f.jobs.iter().enumerate().filter(|(_, j)| j.kind != SKY) {
-                let variant = Variant::from_bits(job.kind as u8);
-                if here(variant) {
-                    of_job[i] = lists.len() as u32;
-                    lists.push(DrawList {
-                        group: Some(self.jobs[i]),
-                        variant,
-                    });
+            for (k, of_job) in self.kinds.iter().zip(&mut of_job) {
+                for (i, job) in k.facts.jobs.iter().enumerate() {
+                    let variant = Variant::from_bits(job.kind as u8);
+                    if job.kind != SKY && here(variant) {
+                        of_job[i] = lists.len() as u32;
+                        lists.push(DrawList {
+                            group: Some(k.jobs[i]),
+                            variant,
+                        });
+                    }
                 }
             }
         }
-        let bits = f.looks.iter().map(|l| {
-            let list = of_job.get(l.job as usize);
-            l.bits | list.unwrap_or(&baked[l.variant as usize & 7]) << 4
-        });
-        r.pools.write_material_bits(0, &bits.collect::<Vec<_>>());
+        for (k, of_job) in self.kinds.iter().zip(&of_job) {
+            let bits = k.facts.looks.iter().map(|l| {
+                let list = of_job.get(l.job as usize);
+                l.bits | list.unwrap_or(&baked[l.variant as usize & 7]) << 4
+            });
+            let bits: Vec<u32> = bits.collect();
+            r.pools.write_material_bits(k.base.materials, &bits);
+        }
         r.pools.write_baked_lists(&baked);
         let warm = PlacedRow {
-            cluster: PlacedRow::cluster_word(self.record_slot(), 64, 0),
+            cluster: PlacedRow::cluster_word(self.brain.cfg.page_slots, 64, 0),
             material: PlacedRow::material(0),
             ..Default::default()
         };
         r.set_lists(&lists, warm)?;
-        let copies = self.source.places.len() * (1 + f.movers.len());
-        r.show_cut(self.brain.entries().len() as u32, copies as u32);
-        r.set_sky(
-            f.skies
-                .first()
-                .and_then(|&j| self.jobs.get(j as usize))
-                .copied(),
-        );
+        let copies = self.rooms.first_mover + self.rooms.count * self.rooms.movers;
+        r.show_cut(self.brain.entries().len() as u32, copies);
         Ok(())
+    }
+
+    fn kind_here(&self) -> &Kind {
+        &self.kinds[self.layout.places[self.here].kind as usize]
     }
 
     /// Metres to the nearest surface, near enough for the camera's speed.
     pub fn surface(&self, at: WorldPos) -> f32 {
-        (at.pos.y - self.facts.head.ground).abs().max(2.0)
+        (at.pos.y - self.kind_here().facts.head.ground)
+            .abs()
+            .max(2.0)
     }
 
-    /// The camera at the zone's own starting place.
+    /// The camera at the starting place of the zone in the middle.
     pub fn start(&self) -> Camera {
-        let h = &self.facts.head;
+        let h = &self.kind_here().facts.head;
         let at = glam::Vec3::from(h.spawn) + glam::Vec3::new(0.0, 1.7, 0.0);
-        Camera::new(WorldPos::new([0, 0], at), h.facing, 0.0)
+        let cell = self.layout.places[self.here].cell;
+        Camera::new(WorldPos::new(cell, at), h.facing, 0.0)
     }
 
     /// The first and last cell that hold a zone.
     pub fn cells(&self) -> ([i32; 2], [i32; 2]) {
-        let p = &self.source.places;
-        (p[0].origin.cell, p[p.len() - 1].origin.cell)
+        let p = &self.layout.places;
+        (p[0].cell, p[p.len() - 1].cell)
     }
 
     /// Metres of reach for each metre of error, for `View::reach`.
@@ -323,11 +556,16 @@ impl World {
         self.brain.cfg.reach() * self.brain.stats.quality
     }
 
-    pub fn sky_material(&self) -> u32 {
-        let first = self.facts.spaces.first();
-        first.map_or(0, |s| {
-            s.sky_material.min(self.facts.materials.len() as u32 - 1)
-        })
+    /// The space the camera is in, and the material of its sky.
+    pub fn space(&self) -> (u32, u32) {
+        let k = self.kind_here();
+        let sky = k.facts.spaces.first().map_or(0, |s| s.sky_material);
+        let sky = if (sky as usize) < k.facts.materials.len() {
+            sky
+        } else {
+            0
+        };
+        (k.base.spaces, k.base.materials + sky)
     }
 
     pub fn stats(&self) -> &stream::Stats {
@@ -337,12 +575,10 @@ impl World {
     /// True once nothing more is on its way for this view.
     pub fn settled(&self, r: &Renderer) -> bool {
         let s = &self.brain.stats;
+        let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
         s.queued + s.in_flight + s.easing + s.cut_left + s.want_left == 0
             && self.brain.frame > 2
-            && self
-                .jobs
-                .iter()
-                .all(|&j| matches!(r.pipelines.state(j), State::Ready | State::Dropped))
+            && self.kinds.iter().all(|k| k.jobs.iter().all(done))
     }
 
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
@@ -360,41 +596,72 @@ impl World {
         } else {
             step / dt
         };
+        if self.last_at.is_none_or(|l| l.cell != at.cell) {
+            let places = &self.layout.places;
+            self.here = places
+                .iter()
+                .position(|p| p.cell == at.cell)
+                .unwrap_or(self.here);
+        }
         (self.last_at, self.last_time) = (Some(at), now);
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
+        let rooms_used = self.rooms.count as usize - self.free_rooms.len();
         self.brain.update(&FrameInput {
             cam: stream_pos(at),
             vel: vel.into(),
             surface: self.surface(at),
             now,
             gpu_done: done,
-            pose_bytes: (self.poses.capacity() * size_of::<InstanceRow>()) as u32,
+            pose_bytes: rooms_used as u32 * self.rooms.movers * size_of::<InstanceRow>() as u32,
             jump,
         });
         for &t in self.brain.drops() {
             self.held[t as usize % TICKETS] = None;
         }
-        for c in self.brain.copies().iter().filter(|c| !c.tiles) {
+        for c in self.brain.copies() {
             let place = &mut self.held[c.ticket as usize % TICKETS];
             let Some((_, bytes)) = place.as_ref().filter(|h| h.0 == c.ticket) else {
                 r.gpu
                     .errors
                     .borrow_mut()
-                    .add("the streamer copied a page nobody holds".into());
+                    .add("the streamer copied something nobody holds".into());
                 continue;
             };
-            let from = PAGES_AT as u32 + c.part as u32 * gpu::rows::PAGE_BYTES;
-            r.pools.write_page_from(c.slot as u32, bytes, from);
+            if c.tiles {
+                let from = c.part as u32 * TILE_BYTES;
+                r.pools.write_tile_from(c.slot as u32, bytes, from);
+            } else {
+                let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
+                r.pools.write_page_from(c.slot as u32, bytes, from);
+            }
             if c.last {
                 *place = None;
             }
         }
+        for t in self.brain.tile_changes() {
+            let mut slots = [NONE; stream::meta::MAX_PAGES];
+            if t.loaded {
+                slots = t.slots.map(u32::from);
+            }
+            let first = self.kinds[t.content as usize].base.tiles + t.first;
+            r.pools.write_tex_table(first, &slots[..t.count as usize]);
+        }
         self.send_entries(r);
         for a in self.brain.asks() {
-            let ask = Array::of3(&self.turn.into(), &a.ticket.into(), &a.what.into());
+            let tiles = if a.tiles { a.pages as u32 } else { 0 };
+            let ask = Array::of5(
+                &self.turn.into(),
+                &a.ticket.into(),
+                &a.content.into(),
+                &a.what.into(),
+                &tiles.into(),
+            );
             let _ = self.worker.post_message(&ask);
         }
         self.move_things(r, time);
+        let k = self.kind_here();
+        let sky = k.facts.skies.first();
+        r.set_sky(sky.and_then(|&j| k.jobs.get(j as usize)).copied());
     }
 
     fn take_answers(&mut self) {
@@ -407,6 +674,13 @@ impl World {
                 self.brain.arrived(a.ticket, None);
                 continue;
             };
+            let place = a.ticket as usize % TICKETS;
+            let is_tiles = bytes.byte_length().is_multiple_of(TILE_BYTES);
+            if is_tiles {
+                self.held[place] = Some((a.ticket, bytes));
+                self.brain.arrived(a.ticket, Some(Record::default()));
+                continue;
+            }
             let mut head = [0u32; PAGES_AT / 4];
             bytes
                 .subarray(0, PAGES_AT as u32)
@@ -416,20 +690,59 @@ impl World {
             for (kid, words) in kids[..count].iter_mut().zip(head[4..].as_chunks::<8>().0) {
                 *kid = kid_from(words);
             }
-            self.held[a.ticket as usize % TICKETS] = Some((a.ticket, bytes));
+            let mut tex = [TexRef::default(); MAX_TEX];
+            let blocks = (head[1] as usize).min(MAX_TEX);
+            let words = head[TEXTURES_AT / 4..].as_chunks::<3>().0;
+            for (t, &[block, reach, tiles]) in tex[..blocks].iter_mut().zip(words) {
+                *t = TexRef {
+                    block,
+                    reach: f32::from_bits(reach),
+                    tiles,
+                };
+            }
+            self.held[place] = Some((a.ticket, bytes));
             let record = Record {
                 kids: &kids[..count],
-                tex: &[],
+                tex: &tex[..blocks],
             };
             self.brain.arrived(a.ticket, Some(record));
         }
     }
 
-    /// Sends the entries that changed, neighbours together.
+    /// Sends the entries that changed, neighbours together, and gives zones their rooms.
     fn send_entries(&mut self, r: &Renderer) {
         self.changed.clear();
         self.changed.extend_from_slice(self.brain.changed());
         self.changed.sort_unstable();
+        // Those that leave first, so their rooms are free for the ones that come.
+        for on in [false, true] {
+            for i in 0..self.changed.len() {
+                let id = self.changed[i] as usize;
+                let e = self.brain.entries()[id];
+                let shows = e.kind == PAGE && e.slot != u16::MAX;
+                let new = if shows { e.cell } else { NO_ENTRY };
+                let old = self.showed[id];
+                if on && new != NO_ENTRY {
+                    self.showed[id] = new;
+                    self.pages_on[new as usize] += 1;
+                    if self.pages_on[new as usize] == 1 {
+                        self.take_room(r, new as usize);
+                    }
+                } else if !on && old != NO_ENTRY {
+                    self.showed[id] = NO_ENTRY;
+                    self.pages_on[old as usize] -= 1;
+                }
+            }
+            if !on {
+                for i in 0..self.room_of.len() {
+                    if self.pages_on[i] == 0 && self.room_of[i] != NONE {
+                        self.free_rooms.push(self.room_of[i]);
+                        self.room_of[i] = NONE;
+                    }
+                }
+            }
+        }
+        let (places, threes, blocks) = self.block_counts;
         let mut left = &self.changed[..];
         while let Some(&first) = left.first() {
             let mut n = 1;
@@ -437,55 +750,74 @@ impl World {
                 n += 1;
             }
             let range = first as usize..=left[n - 1] as usize;
+            let rows = self.brain.entries()[range].iter();
             self.rows.clear();
             self.rows
-                .extend(self.brain.entries()[range].iter().map(entry_row));
+                .extend(rows.map(|e| entry_row(e, places, threes, blocks)));
             r.pools.write_entries(first, &self.rows);
             left = &left[n..];
         }
     }
 
+    fn take_room(&mut self, r: &Renderer, place: usize) {
+        let Some(room) = self.free_rooms.pop() else {
+            self.no_room += 1;
+            return;
+        };
+        self.room_of[place] = room;
+        r.pools
+            .write_cells(place as u32, &[self.cell_row(place, room)]);
+        let kind = self.layout.places[place].kind as usize;
+        let parts: &[PartRow] = &self.kinds[kind].facts.parts;
+        r.pools.write_parts(room * self.rooms.parts, parts);
+    }
+
     /// Movers, and the lamps they carry.
     fn move_things(&mut self, r: &Renderer, seconds: f64) {
-        let f = &self.facts;
-        if f.movers.is_empty() {
-            return;
-        }
-        self.poses.clear();
-        for place in &self.source.places {
-            for i in 0..f.movers.len() {
-                self.poses.push(InstanceRow {
-                    transform: pose(&f.movers, &f.keys, i, seconds).rows(),
-                    ..still(place.origin.cell)
-                });
+        for k in &mut self.kinds {
+            let f = &k.facts;
+            for (i, p) in k.poses.iter_mut().enumerate() {
+                *p = pose(&f.movers, &f.keys, i, seconds);
             }
-        }
-        r.pools
-            .write_instances(self.source.places.len() as u32, &self.poses);
-        for (i, &m) in f.lamp_movers.iter().enumerate() {
-            if let Ok(m) = usize::try_from(m) {
-                let p = pose(&f.movers, &f.keys, m, seconds);
+            for (i, &m) in f.lamp_movers.iter().enumerate() {
+                let Some(p) = usize::try_from(m).ok().and_then(|m| k.poses.get(m)) else {
+                    continue;
+                };
                 let was = &f.lamps[i];
-                self.lamps[i].pos = (p.pos + p.turn * glam::Vec3::from(was.pos)).into();
-                self.lamps[i].dir = (p.turn * glam::Vec3::from(was.dir)).into();
-                r.pools.write_lamps(i as u32, &self.lamps[i..=i]);
+                k.lamps[i].pos = (p.pos + p.turn * glam::Vec3::from(was.pos)).into();
+                k.lamps[i].dir = (p.turn * glam::Vec3::from(was.dir)).into();
+                r.pools
+                    .write_lamps(k.base.lamps + i as u32, &k.lamps[i..=i]);
             }
+        }
+        for (place, &room) in self.room_of.iter().enumerate() {
+            let p = &self.layout.places[place];
+            let k = &self.kinds[p.kind as usize];
+            if room == NONE || k.poses.is_empty() {
+                continue;
+            }
+            self.moved.clear();
+            self.moved.extend(k.poses.iter().map(|pose| InstanceRow {
+                transform: pose.rows(),
+                ..still(p.cell)
+            }));
+            let first = self.rooms.first_mover + room * self.rooms.movers;
+            r.pools.write_instances(first, &self.moved);
         }
     }
 }
 
-fn new_brain(source: &Source, r: &Renderer) -> Result<Brain, String> {
+/// `shapes`: far shapes of zones and blocks, which never leave. They get the last slots.
+fn new_brain(source: &Source, r: &Renderer, shapes: u32) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
-    // One slot for the far record, which never leaves.
-    let page_slots = sizes.pages - 1;
+    let page_slots = sizes.pages.saturating_sub(shapes);
     let part = |n: u32| (n as f32 * 0.85) as u32;
-    let laptop = Config::laptop();
     let config = Config {
         page_slots,
         page_limit: part(page_slots),
         tile_slots: sizes.tiles,
         tile_limit: part(sizes.tiles),
-        ..laptop
+        ..Config::laptop()
     };
     let brain = Brain::new(config, source)?;
     if brain.entries().len() > sizes.entries as usize {
@@ -505,6 +837,7 @@ fn still(cell: [i32; 2]) -> InstanceRow {
     }
 }
 
-// The streamer and the renderer must mean the same thing by a cell, and by a part's row.
+// The streamer and the renderer must mean the same thing by a cell, and an answer with pages
+// must never look like one with tiles.
 const _: () = assert!(stream::pos::PITCH == CELL_METRES);
-const _: () = assert!(size_of::<PartRow>() == 32);
+const _: () = assert!(!(PAGES_AT as u32).is_multiple_of(TILE_BYTES) && PAGE_BYTES == TILE_BYTES);

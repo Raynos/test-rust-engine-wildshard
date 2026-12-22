@@ -11,9 +11,11 @@ pub enum Mode {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
     pub mode: Mode,
-    /// A shard file under `/data/`, without `.wshard`. Without one, the made-up test world.
-    pub zone: Option<String>,
-    /// That zone stands `copies` x `copies` times.
+    /// Shard files under `/data/`, without `.wshard`. Without any, the made-up test world.
+    pub zones: Vec<String>,
+    /// A world file there, without `.wsworld`, which names its own shards.
+    pub world: Option<String>,
+    /// The zones fill `copies` x `copies` cells, shuffled.
     pub copies: i32,
     /// How long to measure, in seconds; 0 goes on for ever.
     pub secs: f64,
@@ -51,7 +53,8 @@ impl Default for Params {
     fn default() -> Self {
         Params {
             mode: Mode::Scene,
-            zone: None,
+            zones: Vec::new(),
+            world: None,
             copies: 1,
             secs: 0.0,
             warmup: 2.0,
@@ -78,6 +81,11 @@ impl Default for Params {
 }
 
 impl Params {
+    /// Real zones, and not the made-up test world.
+    pub fn real(&self) -> bool {
+        self.world.is_some() || !self.zones.is_empty()
+    }
+
     /// Reads `?mode=compile&rate=8`. An option it doesn't know is an error, so a typing
     /// mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
@@ -86,7 +94,7 @@ impl Params {
             let all = query.trim_start_matches('?').split('&');
             all.filter(|s| !s.is_empty())
         };
-        if parts().any(|s| s.starts_with("zone=")) {
+        if parts().any(|s| s.starts_with("zone=") || s.starts_with("world=")) {
             // A real zone starts out as the contract says it should look.
             (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
         }
@@ -116,12 +124,9 @@ impl Params {
                 }
             }
             "zone" => {
-                let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
-                if value.is_empty() || value.starts_with('.') || !value.chars().all(plain) {
-                    return None;
-                }
-                self.zone = Some(value.into());
+                self.zones = value.split(',').map(file_name).collect::<Option<_>>()?;
             }
+            "world" => self.world = Some(file_name(value)?),
             "copies" => self.copies = between(value, 1, 9)?,
             "secs" => self.secs = between(value, 0.0, 86_400.0)?,
             "warmup" => self.warmup = between(value, 0.0, 600.0)?,
@@ -162,6 +167,13 @@ impl Params {
     }
 }
 
+/// A plain file name, which can't lead out of the data folder.
+fn file_name(s: &str) -> Option<String> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    let good = !s.is_empty() && !s.starts_with('.') && s.chars().all(plain);
+    good.then(|| s.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,8 +188,8 @@ mod tests {
 
     #[test]
     fn a_zone_brings_its_own_defaults() {
-        let p = Params::parse("?bloom=0&zone=glowfen.travel&copies=3").unwrap();
-        assert_eq!(p.zone.as_deref(), Some("glowfen.travel"));
+        let p = Params::parse("?bloom=0&zone=glowfen.travel,village&copies=3").unwrap();
+        assert_eq!(p.zones, ["glowfen.travel", "village"]);
         assert_eq!((p.live, p.bloom, p.copies), (Some(240.0), false, 3));
         assert!(!p.autopilot);
     }
@@ -192,6 +204,8 @@ mod tests {
             "?secs=NaN",
             "?zone=../x",
             "?zone=",
+            "?zone=a,",
+            "?world=.x",
         ] {
             assert!(Params::parse(bad).is_err(), "{bad}");
         }

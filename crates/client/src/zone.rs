@@ -1,27 +1,34 @@
 //! A zone's file, made ready for the renderer. This runs in the loading worker.
 //!
 //! The drawing worker gets two things from here: [`Facts`], once, and then the pages of one
-//! group at a time, as the streamer asks for them. Pages are changed a little on the way, so
+//! group, or a row of texture tiles, at a time, as the streamer asks for them. Pages are changed a little on the way, so
 //! that the graphics card can use each one without looking anything else up. `patch` says how.
 
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
-use format::world::FarRecord;
+use format::world::{
+    FAR_TRI_FLAT, FAR_TRI_UNLIT, FarBlock, FarHeader, FarRecord, unpack_far_triangle,
+    unpack_triangle,
+};
 use format::{
     BAKED, ClipKey, Cluster, MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE,
-    PageHeader, PageLimits, Point, Shard, Space, U64, cluster_flags, material_flags, page_kind,
+    PageHeader, PageLimits, Point, Segment, Shard, Space, U64, cluster_flags, material_flags,
+    page_kind,
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
+use stream::meta::MAX_TEX;
 use stream::real::RealZone;
-use stream::{ChildRef, ZoneInfo};
+use stream::{ChildRef, TexRef, ZoneInfo};
 
 /// Stands in for `Variant::bits` for a sky.
 pub const SKY: u32 = 8;
-/// An answer starts with how many finer groups there are and room for the most there can be;
-/// then come the pages.
+/// An answer starts with how many finer groups and texture blocks there are, and room for the
+/// most there can be; then come the pages.
 pub const MOST_KIDS: usize = 32;
-pub const PAGES_AT: usize = 16 + MOST_KIDS * 32;
+pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
+pub const PAGES_AT: usize = TEXTURES_AT + MAX_TEX * 12;
+const TILE: usize = gpu::rows::TILE_BYTES as usize;
 /// Unpacked segments kept in case a neighbour is asked for next: up to 16 MiB.
 const KEPT_SEGMENTS: usize = 64;
 
@@ -63,6 +70,10 @@ pub struct Facts {
     pub live: Vec<f32>,
     pub models: Vec<ModelRow>,
     pub parts: Vec<PartRow>,
+    /// As `shade.wgsl` lays them out, except that mips and tiles are numbered from the
+    /// zone's own first one.
+    pub textures: Vec<[u32; 4]>,
+    pub mips: Vec<[u32; 4]>,
     /// The far record as an ordinary page.
     pub record: Vec<u32>,
 }
@@ -79,6 +90,8 @@ pub struct Head {
     /// Where to start, and which way to look, in radians.
     pub spawn: [f32; 3],
     pub facing: f32,
+    /// Texture tiles in the file.
+    pub tiles: u32,
 }
 
 impl Head {
@@ -152,6 +165,8 @@ impl Facts {
         put(cast_slice(&self.live));
         put(cast_slice(&self.models));
         put(cast_slice(&self.parts));
+        put(cast_slice(&self.textures));
+        put(cast_slice(&self.mips));
         put(cast_slice(&self.record));
         out
     }
@@ -181,6 +196,8 @@ impl Facts {
             live: take(b)?,
             models: take(b)?,
             parts: take(b)?,
+            textures: take(b)?,
+            mips: take(b)?,
             record: take(b)?,
         })
     }
@@ -193,9 +210,11 @@ pub struct Zone {
     /// By group number: the first of its parts, or `NONE` for the zone's own shape.
     first_part: Vec<u32>,
     decoder: Decoder,
-    /// Segment number and its pages, last used first.
+    /// Segment number and its pages, last used first. Texture segments have `TILES` added.
     kept: Vec<(u32, Vec<u32>)>,
 }
+
+const TILES: u32 = 1 << 31;
 
 impl Zone {
     /// Reads a whole file. Also returns the facts, and the shader code of each job in them.
@@ -218,6 +237,7 @@ impl Zone {
             shader_groups: real.info.shader_groups as u32,
             spawn: spawn.pos,
             facing: spawn.facing,
+            tiles: real.tiles,
         };
         facts.spaces = shard.spaces.to_vec();
         (facts.lamps, facts.lamp_movers) = lamps(&shard);
@@ -225,7 +245,8 @@ impl Zone {
         facts.keys = shard.clip_keys.to_vec();
         facts.live = shard.live.iter().map(|l| l.value).collect();
         (facts.models, facts.parts) = (models, parts);
-        facts.record = record_page(shard.far);
+        (facts.textures, facts.mips) = textures(&shard);
+        facts.record = record_page(shard.far)?;
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
@@ -253,6 +274,12 @@ impl Zone {
         for (i, k) in kids.iter().enumerate() {
             out[4 + i * 8..12 + i * 8].copy_from_slice(&kid_words(k));
         }
+        let tex: &[TexRef] = self.real.tex(group);
+        out[1] = tex.len() as u32;
+        for (i, t) in tex.iter().enumerate() {
+            let at = TEXTURES_AT / 4 + i * 3;
+            out[at..at + 3].copy_from_slice(&[t.block, t.reach.to_bits(), t.tiles]);
+        }
         for part in 0..g.page_count as u32 {
             let number = g.first_page + part;
             let entry = *self.shard.tables.pages.get(number).ok_or("no such page")?;
@@ -269,18 +296,33 @@ impl Zone {
         Ok(cast_slice(&out).to_vec())
     }
 
+    /// `count` texture tiles in a row, one after another.
+    pub fn tiles(&mut self, first: u32, count: u32) -> Result<Vec<u8>, String> {
+        let mut out = Vec::with_capacity(count as usize * TILE);
+        for tile in first..first + count {
+            let segments = self.shard.tile_segments;
+            let i = segments.partition_point(|s| s.first_page <= tile);
+            let i = i.checked_sub(1).ok_or("no such texture tile")?;
+            let s = segments[i];
+            let words = self.unpacked(TILES | i as u32, &s, tile)?;
+            out.extend_from_slice(cast_slice(words));
+        }
+        Ok(out)
+    }
+
     /// One page as the file has it.
     fn page(&mut self, number: u32, segment: u32) -> Result<&[u32], String> {
-        let s = *self
-            .shard
-            .tables
-            .segments
-            .get(segment)
-            .ok_or("no such segment")?;
+        let s = self.shard.tables.segments.get(segment);
+        let s = *s.ok_or("no such segment")?;
+        self.unpacked(segment, &s, number)
+    }
+
+    /// One page or tile of a segment; `segment` is its number among those kept.
+    fn unpacked(&mut self, segment: u32, s: &Segment, number: u32) -> Result<&[u32], String> {
         if let Some(i) = self.kept.iter().position(|k| k.0 == segment) {
             self.kept[..=i].rotate_right(1);
         } else {
-            let stored = self.shard.segment_bytes(&s).map_err(|e| e.to_string())?;
+            let stored = self.shard.segment_bytes(s).map_err(|e| e.to_string())?;
             let mut pages = if self.kept.len() == KEPT_SEGMENTS {
                 self.kept.pop().map(|k| k.1).unwrap_or_default()
             } else {
@@ -288,7 +330,7 @@ impl Zone {
             };
             pages.resize(s.raw as usize / 4, 0);
             self.decoder
-                .decode(&s, stored, cast_slice_mut(&mut pages))
+                .decode(s, stored, cast_slice_mut(&mut pages))
                 .map_err(|e| e.to_string())?;
             self.kept.insert(0, (segment, pages));
         }
@@ -532,6 +574,20 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
     Ok((facts, codes))
 }
 
+/// The first layer of each texture. No material can ask for another yet.
+fn textures(shard: &Shard) -> (Vec<[u32; 4]>, Vec<[u32; 4]>) {
+    let pair = |a: u16, b: u16| a as u32 | (b as u32) << 16;
+    let rows = shard.textures.iter().map(|t| {
+        let size = pair(t.width, t.height);
+        [t.first_mip, t.mips as u32, t.flags & 3, size]
+    });
+    let mips = shard.texture_mips.iter().map(|m| {
+        let size = pair(m.width, m.height);
+        [m.first_tile, m.tiles_x as u32, pair(m.x, m.y), size]
+    });
+    (rows.collect(), mips.collect())
+}
+
 fn group_text<'a>(shard: &Shard<'a>, g: &format::ShaderGroup) -> Result<&'a str, String> {
     let (from, len) = (g.wgsl_offset as usize, g.wgsl_len as usize);
     let text = shard.wgsl.get(from..from + len);
@@ -539,16 +595,34 @@ fn group_text<'a>(shard: &Shard<'a>, g: &format::ShaderGroup) -> Result<&'a str,
 }
 
 /// The far record as a page of ordinary clusters, so one shader draws near and far.
-fn record_page(far: &FarRecord) -> Vec<u32> {
-    use format::world::{FAR_TRI_FLAT, FAR_TRI_UNLIT, unpack_far_triangle};
+fn record_page(far: &FarRecord) -> Result<Vec<u32>, String> {
+    let triangles = far.triangles().iter().map(|&t| {
+        let (corners, space) = unpack_far_triangle(t);
+        (corners, space, t)
+    });
+    far_page(&far.header, far.points(), triangles)
+}
+
+/// The same for a block of zones. All of it is in space 0.
+pub fn block_page(block: &FarBlock) -> Result<Vec<u32>, String> {
+    let triangles = block.triangles().iter();
+    let triangles = triangles.map(|&t| (unpack_triangle(t), 0, t));
+    far_page(&block.header, block.points(), triangles)
+}
+
+/// `triangles` are corners, space and flags.
+fn far_page(
+    h: &FarHeader,
+    all: &[Point],
+    triangles: impl Iterator<Item = ([u32; 3], u32, u32)>,
+) -> Result<Vec<u32>, String> {
     struct Open {
         key: (u32, u32),
         used: Vec<u32>,
         triangles: Vec<[u8; 4]>,
     }
     let mut open: Vec<Open> = Vec::new();
-    for &t in far.triangles() {
-        let (points, space) = unpack_far_triangle(t);
+    for (points, space, t) in triangles {
         let flat = if t & FAR_TRI_FLAT != 0 {
             cluster_flags::FLAT
         } else {
@@ -584,8 +658,6 @@ fn record_page(far: &FarRecord) -> Vec<u32> {
         });
         o.triangles.push([corner[0], corner[1], corner[2], 0]);
     }
-    let all = far.points();
-    let h = &far.header;
     let mut clusters = Vec::new();
     let mut points: Vec<Point> = Vec::new();
     let mut triangles: Vec<[u8; 4]> = Vec::new();
@@ -631,9 +703,11 @@ fn record_page(far: &FarRecord) -> Vec<u32> {
     page.extend(cast_slice::<_, u8>(&clusters));
     page.extend(cast_slice::<_, u8>(&points));
     page.extend(cast_slice::<_, u8>(&triangles));
-    // At most 255 points and 255 triangles, so it always fits.
+    if page.len() > PAGE_SIZE {
+        return Err("a far shape is too big for a page".into());
+    }
     page.resize(PAGE_SIZE, 0);
-    words(&page)
+    Ok(words(&page))
 }
 
 #[cfg(test)]

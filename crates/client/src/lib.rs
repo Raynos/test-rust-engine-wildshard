@@ -9,6 +9,7 @@
 
 pub mod camera;
 pub mod flight;
+pub mod layout;
 pub mod mover;
 pub mod params;
 pub mod report;

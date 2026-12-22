@@ -1,16 +1,17 @@
-//! The worker that loads a zone. It fetches and unpacks; the drawing worker only ever gets
-//! pages that can go straight to the graphics card.
+//! The worker that loads zones. It fetches and unpacks; the drawing worker only ever gets
+//! pages and tiles that can go straight to the graphics card.
 //!
-//! For now it fetches the whole file at once, because `stream::real` wants to see all of it.
+//! For now it fetches whole files at once, because `stream::real` wants to see all of one.
 
 use std::cell::RefCell;
 
 use gpu::js::{get, message, obj};
-use js_sys::{Array, Uint8Array};
+use js_sys::{Array, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, Response};
 
+use crate::layout::{self, Layout};
 use crate::zone::Zone;
 
 async fn fetch(scope: &DedicatedWorkerGlobalScope, url: &str) -> Result<Vec<u8>, String> {
@@ -24,28 +25,64 @@ async fn fetch(scope: &DedicatedWorkerGlobalScope, url: &str) -> Result<Vec<u8>,
     Ok(Uint8Array::new(&body).to_vec())
 }
 
-/// Sends `{facts, codes}` once, or `{error}`. After that each message `[turn, ticket, group]`
-/// is answered with `[turn, ticket, bytes]`, or without `bytes` if the page is broken.
+async fn open(
+    scope: &DedicatedWorkerGlobalScope,
+    data: &JsValue,
+) -> Result<(Vec<Zone>, JsValue), String> {
+    let (names, layout): (Vec<String>, Layout) = match get(data, "world").as_string() {
+        Some(url) => {
+            let file = fetch(scope, &url).await?;
+            layout::from_world(&file).map_err(|e| format!("{url}: {e}"))?
+        }
+        None => {
+            let names: Array = get(data, "zones").unchecked_into();
+            let names: Vec<String> = names.iter().filter_map(|n| n.as_string()).collect();
+            let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;
+            let layout = layout::shuffled(side, names.len() as u32);
+            (names, layout)
+        }
+    };
+    let mut zones = Vec::new();
+    let kinds = Array::new();
+    for name in &names {
+        let url = format!("./data/{name}.wshard");
+        let file = fetch(scope, &url).await?;
+        let (zone, facts, codes) = Zone::open(&file).map_err(|e| format!("{url}: {e}"))?;
+        let codes: Array = codes.iter().map(|c| JsValue::from_str(c)).collect();
+        let facts = Uint8Array::from(&facts.to_bytes()[..]);
+        kinds.push(&obj(&[("facts", facts.into()), ("codes", codes.into())]));
+        zones.push(zone);
+    }
+    let layout = Uint32Array::from(&layout.to_words()[..]);
+    let answer = obj(&[("kinds", kinds.into()), ("layout", layout.into())]);
+    Ok((zones, answer.into()))
+}
+
+/// Sends `{kinds: [{facts, codes}], layout}` once, or `{error}`. After that each message
+/// `[turn, ticket, kind, what, tiles]` is answered with `[turn, ticket, bytes]`, or without
+/// `bytes` if the file is broken there. `what` is a group if `tiles` is 0, and otherwise the
+/// first of so many texture tiles.
 pub async fn start(data: &JsValue) {
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
-    let url = get(data, "url").as_string().unwrap_or_default();
-    let opened = match fetch(&scope, &url).await {
-        Ok(file) => Zone::open(&file).map_err(|e| format!("{url}: {e}")),
-        Err(e) => Err(e),
-    };
-    let (zone, facts, codes) = match opened {
+    let (zones, answer) = match open(&scope, data).await {
         Ok(all) => all,
         Err(e) => {
             let _ = scope.post_message(&obj(&[("error", e.into())]));
             return;
         }
     };
-    let zone = RefCell::new(zone);
+    let zones = RefCell::new(zones);
     let out = scope.clone();
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
         let ask: Array = e.data().unchecked_into();
-        let group = ask.get(2).as_f64().unwrap_or(-1.0) as u32;
-        match zone.borrow_mut().answer(group) {
+        let n = |i| ask.get(i).as_f64().unwrap_or(0.0) as u32;
+        let mut zones = zones.borrow_mut();
+        let bytes = match (zones.get_mut(n(2) as usize), n(4)) {
+            (None, _) => Err("no such zone".into()),
+            (Some(z), 0) => z.answer(n(3)),
+            (Some(z), tiles) => z.tiles(n(3), tiles),
+        };
+        match bytes {
             Ok(bytes) => {
                 let bytes = Uint8Array::from(&bytes[..]);
                 let answer = Array::of3(&ask.get(0), &ask.get(1), &bytes);
@@ -59,7 +96,5 @@ pub async fn start(data: &JsValue) {
     });
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     on_message.forget(); // lives as long as the worker
-    let codes: Array = codes.iter().map(|c| JsValue::from_str(c)).collect();
-    let facts = Uint8Array::from(&facts.to_bytes()[..]);
-    let _ = scope.post_message(&obj(&[("facts", facts.into()), ("codes", codes.into())]));
+    let _ = scope.post_message(&answer);
 }
