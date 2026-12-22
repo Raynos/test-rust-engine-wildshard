@@ -32,6 +32,28 @@ pub struct Cooked {
 /// they have to wait for a coarser step.
 const MERGED_TRIANGLES: usize = 60_000;
 
+/// The commit this cook was built from, and 1 if its source had other changes.
+const BUILT: (u32, u32) = (number(env!("COOK_COMMIT")), number(env!("COOK_CHANGED")));
+
+const fn number(s: &str) -> u32 {
+    let (s, mut n, mut i) = (s.as_bytes(), 0, 0);
+    while i < s.len() {
+        n = n * 10 + (s[i] - b'0') as u32;
+        i += 1;
+    }
+    n
+}
+
+/// Which cook wrote a file, in words.
+pub fn cooked_by(file: &[u8]) -> Result<String> {
+    let h = format::Shard::parse(file).map_err(|e| e.to_string())?.root.header;
+    Ok(match (h.cook_commit, h.cook_changed) {
+        (0, _) => "cooked by an unknown cook, from before files said so".into(),
+        (c, 0) => format!("cooked by {c:08x}"),
+        (c, _) => format!("cooked by {c:08x} with changes that weren't committed"),
+    })
+}
+
 pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let start = Instant::now();
     let mut clock = Vec::new();
@@ -60,12 +82,26 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
     let parts: Vec<(&Set, &[Placement])> = body.iter().map(|s| (*s, &s.list[..])).collect();
     let (body_mesh, body_leaves) = baker.shape(&parts, grid, true)?;
+    let (whole, parts) = whole_movers(&models, &src);
+    let models: Vec<&Set> = whole.iter().collect();
     let mut shapes = Vec::new();
-    for s in &models {
-        let m = &src[s.mesh];
-        let grid = Grid::fit(m.min, m.max);
-        let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
-        shapes.push((grid, baker.shape(&[(s, &one[..])], grid, false)?));
+    let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
+    for (s, parts) in models.iter().zip(&parts) {
+        if parts.is_empty() {
+            let grid = Grid::fit(src[s.mesh].min, src[s.mesh].max);
+            shapes.push((grid, baker.shape(&[(s, &one[..])], grid, false)?));
+            continue;
+        }
+        let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+        for (part, p) in parts.iter().flat_map(|s| s.list.iter().map(move |p| (s, p))) {
+            for c in corners(src[part.mesh].min, src[part.mesh].max) {
+                let c = p.to.transform_point3(c);
+                (min, max) = (min.min(c), max.max(c));
+            }
+        }
+        let grid = Grid::fit(min, max);
+        let list: Vec<(&Set, &[Placement])> = parts.iter().map(|s| (*s, &s.list[..])).collect();
+        shapes.push((grid, baker.shape(&list, grid, false)?));
     }
     let Baker { surfaces, near, .. } = baker;
     lap("light and look");
@@ -125,7 +161,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             }
         }
     }
-    make_room(&mut zone_dag, &batches, &built)?;
+    let early = make_room(&mut zone_dag, &batches, &built)?;
     let far = far_record(&zone_dag, &surfaces);
     let mut dags = vec![zone_dag];
     let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];
@@ -171,6 +207,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let author = &json.zone.bounds;
     let used = |v: Vec3, a: &[f32]| if empty { [a[0], a[1], a[2]] } else { v.to_array() };
     shard.header = Header {
+        cook_commit: BUILT.0,
+        cook_changed: BUILT.1,
         flags: records::header_flags(&pack_file),
         zone_id: format::hash16(json.zone.slug.as_bytes()),
         bounds_min: used(min, &author[..3]),
@@ -193,6 +231,16 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let warnings = streamable(&file)?;
     lap("write and check");
     report.warn(warnings);
+    report.warn(
+        early
+            .iter()
+            .map(|&(m, was, is)| {
+                let km = |e: f32| e * K_OVER_LIMIT / 1000.0;
+                let name = &json.meshes[models[m].mesh].name;
+                format!("{name} fades at {:.1} km, not {:.1}, for want of room", km(is), km(was))
+            })
+            .collect(),
+    );
     if !touches.is_empty() {
         let worst: Vec<String> = touches
             .iter()
@@ -313,7 +361,10 @@ fn check_groups(dags: &[Dag], batches: &[Batch]) -> Result<()> {
 /// ones. There are few large groups left far away, so some are made wider. That costs next to
 /// nothing, since they are loaded from kilometres away as it is. If only small errors have room,
 /// one is kept for longer.
-fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<()> {
+///
+/// A small thing that fades goes a little early when there is no room, rather than have a
+/// group kept for longer. Those come back: the model, and its errors before and after.
+fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<Vec<(usize, f32, f32)>> {
     use stream::meta::BAND;
     let n = dag.groups.len();
     let mut coarser: Vec<Vec<usize>> = vec![vec![]; n];
@@ -332,30 +383,62 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<()> {
         let c = DVec3::new(s[0], s[1], s[2]);
         (c - DVec3::splat(s[3]), c + DVec3::splat(s[3]))
     };
-    let mut uses: Vec<Option<(DVec3, DVec3, f32, f32)>> = vec![None; built.len()];
-    // The last number is that of a batch that fades, or `n`.
-    let mut wanted: Vec<(f32, DVec3, DVec3, usize)> = vec![];
+    // One place is needed for each model with a last group, and for each batch that fades and
+    // places only models without one. Other batches hang from their models.
+    struct Want {
+        min: DVec3,
+        max: DVec3,
+        /// Largest error of its batches, and the least it can be brought down to.
+        error: f32,
+        least: f32,
+        fading: Vec<usize>,
+        model: Option<usize>,
+        scale: f32,
+    }
+    let mut wanted: Vec<Want> = vec![];
+    let mut of_model: Vec<Option<usize>> = vec![None; built.len()];
     for (i, g) in dag.groups.iter().enumerate() {
         let Some(b) = g.batch else { continue };
         let (min, max) = of_sphere(&g.sphere);
-        if batches[b].fades {
-            wanted.push((g.error, min, max, i));
-        }
+        let fades = batches[b].fades;
+        let fading = if fades { vec![i] } else { vec![] };
+        let least = if fades { 0.0 } else { g.error };
+        let new = |model| Want { min, max, error: g.error, least, fading: fading.clone(), model, scale: 0.0 };
+        let mut hangs = false;
         for run in &batches[b].runs {
+            let m = run.model as usize - 1;
+            if built[m].dag.top_group.is_none() {
+                continue;
+            }
+            hangs = true;
+            let at = *of_model[m].get_or_insert_with(|| {
+                wanted.push(new(Some(m)));
+                wanted.len() - 1
+            });
+            let w = &mut wanted[at];
+            (w.min, w.max) = (w.min.min(min), w.max.max(max));
+            (w.error, w.least) = (w.error.max(g.error), w.least.max(least));
+            if fades && !w.fading.contains(&i) {
+                w.fading.push(i);
+            }
             let list = &batches[b].instances[run.first as usize..(run.first + run.count) as usize];
-            let big = list.iter().flat_map(|i| i.scale).map(|h| half::decode(h).abs()).fold(0.0, f32::max);
-            let u = uses[run.model as usize - 1].get_or_insert((min, max, 0.0, 0.0));
-            *u = (u.0.min(min), u.1.max(max), u.2.max(big), u.3.max(g.error));
+            let sizes = list.iter().flat_map(|i| i.scale).map(|h| half::decode(h).abs());
+            w.scale = sizes.fold(w.scale, f32::max);
+        }
+        if fades && !hangs {
+            wanted.push(new(None));
         }
     }
-    for (b, u) in built.iter().zip(&uses) {
-        let (Some((min, max, scale, error)), Some(_)) = (*u, b.dag.top_group) else { continue };
-        let own = b.dag.groups.iter().map(|g| g.error).filter(|e| *e != format::NEVER);
-        let own = own.fold(0.0, f32::max) * b.dag.scale * scale;
-        wanted.push((own.max(error) * 1.011 / BAND, min, max, n));
+    for w in &mut wanted {
+        if let Some(m) = w.model {
+            let d = &built[m].dag;
+            let own = d.groups.iter().map(|g| g.error).filter(|e| *e != format::NEVER);
+            let own = own.fold(0.0, f32::max) * w.scale;
+            (w.error, w.least) = (w.error.max(own), w.least.max(own));
+        }
     }
-    // The most demanding first; the rest have more to choose from.
-    wanted.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.3.cmp(&b.3)));
+    // The largest first: the rest have more to choose from.
+    wanted.sort_by(|a, b| b.error.total_cmp(&a.error).then(a.model.cmp(&b.model)).then(a.fading.cmp(&b.fading)));
     let top = (0..n).filter(|&q| dag.groups[q].batch.is_none() && coarser[q].is_empty());
     let top = top.max_by(|&a, &b| dag.groups[a].error.total_cmp(&dag.groups[b].error));
     let most = top.map_or(0.0, |t| dag.groups[t].error.max(35.9));
@@ -380,21 +463,30 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<()> {
         }
         Some(out)
     };
-    for (mut error, min, max, fading) in wanted {
+    let mut early = vec![];
+    for w in wanted {
+        let (min, max) = (w.min, w.max);
         let wider = |g: &GroupOut| {
             let c = DVec3::new(g.sphere[0], g.sphere[1], g.sphere[2]);
             (max - c).max(c - min).max_element() * 1.0001 + 1e-3
         };
-        if fading < n {
-            // Better gone a little early, from kilometres away, than a zone kept for longer.
-            let room = (0..n).filter(|&q| dag.groups[q].batch.is_none() && taken[q] + 2 < MAX_KIDS);
-            let largest = room.map(|q| dag.groups[q].error * BAND * 0.999).fold(0.0, f32::max);
-            if largest < error && largest > error * 0.4 {
-                error = largest;
-                dag.groups[fading].error = error;
+        // What a group must have for its finer one, and the streamer's own margin for models.
+        let margin = if w.model.is_some() { 1.011 / BAND } else { 1.0 } * 1.0001 / BAND;
+        let mut need = w.error * margin;
+        let room = (0..n).filter(|&q| dag.groups[q].batch.is_none() && taken[q] + 2 < MAX_KIDS);
+        let largest = room.map(|q| dag.groups[q].error).fold(0.0, f32::max);
+        if largest < need && w.error < LANDMARK {
+            let error = largest * 0.999 / margin;
+            if error >= w.least && error > w.error * 0.4 {
+                for &i in &w.fading {
+                    dag.groups[i].error = dag.groups[i].error.min(error);
+                }
+                if let Some(m) = w.model {
+                    early.push((m, w.error, error));
+                }
+                need = error * margin;
             }
         }
-        let need = error * 1.0001 / BAND;
         // Some room is left over, since the streamer may choose another than this one.
         let home = (0..n)
             .filter(|&q| dag.groups[q].batch.is_none() && taken[q] + 2 < MAX_KIDS)
@@ -408,7 +500,13 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<()> {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         let Some((_, _, home, up)) = home else {
-            return Err(format!("no group of the zone has room for a model or batch that ends at an error of {error} m"));
+            let last = top.map_or(0.0, |t| dag.groups[t].error);
+            return Err(format!(
+                "no group of the zone has room for {}, which is drawn up to an error of {} m; \
+                 the zone's last group has {last} m",
+                w.model.map_or("a batch".into(), |m| format!("model {m}")),
+                w.error
+            ));
         };
         for (q, error) in up {
             dag.groups[q].error = dag.groups[q].error.max(error);
@@ -429,7 +527,7 @@ fn make_room(dag: &mut Dag, batches: &[Batch], built: &[Built]) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(early)
 }
 
 /// The eight corners of a box.
@@ -454,6 +552,56 @@ fn still_bounds(all: &[Set], src: &[Source]) -> (Vec3, Vec3) {
         }
     }
     (min, max)
+}
+
+/// Metres. What moves and is this large never fades early.
+const LANDMARK: f32 = 16.0;
+
+/// Makes one model of all that a mover carries. A ship is made of dozens of parts, and as
+/// models of their own each would need a place in the zone's last group, load alone, and
+/// fade alone. Comes with the parts of each model, or none if it is a set as it was.
+fn whole_movers<'a>(models: &[&'a Set], src: &[Source]) -> (Vec<Set>, Vec<Vec<&'a Set>>) {
+    // Many copies of something small stay copies.
+    let joins = |s: &Set| {
+        let n = s.list.len();
+        s.mover.is_some() && s.kind != Kind::Plant && (n <= 4 || n * src[s.mesh].tris.len() <= 20_000)
+    };
+    let size = |s: &Set| {
+        let half = (src[s.mesh].max - src[s.mesh].min).length();
+        s.list.iter().map(|p| scales(p).max_element() * half).fold(0.0, f32::max)
+    };
+    let mut out: Vec<Set> = Vec::new();
+    let mut parts: Vec<Vec<&Set>> = Vec::new();
+    let mut of: FxHashMap<(Option<usize>, usize), usize> = FxHashMap::default();
+    for s in models {
+        if joins(s)
+            && let Some(&at) = of.get(&(s.mover, s.space))
+        {
+            parts[at].push(s);
+            continue;
+        }
+        if joins(s) {
+            of.insert((s.mover, s.space), out.len());
+            parts.push(vec![s]);
+        } else {
+            parts.push(vec![]);
+        }
+        out.push((*s).clone());
+    }
+    for (s, parts) in out.iter_mut().zip(&mut parts) {
+        match parts.len() {
+            0 => {}
+            1 => parts.clear(),
+            _ => {
+                // Named after its largest part.
+                let largest = parts.iter().max_by(|a, b| size(a).total_cmp(&size(b)));
+                let of = largest.map_or(&*s, |l| *l).clone();
+                let list = vec![Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
+                *s = Set { kind: Kind::Static, list, ..of };
+            }
+        }
+    }
+    (out, parts)
 }
 
 /// One of a kind, or so few and light that copies cost less than a model.

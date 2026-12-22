@@ -158,7 +158,11 @@ records! {
         stamp: U64,
         /// Pages whose tier is t. Pages are sorted by falling tier after the pinned ones.
         tier_pages: [u32; 12],
-        reserved: [u32; 6],
+        /// First 8 hex digits of the commit that the cook was built from, or 0 if unknown.
+        cook_commit: u32,
+        /// 1 if the cook's own source had changes that weren't in that commit.
+        cook_changed: u32,
+        reserved: [u32; 4],
         /// BLAKE3 of the first `root_len` bytes with this field zero.
         root_hash: [u8; 32],
     }

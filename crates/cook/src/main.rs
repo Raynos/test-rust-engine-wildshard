@@ -15,6 +15,7 @@ fn run(args: &[String]) -> Result<(), String> {
     match args {
         [cmd, path] if cmd == "check" => {
             let file = read(path)?;
+            println!("{}", cook::cooked_by(&file)?);
             // The proof runs whatever the streamer says, so that both are known.
             let fits = cook::streamable(&file);
             for w in fits.iter().flatten() {

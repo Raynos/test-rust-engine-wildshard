@@ -17,6 +17,9 @@ colour, Y up. "Hash" is BLAKE3; a 16-byte hash is its first half.
 .     .    chunks, in table order    each starts on a multiple of 16
 ```
 
+The header also names the commit of the cook that wrote the file, and says if that cook had
+other changes; `cook check` prints it. 0 means a file from before this was added.
+
 `root_hash` covers the root, with the hash field itself zero. Each chunk entry holds the
 hash of its chunk, and each segment entry the hash of its segment. So one hash of 32
 bytes, kept in the world file, vouches for every byte.

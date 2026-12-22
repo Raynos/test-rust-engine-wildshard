@@ -29,6 +29,9 @@ const REACH_STEP: u8 = 6;
 /// Farthest that a corner of a loose leaf may be from its middle, in errors of the step: such
 /// leaves are 4 to 8 pixels wide.
 const CARD: f64 = 4.0;
+/// Seen from closer than 100 m, no leaf may grow past this: about a twig, 40 cm across.
+const TWIG: f64 = 0.2;
+const TWIG_ERROR: f64 = 100.0 / format::lod::K_OVER_LIMIT as f64;
 /// Colours are averaged from this step on.
 const GATHER_STEP: u8 = 3;
 pub const LAST_TIER: u8 = 9;
@@ -316,14 +319,17 @@ impl Builder<'_> {
             if from.len() + open.orphans.len() <= most && bytes <= GROUP_BYTES {
                 break;
             }
+            // Straight to what one group can hold, since each time doubles the error.
+            let left = most_triangles(tier_error(LAST_TIER));
+            let of = count(&pending);
             pending = self.step(pending, &mut groups, &Step {
                 tier: LAST_TIER,
                 error: f32::INFINITY,
                 least: 0.0,
                 baked: last_step >= BAKED_STEP,
                 target: None,
-                aim: 0,
-                of: 0,
+                aim: left,
+                of,
                 join: 0,
                 halve: true,
             }, &mut open);
@@ -353,7 +359,8 @@ impl Builder<'_> {
     }
 
     /// Makes the last form of a model simpler still: down to about so many triangles, if that
-    /// can be done within an error of `limit`.
+    /// can be done within an error of `limit`, or `STRETCH` times that as in the far steps of a
+    /// zone. `own_error` says how much it is.
     pub fn trim(&self, dag: &mut Dag, triangles: usize, limit: f32) -> bool {
         let Some(top) = dag.top_group else { return false };
         let (crown, solid): (Vec<Cluster>, Vec<Cluster>) =
@@ -387,7 +394,7 @@ impl Builder<'_> {
                 let step = Step { target: Some((most, most)), ..step };
                 self.simplify_group(&list, &locked, &step).filter(|d| {
                     count(&d.coarse) > 0
-                        && d.error.max(2.0002 * below) <= limit.max(2.0005 * below)
+                        && d.own_error <= limit * STRETCH as f32
                 })
             })
             .collect();
@@ -424,7 +431,7 @@ impl Builder<'_> {
         }
         g.clusters = joined;
         let below = gone.iter().map(|&v| dag.groups[v].error).fold(below, f32::max);
-        let error = error.max(2.0002 * below);
+        let error = error.min(limit).max(2.0002 * below);
         dag.groups[top].error = error;
         for c in &mut clusters {
             (c.source, c.source_error, c.source_sphere, c.own_error) = (id, error, sphere, own_error);
@@ -735,6 +742,8 @@ impl Builder<'_> {
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
         let limit = step.error as f64 / self.grid.step();
+        // Metres as placed at the largest scale, for one grid step.
+        let metres = self.grid.step() * self.scale as f64;
         if step.target.is_some() || 2.0 * before > step.error * 1.0001 {
             return None;
         }
@@ -758,7 +767,10 @@ impl Builder<'_> {
                         // The very last leaves go only when they can't be seen, as large as
                         // they have grown by then, and never just to have fewer groups.
                         0 => limit.is_finite() && r * (steps[k - 1].1 / scale) * 2.0 <= limit,
-                        _ => r * (steps[k].1 / scale) <= CARD * limit,
+                        _ => {
+                            let r = r * (steps[k].1 / scale);
+                            r <= CARD * limit && (r * metres <= TWIG || limit * metres >= TWIG_ERROR)
+                        }
                     })
                     .last();
                 ((plan, at), to.map_or(at, |k| k as u8))
@@ -834,8 +846,15 @@ impl Builder<'_> {
             return None;
         }
         // A crown is a cloud that keeps its area, so the way one leaf goes isn't its error: how
-        // large the leaves look is, and that was held to the step's limit above.
-        let own_error = own.max(step.error * 0.5);
+        // large the leaves look is. They must not be seen from closer than that allows.
+        let grown = next.iter().filter(|(from, to)| from.1 != **to).map(|(&(plan, at), &to)| {
+            let steps = &self.surfaces.plans[plan as usize].steps;
+            let last = if steps[to as usize].0 == 0 { to as usize - 1 } else { to as usize };
+            let r = kinds[&(plan, at)] * (steps[last].1 / steps[at as usize].1);
+            let error = if r * metres > TWIG { (r / CARD).max(TWIG_ERROR / metres) } else { r / CARD };
+            (error * self.grid.step()) as f32
+        });
+        let own_error = grown.fold(own.max(step.error * 0.5), f32::max);
         // The limit may be a hair under twice the last error.
         let error = own_error.max(2.0002 * before).max(step.least).min(step.error).max(2.0 * before);
         Some(Result_ { targets, coarse, error: error.max(own_error), own_error })
@@ -878,7 +897,10 @@ impl Builder<'_> {
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
         let target = if step.halve {
-            Some((mesh.verts.len() / 2, mesh.tris.len() / 2))
+            // `aim` out of `of` triangles, and half at most.
+            let share = |n: usize| (n / 2).min((n * step.aim).div_ceil(step.of.max(1)).max(8));
+            let share = |n: usize| if step.aim > 0 { share(n) } else { n / 2 };
+            Some((share(mesh.verts.len()), share(mesh.tris.len())))
         } else {
             step.target
         };
@@ -894,7 +916,7 @@ impl Builder<'_> {
             target,
             enough: 0,
             reach: if step.tier >= REACH_STEP { 0.6 * budget.max(1e-3) } else { 0.0 },
-            aim: (mesh.tris.len() * step.aim).div_ceil(step.of.max(1)),
+            aim: if step.halve { 0 } else { (mesh.tris.len() * step.aim).div_ceil(step.of.max(1)) },
             stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
@@ -934,7 +956,7 @@ impl Builder<'_> {
             // The limit may be a hair under twice the last error. Halving is for the far end,
             // where the next form takes over at a fixed distance, as in `finish`.
             error: if step.halve {
-                error.min(tier_error(LAST_TIER + 1) / self.scale).max(2.0002 * before)
+                2.0002 * before
             } else if target.is_none() {
                 error.min(step.error).max(2.0 * before)
             } else {

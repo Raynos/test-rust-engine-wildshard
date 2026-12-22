@@ -22,7 +22,7 @@ pub mod texture;
 pub mod world;
 pub mod wspack;
 
-pub use cook::{Cooked, cook, streamable};
+pub use cook::{Cooked, cook, cooked_by, streamable};
 pub use dag::Options;
 pub use world::{Layout, cook_world};
 

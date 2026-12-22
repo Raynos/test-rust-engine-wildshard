@@ -783,3 +783,72 @@ impl Tree {
     }
 
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One group whose coarser form is in groups 1 and 2, which share the place `P`. Group 1
+    /// moves it on in its next step. Group 2 may have a triangle left there by then, or not.
+    /// If not, nothing told group 1 to wait: with pages arriving late, group 2 can still be
+    /// drawn with a triangle at `P` while the place has gone. So that must be reported. A file
+    /// from before the cook knew this (a made-up forest) had such gaps.
+    fn shared_corner(kept: bool, lost: bool) -> Result<usize, String> {
+        const P: Corner = [10, 0, 10];
+        let mut t = Tree {
+            model: 0,
+            points: vec![],
+            clusters: vec![],
+            next: vec![],
+            origin: Vec3::ZERO,
+            step: 1.0,
+            far_error: 100.0,
+            top: 0,
+        };
+        let mut add = |group: u32, source: u32, tris: &[[(Corner, Corner); 3]]| {
+            let first = t.points.len() as u32;
+            for &(own, to) in tris.iter().flatten() {
+                t.points.push(super::P { own, to, look: [0; 2], to_look: [0; 2], group, loose: false });
+            }
+            let tris = (0..tris.len() as u8).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect();
+            t.clusters.push(C { group, source, first, tris, flags: 0, material: 0 });
+        };
+        let still = |p: Corner| (p, p);
+        let (a, b) = ([0, 0, 0], [0, 0, 20]);
+        let (c, d, e) = ([20, 0, 0], [30, 0, 10], [20, 0, 20]);
+        let far = [12, 0, 12];
+        // What is left at the end: a triangle of group 1 with `P` moved on, and group 2's.
+        let f = [16, 0, 10];
+        let mut last = vec![[still(a), still(far), still(b)], [still(c), still(d), still(e)]];
+        let mut second = vec![[still(c), still(d), still(e)]];
+        if kept {
+            last.push([still(far), still(f), still(c)]);
+            second.push([(P, far), still(f), still(c)]);
+        }
+        if lost {
+            last.pop();
+            second.pop();
+        }
+        add(FAR, 0, &last);
+        add(0, 1, &[[still(a), (P, far), still(b)]]);
+        add(0, 2, &second);
+        add(1, 3, &[[still(a), still(P), still(b)]]);
+        let shrinks = if kept { still(f) } else { (f, c) };
+        add(2, 3, &[[still(P), shrinks, still(c)], [still(c), still(d), still(e)]]);
+        let own = |p| still(p);
+        add(3, NONE, &[[own(a), own(P), own(b)], [own(P), own(f), own(c)], [own(c), own(d), own(e)]]);
+        let group = |error: f32| Group { error, ..bytemuck::Zeroable::zeroed() };
+        let groups = [group(16.0), group(8.0), group(8.0), group(4.0)];
+        t.link();
+        t.check(&vec![0.0; 4], &groups, Sabotage::None).map(|r| r.0)
+    }
+
+    #[test]
+    fn a_shared_corner_may_move_only_if_all_still_hold_it() {
+        assert_eq!(shared_corner(true, false), Ok(3));
+        let emptied = shared_corner(false, false).expect_err("group 2 let go of the corner");
+        assert!(emptied.contains("crack"), "{emptied}");
+        let lost = shared_corner(true, true).expect_err("a triangle is missing there");
+        assert!(lost.contains("a hole") || lost.contains("crack"), "{lost}");
+    }
+}
