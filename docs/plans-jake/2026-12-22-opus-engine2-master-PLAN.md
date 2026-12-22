@@ -716,7 +716,7 @@ Each step has a mark to hit before the next one is trusted.
 
 | Step | State |
 | --- | --- |
-| 1 | Not judged yet: the fullscreen ruler was wrong; now fixed |
+| 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
 | 2 | Cook works; Glowfen has no cracks, the village fails. Pops untested |
 | 3 | SDK, shader tools done. Glowfen draws; its look isn't right yet |
 | 4 | Started: Nine Dragon V1 builds, 22.3M triangles down to 2.1M |
@@ -787,6 +787,11 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, why frames go missing** ([Astra's report](../research/codex-frame-pacing.md)).
+  On a busy Mac even an empty page missed at least 0.38% of frames (20 of 5,280); our mark is
+  0.1%. The drawing took 0.4 ms at most. Either Chrome stops calling the page for a moment, or
+  a finished picture isn't shown. A faster renderer can't fix either. So: no change to how
+  we draw, a diary for every frame, and no verdict until the empty page itself holds 120.
 - **2026-12-22, each zone gets its own final colours.** The plan had one tone curve for all.
   Every clean room has its own, with its own contrast and saturation. A zone now ships a small
   colour table, 128 KB, and each pixel uses the table of the zone it came from.
