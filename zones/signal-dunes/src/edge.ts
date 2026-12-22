@@ -39,7 +39,10 @@ export function clip(g: BufferGeometry, at: Matrix4): BufferGeometry | null {
 // the roads round the zone. The walls are Brasscap's (zones/brasscap/src/edge.ts).
 /** A road's bank climbs or falls this much at most, so nothing further from 0 is hidden by it (zones/roads/bend.ts). */
 export const BANK = 12;
-/** The walls end this far inside the cut, tucked under the land's own edge: the cook holds everything that lies on the zone's border in place, however far away. */
+/**
+ * A wall's top and bottom rows lie exactly on the border, on the ends of the rock's own cut edges. The cook holds what lies there in place, so
+ * wall and rock can't part as detail changes. The rows between, and a canyon's mouth, stay this far inside, so that they may get simpler.
+ */
 const TUCK = .02;
 const TALL = 7, OUT = 1.1, SECTION = 125, WIDE = 6.25;
 /** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. */
@@ -84,7 +87,7 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
     // It starts at the ground above and swells a little below, so it stands before the plain cliff of the road's own bank.
     const point = (s: number, y: number, low: number, top: number): number => {
       const key = `${s} ${y.toFixed(2)}`; let j = known.get(key); if (j !== undefined) return j;
-      const d = sign * (EDGE - TUCK + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
+      const d = sign * (EDGE - (!mouth && (y === top || y === low) ? 0 : TUCK) + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
       known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d])); return j;
     };
     const face = (a: number, b: number, c: number): void => { if (a !== b && b !== c && c !== a) w.index.push(...(flip ? [a, c, b] : [a, b, c])); };
