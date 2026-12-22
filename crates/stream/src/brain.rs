@@ -2,7 +2,7 @@
 //! See the crate notes for the rule that keeps the cut whole.
 
 use crate::costs::Costs;
-use crate::seats::Seats;
+use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
@@ -110,8 +110,11 @@ pub struct Config {
     /// Seconds of work that may wait in the line, on top of what keeps it busy. More only helps a
     /// loader that sorts what waits, by [`Ask::px`].
     pub queue_s: f32,
-    /// Seats for zones' tables on the card, light and full: see `seats.rs`. 0: all are always there.
-    pub seats: [u32; 2],
+    /// Seats for what kinds of zone bring besides pages, by rung: see `seats.rs`. 0: all are always
+    /// there.
+    pub seats: [u32; RUNGS],
+    /// What they may take of each table in all, as [`WorldSource::needs`] counts. 0: no limit.
+    pub budgets: Needs,
     /// So many seconds of flight ahead count as near for them.
     pub seats_ahead_s: f32,
     pub sabotage: Sabotage,
@@ -156,7 +159,8 @@ impl Config {
             turn_share: [0.6, 0.5],
             timeout_s: 4.0,
             queue_s: 0.05,
-            seats: [0; 2],
+            seats: [0; RUNGS],
+            budgets: [[0; 8]; RUNGS],
             seats_ahead_s: 2.0,
             sabotage: Sabotage::None,
         }
@@ -299,8 +303,9 @@ pub(crate) const FIXED: u8 = 4;
 /// Was needed before its pages were there.
 pub(crate) const WAITED: u8 = 8;
 pub(crate) const USED: u8 = 16;
-/// Needs a full seat: see `seats.rs`.
+/// Hangs on models, or on its kind's tables: see `seats.rs`.
 pub(crate) const COPIES: u8 = 32;
+pub(crate) const FINE: u8 = 64;
 /// Marks a tile's asset: `load::TILE`.
 pub(crate) const TILE_MARK: u32 = crate::load::TILE;
 
@@ -377,6 +382,11 @@ impl Node {
     #[inline]
     pub fn is(&self, flag: u8) -> bool {
         self.flags & flag != 0
+    }
+    /// What it hangs on besides its pages.
+    #[inline]
+    pub fn needing(&self) -> Needing {
+        if self.is(COPIES) { Needing::Models } else if self.is(FINE) { Needing::Tables } else { Needing::File }
     }
     pub fn parents(&self) -> &[u32] {
         &self.parents[..usize::from(self.linked)]
@@ -722,9 +732,9 @@ impl Brain {
         }
         let count = nodes.len();
         let costs = vec![Costs::default(); zones.len()];
-        let seats = Seats::new(cfg.seats, zones.len());
+        let seats = Seats::new(cfg.seats, cfg.budgets, (0..world.contents()).map(|c| world.needs(c)).collect());
         // A zone's tiles are all named again when its tables come.
-        let tiles_named = if cfg.seats[0] > 0 { cfg.tile_slots as usize } else { 0 };
+        let tiles_named = if cfg.seats[0].max(cfg.seats[1]) > 0 { cfg.tile_slots as usize } else { 0 };
         let mut b = Self {
             cfg,
             frame: 0,
@@ -1127,7 +1137,7 @@ impl Brain {
         } else {
             (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
         };
-        let nap = if n.is(FIXED) { f32::MAX } else { self.seats.nap(n.is(COPIES)) };
+        let nap = if n.is(FIXED) { f32::MAX } else { self.seats.nap(n.needing()) };
         self.cut_wheel.sleep(id, edge.min(nap));
     }
 
@@ -1157,7 +1167,7 @@ impl Brain {
             return; // copying it wakes this node
         }
         let content = self.places[n.cell as usize].content;
-        if !n.is(FIXED) && !self.seats.ready(content, n.is(COPIES)) && self.cfg.sabotage != Sabotage::DrawWithoutTables {
+        if !n.is(FIXED) && !self.seats.ready(content, n.needing()) && self.cfg.sabotage != Sabotage::DrawWithoutTables {
             self.nodes[id as usize].flags |= WAITED;
             return; // its tables wake it
         }
@@ -1183,7 +1193,7 @@ impl Brain {
         node.net = f32::from(n.tris);
         self.sizes.drawn_all += added(&n);
         if !n.is(FIXED) {
-            self.seats.count(content, n.is(COPIES), true);
+            self.seats.count(content, n.needing(), true);
         }
         if t <= follow || self.snap {
             node.w = t;
@@ -1257,7 +1267,7 @@ impl Brain {
         }
         self.show(id);
         if !n.is(FIXED) {
-            self.seats.count(self.places[n.cell as usize].content, n.is(COPIES), false);
+            self.seats.count(self.places[n.cell as usize].content, n.needing(), false);
             let a = &mut self.pages.assets[n.asset as usize];
             a.drawn = a.drawn.max(self.frame - 1);
             let mut e = n.entry;

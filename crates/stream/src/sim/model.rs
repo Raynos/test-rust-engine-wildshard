@@ -11,6 +11,7 @@ use crate::layout::{Grid, GridSpec, Rng, mix};
 use crate::meta::{COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
 use crate::pos::{Box3, PITCH, WorldPos};
 use crate::real::RealZone;
+use crate::seats::{Needs, RUNGS};
 
 pub const TIERS: usize = 10;
 /// Up to this step, made-up zones are all copies of models, as far as their tables go.
@@ -44,6 +45,8 @@ pub struct Kind {
     pub plants: bool,
     /// Boxes that break promise 1 of [`ChildRef`]: each holds only a corner of its group.
     pub crooked: bool,
+    /// See `seats.rs`.
+    pub needs: Needs,
 }
 
 /// The made-up texture of plants: its first tile, and as far as the last plant stands.
@@ -67,6 +70,7 @@ const PLAIN: Kind = Kind {
     picture: false,
     plants: false,
     crooked: false,
+    needs: [[0; 8]; RUNGS],
 };
 
 // Measured counts (docs/research/shard-format.md section 3.2).
@@ -107,6 +111,7 @@ pub const FLOOR_STACK: Kind = Kind {
     picture: false,
     plants: false,
     crooked: false,
+    needs: [[0; 8]; RUNGS],
 };
 pub const ISLAND_SET: Kind = Kind {
     label: "islands",
@@ -398,6 +403,9 @@ impl WorldSource for World {
     fn zone(&self, content: u32) -> ZoneInfo {
         let z = &self.zones[content as usize];
         z.real.map_or_else(|| z.info(), |r| self.real[r as usize].info)
+    }
+    fn needs(&self, content: u32) -> Needs {
+        self.zones[content as usize].kind.needs
     }
 }
 

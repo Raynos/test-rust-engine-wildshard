@@ -26,4 +26,4 @@ pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stall, Stats, Ti
 pub use costs::Costs;
 pub use meta::{ChildRef, NEAR, Record, TexRef, WorldSource, ZoneInfo};
 pub use pos::WorldPos;
-pub use seats::Seat;
+pub use seats::{Needs, RUNGS, Seat};

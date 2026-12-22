@@ -130,4 +130,8 @@ pub trait WorldSource {
     fn placements(&self) -> &[Placement];
     fn contents(&self) -> u32;
     fn zone(&self, content: u32) -> ZoneInfo;
+    /// What a kind takes of each table, by rung: see `seats.rs`. Counts against `Config::budgets`.
+    fn needs(&self, _content: u32) -> crate::seats::Needs {
+        Default::default()
+    }
 }

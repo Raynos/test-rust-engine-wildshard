@@ -52,7 +52,7 @@ fn nothing_is_allocated_after_the_start() {
     let world = World::nine_kinds(6, 3, false, 650);
     for (name, cfg) in [
         ("roomy", Config::laptop()),
-        ("few seats", Config { seats: [6, 3], ..Config::laptop() }),
+        ("few seats", Config { seats: [12, 6, 3, 4, 2], ..Config::laptop() }),
         ("starved", Config { page_slots: 3000, page_limit: 2500, nodes: 3500, kid_chunks: 5000, tex_chunks: 2000, tile_slots: 800, tile_limit: 700, ..Config::laptop() }),
     ] {
         let net = Net { lost: 0.02, broken: 0.02, jitter_s: 0.2, ..Net::local() };

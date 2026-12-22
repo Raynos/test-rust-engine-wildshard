@@ -1,9 +1,10 @@
 //! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
 //! notes, so a mistake in the brain can't hide itself.
 
-use crate::brain::{COPIES, BLOCK_RECORD, BLOCK_TRIS, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
+use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
 use crate::layout::mix;
 use crate::meta::NEAR;
+use crate::seats::{Needing, RUNGS};
 use crate::pool::State;
 use crate::pos::{WorldPos, len, scale};
 use crate::view::{PerView, Views};
@@ -175,7 +176,13 @@ impl Checker {
             return Err(format!("zone {c} (file {content}) draws slot {}, which holds {h:?}", e.slot));
         }
         let copies = zone.real.is_none() && zone.place_of(h.group).0 <= COPIES_TO;
-        for (rung, seats) in gpu.seats.iter().enumerate().take(if copies { 2 } else { 1 }).filter(|(_, s)| !s.is_empty()) {
+        // The made-up steps up to the sixth are less than a metre wrong.
+        let what = match h.group {
+            _ if copies => Needing::Models,
+            g if zone.real.is_none() && zone.place_of(g).0 <= 5 => Needing::Tables,
+            _ => Needing::File,
+        };
+        for (rung, seats) in what.rungs().iter().map(|&k| (k, &gpu.seats[k])).filter(|(_, s)| !s.is_empty()) {
             let seat = gpu.seat_of.get(&(content, rung as u8));
             if seat.is_none_or(|&s| seats[usize::from(s)].0 != content) {
                 return Err(format!("zone {c} (file {content}) is drawn without its tables of rung {rung}: seat {seat:?}"));
@@ -281,10 +288,10 @@ pub fn books(b: &Brain) -> Result<(), String> {
             return Err(format!("{what} slots leaked: {slots} used, {} free, {} waiting", pool.slots.free(), pool.slots.waiting()));
         }
     }
-    let mut drawn = vec![[0u32; 2]; b.zones.len()];
+    let mut drawn = vec![[0u32; RUNGS]; b.zones.len()];
     for n in b.nodes.iter().filter(|n| n.is(ON) && !n.is(FIXED)) {
         let d = &mut drawn[b.places[n.cell as usize].content as usize];
-        *d = [d[0] + 1, d[1] + u32::from(n.is(COPIES))];
+        n.needing().rungs().iter().for_each(|&k| d[k] += 1);
     }
     b.seats.check(&drawn)?;
     if tile_refs != 0 {

@@ -19,7 +19,7 @@
 
 use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NO_SLOT, ON, USED, ZONE_TRIS, key};
 use crate::pool::State;
-use crate::seats::{loads_to, tighter};
+use crate::seats::{Needing, loads_to, tighter};
 use crate::costs::{Clump, cost};
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
 use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, planes, sees, worst};
@@ -513,7 +513,7 @@ impl Brain {
         let (at, bx) = (self.swept(cell), k.bounds());
         let content = self.places[cell as usize].content;
         let (reach, cap) = self.reach_of(k, above, cap);
-        let held = self.seats.held(content, k.tier & crate::meta::COPIES != 0, tighter(tight));
+        let held = self.seats.held(content, Needing::of(k), tighter(tight));
         let need = self.levels(at, &bx, [reach, cap, held], false);
         if need[1].is_none() || self.by_key.get(key(cell, k.group)).is_some() {
             return 1;

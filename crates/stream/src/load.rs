@@ -1,8 +1,8 @@
 //! What to have loaded, in what order, and where it goes.
 
 use crate::shaders::LIVE_AT;
-use crate::brain::{Ask, Brain, CopyIn, COPIES, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
-use crate::seats::{loads_to, tighter};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
+use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
@@ -210,7 +210,7 @@ impl Brain {
     /// [`LIVE_AT`]: further off than the reach of the finer groups that stand in for it. `bare`
     /// comes from [`TexRef::near`].
     fn near_wanted(&self, at: V3, n: &Node, bare: f32, have: bool) -> (bool, f32) {
-        let (want, slack) = self.wanted(at, &n.bx, [LIVE_AT.min(n.reach), n.cap, self.held(n)], self.cfg.near_lead_s, have);
+        let (want, slack) = self.wanted(at, &n.bx, [LIVE_AT.min(n.reach), n.cap, self.held_worn(n, false)], self.cfg.near_lead_s, have);
         if bare <= 0.0 {
             return (want, slack);
         }
@@ -241,7 +241,7 @@ impl Brain {
                     slack = slack.min(self.consider(id, bit as u32, cell, &top));
                 }
             }
-            self.want_wheel.sleep(id, slack.min(self.seats.nap(false)));
+            self.want_wheel.sleep(id, slack.min(self.seats.nap(Needing::File)));
             return;
         }
         let at = self.local(n.cell);
@@ -272,7 +272,7 @@ impl Brain {
                 let (want, s) = if t.is_near() {
                     self.near_wanted(at, &n, t.reach, have)
                 } else {
-                    self.wanted(at, &n.bx, [(t.reach * sharp).min(n.reach), n.cap, held], self.cfg.tile_lead_s, have)
+                    self.wanted(at, &n.bx, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, have)
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -281,7 +281,7 @@ impl Brain {
             }
         }
         // The finer groups may be copies.
-        slack = slack.min(self.seats.nap(true));
+        slack = slack.min(self.seats.nap(Needing::Tables)).min(self.seats.nap(Needing::Models));
         self.want_wheel.sleep(id, slack);
     }
 
@@ -303,7 +303,7 @@ impl Brain {
         let up = &self.nodes[parent as usize];
         let tight = tighter(up.tight);
         let (reach, cap) = self.reach_of(k, up.reach, up.cap);
-        let held = self.seats.held(self.places[cell as usize].content, k.tier & meta::COPIES != 0, tight);
+        let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
         let (want, slack) = self.wanted(self.local(cell), &bx, [reach, cap, held], self.cfg.lead_s, false);
         if !want {
             return slack;
@@ -345,7 +345,7 @@ impl Brain {
             same_next: first,
             coarse: k.coarse_tris() as f32,
             tris: k.tris,
-            flags: USED | if k.tier & meta::COPIES != 0 { COPIES } else { 0 },
+            flags: USED | Needing::of(k).flags(),
             tier: k.tier & !(meta::MODEL | meta::COPIES),
             need: k.parents,
             space: k.space,

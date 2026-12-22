@@ -1,11 +1,11 @@
 //! Everything around the brain, imitated: the network, the unpacking worker, the shader
 //! compiler, and a GPU that only knows what it was sent.
 
-use super::model::{Lists, World};
+use super::model::{Lists, PICTURE_MIPS, World};
 use crate::brain::{Brain, DrawEntry, FrameInput, NO_SLOT, PAGE, key};
 use crate::layout::Rng;
 use crate::meta::NEAR;
-use crate::seats::Seat;
+use crate::seats::{FILE, RUNGS, Seat, TABLES};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -102,9 +102,14 @@ pub struct Gpu {
     /// Slots overwritten while a frame on its way to the screen still used them.
     pub overwrites: u32,
     /// The file whose tables are in each seat, by rung, and the last frame that drew from it.
-    pub seats: [Vec<(u32, u32)>; 2],
+    pub seats: [Vec<(u32, u32)>; RUNGS],
     /// By file and rung: the seat its zones are told to draw from.
     pub seat_of: HashMap<(u32, u8), u16>,
+}
+
+/// The rung without which a tile has no place in its zone's list.
+fn hangs_on(tile: u32) -> usize {
+    if PICTURE_MIPS.iter().zip([4, 1, 1]).any(|(m, n)| (*m..m + n).contains(&tile)) { FILE } else { TABLES }
 }
 
 pub struct Host {
@@ -126,7 +131,7 @@ pub struct Host {
     /// By file: what comes with the full ones. May be left empty.
     pub costs: Vec<crate::Costs>,
     /// Bytes of them for each rung, and how many came.
-    pub table_bytes: [f64; 2],
+    pub table_bytes: [f64; RUNGS],
     pub tables_came: u32,
     pub wire_bytes: f64,
     /// By file and page: the number of its near page. Left empty, a group's near pages are taken
@@ -165,7 +170,7 @@ impl Host {
             lists: Lists::default(),
             tables: Vec::new(),
             costs: Vec::new(),
-            table_bytes: [24.0e3, 420.0e3],
+            table_bytes: [150.0e3, 200.0e3, 100.0e3, 120.0e3, 30.0e3],
             tables_came: 0,
             wire_bytes: 0.0,
             near_pages: Vec::new(),
@@ -242,9 +247,9 @@ impl Host {
             if self.gpu.seat_of.remove(&(s.content, s.rung)).is_some() {
                 // Until now anything of that zone may have been drawn.
                 self.gpu.seats[usize::from(s.rung)][usize::from(s.seat)].1 = brain.frame - 1;
-                if s.rung == 0 {
-                    self.gpu.tile_table.retain(|t, _| t.0 != s.content);
-                }
+                // The ground's picture hangs on the file, all other tiles on the tables.
+                let rung = usize::from(s.rung);
+                self.gpu.tile_table.retain(|t, _| t.0 != s.content || rung != hangs_on(t.1));
             }
         }
         for s in brain.table_asks() {
@@ -273,7 +278,8 @@ impl Host {
         }
         for c in brain.tile_changes() {
             // Without its tables a zone has no list of tiles to write in. It comes whole later.
-            if !self.gpu.seats[0].is_empty() && !self.gpu.seat_of.contains_key(&(c.content, 0)) {
+            let rung = hangs_on(c.first);
+            if !self.gpu.seats[rung].is_empty() && !self.gpu.seat_of.contains_key(&(c.content, rung as u8)) {
                 continue;
             }
             for (i, &slot) in c.slots[..usize::from(c.count)].iter().enumerate() {
