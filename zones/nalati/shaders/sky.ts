@@ -1,0 +1,92 @@
+// The sky at five in the afternoon, with the snow ranges painted into it (the room: world/sky.ts and world/ranges.ts).
+import { CLOUDS, DAY, shader, v3 } from './common.ts';
+
+/** The ranges picture: all the way round, from this far below the horizon to this far above (as sines). */
+export const RANGE = { low: -.06, high: .42 } as const;
+const lit = v3(DAY.cloudLit.map((v) => v * 1.55)), shade = v3(DAY.cloudShade), fog = v3(DAY.fog), fogSun = v3(DAY.fogSun), th = (1 - (.12 + (CLOUDS.cover - .3) * .95)).toFixed(4);
+
+export const sky = shader({
+  name: 'sky', textures: ['clouds', 'ranges'],
+  code: /* wgsl */ `
+const @o = vec2f(0.0);
+fn @c(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return ws_tex(m, $clouds, uv, dx, dy); }
+fn @bank(m: MaterialRow, d: vec3f, turn: f32, k: f32, base: f32, tall: f32, seed: f32, cover: f32, tilt: f32) -> vec3f {
+  let y = (d.y - base) / tall;
+  if (y < -.25 || y > 1.25) { return vec3f(0.0); }
+  let x = turn * k;
+  let swell = @c(m, vec2f(x, seed), @o, @o).a;
+  let lump = @c(m, vec2f(x * 3.0, seed + .37), @o, @o).r;
+  let head = smoothstep(.42 - cover * .3, .86 - cover * .3, swell + (lump - .5) * .3) * (.6 + .5 * lump);
+  if (head < .02) { return vec3f(0.0); }
+  let q = vec2f(x, d.y * k * .19);
+  let b1 = @c(m, q * 3.0 + vec2f(0.0, seed), @o, @o).g;
+  let b2 = @c(m, q * 7.0 + vec2f(seed, .3), @o, @o).g;
+  let bil = (b1 - .5) * .3 + (b2 - .5) * .14 + (@c(m, q * 17.0, @o, @o).b - .5) * .05;
+  let inside = head * (1.0 + bil * 1.5) + bil * .25 - y;
+  let a = smoothstep(0.0, .07, inside) * smoothstep(-.12, .03, y + bil * .3);
+  if (a < .004) { return vec3f(0.0); }
+  let l = q + vec2f(tilt * .012, .014);
+  let ht = clamp(y / max(head, .08), 0.0, 1.0);
+  return vec3f(clamp(.36 + ht * .34 + (b1 - @c(m, l * 3.0 + vec2f(0.0, seed), @o, @o).g) * 1.5 + (b2 - @c(m, l * 7.0 + vec2f(seed, .3), @o, @o).g) * .7 + smoothstep(.3, 0.0, inside) * .2, 0.0, 1.0), ht, a);
+}
+fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let d = p.nrm;
+  let h = max(d.y, 0.0);
+  let s = max(dot(d, z.sun_dir.xyz), 0.0);
+  let s5 = s * s * s * s * s;
+  let haze = mix(${fog}, ${fogSun}, s5 * .75);
+  let tz = sqrt(h);
+  let zenith = ${v3(DAY.zenith)};
+  var c = mix(mix(${v3(DAY.horizon)}, mix(zenith, ${fog}, .55), clamp(tz * 2.2, 0.0, 1.0)), zenith, clamp(tz * 1.6 - .6, 0.0, 1.0));
+  c = mix(c, zenith * .8, smoothstep(.5, 1.0, h) * .5);
+  c = mix(c, mix(${v3(DAY.horizon)}, ${fogSun}, .6), pow(s, 14.0) * .45 + s * s * s * s * .06);
+  c += ${fogSun} * (pow(s, 90.0) * .6 + pow(s, 420.0) * 1.4) + z.sun_col.rgb * (smoothstep(.99965, .9998, s) * 2.2);
+  let at = vec2f(${CLOUDS.at[0]} + p.time * ${CLOUDS.drift[0]}, ${CLOUDS.at[1]});
+  // High thin streaks.
+  let reach = 1.0 / max(d.y, .05);
+  let cu = d.xz * (reach * .168) + at * .4;
+  let gx = p.ddx_pos.xz * (reach * .168);
+  let gy = p.ddy_pos.xz * (reach * .168);
+  let ci = @c(m, cu * vec2f(1.0, 3.2), gx * 3.0, gy * 3.0).b * @c(m, cu * .37 + .2, gx, gy).a;
+  c = mix(c, ${lit} * .9, smoothstep(.34, .66, ci) * .3 * smoothstep(.03, .3, d.y));
+  // Two rows of banks beyond the ranges.
+  let turn = atan2(d.z, d.x) / 6.2831853 + p.time * .00001;
+  let tilt = select(-1.0, 1.0, dot(vec2f(-d.z, d.x), z.sun_dir.xz) > 0.0);
+  for (var i = 0; i < 2; i++) {
+    let first = i == 0;
+    let b = @bank(m, d, turn, select(5.0, 3.0, first), select(0.0, -.03, first), select(.2, .36, first), select(.23, .61, first), ${CLOUDS.cover} + select(0.0, .14, first), tilt);
+    if (b.z > 0.0) {
+      var k = mix(${shade} * mix(.8, 1.0, b.y), ${lit}, smoothstep(.22, .86, b.x)) + ${fogSun} * (s5 * s * (1.0 - b.z * .6) * .8);
+      k = mix(k, mix(${fog}, ${fogSun}, s5 * .6), select(.2, .34, first) + .45 * exp(-h * 11.0));
+      c = mix(c, k, b.z * .97);
+    }
+  }
+  // The clouds over the valley, whose shade crosses the ground.
+  let up = smoothstep(.1, .32, d.y);
+  if (up > 0.0) {
+    let k = (420.0 - p.pos.y) / d.y * .00042;
+    let uv = p.pos.xz * .00042 + d.xz * k + at;
+    let dx = p.ddx_pos.xz * k;
+    let dy = p.ddy_pos.xz * k;
+    let raw = @c(m, uv, dx, dy).r;
+    let bil = @c(m, uv * 3.1 + vec2f(.31, .17) - at * .5, dx * 3.1, dy * 3.1).g;
+    let shape = raw + (bil - .5) * .2 + (@c(m, uv * 6.3 - at * 1.7, dx * 6.3, dy * 6.3).b - .5) * .09;
+    let thick = smoothstep(${th} - .01, ${th} + .07, shape);
+    let side = raw - @c(m, uv + z.sun_dir.xz * .045, dx, dy).r;
+    let l = smoothstep(.2, .75, clamp(.78 - smoothstep(${th} + .02, ${th} + .3, shape) * .55 + side * 3.2 + (bil - .5) * .5, 0.0, 1.0));
+    c = mix(c, mix(${shade}, ${lit}, l) + ${fogSun} * (pow(s, 10.0) * (1.0 - thick * .6) * .9), thick * up);
+  }
+  c = mix(c, haze, exp(-h * 9.0) * .92);
+  c = select(c, haze, d.y < 0.0);
+  // The ranges, painted once with their own snow, forest, light and haze.
+  let v = (d.y - ${RANGE.low}) / ${(RANGE.high - RANGE.low).toFixed(3)};
+  if (v > 0.0 && v < 1.0) {
+    let flat = max(d.x * d.x + d.z * d.z, .01) * 6.2831853;
+    let hx = vec2f((d.x * p.ddx_pos.z - d.z * p.ddx_pos.x) / flat, p.ddx_pos.y / ${(RANGE.high - RANGE.low).toFixed(3)});
+    let hy = vec2f((d.x * p.ddy_pos.z - d.z * p.ddy_pos.x) / flat, p.ddy_pos.y / ${(RANGE.high - RANGE.low).toFixed(3)});
+    let r = ws_tex(m, $ranges, vec2f(atan2(d.z, d.x) / 6.2831853, v), hx, hy);
+    c = mix(c, mix(r.rgb, haze, s5 * .35), smoothstep(.3, .7, r.a));
+  }
+  return Surface(c, 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
