@@ -40,7 +40,7 @@ window.benchmark = (() => {
     let missed = 0, late = 0, before = null;
     for (let i = 0; i < times.length; i++) {
       if (times[i] < from || times[i] > to) continue;
-      if (card[i] >= 0) work.push(card[i]);
+      if (card[i] !== null && card[i] >= 0) work.push(card[i]);
       if (before !== null) {
         const gap = times[i] - before;
         gaps.push(gap);
@@ -176,7 +176,7 @@ window.benchmark = (() => {
     for (const l of legs) {
       row(`At ${l.name}`, `${l.fps.toFixed(0)} pictures a second, ${share(l.onTime)} on time, ${l.late} late`, l.onTime >= 0.999 ? {} : { bad: true });
       row("  from one picture to the next", `half within ${ms(l.gap.p50)}, 99 of 100 within ${ms(l.gap.p99)}, longest ${ms(l.gap.max)}`);
-      row("  work of the card", l.card.n ? `half within ${ms(l.card.p50)}, 99 of 100 within ${ms(l.card.p99)}` : "not known: this browser doesn't time the card");
+      row("  work of the card", l.card.n ? `half within ${ms(l.card.p50)}, 99 of 100 within ${ms(l.card.p99)}` : "not measured");
       row("  detail held", `land ${l.detail ?? "?"}, models ${l.copies ?? "?"}, picture ${l.picture ?? "?"}`, { note: "1 is all of it" });
     }
     row("Picture", `${r.width} x ${r.height}`);

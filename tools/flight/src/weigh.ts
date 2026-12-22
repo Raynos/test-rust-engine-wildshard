@@ -140,7 +140,7 @@ export function weightOf(w: Weight): string {
     `- After every heap was tidied: ${mb(total(w.tidy))} (${mb(w.tidy.gpu)}, ${mb(w.tidy.page)}, ${mb(w.tidy.rest)})`, `- Whole, with the empty Chrome in it: **${mb(total(w.rest) + total(w.before))}** (${mb(w.rest.gpu + w.before.gpu)}, ${mb(w.rest.page + w.before.page)}, ${mb(w.rest.rest + w.before.rest)})`,
     `- The graphics process swung between ${mb(w.swing[0])} and ${mb(w.swing[1])} in 3 s of standing still, empty Chrome included`,
     `- At the moment with the most: ${mb(total(w.peak))} (${mb(w.peak.gpu)}, ${mb(w.peak.page)}, ${mb(w.peak.rest)}); whole ${mb(total(w.peak) + total(w.before))} (${mb(w.peak.gpu + w.before.gpu)}, ${mb(w.peak.page + w.before.page)}, ${mb(w.peak.rest + w.before.rest)})`,
-    `- Drawn at rest: ${w.drew ? Object.entries(w.drew).map(([k, v]) => `${k} ${typeof v === "number" ? +v.toFixed(3) : v}`).join(", ") : "not known"}`,
+    `- Drawn at rest: ${w.drew ? Object.entries(w.drew).map(([k, v]) => `${k} ${typeof v === "number" ? +v.toFixed(3) : v ?? "not measured"}`).join(", ") : "not known"}`,
     `- The empty Chrome: ${mb(total(w.before))} (${mb(w.before.gpu)}, ${mb(w.before.page)}, ${mb(w.before.rest)}), ${w.settled ? `standing still after ${w.seconds.toFixed(0)} s` : `**not standing still after ${w.seconds.toFixed(0)} s, so the numbers without it are uncertain**`}`, "", "## The page's threads", ""];
   for (const t of w.threads) lines.push(`- ${t.name}: heap ${mb(t.heap)}; WebAssembly ${t.wasm.map(mb).join(" + ") || "none"}; buffers ${mb(sum(t.buffers))} in ${t.buffers.length} (largest ${t.buffers.slice(0, 6).map(mb).join(", ") || "-"}); shared ${mb(sum(t.shared))}`);
   for (const t of w.threads) if (t.gpu?.all.length) {
