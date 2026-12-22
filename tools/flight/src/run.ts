@@ -36,7 +36,7 @@ export interface Outcome {
  *  page has: it can be watched while it flies itself. none: no window.engine2. */
 export type Hook = "full" | "basic" | "none";
 
-const TRACE_PART = 120;          // seconds; then the trace is handed over and started again
+const TRACE_PART = 600;          // seconds; then the trace is handed over and started again
 interface Progress { playing: boolean; t: number; lap: number; frames: number; wasmBytes: number }
 
 export class Unfit extends Error {}
@@ -124,7 +124,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         if (finished) break;
       }
       if (t >= nextSample) {
-        nextSample += 2;
+        nextSample = Math.max(nextSample + 2, t + 1);     // no burst of samples after a wait
         const p = hook === "full" ? await chrome.evaluate<Progress>("engine2.progress()")
           : hook === "basic" ? await chrome.evaluate<Progress>("({ t: undefined, lap: 1, wasmBytes: engine2.results(true).memory.wasm_bytes })") : null;
         lap = p?.lap ?? 1;

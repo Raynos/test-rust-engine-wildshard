@@ -48,6 +48,10 @@ export interface FrameWindow {
 const step = (e: TraceEvent) => e.args?.chrome_graphics_pipeline?.step as string | undefined;
 export const quantile = (sorted: number[], q: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : NaN;
 
+const USED = new Set(["Display::FrameDisplayed", "ExternalBeginFrameSource::OnBeginFrame", "Graphics.Pipeline.DrawAndSwap", "DroppedFrame"]);
+/** Most of a trace is of no use to us, and a long one would not fit in memory. */
+export const isUsed = (e: TraceEvent) => USED.has(e.name) || e.name.startsWith("flight:") || step(e) === "STEP_RECEIVE_COMPOSITOR_FRAME" || step(e) === "STEP_SURFACE_AGGREGATION";
+
 /** `cut` limits the answer to a part of the trace, in trace-clock ms. */
 export function analyseFrames(events: TraceEvent[], cut: { from?: number; to?: number } = {}): FrameWindow {
   const problems: string[] = [];

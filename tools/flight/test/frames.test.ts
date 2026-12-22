@@ -85,6 +85,7 @@ const all = { from: 100, to: 100 + 599 * 8.333 };
 test("the screen record: clean, across the counter's turn", () => {
   const w = analyseGlass(seen(600, (i) => (65_300 + i) % 65_536), 8.333, all);
   assert.deepEqual([w.onTime, w.misses.length, w.problems.length], [599, 0, 0]);
+  assert.deepEqual([w.shown[0].frame, w.shown.at(-1)!.frame], [0, 599]);
 });
 test("the screen record: a repeated picture and a skipped number are misses", () => {
   const held = analyseGlass(seen(600, (i) => (i < 200 ? i : i < 202 ? 199 : i - 2)), 8.333, all);

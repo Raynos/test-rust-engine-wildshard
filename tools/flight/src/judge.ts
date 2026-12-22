@@ -90,6 +90,14 @@ export function summarise(parts: FrameWindow[], zero: number): FrameSummary {
   };
 }
 
+/** Frames the picture's own counter went up by between two times. */
+function sentBetween(screen: FrameWindow[], from: number, to: number): number {
+  return screen.reduce((n, w) => {
+    const inside = w.shown.filter((s) => s.at >= from - 1 && s.at <= to + 1);
+    return inside.length ? n + inside.at(-1)!.frame - inside[0].frame + 1 : n;
+  }, 0);
+}
+
 export function heavyLoad(f: Pick<Facts, "loads" | "before" | "cores">): string[] {
   const why: string[] = [], pct = (x: number) => `${Math.round(x * 100)}%`;
   if (!f.loads.length) return ["the Mac's load was not measured"];
@@ -128,7 +136,9 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
   fit("Watched", watched >= MARKS.watched, pct(Math.min(1, watched)), `only ${pct(watched)} of the ${f.seconds.toFixed(0)} s run`);
   if (f.ruler === "screen") {
     // Both sources count the canvas frames sent. If they disagree, one is not looking at our canvas.
-    const a = f.frames.reduce((n, p) => n + p.submitted, 0), b = f.trace?.reduce((n, p) => n + p.submitted, 0) ?? 0;
+    // Only where the trace was watching: it has gaps, and the screen record has none.
+    const parts = f.trace?.filter((p) => p.refreshes > 0) ?? [];
+    const b = parts.reduce((n, p) => n + p.submitted, 0), a = parts.reduce((n, p) => n + sentBetween(f.frames, p.from, p.to), 0);
     fit("Two records agree", b > 0 && Math.abs(a - b) <= 5 + b * 0.01, `${a} and ${b} frames sent`, `the picture's counter says ${a} frames were sent, Chrome's trace says ${b}`);
   }
   if (f.page && f.page.frames > 0) {

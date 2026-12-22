@@ -81,6 +81,7 @@ export function analyseGlass(all: Seen, refreshMs: number, cut: { from: number; 
     missed += n;
     misses.push({ at: fresh[i - 1][0] + refreshMs, missed: n, cause: steps[i - 1] > 1 ? "drawn, not shown" : "nothing drawn" });
   }
+  let sent = 0;                  // counts on where the painted number starts again
   const first = fresh[0][0], last = fresh.at(-1)![0];
   if (first - cut.from > refreshMs * 6) problems.push(`no new picture for ${(first - cut.from).toFixed(0)} ms at the start`);
   if (cut.to - last > refreshMs * 6) problems.push(`no new picture for ${(cut.to - last).toFixed(0)} ms at the end`);
@@ -89,6 +90,6 @@ export function analyseGlass(all: Seen, refreshMs: number, cut: { from: number; 
   return {
     from: first, to: last, refreshMs, refreshes, onTime: fresh.length - 1, misses,
     latency: { p50: NaN, p99: NaN, max: NaN }, submitted: steps.reduce((a, b) => a + b, 0) + 1, problems,
-    shown: fresh.map(([at, frame]) => ({ frame, at })),
+    shown: fresh.map(([at], i) => ({ frame: (sent += i ? steps[i - 1] : 0), at })),
   };
 }

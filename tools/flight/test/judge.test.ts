@@ -9,7 +9,8 @@ const REFRESH = 1000 / 120;
 function frames(seconds: number, misses: [at: number, missed: number][] = [], more: Partial<FrameWindow> = {}): FrameWindow {
   const refreshes = Math.round(seconds * 120), lost = misses.reduce((n, m) => n + m[1], 0);
   return {
-    from: 0, to: refreshes * REFRESH, refreshMs: REFRESH, refreshes, onTime: refreshes - lost, submitted: refreshes - lost, problems: [], shown: [],
+    from: 0, to: refreshes * REFRESH, refreshMs: REFRESH, refreshes, onTime: refreshes - lost, submitted: refreshes - lost, problems: [],
+    shown: [{ frame: 0, at: 0 }, { frame: refreshes - lost - 1, at: refreshes * REFRESH }],
     latency: { p50: 11, p99: 12, max: 13 }, misses: misses.map(([at, missed]) => ({ at: at * 1000, missed, cause: "nothing drawn" })), ...more,
   };
 }
@@ -79,6 +80,12 @@ test("part of the run not watched is unfit", () => assert.equal(verdict({ frames
 test("the two records and the page have to agree on how many frames there were", () => {
   assert.equal(verdict({ trace: [frames(600, [], { submitted: 60_000 })] }), "UNFIT");
   assert.equal(verdict({ page: page({ frames: 36_000 }) }), "UNFIT");
+});
+test("gaps in the trace don't spoil the comparison, but do count when it is the only record", () => {
+  const all = Array.from({ length: 72_001 }, (_, i) => ({ frame: i, at: i * REFRESH }));
+  const parts = [frames(290), { ...frames(290), from: 310_000, to: 600_000 }];
+  assert.equal(verdict({ frames: [frames(600, [], { shown: all })], trace: parts }), "PASS");
+  assert.equal(verdict({ ruler: "trace", frames: parts, trace: null }), "UNFIT");
 });
 test("a busy Mac makes frame results unreliable, good or bad, but not leaks and holes", () => {
   const busy = { loads: [load({ load1: 40 })] };

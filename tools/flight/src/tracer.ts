@@ -1,7 +1,8 @@
 // Records Chrome's trace. Chrome only hands a trace over after it stops, so a long run
-// is cut into windows; the short blind spot between two windows is measured, not hidden.
+// is cut into windows. The blind spot between two windows lasts seconds on a busy Mac (8 s
+// was seen after a 2 minute window), so windows are long, and the gap counts as not watched.
 import type { Chrome } from "./chrome.ts";
-import { TRACE_CATEGORIES, type TraceEvent } from "./frames.ts";
+import { isUsed, TRACE_CATEGORIES, type TraceEvent } from "./frames.ts";
 
 export class Tracer {
   #chrome: Chrome;
@@ -9,17 +10,17 @@ export class Tracer {
   #off: () => void;
   constructor(chrome: Chrome) {
     this.#chrome = chrome;
-    this.#off = chrome.cdp.on("Tracing.dataCollected", (p) => { for (const e of p.value) this.#events.push(e); });
+    this.#off = chrome.cdp.on("Tracing.dataCollected", (p) => { for (const e of p.value) if (isUsed(e)) this.#events.push(e); });
   }
   async start() {
     this.#events = [];
     await this.#chrome.cdp.send("Tracing.start", {
       transferMode: "ReportEvents",
-      traceConfig: { recordMode: "recordUntilFull", traceBufferSizeInKb: 600_000, includedCategories: TRACE_CATEGORIES, excludedCategories: ["*"] },
+      traceConfig: { recordMode: "recordUntilFull", traceBufferSizeInKb: 1_000_000, includedCategories: TRACE_CATEGORIES, excludedCategories: ["*"] },
     });
   }
   async stop(): Promise<{ events: TraceEvent[]; lost: boolean }> {
-    const done = this.#chrome.cdp.once("Tracing.tracingComplete", 120_000);
+    const done = this.#chrome.cdp.once("Tracing.tracingComplete", 300_000);
     done.catch(() => {});
     await this.#chrome.cdp.send("Tracing.end");
     const { dataLossOccurred } = await done;
