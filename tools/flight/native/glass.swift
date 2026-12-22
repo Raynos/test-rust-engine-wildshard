@@ -2,9 +2,9 @@
 // showed at each refresh of the display. It is given that one window, cut to the canvas,
 // and sees nothing else on the screen. Needs macOS's Screen Recording permission.
 //
-// glass counter <pid> <x> <y>
+// glass counter <pid> <x> <y> <side x> <side y>
 //   Reads the frame number painted in the canvas's top left corner: 16 black or white
-//   blocks, each 16 points square, lowest bit first. Prints: time, frame number. A sample
+//   blocks, each of that size in points (16 unless the canvas is stretched), lowest bit first. Prints: time, frame number. A sample
 //   without a new picture prints its status instead: idle, blank, suspended, started, stopped.
 // glass holes <pid> <x> <y> <width> <height> <scale> <folder>
 //   Counts pure magenta pixels in every picture. Prints: time, magenta pixels. Saves the
@@ -22,8 +22,8 @@ import VideoToolbox
 let args = CommandLine.arguments
 let holes = args[1] == "holes"
 let pid = pid_t(args[2])!, x = Double(args[3])!, y = Double(args[4])!
-let blocks = 16, side = 16.0
-let size = holes ? CGSize(width: Double(args[5])!, height: Double(args[6])!) : CGSize(width: Double(blocks) * side, height: side)
+let blocks = 16
+let size = holes ? CGSize(width: Double(args[5])!, height: Double(args[6])!) : CGSize(width: Double(blocks) * Double(args[5])!, height: Double(args[6])!)
 let scale = holes ? Double(args[7])! : 1
 var base = mach_timebase_info_data_t()
 mach_timebase_info(&base)
@@ -79,7 +79,7 @@ guard CGPreflightScreenCaptureAccess() else { fputs("this terminal has no Screen
 let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
 // The window that holds the canvas's corner. In full screen Chrome has six windows, and one
 // is the "press Esc" bubble: record that one, and the record ends when it goes, after 3 s.
-let corner = CGPoint(x: x + 8, y: y + 8)
+let corner = CGPoint(x: x + 6, y: y + 6)
 let windows = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.contains(corner) }
 guard let window = windows.max(by: { $0.frame.height < $1.frame.height }), let display = content.displays.first(where: { $0.frame.contains(corner) }) else {
   fputs("no window of process \(pid) holds the canvas\n", stderr); exit(1)

@@ -16,13 +16,14 @@ export interface Diary {
 }
 const SKIPPED = 16;              // in flags: not drawn, the graphics card was too far behind
 
-export type Reason = "page's own work" | "worker woke late" | "called late" | "page skipped it" | "card not done" | "done, not shown" | "sent on time" | "not known";
+export type Reason = "page's own work" | "worker woke late" | "called late" | "page skipped it" | "no word yet" | "card was slow" | "done, not shown" | "sent on time" | "not known";
 export const REASON: Record<Reason, string> = {
   "page's own work": "the page's own code took longer than a refresh",
   "worker woke late": "Chrome's call was on time, but the worker started late",
   "called late": "Chrome let a refresh go by before it called the page",
   "page skipped it": "the page drew nothing, because the graphics card was behind",
-  "card not done": "sent, but the page hadn't heard from the card that it was done when it was due",
+  "no word yet": "sent, and when it was due the page had no word yet that it was done; that word can come late, so this names no cause",
+  "card was slow": "the graphics card's own time for it was longer than a refresh",
   "done, not shown": "the card had finished it in time, and it was not on the screen",
   "sent on time": "sent on time; the diary doesn't say when the card finished",
   "not known": "the page's diary doesn't cover it",
@@ -58,8 +59,9 @@ export function explain(w: FrameWindow, diary: Diary | null | undefined, offset:
       return raf_ms[b] - raf_ms[a] > r * 1.5 ? "called late" : "worker woke late";
     }
     if (submit_ms && submit_ms[b] - start_ms[b] > r) return "page's own work";
-    if (done_ms?.[b] !== undefined && done_ms[b] > 0) return done_ms[b] <= due ? "done, not shown" : "card not done";
-    return gpu_ms[b] > r ? "card not done" : "sent on time";
+    const word = done_ms?.[b] !== undefined && done_ms[b] > 0;
+    if (word && done_ms[b] <= due) return "done, not shown";
+    return gpu_ms[b] > r ? "card was slow" : word ? "no word yet" : "sent on time";
   });
   return { reasons, matched: place.filter((i) => i >= 0).length, shown: w.shown.length };
 }

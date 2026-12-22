@@ -6,6 +6,7 @@
 //   leak=gpu:5 | js:5      megabytes lost each second
 //   hole=1                 in holes mode, a small magenta patch for a tenth of a second
 //   blank=1  frozen=1      draws one colour; ignores the camera
+//   w=3456 h=2234          draws at this size, stretched to the window
 //   overlay=1              text over the canvas that changes every frame
 //   second=1               a second canvas drawn by a second worker
 //   nohook=1               no window.engine2
@@ -15,8 +16,8 @@ const flag = (name) => q.has(name);
 const probe = (window.probe = { done: [], late: [] });
 
 function open(canvas, options) {
-  canvas.width = Math.round(innerWidth * devicePixelRatio);
-  canvas.height = Math.round(innerHeight * devicePixelRatio);
+  canvas.width = +(q.get("w") ?? Math.round(innerWidth * devicePixelRatio));
+  canvas.height = +(q.get("h") ?? Math.round(innerHeight * devicePixelRatio));
   const off = canvas.transferControlToOffscreen();
   const worker = new Worker("worker.js", { type: "module" });
   worker.postMessage({ open: { canvas: off, scale: devicePixelRatio, api: q.get("api") ?? "webgpu", ...options } }, [off]);

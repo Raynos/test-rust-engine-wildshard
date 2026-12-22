@@ -9,7 +9,7 @@ const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export interface ChromeOptions {
-  headed: boolean;
+  headed: boolean; /** Full screen without any of Chrome's bars, and it stays so from page to page. */ kiosk?: boolean;
   /** Window size in CSS pixels. */
   width?: number;
   height?: number;
@@ -52,7 +52,7 @@ export class Chrome {
       // Without the first, a page that was left stays alive in memory, and its worker goes on drawing.
       "--disable-features=BackForwardCache,Translate,MediaRouter,OptimizationHints",
       `--window-size=${options.width ?? 1280},${options.height ?? 800}`, "--window-position=60,60",
-      ...(options.headed ? [] : ["--headless=new"]),
+      ...(options.headed ? [] : ["--headless=new"]), ...(options.kiosk ? ["--kiosk"] : []),
       ...(options.flags ?? []),
       "about:blank",
     ];
@@ -127,8 +127,8 @@ export class Chrome {
   }
 
   /** Runs an expression in the page and returns its (JSON) value. Waits for promises. */
-  async evaluate<T = unknown>(expression: string, timeoutMs?: number): Promise<T> {
-    const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, timeoutMs).catch(async (e: Error) => {
+  async evaluate<T = unknown>(expression: string, timeoutMs?: number, userGesture = false): Promise<T> {
+    const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture }, timeoutMs).catch(async (e: Error) => {
       if (/no answer in/.test(e.message)) {     // is it the page, or all of Chrome?
         const chrome = await this.cdp.send("Browser.getVersion", {}, undefined, 5000).then(() => "Chrome itself still answers", () => "Chrome itself doesn't answer either");
         e.message = `the page gave ${e.message.replace("Runtime.evaluate: ", "")} to ${expression.replace(/\s+/g, " ").slice(0, 60)}; ${chrome}`;

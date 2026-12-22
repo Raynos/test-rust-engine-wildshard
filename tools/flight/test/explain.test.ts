@@ -31,9 +31,9 @@ test("frames are joined by painted number, across its turn at 65,536", () => {
 test("each cause of a miss is told from the others", () => {
   const hold = { frame: 100, for: 2 };
   assert.equal(why(hold), "done, not shown");
-  assert.equal(why(hold, (d) => { d.done_ms[101] += 20; }), "card not done");
+  assert.equal(why(hold, (d) => { d.done_ms[101] += 20; }), "no word yet");
   assert.equal(why(hold, undefined, ["done_ms"]), "sent on time");
-  assert.equal(why(hold, (d) => { d.gpu_ms[101] = 12; }, ["done_ms"]), "card not done");
+  assert.equal(why(hold, (d) => { d.gpu_ms[101] = 12; }, ["done_ms"]), "card was slow");
   assert.equal(why(hold, (d) => { d.start_ms[101] += 9; d.submit_ms[101] += 9; }), "worker woke late");
   assert.equal(why(hold, (d) => { for (const k of ["raf_ms", "start_ms", "submit_ms"] as const) later(d[k], 101, 102, 9); }), "called late");
   assert.equal(why(hold, (d) => { d.cpu_ms[100] = 14; d.start_ms[101] += 9; }), "page's own work");

@@ -5,7 +5,7 @@ import { joinClocks } from "./clock.ts";
 import { explain, type Diary } from "./explain.ts";
 import { analyseFrames, type FrameWindow } from "./frames.ts";
 import { analyseGlass, countHoles, Glass, type Recorded } from "./glass.ts";
-import { flyControl, startGlass } from "./control.ts";
+import { atFullSize, flyControl } from "./control.ts";
 import { judgeControl, type ControlFacts, type Facts, type HoleFacts, type PageResults } from "./judge.ts";
 import { desk, LoadMeter, onMainsPower, CORES, type Desk, type LoadSample } from "./mac.ts";
 import { MemoryMeter, memoryTrend, SERIES, type MemorySample } from "./memory.ts";
@@ -33,7 +33,7 @@ export interface RunOptions {
   steps: Steps;
   /** One of several flights in the same window: Chrome is open already and stays open, and the
    *  control after the last page is the control before this one. */
-  held?: { chrome: Chrome; before: ControlFacts };
+  held?: { chrome: Chrome; before: ControlFacts | null };
 }
 export interface Outcome {
   facts: Facts; zero: number; chrome: string; memory: MemorySample[]; laps: number;
@@ -79,13 +79,13 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const control: { before: ControlFacts | null; after: ControlFacts | null } = { before: o.held?.before ?? null, after: null };
     const fliesControl = !!o.held || (o.headed && wants("frames") && !o.noControl);
     if (fliesControl && !o.held) {
-      control.before = await flyControl(chrome, steps, "before", { record: !o.traceOnly, trace: !!o.trace });
+      control.before = await flyControl(chrome, steps, "before", { record: !o.traceOnly, trace: !!o.trace, fill: !!o.fullscreen });
       const { status, detail } = judgeControl(control.before);
       steps.say(`control: ${detail}`);
       // Nothing but frames to judge, and they can't be: don't waste anyone's time.
       if (status === "unfit" && !o.anyway && o.checks?.every((c) => c === "frames")) throw new Unfit(`the control failed, so the page was not flown (--anyway flies it): ${detail}`);
     }
-    await steps.within("loading the page", 90, () => chrome.goto(o.url));
+    await steps.within("loading the page", 90, () => chrome.goto(o.fullscreen && !o.holes ? atFullSize(o.url) : o.url));
     const hook = await steps.within("looking for window.engine2", 80, () => chrome.waitFor<Hook>("window.engine2 && (engine2.play && engine2.ready ? 'full' : engine2.results && engine2.state ? 'basic' : 'none')", 10_000)) ?? "none";
     if (hook === "basic") {
       steps.say("the page flies itself: watching, not steering");
@@ -106,7 +106,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const memory = new MemoryMeter(chrome);
     await steps.within("finding Chrome's processes", 120, () => memory.attach());
     const breakBefore = wants("memory") ? await steps.within("reading Chrome's memory", 70, () => memory.breakdown()) : null;
-    let noScreen: string | null = null;
+    let noScreen: string | null = null, retried: string | null = null;
     if (!o.headed) noScreen = "no window";
     else if (o.traceOnly) noScreen = "asked not to";
     else if (hook !== "full") noScreen = "the page can't paint a frame counter";
@@ -114,8 +114,10 @@ export async function fly(o: RunOptions): Promise<Outcome> {
       try {
         glass = await steps.within("starting macOS's screen record", 100, async () => {
           await chrome.evaluate("engine2.testMode({ counter: true })", 15_000);
-          return startGlass(chrome, steps);
+          return Glass.start(chrome);
         });
+        retried = glass.retried;
+        if (retried) steps.say(`the screen record started at the second try: ${retried}`);
       } catch (e) { noScreen = (e as Error).message; glass = null; }
     }
     if (noScreen) steps.say(`judging by Chrome's trace alone: ${noScreen}`);
@@ -248,7 +250,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     });
     const breakAfter = chrome.crashed || !wants("memory") ? null : await steps.within("reading Chrome's memory", 70, () => memory.breakdown());
     if (fliesControl && !cutShort && !chrome.crashed) {
-      try { control.after = await flyControl(chrome, steps, "after", { record: o.headed && !o.traceOnly, trace: !!o.trace }); steps.say(`control: ${judgeControl(control.after).detail}`); }
+      try { control.after = await flyControl(chrome, steps, "after", { record: o.headed && !o.traceOnly, trace: !!o.trace, fill: !!o.fullscreen }); steps.say(`control: ${judgeControl(control.after).detail}`); }
       catch (e) { steps.say(`the control after the flight failed: ${(e as Error).message}`); }
     }
     let lapsDone = o.scenario ? Math.floor(seconds / o.scenario.lapSeconds + 1e-3) : 0;
@@ -266,7 +268,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
       evidence: { zero, end, offset: clock.offset, refreshMs: clock.refreshMs, screen: seen, diary },
       facts: {
         headed: o.headed, seconds, desks, mainsPower, visible, before, loads, cores: CORES,
-        ruler: screen ? "screen" : "trace", frames, trace: screen && traced ? parts : null, clockMoved, explained,
+        ruler: screen ? "screen" : "trace", frames, trace: screen && traced ? parts : null, clockMoved, explained, retried,
         memory: lapsDone || hook === "full" ? SERIES.map((s) => memoryTrend(memorySamples, s, lapsDone)) : null,
         page, picture, holes, noHoles, slowestAnswer: slowest, control, crashed: chrome.crashed,
         consoleErrors: chrome.console.slice(said).filter((c) => c.level !== "warning" && !/favicon\.ico/.test(c.text)).map((c) => c.text),
@@ -279,17 +281,9 @@ export async function fly(o: RunOptions): Promise<Outcome> {
 }
 
 export async function openChrome(o: Pick<RunOptions, "headed" | "fullscreen" | "width" | "height" | "steps">): Promise<Chrome> {
-  const chrome = await o.steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, width: o.width, height: o.height }));
-  try {
-    if (o.fullscreen) {
-      await o.steps.within("going full screen", 40, async () => {
-        const { windowId } = await chrome.send("Browser.getWindowForTarget");
-        await chrome.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } });
-      });
-      await sleep(1500);         // macOS slides the window into its own space
-    }
-    return chrome;
-  } catch (e) { await chrome.close(); throw e; }
+  const chrome = await o.steps.within("starting Chrome", 90, () => Chrome.start({ headed: o.headed, kiosk: o.fullscreen, width: o.width, height: o.height }));
+  if (o.fullscreen) await sleep(1500);         // macOS slides the window into its own space
+  return chrome;
 }
 
 /** The step 1 page's report, as far as it answers our questions. What it doesn't say

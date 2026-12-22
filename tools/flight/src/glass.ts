@@ -17,6 +17,8 @@ export class Glass {
   #child: ChildProcess;
   #text = "";
   #err = "";
+  /** Why the first try failed, when it took two. */
+  retried: string | null = null;
   #ended: Promise<number | null>;
   private constructor(child: ChildProcess) {
     this.#child = child;
@@ -26,8 +28,14 @@ export class Glass {
   }
   /** Watches the frame counter, or with a folder: looks for magenta in the whole canvas. */
   static async start(chrome: Chrome, holesFolder?: string): Promise<Glass> {
-    const [x, y, w, h, scale] = await chrome.evaluate<number[]>("[screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight, innerWidth, innerHeight, devicePixelRatio]");
-    const args = [holesFolder ? "holes" : "counter", String(chrome.pid), String(x), String(y), ...(holesFolder ? [String(w), String(h), String(scale), holesFolder] : [])];
+    // A page told to draw at a fixed size (w and h in its address) is stretched to the window, and
+    // so are the counter's blocks: 16 points each at one canvas pixel to one screen pixel.
+    const [x, y, w, h, scale, sideX, sideY] = await chrome.evaluate<number[]>(`(() => {
+      const q = new URLSearchParams(location.search), side = (name, points) => (+q.get(name) > 0 ? 16 * points * devicePixelRatio / +q.get(name) : 16);
+      return [screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight, innerWidth, innerHeight, devicePixelRatio, side("w", innerWidth), side("h", innerHeight)];
+    })()`);
+    const args = [holesFolder ? "holes" : "counter", String(chrome.pid), String(x), String(y), ...(holesFolder ? [String(w), String(h), String(scale), holesFolder] : [String(sideX), String(sideY)])];
+    let why = "";
     // The first pictures can come before "ready", so it isn't always the first line.
     const ready = (g: Glass) => /^ready$/m.test(g.#text);
     for (let attempt = 1; ; attempt++) {
@@ -37,9 +45,12 @@ export class Glass {
       while (!ready(glass) && code === undefined && Date.now() < until) {
         code = await Promise.race([glass.#ended, new Promise<undefined>((r) => setTimeout(r, 50))]);
       }
+      if (attempt === 2) glass.retried = why;
       if (ready(glass)) return glass;
       glass.kill();
-      if (code !== undefined || attempt === 2) throw new Error(glass.#err.trim() || "macOS's screen recorder did not answer");
+      why = glass.#err.trim() || "macOS's screen recorder did not answer";
+      if (attempt === 2) throw new Error(`${why}, twice`);
+      await new Promise((r) => setTimeout(r, 1000));
     }
   }
   async stop(): Promise<Recorded> {

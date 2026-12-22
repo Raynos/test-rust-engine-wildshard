@@ -20,20 +20,21 @@ export async function flySeries(o: Omit<RunOptions, "url" | "held">, urls: strin
     if (o.headed && !o.anyway) { await chrome.send("Page.bringToFront"); await sleep(500); refuse(await desk(chrome.pid)); }
     const note = (c: ControlFacts) => { const { status, detail } = judgeControl(c); out.controls.push(`${status}: ${detail}`); return status; };
     const broke = (url: string, error: string) => out.flights.push({ url, folder: o.folder, judgement: null, error });
-    let control: ControlFacts | null = await flyControl(chrome, steps, "before", { record: o.headed && !o.traceOnly, trace: !!o.trace });
-    // Only the first control can stop the series: later ones cost the pages their verdict, but
-    // what was measured may still help to find causes.
-    const first = note(control);
-    if ((first === "unfit" || (o.headed && first !== "pass")) && !o.anyway) throw new Unfit(`the first control did not pass, so no page was flown (--anyway flies them): ${out.controls[0]}`);
-    steps.say(`control: ${out.controls[0]}`);
+    // A control that breaks off is flown once more. If that fails too, the pages are still flown:
+    // they can't pass without it, but their numbers may help to find causes.
+    const flown = async (name: string): Promise<ControlFacts | null> => {
+      for (const again of [false, true]) try { const c = await flyControl(chrome, steps, again ? `${name}, once more` : name, { record: o.headed && !o.traceOnly, trace: !!o.trace, fill: !!o.fullscreen }); note(c); return c; }
+        catch (e) { out.controls.push(`broke off: ${(e as Error).message}`); steps.say(`control ${out.controls.at(-1)}`); }
+      return null;
+    };
+    let control = await flown("before");
+    if (control) steps.say(`control: ${out.controls.at(-1)}`);
+    // Measured, and too slow: the Mac is not quiet, and nothing flown now would count.
+    if (control?.ruler === "screen" && control.frames.refreshes && judgeControl(control).status === "unfit" && !o.anyway) throw new Unfit(`the first control did not pass, so no page was flown (--anyway flies them): ${out.controls.at(-1)}`);
     for (const [i, url] of urls.entries()) {
       const folder = join(o.folder, String(i + 1)), mine = { ...meta, url }, from = steps.lines.length;
       if (chrome.crashed) { broke(url, "not flown: Chrome crashed"); continue; }
-      if (!control) {
-        // The page before broke off, or its control did. What was flown stands; try once more.
-        try { control = await flyControl(chrome, steps, "again", { record: o.headed && !o.traceOnly, trace: !!o.trace }); note(control); }
-        catch (e) { broke(url, `not flown, no control before it: ${(e as Error).message}`); continue; }
-      }
+      if (!control && i) control = await flown("again");      // the page before broke off, or its control did
       mkdirSync(folder, { recursive: true });
       steps.say(`page ${i + 1} of ${urls.length}: ${url}`);
       try {

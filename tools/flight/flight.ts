@@ -12,7 +12,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
 
   flight run <url> [options]        fly a scenario in Chrome and judge it
       --headed                      a real window; nothing else can pass
-      --fullscreen                  the plan's picture size (needs --headed)
+      --fullscreen                  fills the screen, and asks the page (w, h in its address)
+                                    to draw 3456 x 2234 (needs --headed; not with --holes)
       --scenario <name>             ${scenarioNames().join(", ")}, or a .json file
       --seconds <n>                 stop after this long
       --laps <n>                    instead of the scenario's own number

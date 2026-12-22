@@ -27,7 +27,8 @@ node flight.ts series <url> <url> --headed --fullscreen --seconds 60
 
 One window: control, first page, control, second page, control. Each control counts for the page
 before it and the page after it. Only frames are judged unless `--checks` says more. Each page has
-its own folder with a report. If the first control fails, no page is flown (`--anyway` flies them).
+its own folder with a report. If the first control was measured and is too slow, no page is flown (`--anyway` flies them). A
+control that breaks off is flown once more, and the pages fly even if it never works.
 
 Every report folder also holds `evidence.json.gz`: macOS's samples and the page's diary as they
 came, so a finished run can be looked at again.
@@ -245,7 +246,10 @@ Rules for the page:
 - **One canvas, drawn by one worker, drawn every frame,** even when nothing moves. A
   second canvas that also draws makes a run invalid, since Chrome's trace can't tell them
   apart. Text over the canvas is allowed, but see "Text over the canvas" above.
-- One canvas pixel is one physical pixel: no CSS scaling.
+- One canvas pixel is one physical pixel, unless `w` and `h` in the address fix the drawing
+  size; then the picture is stretched over the whole window. `--fullscreen` asks for
+  3456 x 2234, whatever the window. Below 3456 x 1964 a run is "smaller than planned" and can't
+  pass. `play()` has to answer with the real size in `picture`.
 - **Counter mode** (`testMode({counter: true})`): paint the number of the canvas frame in
   the picture's top left corner, after everything else. Count up by one for each frame
   sent, and paint the lowest 16 bits as 16 blocks in a row, each 16 x 16 CSS pixels

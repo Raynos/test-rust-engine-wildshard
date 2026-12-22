@@ -18,7 +18,7 @@ const screen = { x: 0, y: 0, w: 1496, h: 967, scale: 2, refreshHz: 120, maxHz: 1
 const desk = (d: Partial<Desk> = {}): Desk => ({ screens: [screen], lowPower: false, thermal: 0, covered: 0, coveredBy: [], front: "Google Chrome", screen, ...d });
 const load = (d: Partial<LoadSample> = {}): LoadSample => ({ at: 0, load1: 3, cpuBusy: 0.1, gpuBusy: 0.05, top: [], ...d });
 const page = (d: Partial<PageResults> = {}): PageResults => ({
-  scenario: "x", finished: true, seconds: 600, frames: 72_000, picture: { width: 3024, height: 1964, fovDegrees: 60 }, adapter: "apple metal-3",
+  scenario: "x", finished: true, seconds: 600, frames: 72_000, picture: { width: 3456, height: 2234, fovDegrees: 60 }, adapter: "apple metal-3",
   late: { shaders: 0, pages: 0, textures: 0 }, detailLoosened: 0, pools: [{ name: "pages", peak: 100, failAbove: 200 }], streamed: { pages: 5, bytes: 1 }, errors: [], ...d,
 });
 const steady = (series: "gpu") => memoryTrend(Array.from({ length: 60 }, (_, i) => sample(1 + Math.floor(i / 10), 500e6)), series, 6);
@@ -39,6 +39,13 @@ const bad = (d: Partial<Facts>, name: RegExp, status: string) => {
   assert.equal(c?.status, status, `${name}: ${c?.detail}`);
 };
 
+test("a picture smaller than planned can't pass, and nor can one of unknown size", () => {
+  const drawn = (width: number, height: number) => ({ page: page({ picture: { width, height, fovDegrees: 60 } }) });
+  assert.equal(verdict(drawn(3456, 1964)), "PASS");
+  assert.equal(verdict(drawn(2992, 1700)), "UNFIT");
+  assert.equal(verdict(drawn(3456, 1963)), "UNFIT");
+  assert.equal(judge(facts({ page: null, memory: null, holes: null }), 0, ["frames"]).verdict, "INCOMPLETE");
+});
 test("a clean, complete, quiet run passes", () => assert.equal(verdict(), "PASS"));
 test("99.9% is the mark, on either side of it", () => {
   const spread = (n: number): [number, number][] => Array.from({ length: n }, (_, i) => [1 + i * 5, 1]);
@@ -111,7 +118,7 @@ test("holes looked for in too few frames are not checked", () => {
   assert.equal(verdict({ holes: { framesSeen: 30_000, framesShown: 72_000, framesWithHoles: 0, worstPixels: 0, firstAt: null } }), "INCOMPLETE");
 });
 test("judging only frames says nothing about the rest", () => {
-  assert.equal(judge(facts({ memory: null, page: null, holes: null, picture: null }), 0, ["frames"]).verdict, "PASS");
+  assert.equal(judge(facts({ memory: null, holes: null, picture: null }), 0, ["frames"]).verdict, "PASS");
 });
 test("the worst minute is found wherever it starts", () => {
   const s = summarise([frames(300, [[10, 1], [100, 3], [130, 2], [159, 4], [161, 1], [290, 1]])], 0);

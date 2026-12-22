@@ -59,10 +59,9 @@ export function writeReport(folder: string, o: Outcome, meta: Meta, wanted?: Gro
   const out: string[] = [`# Flight: ${j.verdict}${limited}`, "", `${MEANING[j.verdict][0].toUpperCase()}${MEANING[j.verdict].slice(1)}.`, ""];
   if (j.load.length) out.push(`**The Mac was busy:** ${j.load.join("; ")}. Frame results from this run prove nothing.`, "");
   out.push(`- Scenario: ${o.hook === "full" ? meta.scenario : "none, the page flew itself"}, ${o.facts.seconds.toFixed(0)} s, ${o.laps} whole lap(s)`,
-    `- Page: ${meta.url}`, `- Picture: ${o.canvas.width} x ${o.canvas.height} pixels${page ? `, ${page.picture.fovDegrees ? `${page.picture.fovDegrees} degree view, ` : ""}${page.adapter}` : ""}`,
+    `- Page: ${meta.url}`, `- Picture drawn: ${o.canvas.width} x ${o.canvas.height} pixels${page ? "" : " (the window; the page did not say)"}${page ? `, ${page.picture.fovDegrees ? `${page.picture.fovDegrees} degree view, ` : ""}${page.adapter}` : ""}`,
     `- Browser: ${o.chrome}`, `- When: ${meta.when}`, `- Frames shown: ${f.refreshes ? `${f.fps.toFixed(2)} a second` : "none"}`);
   if (o.noScreen) out.push(`- macOS's screen record was not used: ${o.noScreen}`);
-  if (o.facts.headed && o.canvas.height && o.canvas.height < 1900) out.push("- The plan's picture is a full screen, 1,964 pixels high. This one was smaller, so the graphics chip had less to do." + (/--fullscreen/.test(meta.command) ? " Chrome keeps its bars in full screen." : " Use `--fullscreen`."));
   for (const g of ["conditions", "frames", "memory", "world", "holes"] as Group[]) {
     const mine = j.checks.filter((c) => c.group === g);
     if (mine.length) out.push("", `## ${TITLE[g]}`, "", checkTable(mine));

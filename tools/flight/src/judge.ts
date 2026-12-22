@@ -8,6 +8,8 @@ import { SERIES_NAME } from "./memory.ts";
 
 export const MARKS = {
   hz: 120, onTime: 0.999, missesInARow: 1,
+  /** The smallest picture that counts, in pixels drawn. */
+  width: 3456, height: 1964,
   /** A minute is the least that can have a worst minute, and 0.1% of it is 7 frames. */
   leastSeconds: 60,
   /** Share of the run that must have been watched. */
@@ -61,6 +63,8 @@ export interface Facts {
   control: { before: ControlFacts | null; after: ControlFacts | null };
   /** The longest the page took to answer a question during the flight, in ms. */
   slowestAnswer?: number;
+  /** Why macOS's recorder needed a second try. */
+  retried?: string | null;
   crashed: string | null;
   consoleErrors: string[];
 }
@@ -108,7 +112,7 @@ export function summarise(parts: FrameWindow[], zero: number): FrameSummary {
   };
 }
 
-export interface ControlFacts { ruler: "screen" | "trace"; frames: FrameWindow; trace: FrameWindow | null }
+export interface ControlFacts { ruler: "screen" | "trace"; /** Why the recorder needed a second try. */ retried?: string | null; frames: FrameWindow; trace: FrameWindow | null }
 
 const range = (least: number, most: number) => (least === most ? `${least}` : `${least} to ${most}`);
 
@@ -161,6 +165,13 @@ export function judge(f: Facts, zero: number, wanted: Group[] = ["frames", "memo
   // Is the run fit to judge at all?
   const fit = (name: string, ok: boolean, good: string, bad: string) => add("conditions", name, ok ? "pass" : "unfit", ok ? good : bad);
   fit("Real window", f.headed, "yes", "no window: frames never went to a display (use --headed)");
+  if (wanted.includes("frames")) {
+    const p = f.page?.picture;
+    if (!p?.width || !p.height) add("conditions", "Drawing size", "missing", "the page did not say how big a picture it draws");
+    else fit("Drawing size", p.width >= MARKS.width && p.height >= MARKS.height, `${p.width} x ${p.height}`, `smaller than planned: ${p.width} x ${p.height}, not at least ${MARKS.width} x ${MARKS.height}`);
+    const tries = [["before", f.control.before?.retried], ["flight", f.retried], ["after", f.control.after?.retried]].filter(([, why]) => why).map(([when, why]) => `${when}: ${why}`);
+    if (tries.length) add("conditions", "Screen record", "note", `started only at the second try; ${tries.join("; ")}`);
+  }
   const screens = f.desks.map((d) => d.screen), hz = screens.length ? Math.min(...screens.map((x) => x?.refreshHz ?? 0)) : 0;
   fit("Display setting", Math.abs(hz - MARKS.hz) < 1, "120 Hz", hz ? `the display is set to ${hz.toFixed(0)} Hz, not 120` : "the window was not on a display");
   const measured = f.frames.filter((p) => p.refreshes > 0).map((p) => 1000 / p.refreshMs);

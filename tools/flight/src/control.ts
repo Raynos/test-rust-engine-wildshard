@@ -15,24 +15,28 @@ import { Tracer } from "./tracer.ts";
 
 export const CONTROL_SECONDS = 20;
 
-/** macOS's recorder sometimes doesn't answer; a second try usually works. */
-export async function startGlass(chrome: Chrome, steps: Steps): Promise<Glass> {
-  try { return await Glass.start(chrome); }
-  catch (e) { steps.say(`macOS's screen record did not start (${(e as Error).message}); trying once more`); await sleep(1000); return Glass.start(chrome); }
+/** The plan's drawing size and more: the 16-inch screen's own. The page draws this many pixels
+ *  however big its window is, so the graphics card always has the full work. */
+export const DRAW = { width: 3456, height: 2234 };
+/** An address with that size asked for, unless it names one. */
+export function atFullSize(url: string): string {
+  const u = new URL(url);
+  if (!u.searchParams.has("w") && !u.searchParams.has("h")) { u.searchParams.set("w", String(DRAW.width)); u.searchParams.set("h", String(DRAW.height)); }
+  return u.href;
 }
 
-export async function flyControl(chrome: Chrome, steps: Steps, name: string, how: { record: boolean; trace: boolean }): Promise<ControlFacts> {
+export async function flyControl(chrome: Chrome, steps: Steps, name: string, how: { record: boolean; trace: boolean; fill: boolean }): Promise<ControlFacts> {
   const site = await serve(join(import.meta.dirname, "..", "testpage"));
   const tracer = new Tracer(chrome);
   let glass = null as Glass | null;
   try {
     return await steps.within(`flying an almost empty page as a control, ${name}`, 200, async () => {
-      await chrome.goto(site.url);
+      await chrome.goto(how.fill ? atFullSize(site.url) : site.url);
       await sleep(2000);         // the page before this one gives back its memory
       await chrome.evaluate("engine2.ready");
       await chrome.evaluate("engine2.testMode({ counter: true })");
       let ruler: "screen" | "trace" = "trace";
-      if (how.record) try { glass = await startGlass(chrome, steps); ruler = "screen"; } catch (e) { steps.say(`no screen record for the control: ${(e as Error).message}`); }
+      if (how.record) try { glass = await Glass.start(chrome); ruler = "screen"; if (glass.retried) steps.say(`the screen record started at the second try: ${glass.retried}`); } catch (e) { steps.say(`no screen record for the control: ${(e as Error).message}`); }
       await sleep(1000);
       const clock = await joinClocks(chrome), traced = how.trace || !glass;
       if (traced) await tracer.start();
@@ -42,7 +46,7 @@ export async function flyControl(chrome: Chrome, steps: Steps, name: string, how
       const cut = { from, to: from + CONTROL_SECONDS * 1000 };
       const trace = traced ? analyseFrames((await tracer.stop()).events, cut) : null;
       const seen = glass ? await glass.stop() : null;
-      return { ruler, frames: seen ? analyseGlass(seen.seen, clock.refreshMs, cut, seen.other) : trace!, trace: seen ? trace : null };
+      return { ruler, retried: glass?.retried ?? null, frames: seen ? analyseGlass(seen.seen, clock.refreshMs, cut, seen.other) : trace!, trace: seen ? trace : null };
     });
   } finally { glass?.kill(); tracer.dispose(); site.close(); }
 }
