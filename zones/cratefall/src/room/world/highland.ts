@@ -1,3 +1,4 @@
+import { offRoad } from '../../travel.ts';
 import { PaintLoader } from '../gfx/paint-stream.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -59,6 +60,7 @@ function meadow(game:Game, load:THREE.TextureLoader) {
       [4.34,5.43,0.28],[5.41,5.44,0.36],[0.62,15.92,0.11],[5.68,15.94,0.13]]) {
     for(let i=0;i<18;i++){
       const a=angle+rng.range(-spread,spread), r=radius+rng.range(-0.25,0.28);
+      if (offRoad(TOWN.plazaX+r*Math.cos(a), r*Math.sin(a)) < .4) continue;
       court.push([TOWN.plazaX+r*Math.cos(a),0.068,r*Math.sin(a),rng.range(0.24,0.61),rng.int(0,2)]);
     }
   }

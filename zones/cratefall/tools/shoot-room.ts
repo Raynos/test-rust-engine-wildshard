@@ -25,10 +25,10 @@ try {
     const g = game, e = g.env; e.clockRunning = false; e.hour = e.forcedHour = ${hour}; e.forcedWeather = 'clear'; g.renderer.meter.lock = 1; g.renderer.autoRes = false; g.hideHud = true;
     window.__view = { eye: [0, 5, 0], at: [-50, 5, 0] };
     const V = g.camera.position.constructor, p = new V(), l = new V();
-    g.cameraRig.startCine({ pos: () => p.set(...__view.eye), look: () => l.set(...__view.at), fov: 60, letterbox: false }, true);
-    const c = g.cameraRig.cine, draw = g.renderer.render.bind(g.renderer);
+    window.__film = () => g.cameraRig.startCine({ pos: () => p.set(...__view.eye), look: () => l.set(...__view.at), fov: 60, letterbox: false }, true); __film();
+    const draw = g.renderer.render.bind(g.renderer);
     g.renderer.render = (scene, camera, dt) => {
-      g.renderer.post.letterbox = 0; if (c) c.fov = __view.fov ?? 60;
+      g.renderer.post.letterbox = 0; const c = g.cameraRig.cine; if (c) c.fov = __view.fov ?? 60;
       for (const m of g.mobs.list) (m.root ?? m.group ?? m.rig?.root ?? {}).visible = false;
       for (const n of g.npcs?.list ?? []) (n.root ?? n.group ?? n.rig?.root ?? {}).visible = false;
       if (g.player.root) g.player.root.visible = false;
@@ -40,7 +40,7 @@ try {
   let inside = '';
   for (const [name, c] of Object.entries(cameras)) {
     if (only === 'all' ? c.travel : !only.split(',').includes(name)) continue;
-    if ((c.inside ?? '') !== inside && c.inside) { await chrome.evaluate(`game.hooks.${c.inside}?.()`); inside = c.inside; await sleep(5000); }
+    if ((c.inside ?? '') !== inside && c.inside) { await chrome.evaluate(`(() => { const n = ${JSON.stringify(c.inside)}, h = game.hooks[n]; if (h) h(); else { const i = game.interact.list.find((q) => q.label === n); if (!i) throw new Error('no way in: ' + n); i.onUse(); } })()`); inside = c.inside; await sleep(9000); await chrome.evaluate('__film()'); await sleep(1500); }
     await chrome.evaluate(`Object.assign(__view, ${JSON.stringify(c)})`);
     await sleep(4000);
     const seen = await chrome.evaluate<string>(`JSON.stringify({ at: game.camera.position.toArray().map((v) => +v.toFixed(1)), fov: game.camera.fov, hour: +game.env.hour.toFixed(2), exposure: game.renderer.post.exposure, sun: game.env.sun.intensity, triangles: game.renderer.gl.info.render.triangles })`);

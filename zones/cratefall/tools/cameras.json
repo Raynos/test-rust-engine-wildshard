@@ -12,11 +12,17 @@
   "north": {"eye": [40, 24, -60], "at": [60, 6, -190], "fov": 60},
   "m-course": {"eye": [-50, 11, 82], "at": [-76, 4, 104], "fov": 60},
   "m-dock": {"eye": [50, 14, 134], "at": [72, 8, 160], "fov": 60},
+  "m-hoist": {"eye": [30, 7, 178], "at": [46, 5.5, 164], "fov": 55},
   "m-air": {"eye": [60, 30, -60], "at": [110, 120, 40], "fov": 70},
   "m-climb": {"eye": [-190, 16, -52], "at": [-208, 13, -68], "fov": 60},
-  "i-vault": {"eye": [200, -64, 30], "at": [200, -66, 0], "fov": 70},
-  "i-ascent": {"eye": [190, -56, -14], "at": [205, -62, -36], "fov": 70},
-  "i-locks": {"eye": [80, -54, 120], "at": [80, -58, 160], "fov": 70},
-  "i-workings": {"eye": [128, 158, 95], "at": [128, 152, 40], "fov": 70},
-  "i-arena": {"eye": [80, -170, -95], "at": [80, -172, -150], "fov": 70}
+  "i-vault": {"eye": [200, -67, 68], "at": [200, -66.5, 30], "fov": 70, "inside": "enterVault"},
+  "i-combat": {"eye": [195, -66, 20], "at": [202, -67.5, -6], "fov": 70, "inside": "enterVault"},
+  "i-exam": {"eye": [200, -50.5, -56], "at": [200, -52, -84], "fov": 70, "inside": "enterVault"},
+  "i-locks": {"eye": [60, -54, 106], "at": [74, -58, 135], "fov": 70, "inside": "Go down the culvert"},
+  "i-bilge": {"eye": [86, -53, 120], "at": [102, -57, 150], "fov": 70, "inside": "Go down the culvert"},
+  "i-dock": {"eye": [84, -53, 168], "at": [102, -58, 200], "fov": 70, "inside": "Go down the culvert"},
+  "i-workings": {"eye": [128, 154, 97], "at": [128, 155, 60], "fov": 70, "inside": "Ride the cage up to the High Workings"},
+  "i-benches": {"eye": [128, 157, 69], "at": [128, 162, 40], "fov": 70, "inside": "Ride the cage up to the High Workings"},
+  "i-crown": {"eye": [128, 170.5, 33], "at": [128, 169, 6], "fov": 70, "inside": "Ride the cage up to the High Workings"},
+  "i-arena": {"eye": [80, -174, -84], "at": [80, -172, -145], "fov": 70, "inside": "enterArena"}
 }

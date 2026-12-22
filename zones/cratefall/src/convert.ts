@@ -1,6 +1,7 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
-import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
-import { kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
+import { kind, shareRepeats, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { travel, unmissed } from './travel.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
 import { land } from '../shaders/land.ts';
@@ -28,7 +29,7 @@ const PAINT: Record<number, [Shader, Record<string, number>?]> = {
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
 
-export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>): { report: Report; land: Mesh[]; loose: Map<Object3D, Object3D>; dress: (g: BufferGeometry, at: Place) => Mesh[]; material: (s: Shader, settings?: Record<string, any>, look?: object) => SurfaceMaterial; picture: (t: Texture | null) => Texture } {
+export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>): { report: Report; land: Mesh[]; loose: Map<Object3D, Object3D>; dress: (g: BufferGeometry, at: Place) => Mesh[]; material: (s: Shader, settings?: Record<string, any>, look?: object) => SurfaceMaterial; picture: (t: Texture | null) => Texture; board: () => Object3D } {
   const report: Report = {}, tell = (what: string, tris: number, copies: number, fresh = true): void => { const r = (report[what] ??= { stored: 0, placed: 0, shapes: 0 }); if (fresh) { r.stored += tris; r.shapes++; } r.placed += tris * copies; };
   const terrain = room.terrain as any, made = new Map<string, SurfaceMaterial>(), light = room.light.spaces;
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
@@ -55,33 +56,52 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     g.setIndex(new BufferAttribute(Uint32Array.from(h.I), 1)); return g;
   };
 
-  // ---- the room's packed cells: everything built or planted that stays where it is ----
-  const heaps = new Map<string, Heap>(), chunks = room.chunks as any, skip = new Set<Mesh>(chunks.blocks.flatMap((b: any) => b.kids.map((k: any) => k.mesh))), gone = { under: 0, flat: 0 };
-  const q = new Vector3(), n3 = new Vector3();
-  for (const cell of chunks.cells) {
-    const mesh = cell.mesh as Mesh; if (skip.has(mesh)) continue;
-    const g = mesh.geometry, P = g.attributes.position, U = g.attributes.uv, NL = g.attributes.aNL.array as Int8Array, CE = g.attributes.aCE.array as Uint8Array, AO = g.attributes.aAO.array as Int16Array, SW = g.attributes.aSway as BufferAttribute | undefined, I = g.index!.array, to = new Map<string, Map<number, number>>();
-    const X = new Float32Array(P.count * 3), low = new Uint8Array(P.count);
-    for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld); q.toArray(X, i * 3); if (q.y > -30 && Math.abs(q.x) < 249 && Math.abs(q.z) < 249 && q.y < terrain.h(q.x, q.z) - .12) low[i] = 1; }
-    const inside = cell.name ? undefined : 'outside';
-    for (let t = 0; t < I.length; t += 3) {
-      const a = I[t], b = I[t + 1], c = I[t + 2]; if (low[a] && low[b] && low[c]) { gone.under++; continue; }
-      const w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = inside ?? placeOf((X[a * 3] + X[b * 3] + X[c * 3]) / 3, (X[a * 3 + 1] + X[b * 3 + 1] + X[c * 3 + 1]) / 3, (X[a * 3 + 2] + X[b * 3 + 2] + X[c * 3 + 2]) / 3), key = `${at} ${layer} ${SW ? 1 : 0}`;
-      let h = heaps.get(key), m = to.get(key); if (!h) heaps.set(key, (h = new Heap())); if (!m) to.set(key, (m = new Map()));
-      for (const i of [a, b, c]) {
-        let k = m.get(i);
-        if (k === undefined) {
-          m.set(i, (k = h.P.length / 3)); h.P.push(X[i * 3], X[i * 3 + 1], X[i * 3 + 2]); n3.set(NL[i * 4], NL[i * 4 + 1], NL[i * 4 + 2]).normalize(); h.N.push(n3.x, n3.y, n3.z); setUv(h, layer, U.getX(i), U.getY(i));
-          for (let j = 0; j < 3; j++) h.C.push((CE[i * 4 + j] / 255) ** 2 * 2);
-          h.E.push((CE[i * 4 + 3] / 255) ** 2 * 6.25 * (NL[i * 4 + 3] < 0 ? -1 : 1), Math.min(4, AO[i * 2] / 256), Math.min(4, AO[i * 2 + 1] / 256), SW ? SW.getX(i) : layer >= 80 ? layer - 80 : 0);
-        }
-        h.I.push(k);
+  // ---- everything built or planted that stays where it is, in the order it was built ----
+  const heaps = new Map<string, Heap>(), chunks = room.chunks as any, gone = { under: 0, flat: 0, small: 0 }, q = new Vector3(), n3 = new Vector3();
+  for (const part of chunks.parts as { st?: any; from: number; count: number; run?: any[]; size: number; name?: string; lit: boolean }[]) {
+    const to = new Map<string, Map<number, number>>();
+    if (part.st) {
+      // The travel version leaves out small pieces that nobody would miss from the road.
+      const first = part.st.I[part.from] * 3; if (!part.lit && !part.name && unmissed(part.st.P[first], part.st.P[first + 2], part.size)) { gone.small += part.count / 3; continue; }
+      for (let t = part.from; t < part.from + part.count; t += 3) triangle(part, part.st, t, to, part.st.I[t], part.st.I[t + 1], part.st.I[t + 2]);
+    } else for (let r = 0; r < part.run!.length; r += 5) { const [st, t, a, b, c] = part.run!.slice(r, r + 5); triangle(part, st, t, to, a, b, c); }
+  }
+  /** One triangle to the heap of its paint. `ids` are its points as the builder knew them, so that what was joined stays joined. */
+  function triangle(part: { name?: string }, st: any, t: number, to: Map<string, Map<number, number>>, ...ids: [number, number, number]): void {
+    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', key = `${at} ${layer} ${SW ? 1 : 0}`;
+    if (travel.on && at !== 'outside') return;
+    let h = heaps.get(key), m = to.get(key); if (!h) heaps.set(key, (h = new Heap())); if (!m) to.set(key, (m = new Map()));
+    for (let n = 0; n < 3; n++) {
+      const i = I[t + n]; let k = m.get(ids[n]);
+      if (k === undefined) {
+        m.set(ids[n], (k = h.P.length / 3)); h.P.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); n3.set(NL[i * 4], NL[i * 4 + 1], NL[i * 4 + 2]).normalize(); h.N.push(n3.x, n3.y, n3.z); setUv(h, layer, U[i * 2], U[i * 2 + 1]);
+        for (let j = 0; j < 3; j++) h.C.push((CE[i * 4 + j] / 255) ** 2 * 2);
+        h.E.push((CE[i * 4 + 3] / 255) ** 2 * 6.25 * (NL[i * 4 + 3] < 0 ? -1 : 1), Math.min(4, AO[i * 2] / 256), Math.min(4, AO[i * 2 + 1] / 256), SW ? SW[i * 4] / 255 : layer >= 80 ? layer - 80 : 0);
       }
+      h.I.push(k);
     }
   }
+  const under = (x: number, y: number, z: number): boolean => y > -30 && Math.abs(x) < 249 && Math.abs(z) < 249 && y < terrain.h(x, z) - .12;
+  /** Leaves out the triangles that are under the land wherever the shape stands. */
+  const above = (g: BufferGeometry, places: readonly Matrix4[]): void => {
+    const P = g.attributes.position, I = g.index!.array, low = new Uint8Array(P.count).fill(1), keep: number[] = [];
+    for (const m of places) for (let i = 0; i < P.count; i++) if (low[i]) { q.fromBufferAttribute(P, i).applyMatrix4(m); if (!under(q.x, q.y, q.z)) low[i] = 0; }
+    for (let t = 0; t < I.length; t += 3) if (low[I[t]] && low[I[t + 1]] && low[I[t + 2]]) gone.under++; else keep.push(I[t], I[t + 1], I[t + 2]);
+    if (keep.length < I.length) g.setIndex(keep);
+  };
+  const HOME = new Matrix4();
   for (const [key, h] of [...heaps].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    const [at, l, s] = key.split(' ') as [Place, string, string], layer = Number(l), mesh = new Mesh(shape(h), paint(layer, at, 1, s === '1')); mesh.name = s === '1' && layer < 100 ? `${nameOf(layer)} that sways` : nameOf(layer);
-    if (s === '1') kind(mesh, 'static'); worlds[at].add(mesh); tell(`${at === 'outside' ? 'built' : at} ${mesh.name}`, h.I.length / 3, 1);
+    const [at, l, s] = key.split(' ') as [Place, string, string], layer = Number(l), name = s === '1' && layer < 100 ? `${nameOf(layer)} that sways` : nameOf(layer), own = new Group(); heaps.delete(key);
+    own.add(Object.assign(new Mesh(shape(h), paint(layer, at, 1, s === '1')), { name }));
+    // What the room built again and again is stored once. A copy shows the first one's shade in its creases, and its place in the paint.
+    const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], ...(travel.on ? { shade: .16, error: .01 } : {}) });
+    for (const mesh of [...own.children] as Mesh[]) {
+      const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
+      if (at === 'outside') { above(mesh.geometry, places); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
+      if (!mesh.geometry.index!.count) continue;
+      if (s === '1') kind(mesh, 'static'); worlds[at].add(mesh); tell(`${at === 'outside' ? 'built' : at} ${name}${many ? ', copies' : ''}`, mesh.geometry.index!.count / 3, places.length);
+    }
+    if (process.env.CRATEFALL_TELL && found.before > 9000) console.log(`${at} ${name}: ${found.before} triangles, ${found.things} things in ${found.copies} copies, ${found.after} stored`);
   }
 
   // ---- the land ----
@@ -118,8 +138,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   const put = (from: Mesh, at: Place, name: string, g: BufferGeometry, m: Material): void => {
     const im = from as InstancedMesh, copies = im.isInstancedMesh ? im.count : 1; if (!copies || !g.index!.count) return;
     let mesh: Mesh;
-    if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(i, x); many.setMatrixAt(i, x.premultiply(from.matrixWorld)); if (im.instanceColor) { im.getColorAt(i, c); many.setColorAt(i, c); } } mesh = many; }
-    else { mesh = new Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
+    if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(i, x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(i, c); many.setColorAt(i, c); } } mesh = many; }
+    else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
   const walk = (o: Object3D, shown: boolean): void => {
@@ -141,7 +161,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     if (g.attributes.aMRE) return put(o, at, 'hoverboards', dyed(g, m), material(things.board, { base: picture(m.map2.value) }));
     if (m.type === 'MeshStandardMaterial' && m.normalMap && m.roughnessMap) { const p = plain(g, m.color); return put(o, at, 'stones', p, material(things.stone, { base: picture(m.map), detail: picture(m.normalMap), arm: picture(m.roughnessMap) }, m.side === 2 ? DOUBLE : {})); }
     if (m.type === 'MeshStandardMaterial' && m.alphaTest > 0 && m.side === 2) return put(o, at, 'herbs', plain(g, m.color), material(things.herb, { base: picture(m.map) }, { ...CUT, cutoff: m.alphaTest }));
-    if (m.type === 'MeshStandardMaterial' && at === 'outside' && under(o, 'Mainspring')) {
+    if (m.type === 'MeshStandardMaterial' && at === 'outside' && within(o, 'Mainspring')) {
       const hex = m.color.getHex(); if (hex === 0xa7c0b9 || hex === 0x60827e) return put(o, at, 'fountain', plain(g, m.color), material(things.fountain, { pool: hex === 0x60827e ? 1 : 0 }, hex === 0x60827e ? {} : { alpha: 'blend' }));
       return put(o, at, 'fountain', plain(g, m.color), material(things.casting, { base: picture(m.map), rough: m.roughness, metal: m.metalness }));
     }
@@ -173,11 +193,25 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
     const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), ...(bed ? { bank: [.3, .25, .17], banks: .46 } : o.name === 'Movers Run coolant' ? { bank: [.2, .22, .19], banks: .3 } : {}) }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
-  if (process.env.CRATEFALL_TELL) { console.log('buried triangles left out:', gone.under); console.log('not carried over:', odd); }
+  if (process.env.CRATEFALL_TELL) { console.log('triangles left out:', gone); console.log('not carried over:', odd); }
   /** One of the room's packed shapes, ready to be hung on something that moves. */
   const dress = (g: BufferGeometry, at: Place): Mesh[] => split(g).map((s) => { const m = new Mesh(s.g, paint(s.layer, at, 1, false)); m.name = 'moving parts'; tell('moving parts', s.g.index!.count / 3, 1); return m; });
-  return { report, land: lands, loose, dress, material, picture };
+  /** The room's own hoverboard, looking to -z, as something to ride. */
+  const board = (): Object3D => { const craft = new Group(), o = room.board!; o.updateMatrixWorld(true); o.traverse((c: any) => { if (!c.isMesh) return; const m = new Mesh(dyed(c.geometry, c.material), material(things.board, { base: picture(c.material.map2.value) })); c.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.name = 'hoverboard'; craft.add(m); }); const turned = new Group(); craft.rotation.y = Math.PI; turned.add(craft); return turned; };
+  return { report, land: lands, loose, dress, material, picture, board };
 }
-const under = (o: Object3D, name: string): boolean => { for (let p: Object3D | null = o; p; p = p.parent) if (p.name === name) return true; return false; };
+const EDGE = 250, side = (v: number): number => Math.min(EDGE, Math.max(-EDGE, v));
+/** What reaches past the square is pressed flat against it, which keeps every shape closed. */
+const press = (v: Vector3): Vector3 => v.set(side(v.x), v.y, side(v.z));
+function pressed(g: BufferGeometry, at: Matrix4): BufferGeometry {
+  const b = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!)).clone().applyMatrix4(at); if (b.max.x <= EDGE && b.max.z <= EDGE && b.min.x >= -EDGE && b.min.z >= -EDGE) return g;
+  const out = g.clone(), P = out.attributes.position as BufferAttribute, v = new Vector3(), back = at.clone().invert(); for (let i = 0; i < P.count; i++) { press(v.fromBufferAttribute(P, i).applyMatrix4(at)).applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); } out.boundingBox = null; return out;
+}
+/** A copy that reaches past the square moves in by as much. */
+function inward(g: BufferGeometry, x: Matrix4): void {
+  const b = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!)).clone().applyMatrix4(x), e = x.elements;
+  e[12] += Math.max(0, -EDGE - b.min.x) - Math.max(0, b.max.x - EDGE); e[14] += Math.max(0, -EDGE - b.min.z) - Math.max(0, b.max.z - EDGE);
+}
+const within = (o: Object3D, name: string): boolean => { for (let p: Object3D | null = o; p; p = p.parent) if (p.name === name) return true; return false; };
 const tuple = (c: Color): Row => [c.r, c.g, c.b];
 function floats(a: any): BufferAttribute { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let j = 0; j < a.itemSize; j++) v[i * a.itemSize + j] = a.getComponent(i, j); return new BufferAttribute(v, a.itemSize); }

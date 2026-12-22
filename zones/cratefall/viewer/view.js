@@ -262,7 +262,6 @@ const frameBinds = zoneBufs.map((zoneBuf) => gpu.createBindGroup({ layout: frame
 const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
 const mulQ = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const poses = new Float32Array(Math.max(1, pack.movers.length) * 12), keys = pack.movers.map((m) => floats(m.keys, 8));
-const placeAt = ([x, y, z]) => { const n = y < -100 ? 'arena' : y < -35 ? (x > 135 ? 'vault' : 'locks') : y > 135 && x > 108 && x < 148 && z > -4 && z < 108 ? 'workings' : null, i = n ? pack.spaces.findIndex((s) => s.name === n) : 0; return Math.max(0, i); };
 function moveAll(time) {
   pack.movers.forEach((m, i) => {
     const k = keys[i], n = k.length / 8, raw = m.kind === 'track' ? time / m.period + m.phase : 0, t = raw - Math.floor(raw); let lo = 0, hi = n - 1;
@@ -297,7 +296,7 @@ function draw(now) {
   gpu.queue.writeBuffer(frameBuf, 0, f);
   { const r = rowOf(space); if (cam.clear) r[31] = r[11] = 0; gpu.queue.writeBuffer(zoneBufs[0], 0, r); }
   // only the place the eye is in is drawn: the four indoor ones hang over and under the yard
-  const inside = placeAt(e), enc = gpu.createCommandEncoder(), k1 = Math.hypot(1, tx), k2 = Math.hypot(1, ty); let calls = 0, triangles = 0;
+  const inside = Math.max(0, pack.spaces.findIndex((s, i) => i && e.every((v, j) => v >= s.box[j] && v <= s.box[j + 3]))), enc = gpu.createCommandEncoder(), k1 = Math.hypot(1, tx), k2 = Math.hypot(1, ty); let calls = 0, triangles = 0;
   const seen = (g) => { if (g.space !== inside) return false; if (g.field) return g.copies > 0; if (g.mover >= 0) return true; const d = sub(g.centre, e), x = dot(d, right), y = dot(d, up), zz = dot(d, fwd); if (g.plant && Math.hypot(...d) - g.radius > 90) return false; return zz > -g.radius && Math.abs(x) - zz * tx < g.radius * k1 && Math.abs(y) - zz * ty < g.radius * k2; };
   const put = (pass, g) => { pass.setBindGroup(1, g.bind); pass.drawIndexed(g.count, g.copies, g.start, g.first, g.firstCopy); calls++; triangles += g.count / 3 * g.copies; };
   boxes.forEach((b, k) => {
@@ -311,7 +310,6 @@ function draw(now) {
   pass.setBindGroup(0, frameBinds[0]); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
   const shown = groups.filter(seen), solid = shown.filter((g) => g.pipes.shade), clear = shown.filter((g) => !g.pipes.shade).sort((a, b) => (a.material.alpha === 'add') - (b.material.alpha === 'add'));
   for (const g of solid) { pass.setBindGroup(0, frameBinds[g.space]); pass.setPipeline(g.pipes.draw); put(pass, g); }
-  const inside = Math.max(0, pack.spaces.findIndex((s, i) => i && e.every((v, j) => v >= s.box[j] && v <= s.box[j + 3])));
   pass.setBindGroup(0, frameBinds[inside]); pass.setPipeline(skyPipe); pass.setBindGroup(1, skyBind); pass.draw(3);
   for (const g of clear) { pass.setBindGroup(0, frameBinds[g.space]); pass.setPipeline(g.pipes.draw); put(pass, g); }
   pass.end();

@@ -1,3 +1,4 @@
+import { either } from '../../travel.ts';
 import * as THREE from 'three';
 import type { RAPIER } from '../core/physics.ts';
 import { TAU, damp, rand } from '../core/util.ts';
@@ -32,7 +33,7 @@ function gateDir(g: BandGate): [number, number] {
 }
 export const TITAN_YARD = { x: TITAN_GATE.x, z: TITAN_GATE.z, side: 16, yaw: Math.atan2(26, -22) };
 export const BEACONS = [
-  { x: -11, z: -138, name: 'North Road Beacon' }, { x: -11, z: 146, name: 'South Road Beacon' },
+  { x: either(-11, -30), z: -138, name: 'North Road Beacon' }, { x: either(-11, -27), z: 146, name: 'South Road Beacon' },
   { x: -136, z: 150, name: 'Lakeshore Beacon' }, { x: 176, z: -62, name: 'Slagworks Beacon' },
 ];
 

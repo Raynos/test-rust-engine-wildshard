@@ -12,6 +12,8 @@ import { GU, installFog } from './room/gfx/material.ts';
 import { loadModels } from './room/gfx/models.ts';
 import { PaintLoader, refinePaint } from './room/gfx/paint-stream.ts';
 import { buildNoiseTexture, buildTextureArrays, loadPaintedArrays, type TexArrays } from './room/gfx/textures.ts';
+import { makeHoverboard } from './room/entities/humanoid/mounts.ts';
+import { travel } from './travel.ts';
 import { Movers } from './room/systems/world.ts';
 import { Chunks } from './room/world/chunks.ts';
 import { Environment } from './room/world/environment.ts';
@@ -102,8 +104,9 @@ export async function buildRoom() {
     await refinePaint(); for (let n = -1; n !== waiting.length;) { n = waiting.length; await Promise.all(waiting); }
     // the range's targets lie flat until somebody comes: here they stand, as you find them
     parts.scene.traverse((o: any) => { if (o.isMesh && o.rotation.order === 'YXZ' && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6 && o.position.z < -98 && o.position.z > -120 && o.position.x < -50) o.rotation.x = 0; });
+    const board = travel.on ? makeHoverboard().root : null;
     physics.step(1e-4); parts.scene.updateMatrixWorld(true);
-    return { game: parts, water: parts.renderer.frame.water as Scene, scene: parts.scene as Scene, terrain, chunks, physics, movers: parts.movers as Movers, tex, tufts, trouble, missing: [...missing], light: lightOf(parts, looks) };
+    return { game: parts, board, water: parts.renderer.frame.water as Scene, scene: parts.scene as Scene, terrain, chunks, physics, movers: parts.movers as Movers, tex, tufts, trouble, missing: [...missing], light: lightOf(parts, looks) };
   } finally { Math.random = chance; back(); Object.assign(console, quiet); }
 }
 

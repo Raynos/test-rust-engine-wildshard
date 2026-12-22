@@ -1,3 +1,4 @@
+import { offRoad } from '../../travel.ts';
 import * as THREE from 'three';
 import { relayHouse, signalRoom } from './dressing/arc-switchyard.ts';
 import { benchmarkGallery, benchmarkGate, benchmarkWalk, datumStone, fieldTransit, levellingStaff } from './dressing/benchmark.ts';
@@ -428,12 +429,12 @@ function buildQuestProps(ctx: Ctx) {
       ctx.put(tx,tz,yaw,g=>tarpPile(g,r,1.2,0xab9254));
     } else if (s.t === 'run') {
       const [x, z] = s.start;
-      if (s.mode === 'foot') ctx.put(x, z, 0.6, (g) => ladleCar(g, r));
+      if (offRoad(x, z) < 3) { /* the travel version keeps its road clear */ } else if (s.mode === 'foot') ctx.put(x, z, 0.6, (g) => ladleCar(g, r));
       else ctx.put(x, z, 0, (g) => capacitorBank(g, 2));
       // each gate is a pair of striped poles across the way through
       s.gates.forEach(([gx, gz], i) => {
         const [px, pz] = i ? s.gates[i - 1] : s.start, yaw = Math.atan2(gx - px, gz - pz) + Math.PI / 2, w = s.mode === 'horse' ? 4.6 : 3.4;
-        for (const side of [-1, 1]) ctx.put(gx + Math.sin(yaw) * w * side, gz + Math.cos(yaw) * w * side, 0, (g) => rangePole(g, 2.8, s.mode === 'horse' ? PAL.cyan : PAL.orange));
+        if (offRoad(gx, gz) > 1.5 + w) for (const side of [-1, 1]) ctx.put(gx + Math.sin(yaw) * w * side, gz + Math.cos(yaw) * w * side, 0, (g) => rangePole(g, 2.8, s.mode === 'horse' ? PAL.cyan : PAL.orange));
       });
     } else if (s.t === 'sequence') {
       const [lx, lz] = s.lamp;

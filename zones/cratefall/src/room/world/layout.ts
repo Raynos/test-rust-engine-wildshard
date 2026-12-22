@@ -1,3 +1,4 @@
+import { either, HALF_PAVED, LANES, offRoad, travel } from '../../travel.ts';
 import { CAMPS } from '../data/enemies.ts';
 import { OUTPOSTS } from '../data/outposts.ts';
 import { clamp01, fbm, ridged, smooth, vnoise, lerp } from '../core/util.ts';
@@ -18,7 +19,7 @@ export const PAL = {
 // ---------------------------------------------------------------------------------------------
 // Places
 // ---------------------------------------------------------------------------------------------
-export const TOWN = { x0: -104, x1: 4, z0: -42, z1: 42, plazaX: -22, plazaZ: 0, plazaR: 17 };
+export const TOWN = { x0: -104, x1: 4, z0: -42, z1: 42, plazaX: -22, plazaZ: 0, plazaR: either(17, 20) };
 export const BLAST_WALL = { x0: 4, x1: 10, h: 13 };
 export const STANDARD_BRACKET_OVERHANG = 0.085;
 export const FIELD_STANDARD = {
@@ -119,10 +120,10 @@ export const HALL_GLAZING = { bays:32, wall:59, roof:50, halfWidth:4.12, spring:
 // ---------------------------------------------------------------------------------------------
 export interface Road { pts: Array<[number, number]>; w: number; kind: 'road' | 'trail' | 'track' }
 export const ROADS: Road[] = [
-  { kind: 'road', w: 4.2, pts: [[-250, 0], [-205, 5], [-155, -3], [-125, 0], [-104, 0]] },
-  { kind: 'road', w: 4.2, pts: [[10, 0], [34, 0], [62, 6], [96, 3], [120, 0], [150, -3], [186, -9], [220, -3], [250, 0]] },
-  { kind: 'road', w: 4.0, pts: [[0, -250], [-2, -215], [-8, -160], [-16, -105], [-22, -72], [-22, -42]] },
-  { kind: 'road', w: 4.0, pts: [[-22, 42], [-22, 72], [-16, 110], [-8, 160], [-2, 215], [0, 250]] },
+  { kind: 'road', w: either(4.2, HALF_PAVED), pts: either([[-250, 0], [-205, 5], [-155, -3], [-125, 0], [-104, 0]], LANES.west) },
+  { kind: 'road', w: either(4.2, HALF_PAVED), pts: either([[10, 0], [34, 0], [62, 6], [96, 3], [120, 0], [150, -3], [186, -9], [220, -3], [250, 0]], LANES.east) },
+  { kind: 'road', w: either(4.0, HALF_PAVED), pts: either([[0, -250], [-2, -215], [-8, -160], [-16, -105], [-22, -72], [-22, -42]], LANES.north) },
+  { kind: 'road', w: either(4.0, HALF_PAVED), pts: either([[-22, 42], [-22, 72], [-16, 110], [-8, 160], [-2, 215], [0, 250]], LANES.south) },
   // east band trail (serpentine)
   { kind: 'trail', w: 2.4, pts: [[62, 6], [70, 40], [65, 80], [58, 120], [72, 158], [120, 165], [160, 172], [190, 150], [185, 80], [178, 40], [186, -9]] },
   { kind: 'trail', w: 2.4, pts: [[186, -9], [192, -45], [185, -80], [182, -125], [165, -165], [120, -165], [84, -160], [62, -186]] },
@@ -239,6 +240,7 @@ export function ridgeAt(x: number, z: number): number {
     const gd = Math.hypot(x - g.x, z - g.z);
     gate = Math.min(gate, smooth(g.half + 0.5, g.half + 7, gd));
   }
+  if (travel.on) gate = Math.min(gate, smooth(2, 9, offRoad(x, z)));
   // run the ridge full height into the blast wall: a taper here was a walkable ramp round the ridge end
   gate *= smooth(9, 10.5, x);
   const n = 0.75 + 0.5 * ridged(x * 0.05, z * 0.05, 3, 77);
@@ -249,7 +251,7 @@ export function ridgeAt(x: number, z: number): number {
 function rimAt(x: number, z: number): number {
   const de = HALF - Math.max(Math.abs(x), Math.abs(z));
   if (de > 34) return 0;
-  const rd = roadDist(x, z);
+  const rd = roadDist(x, z) - either(0, 2);
   const notch = smooth(1.5, 12, rd);
   const n = 0.6 + 0.8 * ridged(x * 0.035, z * 0.035, 3, 5);
   const t = smooth(34, 3, de);
@@ -336,7 +338,7 @@ export function heightRaw(x: number, z: number): number {
   if (rd < 11) {
     const w = 1 - smooth(-0.5, 10, rd);
     const k = roadKind(x, z);
-    h = lerp(h, k === 3 ? Math.max(h * 0.4, 0.15) : h * 0.22, w);
+    h = lerp(h, k === 3 ? Math.max(h * 0.4, 0.15) : h * 0.22 * (travel.on ? smooth(3, 50, HALF - Math.max(Math.abs(x), Math.abs(z))) : 1), w);
   }
   // town + blast wall strip
   const tw = Math.max(rectMask(x, z, TOWN.x0, TOWN.x1, TOWN.z0, TOWN.z1, 16), rectMask(x, z, BLAST_WALL.x0 - 5, BLAST_WALL.x1 + 5, -HALF, HALF, 9));

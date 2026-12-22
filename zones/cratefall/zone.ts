@@ -1,21 +1,28 @@
 // Cratefall: a foundry town, its freight yards and its works, on a clear morning.
-import { Color, Group } from 'three';
+import { Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Space } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { roomGrade } from './src/grade.ts';
 import { HAZE, HAZE_COLOUR } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
 import { grass } from './shaders/things.ts';
+import { travel, ROUTES, WIDTH } from './src/travel.ts';
 
+/** Takes whatever is hung in a place that is left out. */
+const NOWHERE = { add() {}, mover() {} } as unknown as Space;
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { convert, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts')]);
+  // The room lays its roads and town out while its modules load, so they load after the switch is set.
+  travel.on = zone.travel;
+  const [{ buildRoom }, { convert, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls }, { solids }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts')]);
   const room = await buildRoom(), maps = pictures(room), light = room.light.spaces;
   if (room.trouble.length || room.missing.length) throw new Error(`cratefall: ${[...room.trouble, ...room.missing].join('; ')}`);
   const spaces = {} as Record<(typeof PLACES)[number], Space>;
   const worlds = Object.fromEntries(PLACES.map((p) => [p, Object.assign(new Group(), { name: p })])) as Record<(typeof PLACES)[number], Group>;
   for (const p of PLACES) {
+    // No way leads from the roads into the four places indoors yet, so the travel version leaves them out.
+    if (travel.on && p !== 'outside') { spaces[p] = NOWHERE; continue; }
     const space: Space = (spaces[p] = p === 'outside' ? zone : zone.space(p)), l = light[p];
     space.sun({ towards: l.towards, colour: plain(l.sun) }); space.ambient(plain(l.up), plain(l.down)); space.exposure(l.exposure); space.glow(.32); space.grade(roomGrade(l));
     if (p === 'outside') {
@@ -28,14 +35,23 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
     space.add(worlds[p]);
   }
   zone.halo(plain(room.light.sky.horizon));
-  const { report, land, loose, dress, material, picture } = convert(room, maps, worlds);
+  const { report, land, loose, dress, material, picture, board } = convert(room, maps, worlds);
   const moving = movers(zone, spaces, room, loose, dress);
   meadow(zone, room, maps.world.noise, material(grass, { base: picture(room.tufts) }, { side: 'double', alpha: 'mask', cutoff: .36 }));
   for (const m of land) solid(m, { surface: 'ground' });
+  const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics);
+  for (const g of walls(top)) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
+  if (zone.travel) {
+    zone.loss('the vault, the Locks, the Workings and the arena, until ways lead into them'); zone.loss('pieces under half a metre more than 8 m from a road, and under 80 cm more than 40 m from one');
+    for (const r of ROUTES) zone.route(r.name, { from: r.from, to: r.to, width: WIDTH, points: r.line.map(([x, z]) => [x, top(x, z) + .06, z] as const) });
+    // One 25 m in from each gate, to the right of the road's middle and looking along it, and one by the fountain.
+    for (const [name, x, z, facing] of [['west', -225, 5.6, -Math.PI / 2], ['east', 225, -5.6, Math.PI / 2], ['north', -6.6, -226, Math.PI], ['south', .2, 226, 0], ['Mainspring', -29.4, 3.2, -2.2]] as const)
+      zone.ride(`hoverboard ${name}`, { kind: 'board', at: [x, top(x, z) + .42, z], facing, cruise: 25, boost: 40, craft: board() });
+  }
   zone.loss('people, robots, enemies, quests and what they need');
   zone.loss('the eye that adapts, sun shafts, vignette, sharpening, grain and shade in creases drawn over the finished picture');
   zone.loss('worn pale edges on what is built; streaks of lamps on wet ground');
   zone.loss('the hills, firs and yards the room paints beyond its square');
   zone.spawn([-30, .1, 6], Math.PI / 2);
-  if (process.env.CRATEFALL_TELL) { console.log(moving.join('\n')); console.table(report); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('triangles stored', sum[0], 'placed', sum[1]); }
+  if (process.env.CRATEFALL_TELL) { console.log(moving.join('\n')); console.log(stood); console.table(report); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('triangles stored', sum[0], 'placed', sum[1]); }
 });

@@ -1,11 +1,10 @@
 // Cut: the browser. The room paints signs and tiles on canvases, and loads models and pictures from its own site.
-// Here they are files in assets/ (tools/import-assets.ts). Import this before any of the room's code.
+// Here they are files (src/files.ts). Import this before any of the room's code.
 import { createCanvas, loadImage, Path2D, type Canvas } from '@napi-rs/canvas';
-import { existsSync, readFileSync } from 'node:fs';
 import { resolveObjectURL } from 'node:buffer';
-import { fileURLToPath } from 'node:url';
+import { fileOf } from '../files.ts';
 
-const HOME = process.env.CRATEFALL_PUBLIC ?? fileURLToPath(new URL('../../assets/', import.meta.url)), SITE = 'http://room/';
+const SITE = 'http://room/';
 /** Every file the room asked for, and those it asked for that aren't here. */
 export const asked = new Set<string>(), missing = new Set<string>();
 /** Work the room started and never waits for itself. */
@@ -16,8 +15,7 @@ async function bytesOf(url: string): Promise<Buffer | null> {
   if (url.startsWith('blob:')) { const b = resolveObjectURL(url); return b ? Buffer.from(await b.arrayBuffer()) : null; }
   if (url.startsWith('data:')) return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
   const path = decodeURIComponent(new URL(url, SITE).pathname).slice(1); asked.add(path);
-  if (!existsSync(HOME + path)) { missing.add(path); return null; }
-  return readFileSync(HOME + path);
+  const b = fileOf(path); if (!b) missing.add(path); return b;
 }
 /** What the room calls instead of fetch(), which is refused while a zone builds. */
 export async function fetchFile(from: string | { url: string }): Promise<Response> {

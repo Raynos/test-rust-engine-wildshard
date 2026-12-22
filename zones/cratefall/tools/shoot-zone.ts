@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Chrome } from '../../../tools/flight/src/chrome.ts';
 import { serve } from './serve.ts';
 const [pack = 'cratefall', out = 'pictures/zone', only = 'all', times] = process.argv.slice(2), ROAD = 0;
-const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
+const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
 const { port, close } = await serve();
 mkdirSync(out, { recursive: true });
 const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--enable-unsafe-webgpu', '--hide-scrollbars'] });

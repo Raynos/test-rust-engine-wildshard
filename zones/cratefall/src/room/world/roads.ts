@@ -1,3 +1,4 @@
+import { either, offRoad } from '../../travel.ts';
 import * as THREE from 'three';
 import type { Physics } from '../core/physics.ts';
 import { Rng, vnoise } from '../core/util.ts';
@@ -108,7 +109,7 @@ export function buildRoads(chunks: Chunks, terrain: Terrain, physics?: Physics):
         if (!rng.chance(0.2)) continue;
         const p = P[i], s = rng.sign(), off = (road.w * 0.72 + rng.range(0.1, 0.9)) * s;
         const x = p.x + p.nx * off, z = p.z + p.nz * off;
-        if (inTown(x, z, 1)) continue;
+        if (inTown(x, z, 1) || offRoad(x, z) < 1.2) continue;
         const g = chunks.solid(x, z), big = rng.range(0.22, 0.5), n = rng.int(1, 3);
         for (let k = 0; k < n; k++) {
           const sx = x + rng.range(-0.5, 0.5) * k, sz = z + rng.range(-0.5, 0.5) * k, br = big * (k === 0 ? 1 : 0.6);
@@ -161,7 +162,7 @@ export function buildRoads(chunks: Chunks, terrain: Terrain, physics?: Physics):
 function buildExit(chunks: Chunks, terrain: Terrain, x: number, z: number, dx: number, dz: number, label: string) {
   const ry = Math.atan2(dx, dz);
   const y0 = terrain.h(x, z);
-  const hw = 5.7, H = 7.6;
+  const hw = either(5.7, 9.2), H = 7.6;
   const g = chunks.solid(x, z);
   g.at(x, y0, z, ry, () => {
     for (const s of [-1, 1]) {
@@ -179,7 +180,7 @@ function buildExit(chunks: Chunks, terrain: Terrain, x: number, z: number, dx: n
         g.box(.32,.18,.24,{at:[hinge+s*.15,y,.13],color:0x5d5950,layer:T.METAL});
         g.cyl(.096,.096,.31,10,{at:[hinge,y,.13],color:0xb2986d,layer:T.BRASS});
       }
-      g.at(hinge,0,.13,s*1.39,()=>{
+      g.at(hinge,0,.13,s*either(1.39, 1.5),()=>{
         const inward=-s, xmid=inward*width/2;
         for(const y of [.43,1.47,3.78])
           g.box(width,.114,.15,{at:[xmid,y,0],color:0x706b5c,layer:T.METAL});
@@ -202,9 +203,9 @@ function buildExit(chunks: Chunks, terrain: Terrain, x: number, z: number, dx: n
     bbox(g, hw * 2 + 2.6, 0.5, 1.5, { at: [0, H + 0.1, 0], bevel: 0.05, layer: T.METAL, color: PAL.slate, uvScale: 0.5, col: 'none' });
     bbox(g, hw * 2 + 2.6, 0.4, 1.5, { at: [0, H + 1.5, 0], bevel: 0.05, layer: T.METAL, color: PAL.slate, uvScale: 0.5, col: 'none' });
     for (let i = -4; i <= 4; i++) {
-      g.box(0.14, 1.2, 0.14, { at: [i * 1.45, H + 0.8, 0.6], layer: T.METAL, color: PAL.slateDark, col: 'none' });
-      g.box(0.14, 1.2, 0.14, { at: [i * 1.45, H + 0.8, -0.6], layer: T.METAL, color: PAL.slateDark, col: 'none' });
-      if (i < 4) g.box(1.9, 0.1, 0.1, { at: [i * 1.45 + 0.72, H + 0.8, 0.6], rot: [0, 0, i % 2 ? 0.72 : -0.72], layer: T.METAL, color: PAL.orangeDeep, col: 'none' });
+      g.box(0.14, 1.2, 0.14, { at: [i * 1.45 * hw / 5.7, H + 0.8, 0.6], layer: T.METAL, color: PAL.slateDark, col: 'none' });
+      g.box(0.14, 1.2, 0.14, { at: [i * 1.45 * hw / 5.7, H + 0.8, -0.6], layer: T.METAL, color: PAL.slateDark, col: 'none' });
+      if (i < 4) g.box(1.9 * hw / 5.7, 0.1, 0.1, { at: [(i * 1.45 + 0.72) * hw / 5.7, H + 0.8, 0.6], rot: [0, 0, i % 2 ? 0.72 : -0.72], layer: T.METAL, color: PAL.orangeDeep, col: 'none' });
     }
     g.box(hw * 2 - 2.6, 0.24, 1.0, { at: [0, H - 0.27, 0], layer: T.STRIPE, color: PAL.orange, uvScale: 0.6, col: 'none' });
     // sign facing into the zone

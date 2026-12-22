@@ -1,5 +1,6 @@
 // What moves in Cratefall, as plain loops. The room's own code sets each pose and this reads it back, so nothing here repeats its numbers.
 // Doors, gates, the express lift and the wagon crane wait at their first stop: they are switches, and nobody is here to throw them.
+import { travel } from './travel.ts';
 import { Group, Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { solid, type Space, type Zone } from '@engine2/sdk';
 import { rng } from './chance.ts';
@@ -80,12 +81,12 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
     for (const [n, q] of [['dock hoist', h], ['dock hoist’s first drum', a], ['dock hoist’s second drum', b], ['dock hoist’s freight', l]] as const) zone.mover(n, q.group, { seconds: 49, samples: 196, pose: by(q) }); told.push('dock hoist: 49 s'); }
 
   // ---- what waits: the vault's doors, the gates between the bands, the arena's door, and the wagon crane
-  for (const [i, d] of (vault.doors as any[]).entries()) for (const [k, leaf] of (d.mesh.children as Object3D[]).entries()) { const h = hold(leaf, null, [], true), p = h.group.position; places.vault.mover(`vault door ${i + 1} ${k ? 'right' : 'left'}`, h.group, { kind: 'switch', seconds: .9, ease: 'smooth', stops: [{ position: p.toArray() }, { position: [p.x + (k ? 1 : -1) * (d.half + .12), p.y, p.z] }] }); }
+  for (const [i, d] of (vault.doors as any[]).entries()) for (const [k, leaf] of (d.mesh.children as Object3D[]).entries()) { const h = hold(leaf, null, [], true), p = h.group.position; places.vault.mover(`vault door ${i + 1} ${k ? 'right' : 'left'}`, h.group, { kind: 'switch', seconds: .9, ease: 'smooth', stops: waits([{ position: p.toArray() }, { position: [p.x + (k ? 1 : -1) * (d.half + .12), p.y, p.z] }]) }); }
   for (const frame of room.scene.children.filter((o) => o.name.startsWith('Freight gate '))) {
     const [blade, , drums] = frame.children.slice(-3), h = hold(blade, null, [], true), w = hold(drums), p = h.group.position, up = 5.25 - blade.position.y; if (up < .1) continue;
-    zone.mover(frame.name.toLowerCase(), h.group, { kind: 'switch', seconds: 1.6, ease: 'smooth', stops: [{ position: p.toArray() }, { position: [p.x, p.y + up, p.z] }] });
+    zone.mover(frame.name.toLowerCase(), h.group, { kind: 'switch', seconds: 1.6, ease: 'smooth', stops: waits([{ position: p.toArray() }, { position: [p.x, p.y + up, p.z] }]) });
     const q = w.group.quaternion.clone(), stops = Array.from({ length: 9 }, (_, i) => ({ rotation: q.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -up * i / 8 / .29)) }));
-    zone.mover(`${frame.name.toLowerCase()}’s drums`, w.group, { kind: 'switch', seconds: 1.6 / 8, ease: 'linear', stops });
+    zone.mover(`${frame.name.toLowerCase()}’s drums`, w.group, { kind: 'switch', seconds: 1.6 / 8, ease: 'linear', stops: waits(stops) });
   }
   const crane = room.scene.getObjectByName('North Road wheel crane')!, jib = crane.children[0], part = (n: string): Object3D => jib.children.find((c) => c.name === n)!, tyres = part('Wheel tyres and lifting skid');
   { const h = hold(jib, null, [tyres], true), l = hold(tyres, h, [], true), turn = h.group.quaternion.clone(), p = l.group.position.toArray(), spin = (a: number): Quaternion => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), a - 1.17).multiply(turn);
@@ -112,6 +113,8 @@ function halves(ropes: Mesh): [Mesh, Mesh] {
 }
 
 /** Metres the freighter's round is from its middle, and how it is laid: over the freight yards, inside the zone's own square. */
+/** A door's stops: shut first, or open first in the travel version, where nothing is locked. */
+const waits = <T>(stops: T[]): T[] => (travel.on ? [...stops].reverse() : stops);
 const SHIP = { x: 60, z: 0, straight: 85, r: 105, y: 168, speed: 24 };
 export const LAP = (4 * SHIP.straight + TAU * SHIP.r) / SHIP.speed;
 /** The middle of its keel after so many seconds, and the way its bow points. */

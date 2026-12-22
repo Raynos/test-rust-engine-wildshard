@@ -395,6 +395,7 @@ export class Chunks {
       st.prim(i1 - i0, key);
       if (named && glow > 0.5) st.glowP.push(w - (i1 - i0), i1 - i0);
       this.pBox.push(x0, y0, z0, x1, y1, z1);
+      this.parts.push({ st, from: w - (i1 - i0), count: i1 - i0, size: big, name: this.nameOf(named), lit: glow > .2 });
       this.pSt.push(st); this.pRef.push(base + v0, vc, w - (i1 - i0), i1 - i0);
       this.pFlag.push((leaf ? P_LEAF : 0) | (named ? P_NAMED : 0) | (key === KEY_FLAT ? P_FLAT : 0) | (glow >= LAMP_EMIT ? P_GLOW : 0));
       if (glow >= LAMP_EMIT) this.lampFrom(g, v0, vc, glow, ex, ey, ez);
@@ -405,6 +406,8 @@ export class Chunks {
   }
 
   /** every primitive flushed so far: box, where its vertices and indices sit in which store, flags */
+  /** (the zone's own) everything flushed, in the order it was built, so that whole things can be found in it again */
+  readonly parts: { st?: any; from?: number; count?: number; /** Triangles laid by hand: their store, the first of their three numbers there, and the points as the builder knew them. */ run?: any[]; size: number; name?: string; lit: boolean }[] = [];
   private pBox: number[] = []; private pSt: Store[] = []; private pRef: number[] = []; private pFlag: number[] = [];
   /** floor height of each lamp-map layer (surface is the terrain) */
   private floorY = [0, Infinity, Infinity];
@@ -435,15 +438,17 @@ export class Chunks {
     }
   }
 
+  private nameOf(st?: Store): string | undefined { if (st) for (const [n, s] of this.extraStore) if (s === st) return n; return undefined; }
   /** Triangles pushed into a Geo by hand (road ribbons, custom shapes): each goes to the cell under it. */
   private flushLoose(g: Geo, a: number, b: number, leaf: boolean, named?: Store) {
     const pos = g.pos, idx = g.idx, ground = named ? null : this.ground;
     const maps = new Map<Store, Map<number, number>>();
-    const glowCells = new Map<string, number[]>();
+    const glowCells = new Map<string, number[]>(), run: any[] = [];
     for (let i = a; i + 2 < b; i += 3) {
       const va = idx[i], vb = idx[i + 1], vc = idx[i + 2];
       const cx = (pos[va * 3] + pos[vb * 3] + pos[vc * 3]) / 3, cz = (pos[va * 3 + 2] + pos[vb * 3 + 2] + pos[vc * 3 + 2]) / 3;
       const st = named ?? this.store(cx, cz, leaf, true);
+      run.push(st, st.ni, va, vb, vc);
       let m = maps.get(st);
       if (!m) { m = new Map(); maps.set(st, m); }
       st.reserve(3, 3);
@@ -476,6 +481,7 @@ export class Chunks {
       const k = a[6];
       if (k > 1e-6) addLamp(a[0] / k, a[1] / k, a[2] / k, a[3] / k, a[4] / k, a[5] / k, (a[7] / k) * Math.sqrt(Math.min(9, k)));
     }
+    if (run.length) this.parts.push({ run, size: 1e9, name: this.nameOf(named), lit: false });
   }
 
   private clear(g: Geo) {

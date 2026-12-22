@@ -1,3 +1,5 @@
+import { stock } from '../../stock.ts';
+import { travel } from '../../travel.ts';
 import * as THREE from 'three';
 import { STORIES } from './stories.ts';
 import { Rng, fbm, smooth, vnoise } from '../core/util.ts';
@@ -237,13 +239,13 @@ export function scatterFlora(chunks: Chunks, terrain: Terrain) {
           const bedded = onRidge && px < 132 && Math.abs(pz) < 95;
           const strike = Math.abs(px - 120) < 10 ? Math.PI / 2 : 0;
           const angle = bedded ? strike + 0.22 * Math.sin(px * 0.13 + pz * 0.08) : yaw;
-          g.at(px, h - big * (bedded ? 0.34 : 0.35), pz, angle, () => crag(g, r, big, bedded ? 0xa29d8e : col));
+          g.at(px, h - big * (bedded ? 0.34 : 0.35), pz, angle, () => stock(g, r, big > 3.5 ? 0 : 1, 6, big, (q, s) => crag(g, q, s, bedded ? 0xa29d8e : col), big > 3.5 ? 5.5 : 2.8));
         } else {
-          g.at(px, h - 0.2 * big, pz, yaw, () => boulders(g, r, big, col, slope < 0.5));
+          g.at(px, h - 0.2 * big, pz, yaw, () => stock(g, r, 2, 8, big, (q, s) => boulders(g, q, s, col, slope < 0.5)));
         }
       } else if (roll > 0.86 && slope < 0.35 && !band && Math.hypot(px - ROCK.x, pz - ROCK.z) < ROCK.r) {
         const g = chunks.leaf(px, pz);
-        g.at(px, h - 0.1, pz, yaw, () => { const t = slatePine(g, r, sc * 0.8); g.colCyl(t.r, 3, { at: [0, 1.5, 0] }); });
+        g.at(px, h - 0.1, pz, yaw, () => { const t = stock(g, r, 3, 5, sc * .8, (q, s) => slatePine(g, q, s)); g.colCyl(t.r, 3, { at: [0, 1.5, 0] }); });
       }
       continue;
     }
@@ -262,27 +264,27 @@ export function scatterFlora(chunks: Chunks, terrain: Terrain) {
       const coolGrove = vnoise(px * 0.01, pz * 0.01, 99) > (band?.id === 1 ? 0.43 : 0.58);
       g.at(px, h - 0.12, pz, yaw, () => {
         let t;
-        if (coolGrove && kind < 0.8) t = slatePine(g, r, sc);
-        else if (kind < 0.62) t = emberTree(g, r, sc);
-        else if (kind < 0.84) t = poplar(g, r, sc);
-        else t = emberTree(g, r, sc * 0.9, [0x746141, 0xa29359, 0xbdae77]);
+        if (coolGrove && kind < 0.8) t = stock(g, r, 3, 5, sc, (q, s) => slatePine(g, q, s));
+        else if (kind < 0.62) t = stock(g, r, 4, 6, sc, (q, s) => emberTree(g, q, s));
+        else if (kind < 0.84) t = stock(g, r, 5, 5, sc, (q, s) => poplar(g, q, s));
+        else t = stock(g, r, 6, 4, sc * .9, (q, s) => emberTree(g, q, s, [0x746141, 0xa29359, 0xbdae77]));
         g.colCyl(t.r, 4, { at: [0, 2, 0] });
       });
       // the crown's leaves lie under it, drifting downwind
       if (!(coolGrove && kind < 0.8)) STORIES.stamp(px + 0.8, pz + 0.5, 3.2 * sc, { litter: 0.85 }, treeSeed & 1023, 0.5);
     } else if (roll < pTree + pBush) {
       const g = chunks.leaf(px, pz);
-      g.at(px, h - 0.05, pz, yaw, () => bush(g, r, sc));
+      g.at(px, h - 0.05, pz, yaw, () => stock(g, r, 7, 6, sc, (q, s) => bush(g, q, s)));
       STORIES.stamp(px, pz, 1.7 * sc, { litter: 0.55 }, treeSeed & 1023, 0.5);
     } else if (roll < pTree + pBush + pRock) {
       const footprint = 2.7 * sc * 0.9;
       if (!freeGround(px, pz, footprint) || keptOut(px, pz, footprint)) continue;
       const g = chunks.solid(px, pz);
       const col = band?.id === 3 ? 0xb66a3c : band?.id === 4 ? 0x45444a : band?.id === 6 ? 0x7c90a2 : 0x8a9099;
-      g.at(px, h - 0.15, pz, yaw, () => boulders(g, r, sc * 0.9, col));
+      g.at(px, h - 0.15, pz, yaw, () => stock(g, r, 2, 8, sc * .9, (q, s) => boulders(g, q, s, col)));
     } else if (roll < pTree + pBush + pRock + pFlower) {
       const g = chunks.leaf(px, pz);
-      g.at(px, h - 0.02, pz, yaw, () => (kind < 0.45 ? sparkbloom(g, r, terrain) : daisies(g, r, kind < 0.75 ? 0xf3ead4 : 0xeac56c, terrain)));
+      g.at(px, h - 0.02, pz, yaw, () => (kind < 0.45 ? stock(g, r, 8, 5, 1, (q) => sparkbloom(g, q, travel.on ? undefined : terrain)) : stock(g, r, kind < .75 ? 9 : 10, 5, 1, (q) => daisies(g, q, kind < 0.75 ? 0xf3ead4 : 0xeac56c, travel.on ? undefined : terrain))));
     }
   }
   void rectMask;

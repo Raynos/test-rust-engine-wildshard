@@ -1,3 +1,5 @@
+import { stock } from '../../stock.ts';
+import { either, GREAT, HALF_PAVED, travel } from '../../travel.ts';
 import { Rng, vnoise } from '../core/util.ts';
 import type { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
@@ -46,7 +48,7 @@ const WT = 2.6, WALK = 5.0;
 const STONE = 0xaaa59a, STONE_D = 0x7c8088, STONE_L = 0xd3ccbd, IRON = 0x343a44, BRASS = 0xc9973a, TIMBER = 0x86633f;
 const PI = Math.PI;
 /** Main-street building line (|z|) and carriageway half width. */
-const FRONT = 6.2, ROADW = 4;
+const FRONT = either(6.2, 8.2), ROADW = either(4, 6.1), STREET = either(3.6, HALF_PAVED), AVENUE = either(5, HALF_PAVED);
 
 function addLantern(c: Ctx, g: Geo, x: number, y: number, z: number, color: number = 0xffcc94) {
   const p = wpos(g, x, y, z);
@@ -117,11 +119,11 @@ function ground(c: Ctx) {
   // north / south streets and the avenue to the East Gate
   for (const s of [-1, 1]) {
     const za = s * (TOWN.plazaR - 0.6), zb = s * (TOWN.z1 + 1.3);
-    pave(c, TOWN.plazaX - 3.6, Math.min(za, zb), TOWN.plazaX + 3.6, Math.max(za, zb), 0.045, 0xc3b8a4, T.PAVER, 0.5, true, 6);
-    for (const e of [-1, 1]) pave(c, TOWN.plazaX + e * 3.6 - (e < 0 ? 0.35 : 0), Math.min(za, zb), TOWN.plazaX + e * 3.6 + (e > 0 ? 0.35 : 0), Math.max(za, zb), 0.05, 0xe2d9c8, T.BRICK, 0.9, true, 7);
+    pave(c, TOWN.plazaX - STREET, Math.min(za, zb), TOWN.plazaX + STREET, Math.max(za, zb), 0.045, 0xc3b8a4, T.PAVER, 0.5, true, 6);
+    for (const e of [-1, 1]) pave(c, TOWN.plazaX + e * STREET - (e < 0 ? 0.35 : 0), Math.min(za, zb), TOWN.plazaX + e * STREET + (e > 0 ? 0.35 : 0), Math.max(za, zb), 0.05, 0xe2d9c8, T.BRICK, 0.9, true, 7);
   }
-  pave(c, TOWN.plazaX + TOWN.plazaR - 0.6, -5, BLAST_WALL.x1 + 2.4, 5, 0.045, 0xc3b8a4, T.PAVER, 0.5, false, 6);
-  for (const s of [-1, 1]) pave(c, TOWN.plazaX + TOWN.plazaR - 0.4, s > 0 ? 5 : -5.5, BLAST_WALL.x1 + 2.4, s > 0 ? 5.5 : -5, 0.055, PAL.orange, T.STRIPE, 0.5, false, 7);
+  pave(c, TOWN.plazaX + TOWN.plazaR - 0.6, -AVENUE, BLAST_WALL.x1 + 2.4, AVENUE, 0.045, 0xc3b8a4, T.PAVER, 0.5, false, 6);
+  for (const s of [-1, 1]) pave(c, TOWN.plazaX + TOWN.plazaR - 0.4, s > 0 ? AVENUE : -AVENUE - .5, BLAST_WALL.x1 + 2.4, s > 0 ? AVENUE + .5 : -AVENUE, 0.055, PAL.orange, T.STRIPE, 0.5, false, 7);
   // market square and well court
   pave(c, -48.5, -38.6, -28.6, -21, 0.045, 0xb7a183, T.COBBLE, 0.62, false, 11);
   pave(c, -48.5, 21, -28.6, 38.6, 0.045, 0xb7a183, T.COBBLE, 0.62, false, 12);
@@ -143,17 +145,17 @@ function plaza(c: Ctx) {
   g.at(cx, 0, cz, 0, () => orreryBasin(g));
 
   // ---- rim furniture (the arc toward the main street stays clear: it is the first view from spawn)
-  for (const deg of [75, 105, 140, 220, 255, 285]) {
-    const a = deg * PI / 180, x = cx + Math.cos(a) * (R - 1.6), z = cz + Math.sin(a) * (R - 1.6);
+  for (const deg of either([75, 105, 140, 220, 255, 285], [56, 114, 140, 220, 246, 304])) {
+    const a = deg * PI / 180, rl = R + either(-1.6, 1.2), x = cx + Math.cos(a) * rl, z = cz + Math.sin(a) * rl;
     lamp(c, x, z, Math.atan2(cx - x, cz - z) - PI / 2, true, 4.2);
   }
-  for (const deg of [122, 238]) {
-    const a = deg * PI / 180, x = cx + Math.cos(a) * 14.3, z = cz + Math.sin(a) * 14.3;
+  for (const deg of either([122, 238], [122])) {
+    const a = deg * PI / 180, rb = either(14.3, R + 1.8), x = cx + Math.cos(a) * rb, z = cz + Math.sin(a) * rb;
     const gb = c.chunks.solid(x, z);
     gb.at(x, 0, z, look(x, z, cx, cz), () => bench(gb, 2.4));
   }
-  for (const deg of [68, 292]) {
-    const a = deg * PI / 180, big = deg < 100 || deg > 260, rr = big ? 15.6 : 15.9, x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+  for (const deg of either([68, 292], [])) {
+    const a = deg * PI / 180, big = deg < 100 || deg > 260, rr = travel.on ? R - .4 : big ? 15.6 : 15.9, x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
     const gp = c.chunks.solid(x, z);
     gp.at(x, 0, z, a, () => planter(gp, c.r, big ? 2.4 : 1.7, 0, { round: true }));
     if (big) tree(c, x, z, 1.31, 'ember', 0.5);
@@ -255,8 +257,9 @@ function pavilion(c: Ctx, g: Geo, lg: Geo, x: number, y: number, z: number, w: n
   lg.pop();
 }
 /** Arched gate through the curtain wall with twin towers. Frame: +X along the wall, +Z out of town. */
+const GATE_HALF = either(3.3, 6.7);
 function townGate(c: Ctx, x: number, z: number, nx: number, nz: number, label: string) {
-  const ry = Math.atan2(nx, nz), half = 3.3, tw = 4.8, td = 5.4, tc = half + tw / 2;
+  const ry = Math.atan2(nx, nz), half = GATE_HALF, WALK = either(5, 7.8), tw = 4.8, td = 5.4, tc = half + tw / 2;
   const g = c.chunks.solid(x, z), lg = c.chunks.leaf(x, z);
   g.push().translate(x, 0, z).rotateY(ry); lg.push().translate(x, 0, z).rotateY(ry);
   for (const s of [-1, 1]) {
@@ -286,7 +289,7 @@ function townGate(c: Ctx, x: number, z: number, nx: number, nz: number, label: s
     g.box(0.16, 4.0, 3.1, { at: [s * (half - 0.1), 2.05, -td / 2 - 1.0], rot: [0, s * 0.12, 0], color: 0x9a6a3c, layer: T.PLANKS, uvScale: 1.3, col: 'none' });
     for (const yy of [0.8, 2.1, 3.4]) g.box(0.2, 0.16, 3.14, { at: [s * (half - 0.1), yy, -td / 2 - 1.0], rot: [0, s * 0.12, 0], color: IRON, layer: T.METAL, col: 'none' });
     // haunch
-    g.box(1.3, 0.55, WT, { at: [s * (half - 0.32), 3.86, 0], rot: [0, 0, s * 0.78], color: STONE_L, layer: T.BRICK, uvScale: 0.4, col: 'none' });
+    g.box(1.3, 0.55, WT, { at: [s * (half - 0.32), WALK - 1.14, 0], rot: [0, 0, s * 0.78], color: STONE_L, layer: T.BRICK, uvScale: 0.4, col: 'none' });
   }
   // bridge
   g.box(half * 2, 0.8, WT, { at: [0, WALK - 0.4, 0], color: STONE_L, layer: T.BRICK, uvScale: 0.4, col: true });
@@ -302,11 +305,11 @@ function townGate(c: Ctx, x: number, z: number, nx: number, nz: number, label: s
   g.push().translate(0, WALK - 0.4, -WT / 2 - 0.1).rotateY(PI); gear(g, 0.62, 10, 0.16, BRASS, { spokes: false }); g.pop();
   g.ico(0.2, 1, { at: [0, WALK - 0.4, -WT / 2 - 0.24], color: 0x8b7959, layer: T.BRASS, col: 'none' });
   // raised portcullis
-  for (let px = -2.9; px <= 2.91; px += 0.58) {
-    g.box(0.1, 0.7, 0.1, { at: [px, 3.86, 0.55], color: IRON, layer: T.METAL, col: 'none' });
-    g.cone(0.09, 0.26, 4, { at: [px, 3.4, 0.55], rot: [PI, 0, 0], color: IRON, layer: T.METAL, col: 'none' });
+  for (let px = .4 - half; px <= half - .39; px += 0.58) {
+    g.box(0.1, 0.7, 0.1, { at: [px, WALK - 1.14, 0.55], color: IRON, layer: T.METAL, col: 'none' });
+    g.cone(0.09, 0.26, 4, { at: [px, WALK - 1.6, 0.55], rot: [PI, 0, 0], color: IRON, layer: T.METAL, col: 'none' });
   }
-  g.box(half * 2, 0.1, 0.12, { at: [0, 3.8, 0.55], color: IRON, layer: T.METAL, col: 'none' });
+  g.box(half * 2, 0.1, 0.12, { at: [0, WALK - 1.2, 0.55], color: IRON, layer: T.METAL, col: 'none' });
   g.pop(); lg.pop();
 }
 /** Round corner bastion with a walkable deck and a pavilion. */
@@ -408,7 +411,7 @@ function stableGate(c: Ctx, x: number, z: number) {
   g.pop();
 }
 function walls(c: Ctx) {
-  const x0 = TOWN.x0, z0 = TOWN.z0, z1 = TOWN.z1, xe = BLAST_WALL.x0, gx = GATE.north.x, gh = 3.3 + 4.8; // gate half span incl. towers
+  const x0 = TOWN.x0, z0 = TOWN.z0, z1 = TOWN.z1, xe = BLAST_WALL.x0, gx = GATE.north.x, gh = GATE_HALF + 4.8; // gate half span incl. towers
   // north
   wallRun(c, x0 + 4.2, z0, gx - gh, z0, 0, -1);
   wallRun(c, gx + gh, z0, xe, z0, 0, -1);
@@ -426,9 +429,9 @@ function walls(c: Ctx) {
   stableGate(c, -83, z1);
   c.info.stableGate = { x: -83, z: z1 };
   // stairs: west wall (north of the gate), south wall (west of the gate), north wall (toward the Blast Wall)
-  wallStair(c, x0, -21, -1, 0, 1);
+  wallStair(c, x0, either(-21, -23.6), -1, 0, 1);
   wallStair(c, -44.5, z1, 0, 1, 1);
-  wallStair(c, -12.6, z0, 0, -1, -1);
+  wallStair(c, either(-12.6, -9.6), z0, 0, -1, -1);
 }
 
 // =============================================================================================
@@ -437,9 +440,11 @@ function walls(c: Ctx) {
 const BW_GAP: [number, number] = [-26.0, -23.7]; // west parapet opening for the service stair
 function blastWall(c: Ctx) {
   const cx = (BLAST_WALL.x0 + BLAST_WALL.x1) / 2, H = BLAST_WALL.h, SEG = 12.5, CONC = 0xb5aa94;
+  const gap = 11 * either(1, GREAT.scale), end = GREAT.z - 5.4 * GREAT.scale;
   for (let i = 0; i < Math.round((HALF * 2) / SEG); i++) {
     let z0 = -HALF + i * SEG, z1 = z0 + SEG;
-    if (z0 < 11 && z1 > -11) { if (z0 < -11) z1 = -11; else if (z1 > 11) z0 = 11; else continue; }
+    if (travel.on) { if (z0 >= end || z1 <= -end) continue; z0 = Math.max(z0, -end); z1 = Math.min(z1, end); }
+    if (z0 < gap && z1 > -gap) { if (z0 < -gap) z1 = -gap; else if (z1 > gap) z0 = gap; else continue; }
     const zc = (z0 + z1) / 2, L = z1 - z0, full = L > 6;
     const g = c.chunks.solid(cx, zc);
     g.push().translate(cx, 0, zc);
@@ -450,7 +455,7 @@ function blastWall(c: Ctx) {
     if (Math.abs(zc) < 88) {
       // The road exposes the rough outer skin. Keep the structural core and
       // the service stair on the town side continuous between chunks.
-      quarryCourses(g, 3.015, -L / 2, L / 2, H - 0.52, i * 173 + 85);
+      quarryCourses(g, 3.015, -L / 2, L / 2, H - 0.52, either(i, i % 3) * 173 + 85);
     }
     // parapets (the west one opens for the service stair)
     g.box(0.5, 1.1, L, { at: [2.75, H + 0.55, 0], color: CONC, layer: T.BRICK, uvScale: 0.3, col: true });
@@ -527,16 +532,17 @@ function blastWall(c: Ctx) {
   g.box(0.2, H, 0.2, { at: [sx - 0.7, H / 2 - 0.1, BW_GAP[1]], color: PAL.slate, layer: T.METAL, uvScale: 0.4, col: true });
 }
 
-function eastGate(c: Ctx) {
-  const gx = GATE.east.x, H = BLAST_WALL.h, CONC = 0xbab5a9;
-  const g = c.chunks.solid(gx, 1);
-  g.push().translate(gx, 0, 0);
+/** The gate through the great wall; in the travel version also at the wall's two ends, over the roads. */
+function eastGate(c: Ctx, gx = GATE.east.x, gz = 0, turn = 0) {
+  const H = BLAST_WALL.h, CONC = 0xbab5a9;
+  const g = c.chunks.solid(gx, gz + 1);
+  g.push().translate(gx, 0, gz); if (travel.on) g.rotateY(turn).scale(GREAT.scale);
   for (const s of [-1, 1]) {
     // Dressed stone pads bed each bracket flat against the split face of the wall.
     const f = FIELD_STANDARD;
     for (const end of [-1, 1]) {
       bbox(g, 0.32, 0.69, 0.33, {
-        at: [f.wallX - gx - 0.16, f.rodY - 0.16, s * f.z + end * (f.width / 2 + STANDARD_BRACKET_OVERHANG)],
+        at: [f.wallX - GATE.east.x - 0.16, f.rodY - 0.16, s * f.z + end * (f.width / 2 + STANDARD_BRACKET_OVERHANG)],
         bevel: 0.018, color: 0xb8ac97, layer: T.FREESTONE, uvScale: 0.55, col: 'none',
       });
     }
@@ -564,7 +570,7 @@ function eastGate(c: Ctx) {
     g.pop();
     gateTowerFront(g, tz, H);
     // bollards
-    for (const bx of [-7.4, 7.4]) {
+    for (const bx of either([-7.4, 7.4], [7.4])) {
       g.cylUp(0.24, 0.28, 1.15, 8, { at: [bx, 0, s * 5.7], color: 0x7d7566, layer: T.METAL, uvScale: 1.2, col: true });
       g.cylUp(0.28, 0.24, 0.12, 8, { at: [bx, 1.15, s * 5.7], color: PAL.slateDark, layer: T.METAL, col: 'none' });
       g.cylUp(0.1, 0.1, 0.1, 6, { at: [bx, 1.27, s * 5.7], color: PAL.amber, emit: 1.0, col: 'none' });
@@ -575,8 +581,8 @@ function eastGate(c: Ctx) {
     g.box(0.48, 1.05, 10.2, { at: [side * 5.25, H + 0.52, 0], color: STONE_L, layer: T.BRICK, col: true });
   }
   // threshold of the field
-  g.box(0.9, 0.05, 9.5, { at: [3.2, 0.07, 0], color: PAL.slateDark, layer: T.PLATE, uvScale: 0.6, col: 'none' });
-  g.box(0.18, 0.05, 9.4, { at: [3.2, 0.09, 0], color: 0x8b7959, layer: T.BRASS, col: 'none' });
+  if (!gz) g.box(0.9, 0.05, 9.5, { at: [3.2, 0.07, 0], color: PAL.slateDark, layer: T.PLATE, uvScale: 0.6, col: 'none' });
+  if (!gz) g.box(0.18, 0.05, 9.4, { at: [3.2, 0.09, 0], color: 0x8b7959, layer: T.BRASS, col: 'none' });
   g.pop();
 }
 
@@ -601,7 +607,7 @@ function placeHouse(c: Ctx, x: number, z: number, ry: number, sp: HouseSpec, ext
 }
 function tree(c: Ctx, x: number, z: number, s: number, kind: 'ember' | 'poplar' = 'ember', y = 0) {
   const lg = c.chunks.leaf(x, z);
-  lg.at(x, y, z, c.r.range(0, 6), () => { if (kind === 'ember') emberTree(lg, c.r, s); else poplar(lg, c.r, s); });
+  lg.at(x, y, z, c.r.range(0, 6), () => { if (kind === 'ember') stock(lg, c.r, 4, 6, s, (q, k) => emberTree(lg, q, k)); else stock(lg, c.r, 5, 5, s, (q, k) => poplar(lg, q, k)); });
   c.chunks.solid(x, z).colCyl(0.3 * s, 3, { at: [x, y + 1.5, z] });
 }
 
@@ -669,7 +675,7 @@ function tinkerShop(c: Ctx) {
     addLantern(c, g, 4.1, 1.3, zf - 0.9);
     lanternBody(g, 1.0, h0 - 0.35, zf - 1.3, PAL.amber, 1.4);
     addLantern(c, g, 1.0, h0 - 0.8, zf - 1.3, PAL.amber);
-    crate(g, 0.8, { x: -4.3, z: zf + 0.75, ry: 0.2 }); crate(g, 0.6, { x: -4.2, z: zf + 0.72, y: 0.8, ry: -0.3, alt: true });
+    if (!travel.on) crate(g, 0.8, { x: -4.3, z: zf + 0.75, ry: 0.2 }); if (!travel.on) crate(g, 0.6, { x: -4.2, z: zf + 0.72, y: 0.8, ry: -0.3, alt: true });
     const p = wpos(g, -1.1, 0, zf - 1.95);
     npc(c, 'tinker', 'Tinker', p[0], p[2], PI, 'hammer');
   });
@@ -718,29 +724,29 @@ function clockTower(c: Ctx) {
   const tx = -72.5, g = c.chunks.solid(tx, 1), lg = c.chunks.leaf(tx, 1);
   g.push().translate(tx, 0, 0); lg.push().translate(tx, 0, 0);
   // base block with the street arch (profile in the z-y plane, 7 m thick along the street)
-  const AW = 3.25, AS = 3.5, BH = 7.2, o: Array<[number, number]> = [[-6.5, -0.6], [-AW, -0.6], [-AW, AS]];
+  const AW = either(3.25, 6.5), AS = 3.5, BH = either(7.2, 10.9), OW = AW + 3.25, o: Array<[number, number]> = [[-OW, -0.6], [-AW, -0.6], [-AW, AS]];
   for (let i = 1; i < 12; i++) { const a = PI - (i / 12) * PI; o.push([Math.cos(a) * AW, AS + Math.sin(a) * AW]); }
-  o.push([AW, AS], [AW, -0.6], [6.5, -0.6], [6.5, BH], [-6.5, BH]);
+  o.push([AW, AS], [AW, -0.6], [OW, -0.6], [OW, BH], [-OW, BH]);
   g.push().rotateY(PI / 2);
   g.extrude(o, 7, { color: STONE, layer: T.BRICK, uvScale: 0.4, col: 'none' });
   // voussoirs
   for (const fz of [-3.56, 3.56]) for (let i = 0; i <= 12; i++) {
     const a = PI - (i / 12) * PI;
-    g.box(0.55, 0.78, 0.14, { at: [Math.cos(a) * (AW + 0.28), AS + Math.sin(a) * (AW + 0.28), fz], rot: [0, 0, a - PI / 2], color: i % 2 ? STONE_L : 0xe9e1d0, layer: T.BRICK, uvScale: 0.6, col: 'none' });
+    g.box(either(0.55, 1.05), 0.78, 0.14, { at: [Math.cos(a) * (AW + 0.28), AS + Math.sin(a) * (AW + 0.28), fz], rot: [0, 0, a - PI / 2], color: i % 2 ? STONE_L : 0xe9e1d0, layer: T.BRICK, uvScale: 0.6, col: 'none' });
   }
   g.pop();
   for (const s of [-1, 1]) {
-    g.colBox(7, BH + 0.6, 6.5 - AW, { at: [0, BH / 2 - 0.3, s * (AW + (6.5 - AW) / 2)] });
-    bbox(g, 7.5, 1.5, 6.5 - AW + 0.3, { at: [0, 0.4, s * (AW + (6.5 - AW) / 2 + 0.12)], bevel: 0.1, color: STONE_D, layer: T.BRICK, uvScale: 0.4, col: 'none', grad: 0.75 });
+    g.colBox(7, BH + 0.6, OW - AW, { at: [0, BH / 2 - 0.3, s * (AW + (OW - AW) / 2)] });
+    bbox(g, 7.5, 1.5, OW - AW + 0.3, { at: [0, 0.4, s * (AW + (OW - AW) / 2 + 0.12)], bevel: 0.1, color: STONE_D, layer: T.BRICK, uvScale: 0.4, col: 'none', grad: 0.75 });
     for (const sx of [-1, 1]) {
-      g.box(0.36, BH, 0.7, { at: [sx * 3.5, BH / 2, s * 6.2], color: STONE_L, layer: T.BRICK, uvScale: 0.5, col: 'none' });
-      g.push().translate(sx * 3.52, 4.3, s * 4.9).rotateY(sx * PI / 2);
+      g.box(0.36, BH, 0.7, { at: [sx * 3.5, BH / 2, s * (OW - .3)], color: STONE_L, layer: T.BRICK, uvScale: 0.5, col: 'none' });
+      g.push().translate(sx * 3.52, 4.3, s * (OW - 1.6)).rotateY(sx * PI / 2);
       const lp = wallLantern(g, 0xffcf9d, 1.3);
       addLantern(c, g, lp[0], lp[1], lp[2]);
       g.pop();
     }
     // lean-to roofs over the wings
-    slab(g, s > 0 ? [[-3.8, BH + 0.05, 7.0], [3.8, BH + 0.05, 7.0], [3.8, BH + 2.3, 3.4], [-3.8, BH + 2.3, 3.4]] : [[3.8, BH + 0.05, -7.0], [-3.8, BH + 0.05, -7.0], [-3.8, BH + 2.3, -3.4], [3.8, BH + 2.3, -3.4]],
+    slab(g, s > 0 ? [[-3.8, BH + 0.05, OW + .5], [3.8, BH + 0.05, OW + .5], [3.8, BH + 2.3, 3.4], [-3.8, BH + 2.3, 3.4]] : [[3.8, BH + 0.05, -OW - .5], [-3.8, BH + 0.05, -OW - .5], [-3.8, BH + 2.3, -3.4], [3.8, BH + 2.3, -3.4]],
       [0, -0.16, 0], { color: 0xd9641a, layer: T.ROOF, uvScale: 0.42 }, { color: TIMBER });
   }
   g.colBox(7, 1.5, AW * 2, { at: [0, BH - 0.75 + 0.3, 0] });
@@ -760,7 +766,7 @@ function clockTower(c: Ctx) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box(0.75, S2 - S1, 0.75, { at: [sx * 3.2, (S1 + S2) / 2, sz * 3.2], color: STONE_L, layer: T.BRICK, uvScale: 0.6, col: 'none' });
   for (let i = 0; i < 4; i++) {
     g.push().rotateY(i * PI / 2).translate(0, 11.6, 3.5);
-    windowUnit(g, 1.0, 2.4, { lit: true, frame: 0x4a4038 });
+    if (!travel.on || i % 2 === 0) windowUnit(g, 1.0, 2.4, { lit: true, frame: 0x4a4038 });
     g.pop(); c.info.windows++;
   }
   bbox(g, 8.0, 0.6, 8.0, { at: [0, S2 + 0.3, 0], bevel: 0.1, color: STONE_L, layer: T.BRICK, uvScale: 0.5, col: 'none' });
@@ -798,7 +804,7 @@ function clockTower(c: Ctx) {
   lg.push().translate(0, R0 + RH + 2.9, 0); cloth(lg, 2.6, 1.3, PAL.orange, 'flag', 0.6, 0xac9c79); lg.pop();
   // banners flanking the arch
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    lg.push().translate(sx * 3.6, 6.6, sz * 5.0).rotateY(sx * PI / 2); cloth(lg, 3.4, 1.2, PAL.orange, 'banner', 0.12, 0xb7ab88); lg.pop();
+    lg.push().translate(sx * 3.6, 6.6, sz * (OW - 1.5)).rotateY(sx * PI / 2); cloth(lg, 3.4, 1.2, PAL.orange, 'banner', 0.12, 0xb7ab88); lg.pop();
   }
   g.pop(); lg.pop();
 }
@@ -871,7 +877,7 @@ function zipline(c: Ctx) {
 }
 
 function board(c: Ctx) {
-  const x = -9.6, z = -13.4, yaw = look(x, z, TOWN.plazaX, 0), g = c.chunks.solid(x, z);
+  const x = either(-9.6, -4.6), z = either(-13.4, -16.4), yaw = look(x, z, TOWN.plazaX, 0), g = c.chunks.solid(x, z);
   g.push().translate(x, 0, z).rotateY(yaw);
   for (const s of [-1, 1]) {
     g.box(0.3, 3.9, 0.3, { at: [s * 2.3, 1.95, 0], color: TIMBER, layer: T.PLANKS, uvScale: 0.3, col: true });
@@ -905,7 +911,7 @@ function board(c: Ctx) {
 }
 
 function trophyWall(c: Ctx) {
-  const x = -9.6, z = 13.4, yaw = look(x, z, TOWN.plazaX, 0), g = c.chunks.solid(x, z), W = 9.4, H = 4.7;
+  const x = either(-9.6, -4.6), z = either(13.4, 16.4), yaw = look(x, z, TOWN.plazaX, 0), g = c.chunks.solid(x, z), W = 9.4, H = 4.7;
   g.push().translate(x, 0, z).rotateY(yaw);
   bbox(g, W + 0.6, 0.9, 1.5, { at: [0, 0.45, 0], bevel: 0.08, color: STONE_D, layer: T.BRICK, uvScale: 0.42, col: true, grad: 0.8 });
   g.box(W, H, 0.9, { at: [0, H / 2, 0], color: STONE, layer: T.BRICK, uvScale: 0.42, col: true });
@@ -943,7 +949,7 @@ function buildings(c: Ctx) {
   placeHouse(c, -92, -FRONT - 5, 0, { w: 8.5, d: 10, floors: 3, roof: 'side', dormers: 2, jetty: 0.4, door: { x: 1.9 }, shutters: 0xb84a20, base: 'brick', chimney: [-2.8, -2.5] });
   placeHouse(c, -82, FRONT + 4.5, PI, { w: 8, d: 9, floors: 3, roof: 'front', jetty: 0.5, door: { x: 1.9 }, awning: 0xf3e3c8, sign: 'crate', signCol: PAL.teal, flowers: true, winsG: [-1.6], hu: 2.6 });
   placeHouse(c, -92, FRONT + 5, PI, { w: 8.5, d: 10, floors: 2, roof: 'hip', door: { x: -1.8 }, shutters: 0x466a78, chimney: [2.6, 1], base: 'plaster', roofCol: 0xc8551c });
-  placeHouse(c, -99.4, 12.6, PI / 2, { w: 4.8, d: 4.6, floors: 1, base: 'stone', roof: 'hip', door: { x: 0 }, winsG: [], sideWins: false, roofCol: slateRoof, roofH: 2.4 });
+  placeHouse(c, -99.4, either(12.6, 15.2), PI / 2, { w: 4.8, d: 4.6, floors: 1, base: 'stone', roof: 'hip', door: { x: 0 }, winsG: [], sideWins: false, roofCol: slateRoof, roofH: 2.4 });
   // back row north
   placeHouse(c, -55.5, -26, 0, { w: 9, d: 9, floors: 2, roof: 'side', dormers: 1, door: { x: 2 }, shutters: 0xb84a20, chimney: [-3, -2], flowers: true });
   placeHouse(c, -66.5, -26.5, 0, { w: 9, d: 10, floors: 2, roof: 'front', jetty: 0.4, door: { x: -2 }, shutters: teal, base: 'brick' });
@@ -1046,19 +1052,19 @@ function dressing(c: Ctx) {
   for (const [x, s] of [[-41.5, -1], [-54.6, 1], [-54.6, -1], [-67.2, 1], [-67.2, -1], [-78.0, 1], [-78.0, -1], [-87.3, 1], [-87.3, -1], [-97.2, -1], [-96.8, 1]] as Array<[number, number]>)
     lamp(c, x, s * (ROADW + 0.75), s > 0 ? PI / 2 : -PI / 2);
   // north / south streets and the East Gate approach
-  for (const z of [-21, -31, 21, 31]) for (const s of [-1, 1]) lamp(c, TOWN.plazaX + s * 4.5, z, s > 0 ? PI : 0);
-  lamp(c, -3.2, -6.3, -PI / 2, true, 4.4); lamp(c, -3.2, 6.3, PI / 2, true, 4.4);
+  for (const z of [-21, -31, 21, 31]) for (const s of [-1, 1]) lamp(c, TOWN.plazaX + s * (STREET + .9), z, s > 0 ? PI : 0);
+  lamp(c, -3.2, either(-6.3, -9.4), -PI / 2, true, 4.4); lamp(c, -3.2, either(6.3, 9.4), PI / 2, true, 4.4);
 
   const put = (x: number, z: number, ry: number, f: (g: Geo) => void) => { const g = c.chunks.solid(x, z); g.at(x, 0, z, ry, () => f(g)); };
   // East Gate yard
   put(-0.2, -8.2, 0.2, (g) => crateStack(g, r, 5, { stripe: true }));
   // a clear lane between these and the gate tower's footing (its face is at x 1.5): with a hand's gap
   // the hero walked into the pocket on the way to the gate and could not leave it southward
-  put(-0.6, 8.0, 0, (g) => { barrel(g, 1, { color: PAL.orangeDeep }); barrel(g, 1, { x: -0.95, z: 0.2, color: PAL.teal }); barrel(g, 0.9, { x: -0.4, z: 1.0 }); });
-  put(-13.8, 18.4, -0.4, (g) => cart(g, r, { load: 'crates' }));
-  put(-15.6, -20.2, 0, (g) => planter(g, r, 2.6, 0.8));
+  put(-0.6, either(8.0, 9.6), 0, (g) => { barrel(g, 1, { color: PAL.orangeDeep }); barrel(g, 1, { x: -0.95, z: 0.2, color: PAL.teal }); barrel(g, 0.9, { x: -0.4, z: 1.0 }); });
+  if (!travel.on) put(-13.8, 18.4, -0.4, (g) => cart(g, r, { load: 'crates' }));
+  if (!travel.on) put(-15.6, -20.2, 0, (g) => planter(g, r, 2.6, 0.8));
   put(-1.6, -19.6, 0, (g) => planter(g, r, 2.6, 0.8, { tall: true }));
-  put(-16.4, 19.8, 0, (g) => bench(g, 2.2));
+  if (!travel.on) put(-16.4, 19.8, 0, (g) => bench(g, 2.2));
   // alleys and corners
   put(-54.3, -9.4, 0, (g) => { barrel(g); barrel(g, 0.9, { z: 0.9 }); });
   put(-54.3, 12.5, 0, (g) => crateStack(g, r, 3));
@@ -1066,8 +1072,8 @@ function dressing(c: Ctx) {
   put(-41.6, 13.4, 0, (g) => { barrel(g, 1, { lying: true }); barrel(g, 1, { x: 0.3, z: 1.2 }); g.push().translate(-0.9, 0, -0.9); ladderProp(g, 3.2); g.pop(); });
   put(-77.0, -14.6, 0, (g) => { barrel(g); crate(g, 0.8, { x: 0.2, z: -1.0, ry: 0.4 }); });
   put(-76.9, 14.4, 0.2, (g) => crateStack(g, r, 3));
-  put(-100.6, 5.8, 0, (g) => { crateStack(g, r, 4); });
-  put(-100.4, -6.6, 0, (g) => { barrel(g); barrel(g, 0.9, { x: 0.2, z: -0.9 }); sack(g, 1, { x: 1.0, z: -0.3 }); });
+  put(-100.6, either(5.8, 9.2), 0, (g) => { crateStack(g, r, 4); });
+  put(-100.4, either(-6.6, -9.4), 0, (g) => { barrel(g); barrel(g, 0.9, { x: 0.2, z: -0.9 }); sack(g, 1, { x: 1.0, z: -0.3 }); });
   put(-61.0, -20.5, PI / 2 + 0.06, (g) => cart(g, r, { load: 'crates' }));
   put(-72.6, -20.4, 0, (g) => { hayBale(g); barrel(g, 1, { x: 1.4 }); });
   put(-83.2, -19.2, 0, (g) => bench(g, 2));
@@ -1089,7 +1095,7 @@ function dressing(c: Ctx) {
     lg.at(x + 3, 0, -38.2, 0, () => bush(lg, r, 0.7));
   }
   tree(c, -99.0, -38.0, 0.8); tree(c, -68.0, 37.6, 0.7); tree(c, -56.0, 37.4, 0.75, 'poplar');
-  tree(c, -17.0, -36.4, 0.8, 'poplar'); tree(c, -17.2, 36.6, 0.8, 'poplar'); tree(c, -0.6, 36.6, 0.7);
+  tree(c, either(-17.0, -13), -36.4, 0.8, 'poplar'); tree(c, either(-17.2, -13), 36.6, 0.8, 'poplar'); tree(c, -0.6, 36.6, 0.7);
 }
 
 // =============================================================================================
@@ -1109,6 +1115,7 @@ export function buildTown(chunks: Chunks, terrain: Terrain): TownInfo {
   walls(c);
   blastWall(c);
   eastGate(c);
+  if (travel.on) for (const s of [-1, 1]) eastGate(c, GREAT.x, s * GREAT.z, -s * PI / 2);
   buildings(c);
   buildGuildCourt(chunks);
   buildWagonHall(chunks);
@@ -1136,7 +1143,7 @@ export function buildTown(chunks: Chunks, terrain: Terrain): TownInfo {
   npc(c, 'folk2', 'Townsfolk', px + Math.cos(122 * PI / 180) * 13.8, Math.sin(122 * PI / 180) * 13.8, look(px + Math.cos(122 * PI / 180) * 13.8, Math.sin(122 * PI / 180) * 13.8, px, 0), 'sit');
   // Old Bram's cog exchange (systems/tally.ts): his cart stands beside the bench he sits on, under a hanging cog
   {
-    const bx = px + Math.cos(122 * PI / 180) * 13.8, bz = Math.sin(122 * PI / 180) * 13.8, yaw = look(bx, bz, px, 0);
+    const rb = either(13.8, TOWN.plazaR + 1.3), bx = px + Math.cos(122 * PI / 180) * rb, bz = Math.sin(122 * PI / 180) * rb, yaw = look(bx, bz, px, 0);
     const [sx, sz] = toWorld(bx, bz, yaw, -2.75, 0.1), g = c.chunks.solid(sx, sz);
     g.at(sx, 0.05, sz, yaw, () => { const l = cogExchange(g); addLantern(c, g, l[0], l[1], l[2], PAL.amber); });
   }
