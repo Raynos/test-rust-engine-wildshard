@@ -43,7 +43,7 @@ fn cover(@builtin(global_invocation_id) id: vec3u) {
     if (ball.w < LEAST * one || ball.w >= MOST * one) { continue; }
     if (!ws_ball_in_view(at, ball.w)) { continue; }
     let material = ws_pages[c + 12u] >> 16u;
-    if (material != BAKED && (ws_tables[8u + cell.materials + material] & 8u) != 0u) { continue; }
+    if (material != BAKED && cell.materials != NONE && (ws_tables[8u + cell.materials + material] & 8u) != 0u) { continue; }
     let mine = atomicAdd(&ws_hide_draw.clusters, 1u);
     if (mine >= arrayLength(&ws_hiders)) { return; }
     ws_hiders[mine] = PlacedRow(c, cell.instance, row | (e.slot_morph & 0xffff0000u), 0u);

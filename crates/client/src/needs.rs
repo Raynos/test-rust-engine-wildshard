@@ -2,7 +2,7 @@
 //! each kind of zone" in `docs/architecture.md`; the streamer adds them up and says who sits.
 
 use format::field::FieldRow;
-use stream::seats::{MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
+use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
 
 use crate::maps;
 use crate::zone::{Facts, SKY};
@@ -12,13 +12,14 @@ const PAGE_WORDS: usize = gpu::rows::PAGE_BYTES as usize / 4;
 /// Kinds that may sit on each rung. On the last two the budgets say how many really do.
 pub const SEATS: [u32; RUNGS] = [640, 24, 16, 96, 24];
 
+/// On `FILE`.
+pub const SPACES: usize = 0;
 /// On `TABLES`.
 pub const MATERIALS: usize = 0;
-pub const SPACES: usize = 1;
-pub const LAMPS: usize = 2;
-pub const LIVE: usize = 3;
-pub const TEX_WORDS: usize = 4;
-pub const KEPT: usize = 5;
+pub const LAMPS: usize = 1;
+pub const LIVE: usize = 2;
+pub const TEX_WORDS: usize = 3;
+pub const KEPT: usize = 4;
 /// On `PLANTS`.
 pub const FIELDS: usize = 0;
 pub const PLANT_SHAPES: usize = 1;
@@ -27,8 +28,8 @@ pub const MAP_BLOCKS: usize = 3;
 pub const SKIES: usize = 4;
 
 pub const BUDGETS: Needs = [
-    [0; 8],
-    [8_192, 1_024, 8_192, 1_024, 131_072, 32 << 20, 0, 0],
+    [4_096, 0, 0, 0, 0, 0, 0, 0],
+    [8_192, 8_192, 680, 131_072, 32 << 20, 0, 0, 0],
     [128, 2_048, 128, 767, 12, 0, 0, 0],
     [65_536, 0, 0, 0, 0, 0, 0, 0],
     [80, 0, 0, 0, 0, 0, 0, 0],
@@ -38,13 +39,13 @@ pub const BUDGETS: Needs = [
 pub fn of(f: &Facts, code: usize) -> Needs {
     let n = |len: usize| len as u32;
     let mut needs = Needs::default();
+    needs[FILE][SPACES] = n(f.spaces.len());
     let t = &mut needs[TABLES];
     t[MATERIALS] = n(f.materials.len());
-    t[SPACES] = n(f.spaces.len());
     t[LAMPS] = n(f.lamps.len());
     t[LIVE] = n(f.live.len());
-    // The last four are the row of the ground's picture.
-    t[TEX_WORDS] = n((f.textures.len() + f.mips.len()) * 4) + f.head.tiles + 4;
+    // In fours, as textures are counted in rows of four words.
+    t[TEX_WORDS] = n((f.textures.len() + f.mips.len()) * 4) + f.head.tiles.next_multiple_of(4);
     t[KEPT] = n(kept(f) + code);
     let p = &mut needs[PLANTS];
     p[FIELDS] = n(f.fields.len());
@@ -105,14 +106,14 @@ pub fn too_much(needs: &Needs) -> Vec<String> {
 }
 
 const NAMES: [[&str; 8]; RUNGS] = [
-    [""; 8],
+    ["spaces", "", "", "", "", "", "", ""],
     [
         "materials",
-        "spaces",
         "lamps",
         "live values",
         "words about textures",
         "bytes of facts",
+        "",
         "",
         "",
     ],

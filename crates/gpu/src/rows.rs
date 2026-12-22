@@ -416,7 +416,7 @@ pub struct FieldJob {
 /// Words before the cells in the cut's tables: the eight baked draw lists, and the bits of every
 /// material. `wgsl/cells.wgsl` has the same numbers.
 pub const TABLE_MATERIALS: u32 = 8;
-pub const TABLE_CELLS: u32 = TABLE_MATERIALS + 8_192;
+pub const TABLE_CELLS: u32 = TABLE_MATERIALS + PoolSizes::LAPTOP.materials;
 /// 81 x 81 zones, and their blocks of 3 x 3 and 9 x 9.
 pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
@@ -438,14 +438,18 @@ impl PoolSizes {
         chores: 131_072,
         // Of 900 zones at once, high up. The village has 1,617.
         parts: 1_310_720,
-        // Each counted once, however many zones of its kind there are.
-        models: 16_384,
-        lamps: 4_096,
+        // From here on each counts once, however many zones of its kind there are, and there are half
+        // as many rows again as the kinds with a seat may take: `client::needs::BUDGETS`.
+        models: 98_304,
+        lamps: 12_288,
         instances: 262_144,
-        spaces: 1_024,
-        materials: 8_192,
+        // Every kind whose file is open has its spaces here, and the picture of its ground in the table.
+        // The last two are the light of 3 x 3 and of 9 x 9 zones.
+        spaces: 6_146,
+        materials: 12_288,
+        // `ZoneRow::own` has no room for more.
         live: 1_024,
-        tex_table: 65_536,
+        tex_table: 204_800,
         indices: 39 * 1024 * 1024,
         draw_lists: 256,
         jobs: 16_384,

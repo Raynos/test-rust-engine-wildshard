@@ -76,18 +76,19 @@ impl Free {
 pub struct Rooms {
     /// By place.
     held: Vec<Option<Room>>,
+    /// The places that have one.
+    list: Vec<u32>,
     parts: Free,
     poses: Free,
-    used: usize,
 }
 
 impl Rooms {
     pub fn new(places: usize, parts: Rows, poses: Rows) -> Self {
         Self {
             held: vec![None; places],
+            list: Vec::with_capacity(places.min(1024)),
             parts: Free::new(parts),
             poses: Free::new(poses),
-            used: 0,
         }
     }
 
@@ -96,12 +97,12 @@ impl Rooms {
     }
 
     pub fn used(&self) -> usize {
-        self.used
+        self.list.len()
     }
 
     pub fn all(&self) -> impl Iterator<Item = (usize, Room)> + '_ {
-        let rooms = self.held.iter().enumerate();
-        rooms.filter_map(|(i, r)| Some((i, (*r)?)))
+        let rooms = self.list.iter().map(|&i| i as usize);
+        rooms.filter_map(|i| Some((i, self.held[i]?)))
     }
 
     /// A new room in place of the one it had, if any. `None` if it doesn't fit: then it keeps
@@ -121,7 +122,7 @@ impl Rooms {
         };
         match had {
             Some(room) => self.parts.back(room.parts),
-            None => self.used += 1,
+            None => self.list.push(place as u32),
         }
         let room = Room { parts, poses };
         self.held[place] = Some(room);
@@ -142,7 +143,7 @@ impl Rooms {
 
     pub fn leave(&mut self, place: usize) {
         if let Some(room) = self.held[place].take() {
-            self.used -= 1;
+            self.list.retain(|&i| i as usize != place);
             self.parts.back(room.parts);
             self.poses.back(room.poses);
         }

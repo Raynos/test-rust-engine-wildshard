@@ -1,0 +1,765 @@
+//! What a kind of zone has on the card hangs on its seats, and here it comes and goes. The streamer
+//! says who sits: `stream::seats`. "One seat for each kind of zone" in `docs/architecture.md` says
+//! what each rung holds, and what stands in for a kind without it.
+
+use stream::seats::{MODELS, RUNGS, Seat, TABLES};
+
+use super::*;
+use crate::held::{Held, ROWS_FOR_TWO};
+use crate::needs::{BUDGETS, SEATS};
+
+/// Page slots for the shapes of plants, after the far records.
+pub(super) const PLANT_SLOTS: u32 = BUDGETS[PLANTS][needs::PLANT_PAGES] / 2 * ROWS_FOR_TWO;
+/// In the table of textures: the picture of the ground of each kind whose file is open. Before them
+/// are the words of those with a seat.
+const PICTURES_AT: u32 = BUDGETS[TABLES][needs::TEX_WORDS] / 2 * ROWS_FOR_TWO;
+/// The picture's tiles and its row: see `ws_ground`.
+const PICTURE_TILES: u32 = 6;
+const PICTURE_WORDS: u32 = PICTURE_TILES + 4;
+/// Draw lists for zones' own shaders, as many for solid things as for those one can see through.
+const OWN_LISTS: u32 = BUDGETS[SHADERS][0];
+/// Blocks of field maps that go to the card in one frame: 2 MB.
+const BLOCKS_A_FRAME: usize = 32;
+/// With more zones to write than this, all are written at once.
+const FEW: usize = 256;
+/// The streamer needs four frames to look at all places, and may be in the middle.
+const QUIET: u32 = 8;
+
+/// The rows of all tables, and who has them.
+pub(super) struct Tables {
+    files: Held<1>,
+    /// Materials, lamps, live values, words about textures.
+    kinds: Held<4>,
+    /// Fields, shapes, pages, and rows in the list of blocks.
+    plants: Held<4>,
+    models: Held<1>,
+    /// Blocks of field maps that nobody has.
+    blocks: Vec<u32>,
+    /// Draw lists that nobody has: solid ones, and see-through ones.
+    lists: [Vec<u32>; 2],
+    /// The draw list of each baked look, by `Variant::bits`.
+    baked: [u32; 8],
+    filling: Vec<Filling>,
+    /// Frames since a seat was last filled.
+    quiet: u32,
+    /// Kinds whose zones have to be written again, and whether their light has changed.
+    stale: Vec<u32>,
+    /// Kinds that sit on each rung.
+    sits: [Vec<u32>; RUNGS],
+    light: bool,
+}
+
+/// Plants whose maps are on their way to the card.
+struct Filling {
+    seat: Seat,
+    rows: Plants,
+    done: usize,
+}
+
+/// What a kind has. Without a part of it the zone is drawn without that.
+#[derive(Default)]
+pub(super) struct At {
+    file: Option<File>,
+    tables: Option<InTables>,
+    plants: Option<Plants>,
+    pub models: Option<Rows>,
+    /// It has its own shaders, or they are being made.
+    pub shaders: bool,
+}
+
+#[derive(Clone, Copy)]
+struct File {
+    spaces: u32,
+    /// Its first word in the table of textures.
+    picture: u32,
+}
+
+#[derive(Clone, Copy)]
+struct InTables {
+    materials: u32,
+    lamps: u32,
+    live: u32,
+    /// The first word of its tiles.
+    tiles: u32,
+}
+
+struct Plants {
+    pub fields: u32,
+    shapes: u32,
+    pages: u32,
+    /// Its first row in the list of blocks, and the blocks.
+    list: u32,
+    blocks: Vec<u32>,
+}
+
+impl At {
+    /// The row of its first field, once its plants may be drawn.
+    pub fn fields(&self) -> Option<u32> {
+        self.plants.as_ref().map(|p| p.fields)
+    }
+    pub fn lamps(&self) -> Option<u32> {
+        self.tables.map(|t| t.lamps)
+    }
+    pub fn spaces(&self) -> Option<u32> {
+        self.file.map(|f| f.spaces)
+    }
+}
+
+fn rows(budget: u32) -> Rows {
+    Rows {
+        first: 0,
+        len: budget / 2 * ROWS_FOR_TWO,
+    }
+}
+
+fn solid(v: Variant) -> bool {
+    !matches!(v.alpha, Alpha::Blend | Alpha::Add)
+}
+
+impl Tables {
+    /// `plant_slots`: the first page slot for shapes of plants.
+    pub fn new(sizes: &gpu::rows::PoolSizes, plant_slots: u32) -> Self {
+        let [t, p] = [BUDGETS[TABLES], BUDGETS[PLANTS]];
+        // The solid baked lists come first, then as many of the zones' own as may be, and then the same
+        // for what one sees through.
+        let mut baked = [0; 8];
+        let mut next = [0, 4 + OWN_LISTS];
+        for bits in 0..8 {
+            let next = &mut next[!solid(Variant::from_bits(bits)) as usize];
+            baked[bits as usize] = *next;
+            *next += 1;
+        }
+        let blocks = (sizes.field_words.saturating_sub(FIELD_MAPS) / FIELD_BLOCK_WORDS)
+            .min(p[needs::MAP_BLOCKS]);
+        let most = SEATS.iter().sum::<u32>() as usize;
+        let shapes = Rows {
+            first: 0,
+            len: gpu::rows::PLANT_SHAPES,
+        };
+        Tables {
+            files: Held::new(
+                SEATS[FILE] as usize,
+                [Rows {
+                    first: 0,
+                    len: sizes.spaces - 2,
+                }],
+            ),
+            kinds: Held::new(
+                SEATS[TABLES] as usize,
+                [
+                    rows(t[needs::MATERIALS]),
+                    rows(t[needs::LAMPS]),
+                    rows(t[needs::LIVE]),
+                    rows(t[needs::TEX_WORDS]),
+                ],
+            ),
+            plants: Held::new(
+                SEATS[PLANTS] as usize,
+                [
+                    Rows {
+                        first: 0,
+                        len: FIELD_ROWS,
+                    },
+                    shapes,
+                    Rows {
+                        first: plant_slots,
+                        len: PLANT_SLOTS,
+                    },
+                    Rows {
+                        first: 0,
+                        len: FIELD_BLOCK_ROWS,
+                    },
+                ],
+            ),
+            models: Held::new(SEATS[MODELS] as usize, [rows(BUDGETS[MODELS][0])]),
+            blocks: (0..blocks).rev().collect(),
+            lists: next.map(|first| (first..first + OWN_LISTS).rev().collect()),
+            baked,
+            filling: Vec::with_capacity(SEATS[PLANTS] as usize),
+            quiet: 0,
+            sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
+            stale: Vec::with_capacity(most),
+            light: false,
+        }
+    }
+
+    /// All draw lists, with nobody's shaders yet.
+    pub fn all_lists() -> Vec<DrawList> {
+        let mut lists = Vec::new();
+        for see_through in [false, true] {
+            let mut own = Variant::SOLID;
+            for v in (0..8)
+                .map(Variant::from_bits)
+                .filter(|v| solid(*v) != see_through)
+            {
+                lists.push(DrawList {
+                    group: None,
+                    variant: v,
+                    idle: false,
+                });
+                own = v;
+            }
+            let own = DrawList {
+                group: None,
+                variant: own,
+                idle: true,
+            };
+            lists.extend(std::iter::repeat_n(own, OWN_LISTS as usize));
+        }
+        lists
+    }
+
+    pub fn baked(&self) -> &[u32; 8] {
+        &self.baked
+    }
+
+    /// Kinds that sit on this rung.
+    pub fn sits(&self, rung: usize) -> &[u32] {
+        &self.sits[rung]
+    }
+
+    /// Nothing is on its way into a seat, and the streamer has looked at all places since it last
+    /// filled one.
+    pub fn calm(&self) -> bool {
+        self.filling.is_empty() && self.quiet > QUIET
+    }
+
+    fn change(&mut self, kind: u32, light: bool) {
+        self.light |= light;
+        if !self.stale.contains(&kind) {
+            self.stale.push(kind);
+        }
+    }
+}
+
+impl World {
+    /// Once a frame, after the streamer has decided: empties seats and fills others. True if any was
+    /// filled, or is being filled.
+    pub(super) fn seat(&mut self, r: &mut Renderer) -> bool {
+        self.tables.quiet += 1;
+        for i in 0..self.brain.tables_gone().len() {
+            let s = self.brain.tables_gone()[i];
+            self.leave_seat(r, s);
+        }
+        for i in 0..self.brain.table_asks().len() {
+            let s = self.brain.table_asks()[i];
+            if self.fill_seat(r, s) == Some(false) {
+                self.tables.quiet = 0;
+                continue; // more of it goes to the card in the next frames
+            }
+            let there = self.sits(s);
+            if there {
+                self.tables.sits[usize::from(s.rung)].push(s.content);
+                self.seats_filled += 1;
+                self.tables.quiet = 0;
+            }
+            let costs = || Costs::from_words(&self.kinds[s.content as usize].facts.costs);
+            let costs = match usize::from(s.rung) {
+                _ if !there => None,
+                MODELS => costs(),
+                _ => Some(Costs::default()),
+            };
+            self.brain.tables(s, costs);
+        }
+        self.fill_maps(r);
+        if std::mem::take(&mut self.tables.light) {
+            self.write_spaces(r);
+        }
+        self.show_places(r);
+        self.tables.quiet == 0 || !self.tables.filling.is_empty()
+    }
+
+    fn sits(&self, s: Seat) -> bool {
+        let at = &self.kinds[s.content as usize].at;
+        match usize::from(s.rung) {
+            FILE => at.file.is_some(),
+            TABLES => at.tables.is_some(),
+            PLANTS => at.plants.is_some(),
+            MODELS => at.models.is_some(),
+            _ => at.shaders,
+        }
+    }
+
+    /// Writes what a kind needs on a rung. False if that takes more than this frame, and nothing if
+    /// there is no room for it.
+    fn fill_seat(&mut self, r: &mut Renderer, s: Seat) -> Option<bool> {
+        let n = s.content as usize;
+        match usize::from(s.rung) {
+            FILE => self.open_file(r, s)?,
+            TABLES => self.open_tables(r, s)?,
+            PLANTS => {
+                self.open_plants(r, s)?;
+                return Some(false);
+            }
+            MODELS => {
+                let f = &self.kinds[n].facts;
+                let needs = [f.models.len() as u32];
+                let [rows] = self.tables.models.sit(s.seat, s.turn, needs).ok()?;
+                let models: &[ModelRow] = &f.models;
+                r.pools.write_models(rows.first, models);
+                self.kinds[n].at.models = Some(rows);
+                self.tables.change(s.content, false);
+            }
+            _ => self.open_shaders(r, n)?,
+        }
+        Some(true)
+    }
+
+    fn open_file(&mut self, r: &Renderer, s: Seat) -> Option<()> {
+        let k = &mut self.kinds[s.content as usize];
+        let f = &k.facts;
+        let needs = [f.spaces.len() as u32];
+        let [spaces] = self.tables.files.sit(s.seat, s.turn, needs).ok()?;
+        let picture = PICTURES_AT + u32::from(s.seat) * PICTURE_WORDS;
+        if f.head.picture[0] != NONE {
+            let mut words = [NONE; PICTURE_WORDS as usize];
+            let [_, light @ ..] = f.head.picture_row;
+            words[PICTURE_TILES as usize] = picture;
+            words[PICTURE_TILES as usize + 1..].copy_from_slice(&light);
+            r.pools.write_tex_table(picture, &words);
+        }
+        k.at.file = Some(File {
+            spaces: spaces.first,
+            picture,
+        });
+        k.light();
+        self.tables.change(s.content, true);
+        Some(())
+    }
+
+    fn open_tables(&mut self, r: &Renderer, s: Seat) -> Option<()> {
+        let k = &mut self.kinds[s.content as usize];
+        let (f, pools) = (&k.facts, &r.pools);
+        let n = needs::of(f, 0)[TABLES];
+        let needs = [
+            n[needs::MATERIALS],
+            n[needs::LAMPS],
+            n[needs::LIVE],
+            n[needs::TEX_WORDS],
+        ];
+        let [materials, lamps, live, words] = self.tables.kinds.sit(s.seat, s.turn, needs).ok()?;
+        // Textures, then their mips, then the tiles. Every stretch is a multiple of four words.
+        let mips = words.first + f.textures.len() as u32 * 4;
+        let tiles = mips + f.mips.len() as u32 * 4;
+        let first = words.first / 4;
+        let rows = f.materials.iter().map(|m| MaterialRow {
+            textures: m.textures.map(|t| if t == NONE { NONE } else { first + t }),
+            ..*m
+        });
+        pools.write_materials(materials.first, &rows.collect::<Vec<_>>());
+        k.lamps.clear();
+        k.moved_at = f64::NAN; // its movers carry some of them
+        k.lamps.extend(f.lamps.iter().map(|l| LampRow {
+            live: if l.live < 0 {
+                -1
+            } else {
+                live.first as i32 + l.live
+            },
+            ..*l
+        }));
+        pools.write_lamps(lamps.first, &k.lamps);
+        pools.write_live(live.first, &f.live);
+        let rows = f
+            .textures
+            .iter()
+            .map(|&[mip, a, c, d]| [mips + mip * 4, a, c, d]);
+        let mut table = rows.collect::<Vec<_>>();
+        table.extend(
+            f.mips
+                .iter()
+                .map(|&[tile, a, c, d]| [tiles + tile, a, c, d]),
+        );
+        pools.write_tex_table(words.first, table.as_flattened());
+        // The streamer names those that are there once it knows of the seat.
+        pools.write_tex_table(tiles, &vec![NONE; f.head.tiles as usize]);
+        k.at.tables = Some(InTables {
+            materials: materials.first,
+            lamps: lamps.first,
+            live: live.first,
+            tiles,
+        });
+        k.light();
+        k.write_bits(r, &self.tables.baked);
+        self.tables.change(s.content, true);
+        Some(())
+    }
+
+    fn open_plants(&mut self, r: &mut Renderer, s: Seat) -> Option<()> {
+        let k = &mut self.kinds[s.content as usize];
+        let f = &k.facts;
+        let n = needs::of(f, 0)[PLANTS];
+        let blocks = n[needs::MAP_BLOCKS];
+        let left = (self.tables.blocks.len() as u32).checked_sub(blocks)?;
+        let needs = [
+            n[needs::FIELDS],
+            n[needs::PLANT_SHAPES],
+            n[needs::PLANT_PAGES],
+            blocks,
+        ];
+        let [fields, shapes, pages, list] = self.tables.plants.sit(s.seat, s.turn, needs).ok()?;
+        let rows = Plants {
+            fields: fields.first,
+            shapes: shapes.first,
+            pages: pages.first,
+            list: list.first,
+            blocks: self.tables.blocks.split_off(left as usize),
+        };
+        write_plants(&r.pools, f, &rows);
+        k.request(r, self.own_shaders, |kind| kind == SKY);
+        self.tables.filling.push(Filling {
+            seat: s,
+            rows,
+            done: 0,
+        });
+        Some(())
+    }
+
+    /// Sends some more blocks of field maps. Whose are all there gets its plants.
+    fn fill_maps(&mut self, r: &Renderer) {
+        let mut left = BLOCKS_A_FRAME;
+        while left > 0 && !self.tables.filling.is_empty() {
+            let part = &mut self.tables.filling[0];
+            let k = &mut self.kinds[part.seat.content as usize];
+            let (mut first, all) = (0, part.rows.blocks.len());
+            for f in &k.facts.fields {
+                let count = maps::blocks([f.w, f.h]) as usize;
+                let map = &k.facts.field_maps[f.map as usize..][..(f.w * f.h * 2) as usize];
+                while left > 0 && (first..first + count).contains(&part.done) {
+                    maps::cut(
+                        map,
+                        [f.w, f.h],
+                        (part.done - first) as u32,
+                        &mut self.map_block,
+                    );
+                    r.pools
+                        .write_field_map(part.rows.blocks[part.done], &self.map_block);
+                    (part.done, left) = (part.done + 1, left - 1);
+                }
+                first += count;
+            }
+            if part.done < all {
+                return;
+            }
+            let done = self.tables.filling.remove(0);
+            for (i, &share) in k.spread.iter().enumerate() {
+                write_field(&r.pools, &k.facts, &done.rows, i, share);
+            }
+            k.at.plants = Some(done.rows);
+            self.tables.sits[PLANTS].push(done.seat.content);
+            self.seats_filled += 1;
+            self.brain.tables(done.seat, Some(Costs::default()));
+        }
+    }
+
+    fn open_shaders(&mut self, r: &mut Renderer, n: usize) -> Option<()> {
+        let k = &mut self.kinds[n];
+        let of = |j: &&Job| j.kind != SKY;
+        let through = |j: &Job| !solid(Variant::from_bits(j.kind as u8)) as usize;
+        let mut count = [0; 2];
+        k.facts
+            .jobs
+            .iter()
+            .filter(of)
+            .for_each(|j| count[through(j)] += 1);
+        if (0..2).any(|i| self.tables.lists[i].len() < count[i]) {
+            return None;
+        }
+        k.request(r, self.own_shaders, |kind| kind != SKY);
+        for (i, job) in k.facts.jobs.iter().enumerate().filter(|j| j.1.kind != SKY) {
+            k.lists[i] = self.tables.lists[through(job)].pop()?;
+            let list = DrawList {
+                group: Some(k.jobs[i]).filter(|&h| h != Handle::NONE),
+                variant: Variant::from_bits(job.kind as u8),
+                idle: false,
+            };
+            r.set_list(k.lists[i], list);
+        }
+        k.at.shaders = true;
+        k.write_bits(r, &self.tables.baked);
+        Some(())
+    }
+
+    /// Nothing is drawn from this seat any more, from this frame on.
+    fn leave_seat(&mut self, r: &mut Renderer, s: Seat) {
+        let n = s.content as usize;
+        let light = matches!(usize::from(s.rung), FILE | TABLES);
+        self.tables.change(s.content, light);
+        self.tables.sits[usize::from(s.rung)].retain(|&k| k != s.content);
+        let k = &mut self.kinds[n];
+        match usize::from(s.rung) {
+            FILE => {
+                k.at.file = None;
+                self.tables.files.leave(s.seat, s.turn);
+            }
+            TABLES => {
+                k.at.tables = None;
+                k.light();
+                self.tables.kinds.leave(s.seat, s.turn);
+            }
+            PLANTS => {
+                let part = self.tables.filling.iter().position(|f| f.seat == s);
+                let part = part.map(|i| self.tables.filling.remove(i).rows);
+                if let Some(rows) = part.or_else(|| k.at.plants.take()) {
+                    self.tables.blocks.extend(rows.blocks);
+                }
+                self.tables.plants.leave(s.seat, s.turn);
+                self.forget_shaders(r, n, true);
+            }
+            MODELS => {
+                k.at.models = None;
+                self.tables.models.leave(s.seat, s.turn);
+                for i in 0..self.active.len() {
+                    let place = self.active[i] as usize;
+                    let of = self.layout.places[place].kind as usize;
+                    if of == n && self.rooms.of(place).is_some() {
+                        self.rooms.leave(place);
+                    }
+                }
+            }
+            _ => {
+                k.at.shaders = false;
+                k.write_bits(r, &self.tables.baked);
+                for (list, job) in k.lists.iter_mut().zip(&k.facts.jobs) {
+                    let list = std::mem::replace(list, NONE);
+                    if list == NONE {
+                        continue;
+                    }
+                    let variant = Variant::from_bits(job.kind as u8);
+                    r.set_list(
+                        list,
+                        DrawList {
+                            group: None,
+                            variant,
+                            idle: true,
+                        },
+                    );
+                    self.tables.lists[!solid(variant) as usize].push(list);
+                }
+                self.forget_shaders(r, n, false);
+            }
+        }
+    }
+
+    /// Shaders that nobody has begun needn't be made, unless another kind waits for the same one.
+    fn forget_shaders(&mut self, r: &mut Renderer, n: usize, skies: bool) {
+        for i in 0..self.kinds[n].jobs.len() {
+            if (self.kinds[n].facts.jobs[i].kind == SKY) != skies {
+                continue;
+            }
+            let h = std::mem::replace(&mut self.kinds[n].jobs[i], Handle::NONE);
+            let mut all = self.kinds.iter().flat_map(|k| &k.jobs);
+            if r.pipelines.state(h) == State::Queued && !all.any(|&other| other == h) {
+                r.pipelines.cancel(h);
+            }
+        }
+    }
+
+    /// Tells the card where the zones of all kinds that came or went find their rows now.
+    fn show_places(&mut self, r: &Renderer) {
+        let mut stale = std::mem::take(&mut self.tables.stale);
+        let zones = |k: &u32| self.zones_of[*k as usize].len();
+        if stale.iter().map(zones).sum::<usize>() > FEW {
+            let (cells, stills) = self.place_rows(0..self.layout.places.len());
+            r.pools.write_cells(0, &cells);
+            r.pools.write_instances(0, &stills);
+        } else {
+            for &i in stale.iter().flat_map(|&k| &self.zones_of[k as usize]) {
+                let (cells, stills) = self.place_rows(i as usize..i as usize + 1);
+                r.pools.write_cells(i, &cells);
+                r.pools.write_instances(i, &stills);
+            }
+        }
+        stale.clear();
+        self.tables.stale = stale;
+    }
+
+    fn place_rows(&self, places: std::ops::Range<usize>) -> (Vec<CellRow>, Vec<InstanceRow>) {
+        let still = |i: usize| still(self.layout.places[i].cell, self.spaces_of(i));
+        (
+            places.clone().map(|i| self.cell_row(i)).collect(),
+            places.map(still).collect(),
+        )
+    }
+
+    /// The first row of a zone's own light. While its file isn't open, that of all zones together.
+    pub(super) fn spaces_of(&self, place: usize) -> u32 {
+        let kind = self.layout.places[place].kind as usize;
+        self.kinds[kind].at.spaces().unwrap_or(self.shared_space())
+    }
+
+    pub(super) fn cell_row(&self, place: usize) -> CellRow {
+        let kind = self.layout.places[place].kind;
+        let (k, room) = (&self.kinds[kind as usize], self.rooms.of(place));
+        let tables = k.at.tables;
+        CellRow {
+            instance: place as u32,
+            spaces: self.spaces_of(place),
+            materials: tables.map_or(NONE, |t| t.materials),
+            models: k.at.models.map_or(0, |m| m.first),
+            parts: room.map_or(NONE, |r| r.parts.first),
+            part_count: room.map_or(0, |r| r.parts.len),
+            open: (self.opened[place] > 0) as u32,
+            movers: room.map_or(NONE, |r| r.poses.first),
+            lamps: tables.map_or(0, |t| t.lamps),
+            lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),
+            record: self.brain.cfg.page_slots + kind,
+            cell: self.layout.places[place].cell,
+            ..Default::default()
+        }
+    }
+
+    /// Tells the tables which tiles came or went.
+    pub(super) fn write_tiles(&self, r: &Renderer) {
+        for t in self.brain.tile_changes() {
+            let mut slots = [NONE; stream::meta::MAX_PAGES];
+            if t.loaded {
+                slots = t.slots.map(u32::from);
+            }
+            let slots = &slots[..t.count as usize];
+            let k = &self.kinds[t.content as usize];
+            if let Some(tables) = k.at.tables {
+                r.pools.write_tex_table(tables.tiles + t.first, slots);
+            }
+            // The picture of the ground has words of its own, for zones without tables. Its smallest mip
+            // comes first in the file.
+            let [_, _, smallest] = k.facts.head.picture;
+            let at = t.first.wrapping_sub(smallest);
+            if let Some(file) = k.at.file.filter(|_| smallest != NONE && at < PICTURE_TILES) {
+                r.pools.write_tex_table(file.picture + at, slots);
+            }
+        }
+    }
+}
+
+impl Kind {
+    /// Its own light, as far as it has rows: the picture of the ground, and what mirrors show.
+    fn light(&mut self) {
+        let Some(file) = self.at.file else {
+            self.spaces.clear();
+            return;
+        };
+        let (f, shows) = (
+            &self.facts,
+            self.spaces.first().map_or(0.0, |s| s.box_max[3]),
+        );
+        let rows = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
+            let mut row = space_row(s, &f.head.bounds);
+            if f.head.picture[0] != NONE {
+                row.box_min[3] = (file.picture + PICTURE_TILES + 1) as f32;
+                row.box_max[3] = shows;
+            }
+            // Mirrors only know the first space's sky shader.
+            let known = sky != NONE && sky == f.skies[0];
+            row.amb_down[3] = self.at.tables.map_or(0.0, |t| {
+                ZoneRow::own(t.live, known.then_some(t.materials + s.sky_material))
+            });
+            row
+        });
+        let rows: Vec<_> = rows.collect();
+        self.spaces.clear();
+        self.spaces.extend(rows);
+    }
+
+    /// Which draw list each material is on: that of its own shader, or a baked one.
+    fn write_bits(&self, r: &Renderer, baked: &[u32; 8]) {
+        let Some(tables) = self.at.tables else {
+            return;
+        };
+        let own = |job: u32| {
+            self.lists
+                .get(job as usize)
+                .filter(|&&l| self.at.shaders && l != NONE)
+        };
+        let bits = self
+            .facts
+            .looks
+            .iter()
+            .map(|l| l.bits | own(l.job).unwrap_or(&baked[l.variant as usize & 7]) << 4);
+        r.pools
+            .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());
+    }
+
+    /// Asks for those of its shaders. One that is refused, because it was blamed for a lost card or
+    /// because the list is full, draws as baked.
+    fn request(&mut self, r: &mut Renderer, own_shaders: bool, which: impl Fn(u32) -> bool) {
+        let now = gpu::js::now_ms() / 1000.0;
+        let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
+        for (i, (job, code)) in jobs.filter(|j| own_shaders && which(j.1.0.kind)) {
+            let hash = content(job);
+            let handle = if job.kind == SKY {
+                r.pipelines.request_sky(hash, code, now)
+            } else {
+                let variant = Variant::from_bits(job.kind as u8);
+                r.pipelines.request(hash, variant, code, now)
+            };
+            self.jobs[i] = handle.unwrap_or(Handle::NONE);
+        }
+    }
+
+    /// One of its fields, with this share of its reach.
+    pub(super) fn spread_field(&self, pools: &Pools, i: usize, share: f32) {
+        if let Some(rows) = &self.at.plants {
+            write_field(pools, &self.facts, rows, i, share);
+        }
+    }
+
+    /// A zone's first space and the material of its sky, while it has them.
+    pub(super) fn sky(&self) -> Option<(u32, u32)> {
+        let (file, tables) = (self.at.file?, self.at.tables?);
+        let sky = self.facts.spaces.first().map_or(0, |s| s.sky_material);
+        let known = (sky as usize) < self.facts.materials.len();
+        Some((file.spaces, tables.materials + if known { sky } else { 0 }))
+    }
+}
+
+/// One field, for `wgsl/grow.wgsl`.
+fn write_field(pools: &Pools, f: &Facts, p: &Plants, i: usize, share: f32) {
+    let row = &f.fields[i];
+    let before = f.fields[..i].iter().map(|f| maps::blocks([f.w, f.h]));
+    let row = FieldRow {
+        first_shape: p.shapes + row.first_shape,
+        map: FIELD_BLOCKS_AT + p.list + before.sum::<u32>(),
+        reach: row.reach * share,
+        ..*row
+    };
+    let words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&row));
+    pools.write_field(p.fields + i as u32, words);
+}
+
+/// Everything about a kind's plants but the fields themselves and their maps.
+fn write_plants(pools: &Pools, f: &Facts, p: &Plants) {
+    pools.write_field_blocks(p.list, &p.blocks);
+    let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
+        cluster: PlacedRow::cluster_word(p.pages + s.page, 64, s.first_cluster as u32),
+        clusters: s.clusters,
+        lean: s.lean.map(|l| (l * 127.0) as i8),
+        error: s.error,
+        radius: s.radius,
+    });
+    pools.write_plant_shapes(p.shapes, &shapes.collect::<Vec<_>>());
+    for (i, page) in f.plant_pages.as_chunks::<PAGE_WORDS>().0.iter().enumerate() {
+        let slot = p.pages + i as u32;
+        pools.write_page(slot, bytemuck::cast_slice(page));
+        if i % 2 == 0 {
+            pools.write_near_pages(slot, &[slot + 1]);
+        }
+    }
+}
+
+const _: () =
+    assert!(PICTURES_AT + SEATS[FILE] * PICTURE_WORDS <= gpu::rows::PoolSizes::LAPTOP.tex_table);
+const _: () = assert!(rows_fit());
+
+/// Every table on the card holds what the budgets allow, and half as much again.
+const fn rows_fit() -> bool {
+    let (sizes, t) = (gpu::rows::PoolSizes::LAPTOP, BUDGETS[TABLES]);
+    t[needs::MATERIALS] / 2 * ROWS_FOR_TWO <= sizes.materials
+        && t[needs::LAMPS] / 2 * ROWS_FOR_TWO <= sizes.lamps
+        // `ZoneRow::own` packs the first live value into ten bits.
+        && t[needs::LIVE] / 2 * ROWS_FOR_TWO <= sizes.live
+        && sizes.live <= 1024
+        && BUDGETS[FILE][needs::SPACES] / 2 * ROWS_FOR_TWO + 2 <= sizes.spaces
+        && BUDGETS[MODELS][0] / 2 * ROWS_FOR_TWO <= sizes.models
+        && 8 + 2 * OWN_LISTS + 2 <= sizes.draw_lists
+        && FIELD_BLOCK_ROWS / ROWS_FOR_TWO * 2 >= BUDGETS[PLANTS][needs::MAP_BLOCKS]
+}

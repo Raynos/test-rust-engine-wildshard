@@ -159,7 +159,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
     let lists: Vec<DrawList> = groups
         .iter()
         .map(|&group| DrawList {
-            needed: true,
+            idle: false,
             group,
             variant: Variant::SOLID,
         })
@@ -1050,6 +1050,7 @@ impl App {
         }
         let Some(w) = &self.world else { return };
         let s = w.stats();
+        let seats = w.seats_taken();
         let ahead = self.camera.looks_at();
         let kind = |cell| w.kind_at(cell).map_or(0.0, |k| (k + 1) as f64);
         for (n, v) in [
@@ -1085,6 +1086,13 @@ impl App {
             (Now::StreamAspect, w.config().aspect as f64),
             (Now::PlantBlocks, w.plant_blocks() as f64),
             (Now::PlantBlocksLost, w.plants_lost as f64),
+            (Now::SeatsFile, seats[0] as f64),
+            (Now::SeatsTables, seats[1] as f64),
+            (Now::SeatsPlants, seats[2] as f64),
+            (Now::SeatsModels, seats[3] as f64),
+            (Now::SeatsShaders, seats[4] as f64),
+            (Now::SeatsFilled, w.seats_filled as f64),
+            (Now::RowsVisited, w.visited() as f64),
             (Now::ModelRooms, w.rooms_used() as f64),
             (Now::ModelRoomsShort, w.no_room as f64),
             (Now::ModelParts, w.rooms_rows()[0] as f64),

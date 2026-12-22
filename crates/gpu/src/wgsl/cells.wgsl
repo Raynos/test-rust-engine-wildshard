@@ -1,9 +1,11 @@
 // Small tables of the cut, in one buffer because a shader may only have eight.
-const CELLS_AT = 8200u;      // after the 8 baked lists and the bits of 8,192 materials
+const CELLS_AT = 12296u;     // after the 8 baked lists and the bits of 12,288 materials
 const CELL_WORDS = 16u;
-const MODELS_AT = 131080u;   // after 7,680 cells
+const MODELS_AT = 135176u;   // after 7,680 cells
 struct Cell {
-  instance: u32, spaces: u32, materials: u32, models: u32,
+  instance: u32, spaces: u32,
+  materials: u32,    // 0xffffffff: it has no seat, and is drawn with the baked look
+  models: u32,
   parts: u32, movers: u32, lamps: u32, lamp_count: u32, record: u32,
   cell: vec2i,
   part_count: u32,   // it has room for so many; models with later parts aren't shown

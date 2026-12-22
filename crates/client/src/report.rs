@@ -194,6 +194,16 @@ pub enum Now {
     ModelRoomsShort,
     ModelParts,
     ModelMovers,
+    /// Kinds of zone with a seat, on each rung of `stream::seats`.
+    SeatsFile,
+    SeatsTables,
+    SeatsPlants,
+    SeatsModels,
+    SeatsShaders,
+    /// Seats filled so far, on all rungs.
+    SeatsFilled,
+    /// Rows of lists of zones and kinds that a frame goes through.
+    RowsVisited,
     /// Pages in graphics memory.
     Pages,
     PagesCopied,
@@ -651,6 +661,13 @@ pub fn results(f: &Facts) -> String {
         ("model_rooms_short", Now::ModelRoomsShort),
         ("model_parts", Now::ModelParts),
         ("model_movers", Now::ModelMovers),
+        ("seats_file", Now::SeatsFile),
+        ("seats_tables", Now::SeatsTables),
+        ("seats_plants", Now::SeatsPlants),
+        ("seats_models", Now::SeatsModels),
+        ("seats_shaders", Now::SeatsShaders),
+        ("seats_filled_ever", Now::SeatsFilled),
+        ("rows_visited", Now::RowsVisited),
     ] {
         j.key(k).number(now(n));
     }

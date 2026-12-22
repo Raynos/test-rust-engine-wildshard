@@ -1,21 +1,21 @@
 //! Real zones on screen: the streamer decides, the loading worker delivers, and this file
-//! carries it to the graphics card. It runs in the drawing worker, and allocates no Rust
-//! memory once everything has been set up.
+//! carries it to the graphics card. It runs in the drawing worker, and but for a frame that fills a seat
+//! it allocates no Rust memory once everything has been set up.
+
+mod seated;
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use format::field::FieldRow;
-use gpu::gently::LOT;
 use gpu::js::{get, message};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
     FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow, PlacedRow, PlantShapeRow, SKIES, SkyView,
-    TILE_BYTES, ZoneRow,
+    PAGE_BYTES, PageUse, PartRow, PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -26,16 +26,17 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
 
 use stream::meta::{ChildRef, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
+use stream::seats::{FILE, Needs, PLANTS, SHADERS};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::camera::{Camera, WorldPos};
 use crate::feet;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
-use crate::line;
 use crate::loader::SOLID;
 use crate::maps;
 use crate::mover::{Pose, pose};
+use crate::needs::{self, BUDGETS, SEATS};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
 use crate::rooms::{Room, Rooms, Rows};
@@ -50,6 +51,8 @@ const PAGE_USE_AT: u32 = std::mem::offset_of!(format::PageHeader, stamp) as u32;
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 /// Words in a table of final colours.
 const GRADE_WORDS: usize = gpu::rows::GRADE_SIDE.pow(3) as usize;
+use seated::{At, PLANT_SLOTS, Tables};
+
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
@@ -68,17 +71,11 @@ const FLY_PX: [f32; 2] = [4.0, 16.0];
 /// Seconds without a single page, while some are missing, before the page says so.
 const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
-/// Metres the camera flies before the line for shaders is looked at again.
-const LINE_STEP: f32 = 60.0;
-/// Metres a second at which a zone's shaders are taken to come nearer.
-const DUE_PACE: f32 = 500.0;
 /// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
 const NEARLY: f32 = 0.7;
 const NO_PART: u32 = u32::MAX;
 /// Copies stand in for no part. Their models' pages are always on before they are.
 const COPIES: u32 = 0;
-/// Blocks of field maps that go to the card at once.
-const LOT_BLOCKS: u32 = LOT as u32 / 4 / FIELD_BLOCK_WORDS;
 const NO_SLOT: u16 = u16::MAX;
 /// `DrawEntry::kind`.
 const PAGE: u8 = 0;
@@ -98,6 +95,7 @@ type Inbox = Rc<RefCell<VecDeque<Answer>>>;
 struct Source {
     places: Vec<Placement>,
     infos: Vec<ZoneInfo>,
+    needs: Vec<Needs>,
 }
 
 impl WorldSource for Source {
@@ -110,23 +108,9 @@ impl WorldSource for Source {
     fn zone(&self, content: u32) -> ZoneInfo {
         self.infos[content as usize]
     }
-}
-
-/// Where a kind of zone's rows start in each of the renderer's tables.
-#[derive(Clone, Copy, Debug, Default)]
-struct Base {
-    spaces: u32,
-    materials: u32,
-    models: u32,
-    lamps: u32,
-    live: u32,
-    textures: u32,
-    mips: u32,
-    tiles: u32,
-    fields: u32,
-    plant_shapes: u32,
-    plant_pages: u32,
-    field_blocks: u32,
+    fn needs(&self, content: u32) -> Needs {
+        self.needs[content as usize]
+    }
 }
 
 struct Kind {
@@ -134,9 +118,14 @@ struct Kind {
     name: String,
     facts: Facts,
     codes: Vec<JsString>,
-    base: Base,
+    /// What it has on the card.
+    at: At,
+    /// The world's time for which its movers were last put in place.
+    moved_at: f64,
+    /// Where its jobs begin when those of all kinds are counted.
+    first_job: u32,
     jobs: Vec<Handle>,
-    /// The draw list of each job, or `u32::MAX` for a sky, which has none.
+    /// The draw list of each job, or `NONE`.
     lists: Vec<u32>,
     lamps: Vec<LampRow>,
     spaces: Vec<ZoneRow>,
@@ -332,17 +321,24 @@ pub struct World {
     /// This frame's blocks of plants, and how many found no room.
     jobs: Vec<FieldJob>,
     pub plants_lost: u32,
+    /// Seats filled so far, on all rungs.
+    pub seats_filled: u32,
     /// The place the camera is in, or was in last.
     here: usize,
-    /// Where the kinds of zone were last put in line for their own shaders, how far away each was
-    /// then, how many shaders it has, and whether it gets them.
-    lined_up: Option<WorldPos>,
-    far: Vec<f32>,
-    needs: Vec<u32>,
-    own: Vec<bool>,
-    order: Vec<u32>,
-    /// Which kinds show more than their far shape in this frame.
-    shown: Vec<bool>,
+    tables: Tables,
+    /// The places of each kind of zone.
+    zones_of: Vec<Vec<u32>>,
+    place_at: HashMap<[i32; 2], u32>,
+    /// The places that show more than their far shape, or did until just now. Frames look at these, and
+    /// never at all there are.
+    active: Vec<u32>,
+    /// Rows of all lists that this frame has looked at.
+    visited: u32,
+    /// Room for cutting one block out of a field's map.
+    map_block: Vec<u32>,
+    /// The light of blocks of 3 x 3 and of 9 x 9 zones.
+    shared: [ZoneRow; 2],
+    first_shared: u32,
     skies: Skies,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
@@ -406,8 +402,8 @@ impl World {
 
     /// Which of those names the zone at a cell has.
     pub fn kind_at(&self, cell: [i32; 2]) -> Option<u32> {
-        let place = self.layout.places.iter().find(|p| p.cell == cell);
-        place.map(|p| p.kind)
+        let place = *self.place_at.get(&cell)?;
+        Some(self.layout.places[place as usize].kind)
     }
 
     /// Goes on from [`Loading::start`] once the graphics card is there.
@@ -434,9 +430,11 @@ impl World {
                 let kind = Kind {
                     name: get(&k, "name").as_string().unwrap_or_default(),
                     codes: codes.iter().map(|c| c.unchecked_into()).collect(),
-                    base: Base::default(),
-                    jobs: Vec::new(),
-                    lists: Vec::new(),
+                    at: At::default(),
+                    moved_at: f64::NAN,
+                    first_job: 0,
+                    jobs: vec![Handle::NONE; facts.jobs.len()],
+                    lists: vec![NONE; facts.jobs.len()],
                     lamps: Vec::new(),
                     spaces: Vec::new(),
                     first_grade: 0,
@@ -451,7 +449,12 @@ impl World {
         }
         let layout = layout.ok_or(odd)?;
         found.sort_by_key(|(number, _)| *number);
-        let kinds: Vec<Kind> = found.into_iter().map(|(_, k)| k).collect();
+        let mut kinds: Vec<Kind> = found.into_iter().map(|(_, k)| k).collect();
+        let mut jobs = 0;
+        for k in &mut kinds {
+            k.first_job = jobs;
+            jobs += k.jobs.len() as u32;
+        }
         let workers = l.workers;
 
         let inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
@@ -486,20 +489,32 @@ impl World {
         let source = Source {
             places: layout.places.iter().map(place).collect(),
             infos: kinds.iter().map(|k| k.facts.head.info()).collect(),
+            needs: kinds.iter().map(Kind::needs).collect(),
         };
-        let shapes = shape_slots(&kinds, &layout);
-        let brain = new_brain(&source, &kinds, r, shapes, p.detail)?;
+        let mut zones_of = vec![Vec::new(); kinds.len()];
+        for (i, p) in layout.places.iter().enumerate() {
+            zones_of[p.kind as usize].push(i as u32);
+        }
+        let shapes = shape_slots(&layout, kinds.len());
+        let brain = new_brain(&source, r, shapes, p.detail)?;
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
             own_shaders,
             here: here.unwrap_or(0),
-            lined_up: None,
-            far: Vec::new(),
-            needs: Vec::new(),
-            own: Vec::new(),
-            order: Vec::new(),
-            shown: Vec::new(),
+            tables: Tables::new(&r.pools.sizes, plant_slots(r)),
+            zones_of,
+            place_at: layout
+                .places
+                .iter()
+                .zip(0..)
+                .map(|(p, i)| (p.cell, i))
+                .collect(),
+            active: Vec::with_capacity(layout.places.len()),
+            visited: 0,
+            map_block: vec![0; FIELD_BLOCK_WORDS as usize],
+            shared: Default::default(),
+            first_shared: r.pools.sizes.spaces - 2,
             skies: Skies::default(),
             sky_views: Default::default(),
             sky_look: 0.0,
@@ -527,6 +542,7 @@ impl World {
             grades_wait: false,
             jobs: Vec::with_capacity(r.pools.sizes.jobs as usize),
             plants_lost: 0,
+            seats_filled: 0,
             kinds,
             layout,
             source,
@@ -568,10 +584,17 @@ impl World {
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
-        let shapes = shape_slots(&self.kinds, &self.layout);
-        self.brain = new_brain(&self.source, &self.kinds, r, shapes, self.detail)?;
+        let shapes = shape_slots(&self.layout, self.kinds.len());
+        self.brain = new_brain(&self.source, r, shapes, self.detail)?;
         self.most_rows = r.pools.sizes.rows();
+        self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
+        for k in &mut self.kinds {
+            k.at = At::default();
+            k.jobs.fill(Handle::NONE);
+            k.lists.fill(NONE);
+        }
         self.showed.fill(NO_ENTRY);
+        self.active.clear();
         self.pages_on.fill([0; 4]);
         self.opens.fill(NO_ENTRY);
         self.opened.fill(0);
@@ -589,7 +612,7 @@ impl World {
         (self.layout.places.len() as u32, threes, blocks)
     }
 
-    /// Everything that doesn't change while flying. It goes to the card a lot at a time.
+    /// What every kind of zone has whether it sits or not, and what is nobody's. It goes to the card a lot at a time.
     async fn fill(&mut self, r: &mut Renderer) -> Result<(), String> {
         self.block_counts = self.counts();
         self.check_room(r)?;
@@ -597,75 +620,19 @@ impl World {
         pools.write_near_pages(0, &vec![NONE; pools.sizes.pages as usize]);
         let first_shape = self.brain.cfg.page_slots;
         let of = self.kinds.len() + 1;
-        for (i, k) in self.kinds.iter_mut().enumerate() {
-            let (f, b) = (&k.facts, k.base);
-            pools.write_page(first_shape + i as u32, bytemuck::cast_slice(&f.record));
-            let spaces = f.spaces.iter().zip(&f.skies).map(|(s, &sky)| {
-                let mut row = space_row(s, &f.head.bounds);
-                if f.head.picture[0] != NONE {
-                    row.box_min[3] = (b.tiles + f.head.tiles + 1) as f32;
-                }
-                // Mirrors only know the first space's sky shader.
-                let known = sky != NONE && sky == f.skies[0];
-                row.amb_down[3] =
-                    ZoneRow::own(b.live, known.then_some(b.materials + s.sky_material));
-                row
-            });
-            k.spaces.clear();
-            k.spaces.extend(spaces);
-            let materials = f.materials.iter().map(|m| MaterialRow {
-                textures: m
-                    .textures
-                    .map(|t| if t == NONE { NONE } else { b.textures + t }),
-                ..*m
-            });
-            pools.write_materials(b.materials, &materials.collect::<Vec<_>>());
-            k.lamps.clear();
-            k.lamps.extend(f.lamps.iter().map(|l| LampRow {
-                live: if l.live < 0 {
-                    -1
-                } else {
-                    b.live as i32 + l.live
-                },
-                ..*l
-            }));
-            pools.write_lamps(b.lamps, &k.lamps);
-            pools.write_live(b.live, &f.live);
-            let models: &[ModelRow] = &f.models;
-            pools.write_models(b.models, models);
-
-            let textures = f.textures.iter();
-            let textures = textures.map(|&[mip, a, c, d]| [b.mips + mip * 4, a, c, d]);
-            pools.write_tex_table(b.textures * 4, textures.collect::<Vec<_>>().as_flattened());
-            let mips = f.mips.iter();
-            let mips = mips.map(|&[tile, a, c, d]| [b.tiles + tile, a, c, d]);
-            pools.write_tex_table(b.mips, mips.collect::<Vec<_>>().as_flattened());
-            pools.write_tex_table(b.tiles, &vec![NONE; f.head.tiles as usize]);
-            let mut row = f.head.picture_row;
-            row[0] += b.tiles;
-            pools.write_tex_table(b.tiles + f.head.tiles, &row);
-            write_fields(pools, f, b, &k.spread);
-            let mut block = vec![0; FIELD_BLOCK_WORDS as usize];
-            let mut to = b.field_blocks;
-            for row in &f.fields {
-                let size = [row.w, row.h];
-                let map = &f.field_maps[row.map as usize..][..(row.w * row.h * 2) as usize];
-                for n in 0..maps::blocks(size) {
-                    if (to - b.field_blocks) % LOT_BLOCKS == 0 {
-                        r.lot(&k.name, i, of, false).await?;
-                    }
-                    maps::cut(map, size, n, &mut block);
-                    pools.write_field_map(to, &block);
-                    to += 1;
-                }
-            }
-            r.lot(&k.name, i + 1, of, true).await?;
+        for (i, k) in self.kinds.iter().enumerate() {
+            pools.write_page(
+                first_shape + i as u32,
+                bytemuck::cast_slice(&k.facts.record),
+            );
+            r.lot(&k.name, i + 1, of, i + 2 == of).await?;
         }
+        self.shared = [self.mean_space(3.0), self.mean_space(9.0)];
 
         let (places, threes, blocks) = self.block_counts;
         let zones = self.layout.places.iter();
-        let zones = zones.map(|p| still(p.cell, self.kinds[p.kind as usize].base.spaces));
         let shared = self.shared_space();
+        let zones = zones.map(|p| still(p.cell, shared));
         let blocks_at = self.layout.blocks.iter().enumerate();
         let blocks_at = blocks_at.map(|(i, b)| still(b.cell, shared + (i as u32 >= threes) as u32));
         let stills = zones.chain(blocks_at);
@@ -703,9 +670,6 @@ impl World {
         }
         self.write_spaces(r);
         r.lot("world", of, of, true).await?;
-        let start = self.last_eye.unwrap_or(self.start().at);
-        self.line_up(r, start);
-        self.request_shaders(r);
         self.lists(r)
     }
 
@@ -749,7 +713,7 @@ impl World {
 
     /// Writes every zone's own light, and how it is turned into colours.
     fn write_spaces(&mut self, r: &Renderer) {
-        let mut shared = [self.mean_space(3.0), self.mean_space(9.0)];
+        let mut shared = self.shared;
         let first = self.shared_space();
         let looks = &mut self.looks;
         *looks = Looks::default();
@@ -757,53 +721,27 @@ impl World {
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
         }
         r.pools.write_spaces(first, &shared);
-        for k in &mut self.kinds {
+        for &i in self.tables.sits(FILE) {
+            let k = &mut self.kinds[i as usize];
+            let Some(first) = k.at.spaces() else {
+                continue;
+            };
             for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
                 let own = s.grade.checked_sub(1);
                 let place = own.map_or(0, |own| self.grades.place(k.first_grade + own));
                 row.sky_ground[3] = looks.code(place, s.sky_ground[3]);
             }
-            r.pools.write_spaces(k.base.spaces, &k.spaces);
+            r.pools.write_spaces(first, &k.spaces);
         }
         r.write_looks(looks);
     }
 
-    /// Gives every kind its place in the tables, or says which table is too small.
+    /// Makes room for the poses of movers, and says what doesn't fit.
     fn check_room(&mut self, r: &Renderer) -> Result<(), String> {
         let sizes = r.pools.sizes;
-        let mut next = Base::default();
-        let textures: u32 = self
-            .kinds
-            .iter()
-            .map(|k| k.facts.textures.len() as u32)
-            .sum();
-        let mips: u32 = self.kinds.iter().map(|k| k.facts.mips.len() as u32).sum();
-        (next.mips, next.tiles) = (textures * 4, (textures + mips) * 4);
-        next.plant_pages =
-            self.brain.cfg.page_slots + (self.kinds.len() + self.layout.blocks.len()) as u32;
-        let (mut parts, mut movers) = (1, 0);
-        for k in &mut self.kinds {
-            let f = &k.facts;
-            k.base = next;
-            next.spaces += f.spaces.len() as u32;
-            next.materials += f.materials.len() as u32;
-            next.models += f.models.len() as u32;
-            next.lamps += f.lamps.len() as u32;
-            next.live += f.live.len() as u32;
-            next.textures += f.textures.len() as u32;
-            next.mips += f.mips.len() as u32 * 4;
-            next.tiles += f.head.tiles + 4; // and the row of the ground's picture
-            next.fields += f.fields.len() as u32;
-            next.plant_shapes += f.plant_shapes.len() as u32;
-            next.plant_pages += (f.plant_pages.len() / PAGE_WORDS) as u32;
-            next.field_blocks += f
-                .fields
-                .iter()
-                .map(|f| maps::blocks([f.w, f.h]))
-                .sum::<u32>();
-            parts = parts.max(f.parts.len() as u32);
-            movers = movers.max(f.movers.len() as u32);
-        }
+        let facts = || self.kinds.iter().map(|k| &k.facts);
+        let parts = facts().map(|f| f.parts.len() as u32).max().unwrap_or(0);
+        let movers = facts().map(|f| f.movers.len() as u32).max().unwrap_or(0);
         let (places, _, blocks) = self.block_counts;
         let stills = places + blocks;
         // What every zone in the world would need, but at most what copies leave.
@@ -821,23 +759,14 @@ impl World {
         };
         self.rooms = Rooms::new(places as usize, all, self.poses);
         self.warnings = self.brain.warnings().to_vec();
+        for (k, needs) in self.kinds.iter().zip(&self.source.needs) {
+            let much = needs::too_much(needs).into_iter();
+            self.warnings
+                .extend(much.map(|m| format!("{}: {m}", k.name)));
+        }
         for (what, have, most) in [
-            ("spaces", next.spaces + 2, sizes.spaces),
-            ("materials", next.materials, sizes.materials),
-            ("models", next.models, sizes.models),
-            ("lamps", next.lamps, sizes.lamps),
-            ("live values", next.live, sizes.live),
-            ("words about textures", next.tiles, sizes.tex_table),
             ("zones and blocks", stills, gpu::rows::CELLS),
             ("parts of models", parts, sizes.parts),
-            ("fields of plants", next.fields, FIELD_ROWS),
-            ("shapes of plants", next.plant_shapes, PLANT_SHAPES),
-            (
-                "blocks of field maps",
-                next.field_blocks,
-                (sizes.field_words.saturating_sub(FIELD_MAPS) / FIELD_BLOCK_WORDS)
-                    .min(FIELD_BLOCK_ROWS),
-            ),
             ("movers", stills + movers, sizes.instances / 2),
         ] {
             if have > most {
@@ -851,9 +780,10 @@ impl World {
         Ok(())
     }
 
-    /// The row of the space that blocks of 3 x 3 zones are lit by. The next is for 9 x 9.
+    /// The row of the space that blocks of 3 x 3 zones are lit by, and zones whose file isn't open. The
+    /// next is for 9 x 9.
     fn shared_space(&self) -> u32 {
-        self.kinds.iter().map(|k| k.facts.spaces.len() as u32).sum()
+        self.first_shared
     }
 
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
@@ -878,26 +808,6 @@ impl World {
         row
     }
 
-    fn cell_row(&self, place: usize) -> CellRow {
-        let kind = self.layout.places[place].kind;
-        let (k, room) = (&self.kinds[kind as usize], self.rooms.of(place));
-        CellRow {
-            instance: place as u32,
-            spaces: k.base.spaces,
-            materials: k.base.materials,
-            models: k.base.models,
-            parts: room.map_or(NONE, |r| r.parts.first),
-            part_count: room.map_or(0, |r| r.parts.len),
-            open: (self.opened[place] > 0) as u32,
-            movers: room.map_or(NONE, |r| r.poses.first),
-            lamps: k.base.lamps,
-            lamp_count: k.facts.lamps.len() as u32,
-            record: self.brain.cfg.page_slots + kind,
-            cell: self.layout.places[place].cell,
-            ..Default::default()
-        }
-    }
-
     /// The shaders that are being made just now, by zone and name.
     pub fn busy_shaders(&self, r: &Renderer) -> Vec<String> {
         let mut busy: Vec<_> = r.pipelines.scheduler().busy().collect();
@@ -914,130 +824,15 @@ impl World {
         names
     }
 
-    /// Decides which kinds get their own shaders: the nearest, as many as there is room for. Only
-    /// they are waited for, and only theirs never make way for others. Until the streamer does it:
-    /// see "One seat for each kind of zone" in architecture.md.
-    fn line_up(&mut self, r: &Renderer, at: WorldPos) {
-        self.lined_up = Some(at);
-        self.far.clear();
-        self.far.resize(self.kinds.len(), f32::MAX);
-        for p in &self.layout.places {
-            let [x0, y0, z0, x1, y1, z1] = self.kinds[p.kind as usize].facts.head.bounds;
-            let [x, z] = [0, 1].map(|i| (at.cell[i] - p.cell[i]) as f32 * CELL_METRES);
-            let from = [at.pos.x + x, at.pos.y, at.pos.z + z];
-            let far = &mut self.far[p.kind as usize];
-            *far = far.min(line::away(from, [x0, y0, z0], [x1, y1, z1]));
-        }
-        self.needs.clear();
-        let needs = self.kinds.iter().map(|k| k.facts.jobs.len() as u32);
-        self.needs.extend(needs);
-        let room = r.pipelines.scheduler().limits().live as u32;
-        line::serve(&self.far, &self.needs, room, &mut self.order, &mut self.own);
-    }
-
-    /// Asks for the shaders of those kinds, the nearest first, and again if they had to make way.
-    fn request_shaders(&mut self, r: &mut Renderer) {
-        let now = gpu::js::now_ms() / 1000.0;
-        for (k, &own) in self.kinds.iter_mut().zip(&self.own) {
-            k.jobs.resize(k.facts.jobs.len(), Handle::NONE);
-            // What nobody has begun needn't be done. First, since two kinds may share a shader.
-            for &h in k.jobs.iter().filter(|_| !own) {
-                if r.pipelines.state(h) == State::Queued {
-                    r.pipelines.cancel(h);
-                }
-            }
-        }
-        for (i, k) in self.kinds.iter_mut().enumerate().filter(|k| self.own[k.0]) {
-            let due = now + (self.far[i] / DUE_PACE) as f64;
-            for (n, (job, code)) in k.facts.jobs.iter().zip(&k.codes).enumerate() {
-                match r.pipelines.state(k.jobs[n]) {
-                    State::Dropped => {}
-                    State::Queued => {
-                        r.pipelines.set_deadline(k.jobs[n], due);
-                        continue;
-                    }
-                    _ => continue,
-                }
-                let hash = content(job);
-                let handle = if !self.own_shaders {
-                    Ok(Handle::NONE)
-                } else if job.kind == SKY {
-                    r.pipelines.request_sky(hash, code, due)
-                } else {
-                    let variant = Variant::from_bits(job.kind as u8);
-                    r.pipelines.request(hash, variant, code, due)
-                };
-                k.jobs[n] = handle.unwrap_or(Handle::NONE);
-            }
-        }
-    }
-
-    /// Tells the renderer which shader each zone's list has now.
-    fn show_shaders(&self, r: &mut Renderer) {
-        for (k, &own) in self.kinds.iter().zip(&self.own) {
-            for (&list, &h) in k.lists.iter().zip(&k.jobs) {
-                r.set_list(list, (h != Handle::NONE).then_some(h), own);
-            }
-        }
-    }
-
-    /// Solid things first, then what you can see through. In each half the engine's own
-    /// baked looks come before the zones' shaders.
+    /// The engine's own baked looks, and lists for the zones' shaders that nobody has yet.
     fn lists(&mut self, r: &mut Renderer) -> Result<(), String> {
-        let mut lists = Vec::new();
-        let mut baked = [0; 8];
-        let mut of_job: Vec<Vec<u32>> = Vec::new();
-        of_job.extend(
-            self.kinds
-                .iter()
-                .map(|k| vec![u32::MAX; k.facts.jobs.len()]),
-        );
-        for see_through in [false, true] {
-            let here = |v: Variant| matches!(v.alpha, Alpha::Blend | Alpha::Add) == see_through;
-            for bits in 0..8u8 {
-                let variant = Variant::from_bits(bits);
-                if here(variant) {
-                    baked[bits as usize] = lists.len() as u32;
-                    lists.push(DrawList {
-                        group: None,
-                        variant,
-                        needed: true,
-                    });
-                }
-            }
-            for (k, of_job) in self.kinds.iter().zip(&mut of_job) {
-                for (i, job) in k.facts.jobs.iter().enumerate() {
-                    let variant = Variant::from_bits(job.kind as u8);
-                    if job.kind != SKY && here(variant) {
-                        of_job[i] = lists.len() as u32;
-                        lists.push(DrawList {
-                            group: None, // see `show_shaders`
-                            variant,
-                            needed: false,
-                        });
-                    }
-                }
-            }
-        }
-        for (k, of_job) in self.kinds.iter().zip(&of_job) {
-            let bits = k.facts.looks.iter().map(|l| {
-                let list = of_job.get(l.job as usize).filter(|&&l| l != u32::MAX);
-                l.bits | list.unwrap_or(&baked[l.variant as usize & 7]) << 4
-            });
-            let bits: Vec<u32> = bits.collect();
-            r.pools.write_material_bits(k.base.materials, &bits);
-        }
-        r.pools.write_baked_lists(&baked);
+        r.pools.write_baked_lists(self.tables.baked());
         let warm = PlacedRow {
             cluster: PlacedRow::cluster_word(self.brain.cfg.page_slots, 64, 0),
             material: PlacedRow::material(0),
             ..Default::default()
         };
-        r.set_lists(&lists, warm)?;
-        for (k, of_job) in self.kinds.iter_mut().zip(of_job) {
-            k.lists = of_job;
-        }
-        self.show_shaders(r);
+        r.set_lists(&Tables::all_lists(), warm)?;
         let copies = self.poses.first + self.poses.len;
         r.show_cut(self.brain.entries().len() as u32, copies);
         Ok(())
@@ -1114,8 +909,8 @@ impl World {
 
     /// Moves the skies to where the camera is and gives them to the renderer.
     fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>) {
-        let places = &self.layout.places;
-        let kind_of = |cell| Some(places.iter().find(|p| p.cell == cell)?.kind);
+        let (places, place_at) = (&self.layout.places, &self.place_at);
+        let kind_of = |cell| Some(places[*place_at.get(&cell)? as usize].kind);
         // Outside the world the last zone's sky stays.
         let here = places[self.here].cell;
         let from = |cell: [i32; 2]| [0, 1].map(|i| (cell[i] - at.cell[i]) as f32 * CELL_METRES);
@@ -1127,6 +922,7 @@ impl World {
         {
             self.busy_at = self.last_time;
         }
+        let first_shared = self.shared_space();
         let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
         self.sky_views = Default::default();
         let mut light = [0.0; SKIES];
@@ -1135,20 +931,26 @@ impl World {
                 continue;
             };
             let k = &self.kinds[kind as usize];
-            let (space, material) = Self::sky_of(k);
+            // Until it sits, the engine's own sky in the light of its surroundings.
+            let own = k.sky();
+            let (space, material) = own.unwrap_or((k.at.spaces().unwrap_or(first_shared), 0));
             self.sky_views[i] = SkyView {
                 space,
                 material,
                 from: from(s.cell),
                 share: s.share,
             };
-            let job = k.facts.skies.first();
-            shaders[i] = job.and_then(|&j| k.jobs.get(j as usize)).copied();
-            if let Some(row) = k.spaces.first() {
-                looks[i] = (row.sky_ground[3], s.share);
-                let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
-                light[i] = (both[0] + both[1]) * row.sun_col[3];
-            }
+            let job = k.facts.skies.first().filter(|_| own.is_some());
+            let job = job.and_then(|&j| k.jobs.get(j as usize)).copied();
+            shaders[i] = job.filter(|&h| h != Handle::NONE);
+            let look = match k.spaces.first() {
+                Some(row) => row.sky_ground[3],
+                None => self.looks.code(0, self.shared[0].sky_ground[3]),
+            };
+            let row = k.spaces.first().unwrap_or(&self.shared[0]);
+            looks[i] = (look, s.share);
+            let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
+            light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
         let shares = shares_of_light(self.sky_views.map(|s| s.share), light);
         for (view, share) in self.sky_views.iter_mut().zip(shares) {
@@ -1164,17 +966,6 @@ impl World {
     /// The skies the camera sees, and the code of their look.
     pub fn skies(&self) -> ([SkyView; SKIES], f32) {
         (self.sky_views, self.sky_look)
-    }
-
-    /// A zone's first space and the material of its sky.
-    fn sky_of(k: &Kind) -> (u32, u32) {
-        let sky = k.facts.spaces.first().map_or(0, |s| s.sky_material);
-        let sky = if (sky as usize) < k.facts.materials.len() {
-            sky
-        } else {
-            0
-        };
-        (k.base.spaces, k.base.materials + sky)
     }
 
     pub fn config(&self) -> &Config {
@@ -1205,6 +996,16 @@ impl World {
     }
 
     /// Zones that show models or their copies right now.
+    /// Kinds with a seat on each rung.
+    pub fn seats_taken(&self) -> [usize; 5] {
+        std::array::from_fn(|rung| self.tables.sits(rung).len())
+    }
+
+    /// Rows of lists that the last frame went through. It must not grow with the world.
+    pub fn visited(&self) -> u32 {
+        self.visited
+    }
+
     pub fn rooms_used(&self) -> usize {
         self.rooms.used()
     }
@@ -1233,9 +1034,17 @@ impl World {
 
     /// The first group that is compiling now, counted the same way.
     pub fn compiling(&self, r: &Renderer) -> f64 {
-        let mut jobs = self.kinds.iter().flat_map(|k| &k.jobs);
-        let now = jobs.position(|&j| r.pipelines.state(j) == State::Compiling);
-        now.map_or(-1.0, |i| i as f64)
+        let made = |&j: &Handle| r.pipelines.state(j) == State::Compiling;
+        for &k in [PLANTS, SHADERS]
+            .into_iter()
+            .flat_map(|r| self.tables.sits(r))
+        {
+            let k = &self.kinds[k as usize];
+            if let Some(i) = k.jobs.iter().position(made) {
+                return (k.first_job + i as u32) as f64;
+            }
+        }
+        -1.0
     }
 
     /// What the streamer still has to load, slide or look at. 0 while standing still.
@@ -1256,10 +1065,13 @@ impl World {
         self.fit_here
     }
 
+    /// Whoever has a seat has all of it, down to the shaders.
     fn has_shaders(&self, r: &Renderer) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        let mut mine = self.kinds.iter().zip(&self.own).filter(|k| *k.1);
-        mine.all(|(k, _)| k.jobs.iter().all(done))
+        let mut kinds = [PLANTS, SHADERS]
+            .into_iter()
+            .flat_map(|r| self.tables.sits(r));
+        self.tables.calm() && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done))
     }
 
     /// True once nothing more is on its way for this view, and that for a while: after a jump
@@ -1289,11 +1101,8 @@ impl World {
             step / dt
         };
         if self.last_at.is_none_or(|l| l.cell != at.cell) {
-            let places = &self.layout.places;
-            self.here = places
-                .iter()
-                .position(|p| p.cell == at.cell)
-                .unwrap_or(self.here);
+            let place = self.place_at.get(&at.cell);
+            self.here = place.map_or(self.here, |&i| i as usize);
             self.measure_grades(at.cell);
         }
         if self.grades_wait {
@@ -1369,34 +1178,34 @@ impl World {
                 *place = None;
             }
         }
-        for t in self.brain.tile_changes() {
-            let mut slots = [NONE; stream::meta::MAX_PAGES];
-            if t.loaded {
-                slots = t.slots.map(u32::from);
-            }
-            let first = self.kinds[t.content as usize].base.tiles + t.first;
-            r.pools.write_tex_table(first, &slots[..t.count as usize]);
+        let seats = [FILE, PLANTS].map(|rung| self.tables.sits(rung).len() as u32);
+        self.visited = seats[0] + seats[1];
+        if self.seat(r) {
+            self.busy_at = now;
         }
-        for (i, k) in self.kinds.iter_mut().enumerate() {
+        self.write_tiles(r);
+        for &i in self.tables.sits(FILE) {
+            let k = &mut self.kinds[i as usize];
             let mips = k.facts.head.picture;
-            if mips[0] == NONE {
+            let Some(first) = k.at.spaces().filter(|_| mips[0] != NONE) else {
                 continue;
-            }
-            let shows = self.brain.picture(i as u32, mips);
+            };
+            let shows = self.brain.picture(i, mips);
             if k.spaces.iter().any(|s| s.box_max[3] != shows) {
                 k.spaces.iter_mut().for_each(|s| s.box_max[3] = shows);
-                r.pools.write_spaces(k.base.spaces, &k.spaces);
+                r.pools.write_spaces(first, &k.spaces);
             }
         }
         // Plants show once the picture that cuts them out is there.
-        for (i, k) in self.kinds.iter_mut().enumerate() {
+        for &i in self.tables.sits(PLANTS) {
+            let k = &mut self.kinds[i as usize];
             for n in 0..k.spread.len() {
                 let mut needs = k.facts.field_blocks.iter().filter(|b| b[0] == n as u32);
-                let there = needs.all(|b| self.brain.tile_block(i as u32, b[1]).is_some());
+                let there = needs.all(|b| self.brain.tile_block(i, b[1]).is_some());
                 let share = plants::spread(k.spread[n], there, dt);
                 if share != k.spread[n] {
                     k.spread[n] = share;
-                    write_field(&r.pools, &k.facts, k.base, n, share);
+                    k.spread_field(&r.pools, n, share);
                     self.busy_at = now;
                 }
             }
@@ -1424,12 +1233,6 @@ impl World {
             let _ = self.loader_of(a.content).post_message(&ask);
         }
         self.move_things(r, time);
-        let far = |l: WorldPos| eye.from(l).length() > LINE_STEP;
-        if self.lined_up.is_none_or(far) {
-            self.line_up(r, eye);
-            self.request_shaders(r);
-            self.show_shaders(r);
-        }
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
     }
@@ -1446,12 +1249,17 @@ impl World {
     ) {
         self.jobs.clear();
         self.plants_lost = 0;
-        for (i, p) in self.layout.places.iter().enumerate() {
-            let away = [0, 1].map(|k| at.cell[k] - p.cell[k]);
-            if away.iter().any(|a| a.abs() > 1) {
-                continue; // no field reaches further than a zone
-            }
+        // No field reaches further than a zone.
+        for away in (0..9).map(|n| [n % 3 - 1, n / 3 - 1]) {
+            let cell = [0, 1].map(|k| at.cell[k] - away[k]);
+            let Some(&i) = self.place_at.get(&cell) else {
+                continue;
+            };
+            let p = &self.layout.places[i as usize];
             let k = &self.kinds[p.kind as usize];
+            let Some(first_field) = k.at.fields() else {
+                continue;
+            };
             let moved = glam::Vec3::new(away[0] as f32, 0.0, away[1] as f32) * CELL_METRES;
             let at = at.pos + moved;
             let eye = Eye {
@@ -1473,7 +1281,7 @@ impl World {
                     reach: f.reach * k.spread[n],
                     ..*f
                 };
-                let row = (k.base.fields + n as u32, i as u32);
+                let row = (first_field + n as u32, i);
                 self.plants_lost += plants::blocks(f, tiles, &eye, row, &mut self.jobs);
             }
         }
@@ -1551,6 +1359,9 @@ impl World {
                 if new == old || place == NO_ENTRY {
                     continue;
                 }
+                if self.opened[place as usize] == 0 && !self.active.contains(&(place as u32)) {
+                    self.active.push(place as u32);
+                }
                 let n = &mut self.opened[place as usize];
                 let was = *n;
                 *n = if more { was + 1 } else { was - 1 };
@@ -1581,13 +1392,19 @@ impl World {
                 self.pages_on[place][step] += 1;
             }
         }
-        for i in 0..self.pages_on.len() {
+        let mut active = std::mem::take(&mut self.active);
+        self.visited += 2 * active.len() as u32;
+        active.retain(|&i| {
+            let i = i as usize;
             if self.parts_wanted(i).is_none() && self.rooms.of(i).is_some() {
                 self.leave_room(r, i);
             }
-        }
+            self.opened[i] > 0
+        });
+        self.active = active;
         self.no_room = 0;
-        for i in 0..self.pages_on.len() {
+        for n in 0..self.active.len() {
+            let i = self.active[n] as usize;
             let Some(want) = self.parts_wanted(i) else {
                 continue;
             };
@@ -1622,8 +1439,11 @@ impl World {
         steps.iter().position(|&s| part < s).unwrap_or(0)
     }
 
-    /// How many parts the pages that are on need, or `None` without any.
+    /// How many parts the pages that are on need, or `None` without any, or without a seat for models.
     fn parts_wanted(&self, place: usize) -> Option<u32> {
+        self.kinds[self.layout.places[place].kind as usize]
+            .at
+            .models?;
         let step = self.pages_on[place].iter().rposition(|&n| n > 0)?;
         Some(self.facts_of(place).head.part_steps[step])
     }
@@ -1638,7 +1458,8 @@ impl World {
                 break room;
             }
             if !std::mem::replace(&mut tidy, true) {
-                for i in 0..self.pages_on.len() {
+                for n in 0..self.active.len() {
+                    let i = self.active[n] as usize;
                     let want = self.parts_wanted(i).unwrap_or(0);
                     if i != place && self.rooms.shrink(i, want) {
                         r.pools.write_cells(i as u32, &[self.cell_row(i)]);
@@ -1675,14 +1496,14 @@ impl World {
 
     fn pose_movers(&mut self, r: &Renderer, place: usize, room: Room) {
         let p = &self.layout.places[place];
-        let k = &self.kinds[p.kind as usize];
+        let (k, spaces) = (&self.kinds[p.kind as usize], self.spaces_of(place));
         if k.poses.is_empty() {
             return;
         }
         self.moved.clear();
         self.moved.extend(k.poses.iter().map(|pose| InstanceRow {
             transform: pose.rows(),
-            ..still(p.cell, k.base.spaces)
+            ..still(p.cell, spaces)
         }));
         self.pose_bytes += size_of_val(&self.moved[..]) as u32;
         r.pools.write_instances(room.poses.first, &self.moved);
@@ -1691,16 +1512,19 @@ impl World {
     /// Movers, and the lamps they carry.
     fn move_things(&mut self, r: &Renderer, seconds: f64) {
         // Only of zones that show more than their far shape: nobody sees anything move elsewhere.
-        self.shown.clear();
-        self.shown.resize(self.kinds.len(), false);
-        for (i, p) in self.layout.places.iter().enumerate() {
-            self.shown[p.kind as usize] |= self.opened[i] > 0 || self.rooms.of(i).is_some();
-        }
-        for (k, _) in self.kinds.iter_mut().zip(&self.shown).filter(|k| *k.1) {
+        self.visited += 2 * self.active.len() as u32;
+        for &i in &self.active {
+            let k = &mut self.kinds[self.layout.places[i as usize].kind as usize];
+            if std::mem::replace(&mut k.moved_at, seconds) == seconds {
+                continue; // another zone of this kind was first
+            }
             let f = &k.facts;
             for (i, p) in k.poses.iter_mut().enumerate() {
                 *p = pose(&f.movers, &f.keys, i, seconds);
             }
+            let Some(first) = k.at.lamps() else {
+                continue;
+            };
             for (i, &m) in f.lamp_movers.iter().enumerate() {
                 let Some(p) = usize::try_from(m).ok().and_then(|m| k.poses.get(m)) else {
                     continue;
@@ -1708,13 +1532,13 @@ impl World {
                 let was = &f.lamps[i];
                 k.lamps[i].pos = (p.pos + p.turn * glam::Vec3::from(was.pos)).into();
                 k.lamps[i].dir = (p.turn * glam::Vec3::from(was.dir)).into();
-                r.pools
-                    .write_lamps(k.base.lamps + i as u32, &k.lamps[i..=i]);
+                r.pools.write_lamps(first + i as u32, &k.lamps[i..=i]);
             }
         }
         self.turn_of_far = (self.turn_of_far + 1) % FAR_TURNS;
         self.pose_bytes = 0;
-        for place in 0..self.pages_on.len() {
+        for n in 0..self.active.len() {
+            let place = self.active[n] as usize;
             let Some(room) = self.rooms.of(place) else {
                 continue;
             };
@@ -1726,52 +1550,23 @@ impl World {
     }
 }
 
-/// Pages that never leave: far shapes of zones and blocks, and plants.
-fn shape_slots(kinds: &[Kind], layout: &Layout) -> u32 {
-    let plants = kinds.iter().map(|k| k.facts.plant_pages.len() / PAGE_WORDS);
-    (kinds.len() + layout.blocks.len() + plants.sum::<usize>()) as u32
+/// Pages that never leave: far shapes of zones and blocks. Then come the slots for plants.
+fn shape_slots(layout: &Layout, kinds: usize) -> u32 {
+    (kinds + layout.blocks.len()) as u32 + PLANT_SLOTS
 }
 
-/// One field of a kind of zone, with this share of its reach.
-fn write_field(pools: &Pools, f: &Facts, b: Base, i: usize, share: f32) {
-    let row = &f.fields[i];
-    let row = FieldRow {
-        first_shape: b.plant_shapes + row.first_shape,
-        map: FIELD_BLOCKS_AT + b.field_blocks + before(f, i),
-        reach: row.reach * share,
-        ..*row
-    };
-    let words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&row));
-    pools.write_field(b.fields + i as u32, words);
+/// The first page slot for plants: they have the last ones.
+fn plant_slots(r: &Renderer) -> u32 {
+    r.pools.sizes.pages.saturating_sub(PLANT_SLOTS)
 }
 
-/// Blocks of maps that the zone's fields before this one have.
-fn before(f: &Facts, field: usize) -> u32 {
-    let sizes = f.fields[..field].iter().map(|f| [f.w, f.h]);
-    sizes.map(maps::blocks).sum()
-}
-
-/// The fields of a kind of zone, for `wgsl/grow.wgsl`.
-fn write_fields(pools: &Pools, f: &Facts, b: Base, spread: &[f32]) {
-    let blocks = b.field_blocks..b.field_blocks + before(f, f.fields.len());
-    pools.write_field_blocks(b.field_blocks, &blocks.collect::<Vec<_>>());
-    for (i, &share) in spread.iter().enumerate() {
-        write_field(pools, f, b, i, share);
-    }
-    let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
-        cluster: PlacedRow::cluster_word(b.plant_pages + s.page, 64, s.first_cluster as u32),
-        clusters: s.clusters,
-        lean: s.lean.map(|l| (l * 127.0) as i8),
-        error: s.error,
-        radius: s.radius,
-    });
-    pools.write_plant_shapes(b.plant_shapes, &shapes.collect::<Vec<_>>());
-    for (i, page) in f.plant_pages.as_chunks::<PAGE_WORDS>().0.iter().enumerate() {
-        let slot = b.plant_pages + i as u32;
-        pools.write_page(slot, bytemuck::cast_slice(page));
-        if i % 2 == 0 {
-            pools.write_near_pages(slot, &[slot + 1]);
-        }
+impl Kind {
+    /// What it takes of every budget.
+    fn needs(&self) -> Needs {
+        needs::of(
+            &self.facts,
+            self.codes.iter().map(|c| c.length() as usize).sum(),
+        )
     }
 }
 
@@ -1793,13 +1588,7 @@ fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32) {
 }
 
 /// `shapes`: pages that never leave. They get the last slots.
-fn new_brain(
-    source: &Source,
-    kinds: &[Kind],
-    r: &Renderer,
-    shapes: u32,
-    detail: f32,
-) -> Result<Brain, String> {
+fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let page_slots = sizes.pages.saturating_sub(shapes);
     let part = |n: u32| (n as f32 * 0.85) as u32;
@@ -1819,13 +1608,11 @@ fn new_brain(
         entries: sizes.entries / 8 * 7,
         // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.
         tex_chunks: 131_072,
+        seats: SEATS,
+        budgets: BUDGETS,
         ..usual
     };
     let mut brain = Brain::new(config, source)?;
-    for (i, k) in kinds.iter().enumerate() {
-        let costs = Costs::from_words(&k.facts.costs).ok_or("a zone's costs make no sense")?;
-        brain.set_costs(i as u32, costs);
-    }
     set_picture(&mut brain, r.size(), sizes.rows());
     if brain.entries().len() > sizes.entries as usize {
         return Err("more pages in the cut than the pools have room for".into());

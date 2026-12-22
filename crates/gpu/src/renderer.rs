@@ -51,9 +51,8 @@ pub struct DrawList {
     /// The zone's shaders. Without them, or until they are ready, the baked look is drawn.
     pub group: Option<Handle>,
     pub variant: Variant,
-    /// Its zone is among those that get their own shaders now. The others still draw with theirs
-    /// while they have them, but make way.
-    pub needed: bool,
+    /// Nobody has this list just now, so there is nothing on it.
+    pub idle: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -397,10 +396,10 @@ impl Renderer {
         Ok(())
     }
 
-    /// Another shader for a list, or whether its zone needs it now.
-    pub fn set_list(&mut self, list: u32, group: Option<Handle>, needed: bool) {
+    /// Gives a list to another shader. It must not change from solid to see-through.
+    pub fn set_list(&mut self, list: u32, to: DrawList) {
         if let Some(l) = self.lists.get_mut(list as usize) {
-            (l.group, l.needed) = (group, needed);
+            *l = to;
         }
     }
 
@@ -749,7 +748,7 @@ impl Renderer {
             if s.share <= 0.0 {
                 break;
             }
-            let ready = own.and_then(|h| self.pipelines.draw_with(h, frame, true));
+            let ready = own.and_then(|h| self.pipelines.draw_with(h, frame));
             report.baked_lists += (own.is_some() && ready.is_none()) as u32;
             *to = Some(ready.unwrap_or(&self.engine.sky).clone());
         }
@@ -780,8 +779,11 @@ impl Renderer {
                 draw_skies();
                 sky_done = true;
             }
+            if l.idle {
+                continue;
+            }
             let ready = match l.group {
-                Some(g) => self.pipelines.draw_with(g, frame, l.needed),
+                Some(g) => self.pipelines.draw_with(g, frame),
                 None => None,
             };
             report.baked_lists += (l.group.is_some() && ready.is_none()) as u32;

@@ -29,11 +29,13 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var material = placed.material & 0xffffu;
   var lamps_at = 0u;
   var lamps = 0u;
+  var baked = c.material == BAKED;
   if (bits == FROM_TABLE) {
     let cell = ws_cell_row(material);
     lamps_at = cell.lamps;
     lamps = cell.lamp_count;
-    if (c.material == BAKED) {
+    baked = baked || cell.materials == NONE;
+    if (baked) {
       bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & 8u) != 0u);
       material = 0u;
     } else {
@@ -63,7 +65,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     if (dot(at, axis) >= c.cone.w * length(at) + radius) { return; }
   }
   // Past the blend its own shader would do nothing, so the cheap baked one draws it.
-  if (placed.bits == FROM_TABLE && c.material != BAKED && length(at) - radius > ws_frame.blend.y) {
+  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
 
