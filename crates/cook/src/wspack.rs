@@ -108,6 +108,12 @@ json! {
         kind: Kind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         far: Option<Far>,
+        /// With `far: none`: metres at which the last copy is gone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gone: Option<f32>,
+        /// Metres from which they thin out. Only with `gone`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thin: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mover: Option<usize>,
         /// False if it throws no shade, such as a ceiling of water.
@@ -173,6 +179,10 @@ json! {
         glow: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         grade: Option<Ref>,
+        /// Metres, and the share of the view that mist hides at that distance. Only for the
+        /// cook's warnings.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mist: Option<[f32; 2]>,
         #[serde(rename = "box")]
         bounds: [f32; 6],
     }
@@ -418,6 +428,22 @@ impl Pack {
             if let Some(m) = s.mover {
                 within(m, j.movers.len(), format!("{what}.mover"))?;
             }
+            if s.gone.is_some() || s.thin.is_some() {
+                let bad = |why: &str| Err(format!("{what} ({}): {why}", j.meshes[s.mesh].name));
+                let Some(gone) = s.gone else { return bad("`thin` needs `gone`") };
+                if s.far != Some(Far::None) {
+                    return bad("`gone` needs `far: none`");
+                }
+                if s.mover.is_some() || s.kind == Kind::Plant {
+                    return bad("`gone` isn't for plants or for what a mover carries");
+                }
+                if !(gone.is_finite() && gone > 0.0) {
+                    return bad("`gone` has to be over 0 m");
+                }
+                if s.thin.is_some_and(|t| !(t >= 0.0 && t <= gone * 0.8001)) {
+                    return bad("`thin` has to be from 0 to 0.8 of `gone`");
+                }
+            }
             for (k, x) in self.vectors::<12>(s.xf, &format!("{what}.xf"))?.iter().enumerate() {
                 if glam::Mat3::from_cols_array(&[
                     x[0], x[4], x[8], x[1], x[5], x[9], x[2], x[6], x[10],
@@ -445,6 +471,9 @@ impl Pack {
                 if j.materials[k].surface.is_none() {
                     return Err(format!("{what}: {} has no shader", j.materials[k].name));
                 }
+            }
+            if s.mist.is_some_and(|[metres, share]| !(metres.is_finite() && metres > 0.0 && (0.0..=1.0).contains(&share))) {
+                return Err(format!("spaces[{i}].mist: metres over 0, and a share from 0 to 1"));
             }
             let sun = s.sun.as_ref().map_or([[0.0; 3]; 2], |s| [s.dir, s.color]);
             let all = [
@@ -633,6 +662,7 @@ impl PackBuilder {
                 exposure: 1.0,
                 glow: None,
                 grade: None,
+                mist: None,
                 bounds,
             }],
             openings: vec![],
@@ -690,6 +720,8 @@ impl PackBuilder {
             tint: None,
             kind,
             far: None,
+            gone: None,
+            thin: None,
             mover: None,
             shade: None,
         });

@@ -145,6 +145,14 @@ pinned, then falling tier. Pages and segments follow the same order.
 - A static thing with `far: none` that stands only once is a model too, lit where it
   stands. Over 10 m from its middle to its corners it stays whole and shrinks away from 470
   to 500 m, measured to its own origin; smaller ones thin out one by one.
+- The author may say where things with `far: none` leave: `gone`, and `thin`, from where they
+  thin out (0.35 of `gone`, and 0.8 at most). They end up in `InstanceRun`. Such blocks go one
+  by one too, whatever their size. Those that stand on open ground leave it their colour. The
+  cook warns of each kind that is over 12 pixels wide when it leaves, unless the space's
+  `mist` hides nine tenths of it there. It takes `mist` for even: twice as far, twice as thick.
+  What glows counts as seen through any mist, if its material is a standard one.
+- What leaves far away hangs from a group that is coarser still, and there are few of those:
+  past 2 km only some dozens of batches in a zone.
 
 ### Borders between cells
 
@@ -164,8 +172,6 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
   is more. Two surfaces that share their edge points pass; two that only touch don't.
   At 281.25 m a thing up to 0.2 m high, such as a kerb, may be gone if the ground under it
   meets. Nothing taller should cross that line.
-  What is reported is what a step opens past the finest shape, with that one's own opening
-  beside it.
 - The far record has few points. It holds one unbroken path along each side. If that is
   still too much it gives up the 250 m line, never the border. A zone whose border needs
   more is refused, with the number of points on each side.
@@ -194,10 +200,6 @@ refuses is never written.
   group and has places of its own for others to hang from.
 - The zone's last group may be 36 m wrong at most, or 72 m in a world of up to 9 x 9
   cells. `cook check` warns about the second case.
-
-The page's own tables are of a fixed size too. The cook and `cook check` warn, by name, when
-a zone takes more than its share of one: models, movers, pages of models, those seen from
-2 km, words of textures and of field maps. The shares are in `crates/cook/src/tables.rs`.
 
 ## 3. Page contents
 

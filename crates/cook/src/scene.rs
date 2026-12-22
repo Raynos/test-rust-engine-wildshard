@@ -107,6 +107,8 @@ pub struct Set {
     pub space: usize,
     pub kind: Kind,
     pub far: Far,
+    /// Where its copies begin to thin out and where the last is gone, if the author said so.
+    pub leave: Option<[f32; 2]>,
     pub diameter: f32,
     pub mover: Option<usize>,
     /// Whether it throws shade.
@@ -114,13 +116,17 @@ pub struct Set {
     pub list: Vec<Placement>,
 }
 
+/// Share of the distance at which copies are gone from which they thin out.
+pub const THIN_FROM: f32 = 0.35;
+
 pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
     let mut out: Vec<Set> = Vec::new();
     let mut index: FxHashMap<_, usize> = FxHashMap::default();
     for i in &pack.json.instances {
         let far = i.far.unwrap_or(Far::Auto);
         let shade = i.shade.unwrap_or(true);
-        let key = (i.mesh, i.material, i.space, i.kind, far, i.mover, shade);
+        let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
+        let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -128,6 +134,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 space: i.space,
                 kind: i.kind,
                 far,
+                leave,
                 diameter: 0.,
                 mover: i.mover,
                 shade,

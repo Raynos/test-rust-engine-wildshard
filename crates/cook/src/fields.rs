@@ -48,6 +48,7 @@ pub fn fields(
                 space: f.space,
                 kind: Kind::Plant,
                 far: Far::Auto,
+                leave: None,
                 diameter: 0.,
                 mover: None,
                 shade: false,

@@ -260,6 +260,44 @@ impl Ground {
         }
     }
 
+    /// The same for things of any size, such as whole houses: each triangle paints what it covers.
+    pub fn carry_wide(&mut self, set: &Set, grid: &Grid, mesh: &crate::mesh::Mesh) {
+        let size = GROUND_MIPS[0] as usize;
+        let side = GROUND_CELL / size as f32;
+        self.litter.resize(size * size, glam::Vec4::ZERO);
+        let points: Vec<(Vec3, Vec3)> = mesh
+            .verts
+            .iter()
+            .map(|v| (grid.decode(v.pos).as_vec3(), Vec3::from_array([0, 1, 2].map(|k| format::point::decode_channel(v.color[k])))))
+            .collect();
+        for p in &set.list {
+            for t in &mesh.tris {
+                let mut open = vec![t.map(|i| (p.to.transform_point3(points[i as usize].0), points[i as usize].1))];
+                while let Some(t) = open.pop() {
+                    let [a, b, c] = t.map(|v| v.0);
+                    // Halved along its longest edge until it is no wider than a texel.
+                    let long = [(a - b), (b - c), (c - a)].map(|e| e.x.hypot(e.z));
+                    let k = (0..3).max_by(|&i, &j| long[i].total_cmp(&long[j])).unwrap_or(0);
+                    if long[k] > side {
+                        let (from, to, other) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                        let mid = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+                        open.extend([[from, mid, other], [mid, to, other]]);
+                        continue;
+                    }
+                    let proj = (b - a).cross(c - a).abs();
+                    let area = (proj.y + 0.25 * (proj.x + proj.z)) * 0.5 / (side * side);
+                    let at = (a + b + c) / 3.0;
+                    let [x, z] = [at.x, at.z].map(|v| ((v + GROUND_CELL * 0.5) / side).floor());
+                    if x < 0.0 || z < 0.0 || x >= size as f32 || z >= size as f32 {
+                        continue;
+                    }
+                    let paint = p.tint.truncate() * (t[0].1 + t[1].1 + t[2].1) / 3.0;
+                    self.litter[z as usize * size + x as usize] += paint.extend(1.) * area;
+                }
+            }
+        }
+    }
+
     fn tinted(&self, base: Vec3, i: usize) -> Vec3 {
         if let Some(v) = self.litter.get(i)
             && v.w > 0.

@@ -356,6 +356,99 @@ fn a_block_that_ends_is_lit_in_place_and_stays_whole() {
     assert!(ranks.iter().any(|r| !r.0 && r.1 > 0), "small things still thin out: {ranks:?}");
 }
 
+/// The author may say where things leave. The file must hold just that, a block must go by rank
+/// like any copy, the land under it takes on its colour, and what leaves while it's wide is named.
+#[test]
+fn things_leave_where_the_author_says() {
+    use ::cook::wspack::Far;
+    let at = |x: f32, y: f32, z: f32| [1., 0., 0., x, 0., 1., 0., y, 0., 0., 1., z];
+    let build = |leave: Option<(f32, Option<f32>)>, mist: Option<[f32; 2]>| {
+        let mut b = PackBuilder::new("leave", [-281.25, -5.0, -281.25, 281.25, 40.0, 281.25]);
+        let (pos, tris, _) = cell();
+        let green = vec![[0.05, 0.5, 0.05, 1.0]; pos.len()];
+        let flat: Vec<[f32; 3]> = pos.iter().map(|p| [p[0], 0.0, p[2]]).collect();
+        let land = b.mesh("land", &flat, &tris, &green);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        let corner = |i: u32| [i & 1, i >> 1 & 1, i >> 2].map(|v| v as f32);
+        let box_of = |s: [f32; 3]| -> Vec<[f32; 3]> {
+            (0..8).map(corner).map(|c| [(c[0] - 0.5) * s[0], c[1] * s[1], (c[2] - 0.5) * s[2]]).collect()
+        };
+        let faces = [[0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]];
+        let red = [[0.9, 0.05, 0.05, 1.0]; 8];
+        for k in 0..4 {
+            let house = b.mesh(&format!("house {k}"), &box_of([60.0, 20.0, 60.0]), &faces, &red);
+            let i = b.place(house, 0, Kind::Static, &[at(-120.0 + 80.0 * k as f32, 0.0, 60.0)]);
+            b.json.instances[i].far = Some(Far::None);
+            (b.json.instances[i].gone, b.json.instances[i].thin) = (leave.map(|l| l.0), leave.and_then(|l| l.1));
+        }
+        let post = b.mesh("post", &box_of([0.2, 2.0, 0.2]), &faces, &red);
+        let list: Vec<_> = (0..40).map(|k| at(-100.0 + 5.0 * k as f32, 0.0, -60.0)).collect();
+        let i = b.place(post, 0, Kind::Static, &list);
+        b.json.instances[i].far = Some(Far::None);
+        (b.json.instances[i].gone, b.json.instances[i].thin) = (leave.map(|_| 300.0), leave.map(|_| 100.0));
+        b.json.spaces[0].mist = mist;
+        b.finish()
+    };
+    let cooked = |pack: &[u8]| cook_pack(pack, &Options::default()).expect("cook");
+    let runs = |file: &[u8]| {
+        let shard = format::Shard::parse(file).expect("file");
+        let mut out = vec![];
+        for page in shard.decode_all_pages().expect("pages").as_chunks::<{ format::PAGE_SIZE }>().0 {
+            let Ok((runs, list)) = format::Page::parse_instances(page) else { continue };
+            for r in runs {
+                let ranks: Vec<u16> = list[r.first as usize..][..r.count as usize].iter().map(|i| i.rank).collect();
+                out.push((r.thin_from, r.gone_at, ranks));
+            }
+        }
+        out
+    };
+    let made = cooked(&build(Some((2500.0, Some(1500.0))), None));
+    let all = runs(&made.file);
+    let houses: Vec<_> = all.iter().filter(|r| r.1 == 2500.0).collect();
+    assert_eq!(houses.len(), 4, "{all:?}");
+    assert!(houses.iter().all(|r| r.0 == 1500.0));
+    let mut ranks: Vec<u16> = houses.iter().flat_map(|r| r.2.clone()).collect();
+    ranks.sort_unstable();
+    ranks.dedup();
+    assert_eq!(ranks.len(), 4, "houses leave one by one: {ranks:?}");
+    let posts: Vec<_> = all.iter().filter(|r| r.1 == 300.0).collect();
+    assert_eq!(posts.iter().map(|r| r.2.len()).sum::<usize>(), 40);
+    assert!(posts.iter().all(|r| r.0 == 100.0));
+    Prover::new(&made.file).and_then(|mut p| p.run(20, 5)).expect("no crack");
+
+    // 60 m at 2.5 km is 46 pixels. Thick mist hides that.
+    let text = &made.report.text;
+    assert!(text.contains("house 0: 1 of them leave while they can be seen"), "{text}");
+    let hidden = cooked(&build(Some((2500.0, Some(1500.0))), Some([240.0, 0.9])));
+    assert!(!hidden.report.text.contains("house 0: "), "{}", hidden.report.text);
+
+    // Seen from far above, the land has the red of the houses that are gone.
+    let red = |file: &[u8]| {
+        let shard = format::Shard::parse(file).expect("file");
+        shard.far.header.average[0]
+    };
+    let (with, without) = (red(&made.file), red(&cooked(&build(None, None)).file));
+    println!("mean red from afar: {with} with the houses' colour, {without} without");
+    assert!(with > without * 1.3, "{with} is hardly redder than {without}");
+
+    // What a pack may not say.
+    let refused = |change: &dyn Fn(&mut ::cook::wspack::Instances)| {
+        let mut b = PackBuilder::new("bad", [-10.0, 0.0, -10.0, 10.0, 10.0, 10.0]);
+        let m = b.mesh("thing", &[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], &[[0, 1, 2]], &[]);
+        let i = b.place(m, 0, Kind::Static, &[IDENTITY]);
+        let s = &mut b.json.instances[i];
+        (s.far, s.gone, s.thin) = (Some(Far::None), Some(100.0), Some(50.0));
+        change(s);
+        ::cook::wspack::Pack::read(&b.finish()).is_err()
+    };
+    assert!(!refused(&|_| ()));
+    assert!(refused(&|s| s.far = None));
+    assert!(refused(&|s| s.gone = None));
+    assert!(refused(&|s| s.gone = Some(0.0)));
+    assert!(refused(&|s| s.thin = Some(81.0)));
+    assert!(refused(&|s| s.kind = Kind::Plant));
+}
+
 /// Where the land ends and the ring begins the two must also meet in height. A ring that shares
 /// the land's edge does so at every step. One with points of its own, and a lip that closes the
 /// slit up close, doesn't: far away the lip is gone, and the sky shows.

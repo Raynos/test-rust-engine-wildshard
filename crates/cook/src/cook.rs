@@ -8,7 +8,7 @@ use crate::look::Looks;
 use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
-use crate::scene::{Baker, Placement, Set, Source, sets, shade, sources};
+use crate::scene::{Baker, Placement, Set, Source, THIN_FROM, sets, shade, sources};
 use crate::texture::Pictures;
 use crate::wspack::{Far, Kind, Pack, Result};
 use crate::{half, records};
@@ -173,6 +173,12 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             choices.push(small);
             ready.push(Built { merged: 0, room: usize::MAX, ..b });
         } else {
+            if let Some(g) = ground.as_mut()
+                && let Some((grid, (mesh, _))) = shapes.get(i)
+                && let Some(standing) = standing_copies(set, g, &src[set.mesh], &pack_file)
+            {
+                g.carry_wide(&standing, grid, mesh);
+            }
             choices.push((*set).clone());
             ready.push(b);
         }
@@ -211,6 +217,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         batches.push(batch);
         joining.extend(merged);
     }
+    let seen = seen_leaving(&batches, &models, &src, json);
     let instance_count = batches.iter().map(|b| b.instances.len()).sum::<usize>();
     lap("placements");
 
@@ -306,6 +313,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     report.warn(warnings);
     report.warn(crate::tables::over_share(&file)?);
     report.warn(crown_notes);
+    report.warn(seen);
     report.warn(
         early
             .iter()
@@ -1204,18 +1212,20 @@ fn place(
 
 /// Splits placements into batches: one mover or none, one way of ending, near together.
 fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Placed>> {
-    type Key = (Option<usize>, bool, u32);
+    type Key = (Option<usize>, bool, u64);
     let mut kinds: FxHashMap<Key, Vec<Placed>> = FxHashMap::default();
     for p in placed {
         let (set, b) = (models[p.model], &built[p.model]);
         // Placements that merge at different steps, or fade at different distances, are
         // kept apart, so that one batch has one distance.
         let end = if set.diameter > 0. {
-            0x80000000 | p.model as u32
+            0x80000000 | p.model as u64
+        } else if let Some([thin, gone]) = set.leave {
+            1 << 63 | (gone.to_bits() as u64) << 31 | thin.to_bits() as u64
         } else if fades(set) {
-            gone_at(b).log2().round() as u32
+            gone_at(b).log2().round() as u64
         } else {
-            b.error.to_bits()
+            b.error.to_bits() as u64
         };
         kinds.entry((set.mover, fades(set), end)).or_default().push(p);
     }
@@ -1224,7 +1234,9 @@ fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Pl
     let mut out = Vec::new();
     for (key, list) in kinds {
         let mut mixed = Vec::new();
-        cut(list, built, if key.1 { 45.0 } else { 140.0 }, &mut mixed);
+        // What leaves far away may be spread wide, since places for it are few.
+        let leave = models[list[0].model].leave.map_or(0.0, |l| l[1] as f64 * 0.1);
+        cut(list, built, if key.1 { leave.max(45.0) } else { 140.0 }, &mut mixed);
         // A model that ended up in too many batches gets batches of its own, as full as
         // they can be.
         let mut seen: FxHashMap<usize, usize> = FxHashMap::default();
@@ -1304,9 +1316,73 @@ fn ground_copies(
     Some((Set { list: small, diameter, far: Far::None, ..set.clone() }, Set { list: rest, ..set.clone() }))
 }
 
+/// Of things with a distance of their own, those that stand on open ground: it takes on their
+/// colour, for when they are gone.
+fn standing_copies(set: &Set, g: &Ground, src: &Source, pack: &crate::wspack::Pack) -> Option<Set> {
+    use crate::wspack::Alpha;
+    let mat = &pack.json.materials[set.material];
+    let solid = matches!(mat.alpha, Alpha::Opaque | Alpha::Mask) && mat.screen.is_none();
+    let glows = mat.standard.as_ref().is_some_and(|m| m.emissive.iter().any(|v| *v > 0.));
+    if set.leave.is_none() || !solid || glows {
+        return None;
+    }
+    let foot = ((src.max + src.min) * 0.5).with_y(src.min.y);
+    let stands = |p: &&Placement| g.weight(p.to.transform_point3(foot), Vec3::Y) > 0.;
+    let list: Vec<_> = set.list.iter().filter(stands).cloned().collect();
+    (!list.is_empty()).then(|| Set { list, ..set.clone() })
+}
+
 fn size_distance(s: &Set, p: &Placed) -> f32 {
     let scale = p.instance.scale.into_iter().map(half::decode).fold(0., f32::max);
     (s.diameter * scale * TWO_PIXELS).max(500.)
+}
+
+/// Pixels across the reference view for a thing of one metre at one metre.
+const FOCAL: f32 = 2.0 * TWO_PIXELS;
+/// How wide a thing may be, in pixels, when it leaves in clear air, and which share of it may
+/// still show through mist if it's wider.
+const LEAVES_AT: f32 = 12.0;
+const HIDDEN: f32 = 0.1;
+
+/// A line for each thing whose own distance makes it leave while it can be seen well.
+fn seen_leaving(batches: &[Batch], models: &[&Set], src: &[Source], json: &crate::wspack::Json) -> Vec<String> {
+    // Of each mesh: how many, and the width, distance and share of the one seen best.
+    let mut worst: std::collections::BTreeMap<usize, (usize, [f32; 3])> = Default::default();
+    for run in batches.iter().flat_map(|b| b.runs.iter().map(move |r| (b, r))).filter(|r| r.1.gone_at > 0.0) {
+        let (batch, run) = run;
+        let set = models[run.model as usize - 1];
+        if set.leave.is_none() {
+            continue;
+        }
+        let across = (src[set.mesh].max - src[set.mesh].min).max_element();
+        // Light goes through mist: how much is for the zone's own shaders to say.
+        let glows = json.materials[set.material].standard.as_ref().is_some_and(|m| m.emissive != [0.0; 3]);
+        let mist = json.spaces[set.space].mist.filter(|_| !glows);
+        for i in &batch.instances[run.first as usize..(run.first + run.count) as usize] {
+            let scale = i.scale.map(half::decode).into_iter().fold(0.0, f32::max);
+            // Where `cut_copies.wgsl` has shrunk one of this rank to nothing.
+            let at = run.gone_at - i.rank as f32 / 65535.0 / 1.1 * (run.gone_at - run.thin_from);
+            let at = at.max(1.0);
+            let pixels = across * scale * FOCAL / at;
+            let shows = mist.map_or(1.0, |[metres, share]| (1.0 - share).powf(at / metres));
+            if pixels > LEAVES_AT && shows > HIDDEN {
+                let w = worst.entry(set.mesh).or_insert((0, [0.0; 3]));
+                w.0 += 1;
+                if pixels * shows > w.1[0] * w.1[2] {
+                    w.1 = [pixels, at, shows];
+                }
+            }
+        }
+    }
+    let line = |(mesh, (n, [pixels, at, shows])): (usize, (usize, [f32; 3]))| {
+        let mist = if shows < 1.0 { format!(", with {:.0}% of it showing through the mist", shows * 100.0) } else { String::new() };
+        format!(
+            "{}: {n} of them leave while they can be seen, one of them {pixels:.0} pixels wide at {at:.0} m{mist}; \
+             up to {LEAVES_AT} pixels is hard to notice",
+            json.meshes[mesh].name
+        )
+    };
+    worst.into_iter().map(line).collect()
 }
 
 fn split_crowds(sets: Vec<Set>) -> Vec<Set> {
@@ -1472,6 +1548,12 @@ fn make_batch(
     } else {
         (0., 0.)
     };
+    let distances = |p: &Placed| {
+        models[p.model].leave.unwrap_or_else(|| {
+            let gone = gone_at(&built[p.model]);
+            [gone * THIN_FROM, gone]
+        })
+    };
     let mut order: Vec<&Placed> = list.iter().collect();
     // Places close together get ranks far apart, so any part of the list covers the
     // ground evenly.
@@ -1495,12 +1577,12 @@ fn make_batch(
         match runs.last_mut().filter(|r| r.model == model) {
             Some(r) => r.count += 1,
             None => {
-                let gone = if sized {
-                    until
+                let [thin_from, gone_at] = if sized {
+                    [from, until]
                 } else if thins {
-                    gone_at(&built[p.model])
+                    distances(p)
                 } else {
-                    0.0
+                    [0.0; 2]
                 };
                 runs.push(InstanceRun {
                     model,
@@ -1508,12 +1590,14 @@ fn make_batch(
                     count: 1,
                     space: models[p.model].space as u8,
                     flags: 0,
-                    thin_from: if sized { from } else { gone * 0.35 },
-                    gone_at: gone,
+                    thin_from,
+                    gone_at,
                 });
             }
         }
-        let whole = lit_in_place(models[p.model], false) && built[p.model].radius > BLOCK;
+        // Blocks with a distance of their own leave one by one, like copies.
+        let set = models[p.model];
+        let whole = lit_in_place(set, false) && set.leave.is_none() && built[p.model].radius > BLOCK;
         let rank = if whole { 0 } else { ((rank * 65535) >> bits) as u16 };
         // Invert grow = clamp((1.1 * share - rank) * 10, 0, 1) so
         // half size lands at this copy’s distance. Interleaving the old
@@ -1544,7 +1628,7 @@ fn make_batch(
     } else if sized {
         error = until / K_OVER_LIMIT;
     } else if thins {
-        error = worst(&|b| gone_at(b) / K_OVER_LIMIT);
+        error = list.iter().map(|p| distances(p)[1]).fold(0.0, f32::max) / K_OVER_LIMIT;
     }
     let group = GroupOut {
         clusters: vec![],
