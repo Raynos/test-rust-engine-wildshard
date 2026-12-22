@@ -300,6 +300,10 @@ What Nalati added:
 - **Look at your zone from its ring road.** Run `node tools/world/world.ts ring <pack> <out>` and put
   cameras at 275 m. The ring closes high edges with cliffs, so an open edge is fine and rocks that lean
   out past 250 m are hidden in them.
+- **End land that reaches the border exactly at 250 m, as one sheet.** The ring then uses the same points
+  and no slit opens from afar. Land that runs on past the line lies in the ring's verge and may flicker:
+  Sky Reach's north gate island still does, over 15 m². Walls are different: put them 2 cm inside the
+  line, as one joined surface, because a sheet that lies flat on the line keeps all its points far away.
 - **When the middle is full, go round it.** Mossgate's pond and cottages leave 8 m free, so its two roads
   meet in a wide ring outside the village wall and the village stays as it is. Let the ring's bank give
   way where a road leaves it, or each road starts with a bump.
