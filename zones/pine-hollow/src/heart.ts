@@ -8,7 +8,7 @@ import { barkHoles } from './heartways.ts';
 import { Heartpine } from './room/world/heartpine.ts';
 import { heartPlan } from './room/world/heartwood.ts';
 import { groundHeight } from './room/world/layout.ts';
-import { HAZE_ENDS, split } from './split.ts';
+import { SLIM, split } from './split.ts';
 import { cutHoles } from './ways.ts';
 
 /** It sways as one with no lean, so its "height" for the wind is endless. */
@@ -32,10 +32,10 @@ export async function heart(zone: Zone): Promise<number> {
   bark.geometry.name = 'giant tree wood'; crown.geometry.name = 'giant tree boughs';
   const group = new Group(); group.name = 'giant tree'; group.position.copy(made.group.position);
   const wood = solid(new Mesh(bark.geometry, heartBarkMaterial(old.map, old.nra)), { surface: 'wood' });
-  // The trunk stays for good; its roots over the ground and the limbs in the crown are loose tubes, and leave in the haze.
+  // Its trunk, roots and limbs stay for good; the slim branches in the crown are loose tubes, and leave far away.
   wood.name = bark.geometry.name;
   if (!bark.geometry.index) throw new Error('the bark has no index');
-  group.add(...split([wood], { cell: 1000, fine: [{ wide: 30, ...HAZE_ENDS }], name: wood.name }).map((m) => solid(m, { surface: 'wood' })));
+  group.add(...split([wood], { cell: 60, fine: SLIM, name: wood.name }).map((m) => solid(m, { surface: 'wood' })));
   const source = crown.geometry, material = boughMaterial(boughs, STILL);
   // Cards have two segments. Keep their winding, colour, wind and exact position.
   let first = 0;

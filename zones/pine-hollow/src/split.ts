@@ -5,9 +5,10 @@ import { far } from '@engine2/sdk';
 
 /** From which width on a piece stays for good, and where narrower ones are gone. The first that fits counts. */
 export interface Fineness { wide: number; gone: number; thin?: number; /** Another side of a place for these. */ cell?: number }
-/** Where the haze lets 7% and then 2% through. What stands loose is gone by then: single pieces can't be made simpler together, and at 8 km they cost
- *  as much as all the land. One heap for each material: whatever leaves this far off needs a place in one of the few coarsest groups. */
-export const HAZE_ENDS = { thin: 2000, gone: 3000, cell: 1000 };
+/** Loose pieces leave where they are 2 pixels wide on a screen of 1,964 rows (850 m for each metre), a few at a time from 1.2 pixels more on. Single pieces can't be
+ *  made simpler together, and at 8 km they cost as much as all the land. The zone's haze hides nothing from outside: it ends at the zone's own box.
+ *  What is 2 m wide and more stays for good. */
+export const SLIM: readonly Fineness[] = [{ wide: 1, gone: 850, thin: 530 }, { wide: 2, gone: 1700, thin: 1060 }];
 export interface SplitOptions { /** Metres a side of a place. */ cell: number; /** Finest first. */ fine: readonly Fineness[]; name: string; /** Another material for a piece, by its lowest and highest corner; null drops it. */ sort?: (low: Vector3, high: Vector3, material: Material) => Material | null }
 
 /** A piece is what hangs together by its points. A quad stands alone in the room's kit, so its own width counts. */
@@ -43,10 +44,10 @@ export function split(meshes: readonly Mesh[], { cell, fine, name, sort }: Split
 
 const leaving = ({ gone, thin }: Fineness): { gone: number; thin?: number } => (thin === undefined ? { gone } : { gone, thin });
 
-/** Meshes that leave in the haze, one for each material. They have no index of their own at times. */
-export function intoHaze(meshes: readonly Mesh[], name: string): Mesh[] {
+/** Meshes whose slim pieces leave far away. They have no index of their own at times. */
+export function slimmer(meshes: readonly Mesh[], name: string): Mesh[] {
   for (const { geometry: g } of meshes) if (!g.index) g.setIndex(Array.from({ length: g.getAttribute('position').count }, (_, i) => i));
-  return split(meshes, { cell: 1000, fine: [{ wide: Infinity, ...HAZE_ENDS }], name });
+  return split(meshes, { cell: 60, fine: SLIM, name });
 }
 
 /** How wide it is across its length: a plank's width, a pole's thickness. */

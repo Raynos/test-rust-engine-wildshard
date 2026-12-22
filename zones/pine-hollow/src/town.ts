@@ -5,13 +5,13 @@ import { apart, solid, type Zone } from '@engine2/sdk';
 import { convert } from './convert.ts';
 import { askedOf, pending } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
-import { HAZE_ENDS, split } from './split.ts';
+import { SLIM, split } from './split.ts';
 import { buildCanopy, LIFT_PATH } from './room/world/canopy.ts';
 import { Kit, type Lamp } from './room/world/kit.ts';
 
-/** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay as long as the haze lets one see them.
- *  Both are gone before a flight 400 m over the road, which is 230 to 270 m over the decks. */
-const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }, { wide: Infinity, ...HAZE_ENDS }];
+/** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay.
+ *  The first two are gone before a flight 400 m over the road, which is 230 to 270 m over the decks. */
+const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }, ...SLIM];
 /** Seconds the lift stands at each end, and its speed. */
 const WAIT = 7, SPEED = 7;
 
