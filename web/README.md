@@ -14,6 +14,12 @@ You need Rust from `rust-toolchain.toml`, `wasm-bindgen` 0.2.130 and `wasm-opt`
 (`brew install binaryen`). The server listens on this Mac only. `--data out` is the folder
 it serves under `/data/`.
 
+One source tree, one build folder. Cargo tells what is new by the files' times and not by where they are.
+So two copies of the source that share one `CARGO_TARGET_DIR` can get each other's old parts, without an
+error: a page then runs code that is in neither. Give every clone and every `git archive` a folder of its
+own. `web/build.sh` warns when the last build in the folder came from somewhere else. A quick check: a zone's
+`.tables` hold a fingerprint of the code, and `tools/pages/prepare.ts` stops when the page's is another one.
+
 An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
 zones; see below. With `?mode=scene` and no zone or world the page draws a made-up test world of
 12 zones: 4 million triangles, about half of

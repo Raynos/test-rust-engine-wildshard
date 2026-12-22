@@ -1,26 +1,85 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try]     (default: dist out all)
+#
+# With --try it does everything but upload.
 #
 # Only the lead runs this: what it uploads is public.
 #
+# Nothing goes up that isn't committed: the tools come from the last commit and not from the working copy,
+# and the built page has to have that commit's web/ files, or it stops. The engine in the page says itself
+# which commit it was built from. What is tested here is the same copy that is uploaded.
+#
 # Before anything goes up, the page has to pass in Chrome, Safari's engine and Firefox, on a computer and in
 # phone sizes. That needs no graphics card, but Playwright: set PLAYWRIGHT to the folder of playwright-core
-# (tools/pages/browsers.ts says more).
+# (tools/pages/browsers.ts says more). `loads.ts` counts how often the page loads itself, and `back.ts` comes
+# back to it: after the browser's cache has run out, and from the page that is online now.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-dist=${1:-dist} data=${2:-out} world=${3:-all}
+root=$PWD
+try= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; else rest+=("$word"); fi; done
+set -- ${rest[@]+"${rest[@]}"}
+full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
+dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
 tag=online-demo
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-node tools/pages/loads.ts "$dist" && node tools/pages/browsers.ts "$dist" || {
+# The last commit's tools and page files, and the page that is tested and uploaded.
+mkdir "$work/commit"
+git archive HEAD tools web package.json | tar -x -C "$work/commit"
+[ ! -d node_modules ] || ln -s "$root/node_modules" "$work/commit/node_modules"
+cp -R "$dist" "$work/page"
+
+# Is the page made of these page files? Only the name of the build may differ.
+web=$work/commit/web
+python3 "$web/one-worker.py" "$work/page/client.js" "$web/worker.js" "$work/worker.js"
+mv "$work/worker.js" "$web/worker.js"
+plain() { sed -E 's/<meta name="(build|engine)" content="[^"]*">//' "$1" > "$2"; }
+plain "$web/index.html" "$work/index-commit" && mv "$work/index-commit" "$web/index.html"
+plain "$work/page/index.html" "$work/index-page"
+wrong=
+for file in "$web"/*.js "$web"/*.css "$web"/*.webp "$web"/*.html "$web"/menu/*.webp; do
+  name=${file#"$web/"} there=$work/page/${file#"$web/"}
+  [ "$name" != index.html ] || there=$work/index-page
+  cmp -s "$file" "$there" || wrong="$wrong $name"
+done
+if [ -n "$wrong" ]; then
+  echo "Not uploaded: these files of $dist aren't those of the last commit:$wrong"
+  echo "Commit them, or build the page again from what is committed."
+  exit 1
+fi
+# The page's commit is this one; the engine's comes from its build, with the file's hash if main doesn't have it.
+commit=$(git rev-parse --short HEAD)
+engine=$(sed -n 's/.*<meta name="engine" content="\([^"]*\)">.*/\1/p' "$work/page/index.html")
+git merge-base --is-ancestor "$engine" HEAD 2>/dev/null || engine="$engine (file $(shasum -a 256 "$work/page/client_bg.wasm" | cut -c1-8))"
+sed -i '' -E "s/(<meta name=\"build\" content=\")[^,]*,/\1$commit,/; s/(<meta name=\"engine\" content=\")[^\"]*/\1$engine/" "$work/page/index.html"
+echo "page and tools: commit $commit; engine: $engine"
+
+(cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/browsers.ts "$work/page") || {
+  mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
   echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
   exit 1
 }
 
-node tools/pages/prepare.ts "$dist" "$data" "$world" "$work"
+node "$work/commit/tools/pages/prepare.ts" "$work/page" "$data" "$world" "$work"
+
+# Whoever was here before comes back with the service worker of the page that is online now.
+mkdir "$work/was" "$work/was/site"
+ln -s "$work/data" "$work/was/data"
+was=
+if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null; then
+  tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
+  was=$work/was/site
+fi
+node "$work/commit/tools/pages/back.ts" "$work/site" ${was:+"$was"} || {
+  echo "Not uploaded: who comes back doesn't find the page. What is wrong stands above."
+  exit 1
+}
+if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
+
 ls "$work/data" > "$work/site/files.txt"
 # The same bytes in give the same archive out.
 find "$work/site" -exec touch -t 202601010000 {} +

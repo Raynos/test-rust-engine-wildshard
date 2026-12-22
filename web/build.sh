@@ -7,6 +7,15 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target-gpu}"
 want=0.2.130
 
+# One source tree, one build folder. Cargo tells what is new by the files' times and not by their folder, so
+# two trees that share CARGO_TARGET_DIR can get each other's old parts, without an error.
+mkdir -p "$CARGO_TARGET_DIR"
+last=$(cat "$CARGO_TARGET_DIR/built-from" 2>/dev/null || true)
+if [ -n "$last" ] && [ "$last" != "$PWD" ]; then
+  echo "web/build.sh: WARNING: $CARGO_TARGET_DIR was last used for $last. Parts of this build may be from there. Give each source tree its own CARGO_TARGET_DIR." >&2
+fi
+echo "$PWD" > "$CARGO_TARGET_DIR/built-from"
+
 have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
 if [ "$have" != "$want" ]; then
   echo "web/build.sh needs wasm-bindgen $want, and found '${have:-none}'." >&2
@@ -28,7 +37,10 @@ cp "$out/client.js" web/loading.js web/loading.webp web/menu.js web/menu.css web
 python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
 mkdir -p "$dist/menu"
 cp web/menu/*.webp "$dist/menu/"
-# The loading screen names the build. A copy without git gets the commit in COMMIT.
-build="${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}, $(date '+%Y-%m-%d %H:%M')"
-sed "s/@build@/$build/" web/index.html > "$dist/index.html"
+# The page names its build: its own commit, and the engine's, with a + if the code isn't quite that commit's.
+# `publish.sh` puts in the page's commit once more, and never touches the engine's. A copy without git gets
+# the commit in COMMIT.
+commit=${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)} changed=
+[ -n "${COMMIT:-}" ] || git diff --quiet HEAD -- crates Cargo.toml Cargo.lock 2>/dev/null || changed=+
+sed "s/@build@/$commit, $(date '+%Y-%m-%d %H:%M')/; s/@engine@/$commit$changed/" web/index.html > "$dist/index.html"
 echo "$dist/client_bg.wasm is $(($(wc -c < "$dist/client_bg.wasm") / 1024)) KB"
