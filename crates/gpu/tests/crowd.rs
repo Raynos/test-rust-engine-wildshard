@@ -147,7 +147,7 @@ fn a_frame_that_fits_is_left_alone() {
 #[test]
 fn the_furthest_go_first() {
     // Land, its copies, land further off and its copies: the last of them don't fit.
-    let clusters = Steps::new(400_000, 137_856)
+    let clusters = Steps::new(400_000, 6_784)
         .wants(0, 90_000, 4_000_000)
         .wants(1, 60_000, 2_000_000)
         .wants(14, 70_000, 1_000_000)
@@ -172,7 +172,7 @@ fn the_furthest_go_first() {
 
 #[test]
 fn too_many_triangles_count_as_well_and_the_nearest_ground_always_stays() {
-    // 14 million triangles where 11 fit.
+    // 14 million triangles where 13.5 fit.
     let clusters = Steps::new(200_000, 0)
         .wants(0, 100_000, 7_000_000)
         .wants(2, 100_000, 7_000_000);
@@ -187,7 +187,7 @@ fn too_many_triangles_count_as_well_and_the_nearest_ground_always_stays() {
     };
     assert_eq!(after.end, 2);
     // Even if that alone is too much.
-    let clusters = Steps::new(400_000, 137_856).wants(0, 400_000, 7_000_000);
+    let clusters = Steps::new(400_000, 6_784).wants(0, 400_000, 7_000_000);
     let few = || Steps::new(9, 0);
     let after = crowd(200_000, 5_000_000, few(), few(), clusters).unwrap();
     assert_eq!(after.end, 1);
@@ -200,11 +200,11 @@ fn a_full_list_of_copies_hides_how_many_clusters_there_would_be() {
         .wants(1, 60_000, 0)
         .wants(3, 60_000, 0)
         .wants(5, 142_144, 0);
-    let clusters = Steps::new(230_000, 0)
-        .wants(0, 60_000, 1_000_000)
-        .wants(1, 40_000, 1_000_000)
-        .wants(3, 60_000, 1_000_000)
-        .wants(5, 70_000, 1_000_000);
+    let clusters = Steps::new(345_000, 0)
+        .wants(0, 90_000, 1_000_000)
+        .wants(1, 60_000, 1_000_000)
+        .wants(3, 90_000, 1_000_000)
+        .wants(5, 105_000, 1_000_000);
     let Some(after) = crowd(200_000, 4_000_000, spots, Steps::new(9, 0), clusters) else {
         return;
     };

@@ -61,10 +61,10 @@ const SMALLER: f32 = 0.05;
 const LARGER: f32 = 0.02;
 /// Copies keep this much of their detail, however long frames take.
 const COPIES_KEEP: f32 = 0.85;
-/// Fewer frames than this say too little about a second.
-const FEWEST: usize = 15;
+/// So many frames are judged together.
+const FRAMES: u32 = 60;
 
-/// Steers by the time that frames take on the card. Each second is judged by its quicker frames:
+/// Steers by the time that frames take on the card. Many are judged together, by the quickest:
 /// other programs share the card, and a frame that waits for them says nothing about what we draw.
 /// Between giving way and coming back lies a wide band where nothing changes.
 pub struct Pace {
@@ -73,10 +73,11 @@ pub struct Pace {
     /// The picture's width and height, as a part of the screen's.
     pub part: f32,
     pub smallest: f32,
-    /// The most detail that copies may have.
+    /// The most detail that copies may have, and where that is going.
     pub copies: f32,
-    times: [f32; 128],
-    count: usize,
+    goal: f32,
+    quickest: f32,
+    frames: u32,
     seconds: f32,
     /// Frames numbered below this were drawn before the last change.
     since: u64,
@@ -89,8 +90,9 @@ impl Pace {
             part: 1.0,
             smallest: 1.0,
             copies: 1.0,
-            times: [0.0; 128],
-            count: 0,
+            goal: 1.0,
+            quickest: f32::INFINITY,
+            frames: 0,
             seconds: 0.0,
             since: 0,
         }
@@ -99,25 +101,28 @@ impl Pace {
     /// Once for every frame, `seconds` after the last. `next` is the number of the next one drawn.
     pub fn passed(&mut self, seconds: f32, next: u64, stands: bool) {
         self.seconds += seconds;
-        if self.seconds < 1.0 || self.count < FEWEST {
+        if !stands {
+            let least = self.copies * (1.0 - COARSER * seconds);
+            let most = self.copies * (1.0 + FINER * seconds);
+            self.copies = self.goal.clamp(least, most);
+        }
+        if self.seconds < 1.0 || self.frames < FRAMES {
             return;
         }
-        let times = &mut self.times[..self.count];
-        times.sort_unstable_by(f32::total_cmp);
-        let over = times[times.len() / 5] / self.aim;
-        (self.count, self.seconds) = (0, 0.0);
-        let was = (self.part, self.copies);
+        let over = self.quickest / self.aim;
+        (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
+        let was = self.part;
         if over > 1.05 {
             if self.part > SMALLEST {
                 // Not every part of a frame shrinks with the picture, so this never goes too far.
                 let fits = self.part * (1.0 / over).sqrt();
                 self.part = fits.max(self.part - SMALLER).max(SMALLEST);
             } else if !stands {
-                self.copies = (self.copies - COARSER).max(COPIES_KEEP);
+                self.goal = (self.copies - COARSER).max(COPIES_KEEP);
             }
-        } else if self.copies < 1.0 {
+        } else if self.goal < 1.0 {
             if over < 0.85 && !stands {
-                self.copies = (self.copies + FINER).min(1.0);
+                self.goal = (self.copies + FINER).min(1.0);
             }
         } else if self.part < 1.0 {
             let next = (self.part + LARGER).min(1.0);
@@ -126,7 +131,7 @@ impl Pace {
             }
         }
         self.smallest = self.smallest.min(self.part);
-        if was != (self.part, self.copies) {
+        if was != self.part {
             self.since = next;
         }
     }
@@ -134,8 +139,8 @@ impl Pace {
     /// The card's time for a frame, in milliseconds.
     pub fn took(&mut self, frame: u64, ms: f32) {
         if self.aim > 0.0 && ms > 0.0 && frame >= self.since {
-            self.times[self.count % 128] = ms;
-            self.count = (self.count + 1).min(127);
+            self.quickest = self.quickest.min(ms);
+            self.frames += 1;
         }
     }
 }
@@ -151,7 +156,11 @@ mod tests {
     fn paced(pace: &mut Pace, seconds: u64, fixed: f32, pixels: f32) -> Vec<(f32, f32)> {
         let mut all = Vec::new();
         for n in 0..seconds * 60 {
-            let waits = [0.0, 3.0, 9.0][n as usize % 3];
+            let waits = if n % 40 == 0 {
+                0.0
+            } else {
+                3.0 + (n % 7) as f32
+            };
             pace.took(n, fixed + pixels * pace.part * pace.part + waits);
             pace.passed(FRAME, n + 1, false);
             all.push((pace.part, pace.copies));
@@ -183,7 +192,9 @@ mod tests {
         // It all comes back, detail first.
         let all = paced(&mut pace, 90, 1.0, 2.0);
         assert_eq!(all[5399], (1.0, 1.0));
-        assert!(all.iter().all(|a| a.0 == SMALLEST || a.1 == 1.0));
+        assert!(all.iter().all(|a| a.0 == SMALLEST || a.1 > 0.95));
+        // It slides, and never steps.
+        assert!(all.windows(2).all(|w| (w[1].1 / w[0].1 - 1.0).abs() <= COARSER * FRAME * 1.01));
     }
 
     #[test]

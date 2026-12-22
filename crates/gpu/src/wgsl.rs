@@ -181,7 +181,7 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
 pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 8] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\nconst PLACED = {}u;\n\
-         const SPOTS = {}u;\nconst CHORES = {}u;\n",
+         const SPOTS = {}u;\nconst CHORES = {}u;\nconst FILL_ROW = 4096u;\n",
         sizes.indices, sizes.seen, sizes.placed, sizes.spots, sizes.chores
     );
     [

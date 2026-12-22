@@ -948,7 +948,13 @@ impl App {
         }
         let Some(w) = &self.world else { return };
         let s = w.stats();
+        let ahead = self.camera.looks_at();
+        let kind = |cell| w.kind_at(cell).map_or(0.0, |k| (k + 1) as f64);
         for (n, v) in [
+            (Now::ZoneHere, kind(at.cell)),
+            (Now::ZoneAhead, kind(ahead)),
+            (Now::AheadX, ahead[0] as f64),
+            (Now::AheadZ, ahead[1] as f64),
             (Now::Pages, (s.pages_needed + s.pages_spare) as f64),
             (Now::PagesCopied, s.copied_pages as f64),
             (Now::PagesLate, s.late_pages as f64),
@@ -1102,6 +1108,7 @@ async fn run(
         for w in world.warnings() {
             tell(scope, "warning", w);
         }
+        tell(scope, "zones", &world.names());
         Some(world)
     } else {
         None

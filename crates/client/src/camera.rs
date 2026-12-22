@@ -106,6 +106,15 @@ impl Camera {
         self.velocity.length()
     }
 
+    /// The cell in the middle of the picture: where that line meets sea level, or 600 m ahead
+    /// if it doesn't within 20 km.
+    pub fn looks_at(&self) -> [i32; 2] {
+        let ahead = self.rotation() * Vec3::NEG_Z;
+        let far = -self.at.pos.y / ahead.y;
+        let far = if (0.0..20_000.0).contains(&far) { far } else { 600.0 };
+        self.at.moved(ahead * far).cell
+    }
+
     /// Turns by what the mouse did, and lets the wheel pick the speed.
     pub fn look(&mut self, input: Input) {
         use std::f32::consts::TAU;
@@ -220,6 +229,18 @@ mod tests {
         let ahead = Input { keys: keys::FORWARD | keys::RIGHT, ..Default::default() };
         c.step_by(ahead, 0.01, 100.0, |_, way| way.with_x(0.0));
         assert!(c.velocity.x == 0.0 && c.velocity.z < -60.0);
+    }
+
+    #[test]
+    fn it_knows_the_cell_in_the_middle_of_the_picture() {
+        let at = |y, pitch| {
+            let pos = Vec3::new(0.0, y, 0.0);
+            Camera::new(WorldPos { cell: [2, 1], pos }, 0.0, pitch).looks_at()
+        };
+        assert_eq!(at(400.0, -1.5), [2, 1], "nearly straight down");
+        assert_eq!(at(1000.0, -0.785), [2, -1], "1 km north");
+        assert_eq!(at(2.0, 0.0), [2, 0], "level: 600 m ahead");
+        assert_eq!(at(2.0, 0.5), [2, 0], "upwards: 600 m ahead");
     }
 
     #[test]

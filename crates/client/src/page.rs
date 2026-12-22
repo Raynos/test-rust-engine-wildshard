@@ -26,6 +26,8 @@ struct Page {
     query: String,
     seed: RefCell<String>,
     card: RefCell<String>,
+    /// The names of the kinds of zone, a line for each.
+    zones: RefCell<String>,
     error: RefCell<String>,
     lost: RefCell<String>,
     hidden: Cell<u32>,
@@ -191,6 +193,26 @@ impl Page {
         })
     }
 
+    /// The zone the camera is in and the one it looks at, so that anybody can say where
+    /// something is wrong.
+    fn zones(&self) -> String {
+        let now = |n| self.shared.get(n);
+        let names = self.zones.borrow();
+        let name = |n| {
+            let name = names.lines().nth((now(n) as usize).wrapping_sub(1));
+            name.map_or("no zone", |n| n.strip_prefix("all-").unwrap_or(n))
+        };
+        format!(
+            "{} {:.0} {:.0}   ahead {} {:.0} {:.0}",
+            name(Now::ZoneHere),
+            now(Now::CellX),
+            now(Now::CellZ),
+            name(Now::ZoneAhead),
+            now(Now::AheadX),
+            now(Now::AheadZ),
+        )
+    }
+
     /// How the camera moves, and what the keys would change.
     fn moves(&self) -> String {
         let now = |n| self.shared.get(n);
@@ -239,18 +261,24 @@ impl Page {
         } else {
             "free"
         };
-        let moves = self.moves();
+        let (moves, zones) = (self.moves(), self.zones());
+        // Only the test scene knows how many there are in all.
+        let of = match now(Now::SceneTriangles) {
+            0.0 => String::new(),
+            all => format!(" of {:.2}", all / 1e6),
+        };
         format!(
             "{state}   {:.0} x {:.0}\n\
              fps     {:6.1}   worst {worst:5.1} ms in 5 s\n\
              gpu     {:6.2} ms   p99 {:5.2}\n\
              cpu     {:6.2} ms   p99 {:5.2}\n\
-             drawn   {:6.2} M triangles of {:.2}\n\
+             drawn   {:6.2} M triangles{of}\n\
              detail  land {:.0}%   copies {:.0}%   picture {:.0}%\n\
              shaders {:6.0} ready  {:.0} compiling  {:.0} warming  {:.0} waiting\n\
              \x20       {:6.0} done  {:.0} late  {:.0} failed  {:.0} dropped\n\
              memory  {:6.0} MB pools  {:.0} screen  {:.0} wasm\n\
-             camera  {camera}  {:.0} m up  {:.0} m/s  cell {:.0} {:.0}\n\
+             camera  {camera}  {:.0} m up  {:.0} m/s\n\
+             zone    {zones}\n\
              {moves}",
             now(Now::Width),
             now(Now::Height),
@@ -260,7 +288,6 @@ impl Page {
             cpu.p50,
             cpu.p99,
             triangles / 1e6,
-            now(Now::SceneTriangles) / 1e6,
             now(Now::Quality) * 100.0 * crate::zone::LAND as f64,
             now(Now::CopyDetail) * 100.0,
             now(Now::Picture) * 100.0,
@@ -277,8 +304,6 @@ impl Page {
             mb(Now::WasmBytes),
             now(Now::HeightAbove),
             now(Now::Speed),
-            now(Now::CellX),
-            now(Now::CellZ),
         )
     }
 }
@@ -420,7 +445,8 @@ struct Panel {
 }
 
 impl Panel {
-    const SIZE: [f64; 2] = [440.0, 180.0];
+    /// Room for 14 lines; the dark ground ends below the last one.
+    const SIZE: [f64; 2] = [440.0, 248.0];
     const EDGE: f64 = 8.0;
 
     fn new(window: &Window) -> Result<Panel, JsValue> {
@@ -447,7 +473,7 @@ impl Panel {
         c.set_transform(self.ratio, 0.0, 0.0, self.ratio, 0.0, 0.0)?;
         c.clear_rect(0.0, 0.0, w, h);
         c.set_fill_style_str("#000a");
-        c.fill_rect(0.0, 0.0, w, h);
+        c.fill_rect(0.0, 0.0, w, h.min(10.0 + text.lines().count() as f64 * 17.0));
         c.set_fill_style_str("#fff");
         c.set_font("12px ui-monospace, Menlo, monospace");
         for (i, line) in text.lines().enumerate() {
@@ -597,6 +623,7 @@ pub fn start() -> Result<(), JsValue> {
         seed: RefCell::default(),
         card: RefCell::default(),
         error: RefCell::default(),
+        zones: RefCell::default(),
         lost: RefCell::default(),
         hidden: Cell::new(document.hidden() as u32),
         window: window.clone(),
@@ -656,6 +683,7 @@ pub fn start() -> Result<(), JsValue> {
         for (name, place) in [
             ("seed", &p.seed),
             ("card", &p.card),
+            ("zones", &p.zones),
             ("error", &p.error),
             ("lost", &p.lost),
         ] {

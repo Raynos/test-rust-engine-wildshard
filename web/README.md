@@ -66,6 +66,11 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `copies`        | 1        | Those zones fill this many cells each way      |
 | `world`         | none     | A world file from `/data/`, without `.wsworld` |
 
+`?world=all` is a world for looking at: 9 x 9 zones of every kind that loads, none beside its
+own kind, with the village in the middle. Its files are `out/all-*.wshard` and `out/all.wsworld`.
+The overlay's `zone` line names the zone and cell the camera is in, and the one in the middle of
+the picture, so that anybody can say where something is wrong.
+
 `live=240` is the contract's distance. `all` runs the real shaders everywhere, which is
 harder than the engine will ever ask for. The first 48 groups are the same every time, so
 Chrome may remember them. The streamed ones are new in every run.
@@ -175,7 +180,7 @@ interface Results1 {
             crowded: number; crowded_from: number;
             late_after: number;          // the streamer's count
             late_px: number;             // the worst since the last reset() or testMode()
-            // the last frame measured; the lists hold 262,144, 262,140 and 262,144
+            // the last frame measured; the lists hold 393,216, 393,216 and 262,144
             clusters_looked_at: number; clusters_seen: number; copies_seen: number;
             copies_looked_at: number;    // near enough to be tested, of 262,144 at most
             // left out because near ground or buildings hide them; copies counts plants too

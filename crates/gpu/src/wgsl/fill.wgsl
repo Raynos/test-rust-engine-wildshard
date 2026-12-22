@@ -8,7 +8,7 @@ var<workgroup> wg_at: array<u32, 4>;
 fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) thread: u32) {
   let which = thread >> 5u;
   let me = thread & 31u;
-  let id = wg.x * 4u + which + WARM_CLUSTERS;
+  let id = (wg.y * FILL_ROW + wg.x) * 4u + which + WARM_CLUSTERS;
   let seen = ws_seen[id];
   let c = ws_cluster(seen.cluster);
   // The last group may have less than four to do.

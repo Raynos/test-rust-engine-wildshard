@@ -331,8 +331,8 @@ pub struct DrawArgs {
     pub first_instance: u32,
 }
 
-/// Triangles in view, all that the index buffer holds.
-pub const MOST_TRIANGLES: u32 = 11_000_000;
+/// Triangles in view. The index buffer holds a few more.
+pub const MOST_TRIANGLES: u32 = 13_500_000;
 
 /// How many of everything. Taken once at the start, never grown.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -341,7 +341,7 @@ pub struct PoolSizes {
     pub tiles: u32,
     /// Clusters that may be drawn, before culling.
     pub placed: u32,
-    /// Clusters in view. At most 262,140: four for each of the most workgroups in a row.
+    /// Clusters in view. `fill` takes four at a time, in rows of 4,096 workgroups.
     pub seen: u32,
     /// Pages in the cut.
     pub entries: u32,
@@ -412,8 +412,8 @@ impl PoolSizes {
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
         tiles: 16_384,
-        placed: 262_144,
-        seen: 262_140,
+        placed: 393_216,
+        seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.
         entries: 196_608,
         spots: 262_144,
@@ -428,7 +428,7 @@ impl PoolSizes {
         materials: 8_192,
         live: 1_024,
         tex_table: 65_536,
-        indices: 32 * 1024 * 1024,
+        indices: 39 * 1024 * 1024,
         draw_lists: 256,
         jobs: 16_384,
         field_words: 12 * 1024 * 1024,
@@ -718,6 +718,6 @@ mod tests {
         let p = PoolSizes::LAPTOP;
         assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 768 << 20);
         assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
-        assert!(p.bytes() <= 1_300 << 20, "{} bytes", p.bytes());
+        assert!(p.bytes() <= 1_330 << 20, "{} bytes", p.bytes());
     }
 }

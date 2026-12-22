@@ -112,6 +112,8 @@ struct Base {
 }
 
 struct Kind {
+    /// Its file's name.
+    name: String,
     facts: Facts,
     codes: Vec<JsString>,
     base: Base,
@@ -232,6 +234,18 @@ fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
 }
 
 impl World {
+    /// The names of all kinds of zone, a line for each.
+    pub fn names(&self) -> String {
+        let names: Vec<_> = self.kinds.iter().map(|k| k.name.as_str()).collect();
+        names.join("\n")
+    }
+
+    /// Which of those names the zone at a cell has.
+    pub fn kind_at(&self, cell: [i32; 2]) -> Option<u32> {
+        let place = self.layout.places.iter().find(|p| p.cell == cell);
+        place.map(|p| p.kind)
+    }
+
     /// Loads what the address asks for: a world file, or a few zones side by side.
     pub async fn open(p: &Params, r: &mut Renderer) -> Result<World, String> {
         let world = p.world.as_ref();
@@ -259,6 +273,7 @@ impl World {
             let facts = Facts::from_bytes(&bytes).ok_or(odd)?;
             let codes: Array = get(&k, "codes").unchecked_into();
             kinds.push(Kind {
+                name: get(&k, "name").as_string().unwrap_or_default(),
                 codes: codes.iter().map(|c| c.unchecked_into()).collect(),
                 base: Base::default(),
                 jobs: Vec::new(),

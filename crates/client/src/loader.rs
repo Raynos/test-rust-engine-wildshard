@@ -59,7 +59,12 @@ async fn open(
         }
         let codes: Array = codes.iter().map(|c| JsValue::from_str(c)).collect();
         let facts = Uint8Array::from(&facts.to_bytes()[..]);
-        kinds.push(&obj(&[("facts", facts.into()), ("codes", codes.into())]));
+        let fields = [
+            ("name", name.as_str().into()),
+            ("facts", facts.into()),
+            ("codes", codes.into()),
+        ];
+        kinds.push(&obj(&fields));
         zones.push(zone);
     }
     let layout = Uint32Array::from(&layout.to_words()[..]);
@@ -67,7 +72,7 @@ async fn open(
     Ok((zones, answer.into()))
 }
 
-/// Sends `{kinds: [{facts, codes}], layout}` once, or `{error}`. After that each message
+/// Sends `{kinds: [{name, facts, codes}], layout}` once, or `{error}`. After that each message
 /// `[turn, ticket, kind, what, tiles, near]` is answered with `[turn, ticket, bytes]`, or without
 /// `bytes` if the file is broken there. `what` is a group if `tiles` is 0, and otherwise the
 /// first of so many texture tiles. If `near` isn't 0, it is the near pages of that group which

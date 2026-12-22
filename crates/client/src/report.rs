@@ -206,6 +206,12 @@ pub enum Now {
     /// Milliseconds that solid shapes took in the last frame, and the most ever.
     SolidMs,
     SolidMsMost,
+    /// The kinds of zone the camera is in and looks at, counted from 1, or 0 where there is
+    /// none, and the cell it looks at.
+    ZoneHere,
+    ZoneAhead,
+    AheadX,
+    AheadZ,
     Count,
 }
 
