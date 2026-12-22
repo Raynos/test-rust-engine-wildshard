@@ -32,7 +32,7 @@ interface Made { kind: string; label: string; bytes: number; about: string }
 interface Hooked { all: Made[]; written: number; modules: number; code: number; pipelines: number }
 /** One thread of the page: bytes. */
 export interface Thread { name: string; heap: number; wasm: number[]; buffers: number[]; shared: number[]; gpu: Hooked | null }
-export interface Weight { url: string; size: string; chrome: string; load: number; before: Bytes; rest: Bytes; tidy: Bytes; kinds: { of: string; kinds: Record<string, number> }[]; infra: { of: string; parts: Record<string, number> }[]; threads: Thread[]; engine: Record<string, number> | null }
+export interface Weight { url: string; /** The start of the sha256 of its WebAssembly, and what the page calls itself. */ build: string; size: string; chrome: string; load: number; before: Bytes; rest: Bytes; tidy: Bytes; kinds: { of: string; kinds: Record<string, number> }[]; infra: { of: string; parts: Record<string, number> }[]; threads: Thread[]; engine: Record<string, number> | null }
 
 /** Chrome's bookkeeping: what each root of its list holds, from the sizes nearest to that root. */
 export function roots(allocators: Record<string, { attrs?: Record<string, { value: string; units: string }> }>): Record<string, number> {
@@ -107,7 +107,11 @@ export async function weigh(o: { url: string; folder: string; steps: Steps; widt
     await sleep(2000);
     const tidy = less(await middle(), before);
     const engine = await chrome.evaluate<Record<string, number>>("engine2.results(true).memory").catch(() => null);
-    const w: Weight = { url: o.url, size: `${o.width}x${o.height}`, chrome: chrome.version, load: loadavg()[0], before, rest, tidy, kinds, infra, threads, engine };
+    const build = await chrome.evaluate<string>(`(async () => {
+      const file = performance.getEntriesByType("resource").map((e) => e.name).find((n) => n.endsWith(".wasm")) ?? "client_bg.wasm";
+      return new Uint8Array(await crypto.subtle.digest("SHA-256", await (await fetch(file)).arrayBuffer())).toHex().slice(0, 12) + (window.__build ? " " + window.__build : "");
+    })()`).catch(() => "not known");
+    const w: Weight = { url: o.url, build, size: `${o.width}x${o.height}`, chrome: chrome.version, load: loadavg()[0], before, rest, tidy, kinds, infra, threads, engine };
     writeFileSync(join(o.folder, "weight.json"), JSON.stringify(w, null, 1));
     writeFileSync(join(o.folder, "infra.json"), JSON.stringify(full));
     writeFileSync(join(o.folder, "weight.md"), weightOf(w));
@@ -118,7 +122,7 @@ export async function weigh(o: { url: string; folder: string; steps: Steps; widt
 export function weightOf(w: Weight): string {
   const mb = (b: number) => `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)}`, sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
   const list = (r: Record<string, number>, n = 12) => Object.entries(r).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `  - ${k}: ${mb(v)}`);
-  const lines = [`# What the memory of ${w.url} consists of`, "", `${w.size}, ${w.chrome}, headless, load average ${w.load.toFixed(0)}. MB of a million bytes, 6 s after ready. Chrome before the page was opened is taken off the first list, not off the others.`, "",
+  const lines = [`# What the memory of ${w.url} consists of`, "", `Build ${w.build}, ${w.size}, ${w.chrome}, headless, load average ${w.load.toFixed(0)}. MB of a million bytes, 6 s after ready. Chrome before the page was opened is taken off the first list, not off the others.`, "",
     `- In all: **${mb(total(w.rest))}** (graphics process ${mb(w.rest.gpu)}, page ${mb(w.rest.page)}, rest of Chrome ${mb(w.rest.rest)})`,
     `- After every heap was tidied: ${mb(total(w.tidy))} (${mb(w.tidy.gpu)}, ${mb(w.tidy.page)}, ${mb(w.tidy.rest)})`, `- Before the page: graphics process ${mb(w.before.gpu)}, page ${mb(w.before.page)}`, "", "## The page's threads", ""];
   for (const t of w.threads) lines.push(`- ${t.name}: heap ${mb(t.heap)}; WebAssembly ${t.wasm.map(mb).join(" + ") || "none"}; buffers ${mb(sum(t.buffers))} in ${t.buffers.length} (largest ${t.buffers.slice(0, 6).map(mb).join(", ") || "-"}); shared ${mb(sum(t.shared))}`);
