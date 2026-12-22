@@ -30,13 +30,24 @@ const neonHere = neonAt(place.xz);
 /** 0 near, 1 where the baked look takes over. */
 export const far = eyeDistance.smoothstep(NEAR, FAR);
 
+// ---- the city's own air
+/** How much of the view is inside the city. Its mist ends at its walls, or it would be a dark slab from next door.
+ *  The engine's `airDistance` stops at the surface's own space, which here is one level: the wells would clear up. */
+const inCity = wgslFn<'float'>(`
+fn city_air(pos: vec3f, view: vec3f, dist: f32) -> f32 {
+  let way = select(view, vec3f(1e-6), abs(view) < vec3f(1e-6));
+  let out = max((vec3f(-312.0, -240.0, -312.0) - pos) / way, (vec3f(312.0, 330.0, 312.0) - pos) / way);
+  return clamp(min(out.x, min(out.y, out.z)), 0.0, dist);
+}`);
+export const air = inCity(positionWorld, viewDirection, eyeDistance) as F;
+
 // ---- mist: by distance, drifting low over the street, and between levels seen through the wells
 /** The original's density. The engine's own fog is another curve, for whoever stands here, and matches it best at 0.75 of this. */
 export const FOG_FIT = 0.75;
 const density = zone.fogDensity.div(FOG_FIT) as F;
 const drift = noise(place.xz.mul(0.03).add(vec2(time.mul(0.025), time.mul(0.011))).add(place.y.mul(0.04)) as V2);
 const mistAll = ((): F => {
-  const d = eyeDistance, eye = d.mul(viewDirection.y).abs();       // metres up or down from the eye
+  const d = air, eye = d.mul(viewDirection.y).abs();       // metres up or down from the eye
   const run = d.mul(density.mul(-1)).exp().oneMinus().mul(drift.mul(0.4).add(0.8));
   const low = above.max(0).div(-5).exp().mul(d.mul(-0.022).exp().oneMinus()).mul(drift.mul(0.7).add(0.25));
   const deep = eye.mul(-0.012).mul(eye.smoothstep(20, 60)).exp().oneMinus();
