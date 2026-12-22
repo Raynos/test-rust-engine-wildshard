@@ -113,6 +113,7 @@ At nine real kinds the field maps are already 72% full (M).
 | All facts, poses, spaces and shader text | `world.rs:119-134` |
 | Costs, held three times: loader, facts, streamer | `world.rs:1567-1570` |
 | Without a `.tables` file: the whole file, once | `zone.rs:351-359` |
+| Unpacker's scratch, 0.3 MB for each kind * | `format/src/codec.rs:183` |
 | Row, menu card and shader names for each kind | `web/loading.js`, `menu.js` |
 
 Wasm memory never shrinks, so "once" counts for good: 157 MB for Sky Reach (M). The worlds
@@ -130,7 +131,7 @@ with 6,561, out of 805 MB (R). Detail pays for it.
 | Poses all movers, writes all carried lamps | `world.rs:1459-1474` |
 | Looks up ground pictures and plants' pictures | `world.rs:1160-1183` |
 | Asks each pipeline whether it is ready | `world.rs:1060` |
-| One indirect draw for each list | `renderer.rs:749-761` |
+| One indirect draw for each list, empty ones too * | `renderer.rs:749-761` |
 
 Truly fixed on the card: pages, tiles, the 16 places for final colours, bind groups, and
 the list of copies. Fixed in memory: rings of frames and jobs (18 MB), solid shapes (32 MB
@@ -161,7 +162,13 @@ used. The menu reads the file's front part once more (`web/menu.js`, `learnWorld
 2. **The page's list of card errors** (`page.rs:794-796`): one text for each frame with a new
    error, without end. The engine's own log keeps eight.
 
+3. **Lists of calls and warnings that wait** have no end either (`page.rs:61-117`, `795-818`).
+   Late answers of the loaders have no limit in bytes. *
+
 I found no other leak. There is no service worker, IndexedDB or Cache API in use.
+
+\* Found by the second auditor, Astra, who worked apart from me (`fixed-size-audit-astra.md`).
+Our counts of the test zones agree. Astra sees 32 kinds fail on the draw lists, as I do.
 
 ## 7. The fixes, smallest first
 
