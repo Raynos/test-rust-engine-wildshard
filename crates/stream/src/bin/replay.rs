@@ -724,8 +724,8 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         if args.has("--trace") && all.len().is_multiple_of((0.5 / step) as usize) {
             let d = page.last;
             println!(
-                "  {t:5.1} s  {:4.0} m up  land {:.3} goal {:.3} copies {:.3}  real {full:.2} {list}, brain {:.2}, corrected by {:.2?}  land {} copies {} plants {} triangles {:.1} M  entries {:.2} waiting {} late {} + {} by {:.1} px  most cuts {}, left {}, wants left {}",
-                pos.m[1], s.quality, s.goal, rig.brain.quality_of_models(), s.full[6], rig.brain.corrected(), d.land, d.of_copies, d.of_plants, d.triangles as f32 / 1e6, s.full[3], s.queued + s.in_flight, s.late_pages, s.late_after, s.late_px, most[0], most[1], most[2]
+                "  {t:5.1} s  {:4.0} m up  land {:.3} goal {:.3} copies {:.3}  real {full:.2} {list}, brain {:.2}, corrected by {:.2?}  land {} copies {} plants {} triangles {:.1} M  pools {:.2?} margin {:.2} waiting {} late {} + {} by {:.1} px  most cuts {}, left {}, wants left {}",
+                pos.m[1], s.quality, s.goal, rig.brain.quality_of_models(), s.full[6], rig.brain.corrected(), d.land, d.of_copies, d.of_plants, d.triangles as f32 / 1e6, &s.full[..6], s.margin, s.queued + s.in_flight, s.late_pages, s.late_after, s.late_px, most[0], most[1], most[2]
             );
             most = [0; 3];
             rig.brain.stats.late_px = 0.0;
