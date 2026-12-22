@@ -17,10 +17,10 @@ pub struct Room {
 }
 
 /// The rows of one table that nobody has: in order, and never touching each other.
-struct Free(Vec<Rows>);
+pub(crate) struct Free(Vec<Rows>);
 
 impl Free {
-    fn new(all: Rows) -> Self {
+    pub(crate) fn new(all: Rows) -> Self {
         Self(if all.len > 0 { vec![all] } else { vec![] })
     }
 
@@ -41,7 +41,23 @@ impl Free {
         Some(rows)
     }
 
-    fn back(&mut self, rows: Rows) {
+    /// The same from the smallest stretch that will do, so that the large ones stay whole.
+    pub(crate) fn take_tightest(&mut self, len: u32) -> Option<Rows> {
+        if len == 0 {
+            return Some(Rows::default());
+        }
+        let fits = self.0.iter().enumerate().filter(|f| f.1.len >= len);
+        let (at, _) = fits.min_by_key(|f| f.1.len)?;
+        let f = &mut self.0[at];
+        let first = f.first;
+        (f.first, f.len) = (f.first + len, f.len - len);
+        if f.len == 0 {
+            self.0.remove(at);
+        }
+        Some(Rows { first, len })
+    }
+
+    pub(crate) fn back(&mut self, rows: Rows) {
         if rows.len == 0 {
             return;
         }

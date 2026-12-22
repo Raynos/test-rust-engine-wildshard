@@ -12,6 +12,7 @@ pub mod feet;
 pub mod fit;
 pub mod flight;
 pub mod grade;
+pub mod held;
 pub mod hiding;
 pub mod layout;
 pub mod line;
