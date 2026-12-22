@@ -667,7 +667,12 @@
     return Object.entries(parts).filter(([, s]) => s.from).map(([name, s]) => ({ name, from_ms: Math.round(s.from), to_ms: s.to || ended ? Math.round(s.to || ended) : null }));
   };
   /** The same numbers as on the screen, for the menu. */
-  hear.progress = () => ({ share: gone ? 1 : shown, got: got(), total: total(), trouble: zones.find((z) => z.trouble)?.trouble ?? "", ready: gone, fault: faulty });
+  hear.progress = () => ({ share: gone ? 1 : shown, got: got(), total: total(), trouble: zones.find((z) => z.trouble)?.trouble ?? "", ready: gone, early: offered && !gone && !faulty, fault: faulty });
+  /** Starts early if "Start now" is on offer, and says whether one can fly. For PLAY in the menu. */
+  hear.begin = () => {
+    if (offered) leave();
+    return gone;
+  };
   hear.port = channel.port2;
   window.loadingScreen = hear;
   // While it covers the picture, nobody steers what they can't see.
