@@ -1,7 +1,7 @@
 // Turns a material graph of the old engine (shard-format's IR version 1) into a shader. Whatever
 // can't be carried over is listed, and nothing is dropped without a word.
 import {
-  atan2, attribute, eyePosition, float, frontFacing, live, loop, Node, normalWorld, origin, param, pointColor, positionWorld, seed, shader, skyVisibility, sunVisibility, table, texture, time, uv, vec2, vec3, vec4,
+  atan2, attribute, eyePosition, float, frontFacing, live, loop, Node, normalWorld, origin, param, pixelPosition, pointColor, positionWorld, seed, shader, skyVisibility, sunVisibility, table, texture, time, uv, vec2, vec3, vec4,
   viewDirection, wgslFn, zone, type Shader, type ShaderOptions,
 } from '../graph.ts';
 import { ambient, skyColor, sunHighlight } from '../helpers.ts';
@@ -150,7 +150,7 @@ export function fromOldGraph(name: string, g: OldGraph, o: OldOptions = {}): Con
         case 'cameraNear': return float(0.1);
         case 'viewDepth': changes.add(DEPTH); return eyePosition.distance(to(a[0], 3) as Node<'vec3'>);
         case 'screenDirection': return why('the camera\'s projection (screenDirection)');
-        case 'fragCoord': return why('the pixel\'s place on the screen (fragCoord)');
+        case 'fragCoord': { changes.add('It reads the pixel\'s place on screen, which is 0 in the far bake.'); return n.type === 'vec2' || !n.type ? pixelPosition : vec4(pixelPosition, 0, 1); }
         case 'pointCoord': return why('the place inside a point sprite (pointCoord)');
         case 'cylindricalBillboard': case 'viewBillboard': {
           const e = eyePosition.sub(origin), z = n.op === 'viewBillboard' ? e.normalize() : e.mul(vec3(1, 0, 1)).normalize(), x = vec3(0, 1, 0).cross(z).normalize(), y = n.op === 'viewBillboard' ? z.cross(x) : vec3(0, 1, 0);
@@ -271,7 +271,7 @@ export function fromOldGraph(name: string, g: OldGraph, o: OldOptions = {}): Con
     if (cut) parts.opacity = cut.select(0, num(parts.opacity as Node<any> instanceof Node ? (parts.opacity as Node<any>) : float(1)));
     const off = stage['vertex.offset'], abs = stage['vertex.position'];
     if (off) { const v = get(off.offset, 'move'); if (v) parts.move = to(v, 3); } else if (abs) { const v = get(abs.position, 'move'); frame('position'); if (v) parts.move = to(v, 3).sub(local); }
-    if (fx.fog === false) changes.add('The engine\'s fog now covers it; it was drawn without fog.');
+    if (fx.fog === false) parts.fog = false;
     if (typeof fx.fog === 'string') changes.add(`The zone's own fog "${fx.fog}" becomes the engine's fog.`);
     if (stage['vertex.scale']) changes.add('It took only part of the fog or sun at some points; now it takes all.');
     if (stage['shadow.offset']) changes.add('Its shifted shadow lookup is dropped: shadows are baked.');

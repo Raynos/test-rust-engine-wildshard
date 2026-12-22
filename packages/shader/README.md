@@ -38,10 +38,12 @@ const mat = surface(grass, { tip: '#c0c870' }, grass.look);
 | `move` | How far each point moves, in metres |
 | `side` `alpha` `cutoff` | Fixed state |
 | `screen` | `'refract'` or `'mirror'`, needed by `screen()` |
+| `fog: false` | The shader does its own fog |
 | `maxOffset` | Movement limit when it can't be proved |
 | `ground: true` | The zone's one large shader |
 
-Give `color` or `light`, never both. The engine adds fog and exposure to both.
+Give `color` or `light`, never both. The engine adds fog and exposure to both; `fog: false` leaves
+only the exposure.
 
 ## What a shader can read
 
@@ -53,6 +55,7 @@ Give `color` or `light`, never both. The engine adds fog and exposure to both.
 | `viewDirection` `eyeDistance` `eyePosition` | Surface to eye |
 | `sunVisibility` `skyVisibility` | Baked, 0 to 1 |
 | `time` `seed` `origin` `frontFacing` | Seconds; 0 to 1 a copy; its place |
+| `pixelPosition` | Pixel on screen, for dither; 0 in the far bake |
 | `zone.sunDirection`, `.sunColor`, `.skyZenith` ... | The space's light |
 | `param(name, value, { min, max })` | A setting; number, list or colour |
 | `live(name)` | A number the running game changes |
@@ -89,8 +92,8 @@ shader('water', {
 });
 ```
 
-A sky shader is an ordinary `shader()` with `light`: `normalWorld` is the way you look. It can
-have no params, textures or live values.
+A sky shader is an ordinary `shader()` with `light`: `normalWorld` is the way you look. It belongs
+to a material like any other, so it can have params, textures and live values.
 
 ## Loops and raw WGSL
 

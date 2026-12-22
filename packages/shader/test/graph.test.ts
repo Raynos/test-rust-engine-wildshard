@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attribute, evaluator, float, groupShaders, INPUT_LANES, INPUTS, loop, param, positionWorld, shader, texture, time, uv, vec3, wgslFn, type Shader } from '../src/index.ts';
+import { attribute, evaluator, pixelPosition, float, groupShaders, INPUT_LANES, INPUTS, loop, param, positionWorld, shader, texture, time, uv, vec3, wgslFn, type Shader } from '../src/index.ts';
 import { groupWgsl } from '../src/check/engine.ts';
 import { naga } from '../src/check/naga.ts';
 import { HELPERS_WGSL } from '../src/prelude.ts';
@@ -70,4 +70,10 @@ test('the CPU version works', () => {
 });
 test('the engine\'s helper names stay put', () => {
   for (const n of ['ws_noise2', 'ws_noise3', 'ws_hash2', 'ws_hash3', 'ws_fbm2', 'ws_sky']) assert.match(HELPERS_WGSL, new RegExp(`fn ${n}\\(`));
+});
+test('the pixel on screen can dither, but not move points; fog can be left to the shader', () => {
+  const s = shader('a', { alpha: 'mask', fog: false, color: '#fff', opacity: pixelPosition.x.add(pixelPosition.y).mul(0.5).fract().step(0.5) });
+  assert.deepEqual(s.look, { side: 'front', alpha: 'mask', cutoff: 0.5, fog: false }); assert.match(s.module.wgsl, /p\.px/);
+  assert.throws(() => shader('a', { color: '#fff', move: vec3(pixelPosition.x, 0, 0) }), /px.*movement|movement/);
+  assert.equal(shader('a', { color: vec3(pixelPosition.x.ddx(), pixelPosition.x.ddy(), 0) }).module.nodes, 0);
 });

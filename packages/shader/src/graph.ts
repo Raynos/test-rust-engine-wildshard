@@ -207,6 +207,8 @@ export const time = input('time', 'float');
 /** 0 to 1, different for every placed copy. */
 export const seed = input('seed', 'float');
 export const frontFacing = input('front', 'bool');
+/** The pixel's place on screen, for dither patterns. The far bake has none and gives 0. */
+export const pixelPosition = input('px', 'vec2');
 /** Where the copy stands. */
 export const origin = input('origin', 'vec3');
 
@@ -319,7 +321,7 @@ export interface ShaderOptions extends ShaderParts, Partial<State> {
   steadyHash?: boolean;
 }
 export interface Shader extends Compiled { /** Hand this to the SDK's surface() as its third argument. */ look: State }
-const KEYS = new Set(['color', 'light', 'normal', 'roughness', 'metalness', 'emissive', 'opacity', 'move', 'side', 'alpha', 'cutoff', 'screen', 'maxOffset', 'ground', 'steadyHash']);
+const KEYS = new Set(['color', 'light', 'normal', 'roughness', 'metalness', 'emissive', 'opacity', 'move', 'side', 'alpha', 'cutoff', 'screen', 'fog', 'maxOffset', 'ground', 'steadyHash']);
 
 /** Checks, prices and writes a shader. Throws with the author's line if anything is wrong or too large. */
 export function shader(name: string, parts: ShaderOptions | (() => ShaderOptions), o: { /** Only report what is over a limit, in `info.over`. */ allowOver?: boolean } = {}): Shader {
@@ -327,7 +329,7 @@ export function shader(name: string, parts: ShaderOptions | (() => ShaderOptions
   const odd = Object.keys(p).find((k) => !KEYS.has(k)); if (odd) throw new ShaderError(`shader "${name}" has no part called "${odd}": it knows ${[...KEYS].join(', ')}`, where);
   if ((p.color === undefined) === (p.light === undefined)) throw new ShaderError(`shader "${name}" needs either color, which the engine lights, or light, which is finished`, where);
   const get = (type: Type, v: unknown, k: string): N | undefined => (v === undefined ? undefined : as(type, v, k));
-  const state: State = { side: p.side ?? 'front', alpha: p.alpha ?? 'opaque', ...(p.cutoff !== undefined ? { cutoff: p.cutoff } : p.alpha === 'mask' ? { cutoff: 0.5 } : {}), ...(p.screen ? { screen: p.screen } : {}) };
+  const state: State = { side: p.side ?? 'front', alpha: p.alpha ?? 'opaque', ...(p.cutoff !== undefined ? { cutoff: p.cutoff } : p.alpha === 'mask' ? { cutoff: 0.5 } : {}), ...(p.screen ? { screen: p.screen } : {}), ...(p.fog === false ? { fog: false as const } : {}) };
   if (p.opacity !== undefined && state.alpha === 'opaque') throw new ShaderError(`shader "${name}" sets opacity but is opaque: add alpha: 'mask', 'blend' or 'add'`, where);
   const surface = {
     color: get('vec3', p.color ?? p.light, p.color === undefined ? 'light' : 'color')!, alpha: get('float', p.opacity, 'opacity'), nrm: get('vec3', p.normal, 'normal'), rough: get('float', p.roughness, 'roughness'),

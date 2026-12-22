@@ -18,8 +18,12 @@ test('vertex movement comes out as an offset, and the pixel does not move twice'
   assert.equal(s.info.offset, 'proved'); assert.ok(s.module.maxOffset <= 0.501); assert.doesNotMatch(s.module.wgsl.split('fn surface_')[1], /sin/);
 });
 test('what a person must finish is listed with its line, and no shader is handed out', () => {
-  const r = fromGlsl('a', VERT, `${HEAD}void main() {\n  float d = fract(gl_FragCoord.x * 0.1);\n  gl_FragColor = vec4(vec3(d), 1.0);\n}`);
-  assert.equal(r.shader, undefined); assert.equal(r.todo.length, 1); assert.equal(r.todo[0].line, 3); assert.match(r.todo[0].what, /gl_FragCoord/);
+  const r = fromGlsl('a', VERT, `${HEAD}uniform sampler3D fogMap;\nvoid main() {\n  vec4 d = texture(fogMap, vP);\n  gl_FragColor = d;\n}`);
+  assert.equal(r.shader, undefined); assert.equal(r.todo.length, 1); assert.equal(r.todo[0].line, 4); assert.match(r.todo[0].what, /fogMap/);
+});
+test('gl_FragCoord is the engine\'s pixel', () => {
+  const f = `${HEAD}void main() { if (fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) < 0.5) discard; gl_FragColor = vec4(vP, 1.0); }`;
+  const r = fromGlsl('a', VERT, f); assert.deepEqual(r.todo, []); assert.match(r.shader!.module.wgsl, /p\.px/);
 });
 test('a branch switched off by a constant leaves nothing behind', () => {
   const f = `${HEAD}uniform float uGhost; void main() { if (uGhost > 0.0 && fract(gl_FragCoord.x) < uGhost) discard; gl_FragColor = vec4(vP, 1.0); }`;

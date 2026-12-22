@@ -1,6 +1,6 @@
 // Ports three.js GLSL: whole programs, onBeforeCompile patches and single functions. The code is run on
 // symbols, so what comes out is an ordinary shader graph. Whatever can't be carried over is listed with its line.
-import { eyePosition, frontFacing, Node, normalWorld, origin, param, pointColor, positionWorld, shader, sunVisibility, texture, uv, type Shader, type ShaderOptions, type WgslFn } from '../graph.ts';
+import { eyePosition, frontFacing, Node, normalWorld, origin, param, pixelPosition, pointColor, positionWorld, shader, sunVisibility, texture, uv, type Shader, type ShaderOptions, type WgslFn } from '../graph.ts';
 import { write } from '../emit.ts';
 import { baseOf, Build, isConst, reach, ShaderError, sizeOf, typeOf, wgslType, type Fn, type N, type Type } from '../ir.ts';
 import { Exec, isN, type Host, type Val } from '../lang/exec.ts';
@@ -8,7 +8,7 @@ import { parse, preprocess, type FnDecl, type Global, type Unit } from '../lang/
 import { chunk } from './chunks.ts';
 
 type Known = Node<any> | number | boolean | readonly number[];
-export interface GlslOptions extends Pick<ShaderOptions, 'side' | 'alpha' | 'cutoff' | 'maxOffset' | 'ground'> {
+export interface GlslOptions extends Pick<ShaderOptions, 'fog' | 'side' | 'alpha' | 'cutoff' | 'maxOffset' | 'ground'> {
   defines?: Record<string, string | number | boolean>;
   /** What a uniform is here: a node such as `time`, or a constant (matrices: 16 or 9 numbers, column first). The rest become params. */
   uniforms?: Record<string, Known>;
@@ -163,7 +163,10 @@ class Port {
         if (g?.kind === 'varying') { const v = varying(name); if (v) return v; if (this.todo.some((t) => t.stage === 'vertex')) return new Exec({ glsl: true, B, unit, where: stage, global: () => undefined }).zero(g.ty, line); } // the vertex half is on the list already
         switch (name) {
           case 'gl_FrontFacing': return input(frontFacing);
-          case 'gl_FragCoord': return this.hole('vec4', stage, line, 'the pixel\'s place on the screen (gl_FragCoord): the engine doesn\'t give it');
+          case 'gl_FragCoord': {
+            this.changes.add('It reads the pixel\'s place on screen, which counts down from the top here and is 0 in the far bake.');
+            return B.mk('join', 'vec4', [input(pixelPosition), this.hole('float', stage, line, 'the depth of the pixel (gl_FragCoord.z)'), this.hole('float', stage, line, 'gl_FragCoord.w')]);
+          }
           case 'gl_PointCoord': return this.hole('vec2', stage, line, 'point sprites (gl_PointCoord): build cards instead and use their uv');
           case 'gl_InstanceID': case 'gl_VertexID': return this.hole('int', stage, line, `${name}: use seed, or store the number in the points`);
         }
@@ -342,7 +345,7 @@ class Port {
     for (const h of reach([...outs, ...(still ? [] : [move])])) if (h.op === 'hole') this.add(h.k.stage, h.k.line, h.k.what);
     if (this.todo.length) return done();
     const keys = [...extra.keys()], part = (k: string) => { const i = keys.indexOf(k); return i < 0 ? undefined : n(outs[2 + i]); };
-    const parts: ShaderOptions = { side: o.side, alpha, cutoff: o.cutoff, ground: o.ground, maxOffset: o.maxOffset, steadyHash: true, [base ? 'color' : 'light']: n(outs[0]), opacity: alpha === 'opaque' ? undefined : n(outs[1]), emissive: part('ws_glow'), normal: part('ws_nrm'), roughness: part('ws_rough'), metalness: part('ws_metal'), move: still ? undefined : n(move) };
+    const parts: ShaderOptions = { side: o.side, fog: o.fog, alpha, cutoff: o.cutoff, ground: o.ground, maxOffset: o.maxOffset, steadyHash: true, [base ? 'color' : 'light']: n(outs[0]), opacity: alpha === 'opaque' ? undefined : n(outs[1]), emissive: part('ws_glow'), normal: part('ws_nrm'), roughness: part('ws_rough'), metalness: part('ws_metal'), move: still ? undefined : n(move) };
     for (const k of Object.keys(parts) as (keyof ShaderOptions)[]) if (parts[k] === undefined) delete parts[k];
     const s = soft('shader', () => shader(name, parts, { allowOver: true }));
     if (s) {

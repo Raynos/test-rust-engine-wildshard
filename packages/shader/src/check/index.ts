@@ -81,7 +81,7 @@ const BENCH = `
 struct ZoneRow { sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f, sky_ground: vec4f, amb_up: vec4f, amb_down: vec4f, fog: vec4f }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, origin: vec3f, seed: f32, time: f32, eye: vec3f }
-struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool }
+struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
 @group(0) @binding(0) var<storage, read> bench_in: array<f32>;
 @group(0) @binding(1) var<storage, read> bench_mat: array<MaterialRow>;
@@ -131,7 +131,7 @@ export function randomInputs(count: number, seed = 1): Float32Array {
     const put = (k: string, v: number[]) => all.set(v, i * INPUT_LANES + INPUTS[k][0]), pos = [r() * 600 - 300, r() * 60 - 5, r() * 600 - 300], view = unit(), dist = 0.5 + r() * r() * 150; let nrm = unit(); if (nrm[0] * view[0] + nrm[1] * view[1] + nrm[2] * view[2] < 0) nrm = nrm.map((x) => -x);
     const step = dist * 0.0006, small = (n: number, k: number) => Array.from({ length: n }, () => (r() * 2 - 1) * k), eye = pos.map((p, j) => p + view[j] * dist);
     put('pos', pos); put('nrm', nrm); put('uv', [r() * 8 - 2, r() * 8 - 2]); put('col', [r(), r(), r(), r()]); put('extra', [r(), r(), r(), r()]); put('view', view); put('dist', [dist]); put('sun', [r()]); put('sky', [r()]);
-    put('time', [r() * 600]); put('seed', [r()]); put('ddx_uv', small(2, step)); put('ddy_uv', small(2, step)); put('front', [r() < 0.7 ? 1 : 0]); put('origin', pos.map((p) => p + r() * 4 - 2)); put('ddx_pos', small(3, step)); put('ddy_pos', small(3, step)); put('eye', eye);
+    put('time', [r() * 600]); put('seed', [r()]); put('ddx_uv', small(2, step)); put('ddy_uv', small(2, step)); put('front', [r() < 0.7 ? 1 : 0]); put('origin', pos.map((p) => p + r() * 4 - 2)); put('ddx_pos', small(3, step)); put('ddy_pos', small(3, step)); put('eye', eye); put('px', [Math.floor(r() * 1920) + 0.5, Math.floor(r() * 1080) + 0.5]);
   }
   return all;
 }

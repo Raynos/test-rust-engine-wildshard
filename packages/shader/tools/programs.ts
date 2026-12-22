@@ -1,7 +1,9 @@
 // Ports captured WebGL programs and reports what each still needs.
-//   node tools/programs.ts <all.json> [--pick 385,387] [--room] [--chrome] [--list] [--wgsl dir]
-// The file is a list of { zone, k, v, f, names, types, transparent }: v and f are the two GLSL texts.
+//   node tools/programs.ts [all.json or .gz] [--pick 385,387] [--room] [--chrome] [--list] [--wgsl dir]
+// Without a file it reads the capture in docs/research/experiments/shader-programs. The file is a list of { zone, k, v, f, names, types, transparent }: v and f are the two GLSL texts.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { attribute, groupShaders, vec4, type Shader } from '../src/index.ts';
 import { checkGroups, compareWithGpu } from '../src/check/index.ts';
 import { Chrome } from '../src/check/chrome.ts';
@@ -11,7 +13,8 @@ import { fromGlsl } from '../src/port/index.ts';
 import { SKY_REACH, TUFT } from './sky-reach.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i < 0 ? undefined : process.argv[i + 1]; }, has = (k: string) => process.argv.includes(k);
-const list = JSON.parse(readFileSync(process.argv[2], 'utf8')) as { zone: string; k: string; v: string; f: string; names: string[]; types: string[]; transparent: boolean }[];
+const file = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : fileURLToPath(new URL('../../../docs/research/experiments/shader-programs/all.json.gz', import.meta.url));
+const list = JSON.parse((file.endsWith('.gz') ? gunzipSync(readFileSync(file)) : readFileSync(file)).toString()) as { zone: string; k: string; v: string; f: string; names: string[]; types: string[]; transparent: boolean }[];
 const pick = arg('--pick')?.split(',').map(Number) ?? list.map((_, i) => i), good: Shader[] = [], tally = new Map<string, number>();
 const kind = (s: string) => s.replace(/"[^"]*"/g, '"…"').replace(/\d+/g, 'N').replace(/\(.*\)$/, '').trim();
 let own = 0;

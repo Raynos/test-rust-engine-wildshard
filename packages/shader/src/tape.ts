@@ -8,9 +8,9 @@ import { bitsOf, JS_PRELUDE, run, SCALAR } from './scalar.ts';
 /** Where each input sits in the evaluator's input array. */
 export const INPUTS: Record<string, [at: number, size: number]> = {
   pos: [0, 3], nrm: [3, 3], uv: [6, 2], col: [8, 4], extra: [12, 4], view: [16, 3], dist: [19, 1], sun: [20, 1], sky: [21, 1],
-  time: [22, 1], seed: [23, 1], ddx_uv: [24, 2], ddy_uv: [26, 2], front: [28, 1], origin: [29, 3], ddx_pos: [32, 3], ddy_pos: [35, 3], eye: [38, 3],
+  time: [22, 1], seed: [23, 1], ddx_uv: [24, 2], ddy_uv: [26, 2], front: [28, 1], origin: [29, 3], ddx_pos: [32, 3], ddy_pos: [35, 3], eye: [38, 3], px: [41, 2],
 };
-export const INPUT_LANES = 41;
+export const INPUT_LANES = 43;
 export const ZONE_ROWS = ['sun_dir', 'sun_col', 'sky_zenith', 'sky_horizon', 'sky_ground', 'amb_up', 'amb_down', 'fog'];
 
 /** Codes of the steps that aren't arithmetic. 0 to 15 are kept for these. */
