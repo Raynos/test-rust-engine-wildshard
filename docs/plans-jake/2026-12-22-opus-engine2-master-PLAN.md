@@ -933,6 +933,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, Nalati's new trees are approved.** 218 cuts clean, pointed skyline kept, 21%
   less flicker at 1 and 2 km. Follow-up: more air between far trees, light on their boughs,
   blunt tops for round trees.
+- **2026-12-22, four kinds fit from 2 km up.** Counted with standing copies and the new Nalati:
+  detail 1.00 at 2 and 8 km; at 400 m 0.87 for land and 0.54 for copies; about 0.5 and 0.7 at
+  the ground. Accepted for now: they go on the page once their files pass the crack check. The
+  triangle limit (11 million) binds too, which earlier tables left out. The count has to be
+  repeated against the page with the copies' fix. Next to lighten: Nalati's trees at 300 to
+  1,000 m, then its land at the 2, 4 and 8 m steps.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
