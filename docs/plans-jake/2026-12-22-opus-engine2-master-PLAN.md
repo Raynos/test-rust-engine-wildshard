@@ -839,6 +839,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
   6,561 zones sharing two files. In simulated flights it stays at full detail if the list of
   triangle groups holds 262,144; with Brasscap as a third kind, 78 to 87% near the ground. The
   page hasn't drawn it yet.
+- **2026-12-22, outlines are a later engine feature.** Mossgate's inked lines are drawn over
+  the whole picture from depth, with a mark per pixel that keeps grass and water out. A zone
+  will be able to switch them on for its own pixels. Order: after smooth edges, before the halo;
+  limit 0.5 ms, and free for zones that don't use them.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
