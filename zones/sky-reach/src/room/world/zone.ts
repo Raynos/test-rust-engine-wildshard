@@ -358,7 +358,7 @@ export class Zone {
   }
 
   private orchards(): void {
-    this.bridge('westgate', 'orchard1', [20, 2], [-6, 0]);
+    this.bridge('westgate', 'orchard1', [20, 2], travel.on ? [-6, -14] : [-6, 0]);
     this.bridge('orchard1', 'kitewick', [6, 0], [-58, -8]);
     this.bridge('orchard1', 'orchard2');
     this.bridge('orchard2', 'kitewick');

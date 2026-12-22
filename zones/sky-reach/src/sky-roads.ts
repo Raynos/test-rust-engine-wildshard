@@ -50,7 +50,7 @@ export function buildSkyRoads(z: Zone): void {
     }
     // What you stand on: one smooth ribbon, a little wider than the deck.
     const verts: number[] = [], index: number[] = [];
-    line(road).forEach((p, i, l) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], d = V(b.x - a.x, 0, b.z - a.z).normalize(); for (const s of [-1, 1]) for (const y of [0]) verts.push(p.x - d.z * s * (HALF + .1), p.y + y, p.z + d.x * s * (HALF + .1)); if (i) { const k = i * 2; index.push(k - 2, k, k - 1, k - 1, k, k + 1); } });
+    line(road).forEach((p, i, l) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], d = V(b.x - a.x, 0, b.z - a.z).normalize(); for (const s of [-1, 1]) for (const y of [0]) { const out = i === 0 ? -1.5 : i === l.length - 1 ? 1.5 : 0; verts.push(p.x - d.z * s * (HALF + .1) + d.x * out, p.y + y, p.z + d.x * s * (HALF + .1) + d.z * out); } if (i) { const k = i * 2; index.push(k - 2, k, k - 1, k - 1, k, k + 1); } });
     z.h.physics.addTrimesh(new Float32Array(verts), new Uint32Array(index), { surface: 'wood' });
     gate(z, road, all[0]); gate(z, road, all[all.length - 1]);
   });
@@ -63,10 +63,13 @@ const crossing = (road: SkyRoad, at: Vector3, far: number): boolean => ROADS.som
 /** One course of the deck: two outer boards, a coloured one down the middle, and the kerbs. */
 function plank(k: Kit, road: SkyRoad, s: Spot, next: Spot, n: number, which: number): void {
   const b = k.b, long = s.p.distanceTo(next.p), mid = s.p.clone().lerp(next.p, .5), tilt = Math.asin(Math.max(-1, Math.min(1, (next.p.y - s.p.y) / long)));
-  const yaw = Math.atan2(next.p.x - s.p.x, next.p.z - s.p.z), wear = [0xb98a5c, 0xc39a6a, 0xad7f55, 0xbd9164][(n * 7 + (n >> 2)) & 3], lane = WIDTH * .17, side = (WIDTH - lane) / 2;
+  const yaw = Math.atan2(next.p.x - s.p.x, next.p.z - s.p.z), wear = [0xe6cda2, 0xefd9b2, 0xdcc294, 0xead3aa][(n * 7 + (n >> 2)) & 3], lane = WIDTH * .2, edge = 1.1, side = (WIDTH - lane) / 2 - edge;
   k.at(mid.x, mid.y - which * .012, mid.z, yaw); b.push().rotateX(-tilt);
   const deck = long * 1.03;     // a hair over, so bends don't open on the outside
-  for (const e of [-1, 1]) b.box(side, THICK, deck, { color: wear, grain: 'x', ao: 1 }, e * (lane + side) / 2, -THICK / 2, 0);
+  for (const e of [-1, 1]) {
+    b.box(side, THICK, deck, { color: wear, grain: 'x', ao: 1 }, e * (lane + side) / 2, -THICK / 2, 0);
+    b.box(edge, THICK, deck, { color: road.colour, grain: 'x', ao: 1 }, e * (HALF - edge / 2), -THICK / 2, 0);
+  }
   b.box(lane, THICK, deck, { color: road.colour, grain: 'x', ao: 1 }, 0, -THICK / 2 + .015, 0);
   for (const e of [-1, 1]) if (!crossing(road, k.world(e * HALF, 0, 0), HALF + .8)) b.box(.42, .34, deck, { color: 0x6b4630, grain: 'z', ao: 1 }, e * (HALF + .12), .02, 0);
   b.pop();
@@ -122,7 +125,7 @@ function beacon(z: Zone): void {
     k.b.blob(2.3, 2.9, 2.3, 1, { color: [0xffb050, 0xfff0c0], kind: KIND.glow, emissive: 3.2 }, 0, high - 3, 0);
     k.b.cone(3.6, 3.2, 8, { color: 0xa8452e }, 0, high - .4, 0);
     k.light(0, high - 3, 0, 7, C.glowWarm);
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + .785; k.banner(Math.cos(a) * 2.6, high - 6, Math.sin(a) * 2.6, 2.6, 12, i % 2 ? 0x2aa8b8 : 0xe8b83a, 0xfff0d0, a); }
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + .785; k.banner(Math.cos(a) * 2.6, high - 6, Math.sin(a) * 2.6, 2.6, 12, ROADS[i % 2].colour, 0xfff0d0, a); }
     k.kite(0, high + 2, 0, 9, high + 16, 5, 0xc8382a, 0xe8b83a, 6);
   }).name = 'Anchorhold • road beacon';
   z.h.physics.addCylinder(BEACON.x, y - .5, BEACON.z, 2.9, high);
@@ -133,7 +136,7 @@ export interface Berth { name: string; x: number; y: number; z: number; facing: 
 export function berths(): Berth[] {
   const out: Berth[] = [];
   for (const r of ROADS) for (const end of [0, 1]) {
-    const all = spots(r, PLANK), s = end ? all[all.length - 1 - 14] : all[14], side = 1, p = s.p.clone().addScaledVector(s.right, (end ? -1 : 1) * side * 4.4);
+    const all = spots(r, PLANK), s = end ? all[all.length - 1 - 22] : all[22], side = 1, p = s.p.clone().addScaledVector(s.right, (end ? -1 : 1) * side * 4.4);
     out.push({ name: `Windskiff • ${end ? r.to : r.from} gate`, x: p.x, y: p.y + 1, z: p.z, facing: Math.atan2(-s.ahead.x, -s.ahead.z) + (end ? Math.PI : 0) });
   }
   const mid = spots(ROADS[0], PLANK).reduce((a, b) => (Math.hypot(b.p.x - 16, b.p.z - 4) < Math.hypot(a.p.x - 16, a.p.z - 4) ? b : a)), m = mid.p.clone().addScaledVector(mid.right, -4.4);

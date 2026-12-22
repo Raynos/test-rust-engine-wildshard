@@ -220,6 +220,7 @@ fn surface_canopy(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c *= mix(vec3f(.77, .87, .95), vec3f(1.0, 1.0, .98), smoothstep(.28, .76, l));
   c += albedo * vec3f(1.41, 1.08, .28) * (through * (.33 + .83 * l)) + vec3f(.24, .18, .073) * (through * l * l * open);
   c += vec3f(.0533, .0459, .0322) * (max(side, 0.0) * open * p.sun);
+  c.b *= .8;
   return @end(c, alpha, n, p, z);
 }`,
 });

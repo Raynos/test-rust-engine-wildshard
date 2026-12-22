@@ -1,5 +1,6 @@
 // Turns the room's three.js scene into one the engine can carry: the room's GLSL materials become
 // this zone's shaders, and each mesh keeps only the point data its shader reads.
+import { travel } from './travel.ts';
 import {
   BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PointLight, Vector3,
   type DataTexture, type Object3D, type ShaderMaterial, type SkinnedMesh, type Texture,
@@ -107,7 +108,7 @@ export function convert(root: Object3D, zone: Zone): Report {
       uv.set([info[i * 4], info[i * 4 + 1]], i * 2); run.set([info[i * 4 + 2], u.uLen.value], i * 2);
     }
     out.setAttribute('position', new BufferAttribute(pos, 3)); out.setAttribute('normal', new BufferAttribute(new Float32Array(side), 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aRun', new BufferAttribute(run, 2)); out.setIndex(g.index);
-    place(mesh, out, material(air.wind, true, { colour: u.uColor.value.toArray(), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false }), 'wind');
+    place(mesh, out, material(air.wind, true, { colour: u.uColor.value.toArray().map((v: number) => v * (travel.on ? .5 : 1)), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false }), 'wind');
   };
   const glowGeo = (g: Geo, colour: (i: number) => number[], uv: (i: number) => number[], extra: (i: number) => number[]): Geo => {
     const n = g.attributes.position.count, out = trimmed(g), c = f32(n * 3), t = f32(n * 2), e = f32(n * 3);

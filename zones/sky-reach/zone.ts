@@ -39,7 +39,8 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.sun({ towards: SUN, colour: light(3.23, 2.04, .99) });
   zone.sky({ zenith: '#5a7fc8', horizon: '#f0b48c', ground: '#c08a9c', shader: surface(sky) });
   zone.ambient(light(.244, .263, .456), light(.296, .161, .239));
-  zone.fog({ colour: '#d9a08f', density: .0011, start: 40 });
+  // Travel looks a third further, so the far gate shows from the near one. The shaders' own air follows this number.
+  zone.fog({ colour: '#d9a08f', density: zone.travel ? .00066 : .0011, start: 40 });
   zone.halo('#ffb070');
   zone.spawn([-227, 1, 0], -Math.PI / 2);
   for (const [why, n] of report.dropped) zone.loss(`${n} meshes left out: ${why}`);
@@ -61,7 +62,7 @@ function solids(from: Physics, world: Object3D): void {
     if (s.gone || s.group === G.GLOW) continue;     // the bridges of light are only solid once a quest lights them
     const key = `${s.surface} ${s.mover ?? ''}`; let g = groups.get(key);
     if (!g) groups.set(key, (g = { surface: s.surface, on: s.mover ? from.platforms.get(s.mover)!.object : world, verts: [], index: [] }));
-    const { verts, index } = s.kind === 'mesh' ? coarser(s.verts, s.index, s.surface === 'grass' ? .06 : .02) : s;
+    const { verts, index } = s.kind === 'mesh' ? coarser(s.verts, s.index, s.surface === 'grass' ? .1 : .02) : s;
     const base = g.verts.length / 3; for (const v of verts) g.verts.push(v); for (const i of index) g.index.push(base + i);
   }
   for (const [key, g] of groups) {

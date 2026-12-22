@@ -12,8 +12,8 @@ export const WIDTH = 14;
 export interface SkyRoad { name: string; from: 'west' | 'north'; to: 'east' | 'south'; colour: number; points: readonly (readonly [number, number, number])[] }
 /** Centre lines, found with tools/road-map.ts: clear of everything people built. */
 export const ROADS: readonly SkyRoad[] = [
-  { name: 'The Sunward Road', from: 'west', to: 'east', colour: 0xe8b83a, points: [[-250, 250, 0], [-226, 250.3, 0], [-203, 250.5, 6], [-182, 250.6, 26], [-160, 250.8, 46], [-130, 251, 56], [-100, 251, 57], [-70, 251, 60], [-40, 251, 66], [-18, 251, 58], [-7, 251, 40], [2, 251, 20], [18, 251, 7], [42, 251, 3], [76, 251, 3], [115, 250.8, 2], [160, 250.6, 0], [206, 250.4, 0], [226, 250.3, 0], [250, 250, 0]] },
-  { name: 'The Long Road', from: 'north', to: 'south', colour: 0x2aa8b8, points: [[0, 250, -250], [0, 250.3, -226], [4, 250.5, -204], [34, 250.7, -168], [70, 250.8, -130], [92, 251, -86], [93, 251, -52], [86, 251, -22], [76, 251, 3], [69, 251, 30], [68, 251, 56], [60, 251, 86], [46, 250.9, 114], [22, 250.7, 165], [4, 250.5, 204], [0, 250.3, 226], [0, 250, 250]] },
+  { name: 'The Sunward Road', from: 'west', to: 'east', colour: 0xe2452a, points: [[-250, 250, 0], [-226, 250.3, 0], [-203, 250.5, 6], [-182, 250.6, 26], [-160, 250.8, 46], [-130, 251, 56], [-100, 251, 57], [-70, 251, 60], [-40, 251, 66], [-18, 251, 58], [-7, 251, 40], [2, 251, 20], [18, 251, 7], [42, 251, 3], [76, 251, 3], [115, 250.8, 2], [160, 250.6, 0], [206, 250.4, 0], [226, 250.3, 0], [250, 250, 0]] },
+  { name: 'The Long Road', from: 'north', to: 'south', colour: 0x12a3bd, points: [[0, 250, -250], [0, 250.3, -226], [4, 250.5, -204], [34, 250.7, -168], [70, 250.8, -130], [92, 251, -86], [93, 251, -52], [86, 251, -22], [76, 251, 3], [69, 251, 30], [68, 251, 56], [60, 251, 86], [46, 250.9, 114], [22, 250.7, 165], [4, 250.5, 204], [0, 250.3, 226], [0, 250, 250]] },
 ];
 const lines = new Map<SkyRoad, Vector3[]>();
 /** A road's centre line, a point every 2 m or so. */
@@ -36,10 +36,14 @@ const GAPS = [[205, 226], [288, 312]] as const;
 const reach = (d: IslandDef): [number, number] => [d.y - (d.cliff ?? 0) - (d.depth ?? d.r) * 1.25 - 2, d.y + (d.hill ?? 3) + 15];
 /** Metres a filler island's edge keeps from a road, by layer: roads need open sky round them most. */
 const CLEAR = { road: 48, low: 0, high: 16, crown: 16 } as const;
-const KEEP = 43;
+const KEEP = 36;
 
-/** Hand-made islands that step aside. Windfall and Eastmarch touch in the full version; the Long Road needs the gap. */
-export const MOVED: Record<string, Partial<IslandDef>> = { eastmarch: { x: 147, z: -54 }, orchard1: { x: -184, z: -14 }, orchard2: { x: -172, z: -31 } };
+/**
+ * Hand-made islands that step aside. Windfall and Eastmarch touch in the full version; the Long Road needs the gap.
+ * Four of the heights hang over the crossing there; here the sky above it is open, so you see it from anywhere.
+ */
+export const MOVED: Record<string, Partial<IslandDef>> = { eastmarch: { x: 147, z: -54 }, orchard1: { x: -184, z: -14 }, orchard2: { x: -172, z: -31 },
+  kite_camp: { x: 216, z: 42 }, shrine_ember: { x: 146, z: -168 }, shrine_echo: { x: -112, z: 120 }, highmeadow: { x: -62, z: -62 } };
 
 /** Flat, plain islands that carry the roads over the widest gaps. */
 export const WAY_ISLANDS: IslandDef[] = [

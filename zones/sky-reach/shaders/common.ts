@@ -22,7 +22,7 @@ fn @fog(col: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let e0 = exp(-.0095 * max(h0, -40.0));
   let e1 = exp(-.0095 * max(h1, -40.0));
   let run = select(e0, (e1 - e0) / (.0095 * (h0 - h1)), abs(h1 - h0) > .05);
-  let od = d * (.0045 * run + .00086) * smoothstep(0.0, 26.0, d) * (1.0 - .25 * smoothstep(308.0, 508.0, h1));
+  let od = d * (z.fog.w / .0011) * (.0045 * run + .00086) * smoothstep(0.0, 26.0, d) * (1.0 - .25 * smoothstep(308.0, 508.0, h1));
   let f = min(.86, 1.0 - exp(-od));
   var c = mix(@haze(sa), vec3f(.93, .406, .418), (1.0 - smoothstep(0.0, 140.0, h1)) * .55);
   c += sun * (pow(sa, 24.0) * .12 * f);

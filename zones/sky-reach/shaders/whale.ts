@@ -36,10 +36,9 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let along = p.uv.x;
   let s = clamp((72.0 - along) / 166.0, 0.0, 1.0);
   let skin = ws_tex(m, $plate, p.uv * vec2f(.046, .071), p.ddx_uv * .06, p.ddy_uv * .06);
-  let fine = ws_tex(m, $plate, p.uv * vec2f(.21, .37) + skin.r * .04, p.ddx_uv * .29, p.ddy_uv * .29);
   let mottled = ws_noise2(p.uv * vec2f(.083, .21)) * .69 + .31 * skin.r;
   let noise = mottled - .5;
-  let pore = (fine.g - .48) * .4 + (fine.r - .5) * .27 + (skin.r - .5);
+  let pore = (skin.g - .48) * 1.2;
   let ivory = vec3f(.84, .634, .424);
   let river = vec3f(.029, .29, .35);
   let ink = vec3f(.014, .052, .118);
@@ -55,11 +54,8 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let chest = 1.0 - smoothstep(-.19, .035, lat + .19 + .062 * cos(.134 * along) + .16 * noise + .06 * pore);
     let brow = smoothstep(.31, 1.36, lat + noise * .65);
     c = mix(ink, river, .2 + .45 * smoothstep(.32, .77, mottled + .19 * pore) + .33 * brow);
-    c = mix(c, vec3f(.03, .17, .193), .62 * smoothstep(.28, .92, lat));
     c = mix(c, ivory * (.84 + noise * .27), chest);
-    let folds = pow(.5 + .5 * cos((lat + 1.5707963) * 47.5), 2.0) * smoothstep(.52, .76, -lat) * smoothstep(.01, .045, s) * (1.0 - smoothstep(.38, .62, s));
-    ao -= folds * .39;
-    let smile = -.411 - .13 * exp(-s * 30.0) + .132 * sin(min(1.0, s / .205) * 3.14159) + .058 * smoothstep(.13, .2, s);
+    let smile = -.411 + .132 * sin(min(1.0, s / .205) * 3.14159) + .058 * smoothstep(.13, .2, s);
     let lip = (lat - smile) * 15.0;
     let jaw = (1.0 - smoothstep(.173, .216, s)) * smoothstep(.0001, .009, s);
     let mouth = @line(lip, .31, px) * jaw;
@@ -70,16 +66,14 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let y = lat + .09 * sin(along * .153) - .12 + .044 * pore;
     let phase = .213 * along + .91 * cos(.076 * along) + .42 * sin(.147 * along);
     let braid = sin(phase);
-    let rune = @line(y - .13 * braid, .013, px * .1) * smoothstep(-.91, -.12, cos(.52 * phase))
-      + @line(y + .117 * sin(phase + 2.3 + cos(phase * .51)) + .024, .008, px * .1) * smoothstep(-.37, .52, cos(.77 * phase + .95));
+    let rune = @line(y - .13 * braid, .013, px * .1) * smoothstep(-.91, -.12, cos(.52 * phase));
     let island = 1.0 - smoothstep(.73, 1.24, abs(y));
     let plane = vec2f(along, lat * clamp(16.0 * (1.0 - smoothstep(.65, 1.0, s)), 4.0, 16.0));
-    let freckles = @marks(plane * .71 + .17, .185);
     let fleck = @marks(plane * .318, .158);
-    c = mix(c, vec3f(.62, .805, .727), island * smoothstep(-.14, .06, lat) * (.26 * freckles + .58 * fleck));
+    c = mix(c, vec3f(.62, .805, .727), island * smoothstep(-.14, .06, lat) * (.74 * fleck));
     c = mix(c, gilt, .87 * face * @line(y - .33 * braid, .019, px * .1) * smoothstep(.13, .7, braid));
     band = face * min(1.0, rune) * island;
-    stars = face * island * (.23 * freckles + fleck * max(0.0, .77 + noise));
+    stars = face * island * fleck * max(0.0, .85 + noise);
     rough = mix(.38, .67, chest);
     flesh += chest * .1;
   } else if (abs(part - 3.0) < .45) {
@@ -90,18 +84,17 @@ fn surface_whale(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   } else {
     let rim = abs(p.extra.w);
     let count = select(select(10.0, 5.0, part > 4.5), 12.0, part < 1.5);
-    let ribs = @line(sin((t * count + .64 * (1.0 - p.extra.w) - 1.07 * t * t) * 3.14159 + noise * .41), .13, px * .5);
+    let ribs = @line(sin((t * count + .64 * (1.0 - p.extra.w) - 1.07 * t * t) * 3.14159), .13, px * .5);
     let edge = smoothstep(.77, .94, rim);
     c = mix(mix(ink, river, .24 + .72 * t + .36 * noise), mix(vec3f(.11, .41, .47), ivory, .83 * t), (1.0 - smoothstep(-.09, .38, lat)) * .78);
     c = mix(mix(c, vec3f(.64, .81, .74), ribs * .46 * t), ivory, .77 * edge);
     c = mix(c, gilt, smoothstep(.91, .987, rim) * .86);
     stars = @marks(vec2f(t * 24.0, lat * 3.6), .196) * (1.0 - edge) * smoothstep(.15, .47, t);
-    band = @line(rim - .68, .043, px * .2) * smoothstep(.1, .44, t);
-    if (part > 4.5) { c = mix(c, gilt, .74 * t); band += ribs * .46; }
+    if (part > 4.5) { c = mix(c, gilt, .74 * t); band = ribs * .46; }
     flesh = .22 + .47 * t;
     ao = .75 + .25 * smoothstep(0.0, .29, t);
   }
-  c = max(c * vec3f(.99, 1.0, 1.02) + noise * .31 * c + pore * .19 * c, vec3f(0.0));
+  c *= max(0.0, 1.0 + noise * .31 + pore * .19);
   let n = p.nrm;
   var lit = @toon(c, n, ao, flesh, p.sun, p, z) + @gloss(n, c, p.sun, ao, 0.0, rough, p, z) * .58;
   let song = pow(max(0.0, cos(p.time * 1.65 + along * .094)), 6.0);

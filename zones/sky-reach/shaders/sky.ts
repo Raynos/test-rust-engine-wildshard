@@ -17,7 +17,7 @@ fn @puffs(q: vec2f) -> f32 {
   return 1.0 - a * .55 - b * .28 - c * .13 - e * .08;
 }
 fn @bank(at: vec2f, k: f32) -> f32 {
-  let swell = ws_noise2(vec2f(at.x * .0031 + k * 19.0, k)) * .72 + ws_noise2(vec2f(at.x * .0104 + k * 7.0, 3.0)) * .28;
+  let swell = ws_noise2(vec2f(at.x * .0031 + k * 19.0, k)) * .8 + ws_noise2(vec2f(at.x * .0083 + k * 7.0, 3.0)) * .2;
   let top = 40.0 + 640.0 * smoothstep(.3, .7, swell) * (.6 + .4 * k);
   return (top - at.y) * .0062 + (@puffs(at * vec2f(.0052, .0066) + k * 13.0) - .5) * 1.9;
 }
@@ -26,7 +26,7 @@ fn @lamp(sun: f32, top: f32, sa: f32, edge: f32, day: vec3f) -> vec3f {
   let ambient = mix(heart, vec3f(.368, .306, .551), .74 * top);
   let deep = vec3f(.54, .195, .208) * (.11 + sa * sa * .46);
   let key = mix(vec3f(2.08, 1.096, .541), vec3f(2.36, .98, .313), sa * sa);
-  let rim = pow(sa, 8.0) * edge;
+  let rim = pow(sa, 8.0) * edge * .4;
   return mix(ambient, deep + ambient * .84, .76 * sa) + vec3f(.17, .09, .062) * sqrt(sun) + key * (sun * (.5 + top * .79))
     + vec3f(.146, .127, .125) * top + day * (rim * (.148 + 3.88 * sun) + pow(sa, 40.0) * (.03 + .16 * edge) * (.25 + .84 * sun));
 }
@@ -77,7 +77,7 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       let x = far * (atan2(turn, front) + 3.1416) + p.time * (.6 + k);
       let at = vec2f(x, eye.y + d.y / flat * reach - 12.0);
       let here = @bank(at, k);
-      let body = smoothstep(-.1, .62, here) * smoothstep(-140.0, 30.0, at.y);
+      let body = smoothstep(-.1, .62, here) * smoothstep(-140.0, 30.0, at.y) * (1.0 - .8 * smoothstep(.72, .97, sa));
       if (body > .002) {
         let toward = vec2f(select(-1.0, 1.0, turn < 0.0) * min(1.0, abs(turn) * 1.4) * 46.0, 30.0);
         let ahead = @bank(at + toward, k);
