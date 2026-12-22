@@ -13,18 +13,19 @@ use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks,
-    MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow, PlacedRow,
-    PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
+    MOST_TRIANGLES, MaterialRow, ModelRow, NONE, PAGE_BYTES, PLANT_SHAPES, PageUse, PartRow,
+    PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
+use gpu::timers::GpuSample;
 use gpu::wgsl::{Alpha, Variant};
-use js_sys::{Array, JsString, Uint8Array, Uint32Array};
+use js_sys::{Array, Function, JsString, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{MessageEvent, Worker};
+use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
 
 use stream::meta::{ChildRef, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
-use stream::{Brain, Config, DrawEntry, FrameInput};
+use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::camera::{Camera, WorldPos};
 use crate::feet;
@@ -54,6 +55,9 @@ const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
+/// The most pixels that anything may be off by when a player is let in: what is near, and what is
+/// further. A tree's coarsest shape is a box, which is off by far more than either.
+const FLY_PX: [f32; 2] = [4.0, 16.0];
 /// Seconds without a single page, while some are missing, before the page says so.
 const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
@@ -129,12 +133,78 @@ struct Kind {
     spread: Vec<f32>,
 }
 
+/// The workers that load the zones, before there is a graphics card to put them on.
+pub struct Loading {
+    workers: Vec<Worker>,
+    /// What each says first: see `loader::start`.
+    first: Vec<js_sys::Promise>,
+}
+
+/// More would only wait for the same disk, network and processor.
+const LOADERS: u32 = 4;
+
+impl Loading {
+    /// Loads what the address asks for: a world file, or a few zones side by side.
+    /// The loaders say on the port `steps` how far they are, if there is one.
+    pub fn start(p: &Params, steps: &JsValue) -> Result<Loading, String> {
+        let world = p.world.as_ref();
+        let shares = world.map_or(p.zones.len() as u32, |_| LOADERS);
+        let shares = shares.clamp(1, LOADERS);
+        let world = world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into());
+        let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
+        let ports = steps.dyn_ref::<MessagePort>().map(split);
+        let (mut workers, mut first) = (Vec::new(), Vec::new());
+        for share in 0..shares {
+            let port = ports.as_ref().map(|more| more());
+            let fields = [
+                ("world", world.clone()),
+                ("zones", zones.clone().into()),
+                ("copies", p.copies.into()),
+                ("share", share.into()),
+                ("shares", shares.into()),
+                ("steps", port.clone().into()),
+            ];
+            let worker = spawn_worker("zone", &fields, &port.into_iter().collect());
+            let worker = worker.map_err(|e| message(&e))?;
+            first.push(js_sys::Promise::new(&mut |done, _| {
+                worker.set_onmessage(Some(&done));
+            }));
+            workers.push(worker);
+        }
+        Ok(Loading { workers, first })
+    }
+}
+
+/// Makes more ports that all lead to `to`, and hear everything it says.
+fn split(to: &MessagePort) -> impl Fn() -> MessagePort {
+    let ours: Rc<RefCell<Vec<MessagePort>>> = Rc::default();
+    let (all, out) = (ours.clone(), to.clone());
+    let down = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+        for p in all.borrow().iter() {
+            let _ = p.post_message(&e.data());
+        }
+    });
+    to.set_onmessage(Some(down.as_ref().unchecked_ref()));
+    down.forget(); // lives as long as the worker
+    let up = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+        let _ = out.post_message(&e.data());
+    });
+    let hear = up.into_js_value().unchecked_into::<Function>();
+    move || {
+        let both = MessageChannel::new().expect_throw("a browser with workers has channels");
+        both.port1().set_onmessage(Some(&hear));
+        ours.borrow_mut().push(both.port1());
+        both.port2()
+    }
+}
+
 pub struct World {
     kinds: Vec<Kind>,
     layout: Layout,
     source: Source,
     brain: Brain,
-    worker: Worker,
+    /// Each has every so-many-th kind of zone: see `loader_of`.
+    workers: Vec<Worker>,
     inbox: Inbox,
     /// The same for solid shapes: see `feet`.
     solid_inbox: Inbox,
@@ -247,50 +317,45 @@ impl World {
         place.map(|p| p.kind)
     }
 
-    /// Loads what the address asks for: a world file, or a few zones side by side.
-    /// The loader says on the port `steps` how far it is, if there is one.
-    pub async fn open(p: &Params, r: &mut Renderer, steps: &JsValue) -> Result<World, String> {
-        let world = p.world.as_ref();
-        let world = world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into());
-        let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
-        let fields = [
-            ("world", world),
-            ("zones", zones.into()),
-            ("copies", p.copies.into()),
-            ("steps", steps.clone()),
-        ];
-        let port = steps.is_object().then_some(steps);
-        let worker = spawn_worker("zone", &fields, &port.into_iter().collect());
-        let worker = worker.map_err(|e| message(&e))?;
-        let first = js_sys::Promise::new(&mut |done, _| worker.set_onmessage(Some(&done)));
-        let first = JsFuture::from(first).await.map_err(|e| message(&e))?;
-        let first = get(&first, "data");
-        if let Some(e) = get(&first, "error").as_string() {
-            return Err(e);
+    /// Goes on from [`Loading::start`] once the graphics card is there.
+    pub async fn open(p: &Params, r: &mut Renderer, l: Loading) -> Result<World, String> {
+        let mut layout = None;
+        let mut found = Vec::new();
+        let odd = "a loader sent something odd";
+        for first in l.first {
+            let first = JsFuture::from(first).await.map_err(|e| message(&e))?;
+            let first = get(&first, "data");
+            if let Some(e) = get(&first, "error").as_string() {
+                return Err(e);
+            }
+            let words = get(&first, "layout").unchecked_into::<Uint32Array>();
+            layout = layout.or(Layout::from_words(&words.to_vec()));
+            for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
+                let number = get(&k, "kind").as_f64().ok_or(odd)? as u32;
+                let bytes = get(&k, "facts").unchecked_into::<Uint8Array>().to_vec();
+                let facts = Facts::from_bytes(&bytes).ok_or(odd)?;
+                let codes: Array = get(&k, "codes").unchecked_into();
+                let kind = Kind {
+                    name: get(&k, "name").as_string().unwrap_or_default(),
+                    codes: codes.iter().map(|c| c.unchecked_into()).collect(),
+                    base: Base::default(),
+                    jobs: Vec::new(),
+                    lamps: Vec::new(),
+                    spaces: Vec::new(),
+                    first_grade: 0,
+                    poses: vec![Pose::NONE; facts.movers.len()],
+                    spread: (0..facts.fields.len() as u32)
+                        .map(|n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32)
+                        .collect(),
+                    facts,
+                };
+                found.push((number, kind));
+            }
         }
-        let odd = "the loader sent something odd";
-        let layout = get(&first, "layout").unchecked_into::<Uint32Array>();
-        let layout = Layout::from_words(&layout.to_vec()).ok_or(odd)?;
-        let mut kinds = Vec::new();
-        for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
-            let bytes = get(&k, "facts").unchecked_into::<Uint8Array>().to_vec();
-            let facts = Facts::from_bytes(&bytes).ok_or(odd)?;
-            let codes: Array = get(&k, "codes").unchecked_into();
-            kinds.push(Kind {
-                name: get(&k, "name").as_string().unwrap_or_default(),
-                codes: codes.iter().map(|c| c.unchecked_into()).collect(),
-                base: Base::default(),
-                jobs: Vec::new(),
-                lamps: Vec::new(),
-                spaces: Vec::new(),
-                first_grade: 0,
-                poses: vec![Pose::NONE; facts.movers.len()],
-                spread: (0..facts.fields.len() as u32)
-                    .map(|n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32)
-                    .collect(),
-                facts,
-            });
-        }
+        let layout = layout.ok_or(odd)?;
+        found.sort_by_key(|(number, _)| *number);
+        let kinds: Vec<Kind> = found.into_iter().map(|(_, k)| k).collect();
+        let workers = l.workers;
 
         let inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
         let to = inbox.clone();
@@ -310,7 +375,9 @@ impl World {
                 bytes: a.get(2).dyn_into().ok(),
             });
         });
-        worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        for w in &workers {
+            w.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        }
 
         let place = |p: &Place| Placement {
             origin: stream::WorldPos {
@@ -324,7 +391,7 @@ impl World {
             infos: kinds.iter().map(|k| k.facts.head.info()).collect(),
         };
         let shapes = shape_slots(&kinds, &layout);
-        let brain = new_brain(&source, r, shapes, p.detail)?;
+        let brain = new_brain(&source, &kinds, r, shapes, p.detail)?;
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
@@ -357,7 +424,7 @@ impl World {
             layout,
             source,
             brain,
-            worker,
+            workers,
             inbox,
             solid_inbox,
             turn: 0,
@@ -382,6 +449,11 @@ impl World {
         Ok(world)
     }
 
+    /// The canvas has another size.
+    pub fn resized(&mut self, size: (u32, u32)) {
+        set_picture(&mut self.brain, size);
+    }
+
     /// Starts again on a new device, with nothing loaded.
     pub async fn refill(&mut self, r: &mut Renderer) -> Result<(), String> {
         self.turn += 1;
@@ -389,7 +461,7 @@ impl World {
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.kinds, &self.layout);
-        self.brain = new_brain(&self.source, r, shapes, self.detail)?;
+        self.brain = new_brain(&self.source, &self.kinds, r, shapes, self.detail)?;
         self.showed.fill(NO_ENTRY);
         self.pages_on.fill([0; 4]);
         self.opens.fill(NO_ENTRY);
@@ -807,7 +879,11 @@ impl World {
             &what.into(),
             &SOLID.into(),
         );
-        let _ = self.worker.post_message(&ask);
+        let _ = self.loader_of(zone).post_message(&ask);
+    }
+
+    fn loader_of(&self, kind: u32) -> &Worker {
+        &self.workers[kind as usize % self.workers.len()]
     }
 
     /// Hands over what came of that: a ticket and the bytes, if there are any.
@@ -829,9 +905,9 @@ impl World {
         self.brain.cfg.reach()
     }
 
-    /// How much less that is while not everything fits.
+    /// How much less that is for copies of models while not everything fits.
     pub fn soft(&self) -> [f32; 3] {
-        let s = self.brain.softness();
+        let s = self.brain.softness_of_models();
         [s.all, s.far, s.start]
     }
 
@@ -904,9 +980,22 @@ impl World {
         &self.brain.cfg
     }
 
-    /// The triangles the streamer may count in its worst view.
-    pub fn limit_ground(&mut self, triangles: f32) {
-        self.brain.cfg.view_tris = triangles;
+    /// The share of their full distances that the land and copies of models keep.
+    pub fn detail(&self) -> [f32; 2] {
+        [self.brain.stats.quality, self.brain.quality_of_models()]
+    }
+
+    /// Before each `update`: where the camera looks.
+    pub fn look(&mut self, dir: glam::Vec3) {
+        self.brain.look(dir.into());
+    }
+
+    /// What the graphics card counted a few frames ago, by which the streamer corrects its own
+    /// reckoning.
+    pub fn counted(&mut self, s: &GpuSample) {
+        let short = s.lost > 0 || s.short > 0;
+        self.brain
+            .drawn(s.looked_at as f32, s.triangles as f32, short);
     }
 
     /// What the streamer let in although a full world wouldn't, in plain words.
@@ -952,6 +1041,14 @@ impl World {
     pub fn unsettled(&self) -> u32 {
         let s = &self.brain.stats;
         s.queued + s.in_flight + s.easing + s.cut_left + s.want_left
+    }
+
+    /// Good enough to fly: every zone shows its shape from the first frame on, and by now nothing in
+    /// view is far off. The rest gets sharp in flight.
+    pub fn fit_to_fly(&self) -> bool {
+        let s = &self.brain.stats;
+        let most = |px: [f32; 2]| px[0].max(px[1]);
+        self.brain.frame > 2 && most(s.near_px) < FLY_PX[0] && most(s.seen_px) < FLY_PX[1]
     }
 
     /// True once nothing more is on its way for this view, and that for a while: after a jump
@@ -1104,7 +1201,7 @@ impl World {
                 &tiles.into(),
             );
             ask.set(5, near.into());
-            let _ = self.worker.post_message(&ask);
+            let _ = self.loader_of(a.content).post_message(&ask);
         }
         self.move_things(r, time);
         let known = !self.still && self.skies.shown[0].share > 0.0;
@@ -1430,8 +1527,21 @@ fn write_fields(pools: &Pools, f: &Facts, b: Base, spread: &[f32]) {
     }
 }
 
+/// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
+/// than the largest canvas the zones are planned for get no more detail.
+fn set_picture(brain: &mut Brain, (width, height): (u32, u32)) {
+    let rows = (height as f32).min(Config::laptop().rows);
+    brain.set_picture(rows, width as f32 / height.max(1) as f32);
+}
+
 /// `shapes`: pages that never leave. They get the last slots.
-fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<Brain, String> {
+fn new_brain(
+    source: &Source,
+    kinds: &[Kind],
+    r: &Renderer,
+    shapes: u32,
+    detail: f32,
+) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let page_slots = sizes.pages.saturating_sub(shapes);
     let part = |n: u32| (n as f32 * 0.85) as u32;
@@ -1442,13 +1552,23 @@ fn new_brain(source: &Source, r: &Renderer, shapes: u32, detail: f32) -> Result<
         tile_slots: sizes.tiles,
         tile_limit: part(sizes.tiles),
         limit_px: usual.limit_px / detail,
+        // Nine tenths of the card's own lists. When they are full all the same, they leave out the
+        // farthest things by themselves.
+        view_tris: 0.9 * 96.0 * sizes.placed as f32,
+        seen_tris: 0.9 * MOST_TRIANGLES as f32,
+        lists_drop: true,
         // The rest is for the zones' records and what comes and goes.
         entries: sizes.entries / 8 * 7,
         // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.
         tex_chunks: 131_072,
         ..usual
     };
-    let brain = Brain::new(config, source)?;
+    let mut brain = Brain::new(config, source)?;
+    for (i, k) in kinds.iter().enumerate() {
+        let costs = Costs::from_words(&k.facts.costs).ok_or("a zone's costs make no sense")?;
+        brain.set_costs(i as u32, costs);
+    }
+    set_picture(&mut brain, r.size());
     if brain.entries().len() > sizes.entries as usize {
         return Err("more pages in the cut than the pools have room for".into());
     }

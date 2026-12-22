@@ -14,6 +14,7 @@ pub mod flight;
 pub mod grade;
 pub mod hiding;
 pub mod layout;
+pub mod links;
 pub mod mover;
 pub mod params;
 pub mod plants;
@@ -23,6 +24,8 @@ pub mod scene;
 pub mod shadergen;
 pub mod skies;
 pub mod steps;
+#[cfg(target_arch = "wasm32")]
+pub mod store;
 pub mod zone;
 
 #[cfg(target_arch = "wasm32")]

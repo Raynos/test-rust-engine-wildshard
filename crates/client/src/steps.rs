@@ -24,7 +24,7 @@ pub use browser::Steps;
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use gpu::js::{get, obj};
@@ -36,6 +36,8 @@ mod browser {
     /// The way to the loading screen, if there is one.
     pub struct Steps {
         port: Option<MessagePort>,
+        /// The zone that all this is about, by its number in the world. None before the first.
+        zone: Cell<Option<usize>>,
         asked: Rc<RefCell<Option<Function>>>,
     }
 
@@ -53,12 +55,27 @@ mod browser {
                 port.set_onmessage(Some(heard.as_ref().unchecked_ref()));
                 heard.forget(); // lives as long as the worker
             }
-            Steps { port, asked }
+            Steps {
+                port,
+                zone: Cell::default(),
+                asked,
+            }
+        }
+
+        /// What follows is about this zone.
+        pub fn about(&self, zone: usize) {
+            self.zone.set(Some(zone));
         }
 
         pub fn tell(&self, step: &str, value: JsValue) {
             if let Some(port) = &self.port {
-                let _ = port.post_message(&obj(&[("step", step.into()), ("value", value)]));
+                let zone = self.zone.get().map(|z| z as f64);
+                let all = [
+                    ("step", step.into()),
+                    ("value", value),
+                    ("zone", zone.into()),
+                ];
+                let _ = port.post_message(&obj(&all));
             }
         }
 

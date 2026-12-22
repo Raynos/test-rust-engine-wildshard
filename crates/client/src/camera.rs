@@ -111,7 +111,11 @@ impl Camera {
     pub fn looks_at(&self) -> [i32; 2] {
         let ahead = self.rotation() * Vec3::NEG_Z;
         let far = -self.at.pos.y / ahead.y;
-        let far = if (0.0..20_000.0).contains(&far) { far } else { 600.0 };
+        let far = if (0.0..20_000.0).contains(&far) {
+            far
+        } else {
+            600.0
+        };
         self.at.moved(ahead * far).cell
     }
 
@@ -194,7 +198,10 @@ mod tests {
         let axis = |plus: i32, minus: i32| {
             (input.keys & plus != 0) as i32 as f32 - (input.keys & minus != 0) as i32 as f32
         };
-        let (x, z) = (axis(keys::RIGHT, keys::LEFT), axis(keys::BACK, keys::FORWARD));
+        let (x, z) = (
+            axis(keys::RIGHT, keys::LEFT),
+            axis(keys::BACK, keys::FORWARD),
+        );
         let push = c.rotation() * Vec3::new(x, 0.0, z) + Vec3::Y * axis(keys::UP, keys::DOWN);
         let top = top_speed(height);
         let wanted = push.normalize_or_zero() * top * c.share;
@@ -206,7 +213,11 @@ mod tests {
     #[test]
     fn with_noclip_on_nothing_changes_to_the_bit() {
         let mut rng = crate::shadergen::Rng::new(9);
-        let mut one = Camera::new(WorldPos::new([3, -2], Vec3::new(40.0, 90.0, 7.0)), 0.4, -0.2);
+        let mut one = Camera::new(
+            WorldPos::new([3, -2], Vec3::new(40.0, 90.0, 7.0)),
+            0.4,
+            -0.2,
+        );
         let mut two = one;
         for _ in 0..20_000 {
             let mut some = |n: usize| rng.below(n) as f32;
@@ -226,7 +237,10 @@ mod tests {
     fn a_wall_takes_the_speed_that_led_into_it() {
         let mut c = Camera::new(WorldPos::default(), 0.0, 0.0);
         fly(&mut c, keys::FORWARD | keys::RIGHT, 1.0, 100.0);
-        let ahead = Input { keys: keys::FORWARD | keys::RIGHT, ..Default::default() };
+        let ahead = Input {
+            keys: keys::FORWARD | keys::RIGHT,
+            ..Default::default()
+        };
         c.step_by(ahead, 0.01, 100.0, |_, way| way.with_x(0.0));
         assert!(c.velocity.x == 0.0 && c.velocity.z < -60.0);
     }

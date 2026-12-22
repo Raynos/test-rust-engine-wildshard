@@ -171,6 +171,11 @@ pub enum Now {
     Written,
     /// The longest the card kept us waiting, in milliseconds.
     LongestWait,
+    /// When one could fly, on the drawing worker's clock in milliseconds. 0 before that.
+    FliesAt,
+    /// Pixels that missing things are off by, near by and anywhere in view.
+    NearPx,
+    SeenPx,
     /// The page is being left, and the card has given everything back.
     Gone,
     StreamRows,
@@ -669,6 +674,9 @@ pub fn results(f: &Facts) -> String {
         ("want_left", Now::WantLeft),
         ("bytes_written", Now::Written),
         ("longest_wait_ms", Now::LongestWait),
+        ("flies_at_ms", Now::FliesAt),
+        ("near_px", Now::NearPx),
+        ("seen_px", Now::SeenPx),
         ("rows", Now::StreamRows),
         ("aspect", Now::StreamAspect),
     ] {

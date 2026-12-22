@@ -29,10 +29,13 @@ wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 js-sys = { workspace = true }
 web-sys = { workspace = true, features = [
-  "AddEventListenerOptions", "DedicatedWorkerGlobalScope", "Document", "Element", "Event",
-  "EventTarget", "GpuDevice", "Headers", "HtmlCanvasElement", "HtmlElement", "ImageBitmap", "KeyboardEvent",
+  "AddEventListenerOptions", "Blob", "DedicatedWorkerGlobalScope", "Document", "Element", "Event",
+  "EventTarget", "FileReaderSync", "FileSystemDirectoryHandle", "FileSystemFileHandle",
+  "FileSystemGetDirectoryOptions", "FileSystemGetFileOptions", "FileSystemHandle",
+  "FileSystemReadWriteOptions", "FileSystemSyncAccessHandle", "FileSystemSyncAccessHandleMode",
+  "FileSystemSyncAccessHandleOptions", "StorageManager", "GpuDevice", "Headers", "HtmlCanvasElement", "HtmlElement", "ImageBitmap", "KeyboardEvent",
   "OffscreenCanvasRenderingContext2d",
-  "Location", "MessageEvent", "MessagePort", "MouseEvent", "Navigator", "OffscreenCanvas", "Performance",
+  "Location", "MessageChannel", "MessageEvent", "MessagePort", "MouseEvent", "Navigator", "OffscreenCanvas", "Performance",
   "ReadableStream", "ReadableStreamDefaultReader", "RequestInit", "Response", "Url",
   "WorkerGlobalScope", "WorkerLocation",
   "ResizeObserver", "ResizeObserverBoxOptions", "ResizeObserverOptions", "WheelEvent",

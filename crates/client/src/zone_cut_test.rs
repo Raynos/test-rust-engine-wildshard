@@ -114,7 +114,14 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
         clusters.extend(kids.iter().map(|k| cluster(k.group)));
         let mut page = page_with(&clusters);
         let part = first_part[group as usize];
-        patch(&mut page, group, part, &kids, &first_part).unwrap();
+        patch(
+            &mut page,
+            group,
+            part,
+            &kids.iter().map(kid_words).collect::<Vec<_>>(),
+            &first_part,
+        )
+        .unwrap();
         pages[group as usize * PAGE..][..PAGE].copy_from_slice(&page);
         // What the first step of the cut writes for a page that is drawn.
         let row = &mut parts[part as usize];

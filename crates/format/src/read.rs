@@ -216,6 +216,12 @@ impl<'a> Root<'a> {
     pub fn find(&self, tag: [u8; 4], part: u16) -> Option<&'a ChunkEntry> {
         self.chunks.iter().find(|c| c.tag == tag && c.part == part)
     }
+    /// So many bytes from the start hold everything but pages, tiles and solid pages: a few MB.
+    pub fn front_len(&self) -> u64 {
+        let large = [tag::GEOM, tag::TEXD, tag::SOLD];
+        let large = self.chunks.iter().filter(|c| large.contains(&c.tag));
+        large.map(|c| c.offset.get()).min().unwrap_or(self.header.file_len.get())
+    }
     pub fn count(&self, tag: [u8; 4], part: u16) -> u32 {
         self.find(tag, part).map_or(0, |c| c.count)
     }
@@ -529,11 +535,16 @@ pub struct Shard<'a> {
 
 impl<'a> Shard<'a> {
     pub fn parse(file: &'a [u8]) -> Result<Self> {
-        let root = Root::parse(file)?;
-        let h = root.header;
-        if h.file_len.get() != file.len() as u64 {
+        if Root::parse(file)?.header.file_len.get() != file.len() as u64 {
             return Err(Error::Short("whole file"));
         }
+        Self::parse_front(file)
+    }
+
+    /// The same from the first [`Root::front_len`] bytes alone. Pages, tiles and solid pages then
+    /// have to come from elsewhere: `solid_pages` is empty, and `segment_bytes` finds nothing.
+    pub fn parse_front(file: &'a [u8]) -> Result<Self> {
+        let root = Root::parse(file)?;
         fn both<'a, T: Pod>(root: &Root<'a>, tag: [u8; 4], file: &'a [u8]) -> Result<Split<'a, T>> {
             Ok(Split {
                 far: root.chunk_in_file(tag, 0, file)?,
@@ -577,7 +588,7 @@ impl<'a> Shard<'a> {
             fields: root.chunk_in_file::<u8>(tag::FELD, 0, file)?,
             solid: root.chunk_in_file::<u8>(tag::SOLI, 0, file)?,
             solid_pages: match root.find(tag::SOLD, 0) {
-                Some(c) => slice(file, c.offset.get(), c.len as u64, "chunk")?,
+                Some(c) => slice(file, c.offset.get(), c.len as u64, "chunk").unwrap_or(&[]),
                 None => &[],
             },
         };
@@ -589,7 +600,8 @@ impl<'a> Shard<'a> {
         let bad = |s| Err(Error::Bad(s));
         self.far.check()?;
         if !self.solid.is_empty() {
-            crate::solid::Solid::parse(self.solid, self.solid_pages.len() as u64)?;
+            let pages = self.root.find(tag::SOLD, 0).map_or(0, |c| c.len as u64);
+            crate::solid::Solid::parse(self.solid, pages)?;
         }
         check_segments(self.tile_segments.iter(), self.root.header.tile_count, self.root.header)?;
         if self.spaces.iter().any(|s| {

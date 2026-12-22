@@ -51,7 +51,10 @@ fn ask_of(ticket: u32) -> Ask {
     let zone = (ticket & !TICKET) >> 16;
     match ticket & 0xffff {
         0 => Ask::Tables { zone },
-        page => Ask::Page { zone, page: page - 1 },
+        page => Ask::Page {
+            zone,
+            page: page - 1,
+        },
     }
 }
 
@@ -101,7 +104,9 @@ impl Feet {
     }
 
     pub fn stats(&self) -> Stats {
-        self.touch.as_ref().map_or_else(Stats::default, |t| t.stats())
+        self.touch
+            .as_ref()
+            .map_or_else(Stats::default, |t| t.stats())
     }
     /// Steps held for want of ground, and falls ended by putting it back.
     pub fn counts(&self) -> [u32; 2] {
@@ -146,9 +151,8 @@ impl Feet {
             }
         }
         // Its own zone first, since that is asked for first.
-        self.near[..self.count].sort_unstable_by(|a, b| {
-            a.at.length_squared().total_cmp(&b.at.length_squared())
-        });
+        self.near[..self.count]
+            .sort_unstable_by(|a, b| a.at.length_squared().total_cmp(&b.at.length_squared()));
     }
 
     /// Call it every frame, before moving, with noclip off or on foot. Asks for what is
@@ -224,7 +228,9 @@ impl Feet {
 
     /// Goes on foot for `dt` seconds; returns where the eyes are.
     pub fn walk(&mut self, at: WorldPos, wish: Wish, dt: f32) -> WorldPos {
-        let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else { return at };
+        let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else {
+            return at;
+        };
         w.go(touch, &self.near[..self.count], wish, dt);
         let to = WorldPos::new(self.cell.unwrap_or(at.cell), w.eyes());
         self.left_at = Some(to);

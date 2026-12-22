@@ -40,6 +40,8 @@ pub struct Params {
     pub height: Option<u32>,
     pub scale: f32,
     pub small_pools: bool,
+    /// Frames the graphics card may be behind.
+    pub ahead: u64,
     pub cap: usize,
     pub autopilot: bool,
     pub overlay: bool,
@@ -91,6 +93,7 @@ impl Default for Params {
             height: None,
             scale: 1.0,
             small_pools: false,
+            ahead: 4,
             cap: 192,
             autopilot: true,
             overlay: true,
@@ -127,6 +130,7 @@ impl Params {
         if parts().any(|s| s.starts_with("zone=") || s.starts_with("world=")) {
             // A real zone starts out as the contract says it should look.
             (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
+            p.warmup = 0.0; // it settles first anyway
         }
         for part in parts() {
             let (name, value) = part.split_once('=').unwrap_or((part, "1"));
@@ -188,6 +192,7 @@ impl Params {
                     _ => return None,
                 }
             }
+            "ahead" => self.ahead = between(value, 1, 4)?,
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,
             "menu" => _ = on()?, // for web/menu.js

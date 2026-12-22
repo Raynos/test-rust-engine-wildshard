@@ -25,7 +25,7 @@ use crate::timers::{GpuSample, NOTES, Pass, Timers};
 use crate::wgsl::{self, Alpha, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
-const MOST_IN_FLIGHT: u64 = 4;
+pub const MOST_IN_FLIGHT: u64 = 4;
 /// If the card hasn't finished a frame after so many milliseconds, it gets no more until it has
 /// finished all. Otherwise work would pile up in front of the browser's own window.
 const SLOW_CARD: f64 = 250.0;
@@ -149,6 +149,8 @@ pub struct Renderer {
     /// When each of the last submits finished, and when it was sent.
     done_at: Rc<[Cell<f64>; DONE_KEPT]>,
     sent_at: Rc<[Cell<f64>; DONE_KEPT]>,
+    /// `MOST_IN_FLIGHT`, or less for a test.
+    pub most_in_flight: u64,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
     /// The card is slow: nothing more until it has answered.
@@ -193,7 +195,8 @@ impl Renderer {
         let sizes = self.pools.sizes;
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
-        let (frame, mut pipelines) = (self.frame, self.pipelines);
+        let (frame, ahead) = (self.frame, self.most_in_flight);
+        let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
         let gpu = Gpu::open(&sizes, errors, alpha, self.gpu.samples).await?;
@@ -210,6 +213,7 @@ impl Renderer {
         )
         .await?;
         fresh.frame = frame;
+        fresh.most_in_flight = ahead;
         Ok(fresh)
     }
 
@@ -299,6 +303,7 @@ impl Renderer {
             submits_done,
             done_at,
             sent_at,
+            most_in_flight: MOST_IN_FLIGHT,
             told: Cell::default(),
             waits: false,
             frame: 0,
@@ -444,7 +449,7 @@ impl Renderer {
     /// False while the graphics card is too far behind to take another frame. Then nothing
     /// should be uploaded either.
     pub fn has_room(&self) -> bool {
-        self.in_flight() < MOST_IN_FLIGHT && !self.waits
+        self.in_flight() < self.most_in_flight && !self.waits
     }
 
     /// For test tools: from now on, paints each frame's number in the top left corner as 16

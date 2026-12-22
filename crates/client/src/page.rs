@@ -209,7 +209,12 @@ impl Page {
         let names = self.zones.borrow();
         let name = |n| {
             let name = names.lines().nth((now(n) as usize).wrapping_sub(1));
-            name.map_or("no zone", |n| n.strip_prefix("all-").unwrap_or(n))
+            let bare = |n| {
+                ["all-", "ten-"]
+                    .iter()
+                    .find_map(|p| str::strip_prefix(n, p))
+            };
+            name.map_or("no zone", |n| bare(n).unwrap_or(n))
         };
         format!(
             "{} {:.0} {:.0}   ahead {} {:.0} {:.0}",
@@ -360,7 +365,7 @@ impl Page {
             cpu.p50,
             cpu.p99,
             triangles / 1e6,
-            now(Now::Quality) * 100.0 * crate::zone::LAND as f64,
+            now(Now::Quality) * 100.0,
             now(Now::CopyDetail) * 100.0,
             now(Now::Picture) * 100.0,
             now(Now::Ready),
@@ -598,6 +603,10 @@ fn publish(page: &Rc<Page>) {
     set(&api, "overlay", overlay.as_ref());
     overlay.forget();
     let p = page.clone();
+    let can_fly = Closure::<dyn FnMut() -> bool>::new(move || p.flying());
+    set(&api, "canFly", can_fly.as_ref());
+    can_fly.forget();
+    let p = page.clone();
     let speed = Closure::<dyn FnMut(f64)>::new(move |factor: f64| {
         let hundredths = (factor.clamp(0.05, 10.0) * 100.0).round();
         p.shared.store(In::MouseSpeed, hundredths as i32);
@@ -789,10 +798,14 @@ pub fn start() -> Result<(), JsValue> {
             web_sys::console::warn_1(&(&t).into());
             p.warnings.borrow_mut().push(t);
         }
-        if text("ready").is_some() {
+        let (ready, sharp) = (text("ready").is_some(), get(&e.data(), "sharp"));
+        if ready || sharp.is_truthy() {
             for message in p.early.take().unwrap_or_default() {
                 p.send(message);
             }
+        }
+        // `ready` with `sharp: false` is for the player: scripts wait until all is there.
+        if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) {
             p.answered(0, &JsValue::UNDEFINED);
         }
         if let Some(why) = text("error") {
@@ -844,6 +857,10 @@ pub fn start() -> Result<(), JsValue> {
         let panel = Panel::new(&window)?;
         let shown = Cell::new(true);
         let tick = Closure::<dyn FnMut()>::new(move || {
+            // Once more after they were switched off, so that the picture loses them.
+            if !shown.replace(page.numbers.get()) && !page.numbers.get() {
+                return;
+            }
             let text = page.overlay_text();
             if !page.numbers.get() {
                 if shown.replace(false) {

@@ -1,7 +1,8 @@
-//! The worker that loads zones. It fetches and unpacks; the drawing worker only ever gets
-//! pages and tiles that can go straight to the graphics card.
+//! The workers that load zones. They fetch and unpack; the drawing worker only ever gets
+//! pages and tiles that can go straight to the graphics card. Each worker has some of the zones
+//! for itself, so that they needn't share memory.
 //!
-//! For now it fetches whole files at once, because `stream::real` wants to see all of one.
+//! For now they fetch whole files at once, into the browser's store on disk (`store.rs`).
 
 use std::cell::RefCell;
 
@@ -13,6 +14,7 @@ use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, ReadableStreamDefaultRea
 
 use crate::layout::{self, KindFile};
 use crate::steps::{self, Steps};
+use crate::store;
 use crate::zone::Zone;
 
 /// In place of a number of tiles: asks for solid shapes.
@@ -29,21 +31,49 @@ enum Broken {
     ForGood(String),
 }
 
+/// Where a download goes.
+pub trait Sink {
+    /// Bytes so far.
+    fn size(&self) -> u64;
+    /// What came so far belongs to an older version. `size` is how long the new one will be.
+    fn start_over(&mut self, size: Option<u64>) -> Result<(), String>;
+    fn add(&mut self, bytes: &Uint8Array) -> Result<(), String>;
+}
+
+/// For small files.
+impl Sink for Vec<u8> {
+    fn size(&self) -> u64 {
+        self.len() as u64
+    }
+    fn start_over(&mut self, size: Option<u64>) -> Result<(), String> {
+        Vec::clear(self);
+        self.reserve(size.unwrap_or(0) as usize);
+        Ok(())
+    }
+    fn add(&mut self, bytes: &Uint8Array) -> Result<(), String> {
+        let at = self.len();
+        self.resize(at + bytes.length() as usize, 0);
+        bytes.copy_to(&mut self[at..]);
+        Ok(())
+    }
+}
+
 /// Loads a file, and goes on where it stopped if the connection breaks.
 async fn fetch(
     scope: &DedicatedWorkerGlobalScope,
     url: &str,
     steps: &Steps,
-) -> Result<Vec<u8>, String> {
-    let (mut file, mut version, mut tries) = (Vec::new(), None, 0);
+    file: &mut dyn Sink,
+) -> Result<(), String> {
+    let (mut version, mut tries) = (None, 0);
     loop {
-        let before = file.len();
-        let why = match fetch_on(scope, url, steps, &mut file, &mut version).await {
-            Ok(()) => return Ok(file),
+        let before = file.size();
+        let why = match fetch_on(scope, url, steps, file, &mut version).await {
+            Ok(()) => return Ok(()),
             Err(Broken::ForGood(e)) => return Err(e),
             Err(Broken::Now(e)) => format!("{url}: {e}"),
         };
-        if file.len() > before {
+        if file.size() > before {
             tries = 0;
         }
         let pause = PAUSES.get(tries).copied().unwrap_or(0);
@@ -62,20 +92,21 @@ async fn fetch_on(
     scope: &DedicatedWorkerGlobalScope,
     url: &str,
     steps: &Steps,
-    file: &mut Vec<u8>,
+    file: &mut dyn Sink,
     version: &mut Option<String>,
 ) -> Result<(), Broken> {
     let now = |e: JsValue| Broken::Now(message(&e));
-    let ask = match version {
-        Some(v) if !file.is_empty() => obj(&[(
-            "headers",
-            obj(&[
-                ("Range", format!("bytes={}-", file.len()).into()),
-                ("If-Range", v.as_str().into()),
-            ])
-            .into(),
-        )]),
-        _ => obj(&[]),
+    let ask = match &*version {
+        _ if file.size() == 0 => obj(&[]),
+        // Without a version, what is there came with an earlier visit: `Filling::done` checks
+        // whether it all fits together.
+        version => {
+            let headers = obj(&[("Range", format!("bytes={}-", file.size()).into())]);
+            if let Some(v) = version {
+                gpu::js::set(&headers, "If-Range", &v.as_str().into());
+            }
+            obj(&[("headers", headers.into())])
+        }
     };
     let again = steps.again();
     let first = |p: Promise| JsFuture::from(Promise::race(&Array::of2(&p, &again)));
@@ -83,6 +114,10 @@ async fn fetch_on(
     let response = response.map_err(now)?.dyn_into::<Response>();
     let response = response.map_err(|_| Broken::Now("asked again".into()))?;
     let status = response.status();
+    if status == 416 {
+        file.start_over(None).map_err(Broken::ForGood)?;
+        return Err(Broken::Now("there is more of it here than there".into()));
+    }
     if !response.ok() {
         let text = format!("{url}: status {status}");
         let passing = status >= 500 || status == 429;
@@ -94,11 +129,12 @@ async fn fetch_on(
     }
     let head = |name| response.headers().get(name).ok().flatten();
     // Anything but a part is the whole file, perhaps a newer one.
-    if status != 206 {
-        file.clear();
+    if status != 206 || version.is_none() {
         *version = steps::version(head("etag"), head("last-modified"));
+    }
+    if status != 206 {
         let size = head("content-length").and_then(|s| s.parse().ok());
-        file.reserve(size.unwrap_or(0));
+        file.start_over(size).map_err(Broken::ForGood)?;
     }
     let Some(body) = response.body() else {
         return Ok(());
@@ -114,13 +150,11 @@ async fn fetch_on(
         let Ok(bytes) = get(&part, "value").dyn_into::<Uint8Array>() else {
             return Ok(());
         };
-        let at = file.len();
-        file.resize(at + bytes.length() as usize, 0);
-        bytes.copy_to(&mut file[at..]);
+        file.add(&bytes).map_err(Broken::ForGood)?;
         let time = now_ms();
         if time - told >= TELL_MS {
             told = time;
-            steps.tell("bytes", (file.len() as f64).into());
+            steps.tell("bytes", (file.size() as f64).into());
         }
     }
 }
@@ -131,15 +165,31 @@ fn response_url(scope: &DedicatedWorkerGlobalScope, url: &str) -> String {
     web_sys::Url::new_with_base(url, &base).map_or(url.into(), |u| u.href())
 }
 
+/// What the `tables` program wrote for a zone. Without it the page works that out itself.
+async fn tables(scope: &DedicatedWorkerGlobalScope, name: &str) -> Option<Vec<u8>> {
+    let asked = scope.fetch_with_str(&format!("./data/{name}.tables"));
+    let response: Response = JsFuture::from(asked).await.ok()?.dyn_into().ok()?;
+    if !response.ok() {
+        return None;
+    }
+    let body = JsFuture::from(response.array_buffer().ok()?).await.ok()?;
+    Some(Uint8Array::new(&body).to_vec())
+}
+
 async fn open(
     scope: &DedicatedWorkerGlobalScope,
     data: &JsValue,
-) -> Result<(Vec<Zone>, JsValue), String> {
+) -> Result<(Vec<Option<Zone>>, JsValue), String> {
     let steps = Steps::new(get(data, "steps"));
+    let n = |name| get(data, name).as_f64().unwrap_or(0.0) as usize;
+    let (share, shares) = (n("share"), n("shares").max(1));
     let (files, layout) = match get(data, "world").as_string() {
         Some(url) => {
-            let file = fetch(scope, &url, &steps).await?;
-            steps.tell("world", (file.len() as f64).into());
+            let mut file = Vec::new();
+            fetch(scope, &url, &steps, &mut file).await?;
+            if share == 0 {
+                steps.tell("world", (file.len() as f64).into());
+            }
             layout::from_world(&file).map_err(|e| format!("{url}: {e}"))?
         }
         None => {
@@ -154,17 +204,38 @@ async fn open(
     let mut zones = Vec::new();
     let kinds = Array::new();
     let names: Array = files.iter().map(|f| JsValue::from_str(&f.name)).collect();
-    steps.tell("kinds", names.into());
-    for KindFile { name, hash } in &files {
+    if share == 0 {
+        steps.tell("kinds", names.into());
+    }
+    for (kind, KindFile { name, hash }) in files.iter().enumerate() {
+        if kind % shares != share {
+            zones.push(None);
+            continue;
+        }
+        steps.about(kind);
         let url = format!("./data/{name}.wshard");
-        let file = fetch(scope, &url, &steps).await?;
-        let cached = steps::cached(&response_url(scope, &url)).await;
+        let (body, cached) = match store::find(hash.as_ref()).await {
+            Some(body) => (body, true),
+            None => loop {
+                let mut file = store::Filling::new(hash.as_ref()).await;
+                fetch(scope, &url, &steps, &mut file).await?;
+                if let Some(why) = file.refused.take() {
+                    steps.tell("not_kept", why.into());
+                }
+                let cached = steps::cached(&response_url(scope, &url)).await;
+                if let Some(body) = file.done().await? {
+                    break (body, cached);
+                }
+            },
+        };
         let fetched = [
-            ("bytes", (file.len() as f64).into()),
+            ("bytes", (body.size() as f64).into()),
             ("cached", cached.into()),
         ];
         steps.tell("fetched", obj(&fetched).into());
-        let (zone, facts, codes) = Zone::open(&file).map_err(|e| format!("{url}: {e}"))?;
+        let tables = tables(scope, name).await;
+        let zone = Zone::open(body, tables.as_deref());
+        let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;
         if hash.is_some_and(|h| h != zone.hash()) {
             return Err(format!(
                 "{url} has changed since this world was made: cook the world again"
@@ -175,20 +246,27 @@ async fn open(
         let codes: Array = codes.iter().map(|c| JsValue::from_str(c)).collect();
         let facts = Uint8Array::from(&facts.to_bytes()[..]);
         let fields = [
+            ("kind", (kind as u32).into()),
             ("name", name.as_str().into()),
             ("facts", facts.into()),
             ("codes", codes.into()),
         ];
         kinds.push(&obj(&fields));
-        zones.push(zone);
+        zones.push(Some(zone));
         steps.tell("opened", obj(&[("shaders", shaders)]).into());
+    }
+    if share == 0 {
+        let wanted: Vec<_> = files.iter().filter_map(|f| f.hash).collect();
+        store::tidy(&wanted).await;
     }
     let layout = Uint32Array::from(&layout.to_words()[..]);
     let answer = obj(&[("kinds", kinds.into()), ("layout", layout.into())]);
     Ok((zones, answer.into()))
 }
 
-/// Sends `{kinds: [{name, facts, codes}], layout}` once, or `{error}`. After that each message
+/// `share` of `shares` says which of the zones are this worker's.
+///
+/// Sends `{kinds: [{kind, name, facts, codes}], layout}` once, or `{error}`. After that each message
 /// `[turn, ticket, kind, what, tiles, near]` is answered with `[turn, ticket, bytes]`, or without
 /// `bytes` if the file is broken there. `what` is a group if `tiles` is 0, and otherwise the
 /// first of so many texture tiles. If `near` isn't 0, it is the near pages of that group which
@@ -209,7 +287,8 @@ pub async fn start(data: &JsValue) {
         let ask: Array = e.data().unchecked_into();
         let n = |i| ask.get(i).as_f64().unwrap_or(0.0) as u32;
         let mut zones = zones.borrow_mut();
-        let bytes = match (zones.get_mut(n(2) as usize), n(4)) {
+        let zone = zones.get_mut(n(2) as usize).and_then(Option::as_mut);
+        let bytes = match (zone, n(4)) {
             (None, _) => Err("no such zone".into()),
             (Some(z), 0) if n(5) != 0 => z.near_pages(n(3), n(5)),
             (Some(z), 0) => z.answer(n(3)),

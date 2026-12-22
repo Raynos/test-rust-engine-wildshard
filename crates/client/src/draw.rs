@@ -23,14 +23,14 @@ use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCa
 
 use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::feet::{Feet, Known, Way};
-use crate::fit::{Fit, GROUND, Pace};
+use crate::fit::Pace;
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hiding::Hiding;
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
-use crate::world::World;
+use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
 
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
@@ -204,6 +204,8 @@ struct App {
     /// The same for submits, and the last submit whose finish has been written down.
     row_of_submit: [usize; 64],
     done_seen: u64,
+    /// The player was let in, though not everything is sharp yet.
+    flies: bool,
     settled_at: Option<f64>,
     measuring_since: Option<f64>,
     streamed: u64,
@@ -246,8 +248,6 @@ struct App {
     hiding: Hiding,
     /// Where the camera looked in the last frame.
     looked: Vec3,
-    was_at: WorldPos,
-    fit: Fit,
     most_pipelines: u32,
     on_frame: Option<Closure<dyn FnMut(f64)>>,
 }
@@ -623,9 +623,19 @@ impl App {
             }
             self.put(Now::State, LOADING);
         }
-        if self.settled_at.is_none() && all_ready {
-            self.settled_at = Some(now);
-            tell(&self.scope, "ready", "yes");
+        if self.settled_at.is_none() {
+            let ready = ("ready", "yes".into());
+            if all_ready {
+                self.settled_at = Some(now);
+                let all = [ready, ("sharp", true.into())];
+                let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
+            } else if !self.flies && self.world.as_ref().is_some_and(World::fit_to_fly) {
+                self.flies = true;
+                self.put(Now::FliesAt, now);
+                let _ = self
+                    .scope
+                    .post_message(&obj(&[ready, ("sharp", false.into())]));
+            }
         }
         let Some(settled) = self.settled_at else {
             return;
@@ -674,6 +684,9 @@ impl App {
             if let Err(e) = r.resize(size.0, size.1) {
                 r.gpu.errors.borrow_mut().add(e);
             }
+            if let Some(w) = &mut self.world {
+                w.resized(size);
+            }
             self.put(Now::Width, size.0 as f64);
             self.put(Now::Height, size.1 as f64);
             self.put(
@@ -713,7 +726,7 @@ impl App {
             && r.has_room()
         {
             w.still = self.still;
-            w.limit_ground(GROUND);
+            w.look(self.camera.rotation() * Vec3::NEG_Z);
             let eye = self.detail_from.unwrap_or(self.camera.at);
             w.update(r, self.camera.at, eye, raf / 1000.0, self.time);
         }
@@ -738,28 +751,22 @@ impl App {
         // Somewhere else, or a view from the side of the last one: more than 3 degrees in a frame.
         let looks = self.camera.rotation() * Vec3::NEG_Z;
         let turned = self.looked.dot(looks) < 0.9986;
-        let before = std::mem::replace(&mut self.looked, looks);
+        self.looked = looks;
         if turned || world.as_deref().is_some_and(|w| w.jumped) {
             self.hiding.jumped();
         }
-        if world.as_deref().is_some_and(|w| w.jumped) {
-            self.fit.jumped();
-        }
-        let stands = looks == before && here.from(self.was_at).length() < 1e-3;
-        self.was_at = here;
         if !self.still {
-            self.pace.passed(dt, r.frame_number() + 1, stands);
+            self.pace.passed(dt, r.frame_number() + 1);
         }
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
         r.set_part(self.part.unwrap_or(part));
-        let copies = self.fit.detail.min(self.pace.copies);
+        let [land, copies] = world.as_deref().map_or([1.0; 2], World::detail);
         // Shapes from this error on only know the painted look. They come nearer as detail gives way,
         // and the live look has to be gone by then, or the change would show.
         let mut far = self.params.live.unwrap_or(1e9);
         if let Some(w) = world.as_deref().filter(|_| self.params.live.is_some()) {
-            let detail = copies.min(crate::zone::LAND * w.stats().quality);
-            far = far.min(PAINTED * w.reach() * detail);
+            far = far.min(PAINTED * w.reach() * land.min(copies));
         }
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
@@ -775,7 +782,7 @@ impl App {
             time: self.time as f32,
             blend: (far * 160.0 / 240.0, far),
             holes: self.show_holes.then_some(cells),
-            reach: world.as_deref().map_or(1.0, World::reach) * copies,
+            reach: world.as_deref().map_or(1.0, World::reach),
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             test: self.test,
             names: self.names,
@@ -818,7 +825,7 @@ impl App {
             let full = s.full(&r.pools.sizes, MOST_TRIANGLES);
             self.hiding
                 .counted(s.frame, s.hidden, s.hidden_copies, full);
-            newest = Some(full);
+            newest = Some(s);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
                 (Now::Seen, s.seen),
@@ -856,8 +863,8 @@ impl App {
             }
         }
         // Once a frame, or detail would go twice as fast where two answers come together.
-        if let Some(full) = newest.filter(|_| !self.still) {
-            self.fit.measured(full, dt, stands);
+        if let (Some(w), Some(s)) = (&mut self.world, &newest) {
+            w.counted(s);
         }
         while self.done_seen < r.submits_done() {
             self.done_seen += 1;
@@ -1003,6 +1010,8 @@ impl App {
             (Now::WantLeft, s.want_left as f64),
             (Now::Written, r.pools.written()),
             (Now::LongestWait, r.gpu.longest_wait()),
+            (Now::NearPx, s.near_px[0].max(s.near_px[1]) as f64),
+            (Now::SeenPx, s.seen_px[0].max(s.seen_px[1]) as f64),
             (Now::StreamRows, w.config().rows as f64),
             (Now::StreamAspect, w.config().aspect as f64),
             (Now::PlantBlocks, w.plant_blocks() as f64),
@@ -1148,6 +1157,11 @@ async fn run(
         ..Limits::default()
     };
     let size = wanted_size(shared, &params);
+    // The files come in while the card gets ready.
+    let loading = params
+        .real()
+        .then(|| Loading::start(&params, &get(data, "steps")))
+        .transpose()?;
     let mut renderer = Renderer::open(
         canvas,
         sizes,
@@ -1158,10 +1172,11 @@ async fn run(
         params.aa,
     )
     .await?;
+    renderer.most_in_flight = params.ahead;
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
-    let world = if params.real() {
-        let world = World::open(&params, &mut renderer, &get(data, "steps")).await?;
+    let world = if let Some(loading) = loading {
+        let world = World::open(&params, &mut renderer, loading).await?;
         for w in world.warnings() {
             tell(scope, "warning", w);
         }
@@ -1245,6 +1260,7 @@ async fn run(
         row_of_frame: [(0, 0); 64],
         row_of_submit: [0; 64],
         done_seen: 0,
+        flies: false,
         settled_at: None,
         measuring_since: None,
         streamed: 0,
@@ -1264,7 +1280,6 @@ async fn run(
         lost_rows: 0.0,
         crowded: 0.0,
         copies_lowest: 1.0,
-        fit: Fit::default(),
         pace: Pace::new(params.ms),
         test: (params.hide, params.within),
         bare: false,
@@ -1275,7 +1290,6 @@ async fn run(
         detail_from: None,
         hiding: Hiding::default(),
         looked: Vec3::ZERO,
-        was_at: Default::default(),
         most_pipelines: 0,
         on_frame: None,
         params,

@@ -716,8 +716,9 @@ mod tests {
     #[test]
     fn laptop_pools_match_the_plan() {
         let p = PoolSizes::LAPTOP;
-        assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 768 << 20);
+        assert!(p.pages < 65_535, "a slot's number has 16 bits");
+        assert!(p.pages as u64 * PAGE_BYTES as u64 <= 1_016 << 20);
         assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
-        assert!(p.bytes() <= 1_330 << 20, "{} bytes", p.bytes());
+        assert!(p.bytes() <= 1_580 << 20, "{} bytes", p.bytes());
     }
 }

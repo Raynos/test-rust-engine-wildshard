@@ -1,0 +1,284 @@
+//! Zone files on disk, in the browser's own store for this address.
+//!
+//! A file goes there straight from the network and is read a segment at a time, so it's never in
+//! memory as a whole. Its name is the hash that the world file asks for: what is there is right,
+//! and the next visit needs no download. Where the store can't be used, or somebody else is
+//! writing the same file, a blob takes its place, and the browser decides where that lives.
+
+use gpu::js::{get, message, obj};
+use js_sys::{Array, AsyncIterator, Uint8Array};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{
+    Blob, FileReaderSync, FileSystemDirectoryHandle, FileSystemFileHandle,
+    FileSystemGetFileOptions, FileSystemReadWriteOptions, FileSystemSyncAccessHandle,
+    StorageManager,
+};
+
+use crate::loader::Sink;
+use crate::zone::{Body, check_all, front_len};
+
+const FOLDER: &str = "zones";
+/// Parts of a download are put into the blob once they are this large together.
+const PART: u64 = 8 << 20;
+
+type Hash = [u8; 32];
+
+fn file_name(hash: &Hash) -> String {
+    hash[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+async fn folder() -> Result<FileSystemDirectoryHandle, JsValue> {
+    let navigator = get(&js_sys::global(), "navigator");
+    let storage: StorageManager = get(&navigator, "storage").dyn_into()?;
+    let top = JsFuture::from(storage.get_directory()).await?;
+    let top: FileSystemDirectoryHandle = top.unchecked_into();
+    let ask = web_sys::FileSystemGetDirectoryOptions::new();
+    ask.set_create(true);
+    let folder = top.get_directory_handle_with_options(FOLDER, &ask);
+    Ok(JsFuture::from(folder).await?.unchecked_into())
+}
+
+/// `mode`: `read-only` lets other pages read the file too, `readwrite` keeps them out.
+async fn open(name: &str, mode: &str) -> Result<Disk, JsValue> {
+    let ask = FileSystemGetFileOptions::new();
+    ask.set_create(mode == "readwrite");
+    let file = JsFuture::from(folder().await?.get_file_handle_with_options(name, &ask)).await?;
+    let file: FileSystemFileHandle = file.unchecked_into();
+    let how = obj(&[("mode", mode.into())]);
+    let handle = file.create_sync_access_handle_with_options(how.unchecked_ref());
+    let handle = JsFuture::from(handle).await?.unchecked_into();
+    Ok(Disk {
+        handle,
+        name: name.into(),
+    })
+}
+
+/// An open file. Closed when dropped.
+struct Disk {
+    handle: FileSystemSyncAccessHandle,
+    name: String,
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        self.handle.close();
+    }
+}
+
+impl Disk {
+    fn at(at: u64) -> FileSystemReadWriteOptions {
+        let o = FileSystemReadWriteOptions::new();
+        o.set_at(at as f64);
+        o
+    }
+
+    fn whole(&self) -> bool {
+        // The file's own header knows how long it has to be.
+        let mut len = [0; 8];
+        let at = std::mem::offset_of!(format::Header, file_len) as u64;
+        self.read(at, &mut len).is_ok()
+            && u64::from_le_bytes(len) == self.size()
+            && front_len(self).is_ok()
+    }
+}
+
+impl Body for Disk {
+    fn size(&self) -> u64 {
+        self.handle.get_size().unwrap_or(0.0) as u64
+    }
+    fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
+        let read = self
+            .handle
+            .read_with_u8_array_and_options(out, &Self::at(at));
+        match read {
+            Ok(n) if n as usize == out.len() => Ok(()),
+            Ok(_) => Err("the file on disk ends too early".into()),
+            Err(e) => Err(format!("reading from disk: {}", message(&e))),
+        }
+    }
+    fn is_broken(&self) {
+        // A closed file reads as nothing, and the next visit loads it again.
+        self.handle.close();
+        let name = self.name.clone();
+        spawn_local(async move { drop(remove(&name).await) });
+    }
+}
+
+struct InBlob {
+    blob: Blob,
+    reader: FileReaderSync,
+}
+
+impl Body for InBlob {
+    fn size(&self) -> u64 {
+        self.blob.size() as u64
+    }
+    fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
+        let end = at as f64 + out.len() as f64;
+        let part = self.blob.slice_with_f64_and_f64(at as f64, end);
+        let bytes = part.and_then(|p| self.reader.read_as_array_buffer(&p));
+        let bytes = bytes.map_err(|e| message(&e))?;
+        let bytes = Uint8Array::new(&bytes);
+        if bytes.length() as usize != out.len() {
+            return Err("the file ends too early".into());
+        }
+        bytes.copy_to(out);
+        Ok(())
+    }
+}
+
+/// The file, if all of it is on disk.
+pub async fn find(hash: Option<&Hash>) -> Option<Box<dyn Body>> {
+    let disk = open(&file_name(hash?), "read-only").await.ok()?;
+    disk.whole().then(|| Box::new(disk) as Box<dyn Body>)
+}
+
+async fn remove(name: &str) -> Result<(), JsValue> {
+    JsFuture::from(folder().await?.remove_entry(name)).await?;
+    Ok(())
+}
+
+/// Takes files away that this world doesn't need. One that another page has open stays.
+pub async fn tidy(wanted: &[Hash]) {
+    let wanted: Vec<_> = wanted.iter().map(file_name).collect();
+    let Ok(folder) = folder().await else { return };
+    let names: AsyncIterator = folder.keys().unchecked_into();
+    let mut old = Vec::new();
+    while let Ok(next) = names.next() {
+        let Ok(next) = JsFuture::from(next).await else {
+            break;
+        };
+        match get(&next, "value").as_string() {
+            Some(name) if !wanted.contains(&name) => old.push(name),
+            Some(_) => {}
+            None => break,
+        }
+    }
+    for name in old {
+        let _ = remove(&name).await;
+    }
+}
+
+/// A file that is being downloaded.
+pub struct Filling {
+    /// A part of it was there from an earlier visit.
+    resumed: bool,
+    /// Why it isn't on disk, if the page wanted it there.
+    pub refused: Option<String>,
+    disk: Option<Disk>,
+    blob: Blob,
+    parts: Array,
+    waiting: u64,
+    len: u64,
+}
+
+impl Filling {
+    /// Without a hash nobody could tell later which version it is, so then it isn't kept.
+    pub async fn new(hash: Option<&Hash>) -> Filling {
+        let (disk, refused) = match hash {
+            Some(h) => match open(&file_name(h), "readwrite").await {
+                Ok(disk) => (Some(disk), None),
+                Err(e) => (None, Some(message(&e))),
+            },
+            None => (None, None),
+        };
+        // An earlier visit may have broken off in the middle.
+        let len = disk.as_ref().map_or(0, Body::size);
+        Filling {
+            resumed: len > 0,
+            refused,
+            disk,
+            blob: Blob::new().expect_throw("an empty blob"),
+            parts: Array::new(),
+            waiting: 0,
+            len,
+        }
+    }
+
+    fn gather(&mut self) -> Result<(), String> {
+        self.parts.unshift(&self.blob);
+        let all = Blob::new_with_blob_sequence(&self.parts);
+        self.blob = all.map_err(|e| message(&e))?;
+        (self.parts, self.waiting) = (Array::new(), 0);
+        Ok(())
+    }
+
+    fn keep(&mut self, bytes: &Uint8Array) -> Result<(), String> {
+        self.waiting += bytes.length() as u64;
+        self.parts.push(bytes);
+        if self.waiting >= PART {
+            self.gather()?;
+        }
+        Ok(())
+    }
+
+    /// The disk is full, or the browser gives us no more of it: goes on with a blob.
+    fn leave_disk(&mut self, disk: Disk) -> Result<(), String> {
+        let mut at = 0;
+        while at < self.len {
+            let mut part = vec![0; PART.min(self.len - at) as usize];
+            disk.read(at, &mut part)?;
+            at += part.len() as u64;
+            self.keep(&Uint8Array::from(&part[..]))?;
+        }
+        disk.is_broken();
+        self.refused = Some("the disk is full".into());
+        Ok(())
+    }
+
+    /// The whole file, open for reading. None if its parts don't fit together: start again.
+    pub async fn done(mut self) -> Result<Option<Box<dyn Body>>, String> {
+        if let Some(disk) = self.disk.take() {
+            if self.resumed && check_all(&disk).is_err() {
+                let name = disk.name.clone();
+                drop(disk);
+                remove(&name).await.map_err(|e| message(&e))?;
+                return Ok(None);
+            }
+            let _ = disk.handle.flush();
+            let name = disk.name.clone();
+            drop(disk);
+            // From now on other pages may read it too.
+            let disk = open(&name, "read-only").await.map_err(|e| message(&e))?;
+            return Ok(Some(Box::new(disk)));
+        }
+        self.gather()?;
+        let reader = FileReaderSync::new().map_err(|e| message(&e))?;
+        let blob = self.blob;
+        let body = InBlob { blob, reader };
+        let whole = !self.resumed || check_all(&body).is_ok();
+        Ok(whole.then(|| Box::new(body) as Box<dyn Body>))
+    }
+}
+
+impl Sink for Filling {
+    fn size(&self) -> u64 {
+        self.len
+    }
+    fn start_over(&mut self, _: Option<u64>) -> Result<(), String> {
+        if let Some(disk) = &self.disk {
+            disk.handle.truncate_with_u32(0).map_err(|e| message(&e))?;
+        }
+        self.blob = Blob::new().map_err(|e| message(&e))?;
+        (self.parts, self.waiting, self.len) = (Array::new(), 0, 0);
+        self.resumed = false;
+        Ok(())
+    }
+    fn add(&mut self, bytes: &Uint8Array) -> Result<(), String> {
+        if let Some(disk) = self.disk.take() {
+            let at = Disk::at(self.len);
+            let wrote = disk.handle.write_with_js_u8_array_and_options(bytes, &at);
+            if wrote.is_ok_and(|n| n as u32 == bytes.length()) {
+                self.disk = Some(disk);
+            } else {
+                self.leave_disk(disk)?;
+                self.keep(bytes)?;
+            }
+        } else {
+            self.keep(bytes)?;
+        }
+        self.len += bytes.length() as u64;
+        Ok(())
+    }
+}

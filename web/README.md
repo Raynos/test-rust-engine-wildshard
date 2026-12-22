@@ -30,7 +30,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `mode`          | `scene`  | `compile` keeps new shader groups arriving     |
 | `rate`          | 8        | New groups a second; 0 is as fast as possible  |
 | `secs`          | 0        | Seconds to measure; 0 never ends               |
-| `warmup`        | 2        | Seconds to settle first                        |
+| `warmup`        | 2, or 0  | Seconds to settle first; 0 with a real zone    |
 | `cam`           | `auto`   | `free` starts with the camera in your hands    |
 | `overlay`       | 1        | 0 hides the numbers                            |
 | `loading`       | 1        | 0: no loading screen                           |
@@ -55,6 +55,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
 | `pools`         | `laptop` | `small` takes 136 MB in place of 1,080 MB      |
+| `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |
@@ -76,6 +77,18 @@ the picture, so that anybody can say where something is wrong.
 `live=240` is the contract's distance. `all` runs the real shaders everywhere, which is
 harder than the engine will ever ask for. The first 48 groups are the same every time, so
 Chrome may remember them. The streamed ones are new in every run.
+
+Beside each `name.wshard` there may be a `name.tables`, made by
+`cargo run --release -p client --bin tables -- <files.wshard>`. It holds what the page would
+otherwise work out from the whole file, which takes seconds. One that belongs to another file or
+another version of the program is ignored, so make them again after every build and cook.
+
+Up to four workers load the zones side by side, each its own. They keep the files in the
+browser's store on disk (`crates/client/src/store.rs`), named by the hash the world file asks for,
+and only the few MB before the pages in memory. So a later visit downloads nothing, one that broke
+off goes on from there once every piece has been checked, and files the world doesn't need are
+taken away. Without that store (`{step: "not_kept"}` on the loading screen's port says why) the
+browser keeps them as blobs for this visit.
 
 With several zones, no two neighbours are alike where that can be, and the first one stands
 in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `cam=free`.
@@ -184,7 +197,13 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
+canFly(): boolean                    // the player may fly, though more detail may still arrive
 ```
+
+With a real zone the player is let in as soon as nothing within 60 m is 4 pixels off and nothing
+in view 16: the drawing worker says `{ready: "yes", sharp: false}`. Then `{sharp: true}` follows
+once everything is in. `engine2.ready` and `state()` wait for that, so scripts always see the
+finished picture. `results().stream.flies_at_ms` has the first moment.
 
 With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are
 written into shared memory as they happen, so asking never stops the drawing worker.
