@@ -302,6 +302,8 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
   you own pass first, or the message says what is broken. No packs, builds or secrets.
   **The repo is public.** Leave out anything about the live game's servers, addresses or weak
   spots. The lead looks at new commits and pushes them.
+- **Stop only what you started, by its process number.** Never `pkill` or `killall` by name:
+  every lane's browsers and cooks have the same names, and other sessions share this Mac.
   Every message ends with these two lines:
   `Claude-Session: https://claude.ai/code/session_01RWPv9Kw29mpf65SMmf7uzw`
   `Assisted-by: Claude:claude-opus-5-6`
