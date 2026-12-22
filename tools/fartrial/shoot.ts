@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Chrome } from '../flight/src/chrome.ts';
 import { here, serve, store } from './serve.ts';
-const [zone = 'village', only = 'all'] = process.argv.slice(2), W = 1000, H = 420, FOCAL = 1934.7, fov = 2 * Math.atan(H / 2 / FOCAL) * 180 / Math.PI;
+const [zone = 'village', only = 'all'] = process.argv.slice(2), W = Number(process.env.W ?? 1000), H = Number(process.env.H ?? 420), FOCAL = 1934.7, fov = 2 * Math.atan(H / 2 / FOCAL) * 180 / Math.PI;
 const shots = JSON.parse(readFileSync(join(here, 'shots.json'), 'utf8'))[zone] as Record<string, { eye: number[]; at: number[] }>, big = Number(process.env.TRUE ?? 1);
 const out = join(store, 'pictures'); mkdirSync(out, { recursive: true });
 const { port, close } = await serve(), chrome = await Chrome.start({ headed: false, width: W, height: H, flags: ['--enable-unsafe-webgpu', '--hide-scrollbars'] });

@@ -1,12 +1,13 @@
 // A whole world of 81 x 81 zones drawn from the tree alone, at 3456 x 2234, with the GPU's own clock on it.
 // Every zone has its own pages, as many as its distance asks for, scattered over the pool as a streamer would leave them.
-// What they say is the same everywhere; where they lie is not, so the GPU's caches get no gift. &shared gives them one.
-const q = new URLSearchParams(location.search), W = Number(q.get('w') ?? 3456), H = Number(q.get('h') ?? 2234), FOCAL = H / 2 / Math.tan(Math.PI / 6), PITCH = 562.5, SIDE = 81;
+// What they say is the same everywhere; where they lie is not, so the GPU's caches get no gift. One full set lies behind them all, to
+// draw every zone from it in turn and see what sharing would hide.
+const q = new URLSearchParams(location.search), W = Number(q.get('w') ?? 3456), H = Number(q.get('h') ?? 2234), FOCAL = H / 2 / Math.tan(Math.PI / 6), PITCH = 562.5, SIDE = Number(q.get('side') ?? 81);
 import { loadFar, PAGE } from '/far.js';
 addEventListener('unhandledrejection', (e) => { window.__error = String(e.reason?.stack ?? e.reason); });
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), gpu = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'], requiredLimits: { maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } });
 gpu.addEventListener('uncapturederror', (e) => { window.__error ??= e.error.message; });
-const SHARED = q.has('shared'), ROOM = SHARED ? 0 : Number(q.get('room') ?? 65536), tree = await loadFar(gpu, q.get('tree') ?? 'village', FOCAL, { pixels: Number(q.get('pixels') ?? 0) || undefined, room: ROOM }), trace = await tree.wgsl(1);
+const ROOM = Number(q.get('room') ?? 65536), tree = await loadFar(gpu, q.get('tree') ?? 'village', FOCAL, { pixels: Number(q.get('pixels') ?? 0) || undefined, room: ROOM, set: true }), trace = await tree.wgsl(1);
 const VIEW = /* wgsl */ `
 struct View { eye: vec4f, right: vec4f, up: vec4f, forward: vec4f, fog: vec4f, more: vec4f }   // more.x: nothing nearer than this is drawn, more.y: 1 shows the steps taken
 @group(0) @binding(0) var<uniform> view: View;
@@ -43,7 +44,9 @@ const compile = async (code) => { const module = gpu.createShaderModule({ code }
 const viewLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, buffer: {} }, { binding: 1, visibility: 2, buffer: { type: 'read-only-storage' } }] }), layout = gpu.createPipelineLayout({ bindGroupLayouts: [viewLayout, tree.layout] });
 const main = await compile(`${VIEW}\n${FULL}
 @fragment fn fs(v: S) -> @location(0) vec4f {
-  let got = world(v.at, 0.0);
+  var got = world(v.at, 0.0);
+  // The walk stops when next to nothing gets through. What is left then is not a chink of bright sky.
+  if (got.left < .02) { got.light /= 1.0 - got.left; got.left = 0.0; }
   if (view.more.y > .5) { return vec4f(vec3f(f32(got.steps) / 128.0), 1.0); }
   let d = normalize(view.forward.xyz + view.right.xyz * v.at.x + view.up.xyz * v.at.y);
   let sky = mix(vec3f(.36, .62, 1.05), vec3f(.054, .2, .63), pow(max(d.y, 0.0), .5));
@@ -54,13 +57,13 @@ const main = await compile(`${VIEW}\n${FULL}
 }`);
 const pipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: main }, fragment: { module: main, targets: [{ format: 'rgba16float' }] } });
 const canvas = document.getElementById('c'); canvas.width = W; canvas.height = H; const context = canvas.getContext('webgpu'), format = navigator.gpu.getPreferredCanvasFormat(); context.configure({ device: gpu, format });
-const target = gpu.createTexture({ size: [W, H], format: 'rgba16float', usage: 16 | 4 }), zoneBuf = gpu.createBuffer({ size: SIDE * SIDE * 4, usage: 128 | 8 }), view = gpu.createBuffer({ size: 96, usage: 64 | 8 }), viewBind = gpu.createBindGroup({ layout: viewLayout, entries: [{ binding: 0, resource: { buffer: view } }, { binding: 1, resource: { buffer: zoneBuf } }] });
+const target = gpu.createTexture({ size: [W, H], format: 'rgba16float', usage: 16 | 4 }), zoneBuf = gpu.createBuffer({ size: SIDE * SIDE * 4, usage: 128 | 8 }), sameBuf = gpu.createBuffer({ size: SIDE * SIDE * 4, usage: 128 | 8 }), view = gpu.createBuffer({ size: 96, usage: 64 | 8 }), viewBind = gpu.createBindGroup({ layout: viewLayout, entries: [{ binding: 0, resource: { buffer: view } }, { binding: 1, resource: { buffer: zoneBuf } }] }), sameBind = gpu.createBindGroup({ layout: viewLayout, entries: [{ binding: 0, resource: { buffer: view } }, { binding: 1, resource: { buffer: sameBuf } }] });
 const tone = await compile(`${FULL}\n@group(0) @binding(0) var t: texture_2d<f32>; @fragment fn fs(v: S) -> @location(0) vec4f { let c = textureLoad(t, vec2u(v.clip.xy), 0).rgb; return vec4f(pow(clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2)), 1.0); }`), tonePipe = gpu.createRenderPipeline({ layout: 'auto', vertex: { module: tone }, fragment: { module: tone, targets: [{ format }] } }), toneBind = gpu.createBindGroup({ layout: tonePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: target.createView() }] });
 const clock = gpu.createQuerySet({ type: 'timestamp', count: 2 }), ticks = gpu.createBuffer({ size: 16, usage: 512 | 4 }), read = gpu.createBuffer({ size: 16, usage: 1 | 8 });
 const unit = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+gpu.queue.writeBuffer(sameBuf, 0, new Uint32Array(SIDE * SIDE).fill(ROOM));
 /** Fills the pool for an eye: a page is here if its parents' octants would show there, or would within a second's flight. */
 window.__fill = ([x, y, z]) => {
-  if (SHARED) return 'one shared set of pages';
   const { root, pages } = tree.about, lead = y > 4000 ? 2000 : y > 500 ? 300 : 100, mid = SIDE >> 1, zones = new Uint32Array(SIDE * SIDE), tiers = [0, 0, 0, 0, 0, 0], here = [], step = 7919;
   // Slots in a scattered order: runs of whole roots first, then single pages.
   const runs = ROOM / root | 0; let nextRun = 0;
@@ -84,17 +87,18 @@ window.__fill = ([x, y, z]) => {
   tiers[0] = SIDE * SIDE * root; gpu.queue.writeBuffer(zoneBuf, 0, zones);
   return `${tiers.reduce((a, b) => a + b)} pages: ${tiers.join(' ')}`;
 };
-/** Draws one view `times` times and gives the GPU's milliseconds for each. */
-window.__run = async ({ eye, way, near = 0, steps = 0, times = 1, show = false }) => {
+/** Draws one view `times` times with own pages and as often with the shared set, turn about, and gives the GPU's milliseconds for each. */
+window.__run = async ({ eye, way, near = 0, steps = 0, times = 1, show = false, both = false }) => {
   const f = unit(way), r = unit(cross(f, [0, 1, 0])), u = cross(r, f), ty = Math.tan(Math.PI / 6), tx = ty * W / H, out = [];
   gpu.queue.writeBuffer(view, 0, new Float32Array([...eye, 0, ...r.map((v) => v * tx), 0, ...u.map((v) => v * ty), 0, ...f, 0, .52, .68, .88, .00006, near, steps, 0, 0]));
-  for (let i = 0; i < times; i++) {
+  const same = [];
+  for (let i = 0; i < (both ? times * 2 : times); i++) {
     const enc = gpu.createCommandEncoder(), pass = enc.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store' }], timestampWrites: { querySet: clock, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
-    pass.setBindGroup(0, viewBind); pass.setBindGroup(1, tree.bind); pass.setPipeline(pipe); pass.draw(3); pass.end();
+    pass.setBindGroup(0, both && i % 2 ? sameBind : viewBind); pass.setBindGroup(1, tree.bind); pass.setPipeline(pipe); pass.draw(3); pass.end();
     enc.resolveQuerySet(clock, 0, 2, ticks, 0); enc.copyBufferToBuffer(ticks, 0, read, 0, 16);
     if (show) { const p = enc.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(tonePipe); p.setBindGroup(0, toneBind); p.draw(3); p.end(); }
-    gpu.queue.submit([enc.finish()]); await read.mapAsync(1); const [a, b] = new BigUint64Array(read.getMappedRange()); read.unmap(); out.push(Number(b - a) / 1e6);
+    gpu.queue.submit([enc.finish()]); await read.mapAsync(1); const [a, b] = new BigUint64Array(read.getMappedRange()); read.unmap(); (both && i % 2 ? same : out).push(Number(b - a) / 1e6);
   }
-  return out;
+  return { own: out, same };
 };
 window.__ready = true;

@@ -55,7 +55,9 @@ ${FULL}
   var got = Got(vec3f(0.0), 1.0, -1.0, 0u);
   through(0u, frame.eye.xyz, d, vec3f(0.0), &got);
   if (got.first < 0.0) { discard; }
-  let dist = got.first * .5; let k = zone.fog.w * max(0.0, far_air(frame.eye.xyz + d * dist, -d, dist) - zone.sun_dir.w); let clear = max(zone.amb_up.w, exp(-k * k));
+  // The walk stops when next to nothing gets through. What is left then is not a chink of bright sky.
+  if (got.left < .02) { got.light /= 1.0 - got.left; got.left = 0.0; }
+  let dist = got.first * .5; let k = ${pack.materials.every((m) => m.fog === false || !pack.instances.some((g) => pack.materials[g.material] === m)) ? '0.0 *' : ''} zone.fog.w * max(0.0, far_air(frame.eye.xyz + d * dist, -d, dist) - zone.sun_dir.w); let clear = max(zone.amb_up.w, exp(-k * k));
   return vec4f((got.light * clear + zone.fog.rgb * (1.0 - clear) * (1.0 - got.left)) * zone.sun_col.w, got.left);
 }`, 'far');
   const pipe = await gpu.createRenderPipelineAsync({ layout: farLayout, vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: LIGHT, blend: { color: { srcFactor: 'one', dstFactor: 'src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }] }, depthStencil: { format: DEPTH, depthCompare: 'always', depthWriteEnabled: false }, multisample: { count: SAMPLES } });

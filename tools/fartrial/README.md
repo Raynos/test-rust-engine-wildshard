@@ -25,7 +25,8 @@ Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 | `PIXELS`   | both  | width in pixels an octant may have, 1.12 if not set |
 | `TRUE`     | shoot | draw triangles this many times larger each way  |
 | `BOTH`     | shoot | show backs of one-sided triangles, 1 for yes    |
-| `SHARED`   | time  | 1 for one set of pages under every zone         |
+| `ROOM`     | time  | pages in the pool, 65,536 if not set            |
+| `SIDE`     | time  | zones a side, 81 if not set; 1 for a zone alone |
 | `PICTURES` | time  | also save a picture of each view                |
 
 ## Files
@@ -37,6 +38,8 @@ Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 | `hook.js`     | put into Nine Dragon's viewer: the asking, the tree |
 | `trace.wgsl`  | the walk through one zone's tree                    |
 | `far.js`      | loads a tree into buffers                           |
+| `flight.ts`   | 100 m/s, a picture for each frame of a 60 Hz screen |
+| `shimmer.py`  | what flickers in that flight, and a film of it      |
 | `compare.py`  | both pictures in numbers: filled pixels and colours |
 | `world.js`    | 81 x 81 zones, 562.5 m apart, and the GPU's clock   |
 | `shots.json`  | cameras: metres from the zone's edge, by direction  |
@@ -65,15 +68,16 @@ run of 32 m words, and the run of 16 m words if it fits.
 
 `time.ts` draws into an `rgba16float` target of 3456 x 2234 in one render pass,
 one sample a pixel, with a WebGPU timestamp at its start and its end. Each view
-runs 24 times and the least, middle and most are printed, with the Mac's load.
+runs 24 times and the least and middle are printed, with the Mac's load. Go by
+the least when the Mac is busy.
 The tone curve is outside the clock. The worst view is `1 km, ahead`.
 
 Compare two versions of the walk in the same minute: other work on this Mac
 moves the middle by a third. Check that the pictures stay the same.
 
 Every zone has its own pages at scattered places in the pool, as many as its
-distance asks for. What the pages say is the same in each zone. `SHARED=1` lets
-all zones read one full set, which flatters the design: use it only to compare.
+distance asks for. What the pages say is the same in each zone. Turn about, a
+frame lets all zones read one shared set, to show what sharing would hide.
 
 ## Not in the trial
 

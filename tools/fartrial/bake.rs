@@ -256,14 +256,16 @@ fn cells(manifest: &str, out: &str) {
             let from = [0, 1, 2].map(|q| middle[q] + up[q] * reach + x[q] * a + y[q] * b);
             let mut left = 1f32;
             grid.walk(from, way, 4.0 * reach, |cell, metres| {
-                seen[cell].store(1, Relaxed);
+                // What only fills the inside matters where a good part of a ray gets that far.
+                if left > 0.15 || grid.cells[cell].inner != grid.cells[cell].octants { seen[cell].store(1, Relaxed); }
                 left *= grid.passes(cell, way, metres);
                 left > 0.03
             });
         } }
     }); });
     let kept: Vec<_> = list.iter().filter(|c| seen[c.1].load(Relaxed) != 0).copied().collect();
-    println!("{:.1} s  {} can be seen from outside, {:.0} %", clock.elapsed().as_secs_f32(), kept.len(), kept.len() as f32 / list.len() as f32 * 100.0);
+    let filling = |c: &&([i32; 3], usize)| grid.cells[c.1].inner == grid.cells[c.1].octants;
+    println!("{:.1} s  {} can be seen from outside, {:.0} %; {} of them only fill", clock.elapsed().as_secs_f32(), kept.len(), kept.len() as f32 / list.len() as f32 * 100.0, kept.iter().filter(filling).count());
     for s in [2, 4, 8, 16, 32] {
         let count = |l: &[([i32; 3], usize)]| { let mut v: Vec<_> = l.iter().map(|c| c.0.map(|v| v.div_euclid(s))).collect(); v.sort_unstable(); v.dedup(); v.len() };
         println!("words of {s:>2} m: {:>9} in all, {:>9} seen", count(&list), count(&kept));
@@ -386,6 +388,24 @@ fn tree(out: &str) {
 fn six(w: &Word) -> [f32; 6] { std::array::from_fn(|i| (w.color[i / 3][i % 3] / 16.0).clamp(0.0, 1.0).sqrt()) }
 fn apart(a: &[f32; 6], b: &[f32; 6]) -> f32 { (0..6).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum() }
 fn nearest(list: &[[f32; 6]], c: &[f32; 6]) -> usize { (0..list.len()).min_by(|a, b| apart(&list[*a], c).total_cmp(&apart(&list[*b], c))).unwrap() }
+/// Which entry a word takes. A colour between two entries goes to either, by its place, so that many together have the
+/// right one: soft light must not fall into bands.
+fn choose(list: &[[f32; 6]], c: &[f32; 6], at: [i32; 3]) -> usize {
+    let a = nearest(list, c);
+    let mut best = (apart(&list[a], c), a, 0f32);
+    for (b, to) in list.iter().enumerate().filter(|b| b.0 != a) {
+        let (mut along, mut len) = (0f32, 0f32);
+        for i in 0..6 { let d = to[i] - list[a][i]; along += d * (c[i] - list[a][i]); len += d * d; }
+        // Not between two that are far apart: that would be noise.
+        if len > 0.02 { continue; }
+        let t = (along / len.max(1e-9)).clamp(0.0, 0.5);
+        let off = (0..6).map(|i| { let d = list[a][i] + (to[i] - list[a][i]) * t - c[i]; d * d }).sum::<f32>();
+        if off < best.0 { best = (off, b, t); }
+    }
+    let h = (at[0] as u32).wrapping_mul(73_856_093) ^ (at[1] as u32).wrapping_mul(19_349_663) ^ (at[2] as u32).wrapping_mul(83_492_791);
+    let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d);
+    if (((h ^ h >> 12) & 0xffff) as f32) < best.2 * 65536.0 { best.1 } else { a }
+}
 /// 256 pairs of colours for the whole zone, by ten rounds of k-means over a sample of its words.
 fn palette(levels: &[Vec<Word>]) -> Vec<[f32; 6]> {
     let all: Vec<_> = levels.iter().flatten().collect();
@@ -413,14 +433,14 @@ const EACH: usize = (4096 - TABLE) / 9 * 8;
 fn long(words: usize) -> usize { TABLE + words.div_ceil(8) * 9 }
 struct Page { level: usize, low: [i32; 3], high: [i32; 3], runs: Vec<usize> }
 fn pages(out: &str, levels: &[Vec<Word>], colours: &[[f32; 6]]) {
-    let mut error = (0f64, 0u64);
-    let coded: Vec<Vec<u32>> = levels.iter().map(|l| l.iter().map(|w| {
+    let code = |w: &Word| {
         let c = w.cover.map(|c| (c * 31.0).round() as u32);
-        let k = nearest(colours, &six(w));
-        error.0 += f64::from(apart(&colours[k], &six(w)) / 6.0);
-        error.1 += 1;
-        w.octants as u32 | c[0] << 8 | c[1] << 13 | c[2] << 18 | (k as u32) << 24
-    }).collect()).collect();
+        w.octants as u32 | c[0] << 8 | c[1] << 13 | c[2] << 18 | (choose(colours, &six(w), w.at) as u32) << 24
+    };
+    let coded: Vec<Vec<u32>> = levels.iter().map(|l| std::thread::scope(|s| {
+        let parts: Vec<_> = l.chunks(l.len().div_ceil(6)).map(|part| s.spawn(move || part.iter().map(code).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    })).collect();
     let low = [0, 1, 2].map(|a| levels[0].iter().map(|w| w.at[a]).min().unwrap());
     let size = [0, 1, 2].map(|a| (levels[0].iter().map(|w| w.at[a]).max().unwrap() - low[a] + 1) as usize);
     // The root is as many whole pages as it needs: 256 pairs of colours, which word stands in which 32 m, the 32 m words,
@@ -467,7 +487,7 @@ fn pages(out: &str, levels: &[Vec<Word>], colours: &[[f32; 6]]) {
     let words: Vec<_> = levels.iter().map(|l| l.len()).collect();
     let count: Vec<_> = (0..6).map(|l| about.iter().filter(|p| p.level == l).count()).collect();
     println!("words of 32 to 1 m: {words:?}, {} in all", words.iter().sum::<usize>());
-    println!("pages of 16 KiB:    {count:?}, {} in all; {:.0} % full; palette off by {:.4} of 1 (root mean square)", about.len(), words.iter().sum::<usize>() as f32 / (about.len() * EACH) as f32 * 100.0, (error.0 / error.1 as f64).sqrt());
+    println!("pages of 16 KiB:    {count:?}, {} in all; {:.0} % full", about.len(), words.iter().sum::<usize>() as f32 / (about.len() * EACH) as f32 * 100.0);
 }
 
 fn main() {

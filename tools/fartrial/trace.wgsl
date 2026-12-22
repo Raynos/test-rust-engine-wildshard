@@ -6,10 +6,8 @@ struct Far { size: vec4u, low: vec4f, high: vec4f, look: vec4f }   // roots a si
 struct Got { light: vec3f, left: f32, first: f32, steps: u32 }
 const TABLE = 16u;
 const EACH = 3624u;
-// Where the ray is at each level: the run of words, and which word of it.
-var<private> runs: array<u32, 6>;
-var<private> stack: array<u32, 6>;
-
+// The walk down is written out for each of the six levels, with a fixed place for each: a third faster than a loop.
+// The count of children before one is seven masked sums, not a loop of up to seven. Both are Astra's.
 fn block(run: u32, word: u32) -> u32 { return run + TABLE + (word >> 3u) * 9u; }
 fn unpack(c: u32) -> vec3f { let s = vec3f(f32(c & 1023u), f32((c >> 10u) & 1023u), f32((c >> 20u) & 1023u)) / 1023.0; return s * s * 16.0; }
 // How dense a word is along each axis, per half metre of its filled octants.
@@ -27,6 +25,11 @@ fn walk(root: u32, start: vec3f, d: vec3f, len: f32, before: f32, got: ptr<funct
   let whole = vec3i(far.size.xyz) * 64;
   var c = clamp(vec3i(floor(start)), vec3i(0), whole - 1);
   var t = 0.0;
+  // Where the ray is at each level: the run of words, and which word of it.
+  var runs: array<u32, 6>;
+  var stack: array<u32, 6>;
+  let advance = select(vec3i(-1), vec3i(0), up);
+  let dir = select(vec3i(0), vec3i(1), up);
   var level = -1;
   for (var i = 0u; i < 600u; i++) {
     (*got).steps++;
@@ -38,30 +41,145 @@ fn walk(root: u32, start: vec3f, d: vec3f, len: f32, before: f32, got: ptr<funct
       let word = pool[root * 4096u + 512u + (r.y * far.size.z + r.z) * far.size.x + r.x];
       if (word > 0u) { runs[0] = root * 4096u + far.size.w; stack[0] = word - 1u; level = 0; }
     }
-    if (level >= 0) {
-      let want = (before + t) * far.look.x;
-      for (;;) {
-        let b = block(runs[level], stack[level]);
-        let nth = stack[level] & 7u;
-        w = pool[b + 1u + nth];
-        bits = u32(5 - level);
-        let o = (vec3u(c) >> vec3u(bits)) & vec3u(1u);
-        let bit = 1u << (o.x | (o.y << 1u) | (o.z << 2u));
-        if ((w & bit) == 0u) { break; }
-        if (level == 5 || f32(1u << bits) <= want) { hit = true; break; }
-        // The child is as many places along as there are octants before it, in this word and in those before it.
-        var n = pool[b] + countOneBits(w & 255u & (bit - 1u));
-        for (var k = 0u; k < nth; k++) { n += countOneBits(pool[b + 1u + k] & 255u); }
-        let next = pool[runs[level] + n / EACH];
-        if (next == 0u) { hit = true; break; }     // its page isn't here
-        level++;
-        runs[level] = next;
-        stack[level] = n % EACH;
+    let want = (before + t) * far.look.x;
+    if (level == 0) {
+      let b = block(runs[0], stack[0]);
+      let nth = stack[0] & 7u;
+      w = pool[b + 1u + nth];
+      bits = 5u;
+      let o = (vec3u(c) >> vec3u(5u)) & vec3u(1u);
+      let bit = 1u << (o.x | (o.y << 1u) | (o.z << 2u));
+      hit = (w & bit) != 0u;
+      if (hit && want < 32.0) {
+        var n = pool[b] + countOneBits(w & (bit - 1u));
+        n += select(0u, countOneBits(pool[b + 1u] & 255u), nth >= 1u);
+        n += select(0u, countOneBits(pool[b + 2u] & 255u), nth >= 2u);
+        n += select(0u, countOneBits(pool[b + 3u] & 255u), nth >= 3u);
+        n += select(0u, countOneBits(pool[b + 4u] & 255u), nth >= 4u);
+        n += select(0u, countOneBits(pool[b + 5u] & 255u), nth >= 5u);
+        n += select(0u, countOneBits(pool[b + 6u] & 255u), nth >= 6u);
+        n += select(0u, countOneBits(pool[b + 7u] & 255u), nth >= 7u);
+        let next = pool[runs[0] + n / EACH];
+        if (next != 0u) {
+          level = 1;
+          runs[1] = next;
+          stack[1] = n % EACH;
+        }
       }
+    }
+    if (level == 1) {
+      let b = block(runs[1], stack[1]);
+      let nth = stack[1] & 7u;
+      w = pool[b + 1u + nth];
+      bits = 4u;
+      let o = (vec3u(c) >> vec3u(4u)) & vec3u(1u);
+      let bit = 1u << (o.x | (o.y << 1u) | (o.z << 2u));
+      hit = (w & bit) != 0u;
+      if (hit && want < 16.0) {
+        var n = pool[b] + countOneBits(w & (bit - 1u));
+        n += select(0u, countOneBits(pool[b + 1u] & 255u), nth >= 1u);
+        n += select(0u, countOneBits(pool[b + 2u] & 255u), nth >= 2u);
+        n += select(0u, countOneBits(pool[b + 3u] & 255u), nth >= 3u);
+        n += select(0u, countOneBits(pool[b + 4u] & 255u), nth >= 4u);
+        n += select(0u, countOneBits(pool[b + 5u] & 255u), nth >= 5u);
+        n += select(0u, countOneBits(pool[b + 6u] & 255u), nth >= 6u);
+        n += select(0u, countOneBits(pool[b + 7u] & 255u), nth >= 7u);
+        let next = pool[runs[1] + n / EACH];
+        if (next != 0u) {
+          level = 2;
+          runs[2] = next;
+          stack[2] = n % EACH;
+        }
+      }
+    }
+    if (level == 2) {
+      let b = block(runs[2], stack[2]);
+      let nth = stack[2] & 7u;
+      w = pool[b + 1u + nth];
+      bits = 3u;
+      let o = (vec3u(c) >> vec3u(3u)) & vec3u(1u);
+      let bit = 1u << (o.x | (o.y << 1u) | (o.z << 2u));
+      hit = (w & bit) != 0u;
+      if (hit && want < 8.0) {
+        var n = pool[b] + countOneBits(w & (bit - 1u));
+        n += select(0u, countOneBits(pool[b + 1u] & 255u), nth >= 1u);
+        n += select(0u, countOneBits(pool[b + 2u] & 255u), nth >= 2u);
+        n += select(0u, countOneBits(pool[b + 3u] & 255u), nth >= 3u);
+        n += select(0u, countOneBits(pool[b + 4u] & 255u), nth >= 4u);
+        n += select(0u, countOneBits(pool[b + 5u] & 255u), nth >= 5u);
+        n += select(0u, countOneBits(pool[b + 6u] & 255u), nth >= 6u);
+        n += select(0u, countOneBits(pool[b + 7u] & 255u), nth >= 7u);
+        let next = pool[runs[2] + n / EACH];
+        if (next != 0u) {
+          level = 3;
+          runs[3] = next;
+          stack[3] = n % EACH;
+        }
+      }
+    }
+    if (level == 3) {
+      let b = block(runs[3], stack[3]);
+      let nth = stack[3] & 7u;
+      w = pool[b + 1u + nth];
+      bits = 2u;
+      let o = (vec3u(c) >> vec3u(2u)) & vec3u(1u);
+      let bit = 1u << (o.x | (o.y << 1u) | (o.z << 2u));
+      hit = (w & bit) != 0u;
+      if (hit && want < 4.0) {
+        var n = pool[b] + countOneBits(w & (bit - 1u));
+        n += select(0u, countOneBits(pool[b + 1u] & 255u), nth >= 1u);
+        n += select(0u, countOneBits(pool[b + 2u] & 255u), nth >= 2u);
+        n += select(0u, countOneBits(pool[b + 3u] & 255u), nth >= 3u);
+        n += select(0u, countOneBits(pool[b + 4u] & 255u), nth >= 4u);
+        n += select(0u, countOneBits(pool[b + 5u] & 255u), nth >= 5u);
+        n += select(0u, countOneBits(pool[b + 6u] & 255u), nth >= 6u);
+        n += select(0u, countOneBits(pool[b + 7u] & 255u), nth >= 7u);
+        let next = pool[runs[3] + n / EACH];
+        if (next != 0u) {
+          level = 4;
+          runs[4] = next;
+          stack[4] = n % EACH;
+        }
+      }
+    }
+    if (level == 4) {
+      let b = block(runs[4], stack[4]);
+      let nth = stack[4] & 7u;
+      w = pool[b + 1u + nth];
+      bits = 1u;
+      let o = (vec3u(c) >> vec3u(1u)) & vec3u(1u);
+      let bit = 1u << (o.x | (o.y << 1u) | (o.z << 2u));
+      hit = (w & bit) != 0u;
+      if (hit && want < 2.0) {
+        var n = pool[b] + countOneBits(w & (bit - 1u));
+        n += select(0u, countOneBits(pool[b + 1u] & 255u), nth >= 1u);
+        n += select(0u, countOneBits(pool[b + 2u] & 255u), nth >= 2u);
+        n += select(0u, countOneBits(pool[b + 3u] & 255u), nth >= 3u);
+        n += select(0u, countOneBits(pool[b + 4u] & 255u), nth >= 4u);
+        n += select(0u, countOneBits(pool[b + 5u] & 255u), nth >= 5u);
+        n += select(0u, countOneBits(pool[b + 6u] & 255u), nth >= 6u);
+        n += select(0u, countOneBits(pool[b + 7u] & 255u), nth >= 7u);
+        let next = pool[runs[4] + n / EACH];
+        if (next != 0u) {
+          level = 5;
+          runs[5] = next;
+          stack[5] = n % EACH;
+        }
+      }
+    }
+    if (level == 5) {
+      let b = block(runs[5], stack[5]);
+      let nth = stack[5] & 7u;
+      w = pool[b + 1u + nth];
+      bits = 0u;
+      let o = (vec3u(c) >> vec3u(0u)) & vec3u(1u);
+      let bit = 1u << (o.x | (o.y << 1u) | (o.z << 2u));
+      hit = (w & bit) != 0u;
     }
     let size = 1i << bits;
     let low = c & vec3i(-size);
-    let side = (vec3f(low + select(vec3i(0), vec3i(size), up)) - start) * inv;
+    let face = low + dir * size;
+    let side = (vec3f(face) - start) * inv;
     let next = min(side.x, min(side.y, side.z));
     if (hit) {
       let thick = abs(d) * dense(w, f32(size));
@@ -76,12 +194,12 @@ fn walk(root: u32, start: vec3f, d: vec3f, len: f32, before: f32, got: ptr<funct
     if (next >= len || (*got).left < .02) { return; }
     t = next;
     let old = c;
-    let at = clamp(vec3i(floor(start + d * t)), low, low + size - 1);
-    c = select(at, select(low - 1, low + size, up), side <= vec3f(next));
-    if (any(c < vec3i(0)) || any(c >= whole)) { return; }
+    let at = clamp(vec3i(start + d * t), low, low + size - 1);
+    c = select(at, face + advance, side <= vec3f(next));
+    if (any(vec3u(c) >= vec3u(whole))) { return; }
     let moved = old ^ c;
     let high = i32(firstLeadingBit(u32(moved.x | moved.y | moved.z)));
-    level = select(min(level, 5 - high), -1, high > 5);
+    level = 5 - high;
   }
 }
 // One zone whose middle stands at `at`, metres.

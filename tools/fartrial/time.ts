@@ -1,5 +1,5 @@
 // GPU time for a whole world of one zone: node tools/fartrial/time.ts village [w] [h]
-// Every zone has pages of its own, as near as it needs them. SHARED=1 lets all zones read one full set.
+// Every zone has pages of its own, as near as it needs them. Turn about, all zones read one shared set instead.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
@@ -13,14 +13,17 @@ const views: Record<string, object> = {
   '1 km, ahead': { eye: [280, 1000, 280], way: [1, -.35, .6] }, '1 km, down': { eye: [280, 1000, 280], way: [.1, -1, .06] },
   '8 km, ahead': { eye: [280, 8000, 280], way: [1, -.6, .6] }, '8 km, down': { eye: [280, 8000, 280], way: [.1, -1, .06] },
 };
+// One zone alone: from 650 m beyond its edge, level and from above, filling much of the screen.
+if (process.env.SIDE === '1') for (const k of Object.keys(views)) delete views[k];
+if (process.env.SIDE === '1') Object.assign(views, { 'alone, side, 650 m': { eye: [-931, 30, -300], way: [931, -10, 300] }, 'alone, above, 650 m': { eye: [-600, 800, -200], way: [600, -780, 200] }, 'alone, side, 2 km': { eye: [-2281, 30, -700], way: [2281, -10, 700] } });
 try {
-  await chrome.goto(`http://127.0.0.1:${port}/world.html?tree=${zone}&w=${w}&h=${h}&pixels=${process.env.PIXELS ?? 0}${process.env.SHARED ? '&shared' : ''}`);
+  await chrome.goto(`http://127.0.0.1:${port}/world.html?tree=${zone}&w=${w}&h=${h}&pixels=${process.env.PIXELS ?? 0}${process.env.ROOM ? `&room=${process.env.ROOM}` : ''}${process.env.SIDE ? `&side=${process.env.SIDE}` : ''}`);
   if (!await chrome.waitFor('!!window.__ready || !!window.__error', 60_000)) throw new Error('the page did not start: ' + JSON.stringify(chrome.console));
   console.log(zone, `${w} x ${h}, load`, loadavg().map((v) => v.toFixed(0)).join(' '), await chrome.evaluate('window.__error ?? ""'));
   for (const [name, view] of Object.entries(views)) {
     const pool = await chrome.evaluate(`__fill(${JSON.stringify((view as any).eye)})`);
-    const t = (await chrome.evaluate(`__run(${JSON.stringify({ ...view, times: 24, show: true })})`) as number[]).sort((a, b) => a - b);
-    console.log(name.padEnd(34), 'least', t[0]!.toFixed(2), 'middle', t[12]!.toFixed(2), 'most', t[23]!.toFixed(2), 'ms ', pool, await chrome.evaluate('window.__error ?? ""'));
+    const t = await chrome.evaluate(`__run(${JSON.stringify({ ...view, times: 24, show: true, both: true })})`) as { own: number[]; same: number[] }, say = (l: number[]) => { const s = l.sort((a, b) => a - b); return `least ${s[0]!.toFixed(2)} middle ${s[12]!.toFixed(2)}`; };
+    console.log(name.padEnd(32), 'own', say(t.own), ' shared', say(t.same), 'ms ', pool, await chrome.evaluate('window.__error ?? ""'));
     if (process.env.PICTURES) { const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 88 }); writeFileSync(join(out, `world-${zone}-${name.replace(/[ ,]+/g, '-')}.jpg`), Buffer.from(data, 'base64')); }
   }
 } finally { await chrome.close(); close(); }
