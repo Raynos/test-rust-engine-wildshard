@@ -62,10 +62,10 @@ export function cliffsOf(land: Land, side: Side): ({ top: number; back: number }
   return all.map(({ s, foot, top }, k) => {
     if (!all.slice(Math.max(0, k - 1), k + 2).some((r) => r.need) || Math.abs(s) <= GATE) return null;
     // Beside it the land's edge may be lower. What a level line meets above that is the land's own slope, and no wall.
-    const own = [-COLUMN, 0, COLUMN].map((e) => { const edge = edgeAt(land.edges[side], Math.max(-SIDE, Math.min(SIDE, s + e))), to = top > foot ? Math.min(top, edge - UNDER_EDGE) : Math.max(top, edge + UNDER_EDGE); return (to - foot) * (top - foot) > 0 ? land.curtain.depth(side, s + e, foot, to) : null; }).filter((d) => d !== null), near = Math.min(...own.map((d) => d[0])), far = Math.max(0, ...own.map((d) => d[1]));
+    const own = [-COLUMN, 0, COLUMN].map((e) => { const edge = edgeAt(land.edges[side], Math.max(-SIDE, Math.min(SIDE, s + e))), to = top > foot ? Math.min(top, edge - UNDER_EDGE) : Math.max(top, edge + UNDER_EDGE); return (to - foot) * (top - foot) > 0 ? land.curtain.depth(side, s + e, foot, to) : null; }).filter((d) => d !== null), near = Math.min(...own.map((d) => d[0])), far = Math.max(...own.map((d) => d[1]));
     // Where the land ends right on the line the cliff ends there too: a wall that far in is behind it, and in nobody's plane.
     const edge = land.rim.height(side, s, top);
-    return { top, back: far > 0 && !(near >= BEHIND && edge !== null && Math.abs(edge - top) <= TOP) ? far + BEHIND : IN };
+    return { top, back: far > -BEHIND && !(near >= BEHIND && edge !== null && Math.abs(edge - top) <= TOP) ? Math.max(0, far) + BEHIND : IN };
   });
 }
 
