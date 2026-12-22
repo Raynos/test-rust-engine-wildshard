@@ -303,53 +303,55 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 
 ### One seat for each kind of zone
 
-> Draft, 22 December 2026. The page doesn't keep to it yet. Counts and reasons are in the two
-> audits, [Opus](research/fixed-size-audit-opus.md) and [Astra](research/fixed-size-audit-astra.md).
+> 22 December 2026. The page doesn't keep to it yet. Counts and reasons are in the audits by
+> [Opus](research/fixed-size-audit-opus.md) and [Astra](research/fixed-size-audit-astra.md).
 
 A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
-1. **A kind has one seat or none, and all it holds hangs on the seat.** There are 24. When the
-   seat goes, all of it goes, once the card has finished the last frame that drew it. No list,
-   map or buffer in the page is as long as the world has kinds. A message carries the seat's
-   turn, so that a late answer can't land in somebody else's seat.
-2. **Each table has a budget too.** It is made with its budget and written only through a seat.
-3. **One rule for who sits.** Kinds stand in line by how near they come in the next 2 s. Go down
-   the line and add up what each needs. The first that would break a budget has no seat, nor has
-   anybody behind it. Who leaves counts until the card is done with it. To take a seat, one must
-   be a tenth nearer than who sits there. The needs stand in the world file.
-4. **Three rungs, each with its own line.** *Rung 0*, 256 kinds: the file may be asked about, and
-   there is a row of light. *Rung 1*, the seat: all else. *Rung 2*: plants, in the cells round
-   the camera, and own shaders, within 1,000 m if one stays (under 150 m/s, or 3 s).
-5. **Without a seat a zone is never a hole.** On rung 0 its land streams as always, in shared
-   shaders and the colours of its points, with no copies, textures or movers. Farther out its far
-   record stands in, for the nearest 2,048 (a 24th of the page pool), then blocks of zones. A
-   coarse shape stays until what replaces it is there. Without rung 2: no plants, and the shared
-   shaders, which already draw all land past 240 m.
+1. **What a kind holds hangs on its seat.** When the seat goes, all of it goes, once the card has
+   finished the last frame that drew it. No list or buffer in the page is as long as the world
+   has kinds. A message carries the seat's turn, so that no late answer lands in another's seat.
+2. **Each table has a budget too,** and is written only through a seat. A twelfth of the seats and
+   of every budget stays free for coming and going.
+3. **One rule for who sits.** Kinds stand in line by how near they come in the next 2 s; who sits
+   counts as a tenth nearer. Go down the line and add up the needs, which stand in the world
+   file. The first that would break a budget has no seat, nor has anybody behind it. Nobody
+   jumps the line: the place where it ends then moves no faster than the camera, so things can
+   thin out towards it unseen.
+4. **Four rungs, each with a line of its own:**
+   - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong) may be asked about.
+   - *1, the seat,* 24 kinds: all that isn't named elsewhere.
+   - *2, near:* plants, in the cells round the camera. Own shaders, within 1,000 m if one stays
+     (under 150 m/s, or 3 s).
+   - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
+5. **Without a seat a zone is never a hole.** On rung 0 its land streams in the shared look, which
+   already draws all land past 240 m. Farther out its far record stands in, with its light and
+   its picture of the ground: the nearest, three to a page, on a 24th of the page pool. Then
+   come the blocks of zones, up to 810 pages. The coarse stays until what replaces it is there.
 6. **No loop goes over the world.** Work goes over seats, or over cells in reach: a window of
-   81 x 81 round the camera, 3 x 3 for plants and solid shapes. For now the list of kinds and
-   cells in the world file (128 and 64 bytes each) may stay whole. No frame may walk it.
-7. **Main memory drops what the card has.** After a lost device the loaders send it again, and all
+   81 x 81 round the camera, 3 x 3 for plants and solid shapes. The list of kinds and cells (128
+   and 64 bytes each) may stay whole for now, but no frame walks it. Far records come in pieces.
+7. **Main memory drops what the card has.** After a lost device the loaders send it again and all
    seats start empty. A seat being filled counts as on its way before one may fly.
 8. **`stream` says who sits, `client` fetches and frees, `gpu` keeps the tables.** The draw
    worker sends a loader `open(turn, kind, rung)` and `close(kind, rung)`, and gets
-   `tables(turn, kind, rung, bytes)`. It ignores tiles of a kind without rung 1.
-9. **The cook refuses a zone that takes over a quarter of a budget:** four meet at a corner.
+   `tables(turn, kind, rung, bytes)`. Tiles without rung 1 are ignored, but for the ground's.
+9. **The cook refuses a zone that takes over a ninth of a budget,** so that 3 x 3 always sit, or
+   over a quarter on rung 2: four meet at a corner.
 10. **Known gaps:** a zone without `.tables` is read whole into memory. With the disk refused, a
-    file's front that has left memory is downloaded again.
+    file's front may be downloaded twice. WebGPU can't destroy a pipeline, only let go of it.
 
-| Hangs on the seat | Budget, all seats | Most in a kind today |
+| Hangs on the seat (*rung*, if not 1) | Budget | Most in a kind today |
 | --- | ---: | ---: |
 | Facts and shader text, without what the card has | 32 MB | 2.6 MB |
-| Materials, spaces | 8,192, 1,024 | 136, 4 |
-| Models, lamps, live values | 16,384, 4,096, 1,024 | 3,523, 550, 1 |
-| Words about textures | 65,536 | 9,148 |
-| Final colours | 16 tables | 1 |
+| Materials, spaces, live values | 8,192, 1,024, 1,024 | 136, 4, 1 |
+| Models *(3)*, lamps | 65,536, 8,192 | 3,523, 550 |
+| Words about textures; final colours | 131,072; 16 tables | 9,148; 1 |
 | Movers' poses, parts of models | as today, by cell in reach | |
-| *Rung 2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
-| *Rung 2:* words of field maps | 12.6 M | **4.0 M, too many** |
-| *Rung 2:* own pipelines, a draw list each | 48 | **20, too many** |
-| Sky pipelines | 8 | 1 |
-| *Rung 0:* fronts and links, four loaders | 64 MB | 5.4 MB |
+| *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
+| *2:* words of field maps | 12.6 M | **4.0 M, too many** |
+| *2:* own pipelines with a draw list; skies | 80; 8 | 20; 1 |
+| *0 and 1:* fronts and links, four loaders | 64 MB | 5.4 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is
 between 9 and 1,000 kinds, or between 33 x 33 and 81 x 81 cells.
@@ -357,29 +359,24 @@ between 9 and 1,000 kinds, or between 33 x 33 and 81 x 81 cells.
 | Item | Owner | Check |
 | --- | --- | --- |
 | Tables, facts, text, costs in the page | page | allocated bytes: same |
-| Pipelines, lists, dispatches | page | 513 jobs asked for: 48 live |
-| Sky thrown out, never asked for again | page | go and come back: there |
+| Pipelines, lists, skies thrown out | page | 2,000 in and out; all back |
 | Pinned records and plants' pages | page, streamer | free page slots: same |
-| Loops over kinds, movers, lamps, jobs | page | rows visited a frame: same |
-| Loops over cells: rooms, plants, sky | page | cells visited a frame: same |
+| Loops over kinds, cells, movers, lamps | page | rows visited a frame: same |
 | Rows of cells, places in 14 bits | page, streamer | 101 x 101 cells start |
 | Errors, warnings, waiting calls | page | 10,000 in: 8 kept |
-| Lists by kind in `seats.rs`, costs | streamer | deep bytes: same |
-| Sweeps over all cells and blocks | streamer | visits a frame: same |
+| Lists by kind, costs, sweeps of cells | streamer | deep bytes, visits: same |
+| Who sits | streamer | sharp turn at 500 m/s; four heavy at a corner |
 | Whole files, disk, cache, Blobs | loaders | never over 250 MB, or if refused |
 | Fronts, links, handles, scratch, segments | loaders | two tours: same bytes |
 | Late answers without a limit | loaders | under way: 8 MB a loader |
 | World file read five times and kept | loaders | one request; bytes kept |
-| All files before the first frame | loaders | bytes at first frame: same |
-| Missing `.tables`, 250-entry list | loaders | no whole-file read; 300 kinds |
+| All files first; rows, requests meanwhile | loaders | bytes, requests: same |
 | Cards, pictures, the tour's kinds | menu | elements, requests: same |
-| Rows and requests while loading | loaders | the same |
 | All of it together | gate | `flight kinds`, start and disk too |
 
 **Where the audits differ.** The world file is 9.8 MB with 4 kinds, but 39 MB with 6,561: Astra's
-number holds, each kind brings a far record. Their 3,537 and 4,210 pinned pages are both right,
-for 33 x 33 and 81 x 81 cells. "Fails at 14 kinds" is for our real zones and counts, "31" for
-test zones.
+number holds. Their 3,537 and 4,210 pinned pages are both right, for 33 x 33 and 81 x 81 cells.
+"Fails at 14 kinds" is for our real zones and counts, "31" is for test zones.
 
 ## 8. Working together
 
