@@ -224,8 +224,10 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       ground: land.ground, wall: (along, y) => land.curtain.meets(s, along, y).some((m) => m.out && Math.abs(m.inwards) < 0.5), below: (along, y, most) => land.curtain.below(s, along, y, most), cliff: (along) => { const c = cliffAt(s, along); return c && { ...c, neck: c.leans && c.back > IN ? neckAt(s, along, c.back, land.rim.height(s, along, c.top) ?? c.top) ?? LEAN : LEAN }; },
     }, joined);
     for (const g of grounds) {
-      splitEdge(g, (i) => on(g.points, i), 2 - c, bank.stops);
+      splitEdge(g, (i) => on(g.points, i), 2 - c, edge.map((e) => e[0]));
       for (let i = 0; i < g.points.length / 3; i++) if (on(g.points, i)) { const a = g.points[i * 3 + 2 - c], e = edge.find((x) => Math.abs(x[0] - a) < 1e-3); if (e && Math.abs(g.points[i * 3 + 1] - before.get(e[0])!) < 2e-3) g.points[i * 3 + 1] = e[1]; }
+      // The bank's own points in between come last: they lie on the line that the moved ones make.
+      splitEdge(g, (i) => on(g.points, i), 2 - c, bank.stops);
     }
     for (const [name, sheet, material] of [['cliff', bank.cliff, rock], ['lip', bank.lip, looks[verge.material]]] as const) {
       if (!sheet.tris.length) continue;
