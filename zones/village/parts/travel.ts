@@ -2,6 +2,7 @@
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import type { Zone } from '@engine2/sdk';
 import { ROADS } from '../trailer/ground.js';
+import { HOUSES } from '../trailer/village.js';
 import { matterMaterial, plantMaterial } from '../shaders/index.ts';
 import { height } from './land.ts';
 import { swing } from './trees.ts';
@@ -12,6 +13,8 @@ type P = [number, number];
 export function crossing(zone: Zone): (x: number, z: number) => boolean {
   if (!zone.travel) return () => false;
   for (const road of ROADS) road.half = 6.5;
+  // The shelter at the end of this house would stand on the wider west road.
+  const house = (HOUSES as { at: number[]; to: number[] }[])[3]; house.at[1] += 1.5; house.to[1] += 1.5;
   const [north, south, east, west] = ROADS.map((r) => (r.pts as P[]).slice(1, -1).concat([[Math.sign(r.pts.at(-1)![0]) * 250, Math.sign(r.pts.at(-1)![1]) * 250]]));
   const ways: [string, 'north' | 'west', 'south' | 'east', P[]][] = [['north-south', 'north', 'south', [...north.reverse(), [0, 0], ...south]], ['west-east', 'west', 'east', [...west.reverse(), [0, 0], ...east]]];
   const lines = ways.map(([name, from, to, pts]) => {
