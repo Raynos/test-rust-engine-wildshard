@@ -7,6 +7,9 @@
 @group(0) @binding(8) var<storage, read_write> ws_clusters_next: Steps;
 @group(0) @binding(9) var<storage, read> ws_chores_done: array<u32, 8>;
 
+const WHOLE_WITHIN = 15.0;
+const NEAR_POWER = 0.415;
+
 // The weight this copy wants from a group by its own distance: the streamer's own rule, with
 // the group's ball carried to where the copy stands. `grow` undoes its shrinking away.
 fn ws_wanted(part: u32, inst: InstanceRow, big: f32, grow: f32) -> f32 {
@@ -15,7 +18,11 @@ fn ws_wanted(part: u32, inst: InstanceRow, big: f32, grow: f32) -> f32 {
   let full = ws_parts[part].error * big * ws_frame.cut.x;
   // `stream::Softness`: what is seen from far away gives way more.
   let soft = ws_frame.soft;
-  let reach = full * soft.x * exp2(-min(soft.y, 0.5 * log2(max(full / soft.z, 1.0))));
+  let soft_reach = full * soft.x * exp2(-min(soft.y, 0.5 * log2(max(full / soft.z, 1.0))));
+  // Close to the eye they stay whole, whatever the card holds: `stream::WHOLE_WITHIN`. The power
+  // keeps one step's change from starting before the last one's has ended.
+  let near = min(full, WHOLE_WITHIN * pow(max(full, 1e-3) / WHOLE_WITHIN, NEAR_POWER));
+  let reach = max(soft_reach, near);
   let far = max(length(ws_from_eye(inst, sphere.xyz / grow) - ws_frame.detail.xyz) - sphere.w * big, 0.0);
   return (reach - far) / max(reach, 1e-6);
 }
