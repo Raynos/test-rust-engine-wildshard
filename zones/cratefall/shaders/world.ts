@@ -43,9 +43,13 @@ ${paint}
 
 export const plain = layer('plain');
 
-/** Render: the sandy coat shows where water lifts the lime, damp climbs from the foot, rain runs from the eaves. */
-export const plaster = layer('plaster', `
-  if (upright) {
+/**
+ * Three paints that cover little, in one shader, since a zone has room for only so many. 0, render: the sandy coat shows where
+ * water lifts the lime, damp climbs from the foot, rain runs from the eaves. 1, hazard paint, chipped through to the grey
+ * beneath. 2, roofs, green where they are sheltered.
+ */
+export const worn = layer('worn', `
+  if ($kind < .5 && upright) {
     let n1 = ${NZ('q', one(.13))}.r;
     let n2 = ${NZ('q', one(.41), 'vec2f(.3)')}.g;
     let grit = ${NZ('q', one(2.31), 'vec2f(.18, .61)')}.g;
@@ -61,7 +65,18 @@ export const plaster = layer('plaster', `
     let crack = @fall(0.0, .006, abs(${NZ('q', one(.23), 'vec2f(.71)')}.r - .5)) * smoothstep(.6, .7, ${NZ('q', one(.05), 'vec2f(.2)')}.g) * near;
     ta = vec4f(ta.rgb * mix(vec3f(1.0), vec3f(.8, .77, .72), @fall(.45, .85, dh) * keep) * (1.0 - .1 * @fall(0.0, .1, abs(dh - .83)) * keep)
       * mix(vec3f(1.0), vec3f(.82, .78, .72), streak * keep) * (1.0 - crack * .45 * keep), ta.a);
-  }`);
+  }
+  if ($kind > .5 && $kind < 1.5) {
+    let c1 = ${NZ('q', one(.9), 'vec2f(.13)')}.a;
+    let cm = c1 * .55 + ${NZ('q', one(.21))}.r * .45 + @fall(0.0, 1.0, foot) * .18 - .66;
+    let chip = smoothstep(0.0, .01, cm) * near;
+    let edge = smoothstep(-.02, 0.0, cm) * (1.0 - chip) * near;
+    ta = vec4f(mix(ta.rgb, vec3f(.25, .25, .27) * (.8 + .3 * c1) / vc, chip) * (1.0 - edge * .35), mix(ta.a, .85, chip));
+  }
+  if ($kind > 1.5) {
+    let shelter = smoothstep(.38, .66, ${NZ('q', one(.18))}.g);
+    ta = vec4f(ta.rgb * mix(vec3f(1.0), vec3f(.86, .89, .78), shelter * smoothstep(.04, .18, length(tn.xy - .5))), ta.a);
+  }`, { params: { kind: 0 } });
 
 /** Concrete: formwork panels 2.4 by 1.2 m, their joints and tie holes, and what weeps from them. */
 export const concrete = layer('concrete', `
@@ -86,18 +101,6 @@ export const concrete = layer('concrete', `
     ta = vec4f(ta.rgb * ((.9 + .2 * ws_hash2(id + 3.1)) * (1.0 - joint * .4) * (1.0 - @fall(.035, .05, hd) * .6 * near) * (1.0 + ring * .12 * near) * (1.0 - board))
       * mix(vec3f(1.0), mix(vec3f(.74, .73, .72), vec3f(.84, .6, .44), rusty), run * near) * mix(vec3f(1.0), vec3f(.74, .74, .76), wet) * mix(vec3f(1.0), vec3f(.95, .68, .48), rust), ta.a);
   }`);
-
-/** Hazard paint, chipped through to the grey beneath. */
-export const stripe = layer('stripe', `
-  let c1 = ${NZ('q', one(.9), 'vec2f(.13)')}.a;
-  let cm = c1 * .55 + ${NZ('q', one(.21))}.r * .45 + @fall(0.0, 1.0, foot) * .18 - .66;
-  let chip = smoothstep(0.0, .01, cm) * near;
-  let edge = smoothstep(-.02, 0.0, cm) * (1.0 - chip) * near;
-  ta = vec4f(mix(ta.rgb, vec3f(.25, .25, .27) * (.8 + .3 * c1) / vc, chip) * (1.0 - edge * .35), mix(ta.a, .85, chip));`);
-
-export const roof = layer('roof', `
-  let shelter = smoothstep(.38, .66, ${NZ('q', one(.18))}.g);
-  ta = vec4f(ta.rgb * mix(vec3f(1.0), vec3f(.86, .89, .78), shelter * smoothstep(.04, .18, length(tn.xy - .5))), ta.a);`);
 
 /** Plates 2.4 by 1.5 m, a row of rivets either side of each seam, rust weeping down a wall. */
 export const plate = layer('plate', `

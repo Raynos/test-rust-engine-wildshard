@@ -5,15 +5,17 @@ import { BufferAttribute, BufferGeometry } from 'three';
 export const EDGE = 250;
 /** The lowest a bank of the road round the zone goes is 12 m (zones/roads/bend.ts). */
 const FOOT = -13, STEP = 2, ROWS = 7, OUT = 1.1;
+/** The walls stand this far inside the line, tucked under the land: the cook holds everything on the line in place, however far away. */
+const TUCK = .02;
 const wave = (s: number, y: number): number => .5 + .25 * Math.sin(s * .41 + y * .17 + 1.3) + .15 * Math.sin(s * .13 - y * .31) + .1 * Math.sin(s * 1.1 + y * .73);
 
-/** One wall for each side. It starts flush with the land and swells a little below, so it stands before the plain bank of the road. */
+/** One wall for each side. It starts just under the land's edge and swells a little below, so it stands before the plain bank of the road. */
 export function walls(height: (x: number, z: number) => number): BufferGeometry[] {
   return ([[0, -1], [0, 1], [2, -1], [2, 1]] as const).map(([axis, sign]) => {
     const n = (2 * EDGE) / STEP, points: number[] = [], index: number[] = [], flip = (sign > 0) === (axis === 0);
     for (let i = 0; i <= n; i++) {
       const s = i * STEP - EDGE, top = axis === 0 ? height(sign * EDGE, s) : height(s, sign * EDGE), corner = Math.min(1, (EDGE - Math.abs(s)) / 6);
-      for (let j = 0; j <= ROWS; j++) { const y = top + (FOOT - top) * (j / ROWS) ** 1.15, d = sign * (EDGE + corner * Math.min(1, (top - y) / 2.5) * (.25 + OUT * wave(s, y))); points.push(...(axis === 0 ? [d, y, s] : [s, y, d])); }
+      for (let j = 0; j <= ROWS; j++) { const y = top + (FOOT - top) * (j / ROWS) ** 1.15, d = sign * (EDGE - TUCK + corner * Math.min(1, (top - y) / 2.5) * (.25 + OUT * wave(s, y))), a = Math.max(TUCK - EDGE, Math.min(EDGE - TUCK, s)); points.push(...(axis === 0 ? [d, y, a] : [a, y, d])); }
     }
     const row = ROWS + 1;
     for (let i = 0; i < n; i++) for (let j = 0; j < ROWS; j++) { const a = i * row + j, b = a + 1, c = a + row, d = c + 1; for (const [p, q, r] of [[a, b, c], [c, b, d]]) index.push(...(flip ? [p, r, q] : [p, q, r])); }

@@ -1,8 +1,8 @@
 // What moves in Cratefall, as plain loops. The room's own code sets each pose and this reads it back, so nothing here repeats its numbers.
 // Doors, gates, the express lift and the wagon crane wait at their first stop: they are switches, and nobody is here to throw them.
 import { travel } from './travel.ts';
-import { Group, Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
-import { solid, type Space, type Zone } from '@engine2/sdk';
+import { Box3, Group, Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
+import { far, solid, type Space, type Zone } from '@engine2/sdk';
 import { rng } from './chance.ts';
 import type { buildRoom } from './build-room.ts';
 import type { Place } from './convert.ts';
@@ -23,6 +23,7 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
     const from = rigid(root), group = new Group(), back = from.clone().invert();
     group.applyMatrix4(over ? over.from.clone().invert().multiply(from) : from);
     for (const [mesh, of] of loose) if (!taken.has(mesh) && within(of, root) && !but.some((b) => within(of, b))) { taken.add(mesh); mesh.removeFromParent(); mesh.applyMatrix4(back); if (firm) solid(mesh, { surface: 'metal' }); group.add(mesh); }
+    minor(group);
     if (over) over.group.add(group);
     if (!group.children.length && !but.length) throw new Error(`cratefall: nothing is drawn for ${root.name || 'a mover'}`);
     return { root, group, from, over };
@@ -80,24 +81,31 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
     const by = record([h, a, b, l], 49, 196, (dt) => run.update(dt));
     for (const [n, q] of [['dock hoist', h], ['dock hoist’s first drum', a], ['dock hoist’s second drum', b], ['dock hoist’s freight', l]] as const) zone.mover(n, q.group, { seconds: 49, samples: 196, pose: by(q) }); told.push('dock hoist: 49 s'); }
 
+  /** Something that waits for a hand. Nobody works it in the travel version, so there it just stands at its first stop. */
+  const waiting = (name: string, h: Held, seconds: number, ease: 'smooth' | 'linear', stops: { position?: [number, number, number]; rotation?: Quaternion }[]): void => {
+    if (!travel.on) { zone.mover(name, h.group, { kind: 'switch', seconds, ease, stops }); return; }
+    const { position, rotation } = stops[0]; if (position) h.group.position.set(...position); if (rotation) h.group.quaternion.copy(rotation); if (!h.over) zone.add(h.group);
+  };
   // ---- what waits: the vault's doors, the gates between the bands, the arena's door, and the wagon crane
   for (const [i, d] of (vault.doors as any[]).entries()) for (const [k, leaf] of (d.mesh.children as Object3D[]).entries()) { const h = hold(leaf, null, [], true), p = h.group.position; places.vault.mover(`vault door ${i + 1} ${k ? 'right' : 'left'}`, h.group, { kind: 'switch', seconds: .9, ease: 'smooth', stops: waits([{ position: p.toArray() }, { position: [p.x + (k ? 1 : -1) * (d.half + .12), p.y, p.z] }]) }); }
   for (const frame of room.scene.children.filter((o) => o.name.startsWith('Freight gate '))) {
     const [blade, , drums] = frame.children.slice(-3), h = hold(blade, null, [], true), w = hold(drums), p = h.group.position, up = 5.25 - blade.position.y; if (up < .1) continue;
-    zone.mover(frame.name.toLowerCase(), h.group, { kind: 'switch', seconds: 1.6, ease: 'smooth', stops: waits([{ position: p.toArray() }, { position: [p.x, p.y + up, p.z] }]) });
+    waiting(frame.name.toLowerCase(), h, 1.6, 'smooth', waits([{ position: p.toArray() }, { position: [p.x, p.y + up, p.z] }]));
     const q = w.group.quaternion.clone(), stops = Array.from({ length: 9 }, (_, i) => ({ rotation: q.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -up * i / 8 / .29)) }));
-    zone.mover(`${frame.name.toLowerCase()}’s drums`, w.group, { kind: 'switch', seconds: 1.6 / 8, ease: 'linear', stops: waits(stops) });
+    waiting(`${frame.name.toLowerCase()}’s drums`, w, 1.6 / 8, 'linear', waits(stops));
   }
   const crane = room.scene.getObjectByName('North Road wheel crane')!, jib = crane.children[0], part = (n: string): Object3D => jib.children.find((c) => c.name === n)!, tyres = part('Wheel tyres and lifting skid');
   { const h = hold(jib, null, [tyres], true), l = hold(tyres, h, [], true), turn = h.group.quaternion.clone(), p = l.group.position.toArray(), spin = (a: number): Quaternion => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), a - 1.17).multiply(turn);
-    zone.mover('wagon crane', h.group, { kind: 'switch', seconds: 4.4, ease: 'smooth', stops: [{ rotation: spin(1.17) }, { rotation: spin(1.49) }] });
-    zone.mover('wagon crane’s tyres', l.group, { kind: 'switch', seconds: 5.6, ease: 'smooth', stops: [29.2, 1.48, 5.8, .88].map((y) => ({ position: [p[0], y, p[2]] as [number, number, number] })) }); }
+    waiting('wagon crane', h, 4.4, 'smooth', [{ rotation: spin(1.17) }, { rotation: spin(1.49) }]);
+    waiting('wagon crane’s tyres', l, 5.6, 'smooth', [29.2, 1.48, 5.8, .88].map((y) => ({ position: [p[0], y, p[2]] as [number, number, number] }))); }
   told.push(`${vault.doors.length * 2} vault door leaves, the gates, the express lift and the wagon crane wait at their first stop`);
 
   // ---- the air: the freighter goes round over the yards and lets its crates fall; nine drones fly between the landmarks
   air(zone, room, dress, told);
   return told;
 }
+/** What moves but is no more than 3 m across is gone by 500 m, like all small things here. */
+function minor(group: Object3D): void { group.updateMatrixWorld(true); const b = new Box3().setFromObject(group); if (!b.isEmpty() && b.max.distanceTo(b.min) < 3) far(group, 'none'); }
 const find = (from: Object3D, is: (o: Object3D) => boolean): Object3D => { let hit: Object3D | null = null; from.traverse((o) => { if (!hit && is(o)) hit = o; }); if (!hit) throw new Error('cratefall: a moving part is gone'); return hit; };
 /** The four pairs of ropes as two sets: the upper half stays with the trolley, the lower rides with the load, and they overlap a little. */
 function halves(ropes: Mesh): [Mesh, Mesh] {

@@ -14,6 +14,10 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 - **Pictures**: `node tools/shoot-zone.ts cratefall <folder> [cameras] [times.json]`, and
   `cratefall.travel` for the other version. `tools/shoot-room.ts` takes the room's own.
 
+- **Small things**: loose pieces under 1 m or thinner than 20 cm are kept apart (`src/petty.ts`) and are gone by
+  500 m, piece by piece. Each block of them costs the page a model, so only blocks worth one are made: about 1,000.
+- **The land's index** holds a coarser set and one for shadows behind the one that is drawn. Only the first is taken.
+
 ## The travel version
 
 Two roads, 12 m wide, join the four gates and go round the Mainspring (`src/travel.ts`). A hoverboard
@@ -26,6 +30,8 @@ wider, and the great wall has two big gates; each such place in the room's code 
 - most kinds of tree, bush and rock: a few of each are grown and stood again and again.
 
 ## What moves
+
+In the travel version the gates between the bands and the wagon crane stand still, the gates open: 55 movers there.
 
 By themselves: the sliding and orbiting decks, the course lift and its rams, the vault's shuttles and
 gallery lift, both rope bridges' planks, the dock hoist, the freighter and the crates it drops, the
