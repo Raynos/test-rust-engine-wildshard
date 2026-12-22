@@ -96,7 +96,8 @@ A download that breaks off goes on where it stopped, after 1, 2 and 4 seconds. A
 screen says so and waits for "Go on". When nothing comes for 8 seconds it offers to ask again.
 
 It leaves with `engine2.ready`, in one step, and takes itself out of the page. It never comes back
-while flying. After 20 s it offers "Start now". While it is there, keys and wheel don't move the
+while flying. Once there is a picture with all shaders it offers
+"Start now". While it is there, keys and wheel don't move the
 camera.
 
 **Nothing on it may move or fade but the words.** They have a layer of their own over a still
@@ -151,6 +152,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `detailFrom: pose` picks all detail as seen from there, while the camera is elsewhere.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
+overlay(on: boolean): void           // the numbers in the corner
+mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
 ```
 
 With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are

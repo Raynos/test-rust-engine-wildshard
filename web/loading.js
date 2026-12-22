@@ -6,7 +6,7 @@
 // on, and the counts of the moment come from shared memory. A plain script, not a module, so that
 // it stands on the screen before the engine's own files are asked for.
 (() => {
-  const PAINT_MS = 100, OFFER_AFTER_MS = 20_000, QUIET_MS = 1000, LINES = 12;
+  const PAINT_MS = 100, QUIET_MS = 1000, LINES = 12;
   const PAGE = 16_384;                                          // bytes of a page, and of a texture tile
   /** Where on the bar the files begin and end, by the time they take on a laptop. */
   const FILES_FROM = 0.05, FILES_TO = 0.55;
@@ -420,9 +420,10 @@
       if (since < 4000 || got() < 2e6 || zone.trouble) return null;
       return since * (total() - got()) / got() + PICTURE_MS;
     }
-    const since = now - p.lay.from, [was, is] = [coming.at(-4), coming.at(-1)];
-    if (was && is[1] < was[1] * 0.95) return is[1] / (was[1] - is[1]) * (is[0] - was[0]) + 1000 - (now - is[0]);
-    return since < PICTURE_MS / 2 ? PICTURE_MS - since : null;
+    // At first the groups to come only grow. Once they fall, the last second says how fast.
+    const since = now - p.lay.from, [was, is] = [coming.at(-2), coming.at(-1)];
+    if (since < PICTURE_MS * 0.6) return PICTURE_MS - since;
+    return was && is[1] < was[1] * 0.95 ? is[1] / (was[1] - is[1]) * (is[0] - was[0]) + 1000 - (now - is[0]) : null;
   }
 
   // ---- painting ------------------------------------------------------------------------------
@@ -549,7 +550,8 @@
     } else if (asked && zone && still < 1000) {
       asked = false;
       el("keys").replaceChildren();
-    } else if (!offered && now > OFFER_AFTER_MS && n.frames && p.shapes.part > 0.2) {
+    } else if (!offered && n.frames && p.shaders.state === "done") {
+      // Every zone shows its far look from the first frame on, and now with its own shaders.
       offered = true;
       offer("There is a picture already. What is missing comes while you fly.", "Start now", leave);
     }
