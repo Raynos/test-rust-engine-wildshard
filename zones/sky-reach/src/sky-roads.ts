@@ -68,13 +68,15 @@ function plank(k: Kit, road: SkyRoad, s: Spot, next: Spot, n: number, which: num
   // Where the road turns, boards open on the outside. Each one reaches as far as the sharper of its two joints asks, in steps of 4 cm so that courses still repeat.
   const heading = (a: Spot, c: Spot): number => Math.atan2(c.p.x - a.p.x, c.p.z - a.p.z), turn = (a: Spot | undefined, c: Spot | undefined): number => { if (!a || !c) return 0; const d = Math.abs(heading(a, c) - yaw) % (Math.PI * 2); return Math.min(d, Math.PI * 2 - d); };
   const bend = Math.tan(Math.max(turn(before, s), turn(next, after)) / 2), deck = (out: number): number => Math.ceil((long * 1.01 + 2 * out * bend) / .04) * .04;
+  // The first and last course end at the zone's edge, so what they gain goes inward.
+  const inward = (length: number): number => (!before ? (length - long) / 2 : !after ? (long - length) / 2 : 0);
   b.translate(0, (n & 1) * .004, 0);     // neighbours overlap a little, so they never share a plane
   for (const e of [-1, 1]) {
-    b.box(side, THICK, deck(lane / 2 + side), { color: wear, grain: 'x', ao: 1 }, e * (lane + side) / 2, -THICK / 2, 0);
-    b.box(edge, THICK, deck(HALF), { color: road.colour, grain: 'x', ao: 1 }, e * (HALF - edge / 2), -THICK / 2, 0);
+    b.box(side, THICK, deck(lane / 2 + side), { color: wear, grain: 'x', ao: 1 }, e * (lane + side) / 2, -THICK / 2, inward(deck(lane / 2 + side)));
+    b.box(edge, THICK, deck(HALF), { color: road.colour, grain: 'x', ao: 1 }, e * (HALF - edge / 2), -THICK / 2, inward(deck(HALF)));
   }
-  b.box(lane, THICK, deck(lane / 2), { color: road.colour, grain: 'x', ao: 1 }, 0, -THICK / 2 + .015, 0);
-  for (const e of [-1, 1]) if (!crossing(road, k.world(e * HALF, 0, 0), HALF + .8)) b.box(.42, .34, deck(HALF + .33), { color: 0x6b4630, grain: 'z', ao: 1 }, e * (HALF + .12), .02, 0);
+  b.box(lane, THICK, deck(lane / 2), { color: road.colour, grain: 'x', ao: 1 }, 0, -THICK / 2 + .015, inward(deck(lane / 2)));
+  for (const e of [-1, 1]) if (!crossing(road, k.world(e * HALF, 0, 0), HALF + .8)) b.box(.42, .34, deck(HALF + .33), { color: 0x6b4630, grain: 'z', ao: 1 }, e * (HALF + .12), .02, inward(deck(HALF + .33)));
   b.pop();
 }
 /** A cross beam under the deck, with two braces: seen from below the road reads as a bridge. */
