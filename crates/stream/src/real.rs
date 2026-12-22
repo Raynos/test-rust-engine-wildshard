@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use crate::pos::Box3;
 use crate::shaders::LIVE_AT;
 use format::field::{Fields, WIDEST};
+use format::codec::Decoder;
 use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
 
 type Sphere = [f32; 4];
@@ -145,14 +146,116 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
     Ok((kids, hung))
 }
 
+/// Records must start on a 4-byte boundary. Nearly always they do; if not, this copies them.
+fn aligned<'a>(bytes: &'a [u8], copy: &'a mut Vec<u32>) -> &'a [u8] {
+    if bytes.as_ptr().addr().is_multiple_of(align_of::<u32>()) {
+        return bytes;
+    }
+    copy.resize(bytes.len().div_ceil(4), 0);
+    let copy = &mut bytemuck::cast_slice_mut::<u32, u8>(copy)[..bytes.len()];
+    copy.copy_from_slice(bytes);
+    copy
+}
+
+/// All that the links need from inside the pages. It is small: a file with the finished tables
+/// beside the zone's saves unpacking anything.
+struct Inside {
+    /// By model: where it stands, how big at most, and the largest error of its batches.
+    uses: Vec<Option<Use>>,
+    /// By group: clusters that it takes the place of.
+    coarser: Vec<u32>,
+    /// By group: the texture blocks that its own clusters wear.
+    wears: Vec<Blocks>,
+}
+
+impl Inside {
+    /// Goes through the pages one segment at a time, so that a zone never lies unpacked in memory
+    /// as a whole: in WebAssembly that room would never be given back. Batches get the top groups
+    /// of the models they place as coarser groups.
+    fn read(shard: &Shard<'_>, pieces: &mut [Piece]) -> Result<Self, String> {
+        let t = &shard.tables;
+        let odd = |e: format::Error| format!("{e:?}");
+        let mut all = Self {
+            uses: vec![None; t.models.len()],
+            coarser: vec![0; pieces.len()],
+            wears: vec![Blocks::new(); pieces.len()],
+        };
+        let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
+        let mut entries = t.pages.iter();
+        for s in t.segments.iter() {
+            let len = s.raw as usize;
+            if !len.is_multiple_of(format::PAGE_SIZE) {
+                return Err("a segment that isn't whole pages".into());
+            }
+            room.resize(room.len().max(len / 4), 0);
+            let raw = &mut bytemuck::cast_slice_mut::<u32, u8>(&mut room)[..len];
+            decoder.decode(s, shard.segment_bytes(s).map_err(odd)?, raw).map_err(odd)?;
+            for (page, e) in raw.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(&mut entries) {
+                match e.kind {
+                    page_kind::GEOMETRY => all.geometry(shard, &Page::parse(page).map_err(odd)?)?,
+                    page_kind::INSTANCES => all.batch(shard, page, e.first_group as usize, pieces)?,
+                    _ => {}
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    fn batch(&mut self, shard: &Shard<'_>, page: &[u8], batch: usize, pieces: &mut [Piece]) -> Result<(), String> {
+        let (runs, placed) = Page::parse_instances(page).map_err(|e| format!("{e:?}"))?;
+        for r in runs {
+            let m = usize::from(r.model);
+            let model = shard.tables.models.get(m).filter(|_| m > 0).ok_or("a batch places a model that isn't there")?;
+            let run = placed.get(usize::from(r.first)..usize::from(r.first) + usize::from(r.count)).ok_or("placements out of range")?;
+            let big = run.iter().flat_map(|i| i.scale).map(|s| half_to_f32(s).abs()).fold(0.0, f32::max);
+            let at = pieces.get_mut(batch).ok_or("a batch without a group")?;
+            let u = self.uses[m].get_or_insert(Use { bx: at.bx, scale: 0.0, error: 0.0 });
+            join(&mut u.bx, &at.bx);
+            u.scale = u.scale.max(big);
+            u.error = u.error.max(at.error);
+            // Without a top group the model vanishes far off, so there's nothing to wait for.
+            if model.top != NONE && !at.parents.contains(&model.top) {
+                at.parents.push(model.top);
+            }
+        }
+        Ok(())
+    }
+
+    fn geometry(&mut self, shard: &Shard<'_>, p: &Page<'_>) -> Result<(), String> {
+        for c in p.clusters {
+            if c.source != NONE {
+                *self.coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += 1;
+            }
+            if c.material == BAKED {
+                continue;
+            }
+            let Some(m) = shard.materials.get(usize::from(c.material)) else { continue };
+            let worn = self.wears.get_mut(c.group as usize).ok_or("a cluster of a group that isn't there")?;
+            let [metres, units] = wrapping(p, c);
+            let wrapped = c.flags & cluster_flags::HAS_UV != 0 && units > 0.0 && metres > 0.0;
+            for &t in m.textures.iter().filter(|&&t| t != NONE) {
+                let Some(t) = shard.textures.get(t as usize) else { continue };
+                let size = f32::from(t.width.max(t.height));
+                let texels = if wrapped {
+                    (units / metres * f64::from(t.width) * f64::from(t.height)).sqrt() as f32 / STRETCH
+                } else if t.flags & 2 != 0 {
+                    PLAIN_TEXELS
+                } else {
+                    size / 500.0 // laid once over the whole zone
+                };
+                add_mips(worn, shard, t, texels.max(1.0e-3));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl RealZone {
     /// Reads and checks a file. Allocates; the game does this work in the loading worker.
+    /// A file that starts on a 4-byte boundary isn't copied.
     pub fn read(file: &[u8]) -> Result<Self, String> {
-        // Records inside must start on a 4-byte boundary.
-        let mut words = vec![0u32; file.len().div_ceil(4)];
-        bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
-        let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
-        let shard = Shard::parse(bytes).map_err(|e| format!("{e:?}"))?;
+        let mut copy = Vec::new();
+        let shard = Shard::parse(aligned(file, &mut copy)).map_err(|e| format!("{e:?}"))?;
         Self::build(&shard)
     }
 
@@ -176,43 +279,8 @@ impl RealZone {
             })
             .collect();
 
-        // Where each model stands, how big at most, and the largest error of its batches.
-        let raw = shard.decode_all_pages().map_err(|e| format!("{e:?}"))?;
-        let mut words = vec![0u32; raw.len() / 4];
-        bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
-        let mut uses: Vec<Option<Use>> = vec![None; t.models.len()];
-        // Clusters that each group takes the place of.
-        let mut coarser = vec![0u32; groups.len()];
-        for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(t.pages.iter()) {
-            if e.kind == page_kind::GEOMETRY {
-                let clusters = Page::parse(page).map_err(|e| format!("{e:?}"))?.clusters;
-                for c in clusters.iter().filter(|c| c.source != NONE) {
-                    *coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += 1;
-                }
-            }
-            if e.kind != page_kind::INSTANCES {
-                continue;
-            }
-            let (runs, placed) = Page::parse_instances(page).map_err(|e| format!("{e:?}"))?;
-            let batch = e.first_group as usize;
-            for r in runs {
-                let m = usize::from(r.model);
-                let model = t.models.get(m).filter(|_| m > 0).ok_or("a batch places a model that isn't there")?;
-                let run = placed.get(usize::from(r.first)..usize::from(r.first) + usize::from(r.count)).ok_or("placements out of range")?;
-                let big = run.iter().flat_map(|i| i.scale).map(|s| half_to_f32(s).abs()).fold(0.0, f32::max);
-                let at = pieces.get(batch).ok_or("a batch without a group")?;
-                let u = uses[m].get_or_insert(Use { bx: at.bx, scale: 0.0, error: 0.0 });
-                join(&mut u.bx, &at.bx);
-                u.scale = u.scale.max(big);
-                u.error = u.error.max(at.error);
-                // Without a top group the model vanishes far off, so there's nothing to wait for.
-                if model.top != NONE && !pieces[batch].parents.contains(&model.top) {
-                    pieces[batch].parents.push(model.top);
-                }
-            }
-        }
+        let Inside { uses, coarser, wears } = Inside::read(shard, &mut pieces)?;
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
-        let wears = wears(shard, bytemuck::cast_slice(&words), groups.len());
         let (mut tex, mut unlisted) = spread(&pieces, wears);
         let mut picture = None;
         if let Some(g) = shard.ground {
@@ -308,32 +376,6 @@ const PLAIN_TEXELS: f32 = 100.0;
 /// Texture blocks by first tile: how many tiles, and from how far they can be seen.
 type Blocks = BTreeMap<u32, (u32, f32)>;
 
-/// Which blocks each group's own clusters wear.
-fn wears(shard: &Shard<'_>, raw: &[u8], groups: usize) -> Vec<Blocks> {
-    let mut out = vec![Blocks::new(); groups];
-    for page in raw.as_chunks::<{ format::PAGE_SIZE }>().0 {
-        let Ok(p) = Page::parse(page) else { continue };
-        for c in p.clusters.iter().filter(|c| c.material != BAKED) {
-            let Some(m) = shard.materials.get(usize::from(c.material)) else { continue };
-            let [metres, units] = wrapping(&p, c);
-            let wrapped = c.flags & cluster_flags::HAS_UV != 0 && units > 0.0 && metres > 0.0;
-            for &t in m.textures.iter().filter(|&&t| t != NONE) {
-                let Some(t) = shard.textures.get(t as usize) else { continue };
-                let size = f32::from(t.width.max(t.height));
-                let texels = if wrapped {
-                    (units / metres * f64::from(t.width) * f64::from(t.height)).sqrt() as f32 / STRETCH
-                } else if t.flags & 2 != 0 {
-                    PLAIN_TEXELS
-                } else {
-                    size / 500.0 // laid once over the whole zone
-                };
-                add_mips(&mut out[c.group as usize], shard, t, texels.max(1.0e-3));
-            }
-        }
-    }
-    out
-}
-
 /// Twice the area of a cluster's triangles, in square metres and in units of texture coordinates.
 fn wrapping(p: &Page<'_>, c: &format::Cluster) -> [f64; 2] {
     let (mut metres, mut units) = (0.0f64, 0.0f64);
@@ -394,9 +436,8 @@ fn plants_wear(shard: &Shard<'_>) -> Result<(Vec<TexRef>, Vec<[u32; 2]>), String
         return Ok((Vec::new(), needed));
     }
     let bytes = fields.unpack_pages(materials, spaces).map_err(odd)?;
-    let mut words = vec![0u32; bytes.len() / 4];
-    bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&bytes);
-    let pages = bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<{ format::PAGE_SIZE }>().0;
+    let mut copy = Vec::new();
+    let pages = aligned(&bytes, &mut copy).as_chunks::<{ format::PAGE_SIZE }>().0;
     for (i, f) in fields.rows.iter().enumerate() {
         // All its shapes at their finest step.
         let mut worn = [0.0f64; 2];
@@ -539,6 +580,19 @@ fn hang(list: &mut Vec<TexRef>, blocks: Vec<TexRef>) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_crooked_bytes_are_copied() {
+        let words = [1u32, 2, 3];
+        let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..11];
+        for at in 0..4 {
+            let mut copy = Vec::new();
+            let got = aligned(&bytes[at..], &mut copy);
+            assert_eq!(got, &bytes[at..]);
+            assert!(got.as_ptr().addr().is_multiple_of(4));
+            assert_eq!(copy.is_empty(), at == 0);
+        }
+    }
 
     #[test]
     fn a_ground_picture_is_there_for_its_bands() {
