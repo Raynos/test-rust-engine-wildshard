@@ -32,7 +32,8 @@ test('nine levels, each with its own light and air', () => {
 });
 
 test('repeats stay copies: few triangles of its own, many placed', () => {
-  for (const { pack } of [full, travel]) { const c = countPack(pack); assert.ok(c.triangles < 2_500_000, `${c.triangles} of its own`); assert.ok(c.placed > 16_000_000, `${c.placed} placed`); }
+  // Copies that hold 1,000 triangles or fewer all together are joined, about 0.5 million more, so that the zone has fewer models.
+  for (const { pack } of [full, travel]) { const c = countPack(pack); assert.ok(c.triangles < 3_200_000, `${c.triangles} of its own`); assert.ok(c.placed > 16_000_000, `${c.placed} placed`); }
 });
 
 test('the shaders fit in four groups and none moves points far', () => {
