@@ -896,6 +896,12 @@ Newest first. Each line says what the plan said, what happened, and what replace
   the crowns fix it is being tested. Brasscap's far steps are mostly solid rock.
 - **2026-12-22, Driftwood has its first version,** so all ten places exist as zones. Two builds
   in a row still differ, and shadows have to stay inside their own space before it's cooked.
+- **2026-12-22, joining over seams in the wood grain is dropped.** It halved a test piece, but
+  over all of Brasscap it moved work nearer to the eye: 750,746 triangle groups near the ground
+  instead of 424,188. Part of that may come from a different pack, but it's no candidate.
+- **2026-12-22, round crowns skip solid boughs.** Nalati's spruces are built from pieces of up to
+  80 triangles, and the crown path takes flat cards only. Astra is widening it, with cones for
+  conifers. Goal for Nalati: under 20,000 triangles at 8 m, from 300,590.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
