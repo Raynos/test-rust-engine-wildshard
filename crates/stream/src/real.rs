@@ -15,7 +15,7 @@
 //!   top group too, as far as the field's last plant stands. So do **the textures of skies**.
 //! - **Batches** of placements wait for the top group of every model they place.
 
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, PICTURE, Record, TexRef, ZoneInfo};
+use crate::meta::{BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::Box3;
 use format::field::{Fields, WIDEST};
@@ -335,7 +335,7 @@ impl RealZone {
                 coarse,
                 space: 0,
                 shader: 255,
-                tier: g.tier,
+                tier: g.tier | if g.model > 0 { MODEL | COPIES } else if g.flags & group_flags::BATCH != 0 { COPIES } else { 0 },
             }
         };
         let lists = kids.iter().map(|l| l.iter().map(|&k| describe(k)).collect()).collect();
@@ -372,7 +372,7 @@ impl RealZone {
         let mut seen = vec![false; self.kids.len()];
         for k in self.kids.iter().flatten() {
             if !std::mem::replace(&mut seen[k.group as usize], true) {
-                let s = &mut out[usize::from(k.tier.min(11))];
+                let s = &mut out[usize::from((k.tier & !(MODEL | COPIES)).min(11))];
                 *s = (s.0 + 1, s.1 + u32::from(k.tris), s.2.min(k.error), s.3.max(k.error));
             }
         }

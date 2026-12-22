@@ -5,6 +5,7 @@ use super::model::{Lists, World};
 use crate::brain::{Brain, DrawEntry, FrameInput, NO_SLOT, PAGE, key};
 use crate::layout::Rng;
 use crate::meta::NEAR;
+use crate::seats::Seat;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -100,6 +101,10 @@ pub struct Gpu {
     pub tile_table: HashMap<(u32, u32), u16>,
     /// Slots overwritten while a frame on its way to the screen still used them.
     pub overwrites: u32,
+    /// The file whose tables are in each seat, by rung, and the last frame that drew from it.
+    pub seats: [Vec<(u32, u32)>; 2],
+    /// By file and rung: the seat its zones are told to draw from.
+    pub seat_of: HashMap<(u32, u8), u16>,
 }
 
 pub struct Host {
@@ -116,6 +121,13 @@ pub struct Host {
     unpack_free: f64,
     compiling: Vec<(f64, u32, u32)>,
     lists: Lists,
+    /// Tables on their way.
+    tables: Vec<(f64, Seat)>,
+    /// By file: what comes with the full ones. May be left empty.
+    pub costs: Vec<crate::Costs>,
+    /// Bytes of them for each rung, and how many came.
+    pub table_bytes: [f64; 2],
+    pub tables_came: u32,
     pub wire_bytes: f64,
     /// By file and page: the number of its near page. Left empty, a group's near pages are taken
     /// to lie by themselves.
@@ -139,6 +151,8 @@ impl Host {
                 tile_slots: vec![None; brain.cfg.tile_slots as usize],
                 tile_table: HashMap::new(),
                 overwrites: 0,
+                seats: brain.cfg.seats.map(|n| vec![(u32::MAX, 0); n as usize]),
+                seat_of: HashMap::new(),
             },
             rng: Rng(seed),
             answers: BinaryHeap::new(),
@@ -149,6 +163,10 @@ impl Host {
             unpack_free: 0.0,
             compiling: Vec::new(),
             lists: Lists::default(),
+            tables: Vec::new(),
+            costs: Vec::new(),
+            table_bytes: [24.0e3, 420.0e3],
+            tables_came: 0,
             wire_bytes: 0.0,
             near_pages: Vec::new(),
             segment_pages: 0,
@@ -175,6 +193,31 @@ impl Host {
             }
         }
         let mut k = 0;
+        while k < self.tables.len() {
+            if self.tables[k].0 > now {
+                k += 1;
+                continue;
+            }
+            let (_, s) = self.tables.swap_remove(k);
+            let good = self.rng.unit() >= self.net.lost + self.net.broken;
+            if good {
+                let done = self.gpu_done(brain.frame + 1);
+                let seat = &mut self.gpu.seats[usize::from(s.rung)][usize::from(s.seat)];
+                self.gpu.overwrites += u32::from(seat.1 > done);
+                seat.0 = s.content;
+                self.gpu.seat_of.insert((s.content, s.rung), s.seat);
+                self.tables_came += 1;
+            }
+            let costs = good.then(|| self.costs.get(s.content as usize).cloned().unwrap_or_default());
+            match self.watch_arrivals {
+                Some(watch) => {
+                    let mut costs = Some(costs);
+                    watch(&mut || brain.tables(s, costs.take().flatten()));
+                }
+                None => brain.tables(s, costs),
+            }
+        }
+        let mut k = 0;
         while k < self.compiling.len() {
             if self.compiling[k].0 <= now {
                 let (_, id, turn) = self.compiling.swap_remove(k);
@@ -194,6 +237,22 @@ impl Host {
     /// Carries out what the brain decided, in the order the renderer must.
     pub fn obey(&mut self, brain: &mut Brain, input: &FrameInput) {
         let now = input.now;
+        for s in brain.tables_gone() {
+            self.tables.retain(|t| t.1 != *s);
+            if self.gpu.seat_of.remove(&(s.content, s.rung)).is_some() {
+                // Until now anything of that zone may have been drawn.
+                self.gpu.seats[usize::from(s.rung)][usize::from(s.seat)].1 = brain.frame - 1;
+                if s.rung == 0 {
+                    self.gpu.tile_table.retain(|t, _| t.0 != s.content);
+                }
+            }
+        }
+        for s in brain.table_asks() {
+            let wire = self.table_bytes[usize::from(s.rung)];
+            self.wire_bytes += wire;
+            self.line_free = self.line_free.max(now) + wire / self.net.bytes_per_s;
+            self.tables.push((self.line_free + self.net.latency_s + self.net.jitter_s * f64::from(self.rng.unit()), *s));
+        }
         for c in brain.copies().iter().filter(|c| !c.tiles) {
             let s = usize::from(c.slot);
             let g = &mut self.gpu;
@@ -213,6 +272,10 @@ impl Host {
             self.gpu.near[usize::from(c.slot)] = c.near;
         }
         for c in brain.tile_changes() {
+            // Without its tables a zone has no list of tiles to write in. It comes whole later.
+            if !self.gpu.seats[0].is_empty() && !self.gpu.seat_of.contains_key(&(c.content, 0)) {
+                continue;
+            }
             for (i, &slot) in c.slots[..usize::from(c.count)].iter().enumerate() {
                 let tile = (c.content, c.first + i as u32);
                 if c.loaded {

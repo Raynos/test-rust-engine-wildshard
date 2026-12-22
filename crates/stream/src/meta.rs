@@ -35,8 +35,14 @@ pub struct ChildRef {
     pub space: u8,
     /// The zone's own shader group, 0 to 7, or 255 for none.
     pub shader: u8,
+    /// The step of detail, plus [`MODEL`] and [`COPIES`].
     pub tier: u8,
 }
+
+/// Marks, in [`ChildRef::tier`], a part of a model that is drawn in copies.
+pub const MODEL: u8 = 1 << 7;
+/// Marks there what needs a zone's models: their parts, and the batches that say where copies stand.
+pub const COPIES: u8 = 1 << 6;
 
 const _: () = assert!(size_of::<ChildRef>() == 32);
 

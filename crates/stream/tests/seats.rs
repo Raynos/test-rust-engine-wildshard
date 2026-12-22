@@ -1,0 +1,143 @@
+//! Zones' tables sit in a fixed number of seats. The picture must stay whole however few there
+//! are, however late or lost their tables, and however many kinds of zone the world has.
+
+use stream::layout::mix;
+use stream::meta::Placement;
+use stream::pos::WorldPos;
+use stream::sim::flight::{Camera, Flight, Rig, Stop, jumpy};
+use stream::sim::host::Net;
+use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
+use stream::{Config, Sabotage, check};
+
+const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
+
+/// So many kinds, one after another, over a square of zones.
+fn world_of(kinds: usize, half: i32) -> World {
+    let kind = |c: usize| Kind { near: true, ..if c.is_multiple_of(3) { MIDDLING[0] } else { LIGHT[0] } };
+    let zones = (0..kinds).map(|c| Zone::exact(kind(c), mix(c as u64), COUNTS, 1 + (c % 5) as u8, 650)).collect();
+    let cells = (-half..=half).flat_map(|z| (-half..=half).map(move |x| (x, z)));
+    let places = cells.enumerate().map(|(i, (x, z))| Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: (i % kinds) as u32 });
+    World { places: places.collect(), zones, real: Vec::new() }
+}
+
+fn config(seats: [u32; 2]) -> Config {
+    Config { page_slots: 12_000, page_limit: 11_000, tile_slots: 6000, tile_limit: 5500, nodes: 30_000, kid_chunks: 30_000, tex_chunks: 12_000, seats, ..Config::laptop() }
+}
+
+fn fly(rig: &mut Rig, flight: &Flight, most: u32) -> Result<(), String> {
+    let mut cam = Camera::new(flight);
+    for f in 0..most {
+        cam.step(rig.world.surface(&cam.pos));
+        rig.frame(cam.pos, cam.vel, cam.jumped, &mut |work| work());
+        rig.check().map_err(|e| format!("frame {f}: {e}"))?;
+        if f % 16 == 0 {
+            check::books(&rig.brain).map_err(|e| format!("frame {f}, books: {e}"))?;
+        }
+        if cam.done {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn there_and_back(x: f64, up: f64, times: usize) -> Flight {
+    let stops = (0..=times).map(|i| Stop { at: [if i % 2 == 0 { -x } else { x }, up, 100.0], cap: 1.0e9, jump: false });
+    Flight { name: "there and back", stops: stops.collect(), laps: 1 }
+}
+
+#[test]
+fn whole_with_few_seats_and_tables_that_come_late_or_never() {
+    let world = world_of(81, 4);
+    for (seed, seats) in [[20, 6], [6, 2], [2, 1], [1, 1]].into_iter().enumerate() {
+        let net = Net { latency_s: 0.02, jitter_s: 0.6, lost: 0.05, broken: 0.1, ..Net::local() };
+        let mut rig = Rig::new(Config { timeout_s: 1.0, ..config(seats) }, net, &world, seed as u64);
+        fly(&mut rig, &jumpy(seed as u64, 40, 4), 3000).unwrap_or_else(|e| panic!("{seats:?}: {e}"));
+        println!("{seats:?}: {} tables came", rig.host.tables_came);
+        assert!(rig.host.tables_came > 20, "{seats:?}: seats changed hands");
+    }
+}
+
+/// With a seat for every kind, the picture is the same as without seats.
+#[test]
+fn enough_seats_change_nothing() {
+    let world = world_of(9, 4);
+    let here = WorldPos::new(0, 0, [20.0, 60.0, 20.0]);
+    let drawn = |seats| {
+        let mut rig = Rig::new(config(seats), Net::local(), &world, 1);
+        rig.settle(here, 60.0);
+        rig.check().unwrap();
+        check::by_step(&rig.brain).map(|s| s[1])
+    };
+    assert_eq!(drawn([0, 0]), drawn([16, 12]));
+}
+
+/// The nearest zones have all their detail, the rest is coarser, and nothing goes at one stroke.
+#[test]
+fn too_few_seats_take_from_the_farthest() {
+    let world = world_of(289, 8);
+    let here = WorldPos::new(0, 0, [20.0, 60.0, 20.0]);
+    let near = |seats| {
+        let cfg = Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, view_tris: 1.0e9, seen_tris: 1.0e9, ..config(seats) };
+        let mut rig = Rig::new(cfg, Net::local(), &world, 1);
+        rig.settle(here, 60.0);
+        rig.check().unwrap();
+        assert_eq!(rig.brain.stats.quality, 1.0, "room for all");
+        let drawn = |content| check::steps_near(&rig.brain, here, content, 0.0..1.0e6).1.iter().sum::<f32>();
+        // The zone in the middle, and one in the corner.
+        [drawn(144), drawn(0)]
+    };
+    let (all, few) = (near([0, 0]), near([48, 24]));
+    println!("groups in the middle and in the corner: {all:?} with all tables, {few:?} with few");
+    assert_eq!(all[0], few[0]);
+    assert!(all[1] > 0.0 && few[1] == 0.0, "{all:?}, {few:?}");
+}
+
+/// A zone is left and wanted again while its seat is on its way to another.
+#[test]
+fn wanted_again_on_its_way_out() {
+    let world = world_of(81, 4);
+    let mut rig = Rig::new(config([8, 3]), Net { jitter_s: 0.2, ..Net::local() }, &world, 1);
+    // Ever shorter hops across the place where seats run out.
+    let mut stops = Vec::new();
+    for i in 0..60 {
+        let x = 900.0 * 0.95f64.powi(i) * if i % 2 == 0 { 1.0 } else { -1.0 };
+        stops.push(Stop { at: [x, 40.0, 100.0], cap: 1.0e9, jump: false });
+    }
+    fly(&mut rig, &Flight { name: "to and fro", stops, laps: 1 }, 12_000).unwrap();
+    assert!(rig.host.tables_came > 20, "{}", rig.host.tables_came);
+}
+
+/// However many kinds there are, the same memory, and as many tables on the card.
+#[test]
+fn a_thousand_kinds_take_no_more_than_nine() {
+    let bytes = [9, 100, 1000].map(|kinds| {
+        let world = world_of(kinds, 16);
+        let mut rig = Rig::new(config([64, 24]), Net::local(), &world, 1);
+        let mut cam = Camera::new(&there_and_back(8000.0, 100.0, 3));
+        while !cam.done {
+            cam.step(rig.world.surface(&cam.pos));
+            rig.frame(cam.pos, cam.vel, false, &mut |work| work());
+        }
+        rig.check().unwrap();
+        check::books(&rig.brain).unwrap();
+        println!("{kinds} kinds: {} KB in the brain, {} tables came, quality {}", rig.brain.bytes() / 1024, rig.host.tables_came, rig.brain.stats.quality_min);
+        rig.brain.bytes()
+    });
+    assert!(bytes[1] * 100 <= bytes[0] * 102, "{bytes:?}");
+    assert!(bytes[2] * 100 <= bytes[0] * 110, "{bytes:?}");
+}
+
+/// The checks above must notice when a rule about seats is broken.
+#[test]
+fn broken_rules_about_seats_are_noticed() {
+    let world = world_of(81, 4);
+    let fault = |sabotage| {
+        let mut rig = Rig::new(Config { sabotage, ..config([6, 2]) }, Net { gpu_delay: 40, latency_s: 0.0, jitter_s: 0.0, ..Net::local() }, &world, 1);
+        fly(&mut rig, &there_and_back(1500.0, 40.0, 6), 6000)
+    };
+    fault(Sabotage::None).unwrap();
+    for s in [Sabotage::DrawWithoutTables, Sabotage::TakeSeatsInUse, Sabotage::IgnoreGpu] {
+        let e = fault(s).expect_err("nobody noticed");
+        println!("{s:?}: {e}");
+    }
+}

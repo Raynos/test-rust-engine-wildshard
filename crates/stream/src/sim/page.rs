@@ -397,18 +397,18 @@ pub struct Counter {
     pub old_index: bool,
     /// How many of those questions went past the zone's own parts, and how many there were.
     pub strayed: [u32; 2],
-    /// By file and page: how near the nearest thing was that is seen of it. Filled if it is there.
+    /// How near the nearest thing was that is seen of it. Filled if it is there.
     pub seen_of: Option<Pages>,
     /// Looks every way at once.
     pub all_round: bool,
 }
 
-/// By file and page: metres.
-pub type Pages = std::collections::HashMap<(u32, u32), f32>;
+/// By file, group and page: metres. Small groups share pages.
+pub type Pages = std::collections::HashMap<(u32, u32, u32), f32>;
 
-fn note(to: &mut Option<Pages>, file: u32, page: u32, away: f32) {
+fn note(to: &mut Option<Pages>, [file, group, page]: [u32; 3], away: f32) {
     if let Some(all) = to {
-        let a = all.entry((file, page)).or_insert(f32::MAX);
+        let a = all.entry((file, group, page)).or_insert(f32::MAX);
         *a = a.min(away);
     }
 }
@@ -468,7 +468,7 @@ impl Counter {
                     if seen(c, &STILL, stands, &planes) {
                         d.seen += 1;
                         d.triangles += c.triangles;
-                        note(&mut self.seen_of, file, c.page, len(at) - c.radius);
+                        note(&mut self.seen_of, [file, n.group, c.page], len(at) - c.radius);
                     }
                 }
             }
@@ -559,8 +559,8 @@ impl Counter {
                         if seen(c, &small, stands, &planes) {
                             let at = carry(&i.rows, c.centre);
                             let away = len(std::array::from_fn(|k| at[k] + stands[k])) - c.radius * i.big;
-                            note(&mut self.seen_of, content, c.page, away);
-                            note(&mut self.seen_of, content, i.page, away);
+                            note(&mut self.seen_of, [content, g, c.page], away);
+                            note(&mut self.seen_of, [content, group, i.page], away);
                             d.seen += 1;
                             d.triangles += c.triangles;
                         }
@@ -600,6 +600,10 @@ pub struct Holds {
     pub fixed: u32,
     /// Needed by nothing now.
     pub spare: u32,
+    /// Near pages that count, and aren't there: in this picture, and on turning round.
+    pub missed: [u32; 2],
+    /// Pages that are in the pool already, for another small group in the same page.
+    pub again: u32,
 }
 
 impl Counter {
@@ -615,6 +619,7 @@ impl Counter {
         for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
             on[n.asset as usize] = true;
         }
+        let mut held = std::collections::HashSet::new();
         let mut h = Holds { fixed: b.far_shape_pages(), ..Holds::default() };
         for (i, a) in b.pages.assets.iter().enumerate().filter(|(_, a)| a.state != State::Free) {
             let near = a.key as u32 & NEAR != 0;
@@ -623,14 +628,15 @@ impl Counter {
                 h.spare += u32::from(a.n);
                 continue;
             }
-            let file = (a.key >> 32) as u32;
+            let (file, group) = ((a.key >> 32) as u32, a.key as u32 & !NEAR);
             // A group's near pages come in the order of its pages.
             let first = b.pages.assets[shape].first;
             let own = (0..u32::from(b.pages.assets[shape].n)).filter(|k| !near || files[file as usize].has_near[(first + k) as usize]);
-            let at = |of: &Pages, k: u32| of.get(&(file, first + k)).copied().filter(|&far| on[shape] && (!near || far < LIVE_AT));
+            let at = |of: &Pages, k: u32| of.get(&(file, group, first + k)).copied().filter(|&far| on[shape] && (!near || far < LIVE_AT));
             for k in own {
+                h.again += u32::from(!held.insert((file, near, first + k)));
                 if near {
-                    let covered = on[shape] && !around.contains_key(&(file, first + k));
+                    let covered = on[shape] && !around.contains_key(&(file, group, first + k));
                     h.near[if at(&around, k).is_some() { 0 } else if covered { 1 } else { 2 }] += 1;
                 }
                 match (at(&seen, k), at(&around, k)) {
@@ -640,6 +646,14 @@ impl Counter {
                     _ => h.ahead += 1,
                 }
             }
+        }
+        let there = |file: u32, group: u32| {
+            let a = b.pages.table.get(u64::from(file) << 32 | u64::from(group | NEAR));
+            a.is_some_and(|a| b.pages.assets[a as usize].state == State::Live)
+        };
+        for (i, of) in [&seen, &around].into_iter().enumerate() {
+            let counts = of.iter().filter(|(k, far)| **far < LIVE_AT && files[k.0 as usize].has_near[k.2 as usize]);
+            h.missed[i] = counts.filter(|(k, _)| !there(k.0, k.1)).count() as u32;
         }
         (h, drawn)
     }

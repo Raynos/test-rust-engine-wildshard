@@ -8,11 +8,13 @@
 //! because every piece is a stretch of a line, "covered exactly once" can be checked.
 
 use crate::layout::{Grid, GridSpec, Rng, mix};
-use crate::meta::{ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
+use crate::meta::{COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
 use crate::pos::{Box3, PITCH, WorldPos};
 use crate::real::RealZone;
 
 pub const TIERS: usize = 10;
+/// Up to this step, made-up zones are all copies of models, as far as their tables go.
+pub const COPIES_TO: usize = 4;
 /// Tier of the zone's always-loaded record, in the checks.
 pub const RECORD_TIER: u8 = TIERS as u8;
 
@@ -256,7 +258,7 @@ impl Zone {
             coarse: (left.min(1.0) * 255.0) as u8,
             space: 0,
             shader: (mix(self.seed + u64::from(i)) % u64::from(self.kind.shaders)) as u8,
-            tier: t as u8,
+            tier: t as u8 | if t <= COPIES_TO { COPIES } else { 0 },
         }
     }
 

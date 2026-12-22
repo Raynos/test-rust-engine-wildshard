@@ -39,6 +39,10 @@ impl Slots {
             self.len -= 1;
         }
     }
+    /// How many there are in all.
+    pub fn all(&self) -> usize {
+        self.waiting.len()
+    }
     pub fn free(&self) -> usize {
         self.free.len()
     }

@@ -1,8 +1,9 @@
 //! What to have loaded, in what order, and where it goes.
 
 use crate::shaders::LIVE_AT;
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
+use crate::brain::{Ask, Brain, CopyIn, COPIES, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, USED, FIXED, key};
+use crate::seats::{loads_to, tighter};
+use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, V3, box_dist, dot, len, path_dist, sub};
 use crate::wheel::NONE;
@@ -45,8 +46,6 @@ impl Default for Line {
 }
 
 impl Line {
-    /// Seconds of work that may wait in the line.
-    const QUEUE_S: f32 = 0.05;
     const LEAST: f32 = 128.0;
 
     fn copied(&mut self, pages: u32, delay: f32) {
@@ -54,7 +53,8 @@ impl Line {
         self.quickest[0] = self.quickest[0].min(delay);
     }
 
-    fn room(&mut self, now: f64) -> u32 {
+    /// `queue_s`: seconds of work that may wait in the line.
+    fn room(&mut self, now: f64, queue_s: f32) -> u32 {
         let over = (now - self.since) as f32;
         if over >= 0.1 {
             let rate = self.came as f32 / over;
@@ -65,7 +65,7 @@ impl Line {
             (self.quickest, self.turned_at) = ([f32::MAX, self.quickest[0]], now);
         }
         let quickest = self.quickest[0].min(self.quickest[1]).min(1.0);
-        (self.rate * (quickest + Self::QUEUE_S) * 1.5).max(Self::LEAST) as u32
+        (self.rate * (quickest + queue_s) * 1.5).max(Self::LEAST) as u32
     }
 }
 
@@ -184,10 +184,12 @@ impl Brain {
 
     /// Is something with this box and reach worth having, and how far can the camera (or
     /// the end of its path) move before the answer could change?
-    fn wanted(&self, at: V3, bx: &Box3, [reach, cap]: [f32; 2], lead_s: f32, have: bool) -> (bool, f32) {
-        let reach = self.soften(&self.soft_load, reach, cap);
+    /// `held` is as far as it may be drawn for want of seats.
+    fn wanted(&self, at: V3, bx: &Box3, [reach, cap, held]: [f32; 3], lead_s: f32, have: bool) -> (bool, f32) {
+        let held = loads_to(held);
+        let reach = self.soften(&self.soft_load, reach, cap).min(held);
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
-        let all_round = box_dist(at, bx) - (reach * self.cfg.lead_mul + lead_s * self.stats.margin * self.top + keep);
+        let all_round = box_dist(at, bx) - ((reach * self.cfg.lead_mul + lead_s * self.stats.margin * self.top).min(held) + keep);
         let on_path = path_dist(at, self.path, bx).0 - (reach + keep);
         let gap = all_round.min(on_path);
         (gap <= 0.0, gap.abs())
@@ -197,7 +199,7 @@ impl Brain {
     /// [`LIVE_AT`]: further off than the reach of the finer groups that stand in for it. `bare`
     /// comes from [`TexRef::near`].
     fn near_wanted(&self, at: V3, n: &Node, bare: f32, have: bool) -> (bool, f32) {
-        let (want, slack) = self.wanted(at, &n.bx, [LIVE_AT.min(n.reach), n.cap], self.cfg.near_lead_s, have);
+        let (want, slack) = self.wanted(at, &n.bx, [LIVE_AT.min(n.reach), n.cap, self.held(n)], self.cfg.near_lead_s, have);
         if bare <= 0.0 {
             return (want, slack);
         }
@@ -228,11 +230,12 @@ impl Brain {
                     slack = slack.min(self.consider(id, bit as u32, cell, &top));
                 }
             }
-            self.want_wheel.sleep(id, slack);
+            self.want_wheel.sleep(id, slack.min(self.seats.nap(false)));
             return;
         }
         let at = self.local(n.cell);
-        let (want, s) = self.wanted(at, &n.bx, [n.reach, n.cap], self.cfg.lead_s, true);
+        let held = self.held(&n);
+        let (want, s) = self.wanted(at, &n.bx, [n.reach, n.cap, held], self.cfg.lead_s, true);
         if want {
             slack = slack.min(s);
         } else if n.kids == 0 && !n.is(ON) {
@@ -255,7 +258,7 @@ impl Brain {
                 let (want, s) = if t.is_near() {
                     self.near_wanted(at, &n, t.reach, have)
                 } else {
-                    self.wanted(at, &n.bx, [t.reach.min(n.reach), n.cap], self.cfg.tile_lead_s, have)
+                    self.wanted(at, &n.bx, [t.reach.min(n.reach), n.cap, held], self.cfg.tile_lead_s, have)
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -263,14 +266,16 @@ impl Brain {
                 slack = slack.min(if want != have { 1.0 } else { s });
             }
         }
+        // The finer groups may be copies.
+        slack = slack.min(self.seats.nap(true));
         self.want_wheel.sleep(id, slack);
     }
 
     /// A finer group's reach, and the cap on it if it's a part of a model.
     /// Never lets a file's mistake put a finer group ahead of its coarser one.
     #[inline]
-    pub(crate) fn reach_of(&self, content: u32, k: &ChildRef, above: f32, cap: f32) -> (f32, f32) {
-        let model = self.costs[content as usize].is_model(k.group);
+    pub(crate) fn reach_of(&self, k: &ChildRef, above: f32, cap: f32) -> (f32, f32) {
+        let model = k.tier & meta::MODEL != 0;
         let own = k.error * self.reach;
         // A little less at each step, so that the coarser one always comes first.
         let cap = if !model { NO_CAP } else if cap == NO_CAP { above * 0.98 } else { cap * 0.98 };
@@ -282,8 +287,10 @@ impl Brain {
         let bx = k.bounds();
         // Never let a file's mistake put a finer group ahead of its coarser one.
         let up = &self.nodes[parent as usize];
-        let (reach, cap) = self.reach_of(self.places[cell as usize].content, k, up.reach, up.cap);
-        let (want, slack) = self.wanted(self.local(cell), &bx, [reach, cap], self.cfg.lead_s, false);
+        let tight = tighter(up.tight);
+        let (reach, cap) = self.reach_of(k, up.reach, up.cap);
+        let held = self.seats.held(self.places[cell as usize].content, k.tier & meta::COPIES != 0, tight);
+        let (want, slack) = self.wanted(self.local(cell), &bx, [reach, cap, held], self.cfg.lead_s, false);
         if !want {
             return slack;
         }
@@ -298,6 +305,7 @@ impl Brain {
         n.linked += 1;
         n.reach = n.reach.min(reach);
         n.cap = n.cap.min(cap);
+        n.tight = n.tight.min(tight);
         self.nodes[parent as usize].kids |= 1 << bit;
         self.cut_due.push(id);
         LONG
@@ -323,8 +331,8 @@ impl Brain {
             same_next: first,
             coarse: k.coarse_tris() as f32,
             tris: k.tris,
-            flags: USED,
-            tier: k.tier,
+            flags: USED | if k.tier & meta::COPIES != 0 { COPIES } else { 0 },
+            tier: k.tier & !(meta::MODEL | meta::COPIES),
             need: k.parents,
             space: k.space,
             shader: k.shader,
@@ -453,7 +461,7 @@ impl Brain {
         }
     }
 
-    fn tile_change(&mut self, h: u32, loaded: bool) {
+    pub(crate) fn tile_change(&mut self, h: u32, loaded: bool) {
         let a = self.asset(h);
         let (content, first) = ((a.key >> 32) as u32, a.key as u32);
         let change = TileChange { content, first, count: a.n, loaded, slots: a.slots };
@@ -520,7 +528,7 @@ impl Brain {
     fn need_at(&self, who: u32, reach: f32) -> f64 {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
-        let reach = self.soften(&self.soft_load, reach, n.cap);
+        let reach = self.soften(&self.soft_load, reach, n.cap).min(self.held(n));
         let mut t = (box_dist(at, &n.bx) - reach) / self.top;
         if t > 0.0 {
             let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);
@@ -678,7 +686,7 @@ impl Brain {
                 best[i] = (at, h);
             }
         }
-        let room = self.line.room(self.now).min(self.cfg.ring_pages);
+        let room = self.line.room(self.now, self.cfg.queue_s).min(self.cfg.ring_pages);
         for &mut (_, h) in best {
             // Without room for this one, smaller ones that matter less must not take what comes free.
             if h == NONE || !self.send(h, room) {
@@ -725,6 +733,7 @@ impl Brain {
             first_page: a.first,
             pages: a.n,
             due_in: (a.need_at - now) as f32,
+            px: a.off.abs(),
         });
         true
     }

@@ -2,6 +2,7 @@
 //! See the crate notes for the rule that keeps the cut whole.
 
 use crate::costs::Costs;
+use crate::seats::Seats;
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
@@ -31,9 +32,13 @@ pub enum Sabotage {
     /// Drop a ground picture's tiles while it still shows.
     CutPicturesShort,
     /// Let moving things take all of what may be sent in a frame.
+    NoShareForPages,
     /// Do no more in a long frame than in a short one.
     SamePace,
-    NoShareForPages,
+    /// Draw a zone before its tables have come.
+    DrawWithoutTables,
+    /// Give a zone's seat away while it is still drawn.
+    TakeSeatsInUse,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -98,8 +103,15 @@ pub struct Config {
     /// moment, and detail slides down.
     pub turn_deg: f32,
     pub turn_share: [f32; 2],
-    /// Ask again when an answer takes longer.
+    /// Ask again when an answer takes longer. Infinite for a loader that answers everything in the end.
     pub timeout_s: f64,
+    /// Seconds of work that may wait in the line, on top of what keeps it busy. More only helps a
+    /// loader that sorts what waits, by [`Ask::px`].
+    pub queue_s: f32,
+    /// Seats for zones' tables on the card, light and full: see `seats.rs`. 0: all are always there.
+    pub seats: [u32; 2],
+    /// So many seconds of flight ahead count as near for them.
+    pub seats_ahead_s: f32,
     pub sabotage: Sabotage,
 }
 
@@ -141,6 +153,9 @@ impl Config {
             turn_deg: 30.0,
             turn_share: [0.6, 0.5],
             timeout_s: 4.0,
+            queue_s: 0.05,
+            seats: [0; 2],
+            seats_ahead_s: 2.0,
             sabotage: Sabotage::None,
         }
     }
@@ -214,6 +229,8 @@ pub struct Ask {
     pub pages: u8,
     /// Seconds until it is needed.
     pub due_in: f32,
+    /// Pixels the picture is wrong by without it, if it is needed now and in view. Else 0.
+    pub px: f32,
 }
 
 /// Copy one 16 KiB page or tile into its slot, before drawing this frame.
@@ -280,6 +297,10 @@ pub(crate) const FIXED: u8 = 4;
 /// Was needed before its pages were there.
 pub(crate) const WAITED: u8 = 8;
 pub(crate) const USED: u8 = 16;
+/// Needs a full seat: see `seats.rs`.
+pub(crate) const COPIES: u8 = 32;
+/// Marks a tile's asset: `load::TILE`.
+pub(crate) const TILE_MARK: u32 = crate::load::TILE;
 
 /// One group of pages in one placed zone, wanted now.
 #[derive(Clone, Copy)]
@@ -290,6 +311,8 @@ pub(crate) struct Node {
     /// For a part of a model: the reach of the land it hangs on, which it must stay within.
     /// Models keep their detail longer than the land. `NO_CAP` for the land itself.
     pub cap: f32,
+    /// The share it gets of the distance its zone is held to for want of seats.
+    pub tight: f32,
     /// 0: coarser shape. 1: its own.
     pub w: f32,
     pub cell: u32,
@@ -324,6 +347,7 @@ impl Node {
         bx: [0.0; 6],
         reach: 0.0,
         cap: NO_CAP,
+        tight: 1.0,
         w: 0.0,
         cell: 0,
         group: 0,
@@ -478,6 +502,7 @@ pub struct Brain {
     pub(crate) tex_lists: Chunks<TexRef>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
+    pub(crate) seats: Seats,
     pub(crate) entries: Vec<DrawEntry>,
     pub(crate) entry_next: Vec<u32>,
     pub(crate) free_entries: Vec<u32>,
@@ -521,7 +546,7 @@ pub struct Brain {
     last_cam: Option<WorldPos>,
     pub(crate) moved: f32,
     /// From the camera to where it will be in `ahead_s` and `page_ahead_s` seconds.
-    far_path: V3,
+    pub(crate) far_path: V3,
     pub(crate) path: V3,
     surface: f32,
     closing: f32,
@@ -687,6 +712,9 @@ impl Brain {
         }
         let count = nodes.len();
         let costs = vec![Costs::default(); zones.len()];
+        let seats = Seats::new(cfg.seats, zones.len());
+        // A zone's tiles are all named again when its tables come.
+        let tiles_named = if cfg.seats[0] > 0 { cfg.tile_slots as usize } else { 0 };
         let mut b = Self {
             cfg,
             frame: 0,
@@ -727,7 +755,7 @@ impl Brain {
             sizes: Sizes::new(&cfg),
             asks: Vec::with_capacity(TICKETS),
             copies: Vec::with_capacity((cfg.open_bytes.max(cfg.frame_bytes * MOST_PACE as u32) / PAGE_BYTES) as usize + MAX_PAGES),
-            tile_changes: Vec::with_capacity(1024),
+            tile_changes: Vec::with_capacity(1024 + tiles_named),
             near_changes: Vec::with_capacity(16_384),
             drops: Vec::with_capacity(TICKETS * 2),
             places,
@@ -753,6 +781,7 @@ impl Brain {
             soft_load: Soft::NONE,
             soft_least: Soft::NONE,
             costs,
+            seats,
             shifted: NONE,
             down: 0.0,
             aims: 0.0,
@@ -893,7 +922,8 @@ impl Brain {
             + self.entries.len() * (size_of::<DrawEntry>() + 16)
             + self.queued.capacity() * 4
             + self.places.len() * size_of::<Placement>()
-            + self.zones.len() * (size_of::<ZoneInfo>() + 2)
+            + self.zones.len() * (size_of::<ZoneInfo>() + size_of::<Costs>() + 2)
+            + self.seats.bytes()
     }
 
     // ---- The frame ----
@@ -906,10 +936,13 @@ impl Brain {
         self.tile_changes.clear();
         self.near_changes.clear();
         self.drops.clear();
+        self.seats.asks.clear();
+        self.seats.gone.clear();
         self.begin(i);
         let done = if self.cfg.sabotage == Sabotage::IgnoreGpu { u32::MAX } else { i.gpu_done };
         self.pages.slots.reclaim(done);
         self.tiles.slots.reclaim(done);
+        self.sit(done);
         self.steer();
         self.make_room();
         for k in 0..self.easing.len() {
@@ -1052,14 +1085,17 @@ impl Brain {
         if !n.is(USED) {
             return;
         }
-        let reach = self.soften(&self.soft, n.reach, n.cap);
+        let (free, held) = (self.soften(&self.soft, n.reach, n.cap), self.held(&n));
+        let reach = free.min(held);
         let d = box_dist(self.local(n.cell), &n.bx);
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
         // What honest movement could have changed since the last look, or a small shift of quality.
         let shifted = if self.shifted == NONE { 0.0 } else { SHIFT };
-        let follow = self.cfg.morph_step * 1.5 + 1.5 * self.moved / band + shifted;
+        // The distance a zone is held to moves faster than the camera, and a few frames at a time.
+        let moved = if held < free { 16.0 * self.moved } else { 1.5 * self.moved };
+        let follow = self.cfg.morph_step * 1.5 + moved / band + shifted;
         if n.is(ON) {
             self.slide(id, t, reach, d, follow);
         } else if t > 0.0 {
@@ -1079,7 +1115,8 @@ impl Brain {
         } else {
             (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
         };
-        self.cut_wheel.sleep(id, edge);
+        let nap = if n.is(FIXED) { f32::MAX } else { self.seats.nap(n.is(COPIES)) };
+        self.cut_wheel.sleep(id, edge.min(nap));
     }
 
     fn count_late(&mut self, n: &Node, reach: f32, d: f32) {
@@ -1106,6 +1143,11 @@ impl Brain {
             self.nodes[id as usize].flags |= WAITED;
             return; // copying it wakes this node
         }
+        let content = self.places[n.cell as usize].content;
+        if !n.is(FIXED) && !self.seats.ready(content, n.is(COPIES)) && self.cfg.sabotage != Sabotage::DrawWithoutTables {
+            self.nodes[id as usize].flags |= WAITED;
+            return; // its tables wake it
+        }
         if n.linked != n.need {
             return; // linking wakes it
         }
@@ -1127,6 +1169,9 @@ impl Brain {
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
         self.sizes.drawn_all += added(&n);
+        if !n.is(FIXED) {
+            self.seats.count(content, n.is(COPIES), true);
+        }
         if t <= follow || self.snap {
             node.w = t;
         } else {
@@ -1199,6 +1244,7 @@ impl Brain {
         }
         self.show(id);
         if !n.is(FIXED) {
+            self.seats.count(self.places[n.cell as usize].content, n.is(COPIES), false);
             let a = &mut self.pages.assets[n.asset as usize];
             a.drawn = a.drawn.max(self.frame - 1);
             let mut e = n.entry;

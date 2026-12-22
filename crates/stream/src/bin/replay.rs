@@ -118,6 +118,8 @@ fn main() {
     net.bytes_per_s = args.num("--mb-s", net.bytes_per_s / 1.0e6) * 1.0e6;
     let mut cfg = Config::laptop();
     cfg.lead_mul = args.num("--lead-mul", cfg.lead_mul);
+    cfg.seats = [args.num("--seats-light", 0), args.num("--seats-full", 0)];
+    cfg.queue_s = args.num("--queue", cfg.queue_s);
     cfg.lead_s = args.num("--lead", cfg.lead_s);
     cfg.tile_lead_s = args.num("--tile-lead", cfg.tile_lead_s);
     cfg.near_lead_s = args.num("--near-lead", cfg.near_lead_s);
@@ -645,7 +647,12 @@ fn told<'w>(cfg: Config, net: Net, world: &'w World, args: &Args) -> Rig<'w> {
         let (shards, _) = layout(&std::fs::read_to_string(path).expect("the layout"));
         for (content, s) in shards.iter().enumerate() {
             let file = std::fs::read(path.with_file_name(s)).expect("a shard");
-            rig.brain.set_costs(content as u32, stream::Costs::read(&file).expect("its costs"));
+            let costs = stream::Costs::read(&file).expect("its costs");
+            if cfg.seats[1] > 0 {
+                rig.host.costs.push(costs); // they come with its tables
+            } else {
+                rig.brain.set_costs(content as u32, costs);
+            }
             let shard = format::Shard::parse(&file).expect("a good shard");
             rig.host.near_pages.push(shard.tables.pages.iter().map(|e| e.near_page).collect());
         }
