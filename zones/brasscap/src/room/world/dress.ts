@@ -552,6 +552,7 @@ export class Dresser {
       const reach = { base, bands, box, sphere };
       const mesh = new THREE.Mesh(m.geometry(), this.propMat);
       const rock = key.endsWith(',r');
+      Object.assign(mesh.userData, { rock, near: base }); // (the zone: what the room doesn't draw from afar, for src/convert.ts)
       const source = key.includes('|') ? key.slice(0, key.indexOf('|')) : null;
       mesh.userData.cost = source ?? 'props';
       castsStatic(mesh, mesh.geometry.boundingSphere!);
@@ -586,6 +587,7 @@ export class Dresser {
         im.computeBoundingSphere();
         im.computeBoundingBox();
         im.userData.cost = `kind:${name}`;
+        im.userData.past = k.maxDist;
         const rock = key.endsWith(',r');
         if (k.shadow) castsStatic(im, im.boundingSphere!);
         if (k.shadow && rock) castsFarOnly(im);

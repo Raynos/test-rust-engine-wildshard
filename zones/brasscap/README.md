@@ -14,4 +14,9 @@ clean room at the commit in `source.json`; the room's code is in `src/room`.
   the middle. What stood on the roads is swept away in `src/room/world/dress.ts`.
 - **Movers**: `src/movers.ts`. The train goes round by itself. Lifts and the mission's door wait at their first
   stop; the ore cart, the handcar and the trolleys wait for a rider.
+- **Light from afar**: `src/convert.ts` cuts small and thin pieces (under 1 m, or thinner than 20 cm) and the
+  mines, where they see no sky, into blocks marked `far: none`: they are gone by 500 m, one after another.
+  Glowing pieces and the bridges' decks stay.
+- **The zone's edge**: `src/edge.ts` closes the cut rock with one joined wall, 2 cm inside the line. The road
+  ring sees it and builds no cliff there.
 - **Pictures**: `node tools/shoot-zone.ts brasscap <folder>`, or `brasscap.travel`.

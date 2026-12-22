@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: the room's metres become the zone's, the light it kept in
 // volumes and lamp lists goes into the points, and every shape gets the shader that draws its stuff.
-import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, type Material, type Object3D, type Texture } from 'three';
-import { kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type Material, type Object3D, type Texture } from 'three';
+import { far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -13,7 +13,7 @@ import { noiseTexture } from './room/render/noiseTex.ts';
 import { strataTexture } from './room/world/terrain.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
-interface Bins { name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; at: Matrix4[]; tints: Color[] }
+interface Bins { name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; at: Matrix4[]; tints: Color[] }
 export interface Report { [what: string]: { shapes: number; copies: number; stored: number; placed: number } }
 export const pictures = (): Record<string, Texture> => ({ noise: noiseTexture(), detail: detailTexture(), cloud: cloudTexture(), strata: strataTexture() });
 
@@ -47,6 +47,15 @@ class Shape {
     }
     return this;
   }
+  /** Takes out what sees no sky, in blocks this wide. */
+  split(size: number): [Shape, Shape[]] {
+    const W = this.width, SKY = this.parts.slice(0, this.parts.findIndex((p) => p[0] === 'aSky')).reduce((s, p) => s + p[1], 0), seen = new Shape(this.parts), deep = new Map<string, Shape>();
+    for (let t = 0; t < this.index.length; t += 3) {
+      const tri = this.index.slice(t, t + 3), dark = tri.every((i) => this.row[i * W + SKY] < .01), cell = [0, 1, 2].map((k) => Math.floor(this.row[tri[0] * W + k] / size)).join(' ');
+      const to = dark ? deep.get(cell) ?? deep.set(cell, new Shape(this.parts)).get(cell)! : seen; to.index.push(...tri.map((i) => to.point(String(i), () => this.row.slice(i * W, i * W + W))));
+    }
+    return [seen, [...deep.values()]];
+  }
   geometry(): BufferGeometry {
     const g = new BufferGeometry(), n = this.count; let at = 0;
     for (const [name, size] of this.parts) { const d = new Float32Array(n * size); for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) d[i * size + k] = this.row[i * this.width + at + k]; g.setAttribute(name, new BufferAttribute(d, size)); at += size; }
@@ -56,7 +65,7 @@ class Shape {
 const PLACE = [['position', 3], ['normal', 3]] as const;
 
 /** Faces of a room shape, one by one: corners, the face's normal, and the grain laid flat on it as metres along and across. */
-function faces(g: BufferGeometry, each: (corner: [number, number, number], n: number[], lay: (x: number, y: number, z: number) => [number, number], kind: number, end: number) => void): void {
+function faces(g: BufferGeometry, each: (corner: [number, number, number], n: number[], lay: (x: number, y: number, z: number) => [number, number], kind: number, end: number, first: number) => void): void {
   const P = g.attributes.position, G = g.attributes.grain, I = g.index!.array;
   for (let t = 0; t < I.length; t += 3) {
     const [a, b, c] = [I[t], I[t + 1], I[t + 2]], ux = P.getX(b) - P.getX(a), uy = P.getY(b) - P.getY(a), uz = P.getZ(b) - P.getZ(a), vx = P.getX(c) - P.getX(a), vy = P.getY(c) - P.getY(a), vz = P.getZ(c) - P.getZ(a);
@@ -65,9 +74,36 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
     if (w > 0) {
       const x = [G.getX(a), G.getY(a) + 1e-4, G.getZ(a)], m = Math.hypot(...x); for (let k = 0; k < 3; k++) x[k] /= m;
       const y = [x[1] * n[2] - x[2] * n[1], x[2] * n[0] - x[0] * n[2], x[0] * n[1] - x[1] * n[0]], e = Math.abs(x[0] * n[0] + x[1] * n[1] + x[2] * n[2]), s = Math.min(1, Math.max(0, (e - .75) / .2));
-      each([a, b, c], n, (px, py, pz) => [px * x[0] + py * x[1] + pz * x[2], px * y[0] + py * y[1] + pz * y[2]], w, s * s * (3 - 2 * s));
-    } else each([a, b, c], n, Math.abs(n[1]) > .7 ? (px, _py, pz) => [px, pz] : Math.abs(n[0]) > Math.abs(n[2]) ? (_px, py, pz) => [pz, py] : (px, py) => [px, py], w, 0);
+      each([a, b, c], n, (px, py, pz) => [px * x[0] + py * x[1] + pz * x[2], px * y[0] + py * y[1] + pz * y[2]], w, s * s * (3 - 2 * s), t);
+    } else each([a, b, c], n, Math.abs(n[1]) > .7 ? (px, _py, pz) => [px, pz] : Math.abs(n[0]) > Math.abs(n[2]) ? (_px, py, pz) => [pz, py] : (px, py) => [px, py], w, 0, t);
   }
+}
+/**
+ * The room doesn't draw everything from afar, and neither does the grid: props in the rock and guards along the drops, as in
+ * the room, and pieces under half a metre or thinner than a hand (posts, rods, ropes, wires). Those are cut into small blocks,
+ * which the cook thins out from 175 m, where a hand is two pixels, and drops by 500 m. Boards that make a wall or a deck
+ * together stay, and so does all that glows. Says which block each triangle is in, or ''.
+ */
+const SMALL = 1, THIN = .2, WIRE = .03;
+/** The mines where they see no sky, in blocks of so many metres: nobody sees them from outside. */
+const DEEP = 50;
+function blocks(g: BufferGeometry, rock: boolean, near: number): (t: number) => string {
+  const P = g.attributes.position, C = g.attributes.color, I = g.index!.array, top = Int32Array.from({ length: P.count }, (_, i) => i), same = new Map<string, number>(), root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
+  for (let i = 0; i < P.count; i++) { const k = `${Math.round(P.getX(i) * 500)} ${Math.round(P.getY(i) * 500)} ${Math.round(P.getZ(i) * 500)}`, j = same.get(k); if (j === undefined) same.set(k, i); else top[i] = j; }
+  for (let t = 0; t < I.length; t += 3) for (const k of [1, 2]) { const a = root(I[t]), b = root(I[t + k]); top[Math.max(a, b)] = Math.min(a, b); }
+  const box = new Map<number, number[]>(), glows = new Set<number>(), area = new Map<number, number>(), open = new Set<number>(), sides = new Map<string, number>();
+  for (const i of I) { const r = root(i), p = [P.getX(i), P.getY(i), P.getZ(i)], b = box.get(r); if (!b) box.set(r, [...p, ...p]); else for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], p[k]); b[k + 3] = Math.max(b[k + 3], p[k]); } if (Math.max(C.getX(i), C.getY(i), C.getZ(i)) > 1) glows.add(r); }
+  for (let t = 0; t < I.length; t += 3) {
+    const r = root(I[t]), at = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(P, I[t + k])), corner = [0, 1, 2].map((k) => same.get(at[k].toArray().map((v) => Math.round(v * 500)).join(' '))!);
+    area.set(r, (area.get(r) ?? 0) + at[1].sub(at[0]).cross(at[2].sub(at[0])).length() / 2);
+    for (let k = 0; k < 3; k++) { const a = corner[k], b = corner[(k + 1) % 3], side = a < b ? `${a} ${b}` : `${b} ${a}`; sides.set(side, (sides.get(side) ?? 0) + 1); }
+  }
+  for (const [side, n] of sides) if (n % 2) open.add(root(Number(side.split(' ')[0])));
+  return (t) => {
+    // (how thick it is: its skin over its length is the way round it)
+    const r = root(I[t]), b = box.get(r)!, long = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]), small = !glows.has(r) && (long < SMALL || area.get(r)! / long / Math.PI < (open.has(r) ? WIRE : THIN)), size = rock ? 12.5 : t >= near || small ? 9 : 0;
+    return size ? [0, 1, 2].map((k) => Math.floor((b[k] + b[k + 3]) / 2 / size)).join(' ') + ` ${size}` : '';
+  };
 }
 const near = (v: number, by = 1000): number => Math.round(v * by);
 
@@ -83,6 +119,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   };
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   const add = (name: string, g: BufferGeometry, m: Material): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, 1); return mesh; };
+  /** Something that is gone from 500 m on. It shrinks into its own middle as it goes. */
+  const fading = (name: string, g: BufferGeometry, m: Material): Mesh | null => { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()), mesh = add(name, g.translate(-at.x, -at.y, -at.z), m); if (mesh) { mesh.position.copy(at); far(mesh, 'none'); } return mesh; };
 
   // ---- the rock, by what it is where: the room asks the first corner of each triangle ----
   const ROCK = [...PLACE, ['color', 4], ['aOpen', 1], ['aEarth', 1], ['aSky', 1], ['aShade', 1]] as const;
@@ -102,7 +140,11 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       }
       s.index.push(tri[0], tri[1], tri[2]);
     }
-    shapes.forEach((s, k) => { cutsOf(s.clip().row, s.width, s.index, cuts); const m = add(stuff[k][0], s.geometry(), stuff[k][1]); if (m) rock.push(m); });
+    shapes.forEach((s, k) => {
+      cutsOf(s.clip().row, s.width, s.index, cuts); const [seen, deep] = k ? s.split(DEEP) : [s, []];
+      const m = add(stuff[k][0], seen.geometry(), stuff[k][1]); if (m) rock.push(m);
+      for (const d of deep) { const m = fading(`deep ${stuff[k][0]}`, d.geometry(), stuff[k][1]); if (m) rock.push(m); }
+    });
   }
   // ---- the cut at the zone's edge. Outside it the room had more rock, so the light there is made up: open sky, and the sun wherever it reaches ----
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
@@ -127,16 +169,19 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     if (g.attributes.sn) return;
     if (o.isInstancedMesh) return copies(o);
     if (g.attributes.grain) {
-      const tint = u.uTint.value.r, both = [new Shape(BUILT), new Shape(BUILT)];
-      faces(g, (tri, n, lay, w, end) => {
+      const tint = u.uTint.value.r, both = new Map<string, Shape>(), of = blocks(g, o.userData.rock, o.userData.near);
+      faces(g, (tri, n, lay, w, end, first) => {
         const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
-        const blue = inLode(mx, my, mz), s = both[blue ? 1 : 0], face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`;
+        const blue = inLode(mx, my, mz), id = `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!, face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`;
         s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => {
           const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (1 - end * .22 * w * dull); shed(x, y, z, n[0], n[1], n[2], light);
           return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...lay(x, y, z), w, sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0]];
         })));
       });
-      add('props', both[0].clip().geometry(), warm); add('props of the lode', both[1].clip().geometry(), cool);
+      for (const [id, s] of both) {
+        const [lode, block] = id.split('|'), shape = s.clip().geometry(); if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
+        fading(o.userData.rock ? 'mine props' : 'small props', shape, lode ? cool : warm);
+      }
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
       const s = new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1]]), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
@@ -150,21 +195,22 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     const u = (o.material as any).uniforms, wind = u.uWind.value as number, tint = u.uTint.value.r as number, name = String(o.userData.cost).replace('kind:', ''), m = new Matrix4(), c = new Color(), at: Matrix4[] = [], tints: Color[] = [];
     for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); if (!inside(m.elements[12], m.elements[14])) continue; at.push(m.clone().setPosition(m.elements[12] - MIDDLE, m.elements[13] - MIDDLE, m.elements[14] - MIDDLE)); if (o.instanceColor) { o.getColorAt(i, c); tints.push(c.clone()); } }
     if (!at.length) return;
-    const shape = shapeOf(o.geometry, name, tint, wind > 0), bin = shape.bins;
+    const shape = shapeOf(o.geometry, name, tint, wind > 0, o.userData.past), bin = shape.bins;
     at.forEach((x, i) => { bin.at.push(x); if (tints.length) bin.tints[bin.at.length - 1] = tints[i]; });
   }
   // The room keeps a shape's copies in squares of ground for its own culling; here all of a shape's copies are one list.
-  function shapeOf(g: BufferGeometry, name: string, tint: number, plant: boolean): { bins: Bins } {
+  function shapeOf(g: BufferGeometry, name: string, tint: number, plant: boolean, past: number): { bins: Bins } {
     const P = g.attributes.position, id = `${name} ${P.count} ${P.getX(0)} ${P.getY(P.count >> 1)} ${g.index!.count}`; let e = shapes.get(id); if (e) return e;
     const C = g.attributes.color, s = new Shape(plant ? [...PLACE, ['color', 4]] : [...PLACE, ['color', 4], ['uv', 2], ['aKind', 1]]);
     faces(g, (tri, n, lay, w, end) => { const face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`; s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => { const k = tint * (1 - end * .22 * w), a = C.itemSize > 3 ? C.getW(i) : 0, x = P.getX(i), y = P.getY(i), z = P.getZ(i), base = [x, y, z, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, a]; return plant ? base : [...base, ...lay(x, y, z), w]; }))); });
     const wind = name.startsWith('dead') ? .006 : /^(grass|bunch|sage)/.test(name) ? .5 : .035;
-    shapes.set(id, (e = { bins: { name, g: s.geometry(), plant, wind, wrap: wind === .006 ? .3 : .35, at: [], tints: [] } })); return e;
+    shapes.set(id, (e = { bins: { name, g: s.geometry(), plant, wind, wrap: wind === .006 ? .3 : .35, past, at: [], tints: [] } })); return e;
   }
   for (const { bins: b } of shapes.values()) {
     const mesh = new InstancedMesh(b.g, b.plant ? material(things.plant, { wind: b.wind, wrap: b.wrap }, { side: b.wind === .006 ? 'front' : 'double' }) : material(things.copy), b.at.length);
     b.at.forEach((m, i) => { mesh.setMatrixAt(i, m); if (b.tints.length) mesh.setColorAt(i, b.tints[i] ?? new Color(1, 1, 1)); });
     mesh.name = b.name; world.add(mesh); tell(b.plant ? 'plants' : 'copies of things', b.g.index!.count / 3, b.at.length);
+    if (!b.plant && b.past < 1e8) far(mesh, 'none');
     if (b.plant) kind(mesh, /cottonwood|juniper|mesquite|willow/.test(b.name) ? 'tree' : 'plant'); else if (/stone|pebble/.test(b.name)) kind(mesh, 'rock');
   }
 
