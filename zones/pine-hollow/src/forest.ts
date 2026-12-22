@@ -26,6 +26,29 @@ function reaches(m: TreeModel): number[] {
   return far;
 }
 
+/** Bake the solid shape. Save the move back to the original cutout in the
+ * three unused wind channels, in the radial, vertical and tangential axes.
+ * They turn and scale with the tree, including giants with a different girth. */
+function outline(g: BufferGeometry, limit: number): BufferGeometry {
+  const b = g.clone(), p = b.getAttribute('position'), end = b.getAttribute('outline'), wind = b.getAttribute('aWind');
+  const open = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const dx = x - end.getX(i), dy = y - end.getY(i), dz = z - end.getZ(i);
+    const k = limit / Math.max(limit, Math.hypot(dx, dy, dz));
+    const a = x - k * dx, h = y - k * dy, c = z - k * dz, r = a * a + c * c;
+    open[i * 4] = wind.getX(i);
+    if (r < 0.01 || Math.abs(h) < 0.1) continue;
+    p.setXYZ(i, a, h, c);
+    open[i * 4 + 1] = k * (a * dx + c * dz) / r;
+    open[i * 4 + 2] = k * dy / h;
+    open[i * 4 + 3] = k * (a * dz - c * dx) / r;
+  }
+  b.setAttribute('aWind', new BufferAttribute(open, 4));
+  b.deleteAttribute('outline');
+  return b;
+}
+
 /** Keeps an even share of a crown's sprays and makes each bigger, so it covers as much. */
 export function thin(g: BufferGeometry, share: number, each: number): BufferGeometry {
   const out = leaves(g.clone(), { each, last: 1 }), all = out.index!.count / 3 / each, keep = Math.round(all * share), idx = out.index!, p = out.getAttribute('position'), grow = Math.sqrt(1 / share);
@@ -38,7 +61,13 @@ export function thin(g: BufferGeometry, share: number, each: number): BufferGeom
   const small = g.clone();
   for (const name of Object.keys(g.attributes)) {
     const a = g.getAttribute(name), n = a.itemSize;
-    small.setAttribute(name, new BufferAttribute(Float32Array.from({ length: places.length * n }, (_, q) => (name === 'position' ? places[Math.floor(q / n)][1 + (q % n)] : a.getComponent(places[Math.floor(q / n)][0], q % n))), n));
+    small.setAttribute(name, new BufferAttribute(Float32Array.from({ length: places.length * n }, (_, q) => {
+      const place = places[Math.floor(q / n)], axis = q % n;
+      if (name === 'position') return place[1 + axis];
+      const value = a.getComponent(place[0], axis);
+      if (name === 'outline') return place[1 + axis] + grow * (value - p.getComponent(place[0], axis));
+      return value;
+    }), n));
   }
   small.setIndex(index);
   return small;
@@ -66,7 +95,7 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
       if (!list.length) continue;
       const wood = small ? kind.model[1].bark : near.bark, crown = small ? thin(near.leaf, SAPLING_SHARE, 4) : near.leaf, one = new Group();
       wood.name = `${name}${small ? ' sapling' : ''} wood`; crown.name = `${name}${small ? ' sapling' : ''} boughs`;
-      one.add(new Mesh(wood, bark[sp]), new Mesh(leaves(crown, { each: 4, last: 8 }), leaf[sp]));
+      one.add(new Mesh(wood, bark[sp]), new Mesh(leaves(outline(crown, 1.15), { each: 4, last: 8 }), leaf[sp]));
       zone.scatter(`${name}${small ? ' saplings' : ''}`, one, list.length, (at, i) => { const t = list[i]; at.position.set(t.x, t.y + lift(t.x, t.z, t.r * 1.8), t.z); at.rotation.y = t.rot; at.scale.setScalar(t.s / near.height); }, { kind: 'tree' });
       told.left += list.length; told.after += list.length * (count(wood) + count(crown));
     }
@@ -80,7 +109,8 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
     const n = o.isInstancedMesh ? o.count : 1;
     if (key.endsWith('far')) continue;
     told.before += n * count(o.geometry); told.after += n * count(o.geometry); if (!crown) told.left += n;
-    if (crown && !done.has(o.geometry)) { o.geometry.name = `giant ${done.size} boughs`; done.set(o.geometry, leaves(o.geometry, { each: 4, last: 24 })); }
+    if (crown && !done.has(o.geometry)) { o.geometry.name = `giant ${done.size} boughs`; done.set(o.geometry, leaves(outline(o.geometry, 1.23), { each: 4, last: 24 })); }
+    if (crown) o.geometry = done.get(o.geometry)!;
     o.material = crown ? giantLeaf : giantBark; o.geometry.name ||= 'giant wood'; o.userData = {}; o.name = crown ? 'giant boughs' : 'giant wood';
     if (o.isInstancedMesh) { const e = o.instanceMatrix.array; let left = 0; for (let i = 0; i < n; i++) if (!clear(e[i * 16 + 12], e[i * 16 + 14], FLARE)) e.copyWithin(left++ * 16, i * 16, i * 16 + 16); o.count = left; for (let i = 0; i < left; i++) e[i * 16 + 13] += lift(e[i * 16 + 12], e[i * 16 + 14], 7); } else if (clear(o.position.x, o.position.z, FLARE)) continue; else o.position.y += lift(o.position.x, o.position.z, 7);
     if (!crown) solid(o, { surface: 'wood' });

@@ -11,7 +11,10 @@ fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   var lift = 0.0;
   ${leaf ? `let flutter = sin(v.time * 2.6 + up * 0.8 + v.pos.x * 1.1 + phase * 3.0) + 0.5 * sin(v.time * 4.3 + v.pos.z * 1.7 + phase);
   lift = flutter * v.extra.x * 0.0245; lean += flutter * v.extra.x * 0.0175;` : ''}
-  return vec3f(lean, lift, 0.0);
+  ${leaf ? `// The renderer fades the whole move over the live-to-baked blend.
+  let q = v.pos - v.origin;
+  let open = q * v.extra.yzy + vec3f(-q.z, 0.0, q.x) * v.extra.w;
+  return open + vec3f(lean, lift, 0.0);` : 'return vec3f(lean, lift, 0.0);'}
 }`;
 
 /** The room's soft second light, from above and behind the sun. Its even part is in the zone's ambient; this is its cool sheen on what it grazes, by three.js's own formula. */
@@ -26,7 +29,7 @@ fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
 }`;
 
 const bough: Shader = wgsl({
-  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6 }, textures: ['map'], extra: ['aWind'], maxOffset: 1.2,
+  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
   code: /* wgsl */ `${sway('pine_bough', true)}${SHEEN('pine_bough')}
 fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv);

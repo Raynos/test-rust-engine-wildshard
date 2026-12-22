@@ -4,9 +4,11 @@ import { mulberry32, lerp, noise2 } from '../core/noise.ts';
 
 export class Geo {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = []; wind: number[] = []; idx: number[] = [];
+  outline: number[] = [];
   get count(): number { return this.pos.length / 3; }
   v(p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, r: number, g: number, b: number, w: number): number {
     this.pos.push(p.x, p.y, p.z); this.nor.push(n.x, n.y, n.z); this.uv.push(u, v); this.col.push(r, g, b); this.wind.push(w);
+    this.outline.push(p.x, p.y, p.z);
     return this.count - 1;
   }
   build(): THREE.BufferGeometry {
@@ -16,6 +18,7 @@ export class Geo {
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.uv), 2));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.col), 3));
     g.setAttribute('aWind', new THREE.BufferAttribute(new Float32Array(this.wind), 1));
+    g.setAttribute('outline', new THREE.BufferAttribute(new Float32Array(this.outline), 3));
     g.setIndex(this.count > 65535 ? new THREE.BufferAttribute(new Uint32Array(this.idx), 1) : new THREE.BufferAttribute(new Uint16Array(this.idx), 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
@@ -104,24 +107,38 @@ export interface CardOpts {
 }
 /** A bent foliage card growing from `base` along `dir`, spread along `side`. */
 export function card(g: Geo, base: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, o: CardOpts): void {
-  const segs = o.segs ?? 2, bend = o.bend ?? 0, crop = o.vCrop ?? 0;
+  // On the 12 m leader only, a shoulder keeps the whole alpha silhouette
+  // inside the live card while keeping the tip's shader move below 2 m.
+  const leader = dir === UP, giant = leader && o.len > 8;
+  const segs = giant ? 2 : o.segs ?? 2, bend = o.bend ?? 0, crop = o.vCrop ?? 0;
   const start = g.count;
   const [u0, v0, cw, ch] = o.cell;
   for (let j = 0; j <= segs; j++) {
     const t = j / segs;
-    _a.copy(base).addScaledVector(dir, o.len * t);
-    _a.y -= bend * o.len * t * t;
-    const ao = lerp(o.ao0, o.ao1, Math.sqrt(t));
+    const ao = lerp(o.ao0, o.ao1, giant ? t : Math.sqrt(t));
     const w = lerp(o.wind0 ?? 0, o.wind ?? 1, t);
     const vv = v0 + ch * lerp(crop, 1, t);
-    // slight cupping: edges droop relative to the spine
     const cup = (o.curl ?? 0.08) * o.width;
     for (let k = 0; k < 3; k++) {
-      const sx = k - 1;
-      _b.copy(_a).addScaledVector(side, sx * o.width * 0.5);
-      if (k !== 1) _b.y -= cup;
-      _c.copy(o.nrm).addScaledVector(side, sx * 0.45).normalize();
-      g.v(_b, _c, u0 + cw * (k * 0.5), vv, o.tint[0] * ao, o.tint[1] * ao, o.tint[2] * ao, w * (k === 1 ? 0.8 : 1.15));
+      const sideAt = (k - 1) * (giant && t === 1 ? 0.38 : 1);
+      _b.copy(base).addScaledVector(dir, o.len * t).addScaledVector(side, sideAt * o.width * 0.5);
+      _b.y -= bend * o.len * t * t + Math.abs(sideAt) * cup;
+      _c.copy(o.nrm).addScaledVector(side, sideAt * 0.45).normalize();
+      const i = g.v(_b, _c, u0 + cw * (0.5 + sideAt * 0.5), vv, o.tint[0] * ao, o.tint[1] * ao, o.tint[2] * ao, w * (k === 1 ? 0.8 : 1.15));
+      // The baked outline, measured on boughs.webp at the room's 0.42 cut.
+      // Both pine sprays use the upper 73% of the same round clump.
+      let row = t, width = t === 0 ? 1 : t < 1 ? 0.9 : segs === 1 ? 0.44 : 0.14;
+      if (o.cell === CELL.pine) {
+        row = k === 1 ? (j ? 0.95 : 0.04) : (j ? 0.68 : 0.30);
+        width = j ? 0.66 : 0.62;
+      } else if (leader && t === 1) {
+        if (!giant && k !== 1) row = 0.67;
+        width = giant ? 0.055 : 0.77;
+      }
+      const x = (k - 1) * width;
+      _a.copy(base).addScaledVector(dir, o.len * row).addScaledVector(side, x * o.width * 0.5);
+      _a.y -= bend * o.len * row * row + Math.abs(x) * cup;
+      _a.toArray(g.outline, i * 3);
     }
   }
   for (let j = 0; j < segs; j++) for (let k = 0; k < 2; k++) {
