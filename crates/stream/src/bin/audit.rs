@@ -71,8 +71,19 @@ fn audit(path: &str, everything: bool) -> Result<(), String> {
     println!("  most finer groups {most_kids}, most coarser {most_parents}, most pages {most_pages}; {spanning} groups span pages");
     println!("  over my limits: {} finer, {} coarser, {} pages, {} error ratio (worst {worst_ratio:.3}), {} not nested", over[0], over[1], over[2], over[3], over[4]);
 
-    if let Err(e) = RealZone::read(bytes) {
-        println!("  THE STREAMER REFUSES IT: {e}");
+    match RealZone::read(bytes) {
+        Err(e) => println!("  THE STREAMER REFUSES IT: {e}"),
+        Ok(z) => {
+            let lists: Vec<usize> = (0..h.group_count).map(|g| z.tex(g).len()).collect();
+            println!(
+                "  textures: {} tiles, listed {} times in {} groups, at most {} in one; {} blocks found no room",
+                z.tiles,
+                lists.iter().sum::<usize>(),
+                lists.iter().filter(|&&n| n > 0).count(),
+                lists.iter().max().unwrap_or(&0),
+                z.unlisted
+            );
+        }
     }
     far_cost(t);
     if !everything {
