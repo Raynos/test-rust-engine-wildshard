@@ -720,7 +720,7 @@ Each step has a mark to hit before the next one is trusted.
 | 2 | Cook works, no cracks in three zones. Pops untested |
 | 3 | Done but for polish: Glowfen draws, with its own fog and light |
 | 4 | Full 81 x 81 live, two kinds, full detail. Too slow at the ground |
-| 6 | Eight have travel versions; Cratefall and Driftwood begun |
+| 6 | All ten have travel versions; five never cooked yet |
 | 5, 7, 8 | Not started |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
@@ -939,6 +939,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
   triangle limit (11 million) binds too, which earlier tables left out. The count has to be
   repeated against the page with the copies' fix. Next to lighten: Nalati's trees at 300 to
   1,000 m, then its land at the 2, 4 and 8 m steps.
+- **2026-12-22, all ten zones can be crossed.** Driftwood was the last: two boardwalks on
+  sandbars, a bridge on each arm so boats can pass, and a beach at road height all round. A
+  boat needs 17 to 18 s from gate to gate at boost, a manta 23 s.
+- **2026-12-22, giants lost half their leaves in the cook.** Pine Hollow's cook refused its own
+  file. Models too large for one group now go on in ordinary steps until they fit.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
