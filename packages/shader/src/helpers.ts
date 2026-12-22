@@ -125,7 +125,7 @@ export function sunHighlight(o: { roughness?: F; normal?: Node<'vec3'>; f0?: Lik
 }
 /** The space's plain sky in a direction, as the engine draws it. */
 export const skyColor = (direction: Node<'vec3'>): Node<'vec3'> => new Node({ op: 'call', type: 'vec3', args: [zone.skyZenith.n, zone.skyHorizon.n, zone.skyGround.n, direction.n], k: SKY(), loc: here() } as N);
-/** The engine's fog, 0 none to 1 full. The engine adds it to every surface itself; this is for skies and tricks. */
+/** The engine's distance fog, 0 none to 1 full, without the low fog of the valleys. The engine adds it to every surface itself; this is for skies and tricks. */
 export const fogAmount = (metres: Node<'float'>): Node<'float'> => { const d = metres.sub(zone.fogStart).max(0).mul(zone.fogDensity); return d.mul(d).negate().exp().oneMinus(); };
 /** 1 on the front, -1 on the back. */
 export const faceSign: Node<'float'> = frontFacing.select(1, -1);

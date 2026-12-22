@@ -136,8 +136,36 @@ await chrome.stop();
 
 ## Porting GLSL
 
-`@engine2/shader/port` turns ShaderMaterial and onBeforeCompile code into shaders where it can and
-lists, line by line, what a person must finish. See [src/port](src/port/index.ts).
+```ts
+import { fromGlsl, fromPatch, glslFn, glslToWgsl, noFog } from '@engine2/shader/port';
+
+const r = fromGlsl('ribbon', vertexText, fragmentText, {
+  alpha: 'blend',
+  uniforms: { uTime: time, uSunDir: zone.sunDirection, uGhost: 0 },   // nodes or constants
+  attributes: { aRoot: origin },
+  replace: { ...noFog('applyFog'), getShadow: () => sunVisibility },
+});
+r.shader;   // there only if nothing is left to do
+r.todo;     // [{ stage, line, what }]: what a person must finish
+r.changes;  // what works a little differently, and where the mesh must store its data
+r.fill;     // params that start at 0 because GLSL doesn't say their value
+```
+
+| Call | Takes |
+|---|---|
+| `fromGlsl(name, vertex, fragment, options)` | A whole ShaderMaterial |
+| `fromPatch(name, onBeforeCompile, options)` | A patched standard material |
+| `glslFn(code)` | GLSL functions; the last is the node |
+| `glslToWgsl(code, { prefix })` | The same, as WGSL text to paste |
+| `fromOldGraph(name, graph)` | A graph of the old engine |
+
+- Give constants for uniforms that never change. Code behind a constant `if` disappears.
+- One GLSL program often draws many kinds of thing, picked by a number in the points. Fix that number
+  to get a small shader for each kind: `attributes: { aMat: vec4(27 / 255, attribute('mat', 'vec3')) }`.
+- GLSL's own finished light stays finished, so look at the result next to the original.
+- `tools/sky-reach.ts` is a room's settings, written once. `tools/programs.ts` runs a whole capture.
+- Avoid `fract(x * y * z * (x + y + z))` and `fract(sin(x) * 43758.5)`: they differ from one graphics
+  chip to the next, and in the bake. Use `hash()`; the second kind is swapped for you when porting.
 
 ## The tape
 

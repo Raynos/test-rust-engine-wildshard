@@ -29,6 +29,10 @@ test('discard becomes a mask, functions can be replaced', () => {
   const s = ok(fromGlsl('a', VERT, `${HEAD}float getShadow(vec3 p) { return 1.0; } void main() { if (vUv.x > 0.5) discard; gl_FragColor = vec4(vec3(getShadow(vP)), 1.0); }`, { replace: { getShadow: () => sunVisibility } }));
   assert.equal(s.look.alpha, 'mask'); assert.match(s.module.wgsl, /p\.sun/);
 });
+test('the author\'s own matrices mix with three\'s', () => {
+  const turn = 'mat3 turn = mat3(0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0);', at = 'gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);';
+  ok(fromGlsl('a', `${HEAD}varying vec3 vN; void main() { ${turn} vN = mat3(modelMatrix) * turn * normal; ${at} }`, 'varying vec3 vN; void main() { gl_FragColor = vec4(vN, 1.0); }'));
+});
 test('single functions become nodes or WGSL text', () => {
   const code = 'float ring(vec2 p, float r) { float d = length(p); return smoothstep(r, r + 0.1, d); }';
   assert.equal(glslFn(code).fn.name, 'ring');

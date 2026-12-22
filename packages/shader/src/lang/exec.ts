@@ -213,6 +213,7 @@ export class Exec {
   matrix(op: string, a: Val, b: Val, line: number): Val {
     const B = this.B;
     const mv = (m: N[], v: N): N => m.map((c, i) => B.mk('mul', c.type, [c, B.splat(B.pick(v, [i]), c.type)])).reduce((x, y) => B.mk('add', x.type, [x, y]));
+    if ('mat' in a && 'mat' in b && a.mat.length !== b.mat.length) this.err(line, `a mat${a.mat.length} and a mat${b.mat.length} cannot be used together`);
     if (op === '*' && 'mat' in a && 'mat' in b) return { mat: b.mat.map((c) => mv(a.mat, c)) };
     if (op === '*' && 'mat' in a && isN(b) && sizeOf(b.type) === a.mat.length) return mv(a.mat, b);
     if (op === '*' && 'mat' in b && isN(a) && sizeOf(a.type) === b.mat.length) return B.mk('join', a.type, b.mat.map((c) => B.mk('dot', 'float', [a, c])));

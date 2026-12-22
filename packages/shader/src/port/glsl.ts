@@ -160,7 +160,7 @@ class Port {
         const g = unit.globals.find((q) => q.name === name);
         if (g?.kind === 'uniform') return this.uniform(g, stage, line);
         if (g?.kind === 'attribute') return this.attribute(g, stage, line);
-        if (g?.kind === 'varying') { const v = varying(name); if (v) return v; }
+        if (g?.kind === 'varying') { const v = varying(name); if (v) return v; if (this.todo.some((t) => t.stage === 'vertex')) return new Exec({ glsl: true, B, unit, where: stage, global: () => undefined }).zero(g.ty, line); } // the vertex half is on the list already
         switch (name) {
           case 'gl_FrontFacing': return input(frontFacing);
           case 'gl_FragCoord': return this.hole('vec4', stage, line, 'the pixel\'s place on the screen (gl_FragCoord): the engine doesn\'t give it');
@@ -215,6 +215,7 @@ class Port {
     if (name === 'op*' && x && y) return tag({ o: x.o + y.o, e: x.e + y.e, proj: x.proj || y.proj, rot: x.rot || y.rot });
     if (name === 'op*' && x && isN(b)) return this.times(x, b);
     if (name === 'op*' && y && isN(a)) return a; // the inverse turn, and nothing is turned here
+    if (name === 'op*' && (x ?? y)!.rot) return x ? b : a;
     if (name === 'op*' && !x?.proj && !y?.proj) { // one of the author's own matrices with one of three's
       const real = (m: Mat): Val => ({ mat: [0, 1, 2, 3].map((i) => (i < 3 ? B.const('vec4', [0, 1, 2, 3].map((q) => +(q === i))) : this.times(m, B.const('vec4', [0, 0, 0, 1])) as N)) });
       return new Exec({ glsl: true, B, unit: { fns: [], globals: [], structs: new Map() }, where: '', global: () => undefined }).binary('*', x ? real(x) : a, y ? real(y) : b, line);
@@ -283,7 +284,7 @@ class Port {
   // ---------------------------------------------------------- a whole program
   program(name: string, vertex: string, fragment: string): Ported {
     const done = (s?: Shader): Ported => ({ shader: s, todo: this.todo, changes: [...this.changes], fill: this.fill });
-    const B = this.B, zero = (e: Exec, g: Global): Val => e.zero(g.ty, g.at);
+    const B = this.B, zero = (e: Exec, g: Global): Val => (g.v ? e.coerce(e.expr(g.v, e.fresh(), [new Map()]), g.ty, g.at) : e.zero(g.ty, g.at));
     const soft = <T>(stage: Todo['stage'], f: () => T): T | undefined => {
       try { return f(); } catch (e) { if (!(e instanceof ShaderError)) throw e; const m = /line (\d+)/.exec(e.message); this.add(stage, m ? +m[1] : 0, e.message.replace(/^(\/\S+:\d+:\d+|(vertex|fragment)?,? ?line \d+): /, '')); return; }
     };
@@ -302,7 +303,7 @@ class Port {
     let W = this.P, vary = new Map<string, Val>();
     soft('vertex', () => {
       const e = new Exec(this.host('vertex', vu, () => undefined)), vars = new Map<string, Val>([['gl_Position', B.node('clip', 'vec4', [this.P])], ['gl_PointSize', B.f(0)]]);
-      for (const g of vu.globals) if (g.kind === 'varying' || g.kind === 'out' || (g.kind === 'var' && !g.v)) vars.set(g.name, zero(e, g));
+      for (const g of vu.globals) if (g.kind === 'varying' || g.kind === 'out' || g.kind === 'var') vars.set(g.name, zero(e, g));
       const out = e.main(vm, vars), size = out.get('gl_PointSize')!;
       if (isN(size) && !isConst(size)) this.add('vertex', 0, 'point sprites with a size in pixels (gl_PointSize): build cards instead');
       if (!this.o.sky) W = this.place(out.get('gl_Position') as N, vm.at);
@@ -324,7 +325,7 @@ class Port {
     let col: N | undefined, disc = B.bool(false), extra = new Map<string, N>();
     soft('fragment', () => {
       const e = new Exec(this.host('fragment', fu, varying)), vars = new Map<string, Val>([['gl_FragColor', B.fill('vec4', 0)]]);
-      for (const g of fu.globals) if (g.kind === 'out' || (g.kind === 'var' && !g.v)) vars.set(g.name, zero(e, g));
+      for (const g of fu.globals) if (g.kind === 'out' || g.kind === 'var') vars.set(g.name, zero(e, g));
       const out = e.main(fm, vars), target = fu.globals.find((g) => g.kind === 'out' && g.ty.name === 'vec4')?.name;
       col = out.get('gl_FragColor') as N; if (target && isConst(col)) col = out.get(target) as N; disc = e.disc;
       for (const k of ['ws_glow', 'ws_nrm', 'ws_rough', 'ws_metal']) { const v = out.get(k); if (v && isN(v)) extra.set(k, v); }
