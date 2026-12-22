@@ -424,7 +424,8 @@ impl App {
             self.autopilot_asks = asks;
             self.autopilot = self.world.is_none();
             self.go_free();
-        } else if input != Input::default() {
+        } else if (Input { keys: input.keys & !keys::RUN, ..input }) != Input::default() {
+            // Shift alone moves nothing.
             self.autopilot = false;
         }
         if self.autopilot {
