@@ -1,4 +1,4 @@
-//! Does a cooked zone fit what the streamer needs? `audit [--all] <file.wshard>...`
+//! Does a cooked zone fit what the streamer needs? `audit [--all | --sides] <file.wshard>...`
 //!
 //! Prints the pages at each step of detail, the pages one zone costs from far away, and the
 //! pages a world would need if every zone were like it. `--all` adds the models, the first
@@ -19,8 +19,19 @@ fn join(a: &mut Box3, b: &Box3) {
 }
 
 fn main() {
-    let all = std::env::args().any(|a| a == "--all");
-    for path in std::env::args().skip(1).filter(|a| a != "--all") {
+    let has = |flag: &str| std::env::args().any(|a| a == flag);
+    let all = has("--all");
+    for path in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
+        if has("--sides") {
+            match sides(&path) {
+                Ok(line) => println!("{line}"),
+                Err(e) => {
+                    eprintln!("{path}: {e}");
+                    std::process::exit(1);
+                }
+            }
+            continue;
+        }
         println!("== {path}");
         if let Err(e) = audit(&path, all) {
             println!("  can't be read: {e}");
@@ -28,12 +39,39 @@ fn main() {
     }
 }
 
-fn audit(path: &str, everything: bool) -> Result<(), String> {
+/// The file, and its length: the records inside must start on a 4-byte boundary.
+fn aligned(path: &str) -> Result<(Vec<u32>, usize), String> {
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
-    // The records inside must start on a 4-byte boundary.
     let mut words = vec![0u32; file.len().div_ceil(4)];
     bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(&file);
-    let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
+    Ok((words, file.len()))
+}
+
+/// The colour of the ground along each side of a zone, from its far shape, as a line of JSON.
+/// The roads beside it take that colour (`tools/world`).
+fn sides(path: &str) -> Result<String, String> {
+    let (words, len) = aligned(path)?;
+    let shard = Shard::parse(&bytemuck::cast_slice::<u32, u8>(&words)[..len]).map_err(|e| format!("{e:?}"))?;
+    let far = shard.far;
+    let named = [("north", 2, -1.0), ("east", 0, 1.0), ("south", 2, 1.0), ("west", 0, -1.0)].map(|(name, axis, sign)| {
+        let (mut sum, mut all) = ([0f32; 3], 0f32);
+        // What glows has its colour scaled up, and isn't bare ground anyway.
+        for p in far.points().iter().filter(|p| format::point::decode_glow(p.color()[3]) < 0.02) {
+            // Level ground counts most, and so does what is nearest to the side.
+            let up = format::point::decode_normal(p.normal())[1].max(0.0);
+            let away = (250.0 - far.position(p)[axis] * sign).abs();
+            let weight = up * up * (1.0 - away / 120.0).max(0.0);
+            (0..3).for_each(|k| sum[k] += weight * format::point::decode_channel(p.color()[k]));
+            all += weight;
+        }
+        if all > 0.0 { format!("\"{name}\":{:.4?}", sum.map(|v| v / all)) } else { format!("\"{name}\":null") }
+    });
+    Ok(format!("{{{}}}", named.join(",")))
+}
+
+fn audit(path: &str, everything: bool) -> Result<(), String> {
+    let (words, len) = aligned(path)?;
+    let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..len];
     let shard = Shard::parse(bytes).map_err(|e| format!("{e:?}"))?;
     let t = &shard.tables;
     let h = shard.root.header;

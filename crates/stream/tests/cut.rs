@@ -2,12 +2,12 @@
 //! switched off once, to prove the checks would notice.
 
 use stream::layout::{Rng, mix};
-use stream::meta::Placement;
+use stream::meta::{Placement, WorldSource, ZoneInfo};
 use stream::pos::WorldPos;
 use stream::sim::flight::{Camera, Flight, Rig, Stop, jumpy};
 use stream::sim::host::Net;
 use stream::sim::model::{LIGHT, MIDDLING, World, Zone};
-use stream::{Config, Sabotage, check};
+use stream::{Brain, Config, Sabotage, check};
 
 /// Step counts chosen so groups have up to seven coarser ones, unlike the tidy real mix.
 const AWKWARD: [[u32; 10]; 3] = [
@@ -220,5 +220,41 @@ fn every_check_can_fail() {
         let e = found.unwrap_or_else(|| panic!("{sabotage:?} went unnoticed"));
         println!("{sabotage:?}: {e}");
         assert!(e.contains(expect), "{sabotage:?} should give '{expect}', gave: {e}");
+    }
+}
+
+/// The same world, but its zones' always-loaded shapes are rougher than they should be.
+struct Rough(World, f32);
+impl WorldSource for Rough {
+    fn placements(&self) -> &[Placement] {
+        self.0.placements()
+    }
+    fn contents(&self) -> u32 {
+        self.0.contents()
+    }
+    fn zone(&self, content: u32) -> ZoneInfo {
+        let mut z = self.0.zone(content);
+        z.top.error = self.1;
+        z
+    }
+}
+
+#[test]
+fn a_rough_zone_may_stand_in_a_small_world_only() {
+    let warned = |half: i32, error: f32| Brain::new(small(), &Rough(small_world(half), error)).map(|b| b.warnings().len());
+    assert_eq!(warned(4, 36.0), Ok(0));
+    assert_eq!(warned(4, 64.0), Ok(81), "one warning for each kind of zone");
+    assert!(warned(4, 73.0).is_err(), "the next record up can't take over in time");
+    assert!(warned(5, 64.0).is_err(), "11 x 11 is not a small world");
+    // From the ground to far above, where the blocks do take over, the picture stays whole.
+    let world = small_world(4);
+    let brain = Brain::new(small(), &Rough(small_world(4), 64.0)).unwrap();
+    let mut rig = Rig::new(small(), Net::local(), &world, 7);
+    rig.brain = brain;
+    for f in 0..900 {
+        let t = f as f32 / 900.0;
+        let up = 10.0 + 150_000.0 * (0.5 - 0.5 * (t * std::f32::consts::TAU).cos()).powi(3);
+        rig.frame(WorldPos::new(0, 0, [40.0, up, 0.0]), [0.0; 3], false, &mut |work| work());
+        rig.check().unwrap_or_else(|e| panic!("frame {f}, {up:.0} m up: {e}"));
     }
 }

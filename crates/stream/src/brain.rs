@@ -383,6 +383,7 @@ pub struct Brain {
     pub(crate) copies: Vec<CopyIn>,
     pub(crate) tile_changes: Vec<TileChange>,
     pub(crate) drops: Vec<u32>,
+    warnings: Vec<String>,
     // This frame.
     pub(crate) cam: WorldPos,
     last_cam: Option<WorldPos>,
@@ -411,6 +412,8 @@ const MARGIN_MIN: f32 = 0.4;
 /// Room for a zone whose always-loaded record is up to 36 m wrong.
 const BLOCK_ERROR: f32 = 48.0;
 const SUPER_ERROR: f32 = 128.0;
+/// Worlds of at most so many cells each way may hold rougher zones, with a warning.
+const SMALL_WORLD: i32 = 9;
 const ZONE_TRIS: f32 = 224.0;
 const FAR_PAGE_TRIS: f32 = 700.0;
 const BLOCK_TRIS: f32 = 448.0;
@@ -422,14 +425,35 @@ impl Brain {
         if places.is_empty() || places.len() > 50_000 {
             return Err(format!("{} zones; 1 to 50,000 are possible", places.len()));
         }
-        for (c, z) in zones.iter().enumerate() {
-            let t = &z.top;
-            if t.pages > 0 && (usize::from(t.pages) > MAX_PAGES || t.parents != 1 || t.error > BLOCK_ERROR * BAND) {
-                return Err(format!("zone {c}: the top group needs 1 parent, at most {MAX_PAGES} pages and 36 m of error"));
-            }
-        }
         // Blocks of 3 x 3 and 9 x 9 cells, in a fixed order.
         let low = [0, 1].map(|k| places.iter().map(|p| p.origin.cell[k]).min().unwrap_or(0));
+        let wide = |k: usize| places.iter().map(|p| p.origin.cell[k] - low[k]).max().unwrap_or(0) + 1;
+        let small = wide(0).max(wide(1)) <= SMALL_WORLD;
+        // A small world never shows its blocks from near, so they may take over further out.
+        let most = if small { SUPER_ERROR * BAND } else { BLOCK_ERROR } * BAND;
+        let mut block_error = BLOCK_ERROR;
+        let mut warnings = Vec::new();
+        for (c, z) in zones.iter().enumerate() {
+            let t = &z.top;
+            if t.pages == 0 {
+                continue;
+            }
+            if usize::from(t.pages) > MAX_PAGES || t.parents != 1 {
+                return Err(format!("zone {c}: the top group needs 1 parent and at most {MAX_PAGES} pages"));
+            }
+            if t.error > most {
+                return Err(format!("zone {c}: the top group is {:.0} m wrong; {most:.0} m is the most in a world this size", t.error));
+            }
+            if t.error > BLOCK_ERROR * BAND {
+                block_error = block_error.max(t.error / BAND);
+                warnings.push(format!(
+                    "zone {c}: its always-loaded shape is up to {:.0} m wrong and takes {} pages. A world over {SMALL_WORLD} x {SMALL_WORLD} cells would refuse it: {:.0} m is the most there",
+                    t.error,
+                    t.pages,
+                    BLOCK_ERROR * BAND
+                ));
+            }
+        }
         type Blocks = BTreeMap<(i32, i32), Vec<u32>>;
         let mut tree: BTreeMap<(i32, i32), Blocks> = BTreeMap::new();
         for (i, p) in places.iter().enumerate() {
@@ -470,7 +494,7 @@ impl Brain {
                 let (cell, bx) = bounds_of(&mut cells.iter().copied());
                 let mut parents = [NONE; MAX_PARENTS];
                 parents[0] = (s << 5 | bit) as u32;
-                let reach = BLOCK_ERROR * cfg.reach();
+                let reach = block_error * cfg.reach();
                 nodes[id] = Node { cell, bx, reach, parents, flags: FIXED | USED, need: 1, linked: 1, tier: 10, ..Node::EMPTY };
                 entries[id] = DrawEntry { cell: members.len() as u16, kind: BLOCK_RECORD, ..NOTHING };
                 list.push(id as u32);
@@ -538,6 +562,7 @@ impl Brain {
             drops: Vec::with_capacity(TICKETS * 2),
             places,
             zones,
+            warnings,
             cam: WorldPos::default(),
             last_cam: None,
             moved: 0.0,
@@ -599,6 +624,10 @@ impl Brain {
         self.stats = Stats { slack_min: f32::MAX, quality, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
+    /// What `new` let in although a full world wouldn't, in plain words for the console.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
     /// Main memory taken by `new`. There is never any more.
     pub fn bytes(&self) -> usize {
         self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (10 + 5))
@@ -628,8 +657,6 @@ impl Brain {
         self.tiles.slots.reclaim(done);
         self.steer();
         self.make_room();
-        // Changed entries share the budget; last frame's count is a good guess at this one's.
-        self.copy_in(i.pose_bytes + self.stats.entry_bytes);
         for k in 0..self.easing.len() {
             self.cut_due.push(self.easing[k]);
         }
@@ -645,6 +672,8 @@ impl Brain {
             self.check_want(n);
             wants += 1;
         }
+        // Last, because changed entries share the budget. What comes in now is drawn next frame.
+        self.copy_in(i.pose_bytes + self.changed.len() as u32 * 20);
         self.ask();
         self.sweep_views();
         self.shaders.update(&ShaderInput {

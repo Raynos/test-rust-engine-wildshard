@@ -69,6 +69,8 @@ struct Peaks {
     tris: f32,
     queued: u32,
     entry_bytes: u32,
+    total: u32,
+    over: u32,
     left: u32,
     full: [f32; 7],
 }
@@ -179,6 +181,9 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
         p.tris = p.tris.max(s.view_tris);
         p.queued = p.queued.max(s.queued);
         p.entry_bytes = p.entry_bytes.max(s.entry_bytes);
+        let total = s.copied_bytes + s.entry_bytes + rig.pose_bytes;
+        p.total = p.total.max(total);
+        p.over += u32::from(total > rig.brain.cfg.frame_bytes);
         (0..7).for_each(|k| p.full[k] = p.full[k].max(s.full[k]));
         p.left = p.left.max(s.cut_left + s.want_left);
         windows.iter_mut().for_each(|w| w.add(f64::from(s.copied_bytes) / 1024.0));
@@ -242,12 +247,14 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
     println!("  most full (pages, tiles, nodes, entries, finer lists, texture lists, triangles): {:.2?}", p.full);
     println!("  tiles {} ({:.0}% of 16,384); triangles in the worst view {:.2}M", p.tiles, f64::from(p.tiles) / 163.84, p.tris / 1e6);
     println!(
-        "  copied KB a frame: peak {:.0}, over 2 {:.0}, over 16 {:.0}, over 120 {:.0}; entries peak {} KB",
+        "  copied KB a frame: peak {:.0}, over 2 {:.0}, over 16 {:.0}, over 120 {:.0}; entries peak {} KB; with poses {} KB, over the limit in {} frames",
         windows[0].peak,
         windows[1].peak / 2.0,
         windows[2].peak / 16.0,
         windows[3].peak / 120.0,
-        p.entry_bytes / 1024
+        p.entry_bytes / 1024,
+        p.total / 1024,
+        p.over
     );
     println!(
         "  wire {:.1} MB/s, peak second {:.1}; unpacked {:.2}x what was used; asked-to-copied mean {:.0} ms, worst {:.0} ms; least slack {:.2} s; queue {}",
