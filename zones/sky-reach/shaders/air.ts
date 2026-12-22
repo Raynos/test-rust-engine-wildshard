@@ -102,9 +102,10 @@ fn surface_wind(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 
 // Glow with no edge: lamps' halos (kind 0), light shafts (1), pools on floors (2) and the bridges
-// of light (3). extra = kind, then what each needs.
+// of light (3). extra = kind, then what each needs. With `fades` it is gone by 240 m, where the
+// engine's baked look takes over: that has no soft edges, so a shaft of light would be a solid bar.
 export const glow = shader({
-  name: 'glow', extra: ['aGlow'],
+  name: 'glow', extra: ['aGlow'], params: { fades: 0 },
   code: /* wgsl */ `
 fn surface_glow(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let kind = floor(p.extra.x + .5);
@@ -136,6 +137,7 @@ fn surface_glow(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     a *= smoothstep(0.0, .581, u) * smoothstep(0.0, .581, left) * (1.0 - smoothstep(300.0, 520.0, p.dist) * .6);
     hue = mix(mix(vec3f(.081, 1.237, 1.695), vec3f(1.01, 2.324, 2.415), edge * .751 + chev * .245), vec3f(2.75, 1.14, .18), gold) * a;
   }
+  hue *= 1.0 - $fades * smoothstep(150.0, 235.0, p.dist);
   return Surface(hue, clamp(a, 0.0, 1.0), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

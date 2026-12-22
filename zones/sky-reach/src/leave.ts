@@ -6,8 +6,10 @@ import { far, type SurfaceMaterial } from '@engine2/sdk';
 
 /** Loose pieces shorter than this, in metres, leave. */
 const SMALL = 1;
-/** Metres across one block. The cook keeps a block of more than 10 m from middle to corner whole until it ends. */
-const BLOCK = 32, LEAST = 10.5;
+/** About how many triangles a block holds. Each needs a place in the zone's coarse groups, and a thousand find none. */
+const BLOCK = 3000;
+/** The cook keeps a block of more than 10 m from middle to corner whole until it ends. */
+const LEAST = 10.5;
 /** Only plain things. Lamps stay: they are what you see of a village from afar. */
 const PLAIN = new Set(['wood', 'stone', 'metal', 'cloth', 'foliage', 'hide']);
 
@@ -29,13 +31,13 @@ export function biggest(g: BufferGeometry): { trunk: BufferGeometry; rest: Buffe
   return { trunk: only(first.tris), rest: rest.length ? only(rest) : null };
 }
 
-interface Block { material: SurfaceMaterial; from: Taken[] }
 interface Taken { geometry: BufferGeometry; tris: number[]; to: Matrix4; tint: Color | null }
+interface Loose extends Taken { middle: Vector3 }
 
 /** Takes the small loose pieces out of everything that stands still, and hangs them on `root` in blocks. Returns what went where, in triangles. */
-export function gatherSmall(root: Object3D): { blocks: number; triangles: number } {
+export function gatherSmall(root: Object3D): { blocks: number; triangles: number; stay: number } {
   root.updateMatrixWorld(true);
-  const home = root.matrixWorld.clone().invert(), blocks = new Map<string, Block>(), list: Mesh[] = [];
+  const home = root.matrixWorld.clone().invert(), loose = new Map<SurfaceMaterial, Loose[]>(), list: Mesh[] = [];
   const walk = (o: Object3D): void => {
     if (!o.visible || o.userData.moves) return;
     if ((o as Mesh).isMesh) list.push(o as Mesh);
@@ -52,27 +54,35 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     const places = Array.from({ length: copies }, (_, i) => { if (many) many.getMatrixAt(i, at); return many ? new Matrix4().multiplyMatrices(world, at) : world; });
     const most = Math.max(...places.map((m) => m.getMaxScaleOnAxis())), small = all.filter((p) => p.size * most < SMALL);
     if (small.length === 0 || (many && small.length < all.length)) continue;     // copies leave whole or not at all
-    const middle = new Vector3(), key = (m: Matrix4, p: Piece): string => { middle.copy(p.middle).applyMatrix4(m); return `${material.id} ${Math.floor(middle.x / BLOCK)} ${Math.floor(middle.z / BLOCK)}`; };
     places.forEach((to, i) => {
-      const tint = many?.instanceColor ? new Color().fromArray(many.instanceColor.array, i * 3) : null, by = new Map<string, number[]>();
-      for (const p of small) { const k = key(to, p); const l = by.get(k) ?? []; if (l.length === 0) by.set(k, l); for (const t of p.tris) l.push(t); }
-      for (const [k, tris] of by) { let b = blocks.get(k); if (!b) blocks.set(k, (b = { material, from: [] })); b.from.push({ geometry: g, tris, to, tint }); }
+      const tint = many?.instanceColor ? new Color().fromArray(many.instanceColor.array, i * 3) : null, into = loose.get(material) ?? []; if (into.length === 0) loose.set(material, into);
+      for (const p of small) into.push({ geometry: g, tris: p.tris, to, tint, middle: p.middle.clone().applyMatrix4(to) });
     });
     if (small.length === all.length) gone.push(mesh);
     else { const left = all.filter((p) => !small.includes(p)).flatMap((p) => p.tris); undo.push(() => { mesh.geometry = picked([{ geometry: g, tris: left, to: new Matrix4(), tint: null }]); }); }
   }
   for (const m of gone) m.parent!.remove(m);
   for (const f of undo) f();
-  let triangles = 0, count = 0;
-  for (const [k, b] of blocks) {
-    const g = picked(b.from), mesh = new Mesh(g, b.material); mesh.name = `small ${b.material.shader.module.name}`; g.computeBoundingSphere();
-    triangles += g.index!.count / 3; count++;
+  let triangles = 0, blocks = 0, stay = 0;
+  for (const [material, all] of loose) for (const from of halved(all)) {
+    const g = picked(from), mesh = new Mesh(g, material); mesh.name = `small ${material.shader.module.name}`; g.computeBoundingSphere();
+    triangles += g.index!.count / 3; blocks++;
     root.add(mesh);
-    // A block too small to stay whole would thin out from 175 m on. It stays for good instead: there are few.
-    if (g.boundingSphere!.radius > LEAST) leaves(mesh); else mesh.name += ' that stays';
-    void k;
+    // What stands close together and nowhere else would thin out from 175 m on. It stays for good instead.
+    if (g.boundingSphere!.radius > LEAST) leaves(mesh); else { mesh.name += ' that stays'; stay += g.index!.count / 3; }
   }
-  return { blocks: count, triangles };
+  return { blocks, triangles, stay };
+}
+
+/** Halves a list along its longest side until each part is small enough, or would be too narrow to stay whole. */
+function halved(list: Loose[]): Loose[][] {
+  const many = list.reduce((s, l) => s + l.tris.length, 0), lo = new Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate(); if (many <= BLOCK * 1.4) return [list];
+  for (const l of list) { lo.min(l.middle); hi.max(l.middle); }
+  const size = hi.sub(lo), axis = size.x > Math.max(size.y, size.z) ? 'x' : size.z > size.y ? 'z' : 'y', sorted = [...list].sort((a, b) => a.middle[axis] - b.middle[axis]);
+  let half = 0, sum = 0; while (sum < many / 2) sum += sorted[half++].tris.length;
+  const parts = [sorted.slice(0, half), sorted.slice(half)];
+  const wide = (l: Loose[]): number => { const a = new Vector3(Infinity, Infinity, Infinity), b = a.clone().negate(); for (const q of l) { a.min(q.middle); b.max(q.middle); } return a.distanceTo(b) / 2; };
+  return parts.every((q) => q.length && wide(q) > LEAST + 1) ? parts.flatMap(halved) : [list];
 }
 
 interface Piece { tris: number[]; size: number; middle: Vector3 }
