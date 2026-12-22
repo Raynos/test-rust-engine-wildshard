@@ -236,15 +236,15 @@ can only be written through a seat, so that no code can hold a list by kind.
 
 ## 10. The streamer's replay, and what is not measured
 
-| Native, long flight, no seats (M) | 9 | 32 | 128 | 1,000 |
-| --- | ---: | ---: | ---: | ---: |
-| Page slots wanted, of the 41,779 allowed | 31% | 56% | 94% | 119% |
-| Pages that came too late | 0 | 3 | 1,018 | 32,491 |
+| Native, long flight (M) | 9 | 32 | 128 | 1,000 | Boxes | Small | Seats |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Page slots wanted, of allowed | 31% | 56% | 94% | 119% | 116% | 118% | 127% |
+| Pages that came too late, thousands | 0 | 0 | 1 | 32 | 38 | 56 | 53 |
+| Lowest detail | 53% | 53% | 53% | 47% | 51% | 30% | 34% |
 
-Its memory stays at 52 MiB, costs left out, but copies share pages and different zones can't.
-So detail pays. With seats, 1,000 kinds want 108%. All eight runs fail, even with 9 kinds: the
-list of triangles is over-full, and detail drops to half.
-
+*Boxes, Small, Seats:* 1,000 kinds with the boxes of 31874a7, then also 26,000 slots (22,100
+allowed), then also seats. Else 41,779 are allowed. All fail, and the first four also run out of
+room for triangles.
+Memory stays the same, but different zones share no pages, so detail pays. Boxes save little.
 - Nothing was seen in a browser: cache, real memory and times need the flown gate.
-- The mean of nine or five kinds, repeated, stands for all others. A world of light zones
-  gets further, one of heavy zones less far.
+- The mean of nine or five kinds, repeated, stands for all others; heavier zones get less far.
