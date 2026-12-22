@@ -60,7 +60,7 @@ pub struct Gpu {
     pub name: String,
     pub has_timestamps: bool,
     /// Shaders may use half floats, if they begin with `enable f16;`. Every Apple chip can.
-    pub has_halves: bool,
+    pub has_f16: bool,
     /// What the world is drawn into before tone mapping.
     pub light_format: &'static str,
     /// For pictures that need no alpha.
@@ -134,7 +134,7 @@ impl Gpu {
         }
         let has_timestamps = has("timestamp-query");
         let small_light = has("rg11b10ufloat-renderable");
-        let has_halves = has("shader-f16");
+        let has_f16 = has("shader-f16");
         let mut features = vec![JsValue::from("texture-compression-astc")];
         if has_timestamps {
             features.push("timestamp-query".into());
@@ -142,7 +142,7 @@ impl Gpu {
         if small_light {
             features.push("rg11b10ufloat-renderable".into());
         }
-        if has_halves {
+        if has_f16 {
             features.push("shader-f16".into());
         }
 
@@ -220,7 +220,7 @@ impl Gpu {
             device,
             name,
             has_timestamps,
-            has_halves,
+            has_f16,
             light_format: if alpha { "rgba16float" } else { small_format },
             small_format,
             canvas_format,
