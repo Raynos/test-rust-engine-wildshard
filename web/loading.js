@@ -58,10 +58,12 @@
   const clock = () => performance.now() + earlier;
 
   let news = 0;
-  const log = [];
+  /** The newest lines, last first, the oldest ones in order, and when and why the card was lost. */
+  const log = [], oldest = [], losses = [];
   const note = (text, at = clock()) => {
     news = clock();
     log.unshift([at, text]);
+    if (oldest.length < 8) oldest.push(log[0]);
     if (log.length > 60) log.pop();
   };
 
@@ -333,6 +335,12 @@
     if (typeof data.error === "string") return hear.fail(data.error);
     if (typeof data.machine === "string") machine = data.machine;
     if (data.sharp) corner?.remove();
+    if (typeof data.lost === "string") {
+      back = true;
+      const why = data.lost.trim().replace(/:$/, "") || "the browser gave no reason";
+      losses.push(`after ${took(clock())}: ${why}`);
+      note(`The graphics card went away: ${why}`);
+    }
     if (gone || faulty) return;
     if (typeof data.step === "string") WORKER[data.step]?.(data.value);
     if (typeof data.card === "string") {
@@ -348,10 +356,6 @@
       p.fill.done();
       p.frame.start();
       note("The world stands, drawing starts");
-    }
-    if (typeof data.lost === "string") {
-      back = true;
-      note(`The graphics card went away: ${data.lost}`);
     }
     if (data.ready) {
       leave();
@@ -513,13 +517,32 @@
     el("keys").replaceChildren(button(name, run), make("span", "", text));
   }
 
+  /** Words of the engine's own that say nothing to a person. */
+  const PLAIN = [[/\bBlocked\b/, "A shader was in use when the graphics card went away, so the engine doesn't use it again."]];
+  const plain = (error) => {
+    const said = PLAIN.find(([sign]) => sign.test(error));
+    return said ? `${said[1]} (${error})` : error;
+  };
+
+  /** What the page holds, as far as the browser says. */
+  function memory() {
+    const n = hear.counts?.() ?? numbers ?? {}, heap = performance.memory?.usedJSHeapSize;
+    const card = n.poolBytes ? n.poolBytes + n.targetBytes : pools.reduce((s, [bytes]) => s + bytes, 0);
+    return [card && `${mb(card)} on the card`, n.wasmBytes && `${mb(n.wasmBytes)} in the drawing worker`, heap && `${mb(heap)} in the page's scripts`].filter(Boolean).join(", ") || "not known";
+  }
+
   /** Everything that helps to find out what went wrong, as text. */
   function report(error) {
+    const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
+    const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
     const running = [...first, ...zones, ...last].filter((s) => s.state === "on").map((s) => s.name);
     return [`build    ${build}`, `card     ${cardName || "not opened"}`, `address  ${location.href}`, `browser  ${navigator.userAgent}`,
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
-      ...(error ? [`error    ${error}`] : []), ...log.slice(0, 8).map(([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`),
+      `memory   ${memory()}`,
+      `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
+      ...(error ? [`error    ${plain(error)}`] : []),
+      "latest first:", ...latest.map(line), ...(start.length ? ["how it began:", ...start.map(line)] : []),
       ...(machine ? [machine.trim()] : [])].join("\n");
   }
 
@@ -597,6 +620,7 @@
       `${QUIT} Then open this page again.`,
       "If it says the same again: Chrome's Settings, System, switch on graphics acceleration. The address chrome://gpu shows what Chrome thinks of the card."]],
     [/refused to open/, "The graphics card didn't open", [QUIT, RELOAD]],
+    [/\bBlocked\b/, "The graphics card went away, and a part of the picture didn't come back", ["The engine opened the card again, but it doesn't use the shader again that was running then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/graphics card was lost/, "The graphics card went away again and again", ["Close other pages and programs that draw a lot.", RELOAD]],
     [/isn't secure/, "This address isn't safe enough for WebGPU", ["Browsers give the graphics card only to addresses that begin with https. Open this page that way."]],
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", "Open this page in a new version of Chrome."]],
