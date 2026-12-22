@@ -133,7 +133,10 @@ export function shareRepeats(root: Object3D, options: RepeatOptions = {}): Repea
         while (starts.every((i) => open(i - before - 1, i) && link[i - before] === link[lead - before] && shapeOf[i - before - 1] === shapeOf[lead - before - 1])) { before++; for (const i of starts) taking.add(i - before); }
         if (after + before) { const more = alike(starts.map((i) => i - before), L + after + before); if (!more.rest.length) { fits = more.fits; N = L + after + before; } }
         took = true; report.things++;
-        const { shape, middle } = taken(fits[0].i, N);
+        const { shape, middle } = taken(fits[0].i, N), most = [0, 1, 2].map((k) => Math.max(...fits.map((f) => f.tint.toArray()[k]))), colour = shape.getAttribute('color');
+        // The engine keeps tints up to 1 only: the shape takes the brightest copy's colour, and the others dim it.
+        for (const f of fits) f.tint.setRGB(f.tint.r / most[0], f.tint.g / most[1], f.tint.b / most[2]);
+        if (colour) for (let i = 0; i < colour.count; i++) for (let k = 0; k < 3; k++) colour.setComponent(i, k, colour.normalized ? Math.min(1, colour.getComponent(i, k) * most[k]) : colour.getComponent(i, k) * most[k]);
         for (const f of fits) {
           for (let k = 0; k < N; k++) used[f.i + k] = 1;
           const s = home[f.i], lists = shared.get(s) ?? shared.set(s, []).get(s)!; let own = lists.find((o) => o.shape === shape); if (!own) lists.push((own = { shape, matrices: [], tints: [] }));

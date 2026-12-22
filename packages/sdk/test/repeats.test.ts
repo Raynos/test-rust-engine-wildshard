@@ -37,7 +37,7 @@ function triangles(root: THREE.Object3D): number[][] {
   return out.sort((a, b) => key(a) - key(b));
 }
 const material = new THREE.MeshStandardMaterial({ vertexColors: true });
-const spots: [THREE.Matrix4, number[]?][] = [[place(0, 0)], [place(6, 1, .7)], [place(12, 0, 2.1, 1.3)], [place(18, 2, 4), [.5, .7, 1]], [place(24, 0, 5.5, .8)]];
+const spots: [THREE.Matrix4, number[]?][] = [[place(0, 0), [.5, .7, 1]], [place(6, 1, .7)], [place(12, 0, 2.1, 1.3)], [place(18, 2, 4), [1, .8, .9]], [place(24, 0, 5.5, .8)]];
 
 test('a lamp merged five times is stored once, and every triangle stays where it was', () => {
   const pieces = spots.flatMap(([m, t], i) => [...lamp(m, t), rock(i + 1, i * 5)]), one = mergeGeometries(pieces.slice(0, 12)), two = mergeGeometries(pieces.slice(12));
@@ -63,4 +63,6 @@ test('what differs in shape, colour or named data stays merged', () => {
 test('the pack holds the thing once, with its places and tints', async () => {
   const open = await build((zone) => { zone.add(new THREE.Mesh(mergeGeometries(spots.flatMap(([m, t]) => lamp(m, t))), material)); shareRepeats(zone.scene); });
   assert.equal(open.pack.meshes.length, 1); assert.equal(open.pack.instances.length, 1); assert.equal(open.pack.instances[0].xf.n, 5);
+  const tints = [...open.f32(open.pack.instances[0].tint!, 4)];
+  assert.ok(Math.max(...tints) <= 1.0001 && Math.min(...tints) < .6, 'the brightest copy has tint 1, since the engine keeps no more');
 });
