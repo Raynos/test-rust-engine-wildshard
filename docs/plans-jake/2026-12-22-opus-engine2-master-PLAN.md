@@ -856,6 +856,9 @@ Newest first. Each line says what the plan said, what happened, and what replace
   group dropped its last triangle at a shared corner, so the next group could move that corner.
   Fixed in the cook in commit 3246495. The check stays as strict as it was, with a test that
   holds it there. Files made by the older cook have to be checked again or cooked again.
+- **2026-12-22, Signal Dunes can be crossed.** 2.5 million triangles placed, closed edges, a
+  camel at each gate and at the crossing. Not cooked yet. Small pale marks on its south edge
+  wall still have to be explained.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
