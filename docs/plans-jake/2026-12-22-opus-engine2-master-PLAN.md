@@ -859,6 +859,15 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, Signal Dunes can be crossed.** 2.5 million triangles placed, closed edges, a
   camel at each gate and at the crossing. Not cooked yet. Small pale marks on its south edge
   wall still have to be explained.
+- **2026-12-22, far ground gets a small stored picture.** At 8 km the village's fields and paths
+  melted into green blobs, though the right detail step was drawn. One picture of the ground
+  from above, 96 KiB per zone at most, brings them back
+  ([Astra's measurement](../research/codex-ground-pictures.md)). It takes over from 3 to 4 km,
+  only where the ground is the single surface. Roofs, caves and cliffs keep today's way.
+- **2026-12-22, two kinds of slit in the grid.** Far shapes shrink away from the cell border,
+  which the cook will forbid. The road ring only touches the zone's land, so it will reach under it.
+- **2026-12-22, far trees become round shells.** Astra's change is accepted by eye at 1, 2 and
+  4 km and goes into the cook as its own commit.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
