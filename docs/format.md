@@ -129,6 +129,15 @@ pinned, then falling tier. Pages and segments follow the same order.
   both leaves and other things.
 - The last form of a model or a zone is never removed. Only what is smaller than the
   error can vanish.
+- The zone's last group holds at most 192 KiB before packing. If the 16 m step leaves
+  more, a further step halves what is there, and **each halving doubles the last error**:
+  32 m, then 64 m. Too many triangles in merged copies are the usual reason.
+- A model whose last form is too large for one group goes on in ordinary steps, up to the
+  16 m one, and its copies merge that much further away.
+- A model's last form is made simpler once more before its copies merge, if that keeps it
+  within its error, or strays at most 3 times past it.
+- A tree whose mesh says `leaves: {each: 0, steps: []}` has a crown of loose islands: its
+  last form may be a solid shell round them, in place of single leaves.
 
 ### Borders between cells
 
@@ -358,6 +367,13 @@ them. Points that were one at the finest level must be in one place in every cut
 The first cuts are no random ones: everything at its finest, each step by itself, and the
 far record alone. Each cut is also checked for the outlines: a line that the finest level
 covers from end to end must be covered in every cut.
+
+Each triangle is also followed to what it becomes, and may not end up further away than
+its step allows: 1 time the error up to the 0.125 m step, 3 times up to the 4 m step and
+12 times after that, or 5 times for leaves. Two grid steps and 2% are added for rounding.
+
+`crates/cook/tests/bad_files.rs` damages files in thousands of ways, makes every hash
+right again, and reads them to the end.
 
 **What "no crack" covers.** It holds within the zone's own shape, and among the copies of
 one batch. Copies of different batches that only touch were never one surface: each has
