@@ -19,7 +19,7 @@ Each number is measured by `tools/flight` on every new version. None may get wor
 | Download in all | 637 MB | 300 MB |
 | Until you fly, files local | 30 to 48 s | 5 s |
 | Until you fly, 50 Mbit/s line | about 2 min | 12 s |
-| Memory of the whole page | not measured | 1.5 GB |
+| Memory of the whole page | 6.0 GB | 1.5 GB |
 | The same, small Mac | the same | 1 GB |
 | Work of the card per frame | not measured quiet | 4 ms |
 | Frames on time, quiet Mac | not measured | 99.9% |
@@ -29,6 +29,8 @@ The two minutes are reckoned, not measured. A screen shows at most 120 pictures 
 
 ## What we know
 
+- The whole page takes 6.4 GB at most while loading and 6.0 GB at rest: 3.4 GB in the graphics
+  process, 2.6 GB in the page and its workers (headless, 3456 x 2234, 13:20).
 - The page asks for one buffer of 805 MB and 1,383 MB in all, on every Mac alike.
 - All files are downloaded whole before the first picture, and stay whole in memory.
 - The same tables are worked out on every visit: 10 s.
