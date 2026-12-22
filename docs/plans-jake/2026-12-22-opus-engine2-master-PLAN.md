@@ -1057,6 +1057,14 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, white dashes at Glowfen's edges are gaps:** land and road end on one line but at
   different heights. The road takes over the land's own points, `cook check` learns to see it,
   and all ringed cooks wait for that.
+- **2026-12-22, how much detail can be seen.** At eye height 0.85 can't be told from 1.00. From
+  400 m the ground looks the same down to 0.5, but tree crowns turn into smooth balls. So land
+  runs at 0.85 as its full, copies at 1.00 until crowns look better, and under pressure land
+  gives way before copies do. Seen with two kinds of zone; cliffs still to be checked.
+- **2026-12-22, ground pictures are drawn** (4c40595): fields, paths and lakes to the horizon.
+- **2026-12-22, cut-out leaves were drawn as full rectangles far away.** Pine Hollow's tree tips
+  were blocks. Its cards get the outline of what their picture covers; a rule for every zone
+  comes later.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
