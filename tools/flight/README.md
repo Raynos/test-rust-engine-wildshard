@@ -397,6 +397,33 @@ kills, and that a stall of known length is measured right.
 
 **What it can't tell**: how a visitor's Chrome fares with other heavy tabs, or with a window.
 
+### An ordinary Mac: bytes, time and memory
+
+`load` also prints the numbers of the performance plan (docs/plans-jake/2026-12-22-opus-engine2-performance-PLAN.md)
+with their goals: bytes downloaded, time until you fly, and **the memory of the whole page**, which is every
+process of that Chrome, twice a second, less what it took before the page was opened. The goals don't fail
+a build yet. One limit does: 6,500 MB at any time, what the page took on 2026-12-22 at 3456 x 2234.
+
+    node flight.ts load <url> --flight bench       a minute of flight after the last load, then memory again
+    node flight.ts load <url> --small              50 Mbit/s, page and graphics process 4 times slower
+    node flight.ts load <url> --poor --times 1 --seconds 1800
+                                                   4 Mbit/s, 2 s until the first byte, every 5th file 503
+    node flight.ts weigh <url>                     what that memory consists of
+
+- The slow line is a server of our own on this Mac in front of the real one (`src/line.ts`); nothing goes
+  over the internet. A 503 comes once for a file, never for the page itself. `--line`, `--first`, `--busy`
+  and `--slower` set each by itself.
+- `--slower` stops the page's and the graphics process for part of every 4 ms. The card, and Apple's own
+  shader compiler, which is another process, stay as fast as they are. `pools=small` belongs in the address.
+- When the graphics process is silent for half a second, `load` takes a stack sample of it (`hang-1.txt`).
+- `weigh` lists each thread's heap, WebAssembly and buffers, every buffer and texture made with WebGPU, and
+  Chrome's own list. What the first number has and none of those has is the driver's.
+
+**What it can't tell**: what a Mac with 16 GB does when memory runs out, since this one has plenty.
+
+`web/benchmark.js` is the same minute inside the page, for a Mac without any tools; `scenarios/bench.json`
+is the same path, and a test keeps the two alike.
+
 The place in `out/flight/running` is for everything that uses the card, not only for this tool: process
 number, a space, the command; made only if it isn't there, and removed at the end. `takeTurn` in
 `src/steps.ts` does that. Whoever calls it again every few seconds stands in a line

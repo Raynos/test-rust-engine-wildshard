@@ -60,6 +60,8 @@ worker.onmessage = ({ data: d }) => {
   else if (d.late) probe.late.push(d.late);
   else if (d.mainStall) { const t = performance.now(); while (performance.now() - t < d.mainStall) { /* busy */ } }
 };
+let up = false;
+ready.then(() => { up = true; }, () => {});
 if (!flag("nohook")) window.engine2 = {
   version: 1, ready,
   play: (scenario) => ask("play", { scenario, plan: JSON.parse(q.get("plan") ?? "[]") }),
@@ -67,6 +69,7 @@ if (!flag("nohook")) window.engine2 = {
   pose: (pose) => ask("pose", pose),
   testMode: (mode) => ask("testMode", mode),
   progress: () => progress,
+  state: () => (up ? "running" : "loading"),
   // What the lists of a real engine left out; "full" makes this one leave out something.
-  results: () => ({ stream: { lists_full: flag("full") ? Math.floor(performance.now()) : 0, left_out: 0 } }),
+  results: () => ({ error: "", device_lost: "", device_losses: 0, stream: { lists_full: flag("full") ? Math.floor(performance.now()) : 0, left_out: 0 } }),
 };

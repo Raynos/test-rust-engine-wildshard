@@ -225,14 +225,25 @@ window.benchmark = (() => {
       return b + f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))) / 2;
     };
     // Even speed: places a few metres apart along the curve, and the time from the way between them.
-    const SPEED = 40, STEPS = n * 60, line = Array.from({ length: STEPS + 1 }, (_, i) => [at(i * n / STEPS, 0), at(i * n / STEPS, 1)]), poses = [];
-    let t = 0, yaw = null;
+    const SPEED = 30, STEPS = n * 60, poses = [];
+    let line = Array.from({ length: STEPS }, (_, i) => [at(i * n / STEPS, 0), at(i * n / STEPS, 1)]);
+    // Corners become wide bends: each place moves to the middle of those around it, three times.
+    for (let k = 0; k < 3; k++) line = line.map((_, i) => [0, 1].map((c) => { let sum = 0; for (let j = -15; j <= 15; j++) sum += line[(i + j + STEPS) % STEPS][c]; return sum / 31; }));
+    line.push(line[0]);
+    // Looks along the way, and turns its head slowly: the middle of the directions around each place.
+    const yaws = [];
     for (let i = 0; i <= STEPS; i++) {
-      const [x, z] = line[i], ahead = line[(i + 12) % STEPS], round1 = 2 * Math.PI * i / STEPS;
+      const [x, z] = line[i], ahead = line[(i + 10) % STEPS], to = Math.atan2(x - ahead[0], z - ahead[1]), last = yaws[i - 1] ?? to;
+      yaws.push(last + Math.atan2(Math.sin(to - last), Math.cos(to - last)));
+    }
+    const once = yaws[STEPS] - yaws[0], yawAt = (i) => yaws[((i % STEPS) + STEPS) % STEPS] + once * Math.floor(i / STEPS);
+    let t = 0;
+    for (let i = 0; i <= STEPS; i++) {
+      const [x, z] = line[i];
       if (i) t += Math.hypot(x - line[i - 1][0], z - line[i - 1][1]) / SPEED;
-      const to = Math.atan2(x - ahead[0], z - ahead[1]);
-      yaw = yaw === null ? to : yaw + Math.atan2(Math.sin(to - yaw), Math.cos(to - yaw));
-      poses.push(pose(t, x, 150 - 40 * Math.cos(3 * round1), z, yaw, -0.28));
+      let yaw = 0;
+      for (let j = -25; j <= 25; j++) yaw += yawAt(i + j) / 51;
+      poses.push(pose(t, x, 150 - 40 * Math.cos(6 * Math.PI * i / STEPS), z, yaw, -0.28));
     }
     return { name: "tour", laps: 100, lapSeconds: poses[poses.length - 1][0], poses };
   }

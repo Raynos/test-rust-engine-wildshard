@@ -20,7 +20,7 @@ export const WATCHDOG = 25;
 /** Milliseconds. Far below what Chrome allows, since other tabs and a slower Mac need their share, and a good
  *  build has stayed under 250; and how far apart the probe's questions may be before a silence could have
  *  hidden between two of them. */
-export const LIMITS = { silent: 1000, between: 500 };
+export const LIMITS = { silent: 1000, between: 500, /** Megabytes of the whole page, at any time: what it took on 2026-12-22. No later build may take more. */ memory: 6500 };
 /** Seconds until the page is ready, above which there is a warning. It doesn't fail yet. */
 export const SLOW = { first: 20, reload: 10 };
 /** What the page says of its own loading, in `engine2.results(true).phases`: milliseconds since it was opened. */
@@ -179,8 +179,10 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
       flying: flown && mem(most(whole.samples, flown.from, flown.to)), after: flown && mem(usual(whole.samples, flown.to + 2500, Infinity)), kinds };
     writeFileSync(join(o.folder, "memory.json"), JSON.stringify(whole.samples));
     const heard = await hear(), thread = longest(heard.thread, all), card = longest(heard.card, all);
+    const mark = (): Mark => ({ name: "Memory", ok: total(wholePage.loading) <= LIMITS.memory * 1e6 && total(wholePage.flying ?? wholePage.loading) <= LIMITS.memory * 1e6,
+      detail: `at most ${(Math.max(total(wholePage.loading), wholePage.flying ? total(wholePage.flying) : 0) / 1e6).toFixed(0)} MB for the whole page (at most ${LIMITS.memory})` });
     const own = { watchdog, loads: all.map((l, i) => { const of = (a: Asked[]) => ({ ...longest(a, [l]), load: i + 1 }); return { ...l, thread: of(heard.thread), card: of(heard.card) }; }), thread, card, heard };
-    const report = { url: o.url, chrome: chrome.version, ...own, load, verdict: judgeLoads(own, o.times), warnings: slow(all), whole: wholePage, small, flight: o.flight ?? "", hangs, stalled };
+    const report = { url: o.url, chrome: chrome.version, ...own, load, verdict: [...judgeLoads(own, o.times), mark()], warnings: slow(all), whole: wholePage, small, flight: o.flight ?? "", hangs, stalled };
     writeFileSync(join(o.folder, "load.json"), JSON.stringify(report));
     writeFileSync(join(o.folder, "load.md"), told(report));
     return report;
