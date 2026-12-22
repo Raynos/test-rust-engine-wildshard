@@ -411,12 +411,17 @@ pub fn pack(
         at = end;
     }
     out.groups = groups;
-    for (s, run) in segment_runs(&out.pages).into_iter().enumerate() {
-        for p in &mut out.pages[run] {
+    number_segments(&mut out.pages);
+    out
+}
+
+/// Tells each page which segment it will be in.
+pub fn number_segments(pages: &mut [PageEntry]) {
+    for (s, run) in segment_runs(pages).into_iter().enumerate() {
+        for p in &mut pages[run] {
             p.segment = s as u32;
         }
     }
-    out
 }
 
 fn set_page_number(page: &mut [u8], number: u32) {

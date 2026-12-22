@@ -1,6 +1,8 @@
 //! `cook <in.wspack> <out.wshard>`, `cook check <file.wshard>` for the crack proof, and
 //! `cook world <layout.json> <out.wsworld>`. `cook pieces <in.wspack>` lists the props that
 //! a zone holds many times over without saying that they are copies.
+//! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
+//! without cooking it again.
 
 use std::process::ExitCode;
 
@@ -43,6 +45,13 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cook::pieces(&read(path)?)?);
             Ok(())
         }
+        [cmd, input, output] if cmd == "repack" => {
+            let old = read(input)?;
+            let new = cook::repack(&old)?;
+            write(output, &new)?;
+            println!("{input}: {} bytes, {output}: {} bytes", old.len(), new.len());
+            Ok(())
+        }
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =
                 serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
@@ -60,7 +69,8 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => Err("usage: cook <in.wspack> <out.wshard> | cook check <file.wshard> \
-                  | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack>".into()),
+                  | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
+                  | cook repack <in.wshard> <out.wshard>".into()),
     }
 }
 

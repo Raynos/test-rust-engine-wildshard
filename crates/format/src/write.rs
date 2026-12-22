@@ -3,7 +3,7 @@
 use crate::read::{Result, Shard, root_hash};
 use crate::types::*;
 use crate::world::FarRecord;
-use crate::{FAR_TIER, PAGE_SIZE, SEGMENT_PAGES, hash16};
+use crate::{FAR_TIER, PAGE_SIZE, hash16};
 use bytemuck::{Pod, bytes_of, cast_slice};
 
 /// A segment packed by the caller, since packing needs a C library this crate avoids.
@@ -59,15 +59,20 @@ pub struct ShardParts {
     pub solid_pages: Vec<u8>,
 }
 
-/// How pages should be cut into segments: no more than 16 to a segment, and never two
-/// tiers, or both table parts, in one.
+/// Pages packed into one segment. Readers take up to `SEGMENT_PAGES`. A picture needs pages from
+/// all over a file, so with 16 together about a third more comes over the line than is used.
+/// With 4 it's about an eighth, and files are 1% larger than with 16. With 1 they'd be 4 to 6%.
+pub const PAGES_TOGETHER: usize = 4;
+
+/// How pages should be cut into segments: no more than `PAGES_TOGETHER` to a segment, and
+/// never two tiers, or both table parts, in one.
 pub fn segment_runs(pages: &[PageEntry]) -> Vec<std::ops::Range<usize>> {
     let mut runs = Vec::new();
     let mut start = 0;
     for i in 1..=pages.len() {
         let cut = i == pages.len() || {
             let (a, b) = (&pages[start], &pages[i]);
-            i - start == SEGMENT_PAGES || a.tier != b.tier || a.flags != b.flags
+            i - start == PAGES_TOGETHER || a.tier != b.tier || a.flags != b.flags
         };
         if cut {
             runs.push(start..i);
@@ -120,6 +125,52 @@ fn segment_table(list: &[PackedSegment]) -> Vec<Segment> {
 }
 
 impl ShardParts {
+    /// The parts of a finished file. Written again they give the same bytes, unless the file
+    /// holds chunks that this code doesn't know: compare before you trust it.
+    pub fn of(shard: &Shard) -> Result<Self> {
+        let (t, h) = (&shard.tables, shard.root.header);
+        let packed = |s: &Segment| {
+            let stored = shard.segment_bytes(s)?.to_vec();
+            Ok(PackedSegment { stored, codec: s.codec, page_count: s.page_count, tier: s.tier })
+        };
+        let list = |tag| shard.root.chunk_in_file::<RoutePoint>(tag, 0, shard.bytes);
+        Ok(Self {
+            header: *h,
+            far: Some(Box::new(*shard.far)),
+            models: t.models.to_vec(),
+            groups: t.groups.iter().copied().collect(),
+            edges: t.edges.iter().copied().collect(),
+            far_edges: h.far_edges,
+            pages: t.pages.iter().copied().collect(),
+            segments: t.segments.iter().map(packed).collect::<Result<_>>()?,
+            tile_segments: shard.tile_segments.iter().map(packed).collect::<Result<_>>()?,
+            spaces: shard.spaces.to_vec(),
+            grades: shard.grades.to_vec(),
+            openings: shard.openings.to_vec(),
+            materials: shard.materials.to_vec(),
+            shader_groups: shard.shader_groups.to_vec(),
+            shader_functions: shard.shader_functions.to_vec(),
+            wgsl: shard.wgsl.to_owned(),
+            textures: shard.textures.to_vec(),
+            texture_mips: shard.texture_mips.to_vec(),
+            ground: shard.ground.copied(),
+            movers: shard.movers.to_vec(),
+            clip_keys: shard.clip_keys.to_vec(),
+            lights: shard.lights.to_vec(),
+            live: shard.live.to_vec(),
+            spawns: shard.spawns.to_vec(),
+            rides: shard.rides.to_vec(),
+            routes: shard.routes.to_vec(),
+            route_points: shard.route_points.to_vec(),
+            colliders: shard.root.chunk_in_file(tag::COLL, 0, shard.bytes)?.to_vec(),
+            collider_points: list(tag::COLP)?.to_vec(),
+            collider_indices: shard.root.chunk_in_file(tag::COLI, 0, shard.bytes)?.to_vec(),
+            fields: shard.fields.to_vec(),
+            solid: shard.solid.to_vec(),
+            solid_pages: shard.solid_pages.to_vec(),
+        })
+    }
+
     /// The file's bytes. Reads them back and checks them before returning.
     pub fn write(&self) -> Result<Vec<u8>> {
         let far = |t: u8| t >= FAR_TIER;

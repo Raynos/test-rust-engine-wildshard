@@ -1294,3 +1294,38 @@ fn a_block_that_ends_is_painted_in_place() {
     }
     assert!(seen > 0);
 }
+
+/// Files of older cooks hold up to 16 pages in a segment. Packed anew they're what this cook
+/// would have written.
+#[test]
+fn old_files_can_be_packed_anew() {
+    use format::write::{PackedSegment, ShardParts};
+    let file = cook_pack(&pack(&[island(60)], 40), &Options::default()).expect("cook").file;
+    let shard = format::Shard::parse(&file).expect("file");
+    assert!(shard.tables.segments.iter().all(|s| s.page_count <= 4));
+    let pages = shard.decode_all_pages().expect("pages");
+
+    let mut old = ShardParts::of(&shard).expect("parts");
+    old.segments.clear();
+    let mut start = 0;
+    for i in 1..=old.pages.len() {
+        let same = |p: &format::PageEntry| (p.tier, p.flags) == (old.pages[start].tier, old.pages[start].flags);
+        if i < old.pages.len() && i - start < 16 && same(&old.pages[i]) {
+            continue;
+        }
+        let mut raw = vec![];
+        for p in start..i {
+            format::codec::filter_page(&pages[p * format::PAGE_SIZE..][..format::PAGE_SIZE], &mut raw);
+        }
+        let tier = old.pages[start].tier;
+        old.pages[start..i].iter_mut().for_each(|p| p.segment = old.segments.len() as u32);
+        let stored = zstd::bulk::compress(&raw, 17).unwrap();
+        old.segments.push(PackedSegment { stored, codec: format::codec_id::FILTER_ZSTD, page_count: (i - start) as u16, tier });
+        start = i;
+    }
+    let old = old.write().expect("old file");
+    let shorter = format::Shard::parse(&old).expect("old").tables.segments.len();
+    assert!(shorter < shard.tables.segments.len(), "{shorter} segments");
+    assert!(cook::repack(&old).expect("repack") == file, "not the bytes the cook writes");
+    assert!(cook::repack(&file).expect("again") == file);
+}

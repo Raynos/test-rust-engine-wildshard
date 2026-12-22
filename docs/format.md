@@ -300,6 +300,14 @@ ASTC 4 x 4. A tile is 128 x 128 texels, exactly 16,384 bytes, with no header.
 - Small mips share **tail tiles**, each mip with its own gutter.
 - `TMIP` number `first_mip + layer * mips + mip` says where a mip's tiles start, how many
   there are, and where in the tile its first useful texel is.
+- A page segment holds up to 4 pages of one tier, so that a picture on a slow line waits for
+  little that it doesn't need. Older files hold up to 16, and readers must take both. `cook
+  repack` turns the old into the new, byte for byte as the cook would. Files grow by about
+  1% with it. Pages keep their order: coarse tiers first, in a tier the
+  zone's own shape before its models, and by place within each. A group's pages lie side by
+  side. So one request can fetch many.
+- `GEOM`, `TEXD` and `SOLD` are the last three chunks. Everything before them is needed to
+  open a zone, and can be loaded alone from the front of a file.
 - Tile segments hold up to 16 tiles. Tails come first, then small mips to large.
 
 ## 6. The picture of the ground
