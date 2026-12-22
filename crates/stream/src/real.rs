@@ -50,7 +50,7 @@ fn join(a: &mut Box3, b: &Box3) {
     }
 }
 
-fn half_to_f32(h: u16) -> f32 {
+pub fn half_to_f32(h: u16) -> f32 {
     let (e, m) = (i32::from(h >> 10 & 31), f32::from(h & 1023));
     let v = if e == 0 { m / 1024.0 * 2f32.powi(-14) } else { (1.0 + m / 1024.0) * 2f32.powi(e - 15) };
     if h >> 15 == 1 { -v } else { v }

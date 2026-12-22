@@ -1,13 +1,15 @@
-//! Does a cooked zone fit what the streamer needs? `audit [--all | --sides] <file.wshard>...`
+//! Does a cooked zone fit what the streamer needs? `audit [--all | --sides | --world] <file.wshard>...`
 //!
 //! Prints the pages at each step of detail, the pages one zone costs from far away, and the
 //! pages a world would need if every zone were like it. `--all` adds the models, the first
-//! groups and a comparison of spheres with tight boxes.
+//! groups and a comparison of spheres with tight boxes. `--world` counts what 81 x 81 such
+//! zones put in view at full quality.
 
-use format::{NEVER, Page, Shard, Tables, group_flags, lod};
+use format::{NEVER, Page, Shard, Tables, group_flags, lod, page_kind};
 use stream::meta::{BAND, MAX_KIDS, MAX_PAGES, MAX_PARENTS};
-use stream::pos::{Box3, PITCH, box_dist};
-use stream::real::RealZone;
+use stream::pos::{Box3, PITCH, box_dist, len};
+use stream::real::{RealZone, half_to_f32};
+use stream::view::{PerView, VIEWS, Views, add, worst};
 
 const EMPTY: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
 
@@ -124,6 +126,9 @@ fn audit(path: &str, everything: bool) -> Result<(), String> {
         }
     }
     far_cost(t);
+    if std::env::args().any(|a| a == "--world") {
+        in_view(&shard, t, bytes)?;
+    }
     if !everything {
         return Ok(());
     }
@@ -226,4 +231,112 @@ fn far_cost(t: &Tables<'_>) {
         let sum: u32 = cells.map(|(x, z)| wanted(t, [x as f32 * PITCH, high, z as f32 * PITCH])).sum();
         println!("  81 x 81 zones like this, {name}: {sum} pages, {:.0}% of the 41,779 there are", f64::from(sum) / 417.79);
     }
+}
+
+/// One group or placement: clusters and triangles.
+#[derive(Clone, Copy, Default)]
+struct Drawn {
+    clusters: f32,
+    tris: f32,
+}
+
+/// A placement: its model, place, scale, and the distance at which it is thinned out.
+type Placed = (usize, [f32; 3], f32, f32);
+
+/// Pages, clusters and triangles for 81 x 81 zones like this one, at full quality, before
+/// anything is hidden behind a hill or faces away.
+fn in_view(shard: &Shard<'_>, t: &Tables<'_>, bytes: &[u8]) -> Result<(), String> {
+    let zone = RealZone::read(bytes)?;
+    let groups: Vec<_> = t.groups.iter().collect();
+    // What each group draws, and what it hides in the coarser ones.
+    let (mut own, mut less) = (vec![Drawn::default(); groups.len()], vec![Drawn::default(); groups.len()]);
+    let mut batches: Vec<Vec<Placed>> = vec![Vec::new(); groups.len()];
+    let raw = shard.decode_all_pages().map_err(|e| format!("{e:?}"))?;
+    let mut words = vec![0u32; raw.len() / 4];
+    bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
+    for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(t.pages.iter()) {
+        if e.kind == page_kind::GEOMETRY {
+            for c in Page::parse(page).map_err(|e| format!("{e:?}"))?.clusters {
+                let count = |d: &mut Drawn| {
+                    d.clusters += 1.0;
+                    d.tris += f32::from(c.triangle_count);
+                };
+                count(&mut own[c.group as usize]);
+                if c.source != format::NONE {
+                    count(&mut less[c.source as usize]);
+                }
+            }
+        } else if e.kind == page_kind::INSTANCES {
+            let (runs, placed) = Page::parse_instances(page).map_err(|e| format!("{e:?}"))?;
+            for r in runs {
+                for i in &placed[usize::from(r.first)..usize::from(r.first) + usize::from(r.count)] {
+                    let big = i.scale.map(|s| half_to_f32(s).abs()).into_iter().fold(0.0, f32::max);
+                    let thin = r.thin_from + (r.gone_at - r.thin_from) * (1.0 - f32::from(i.rank) / 65_535.0);
+                    batches[e.first_group as usize].push((usize::from(r.model), i.pos, big, if r.gone_at > 0.0 { thin } else { f32::MAX }));
+                }
+            }
+        }
+    }
+    // The streamer's own boxes and errors, which reach further than the file's for some.
+    let mut known = vec![None; groups.len()];
+    known[zone.info.top.group as usize] = Some((zone.info.top.bounds(), zone.info.top.error));
+    for g in 0..groups.len() as u32 {
+        for k in zone.kids(g) {
+            known[k.group as usize] = Some((k.bounds(), k.error));
+        }
+    }
+    let mut by_model = vec![Vec::new(); t.models.len()];
+    for (i, g) in groups.iter().enumerate().filter(|(_, g)| g.model > 0) {
+        by_model[usize::from(g.model)].push(i);
+    }
+    let views = Views::new(3024.0 / 1964.0, 60f32.to_radians());
+    println!("  81 x 81 zones like this at full quality, for the worst of {VIEWS} directions, before hiding anything:");
+    for (name, high) in [("25 m up", 25.0f32), ("1 km up", 1000.0), ("8 km up", 8000.0)] {
+        let (mut pages, mut shared, mut copies) = (0u32, vec![false; groups.len()], 0u32);
+        let mut sums: [PerView; 4] = [[0.0; VIEWS]; 4];
+        for cell in 0..81 * 81 {
+            let at = [-(cell % 81 - 40) as f32 * PITCH, high, -(cell / 81 - 40) as f32 * PITCH];
+            let ball = |b: &Box3| -> ([f32; 3], f32) {
+                (std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]), 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k])))
+            };
+            for (i, g) in groups.iter().enumerate() {
+                let Some((bx, _)) = known[i].filter(|(bx, error)| box_dist(at, bx) < error * lod::K_OVER_LIMIT) else { continue };
+                pages += u32::from(g.page_count);
+                shared[i] = true;
+                for &(m, pos, big, gone) in &batches[i] {
+                    let c: [f32; 3] = std::array::from_fn(|k| pos[k] - at[k]);
+                    let radius = t.models[m].sphere[3] * big;
+                    let near = (len(c) - radius).max(0.0);
+                    if len(c) > gone {
+                        continue;
+                    }
+                    let mut sum = Drawn::default();
+                    for &k in by_model[m].iter().filter(|&&k| groups[k].error == NEVER || near < groups[k].error * big * lod::K_OVER_LIMIT) {
+                        sum.clusters += own[k].clusters - less[k].clusters;
+                        sum.tris += own[k].tris - less[k].tris;
+                    }
+                    copies += 1;
+                    add(&mut sums[2], &views.of(c, radius, sum.clusters));
+                    add(&mut sums[3], &views.of(c, radius, sum.tris));
+                }
+                if g.model > 0 || g.flags & group_flags::BATCH != 0 {
+                    continue;
+                }
+                let (c, r) = ball(&bx);
+                add(&mut sums[0], &views.of(c, r, own[i].clusters));
+                add(&mut sums[1], &views.of(c, r, own[i].tris));
+                if let Some((up, _)) = t.parents(g).first().and_then(|&p| known[p as usize]) {
+                    let (c, r) = ball(&up);
+                    add(&mut sums[0], &views.of(c, r, -less[i].clusters));
+                    add(&mut sums[1], &views.of(c, r, -less[i].tris));
+                }
+            }
+        }
+        let once: u32 = groups.iter().zip(&shared).filter(|(_, s)| **s).map(|(g, _)| u32::from(g.page_count)).sum();
+        let [land, land_tris, trees, tree_tris] = sums.map(|s| worst(&s));
+        println!("    {name}: {pages} pages if all differ ({:.0}% of 41,779), {once} if they share a file", f64::from(pages) / 417.79);
+        println!("      clusters: {:.0}k of land, {:.0}k of {copies} copies: {:.0}% of 131,072", land / 1e3, trees / 1e3, (land + trees) / 1310.72);
+        println!("      triangles: {:.1} M of land, {:.1} M of copies: {:.0}% of 12.6 M", land_tris / 1e6, tree_tris / 1e6, (land_tris + tree_tris) / 125_829.12);
+    }
+    Ok(())
 }
