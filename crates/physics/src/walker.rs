@@ -96,6 +96,8 @@ pub struct Walker {
     hangs: Vec3,
     /// For so many seconds it has pushed without getting on.
     leans: f32,
+    anchor: Vec3,
+    stalled: f32,
     tries: u8,
     /// Two places where it stood firmly, 1.5 m apart, the later one first.
     trail: [Option<Vec3>; 2],
@@ -133,6 +135,8 @@ impl Walker {
             wedged: 0.0,
             hangs: feet,
             leans: 0.0,
+            anchor: feet,
+            stalled: 0.,
             tries: 0,
             trail: [None; 2],
             pit: None,
@@ -164,6 +168,7 @@ impl Walker {
         self.before -= by;
         self.firm = self.firm.map(|f| f - by);
         self.hangs -= by;
+        self.anchor -= by;
         self.pit = self.pit.map(|p| p - by);
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.nowhere = None;
@@ -302,16 +307,7 @@ impl Walker {
                     if self.tries >= TRIES
                         && let Some(back) = self.trail[1]
                     {
-                        let counts = Counts {
-                            freed: self.counts.freed + 1,
-                            ..self.counts
-                        };
-                        let there = Self::new(back + Vec3::Y * EYES, Vec3::ZERO);
-                        *self = Self {
-                            counts,
-                            firm: Some(back),
-                            ..there
-                        };
+                        self.backtrack(back);
                         return;
                     }
                     (self.pit, self.nowhere) = (Some(self.feet), None);
@@ -321,6 +317,23 @@ impl Walker {
             let v = level + (want - level) * (1.0 - (-STEP / AIR).exp());
             let fall = (self.velocity.y - GRAVITY * STEP).max(-FALL);
             self.motion(touch, near, Vec3::new(v.x, fall, v.z), None);
+        }
+        // A seam in a deep pocket can keep reporting a little progress
+        // in alternating directions. Check the net progress as well.
+        if want == Vec3::ZERO || self.feet.distance(self.anchor) > 0.8 {
+            self.anchor = self.feet;
+            self.stalled = 0.;
+        } else {
+            self.stalled += STEP;
+            if self.stalled > 1.5 {
+                self.stalled = 0.;
+                if let Some(back) = self.trail[1]
+                    && (self.in_a_pit(touch, near) || touch.inside(near, middle(self.feet)))
+                {
+                    self.backtrack(back);
+                    return;
+                }
+            }
         }
         if self.ground.is_some() {
             self.jumps = 0;
@@ -337,6 +350,18 @@ impl Walker {
         {
             self.rescue(touch, near);
         }
+    }
+
+    fn backtrack(&mut self, back: Vec3) {
+        let counts = Counts {
+            freed: self.counts.freed + 1,
+            ..self.counts
+        };
+        *self = Self {
+            counts,
+            firm: Some(back),
+            ..Self::new(back + Vec3::Y * EYES, Vec3::ZERO)
+        };
     }
 
     /// Back to the last firm ground, or to whatever is on top here.
@@ -395,7 +420,7 @@ impl Walker {
             },
             autostep: face.map(|_| CharacterAutostep {
                 max_height: Absolute(CLIMB),
-                min_width: Absolute(RADIUS + 0.03),
+                min_width: Absolute(RADIUS * 0.5),
                 include_dynamic_bodies: false,
             }),
             snap_to_ground: face.map(|_| Absolute(CLIMB)),
@@ -442,13 +467,16 @@ impl Walker {
             self.ground = face;
         } else {
             self.feet += out;
+            if out.length_squared() > 0.0001 {
+                self.feet += touch.out_of(near, &body(), middle(self.feet));
+            }
         }
         if face.is_some() {
             let most = self.lag.abs().max(CLIMB);
             self.lag = (self.lag - (self.feet.y - start.y - way.y)).clamp(-most, most);
             // Two opposite contacts can leave a few micrometres of
             // solver noise. Reuse only a stationary, supported result.
-            if self.feet.distance(start) < 0.0001 && self.ground.is_some() {
+            if self.feet.distance(start) < 0.00025 && self.ground.is_some() {
                 self.feet = start;
                 velocity = Vec3::ZERO;
             }
@@ -471,7 +499,11 @@ impl Walker {
                 }
             }
         }
-        self.nowhere = (self.feet == start && face.is_some() && self.ground == face).then_some(now);
+        self.nowhere = if self.feet == start && face.is_some() {
+            self.ground.map(|n| ([start, now.0[1], n], now.1))
+        } else {
+            None
+        };
         self.velocity = velocity;
     }
 }

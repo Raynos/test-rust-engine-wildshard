@@ -209,7 +209,23 @@ impl Touch {
                 .queries()
                 .intersect_aabb_conservative(shape.compute_aabb(&pose))
             {
-                if front(co, pose.translation)
+                let t = co.shape().as_triangle().unwrap();
+                let normal = t.normal().unwrap();
+                let rel = pose.translation - t.a;
+                let side = normal.dot(rel);
+                if side < 0. && co.user_data & 256 == 0 {
+                    continue;
+                }
+                let plane = rapier3d::parry::shape::HalfSpace {
+                    normal: if side < 0. { -normal } else { normal },
+                };
+                if query::details::contact_halfspace_support_map(
+                    &Pose::from_translation(rel),
+                    &plane,
+                    &capsule,
+                    0.,
+                )
+                .is_some()
                     && let Ok(Some(hit)) =
                         query::contact(co.position(), co.shape(), &pose, shape, 0.)
                     && hit.dist < deepest

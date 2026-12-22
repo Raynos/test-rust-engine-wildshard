@@ -71,3 +71,10 @@ The separate platform example uses Rapier kinematic friction. It moves
 a box with a rigid body, updates one leaf and checks the rider stays
 within 2 mm. Measured 2.22 us/tick over 30 m, median of 21 rides. There
 is no moving-floor ID or velocity in the current static zone format.
+
+Measured after reducing the tread width from 33 to 15 cm: 14 of 14
+Cratefall stair routes both ways. Steep paths: 599 of 600 up and 595
+down. On 900 walks of 15 seconds, zero falls, zero permanent traps
+and zero frames over 1 cm in a surface. Three finishes marked inside,
+two temporary traps in Pine Hollow. The inside vote uses ray directions
+and can disagree with local penetration tests.

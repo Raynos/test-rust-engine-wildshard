@@ -234,6 +234,12 @@ impl Touch {
             way: velocity * AHEAD,
             wide: Vec3::splat(BESIDE),
         };
+        // At flight speed, prefetch the actual flight corridor before
+        // the wider margins. The loader can only return six pages a frame.
+        let path = Line {
+            wide: Vec3::splat(2.),
+            ..ahead
+        };
         // The nearest of those that are missing.
         let mut best = [(f32::INFINITY, 0u32); 16];
         let most = out.len().min(best.len());
@@ -255,7 +261,13 @@ impl Touch {
             if far > ROUND && !on_the_way {
                 continue;
             }
-            let far = if on_the_way { far * 0.25 } else { far };
+            let far = if on_the_way && path.meets(min, max, 1.) {
+                far * 0.01
+            } else if on_the_way {
+                far * 0.25
+            } else {
+                far
+            };
             for page in std::iter::once(i as u32).chain(solid.needs(p).iter().copied()) {
                 match slot_of[page as usize] {
                     NONE => {
