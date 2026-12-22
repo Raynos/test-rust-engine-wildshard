@@ -6,6 +6,7 @@ import source from './source.json' with { type: 'json' };
 import { groundMaterial } from './shaders/ground.ts';
 import { grade, HAZE, sky } from './shaders/sky.ts';
 import { SUN_COLOR, SUN_DIR, texPair, pending } from './src/cuts/gfx.ts';
+import { cover } from './src/cover.ts';
 import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
@@ -38,8 +39,9 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   });
   dress(land.geometry);
   water(zone);
-  const giant = await heart(zone), told = await forest(zone);
+  const giant = await heart(zone), told = await forest(zone), floor = await cover(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
+  console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge`);
 
   for (const text of [
     'haze: one colour in all directions; in the room it warms towards the sun',

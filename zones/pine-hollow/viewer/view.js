@@ -57,8 +57,33 @@ const groups = pack.instances.map((g) => {
   }
   return { ...me, space: g.space ?? 0, copies: g.xf.n, firstCopy: first, material: pack.materials[g.material], mover: g.mover ?? -1, plant: g.kind === 'plant', centre: lo.map((v, j) => (v + hi[j]) / 2), radius: Math.hypot(...lo.map((v, j) => (hi[j] - v) / 2)) + 2 };
 });
+// ---- fields: grown again round the camera by the contract's rule, into rows kept free after the copies. Not the engine's own hash.
+const ROOM = pack.fields.length ? 90000 : 0, grown = new Float32Array(ROOM * 20);
+const fields = pack.fields.map((f, number) => ({ ...f, number, tall: f.tall && new Uint8Array(buf, base + f.tall.at, f.w * f.h), tint: f.tint && new Uint8Array(buf, base + f.tint.at, f.w * f.h * 4), density: new Uint8Array(buf, base + f.density.at, f.w * f.h), height: floats(f.height, 1),
+  groups: f.meshes.map((m) => { const g = { ...meshes[m], space: f.space, copies: 0, firstCopy: 0, material: pack.materials[f.material], mover: -1, field: true, centre: [0, 0, 0], radius: 0 }; groups.push(g); return g; }) }));
+const pcg = (v) => { const s = (Math.imul(v, 747796405) + 2891336453) >>> 0, w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0; return ((w >>> 22) ^ w) >>> 0; };
+function growAll(eye) {
+  let n = 0;
+  for (const f of fields) {
+    const lists = f.groups.map(() => []), last = f.step * (f.w - 1), deep = f.step * (f.h - 1), each = Math.round(f.perM2 * 64), R = f.reach;
+    const read = (a, u, v) => { const i = Math.min(f.w - 2, Math.floor(u)), j = Math.min(f.h - 2, Math.floor(v)), s = u - i, t = v - j, o = j * f.w + i; return (a[o] * (1 - s) + a[o + 1] * s) * (1 - t) + (a[o + f.w] * (1 - s) + a[o + f.w + 1] * s) * t; };
+    for (let tz = Math.floor(Math.max(f.origin[1], eye[2] - R) / 8); tz * 8 < Math.min(f.origin[1] + deep, eye[2] + R); tz++) for (let tx = Math.floor(Math.max(f.origin[0], eye[0] - R) / 8); tx * 8 < Math.min(f.origin[0] + last, eye[0] + R); tx++) for (let i = 0; i < each; i++) {
+      let h = pcg((pack.zone.seed * 31 + f.number * 7919 + tx * 1973 + tz * 9277 + i * 26699) | 0); const roll = () => (h = pcg(h)) / 4294967296, rank = roll(), x = tx * 8 + roll() * 8, z = tz * 8 + roll() * 8, u = (x - f.origin[0]) / f.step, v = (z - f.origin[1]) / f.step;
+      if (u < 0 || v < 0 || u > f.w - 1 || v > f.h - 1 || roll() * 255 >= read(f.density, u, v)) continue;
+      const y = read(f.height, u, v), d = Math.hypot(x - eye[0], y - eye[1], z - eye[2]), stay = d <= R / 8 ? 1 : (R / 8 / d) ** 1.5 * Math.min(1, (R - d) / (R * .2)); if (rank > stay) continue;
+      const shrink = Math.min(1, (stay - rank) / (.2 * stay)), wide = Math.min(3, Math.sqrt(1 / Math.max(.05, stay))), k = Math.floor(roll() * lists.length), share = f.tall ? read(f.tall, u, v) / 255 : roll(), s = (f.size[0] + (f.size[1] - f.size[0]) * share) * shrink, a = roll() * 6.2832;
+      const e = .5, nx = (read(f.height, Math.max(0, u - e), v) - read(f.height, Math.min(f.w - 1, u + e), v)) / f.step * (1 - f.upright), nz = (read(f.height, u, Math.max(0, v - e)) - read(f.height, u, Math.min(f.h - 1, v + e))) / f.step * (1 - f.upright), l = 1 / Math.hypot(nx, 1, nz), Y = [nx * l, l, nz * l];
+      let X = [Math.cos(a), 0, -Math.sin(a)]; const q = X[0] * Y[0] + X[2] * Y[2]; X = X.map((c, j) => c - q * Y[j]); const m = Math.hypot(...X); X = X.map((c) => c / m); const Z = [X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]], w = s * wide, p = [x, y, z];
+      const c = f.tint ? (Math.round(v) * f.w + Math.round(u)) * 4 : 0, row = [];
+      for (let j = 0; j < 3; j++) row.push(X[j] * w, Y[j] * s, Z[j] * w, p[j]);
+      row.push(...(f.tint ? [0, 1, 2].map((j) => f.tint[c + j] / 255) : [1, 1, 1]), 1, -1, rank, 0, 0); lists[k].push(row);
+    }
+    lists.forEach((list, k) => { const g = f.groups[k]; g.firstCopy = copies + n; g.copies = Math.min(list.length, ROOM - n); for (let i = 0; i < g.copies; i++) grown.set(list[i], (n + i) * 20); n += g.copies; if (g.copies < list.length) console.error(`field ${f.name}: more plants than the preview has room for`); });
+  }
+  gpu.queue.writeBuffer(copyBuf, copies * 80, grown, 0, n * 20);
+}
 const store = (data, usage = 128) => { const b = gpu.createBuffer({ size: Math.max(80, data.byteLength), usage: usage | 8 }); if (data.byteLength) gpu.queue.writeBuffer(b, 0, data); return b; };
-const copyBuf = store(rows), moverBuf = gpu.createBuffer({ size: Math.max(1, pack.movers.length) * 48, usage: 128 | 8 });
+const all = new Float32Array(rows.length + grown.length); all.set(rows); const copyBuf = store(all), moverBuf = gpu.createBuffer({ size: Math.max(1, pack.movers.length) * 48, usage: 128 | 8 });
 const liveBuf = store(Float32Array.from([...pack.live.map((l) => l.value), 0]));
 
 // ---- textures ----
@@ -258,6 +283,7 @@ function draw(now) {
     for (let step = 0; step <= GLOW * 2 - 2; step++) { const up = step >= GLOW, to = up ? GLOW * 2 - 2 - step : step; glows.push({ up, view: views[to], pipe: step === 0 ? glowPipe.first : up ? glowPipe.up : glowPipe.down, bind: from(step === 0 ? light : views[up ? to + 1 : to - 1]) }); }
     targets = { glows, w, h, many: t(LIGHT, 16, SAMPLES), depth: t(DEPTH, 16, SAMPLES), light, bind: gpu.createBindGroup({ layout: tonePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: light }, { binding: 1, resource: views[0] }, { binding: 2, resource: sampler.clamp }, { binding: 3, resource: gradeOf(pack.spaces[0]) }] }) }; }
   moveAll(time);
+  if (ROOM && (!cam.grown || Math.hypot(...sub(cam.grown, cam.eye)) > 3)) { growAll(cam.eye); cam.grown = [...cam.eye]; }
   const fwd = unit(sub(cam.at, cam.eye)), right = unit(cross(fwd, [0, 1, 0])), up = cross(right, fwd), ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * w / h, near = .1, f = new Float32Array(80), e = cam.eye;
   const rowsVP = [[...right.map((v) => v / tx), -dot(right, e) / tx], [...up.map((v) => v / ty), -dot(up, e) / ty], [0, 0, 0, near], [...fwd, -dot(fwd, e)]];
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) f[c * 4 + r] = rowsVP[r][c];
@@ -268,12 +294,12 @@ function draw(now) {
   gpu.queue.writeBuffer(frameBuf, 0, f);
   { const r = rowOf(space); if (cam.clear) r[31] = r[11] = 0; gpu.queue.writeBuffer(zoneBufs[0], 0, r); }
   const enc = gpu.createCommandEncoder(), k1 = Math.hypot(1, tx), k2 = Math.hypot(1, ty); let calls = 0, triangles = 0;
-  const seen = (g) => { if (g.mover >= 0) return true; const d = sub(g.centre, e), x = dot(d, right), y = dot(d, up), zz = dot(d, fwd); if (g.plant && Math.hypot(...d) - g.radius > 90) return false; return zz > -g.radius && Math.abs(x) - zz * tx < g.radius * k1 && Math.abs(y) - zz * ty < g.radius * k2; };
+  const seen = (g) => { if (g.field) return g.copies > 0; if (g.mover >= 0) return true; const d = sub(g.centre, e), x = dot(d, right), y = dot(d, up), zz = dot(d, fwd); if (g.plant && Math.hypot(...d) - g.radius > 90) return false; return zz > -g.radius && Math.abs(x) - zz * tx < g.radius * k1 && Math.abs(y) - zz * ty < g.radius * k2; };
   const put = (pass, g) => { pass.setBindGroup(1, g.bind); pass.drawIndexed(g.count, g.copies, g.start, g.first, g.firstCopy); calls++; triangles += g.count / 3 * g.copies; };
   boxes.forEach((b, k) => {
     const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadeTex.createView({ dimension: '2d', baseArrayLayer: k, arrayLayerCount: 1 }), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
     pass.setBindGroup(0, shadeBind); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
-    for (const g of groups) if (g.pipes.shade && !g.plant && (g.mover >= 0 || Math.abs(dot(sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
+    for (const g of groups) if (g.pipes.shade && !g.plant && !g.field && (g.mover >= 0 || Math.abs(dot(sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
     pass.end();
   });
   calls = triangles = 0;
