@@ -18,12 +18,14 @@ Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 | Setting    | For   | Meaning                                         |
 |------------|-------|-------------------------------------------------|
 | `ASK`      | bake  | places asked about per 1 m cell and way, 1 or 2 |
+| `FILL`     | bake  | half metres filled behind walls, 1 if not set   |
 | `KEEP_ALL` | bake  | keep cells that no ray from outside reaches     |
 | `WAYS`     | bake  | directions of those rays, 160 if not set        |
 | `GAP_CM`   | bake  | centimetres between those rays, 90 if not set   |
-| `PIXELS`   | both  | width in pixels an octant may have, 1 if not set |
+| `PIXELS`   | both  | width in pixels an octant may have, 1.12 if not set |
 | `TRUE`     | shoot | draw triangles this many times larger each way  |
 | `BOTH`     | shoot | show backs of one-sided triangles, 1 for yes    |
+| `SHARED`   | time  | 1 for one set of pages under every zone         |
 | `PICTURES` | time  | also save a picture of each view                |
 
 ## Files
@@ -41,16 +43,23 @@ Everything baked goes to `out/fartrial` (or `FARTRIAL=<folder>`), not to git.
 
 ## What is in a word
 
-`trace.wgsl` reads four `u32` a word. A word covers 1, 2, 4, 8, 16 or 32 m.
+One `u32`. A word covers 1, 2, 4, 8, 16 or 32 m.
 
-1. Bits 0-7: which octants hold something. Bits 8-22: how much of the view it
-   covers along x, y and z, five bits each.
-2. The first child. Children lie side by side in the order of their octants.
-3. Its light seen from above: square roots of a sixteenth, ten bits a channel.
-4. The same, seen from the side.
+- Bits 0-7: which octants hold something.
+- Bits 8-22: how much of the view it covers along x, y and z, five bits each.
+- Bits 24-31: one of the zone's 256 pairs of colours, from above and from the
+  side. Colours are square roots of a sixteenth, ten bits a channel.
 
-The design has one `u32` a word and a palette, whose entries can hold both
-colours. That is not done here.
+Words lie in Morton order in runs of at most 3,624, one run to a page of 4,096
+`u32`. A run is:
+
+- 16 places in the pool where the runs of its children start. 0 is "not here",
+  and the walk then draws the word itself.
+- Blocks of nine: how many children come before this block, then eight words.
+
+A child is found by counting the octants before it, then through that table.
+The root is one page or more in a row: the colours, a grid of 32 m places, the
+run of 32 m words, and the run of 16 m words if it fits.
 
 ## How it is timed
 
@@ -62,8 +71,9 @@ The tone curve is outside the clock. The worst view is `1 km, ahead`.
 Compare two versions of the walk in the same minute: other work on this Mac
 moves the middle by a third. Check that the pictures stay the same.
 
-**The times flatter the design in two ways.** Every zone reads the same tree,
-and all of it is in memory with no page to look up.
+Every zone has its own pages at scattered places in the pool, as many as its
+distance asks for. What the pages say is the same in each zone. `SHARED=1` lets
+all zones read one full set, which flatters the design: use it only to compare.
 
 ## Not in the trial
 

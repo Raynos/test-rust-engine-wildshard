@@ -1,15 +1,15 @@
-// Loads a baked tree and hands back its buffers and its shader.
-export async function loadFar(gpu, zone, focal, { pixels = 1 } = {}) {
+// Loads a baked tree's pages and hands back a pool of them on the GPU, with the shader that reads it.
+export const PAGE = 16384;
+/** Pixels an octant may have: the design allows √3 octants to be 1.7 px off. */
+export const PIXELS = 1934.7 / 1732.9;
+export async function loadFar(gpu, zone, focal, { pixels = PIXELS, room = 0 } = {}) {
   const get = async (n) => { const r = await fetch(`/store/${zone}/${n}`); if (!r.ok) throw new Error(`no ${n} for ${zone}`); return r; };
-  const about = await (await get('tree.json')).json(), words = new Uint32Array(await (await get('tree.bin')).arrayBuffer()), box = (await (await get('box.json')).json());
-  const n = words.length / 4, shape = new Uint32Array(n * 2), paint = new Uint32Array(n * 2);
-  for (let i = 0; i < n; i++) { shape.set(words.subarray(i * 4, i * 4 + 2), i * 2); paint.set(words.subarray(i * 4 + 2, i * 4 + 4), i * 2); }
-  const low = [0, 1, 2].map((a) => Math.floor(box[a] / 32)), size = [0, 1, 2].map((a) => Math.max(...about.roots.map((r) => r[a])) - low[a] + 1), roots = new Uint32Array(size[0] * size[1] * size[2]);
-  about.roots.forEach((r, i) => { const [x, y, z] = r.map((v, a) => v - low[a]); roots[(y * size[2] + z) * size[0] + x] = i + 1; });
-  const buffer = (data, usage) => { const b = gpu.createBuffer({ size: data.byteLength, usage: usage | 8 }); gpu.queue.writeBuffer(b, 0, data); return b; };
-  // One octant may be `pixels` wide on the screen before a finer one is asked for.
-  const row = new ArrayBuffer(64); new Uint32Array(row).set(size); new Float32Array(row).set([box[0], box[1], box[2], 0, box[3], box[4], box[5], 0, pixels / focal, focal], 4);
-  const rowBuf = buffer(row, 64), list = [rowBuf, buffer(roots, 128), buffer(shape, 128), buffer(paint, 128)];
-  const layout = gpu.createBindGroupLayout({ entries: list.map((_, binding) => ({ binding, visibility: 2 | 4, buffer: { type: binding ? 'read-only-storage' : 'uniform' } })) });
-  return { about, box, layout, bind: gpu.createBindGroup({ layout, entries: list.map((buffer, binding) => ({ binding, resource: { buffer } })) }), wgsl: async (group) => (await (await fetch('/trace.wgsl')).text()).replaceAll('(FAR)', `(${group})`), detail: (p) => gpu.queue.writeBuffer(rowBuf, 48, new Float32Array([p / focal])) };
+  const about = await (await get('pages.json')).json(), pages = new Uint32Array(await (await get('pages.bin')).arrayBuffer()), box = await (await get('box.json')).json();
+  // One zone, all of its pages in their own order, unless the caller wants `room` for its own.
+  const pool = gpu.createBuffer({ size: room * PAGE || pages.byteLength, usage: 128 | 8 }), rowBuf = gpu.createBuffer({ size: 64, usage: 64 | 8 });
+  if (!room) gpu.queue.writeBuffer(pool, 0, pages);
+  // How far above the root's low corner things start: a box can begin inside a 32 m word that is empty.
+  const row = new ArrayBuffer(64); new Uint32Array(row).set([...about.size, about.base]); new Float32Array(row).set([box[0], box[1], box[2], 0, box[3], box[4], box[5], 0, pixels / focal], 4); gpu.queue.writeBuffer(rowBuf, 0, row);
+  const layout = gpu.createBindGroupLayout({ entries: [rowBuf, pool].map((_, binding) => ({ binding, visibility: 2 | 4, buffer: { type: binding ? 'read-only-storage' : 'uniform' } })) });
+  return { about, pages, box, pool, layout, pixels, bind: gpu.createBindGroup({ layout, entries: [rowBuf, pool].map((buffer, binding) => ({ binding, resource: { buffer } })) }), wgsl: async (group) => (await (await fetch('/trace.wgsl')).text()).replaceAll('(FAR)', `(${group})`), detail: (p) => gpu.queue.writeBuffer(rowBuf, 48, new Float32Array([p / focal])) };
 }

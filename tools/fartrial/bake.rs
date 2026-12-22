@@ -160,8 +160,8 @@ fn stamp(grid: &mut Grid, p: [V; 3], one_sided: bool, dice: &mut u32, hit: impl 
 
 /// Which octants stand in the same column along an axis: of the 8 x 8 points, a quarter.
 fn quarter(o: usize, a: usize) -> u64 { 0x0f0f_0f0f << ((o >> ((a + 1) % 3) & 1) * 4 + (o >> ((a + 2) % 3) & 1) * 32) }
-/// Fills up to 1 m behind walls and ground, so that a ray which clips the corner between two steps ends inside.
-fn fill(grid: &mut Grid) {
+/// Fills `deep` octants of half a metre behind walls and ground, so that a ray which clips the corner between two steps ends inside.
+fn fill(grid: &mut Grid, deep: usize) {
     let mut inside = vec![];
     for (at, i) in grid.list() {
         let c = grid.cells[i];
@@ -170,7 +170,7 @@ fn fill(grid: &mut Grid) {
             for o in (0..8).filter(|o| (c.faces[face] & !c.faces[face ^ 1]) >> o & 1 == 1) {
                 let (a, back) = (face / 2, if face % 2 == 1 { -1 } else { 1 });
                 let mut p = [0, 1, 2].map(|k| at[k] * 2 + (o >> k & 1));
-                for _ in 0..2 {
+                for _ in 0..deep {
                     p[a] += back;
                     let (to, o) = (p.map(|v| v.div_euclid(2)), (0..3).map(|k| p[k].rem_euclid(2) << k).sum::<i32>() as usize);
                     let Some(cell) = grid.at(to) else { break };
@@ -235,7 +235,7 @@ fn cells(manifest: &str, out: &str) {
         groups.push(g);
     }
     let before = grid.list().len();
-    fill(&mut grid);
+    fill(&mut grid, number("FILL", 1));
     let list = grid.list();
     println!("{:.1} s  {tris} triangles, {before} cells of 1 m and {} filled behind them", clock.elapsed().as_secs_f32(), list.len() - before);
 
@@ -328,6 +328,8 @@ fn cells(manifest: &str, out: &str) {
 
 struct Word { at: [i32; 3], octants: u8, cover: V, color: [V; 2], weight: [f32; 2], first: u32 }
 fn octant(at: [i32; 3]) -> i32 { (0..3).map(|a| at[a].rem_euclid(2) << a).sum() }
+/// Neighbours in space are neighbours in the list, at every level alike, and children stand in the order of their octants.
+fn along(at: [i32; 3], level: u32) -> u64 { let p = at.map(|v| (v + (4096 >> level)) as u64); (0..14).map(|b| (0..3).map(|a| (p[a] >> b & 1) << (b * 3 + a)).sum::<u64>()).sum() }
 fn tree(out: &str) {
     let read = |n: &str| std::fs::read(format!("{out}/{n}")).unwrap();
     let (cells, owner, looks) = (read("cells.bin"), read("owner.bin"), read("looks.bin"));
@@ -349,8 +351,7 @@ fn tree(out: &str) {
     }).collect();
     let mut levels = vec![];
     for level in 0..6 {
-        // Children of one word side by side, in the order of their octants.
-        words.sort_by_key(|w| (w.at.map(|v| v.div_euclid(2)), octant(w.at)));
+        words.sort_by_cached_key(|w| along(w.at, level));
         if level == 5 { break; }
         let mut up: Vec<Word> = vec![];
         for (i, w) in words.iter().enumerate() {
@@ -375,25 +376,100 @@ fn tree(out: &str) {
         levels.push(std::mem::replace(&mut words, up));
     }
     levels.push(words);
-    // Coarse first. Four numbers a word: octants and coverage, first child, colour from above and from the side.
+    // Coarse first.
     levels.reverse();
-    let (mut bytes, mut before) = (vec![], 0u32);
-    for (k, l) in levels.iter().enumerate() {
-        let next = before + l.len() as u32;
-        for w in l {
-            let c = w.cover.map(|c| (c * 31.0).round() as u32);
-            // Square roots of a sixteenth of the light, ten bits each.
-            let [top, side] = w.color.map(|c| (0..3).map(|k| ((c[k] / 16.0).clamp(0.0, 1.0).sqrt() * 1023.0).round() as u32 * (1 << (k * 10))).sum::<u32>());
-            for v in [w.octants as u32 | c[0] << 8 | c[1] << 13 | c[2] << 18, if k == 5 { 0 } else { next + w.first }, top, side] { bytes.extend(v.to_le_bytes()); }
-        }
-        before = next;
-    }
-    std::fs::write(format!("{out}/tree.bin"), bytes).unwrap();
-    let roots: Vec<_> = levels[0].iter().map(|w| w.at).collect();
-    let sizes: Vec<_> = levels.iter().map(|l| l.len()).collect();
-    std::fs::write(format!("{out}/tree.json"), format!("{{\"words\":{sizes:?},\"roots\":{roots:?}}}")).unwrap();
-    println!("words of 32 to 1 m: {sizes:?}, {} in all", sizes.iter().sum::<usize>());
+    let colours = palette(&levels);
+    pages(out, &levels, &colours);
 }
+
+/// Square roots of a sixteenth of the light, so that dark things get their share.
+fn six(w: &Word) -> [f32; 6] { std::array::from_fn(|i| (w.color[i / 3][i % 3] / 16.0).clamp(0.0, 1.0).sqrt()) }
+fn apart(a: &[f32; 6], b: &[f32; 6]) -> f32 { (0..6).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum() }
+fn nearest(list: &[[f32; 6]], c: &[f32; 6]) -> usize { (0..list.len()).min_by(|a, b| apart(&list[*a], c).total_cmp(&apart(&list[*b], c))).unwrap() }
+/// 256 pairs of colours for the whole zone, by ten rounds of k-means over a sample of its words.
+fn palette(levels: &[Vec<Word>]) -> Vec<[f32; 6]> {
+    let all: Vec<_> = levels.iter().flatten().collect();
+    let sample: Vec<_> = (0..40_000.min(all.len())).map(|i| six(all[(i as u64 * 2_654_435_761 % all.len() as u64) as usize])).collect();
+    // Starts far from each other, so that a rare red flag gets an entry.
+    let mut list = vec![sample[0]];
+    let mut far: Vec<f32> = sample.iter().map(|c| apart(c, &list[0])).collect();
+    while list.len() < 256 {
+        let next = sample[(0..far.len()).max_by(|a, b| far[*a].total_cmp(&far[*b])).unwrap()];
+        for (f, c) in far.iter_mut().zip(&sample) { *f = f.min(apart(c, &next)); }
+        list.push(next);
+    }
+    for _ in 0..10 {
+        let mut sums = vec![([0f32; 6], 0f32); 256];
+        for c in &sample { let s = &mut sums[nearest(&list, c)]; for i in 0..6 { s.0[i] += c[i]; } s.1 += 1.0; }
+        for (l, s) in list.iter_mut().zip(&sums) { if s.1 > 0.0 { *l = s.0.map(|v| v / s.1); } }
+    }
+    list
+}
+
+/// A page is 4,096 numbers. Words lie in runs: 16 numbers that say where the runs of their children start, 0 for not
+/// here, then blocks of nine: how many children come before this block, and eight words.
+const TABLE: usize = 16;
+const EACH: usize = (4096 - TABLE) / 9 * 8;
+fn long(words: usize) -> usize { TABLE + words.div_ceil(8) * 9 }
+struct Page { level: usize, low: [i32; 3], high: [i32; 3], runs: Vec<usize> }
+fn pages(out: &str, levels: &[Vec<Word>], colours: &[[f32; 6]]) {
+    let mut error = (0f64, 0u64);
+    let coded: Vec<Vec<u32>> = levels.iter().map(|l| l.iter().map(|w| {
+        let c = w.cover.map(|c| (c * 31.0).round() as u32);
+        let k = nearest(colours, &six(w));
+        error.0 += f64::from(apart(&colours[k], &six(w)) / 6.0);
+        error.1 += 1;
+        w.octants as u32 | c[0] << 8 | c[1] << 13 | c[2] << 18 | (k as u32) << 24
+    }).collect()).collect();
+    let low = [0, 1, 2].map(|a| levels[0].iter().map(|w| w.at[a]).min().unwrap());
+    let size = [0, 1, 2].map(|a| (levels[0].iter().map(|w| w.at[a]).max().unwrap() - low[a] + 1) as usize);
+    // The root is as many whole pages as it needs: 256 pairs of colours, which word stands in which 32 m, the 32 m words,
+    // and the 16 m words too if they still fit.
+    let base = 512 + size[0] * size[1] * size[2];
+    let both = base + long(levels[0].len()) + long(levels[1].len()) <= 4096;
+    let root = (base + long(levels[0].len())).div_ceil(4096);
+    let mut data = vec![0u32; root * 4096];
+    for (i, c) in colours.iter().enumerate() { for s in 0..2 { data[i * 2 + s] = (0..3).map(|k| ((c[s * 3 + k] * 1023.0).round() as u32) << (k * 10)).sum(); } }
+    for (i, w) in levels[0].iter().enumerate() { let r = [0, 1, 2].map(|a| (w.at[a] - low[a]) as usize); data[512 + (r[1] * size[2] + r[2]) * size[0] + r[0]] = i as u32 + 1; }
+    // Level and box in metres, for whoever decides what to load.
+    let around = |level: usize, from: usize, to: usize, runs: Vec<usize>| {
+        let w = 32 >> level;
+        let l = &levels[level][from..to];
+        Page { level, low: [0, 1, 2].map(|a| l.iter().map(|q| q.at[a]).min().unwrap() * w), high: [0, 1, 2].map(|a| (l.iter().map(|q| q.at[a]).max().unwrap() + 1) * w), runs }
+    };
+    let mut about: Vec<Page> = (0..root).map(|i| around(0, 0, levels[0].len(), if i == 0 { vec![base] } else { vec![] })).collect();
+    // Where a run starts, its level and its words.
+    let mut todo = std::collections::VecDeque::from([(base, 0usize, 0usize, levels[0].len())]);
+    while let Some((run, level, from, to)) = todo.pop_front() {
+        let first = levels[level][from].first as usize;
+        for i in from..to {
+            let (at, n) = (run + TABLE + (i - from) / 8 * 9, (i - from) % 8);
+            if n == 0 && level < 5 { data[at] = levels[level][i].first - first as u32; }
+            data[at + 1 + n] = coded[level][i];
+        }
+        if level == 5 { continue; }
+        let end = if to < levels[level].len() { levels[level][to].first as usize } else { levels[level + 1].len() };
+        assert!((end - first).div_ceil(EACH) <= TABLE, "too many children");
+        for (k, start) in (first..end).step_by(EACH).enumerate() {
+            let stop = end.min(start + EACH);
+            let child = if level == 0 && both { let at = base + long(levels[0].len()); about[0].runs.push(at); at } else {
+                about.push(around(level + 1, start, stop, vec![0]));
+                data.resize(data.len() + 4096, 0);
+                data.len() - 4096
+            };
+            data[run + k] = child as u32;
+            todo.push_back((child, level + 1, start, stop));
+        }
+    }
+    std::fs::write(format!("{out}/pages.bin"), data.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).unwrap();
+    let list: Vec<_> = about.iter().map(|p| format!("[{},{:?},{:?},{:?}]", p.level, p.low, p.high, p.runs)).collect();
+    std::fs::write(format!("{out}/pages.json"), format!("{{\"size\":{size:?},\"base\":{base},\"root\":{root},\"pages\":[{}]}}", list.join(","))).unwrap();
+    let words: Vec<_> = levels.iter().map(|l| l.len()).collect();
+    let count: Vec<_> = (0..6).map(|l| about.iter().filter(|p| p.level == l).count()).collect();
+    println!("words of 32 to 1 m: {words:?}, {} in all", words.iter().sum::<usize>());
+    println!("pages of 16 KiB:    {count:?}, {} in all; {:.0} % full; palette off by {:.4} of 1 (root mean square)", about.len(), words.iter().sum::<usize>() as f32 / (about.len() * EACH) as f32 * 100.0, (error.0 / error.1 as f64).sqrt());
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     match a[0].as_str() { "cells" => cells(&a[1], &a[2]), _ => tree(&a[1]) }

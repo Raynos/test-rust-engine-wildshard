@@ -45,7 +45,7 @@ struct Ask { pos: vec4f, nrm: vec4f, uv: vec4f, col: vec4f, extra: vec4f, duv: v
   return at;
 };
 if (q.has('tree')) {
-  const { loadFar } = await import('/far.js'), tree = await loadFar(gpu, q.get('tree'), Number(q.get('focal') ?? 1934.7), { pixels: Number(q.get('pixels') ?? 1) });
+  const { loadFar } = await import('/far.js'), tree = await loadFar(gpu, q.get('tree'), Number(q.get('focal') ?? 1934.7), { pixels: Number(q.get('pixels') ?? 0) || undefined });
   const farLayout = gpu.createPipelineLayout({ bindGroupLayouts: [frameLayout, tree.layout] });
   const module = await compile(`${SHELL.replace(/@group\(1\).*\n/, '')}\n${AIR}\n${await tree.wgsl(1)}
 struct S { @builtin(position) clip: vec4f, @location(0) at: vec2f }
@@ -53,7 +53,7 @@ ${FULL}
 @fragment fn fs(v: S) -> @location(0) vec4f {
   let d = normalize(frame.forward.xyz + frame.right.xyz * v.at.x + frame.up.xyz * v.at.y);
   var got = Got(vec3f(0.0), 1.0, -1.0, 0u);
-  through(frame.eye.xyz, d, vec3f(0.0), &got);
+  through(0u, frame.eye.xyz, d, vec3f(0.0), &got);
   if (got.first < 0.0) { discard; }
   let dist = got.first * .5; let k = zone.fog.w * max(0.0, far_air(frame.eye.xyz + d * dist, -d, dist) - zone.sun_dir.w); let clear = max(zone.amb_up.w, exp(-k * k));
   return vec4f((got.light * clear + zone.fog.rgb * (1.0 - clear) * (1.0 - got.left)) * zone.sun_col.w, got.left);

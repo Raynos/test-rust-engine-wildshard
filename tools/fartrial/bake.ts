@@ -37,4 +37,4 @@ try {
   console.log('asked the shaders:', told, `${((Date.now() - start) / 1000).toFixed(1)} s`); if (String(told).includes('ERROR')) process.exit(1);
 } finally { await chrome.close(); close(); }
 execFileSync('nice', [baker, 'tree', out], { stdio: 'inherit' });
-console.log('tree', (statSync(join(out, 'tree.bin')).size / 1e6).toFixed(1), 'MB');
+console.log('pages', (statSync(join(out, 'pages.bin')).size / 1e6).toFixed(1), 'MB');
