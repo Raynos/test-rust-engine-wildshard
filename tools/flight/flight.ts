@@ -113,14 +113,15 @@ const number = (name: string, text: string | undefined) => {
   return +text;
 };
 const need = (what: string, x: string | undefined) => { if (!x) throw new Error(`${what} is missing; try: flight help`); return x; };
-/** The address given, a build's folder on a server of our own, or our own pretend engine. */
-async function address(i = 0): Promise<string> {
+/** The address given, a build's folder on a server of our own, or our own pretend engine. `worlds`: those that will
+ *  be opened, if not the one in the address. */
+async function address(i = 0, worlds?: string[]): Promise<string> {
   const url = need("the address", rest[i]);
   const [build, query = ""] = url.split("?");
   if (existsSync(join(build, "client_bg.wasm"))) {
     const { ownServer } = await import("./src/own.ts");
-    const world = need("the world, as in <folder>?world=world,", new URLSearchParams(query).get("world") ?? undefined);
-    const own = await ownServer({ build, data: need("--data <folder with the worlds>", v.data), worlds: [world], server: v.server });
+    worlds ??= [need("the world, as in <folder>?world=world,", new URLSearchParams(query).get("world") ?? undefined)];
+    const own = await ownServer({ build, data: need("--data <folder with the worlds>", v.data), worlds, server: v.server });
     return `${own.url}?${query}`;
   }
   if (!/^test(\?|$)/.test(url)) return url;
@@ -287,13 +288,16 @@ async function main(): Promise<number> {
   }
   if (command === "kinds") {
     const set = v.set === "heavy" ? "heavy" : "light", { flyKinds, KINDS, toldKinds } = await import("./src/kinds.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
-    const r = await flyKinds({ url: await address(), folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds: v.only?.split(",").map(Number) ?? (v.cells ? [32] : set === "heavy" ? [9, 32] : KINDS), set, cells: v.cells?.split(",").map(Number) ?? [33] });
+    const { worldOf } = await import("../zonegen/kinds.ts"), kinds = v.only?.split(",").map(Number) ?? (v.cells ? [32] : set === "heavy" ? [9, 32] : KINDS), cells = v.cells?.split(",").map(Number) ?? [33];
+    const url = await address(0, cells.flatMap((c) => kinds.map((k) => worldOf(k, set, c))));
+    const r = await flyKinds({ url, folder, steps: new Steps(), width, height, scenario: loadScenario(v.scenario ?? "kinds"), kinds, set, cells });
     console.log(`\n${toldKinds(r)}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }
   if (command === "tours") {
     const { flyTours } = await import("./src/tours.ts"), [width, height] = (v.size ?? "3456x2234").split("x").map(Number);
-    const r = await flyTours({ url: await address(), folder, steps: new Steps(), width, height, kinds: number("only", v.only) ?? 32, set: v.set === "heavy" ? "heavy" : "light", cells: 33, most: number("most", v.most) ?? 100 });
+    const { worldOf } = await import("../zonegen/kinds.ts"), set = v.set === "heavy" ? "heavy" : "light", kinds = number("only", v.only) ?? 32;
+    const r = await flyTours({ url: await address(0, [9, kinds].map((k) => worldOf(k, set))), folder, steps: new Steps(), width, height, kinds, set, cells: 33, most: number("most", v.most) ?? 100 });
     console.log(`\n${r.verdict.map((m) => `${m.ok ? "ok  " : "FAIL"} ${m.name}: ${m.detail}`).join("\n")}\nbuild ${r.toured.build}\n${folder}`);
     return r.verdict.some((m) => !m.ok) ? 1 : 0;
   }

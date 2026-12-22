@@ -439,7 +439,7 @@ out of the line. A program that only looks at the file jumps the line.
 
     node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 1000 takes about 17 GB
     node tools/zonegen/kinds.ts --set heavy          # 32 zones as heavy as the heaviest real one, 2 GB
-    node flight.ts kinds <url> [--set heavy] [--only 9,32]
+    node flight.ts kinds <build folder or url> [--data ../../out/honest/kinds] [--set heavy] [--only 9,32]
 
 The rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". The same flight
 over the same land, made of 9, 32, 100 and 1,000 different zones. In every world a cell comes from
