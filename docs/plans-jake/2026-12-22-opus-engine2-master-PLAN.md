@@ -1043,6 +1043,10 @@ Newest first. Each line says what the plan said, what happened, and what replace
   accepted), a lighter road ring without double walls, joined edge walls.
 - **2026-12-22, Nine Dragon's house fronts are all different, its bays aren't:** 72,484 bays come
   down to 504. Tried on level 5 first.
+- **2026-12-22, the first real test for pops.** The finder proved itself first, 6 of 6. In a slow
+  approach to a village (1,201 pictures, two kinds of zone) the sky jumps at every border, and
+  one faint patch came late. Among the 30 strongest changes no geometry, texture or plant
+  jumped. Not covered yet: loading at a real pace, and steering by time.
 - **2026-12-22, roads belong to the zones.** Each zone carries its own half of the roads round
   it. The middle of every road is level, so any two halves meet, however the grid is shuffled.
 - **2026-12-22, fog stays inside its zone.** The first view with two kinds of zone showed
