@@ -17,7 +17,8 @@ pub struct Curve {
 }
 impl Curve {
     pub fn new(r: &mut Rng, gain: [f64; 3], most: f64) -> Self {
-        let mut one = || (r.range(0.6 * most, most), r.range(0.04, 0.11), r.range(0.0, 6.28));
+        let mut one =
+            || (r.range(0.6 * most, most), r.range(0.04, 0.11), r.range(0.0, std::f64::consts::TAU));
         Self { gain, bend: [one(), one(), one()] }
     }
     fn at(&self, k: usize, v: u8) -> i32 {
@@ -77,7 +78,8 @@ fn alpha(v: u128, c: &Curve) -> u128 {
     let end = trits(v, &mut e, None).0;
     let value = |q: u32| level192(q) as u8;
     let near = |v: u8| level192(levels192()[v as usize] as u32) as u8;
-    let (a, b) = c.ends([value(e[0]), value(e[2]), value(e[4])], [value(e[1]), value(e[3]), value(e[5])], near);
+    let (a, b) =
+        c.ends([value(e[0]), value(e[2]), value(e[4])], [value(e[1]), value(e[3]), value(e[5])], near);
     for k in 0..3 {
         e[k * 2] = levels192()[a[k] as usize] as u32;
         e[k * 2 + 1] = levels192()[b[k] as usize] as u32;

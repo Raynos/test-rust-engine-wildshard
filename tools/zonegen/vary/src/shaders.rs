@@ -74,7 +74,11 @@ pub struct Shaders {
     pub functions: Vec<ShaderFunction>,
 }
 pub fn vary(
-    text: &str, groups: &[ShaderGroup], functions: &[ShaderFunction], r: &mut Rng, gain: [f64; 3],
+    text: &str,
+    groups: &[ShaderGroup],
+    functions: &[ShaderFunction],
+    r: &mut Rng,
+    gain: [f64; 3],
 ) -> Fallible<Shaders> {
     let mut out = Shaders { text: String::new(), groups: groups.to_vec(), functions: functions.to_vec() };
     for g in &mut out.groups {

@@ -24,15 +24,15 @@ pub fn mix(a: u64, b: u64) -> u64 {
 /// A row of numbers drawn from a seed.
 pub struct Rng(pub u64);
 impl Rng {
-    pub fn next(&mut self) -> u64 {
+    pub fn draw(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(1);
         mix(self.0, 0x5eed)
     }
     pub fn below(&mut self, n: u64) -> u64 {
-        self.next() % n
+        self.draw() % n
     }
     pub fn range(&mut self, a: f64, b: f64) -> f64 {
-        a + (b - a) * (self.next() >> 11) as f64 / (1u64 << 53) as f64
+        a + (b - a) * (self.draw() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 
@@ -49,9 +49,7 @@ fn run(args: &[String]) -> Fallible<()> {
     let (mut variant, mut level, mut one_in) = (None, 17, 1024);
     let mut list = args.iter();
     while let Some(arg) = list.next() {
-        let mut value = || {
-            list.next().and_then(|v| v.parse::<u64>().ok()).ok_or("an option needs a number")
-        };
+        let mut value = || list.next().and_then(|v| v.parse::<u64>().ok()).ok_or("an option needs a number");
         match arg.as_str() {
             "--variant" => variant = Some(value()?),
             "--level" => level = value()? as i32,
@@ -62,7 +60,9 @@ fn run(args: &[String]) -> Fallible<()> {
     }
     match plain.first().map(String::as_str) {
         Some("make") => {
-            let [_, from, to] = &plain[..] else { return Err("make <in> <out> --variant n".into()) };
+            let [_, from, to] = &plain[..] else {
+                return Err("make <in> <out> --variant n".into());
+            };
             let variant = variant.ok_or("which --variant?")?;
             let file = read(from)?;
             let name = std::path::Path::new(to).file_stem().and_then(|s| s.to_str()).ok_or("no name")?;

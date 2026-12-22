@@ -139,9 +139,8 @@ fn load(path: &str) -> Fallible<Zone> {
         for piece in code.split("\nfn ").map(|p| p.trim_start_matches("fn ")) {
             let called = piece.split('(').next().unwrap_or("");
             let plain = called.strip_prefix("surface_").or(called.strip_prefix("move_"));
-            let bears = |n: &str| {
-                plain == Some(n) || called.strip_prefix(n).is_some_and(|c| c.starts_with('_'))
-            };
+            let bears =
+                |n: &str| plain == Some(n) || called.strip_prefix(n).is_some_and(|c| c.starts_with('_'));
             if let Some(m) = mine.iter_mut().filter(|m| bears(m.0)).max_by_key(|m| m.0.len()) {
                 m.1.push_str(piece);
             }
@@ -266,14 +265,20 @@ pub fn alike(a: &str, b: &str) -> Fallible<()> {
         for page in pages.as_chunks::<PAGE_SIZE>().0 {
             let h = *format::Page::header(page).map_err(|e| format!("{e:?}"))?;
             if h.kind != format::page_kind::GEOMETRY {
-                parts.push((if h.kind == format::page_kind::NEAR { "near points" } else { "placements" }.into(), page.to_vec()));
+                parts.push((
+                    if h.kind == format::page_kind::NEAR { "near points" } else { "placements" }.into(),
+                    page.to_vec(),
+                ));
                 continue;
             }
             let mut f = Vec::new();
             format::codec::filter_page(page, &mut f);
             let (n, points) = (h.point_count as usize, 1 + h.point_offset as usize);
             parts.push(("clusters".into(), f[1..points].to_vec()));
-            const NAMES: [&str; 23] = ["x0", "x1", "x2", "y0", "y1", "y2", "z0", "z1", "z2", "target0", "target1", "red", "green", "blue", "glow", "normal x", "normal y", "sun", "sky", "u0", "u1", "v0", "v1"];
+            const NAMES: [&str; 23] = [
+                "x0", "x1", "x2", "y0", "y1", "y2", "z0", "z1", "z2", "target0", "target1", "red", "green",
+                "blue", "glow", "normal x", "normal y", "sun", "sky", "u0", "u1", "v0", "v1",
+            ];
             for (k, name) in NAMES.iter().enumerate() {
                 parts.push((name.to_string(), f[points + k * n..points + (k + 1) * n].to_vec()));
             }
@@ -293,7 +298,11 @@ pub fn alike(a: &str, b: &str) -> Fallible<()> {
     let mut rows: Vec<_> = sums.into_iter().filter(|s| s.1.1 > 0).collect();
     rows.sort_by_key(|s| std::cmp::Reverse(s.1.1));
     for (name, (n, same)) in rows {
-        println!("{name:12} {:6.2}% of it the same, {:5.2}% of the whole", 100.0 * same as f64 / n as f64, 100.0 * same as f64 / all as f64);
+        println!(
+            "{name:12} {:6.2}% of it the same, {:5.2}% of the whole",
+            100.0 * same as f64 / n as f64,
+            100.0 * same as f64 / all as f64
+        );
     }
     Ok(())
 }

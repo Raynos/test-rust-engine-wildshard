@@ -10,6 +10,9 @@ use format::point::{COORD_MAX, Point};
 use format::write::{PackedSegment, ShardParts};
 use format::*;
 use rayon::prelude::*;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 type V3 = [f64; 3];
 fn v3(a: [f32; 3]) -> V3 {
@@ -33,9 +36,13 @@ fn far(a: V3, b: V3) -> f64 {
 
 /// Moves a point by nought or one step along each axis. How far along one axis depends only on
 /// the other two, so two points never land on the same spot: the cook's proof, which knows
-/// points by their places, would see one point that comes apart.
-fn shake(seed: u64, mut q: [u32; 3]) -> [u32; 3] {
+/// points by their places, would see one point that comes apart. Nothing steps to a place
+/// that `keep` names.
+fn shake(seed: u64, mut q: [u32; 3], keep: impl Fn(usize, u32) -> bool) -> [u32; 3] {
     for k in 0..3 {
+        if keep(k, q[k] + 1) {
+            continue;
+        }
         let others = q[(k + 1) % 3] as u64 | (q[(k + 2) % 3] as u64) << 18 | (k as u64) << 36;
         q[k] = (q[k] + (mix(seed, others) >> 20 & 1) as u32).min(COORD_MAX);
     }
@@ -49,19 +56,37 @@ struct Grid {
     origin: V3,
     step: f64,
     seed: u64,
-    /// The zone's own shape stays exactly as it is along its border, where neighbours meet it.
+    /// The zone's own shape stays exactly as it is along its border, where neighbours meet it,
+    /// and along the line where its land meets the road ring: the cook's proof only sees what
+    /// lies on these lines to the last digit.
     zone: bool,
+    /// Where the points near those lines went, and from where. Beside a line that keeps still,
+    /// two points could still meet.
+    went: Mutex<HashMap<[u32; 3], [u32; 3]>>,
+    met: AtomicBool,
 }
+/// Where the zone's land ends and the road ring begins.
+const LAND: f64 = 250.0;
 impl Grid {
     fn metres(&self, q: [u32; 3]) -> V3 {
         [0, 1, 2].map(|k| self.origin[k] + q[k] as f64 * self.step)
     }
     fn place(&self, q: [u32; 3]) -> [u32; 3] {
-        let p = self.metres(q);
-        if self.zone && p[0].abs().max(p[2].abs()) > 281.24 {
-            return q;
+        if !self.zone {
+            return shake(self.seed, q, |_, _| false);
         }
-        shake(self.seed, q)
+        let at = |k: usize, v: u32| (self.origin[k] + v as f64 * self.step).abs();
+        let line = |k: usize, v: u32| k != 1 && at(k, v) == LAND;
+        let reach = at(0, q[0]).max(at(2, q[2]));
+        let to = if reach > 281.24 || line(0, q[0]) || line(2, q[2]) { q } else { shake(self.seed, q, line) };
+        let near = |k: usize| (at(k, q[k]) - LAND).abs() < 4.0 * self.step;
+        if near(0) || near(2) || (reach - 281.24).abs() < 4.0 * self.step {
+            let before = self.went.lock().unwrap().insert(to, q);
+            if before.is_some_and(|b| b != q) {
+                self.met.store(true, Ordering::Relaxed);
+            }
+        }
+        to
     }
 }
 
@@ -77,17 +102,13 @@ struct Look {
 impl Look {
     fn new(r: &mut Rng) -> Self {
         let gain = [r.range(0.78, 1.16), r.range(0.82, 1.12), r.range(0.76, 1.18)];
-        let seed = r.next();
+        let seed = r.draw();
         let shake = |k: u64, v: usize, by: i64| (mix(seed ^ k, v as u64) % (2 * by as u64 + 1)) as i64 - by;
-        let root = |k: usize| {
-            std::array::from_fn(|v| (v as f64 * gain[k].sqrt()).round().min(255.0) as u8)
-        };
+        let root = |k: usize| std::array::from_fn(|v| (v as f64 * gain[k].sqrt()).round().min(255.0) as u8);
         let normal = |k: u64| {
             std::array::from_fn(|v| (v as u8 as i8 as i64 + shake(10 + k, v, 1)).clamp(-127, 127) as i8)
         };
-        let light = |k: u64| {
-            std::array::from_fn(|v| (v as i64 + shake(20 + k, v, 2)).clamp(0, 255) as u8)
-        };
+        let light = |k: u64| std::array::from_fn(|v| (v as i64 + shake(20 + k, v, 2)).clamp(0, 255) as u8);
         Self {
             seed,
             gain,
@@ -301,7 +322,9 @@ impl Pages<'_> {
             let mine = &mut tris[first..first + c.triangle_count as usize];
             for (i, t) in mine.iter_mut().enumerate() {
                 let turn = mix(self.look.seed ^ (head.page as u64) << 20, (first + i) as u64) % 3;
-                t[..3].iter_mut().for_each(|v| *v = (now[c.first_point as usize + *v as usize] - c.first_point) as u8);
+                t[..3]
+                    .iter_mut()
+                    .for_each(|v| *v = (now[c.first_point as usize + *v as usize] - c.first_point) as u8);
                 t[..3].rotate_left(turn as usize);
             }
             let (sphere, cone) = bounds(&at, &to, mine);
@@ -321,7 +344,9 @@ impl Pages<'_> {
             out.push((c.group, v3(c.center), sphere[3]));
         }
         for (q, model) in points.iter_mut().zip(spare) {
-            let Some(model) = model.filter(|m| *m != OWN) else { continue };
+            let Some(model) = model.filter(|m| *m != OWN) else {
+                continue;
+            };
             let g = &self.grids[model as usize];
             q.set_pos(g.place(q.pos()));
             q.set_target(now[q.target() as usize] as u32);
@@ -398,7 +423,7 @@ fn fields(s: &Shard, look: &Look, r: &mut Rng, level: i32) -> Result<Vec<u8>, Er
         let list: &mut [Point] = cast_slice_mut(&mut page[at..at + h.point_count as usize * 20]);
         for p in list {
             let q = p.pos();
-            p.set_pos(shake(look.seed, q));
+            p.set_pos(shake(look.seed, q, |_, _| false));
             look.point(p);
         }
         let at = h.cluster_offset as usize;
@@ -411,7 +436,7 @@ fn fields(s: &Shard, look: &Look, r: &mut Rng, level: i32) -> Result<Vec<u8>, Er
     let mut maps = Vec::new();
     for (i, row) in rows.iter_mut().enumerate() {
         let mut map = f.unpack_map(i)?;
-        let seed = r.next();
+        let seed = r.draw();
         for (k, v) in map.iter_mut().enumerate() {
             let h = mix(seed, k as u64);
             v.height = v.height.saturating_add((h & 3) as u16);
@@ -420,9 +445,10 @@ fn fields(s: &Shard, look: &Look, r: &mut Rng, level: i32) -> Result<Vec<u8>, Er
                 v.density = (v.density as i32 + (h >> 8) as i32 % 5 - 2).clamp(1, 255) as u8;
             }
             v.tall = (v.tall as i32 + (h >> 16 & 7) as i32 - 3).clamp(0, 255) as u8;
-            v.tint = [0, 1, 2].map(|c| (v.tint[c] as i32 + (h >> (24 + 4 * c) & 3) as i32 - 1).clamp(0, 255) as u8);
+            v.tint = [0, 1, 2]
+                .map(|c| (v.tint[c] as i32 + (h >> (24 + 4 * c) & 3) as i32 - 1).clamp(0, 255) as u8);
         }
-        row.seed = r.next() as u32;
+        row.seed = r.draw() as u32;
         maps.push(map);
     }
     let zstd = |b: &[u8]| zstd::bulk::compress(b, level).expect("zstd into memory");
@@ -453,7 +479,14 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     let mut grids = Vec::new();
     for (i, m) in t.models.iter().enumerate() {
         let step = 2f64.powi(-m.grid_log2);
-        grids.push(Grid { origin: v3(m.origin), step, seed: r.next(), zone: i == 0 });
+        grids.push(Grid {
+            origin: v3(m.origin),
+            step,
+            seed: r.draw(),
+            zone: i == 0,
+            went: Default::default(),
+            met: Default::default(),
+        });
     }
 
     // ---- pages ----
@@ -469,7 +502,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
             far(c, [0.0; 3]) + r
         })
         .collect();
-    let seed = r.next();
+    let seed = r.draw();
     let orders: Vec<Vec<u16>> = pages
         .as_chunks::<PAGE_SIZE>()
         .0
@@ -530,7 +563,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
             table[i].sphere = table[table[i].first_group as usize].sphere;
         }
     }
-    let names = r.next();
+    let names = r.draw();
     let rename = |n: &mut u32| *n = mix(names, *n as u64) as u32;
     let mut models = t.models.to_vec();
     for (i, m) in models.iter_mut().enumerate() {
@@ -605,7 +638,7 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
         ..Default::default()
     };
     parts.header.zone_id = hash16(name.as_bytes());
-    parts.header.seed = r.next() as u32;
+    parts.header.seed = r.draw() as u32;
     if let Some(f) = &mut parts.far {
         // The coarsest group turns into exactly this shape, so both must move alike.
         if f.header.origin != t.models[0].origin || f.header.grid_log2 != t.models[0].grid_log2 {
@@ -686,6 +719,12 @@ pub fn vary(file: &[u8], name: &str, variant: u64, level: i32) -> Fallible<Vec<u
     parts.route_points.iter_mut().flat_map(|p| &mut p.pos).for_each(|v| look.float(v));
 
     let out = parts.write().map_err(say)?;
+    if grids[0].met.load(Ordering::Relaxed) {
+        return Err(
+            "two points beside a line that keeps still landed on one spot: take another variant number"
+                .into(),
+        );
+    }
     verify(&out)?;
     Ok(out)
 }
@@ -734,9 +773,28 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for i in 0..64u32 * 64 * 64 {
             let q = [1000 + i % 64, 2000 + i / 64 % 64, 3000 + i / 4096];
-            let to = shake(9, q);
+            let to = shake(9, q, |_, _| false);
             assert!((0..3).all(|k| to[k] - q[k] <= 1));
             assert!(seen.insert(to), "{q:?} lands on another point");
+        }
+    }
+
+    #[test]
+    fn the_line_of_the_land_keeps_still() {
+        let g = Grid {
+            origin: [-512.0; 3],
+            step: 1.0 / 256.0,
+            seed: 5,
+            zone: true,
+            went: Default::default(),
+            met: Default::default(),
+        };
+        let line = ((512.0 + LAND) * 256.0) as u32;
+        for i in 0..4096 {
+            let q = [line, 90_000 + i, 100_000 + 7 * i];
+            assert_eq!(g.place(q), q);
+            assert!(g.place([line - 1, q[1], q[2]])[0] < line);
+            assert_eq!(g.place([q[2], q[1], line]), [q[2], q[1], line]);
         }
     }
 }
