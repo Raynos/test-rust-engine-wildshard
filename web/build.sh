@@ -1,0 +1,27 @@
+#!/bin/bash
+# Builds the engine into dist/. Run it from anywhere: web/build.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target-gpu}"
+want=0.2.130
+
+have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
+if [ "$have" != "$want" ]; then
+  echo "web/build.sh needs wasm-bindgen $want, and found '${have:-none}'." >&2
+  exit 1
+fi
+command -v wasm-opt >/dev/null || { echo "web/build.sh needs wasm-opt (brew install binaryen)." >&2; exit 1; }
+
+cargo build --release --target wasm32-unknown-unknown -p client
+out="$CARGO_TARGET_DIR/web"
+rm -rf "$out"
+mkdir -p "$out" dist
+wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name client \
+  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/client.wasm"
+wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
+  --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  --enable-reference-types --enable-multivalue \
+  "$out/client_bg.wasm" -o dist/client_bg.wasm
+cp "$out/client.js" web/index.html web/worker.js dist/
+echo "dist/client_bg.wasm is $(($(wc -c < dist/client_bg.wasm) / 1024)) KB"

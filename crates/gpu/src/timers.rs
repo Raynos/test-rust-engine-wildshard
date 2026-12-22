@@ -1,0 +1,226 @@
+//! How long the graphics card takes, and how much it drew. Results come back a few frames
+//! later through a small ring of buffers, so nothing ever waits for them.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use wasm_bindgen::prelude::*;
+use web_sys::{GpuBuffer, GpuCommandEncoder, GpuQuerySet};
+
+use crate::device::Gpu;
+use crate::js::{message, obj};
+use crate::pools::{COPY_DST, COPY_SRC, MAP_READ, QUERY_RESOLVE, buffer};
+use crate::rows::DrawArgs;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    Cull = 0,
+    Main = 1,
+    Bloom = 2,
+    Tone = 3,
+    Warm = 4,
+}
+const PASSES: usize = 5;
+const SLOTS: usize = 8;
+const TIME_BYTES: u32 = 256; // copies out of a query start on a multiple of 256
+const MAX_LISTS: usize = 256;
+
+/// One frame, measured by the graphics card, in milliseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GpuSample {
+    pub frame: u64,
+    pub total: f32,
+    pub cull: f32,
+    pub main: f32,
+    pub bloom: f32,
+    pub tone: f32,
+    pub warm: f32,
+    pub triangles: u32,
+}
+
+const FREE: u8 = 0;
+const WAITING: u8 = 1;
+const MAPPED: u8 = 2;
+const BROKEN: u8 = 3;
+
+struct Slot {
+    buffer: GpuBuffer,
+    state: Rc<Cell<u8>>,
+    frame: u64,
+    warmed: bool,
+    bloomed: bool,
+    on_mapped: Closure<dyn FnMut(JsValue)>,
+    on_failed: Closure<dyn FnMut(JsValue)>,
+}
+
+pub struct Timers {
+    queries: Option<GpuQuerySet>,
+    resolved: GpuBuffer,
+    slots: Vec<Slot>,
+    current: Option<usize>,
+    lists: usize,
+}
+
+impl Timers {
+    pub fn new(gpu: &Gpu, lists: u32) -> Result<Timers, String> {
+        let lists = lists as usize;
+        assert!(lists <= MAX_LISTS);
+        let queries = if gpu.has_timestamps {
+            let d = obj(&[
+                ("type", "timestamp".into()),
+                ("count", (PASSES as u32 * 2).into()),
+            ]);
+            Some(
+                gpu.device
+                    .create_query_set(d.unchecked_ref())
+                    .map_err(|e| message(&e))?,
+            )
+        } else {
+            None
+        };
+        let resolved = buffer(gpu, "times", TIME_BYTES as u64, QUERY_RESOLVE | COPY_SRC)?;
+        let bytes = TIME_BYTES as u64 + (lists * size_of::<DrawArgs>()) as u64;
+        let mut slots = Vec::new();
+        for _ in 0..SLOTS {
+            let state = Rc::new(Cell::new(FREE));
+            let (ok, bad) = (state.clone(), state.clone());
+            slots.push(Slot {
+                buffer: buffer(gpu, "readback", bytes, MAP_READ | COPY_DST)?,
+                state,
+                frame: 0,
+                warmed: false,
+                bloomed: false,
+                on_mapped: Closure::new(move |_| ok.set(MAPPED)),
+                on_failed: Closure::new(move |_| bad.set(BROKEN)),
+            });
+        }
+        Ok(Timers {
+            queries,
+            resolved,
+            slots,
+            current: None,
+            lists,
+        })
+    }
+
+    /// `timestampWrites` for a pass, or undefined where there are no timers.
+    pub(crate) fn writes(&self, pass: Pass) -> JsValue {
+        self.writes_part(pass, true, true)
+    }
+
+    /// The same for one of several passes that are timed together.
+    pub(crate) fn writes_part(&self, pass: Pass, first: bool, last: bool) -> JsValue {
+        let Some(q) = &self.queries else {
+            return JsValue::UNDEFINED;
+        };
+        let mut parts = vec![("querySet", q.into())];
+        if first {
+            parts.push(("beginningOfPassWriteIndex", (pass as u32 * 2).into()));
+        }
+        if last {
+            parts.push(("endOfPassWriteIndex", (pass as u32 * 2 + 1).into()));
+        }
+        if !first && !last {
+            return JsValue::UNDEFINED;
+        }
+        obj(&parts).into()
+    }
+
+    /// Adds the copies to the end of the frame's commands.
+    pub(crate) fn record(
+        &mut self,
+        encoder: &GpuCommandEncoder,
+        args: &GpuBuffer,
+        frame: u64,
+        warmed: bool,
+        bloomed: bool,
+    ) {
+        self.current = self.slots.iter().position(|s| s.state.get() == FREE);
+        let Some(i) = self.current else { return };
+        let slot = &mut self.slots[i];
+        slot.frame = frame;
+        slot.warmed = warmed;
+        slot.bloomed = bloomed;
+        if let Some(q) = &self.queries {
+            encoder.resolve_query_set_with_u32(q, 0, PASSES as u32 * 2, &self.resolved, 0);
+            let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
+                &self.resolved,
+                0,
+                &slot.buffer,
+                0,
+                PASSES as u32 * 16,
+            );
+        }
+        let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
+            args,
+            0,
+            &slot.buffer,
+            TIME_BYTES,
+            (self.lists * size_of::<DrawArgs>()) as u32,
+        );
+    }
+
+    pub(crate) fn submitted(&mut self) {
+        let Some(i) = self.current.take() else { return };
+        let slot = &self.slots[i];
+        slot.state.set(WAITING);
+        let mapped: js_sys::Promise = slot.buffer.map_async(1).unchecked_into();
+        let _ = mapped.then2(&slot.on_mapped, &slot.on_failed);
+    }
+
+    /// The oldest finished sample, if there is one.
+    pub fn take(&mut self) -> Option<GpuSample> {
+        let slot = self
+            .slots
+            .iter()
+            .filter(|s| s.state.get() == MAPPED)
+            .min_by_key(|s| s.frame)?;
+        let mut times = [0u64; PASSES * 2];
+        let mut args = [DrawArgs::default(); MAX_LISTS];
+        let args = &mut args[..self.lists];
+        if let Ok(range) = slot.buffer.get_mapped_range() {
+            let bytes = js_sys::Uint8Array::new(&range);
+            bytes
+                .subarray(0, PASSES as u32 * 16)
+                .copy_to(bytemuck::cast_slice_mut(&mut times));
+            bytes
+                .subarray(TIME_BYTES, TIME_BYTES + size_of_val(args) as u32)
+                .copy_to(bytemuck::cast_slice_mut(args));
+        }
+        slot.buffer.unmap();
+        slot.state.set(FREE);
+        let span = |p: Pass| {
+            let (a, b) = (times[p as usize * 2], times[p as usize * 2 + 1]);
+            b.saturating_sub(a) as f32 / 1e6
+        };
+        // A pass that didn't run leaves nothing, or an old time.
+        let ran = |p: usize| {
+            (p != Pass::Warm as usize || slot.warmed) && (p != Pass::Bloom as usize || slot.bloomed)
+        };
+        let times_of = |i: usize| (0..PASSES).filter(|p| ran(*p)).map(move |p| p * 2 + i);
+        let first = times_of(0).map(|i| times[i]).min().unwrap_or(0);
+        let last = times_of(1).map(|i| times[i]).max().unwrap_or(0);
+        let some = |p: Pass| if ran(p as usize) { span(p) } else { 0.0 };
+        let (warm, bloom) = (some(Pass::Warm), some(Pass::Bloom));
+        Some(GpuSample {
+            frame: slot.frame,
+            total: (last - first) as f32 / 1e6,
+            cull: span(Pass::Cull),
+            main: span(Pass::Main),
+            bloom,
+            tone: span(Pass::Tone),
+            warm,
+            triangles: args.iter().map(|a| a.count / 3).sum(),
+        })
+    }
+
+    /// Keeps callbacks alive that a lost device may still call.
+    pub(crate) fn abandon(self) {
+        for s in self.slots {
+            if s.state.get() == WAITING {
+                s.on_mapped.forget();
+                s.on_failed.forget();
+            }
+        }
+    }
+}

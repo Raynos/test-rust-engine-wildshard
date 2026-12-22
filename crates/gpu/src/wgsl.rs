@@ -1,0 +1,317 @@
+//! Puts a zone's own functions inside the engine's shader code.
+//!
+//! A zone ships only `surface_<name>` and maybe `move_<name>`. Up to eight of them share
+//! one pipeline, and a flat number picks the right one for each cluster.
+
+use std::fmt::Write;
+
+const WORLD: &str = include_str!("wgsl/world.wgsl");
+const SHADE: &str = include_str!("wgsl/shade.wgsl");
+const SCREEN: &str = include_str!("wgsl/screen.wgsl");
+const ENTRY: &str = include_str!("wgsl/entry.wgsl");
+/// Noise and hashes. The shader tools run this same file, so their pictures match ours.
+const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
+const SKY: &str = include_str!("wgsl/sky.wgsl");
+const CULL: &str = include_str!("wgsl/cull.wgsl");
+pub const TONE: &str = include_str!("wgsl/tone.wgsl");
+pub const BLOOM: &str = include_str!("wgsl/bloom.wgsl");
+
+/// Shaders in one group.
+pub const GROUP_SIZE: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alpha {
+    Solid,
+    Mask,
+    Blend,
+    Add,
+}
+
+/// The fixed state a pipeline is made with. A group holds functions of one variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Variant {
+    pub alpha: Alpha,
+    pub double_sided: bool,
+}
+
+impl Variant {
+    pub const SOLID: Variant = Variant {
+        alpha: Alpha::Solid,
+        double_sided: false,
+    };
+
+    pub fn bits(self) -> u8 {
+        self.alpha as u8 | (self.double_sided as u8) << 2
+    }
+
+    pub fn from_bits(bits: u8) -> Variant {
+        let alpha = match bits & 3 {
+            0 => Alpha::Solid,
+            1 => Alpha::Mask,
+            2 => Alpha::Blend,
+            _ => Alpha::Add,
+        };
+        Variant {
+            alpha,
+            double_sided: bits & 4 != 0,
+        }
+    }
+}
+
+/// One of a zone's shaders.
+#[derive(Clone, Debug)]
+pub struct ZoneShader {
+    pub name: String,
+    /// `surface_<name>`, `move_<name>` if `moves`, and private helpers.
+    pub wgsl: String,
+    pub moves: bool,
+}
+
+/// The whole module for a group. With no shaders it is the baked look.
+pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
+    assert!(
+        shaders.len() <= GROUP_SIZE,
+        "a group holds up to {GROUP_SIZE} shaders"
+    );
+    let mut moves = String::new();
+    let mut surfaces = String::new();
+    if shaders.is_empty() {
+        surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, p);\n  light = ws_shade(baked, p, z);\n");
+        surfaces.push_str("  alpha = baked.alpha;\n");
+    } else {
+        surfaces.push_str(
+            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, p);\n    \
+             light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
+             if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
+             switch (v.ids.z & 7u) {\n",
+        );
+        for (i, s) in shaders.iter().enumerate() {
+            writeln!(
+                surfaces,
+                "      case {i}u: {{ s = surface_{}(p, m, z); }}",
+                s.name
+            )
+            .unwrap();
+            if s.moves {
+                writeln!(
+                    moves,
+                    "      case {i}u: {{ offset = move_{}(v, m, z); }}",
+                    s.name
+                )
+                .unwrap();
+            }
+        }
+        surfaces.push_str(
+            "      default: { s = ws_baked(v.baked, v.col.a, unlit, p); }\n    }\n    \
+             light = mix(light, ws_shade(s, p, z), keep);\n    \
+             alpha = mix(alpha, s.alpha, keep);\n  }\n",
+        );
+    }
+    let cut = match alpha {
+        // A solid pixel has no use for alpha, so it carries its space's glow strength.
+        Alpha::Solid => "  alpha = z.sky_ground.w;\n",
+        Alpha::Mask => {
+            "  if (alpha < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; }\n  alpha = z.sky_ground.w;\n"
+        }
+        Alpha::Blend | Alpha::Add => "",
+    };
+    let screen = if uses_screen(shaders) {
+        "  ws_space = v.ids.x;\n  ws_mirrors = (v.ids.z & 0x8000u) != 0u;\n"
+    } else {
+        ""
+    };
+    let entry = ENTRY
+        .replace("//@SCREEN\n", screen)
+        .replace("//@MOVES\n", &moves)
+        .replace("//@SURFACES\n", &surfaces)
+        .replace("//@ALPHA\n", cut);
+    join(shaders, &entry)
+}
+
+/// The sky: the engine's own gradient, or a zone's sky shader.
+pub fn sky(shader: Option<&ZoneShader>) -> String {
+    let body = match shader {
+        None => "  let light = ws_space_sky(d, z);\n".to_string(),
+        Some(s) => format!(
+            "  var m: MaterialRow;\n  let eye = ws_frame.cam_pos.xyz;\n  \
+             let p = PixelIn(eye, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, \
+             ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), \
+             vec3f(0.0), vec3f(0.0), vec3f(0.0), true);\n  \
+             let s = surface_{}(p, m, z);\n  let light = s.color + s.glow;\n",
+            s.name
+        ),
+    };
+    join(
+        shader.map_or(&[][..], std::slice::from_ref),
+        &SKY.replace("//@SKY\n", &body),
+    )
+}
+
+pub fn cull() -> String {
+    format!("{WORLD}{CULL}")
+}
+
+fn uses_screen(shaders: &[ZoneShader]) -> bool {
+    shaders.iter().any(|s| s.wgsl.contains("ws_screen"))
+}
+
+fn join(shaders: &[ZoneShader], entry: &str) -> String {
+    let zone: usize = shaders.iter().map(|s| s.wgsl.len() + 1).sum();
+    let ours = WORLD.len() + HELPERS.len() + SHADE.len() + SCREEN.len() + entry.len();
+    let mut out = String::with_capacity(ours + zone);
+    out.push_str(WORLD);
+    out.push_str(HELPERS);
+    out.push_str(SHADE);
+    if uses_screen(shaders) {
+        out.push_str(SCREEN);
+    }
+    for s in shaders {
+        out.push_str(&s.wgsl);
+        out.push('\n');
+    }
+    out.push_str(entry);
+    out
+}
+
+/// Names a group by its code (FNV-1a, 64 bits). The cook may supply a stronger hash.
+pub fn content_hash(wgsl: &str) -> u64 {
+    wgsl.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(code: &str) -> naga::Module {
+        let module = naga::front::wgsl::parse_str(code)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
+        module
+    }
+
+    fn shader(name: &str, moves: bool) -> ZoneShader {
+        let mut wgsl = format!(
+            "fn surface_{name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {{
+               let t = ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).rgb * ws_noise3(p.pos - p.origin)
+                 + p.ddx_pos + p.ddy_pos;
+               return Surface(t * ws_fbm2(p.uv, 4) + ws_live(0u), 1.0, p.nrm, 0.5, vec3f(0.0), 0.0, 0.0); }}"
+        );
+        if moves {
+            wgsl += &format!(
+                "\nfn move_{name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {{
+                   return vec3f(0.0, sin(v.time + v.seed + distance(v.eye, v.origin)) * m.p[0].x * ws_noise2(v.pos.xz), 0.0); }}"
+            );
+        }
+        ZoneShader {
+            name: name.into(),
+            wgsl,
+            moves,
+        }
+    }
+
+    #[test]
+    fn engine_shaders_are_valid() {
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            check(&group(&[], alpha));
+        }
+        check(&sky(None));
+        check(&sky(Some(&shader("dusk", false))));
+        check(&cull());
+        check(TONE);
+        check(BLOOM);
+    }
+
+    #[test]
+    fn a_full_group_is_valid_and_calls_every_function() {
+        let mut shaders: Vec<_> = (0..8)
+            .map(|i| shader(&format!("s{i}"), i % 3 == 0))
+            .collect();
+        // One of them calls everything the engine supplies, so a helper that is renamed or
+        // written twice (some live in packages/shader/prelude) fails here, not in a browser.
+        shaders[1].wgsl = "fn surface_s1(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+            let n = ws_hash2(p.uv) + ws_hash3(p.pos) + ws_noise2(p.uv) + ws_noise3(p.pos)
+              + ws_fbm2(p.uv, 4) + ws_live(0u) + ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).x;
+            let sky = ws_sky(z.sky_zenith.rgb, z.sky_horizon.rgb, z.sky_ground.rgb, p.nrm);
+            return Surface(sky * n + ws_screen(p, p.uv), 1.0, p.nrm, 0.5, vec3f(0.0), 0.0, 0.0); }"
+            .into();
+        let code = group(&shaders, Alpha::Mask);
+        check(&code);
+        for (i, s) in shaders.iter().enumerate() {
+            assert!(code.contains(&format!("case {i}u: {{ s = surface_{}(", s.name)));
+            assert_eq!(
+                code.contains(&format!("offset = move_{}(", s.name)),
+                s.moves
+            );
+        }
+        assert!(!code.contains("//@"), "every marker is filled in");
+    }
+
+    #[test]
+    fn only_shaders_that_read_the_screen_carry_its_code() {
+        let mut water = shader("water", false);
+        assert!(!group(&[water.clone()], Alpha::Blend).contains("ws_solid_picture"));
+        water.wgsl = water
+            .wgsl
+            .replace("ws_live(0u)", "ws_screen(p, vec2f(0.1, 0.0)).x");
+        let code = group(&[water], Alpha::Blend);
+        check(&code);
+        assert!(code.contains("ws_mirrors = ") && code.contains("ws_solid_picture"));
+    }
+
+    #[test]
+    fn variants_survive_packing() {
+        for bits in 0..8 {
+            assert_eq!(Variant::from_bits(bits).bits(), bits);
+        }
+    }
+
+    #[test]
+    fn rows_match_the_shader_records() {
+        let module = check(&group(&[], Alpha::Solid));
+        let size = |name: &str| {
+            let t = module
+                .types
+                .iter()
+                .find(|(_, t)| t.name.as_deref() == Some(name))
+                .unwrap();
+            t.1.inner.size(module.to_ctx()) as usize
+        };
+        assert_eq!(size("Frame"), size_of::<crate::rows::FrameRow>());
+        assert_eq!(size("ZoneRow"), size_of::<crate::rows::ZoneRow>());
+        assert_eq!(size("MaterialRow"), size_of::<crate::rows::MaterialRow>());
+        assert_eq!(size("InstanceRow"), size_of::<crate::rows::InstanceRow>());
+        assert_eq!(size("PlacedRow"), size_of::<crate::rows::PlacedRow>());
+    }
+
+    /// `ws_cluster` in world.wgsl reads these by number.
+    #[test]
+    fn page_records_are_where_the_shader_looks() {
+        use core::mem::offset_of;
+        use format::{Cluster, NearPoint, PageHeader, Point, cluster_flags};
+        assert_eq!(size_of::<PageHeader>(), 64);
+        assert_eq!(offset_of!(PageHeader, cluster_offset), 16);
+        assert_eq!(offset_of!(PageHeader, point_offset), 18);
+        assert_eq!(offset_of!(PageHeader, triangle_offset), 20);
+        assert_eq!(size_of::<Cluster>(), 64);
+        assert_eq!(offset_of!(Cluster, center), 0);
+        assert_eq!(offset_of!(Cluster, radius), 12);
+        assert_eq!(offset_of!(Cluster, origin), 16);
+        assert_eq!(offset_of!(Cluster, grid_log2), 28);
+        assert_eq!(offset_of!(Cluster, uv_log2), 29);
+        assert_eq!(offset_of!(Cluster, uv_offset), 32);
+        assert_eq!(offset_of!(Cluster, cone), 40);
+        assert_eq!(offset_of!(Cluster, first_point), 44);
+        assert_eq!(offset_of!(Cluster, first_triangle), 46);
+        assert_eq!(offset_of!(Cluster, triangle_count), 49);
+        assert_eq!(offset_of!(Cluster, flags), 60);
+        assert_eq!((size_of::<Point>(), size_of::<NearPoint>()), (20, 16));
+        assert_eq!((cluster_flags::FLAT, cluster_flags::UNLIT), (2, 4));
+    }
+}

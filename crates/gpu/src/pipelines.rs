@@ -1,0 +1,424 @@
+//! Makes zone pipelines in the background and hands them over when they are safe to draw.
+//!
+//! `scheduler.rs` decides; this file talks to the browser. The browser answers through
+//! callbacks that only put a note in an inbox. The frame loop empties the inbox, so all
+//! the real work happens at one known place in the frame.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use js_sys::JsString;
+use wasm_bindgen::prelude::*;
+use web_sys::{GpuPipelineLayout, GpuRenderPipeline};
+
+use crate::device::Gpu;
+use crate::js::{get, list, message, now_ms, obj, set};
+use crate::scheduler::*;
+use crate::wgsl::{Alpha, Variant};
+
+/// Finished jobs waiting to be read. At most one can finish its hidden draw in each frame.
+const JOB_LOG: usize = 64;
+
+/// What happened to one group, for the reports. Times are `performance.now()` values.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct JobRecord {
+    pub content: u64,
+    pub asked: f64,
+    pub started: f64,
+    pub finished: f64,
+    pub ready: f64,
+    /// Our own time spent starting and finishing it, in milliseconds.
+    pub start_cost: f32,
+    pub finish_cost: f32,
+    pub start_frame: u64,
+    pub warm_frame: u64,
+    pub ok: bool,
+}
+
+struct Done {
+    job: usize,
+    result: Result<GpuRenderPipeline, JsValue>,
+    at: f64,
+}
+
+struct Job {
+    ticket: Option<Ticket>,
+    on_ok: Closure<dyn FnMut(JsValue)>,
+    on_err: Closure<dyn FnMut(JsValue)>,
+}
+
+type Inbox = Rc<RefCell<Vec<Done>>>;
+
+/// A pipeline descriptor that is used again and again, with only the module changed.
+pub(crate) struct WorldDescriptor {
+    pub whole: js_sys::Object,
+    vertex: js_sys::Object,
+    fragment: js_sys::Object,
+}
+
+impl WorldDescriptor {
+    pub fn set_module(&self, module: &web_sys::GpuShaderModule) {
+        set(&self.vertex, "module", module);
+        set(&self.fragment, "module", module);
+    }
+
+    pub fn new(gpu: &Gpu, layout: &GpuPipelineLayout, variant: Variant) -> Self {
+        let mut target = vec![("format", JsValue::from(gpu.light_format))];
+        // See-through things keep the glow strength of what is behind them.
+        let add = |src: &str, dst: &str| {
+            obj(&[
+                ("color", blend_add(src, dst).into()),
+                ("alpha", blend_add("zero", "one").into()),
+            ])
+            .into()
+        };
+        match variant.alpha {
+            Alpha::Solid | Alpha::Mask => {}
+            Alpha::Blend => target.push(("blend", add("src-alpha", "one-minus-src-alpha"))),
+            Alpha::Add => target.push(("blend", add("src-alpha", "one"))),
+        }
+        let solid = matches!(variant.alpha, Alpha::Solid | Alpha::Mask);
+        let vertex = obj(&[("entryPoint", "vs".into())]);
+        let fragment = obj(&[
+            ("entryPoint", "fs".into()),
+            ("targets", list(&[&obj(&target)])),
+        ]);
+        let cull = if variant.double_sided { "none" } else { "back" };
+        let shape = obj(&[
+            ("topology", "triangle-list".into()),
+            ("cullMode", cull.into()),
+        ]);
+        let whole = obj(&[
+            ("layout", layout.into()),
+            ("vertex", (&vertex).into()),
+            ("fragment", (&fragment).into()),
+            ("primitive", shape.into()),
+            ("depthStencil", depth_state(solid, "greater").into()),
+        ]);
+        WorldDescriptor {
+            whole,
+            vertex,
+            fragment,
+        }
+    }
+}
+
+pub(crate) fn blend_add(src: &str, dst: &str) -> js_sys::Object {
+    obj(&[
+        ("srcFactor", src.into()),
+        ("dstFactor", dst.into()),
+        ("operation", "add".into()),
+    ])
+}
+
+pub(crate) fn depth_state(write: bool, compare: &str) -> js_sys::Object {
+    obj(&[
+        ("format", "depth32float".into()),
+        ("depthWriteEnabled", write.into()),
+        ("depthCompare", compare.into()),
+    ])
+}
+
+/// Everything that belongs to one device, so losing it replaces all of this at once.
+struct Browser {
+    device: web_sys::GpuDevice,
+    /// One for each `Variant::bits`.
+    descriptors: Vec<WorldDescriptor>,
+    module_descriptor: js_sys::Object,
+    jobs: Vec<Job>,
+    inbox: Inbox,
+}
+
+impl Browser {
+    fn new(gpu: &Gpu, layout: &GpuPipelineLayout, outstanding: usize) -> Browser {
+        let inbox: Inbox = Rc::new(RefCell::new(Vec::with_capacity(outstanding)));
+        let make_job = |job| {
+            let (ok, err) = (inbox.clone(), inbox.clone());
+            Job {
+                ticket: None,
+                on_ok: Closure::new(move |p: JsValue| {
+                    let result = Ok(p.unchecked_into());
+                    ok.borrow_mut().push(Done {
+                        job,
+                        result,
+                        at: now_ms(),
+                    });
+                }),
+                on_err: Closure::new(move |e: JsValue| {
+                    err.borrow_mut().push(Done {
+                        job,
+                        result: Err(e),
+                        at: now_ms(),
+                    });
+                }),
+            }
+        };
+        let descriptor = |bits| WorldDescriptor::new(gpu, layout, Variant::from_bits(bits));
+        Browser {
+            device: gpu.device.clone(),
+            descriptors: (0..8).map(descriptor).collect(),
+            module_descriptor: obj(&[]),
+            jobs: (0..outstanding).map(make_job).collect(),
+            inbox,
+        }
+    }
+
+    /// Callbacks a lost device may still call must stay alive.
+    fn abandon(self) {
+        for j in self.jobs {
+            if j.ticket.is_some() {
+                j.on_ok.forget();
+                j.on_err.forget();
+            }
+        }
+    }
+}
+
+/// What the manager did this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    pub started: bool,
+    pub finished: u8,
+    pub became_ready: u8,
+}
+
+pub struct PipelineManager {
+    scheduler: Scheduler,
+    browser: Browser,
+    /// One place for each scheduler entry.
+    pipelines: Box<[Option<GpuRenderPipeline>]>,
+    code: Box<[Option<JsString>]>,
+    records: Box<[JobRecord]>,
+    /// Hidden draws the graphics card hasn't finished, with the submit they went in.
+    warming: Vec<(Ticket, u64)>,
+    log: VecDeque<JobRecord>,
+    last_error: Option<String>,
+}
+
+impl PipelineManager {
+    pub(crate) fn new(gpu: &Gpu, layout: &GpuPipelineLayout, limits: Limits) -> Self {
+        PipelineManager {
+            scheduler: Scheduler::new(limits),
+            browser: Browser::new(gpu, layout, limits.outstanding),
+            pipelines: vec![None; limits.table].into(),
+            code: vec![None; limits.table].into(),
+            records: vec![JobRecord::default(); limits.table].into(),
+            warming: Vec::with_capacity(limits.live),
+            log: VecDeque::with_capacity(JOB_LOG),
+            last_error: None,
+        }
+    }
+
+    /// Asks for a group of shaders to be ready by `deadline`, in seconds on the
+    /// `performance.now()` clock. `code` is the whole module from `wgsl::group`. It stays a
+    /// JavaScript string, so nothing is copied through WebAssembly on the drawing thread.
+    pub fn request(
+        &mut self,
+        content: u64,
+        variant: Variant,
+        code: &JsString,
+        deadline: f64,
+    ) -> Result<Handle, RequestError> {
+        let known = self.scheduler.find(content, variant.bits()).is_some();
+        let h = self.scheduler.request(content, variant.bits(), deadline)?;
+        if !known {
+            let i = h.index();
+            self.pipelines[i] = None;
+            self.code[i] = Some(code.clone());
+            self.records[i] = JobRecord {
+                content,
+                asked: now_ms(),
+                ..Default::default()
+            };
+        }
+        Ok(h)
+    }
+
+    /// Call it as the camera turns, so the soonest needed group always goes first.
+    pub fn set_deadline(&mut self, h: Handle, deadline: f64) {
+        self.scheduler.set_deadline(h, deadline);
+    }
+
+    pub fn cancel(&mut self, h: Handle) {
+        if self.scheduler.state(h) != State::Dropped {
+            self.scheduler.cancel(h);
+            self.release(h.index());
+        }
+    }
+
+    pub fn state(&self, h: Handle) -> State {
+        self.scheduler.state(h)
+    }
+
+    /// The pipeline, if it is ready, marked as used this frame.
+    pub fn draw_with(&mut self, h: Handle, frame: u64) -> Option<&GpuRenderPipeline> {
+        if self.scheduler.state(h) != State::Ready {
+            return None;
+        }
+        self.scheduler.touch(h, frame);
+        self.pipelines[h.index()].as_ref()
+    }
+
+    pub fn scheduler(&self) -> &Scheduler {
+        &self.scheduler
+    }
+
+    /// The oldest finished job nobody has read yet. Read them every frame: only the last
+    /// 64 are kept.
+    pub fn next_record(&mut self) -> Option<JobRecord> {
+        self.log.pop_front()
+    }
+
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    fn release(&mut self, i: usize) {
+        self.pipelines[i] = None;
+        self.code[i] = None;
+    }
+
+    fn record(&mut self, r: JobRecord) {
+        if self.log.len() == JOB_LOG {
+            self.log.pop_front();
+        }
+        self.log.push_back(r);
+    }
+
+    /// Once a frame: takes in finished compiles and hidden draws, then starts at most one
+    /// compile. `submits_done` counts the submits the graphics card has finished.
+    pub(crate) fn update(&mut self, frame: u64, submits_done: u64) -> Work {
+        let mut work = Work::default();
+        loop {
+            let next = self.browser.inbox.borrow_mut().pop();
+            let Some(done) = next else { break };
+            self.take_in(done);
+            work.finished += 1;
+        }
+        while self.warming.first().is_some_and(|w| w.1 <= submits_done) {
+            let (ticket, _) = self.warming.remove(0);
+            let now = now_ms();
+            if self.scheduler.warmed(ticket, frame, now / 1000.0) {
+                let i = ticket.handle.index();
+                self.records[i].ready = now;
+                self.records[i].ok = true;
+                self.record(self.records[i]);
+                work.became_ready += 1;
+            }
+        }
+        work
+    }
+
+    fn take_in(&mut self, done: Done) {
+        let begin = now_ms();
+        let Some(ticket) = self.browser.jobs[done.job].ticket.take() else {
+            return;
+        };
+        let i = ticket.handle.index();
+        match self.scheduler.finish(ticket, done.result.is_ok()) {
+            Finish::Keep => {
+                self.pipelines[i] = done.result.ok();
+                self.records[i].finished = done.at;
+                self.records[i].finish_cost = (now_ms() - begin) as f32;
+            }
+            Finish::Stale => {}
+            Finish::Failed => {
+                let error = done.result.err().unwrap_or(JsValue::UNDEFINED);
+                self.last_error = Some(message(&error));
+                self.record(JobRecord {
+                    finished: done.at,
+                    ..self.records[i]
+                });
+                self.release(i);
+            }
+        }
+    }
+
+    /// Starts one compile if any is due. Call it after the frame is submitted. Measured in
+    /// headless Chrome 159 on 2026-12-22: started before the submit, 10 of about 240 starts
+    /// made the frame late; started after it, 4 of 720, the same rate as other frames.
+    pub(crate) fn start_one(&mut self, frame: u64) -> bool {
+        let begin = now_ms();
+        let Some(job) = self.browser.jobs.iter().position(|j| j.ticket.is_none()) else {
+            return false;
+        };
+        let Some(start) = self.scheduler.next_start(frame) else {
+            return false;
+        };
+        if let Some(old) = start.evict {
+            self.release(old.index());
+        }
+        let h = start.ticket.handle;
+        let i = h.index();
+        let key = self.scheduler.key(h).expect_throw("just started");
+        let code = self.code[i]
+            .as_ref()
+            .expect_throw("a queued group has code");
+        let b = &mut self.browser;
+        set(&b.module_descriptor, "code", code);
+        let module = b
+            .device
+            .create_shader_module(b.module_descriptor.unchecked_ref());
+        let d = &b.descriptors[key.variant as usize];
+        d.set_module(&module);
+        let promise = b
+            .device
+            .create_render_pipeline_async(d.whole.unchecked_ref());
+        let promise: js_sys::Promise = promise.unchecked_into();
+        let _ = promise.then2(&b.jobs[job].on_ok, &b.jobs[job].on_err);
+        b.jobs[job].ticket = Some(start.ticket);
+        let r = &mut self.records[i];
+        r.started = begin;
+        r.start_frame = frame;
+        r.start_cost = (now_ms() - begin) as f32;
+        true
+    }
+
+    /// The group that gets its hidden first draw in this frame.
+    pub(crate) fn next_warm(&mut self, frame: u64) -> Option<(Ticket, &GpuRenderPipeline)> {
+        let ticket = self.scheduler.next_warm()?;
+        let i = ticket.handle.index();
+        self.records[i].warm_frame = frame;
+        self.pipelines[i].as_ref().map(|p| (ticket, p))
+    }
+
+    /// The hidden draw went to the graphics card in submit number `submit`.
+    pub(crate) fn warm_submitted(&mut self, ticket: Ticket, submit: u64) {
+        self.warming.push((ticket, submit));
+    }
+
+    /// Moves to a new device. Groups that were new when the old one died stay off if
+    /// `blame` is set; the rest compile again.
+    pub(crate) fn change_device(
+        &mut self,
+        gpu: &Gpu,
+        layout: &GpuPipelineLayout,
+        frame: u64,
+        blame: bool,
+    ) -> usize {
+        let off = self.scheduler.lose_device(frame, blame);
+        let fresh = Browser::new(gpu, layout, self.scheduler.limits().outstanding);
+        std::mem::replace(&mut self.browser, fresh).abandon();
+        self.warming.clear();
+        self.pipelines.fill(None);
+        off
+    }
+}
+
+/// Reads a shader's own compile messages. Slow, so only for reporting a failure.
+pub async fn compile_messages(module: &web_sys::GpuShaderModule) -> String {
+    let ask: js_sys::Function = get(module, "getCompilationInfo").unchecked_into();
+    let Ok(promise) = ask.call0(module) else {
+        return String::new();
+    };
+    let promise: js_sys::Promise = promise.unchecked_into();
+    let Ok(info) = wasm_bindgen_futures::JsFuture::from(promise).await else {
+        return String::new();
+    };
+    let all: js_sys::Array = get(&info, "messages").unchecked_into();
+    all.iter()
+        .map(|m| message(&m))
+        .collect::<Vec<_>>()
+        .join("\n")
+}

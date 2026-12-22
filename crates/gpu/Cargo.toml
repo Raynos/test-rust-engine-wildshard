@@ -1,0 +1,39 @@
+[package]
+name = "gpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { workspace = true }
+glam = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { workspace = true, features = [
+  "console", "OffscreenCanvas", "WorkerNavigator", "DedicatedWorkerGlobalScope", "Gpu",
+  "GpuAdapter", "GpuAdapterInfo", "GpuBindGroup", "GpuBindGroupDescriptor",
+  "GpuBindGroupLayout", "GpuBindGroupLayoutDescriptor", "GpuBuffer",
+  "GpuBufferDescriptor", "GpuCanvasConfiguration", "GpuCanvasContext",
+  "GpuCommandBuffer", "GpuCommandEncoder", "GpuComputePassDescriptor",
+  "GpuComputePassEncoder", "GpuComputePipeline", "GpuComputePipelineDescriptor",
+  "GpuDevice", "GpuDeviceDescriptor", "GpuDeviceLostInfo", "GpuDeviceLostReason",
+  "GpuExtent3dDict", "GpuIndexFormat", "GpuPipelineLayout",
+  "GpuPipelineLayoutDescriptor", "GpuQuerySet", "GpuQuerySetDescriptor", "GpuQueue",
+  "GpuRenderPassDescriptor", "GpuRenderPassEncoder", "GpuRenderPipeline",
+  "GpuRenderPipelineDescriptor", "GpuRequestAdapterOptions", "GpuSampler",
+  "GpuSamplerDescriptor", "GpuShaderModule", "GpuShaderModuleDescriptor",
+  "GpuSupportedFeatures", "GpuSupportedLimits", "GpuTexelCopyBufferLayout",
+  "GpuTexelCopyTextureInfo", "GpuTexture", "GpuTextureDescriptor", "GpuTextureView",
+  "GpuTextureViewDescriptor",
+] }
+
+[dev-dependencies]
+format = { workspace = true }
+naga = { version = "31", features = ["wgsl-in"] }

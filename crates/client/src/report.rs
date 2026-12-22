@@ -1,0 +1,552 @@
+//! What the drawing worker writes down, and how the page turns it into results.
+//!
+//! The worker writes numbers into shared memory and never stops to build a report. The
+//! page reads them whenever it likes. `web/README.md` documents the JSON: keep it stable.
+
+use std::fmt::Write;
+
+/// One row a frame.
+pub mod frame {
+    /// The time the browser gave to `requestAnimationFrame`.
+    pub const RAF: usize = 0;
+    /// When our code started.
+    pub const START: usize = 1;
+    pub const CPU: usize = 2;
+    /// Milliseconds on the graphics card; -1 until it is known.
+    pub const GPU: usize = 3;
+    pub const GPU_WARM: usize = 4;
+    pub const TRIANGLES: usize = 5;
+    pub const FLAGS: usize = 6;
+    /// Rust memory allocations made during the frame.
+    pub const ALLOCS: usize = 7;
+    /// Milliseconds in each part. They overlap, so they don't add up to `GPU`.
+    pub const CULL: usize = 8;
+    pub const MAIN: usize = 9;
+    pub const BLOOM: usize = 10;
+    pub const TONE: usize = 11;
+    pub const COLUMNS: usize = 12;
+    /// The last 18 minutes at 120 frames a second.
+    pub const ROWS: usize = 1 << 17;
+}
+
+pub mod flag {
+    pub const STARTED: u32 = 1;
+    pub const FINISHED: u32 = 2;
+    pub const WARMED: u32 = 4;
+    pub const READY: u32 = 8;
+    /// Nothing was drawn because the graphics card was too far behind.
+    pub const SKIPPED: u32 = 16;
+    /// A new pipeline was drawn on screen for the first time.
+    pub const FIRST_USE: u32 = 32;
+}
+
+/// One row for each finished compile.
+pub mod job {
+    pub const ASKED: usize = 0;
+    pub const STARTED: usize = 1;
+    pub const FINISHED: usize = 2;
+    pub const READY: usize = 3;
+    pub const START_COST: usize = 4;
+    pub const FINISH_COST: usize = 5;
+    pub const START_FRAME: usize = 6;
+    pub const WARM_FRAME: usize = 7;
+    pub const OK: usize = 8;
+    pub const COLUMNS: usize = 9;
+    pub const ROWS: usize = 1 << 14;
+}
+
+/// Single numbers, rewritten as they change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Now {
+    /// Rows written so far, ever.
+    Frames,
+    Jobs,
+    /// 0 loading, 1 running, 2 done, 3 failed, 4 restarting after a lost device.
+    State,
+    /// The measured part: first frame, and one past the last (0 while it runs).
+    From,
+    To,
+    FromJob,
+    ToJob,
+    Width,
+    Height,
+    WasmBytes,
+    PoolBytes,
+    TargetBytes,
+    Queued,
+    Compiling,
+    Warming,
+    Ready,
+    Started,
+    Failed,
+    Stale,
+    Evicted,
+    Late,
+    Refused,
+    BakedLists,
+    DeviceLosses,
+    GpuErrors,
+    SceneTriangles,
+    Lists,
+    CellX,
+    CellZ,
+    X,
+    Y,
+    Z,
+    Speed,
+    HeightAbove,
+    HasTimestamps,
+    Autopilot,
+    Count,
+}
+
+pub const STATES: [&str; 5] = ["loading", "running", "done", "error", "restarting"];
+
+/// `p` from 0 to 1. Sorts `values`.
+fn percentile(values: &[f64], p: f64) -> f64 {
+    match values.len() {
+        0 => f64::NAN,
+        n => values[((p * n as f64) as usize).min(n - 1)],
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spread {
+    pub n: usize,
+    pub mean: f64,
+    pub p50: f64,
+    pub p95: f64,
+    pub p99: f64,
+    pub max: f64,
+}
+
+pub fn spread(values: impl Iterator<Item = f64>) -> Spread {
+    let mut v: Vec<f64> = values.filter(|x| x.is_finite()).collect();
+    v.sort_by(f64::total_cmp);
+    Spread {
+        n: v.len(),
+        mean: v.iter().sum::<f64>() / v.len() as f64,
+        p50: percentile(&v, 0.5),
+        p95: percentile(&v, 0.95),
+        p99: percentile(&v, 0.99),
+        max: percentile(&v, 1.0),
+    }
+}
+
+/// Writes JSON text. Numbers that aren't finite become `null`.
+#[derive(Default)]
+pub struct Json {
+    pub text: String,
+}
+
+impl Json {
+    fn comma(&mut self) {
+        if !matches!(self.text.as_bytes().last(), None | Some(b'{' | b'[' | b':')) {
+            self.text.push(',');
+        }
+    }
+    pub fn key(&mut self, name: &str) -> &mut Self {
+        self.string(name);
+        self.text.push(':');
+        self
+    }
+    pub fn open(&mut self, c: char) -> &mut Self {
+        self.comma();
+        self.text.push(c);
+        self
+    }
+    pub fn close(&mut self, c: char) -> &mut Self {
+        self.text.push(c);
+        self
+    }
+    pub fn number(&mut self, v: f64) -> &mut Self {
+        self.comma();
+        if !v.is_finite() {
+            self.text.push_str("null");
+        } else if v.fract() == 0.0 && v.abs() < 1e15 {
+            write!(self.text, "{}", v as i64).unwrap();
+        } else {
+            write!(self.text, "{v:.4}").unwrap();
+        }
+        self
+    }
+    pub fn bool(&mut self, v: bool) -> &mut Self {
+        self.comma();
+        self.text.push_str(if v { "true" } else { "false" });
+        self
+    }
+    pub fn string(&mut self, v: &str) -> &mut Self {
+        self.comma();
+        self.text.push('"');
+        for c in v.chars() {
+            match c {
+                '"' => self.text.push_str("\\\""),
+                '\\' => self.text.push_str("\\\\"),
+                '\n' => self.text.push_str("\\n"),
+                c if (c as u32) < 32 => write!(self.text, "\\u{:04x}", c as u32).unwrap(),
+                c => self.text.push(c),
+            }
+        }
+        self.text.push('"');
+        self
+    }
+    fn numbers(&mut self, name: &str, values: impl Iterator<Item = f64>) -> &mut Self {
+        self.key(name).open('[');
+        for v in values {
+            self.number(v);
+        }
+        self.close(']')
+    }
+    fn spread(&mut self, name: &str, s: Spread) -> &mut Self {
+        self.key(name).open('{');
+        self.key("n").number(s.n as f64);
+        for (k, v) in [
+            ("mean", s.mean),
+            ("p50", s.p50),
+            ("p95", s.p95),
+            ("p99", s.p99),
+            ("max", s.max),
+        ] {
+            self.key(k).number(v);
+        }
+        self.close('}')
+    }
+}
+
+pub type FrameRow = [f64; frame::COLUMNS];
+pub type JobRow = [f64; job::COLUMNS];
+
+/// Frames that came more than one and a half refreshes after the last.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gap {
+    pub index: usize,
+    pub ms: f64,
+    pub missed: u32,
+}
+
+/// The screen's refresh time, from the usual gap between frames.
+pub fn period(frames: &[FrameRow]) -> f64 {
+    spread(
+        frames
+            .windows(2)
+            .map(|w| w[1][frame::RAF] - w[0][frame::RAF]),
+    )
+    .p50
+}
+
+pub fn gaps(frames: &[FrameRow], period: f64) -> Vec<Gap> {
+    let mut out = Vec::new();
+    for (i, w) in frames.windows(2).enumerate() {
+        let ms = w[1][frame::RAF] - w[0][frame::RAF];
+        if ms > 1.5 * period {
+            out.push(Gap {
+                index: i + 1,
+                ms,
+                missed: (ms / period).round() as u32 - 1,
+            });
+        }
+    }
+    out
+}
+
+pub struct Facts<'a> {
+    pub now: &'a [f64],
+    /// Number of the first row in `frames`.
+    pub first_frame: usize,
+    pub frames: &'a [FrameRow],
+    pub jobs: &'a [JobRow],
+    /// Names and values the page adds: address options, browser, card, errors.
+    pub texts: &'a [(&'a str, String)],
+    pub time_origin: f64,
+    pub hidden: u32,
+    /// Leaves out the long per-frame lists.
+    pub brief: bool,
+}
+
+pub fn results(f: &Facts) -> String {
+    let now = |n: Now| f.now[n as usize];
+    let column = |c: usize| f.frames.iter().map(move |r| r[c]);
+    let period = period(f.frames);
+    let gaps = gaps(f.frames, period);
+    let span = match (f.frames.first(), f.frames.last()) {
+        (Some(a), Some(b)) => b[frame::RAF] - a[frame::RAF],
+        _ => 0.0,
+    };
+    let has = |r: &FrameRow, bit: u32| r[frame::FLAGS] as u32 & bit != 0;
+
+    let mut j = Json::default();
+    j.open('{');
+    j.key("schema").number(1.0);
+    j.key("state")
+        .string(STATES[(now(Now::State) as usize).min(4)]);
+    for (k, v) in f.texts {
+        j.key(k).string(v);
+    }
+    j.key("time_origin_ms").number(f.time_origin);
+    j.key("times_hidden").number(f.hidden as f64);
+    j.key("width").number(now(Now::Width));
+    j.key("height").number(now(Now::Height));
+
+    j.key("frames").open('{');
+    j.key("first").number(f.first_frame as f64);
+    j.key("count").number(f.frames.len() as f64);
+    j.key("seconds").number(span / 1000.0);
+    j.key("period_ms").number(period);
+    j.key("fps")
+        .number((f.frames.len().max(1) - 1) as f64 / span * 1000.0);
+    j.key("late").number(gaps.len() as f64);
+    j.key("missed")
+        .number(gaps.iter().map(|g| g.missed as f64).sum());
+    j.key("worst_missed_in_a_row")
+        .number(gaps.iter().map(|g| g.missed).max().unwrap_or(0) as f64);
+    j.key("skipped")
+        .number(f.frames.iter().filter(|r| has(r, flag::SKIPPED)).count() as f64);
+    j.key("most_allocations")
+        .number(column(frame::ALLOCS).fold(0.0, f64::max));
+    j.spread(
+        "gap_ms",
+        spread(
+            f.frames
+                .windows(2)
+                .map(|w| w[1][frame::RAF] - w[0][frame::RAF]),
+        ),
+    );
+    j.spread("cpu_ms", spread(column(frame::CPU)));
+    j.spread("gpu_ms", spread(column(frame::GPU).filter(|v| *v >= 0.0)));
+    for (name, c) in [
+        ("gpu_cull_ms", frame::CULL),
+        ("gpu_main_ms", frame::MAIN),
+        ("gpu_bloom_ms", frame::BLOOM),
+        ("gpu_tone_ms", frame::TONE),
+    ] {
+        let known = f.frames.iter().filter(|r| r[frame::GPU] >= 0.0);
+        j.spread(name, spread(known.map(|r| r[c])));
+    }
+    j.spread(
+        "triangles",
+        spread(column(frame::TRIANGLES).filter(|v| *v > 0.0)),
+    );
+    j.close('}');
+
+    j.key("gaps").open('[');
+    for g in &gaps {
+        let (before, at) = (&f.frames[g.index - 1], &f.frames[g.index]);
+        j.open('{');
+        j.key("frame").number((f.first_frame + g.index) as f64);
+        j.key("at_ms").number(at[frame::RAF]);
+        j.key("gap_ms").number(g.ms);
+        j.key("missed").number(g.missed as f64);
+        j.key("start_gap_ms")
+            .number(at[frame::START] - before[frame::START]);
+        j.key("cpu_before_ms").number(before[frame::CPU]);
+        j.key("gpu_before_ms").number(before[frame::GPU]);
+        j.key("flags_before").number(before[frame::FLAGS]);
+        j.key("flags").number(at[frame::FLAGS]);
+        j.close('}');
+    }
+    j.close(']');
+
+    let good = || f.jobs.iter().filter(|r| r[job::OK] == 1.0);
+    let between = |a: usize, b: usize| spread(good().map(move |r| r[b] - r[a]));
+    j.key("compile").open('{');
+    j.key("finished").number(good().count() as f64);
+    let first = good().map(|r| r[job::READY]).fold(f64::INFINITY, f64::min);
+    let last = good()
+        .map(|r| r[job::READY])
+        .fold(f64::NEG_INFINITY, f64::max);
+    j.key("per_second")
+        .number((good().count().max(1) - 1) as f64 / (last - first) * 1000.0);
+    for (k, n) in [
+        ("queued", Now::Queued),
+        ("compiling", Now::Compiling),
+        ("warming", Now::Warming),
+        ("ready", Now::Ready),
+        ("started_ever", Now::Started),
+        ("failed_ever", Now::Failed),
+        ("stale_ever", Now::Stale),
+        ("evicted_ever", Now::Evicted),
+        ("late_ever", Now::Late),
+        ("refused_ever", Now::Refused),
+    ] {
+        j.key(k).number(now(n));
+    }
+    j.spread("wait_ms", between(job::ASKED, job::STARTED));
+    j.spread("service_ms", between(job::STARTED, job::FINISHED));
+    j.spread("warm_ms", between(job::FINISHED, job::READY));
+    j.spread("start_cost_ms", spread(good().map(|r| r[job::START_COST])));
+    j.spread(
+        "finish_cost_ms",
+        spread(good().map(|r| r[job::FINISH_COST])),
+    );
+    let warm = f
+        .frames
+        .iter()
+        .filter(|r| has(r, flag::WARMED))
+        .map(|r| r[frame::GPU_WARM]);
+    j.spread("warm_gpu_ms", spread(warm.filter(|v| *v >= 0.0)));
+    j.close('}');
+
+    j.key("memory").open('{');
+    for (k, n) in [
+        ("wasm_bytes", Now::WasmBytes),
+        ("pool_bytes", Now::PoolBytes),
+        ("target_bytes", Now::TargetBytes),
+        ("pipelines", Now::Ready),
+    ] {
+        j.key(k).number(now(n));
+    }
+    j.close('}');
+
+    j.key("scene").open('{');
+    j.key("triangles").number(now(Now::SceneTriangles));
+    j.key("draw_lists").number(now(Now::Lists));
+    j.key("baked_lists").number(now(Now::BakedLists));
+    j.close('}');
+    j.key("device_losses").number(now(Now::DeviceLosses));
+    j.key("gpu_errors").number(now(Now::GpuErrors));
+
+    if !f.brief {
+        j.key("series").open('{');
+        for (name, c) in [
+            ("raf_ms", frame::RAF),
+            ("start_ms", frame::START),
+            ("cpu_ms", frame::CPU),
+            ("gpu_ms", frame::GPU),
+            ("triangles", frame::TRIANGLES),
+            ("flags", frame::FLAGS),
+        ] {
+            j.numbers(name, column(c));
+        }
+        j.close('}');
+        j.key("jobs").open('{');
+        for (name, c) in [
+            ("asked_ms", job::ASKED),
+            ("started_ms", job::STARTED),
+            ("finished_ms", job::FINISHED),
+            ("ready_ms", job::READY),
+            ("start_cost_ms", job::START_COST),
+            ("finish_cost_ms", job::FINISH_COST),
+            ("start_frame", job::START_FRAME),
+            ("warm_frame", job::WARM_FRAME),
+            ("ok", job::OK),
+        ] {
+            j.numbers(name, f.jobs.iter().map(|r| r[c]));
+        }
+        j.close('}');
+    }
+    j.close('}');
+    j.text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frames(times: &[f64]) -> Vec<FrameRow> {
+        times
+            .iter()
+            .map(|&t| [t, t + 0.5, 1.0, 2.0, 0.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+            .collect()
+    }
+
+    #[test]
+    fn finds_late_frames() {
+        let p = 1000.0 / 120.0;
+        let mut t: Vec<f64> = (0..200).map(|i| i as f64 * p).collect();
+        for x in &mut t[50..] {
+            *x += p; // one missed
+        }
+        for x in &mut t[120..] {
+            *x += 3.0 * p; // three missed in a row
+        }
+        for x in &mut t[150..] {
+            *x += 0.3 * p; // wobble, not a miss
+        }
+        let f = frames(&t);
+        assert!((period(&f) - p).abs() < 1e-9);
+        let g = gaps(&f, period(&f));
+        assert_eq!(
+            g.iter().map(|g| (g.index, g.missed)).collect::<Vec<_>>(),
+            [(50, 1), (120, 3)]
+        );
+    }
+
+    #[test]
+    fn percentiles_are_real_values() {
+        let s = spread((1..=100).map(f64::from).chain([f64::NAN]));
+        assert_eq!((s.n, s.p50, s.p99, s.max), (100, 51.0, 100.0, 100.0));
+        assert_eq!(s.mean, 50.5);
+        assert!(spread(std::iter::empty()).p50.is_nan());
+    }
+
+    #[test]
+    fn results_are_valid_json() {
+        let rows = frames(&[0.0, 8.0, 16.0, 40.0]);
+        let jobs = [[1.0, 2.0, 900.0, 905.0, 0.2, 0.01, 1.0, 3.0, 1.0]];
+        let now = vec![0.0; Now::Count as usize];
+        for (frames, jobs) in [(&rows[..], &jobs[..]), (&[], &[])] {
+            let text = results(&Facts {
+                now: &now,
+                first_frame: 7,
+                frames,
+                jobs,
+                texts: &[("error", "a \"quoted\"\nline\\".into())],
+                time_origin: 1.5,
+                hidden: 0,
+                brief: false,
+            });
+            check_json(&text);
+        }
+    }
+
+    /// Just enough of a JSON reader to catch a missing comma or bracket.
+    fn check_json(s: &str) {
+        fn value(s: &mut std::iter::Peekable<std::str::Chars>) {
+            match s.next().unwrap() {
+                '{' => list(s, '}', true),
+                '[' => list(s, ']', false),
+                '"' => string(s),
+                c => {
+                    assert!(c.is_ascii_digit() || "-ntf".contains(c), "{c}");
+                    while s
+                        .peek()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '.')
+                    {
+                        s.next();
+                    }
+                }
+            }
+        }
+        fn string(s: &mut std::iter::Peekable<std::str::Chars>) {
+            loop {
+                match s.next().unwrap() {
+                    '"' => return,
+                    '\\' => drop(s.next()),
+                    c => assert!(c >= ' '),
+                }
+            }
+        }
+        fn list(s: &mut std::iter::Peekable<std::str::Chars>, end: char, keys: bool) {
+            if s.peek() == Some(&end) {
+                s.next();
+                return;
+            }
+            loop {
+                if keys {
+                    assert_eq!(s.next(), Some('"'));
+                    string(s);
+                    assert_eq!(s.next(), Some(':'));
+                }
+                value(s);
+                match s.next().unwrap() {
+                    ',' => {}
+                    c => return assert_eq!(c, end),
+                }
+            }
+        }
+        let mut chars = s.chars().peekable();
+        value(&mut chars);
+        assert_eq!(chars.next(), None);
+    }
+}

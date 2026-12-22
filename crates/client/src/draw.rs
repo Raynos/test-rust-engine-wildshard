@@ -1,0 +1,669 @@
+//! The drawing worker: owns the canvas and the graphics card, and runs the frame loop.
+//!
+//! Each frame: read the input, move the camera, take in finished shaders, draw, and write
+//! down what it cost. None of that allocates Rust memory; `alloc.rs` counts to make sure.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use glam::Vec3;
+use gpu::js::{get, now_ms, obj};
+use gpu::pools::Pools;
+use gpu::renderer::{DrawList, Renderer};
+use gpu::rows::{CELL_METRES, InstanceRow, MaterialRow, PlacedRow, PoolSizes, View, ZoneRow};
+use gpu::scheduler::{Handle, Limits, State};
+use gpu::wgsl::Variant;
+use js_sys::{Array, JsString};
+use wasm_bindgen::prelude::*;
+use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, OffscreenCanvas, Worker};
+
+use crate::camera::{Camera, Input, WorldPos};
+use crate::params::{Mode, Params};
+use crate::report::{Now, flag, frame, job};
+use crate::shared::{In, Shared};
+use crate::source::Recipe;
+use crate::{alloc, scene, spawn_worker};
+
+const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
+const NEAR: f32 = 0.1;
+/// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
+const DEADLINE: f64 = 5.35;
+/// Groups of shader text kept ready to use.
+const STOCK: usize = 24;
+/// Frames a new window size must hold still before the screen targets are made again.
+const RESIZE_AFTER: u32 = 12;
+const LOADING: f64 = 0.0;
+const RUNNING: f64 = 1.0;
+const DONE: f64 = 2.0;
+const FAILED: f64 = 3.0;
+const RESTARTING: f64 = 4.0;
+
+struct Text {
+    hash: u64,
+    code: JsString,
+}
+
+/// Shader text on its way from the source worker.
+struct Source {
+    worker: Worker,
+    stock: Rc<RefCell<VecDeque<Text>>>,
+    /// Asked for and not yet here.
+    owed: Rc<std::cell::Cell<usize>>,
+    /// Numbers 0 to `STOCK`, made once so that asking allocates nothing.
+    asks: Vec<JsValue>,
+    _on_message: Closure<dyn FnMut(MessageEvent)>,
+}
+
+impl Source {
+    fn new(recipe: &Recipe) -> Result<Source, JsValue> {
+        let stock = Rc::new(RefCell::new(VecDeque::with_capacity(STOCK * 2)));
+        let owed = Rc::new(std::cell::Cell::new(STOCK)); // nothing is asked until it's up
+        let worker = spawn_worker("shaders", &[("recipe", recipe.to_js())], &Array::new())?;
+        let (s, o) = (stock.clone(), owed.clone());
+        let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+            let data = e.data();
+            if !Array::is_array(&data) {
+                o.set(0); // the worker is ready
+                return;
+            }
+            let a: Array = data.unchecked_into();
+            let half = |i| a.get(i).as_f64().unwrap_or(0.0) as u64;
+            let text = Text {
+                hash: half(1) << 32 | half(2),
+                code: a.get(3).unchecked_into(),
+            };
+            s.borrow_mut().push_back(text);
+            o.set(o.get().saturating_sub(1));
+        });
+        worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        let asks = (0..=STOCK).map(JsValue::from).collect();
+        Ok(Source {
+            worker,
+            stock,
+            owed,
+            asks,
+            _on_message: on_message,
+        })
+    }
+
+    fn refill(&self) {
+        let have = self.stock.borrow().len() + self.owed.get();
+        // In small steps, so the texts don't all arrive in one frame.
+        if have + 2 <= STOCK {
+            self.owed.set(self.owed.get() + 2);
+            let _ = self.worker.post_message(&self.asks[2]);
+        }
+    }
+
+    fn take(&self) -> Option<Text> {
+        self.stock.borrow_mut().pop_front()
+    }
+}
+
+struct ToPools<'a>(&'a Pools);
+
+impl scene::Sink for ToPools<'_> {
+    fn page(&mut self, slot: u32, bytes: &[u8]) {
+        self.0.write_page(slot, bytes);
+    }
+    fn tile(&mut self, slot: u32, bytes: &[u8]) {
+        self.0.write_tile(slot, bytes);
+    }
+    fn placed(&mut self, first: u32, rows: &[PlacedRow]) {
+        self.0.write_placed(first, rows);
+    }
+    fn instances(&mut self, first: u32, rows: &[InstanceRow]) {
+        self.0.write_instances(first, rows);
+    }
+    fn spaces(&mut self, rows: &[ZoneRow]) {
+        self.0.write_spaces(0, rows);
+    }
+    fn materials(&mut self, rows: &[MaterialRow]) {
+        self.0.write_materials(0, rows);
+    }
+    fn tex_table(&mut self, words: &[u32]) {
+        self.0.write_tex_table(0, words);
+    }
+}
+
+fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, String> {
+    let none = vec![gpu::rows::NONE; r.pools.sizes.pages as usize];
+    r.pools.write_near_pages(0, &none);
+    r.pools.write_live(0, &[0.0; 16]);
+    let moves = |_: usize, function: usize| crate::shadergen::moves(function);
+    let s = scene::build(&mut ToPools(&r.pools), p.pipelines, &moves, p.props, 1);
+    let lists: Vec<DrawList> = s
+        .list_triangles
+        .iter()
+        .zip(groups)
+        .map(|(&triangles, &group)| DrawList {
+            triangles,
+            group,
+            variant: Variant::SOLID,
+        })
+        .collect();
+    r.set_lists(&lists, s.placed)?;
+    Ok(s.triangles())
+}
+
+struct App {
+    scope: DedicatedWorkerGlobalScope,
+    shared: Shared,
+    params: Params,
+    /// Empty while a new device is being opened.
+    renderer: Option<Renderer>,
+    source: Source,
+    groups: Vec<Option<Handle>>,
+    /// Streamed groups that aren't on screen yet, oldest first.
+    coming: VecDeque<Handle>,
+    next_list: usize,
+    camera: Camera,
+    autopilot: bool,
+    autopilot_asks: i32,
+    resets: i32,
+    /// Seconds of flight, and of the route.
+    time: f64,
+    route_time: f64,
+    last_raf: f64,
+    rows: usize,
+    job_rows: usize,
+    /// Frame numbers of the renderer start again with a new device; these don't.
+    row_of_frame: [(u64, usize); 64],
+    settled_at: Option<f64>,
+    measuring_since: Option<f64>,
+    streamed: u64,
+    done: bool,
+    lose: Option<f64>,
+    new_size: (u32, u32),
+    size_held: u32,
+    losses: u32,
+    on_frame: Option<Closure<dyn FnMut(f64)>>,
+}
+
+/// A smooth lap round the scene, looking across it, at about 100 m/s.
+fn route(seconds: f64) -> Camera {
+    let a = (seconds * 0.17) as f32;
+    let [x, z] = scene::MIDDLE;
+    let radius = 640.0 + 130.0 * (a * 2.0).sin();
+    let (east, south) = (x + a.cos() * radius * 1.25, z + a.sin() * radius);
+    let y =
+        scene::ground(east as f64, south as f64).max(0.0) * 0.4 + 105.0 + 45.0 * (a * 3.0).sin();
+    let at = Vec3::new(east, y, south);
+    let to = Vec3::new(x + 90.0 * (a * 1.7).sin(), -5.0, z + 60.0 * (a * 1.3).cos()) - at;
+    let yaw = (-to.x).atan2(-to.z);
+    let pitch = to.y.atan2(to.x.hypot(to.z));
+    Camera::new(WorldPos::new([0, 0], at), yaw, pitch)
+}
+
+impl App {
+    fn put(&self, n: Now, v: f64) {
+        self.shared.put(n, v);
+    }
+
+    fn fly(&mut self, dt: f32) {
+        let input = self.shared.take_input();
+        let asks = self.shared.load(In::Autopilot);
+        if asks != self.autopilot_asks {
+            self.autopilot_asks = asks;
+            self.autopilot = true;
+        } else if input != Input::default() {
+            self.autopilot = false;
+        }
+        if self.autopilot {
+            self.route_time += dt as f64;
+            self.camera = route(self.route_time);
+        } else {
+            let at = self.camera.at;
+            self.camera
+                .step(input, dt, scene::height_above(at.cell, at.pos));
+        }
+    }
+
+    /// Asks for shaders, and puts ready ones on screen. Returns true on a first use.
+    fn shaders(&mut self, now: f64) -> bool {
+        let Some(r) = &mut self.renderer else {
+            return false;
+        };
+        self.source.refill();
+        let due = now / 1000.0 + DEADLINE;
+        // First the ones the picture needs.
+        if let Some(empty) = self.groups.iter().position(Option::is_none) {
+            if let Some(t) = self.source.take()
+                && let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, &t.code, due)
+            {
+                self.groups[empty] = Some(h);
+                r.set_group(empty, Some(h));
+            }
+            return false;
+        }
+        if self.params.mode == Mode::Compile
+            && !self.done
+            && let Some(since) = self.measuring_since
+        {
+            let wanted = match self.params.rate {
+                0.0 => self.streamed + 1,
+                rate => ((now - since) / 1000.0 * rate) as u64 + 1,
+            };
+            let waiting = r.pipelines.scheduler().counts().queued as usize;
+            let room = self.params.rate > 0.0 || waiting < 32;
+            if self.streamed < wanted
+                && room
+                && self.coming.len() < self.coming.capacity()
+                && let Some(t) = self.source.take()
+            {
+                self.streamed += 1;
+                if let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, &t.code, due) {
+                    self.coming.push_back(h);
+                }
+            }
+        }
+        // They mostly finish in order, so looking at the front is enough.
+        let Some(&h) = self.coming.front() else {
+            return false;
+        };
+        match r.pipelines.state(h) {
+            State::Ready => {
+                self.coming.pop_front();
+                if self.params.swap {
+                    r.set_group(self.next_list, Some(h));
+                    self.groups[self.next_list] = Some(h);
+                    self.next_list = (self.next_list + 1) % self.groups.len();
+                }
+                self.params.swap
+            }
+            State::Dropped => {
+                self.coming.pop_front();
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Loading, then settling, then measuring, then done.
+    fn progress(&mut self, now: f64, baked_lists: u32) {
+        let resets = self.shared.load(In::Reset);
+        if resets != self.resets {
+            self.resets = resets;
+            self.done = false;
+            self.measuring_since = None;
+            self.settled_at = Some(now);
+            self.put(Now::State, LOADING);
+        }
+        if self.settled_at.is_none() && baked_lists == 0 {
+            self.settled_at = Some(now);
+        }
+        let Some(settled) = self.settled_at else {
+            return;
+        };
+        match self.measuring_since {
+            None if now - settled >= self.params.warmup * 1000.0 => {
+                self.measuring_since = Some(now);
+                self.streamed = 0;
+                self.put(Now::From, self.rows as f64);
+                self.put(Now::To, 0.0);
+                self.put(Now::FromJob, self.job_rows as f64);
+                self.put(Now::ToJob, 0.0);
+                self.put(Now::State, RUNNING);
+            }
+            Some(since)
+                if !self.done
+                    && self.params.secs > 0.0
+                    && now - since >= self.params.secs * 1000.0 =>
+            {
+                self.done = true;
+                self.put(Now::To, self.rows as f64);
+                self.put(Now::ToJob, self.job_rows as f64);
+                self.put(Now::State, DONE);
+            }
+            _ => {}
+        }
+    }
+
+    fn resize(&mut self) {
+        let Some(r) = &mut self.renderer else { return };
+        let size = wanted_size(&self.shared, &self.params);
+        if size == r.size() {
+            self.size_held = 0;
+            return;
+        }
+        self.size_held = if size == self.new_size {
+            self.size_held + 1
+        } else {
+            0
+        };
+        self.new_size = size;
+        if self.size_held >= RESIZE_AFTER {
+            self.size_held = 0;
+            if let Err(e) = r.resize(size.0, size.1) {
+                r.gpu.errors.borrow_mut().add(e);
+            }
+            self.put(Now::Width, size.0 as f64);
+            self.put(Now::Height, size.1 as f64);
+            self.put(
+                Now::TargetBytes,
+                self.renderer.as_ref().map_or(0, |r| r.target_bytes()) as f64,
+            );
+        }
+    }
+
+    /// One frame. Returns false when the device was lost.
+    fn frame(&mut self, raf: f64) -> bool {
+        let start = now_ms();
+        let allocations = alloc::count();
+        let dt = ((raf - self.last_raf) / 1000.0).clamp(0.0, 0.1) as f32;
+        self.last_raf = raf;
+        self.time += dt as f64;
+
+        self.resize();
+        self.fly(dt);
+        let first_use = self.shaders(start);
+
+        let far = self.params.live.unwrap_or(1e9);
+        let view = View {
+            cell: self.camera.at.cell,
+            pos: self.camera.at.pos,
+            rotation: self.camera.rotation(),
+            fov_y: FOV_Y,
+            near: NEAR,
+            space: 0,
+            time: self.time as f32,
+            blend: (far * 160.0 / 240.0, far),
+        };
+        let Some(r) = &mut self.renderer else {
+            return true;
+        };
+        if r.gpu.lost().is_some() {
+            return false;
+        }
+        let report = r.draw(&view);
+
+        // Where to put this frame's times when the graphics card answers.
+        let number = r.frame_number();
+        self.row_of_frame[number as usize % 64] = (number, self.rows);
+        while let Some(s) = r.take_sample() {
+            let (n, row) = self.row_of_frame[s.frame as usize % 64];
+            if n == s.frame {
+                let at = (row % frame::ROWS * frame::COLUMNS) as u32;
+                for (c, v) in [
+                    (frame::GPU, s.total),
+                    (frame::GPU_WARM, s.warm),
+                    (frame::CULL, s.cull),
+                    (frame::MAIN, s.main),
+                    (frame::BLOOM, s.bloom),
+                    (frame::TONE, s.tone),
+                    (frame::TRIANGLES, s.triangles as f32),
+                ] {
+                    self.shared.frames.set_index(at + c as u32, v as f64);
+                }
+            }
+        }
+        while let Some(j) = r.pipelines.next_record() {
+            let mut row = [0.0; job::COLUMNS];
+            row[job::ASKED] = j.asked;
+            row[job::STARTED] = j.started;
+            row[job::FINISHED] = j.finished;
+            row[job::READY] = j.ready;
+            row[job::START_COST] = j.start_cost as f64;
+            row[job::FINISH_COST] = j.finish_cost as f64;
+            row[job::START_FRAME] = j.start_frame as f64;
+            row[job::WARM_FRAME] = j.warm_frame as f64;
+            row[job::OK] = j.ok as u8 as f64;
+            Shared::put_row(&self.shared.jobs, self.job_rows % job::ROWS, &row);
+            self.job_rows += 1;
+        }
+
+        let mut flags = 0;
+        for (bit, on) in [
+            (flag::STARTED, report.work.started),
+            (flag::FINISHED, report.work.finished > 0),
+            (flag::WARMED, report.warmed),
+            (flag::READY, report.work.became_ready > 0),
+            (flag::SKIPPED, !report.drawn),
+            (flag::FIRST_USE, first_use),
+        ] {
+            flags |= if on { bit } else { 0 };
+        }
+        self.write_now(report.baked_lists);
+        self.progress(start, report.baked_lists);
+
+        let mut row = [0.0; frame::COLUMNS];
+        row[frame::RAF] = raf;
+        row[frame::START] = start;
+        row[frame::GPU] = -1.0;
+        row[frame::GPU_WARM] = -1.0;
+        row[frame::FLAGS] = flags as f64;
+        row[frame::ALLOCS] = (alloc::count() - allocations) as f64;
+        row[frame::CPU] = now_ms() - start;
+        Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
+        self.rows += 1;
+        self.put(Now::Frames, self.rows as f64);
+        true
+    }
+
+    fn write_now(&self, baked_lists: u32) {
+        let Some(r) = &self.renderer else { return };
+        // The overlay reads these a few times a second; no need to write them each frame.
+        if !self.rows.is_multiple_of(16) {
+            return;
+        }
+        let (c, t) = (
+            r.pipelines.scheduler().counts(),
+            r.pipelines.scheduler().totals(),
+        );
+        let at = self.camera.at;
+        for (n, v) in [
+            (Now::Jobs, self.job_rows as f64),
+            (Now::Queued, c.queued as f64),
+            (Now::Compiling, c.compiling as f64),
+            (Now::Warming, c.warming as f64),
+            (Now::Ready, c.ready as f64),
+            (Now::Started, t.started as f64),
+            (Now::Failed, t.failed as f64),
+            (Now::Stale, t.stale as f64),
+            (Now::Evicted, t.evicted as f64),
+            (Now::Late, t.late as f64),
+            (Now::Refused, t.refused as f64),
+            (Now::BakedLists, baked_lists as f64),
+            (Now::GpuErrors, r.gpu.errors.borrow().count as f64),
+            (Now::WasmBytes, alloc::memory_bytes() as f64),
+            (Now::CellX, at.cell[0] as f64),
+            (Now::CellZ, at.cell[1] as f64),
+            (Now::X, at.pos.x as f64),
+            (Now::Y, at.pos.y as f64),
+            (Now::Z, at.pos.z as f64),
+            (Now::Speed, self.camera.speed() as f64),
+            (
+                Now::HeightAbove,
+                scene::height_above(at.cell, at.pos) as f64,
+            ),
+            (Now::Autopilot, self.autopilot as u8 as f64),
+        ] {
+            self.put(n, v);
+        }
+    }
+}
+
+fn wanted_size(shared: &Shared, p: &Params) -> (u32, u32) {
+    let size = |fixed: Option<u32>, place| {
+        fixed.unwrap_or((shared.load(place).max(16) as f32 * p.scale) as u32)
+    };
+    (size(p.width, In::Width), size(p.height, In::Height))
+}
+
+fn tell(scope: &DedicatedWorkerGlobalScope, name: &str, text: &str) {
+    let _ = scope.post_message(&obj(&[(name, text.into())]));
+}
+
+fn fail(scope: &DedicatedWorkerGlobalScope, shared: &Shared, text: &str) {
+    tell(scope, "error", text);
+    shared.put(Now::State, FAILED);
+}
+
+/// Opens a new device after a loss and carries on from the same place.
+async fn restart(app: Rc<RefCell<App>>) {
+    let Some(old) = app.borrow_mut().renderer.take() else {
+        return;
+    };
+    let reason = old.gpu.lost().unwrap_or_default();
+    // "destroyed" means we did it on purpose, so no shader is to blame.
+    let blame = !reason.starts_with("destroyed");
+    let (state, params, groups) = {
+        let mut a = app.borrow_mut();
+        a.losses += 1;
+        a.put(Now::DeviceLosses, a.losses as f64);
+        let state = a.shared.get(Now::State);
+        a.put(Now::State, RESTARTING);
+        tell(&a.scope, "lost", &reason);
+        (state, a.params.clone(), a.groups.clone())
+    };
+    let opened = old.reopen(blame).await;
+    let mut a = app.borrow_mut();
+    let filled = opened.and_then(|mut r| fill(&mut r, &params, &groups).map(|_| r));
+    match filled {
+        Ok(r) => {
+            a.renderer = Some(r);
+            a.put(Now::State, state);
+        }
+        Err(e) => fail(
+            &a.scope,
+            &a.shared,
+            &format!("couldn't reopen the graphics card: {e}"),
+        ),
+    }
+}
+
+/// The first message: the canvas, the shared memory and the address options.
+pub async fn start(data: JsValue) {
+    let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+    let shared = Shared::from_js(&get(&data, "shared"));
+    if let Err(e) = run(&scope, &shared, &data).await {
+        fail(&scope, &shared, &e);
+    }
+}
+
+async fn run(
+    scope: &DedicatedWorkerGlobalScope,
+    shared: &Shared,
+    data: &JsValue,
+) -> Result<(), String> {
+    let params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
+    let seed = params
+        .seed
+        .unwrap_or_else(|| (js_sys::Math::random() * 2f64.powi(31)) as u32);
+    tell(scope, "seed", &seed.to_string());
+    let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
+    let sizes = if params.small_pools {
+        PoolSizes::SMALL
+    } else {
+        PoolSizes::LAPTOP
+    };
+    let limits = Limits {
+        live: params.cap,
+        ..Limits::default()
+    };
+    let (width, height) = wanted_size(shared, &params);
+    let mut renderer = Renderer::open(canvas, sizes, limits, width, height, params.bloom).await?;
+    tell(scope, "card", &renderer.gpu.name);
+    let groups = vec![None; params.pipelines];
+    let triangles = fill(&mut renderer, &params, &groups)?;
+
+    let recipe = Recipe {
+        fixed_seed: if params.cold {
+            seed ^ 0x5555_5555
+        } else {
+            1000
+        },
+        fixed: params.pipelines as u32,
+        seed,
+        shaders: params.shaders as u32,
+        ops: params.ops as u32,
+    };
+    let source = Source::new(&recipe).map_err(|e| gpu::js::message(&e))?;
+    for (n, v) in [
+        (Now::Width, width as f64),
+        (Now::Height, height as f64),
+        (Now::PoolBytes, sizes.bytes() as f64),
+        (Now::TargetBytes, renderer.target_bytes() as f64),
+        (Now::SceneTriangles, triangles as f64),
+        (Now::Lists, params.pipelines as f64),
+        (Now::HasTimestamps, renderer.gpu.has_timestamps as u8 as f64),
+    ] {
+        shared.put(n, v);
+    }
+
+    // wasm-bindgen keeps a list of the JavaScript objects Rust holds. Make it long enough
+    // now, or it grows, which allocates, in the middle of some later frame.
+    drop((0..4096).map(|_| js_sys::Object::new()).collect::<Vec<_>>());
+
+    let app = Rc::new(RefCell::new(App {
+        scope: scope.clone(),
+        shared: shared.clone(),
+        renderer: Some(renderer),
+        source,
+        groups,
+        coming: VecDeque::with_capacity(512),
+        next_list: 0,
+        camera: if params.autopilot {
+            route(0.0)
+        } else {
+            let above = scene::ground(0.0, CELL_METRES as f64 * 0.4) + 12.0;
+            Camera::new(
+                WorldPos::new([0, 0], Vec3::new(0.0, above, CELL_METRES * 0.4)),
+                0.0,
+                0.0,
+            )
+        },
+        autopilot: params.autopilot,
+        autopilot_asks: 0,
+        resets: 0,
+        time: 0.0,
+        route_time: 0.0,
+        last_raf: now_ms(),
+        rows: 0,
+        job_rows: 0,
+        row_of_frame: [(0, 0); 64],
+        settled_at: None,
+        measuring_since: None,
+        streamed: 0,
+        done: false,
+        lose: params.lose,
+        new_size: (width, height),
+        size_held: 0,
+        losses: 0,
+        on_frame: None,
+        params,
+    }));
+
+    let again = app.clone();
+    let on_frame = Closure::<dyn FnMut(f64)>::new(move |raf: f64| {
+        let mut a = again.borrow_mut();
+        a.ask_for_frame();
+        if let (Some(after), Some(since)) = (a.lose, a.measuring_since)
+            && raf - since >= after * 1000.0
+        {
+            a.lose = None;
+            if let Some(r) = &a.renderer {
+                r.gpu.device.destroy();
+            }
+        }
+        if !a.frame(raf) {
+            drop(a);
+            wasm_bindgen_futures::spawn_local(restart(again.clone()));
+        }
+    });
+    let mut a = app.borrow_mut();
+    a.on_frame = Some(on_frame);
+    a.ask_for_frame();
+    Ok(())
+}
+
+impl App {
+    fn ask_for_frame(&self) {
+        if let Some(f) = &self.on_frame {
+            let _ = self
+                .scope
+                .request_animation_frame(f.as_ref().unchecked_ref());
+        }
+    }
+}

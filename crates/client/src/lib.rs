@@ -1,0 +1,28 @@
+//! The page that flies through the world. One WebAssembly file plays three parts:
+//!
+//! - `page`: the page itself. Input, the overlay, and answers for scripts.
+//! - `draw`: a worker that owns the canvas and draws every frame.
+//! - `source`: a worker that supplies shader text.
+//!
+//! The modules above those have no browser in them and are tested natively.
+
+pub mod camera;
+pub mod params;
+pub mod report;
+pub mod scene;
+pub mod shadergen;
+
+#[cfg(target_arch = "wasm32")]
+mod alloc;
+#[cfg(target_arch = "wasm32")]
+mod draw;
+#[cfg(target_arch = "wasm32")]
+mod page;
+#[cfg(target_arch = "wasm32")]
+mod shared;
+#[cfg(target_arch = "wasm32")]
+mod source;
+#[cfg(target_arch = "wasm32")]
+mod start;
+#[cfg(target_arch = "wasm32")]
+use start::spawn_worker;

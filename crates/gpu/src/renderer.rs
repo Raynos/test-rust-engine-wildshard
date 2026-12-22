@@ -1,0 +1,729 @@
+//! Draws the world: pick what is in view, draw it, tone it, show it.
+//!
+//! One command buffer a frame. After `Renderer::open`, a frame makes no Rust allocations.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use js_sys::{Array, Object};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{
+    GpuBindGroup, GpuBindGroupLayout, GpuCanvasContext, GpuComputePipeline, GpuIndexFormat,
+    GpuPipelineLayout, GpuRenderPipeline, GpuSampler, GpuTexture, OffscreenCanvas,
+};
+
+use crate::device::{ErrorLog, Gpu};
+use crate::js::{FrameQueue, list, message, now_ms, obj, set};
+use crate::pipelines::{
+    PipelineManager, Work, WorldDescriptor, blend_add, compile_messages, depth_state,
+};
+use crate::pools::Pools;
+use crate::rows::*;
+use crate::scheduler::{Handle, Limits};
+use crate::timers::{GpuSample, Pass, Timers};
+use crate::wgsl::{self, Alpha, Variant};
+
+/// Frames the graphics card may be behind before we skip one instead of piling up more.
+const MOST_IN_FLIGHT: u64 = 4;
+const WARM_SIZE: u32 = 16;
+/// Sizes the glow is added up from, each half the last, starting from half the screen.
+const GLOW_SIZES: usize = 5;
+const ARGS: usize = size_of::<DrawArgs>();
+
+// GPUTextureUsage values, from the WebGPU specification.
+const TEXTURE_BINDING: u32 = 0x4;
+const RENDER_ATTACHMENT: u32 = 0x10;
+
+/// One indirect draw: every visible cluster that shares a pipeline.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawList {
+    /// Room for this many triangles. Give it every cluster it could ever show.
+    pub triangles: u32,
+    /// The zone's shaders. Without them, or until they are ready, the baked look is drawn.
+    pub group: Option<Handle>,
+    pub variant: Variant,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FrameReport {
+    /// False if the frame was skipped because the graphics card is too far behind.
+    pub drawn: bool,
+    pub work: Work,
+    pub warmed: bool,
+    /// Draw lists that showed the baked look because their shaders weren't ready.
+    pub baked_lists: u32,
+}
+
+struct Targets {
+    width: u32,
+    height: u32,
+    light: GpuTexture,
+    depth: GpuTexture,
+    main_pass: Object,
+    tone_bind: GpuBindGroup,
+    /// Empty when bloom is off.
+    glow: Vec<GlowPass>,
+    glow_textures: Vec<GpuTexture>,
+}
+
+struct GlowPass {
+    pass: Object,
+    pipeline: GpuRenderPipeline,
+    bind: GpuBindGroup,
+}
+
+struct Engine {
+    pipeline_layout: GpuPipelineLayout,
+    cull: GpuComputePipeline,
+    /// The baked look, one for each `Variant::bits`.
+    baked: Vec<GpuRenderPipeline>,
+    sky: GpuRenderPipeline,
+    tone: GpuRenderPipeline,
+    tone_layout: GpuBindGroupLayout,
+    /// First step, further steps down, steps back up. Empty when bloom is off.
+    glow: Vec<GpuRenderPipeline>,
+    glow_layout: GpuBindGroupLayout,
+    smooth: GpuSampler,
+    black: GpuTexture,
+}
+
+pub struct Renderer {
+    pub gpu: Gpu,
+    pub pools: Pools,
+    pub pipelines: PipelineManager,
+    canvas: OffscreenCanvas,
+    context: GpuCanvasContext,
+    engine: Engine,
+    targets: Targets,
+    timers: Timers,
+    lists: Vec<DrawList>,
+    placed: u32,
+    // Reused every frame.
+    cull_pass: Object,
+    tone_target: Object,
+    tone_pass: Object,
+    warm_pass: Object,
+    frame_queue: FrameQueue,
+    submit_list: Array,
+    submits: u64,
+    submits_done: Rc<Cell<u64>>,
+    on_done: Closure<dyn FnMut(JsValue)>,
+    last_done_at: Rc<Cell<f64>>,
+    frame: u64,
+}
+
+impl Renderer {
+    /// Opens the card, takes all memory and compiles the engine's own few pipelines.
+    pub async fn open(
+        canvas: OffscreenCanvas,
+        sizes: PoolSizes,
+        limits: Limits,
+        width: u32,
+        height: u32,
+        bloom: bool,
+    ) -> Result<Renderer, String> {
+        let errors = Rc::new(RefCell::new(ErrorLog::default()));
+        let gpu = Gpu::open(&sizes, errors, bloom).await?;
+        Self::build(canvas, gpu, sizes, (width, height), bloom, |gpu, layout| {
+            PipelineManager::new(gpu, layout, limits)
+        })
+        .await
+    }
+
+    /// Starts again on a new device after a loss. The caller must fill the pools and set
+    /// the draw lists again. Groups that were new are switched off if `blame` is set.
+    pub async fn reopen(self, blame: bool) -> Result<Renderer, String> {
+        let (width, height) = self.size();
+        self.timers.abandon();
+        self.on_done.forget();
+        self.pools.destroy();
+        let sizes = self.pools.sizes;
+        let errors = self.gpu.errors.clone();
+        self.gpu.device.destroy();
+        let (frame, mut pipelines) = (self.frame, self.pipelines);
+        let bloom = !self.engine.glow.is_empty();
+        let gpu = Gpu::open(&sizes, errors, bloom).await?;
+        let mut fresh = Self::build(
+            self.canvas,
+            gpu,
+            sizes,
+            (width, height),
+            bloom,
+            |gpu, layout| {
+                pipelines.change_device(gpu, layout, frame, blame);
+                pipelines
+            },
+        )
+        .await?;
+        fresh.frame = frame;
+        Ok(fresh)
+    }
+
+    async fn build(
+        canvas: OffscreenCanvas,
+        gpu: Gpu,
+        sizes: PoolSizes,
+        (width, height): (u32, u32),
+        bloom: bool,
+        manager: impl FnOnce(&Gpu, &GpuPipelineLayout) -> PipelineManager,
+    ) -> Result<Renderer, String> {
+        let pools = Pools::new(&gpu, sizes)?;
+        let engine = Engine::new(&gpu, &pools, bloom).await?;
+        let timers = Timers::new(&gpu, sizes.draw_lists)?;
+        canvas.set_width(width);
+        canvas.set_height(height);
+        let context: GpuCanvasContext = canvas
+            .get_context("webgpu")
+            .ok()
+            .flatten()
+            .ok_or("the canvas has no WebGPU context")?
+            .unchecked_into();
+        let d = obj(&[
+            ("device", (&gpu.device).into()),
+            ("format", gpu.canvas_format.as_str().into()),
+            ("alphaMode", "opaque".into()),
+        ]);
+        context
+            .configure(d.unchecked_ref())
+            .map_err(|e| message(&e))?;
+        let targets = Targets::new(&gpu, &engine, &timers, width, height)?;
+        let pipelines = manager(&gpu, &engine.pipeline_layout);
+
+        let small = |label: &str, format: &str| {
+            texture(&gpu, label, format, WARM_SIZE, WARM_SIZE, RENDER_ATTACHMENT)
+        };
+        let warm_light = small("warm light", gpu.light_format)?;
+        let warm_depth = small("warm depth", "depth32float")?;
+        let warm_pass = world_pass(&warm_light, &warm_depth, timers.writes(Pass::Warm));
+        let cull_pass = obj(&[("timestampWrites", timers.writes(Pass::Cull))]);
+        let tone_target = obj(&[("loadOp", "clear".into()), ("storeOp", "store".into())]);
+        let tone_pass = obj(&[
+            ("colorAttachments", list(&[&tone_target])),
+            ("timestampWrites", timers.writes(Pass::Tone)),
+        ]);
+        let submits_done = Rc::new(Cell::new(0));
+        let last_done_at = Rc::new(Cell::new(0.0));
+        let (done, at) = (submits_done.clone(), last_done_at.clone());
+        let on_done = Closure::new(move |_| {
+            done.set(done.get() + 1);
+            at.set(now_ms());
+        });
+        Ok(Renderer {
+            frame_queue: gpu.queue.clone().unchecked_into(),
+            submit_list: Array::of1(&JsValue::NULL),
+            on_done,
+            gpu,
+            pools,
+            pipelines,
+            canvas,
+            context,
+            engine,
+            targets,
+            timers,
+            lists: Vec::with_capacity(sizes.draw_lists as usize),
+            placed: 0,
+            cull_pass,
+            tone_target,
+            tone_pass,
+            warm_pass,
+            submits: 0,
+            submits_done,
+            last_done_at,
+            frame: 0,
+        })
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.targets.width, self.targets.height)
+    }
+
+    /// Makes new screen targets. Not for use while flying: call it when the window changes.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
+        if (width, height) == self.size() || width == 0 || height == 0 {
+            return Ok(());
+        }
+        let fresh = Targets::new(&self.gpu, &self.engine, &self.timers, width, height)?;
+        let old = std::mem::replace(&mut self.targets, fresh);
+        old.light.destroy();
+        old.depth.destroy();
+        for t in old.glow_textures {
+            t.destroy();
+        }
+        self.canvas.set_width(width);
+        self.canvas.set_height(height);
+        Ok(())
+    }
+
+    /// Which clusters exist, and how they are shared out between draws. Lists are drawn in
+    /// order: put solid ones first and see-through ones last. `placed` counts the rows
+    /// written with `Pools::write_placed`, including the first ones kept for warming.
+    pub fn set_lists(&mut self, lists: &[DrawList], placed: u32) -> Result<(), String> {
+        let sizes = &self.pools.sizes;
+        if lists.len() > sizes.draw_lists as usize || placed > sizes.placed {
+            return Err("too many draw lists or clusters for the pools".into());
+        }
+        let mut first = 0;
+        for (i, l) in lists.iter().enumerate() {
+            let args = DrawArgs {
+                count: 0,
+                instances: 1,
+                first,
+                base: 0,
+                first_instance: 0,
+            };
+            self.pools.write(&self.pools.args_reset, i as u32, &[args]);
+            first += l.triangles * 3;
+        }
+        // The last few indices belong to the hidden draws.
+        if first + WARM_CLUSTERS * 3 > sizes.indices {
+            return Err(format!("{first} indices don't fit in {}", sizes.indices));
+        }
+        let mut warm = [0u32; WARM_CLUSTERS as usize * 3];
+        for (i, w) in warm.iter_mut().enumerate() {
+            *w = ((i as u32 / 3) << 6) | (i as u32 % 3);
+        }
+        self.pools
+            .write(&self.pools.indices, self.warm_first(), &warm);
+        self.pools.write_cull_count(placed);
+        self.placed = placed;
+        self.lists.clear();
+        self.lists.extend_from_slice(lists);
+        Ok(())
+    }
+
+    fn warm_first(&self) -> u32 {
+        self.pools.sizes.indices - WARM_CLUSTERS * 3
+    }
+
+    /// Changes which shaders a list uses. Safe during a frame.
+    pub fn set_group(&mut self, list: usize, group: Option<Handle>) {
+        self.lists[list].group = group;
+    }
+
+    pub fn frame_number(&self) -> u64 {
+        self.frame
+    }
+
+    /// Submits the graphics card hasn't finished.
+    pub fn in_flight(&self) -> u64 {
+        self.submits - self.submits_done.get()
+    }
+
+    /// When the card last finished a frame, on the `performance.now()` clock.
+    pub fn last_done_at(&self) -> f64 {
+        self.last_done_at.get()
+    }
+
+    /// The oldest finished measurement from the graphics card. Call until it returns none.
+    pub fn take_sample(&mut self) -> Option<GpuSample> {
+        self.timers.take()
+    }
+
+    /// Screen targets, in bytes. The pools' size is in `PoolSizes::bytes`.
+    pub fn target_bytes(&self) -> u64 {
+        let light = if self.gpu.light_format == "rg11b10ufloat" {
+            4
+        } else {
+            8
+        };
+        let screen = self.targets.width as u64 * self.targets.height as u64;
+        let glow = self.targets.glow_textures.iter();
+        let glow: u64 = glow.map(|t| t.width() as u64 * t.height() as u64 * 4).sum();
+        screen * (light + 4) + glow
+    }
+
+    pub fn draw(&mut self, view: &View) -> FrameReport {
+        self.frame += 1;
+        let frame = self.frame;
+        let work = self.pipelines.update(frame, self.submits_done.get());
+        let mut report = FrameReport {
+            work,
+            ..Default::default()
+        };
+        if self.in_flight() >= MOST_IN_FLIGHT {
+            report.work.started = self.pipelines.start_one(frame);
+            return report;
+        }
+        let row = view.row(self.targets.width, self.targets.height);
+        self.pools.write(&self.pools.frame, 0, &[row]);
+
+        let encoder = self.gpu.device.create_command_encoder();
+        let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
+            &self.pools.args_reset,
+            0,
+            &self.pools.args,
+            0,
+            (self.lists.len().max(1) * ARGS) as u32,
+        );
+
+        let cull = encoder.begin_compute_pass_with_descriptor(self.cull_pass.unchecked_ref());
+        cull.set_pipeline(&self.engine.cull);
+        cull.set_bind_group(0, Some(&self.pools.cull));
+        cull.dispatch_workgroups_with_workgroup_count_y(
+            self.placed.min(65_535),
+            self.placed.div_ceil(65_535),
+        );
+        cull.end();
+
+        self.draw_world(&encoder, frame, &mut report);
+        self.draw_glow(&encoder);
+        self.draw_tone(&encoder);
+        let submit = self.submits + 1;
+        report.warmed = self.draw_warm(&encoder, frame, submit);
+
+        self.timers.record(
+            &encoder,
+            &self.pools.args,
+            frame,
+            report.warmed,
+            !self.targets.glow.is_empty(),
+        );
+        self.submit_list.set(0, encoder.finish().into());
+        self.frame_queue.submit_array(&self.submit_list);
+        self.submits = submit;
+        let _ = self
+            .frame_queue
+            .work_done()
+            .then2(&self.on_done, &self.on_done);
+        self.timers.submitted();
+        report.drawn = true;
+        report.work.started = self.pipelines.start_one(frame);
+        report
+    }
+
+    fn draw_world(
+        &mut self,
+        encoder: &web_sys::GpuCommandEncoder,
+        frame: u64,
+        report: &mut FrameReport,
+    ) {
+        let Ok(main) = encoder.begin_render_pass(self.targets.main_pass.unchecked_ref()) else {
+            return;
+        };
+        main.set_bind_group(0, Some(&self.pools.world));
+        main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
+        let mut sky_done = false;
+        for (i, l) in self.lists.iter().enumerate() {
+            if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
+                main.set_pipeline(&self.engine.sky);
+                main.draw(3);
+                sky_done = true;
+            }
+            let ready = match l.group {
+                Some(g) => self.pipelines.draw_with(g, frame),
+                None => None,
+            };
+            report.baked_lists += ready.is_none() as u32;
+            let baked = &self.engine.baked[l.variant.bits() as usize];
+            main.set_pipeline(ready.unwrap_or(baked));
+            main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
+        }
+        if !sky_done {
+            main.set_pipeline(&self.engine.sky);
+            main.draw(3);
+        }
+        main.end();
+    }
+
+    fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder) {
+        for g in &self.targets.glow {
+            let Ok(pass) = encoder.begin_render_pass(g.pass.unchecked_ref()) else {
+                return;
+            };
+            pass.set_pipeline(&g.pipeline);
+            pass.set_bind_group(0, Some(&g.bind));
+            pass.draw(3);
+            pass.end();
+        }
+    }
+
+    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder) {
+        let Ok(screen) = self.context.get_current_texture() else {
+            return;
+        };
+        let Ok(view) = screen.create_view() else {
+            return;
+        };
+        set(&self.tone_target, "view", &view);
+        let Ok(tone) = encoder.begin_render_pass(self.tone_pass.unchecked_ref()) else {
+            return;
+        };
+        tone.set_pipeline(&self.engine.tone);
+        tone.set_bind_group(0, Some(&self.targets.tone_bind));
+        tone.draw(3);
+        tone.end();
+    }
+
+    /// A new pipeline's first use can be slow, so it happens here, out of sight, on a
+    /// 16 x 16 picture nobody sees. At most one a frame.
+    fn draw_warm(&mut self, encoder: &web_sys::GpuCommandEncoder, frame: u64, submit: u64) -> bool {
+        let first = self.warm_first();
+        let Some((ticket, pipeline)) = self.pipelines.next_warm(frame) else {
+            return false;
+        };
+        if let Ok(warm) = encoder.begin_render_pass(self.warm_pass.unchecked_ref()) {
+            warm.set_bind_group(0, Some(&self.pools.world));
+            warm.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
+            warm.set_pipeline(pipeline);
+            warm.draw_indexed_with_instance_count_and_first_index(WARM_CLUSTERS * 3, 1, first);
+            warm.end();
+        }
+        self.pipelines.warm_submitted(ticket, submit);
+        true
+    }
+}
+
+fn texture(
+    gpu: &Gpu,
+    label: &str,
+    format: &str,
+    width: u32,
+    height: u32,
+    usage: u32,
+) -> Result<GpuTexture, String> {
+    let d = obj(&[
+        ("label", label.into()),
+        ("size", Array::of2(&width.into(), &height.into()).into()),
+        ("format", format.into()),
+        ("usage", usage.into()),
+    ]);
+    gpu.device
+        .create_texture(d.unchecked_ref())
+        .map_err(|e| message(&e))
+}
+
+fn world_pass(light: &GpuTexture, depth: &GpuTexture, times: JsValue) -> Object {
+    let view = |t: &GpuTexture| JsValue::from(t.create_view().expect_throw("view"));
+    let target = obj(&[
+        ("view", view(light)),
+        ("loadOp", "clear".into()),
+        ("storeOp", "store".into()),
+    ]);
+    let depth = obj(&[
+        ("view", view(depth)),
+        ("depthLoadOp", "clear".into()),
+        ("depthStoreOp", "discard".into()),
+        ("depthClearValue", 0.into()),
+    ]);
+    obj(&[
+        ("colorAttachments", list(&[&target])),
+        ("depthStencilAttachment", depth.into()),
+        ("timestampWrites", times),
+    ])
+}
+
+impl Targets {
+    fn new(
+        gpu: &Gpu,
+        engine: &Engine,
+        timers: &Timers,
+        width: u32,
+        height: u32,
+    ) -> Result<Targets, String> {
+        let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
+        let light = texture(gpu, "light", gpu.light_format, width, height, usage)?;
+        let depth = texture(
+            gpu,
+            "depth",
+            "depth32float",
+            width,
+            height,
+            RENDER_ATTACHMENT,
+        )?;
+        let main_pass = world_pass(&light, &depth, timers.writes(Pass::Main));
+        let view = |t: &GpuTexture| -> Result<JsValue, String> {
+            Ok(t.create_view().map_err(|e| message(&e))?.into())
+        };
+        let bind = |layout: &GpuBindGroupLayout, parts: &[JsValue]| {
+            let entries: Vec<Object> = parts
+                .iter()
+                .enumerate()
+                .map(|(i, r)| obj(&[("binding", (i as u32).into()), ("resource", r.clone())]))
+                .collect();
+            let entries: Vec<&JsValue> = entries.iter().map(|e| e.as_ref()).collect();
+            let d = obj(&[("layout", layout.into()), ("entries", list(&entries))]);
+            gpu.device.create_bind_group(d.unchecked_ref())
+        };
+        let smooth = JsValue::from(&engine.smooth);
+
+        let mut glow_textures = Vec::new();
+        let mut glow = Vec::new();
+        if let [first, down, up] = &engine.glow[..] {
+            for i in 1..=GLOW_SIZES {
+                let (w, h) = ((width >> i).max(1), (height >> i).max(1));
+                glow_textures.push(texture(gpu, "glow", gpu.small_format, w, h, usage)?);
+            }
+            // Down through every size, then up again, adding to what is there.
+            let last = GLOW_SIZES * 2 - 2;
+            for step in 0..=last {
+                let going_up = step >= GLOW_SIZES;
+                let to = if going_up { last - step } else { step };
+                let (pipeline, from) = match step {
+                    0 => (first, &light),
+                    _ if going_up => (up, &glow_textures[to + 1]),
+                    _ => (down, &glow_textures[to - 1]),
+                };
+                let target = obj(&[
+                    ("view", view(&glow_textures[to])?),
+                    ("loadOp", if going_up { "load" } else { "clear" }.into()),
+                    ("storeOp", "store".into()),
+                ]);
+                let times = timers.writes_part(Pass::Bloom, step == 0, step == last);
+                glow.push(GlowPass {
+                    pass: obj(&[
+                        ("colorAttachments", list(&[&target])),
+                        ("timestampWrites", times),
+                    ]),
+                    pipeline: pipeline.clone(),
+                    bind: bind(&engine.glow_layout, &[view(from)?, smooth.clone()]),
+                });
+            }
+        }
+        let glow_view = view(glow_textures.first().unwrap_or(&engine.black))?;
+        let tone_bind = bind(&engine.tone_layout, &[view(&light)?, glow_view, smooth]);
+        Ok(Targets {
+            width,
+            height,
+            light,
+            depth,
+            main_pass,
+            tone_bind,
+            glow,
+            glow_textures,
+        })
+    }
+}
+
+impl Engine {
+    async fn new(gpu: &Gpu, pools: &Pools, bloom: bool) -> Result<Engine, String> {
+        let device = &gpu.device;
+        let layout_of = |l: &GpuBindGroupLayout| {
+            let d = obj(&[("bindGroupLayouts", list(&[l]))]);
+            device.create_pipeline_layout(d.unchecked_ref())
+        };
+        let module = |code: String| {
+            device.create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
+        };
+        let pipeline_layout = layout_of(&pools.world_layout);
+
+        // Start everything first, then wait, so the browser compiles side by side.
+        let cull_module = module(wgsl::cull());
+        let d = obj(&[
+            ("layout", layout_of(&pools.cull_layout).into()),
+            ("compute", obj(&[("module", (&cull_module).into())]).into()),
+        ]);
+        let cull = device.create_compute_pipeline_async(d.unchecked_ref());
+
+        let mut waiting = Vec::new();
+        for bits in 0..8 {
+            let variant = Variant::from_bits(bits);
+            let m = module(wgsl::group(&[], variant.alpha));
+            let d = WorldDescriptor::new(gpu, &pipeline_layout, variant);
+            d.set_module(&m);
+            waiting.push((
+                device.create_render_pipeline_async(d.whole.unchecked_ref()),
+                m,
+            ));
+        }
+
+        let simple = |m: &web_sys::GpuShaderModule, layout: &JsValue, format: &str| {
+            let target = obj(&[("format", format.into())]);
+            obj(&[
+                ("layout", layout.clone()),
+                ("vertex", obj(&[("module", m.into())]).into()),
+                (
+                    "fragment",
+                    obj(&[("module", m.into()), ("targets", list(&[&target]))]).into(),
+                ),
+            ])
+        };
+        let m = module(wgsl::sky(None));
+        let d = simple(&m, &pipeline_layout, gpu.light_format);
+        set(&d, "depthStencil", &depth_state(false, "equal"));
+        waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
+
+        let screen_layout = |parts: &[&str]| {
+            let entries: Vec<Object> = parts
+                .iter()
+                .enumerate()
+                .map(|(i, kind)| {
+                    let (binding, stage) = (i as u32, 2); // the fragment stage
+                    let part = obj(&[("binding", binding.into()), ("visibility", stage.into())]);
+                    set(&part, kind, &Object::new());
+                    part
+                })
+                .collect();
+            let entries: Vec<&JsValue> = entries.iter().map(|e| e.as_ref()).collect();
+            device
+                .create_bind_group_layout(obj(&[("entries", list(&entries))]).unchecked_ref())
+                .map_err(|e| message(&e))
+        };
+        let glow_layout = screen_layout(&["texture", "sampler"])?;
+        if bloom {
+            for entry in ["first", "down", "up"] {
+                let target = obj(&[("format", gpu.small_format.into())]);
+                if entry == "up" {
+                    let add = blend_add("one", "one");
+                    let add = obj(&[("color", (&add).into()), ("alpha", add.into())]);
+                    set(&target, "blend", &add);
+                }
+                let m = module(wgsl::BLOOM.into());
+                let fragment = obj(&[
+                    ("module", (&m).into()),
+                    ("entryPoint", entry.into()),
+                    ("targets", list(&[&target])),
+                ]);
+                let d = obj(&[
+                    ("layout", layout_of(&glow_layout).into()),
+                    ("vertex", obj(&[("module", (&m).into())]).into()),
+                    ("fragment", fragment.into()),
+                ]);
+                waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
+            }
+        }
+        let tone_layout = screen_layout(&["texture", "texture", "sampler"])?;
+        let m = module(wgsl::TONE.into());
+        let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
+        waiting.push((device.create_render_pipeline_async(d.unchecked_ref()), m));
+
+        let cull: GpuComputePipeline = match JsFuture::from(cull).await {
+            Ok(p) => p,
+            Err(e) => {
+                let detail = compile_messages(&cull_module).await;
+                return Err(format!("{}\n{detail}", message(&e)));
+            }
+        };
+        let mut done = Vec::new();
+        for (promise, module) in waiting {
+            match JsFuture::from(promise).await {
+                Ok(p) => done.push(p),
+                Err(e) => {
+                    let detail = compile_messages(&module).await;
+                    return Err(format!("{}\n{detail}", message(&e)));
+                }
+            }
+        }
+        let tone = done.pop().expect_throw("tone");
+        let glow = done.split_off(9);
+        let sky = done.pop().expect_throw("sky");
+        let d = obj(&[
+            ("magFilter", "linear".into()),
+            ("minFilter", "linear".into()),
+        ]);
+        let smooth = device.create_sampler_with_descriptor(d.unchecked_ref());
+        let black = texture(gpu, "black", gpu.small_format, 1, 1, TEXTURE_BINDING)?;
+        Ok(Engine {
+            pipeline_layout,
+            cull,
+            baked: done,
+            sky,
+            tone,
+            tone_layout,
+            glow,
+            glow_layout,
+            smooth,
+            black,
+        })
+    }
+}

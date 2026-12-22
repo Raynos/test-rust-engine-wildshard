@@ -1,0 +1,124 @@
+//! Memory the page and its workers share, so neither waits for the other.
+
+use js_sys::{Atomics, Float64Array, Int32Array, SharedArrayBuffer};
+use wasm_bindgen::prelude::*;
+
+use crate::camera::Input;
+use crate::report::{Now, frame, job};
+
+/// Places in the input array.
+#[derive(Clone, Copy)]
+pub enum In {
+    Keys,
+    LookX,
+    LookY,
+    /// Hundredths of a wheel step.
+    Wheel,
+    Width,
+    Height,
+    /// Goes up by one to ask for the autopilot.
+    Autopilot,
+    /// Goes up by one to start measuring again.
+    Reset,
+    Count,
+}
+
+#[derive(Clone)]
+pub struct Shared {
+    pub input: Int32Array,
+    pub now: Float64Array,
+    pub frames: Float64Array,
+    pub jobs: Float64Array,
+}
+
+fn floats(n: usize) -> Float64Array {
+    Float64Array::new(&SharedArrayBuffer::new(n as u32 * 8))
+}
+
+impl Shared {
+    pub fn new() -> Shared {
+        Shared {
+            input: Int32Array::new(&SharedArrayBuffer::new(In::Count as u32 * 4)),
+            now: floats(Now::Count as usize),
+            frames: floats(frame::ROWS * frame::COLUMNS),
+            jobs: floats(job::ROWS * job::COLUMNS),
+        }
+    }
+
+    pub fn to_js(&self) -> JsValue {
+        js_sys::Array::of4(&self.input, &self.now, &self.frames, &self.jobs).into()
+    }
+
+    pub fn from_js(v: &JsValue) -> Shared {
+        let a: &js_sys::Array = v.unchecked_ref();
+        Shared {
+            input: a.get(0).unchecked_into(),
+            now: a.get(1).unchecked_into(),
+            frames: a.get(2).unchecked_into(),
+            jobs: a.get(3).unchecked_into(),
+        }
+    }
+
+    pub fn get(&self, n: Now) -> f64 {
+        self.now.get_index(n as u32)
+    }
+
+    pub fn put(&self, n: Now, v: f64) {
+        self.now.set_index(n as u32, v);
+    }
+
+    // The atomic calls below only fail for a wrong type or place, and ours are fixed.
+
+    pub fn add(&self, place: In, v: i32) {
+        let _ = Atomics::add(&self.input, place as u32, v);
+    }
+
+    pub fn store(&self, place: In, v: i32) {
+        let _ = Atomics::store(&self.input, place as u32, v);
+    }
+
+    pub fn load(&self, place: In) -> i32 {
+        Atomics::load(&self.input, place as u32).unwrap_or(0)
+    }
+
+    fn take(&self, place: In) -> i32 {
+        Atomics::exchange(&self.input, place as u32, 0).unwrap_or(0)
+    }
+
+    /// Everything the player did since the last call.
+    pub fn take_input(&self) -> Input {
+        Input {
+            keys: self.load(In::Keys),
+            look: [self.take(In::LookX) as f32, self.take(In::LookY) as f32],
+            wheel: self.take(In::Wheel) as f32 / 100.0,
+        }
+    }
+
+    pub fn put_row(array: &Float64Array, row: usize, values: &[f64]) {
+        let at = (row * values.len()) as u32;
+        for (i, v) in values.iter().enumerate() {
+            array.set_index(at + i as u32, *v);
+        }
+    }
+
+    /// Rows `from..to`, or as many of the last ones as are still kept.
+    pub fn rows<const N: usize>(
+        array: &Float64Array,
+        kept: usize,
+        from: usize,
+        to: usize,
+    ) -> (usize, Vec<[f64; N]>) {
+        // A little less than all, as the worker may be writing the oldest row now.
+        let from = from.max(to.saturating_sub(kept - 64));
+        let mut out = vec![[0.0; N]; to.saturating_sub(from)];
+        let mut done = 0;
+        while done < out.len() {
+            let row = (from + done) % kept;
+            let run = (kept - row).min(out.len() - done);
+            let part = array.subarray((row * N) as u32, ((row + run) * N) as u32);
+            part.copy_to(out[done..done + run].as_flattened_mut());
+            done += run;
+        }
+        (from, out)
+    }
+}

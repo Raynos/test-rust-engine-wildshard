@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wildshard Engine 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #view { display: block; width: 100vw; height: 100vh; }
+  #overlay {
+    position: fixed; left: 8px; top: 8px; margin: 0; padding: 8px 10px;
+    font: 12px/1.45 ui-monospace, Menlo, monospace; color: #fff;
+    background: #000a; border-radius: 4px; pointer-events: none; white-space: pre;
+    /* A fixed box on its own layer, so new text never touches the canvas. */
+    box-sizing: border-box; width: 420px; height: 180px; contain: strict; will-change: transform;
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<pre id="overlay">loading</pre>
+<script type="module">
+  import init, { page_main } from "./client.js";
+  await init();
+  page_main();
+</script>
+</body>
+</html>

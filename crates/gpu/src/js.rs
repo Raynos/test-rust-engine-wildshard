@@ -1,0 +1,51 @@
+//! Small helpers for talking to the browser. Descriptors are built once, at the start,
+//! and reused, so per-frame code makes no Rust allocations.
+
+use js_sys::{Array, Object, Reflect};
+use wasm_bindgen::prelude::*;
+
+/// A plain JavaScript object: `obj(&[("size", 16.into())])`.
+pub fn obj(fields: &[(&str, JsValue)]) -> Object {
+    let o = Object::new();
+    for (name, value) in fields {
+        set(&o, name, value);
+    }
+    o
+}
+
+pub fn set(target: &JsValue, name: &str, value: &JsValue) {
+    Reflect::set(target, &JsValue::from_str(name), value).expect_throw("plain object");
+}
+
+pub fn get(target: &JsValue, name: &str) -> JsValue {
+    Reflect::get(target, &JsValue::from_str(name)).unwrap_or(JsValue::UNDEFINED)
+}
+
+pub fn list(items: &[&JsValue]) -> JsValue {
+    let a = Array::new();
+    for i in items {
+        a.push(i);
+    }
+    a.into()
+}
+
+/// Any thrown value as text.
+pub fn message(e: &JsValue) -> String {
+    let m = get(e, "message");
+    m.as_string()
+        .or_else(|| e.as_string())
+        .unwrap_or_else(|| format!("{e:?}"))
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    pub fn now_ms() -> f64;
+
+    /// The same queue, taking a reused array instead of a new one each frame.
+    pub type FrameQueue;
+    #[wasm_bindgen(method, js_name = submit)]
+    pub fn submit_array(this: &FrameQueue, buffers: &Array);
+    #[wasm_bindgen(method, js_name = onSubmittedWorkDone)]
+    pub fn work_done(this: &FrameQueue) -> js_sys::Promise;
+}

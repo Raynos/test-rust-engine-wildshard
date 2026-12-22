@@ -1,0 +1,33 @@
+[package]
+name = "client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { workspace = true }
+format = { workspace = true }
+glam = { workspace = true }
+gpu = { workspace = true }
+
+[dev-dependencies]
+naga = { version = "31", features = ["wgsl-in"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { workspace = true, features = [
+  "AddEventListenerOptions", "DedicatedWorkerGlobalScope", "Document", "Element", "Event",
+  "EventTarget", "GpuDevice", "HtmlCanvasElement", "HtmlElement", "KeyboardEvent",
+  "Location", "MessageEvent", "MouseEvent", "Navigator", "OffscreenCanvas", "Performance",
+  "ResizeObserver", "ResizeObserverBoxOptions", "ResizeObserverOptions", "WheelEvent",
+  "Window", "Worker", "WorkerOptions", "WorkerType", "console",
+] }
