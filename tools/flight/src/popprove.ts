@@ -36,9 +36,11 @@ export async function provePops(url: string, folder: string, steps: Steps, size:
     for (const c of CASES) {
       const r = await flyPops(page, { scenario: c.scenario, perSecond: 60, folder: join(folder, c.scenario.name), steps, worst: 3, faults: c.faults ?? [{ at: 1e9, mode: "{}" }] });
       const at = [...new Set(r.all.filter((p) => p.kind !== "unsteady").map((p) => p.frame))].sort((x, y) => x - y);
-      const ok = at.join() === c.expect.join() && (c.scenario.name !== "flicker" || r.all.some((p) => p.kind === "flash"));
+      // What the page does by itself on the way may come too, but the pop made on purpose must lead by far.
+      const total = (f: (n: number) => boolean) => r.all.filter((p) => p.kind !== "unsteady" && f(p.frame)).reduce((s, p) => s + p.most * p.patches, 0);
+      const ok = (c.expect.length ? c.expect.every((f) => at.includes(f)) && total((f) => c.expect.includes(f)) > 5 * total((f) => !c.expect.includes(f)) : !at.length) && (c.scenario.name !== "flicker" || r.all.some((p) => p.kind === "flash"));
       if (!ok) bad++;
-      lines.push(`${ok ? "right" : "WRONG"}  ${c.what}: ${r.pops} pops and ${r.flashes} flickers${at.length ? ` in picture ${at.join(", ")}` : ""}, expected ${c.expect.length ? `some in picture ${c.expect.join(", ")}` : "none"}; strongest ${Math.max(0, ...r.all.map((p) => p.most))}, left over ${r.noise.toFixed(2)}, ${r.unsteady} changes at unsteady things`);
+      lines.push(`${ok ? "right" : "WRONG"}  ${c.what}: ${r.pops} pops and ${r.flashes} flickers${at.length ? ` in picture ${at.join(", ")}` : ""}, expected ${c.expect.length ? `the strongest in picture ${c.expect.join(", ")}` : "none"}; strongest ${Math.max(0, ...r.all.map((p) => p.most))}, left over ${r.noise.toFixed(2)}, ${r.unsteady} changes at unsteady things`);
       steps.say(lines.at(-1)!);
     }
   } finally { await page.close(); }

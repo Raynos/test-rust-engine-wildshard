@@ -178,6 +178,7 @@ own movement explains. This runs without a window and needs no quiet Mac.
 - **Movement.** For each patch of 16 x 16 pixels it tries all distances the thing there could have
   (as a wall, and as a floor) and works out where the known camera movement brings it from. What
   still differs is change that no movement makes. Pictures are smoothed over 3 x 3 pixels first.
+- **Wind, water and light stand still** (`testMode({still: true})`), unless `--moving` is given.
 - **A pop** differs by 4 of 255 or more, and by 2.5 times what the same thing shows in the five
   frames before and after. `step` stays, `flash` goes back in the next frame, `unsteady` changes
   several times within those frames.

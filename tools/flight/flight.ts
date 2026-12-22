@@ -41,6 +41,7 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
       --size <w>x<h>                of a picture (1152x745)
       --from <s> --seconds <n>      only a part
       --worst <n>                   show so many, and look for their causes (10)
+      --moving                      let wind, water and light move, not only detail
       --fault <s>:<mode>            change testMode in flight, as "3:{hide:2}"
   flight pops-prove <url>           a still scene, a turn, and pops made on purpose
   flight compare <a.png> <b.png>    greatest and mean difference, and a picture of it
@@ -60,7 +61,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, only: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, only: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -161,10 +162,10 @@ async function main(): Promise<number> {
     const page = await Page.open(await address(), v.size ?? "1152x745", steps);
     const r = await flyPops(page, {
       scenario: scenario(), perSecond: number("per-second", v["per-second"]) ?? 60, folder, steps,
-      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults,
+      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving,
     }).finally(() => page.close());
     console.log(`\n${r.pops} pops that stay, ${r.flashes} flickers, ${r.unsteady} changes at unsteady things (${r.edges} of all these at the edge) in ${r.frames} pictures`);
-    for (const p of r.found) console.log(`  ${p.t.toFixed(3)} s ${p.kind.padEnd(8)}  strength ${p.most.toFixed(0).padStart(3)}, ${String(p.patches.length).padStart(4)} patches at ${p.box.join(",")}  ${p.cause?.words ?? ""}`);
+    for (const p of r.found) if (!p.cause || p.cause.real || p.kind === "unsteady") console.log(`  ${p.t.toFixed(3)} s ${p.kind.padEnd(8)}  strength ${p.most.toFixed(0).padStart(3)}, ${String(p.patches.length).padStart(4)} patches at ${p.box.join(",")}  ${p.cause?.words ?? ""}`);
     console.log(join(folder, "pops.md"));
     return r.pops ? 1 : 0;
   }

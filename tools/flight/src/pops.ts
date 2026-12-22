@@ -13,6 +13,8 @@ import { Worker } from "node:worker_threads";
 import type { Picture } from "./picture.ts";
 import { worldX, worldZ, type Pose } from "./scenario.ts";
 
+/** Patches from the edge inwards that the glow of a lamp outside the picture can reach. */
+const STRIP = 6;
 /** Side of a patch in pixels. */
 export const PATCH = 16;
 const FOV = Math.PI / 3;
@@ -188,7 +190,7 @@ export interface Pop {
   /** "step": it changed and stayed so. "flash": it went back in the next frame. "unsteady": this thing
    *  changed several times within a few frames. */
   kind: "step" | "flash" | "unsteady";
-  /** It touches the edge of the picture, where the glow of a lamp comes and goes with the lamp. */
+  /** It lies in a strip along the edge of the picture, where the glow of a lamp comes and goes with the lamp. */
   edge: boolean;
 }
 
@@ -233,7 +235,7 @@ export function popsAt(rows: (Row | undefined)[], k: number, nx: number, marks =
     pops.push({
       kind: patches.reduce((n, p) => n + shaky[p], 0) * 2 >= patches.length ? "unsteady" : "step",
       frame: k, patches, most: Math.max(...patches.map((p) => extra[p])), score: patches.reduce((s, p) => s + extra[p], 0),
-      edge: xs.some((x) => x === 0 || x === nx - 1) || ys.some((y) => y === 0 || y === ny - 1),
+      edge: [xs, xs.map((x) => nx - 1 - x), ys, ys.map((y) => ny - 1 - y)].some((d) => Math.min(...d) === 0 && Math.max(...d) < STRIP),
       box: [Math.min(...xs) * PATCH, Math.min(...ys) * PATCH, (Math.max(...xs) + 1) * PATCH, (Math.max(...ys) + 1) * PATCH],
     });
   }

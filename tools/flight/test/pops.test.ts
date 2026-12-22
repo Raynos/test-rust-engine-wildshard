@@ -93,6 +93,18 @@ test("what changes again and again is unsteady, wherever it has moved to", () =>
   assert.equal(popsAt(rows, AROUND, nx)[0].kind, "step");
 });
 
+test("only what stays inside a strip along the edge is put down to a lamp outside", () => {
+  const nx = 20, rows = (on: number[]) => Array.from({ length: 2 * AROUND + 1 }, (_, k) => {
+    const left = new Float32Array(nx * 20).fill(1);
+    if (k === AROUND) for (const i of on) left[i] = 30;
+    return { left, moved: new Float32Array(nx * 40) };
+  });
+  const edge = (on: number[]) => popsAt(rows(on), AROUND, nx).map((p) => p.edge);
+  assert.deepEqual(edge([200, 201, 202]), [true]);
+  assert.deepEqual(edge([205]), [false]);
+  assert.deepEqual(edge(Array.from({ length: 200 }, (_, i) => i)), [false], "half the picture, as when the sky changes");
+});
+
 test("other threads, which remember the last search, find the same", async () => {
   const threads = new Comparers(), a = [0, 1, 2, 3, 4].map((k) => ready(draw(ahead(k), { light: k < 4 ? 0 : 30 })));
   try {
