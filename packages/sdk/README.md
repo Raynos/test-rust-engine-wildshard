@@ -214,6 +214,20 @@ welded and, copy by copy, the share of its surface that would be too bright or t
 parts, and `weldedAs` gives the welded ones a material that leaves that shade out. What you weld costs
 its bytes again, so read the report: if most copies go, leave the thing welded.
 
+## Flat faces and rounded ones
+
+A shape whose faces are all flat is stored with one point for each corner, and the engine draws its
+edges sharp. One rounded face in it, and each corner is stored once for every face that meets there.
+`splitFlat` keeps the two kinds apart, as two groups with the same material:
+
+```ts
+const report = splitFlat(zone.scene);   // on finished scenery
+```
+
+No point moves and no normal changes. It leaves copies alone, and shapes that already have groups. A
+split is one more thing to draw, so a shape stays whole unless it saves 15% of its corners: land with
+a few level faces in it does not.
+
 ## Land with fewer triangles
 
 `zone.ground()` makes a grid with the same small triangles everywhere. `thinLand` leaves them
