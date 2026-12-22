@@ -1,6 +1,6 @@
 // The zone ends at its square. The land is a sheet, so where it ends it would be hollow: a wall of the same rock closes it,
 // from the land's last row of points down past the banks of the roads round the zone.
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, type Mesh } from 'three';
 
 export const EDGE = 250;
 /** The lowest a bank of the road round the zone goes is 12 m (zones/roads/bend.ts). */
@@ -9,6 +9,13 @@ const FOOT = -13, STEP = 2, ROWS = 7, OUT = 1.1;
  *  this far off the line, since the cook holds everything on it in place, however far away. */
 const TUCK = .02;
 const wave = (s: number, y: number): number => .5 + .25 * Math.sin(s * .41 + y * .17 + 1.3) + .15 * Math.sin(s * .13 - y * .31) + .1 * Math.sin(s * 1.1 + y * .73);
+
+/** The land's height at a place on the line, from its own points there: the room's formula differs by up to a millimetre, and then the cook takes them for two. */
+export function rim(land: readonly Mesh[]): (x: number, z: number) => number {
+  const known = new Map<string, number>();
+  for (const { geometry: { attributes: { position: p } } } of land) for (let i = 0; i < p.count; i++) if (Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))) === EDGE) known.set(`${p.getX(i)} ${p.getZ(i)}`, p.getY(i));
+  return (x, z) => { const y = known.get(`${x} ${z}`); if (y === undefined) throw new Error(`cratefall: the land has no point on the line at ${x}, ${z}`); return y; };
+}
 
 /** One wall for each side. It starts just under the land's edge and swells a little below, so it stands before the plain bank of the road. */
 export function walls(height: (x: number, z: number) => number): BufferGeometry[] {

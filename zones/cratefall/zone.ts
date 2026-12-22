@@ -15,7 +15,7 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
   // The room lays its roads and town out while its modules load, so they load after the switch is set.
   travel.on = zone.travel;
-  const [{ buildRoom }, { convert, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls }, { solids }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts')]);
+  const [{ buildRoom }, { convert, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls, rim }, { solids }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts')]);
   const room = await buildRoom(), maps = pictures(room), light = room.light.spaces;
   if (room.trouble.length || room.missing.length) throw new Error(`cratefall: ${[...room.trouble, ...room.missing].join('; ')}`);
   const spaces = {} as Record<(typeof PLACES)[number], Space>;
@@ -40,7 +40,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   meadow(zone, room, maps.world.noise, material(grass, { base: picture(room.tufts) }, { side: 'double', alpha: 'mask', cutoff: .36 }));
   for (const m of land) solid(m, { surface: 'ground' });
   const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics);
-  for (const g of walls(top)) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
+  for (const g of walls(rim(land))) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
   if (zone.travel) {
     zone.loss('the vault, the Locks, the Workings and the arena, until ways lead into them'); zone.loss('pieces under half a metre more than 8 m from a road, and under 80 cm more than 40 m from one');
     for (const r of ROUTES) zone.route(r.name, { from: r.from, to: r.to, width: WIDTH, points: r.line.map(([x, z]) => [x, top(x, z) + .06, z] as const) });
