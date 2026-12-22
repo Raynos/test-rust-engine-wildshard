@@ -158,7 +158,7 @@ export function neverNegative(n: N): boolean {
     case 'idx': return true;
     case 'join': return n.args.every(neverNegative);
     case 'select': return neverNegative(n.args[1]) && neverNegative(n.args[2]);
-    case 'input': return n.k === 'sun' || n.k === 'sky' || n.k === 'dist' || n.k === 'seed';
+    case 'input': return n.k === 'sun' || n.k === 'sky' || n.k === 'dist' || n.k === 'air' || n.k === 'seed';
   }
   return false;
 }

@@ -125,7 +125,7 @@ export class Slope {
       case 'pos': return this.pos;
       case 'uv': return B.node('input', 'vec2', [], `${this.axis}_uv`);
       case 'px': return B.const('vec2', this.axis === 'ddx' ? [1, 0] : [0, 1]);
-      case 'dist': return f1(B, 'neg', B.mk('dot', 'float', [B.node('input', 'vec3', [], 'view'), this.pos]));
+      case 'dist': case 'air': return f1(B, 'neg', B.mk('dot', 'float', [B.node('input', 'vec3', [], 'view'), this.pos]));
       case 'view': { // the eye stays put while the point moves
         const V = n, d = B.node('input', 'float', [], 'dist');
         return v3(B, 'sdiv', v3(B, 'sub', v3(B, 'mul', V, B.splat(B.mk('dot', 'float', [V, this.pos]), 'vec3')), this.pos), B.splat(d, 'vec3'));

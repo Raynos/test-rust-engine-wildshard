@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attribute, evaluator, pixelPosition, float, groupShaders, INPUT_LANES, INPUTS, loop, param, positionWorld, shader, texture, time, uv, vec3, wgslFn, type Shader } from '../src/index.ts';
+import { airDistance, attribute, eyeDistance, eyePosition, evaluator, pixelPosition, float, groupShaders, INPUT_LANES, INPUTS, loop, param, positionWorld, shader, texture, time, uv, vec3, wgslFn, type Shader } from '../src/index.ts';
 import { groupWgsl } from '../src/check/engine.ts';
 import { naga } from '../src/check/naga.ts';
 import { HELPERS_WGSL } from '../src/prelude.ts';
@@ -70,6 +70,13 @@ test('the CPU version works', () => {
 });
 test('the engine\'s helper names stay put', () => {
   for (const n of ['ws_noise2', 'ws_noise3', 'ws_hash2', 'ws_hash3', 'ws_fbm2', 'ws_sky']) assert.match(HELPERS_WGSL, new RegExp(`fn ${n}\\(`));
+});
+test('a shader\'s own mist can go by the air of its own zone', () => {
+  const s = shader('a', { fog: false, light: vec3(airDistance.mul(-0.01).exp().oneMinus(), airDistance.max(0), eyePosition.x) });
+  assert.match(s.module.wgsl, /p\.air/); assert.match(s.module.wgsl, /p\.dist/, 'the eye itself still stands at the whole distance');
+  assert.deepEqual(run(s, { dist: [100], air: [40], view: [1, 0, 0] }).slice(1, 3), [40, 100]);
+  assert.equal(run(shader('b', { light: vec3(airDistance.sub(eyeDistance), 0, 0) }), { dist: [100], air: [40] })[0], -60);
+  assert.throws(() => shader('a', { color: '#fff', move: vec3(airDistance, 0, 0) }), /movement/);
 });
 test('the pixel on screen can dither, but not move points; fog can be left to the shader', () => {
   const s = shader('a', { alpha: 'mask', fog: false, color: '#fff', opacity: pixelPosition.x.add(pixelPosition.y).mul(0.5).fract().step(0.5) });

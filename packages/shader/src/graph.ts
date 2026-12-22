@@ -198,6 +198,9 @@ export const pointColor = input('col', 'vec4');
 export const viewDirection = input('view', 'vec3');
 /** Metres from the eye. */
 export const eyeDistance = input('dist', 'float');
+/** The part of `eyeDistance` inside the space's own box: all of it for an eye that is in there too. Fog and mist go by
+ *  this one, or the zone looks like a slab from next door. In the far bake the two are equal. */
+export const airDistance = input('air', 'float');
 export const eyePosition = input('eye', 'vec3');
 /** Baked sun and sky light reaching this place, 0 to 1. */
 export const sunVisibility = input('sun', 'float');

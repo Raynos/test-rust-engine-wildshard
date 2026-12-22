@@ -53,6 +53,7 @@ only the exposure.
 | `normalWorld` `uv()` | Normal faces you on double-sided surfaces |
 | `pointColor` | Point colour x tint; `w` is the tint's opacity |
 | `viewDirection` `eyeDistance` `eyePosition` | Surface to eye |
+| `airDistance` | The part of `eyeDistance` inside the zone's box: for your own fog |
 | `sunVisibility` `skyVisibility` | Baked, 0 to 1 |
 | `time` `seed` `origin` `frontFacing` | Seconds; 0 to 1 a copy; its place |
 | `pixelPosition` | Pixel on screen, for dither; 0 in the far bake |
@@ -63,7 +64,8 @@ only the exposure.
 | `texture(name, uv?, options?)` | A picture, blurred to fit the pixel |
 | `screen(bend?)` | The picture behind it, or the mirror's |
 
-Movement can't read textures, `sunVisibility`, `skyVisibility`, `viewDirection` or `eyeDistance`.
+Movement can't read textures, `sunVisibility`, `skyVisibility`, `viewDirection`,
+`eyeDistance` or `airDistance`.
 A live value is set by name in the material: `surface(sea, { tide: zone.live('tide', 0) })`.
 A texture with `{ layer, layers: 4 }` takes slots `name.0` to `name.3`.
 

@@ -1,6 +1,6 @@
 // Shaders that use every part of the language, for the tests and as examples.
 import {
-  ambient, attribute, bumpNormal, cells, color, eyeDistance, eyePosition, faceSign, fbm, float, fogAmount, fresnel, hash, live, loop, matteLight, noise, normalMap, normalWorld, origin, param, pointColor,
+  ambient, attribute, bumpNormal, cells, color, airDistance, eyeDistance, eyePosition, faceSign, fbm, float, fogAmount, fresnel, hash, live, loop, matteLight, noise, normalMap, normalWorld, origin, param, pointColor,
   positionWorld as P, ridged, screen, seed, shader, skyColor, sunFacing, sunHighlight, table, texture, time, toonBands, toonRamp, triplanar, uv, vec2, vec3, viewDirection, waves, wgslFn, windSway, zone, type Shader,
 } from '../src/index.ts';
 
@@ -33,5 +33,6 @@ export const samples: Record<string, () => Shader> = {
   },
   spin: () => shader('spin', () => { const s = loop(8, { q: P.xz.mul(0.2), sum: float(0) }, (a, i) => ({ q: a.q.mul(1.4).add(a.q.yx.sin().mul(0.3)), sum: a.sum.add(noise(a.q).div(i.toFloat().add(1))) })); return { color: vec3(s.sum.mul(0.4)), move: vec3(0, s.sum.sub(1).mul(attribute('push', 'float', { min: 0, max: 1 })), 0) }; }),
   sprite: () => shader('sprite', () => { const to = eyePosition.sub(origin).normalize(), right = vec3(0, 1, 0).cross(to).normalize(); return { alpha: 'add', move: right.mul(uv().x.sub(0.5)).add(vec3(0, uv().y, 0)).mul(0.5), light: color('#ffaa55').mul(uv().sub(0.5).length().smoothstep(0.5, 0)), opacity: 1 }; }),
+  mist: () => shader('mist', { fog: false, light: vec3(airDistance.mul(-0.012).exp().oneMinus(), airDistance.ddx().abs(), airDistance.max(0)) }),
   sky: () => shader('sky', { light: skyColor(normalWorld).add(ridged(normalWorld.xz.div(normalWorld.y.max(0.05)), 3).pow(4).mul(normalWorld.y.saturate())).mul(fogAmount(eyeDistance).oneMinus().mix(1, 1)) }),
 };

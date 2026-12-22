@@ -46,7 +46,7 @@ export interface Info {
 export interface Compiled { module: ShaderModule; params: ParamSlot[]; textures: string[]; info: Info }
 
 export const LIMITS = { nodes: 600, groundNodes: 1200, textures: 8, groundTextures: 16, params: 32, extra: 4, offset: 2, bytes: 65536, groupNodes: 1200, groupSize: 8, groups: 8, groupsAim: 4 } as const;
-const PIXEL_INPUTS = new Set(['pos', 'nrm', 'uv', 'col', 'extra', 'view', 'dist', 'sun', 'sky', 'time', 'seed', 'ddx_uv', 'ddy_uv', 'ddx_pos', 'ddy_pos', 'origin', 'front', 'px']);
+const PIXEL_INPUTS = new Set(['pos', 'nrm', 'uv', 'col', 'extra', 'view', 'dist', 'sun', 'sky', 'time', 'seed', 'ddx_uv', 'ddy_uv', 'ddx_pos', 'ddy_pos', 'origin', 'front', 'px', 'air']);
 const POINT_INPUTS = new Set(['pos', 'nrm', 'uv', 'col', 'extra', 'origin', 'seed', 'time', 'eye']);
 const OUT: [keyof SurfaceNodes, Type][] = [['color', 'vec3'], ['alpha', 'float'], ['nrm', 'vec3'], ['rough', 'float'], ['glow', 'vec3'], ['metal', 'float'], ['lit', 'float']];
 
