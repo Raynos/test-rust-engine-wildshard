@@ -78,7 +78,7 @@ impl Default for Params {
             cap: 192,
             autopilot: true,
             overlay: true,
-            aa: 1,
+            aa: 4,
             plants: 1.0,
             bloom: false,
             lose: None,

@@ -6,17 +6,17 @@
 use gpu::rows::PoolSizes;
 
 /// Aim for this much of the fullest list.
-const GOAL: f32 = 0.75;
+const GOAL: f32 = 0.85;
 /// Below this there is room to go finer again.
-const ROOMY: f32 = 0.65;
+const ROOMY: f32 = 0.75;
 /// How much finer in one step. Slow enough that nobody sees it.
 const FINER: f32 = 1.03;
 const COARSEST: f32 = 0.02;
 /// When copies are this coarse, the ground must give way too, until there is room for them to
 /// come back.
 const GROUND_NEXT: f32 = 0.5;
-const GROUND_GOAL: f32 = 0.6;
-const GROUND_MORE: f32 = 1.003;
+const GROUND_GOAL: f32 = 0.7;
+const GROUND_MORE: f32 = 1.01;
 /// The ground always gets this much. While a world loads the streamer has counted next to
 /// nothing, and a limit made from that would let nothing more in, for good.
 const GROUND_LEAST: f32 = GROUND_MOST / 16.0;

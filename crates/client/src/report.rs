@@ -154,6 +154,9 @@ pub enum Now {
     /// Blocks of 64 plants looked at, and how many found no room.
     PlantBlocks,
     PlantBlocksLost,
+    /// Zones that show models, and those that should but found no room for them.
+    ModelRooms,
+    ModelRoomsShort,
     /// Pages in graphics memory.
     Pages,
     PagesCopied,
@@ -569,6 +572,8 @@ pub fn results(f: &Facts) -> String {
         ("copy_detail_lowest", Now::CopyDetailLowest),
         ("plant_blocks", Now::PlantBlocks),
         ("plant_blocks_lost", Now::PlantBlocksLost),
+        ("model_rooms", Now::ModelRooms),
+        ("model_rooms_short", Now::ModelRoomsShort),
     ] {
         j.key(k).number(now(n));
     }

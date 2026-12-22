@@ -720,10 +720,7 @@ impl App {
             (Now::Speed, self.camera.speed() as f64),
             (Now::HeightAbove, self.height_above(at) as f64),
             (Now::Autopilot, self.autopilot as u8 as f64),
-            (
-                Now::ListsFull,
-                self.lost_rows + self.world.as_ref().map_or(0, |w| w.no_room) as f64,
-            ),
+            (Now::ListsFull, self.lost_rows),
         ] {
             self.put(n, v);
         }
@@ -750,6 +747,8 @@ impl App {
             (Now::StreamAspect, w.config().aspect as f64),
             (Now::PlantBlocks, w.plant_blocks() as f64),
             (Now::PlantBlocksLost, w.plants_lost as f64),
+            (Now::ModelRooms, w.rooms_used() as f64),
+            (Now::ModelRoomsShort, w.no_room as f64),
             (Now::Loosened, s.quality_frames as f64),
             (Now::Quality, s.quality as f64),
             (Now::LimitPages, s.full[0] as f64),

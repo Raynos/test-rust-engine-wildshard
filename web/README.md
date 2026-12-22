@@ -33,7 +33,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `warmup`        | 2        | Seconds to settle first                        |
 | `cam`           | `auto`   | `free` starts with the camera in your hands    |
 | `overlay`       | 1        | 0 hides the numbers                            |
-| `aa`            | 1        | samples a pixel: 1, or 4 for smooth edges      |
+| `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
 | `live`          | `all`    | Metres at which real shaders fade out          |
@@ -148,6 +148,8 @@ interface Results1 {
             copy_detail: number; copy_detail_lowest: number;
             // 64 plants of a field each; `lost` found no room and must be 0
             plant_blocks: number; plant_blocks_lost: number;
+            // zones that show models, and those that found no room for them (0 in a good run)
+            model_rooms: number; model_rooms_short: number;
             // the streamer's own numbers, named as in crates/stream's Stats and Config
             brain: Record<string, number> };
   series?: {                     // one entry a frame, skipped frames too

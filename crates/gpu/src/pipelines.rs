@@ -114,10 +114,7 @@ impl WorldDescriptor {
             ("fragment", (&fragment).into()),
             ("primitive", shape.into()),
             ("depthStencil", depth.into()),
-            (
-                "multisample",
-                obj(&[("count", gpu.samples.into())]).into(),
-            ),
+            ("multisample", obj(&[("count", gpu.samples.into())]).into()),
         ]);
         WorldDescriptor {
             whole,

@@ -22,6 +22,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   let page = slot * PAGE_WORDS;
   let what = ws_pages[page + 8u];
+  if (what != USE_SHAPE && cell.parts == 0xffffffffu) { return; }   // no room for its models
   if (what == USE_MODEL) {
     let part = cell.parts + ws_pages[page + 9u];
     ws_parts[part].slot_morph = slot | (morph << 16u);

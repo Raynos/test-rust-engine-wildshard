@@ -16,6 +16,7 @@ pub mod mover;
 pub mod params;
 pub mod plants;
 pub mod report;
+pub mod rooms;
 pub mod scene;
 pub mod shadergen;
 pub mod zone;

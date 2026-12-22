@@ -340,7 +340,8 @@ impl PoolSizes {
         // The list of the streamer, and one for each zone and block of zones.
         entries: 131_072,
         spots: 131_072,
-        parts: 131_072,
+        // Of 900 zones at once, high up. The village has 1,617.
+        parts: 1_310_720,
         models: 4_096,
         lamps: 4_096,
         instances: 262_144,
@@ -537,6 +538,6 @@ mod tests {
         let p = PoolSizes::LAPTOP;
         assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 768 << 20);
         assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
-        assert!(p.bytes() <= 1_260 << 20, "{} bytes", p.bytes());
+        assert!(p.bytes() <= 1_300 << 20, "{} bytes", p.bytes());
     }
 }
