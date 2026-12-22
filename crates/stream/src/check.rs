@@ -377,3 +377,12 @@ pub fn costs(b: &Brain) -> Vec<Cost> {
 pub fn without_parents(b: &Brain) -> usize {
     b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.linked < n.need).count()
 }
+
+/// The most pixels that a shape still missing leaves the picture wrong by, and how many are missing in
+/// view. Worked out afresh, not taken from what the queue goes by.
+pub fn missing(b: &Brain) -> (f32, usize) {
+    let on_way = b.tickets.iter().filter(|t| t.open).map(|t| t.asset);
+    let all = b.queued.iter().chain(&b.held).copied().chain(on_way).filter(|&h| b.is_shape(h));
+    let px = all.map(|h| b.score(b.asset(h).who, b.asset(h).reach, true).2.abs()).filter(|&px| px > 0.0);
+    px.fold((0.0, 0), |(most, n), px| (px.max(most), n + 1))
+}

@@ -22,7 +22,7 @@ use crate::pool::State;
 use crate::seats::{loads_to, tighter};
 use crate::costs::{Clump, cost};
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
-use crate::view::{EYE, SOON, WIDE, PerView, VIEWS, Views, add, add_times, worst};
+use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, planes, sees, worst};
 use crate::wheel::NONE;
 use std::cell::Cell;
 
@@ -57,10 +57,12 @@ const LAST_GIVE: usize = (FLOOR * PER_HALVING) as usize + 1;
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
 const UP_S: f32 = 0.5;
 const DOWN_S: f32 = 8.0;
+/// What waits is put in order again when the camera has turned by more than 10 degrees, as a cosine.
+const SAME_ORDER: f32 = 0.985;
+/// What will be in view so many seconds from now loads like what is in view.
+const SOON_S: [f32; 2] = [0.1, 0.25];
 /// The view may have turned by this much since the sweep, as a cosine.
 const SAME_VIEW: f32 = 0.998;
-/// The view turns on for so many seconds, as far as loading goes.
-pub(crate) const TURNS_S: f32 = 0.25;
 /// Halvings to take back at once. What lies beyond isn't known until this has loaded.
 const RAISE: f32 = 1.0;
 const RAISE_FLYING: f32 = 0.25;
@@ -156,6 +158,10 @@ pub(crate) struct Sizes {
     changed_at: f64,
     /// Whether the camera turned since the frame before.
     turned: bool,
+    /// The sides of what it sees now, and will see [`SOON_S`] from now if it goes on turning.
+    aims: [[V3; 4]; 3],
+    /// Where it looked when the queue was last put in order.
+    pub order_dir: V3,
     /// Sweeps since a jump that found nothing left to load and nothing to change, and seconds
     /// of flight since then.
     calm: u32,
@@ -224,6 +230,8 @@ impl Sizes {
             refused: Cell::new(false),
             changed_at: 0.0,
             turned: false,
+            aims: [[[0.0; 3]; 4]; 3],
+            order_dir: [0.0; 3],
             calm: 0,
             flown_s: 0.0,
             raised_at: f64::MIN,
@@ -258,22 +266,32 @@ impl Sizes {
 
     /// Does the camera see any of a ball? Yes, if nobody said where it looks.
     pub fn in_view(&self, c: V3, radius: f32) -> bool {
-        self.dir == [0.0; 3] || self.views.of(c, radius, 1.0)[EYE] > 0.0
+        self.dir == [0.0; 3] || sees(&self.aims[0], c, radius)
     }
 
-    /// And will it in a moment, if it goes on turning?
-    pub fn in_view_soon(&self, c: V3, radius: f32) -> bool {
-        self.dir == [0.0; 3] || self.views.of(c, radius, 1.0)[SOON] > 0.0
+    /// And will it in a moment, if it goes on turning and moves by `vel` a second?
+    pub fn in_view_soon(&self, c: V3, radius: f32, vel: V3) -> bool {
+        self.in_view(c, radius) || self.aims[1..].iter().zip(SOON_S).any(|(a, s)| sees(a, std::array::from_fn(|k| c[k] - vel[k] * s), radius))
+    }
+    /// Has it turned so far that what waits is in the wrong order?
+    pub fn new_order(&mut self) -> bool {
+        let new = dot(self.dir, self.order_dir) < SAME_ORDER * len(self.dir) * len(self.order_dir) || self.order_dir == [0.0; 3];
+        if new {
+            self.order_dir = self.dir;
+        }
+        new
     }
 
     /// `dt`: the seconds that the last frame took.
     pub fn look(&mut self, dir: V3, cfg: &Config, dt: f32) {
         self.turned = dir != self.dir;
-        let on = if self.dir == [0.0; 3] || dt <= 0.0 { 0.0 } else { TURNS_S / dt };
-        let turn: V3 = std::array::from_fn(|k| (dir[k] - self.dir[k]) * on);
-        // At most about 60 degrees. A jump of the view says nothing about what comes next.
-        let most = (1.7 / len(turn).max(1.0e-6)).min(1.0);
-        self.views.look_soon(std::array::from_fn(|k| dir[k] + turn[k] * most), cfg.aspect, cfg.fov_y);
+        for (aim, s) in self.aims.iter_mut().zip([0.0, SOON_S[0], SOON_S[1]]) {
+            let on = if self.dir == [0.0; 3] || dt <= 0.0 { 0.0 } else { s / dt };
+            let turn: V3 = std::array::from_fn(|k| (dir[k] - self.dir[k]) * on);
+            // At most about 60 degrees. A jump of the view says nothing about what comes next.
+            let most = (1.7 / len(turn).max(1.0e-6)).min(1.0);
+            *aim = planes(axes_of(std::array::from_fn(|k| dir[k] + turn[k] * most)), cfg.aspect, cfg.fov_y);
+        }
         self.dir = dir;
         self.views.look(dir, cfg.aspect, cfg.fov_y, cfg.turn_deg.to_radians());
     }

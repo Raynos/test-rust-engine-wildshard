@@ -28,7 +28,6 @@ const BEHIND: f64 = -STEP;
 /// More than there can be doublings of a pixel, or seconds to wait.
 const STEP: f64 = 32.0;
 /// Moments ahead that count as in view.
-const SOON_S: [f32; 2] = [0.1, crate::steer::TURNS_S];
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
 
@@ -85,7 +84,7 @@ impl Brain {
     fn pool_mut(&mut self, h: u32) -> &mut Pool {
         if h & TILE == 0 { &mut self.pages } else { &mut self.tiles }
     }
-    fn asset(&self, h: u32) -> &Asset {
+    pub(crate) fn asset(&self, h: u32) -> &Asset {
         &self.pool(h).assets[(h & !TILE) as usize]
     }
     fn asset_mut(&mut self, h: u32) -> &mut Asset {
@@ -95,7 +94,7 @@ impl Brain {
     fn is_near(&self, h: u32) -> bool {
         h & TILE == 0 && self.asset(h).key as u32 & NEAR != 0
     }
-    fn is_shape(&self, h: u32) -> bool {
+    pub(crate) fn is_shape(&self, h: u32) -> bool {
         h & TILE == 0 && !self.is_near(h)
     }
     /// Says which geometry pages now have near pages, or no longer do. `h` is either of the
@@ -561,7 +560,7 @@ impl Brain {
 
     /// When it's needed, its place in the order of loading, and what its absence costs near by.
     /// `shape`: its absence leaves a shape wrong, and not just a surface plain.
-    fn score(&self, who: u32, reach: f32, shape: bool) -> (f64, f64, f32) {
+    pub(crate) fn score(&self, who: u32, reach: f32, shape: bool) -> (f64, f64, f32) {
         let need_at = self.need_at(who, reach);
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
@@ -592,8 +591,7 @@ impl Brain {
 
     /// Does the camera see any of a ball, now or within a quarter of a second on its way?
     fn in_view_soon(&self, c: V3, radius: f32) -> bool {
-        let on = |s: f32| std::array::from_fn(|k| c[k] - self.vel[k] * s);
-        self.sizes.in_view(c, radius) || SOON_S.iter().any(|&s| self.sizes.in_view_soon(on(s), radius))
+        self.sizes.in_view_soon(c, radius, self.vel)
     }
 
     fn rescore(&mut self, h: u32) {
@@ -690,8 +688,9 @@ impl Brain {
     }
 
     pub(crate) fn ask(&mut self) {
-        // Deadlines drift slowly, so refresh a few each frame.
-        for _ in 0..self.queued.len().min(self.paced(192) as usize) {
+        // Deadlines drift slowly, so refresh a few each frame. A turn changes what comes first at once.
+        let all = self.cfg.sabotage != Sabotage::KeepOldOrder && self.sizes.new_order();
+        for _ in 0..if all { self.queued.len() } else { self.queued.len().min(self.paced(192) as usize) } {
             self.rescore = (self.rescore + 1) % self.queued.len();
             self.rescore(self.queued[self.rescore]);
         }

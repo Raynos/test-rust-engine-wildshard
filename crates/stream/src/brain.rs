@@ -39,6 +39,8 @@ pub enum Sabotage {
     DrawWithoutTables,
     /// Give a zone's seat away while it is still drawn.
     TakeSeatsInUse,
+    /// After a turn, go on in the order of the old view.
+    KeepOldOrder,
 }
 
 #[derive(Clone, Copy, Debug)]
