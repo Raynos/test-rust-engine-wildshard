@@ -717,8 +717,8 @@ Each step has a mark to hit before the next one is trusted.
 | Step | State |
 | --- | --- |
 | 1 | Being built: renderer, test page, frame-measuring tool |
-| 2 | Being built: format, cook, streaming core |
-| 3 | SDK, shader tools and Glowfen's scene pack done. No cooked file yet |
+| 2 | Cook works; no cracks in tests or in Glowfen. Pops not tested |
+| 3 | SDK, shader tools and Glowfen's shard file done. Not drawn yet |
 | 4 | Started: Nine Dragon V1 |
 | 6 | Started early: Sky Reach and the village |
 | 5, 7, 8 | Not started |
