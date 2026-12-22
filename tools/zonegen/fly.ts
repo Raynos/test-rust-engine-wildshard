@@ -6,6 +6,7 @@ import { loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
+import { takeTurn } from '../flight/src/steps.ts';
 import { MemoryMeter } from '../flight/src/memory.ts';
 import { CELL, problems, type Pose, type Scenario } from '../flight/src/scenario.ts';
 
@@ -29,7 +30,8 @@ export function flights(size: number, heavy: readonly [number, number] | null): 
   const edge = Math.min(4, (size - 1) / 2) * CELL, far = Math.min(13, (size - 1) / 2) * CELL, out: Scenario[] = [];
   out.push(through('straight-50', 'Along a row of zones, 60 m up, at 50 m/s.', [[-edge / 2, 60, 40], [edge / 2, 60, 40]], () => 50));
   out.push(through('straight-200', 'Along a row of zones, 60 m up, at 200 m/s.', [[-far, 60, 40], [far, 60, 40]], () => 200));
-  out.push(through('straight-500', 'Along a row and back over the next, 60 m up, at 500 m/s.', [[-far, 60, 40], [far, 60, 40], [far, 60, -CELL + 40], [-far, 60, -CELL + 40]], () => 500));
+  out.push(through('straight-500', 'Along a row of zones, 60 m up, at 500 m/s.', [[-far, 60, 40], [far, 60, 40]], () => 500));
+  out.push(through('turns-500', 'Along a row and back over the next at 500 m/s, with two sharp turns on the spot.', [[-far, 60, 40], [far, 60, 40], [far, 60, -CELL + 40], [-far, 60, -CELL + 40]], () => 500));
   out.push(through('dive-8km', 'From 8 km straight down to where four zones meet, then along the road.', [[CELL / 2, 8000, CELL / 2], [CELL / 2 + 5, 4, CELL / 2 + 5], [CELL / 2 + 5, 4, -CELL * 1.4]], (h) => Math.max(100, Math.min(2000, 0.3 * h))));
   if (heavy) { const [x, z] = heavy.map((v) => v * CELL), h = CELL / 2; out.push(through('nine-heavy', 'Low through the block of the nine heaviest zones: the four crossings in it, then its middle.', [[x - h * 2.4, 40, z - h], [x - h, 25, z - h], [x + h, 25, z - h], [x + h, 25, z + h], [x - h, 25, z + h], [x, 60, z]], () => 80)); }
   return out;
@@ -46,6 +48,10 @@ async function main(): Promise<void> {
   if (!address || !v.out) { console.log('node fly.ts <address> --out <folder> [--size 9] [--heavy 2,2] [--only a,b] [--picture 2992x1504] [--query ms=0] [--shots] [--wait s]'); process.exitCode = 1; return; }
   const out = resolve(v.out), [width, height] = (v.picture ?? '2992x1504').split('x').map(Number), heavy = v.heavy?.split(',').map(Number) as [number, number] | undefined; mkdirSync(out, { recursive: true });
   const list = flights(Number(v.size ?? 9), heavy ?? null).filter((s) => !v.only || v.only.split(',').includes(s.name)), url = `${address}&overlay=0${v.query ? `&${v.query}` : ''}`, wait = Number(v.wait ?? 600) * 1000;
+  // One browser at a time on the card: the same place that tools/flight takes.
+  const turn = resolve(import.meta.dirname, '../../out/flight/running'), until = Date.now() + 60_000; let other = takeTurn(turn);
+  while (other && Date.now() < until) { await sleep(500); other = takeTurn(turn); }
+  if (other) { console.log(`the card is taken: ${other.other}`); process.exitCode = 75; return; }
   const chrome = await Chrome.start({ headed: false, width: width / 2, height: height / 2, flags: ['--force-color-profile=srgb', SHARP] });
   // What macOS charges each process for, graphics memory included, in MB.
   const meter = new MemoryMeter(chrome), memory = async (): Promise<Record<string, number | null>> => { try { if (!meter.gpuPid) await meter.attach(); const m = await meter.sample(0, 0, null), mb = (n: number | null): number | null => (n === null ? null : n / 1e6); return { gpu: mb(m.gpu), page: mb(m.renderer), jsHeap: mb(m.jsHeap) }; } catch (e) { console.log(`  memory wasn't read: ${(e as Error).message}`); return {}; } };

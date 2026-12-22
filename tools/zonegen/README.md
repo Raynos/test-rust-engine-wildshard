@@ -25,7 +25,9 @@ node fly.ts "http://127.0.0.1:8260/?world=honest-81" --out ../../out/honest/fly 
 ```
 
 `make` cooks one zone at a time on four threads and goes on where it stopped. `fly` runs
-headless and writes down ten times a second how full everything in the page is.
+headless and writes down ten times a second how full everything in the page is. It takes the
+place in `out/flight/running`, so only one browser at a time uses the card; if that isn't free
+within a minute, it ends with code 75. `told.ts` prints what flights measured, side by side.
 
 ## Variants: a new zone in a second
 
