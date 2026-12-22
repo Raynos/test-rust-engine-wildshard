@@ -31,6 +31,17 @@ fn far(a: V3, b: V3) -> f64 {
     dot(sub(a, b), sub(a, b)).sqrt()
 }
 
+/// Moves a point by nought or one step along each axis. How far along one axis depends only on
+/// the other two, so two points never land on the same spot: the cook's proof, which knows
+/// points by their places, would see one point that comes apart.
+fn shake(seed: u64, mut q: [u32; 3]) -> [u32; 3] {
+    for k in 0..3 {
+        let others = q[(k + 1) % 3] as u64 | (q[(k + 2) % 3] as u64) << 18 | (k as u64) << 36;
+        q[k] = (q[k] + (mix(seed, others) >> 20 & 1) as u32).min(COORD_MAX);
+    }
+    q
+}
+
 /// The grid of a model's points, and how each moves: by nought or one step along each axis,
 /// drawn from where it is. Two steps are what the cook allows for rounding, so every error
 /// stays as promised. A larger bend would break that: long triangles can't follow it.
@@ -47,11 +58,10 @@ impl Grid {
     }
     fn place(&self, q: [u32; 3]) -> [u32; 3] {
         let p = self.metres(q);
-        if self.zone && p[0].abs().max(p[2].abs()) > 281.2 {
+        if self.zone && p[0].abs().max(p[2].abs()) > 281.24 {
             return q;
         }
-        let h = mix(self.seed, q[0] as u64 | (q[1] as u64) << 18 | (q[2] as u64) << 36);
-        [0, 1, 2].map(|k| (q[k] + (h >> (k * 8) & 1) as u32).min(COORD_MAX))
+        shake(self.seed, q)
     }
 }
 
@@ -388,8 +398,7 @@ fn fields(s: &Shard, look: &Look, r: &mut Rng, level: i32) -> Result<Vec<u8>, Er
         let list: &mut [Point] = cast_slice_mut(&mut page[at..at + h.point_count as usize * 20]);
         for p in list {
             let q = p.pos();
-            let h = mix(look.seed, q[0] as u64 | (q[1] as u64) << 18 | (q[2] as u64) << 36);
-            p.set_pos([0, 1, 2].map(|k| (q[k] + (h >> (k * 8) & 1) as u32).min(COORD_MAX)));
+            p.set_pos(shake(look.seed, q));
             look.point(p);
         }
         let at = h.cluster_offset as usize;
@@ -714,4 +723,20 @@ fn verify(file: &[u8]) -> Fallible<()> {
         check_page(page, i as u32, entry, &limits).map_err(|e| format!("new page {i}: {e:?}"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_points_meet() {
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..64u32 * 64 * 64 {
+            let q = [1000 + i % 64, 2000 + i / 64 % 64, 3000 + i / 4096];
+            let to = shake(9, q);
+            assert!((0..3).all(|k| to[k] - q[k] <= 1));
+            assert!(seen.insert(to), "{q:?} lands on another point");
+        }
+    }
 }
