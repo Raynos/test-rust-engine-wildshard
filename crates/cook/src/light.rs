@@ -22,6 +22,13 @@ impl Thing {
     }
 }
 
+/// One thing in the place of some others.
+#[derive(Clone, Debug)]
+pub struct Instead {
+    pub gone: Vec<Thing>,
+    pub here: Thing,
+}
+
 /// Every still thing that casts a shadow.
 pub struct Shade {
     meshes: Vec<Bvh>,
@@ -87,7 +94,7 @@ impl Shade {
         Self { meshes, spaces, sky }
     }
 
-    fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, far: f32, but: Option<&Thing>) -> bool {
+    fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, far: f32, but: Option<&Instead>) -> bool {
         let Some(s) = self.spaces.get(space) else { return false };
         let inv = dir.recip();
         let mut stack = [0u32; 64];
@@ -104,7 +111,7 @@ impl Shade {
             if n.count > 0 {
                 for &p in &s.order[n.at as usize..(n.at + n.count) as usize] {
                     let p = &s.placed[p as usize];
-                    if but.is_some_and(|b| b.mesh == p.mesh && b.to_local == p.to_local) {
+                    if but.is_some_and(|b| b.gone.iter().any(|b| b.mesh == p.mesh && b.to_local == p.to_local)) {
                         continue;
                     }
                     // Not made unit length, so distances along the ray stay the same.
@@ -120,7 +127,11 @@ impl Shade {
                 top += 2;
             }
         }
-        false
+        // It throws no shade on others, but its own hollows are as dark as those of what it stands for.
+        but.is_some_and(|b| {
+            let (o, d) = (b.here.to_local.transform_point3(origin), b.here.to_local.transform_vector3(dir));
+            self.meshes[b.here.mesh].blocked(o, d, far, |_| true)
+        })
     }
 
     /// Sun and sky visibility, 0 to 1. `spots` are places just around the point, on its
@@ -129,8 +140,8 @@ impl Shade {
         self.without(None, space, spots, normal, sun)
     }
 
-    /// As if one thing weren't there.
-    pub fn without(&self, but: Option<&Thing>, space: usize, spots: &[Vec3], normal: Vec3, sun: Option<Vec3>) -> [f32; 2] {
+    /// As if one thing stood in the place of some others.
+    pub fn without(&self, but: Option<&Instead>, space: usize, spots: &[Vec3], normal: Vec3, sun: Option<Vec3>) -> [f32; 2] {
         if spots.is_empty() {
             return [1.0; 2];
         }
@@ -160,6 +171,41 @@ impl Shade {
             }
         }
         [lit, if all > 0.0 { open / all } else { 1.0 }]
+    }
+}
+
+impl Shade {
+    /// How much of each of these meshes is seen from around, all standing in one place, as shares of 1. A trunk
+    /// inside a crown has little. Looks along 8 level lines and 4 from above.
+    pub fn seen(&self, meshes: &[usize]) -> Vec<f32> {
+        const LINES: usize = 24;
+        let mut hits = vec![0u32; meshes.len()];
+        let bounds = |m: &usize| self.meshes[*m].bounds();
+        let Some((min, max)) = meshes.iter().filter_map(bounds).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+            return vec![1.0 / meshes.len().max(1) as f32; meshes.len()];
+        };
+        let (mid, reach) = ((min + max) / 2.0, (max - min).length() / 2.0 + 1e-3);
+        for k in 0..12 {
+            let a = k as f32 * std::f32::consts::TAU / 8.0 + 0.2;
+            let d = Vec3::new(a.cos(), if k < 8 { 0.0 } else { -0.6 }, a.sin()).normalize();
+            let side = d.any_orthonormal_vector();
+            let up = d.cross(side);
+            for i in 0..LINES * LINES {
+                let at = [i % LINES, i / LINES].map(|v| ((v as f32 + 0.5) / LINES as f32 * 2.0 - 1.0) * reach);
+                let from = mid - d * reach + side * at[0] + up * at[1];
+                let mut near = (reach * 2.0, None);
+                for (m, mesh) in meshes.iter().enumerate() {
+                    if let Some(t) = self.meshes[*mesh].first(from, d, near.0) {
+                        near = (t, Some(m));
+                    }
+                }
+                if let Some(m) = near.1 {
+                    hits[m] += 1;
+                }
+            }
+        }
+        let all: u32 = hits.iter().sum();
+        hits.iter().map(|&h| if all > 0 { h as f32 / all as f32 } else { 1.0 / meshes.len() as f32 }).collect()
     }
 }
 

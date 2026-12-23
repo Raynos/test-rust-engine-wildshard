@@ -295,7 +295,6 @@ fn only_what_stands_in_a_space_shades_it() {
 /// has to look the same, whether it is a copy or part of the zone's own shape. Without the mark it lies in the shade
 /// of the first.
 #[test]
-#[ignore = "the rule is off, see STAND_INS in scene.rs"]
 fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
     use ::cook::wspack::Far;
     // Light and colour of all that is drawn of the rocks, by rock: of the full ones, then of the plain ones.
@@ -388,6 +387,66 @@ fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
         assert!(apart(&with) < 6, "{} of 255 apart as {kind:?}", apart(&with));
         assert!(apart(&look(rocks, kind, None)) > 100, "without the mark the plain one is in the shade of the full one");
     }
+}
+
+/// A tree is a crown and a trunk, which stands in the crown's shade. The plain tree for afar is much more like the
+/// trunk in size, but what one saw before was the crown. The cook says so itself if light jumps at such a place.
+#[test]
+fn a_plain_tree_has_the_light_of_the_crown_and_not_of_the_trunk() {
+    use ::cook::wspack::Far;
+    let cook = |shade: Option<bool>| {
+        let mut b = PackBuilder::new("trees", [-100.0, 0.0, -100.0, 100.0, 40.0, 100.0]);
+        let p = [[-100.0, 0.0, -100.0], [100.0, 0.0, -100.0], [100.0, 0.0, 100.0], [-100.0, 0.0, 100.0]];
+        let land = b.mesh("land", &p, &[[0, 2, 1], [0, 3, 2]], &[]);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        // A roof over half of it, as with the rocks: on flat land alone the zone has no last step for them to end in.
+        let p = [[-100.0, 30.0, -100.0], [0.0, 30.0, -100.0], [0.0, 30.0, 100.0], [-100.0, 30.0, 100.0]];
+        let roof = b.mesh("roof", &p, &[[0, 2, 1], [0, 3, 2]], &[]);
+        b.place(roof, 0, Kind::Static, &[IDENTITY]);
+        let block = |b: &mut PackBuilder, name: &str, half: f32, low: f32, high: f32| {
+            let p: Vec<[f32; 3]> = (0..8).map(|i| [0, 1, 2].map(|k| match (k, i >> k & 1 == 1) {
+                (1, up) => if up { high } else { low },
+                (_, up) => if up { half } else { -half },
+            })).collect();
+            let t = [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]];
+            b.mesh(name, &p, &t, &[])
+        };
+        let trees = [block(&mut b, "trunk", 0.7, 0.0, 3.0), block(&mut b, "crown", 2.0, 1.4, 4.0), block(&mut b, "plain", 1.7, 0.0, 4.0)];
+        let at: Vec<[f32; 12]> = (0..64).map(|i| {
+            let mut to = IDENTITY;
+            (to[3], to[7], to[11]) = ((i % 8) as f32 * 20.0 - 70.0, 0.1, (i / 8) as f32 * 20.0 - 70.0);
+            to
+        }).collect();
+        for (m, gone) in trees.into_iter().zip([200.0, 200.0, 900.0]) {
+            let i = b.place(m, 0, Kind::Rock, &at);
+            (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(gone));
+            if gone == 900.0 {
+                b.json.instances[i].shade = shade;
+            }
+        }
+        let cooked = ::cook::cook(&b.finish(), &Options::default()).expect("cook");
+        let s = format::Shard::parse(&cooked.file).expect("shard");
+        let pages = s.decode_all_pages().expect("pages");
+        // The sun on the copies of each shape in the open, told apart by where they go: 900 m or, of the two that go at 200,
+        // the lighter kind first.
+        let mut suns: std::collections::BTreeMap<(bool, u16), Vec<u8>> = Default::default();
+        for (_, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::INSTANCES) {
+            let (runs, list) = format::Page::parse_instances(page).expect("placements");
+            for r in runs {
+                suns.entry((r.gone_at > 500.0, r.model)).or_default().extend(list[r.first as usize..][..r.count as usize].iter().filter(|i| i.pos[0] > 5.0).map(|i| i.light[0]));
+            }
+        }
+        (suns, cooked.report.text)
+    };
+    let (suns, said) = cook(Some(false));
+    let full: Vec<u8> = suns.iter().filter(|s| !s.0.0).map(|s| *s.1.iter().max().unwrap()).collect();
+    assert!(full.contains(&255) && full.iter().any(|s| *s < 30), "a crown in the sun and a trunk in the shade: {full:?}");
+    let plain: Vec<u8> = suns.iter().filter(|s| s.0.0).flat_map(|s| s.1.clone()).collect();
+    assert!(plain.len() == 32 && plain.iter().all(|s| *s > 190), "the plain trees are dark: {plain:?}");
+    assert!(!said.contains("takes over from"), "{said}");
+    // Without its mark the plain tree lies in the crown's shade, and the cook warns.
+    let (_, said) = cook(None);
+    assert!(said.contains("plain") && said.contains("takes over from"), "no warning: {said}");
 }
 
 /// A large block that ends far away and stands once is lit where it stands, by all that stands

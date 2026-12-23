@@ -284,8 +284,9 @@ It belongs to a group with the `BATCH` flag.
   `source` is the batch. They are the model's coarsest form, so the change can't be seen.
 - A batch with `FADES` has no merged form. Placement `rank` / 65535 thins it out: all are
   there up to `thin_from`, none at `gone_at`.
-- A shape that throws no shade and stands exactly where one of much the same size leaves has that one's
-  light. Else it would lie in its shade.
+- A shape that throws no shade and stands exactly where others leave, which together have much the same size, has
+  their light, each counted by how much of it is seen from around. Else it would lie in their shade. The cook warns
+  if the mean light of any such kind changes by over 6 of 255 when it takes over.
 - `Instance::light` is how much sun and sky reach that spot. It multiplies the points'
   own, which know only the model's shade on itself.
 - `PageHeader::mover` names the mover that carries them. Those batches never merge.

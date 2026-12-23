@@ -3,14 +3,15 @@
 use crate::cluster::{clusterize, clusterize_leaves, width};
 use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options, Surfaces};
 use crate::ground::Ground;
-use crate::light::{Shade, Thing};
+use crate::light::{Instead, Shade};
 use crate::look::Looks;
 use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
-use crate::scene::{Baker, LightOf, Placement, Set, Source, StandIns, THIN_FROM, sets, shade, sources};
+use crate::scene::{Baker, Placement, Set, Source, THIN_FROM, sets, shade, sources};
+use crate::stand_ins::{LightOf, StandIns, over_surface, swaps};
 use crate::texture::Pictures;
-use crate::wspack::{Far, Kind, Pack, Result};
+use crate::wspack::{Alpha, Far, Kind, Pack, Result, Side};
 use crate::{half, records};
 use format::lod::{K_OVER_LIMIT, tier_error};
 use format::point::{decode_channel, decode_normal, encode_channel};
@@ -77,10 +78,17 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
 
     let all = split_crowds(all);
     let sun = |set: &Set| json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
-    let stand_ins = StandIns::find(&src, &all, |at, p| {
+    let surface_light = |set: &Set, p: &Placement, but: Option<&Instead>| {
+        let both = json.materials[set.material].side == Side::Double;
+        over_surface(&src[set.mesh], &p.to, both, |at, up| shadows.without(but, set.space, &[at], up, sun(set)))
+    };
+    let crowns: Vec<bool> = json.meshes.iter().map(|m| m.leaves.is_some()).collect();
+    let stand_ins = StandIns::find(&src, &crowns, &all, &shadows, |at, p, crown| {
         let set = &all[at];
-        let islands = json.meshes[set.mesh].leaves.is_some();
-        (!lit_in_place(set, islands)).then(|| copy_light(set, p, &src[set.mesh], &shadows, None, sun(set)))
+        if !lit_in_place(set, crowns[set.mesh]) {
+            return Some(copy_light(set, p, &src[set.mesh], &shadows, None, sun(set)));
+        }
+        crown.then(|| surface_light(set, p, None))
     });
     let mut baker = Baker::new(&pack_file, &src, &looks, &shadows, &stand_ins);
     let (taken, trees) = trees(&all, &mut baker, options);
@@ -92,22 +100,34 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         .enumerate()
         .filter_map(|(i, s)| (!taken[i]).then_some(s))
         .partition(|s| json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh]));
-    if options.progress && !stand_ins.is_empty() {
-        // How many have another light than their own place would give them, by more than a tenth.
-        let count = |sets: &[&Set]| {
-            let list: Vec<_> = sets.iter().flat_map(|s| s.list.iter().filter_map(|p| Some((*s, p, stand_ins.of(s, &p.to)?)))).collect();
-            let other = list.par_iter().filter(|(s, p, of)| {
-                let light = |but| copy_light(s, p, &src[s.mesh], &shadows, but, sun(s));
-                let (was, now) = (light(None), match of { LightOf::Copy(l) => *l, LightOf::Without(t) => light(Some(t)) });
-                (0..2).any(|k| (was[k] - now[k]).abs() > 0.1)
-            });
-            (list.len(), other.count())
-        };
-        let (land, copies) = (count(&body), count(&models));
-        eprintln!(
-            "cook: stand-ins with the light of what they stand in for: {} in the land, {} of them were off by over a tenth; {} copies, {} of them",
-            land.0, land.1, copies.0, copies.1
-        );
+    // Whatever a rule says, the light before and after one shape takes over from others is looked at here.
+    let points: Vec<bool> = all.iter().map(|a| body.iter().any(|s| std::ptr::eq(*s, a))).collect();
+    let [lines, jumps] = swaps(
+        &src,
+        &crowns,
+        &all,
+        &shadows,
+        // What one can see through has no shape to take over from.
+        |s| !matches!(json.materials[s.material].alpha, Alpha::Blend | Alpha::Add),
+        |i| format!("{} ({})", json.meshes[all[i].mesh].name, json.materials[all[i].material].name),
+        |i, p| {
+            let (set, src) = (&all[i], &src[all[i].mesh]);
+            let but = match stand_ins.of(set, &p.to) {
+                Some(LightOf::Copy(light)) => return *light,
+                of => of.and_then(LightOf::without),
+            };
+            if points[i] || lit_in_place(set, crowns[set.mesh]) {
+                surface_light(set, p, but)
+            } else {
+                copy_light(set, p, src, &shadows, but, sun(set))
+            }
+        },
+    );
+    if options.progress {
+        eprintln!("cook: {} shapes have the light of what they take over from; {} kinds of them, {} with a jump", stand_ins.len(), lines.len(), jumps.len());
+        for l in &lines {
+            eprintln!("cook:   {l}");
+        }
     }
     let (min, max) = still_bounds(&all, &src);
     let grid = Grid::fit(min, max);
@@ -372,6 +392,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let warnings = streamable(&file)?;
     lap("write and check");
     report.warn(warnings);
+    report.warn(jumps);
     report.warn(crate::tables::over_share(&file)?);
     report.warn(crown_notes);
     report.warn(seen);
@@ -1282,7 +1303,7 @@ struct Placed {
     sphere: [f64; 4],
 }
 /// Sun and sky on a copy, just above its top: is this spot in the open? `but`: a thing that throws no shade on it.
-fn copy_light(set: &Set, p: &Placement, src: &Source, shadows: &Shade, but: Option<&Thing>, sun: Option<Vec3>) -> [f32; 2] {
+fn copy_light(set: &Set, p: &Placement, src: &Source, shadows: &Shade, but: Option<&Instead>, sun: Option<Vec3>) -> [f32; 2] {
     let (mid, top) = ((src.min + src.max) / 2.0, src.max.y);
     let half = (src.max - src.min) / 2.0;
     let spots = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)].map(|(x, z)| {
@@ -1315,8 +1336,8 @@ fn place(
     let light = if set.mover.is_none() && !built.prelit {
         let sun = json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
         match stand_ins.of(set, &p.to) {
-            Some(LightOf::Copy(light)) => light,
-            of => copy_light(set, p, src, shadows, of.as_ref().and_then(LightOf::without), sun),
+            Some(LightOf::Copy(light)) => *light,
+            of => copy_light(set, p, src, shadows, of.and_then(LightOf::without), sun),
         }
     } else {
         [1.0, 1.0]

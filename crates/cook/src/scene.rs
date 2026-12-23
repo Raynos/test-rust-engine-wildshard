@@ -4,9 +4,10 @@
 
 use crate::bvh::Bvh;
 use crate::half;
-use crate::light::{Caster, Shade, Thing};
+use crate::light::{Caster, Shade};
 use crate::look::{Looks, Spot};
 use crate::dag::Surfaces;
+use crate::stand_ins::{LightOf, StandIns};
 use crate::mesh::{Grid, Leaf, Mesh, Piece, Plan, Surface, UV_LOG2, Vert, grid_vec, pack_normal, pos_key};
 use crate::wspack::{Alpha, Far, Kind, Pack, Result, Side};
 use format::point::{decode_channel, encode_channel, encode_glow};
@@ -14,7 +15,7 @@ use format::types::{NearPoint, cluster_flags};
 use format::NONE;
 use glam::{Affine3A, DVec3, Mat3, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 /// A pack mesh, unpacked.
 pub struct Source {
@@ -155,7 +156,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
 
 /// A point before it is rounded.
 #[derive(Clone, Copy)]
-struct Raw {
+struct Raw<'a> {
     pos: [u32; 3],
     nrm: Vec3,
     uv: Vec2,
@@ -167,10 +168,10 @@ struct Raw {
     /// Not compared: points that are otherwise equal are in one place.
     origin: Vec3,
     /// Whose light it has, if it isn't its own.
-    light_of: Option<LightOf>,
+    light_of: Option<&'a LightOf>,
 }
 
-impl Raw {
+impl Raw<'_> {
     fn bits(&self) -> [u32; 21] {
         let mut b = [0; 21];
         b[..3].copy_from_slice(&self.pos);
@@ -278,7 +279,7 @@ impl<'a> Baker<'a> {
     /// Builds one shape out of placed meshes. `in_zone` is false for models, whose points
     /// only shade themselves.
     pub fn shape(&mut self, parts: &[(&Set, &[Placement])], grid: Grid, in_zone: bool) -> Result<(Mesh, Vec<Piece>)> {
-        let mut raws: Vec<Raw> = Vec::new();
+        let mut raws: Vec<Raw<'_>> = Vec::new();
         let mut index: FxHashMap<[u32; 21], u32> = FxHashMap::default();
         let mut tris: Vec<[u32; 3]> = Vec::new();
         // Triangles of loose leaves, with the plan and number of their leaf.
@@ -488,7 +489,7 @@ impl<'a> Baker<'a> {
                     uv_size = uv_size.max(uv.distance(r.uv));
                 }
                 let surface = &self.surfaces.list[r.surface as usize];
-                let light = if let Some(LightOf::Copy(light)) = r.light_of {
+                let light = if let Some(&LightOf::Copy(light)) = r.light_of {
                     light
                 } else if in_zone || self.crown_at.is_some() {
                     // A single static crown has one known place. Sample the world there,
@@ -500,7 +501,7 @@ impl<'a> Baker<'a> {
                     }
                     let s = &self.pack.json.spaces[surface.space as usize];
                     let sun = s.sun.as_ref().map(|s| Vec3::from(s.dir));
-                    let but = r.light_of.as_ref().and_then(LightOf::without);
+                    let but = r.light_of.and_then(LightOf::without);
                     let l = self.shade.without(but, surface.space as usize, &spots, normal, sun);
                     if surface.flags & cluster_flags::DOUBLE_SIDED != 0 {
                         // Thin things are lit from whichever side is brighter.
@@ -558,7 +559,7 @@ impl<'a> Baker<'a> {
     /// edge see the same split, since it depends on nothing but the edge's two places.
     fn cut_edges(
         &self,
-        raws: &mut Vec<Raw>,
+        raws: &mut Vec<Raw<'_>>,
         tris: &mut Vec<[u32; 3]>,
         grid: Grid,
         in_zone: bool,
@@ -566,7 +567,7 @@ impl<'a> Baker<'a> {
     ) -> Result<bool> {
         let long = (LONG_EDGE as f64 / grid.step()).powi(2);
         type Edge = (u64, u64);
-        let edge = |raws: &[Raw], a: u32, b: u32| -> Edge {
+        let edge = |raws: &[Raw<'_>], a: u32, b: u32| -> Edge {
             let (a, b) = (pos_key(raws[a as usize].pos), pos_key(raws[b as usize].pos));
             (a.min(b), a.max(b))
         };
@@ -590,11 +591,11 @@ impl<'a> Baker<'a> {
                 let p = grid.decode(m.pos).as_vec3();
                 let s = &self.surfaces.list[m.surface as usize];
                 let (at, facing, stands) = self.stood(p, m.nrm, m.origin);
-                let light = if let Some(LightOf::Copy(light)) = m.light_of {
+                let light = if let Some(&LightOf::Copy(light)) = m.light_of {
                     light
                 } else if in_zone || self.crown_at.is_some() {
                     let sun = self.pack.json.spaces[s.space as usize].sun.as_ref();
-                    let but = m.light_of.as_ref().and_then(LightOf::without);
+                    let but = m.light_of.and_then(LightOf::without);
                     self.shade.without(but, s.space as usize, &[at], facing, sun.map(|s| Vec3::from(s.dir)))
                 } else {
                     [1.0; 2]
@@ -659,7 +660,7 @@ impl<'a> Baker<'a> {
         if cut.is_empty() {
             return Ok(false);
         }
-        let is_cut = |raws: &[Raw], a: u32, b: u32| cut.binary_search(&edge(raws, a, b)).is_ok();
+        let is_cut = |raws: &[Raw<'_>], a: u32, b: u32| cut.binary_search(&edge(raws, a, b)).is_ok();
         let mut middles: FxHashMap<(u32, u32), u32> = FxHashMap::default();
         let mut out = Vec::with_capacity(tris.len() + cut.len() * 2);
         for t in tris.iter() {
@@ -713,92 +714,6 @@ fn split(
         [Some(x), Some(y), Some(z)] => {
             out.extend([[a, x, z], [x, b, y], [z, y, c], [x, y, z]]);
         }
-    }
-}
-
-/// Where a copy that stands in for another one from afar has its light from.
-#[derive(Clone, Copy, Debug)]
-pub enum LightOf {
-    /// The other one is lit as a copy: this is its light.
-    Copy([f32; 2]),
-    /// The other one is lit point by point. So is this one, as if the other weren't there.
-    Without(Thing),
-}
-
-impl LightOf {
-    pub fn without(&self) -> Option<&Thing> {
-        match self {
-            Self::Copy(_) => None,
-            Self::Without(t) => Some(t),
-        }
-    }
-}
-
-/// A shape that leaves often has a plainer one in the same place, which stays longer and throws no shade. That one
-/// lies inside the first, whose shade would make it dark, and it would show as soon as the first is gone.
-#[derive(Default)]
-pub struct StandIns(FxHashMap<(usize, usize, [u32; 12]), LightOf>);
-
-fn place_key(to: &Affine3A) -> [u32; 12] {
-    to.to_cols_array().map(f32::to_bits)
-}
-
-const STAND_INS: bool = false;
-
-impl StandIns {
-    /// `light`: that of a copy of the set with this number, or None if the set is lit point by point.
-    pub fn find(sources: &[Source], sets: &[Set], light: impl Fn(usize, &Placement) -> Option<[f32; 2]> + Sync) -> Self {
-        // Off for now: of a tree's crown and trunk it may pick the trunk, which stands in the crown's shade.
-        let quiet: Vec<&Set> = sets.iter().filter(|s| STAND_INS && !s.shade && s.mover.is_none()).collect();
-        let wanted: FxHashSet<_> = quiet.iter().flat_map(|s| s.list.iter().map(|p| (s.space, place_key(&p.to)))).collect();
-        let mut there: FxHashMap<_, Vec<(usize, usize)>> = FxHashMap::default();
-        for (i, s) in sets.iter().enumerate() {
-            if s.shade && s.mover.is_none() && (s.leave.is_some() || s.far == Far::None) {
-                for (k, p) in s.list.iter().enumerate() {
-                    let key = (s.space, place_key(&p.to));
-                    if wanted.contains(&key) {
-                        there.entry(key).or_default().push((i, k));
-                    }
-                }
-            }
-        }
-        // How far two boxes are from being the same, as a share of the larger one. Whole layers of a zone also
-        // stand in one place, and have nothing to do with each other.
-        let apart = |a: &Source, b: &Source| {
-            let size = (a.max - a.min).max(b.max - b.min).max(Vec3::splat(1e-3));
-            ((a.min - b.min).abs().max((a.max - b.max).abs()) / size).max_element()
-        };
-        let list: Vec<_> = quiet
-            .par_iter()
-            .flat_map_iter(|s| s.list.iter().map(move |p| (*s, p)))
-            .filter_map(|(s, p)| {
-                let to = place_key(&p.to);
-                let near = |i: usize| apart(&sources[s.mesh], &sources[sets[i].mesh]);
-                let (i, k) = *there.get(&(s.space, to))?.iter().min_by(|a, b| near(a.0).total_cmp(&near(b.0)).then(a.cmp(b)))?;
-                if near(i) > 0.4 {
-                    return None;
-                }
-                let other = &sets[i];
-                let light = match light(i, &other.list[k]) {
-                    Some(l) => LightOf::Copy(l),
-                    None => LightOf::Without(Thing::new(other.mesh, p.to)),
-                };
-                Some(((s.space, s.mesh, to), light))
-            })
-            .collect();
-        Self(list.into_iter().collect())
-    }
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-    pub fn of(&self, set: &Set, to: &Affine3A) -> Option<LightOf> {
-        if set.shade || set.mover.is_some() || self.is_empty() {
-            return None;
-        }
-        self.0.get(&(set.space, set.mesh, place_key(to))).copied()
     }
 }
 

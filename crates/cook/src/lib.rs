@@ -26,6 +26,7 @@ pub mod shader;
 pub mod simplify;
 pub mod size;
 pub mod solid;
+pub mod stand_ins;
 pub mod tables;
 pub mod texture;
 pub mod world;

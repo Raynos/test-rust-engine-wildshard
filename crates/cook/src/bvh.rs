@@ -77,6 +77,40 @@ impl Bvh {
         found.map(|id| (best.sqrt(), id))
     }
 
+    /// The box around all of it.
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.nodes.first().map(|n| (n.min, n.max))
+    }
+
+    /// How far along `origin + dir * t` the first triangle is, if it is nearer than `far`.
+    pub fn first(&self, origin: Vec3, dir: Vec3, mut far: f32) -> Option<f32> {
+        let inv = dir.recip();
+        let mut found = None;
+        let mut stack = [0u32; 64];
+        let mut top = usize::from(!self.nodes.is_empty());
+        while top > 0 {
+            top -= 1;
+            let i = stack[top];
+            let n = &self.nodes[i as usize];
+            let (a, b) = ((n.min - origin) * inv, (n.max - origin) * inv);
+            if a.min(b).max_element().max(0.0) > a.max(b).min_element().min(far) {
+                continue;
+            }
+            if n.count > 0 {
+                for t in &self.tris[n.at as usize..(n.at + n.count) as usize] {
+                    if let Some(t) = ray_at(origin, dir, far, t) {
+                        (far, found) = (t, Some(t));
+                    }
+                }
+            } else {
+                stack[top] = n.at;
+                stack[top + 1] = i + 1;
+                top += 2;
+            }
+        }
+        found
+    }
+
     /// True if a triangle that `solid` accepts lies on `origin + dir * t`, `t` in `0..far`.
     pub fn blocked(&self, origin: Vec3, dir: Vec3, far: f32, solid: impl Fn(u32) -> bool) -> bool {
         let inv = dir.recip();
@@ -182,23 +216,28 @@ pub fn triangle_distance2(p: Vec3, t: &[Vec3; 3]) -> f32 {
 }
 
 fn ray_hits(o: Vec3, d: Vec3, far: f32, t: &[Vec3; 3]) -> bool {
+    ray_at(o, d, far, t).is_some()
+}
+
+#[inline]
+fn ray_at(o: Vec3, d: Vec3, far: f32, t: &[Vec3; 3]) -> Option<f32> {
     let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
     let p = d.cross(e2);
     let det = e1.dot(p);
     if det.abs() < 1e-12 {
-        return false;
+        return None;
     }
     let inv = 1.0 / det;
     let s = o - t[0];
     let u = s.dot(p) * inv;
     if !(0.0..=1.0).contains(&u) {
-        return false;
+        return None;
     }
     let q = s.cross(e1);
     let v = d.dot(q) * inv;
     if v < 0.0 || u + v > 1.0 {
-        return false;
+        return None;
     }
     let at = e2.dot(q) * inv;
-    at > 0.0 && at < far
+    (at > 0.0 && at < far).then_some(at)
 }
