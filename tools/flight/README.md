@@ -166,6 +166,9 @@ The Simulator uses the Mac's graphics chip. None of this can prove a phone's fra
 - `flight shoot <url> --scenario corner-dive --at 0,20,40` takes pictures at poses.
 - `flight compare a.png b.png` gives the greatest and mean difference, and a picture of it.
 - `flight holes a.png`, or `shoot --holes`, counts pure magenta pixels.
+- `node sight.mjs <pack with its roads> --cell 0,-2 --at 245,-20,-1100` says whether lines of sight through a hole's place
+  meet anything in the zone's own pack; with `--eye x,y,z` what the film's own line meets. Open there: the zone has the
+  hole. Shut there but open in the film: the cook made it, or something that leaves far away. It counts water as open.
 - `run --holes` flies a second time and looks at every picture macOS showed. On a busy Mac
   it can't keep up; if it saw under 95% of the frames, holes count as not checked.
 
