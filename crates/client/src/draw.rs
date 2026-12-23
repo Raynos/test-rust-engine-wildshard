@@ -244,6 +244,10 @@ struct App {
     crowded: f64,
     copies_lowest: f32,
     pace: Pace,
+    /// Milliseconds that the last frame took here.
+    last_cpu: f32,
+    /// Milliseconds between the browser's last two calls, however many.
+    gap: f64,
     /// The canvas gets no more pixels than this.
     most_pixels: f64,
     /// `View::test`, and whether fields go without plants.
@@ -726,6 +730,8 @@ impl App {
             }
             if shrinks {
                 self.pace.starts_over(r.frame_number() + 1);
+            } else {
+                self.pace.resized();
             }
             if let Some(w) = &mut self.world {
                 w.resized(size);
@@ -743,7 +749,8 @@ impl App {
     /// `start` is when the browser called us.
     fn frame(&mut self, raf: f64, start: f64) -> bool {
         let allocations = alloc::count();
-        let dt = ((raf - self.last_raf) / 1000.0).clamp(0.0, 0.1) as f32;
+        self.gap = raf - self.last_raf;
+        let dt = (self.gap / 1000.0).clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
         self.time = if self.still {
             STILL_AT
@@ -799,7 +806,8 @@ impl App {
             self.hiding.jumped();
         }
         if !self.still {
-            self.pace.passed(dt, r.frame_number() + 1);
+            let gap = self.gap.max(0.0) as f32 / 1000.0;
+            self.pace.passed(gap, self.last_cpu, r.frame_number() + 1);
         }
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
@@ -978,6 +986,7 @@ impl App {
         row[frame::IN_FLIGHT] = report.in_flight as f64;
         row[frame::ALLOCS] = (alloc::count() - allocations) as f64;
         row[frame::CPU] = now_ms() - start;
+        self.last_cpu = row[frame::CPU] as f32;
         Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
         self.rows += 1;
         self.put(Now::Frames, self.rows as f64);
@@ -1462,6 +1471,8 @@ async fn run(
         crowded: 0.0,
         copies_lowest: 1.0,
         pace: Pace::new(params.ms),
+        last_cpu: 0.0,
+        gap: 0.0,
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),
         crowns: 0,

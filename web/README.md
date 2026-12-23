@@ -52,7 +52,8 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 |                 |          | of detail is shown, 0.25 to 2                  |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
-| `ms`            | 6        | milliseconds a frame may take on the card; 0   |
+| `ms`            | 6        | milliseconds a frame may take on the card on a |
+|                 |          | 120 Hz screen, twice as much at 60 Hz; 0       |
 |                 |          | for no limit. The picture gets smaller first,  |
 |                 |          | down to 0.7 of the screen each way, then       |
 |                 |          | copies of models coarser, down to 0.85         |

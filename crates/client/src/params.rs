@@ -70,7 +70,8 @@ pub struct Params {
     pub hiding: bool,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
     pub clock: bool,
-    /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
+    /// Milliseconds a frame may take on the card before detail gives way, on a screen with 120 pictures a
+    /// second. A slower screen gives it more, at 60 twice as much. 0: as long as it likes.
     pub ms: f32,
     /// To find out what costs what, see `FrameView::test`.
     pub hide: u32,
