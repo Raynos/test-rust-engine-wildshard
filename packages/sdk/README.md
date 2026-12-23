@@ -298,9 +298,6 @@ With less detail it can be as near as 27 to 40 m, so there is no safe distance t
 `gone`. The engine measures from the eye to the thing's **origin**. So a wide thing can go while
 you stand on it, and one whose origin is far from its shape may never show at all.
 
-- **Origins:** if a leaving thing's origin lies outside its shape, the build puts it into the
-  middle of the shape and says for how many. Nothing moves in the zone. An origin at the foot of a
-  tree stays there. So does that of a thing whose shader reads `origin`.
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
