@@ -118,6 +118,8 @@ pub enum Now {
     AfterSeats = Now::ToSeat as usize + SEAT - 1,
     /// Clusters and copies left out because a list on the graphics card was full.
     ListsFull,
+    /// The body seen on foot: `hero::HAVE`.
+    Hero,
     /// In the last frame the graphics card answered for: clusters looked at, clusters and
     /// copies in view, and how much was left out.
     LookedAt,

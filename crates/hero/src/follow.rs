@@ -6,9 +6,11 @@ use glam::{Quat, Vec3};
 /// The camera is a ball of this radius, so that nothing comes nearer to the lens. The caller sweeps it.
 pub const LENS: f32 = 0.25;
 /// Metres from the aim, on a wide screen and on a tall one.
-const FAR: [f32; 2] = [5.5, 6.3];
+const FAR: [f32; 2] = [4.6, 5.4];
 /// Top to bottom, in degrees, the same two.
-const OPEN: [f32; 2] = [56.0, 72.0];
+const OPEN: [f32; 2] = [52.0, 64.0];
+/// It stands so many metres to the right, so that they don't hide where they go. Less the nearer it is.
+const SIDE: [f32; 2] = [0.45, 0.2];
 /// Under a roof: this part of the distance, and so many degrees more.
 const ROOF_NEAR: f32 = 0.65;
 const ROOF_OPEN: f32 = 4.0;
@@ -27,8 +29,14 @@ const EASES_IN: f32 = 0.25;
 /// Seconds that it lags behind in height, and the most it does, in metres.
 const HEIGHT: f32 = 0.09;
 const MOST_LAG: f32 = 0.6;
+/// It looks past what is narrower than about this, a trunk or a post, instead of coming in.
+const PAST: f32 = 0.6;
 /// Kept free in front of what it meets.
 const SKIN: f32 = 0.02;
+/// It stays so far above water. If it suddenly must, it rises and sinks at so many metres a second.
+const DRY: f32 = 0.35;
+const RISES: f32 = 5.0;
+const SINKS: f32 = 1.5;
 /// Nearer to the chest than the first, the body isn't drawn; from the second on, all of it is.
 const SHOWS: [f32; 2] = [0.7, 1.2];
 
@@ -42,6 +50,8 @@ pub struct Look {
     pub turn: Quat,
     /// The picture's width by its height.
     pub aspect: f32,
+    /// The height of the water that they stand in.
+    pub water: Option<f32>,
 }
 
 /// Where the camera is.
@@ -60,6 +70,8 @@ pub struct Follow {
     level: Option<f32>,
     out: f32,
     roof: f32,
+    /// Metres that it is lifted to stay dry.
+    lift: f32,
 }
 
 /// The part of the way there after `dt` seconds, if it takes about `takes`.
@@ -82,7 +94,9 @@ impl Follow {
     }
 
     /// Goes on for `dt` seconds. `free` says which part of a way, 0 to 1, a ball of radius `LENS` gets from
-    /// a place. It is asked up to five times. The places may count from another point each time, but
+    /// a place. It is asked up to five times, and up to
+    /// eleven more for each of two ways if something is in them,
+    /// and once more in water. The places may count from another point each time, but
     /// not in height.
     pub fn go(&mut self, look: Look, dt: f32, mut free: impl FnMut(Vec3, Vec3) -> f32) -> Shot {
         let dt = dt.max(0.0);
@@ -102,6 +116,44 @@ impl Follow {
             }
         };
 
+        // The same, but past narrow things: from so far to the left to so far to the right the way is blocked,
+        // and that is not much. The lens must also be free where it ends, which it is if it can get there
+        // from the side.
+        let side = look.turn * Vec3::X;
+        let most = PAST + 2.0 * LENS;
+        let looks = |gets: &mut dyn FnMut(Vec3, Vec3) -> f32, from: Vec3, way: Vec3| {
+            let long = way.length();
+            let got = gets(from, way);
+            if got >= long {
+                return got;
+            }
+            let mut free = |from: Vec3, way: Vec3| gets(from, way) >= way.length();
+            let mut edge = |side: Vec3| {
+                let (mut blocked, mut clear) = (0.0, most);
+                if !free(from, side * most) || !free(from + side * most, way) {
+                    return most;
+                }
+                for _ in 0..3 {
+                    let half = (blocked + clear) * 0.5;
+                    if free(from + side * half, way) {
+                        clear = half;
+                    } else {
+                        blocked = half;
+                    }
+                }
+                (blocked + clear) * 0.5
+            };
+            let right = edge(side);
+            if right < most
+                && right + edge(-side) < most
+                && free(from + side * most + way, -side * most)
+            {
+                long
+            } else {
+                got
+            }
+        };
+
         let covered = gets(chest, Vec3::Y * ROOF) < ROOF;
         let first = self.level.is_none();
         let believes = if first { 1.0 } else { part(dt, BELIEVES) };
@@ -115,13 +167,14 @@ impl Follow {
         let rise = Vec3::Y * (mix(AIM, self.roof) - CHEST + lag);
         let aim = chest + rise.normalize_or_zero() * gets(chest, rise);
         let far = mix(FAR, tall) * mix([1.0, ROOF_NEAR], self.roof);
-        let back = look.turn * Vec3::Z;
-        let now = gets(aim, back * far);
+        // Straight back from the aim and a little to the side, in one line.
+        let back = look.turn * Vec3::new(mix(SIDE, tall) / mix(FAR, tall), 0.0, 1.0).normalize();
+        let now = looks(&mut gets, aim, back * far);
         // The same from where they will be soon.
         let way = look.velocity.with_y(0.0) * AHEAD;
         let soon = if way.length_squared() > 1.0 {
             let there = aim + way.normalize() * gets(aim, way);
-            gets(there, back * far)
+            looks(&mut gets, there, back * far)
         } else {
             far
         };
@@ -135,6 +188,14 @@ impl Follow {
             (self.out + OUT * dt).min(to)
         };
         let eye = aim + back * self.out;
+        let lift = look.water.map_or(0.0, |w| (w + DRY - eye.y).max(0.0));
+        self.lift = if first {
+            lift
+        } else {
+            lift.clamp(self.lift - SINKS * dt, self.lift + RISES * dt)
+        };
+        let up = Vec3::Y * self.lift;
+        let eye = eye + up.normalize_or_zero() * gets(eye, up);
         let near = eye.distance(chest);
         Shot {
             eye,

@@ -781,6 +781,15 @@ fn publish(page: &Rc<Page>) {
     set(&api, "mouseSpeed", speed.as_ref());
     speed.forget();
     let p = page.clone();
+    let hero = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |on: JsValue| {
+        if let Some(on) = on.as_bool() {
+            p.shared.store(In::Hero, 1 + on as i32);
+        }
+        crate::hero::HAVE[p.shared.get(Now::Hero) as usize].into()
+    });
+    set(&api, "hero", hero.as_ref());
+    hero.forget();
+    let p = page.clone();
     let push = Closure::<dyn FnMut(f64, f64)>::new(move |right: f64, ahead: f64| {
         for (place, v) in [(In::PushRight, right), (In::PushAhead, ahead)] {
             // What isn't a number becomes 0.

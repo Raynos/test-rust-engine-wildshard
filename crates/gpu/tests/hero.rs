@@ -5,8 +5,10 @@
 
 use bytemuck::Zeroable;
 use glam::{Quat, Vec3};
-use gpu::hero::{CORNER, HeroRow, SUN_SIDE, Stand, code};
-use gpu::rows::{LampRow, SkyView, View, ZoneRow};
+use gpu::hero::{
+    CORNER, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, SUN_SIDE, Stand, WATER, code, light_code,
+};
+use gpu::rows::{InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
 use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
 use wgpu::util::DeviceExt as _;
 
@@ -14,11 +16,13 @@ const POST: &[u8] = include_bytes!("../../hero/tests/post.wshero");
 const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
+fn to_sun() -> Vec3 {
+    Vec3::new(0.5, 0.65, 0.45).normalize()
+}
 /// A clear morning.
 fn morning() -> ZoneRow {
-    let sun = Vec3::new(0.5, 0.65, 0.45).normalize();
     ZoneRow {
-        sun_dir: sun.extend(0.0).into(),
+        sun_dir: to_sun().extend(0.0).into(),
         sun_col: [3.0, 2.8, 2.4, 1.0],
         sky_zenith: [0.2, 0.4, 0.8, 0.0],
         sky_horizon: [0.6, 0.7, 0.8, 0.0],
@@ -31,7 +35,47 @@ fn morning() -> ZoneRow {
     }
 }
 
+/// From the corner of a cell.
+fn view(rotation: Quat) -> View {
+    View {
+        cell: [0, 0],
+        pos: Vec3::ZERO,
+        rotation,
+        fov_y: 0.6,
+        near: 0.1,
+        skies: [SkyView::default(); 4],
+        sky_look: 0.0,
+        time: 0.0,
+        blend: (0.0, 0.0),
+        holes: None,
+        show_missing: false,
+        lose_near: false,
+        reach: 1.0,
+        soft: [0.0; 3],
+        plants: (0.0, 0.0),
+        test: (0, 0),
+        crowns: 0,
+        names: false,
+        detail_from: Vec3::ZERO,
+        hiding: false,
+    }
+}
+
+/// Glowfen's, with a small moon.
+fn night() -> ZoneRow {
+    ZoneRow {
+        sun_col: [0.22, 0.3, 0.55, 1.15],
+        sky_zenith: [0.0015, 0.0024, 0.008, 0.0],
+        sky_horizon: [0.011, 0.023, 0.069, 0.0],
+        sky_ground: [0.003, 0.006, 0.014, 0.5],
+        amb_up: [0.05, 0.11, 0.29, 0.0],
+        amb_down: [0.045, 0.115, 0.09, 0.0],
+        ..morning()
+    }
+}
+
 struct Shot<'a> {
+    zone: ZoneRow,
     hero: &'a Hero,
     file: &'a [u8],
     /// Raw pixels, with the picture's width and height.
@@ -40,9 +84,11 @@ struct Shot<'a> {
     stand: Stand,
     size: [u32; 2],
     turn: Quat,
+    /// As in `squares`.
+    levels: &'a [(f32, u8)],
 }
 
-/// On grey ground without any: whatever isn't drawn on stays 0.5.
+/// On squares that are grey, as is all else: whatever isn't drawn on stays 0.5.
 fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -72,6 +118,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &attributes,
     })];
+    use wgpu::CompareFunction::{Equal, Greater, Less};
     let pipeline = |vertex: &str, fragment: Option<(&str, bool)>, compare| {
         let blend = fragment.is_some_and(|f| f.1).then_some(wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -81,10 +128,15 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             },
             alpha: wgpu::BlendComponent::OVER,
         });
+        let under = fragment.is_some_and(|f| f.0 == "fs_nothing");
         let targets = [Some(wgpu::ColorTargetState {
             format: LIGHT,
             blend,
-            write_mask: wgpu::ColorWrites::ALL,
+            write_mask: if under {
+                wgpu::ColorWrites::empty()
+            } else {
+                wgpu::ColorWrites::ALL
+            },
         })];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(vertex),
@@ -93,7 +145,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
                 module: &module,
                 entry_point: Some(vertex),
                 compilation_options: Default::default(),
-                buffers: if vertex == "vs_ground" { &[] } else { &corners },
+                buffers: if vertex == "vs_fallen" { &[] } else { &corners },
             },
             fragment: fragment.map(|(entry, _)| wgpu::FragmentState {
                 module: &module,
@@ -104,7 +156,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(vertex != "vs_ground"),
+                depth_write_enabled: Some(compare != Equal),
                 depth_compare: Some(compare),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -114,9 +166,9 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             cache: None,
         })
     };
-    use wgpu::CompareFunction::{Greater, Less};
     let sun = pipeline("vs_sun", None, Less);
-    let ground = pipeline("vs_ground", Some(("fs_ground", true)), Greater);
+    let under = pipeline("vs_fallen", Some(("fs_nothing", false)), Greater);
+    let ground = pipeline("vs_fallen", Some(("fs_fallen", true)), Equal);
     let body = pipeline("vs_body", Some(("fs_body", false)), Greater);
 
     let buffer = |contents: &[u8], usage| {
@@ -129,39 +181,32 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         })
     };
     let (uniform, storage) = (wgpu::BufferUsages::UNIFORM, wgpu::BufferUsages::STORAGE);
-    let view = View {
-        cell: [0, 0],
-        pos: Vec3::ZERO,
-        rotation: s.turn,
-        fov_y: 0.6,
-        near: 0.1,
-        skies: [SkyView::default(); 4],
-        sky_look: 0.0,
-        time: 0.0,
-        blend: (0.0, 0.0),
-        holes: None,
-        show_missing: false,
-        lose_near: false,
-        reach: 1.0,
-        soft: [0.0; 3],
-        plants: (0.0, 0.0),
-        test: (0, 0),
-        crowns: 0,
-        names: false,
-        detail_from: Vec3::ZERO,
-        hiding: false,
-    };
+    let view = view(s.turn);
     let frame = buffer(bytemuck::bytes_of(&view.row(s.size[0], s.size[1])), uniform);
-    let zones = buffer(
-        bytemuck::cast_slice(&[ZoneRow::default(), morning()]),
-        storage,
-    );
+    let zones = buffer(bytemuck::cast_slice(&[ZoneRow::default(), s.zone]), storage);
     let live = buffer(&[0; 16], storage);
     let lamps = buffer(bytemuck::bytes_of(&LampRow::zeroed()), storage);
     let mut row = HeroRow::new(s.hero).unwrap();
     row.stand(&s.stand);
     row.bones = s.bones;
     let row = buffer(bytemuck::bytes_of(&row), uniform);
+    let kept = buffer(&[0; KEPT], uniform | storage);
+    let found = buffer(&[255; FOUND], storage);
+    let [page, lists, clusters, copy, falls_on] = zone(&device, s.levels, None);
+    let steps = light_steps(
+        &device,
+        &[
+            (0, frame.clone()),
+            (1, page.clone()),
+            (3, lists),
+            (4, clusters.clone()),
+            (5, copy.clone()),
+            (6, found),
+            (7, kept.clone()),
+            (8, row.clone()),
+            (9, falls_on.clone()),
+        ],
+    );
     let corners = buffer(&s.file[s.hero.corners.clone()], wgpu::BufferUsages::VERTEX);
     let indexes = buffer(&s.file[s.hero.indexes.clone()], wgpu::BufferUsages::INDEX);
 
@@ -226,10 +271,15 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
                 binding,
                 resource: match (group, binding) {
                     (0, 0) => frame.as_entire_binding(),
+                    (0, 1) => page.as_entire_binding(),
+                    (0, 3) => clusters.as_entire_binding(),
+                    (0, 4) => copy.as_entire_binding(),
                     (0, 5) => zones.as_entire_binding(),
                     (0, 7) => live.as_entire_binding(),
                     (0, 14) => lamps.as_entire_binding(),
                     (1, 0) => row.as_entire_binding(),
+                    (1, 1) => kept.as_entire_binding(),
+                    (1, 2) => falls_on.as_entire_binding(),
                     (2, 0) => wgpu::BindingResource::TextureView(&picture),
                     (2, 1) => wgpu::BindingResource::Sampler(&smooth),
                     (2, 2) => wgpu::BindingResource::TextureView(&shadow),
@@ -255,12 +305,19 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
     let level = s.hero.levels[0].indexes.clone();
     let mut encoder = device.create_command_encoder(&Default::default());
     {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        for (pipeline, group) in &steps {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+    }
+    {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             depth_stencil_attachment: Some(depth(&shadow, 1.0)),
             ..Default::default()
         });
         pass.set_pipeline(&sun);
-        pass.set_bind_group(0, &bind(&sun, 0, &[5]), &[]);
         pass.set_bind_group(1, &bind(&sun, 1, &[0]), &[]);
         pass.set_vertex_buffer(0, corners.slice(..));
         pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
@@ -286,14 +343,18 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             depth_stencil_attachment: Some(depth(&far, 0.0)),
             ..Default::default()
         });
+        pass.set_pipeline(&under);
+        pass.set_bind_group(0, &bind(&under, 0, &[0, 1, 3, 4]), &[]);
+        pass.set_bind_group(1, &bind(&under, 1, &[0, 2]), &[]);
+        pass.draw_indirect(&falls_on, 0);
         pass.set_pipeline(&ground);
-        pass.set_bind_group(0, &bind(&ground, 0, &[0, 5]), &[]);
-        pass.set_bind_group(1, &bind(&ground, 1, &[0]), &[]);
+        pass.set_bind_group(0, &bind(&ground, 0, &[0, 1, 3, 4, 5]), &[]);
+        pass.set_bind_group(1, &bind(&ground, 1, &[0, 2]), &[]);
         pass.set_bind_group(2, &bind(&ground, 2, &[2, 3]), &[]);
-        pass.draw(0..6, 0..1);
+        pass.draw_indirect(&falls_on, 0);
         pass.set_pipeline(&body);
         pass.set_bind_group(0, &bind(&body, 0, &[0, 5, 7, 14]), &[]);
-        pass.set_bind_group(1, &bind(&body, 1, &[0]), &[]);
+        pass.set_bind_group(1, &bind(&body, 1, &[0, 1]), &[]);
         pass.set_bind_group(2, &bind(&body, 2, &[0, 1, 2, 3]), &[]);
         pass.set_vertex_buffer(0, corners.slice(..));
         pass.set_index_buffer(indexes.slice(..), wgpu::IndexFormat::Uint16);
@@ -338,33 +399,267 @@ fn stand(yaw: f32, shows: f32) -> (Stand, Quat) {
         yaw,
         space: 1,
         light: [1.0, 1.0],
-        ground: Some((0.0, Vec3::Y)),
-        lamps: [0; 3],
+        to_sun: to_sun(),
+        follow: 1.0,
+        feet_lit: true,
         shows,
     };
     (stand, turn)
 }
 
 #[test]
-fn the_shader_is_valid() {
-    let code = code();
-    let module = naga::front::wgsl::parse_str(&code)
+fn the_shaders_are_valid() {
+    for (code, own, bytes) in [
+        (code(), "HeroRow", size_of::<HeroRow>()),
+        (code(), "HeroLight", KEPT),
+        (light_code(), "Found", FOUND),
+    ] {
+        let module = naga::front::wgsl::parse_str(&code)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(&module)
-    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
-    let (_, row) = module
-        .types
-        .iter()
-        .find(|(_, t)| t.name.as_deref() == Some("HeroRow"))
-        .unwrap();
-    assert_eq!(
-        row.inner.size(module.to_ctx()) as usize,
-        size_of::<HeroRow>()
-    );
+        let named = |(_, t): &(_, &naga::Type)| t.name.as_deref() == Some(own);
+        let (_, row) = module.types.iter().find(named).unwrap();
+        assert_eq!(row.inner.size(module.to_ctx()) as usize, bytes, "{own}");
+    }
+}
+
+/// A page with one square of 20 m round the middle at each of these heights, each a cluster. The baked sun grows with x from
+/// 0 to 1, and the sky is what is given. Water is a mirror.
+fn squares(levels: &[(f32, u8)], water: Option<f32>) -> (Vec<u32>, Vec<SeenRow>) {
+    const POINTS: usize = 2048;
+    const TRIANGLES: usize = 3072;
+    let mut page = vec![0u32; 4096];
+    page[4] = (POINTS as u32 * 4) << 16;
+    page[5] = TRIANGLES as u32 * 4;
+    // The first eight places are kept for something else.
+    let mut seen = vec![SeenRow::zeroed(); 8];
+    let wet = water.map(|high| (high, 0));
+    for (n, &(high, sky)) in levels.iter().chain(&wet).enumerate() {
+        let at = 64 + n * 16;
+        for (i, v) in [0.0, high, 0.0, 15.0, -10.0, high, -10.0]
+            .iter()
+            .enumerate()
+        {
+            page[at + i] = f32::to_bits(*v);
+        }
+        page[at + 7] = 4; // steps of 1/16 m
+        page[at + 11] = (n as u32 * 4) | (n as u32 * 2) << 16;
+        page[at + 12] = 2 << 8;
+        for (i, (x, z)) in [(0, 0), (320, 0), (0, 320), (320, 320)]
+            .into_iter()
+            .enumerate()
+        {
+            let point = POINTS + (n * 4 + i) * 5;
+            page[point] = x;
+            page[point + 1] = z << 4;
+            // Its way up is the second byte.
+            page[point + 3] = 127 << 8 | (if x > 0 { 255 } else { 0 }) << 16 | u32::from(sky) << 24;
+        }
+        page[TRIANGLES + n * 2] = 2 << 8 | 1 << 16;
+        page[TRIANGLES + n * 2 + 1] = 1 | 2 << 8 | 3 << 16;
+        seen.push(SeenRow {
+            cluster: at as u32,
+            material: 65535 << 16,
+            bits: if n == levels.len() { 0x8000 } else { 0 },
+            lamps: [n as u32 + 1, 0],
+            lamp_base: 70 + n as u32,
+            ..Zeroable::zeroed()
+        });
+    }
+    (page, seen)
+}
+
+/// `squares` on the card: pages, lists, clusters seen, copies, and what the shadow falls on.
+fn zone(device: &wgpu::Device, levels: &[(f32, u8)], water: Option<f32>) -> [wgpu::Buffer; 5] {
+    let (page, seen) = squares(levels, water);
+    let mut lists = [0u32; 258];
+    lists[256] = seen.len() as u32 - 8;
+    let copy = InstanceRow {
+        transform: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        space: 0xffff_0000,
+        ..Zeroable::zeroed()
+    };
+    let mut falls_on = vec![0; FALLS.len() + FALLS_ON];
+    falls_on[..FALLS.len()].copy_from_slice(&FALLS);
+    let parts: [(&[u8], _); 5] = [
+        (bytemuck::cast_slice(&page), wgpu::BufferUsages::empty()),
+        (bytemuck::cast_slice(&lists), wgpu::BufferUsages::empty()),
+        (bytemuck::cast_slice(&seen), wgpu::BufferUsages::empty()),
+        (bytemuck::bytes_of(&copy), wgpu::BufferUsages::empty()),
+        (
+            bytemuck::cast_slice(&falls_on),
+            wgpu::BufferUsages::INDIRECT,
+        ),
+    ];
+    parts.map(|(contents, more)| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents,
+            usage: wgpu::BufferUsages::STORAGE | more,
+        })
+    })
+}
+
+/// `find` and `keep`, each with what it reads of these.
+fn light_steps(
+    device: &wgpu::Device,
+    parts: &[(u32, wgpu::Buffer)],
+) -> [(wgpu::ComputePipeline, wgpu::BindGroup); 2] {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(light_code().into()),
+    });
+    [
+        ("find", &[0, 1, 3, 4, 5, 6, 8, 9][..]),
+        ("keep", &[4, 6, 7, 8, 9]),
+    ]
+    .map(|(name, uses)| {
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(name),
+            layout: None,
+            module: &module,
+            entry_point: Some(name),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let entries: Vec<_> = parts
+            .iter()
+            .filter(|(n, _)| uses.contains(n))
+            .map(|(n, b)| wgpu::BindGroupEntry {
+                binding: *n,
+                resource: b.as_entire_binding(),
+            })
+            .collect();
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        (pipeline, group)
+    })
+}
+
+/// Light, lamps, and the height of the water.
+type Known = ([f32; 4], [u32; 4], f32);
+/// What is known of the light after somebody has stood at each of these, one frame after the other.
+fn ground_light(levels: &[(f32, u8)], water: Option<f32>, stands: &[Stand]) -> Option<Vec<Known>> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    use wgpu::BufferUsages as B;
+    let buffer = |contents: &[u8], usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents,
+            usage,
+        })
+    };
+    let [page, lists, seen, copy, falls_on] = zone(&device, levels, water);
+    let mut row = HeroRow::new(&Hero::read(POST).unwrap()).unwrap();
+    let rows = buffer(bytemuck::bytes_of(&row), B::UNIFORM | B::COPY_DST);
+    let kept = buffer(&[0; KEPT], B::STORAGE | B::COPY_SRC);
+    let frame = view(Quat::IDENTITY).row(8, 8);
+    let parts = [
+        (0, buffer(bytemuck::bytes_of(&frame), B::UNIFORM)),
+        (1, page),
+        (3, lists),
+        (4, seen),
+        (5, copy),
+        (9, falls_on),
+        (6, buffer(&[255; FOUND], B::STORAGE)),
+        (7, kept.clone()),
+        (8, rows.clone()),
+    ];
+    let steps = light_steps(&device, &parts);
+    let back = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: (KEPT * stands.len()) as u64,
+        usage: B::MAP_READ | B::COPY_DST,
+        mapped_at_creation: false,
+    });
+    for (i, stand) in stands.iter().enumerate() {
+        row.stand(stand);
+        queue.write_buffer(&rows, 0, bytemuck::bytes_of(&row));
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            for (pipeline, group) in &steps {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, group, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
+        }
+        encoder.copy_buffer_to_buffer(&kept, 0, &back, (i * KEPT) as u64, KEPT as u64);
+        queue.submit([encoder.finish()]);
+    }
+    back.slice(..)
+        .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = back.slice(..).get_mapped_range().unwrap().to_vec();
+    let kept = bytes.chunks(KEPT).map(|k| {
+        let part = |at: usize| &k[at..at + 16];
+        (
+            bytemuck::pod_read_unaligned(part(0)),
+            bytemuck::pod_read_unaligned(part(16)),
+            bytemuck::pod_read_unaligned(&k[WATER..WATER + 4]),
+        )
+    });
+    Some(kept.collect())
+}
+
+#[test]
+fn the_light_of_the_ground_under_the_feet_is_what_counts() {
+    // A roof, the ground, and a cellar.
+    let levels = [(1.0, 200), (-2.0, 51), (-4.0, 0)];
+    let at = |x: f32, y: f32, follow, feet_lit| Stand {
+        from_camera: Vec3::new(x, y, 0.0),
+        follow,
+        feet_lit,
+        ..stand(0.0, 1.0).0
+    };
+    let Some(kept) = ground_light(
+        &levels,
+        None,
+        &[
+            at(-5.0, -1.9, 1.0, true),
+            at(5.0, -1.9, 0.5, true),
+            at(-5.0, -1.9, 0.5, false),
+            at(50.0, -1.9, 0.5, true),
+            at(-5.0, 1.0, 1.0, true),
+            at(50.0, -1.9, 1.0, true),
+            at(-5.0, -1.9, 0.5, false),
+        ],
+    ) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let close = |i: usize, want: [f32; 4], lamps: [u32; 4]| {
+        let (light, l, water) = kept[i];
+        assert!(water < -1e5, "no water here");
+        let off = light.iter().zip(want).map(|(a, b)| (a - b).abs());
+        assert!(
+            off.fold(0.0, f32::max) < 0.01,
+            "{i}: {light:?}, not {want:?}"
+        );
+        assert_eq!(l, lamps, "{i}");
+    };
+    let ground = [2, 0, 71, 0];
+    close(0, [0.25, 0.2, 1.0, 1.0], ground);
+    // Half of the way to 0.75.
+    close(1, [0.5, 0.2, 1.0, 1.0], ground);
+    // Only the feet are in the shadow of something solid: the sun stays as it was.
+    close(2, [0.5, 0.2, 1.0, 1.0], ground);
+    // Nothing is there: all stays as it was.
+    close(3, [0.5, 0.2, 1.0, 1.0], ground);
+    // On the roof, and only just come here.
+    close(4, [0.25, 200.0 / 255.0, 1.0, 1.0], [1, 0, 70, 0]);
+    // Come to where nothing is known, and then to where the sky is, but not the sun.
+    close(5, [1.0, 1.0, 0.0, 0.0], [0; 4]);
+    close(6, [1.0, 0.2, 0.0, 1.0], ground);
 }
 
 #[test]
@@ -374,11 +669,12 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
     Player::new(&hero, 0.0).matrices(&hero, &mut bones);
     let white = [255; 16];
     let size = [160, 120];
-    let shot = |shows, up: f32| {
+    let over = |shows, up: f32, second: f32| {
         let (mut stand, turn) = stand(0.0, shows);
+        let level = stand.from_camera.y;
         stand.from_camera.y += up;
-        stand.ground = Some((up, Vec3::Y));
         shoot(&Shot {
+            zone: morning(),
             hero: &hero,
             file: POST,
             picture: (&white, [2, 2]),
@@ -386,8 +682,10 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
             stand,
             size,
             turn,
+            levels: &[(level, 255), (level - second, 255)],
         })
     };
+    let shot = |shows, up| over(shows, up, 2.0);
     let Some(there) = shot(1.0, 0.0) else {
         return eprintln!("no graphics card here: nothing checked");
     };
@@ -397,6 +695,8 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
     // Something is darker than the ground was: the shadow.
     let dark = there.iter().filter(|p| p[1] + 25 < grey[1]).count();
     assert!(dark > 20, "only {dark} pixels are in the shadow");
+    // Of two surfaces close to each other only the upper one gets darker.
+    assert!(there == over(1.0, 0.0, 0.02).unwrap(), "darkened twice");
     assert_eq!(differs(&shot(0.0, 0.0).unwrap()), 0, "nothing of it shows");
     // The view turns with the body's place, so the post itself must have moved up.
     let top = |p: &[[u8; 4]]| p.iter().position(|p| p[..3] != grey[..3]).unwrap() / 160;
@@ -412,7 +712,14 @@ fn look() {
     let pixels = std::fs::read(format!("{dir}/rook.rgba")).unwrap();
     let hero = Hero::read(&file).unwrap();
     let mut out = Vec::new();
-    for (yaw, speed) in [(std::f32::consts::PI, 0.0), (3.6, 5.0), (0.5, 10.0)] {
+    use std::f32::consts::PI;
+    for (zone, yaw, speed) in [
+        (morning(), PI, 0.0),
+        (morning(), 3.6, 5.0),
+        (morning(), 0.5, 10.0),
+        (night(), PI, 0.0),
+        (night(), 0.5, 5.0),
+    ] {
         let mut p = Player::new(&hero, yaw);
         let velocity = Quat::from_rotation_y(yaw) * Vec3::Z * speed;
         for _ in 0..70 {
@@ -429,6 +736,7 @@ fn look() {
         p.matrices(&hero, &mut bones);
         let (stand, turn) = stand(p.yaw(), 1.0);
         let shot = Shot {
+            zone,
             hero: &hero,
             file: &file,
             picture: (&pixels, hero.picture_size.map(u32::from)),
@@ -436,8 +744,27 @@ fn look() {
             stand,
             size: [700, 700],
             turn,
+            levels: &[(stand.from_camera.y, 255)],
         };
         out.extend(shoot(&shot).unwrap());
     }
     std::fs::write(format!("{dir}/look.rgba"), out.as_flattened()).unwrap();
+}
+
+#[test]
+fn the_water_round_the_body_is_found() {
+    // Feet at the bottom, at height 1 in the cell, 2 m below the camera.
+    let at = |x: f32| Stand {
+        from_camera: Vec3::new(x, -2.0, 0.0),
+        ..stand(0.0, 1.0).0
+    };
+    let find = |water, x| Some(ground_light(&[(-2.0, 255)], Some(water), &[at(x)])?[0].2);
+    let Some(wades) = find(-1.2, 1.0) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    assert!((wades - 1.8).abs() < 0.01, "{wades}");
+    // Below the feet, far above them, and beside its edge.
+    for (water, x) in [(-2.3, 1.0), (1.5, 1.0), (-1.2, 30.0)] {
+        assert!(find(water, x).unwrap() < -1e5, "{water} {x}");
+    }
 }

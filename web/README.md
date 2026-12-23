@@ -352,6 +352,8 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
+hero(on?: boolean): string           // on foot: see Rook from behind, or not. Fetches `data/rook.wshero` the
+                                     // first time. Says "off", "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there

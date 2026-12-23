@@ -175,13 +175,16 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
     )
 }
 
+/// How many workgroups of `fill` go in one row, since they may be more than fit.
+pub(crate) const FILL_ROW: &str = "const FILL_ROW = 4096u;\n";
+
 /// The steps from the streamer's list of pages to the draws, in order. Each is one small
 /// compute shader: pages, copies of models, their parts, plants, clusters, what to do if not all
 /// fits, sizes of the draw lists, indices. The first five may run twice.
 pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 8] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\nconst PLACED = {}u;\n\
-         const SPOTS = {}u;\nconst CHORES = {}u;\nconst FILL_ROW = 4096u;\n",
+         const SPOTS = {}u;\nconst CHORES = {}u;\n{FILL_ROW}",
         sizes.indices, sizes.seen, sizes.placed, sizes.spots, sizes.chores
     );
     [

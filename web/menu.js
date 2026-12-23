@@ -410,6 +410,7 @@
     if (entered) return;
     entered = true;
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
+    if (saved.hero !== undefined) engine().hero?.(saved.hero);
   }
 
   function fly() {
@@ -683,7 +684,17 @@
       });
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
+    if (!engine() || engine().hero) rows.push(...heroRow());
     return [...rows, ...savedRow()];
+  }
+
+  /** Somebody to walk as, seen from behind. Comes after PLAY, and maybe not at all. */
+  function heroRow() {
+    const on = saved.hero ?? new URLSearchParams(location.search).get("hero") === "1", help = make("p", "", "The graphics card or the server doesn't give us Rook this time. You walk as before.");
+    help.hidden = true;
+    const row = choices("Walk as Rook", on, [["On", true], ["Off", false]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
+    void (async () => { do help.hidden = engine()?.hero?.() !== "failed", await sleep(1000); while (help.isConnected); })();
+    return [row, help];
   }
 
   // ---- the saved world -----------------------------------------------------------------------

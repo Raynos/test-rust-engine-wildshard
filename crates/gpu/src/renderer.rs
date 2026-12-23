@@ -650,7 +650,7 @@ impl Renderer {
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);
         if let Some(hero) = &self.hero {
-            hero.draw_sun(&encoder, &self.pools);
+            hero.prepare(&encoder, &self.pools);
         }
         self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);

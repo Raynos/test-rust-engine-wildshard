@@ -29,6 +29,8 @@ pub enum In {
     /// A thumb's push to the right and ahead, in thousandths.
     PushRight,
     PushAhead,
+    /// Whether to show the hero on foot: 1 no, 2 yes. 0: as the address says.
+    Hero,
     Count,
 }
 
