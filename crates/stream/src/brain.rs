@@ -141,6 +141,8 @@ pub struct Config {
     /// When the page pool is full, what lies outside the view gives way first. Needs
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
+    /// More detail than this share takes zones' own shaders no further out: [`crate::shaders::OWN_LOOK`].
+    pub own_look: f32,
     pub sabotage: Sabotage,
 }
 
@@ -192,6 +194,7 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
+            own_look: crate::shaders::OWN_LOOK,
             sabotage: Sabotage::None,
         }
     }

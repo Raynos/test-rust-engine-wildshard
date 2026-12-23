@@ -47,6 +47,8 @@ repeats what they say.
 | `back`          | 0.8      | Pixels of error by which detail returns a second |
 | `view`          | 1        | what is out of view gives way first; 0: all    |
 |                 |          | around gives way together                      |
+| `own`           | 0.7      | more detail than this share takes zones' own   |
+|                 |          | shaders no further out; 1 as far as they can   |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `hero`          | 0        | 1: on foot one sees Rook from behind. Needs    |

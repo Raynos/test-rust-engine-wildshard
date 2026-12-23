@@ -188,7 +188,7 @@ impl Test {
 #[test]
 fn more_detail_takes_zones_own_look_no_further_out() {
     // A picture of 1504 rows.
-    let at = |land, copies| live_until(766.0, [land, copies]);
+    let at = |land, copies| live_until(766.0, [land, copies], OWN_LOOK);
     assert!((at(1.0, 1.0) - 128.7).abs() < 0.1, "{}", at(1.0, 1.0));
     assert_eq!((at(1.0, 1.0), at(0.85, 1.0)), (at(OWN_LOOK, OWN_LOOK), at(OWN_LOOK, 0.85)));
     // Less takes it nearer, for coarser shapes know only the painted look.

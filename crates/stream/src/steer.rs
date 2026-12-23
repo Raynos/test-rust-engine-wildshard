@@ -904,8 +904,8 @@ impl Brain {
             (z.drawn[1], z.entries[1], z.entries_outside[1]) = ([0.0; LEVELS], [0.0; LEVELS], [0.0; LEVELS]);
         }
         z.restart(now);
-        let reach = self.cfg.reach();
-        z.live = std::array::from_fn(|k| live_until(reach, detail_at(k as f32 / PER_HALVING)) * LIVE_MORE);
+        let (reach, most) = (self.cfg.reach(), self.cfg.own_look);
+        z.live = std::array::from_fn(|k| live_until(reach, detail_at(k as f32 / PER_HALVING), most) * LIVE_MORE);
     }
 
     /// How full the pools are at every quality.
@@ -1223,12 +1223,12 @@ impl Brain {
     /// How far off zones' own shaders draw. It goes down with detail at once, for coarser shapes only know
     /// the painted look, and comes back within two seconds. Near pages are loaded for the detail that is aimed for.
     fn slide_live(&mut self) {
-        let reach = self.cfg.reach();
-        let now = live_until(reach, detail_at(self.glide.max(self.down)));
+        let (reach, most) = (self.cfg.reach(), self.cfg.own_look);
+        let now = live_until(reach, detail_at(self.glide.max(self.down)), most);
         // What it takes in must have its near pages by then.
         let up = if self.settling && !self.landed { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
         self.live[0] = now.min(up);
-        self.live[1] = live_until(reach, detail_at(self.aims.min(self.down))).max(self.live[0]) * LIVE_MORE;
+        self.live[1] = live_until(reach, detail_at(self.aims.min(self.down)), most).max(self.live[0]) * LIVE_MORE;
     }
 
     /// Zones' own shaders draw nothing further off than this, in metres.
