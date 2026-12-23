@@ -683,13 +683,12 @@ impl Renderer {
             );
         }
         encoder.clear_buffer(&self.pools.lists);
-        let mut timed = &self.cull_pass;
+        let timed = &self.cull_pass;
         if hiding {
             self.cover
                 .draw(encoder, &self.targets.cover, self.picture(), self.entries);
-            timed = &self.cull_last;
         }
-        let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
+        let mut pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
         pass.set_bind_group(1, Some(&self.targets.cover.seen));
         // The first five again, for the frame in which not everything fitted: `crowd` says so.
         const ORDER: [(usize, bool); 13] = [
@@ -707,7 +706,12 @@ impl Renderer {
             (6, false),
             (7, false),
         ];
-        for (step, again) in ORDER {
+        for (n, (step, again)) in ORDER.into_iter().enumerate() {
+            if n == 1 {
+                pass.end();
+                pass = encoder.begin_compute_pass_with_descriptor(obj(&[]).unchecked_ref());
+                pass.set_bind_group(1, Some(&self.targets.cover.seen));
+            }
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
             if placed || step == 3 && self.jobs == 0 {
                 continue; // the clusters are already placed, or nothing grows here
