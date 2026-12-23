@@ -439,7 +439,7 @@ impl Rider {
             ..Default::default()
         };
         let centre = middle(start);
-        let moved = touch.control(near, &body(), centre, way, &kcc, &mut |_| {});
+        let moved = touch.here().control(near, &body(), centre, way, &kcc, &mut |_| {});
         self.at = start + (moved.to - centre);
         // A correction mustn't push it through something thin.
         let out = touch.out_of(near, &body(), middle(self.at));

@@ -39,7 +39,7 @@ pub struct Hit {
     pub kind: u8,
 }
 
-use crate::{Near, Touch, walk::Line};
+use crate::{Near, Pages, walk::Line};
 use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::{
     query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, details},
@@ -176,7 +176,7 @@ pub(crate) fn cast(
     })
 }
 
-impl Touch {
+impl Pages {
     pub fn sweep(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Option<Hit> {
         let wide = body.half.abs() + Vec3::splat(body.radius + 0.001);
         let line = Line { from, way, wide };

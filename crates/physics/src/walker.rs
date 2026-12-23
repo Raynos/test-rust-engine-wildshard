@@ -4,7 +4,7 @@
 //! goes the same way and as smoothly at any number of pictures a second.
 
 use crate::body::Body;
-use crate::pool::{Near, Touch};
+use crate::pool::{Here, Near, Touch};
 use glam::Vec3;
 use rapier3d::control::{
     CharacterAutostep, CharacterLength::Absolute, KinematicCharacterController,
@@ -204,6 +204,9 @@ impl Walker {
 
     /// Goes on for `dt` seconds.
     pub fn go(&mut self, touch: &Touch, near: &[Near], wish: Wish, dt: f32) {
+        self.go_on(touch.here(), near, wish, dt);
+    }
+    pub(crate) fn go_on(&mut self, touch: Here, near: &[Near], wish: Wish, dt: f32) {
         self.rest = (self.rest + dt.max(0.0)).min(STEP * MOST_STEPS as f32);
         let mut jump = wish.jump;
         while self.rest >= STEP {
@@ -218,7 +221,7 @@ impl Walker {
     }
 
     /// Whether there is no way out on any side, not even up a step.
-    fn in_a_pit(&self, touch: &Touch, near: &[Near]) -> bool {
+    fn in_a_pit(&self, touch: Here, near: &[Near]) -> bool {
         let from = middle(self.feet) + Vec3::Y * CLIMB;
         (0..8).all(|k| {
             let a = k as f32 * std::f32::consts::FRAC_PI_4;
@@ -239,6 +242,9 @@ impl Walker {
     /// Finds it a place to stand up in where it starts: its eyes were there, but not its feet.
     /// Call it once, when what is round it has arrived. The eyes ease to their new height.
     pub fn unstick(&mut self, touch: &Touch, near: &[Near]) {
+        self.stand_up(touch.here(), near);
+    }
+    pub(crate) fn stand_up(&mut self, touch: Here, near: &[Near]) {
         let eyes = self.feet + Vec3::Y * EYES;
         let head = Body::ball(RADIUS);
         let free = eyes + touch.out_of(near, &head, eyes);
@@ -285,7 +291,7 @@ impl Walker {
         }
     }
 
-    fn step(&mut self, touch: &Touch, near: &[Near], wish: Wish) {
+    fn step(&mut self, touch: Here, near: &[Near], wish: Wish) {
         self.before = self.feet;
         self.lag_before = self.lag;
         self.lag *= (-STEP / EYE_EASE).exp();
@@ -332,7 +338,7 @@ impl Walker {
         self.velocity = Vec3::ZERO;
     }
 
-    fn stride(&mut self, touch: &Touch, near: &[Near], wish: Wish) {
+    fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
         if wish.jump {
             self.jump();
         }
@@ -431,7 +437,7 @@ impl Walker {
     }
 
     /// Back to the last firm ground, or to whatever is on top here.
-    fn rescue(&mut self, touch: &Touch, near: &[Near]) {
+    fn rescue(&mut self, touch: Here, near: &[Near]) {
         self.counts.rescued += 1;
         let above = Vec3::new(self.feet.x, self.feet.y + 1000.0, self.feet.z);
         let top = touch.sweep(near, &Body::ball(RADIUS), above, Vec3::Y * -1100.0);
@@ -459,7 +465,7 @@ impl Walker {
         };
     }
 
-    fn motion(&mut self, touch: &Touch, near: &[Near], mut velocity: Vec3, face: Option<Vec3>) {
+    fn motion(&mut self, touch: Here, near: &[Near], mut velocity: Vec3, face: Option<Vec3>) {
         let start = self.feet;
         let now = ([start, velocity, face.unwrap_or_default()], touch.changes());
         if self.nowhere == Some(now) {

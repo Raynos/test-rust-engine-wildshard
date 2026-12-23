@@ -1,9 +1,10 @@
 //! A small, reusable Rapier scene around the player. All vertices are
 //! relative to the cache origin to preserve precision across cell shifts.
 use crate::{
-    Body, Near, Touch,
+    Body, Near, Pages, Touch,
     body::{g, v},
     dispatch::Dispatch,
+    pool::Here,
     walk::Line,
 };
 use glam::Vec3;
@@ -31,7 +32,7 @@ pub(crate) struct Scene {
     revision: u32,
 }
 impl Scene {
-    fn prepare(&mut self, pool: &Touch, near: &[Near], from: Vec3, wide: Vec3) {
+    fn prepare(&mut self, pool: &Pages, near: &[Near], from: Vec3, wide: Vec3) {
         if self.revision == pool.changes()
             && self.near == near
             && ((from - self.origin).abs() + wide).cmple(self.wide).all()
@@ -97,11 +98,27 @@ fn front(co: &Collider, p: Vector) -> bool {
 
 pub(crate) const SKIN: f32 = 0.002;
 impl Touch {
+    pub fn out_of(&self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
+        self.here().out_of(near, body, at)
+    }
     pub fn slide(&self, near: &[Near], body: &Body, from: Vec3, way: Vec3) -> Moved {
         self.slide_by(near, body, from, way, &mut |_| {})
     }
     pub fn slide_by(
         &self,
+        near: &[Near],
+        body: &Body,
+        from: Vec3,
+        way: Vec3,
+        corner: &mut dyn FnMut(Vec3),
+    ) -> Moved {
+        self.here().slide_by(near, body, from, way, corner)
+    }
+}
+
+impl Here<'_> {
+    fn slide_by(
+        self,
         near: &[Near],
         body: &Body,
         from: Vec3,
@@ -144,7 +161,7 @@ impl Touch {
     }
 
     pub(crate) fn control(
-        &self,
+        self,
         near: &[Near],
         body: &Body,
         from: Vec3,
@@ -160,7 +177,7 @@ impl Touch {
         if kcc.snap_to_ground.is_some() {
             wide.y += 0.5;
         }
-        scene.prepare(self, near, from, wide);
+        scene.prepare(self.pages, near, from, wide);
         let p = v(from - scene.origin);
         let mut queries = scene.queries();
         let keep = |_: ColliderHandle, c: &Collider| front(c, p);
@@ -202,7 +219,7 @@ impl Touch {
         Moved { to, touched }
     }
 
-    pub fn out_of(&self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
+    pub(crate) fn out_of(self, near: &[Near], body: &Body, at: Vec3) -> Vec3 {
         let mut scene = self.scene.borrow_mut();
         let mut out = Vec3::ZERO;
         let capsule = body.shape();
@@ -214,7 +231,7 @@ impl Touch {
         };
         for _ in 0..8 {
             scene.prepare(
-                self,
+                self.pages,
                 near,
                 at + out,
                 body.half.abs() + Vec3::splat(body.radius),
@@ -260,9 +277,9 @@ impl Touch {
     }
 }
 
-impl Touch {
+impl Here<'_> {
     // The controller prepared this region, including the full snap distance.
-    pub(crate) fn ground(&self, at: Vec3, down: f32) -> Option<crate::Hit> {
+    pub(crate) fn ground(self, at: Vec3, down: f32) -> Option<crate::Hit> {
         let scene = self.scene.borrow();
         let p = v(at - scene.origin);
         let mut queries = scene.queries();
@@ -288,7 +305,7 @@ impl Touch {
     }
     // At the lip of a step the capsule normal points out diagonally.
     // Ask Parry for the touching tread before deciding it is too steep.
-    pub(crate) fn support(&self, at: Vec3, normal: Vec3) -> Vec3 {
+    pub(crate) fn support(self, at: Vec3, normal: Vec3) -> Vec3 {
         use rapier3d::parry::query::PointQuery;
         let scene = self.scene.borrow();
         let local = v(at - scene.origin);

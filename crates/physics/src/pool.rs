@@ -1,11 +1,14 @@
 //! The pages round the camera, in slots of a fixed size, and what a body meets in them.
 
 use crate::ray;
+use crate::scene::Scene;
 use crate::walk::{Line, Tri, copies, land};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
 use glam::Vec3;
-use std::cell::Cell;
+use std::cell::RefCell;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// Kinds of zone whose tables are kept at once: the own cell and the eight round it may all
 /// be different.
@@ -82,8 +85,57 @@ struct Slot {
     used: u32,
 }
 
+/// All that is solid near the camera, and the last few triangles that a body met there.
 pub struct Touch {
-    pub(crate) scene: std::cell::RefCell<crate::scene::Scene>,
+    pages: Pages,
+    scene: RefCell<Scene>,
+}
+
+impl Default for Touch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Touch {
+    /// Reserve the fixed page pool.
+    pub fn new() -> Self {
+        Self { pages: Pages::new(), scene: RefCell::default() }
+    }
+    /// The pages alone, for many who each have a scene.
+    pub fn into_pages(self) -> Pages {
+        self.pages
+    }
+    pub(crate) fn here(&self) -> Here<'_> {
+        Here { pages: &self.pages, scene: &self.scene }
+    }
+}
+impl Deref for Touch {
+    type Target = Pages;
+    fn deref(&self) -> &Pages {
+        &self.pages
+    }
+}
+impl DerefMut for Touch {
+    fn deref_mut(&mut self) -> &mut Pages {
+        &mut self.pages
+    }
+}
+
+/// The pages, which any number of threads may look at, with the scene of one body.
+#[derive(Clone, Copy)]
+pub(crate) struct Here<'a> {
+    pub pages: &'a Pages,
+    pub scene: &'a RefCell<Scene>,
+}
+impl Deref for Here<'_> {
+    type Target = Pages;
+    fn deref(&self) -> &Pages {
+        self.pages
+    }
+}
+
+/// The solid pages in their slots.
+pub struct Pages {
     indices: [crate::index::Index; ZONES],
     /// The tables of `ZONES` zones, then the slots.
     words: Box<[u32]>,
@@ -97,7 +149,7 @@ pub struct Touch {
     /// Goes up with each `plan`.
     clock: u32,
     short: u32,
-    missed: Cell<u32>,
+    missed: AtomicU32,
     /// Goes up with everything that comes.
     changes: u32,
 }
@@ -118,14 +170,13 @@ pub(crate) struct Close {
     full: bool,
 }
 
-impl Default for Touch {
+impl Default for Pages {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Touch {
-    /// Reserve the fixed page pool.
+impl Pages {
     pub fn new() -> Self {
         let free = Table {
             zone: 0,
@@ -138,7 +189,6 @@ impl Touch {
         };
         Self {
             indices: std::array::from_fn(|_| Default::default()),
-            scene: Default::default(),
             words: vec![0; ZONES * TABLES + SLOTS * SLOT].into_boxed_slice(),
             tables: [free; ZONES],
             slot_of: vec![NONE; ZONES * MAX_PAGES].into_boxed_slice(),
@@ -155,7 +205,7 @@ impl Touch {
             used: 0,
             clock: 0,
             short: 0,
-            missed: Cell::new(0),
+            missed: AtomicU32::new(0),
             changes: 0,
         }
     }
@@ -180,7 +230,7 @@ impl Touch {
         Stats {
             pages,
             short: self.short,
-            missed: self.missed.get(),
+            missed: self.missed.load(Relaxed),
         }
     }
 
@@ -520,7 +570,7 @@ impl Touch {
         };
         self.each(near, line, 1.0, &mut |n, t, page| {
             if self.slot_of[t * MAX_PAGES + page as usize] >= BROKEN {
-                self.missed.set(self.missed.get().wrapping_add(1));
+                self.missed.fetch_add(1, Relaxed);
             }
             if c.count == CLOSE {
                 c.full = true;
@@ -580,7 +630,7 @@ impl Touch {
                     let s = solid.shapes.get(s as usize)?;
                     let page = self.view(t, s.page);
                     if page.is_none() {
-                        self.missed.set(self.missed.get().wrapping_add(1));
+                        self.missed.fetch_add(1, Relaxed);
                     }
                     Some((s, page?))
                 };

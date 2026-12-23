@@ -3,7 +3,11 @@ mod body;
 mod pool;
 mod walk;
 pub use body::{Body, Hit, ray};
-pub use pool::{Ask, Near, Stats, TABLES, Touch, ZONES};
+pub use pool::{Ask, Near, Pages, Stats, TABLES, Touch, ZONES};
+#[cfg(not(target_arch = "wasm32"))]
+mod crowd;
+#[cfg(not(target_arch = "wasm32"))]
+pub use crowd::{Crowd, One};
 mod dispatch;
 mod index;
 mod rider;
