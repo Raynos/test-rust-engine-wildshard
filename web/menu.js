@@ -112,11 +112,24 @@
   const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !allHere() && (chosen === HOME || steers());
   const canFly = () => entered || allHere();
 
-  /** Reads which zones the world has from the start of its own file, `crates/format/src/world.rs`. */
-  async function learnWorld(file) {
+  /** Which zones the world has, and which one stands in each cell: -1 is an empty one. Online the page says it
+   *  itself, so nothing has to come first. `tools/pages/online.ts` writes it. */
+  function zonesOnPage(file) {
+    const list = file === WORLD && document.getElementById("zones");
+    if (!list) return null;
+    try {
+      const { names, cells } = JSON.parse(list.textContent);
+      const stands = Int32Array.from(cells, (letter) => (letter === "." ? -1 : parseInt(letter, 36)));
+      if (names.length && Number.isInteger(Math.sqrt(stands.length)) && stands.every((kind) => kind >= -1 && kind < names.length)) return { names, stands };
+    } catch { /* not ours: the world file says it as well */ }
+    return null;
+  }
+
+  /** The same from the start of the world's own file, `crates/format/src/world.rs`. */
+  async function zonesInFile(file) {
     // Not through the cache: the engine asks for the same file, and one would wait for the other.
     const answer = await fetch(`./data/${file}.wsworld`, { cache: "no-store" });
-    if (!answer.ok) return;
+    if (!answer.ok) return null;
     const reader = answer.body.getReader();
     let bytes = new Uint8Array(0);
     const upTo = async (length) => {
@@ -132,7 +145,7 @@
     };
     const text = (at, length) => new TextDecoder().decode(bytes.subarray(at, at + length)).replace(/\0.*$/s, "");
     let view = await upTo(128);
-    if (text(0, 8) !== "WSWORLD1") return;
+    if (text(0, 8) !== "WSWORLD1") return null;
     const root = view.getUint32(12, true);
     view = await upTo(root);
     const tables = {};
@@ -142,18 +155,23 @@
     const { SHRD: shards, CELL: places } = tables;
     view = await upTo(Math.max(shards.from + shards.rows * shards.stride, places.from + places.rows * places.stride));
     void reader.cancel();
-    const side = Math.round(Math.sqrt(places.rows)), half = Math.floor(side / 2);
-    const stands = new Int32Array(places.rows), many = new Uint32Array(shards.rows);
-    let cells = 0;
-    for (let i = 0; i < places.rows; i++) {
+    const stands = Int32Array.from({ length: places.rows }, (_, i) => {
       const kind = view.getUint32(places.from + i * places.stride, true);
-      stands[i] = kind < shards.rows ? kind : -1;                // -1 is an empty cell
-      if (stands[i] < 0) continue;
+      return kind < shards.rows ? kind : -1;
+    });
+    return { names: Array.from({ length: shards.rows }, (_, i) => text(shards.from + i * shards.stride + 40, 40)), stands };
+  }
+
+  function useZones({ names, stands }, file) {
+    const side = Math.round(Math.sqrt(stands.length)), half = Math.floor(side / 2);
+    const many = new Uint32Array(names.length);
+    let cells = 0;
+    for (const kind of stands) {
+      if (kind < 0) continue;
       many[kind]++;
       cells++;
     }
-    const names = bytes.slice(shards.from, shards.from + shards.rows * shards.stride);
-    const name = (kind) => kindOf(new TextDecoder().decode(names.subarray(kind * shards.stride + 40, kind * shards.stride + 80)).replace(/\0.*$/s, ""), file);
+    const name = (kind) => kindOf(names[kind], file);
     world = { stands, many, cells, side, half, name };
     row = line([0, 0]);
     const near = nearest([0, 0]);
@@ -769,7 +787,10 @@
     }
     items.Benchmark.button.hidden = !window.benchmark;
     // Test tools name a world or a single zone in the address. Nothing in the page writes there.
-    if (!option("zone")) learnWorld(option("world") ?? WORLD).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
+    if (!option("zone") && !onPage) {
+      zonesInFile(named).then((found) => { if (found) useZones(found, named); }).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
+    }
+    items["Fly by itself"].button.hidden = !tour();
     while (!allHere()) {
       if (mode === "gone") return;
       if (engine()?.state() === "error") return leave();
@@ -828,6 +849,8 @@
   void still(chosen);
   choose(chosen);
   document.body.append(root);
+  const named = option("world") ?? WORLD, onPage = option("zone") ? null : zonesOnPage(named);
+  if (onPage) useZones(onPage, named);
   if (before) setMode("waiting");
   else play.focus({ preventScroll: true });
   // `loading.js` runs before this.
