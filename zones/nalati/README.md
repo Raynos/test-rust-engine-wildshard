@@ -16,22 +16,24 @@ commit in `source.json`; the room's code is in `src/room`.
 
 ## How it stands (2026-12-22)
 
-The newest travel pack is `out/nalati.travel.wspack`, sha256 `fec76fb41db48479…`.
-With its road ring, cooked with 433e7a7, its proof is clean: no crack and no gap on the border at any step.
+The newest travel pack is `out/nalati.travel.wspack`, sha256 `f7ecf39d4efdece4…`, without its road ring.
+Cooked with fd38067 it is 54.5 MB.
 
-**What happens far away** (travel version only; `src/convert.ts` and `src/far-trees.ts`):
+**What happens far away** (travel version only; `src/convert.ts`, `src/far-cards.ts` and `src/plain-rock.ts`):
 
 | Thing | Full one gone by | Then |
 | --- | ---: | --- |
-| Trees | 430 m | a crown of one cluster to 1.6 km, then one sheet over all of them |
+| Trees | 430 m | the room's own far cards; the cook closes them to four triangles, for good |
 | Cliffs | 500 m | a plain rock of about 140 points, for good |
 | Loose rocks | 300 m | a plain rock of about 50 points, to 1.1 km |
 | Ferns, herbs, reeds, ledge grass, fallen blocks | 500 m | nothing |
 
-Shrubs and junipers have no mark, since the cook makes those cheap itself. Each stand-in lies inside what it stands for: from
-240 m on the engine draws baked points, so a shader can't hide it there.
+Shrubs and junipers have no mark, since the cook makes those cheap itself. Each stand-in lies inside what it stands for. A
+shader can hide it only within 27 m: further off the engine may already draw painted points, and what the shader hides there
+shows. The far trees were cones and a green sheet that relied on it, and both could be seen among the near trees.
+The cards of the far trees are cut along their picture (`cutCards`), or they would stand there as boards.
 
-Its weight in a full grid is 70% of the budget from 400 m up and 82% from the ground, so it fits (the goal is 85%). Before
+Its weight in a full grid is 80% of the budget from 400 m up and 88% from the ground, 3 over the goal of 85%. Before
 these stand-ins it was 1.55 and 1.52 times too heavy. The older numbers are from a cook with 093630a. All by `cost --limits`.
 
 Open, by worth:

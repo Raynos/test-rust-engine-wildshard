@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room draws by the camera (three builds of a tree, grass in rings);
 // here every tree, rock and bush stands once, from its best build, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, solid, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { cutCards, far, kind, leaves, solid, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -14,7 +14,8 @@ import { HALF_ROAD, isMain, travel } from './travel.ts';
 import { LAKE_Y, ROADS } from './room/world/layout.ts';
 import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
-import { boughRings, distantForest, plainRock, type Rings, type Stand } from './far-trees.ts';
+import { halved } from './far-cards.ts';
+import { plainRock } from './plain-rock.ts';
 import { vapours } from './vapours.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
@@ -24,20 +25,12 @@ type Settings = Record<string, any>;
 const LEAVES: Record<string, { gone: number; thin: number }> = {
   ...Object.fromEntries(['fern', 'herb', 'reeds', 'ledge grass', 'fallen blocks'].map((name) => [name, { thin: 250, gone: 500 }])),
 };
-/** A tree leaves in three steps: the full one, a crown of one cluster, and one sheet for all of them (src/far-trees.ts). Each stands inside the one before. A shader can hide
- *  one only near by: from 240 m on the engine draws baked points. */
-const FULL = { thin: 180, gone: 430 }, FAR_SHOWN = 170, FAR = { thin: 1000, gone: 1600 };
+/** A full crown and its trunk leave between these distances. The room's own far tree, crossed cards cut along their picture, stands inside them from the start. The shader hides it only
+ *  as near as the engine runs a zone's shaders on every screen (27 m at least detail): further off it draws painted points, and what hides there shows.
+ *  The cook closes its cards to a shape of four triangles, a spruce's by 2 km and a broad tree's by 4, so it never has to leave. */
+const FULL = { thin: 180, gone: 430 }, FAR_SHOWN = 24;
 /** A full cliff leaves, and how many points the plain one has that stays. */
 const CLIFF = { thin: 250, gone: 500 }, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
-const SPRUCE: Rings = { rings: 8, round: 6, blunt: .7 }, BROAD: Rings = { rings: 6, round: 7, blunt: .4 };
-/** Where one spray lies in either picture, and the bark's mean colour. */
-const SPRAY = { conifer: [0, .5, .25, .5], broadleaf: [0, 0, .25, .5] } as Record<string, number[]>, BARK = [.09, .075, .055];
-/** The mean colour of a part of a picture, by its cover, in linear light. */
-function meanOf(t: Texture, [u, v, w, h]: readonly number[]): number[] {
-  const { data, width, height } = t.image as unknown as { data: Uint8Array; width: number; height: number }, sum = [0, 0, 0], c = new Color(); let all = 0;
-  for (let y = Math.floor(v * height); y < (v + h) * height; y += 2) for (let x = Math.floor(u * width); x < (u + w) * width; x += 2) { const o = (y * width + x) * 4; if (data[o + 3] < 107) continue; c.setRGB(data[o] / 255, data[o + 1] / 255, data[o + 2] / 255, 'srgb'); sum[0] += c.r; sum[1] += c.g; sum[2] += c.b; all++; }
-  return sum.map((q) => q / all);
-}
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -81,7 +74,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
 
   // ---- trees: the near build of each, its wood and its loose leaves apart ----
   const cut: Record<string, Texture> = { broadleaf: bled(trees.maps.broadleaf_base.value), conifer: bled(trees.maps.conifer_base.value) };
-  const KINDS = ['spruce', 'spruce-b', 'spruce-c', 'poplar', 'poplar-b', 'elm'], S = w.flora.scatters, stands: Stand[] = [];
+  const KINDS = ['spruce', 'spruce-b', 'spruce-c', 'poplar', 'poplar-b', 'elm'], S = w.flora.scatters;
   KINDS.forEach((name, k) => {
     const tree = trees.trees[name], { wood, leaf } = tree.levels[0], conifer = tree.atlas === 'conifer', at = matrices(S[k]), map = (n: string): Texture => trees.maps[n].value;
     const tall = at.reduce((s, m) => s + new Vector3().setFromMatrixColumn(m, 1).length(), 0) / at.length, bend = tall * (conifer ? .035 : .07);
@@ -97,15 +90,9 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     if (b) kind(b, 'tree');
     if (!travel.on || !m || !b) return;
     far(m, 'none', FULL); far(b, 'none', FULL);
-    const rest = copies('far trees', leaves(boughRings(crown, SPRAY[tree.atlas], conifer ? SPRUCE : BROAD, conifer ? null : BARK), { islands: true }), look({ shown: FAR_SHOWN }), at, tint);
-    if (rest) throwsShade(far(kind(rest, 'tree'), 'none', FAR), false);
-    const kept = at.filter((x) => inside(x.elements[12], x.elements[14])), c = new Color(), from = new Map(at.map((x, i) => [x, i]));
-    stands.push({ crown, leaf: meanOf(cut[tree.atlas], SPRAY[tree.atlas]), at: kept, tint: (i) => tint(from.get(kept[i])!, c).toArray() });
+    const cards = plain(tree.levels[2].leaf, 'aColor', ['uv', 'aTree']), rest = copies('far trees', leaves(conifer ? cards : halved(cards), { islands: true }), cutCards(look({ shown: FAR_SHOWN })), at, tint);
+    if (rest) throwsShade(kind(rest, 'tree'), false);
   });
-  if (stands.length) {
-    const sheet = add('distant trees', distantForest(stands, (x, z) => w.zone.heightAt(x, z), HALF - 2), material(plants.leaf, { base: cut.conifer, detail: trees.maps.conifer_nrm.value, bend: 0, thin: .3, wrap: .45, limb: 0, flutter: 0, snowy: 1, shown: 230, plain: 1 }, { side: 'double', alpha: 'mask', cutoff: .42 }));
-    throwsShade(kind(sheet, 'tree'), false);
-  }
   // ---- reeds and lying rocks ----
   copies('reeds', plain((S[6].chunks[0].hi[0] ?? S[6].chunks[0].lo[0]).geometry, 'aColor', ['aData']), material(things.paint, { sway: .16, wrap: .7, sheen: .35, brush: 0 }, { side: 'double' }), matrices(S[6]));
   const kit = rockKit()!, stone = material(land.rock), rocky = new Map<string, BufferGeometry>();

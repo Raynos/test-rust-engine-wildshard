@@ -169,11 +169,14 @@ showed. What the room does, and what we had missed:
   54,000 to 66,000; left alone, the cook had them down to 2% at 1 km. Let things go by 500 to 600 m, or
   leave them to the cook, and weigh before and after. Rocks that stayed whole far away were worth it.
 - **A plain stand-in from afar pays, if it lies inside the full thing.** Let the full one go by about
-  430 m and keep a shape of one cluster (64 points, 124 triangles) in its place: linked rings of boughs
-  for a tree (`zones/nalati/src/far-trees.ts`), one skin for a crown of leaf masses (`crownSkin` in
-  `zones/mossgate/src/small.ts`), a rock of 140 points. For a forest, one sheet over all its crowns from
-  about 1 km. Nalati went from 1.55 times too heavy to 70% of the budget. No shader can hide a stand-in
-  past 240 m, since only baked points are drawn there.
+  430 m and keep a shape of one cluster (64 points, 124 triangles) in its place: the room's own far tree,
+  one skin for a crown of leaf masses (`crownSkin` in `zones/mossgate/src/small.ts`), a rock of 140
+  points. No shader can hide a stand-in past 27 m, since painted points may be drawn from there on, so it
+  has to lie inside the full thing. Nalati's green cones and its sheet over the forest showed near by.
+- **A far tree of crossed cards never has to leave.** Mark it `leaves(cards, { islands: true })` and its
+  material `cutCards()`. With four loose cards or more, the cook closes each tree to 4 triangles
+  by 2 to 4 km and joins it with its neighbours. With fewer, halve them along the
+  trunk (`zones/nalati/src/far-cards.ts`). Pieces that touch count as one.
 - On something that moves, `far(thing, 'none')` counts by size alone: a whale of 225 m never leaves.
 - A zone's fog only counts inside its own box, so a zone seen from its neighbour isn't darkened by it.
 - A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
