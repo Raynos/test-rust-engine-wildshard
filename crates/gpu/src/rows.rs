@@ -227,7 +227,7 @@ pub struct SeenRow {
     pub bits: u32,
     pub lamps: [u32; 2],
     pub lamp_base: u32,
-    pub spare: u32,
+    pub tie: u32,
 }
 
 /// One page of the cut. The same 16 bytes as `stream::DrawEntry`.
