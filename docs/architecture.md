@@ -344,6 +344,33 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
     reads whole fronts and links, again and again from disk if many kinds are asked about. With
     the disk refused, a front may be downloaded twice. WebGPU can only let go of a pipeline.
 
+**Decided on 2026-12-22, not built yet: a kind opens when it comes near and closes when it's far.**
+It fills in points 1, 7 and 8 for main memory, and is about memory only: everything within 5 x 5 is
+still downloaded ahead at full speed, seen or not.
+
+- *Who decides:* the streamer, by the seats it gives anyway. The draw worker sends `open` when a seat
+  is given. `close`, when it goes, means "may go": the loader sends nothing more for that rung.
+- *What a loader drops* is its own affair, and the page isn't told. The one closed longest ago goes
+  first. A question or an `open` for a dropped kind opens it again.
+- *How much stays open* in all loaders is fixed by the page's size: 48 MB on phones, 96 MB on
+  computers. None of the 3 x 3 round the camera is dropped, even over the limit; the report says when
+  that happens.
+- *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
+  (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
+  Without a disk, front and tables are downloaded again, and the loading screen says so.
+- *What stays* for a kind seen only from afar: under 400 bytes in the page (box, coarsest group,
+  needs, name, hash).
+- *Three answers:* the bytes, "broken for good", and "late", after which the seat is given back. Each
+  carries the page's turn and the seat's, since a lost card starts the seats' turns at 0 again.
+- *Facts by rung:* 0 `head`, `spaces`. 1 `skies`, `materials`, `looks`, `jobs`, `lamps`,
+  `lamp_movers`, `movers`, `keys`, `live`, `textures`, `mips`, `grades`. 2 `fields`, `plant_shapes`,
+  `plant_pages`, `field_tiles`, `field_blocks`, the maps, the text of the skies. 3 `models`, `parts`,
+  `costs`. 4 the text of the other shaders.
+- *Order:* no copies on the way between workers; plants' maps at the seat; the other rungs; the world
+  file on disk; `open` and `close`.
+- *Gate:* 10, 100 and 1,000 kinds within 5% of each other in the page's memory, for each size. A kind
+  that opens more than twice in 30 s is a failure.
+
 | Hangs on the seat (*rung*, if not 1) | Budget | Most in a kind today |
 | --- | ---: | ---: |
 | Facts and shader text, without what the card has | 32 MB | 2.6 MB |
@@ -354,7 +381,7 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 767 | **256, too many** (191 a zone) |
 | *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |
-| *0 and 1:* fronts and links, four loaders | 64 MB | 5.4 MB |
+| *0 and 1:* fronts and links, four loaders | 48 MB, 96 on computers | 5.4 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is
 between 9 and 1,000 kinds, or between 33 x 33 and 81 x 81 cells.
