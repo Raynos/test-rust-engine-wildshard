@@ -799,6 +799,24 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, why the worker is late: rooms for models.** Every placed zone had its own table of
+  model parts on the card. From high up more zones want one than fit; they threw each other out and
+  wrote themselves back in every frame, 19.8 MB a frame even at rest (trial on a busy Mac, 18.6 of
+  34.9 ms). 178 far zones got none and showed no models. Cure: nearest first, nobody loses a room
+  without need. Then one shared table per kind of zone: ball and error once, 12 bytes per placement
+  that the card writes itself. The first suspect, thousands of small writes for fade values, is
+  real but costs 1.3 ms only.
+- **2026-12-23, light in corners can't hold a shadow's edge.** The largest light error in Driftwood
+  is one sun edge washed over a whole face, 8,300 m2 of land. More corners don't cure it. Trial: one
+  picture per zone of heights along the sun's rays, 1 to 3 MB, optional and made from the finished
+  file ([study](../research/sun-shadow-picture.md)). A judge of light against rays becomes a check
+  for every zone.
+- **2026-12-23, thinning copies against the makers' own metres.** In the replay at 200 m/s, 18.2% of
+  the area trees and bushes should fill was missing with release 25, 1.35% with the new seats.
+- **2026-12-23, the coarser stays when memory is short.** Packed pages save 95 MB on a phone. A
+  group now reserves all its blocks before it is asked for, in one buffer that never grows.
+- **2026-12-23, Sky Reach goes on without a floor of mist.** Its worst holes were missing pieces of
+  the roads' cliffs beside its gates, and are closed. The floor waits for cook and engine.
 - **2026-12-23, 120 FPS measured in a visible window: not reached.** 82 to 97% of the refreshes had
   a new picture over five flights (the goal is 99.9%), with land at 60 to 86% of its detail. Never
   more than three missed in a row. The worker's own time per frame is the main cause: 3 ms on calm
