@@ -39,7 +39,7 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::links::kid_from;
 use crate::loader::SOLID;
-use crate::loaders::{Loaders, Loading};
+use crate::loaders::Loaders;
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
@@ -58,6 +58,8 @@ use crate::zone::{
 const PAGE_USE_AT: u32 = std::mem::offset_of!(format::PageHeader, stamp) as u32;
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
+
+pub use crate::loaders::Loading;
 
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
