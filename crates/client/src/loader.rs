@@ -1322,6 +1322,8 @@ async fn open(
             for port in &lines[1..] {
                 let _ = port.post_message(&files_out(&files, keeper.is_some(), &now));
             }
+            // Whoever takes over later opens only what it is asked about.
+            let known = files_out(&files, keeper.is_some(), &[]);
             if keeper.is_some() {
                 loader.reader.open().await;
             }
@@ -1330,7 +1332,13 @@ async fn open(
             names.push(("the world file".into(), world_size));
             let tally = Tally::new(names.into_iter());
             fetcher = Some(Fetcher::start(
-                scope, steps, places, lines, keeper, tally, &now,
+                scope,
+                steps,
+                places,
+                lines,
+                keeper,
+                tally,
+                (&now, known),
             ));
             (files, Some(layout))
         }
@@ -1404,6 +1412,9 @@ async fn open(
 /// of that group which are wanted, with a bit for each page that has one. With `SOLID` for
 /// `tiles`, `what` is what `Zone::solid` takes.
 ///
+/// `instead` says why another worker is gone, if this one takes over from it. The first worker then gets
+/// `{line, share, open}`: see `Fetcher::replaced`.
+///
 /// The first worker also takes what `eye_out` makes, and sends five numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
 /// missing, seconds until an answer begins, and bytes missing of all that comes by itself.
@@ -1452,6 +1463,9 @@ pub async fn start(data: &JsValue) {
         tended: Cell::default(),
     });
     LINE.set(Some(loader.line.clone()));
+    if let Some(why) = get(data, "instead").as_string() {
+        loader.steps.tell("left", why.into());
+    }
     let l = loader.clone();
     // The list of files may come before anybody waits for it, so it is waited for first.
     let files = Promise::new(&mut |go, _| drop(loader.files.borrow_mut().replace(go)));
@@ -1476,6 +1490,12 @@ pub async fn start(data: &JsValue) {
         match (eye_in(&e.data()), &fetcher) {
             (Some((eye, speed, flies)), Some(fetcher)) => {
                 fetcher.look_from(eye, speed, flies);
+            }
+            (None, Some(fetcher)) if !Array::is_array(&e.data()) => {
+                let said = |name| get(&e.data(), name);
+                let share = said("share").as_f64().unwrap_or(0.0) as usize;
+                let open = said("open").unchecked_into::<Uint32Array>().to_vec();
+                fetcher.replaced(share, said("line").unchecked_into(), &open);
             }
             _ => loader.hear_ask(&e.data().unchecked_into()),
         }

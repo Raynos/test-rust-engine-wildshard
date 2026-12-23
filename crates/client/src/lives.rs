@@ -9,39 +9,50 @@ const ASK_S: f32 = 5.0;
 /// second. These are seconds of drawing, so a page that was asleep is not to blame.
 const DEAD_S: f32 = 30.0;
 
-#[derive(Default)]
-pub struct Lives {
-    /// By worker: seconds since it said anything.
-    quiet: Vec<f32>,
-    /// What to say about one that is dead, and whether that was said.
+#[derive(Clone, Default)]
+struct Life {
+    /// Seconds since it said anything.
+    quiet: f32,
+    /// It died, and `Lives::dead` has said so. Another one may be starting in its place.
+    is_gone: bool,
+    /// What to say about its death.
     why: Option<String>,
-    told: bool,
 }
+
+pub struct Lives(Vec<Life>);
 
 impl Lives {
     pub fn new(workers: usize) -> Lives {
-        Lives {
-            quiet: vec![0.0; workers],
-            ..Lives::default()
-        }
+        Lives(vec![Life::default(); workers])
     }
 
+    /// It lives. If it has broken it may still talk, and that stays what counts.
     pub fn heard(&mut self, worker: usize) {
-        self.quiet[worker] = 0.0;
+        let life = &mut self.0[worker];
+        (life.quiet, life.is_gone) = (0.0, false);
     }
 
+    /// The first reason counts.
     pub fn broke(&mut self, worker: usize, why: &str) {
-        self.why
-            .get_or_insert_with(|| format!("loader {worker} broke: {why}"));
+        let why = || format!("loader {worker} broke: {why}");
+        self.0[worker].why.get_or_insert_with(why);
+    }
+
+    pub fn is_there(&self, worker: usize) -> bool {
+        !self.0[worker].is_gone
     }
 
     /// Time passes. Returns whom to ask now.
     pub fn pass(&mut self, seconds: f32) -> Vec<usize> {
         let mut ask = Vec::new();
-        for i in 0..self.quiet.len() {
-            let before = self.quiet[i];
-            let now = before + seconds;
-            self.quiet[i] = now;
+        for i in 0..self.0.len() {
+            let life = &mut self.0[i];
+            if life.is_gone {
+                continue;
+            }
+            let before = life.quiet;
+            life.quiet += seconds;
+            let now = life.quiet;
             if (now / ASK_S).floor() > (before / ASK_S).floor() {
                 ask.push(i);
             }
@@ -52,10 +63,12 @@ impl Lives {
         ask
     }
 
-    /// Why loading can't go on. Says so once.
-    pub fn dead(&mut self) -> Option<&str> {
-        let new = self.why.is_some() && !std::mem::replace(&mut self.told, self.why.is_some());
-        self.why.as_deref().filter(|_| new)
+    /// One that has died, and why. Says so once, until the next one in its place is heard.
+    pub fn dead(&mut self) -> Option<(usize, String)> {
+        let i = self.0.iter().position(|l| l.why.is_some())?;
+        let why = self.0[i].why.take()?;
+        self.0[i].is_gone = true;
+        Some((i, why))
     }
 }
 
@@ -74,21 +87,48 @@ mod tests {
                     l.heard(0);
                 }
             }
-            match second {
-                0..30 => assert_eq!(l.dead(), None),
-                30 => assert!(l.dead().unwrap().starts_with("loader 1 broke")),
-                _ => assert_eq!(l.dead(), None, "said once"),
+            match (second, l.dead()) {
+                (30, Some((1, why))) => assert!(why.starts_with("loader 1 broke"), "{why}"),
+                (30, other) => panic!("{other:?}"),
+                (_, other) => assert_eq!(other, None, "said once"),
             }
         }
         assert!(asked[0] >= 15, "{asked:?}");
     }
 
     #[test]
-    fn one_that_breaks_is_named_at_once() {
+    fn those_that_break_are_named_at_once_and_each_for_itself() {
         let mut l = Lives::new(4);
         l.broke(3, "out of memory");
-        l.broke(1, "later");
-        assert_eq!(l.dead(), Some("loader 3 broke: out of memory"));
+        l.broke(1, "it stopped");
+        l.broke(3, "later");
+        l.heard(3);
+        assert_eq!(l.dead(), Some((1, "loader 1 broke: it stopped".into())));
+        let last = "loader 3 broke: out of memory";
+        assert_eq!(l.dead(), Some((3, last.into())));
         assert_eq!(l.dead(), None);
+        assert!(!l.is_there(3) && l.is_there(0));
+    }
+
+    #[test]
+    fn the_next_one_in_its_place_is_watched_like_the_first() {
+        let mut l = Lives::new(2);
+        l.broke(1, "out of memory");
+        assert!(l.dead().is_some());
+        // While it starts nobody counts its silence.
+        for _ in 0..100 {
+            assert_eq!(l.pass(1.0).iter().filter(|&&i| i == 1).count(), 0);
+            l.heard(0);
+        }
+        assert_eq!(l.dead(), None);
+        l.broke(1, "it didn't start");
+        assert!(l.dead().is_some());
+        l.heard(1);
+        assert!(l.is_there(1));
+        for _ in 0..40 {
+            l.pass(1.0);
+            l.heard(0);
+        }
+        assert!(l.dead().is_some());
     }
 }

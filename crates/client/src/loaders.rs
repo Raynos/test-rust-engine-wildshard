@@ -1,0 +1,341 @@
+//! The workers that load zones, as the drawing worker sees them: it starts them, asks them, hears their
+//! answers and finds out when one has died. All but the first can be replaced: what was asked and not
+//! answered is asked anew, and only a report says so. The first one downloads and writes to disk for all,
+//! so without it loading can't go on.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use gpu::js::{get, message, obj};
+use js_sys::{Array, Function, Uint32Array};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
+
+use crate::lives::Lives;
+use crate::loader::ALIVE;
+use crate::params::Params;
+use crate::spawn_worker;
+
+/// More would only wait for the same disk, network and processor.
+const LOADERS: u32 = 4;
+/// So often another worker takes over from the same loader. After that the trouble lies elsewhere.
+const AGAIN: u32 = 2;
+/// Room for so many open questions from the start.
+const ROOM: usize = 2048;
+
+/// The workers that load the zones, before there is a graphics card to put them on.
+pub struct Loading {
+    start: Start,
+    workers: Vec<Worker>,
+    /// What each says once its zones are open: see `loader::start`. Refused if it fails.
+    pub first: Array,
+}
+
+/// What every loader is told at its start.
+struct Start {
+    world: JsValue,
+    zones: Array,
+    copies: i32,
+    shares: u32,
+    /// Makes ways to the loading screen, if there is one.
+    steps: Option<Box<dyn Fn() -> MessagePort>>,
+}
+
+impl Start {
+    /// `line` leads to the first loader, and that one has the other ends of all, in `lines`. `instead`: why
+    /// the one before it is gone.
+    fn spawn(
+        &self,
+        share: u32,
+        line: Option<MessagePort>,
+        lines: Array,
+        instead: Option<&str>,
+    ) -> Result<Worker, String> {
+        let port = self.steps.as_ref().map(|more| more());
+        let given = lines
+            .iter()
+            .chain(port.iter().chain(&line).map(JsValue::from));
+        let given: Array = given.collect();
+        let fields = [
+            ("world", self.world.clone()),
+            ("zones", self.zones.clone().into()),
+            ("copies", self.copies.into()),
+            ("share", share.into()),
+            ("shares", self.shares.into()),
+            ("steps", port.into()),
+            ("line", line.into()),
+            ("lines", lines.into()),
+            ("instead", instead.into()),
+        ];
+        spawn_worker("zone", &fields, &given).map_err(|e| message(&e))
+    }
+}
+
+impl Loading {
+    /// Loads what the address asks for: a world file, or a few zones side by side.
+    /// The loaders say on the port `steps` how far they are, if there is one.
+    pub fn start(p: &Params, steps: &JsValue) -> Result<Loading, String> {
+        let world = p.world.as_ref();
+        let shares = world.map_or(p.zones.len() as u32, |_| LOADERS);
+        let start = Start {
+            world: world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into()),
+            zones: p.zones.iter().map(|z| JsValue::from_str(z)).collect(),
+            copies: p.copies,
+            shares: shares.clamp(1, LOADERS),
+            steps: steps.dyn_ref::<MessagePort>().map(split),
+        };
+        let (mut workers, first) = (Vec::new(), Array::new());
+        // The first one downloads for all, and has a way to each of the others.
+        let more = (1..start.shares).map(|_| MessageChannel::new());
+        let lines = more.collect::<Result<Vec<_>, _>>();
+        let lines = lines.map_err(|e| message(&e))?;
+        for share in 0..start.shares {
+            let line = share.checked_sub(1).map(|i| lines[i as usize].port2());
+            let all: Array = match share {
+                0 => lines.iter().map(|l| l.port1()).collect(),
+                _ => Array::new(),
+            };
+            let worker = start.spawn(share, line, all, None)?;
+            first.push(&opened(&worker, share));
+            workers.push(worker);
+        }
+        Ok(Loading {
+            start,
+            workers,
+            first,
+        })
+    }
+}
+
+/// So often a loader that opens its zones is asked whether it lives, in milliseconds.
+const LOOK_MS: i32 = 5_000;
+/// One that hasn't said a word after so many times won't. A page that was asleep has only missed them.
+const LOOKS: u32 = 6;
+
+/// Settles with the message that a loader sends once its zones are open. Without somebody who
+/// listens for errors, one that fails for lack of memory would leave the page waiting for ever.
+fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
+    js_sys::Promise::new(&mut |done, refuse| {
+        let fail = Rc::new(move |why: &str| {
+            let text = format!("loader {share} {why}");
+            let _ = refuse.call1(&JsValue::NULL, &text.into());
+        });
+        // Times it was asked since it last said anything. None: its zones are open.
+        let silent = Rc::new(Cell::new(Some(0)));
+        let started = Rc::new(Cell::new(false));
+        let (failed, here, heard) = (fail.clone(), started.clone(), silent.clone());
+        worker.set_onmessage(Some(&gpu::js::callback(move |e| {
+            let data = get(&e, "data");
+            here.set(true);
+            heard.set(heard.get().map(|_| 0));
+            if data == ALIVE {
+                return;
+            }
+            if let Some(why) = get(&data, "error").as_string() {
+                failed(&format!("stopped: {why}"));
+            } else if get(&data, "started").is_undefined() {
+                heard.set(None);
+                let _ = done.call1(&JsValue::NULL, &data);
+            }
+        })));
+        let failed = fail.clone();
+        worker.set_onerror(Some(&gpu::js::callback(move |e| {
+            let why = get(&e, "message").as_string();
+            let why = why.filter(|w| !w.is_empty());
+            failed(&format!(
+                "broke: {}",
+                why.unwrap_or("no reason given".into())
+            ));
+        })));
+        let worker = worker.clone();
+        spawn_local(async move {
+            while let Some(times) = silent.get() {
+                if times >= LOOKS {
+                    let s = LOOKS * LOOK_MS as u32 / 1000;
+                    return match started.get() {
+                        true => fail(&format!("broke: not a word for {s} s")),
+                        false => fail(&format!("didn't start within {s} s")),
+                    };
+                }
+                let _ = worker.post_message(&ALIVE.into());
+                silent.set(Some(times + 1));
+                gpu::device::sleep(LOOK_MS).await;
+            }
+        });
+    })
+}
+
+/// Makes more ports that all lead to `to`, and hear everything it says.
+fn split(to: &MessagePort) -> Box<dyn Fn() -> MessagePort> {
+    let ours: Rc<RefCell<Vec<MessagePort>>> = Rc::default();
+    let (all, out) = (ours.clone(), to.clone());
+    let down = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+        for p in all.borrow().iter() {
+            let _ = p.post_message(&e.data());
+        }
+    });
+    to.set_onmessage(Some(down.as_ref().unchecked_ref()));
+    down.forget(); // lives as long as the worker
+    let up = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+        let _ = out.post_message(&e.data());
+    });
+    let hear = up.into_js_value().unchecked_into::<Function>();
+    Box::new(move || {
+        let both = MessageChannel::new().expect_throw("a browser with workers has channels");
+        both.port1().set_onmessage(Some(&hear));
+        ours.borrow_mut().push(both.port1());
+        both.port2()
+    })
+}
+
+/// A question by its turn and its ticket.
+type Question = (u32, u32);
+
+pub struct Loaders {
+    start: Start,
+    /// Each has every so-many-th kind of zone.
+    workers: RefCell<Vec<Worker>>,
+    lives: RefCell<Lives>,
+    /// How often each was replaced.
+    replaced: RefCell<Vec<u32>>,
+    /// Whom each question went to that has no answer yet.
+    asked: RefCell<HashMap<Question, (usize, Array)>>,
+    /// Kinds that a loader has opened and said so.
+    open: RefCell<HashSet<u32>>,
+    hear: Box<dyn Fn(JsValue)>,
+    /// One died that nobody can replace.
+    is_over: Cell<bool>,
+}
+
+impl Loaders {
+    /// `hear` gets whatever they say from here on. `open`: the kinds that are open.
+    pub fn new(
+        l: Loading,
+        open: impl Iterator<Item = u32>,
+        hear: impl Fn(JsValue) + 'static,
+    ) -> Rc<Loaders> {
+        let count = l.workers.len();
+        let all = Rc::new(Loaders {
+            start: l.start,
+            workers: RefCell::new(l.workers),
+            lives: RefCell::new(Lives::new(count)),
+            replaced: RefCell::new(vec![0; count]),
+            asked: RefCell::new(HashMap::with_capacity(ROOM)),
+            open: RefCell::new(open.collect()),
+            hear: Box::new(hear),
+            is_over: Cell::default(),
+        });
+        (0..count).for_each(|i| all.listen(i));
+        all
+    }
+
+    fn listen(self: &Rc<Self>, i: usize) {
+        let worker = self.workers.borrow()[i].clone();
+        let me = self.clone();
+        worker.set_onmessage(Some(&gpu::js::callback(move |e| {
+            me.lives.borrow_mut().heard(i);
+            let said = get(&e, "data");
+            if said == ALIVE {
+                return;
+            }
+            if let Some(answer) = said.dyn_ref::<Array>() {
+                let n = |i| answer.get(i).as_f64().unwrap_or(0.0) as u32;
+                me.asked.borrow_mut().remove(&(n(0), n(1)));
+            } else if let Some(kinds) = get(&said, "kinds").dyn_ref::<Array>() {
+                let kinds = kinds.iter().filter_map(|k| get(&k, "kind").as_f64());
+                me.open.borrow_mut().extend(kinds.map(|k| k as u32));
+            }
+            (me.hear)(said);
+        })));
+        let me = self.clone();
+        worker.set_onerror(Some(&gpu::js::callback(move |e| {
+            let why = get(&e, "message").as_string();
+            let why = why.filter(|w| !w.is_empty());
+            let why = why.unwrap_or("no reason given".into());
+            me.lives.borrow_mut().broke(i, &why);
+        })));
+    }
+
+    /// Sends a question about a kind of zone, as `loader::start` has it, to whoever has that kind.
+    pub fn ask(&self, kind: u32, ask: Array) {
+        let workers = self.workers.borrow();
+        let i = kind as usize % workers.len();
+        // One that is starting hears nothing yet. It gets all of them as soon as it can.
+        if self.lives.borrow().is_there(i) {
+            let _ = workers[i].post_message(&ask);
+        }
+        let n = |i| ask.get(i).as_f64().unwrap_or(0.0) as u32;
+        let mut asked = self.asked.borrow_mut();
+        asked.insert((n(0), n(1)), (i, ask));
+    }
+
+    /// Something for the first one, which downloads.
+    pub fn tell_first(&self, news: &JsValue) {
+        let _ = self.workers.borrow()[0].post_message(news);
+    }
+
+    /// Nobody waits any more for what was asked before this turn.
+    pub fn forget(&self, turn: u32) {
+        self.asked.borrow_mut().retain(|q, _| q.0 >= turn);
+    }
+
+    /// `dt` seconds have passed. Returns why loading can't go on, once.
+    pub fn look_after(self: &Rc<Self>, dt: f32) -> Option<String> {
+        for i in self.lives.borrow_mut().pass(dt) {
+            let _ = self.workers.borrow()[i].post_message(&ALIVE.into());
+        }
+        if self.is_over.get() {
+            return None;
+        }
+        let (i, why) = self.lives.borrow_mut().dead()?;
+        // Without a world file nobody downloads for the others, and none can be replaced.
+        let may = i > 0 && self.start.world.is_string();
+        if !may || self.replaced.borrow()[i] == AGAIN {
+            self.is_over.set(true);
+            return Some(why);
+        }
+        self.replaced.borrow_mut()[i] += 1;
+        if let Err(e) = self.replace(i, &why) {
+            self.lives.borrow_mut().broke(i, &e);
+        }
+        None
+    }
+
+    fn replace(self: &Rc<Self>, i: usize, why: &str) -> Result<(), String> {
+        web_sys::console::warn_1(&format!("{why}: another one takes over").into());
+        let old = self.workers.borrow()[i].clone();
+        old.set_onmessage(None);
+        old.set_onerror(None);
+        old.terminate();
+        let line = MessageChannel::new().map_err(|e| message(&e))?;
+        let worker = self
+            .start
+            .spawn(i as u32, Some(line.port2()), Array::new(), Some(why))?;
+        let open = self.open.borrow().iter().copied().collect::<Vec<_>>();
+        let news = obj(&[
+            ("line", line.port1().into()),
+            ("share", (i as u32).into()),
+            ("open", Uint32Array::from(&open[..]).into()),
+        ]);
+        let sent =
+            self.workers.borrow()[0].post_message_with_transfer(&news, &Array::of1(&line.port1()));
+        sent.map_err(|e| message(&e))?;
+        let begun = JsFuture::from(opened(&worker, i as u32));
+        self.workers.borrow_mut()[i] = worker;
+        let me = self.clone();
+        spawn_local(async move {
+            if let Err(e) = begun.await {
+                return me.lives.borrow_mut().broke(i, &message(&e));
+            }
+            me.listen(i);
+            me.lives.borrow_mut().heard(i);
+            let worker = me.workers.borrow()[i].clone();
+            for (_, ask) in me.asked.borrow().values().filter(|a| a.0 == i) {
+                let _ = worker.post_message(ask);
+            }
+        });
+        Ok(())
+    }
+}

@@ -510,10 +510,10 @@
       if (!renewedBox?.isConnected) return;
       if (renewed.size) sayRenewed(); else hide(renewedBox);
     },
-    /** A loader died or stood still, and another one has taken over `what` it had. Nobody loses anything, so
+    /** A loader died or stood still, and another one takes over what it had. Nobody loses anything, so
      *  only the report says it. */
-    left(what) {
-      note(`A loader left ${what}, and another one took it over`);
+    left(why) {
+      note(`${why}: another one took over`);
       send("left", report());
     },
   };

@@ -24,13 +24,14 @@ use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{OnFoot, Walks};
 use crate::hiding::Hiding;
+use crate::loaders::Loading;
 use crate::loss;
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
-use crate::world::{Loading, World};
+use crate::world::World;
 use crate::{alloc, scene, spawn_worker};
 
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;

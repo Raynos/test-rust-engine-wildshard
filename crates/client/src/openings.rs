@@ -101,6 +101,11 @@ impl Openings {
         all.all(|(is, cells)| *is == Is::Open || cells.is_empty())
     }
 
+    /// Its loader was told to open it, and didn't say since that it can't.
+    pub fn is_told(&self, kind: usize) -> bool {
+        !matches!(self.is[kind], Is::Shut(_))
+    }
+
     pub fn opened(&mut self, kind: usize) {
         self.is[kind] = Is::Open;
     }

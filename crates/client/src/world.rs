@@ -20,10 +20,10 @@ use gpu::rows::{
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
 use gpu::wgsl::{Alpha, Variant};
-use js_sys::{Array, Function, JsString, Uint8Array, Uint32Array};
+use js_sys::{Array, JsString, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{JsFuture, spawn_local};
-use web_sys::{DedicatedWorkerGlobalScope, MessageChannel, MessageEvent, MessagePort, Worker};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::DedicatedWorkerGlobalScope;
 
 use stream::meta::{
     ChildRef, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo,
@@ -38,8 +38,8 @@ use crate::fetcher::eye_out;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::links::kid_from;
-use crate::lives::Lives;
-use crate::loader::{ALIVE, SOLID};
+use crate::loader::SOLID;
+use crate::loaders::{Loaders, Loading};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
@@ -48,7 +48,6 @@ use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
-use crate::spawn_worker;
 use crate::steps::group_name;
 use crate::zone::{
     COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
@@ -155,142 +154,6 @@ struct Kind {
     spread: Vec<f32>,
 }
 
-/// The workers that load the zones, before there is a graphics card to put them on.
-pub struct Loading {
-    workers: Vec<Worker>,
-    /// What each says once its zones are open: see `loader::start`. Refused if it fails.
-    first: Array,
-}
-
-/// So often a loader that opens its zones is asked whether it lives, in milliseconds.
-const LOOK_MS: i32 = 5_000;
-/// One that hasn't said a word after so many times won't. A page that was asleep has only missed them.
-const LOOKS: u32 = 6;
-
-/// Settles with the message that a loader sends once its zones are open. Without somebody who
-/// listens for errors, one that fails for lack of memory would leave the page waiting for ever.
-fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
-    js_sys::Promise::new(&mut |done, refuse| {
-        let fail = Rc::new(move |why: &str| {
-            let text = format!("loader {share} {why}");
-            let _ = refuse.call1(&JsValue::NULL, &text.into());
-        });
-        // Times it was asked since it last said anything. None: its zones are open.
-        let silent = Rc::new(Cell::new(Some(0)));
-        let started = Rc::new(Cell::new(false));
-        let (failed, here, heard) = (fail.clone(), started.clone(), silent.clone());
-        worker.set_onmessage(Some(&gpu::js::callback(move |e| {
-            let data = get(&e, "data");
-            here.set(true);
-            heard.set(heard.get().map(|_| 0));
-            if data == ALIVE {
-                return;
-            }
-            if let Some(why) = get(&data, "error").as_string() {
-                failed(&format!("stopped: {why}"));
-            } else if get(&data, "started").is_undefined() {
-                heard.set(None);
-                let _ = done.call1(&JsValue::NULL, &data);
-            }
-        })));
-        let failed = fail.clone();
-        worker.set_onerror(Some(&gpu::js::callback(move |e| {
-            let why = get(&e, "message").as_string();
-            let why = why.filter(|w| !w.is_empty());
-            failed(&format!(
-                "broke: {}",
-                why.unwrap_or("no reason given".into())
-            ));
-        })));
-        let worker = worker.clone();
-        spawn_local(async move {
-            while let Some(times) = silent.get() {
-                if times >= LOOKS {
-                    let s = LOOKS * LOOK_MS as u32 / 1000;
-                    return match started.get() {
-                        true => fail(&format!("broke: not a word for {s} s")),
-                        false => fail(&format!("didn't start within {s} s")),
-                    };
-                }
-                let _ = worker.post_message(&ALIVE.into());
-                silent.set(Some(times + 1));
-                gpu::device::sleep(LOOK_MS).await;
-            }
-        });
-    })
-}
-
-/// More would only wait for the same disk, network and processor.
-const LOADERS: u32 = 4;
-
-impl Loading {
-    /// Loads what the address asks for: a world file, or a few zones side by side.
-    /// The loaders say on the port `steps` how far they are, if there is one.
-    pub fn start(p: &Params, steps: &JsValue) -> Result<Loading, String> {
-        let world = p.world.as_ref();
-        let shares = world.map_or(p.zones.len() as u32, |_| LOADERS);
-        let shares = shares.clamp(1, LOADERS);
-        let world = world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into());
-        let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
-        let ports = steps.dyn_ref::<MessagePort>().map(split);
-        let (mut workers, first) = (Vec::new(), Array::new());
-        // The first one downloads for all, and has a way to each of the others.
-        let more = (1..shares).map(|_| MessageChannel::new());
-        let lines = more.collect::<Result<Vec<_>, _>>();
-        let lines = lines.map_err(|e| message(&e))?;
-        for share in 0..shares {
-            let port = ports.as_ref().map(|more| more());
-            let line = share.checked_sub(1).map(|i| lines[i as usize].port2());
-            let all: Array = match share {
-                0 => lines.iter().map(|l| l.port1()).collect(),
-                _ => Array::new(),
-            };
-            let given = all
-                .iter()
-                .chain(port.iter().chain(&line).map(JsValue::from));
-            let given: Array = given.collect();
-            let fields = [
-                ("world", world.clone()),
-                ("zones", zones.clone().into()),
-                ("copies", p.copies.into()),
-                ("share", share.into()),
-                ("shares", shares.into()),
-                ("steps", port.into()),
-                ("line", line.into()),
-                ("lines", all.into()),
-            ];
-            let worker = spawn_worker("zone", &fields, &given);
-            let worker = worker.map_err(|e| message(&e))?;
-            first.push(&opened(&worker, share));
-            workers.push(worker);
-        }
-        Ok(Loading { workers, first })
-    }
-}
-
-/// Makes more ports that all lead to `to`, and hear everything it says.
-fn split(to: &MessagePort) -> impl Fn() -> MessagePort {
-    let ours: Rc<RefCell<Vec<MessagePort>>> = Rc::default();
-    let (all, out) = (ours.clone(), to.clone());
-    let down = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-        for p in all.borrow().iter() {
-            let _ = p.post_message(&e.data());
-        }
-    });
-    to.set_onmessage(Some(down.as_ref().unchecked_ref()));
-    down.forget(); // lives as long as the worker
-    let up = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-        let _ = out.post_message(&e.data());
-    });
-    let hear = up.into_js_value().unchecked_into::<Function>();
-    move || {
-        let both = MessageChannel::new().expect_throw("a browser with workers has channels");
-        both.port1().set_onmessage(Some(&hear));
-        ours.borrow_mut().push(both.port1());
-        both.port2()
-    }
-}
-
 pub struct World {
     /// Otherwise everything is drawn with its baked look.
     pub own_shaders: bool,
@@ -300,9 +163,7 @@ pub struct World {
     brain: Brain,
     /// Rows of pixels the pools hold detail for.
     most_rows: f32,
-    /// Each has every so-many-th kind of zone: see `loader_of`.
-    workers: Vec<Worker>,
-    lives: Rc<RefCell<Lives>>,
+    loaders: Rc<Loaders>,
     inbox: Inbox,
     /// Kinds that have been opened just now.
     just_open: Rc<RefCell<VecDeque<Opened>>>,
@@ -425,7 +286,6 @@ pub struct World {
     last_time: f64,
     /// When something was last on its way.
     busy_at: f64,
-    _on_message: Vec<Closure<dyn FnMut(MessageEvent)>>,
 }
 
 fn stream_pos(p: WorldPos) -> stream::WorldPos {
@@ -526,7 +386,6 @@ impl World {
         for o in found {
             kinds.get_mut(o.kind).ok_or(odd)?.open(o);
         }
-        let workers = l.workers;
 
         let inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
         let to = inbox.clone();
@@ -543,10 +402,7 @@ impl World {
         let brings = line_brings.clone();
         let late: Rc<RefCell<VecDeque<Opened>>> = Rc::default();
         let come = late.clone();
-        let hear = Rc::new(move |data: JsValue| {
-            if data == ALIVE {
-                return;
-            }
+        let hear = move |data: JsValue| {
             let late = get(&data, "kinds");
             if let Some(kinds) = late.dyn_ref::<Array>() {
                 return come
@@ -583,25 +439,10 @@ impl World {
                 ticket: n(1),
                 bytes: a.get(2).dyn_into().ok(),
             });
-        });
-        let lives = Rc::new(RefCell::new(Lives::new(workers.len())));
-        let mut on_message = Vec::new();
-        for (i, w) in workers.iter().enumerate() {
-            let (hear, l) = (hear.clone(), lives.clone());
-            let heard = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-                l.borrow_mut().heard(i);
-                hear(e.data());
-            });
-            w.set_onmessage(Some(heard.as_ref().unchecked_ref()));
-            on_message.push(heard);
-            let l = lives.clone();
-            w.set_onerror(Some(&gpu::js::callback(move |e| {
-                let why = get(&e, "message").as_string();
-                let why = why.filter(|w| !w.is_empty());
-                l.borrow_mut()
-                    .broke(i, &why.unwrap_or("no reason given".into()));
-            })));
-        }
+        };
+        let open = kinds.iter().zip(0..).filter(|(k, _)| k.is_open);
+        let open: Vec<u32> = open.map(|(_, i)| i).collect();
+        let loaders = Loaders::new(l, open.into_iter(), hear);
 
         let place = |p: &Place| Placement {
             origin: stream::WorldPos {
@@ -695,8 +536,7 @@ impl World {
             source,
             brain,
             most_rows: r.pools.sizes.rows(),
-            workers,
-            lives,
+            loaders,
             inbox,
             just_open: late,
             solid_inbox,
@@ -710,7 +550,6 @@ impl World {
             last_eye: None,
             last_time: 0.0,
             busy_at: 0.0,
-            _on_message: on_message,
         };
         let (zones, threes, blocks) = world.counts();
         let laid = [
@@ -731,7 +570,9 @@ impl World {
     /// few megabytes.
     fn take_opened(&mut self, at: WorldPos) {
         let next = self.just_open.borrow_mut().pop_front();
-        let Some(o) = next.filter(|o| o.kind < self.kinds.len()) else {
+        // One that took over from another loader opens again what it is asked about.
+        let is_new = |o: &Opened| self.kinds.get(o.kind).is_some_and(|k| !k.is_open);
+        let Some(o) = next.filter(is_new) else {
             return;
         };
         let kind = o.kind;
@@ -758,6 +599,7 @@ impl World {
     /// Starts again on a new device, with nothing loaded.
     pub async fn refill(&mut self, r: &mut Renderer) -> Result<(), String> {
         self.turn += 1;
+        self.loaders.forget(self.turn);
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
@@ -1075,11 +917,7 @@ impl World {
             &what.into(),
             &SOLID.into(),
         );
-        let _ = self.loader_of(zone).post_message(&ask);
-    }
-
-    fn loader_of(&self, kind: u32) -> &Worker {
-        &self.workers[kind as usize % self.workers.len()]
+        self.loaders.ask(zone, ask);
     }
 
     /// Hands over what came of that: a ticket and the bytes, if there are any.
@@ -1460,7 +1298,7 @@ impl World {
             // What the picture lacks now comes first, the worst of it before the rest.
             let rank = if a.px > 0.0 { -a.px } else { a.due_in };
             ask.set(6, rank.into());
-            let _ = self.loader_of(a.content).post_message(&ask);
+            self.loaders.ask(a.content, ask);
         }
         self.move_things(r, time);
         let known = !self.still && self.skies.shown[0].share > 0.0;
@@ -1484,7 +1322,7 @@ impl World {
             .map_or(0.0, |old| (eye - from(old)).length() / time as f32);
         (self.told_at, self.told_from) = (now, Some(at));
         let news = eye_out(eye.into(), speed.min(1_000.0), self.fit_here);
-        let _ = self.workers[0].post_message(&news);
+        self.loaders.tell_first(&news);
     }
 
     /// Names the plants near the camera for the next frame. `planes` as in `FrameRow`.
@@ -1544,14 +1382,10 @@ impl World {
         self.jobs.len() as u32
     }
 
-    /// A worker that died would leave what it was asked for open for ever, and the first one loads
-    /// for all. So that ends the flight, with a word and a button on the screen.
+    /// A loader that died would leave what it was asked for open for ever. If nobody can take over, that
+    /// ends the flight, with a word and a button on the screen.
     fn look_after_workers(&self, dt: f32) {
-        let mut lives = self.lives.borrow_mut();
-        for i in lives.pass(dt.clamp(0.0, 0.1)) {
-            let _ = self.workers[i].post_message(&ALIVE.into());
-        }
-        if let Some(why) = lives.dead() {
+        if let Some(why) = self.loaders.look_after(dt.clamp(0.0, 0.1)) {
             let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
             let _ = scope.post_message(&gpu::js::obj(&[("error", why.into())]));
         }

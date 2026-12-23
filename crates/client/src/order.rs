@@ -740,6 +740,17 @@ impl Line {
         }
     }
 
+    /// The zone was opened anew, and these of its pieces are there.
+    pub fn found(&mut self, zone: usize, here: &[bool]) {
+        let f = &mut self.files[zone];
+        for (state, _) in f.states.iter_mut().zip(here).filter(|(_, here)| **here) {
+            if *state == State::Missing {
+                *state = State::Here;
+            }
+        }
+        f.opens = false;
+    }
+
     /// A piece isn't what the file should hold. Says whether to give it up.
     pub fn damaged(&mut self, zone: usize, piece: usize) -> bool {
         let f = &mut self.files[zone];
