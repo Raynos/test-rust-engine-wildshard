@@ -31,12 +31,13 @@ pub struct ChildRef {
     pub tris: u16,
     pub pages: u8,
     pub parents: u8,
-    /// Triangles, in 1/255 of `tris`, that this group's coarser version has.
+    /// Triangles, in 1/255 of `tris`, that this group's coarser version has. What keeps its distance has none, and
+    /// says here how early it may leave a small picture: see [`ChildRef::often`].
     pub coarse: u8,
     pub space: u8,
     /// The zone's own shader group, 0 to 7, or 255 for none.
     pub shader: u8,
-    /// The step of detail, plus [`MODEL`] and [`COPIES`].
+    /// The step of detail ([`STEP`]), plus [`MODEL`], [`COPIES`], [`LASTS`] and [`IN_METRES`].
     pub tier: u8,
 }
 
@@ -44,6 +45,21 @@ pub struct ChildRef {
 pub const MODEL: u8 = 1 << 7;
 /// Marks there what needs a zone's models: their parts, and the batches that say where copies stand.
 pub const COPIES: u8 = 1 << 6;
+/// Marks there a batch that nothing stands for once it is gone, and the model it waits for. When detail falls,
+/// all else gets plainer, but this would vanish. So it keeps its distance.
+pub const LASTS: u8 = 1 << 5;
+/// Marks there what the card lets go at a distance in metres, whatever the size of the picture: its error is
+/// that distance divided by `K_OVER_LIMIT`.
+pub const IN_METRES: u8 = 1 << 4;
+pub const STEP: u8 = 0x0F;
+/// In [`ChildRef::coarse`]: this keeps its distance, but it goes by the size of the picture, like all else.
+pub const FOLLOWS: u8 = 255;
+/// Steps to a doubling there.
+pub const OFTEN_STEPS: f32 = 16.0;
+/// A copy so many pixels across may leave a small picture before the metres that its file says.
+pub const LEAVES_PX: f32 = 3.0;
+/// The pixels that a metre has at a metre's distance, on 1,964 rows at 60 degrees.
+pub const PX_AT_1M: f32 = format::lod::K_OVER_LIMIT * 1.7;
 
 const _: () = assert!(size_of::<ChildRef>() == 32);
 
@@ -60,7 +76,17 @@ impl ChildRef {
     }
     #[inline]
     pub fn coarse_tris(&self) -> u32 {
-        u32::from(self.tris) * u32::from(self.coarse) / 255
+        if self.tier & LASTS != 0 { 0 } else { u32::from(self.tris) * u32::from(self.coarse) / 255 }
+    }
+    /// For [`LASTS`]: so many times smaller than 1,964 rows a picture may be until the largest copy leaves with
+    /// [`LEAVES_PX`] pixels. From there on it leaves earlier. [`FOLLOWS`] for what goes by the size of the picture.
+    #[inline]
+    pub fn often(&self) -> f32 {
+        (f32::from(self.coarse) / OFTEN_STEPS).exp2()
+    }
+    /// Never less than it says.
+    pub fn pack_often(often: f32) -> u8 {
+        (often.max(1.0).log2() * OFTEN_STEPS - 1.0e-3).ceil().clamp(0.0, 254.0) as u8
     }
 }
 

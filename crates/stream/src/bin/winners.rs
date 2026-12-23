@@ -119,6 +119,7 @@ fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
     let (mut all, mut first, mut line) = (Vec::<[f32; 2]>::new(), 0, rig.host.wire_bytes);
     let (mut before, mut told) = (ride.at(0.0).0, 0.0);
     let mut pace = stream::check::Pace::default();
+    let mut came = std::collections::HashMap::<(u32, u32), [f64; 2]>::new();
     let (mut low, mut wrong, mut looks, mut worst, mut full, mut slow) = ([1.0f32; 2], [0.0f32; 4], 0.0f32, 0.0f32, [0.0f32; 7], 0.0f64);
     for n in 1..=(end / rig.step) as u64 {
         let t = n as f64 * rig.step;
@@ -138,6 +139,22 @@ fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
         });
         slow = slow.max(took);
         pace.look(&rig.brain, rig.step as f32);
+        for (which, d, px, w) in pace.which.drain(..) {
+            println!("STEP {t:.2} s: {which:?}, {d:.0} m away, {px:.0} px in all, weight {w:.3?}");
+        }
+        if std::env::var_os("BATCHES").is_some() {
+            for b in stream::check::batches(&rig.brain) {
+                let h = came.entry(b.which).or_insert([f64::NAN; 2]);
+                if let (Some(px), true) = (b.step_px, b.seen) {
+                    println!(
+                        "BATCH {t:.2} s: {:?}, {:.0} m away, takes over at {:.0} m, due {:.2} s ago, loaded {:.2} s ago, its copies differ by {px:.1} px",
+                        b.which, b.away, b.due_at, t - h[0], t - h[1]
+                    );
+                }
+                h[0] = if b.away >= b.due_at || b.on { f64::NAN } else { t.min(h[0]) };
+                h[1] = if b.loaded { t.min(h[1]) } else { f64::NAN };
+            }
+        }
         let s = rig.brain.stats;
         if std::env::var_os("FRAMES").is_some() {
             println!("FRAME {took:.3} {} {} {} {} {} {} {} {} {}", s.work[0], s.work[1], s.work[2], s.work[3], rig.brain.changed().len(), rig.brain.copies().len(), s.easing, s.queued, s.work[4]);
@@ -155,8 +172,8 @@ fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
             let mb = (rig.host.wire_bytes - line) / 1e6;
             (first, line) = (all.len(), rig.host.wire_bytes);
             println!(
-                "RIDE {t:4.0} s, {:4.0} m, {speed:3.0} m/s: goal {:.2}, land {:.2} (least {:.2}), copies {:.2} ({:.2}), outside -{:.1}, changed by {change:.2?} px in a second, {mb:.0} MB, wrong {}, worst {worst:.0} px, full {:.0?}, slowest {slow:.1} ms",
-                at.m[1], s.goal, s.quality, low[0], s.models, low[1], s.behind, percent(wrong.map(|w| w / looks.max(1.0))), full.map(|f| f * 100.0)
+                "RIDE {t:4.0} s, {:4.0} m, {speed:3.0} m/s: goal {:.2}, land {:.2} (least {:.2}), copies {:.2} ({:.2}), margin {:.2}, under way {} of {}, waiting {}, outside -{:.1}, changed by {change:.2?} px in a second, {mb:.0} MB, wrong {}, worst {worst:.0} px, full {:.0?}, slowest {slow:.1} ms",
+                at.m[1], s.goal, s.quality, low[0], s.models, low[1], s.margin, s.in_flight, s.under_way_most, s.queued, s.behind, percent(wrong.map(|w| w / looks.max(1.0))), full.map(|f| f * 100.0)
             );
             told = t;
             (low, wrong, looks, worst, full, slow) = ([1.0; 2], [0.0; 4], 0.0, 0.0, [0.0; 7], 0.0);
@@ -175,7 +192,7 @@ fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
         }
         count
     });
-    println!("RIDE late: groups changed by at most {:.1} px a second, batches of copies by {:.1}; {} of {} batches came or went with a step, {} at once", pace.most[0], pace.most[1], pace.steps[0], pace.steps[1], rig.brain.stats.parted_at_once);
+    println!("RIDE late: groups changed by at most {:.1} px a second, batches of copies by {:.1}; {} of {} batches came or went with a step, {} at once; crowns grew by {:.1} times what is allowed, {} slides came into view half way, detail of copies went by at most {:.4?} halvings in a frame on the card and in the cut", pace.most[0], pace.most[1], pace.steps[0], pace.steps[1], rig.brain.stats.parted_at_once, pace.growth, pace.half, pace.shift);
     println!("RIDE over: land and copies turned back {swings:?} times");
     times.sort_by(|a, b| b.0.total_cmp(&a.0));
     let part = |p: f64| times[(times.len() as f64 * p) as usize].0;
@@ -203,6 +220,19 @@ fn main() {
     let raw: Vec<Vec<u8>> = names.iter().map(|p| std::fs::read(p).unwrap_or_else(|e| panic!("{p}: {e}"))).collect();
     let files: Vec<PageFile> = raw.iter().map(|f| PageFile::read_with(f, true).expect("a good file")).collect();
     let zones = raw.iter().map(|f| RealZone::read(f).expect("a good file")).collect();
+    let told: Vec<_> = raw
+        .iter()
+        .map(|f| {
+            let costs = stream::Costs::read(f).expect("its costs");
+            let stands = stream::nearest::Stands::of(&format::Shard::parse(f).expect("a good shard"), &costs);
+            if args.has("--owners") {
+                let shard = format::Shard::parse(f).expect("a good shard");
+                println!("parts, by the nearest copy, movers: {:?}, clumps {}", stands.told(&shard), costs.clumps.len());
+                shard.movers.iter().take(6).for_each(|m| println!("  {:?} {:?}", m.swept_min, m.swept_max));
+            }
+            (costs, stands)
+        })
+        .collect();
     drop(raw);
     let mut world = match &laid {
         Some((_, text)) => {
@@ -255,6 +285,14 @@ fn main() {
 
     let mut rig = Rig::new(cfg, net, &world, 7);
     rig.step = 1.0 / args.num("--fps", 60.0);
+    for (content, z) in world.zones.iter().enumerate() {
+        let (costs, stands) = &told[z.real.expect("a real file") as usize];
+        rig.brain.set_costs(content as u32, costs.clone());
+        // Without this a part of a model counts by one box round all its copies.
+        if args.has("--nearest") {
+            rig.brain.set_stands(content as u32, stands.clone());
+        }
+    }
     let mut card = Card {
         look: Look::new(cfg.rows, cfg.aspect, file_of),
         files: &files,
@@ -291,7 +329,7 @@ fn main() {
     let say = |rig: &Rig, card: &Card| {
         let s = &rig.brain.stats;
         format!(
-            "want {:.1} px{}, rough {:.1} %, near {:.0?} seen {:.0?}; pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2} and {:.2}, outside -{:.1}, sharp {:.2}, waiting {:4}, cancelled {:5}, full: pages, tiles, nodes, entries, finer, textures, view {:.0?}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
+            "want {:.1} px{}, rough {:.1} %, near {:.0?} seen {:.0?}; pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2} and {:.2}, margin {:.2}, outside -{:.1}, sharp {:.2}, waiting {:4}, cancelled {:5}, full: pages, tiles, nodes, entries, finer, textures, view {:.0?}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
             rig.brain.wanted_px(),
             if rig.brain.fit_to_fly() { ", fit" } else { "" },
             s.rough * 100.0,
@@ -303,6 +341,7 @@ fn main() {
             [s.pages_spare, s.tiles_spare],
             s.quality,
             s.models,
+            s.margin,
             s.behind,
             s.sharp,
             s.queued + s.in_flight,

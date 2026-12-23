@@ -5,6 +5,7 @@
 //! copy costs at every error allowed, and the copies in a batch are gathered into clumps, one for
 //! each model and size.
 
+use crate::meta::{LEAVES_PX, PX_AT_1M};
 use crate::pos::{V3, len};
 use crate::real::half_to_f32;
 use format::lod::K_OVER_LIMIT;
@@ -44,6 +45,36 @@ pub struct Clump {
     /// They thin out from here, and the last is gone there. 0 for never.
     pub thin_from: f32,
     pub gone_at: f32,
+    /// See [`often`].
+    pub often: f32,
+}
+
+/// How many times smaller than 1,964 rows a picture may be until a copy so many metres across, gone at that distance,
+/// leaves with [`LEAVES_PX`] pixels. At least 1.
+pub fn often(tall: f32, gone_at: f32) -> f32 {
+    (tall * PX_AT_1M / (LEAVES_PX * gone_at.max(1.0e-3))).max(1.0)
+}
+
+/// What copies that leave for good make of the metres in their file: `px` is [`crate::Leaving::px`] over
+/// [`PX_AT_1M`]. The same line as in `cut_copies.wgsl`.
+#[inline]
+pub fn nearer(often: f32, [px, far_share]: [f32; 2]) -> f32 {
+    px.min(1.0).max((px * often).min(1.0) * far_share)
+}
+
+/// On how much of the way from `thin_from` to `gone_at` one copy leaves: 1 over this. `radius` in metres.
+#[inline]
+pub fn steep(thin_from: f32, gone_at: f32, radius: f32) -> f32 {
+    ((gone_at - thin_from) * (gone_at + thin_from) / (450.0 * radius.max(1.0e-3))).clamp(1.0, 11.0)
+}
+
+/// How much of a copy stands, as `cut_copies.wgsl` has it. `far`: metres to its foot, `leaves`: from where to where
+/// its kind leaves, `rank`: its place in that order, `batch`: the weight of its batch, `now`: see [`nearer`].
+pub fn grow(far: f32, leaves: [f32; 2], rank: f32, batch: f32, radius: f32, now: [f32; 2]) -> f32 {
+    let [thin_from, gone_at] = leaves.map(|m| m * nearer(often(2.0 * radius, leaves[1]), now));
+    let share = (gone_at - far) / (gone_at - thin_from).max(1.0e-3);
+    let steep = steep(thin_from, gone_at, radius);
+    (share * steep - rank * (steep - 1.0)).clamp(0.0, 1.0).min(batch)
 }
 
 /// The costs of one zone file. Empty if nobody said: then every model counts as one copy.
@@ -219,6 +250,7 @@ impl Costs {
                 big: g.big / n,
                 thin_from: f32::from_bits(g.like.thins[0]),
                 gone_at: f32::from_bits(g.like.thins[1]),
+                often: often(2.0 * g.balls.iter().map(|b| b.1).fold(0.0, f32::max), f32::from_bits(g.like.thins[1])),
             });
         }
     }

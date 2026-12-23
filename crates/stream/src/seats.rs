@@ -12,6 +12,7 @@
 
 use crate::brain::{Brain, COPIES, FINE, FIXED, MOST_PACE, Node, Sabotage, TILE_MARK, USED};
 use crate::costs::Costs;
+use crate::nearest::Stands;
 use crate::meta::{self, ChildRef};
 use crate::pool::{Slots, State};
 use crate::pos::{PITCH, path_dist, scale};
@@ -41,6 +42,9 @@ const STAY_SPEED: f32 = 150.0;
 const STAY_S: f64 = 3.0;
 /// Who sits counts as this much of its distance, so that two don't take turns.
 const SITS: f32 = 0.9;
+/// The place where seats run out comes nearer by at most so many metres for each metre flown, or so many a second.
+const EDGE_COMES: f32 = 1.7;
+const EDGE_LEAST: f32 = 200.0;
 /// One in so many seats, and of every budget, stays free for coming and going.
 const FREE: u32 = 12;
 /// Tables that may be on their way at once.
@@ -166,6 +170,8 @@ pub(crate) struct Seats {
     /// Room for putting the kinds in line.
     key: Vec<f32>,
     order: Vec<u32>,
+    /// When it was last settled who should sit.
+    chose: f64,
     at: usize,
     turn: u32,
     pub asks: Vec<Seat>,
@@ -208,6 +214,7 @@ impl Seats {
             key: vec![0.0; kinds],
             order: (0..kinds as u32).collect(),
             at: 0,
+            chose: 0.0,
             turn: 0,
             asks: Vec::with_capacity(most),
             gone: Vec::with_capacity(most),
@@ -250,7 +257,9 @@ impl Seats {
 
     /// Which kinds should sit, and how far out each may still be drawn. They stand in line by how
     /// near they are. The first that breaks a budget gets no seat, nor does anyone behind it.
-    fn choose(&mut self, now: f64, speed: f32) {
+    fn choose(&mut self, now: f64, speed: f32, jump: bool) {
+        let nearer = if jump { f32::MAX } else { (speed * EDGE_COMES).max(EDGE_LEAST) * (now - self.chose) as f32 };
+        self.chose = now;
         for (rung, r) in self.rungs.iter_mut().enumerate() {
             let Some(r) = r else { continue };
             for (c, (key, near)) in self.key.iter_mut().zip(&self.near).enumerate() {
@@ -286,7 +295,11 @@ impl Seats {
             });
             let end = end.unwrap_or(most);
             let refused = self.order[end..].iter().map(|&c| c as usize).filter(|&c| key[c] < f32::MAX);
-            r.edge = refused.map(|c| self.near[c][0]).fold(f32::MAX, f32::min);
+            let edge = refused.map(|c| self.near[c][0]).fold(f32::MAX, f32::min);
+            // A sharp turn swings the way ahead round, and with it who is refused. Nobody's tables go while they
+            // are drawn, so what is drawn may take its time to thin out.
+            let least = if r.edge < f32::MAX { r.edge - nearer } else { 0.0 };
+            r.edge = edge.max(least);
             r.missing = 0;
             for (i, &c) in self.order.iter().enumerate() {
                 let s = &mut r.of[c as usize];
@@ -441,7 +454,8 @@ impl Brain {
 
     /// A kind's tables are on the card, in the seat they were asked for. Or they aren't to be had, or
     /// there is no room for them after all: then `costs` is `None`, and they are asked for again after
-    /// a pause. `costs` counts only for [`MODELS`], and may be empty.
+    /// a pause. `costs` counts only for [`MODELS`], and may be empty. With [`Brain::set_stands`] before
+    /// this, its models are as detailed as the nearest copy asks for.
     pub fn tables(&mut self, what: Seat, costs: Option<Costs>) {
         let Some(r) = self.seats.rungs.get_mut(usize::from(what.rung)).and_then(Option::as_mut) else { return };
         let Some(s) = r.of.get_mut(what.content as usize).filter(|s| s.is == Is::Coming && s.seat == what.seat && s.turn == what.turn) else {
@@ -459,6 +473,7 @@ impl Brain {
         (s.is, s.tries) = (Is::In, 0);
         if usize::from(what.rung) == MODELS {
             self.costs[what.content as usize] = costs;
+            self.nearest.forget();
         }
         self.seats.filled.push(what);
     }
@@ -508,13 +523,14 @@ impl Brain {
             std::mem::swap(&mut s.near, &mut s.next);
             s.next.fill(AWAY);
             s.at = 0;
-            s.choose(self.now, self.speed);
+            s.choose(self.now, self.speed, self.jump);
         }
         self.seats.give(self.now, self.frame, self.cfg.sabotage == Sabotage::TakeSeatsInUse);
         for k in 0..self.seats.gone.len() {
             let s = self.seats.gone[k];
             if usize::from(s.rung) == MODELS {
                 self.costs[s.content as usize] = Costs::default();
+                self.stands[s.content as usize] = Stands::default();
             }
         }
     }

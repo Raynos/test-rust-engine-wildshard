@@ -1,10 +1,11 @@
 //! The per-frame decisions: the frame's order of work, and the cut. Loading is in `load`.
 //! See the crate notes for the rule that keeps the cut whole.
 
-use crate::costs::Costs;
+use crate::costs::{Costs, nearer};
+use crate::nearest::{Nearest, Stands};
 use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
+use crate::meta::{BAND, ChildRef, FOLLOWS, OFTEN_STEPS, PX_AT_1M, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
 use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
@@ -301,6 +302,27 @@ pub struct Softness {
     pub start: f32,
 }
 
+/// How copies that leave for good do so in the present picture: the renderer's shader has the same line, see
+/// [`crate::costs::nearer`]. Both numbers glide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leaving {
+    /// How many pixels a metre is at a metre's distance, on the canvas at its full size.
+    pub px: f32,
+    /// What is left of their distances, on pictures of less than 1,964 rows. 1, unless what the zones' standing
+    /// copies need fills more than half of the page pool.
+    pub far_share: f32,
+}
+
+/// The same for the brain itself, which goes in steps and stays on the further side of it: the share of [`PX_AT_1M`],
+/// and `far_share`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Leaves {
+    pub now: [f32; 2],
+    pub used: [f32; 2],
+    /// Where `far_share` is going.
+    pub aim: f32,
+}
+
 /// The share of its reach that everything keeps, and how many more halvings far detail may
 /// lose: for the land, and for models.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -325,6 +347,50 @@ pub struct NearChange {
 }
 
 pub(crate) const NO_CAP: f32 = f32::MAX;
+/// And for what keeps its distance when detail falls: see [`crate::meta::LASTS`]. A batch, and the model it waits for,
+/// each times [`ChildRef::often`].
+pub(crate) const LASTS_LAND: f32 = 1.0e33;
+pub(crate) const LASTS_MODEL: f32 = 1.0e27;
+/// No such cap is as high.
+const LASTS_LESS: f32 = 1.0e38;
+/// And for the finer parts of such a model, times a whole number that says where it ends: see [`firm`]. Nothing of it
+/// shows from further off, however wrong its coarser forms are.
+pub(crate) const FIRM: f32 = (1u64 << 60) as f32;
+const FIRM_STEPS: f32 = 64.0;
+/// More than any [`ChildRef::often`] but that of [`FOLLOWS`].
+const MOST_OFTEN: f32 = 6.2e4;
+
+/// `now`: see [`Leaves::used`]. `per_error`: metres for each metre of error in the present picture.
+#[inline]
+fn ends(reach: f32, cap: f32, now: [f32; 2], per_error: f32) -> Option<f32> {
+    if !(FIRM..LASTS_LESS).contains(&cap) {
+        return None;
+    }
+    let share = |often: f32| if often > MOST_OFTEN { 1.0 } else { nearer(often, now) };
+    Some(if cap >= LASTS_LAND {
+        reach * share(cap / LASTS_LAND)
+    } else if cap >= LASTS_MODEL {
+        reach * share(cap / LASTS_MODEL)
+    } else {
+        let code = (cap / FIRM) as u32;
+        let (metres, often) = (((code >> 8) as f32 / FIRM_STEPS).exp2(), code & 255);
+        metres * if often == u32::from(FOLLOWS) { per_error / format::lod::K_OVER_LIMIT } else { share((often as f32 / OFTEN_STEPS).exp2()) }
+    })
+}
+
+/// Is it the coarsest form of a model that keeps its distance? Nothing of it shows before its batches do, and they wait
+/// for it, so it never slides.
+fn waits(n: &Node) -> bool {
+    (LASTS_MODEL..LASTS_LAND).contains(&n.cap)
+}
+
+/// The cap on the parts of a model that keeps its distance: `metres` on 1,964 rows, and its own cap.
+pub(crate) fn firm(metres: f32, cap: f32) -> f32 {
+    let often = ((cap / LASTS_MODEL).log2() * OFTEN_STEPS).round() as u32;
+    // Rounded down, for the model itself must reach further.
+    let metres = (metres.max(1.05).log2() * FIRM_STEPS) as u32;
+    FIRM * (metres.max(1) << 8 | often) as f32
+}
 pub(crate) const ON: u8 = 1;
 pub(crate) const EASING: u8 = 2;
 /// Part of the always-loaded world.
@@ -380,6 +446,9 @@ pub(crate) struct Node {
     pub space: u8,
     pub shader: u8,
     pub pages: u8,
+    /// See [`crate::meta::IN_METRES`]. Of batches, those whose copies leave one by one with distance. Nothing
+    /// coarser stands for those, even if it hangs from a model: that is only so that it waits for its pages.
+    pub metres: bool,
     pub tex_on: u64,
     /// Finer groups that the card named, in the epoch `epoch` and in the one before.
     pub won: u32,
@@ -420,6 +489,7 @@ impl Node {
         space: 0,
         shader: 255,
         pages: 0,
+        metres: false,
         tex_on: 0,
         won: 0,
         was: 0,
@@ -457,9 +527,13 @@ pub struct Stats {
     pub tiles_spare: u32,
     pub nodes: u32,
     pub entries: u32,
+    /// So many of those in flight that won't come, by all that is known: see `Brain::is_lost`.
+    pub lost_pages: u32,
     pub easing: u32,
     pub queued: u32,
     pub in_flight: u32,
+    /// So many pages may be asked for and not yet there: see `Line`.
+    pub under_way_most: u32,
     /// Batches of copies in view that took over from their joined shapes, or gave way to them, with no slide:
     /// by more than a quarter of a pixel in one frame, and not because the camera jumped. Since the start.
     pub parted_at_once: u32,
@@ -484,6 +558,8 @@ pub struct Stats {
     pub quality: f32,
     /// The same for copies of models.
     pub models: f32,
+    /// Pages that standing copies hold which leave for good, and the models that only they need.
+    pub lasting: u32,
     /// What the last sweep found to fit. `quality` slides there, loading is there already.
     pub goal: f32,
     // Totals since the last `forget_history`.
@@ -563,6 +639,10 @@ const PICTURE_SHARE: u32 = 4;
 pub const NEAR_BY: f32 = 60.0;
 /// The part of a slide that one small shift of quality moves, with a little to spare.
 const SHIFT: f32 = 0.06;
+/// What grows out of nothing takes so many metres of flight at most. In two seconds at 200 m/s one would stand
+/// among trees that have only begun. The known price at that speed: the tip of a crown moves up to 251 px
+/// across, by 4.9 px a frame at 120 Hz and by 16.7 at 30 Hz. Up to 50 m/s it is 2.0 and 4.9 at most.
+pub(crate) const GROW_WAY: f32 = 100.0;
 /// A change of so few pixels may come in one frame.
 const EASY_PX: f32 = 0.25;
 /// The most that a long frame does at once, in frames of a 120th of a second.
@@ -603,6 +683,8 @@ pub struct Brain {
     pub(crate) tex_lists: Chunks<TexRef>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
+    pub(crate) stands: Vec<Stands>,
+    pub(crate) nearest: Nearest,
     pub(crate) seats: Seats,
     pub(crate) entries: Vec<DrawEntry>,
     pub(crate) entry_next: Vec<u32>,
@@ -675,6 +757,7 @@ pub struct Brain {
     snap_until: f64,
     /// Since a jump, until all is there: nobody has seen this place yet, so quality needn't slide.
     pub(crate) settling: bool,
+    pub(crate) leaving: Leaves,
     /// Seconds since the frame before, at most a tenth.
     pub(crate) dt: f32,
     /// Where `down` really is on its way. It is put to use in steps too small to see.
@@ -921,6 +1004,8 @@ impl Brain {
             soft: Soft::NONE,
             soft_load: Soft::NONE,
             soft_least: Soft::NONE,
+            stands: vec![Stands::default(); costs.len()],
+            nearest: Nearest::new(),
             costs,
             seats,
             shifted: NONE,
@@ -930,6 +1015,7 @@ impl Brain {
             blur: 0.0,
             blur_at: 0.0,
             settling: true,
+            leaving: Leaves { now: [1.0; 2], used: [1.0; 2], aim: 1.0 },
             dt: 0.0,
             glide: 0.0,
             rows: [cfg.rows; 2],
@@ -960,11 +1046,16 @@ impl Brain {
         self.softness_from(self.soft.land)
     }
     /// The same for copies of models, which keep their detail longer.
+    /// It glides a little in every frame: a copy that stands large in the picture would show each step.
     pub fn softness_of_models(&self) -> Softness {
-        self.softness_from(self.soft.models)
+        self.softness_from(self.soft_at(self.glide).models)
     }
     fn softness_from(&self, [all, far]: [f32; 2]) -> Softness {
         Softness { all, far, start: self.reach * NEAR_ERROR }
+    }
+    /// How copies that leave for good do so in this frame.
+    pub fn leaving(&self) -> Leaving {
+        Leaving { px: self.leaving.now[0] * PX_AT_1M, far_share: self.leaving.now[1] }
     }
     /// The detail of models at the present quality.
     pub fn quality_of_models(&self) -> f32 {
@@ -979,6 +1070,7 @@ impl Brain {
     /// Tells what a zone file costs to draw. Best before the first frame.
     pub fn set_costs(&mut self, content: u32, costs: Costs) {
         self.costs[content as usize] = costs;
+        self.nearest.forget();
     }
 
     /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.
@@ -1069,6 +1161,7 @@ impl Brain {
             + self.places.len() * size_of::<Placement>()
             + self.zones.len() * (size_of::<ZoneInfo>() + size_of::<Costs>() + 2)
             + self.seats.bytes()
+            + self.nearest.bytes()
     }
 
     // ---- The frame ----
@@ -1238,7 +1331,15 @@ impl Brain {
         if cap == NO_CAP {
             return self.by(soft.land, reach);
         }
+        if let Some(ends) = self.ends(reach, cap) {
+            return if cap >= LASTS_MODEL { ends } else { self.by(soft.models, reach).max(whole_near(reach)).min(ends) };
+        }
         self.by(soft.models, reach).min(self.by(soft.land, cap)).max(whole_near(reach))
+    }
+    /// Where something ends that keeps its distance when detail falls, or a part of it.
+    #[inline]
+    pub(crate) fn ends(&self, reach: f32, cap: f32) -> Option<f32> {
+        ends(reach, cap, self.leaving.used, self.reach)
     }
     #[inline]
     fn by(&self, soft: [f32; 2], reach: f32) -> f32 {
@@ -1262,10 +1363,22 @@ impl Brain {
         }
         let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(&n));
         let reach = free.min(held);
-        let d = box_dist(self.local(n.cell), &n.bx);
+        let at = self.local(n.cell);
+        let d = box_dist(at, &n.bx).max(if n.is(FIXED) { 0.0 } else { self.nearest(at, n.cell, n.group, false) });
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
+        // What nothing coarser stands for is there or not, and gets there slowly. How much of each copy
+        // stands at which distance is the card's to say: this weight goes in steps, and each would show.
+        let (t, whole) = if self.grows(&n) || waits(&n) {
+            (f32::from(t > 0.0), reach)
+        } else if (FIRM..LASTS_MODEL).contains(&n.cap) && reach == free {
+            // Its parts slide by their own distance, and end with it.
+            let own = self.by(self.soft.models, n.reach).max(whole_near(n.reach));
+            (if d < reach { ((own - d) / (own * (1.0 - BAND)).max(1.0e-6)).clamp(0.0, 1.0) } else { 0.0 }, reach.min(own * BAND))
+        } else {
+            (t, reach * BAND)
+        };
         // What honest movement could have changed since the last look, or a small shift of quality.
         let shifted = if self.shifted == NONE { 0.0 } else { SHIFT };
         // The distance a zone is held to moves faster than the camera, and a few frames at a time.
@@ -1286,9 +1399,9 @@ impl Brain {
         } else if !n.is(ON) {
             reach - d // blocked; whatever blocks it wakes it
         } else if t == 1.0 {
-            reach * BAND - d
+            whole - d
         } else {
-            (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
+            (reach - d).min(d - whole).min(band * self.cfg.morph_step).max(0.0)
         };
         let nap = if n.is(FIXED) { f32::MAX } else { self.seats.nap(n.needing()) };
         self.cut_wheel.sleep(id, edge.min(nap));
@@ -1317,7 +1430,13 @@ impl Brain {
 
     /// Places copies of models, whose coarsest forms it hangs from.
     pub(crate) fn is_batch(&self, n: &Node) -> bool {
-        n.is(COPIES) && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
+        n.is(COPIES) && !n.metres && n.cap >= LASTS_LAND && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap < LASTS_LAND)
+    }
+
+    /// Places copies that nothing coarser stands for. They grow out of nothing, so their error says far too
+    /// little about how much a picture changes when they come late or go early.
+    pub(crate) fn grows(&self, n: &Node) -> bool {
+        n.is(COPIES) && n.cap >= LASTS_LAND && n.asset != NONE && self.pages.assets[n.asset as usize].kids_n == 0 && !self.is_batch(n)
     }
 
     /// After a batch came or went: did it do so with a slide? `was`: its weight before.
@@ -1325,7 +1444,8 @@ impl Brain {
         let n = self.nodes[id as usize];
         let by = (n.w - was).abs();
         // A slide's own steps are smaller than this.
-        if by <= 0.15 || self.snap || !self.is_batch(&n) || by * self.change_px(&n, n.reach, d) <= EASY_PX || !self.sees(n.cell, &n.bx) {
+        let shows = self.grows(&n) || self.is_batch(&n) && by * self.change_px(&n, n.reach, d) > EASY_PX;
+        if by <= 0.15 || self.snap || !shows || !self.sees(n.cell, &n.bx) {
             return;
         }
         let k = self.stats.parted_at_once as usize % self.stats.parted_last.len();
@@ -1335,12 +1455,15 @@ impl Brain {
 
     /// May a weight that isn't easing change by so much in this frame?
     fn may_step(&self, n: &Node, by: f32, follow: f32, reach: f32, d: f32) -> bool {
-        if by == 0.0 {
+        if by == 0.0 || waits(n) {
             return true;
         }
         // With a batch its copies change by several steps at once, so nothing but the pixels counts.
         if self.cfg.late_px_per_s > 0.0 && self.is_batch(n) {
             return by.abs() * self.change_px(n, n.reach, d) <= EASY_PX;
+        }
+        if self.cfg.late_px_per_s > 0.0 && self.grows(n) {
+            return false;
         }
         // The last case: the whole slide is under a quarter of a pixel.
         by.abs() <= follow || (by < 0.0 && reach < 0.15 * d)
@@ -1355,19 +1478,24 @@ impl Brain {
         }
         for p in n.parents() {
             let top = &self.nodes[(p >> 5) as usize];
-            if top.cap == NO_CAP || top.asset == NONE {
+            if top.cap >= LASTS_LAND || top.asset == NONE {
                 continue;
             }
             let a = &self.pages.assets[top.asset as usize];
             let mut kid = a.kids;
             for bit in 0..usize::from(a.kids_n) {
                 let k = self.kid_lists.step(&mut kid, bit);
-                if k.tier & crate::meta::MODEL != 0 {
+                if k.tier & (crate::meta::MODEL | crate::meta::LASTS) == crate::meta::MODEL {
                     far = far.max(self.reach_of(&k, top.reach, top.cap).0);
                 }
             }
         }
         far
+    }
+
+    /// Is it out of the picture, so that nobody sees it change?
+    fn unseen(&self, n: &Node) -> bool {
+        (self.winners.by_view || self.cfg.late_px_per_s > 0.0) && !n.is(FIXED) && !self.sees(n.cell, &n.bx)
     }
 
     /// Is any of a box in the picture?
@@ -1407,9 +1535,9 @@ impl Brain {
             return;
         }
         // Nobody sees it change there.
-        let outside = self.winners.by_view && !n.is(FIXED) && !self.sees(n.cell, &n.bx);
+        let outside = self.unseen(&n);
         // The shapes that copies are joined into go in this frame, so the copies have to look like them.
-        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || t * self.change_px(&n, n.reach, d) <= EASY_PX;
+        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || !self.grows(&n) && t * self.change_px(&n, n.reach, d) <= EASY_PX;
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
@@ -1418,13 +1546,15 @@ impl Brain {
         if !n.is(FIXED) {
             self.seats.count(content, n.needing(), true);
         }
-        if self.snap || outside || t <= follow && easy {
+        if self.snap || outside || t <= follow && easy || waits(&n) {
             node.w = t;
         } else {
             node.w = 0.0;
             self.start_easing(id);
+            // What grows starts at its full weight, so only the distance says whether it comes late.
+            let due = ((reach - d) / (reach * (1.0 - BAND)).max(1.0e-6)).min(t);
             // Right after a jump detail may change in one step, and what that asks for isn't late.
-            if t > follow && !(self.settling && self.sizes.just_changed(self.now)) {
+            if due > follow && !(self.settling && self.sizes.just_changed(self.now)) {
                 self.count_late(&n, reach, d);
             }
         }
@@ -1448,18 +1578,23 @@ impl Brain {
         let goal = if hold { 1.0 } else { t };
         let mut w = n.w;
         if n.is(EASING) {
-            // What is far too coarse must not wait for a smooth change at every step on the way.
-            let hurry = if self.winners.on { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
+            // What is far too coarse must not wait for a smooth change at every step on the way. For copies
+            // that part from the land nothing waits.
+            let hurry = if self.winners.on && !(self.is_batch(&n) || self.grows(&n)) { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
             let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
                 // By its true reach: what is softened is wrong by more pixels, not by fewer.
-                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n))];
-                (self.change_px(&n, n.reach, d) / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
+                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))];
+                // Each step goes on from where the slide is, so another speed only changes how fast it goes.
+                let most = if self.grows(&n) { most.min(GROW_WAY / self.speed.max(1.0)) } else { most };
+                let px = if self.grows(&n) { f32::MAX } else { self.change_px(&n, n.reach, d) };
+                (px / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
             } else {
                 self.cfg.ease_s
             };
             let step = ((self.now - n.eased) as f32 * hurry / long).min(0.1 * hurry);
             self.nodes[id as usize].eased = self.now;
-            if (goal - w).abs() <= step || self.snap {
+            // A slide that nobody sees is over at once, or a quick turn would show the rest of it.
+            if (goal - w).abs() <= step || self.snap || self.unseen(&n) {
                 w = goal;
                 self.stop_easing(id);
             } else {
@@ -1653,5 +1788,38 @@ impl Brain {
         let keep = if s.want_left > 0 { 0.7 } else { 0.0 };
         s.near_px = std::array::from_fn(|k| self.missing[0][k].max(keep * s.near_px[k]));
         s.seen_px = std::array::from_fn(|k| self.missing[1][k].max(keep * s.seen_px[k]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the picture and the pool: a batch ends before the model it waits for, and that model's parts end in
+    /// between. Nothing is wanted without what it waits for.
+    #[test]
+    fn a_model_outlasts_its_copies_and_its_parts() {
+        let mut rng = crate::layout::Rng(3);
+        for _ in 0..200_000 {
+            let metres = 2.0 + 6000.0 * rng.unit().powi(3);
+            let own = (rng.unit() * 17.0).exp2();
+            let code = |often: f32| f32::from(ChildRef::pack_often(often));
+            let often = |code: f32| (code / OFTEN_STEPS).exp2();
+            let px = 0.2 + 1.4 * rng.unit();
+            let now = [px, px.min(1.0) + (1.0 - px.min(1.0)) * rng.unit()];
+            let per_error = 1000.5 * px;
+            // As `real.rs` makes them: the model a fiftieth further.
+            let batch = ends(metres, LASTS_LAND * often(code(own)), now, per_error).unwrap();
+            let top_cap = LASTS_MODEL * often(code(own));
+            let top = ends(metres * 1.02, top_cap, now, per_error).unwrap();
+            let part = ends(9.0e9, firm(metres * 1.02, top_cap), now, per_error).unwrap();
+            assert!(batch <= part * 1.0001 && part <= top * 1.0001, "{batch} {part} {top}, often {own}, {now:?}");
+            assert!(batch >= metres * nearer(own.min(6.0e4), now) * 0.9999);
+            // What goes by the size of the picture.
+            let cap = LASTS_MODEL * often(255.0);
+            let (top, part) = (ends(metres * px, cap, now, per_error).unwrap(), ends(9.0e9, firm(metres, cap), now, per_error).unwrap());
+            assert!((top - metres * px).abs() < 0.001 * top && part <= top * 1.0001 && part > top * 0.98, "{part} {top}");
+        }
+        assert!([NO_CAP, 1.0, 5.0e4].iter().all(|&c| ends(100.0, c, [1.0; 2], 1000.5).is_none()));
     }
 }

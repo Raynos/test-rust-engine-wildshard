@@ -16,6 +16,7 @@ use stream::real::RealZone;
 use stream::sim::flight::{self, Camera, FRAME, Flight, Rig};
 use stream::sim::host::Net;
 use stream::sim::model::World;
+use stream::sim::parting::Parting;
 use stream::sim::page::{Counter, Eye, Item, Loop, PageFile};
 use stream::{Config, WorldPos, check};
 
@@ -140,6 +141,7 @@ fn main() {
     cfg.turn_share = [args.num("--wide-share", cfg.turn_share[0]), args.num("--turn-share", cfg.turn_share[1])];
     cfg.tex_chunks = args.num("--tex-chunks", cfg.tex_chunks);
     cfg.rows = args.num("--rows", cfg.rows);
+    cfg.back_px_per_s = args.num("--back", cfg.back_px_per_s);
     cfg.aspect = args.num("--aspect", cfg.aspect);
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
     if args.has("--measure-only") {
@@ -159,6 +161,9 @@ fn main() {
         cfg.lead_s,
         cfg.page_ahead_s
     );
+    if args.has("--thinning") {
+        return thinning(&world, net, cfg, &args);
+    }
     if args.has("--ride") {
         ride(&world, net, cfg, &args);
         return;
@@ -734,6 +739,49 @@ fn from_empty(mut rig: Rig, files: &[PageFile], eye: &Eye, step: f32, args: &Arg
     }
 }
 
+/// Does the brain know every copy that thins out for one? Stands at many places in one zone of each kind.
+fn thinning(world: &World, net: Net, cfg: Config, args: &Args) {
+    let files = page_files(args);
+    let (shards, _) = layout(&std::fs::read_to_string(args.text("--layout").expect("--layout world.json")).expect("the layout"));
+    let all = stream::sim::parting::thinning(&files);
+    let mut rig = told(cfg, net, world, args);
+    println!("zone, batches that thin and their copies, batches with others too, linked, linked and known, others taken for such");
+    for (f, name) in shards.iter().enumerate() {
+        let own: Vec<_> = all.iter().filter(|(k, _)| k.0 == f as u32).collect();
+        let Some(place) = world.places.iter().find(|p| p.content == f as u32) else { continue };
+        let (mut linked, mut grow) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for k in (0..25).filter(|_| !own.is_empty()) {
+            rig.settle(place.origin.moved([(k % 5 - 2) as f32 * 100.0, 20.0, (k / 5 - 2) as f32 * 100.0]), 20.0);
+            linked.extend(stream::sim::parting::linked(&rig.brain));
+            grow.extend(stream::sim::parting::growing(&rig.brain));
+        }
+        let count = |of: &std::collections::HashSet<_>| own.iter().filter(|(k, _)| of.contains(*k)).fold([0, 0], |[n, c], (_, v)| [n + 1, c + v.0]);
+        let mixed = own.iter().filter(|(_, v)| !v.1).count();
+        let wrong = grow.iter().filter(|k| k.0 == f as u32 && !all.contains_key(*k)).count();
+        println!("THIN {name} {:?} {mixed} {:?} {:?} {wrong}", [own.len(), own.iter().map(|(_, v)| v.0).sum()], count(&linked), count(&grow));
+    }
+}
+
+/// What changed at once along a ride, by kind of copy, and the worst of it one by one.
+fn parted(p: &Parting, files: &[PageFile], args: &Args) {
+    let (shards, _) = layout(&std::fs::read_to_string(args.text("--layout").expect("--layout world.json")).expect("the layout"));
+    let mut kinds: Vec<_> = p.kinds.iter().filter(|k| k.1.1 > 0).collect();
+    kinds.sort_unstable_by_key(|k| *k.0);
+    println!("zone, model, metres round, way, changes over {} px, worst px, at s, far m, part", p.least_px);
+    for (&(file, model), &(way, _)) in kinds {
+        let own = p.changes.iter().filter(|c| (c.file, c.model) == (file, model));
+        let count = own.clone().count();
+        if let Some(c) = own.max_by(|a, b| a.px.total_cmp(&b.px)) {
+            println!("KIND {} {model} {:.1} {way:?} {count} {:.1} {:.2} {:.0} {:.2} {:?}", shards[file as usize], Parting::size_of(files, file, model), c.px, c.t, c.far, c.part, c.leaves);
+        }
+    }
+    let mut worst: Vec<_> = p.changes.iter().collect();
+    worst.sort_unstable_by(|a, b| b.px.total_cmp(&a.px));
+    for c in worst.iter().take(args.num("--most", 40)) {
+        println!("CHANGE {:.3} {} cell {} group {} copy {} model {} {:?} {:.1} px part {:.2} at {:.3} {:.3} far {:.0} weight {:.3} before {:.3}", c.t, shards[c.file as usize], c.cell, c.group, c.copy, c.model, c.way, c.px, c.part, c.at[0], c.at[1], c.far, c.weight[0], c.weight[1]);
+    }
+}
+
 fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     let text = std::fs::read_to_string(args.text("--ride").expect("--ride scenario.json")).expect("the scenario");
     let rows = text.split("\"poses\":").nth(1).expect("poses");
@@ -772,6 +820,9 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     rig.pose_bytes = args.num("--poses", 24_000);
     let every: u64 = args.num("--count", 4);
     let mut before = first.0;
+    let mut parting = Parting::new(args.num("--least-px", 2.0));
+    let picture = args.num("--picture-s", 1.0 / 30.0);
+    let mut shot = 0;
     let (line, mut needed) = (rig.host.wire_bytes, 0);
     // Per frame: land, copies, the fullest list, what the brain says it is.
     let mut all: Vec<[f32; 5]> = Vec::new();
@@ -796,6 +847,10 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         if n.is_multiple_of(120) {
             holes += u32::from(rig.check().and_then(|()| check::books(&rig.brain)).is_err());
         }
+        if args.has("--parting") && (n as f64 * step - 2.0) >= f64::from(shot) * picture {
+            shot += 1;
+            parting.look(&rig.brain, &files, &eye, t);
+        }
         let s = rig.brain.stats;
         most = [most[0].max(s.cut_checks), most[1].max(s.cut_left), most[2].max(s.want_left)];
         needed = needed.max(s.pages_needed);
@@ -817,6 +872,9 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
             most = [0; 3];
             rig.brain.stats.late_px = 0.0;
         }
+    }
+    if args.has("--parting") {
+        return parted(&parting, &files, args);
     }
     let second = (1.0 / step) as usize;
     let change = |k: usize| all.windows(second + 1).map(|w| 1.0 - (w[0][k] / w[second][k]).min(w[second][k] / w[0][k])).fold(0.0f32, f32::max);

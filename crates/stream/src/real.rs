@@ -15,7 +15,8 @@
 //!   top group too, as far as the field's last plant stands. So do **the textures of skies**.
 //! - **Batches** of placements wait for the top group of every model they place.
 
-use crate::meta::{BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, SKY, TexRef, ZoneInfo};
+use crate::costs::{often, steep};
+use crate::meta::{BAND, COPIES, ChildRef, FOLLOWS, IN_METRES, LASTS, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, SKY, STEP, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::{Box3, PITCH};
 use format::field::{Fields, WIDEST};
@@ -77,6 +78,11 @@ struct Piece {
     model: usize,
     batch: bool,
     pages: usize,
+    /// See [`LASTS`] and [`IN_METRES`].
+    lasts: bool,
+    metres: bool,
+    /// See [`ChildRef::often`].
+    often: f32,
 }
 
 /// Where a model stands, how big, and the largest error of the batches placing it.
@@ -87,8 +93,14 @@ struct Use {
     /// The size of the smallest.
     least: f32,
     error: f32,
+    lasts: bool,
+    metres: bool,
+    /// Of its batches the largest error times [`ChildRef::often`].
+    seen: f32,
 }
 
+/// The least that a small picture leaves of 1,964 rows.
+const LEAST_ROWS: f32 = 560.0 / 1964.0;
 const NOTHING: Box3 = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
 
 /// The metres from which a metre of error is seen, at the least detail that [`needed`] is exact for:
@@ -129,29 +141,45 @@ fn needed(p: &mut [Piece], kids: &[Vec<u32>], own: &[Box3]) {
     }
 }
 
+/// So many times coarser is the land that something hangs from which keeps its distance: 560 rows leave 0.28 of
+/// the land's distances, and its lowest detail 0.2 of those.
+const FAR_HOME: f32 = 24.0;
+/// The same from one model to another, of which one keeps its distance in metres and the other follows the size of
+/// the picture, by whether it is the finer one that does. Pictures have 560 to some 2,900 rows, and 1,964 are 1.
+const OTHER_HOME: [f32; 2] = [2.0, 4.8];
+/// A model that keeps its distance is there a little before its batches, which wait for it.
+const FIRST: f32 = 1.02;
+
 /// Ties every group to coarser ones, and checks the promises the brain relies on. Returns
 /// each group's finer groups, and how many pieces had to be hung somewhere.
 fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u32>>, u32), String> {
     let n = p.len();
     let unused = |g: &Piece| g.model > 0 && uses[g.model].is_none();
-    // A model's top group must reach further than its batches, and than its own detail, which
-    // can be wanted from further off than a batch of small error.
+    let mut kids: Vec<Vec<u32>> = vec![Vec::new(); n];
+    for (i, g) in p.iter().enumerate() {
+        for &q in &g.parents {
+            kids.get_mut(q as usize).ok_or("a coarser group that isn't there")?.push(i as u32);
+        }
+    }
+    // A model's top group must reach further than its batches, which wait for it, and than its own detail. Where the
+    // batches leave for good nothing of the model shows from further off than they do, however wrong its coarser forms
+    // are, so it all ends there: see `Brain::ends`.
     let mut reach = vec![0.0f32; uses.len()];
-    for g in p.iter().filter(|g| g.model > 0) {
+    for g in p.iter().filter(|g| g.model > 0 && g.error != NEVER) {
         let Some(u) = uses[g.model] else { continue };
-        let own = if g.error == NEVER { 0.0 } else { g.error * u.scale };
-        reach[g.model] = reach[g.model].max(own).max(u.error);
+        reach[g.model] = reach[g.model].max(g.error * u.scale);
     }
     for g in p.iter_mut().filter(|g| g.model > 0) {
         let Some(u) = uses[g.model] else { continue };
         // Any part of the model can be as near as the nearest placement.
         g.bx = u.bx;
-        g.error = if g.error == NEVER { reach[g.model] * 1.01 / BAND } else { g.error * u.scale };
-    }
-    let mut kids: Vec<Vec<u32>> = vec![Vec::new(); n];
-    for (i, g) in p.iter().enumerate() {
-        for &q in &g.parents {
-            kids.get_mut(q as usize).ok_or("a coarser group that isn't there")?.push(i as u32);
+        if g.error != NEVER {
+            g.error *= u.scale;
+        } else if u.lasts {
+            (g.error, g.lasts, g.metres) = (u.error * FIRST, true, u.metres);
+            g.often = (u.seen / u.error.max(1.0e-9)).max(1.0);
+        } else {
+            g.error = reach[g.model].max(u.error) * 1.01 / BAND;
         }
     }
     // Homes are found by the boxes round all that is finer: a home must cover what hangs there.
@@ -165,17 +193,49 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
         }
     }
     let mut hung = 0;
-    for i in 0..n {
-        if i == top || !p[i].parents.is_empty() || unused(&p[i]) {
-            continue;
-        }
-        let fits = |q: usize| {
-            q != i && p[q].model == 0 && !p[q].batch && kids[q].len() < MAX_KIDS
-                && p[i].error <= p[q].error * BAND && inside(&hull[i], &hull[q])
+    // What keeps its distance goes last, the furthest first. There can be hundreds of such models, and a group has
+    // room for 32 finer ones, so most of them hang from each other: each brings as many places as it takes. Only the
+    // furthest of each sort goes first, so that there always is one to begin with.
+    let mut loose: Vec<usize> = (0..n).filter(|&i| i != top && p[i].parents.is_empty() && !unused(&p[i])).collect();
+    let firsts = [false, true].map(|metres| {
+        let sort = loose.iter().copied().filter(|&i| p[i].lasts && p[i].model > 0 && p[i].metres == metres);
+        sort.max_by(|&a, &b| p[a].error.total_cmp(&p[b].error))
+    });
+    let turn = |g: &Piece, i: usize| if firsts.contains(&Some(i)) { 0 } else { 1 + u8::from(g.lasts) };
+    loose.sort_by(|&a, &b| {
+        turn(&p[a], a).cmp(&turn(&p[b], b)).then(if p[a].lasts { p[b].error.total_cmp(&p[a].error) } else { a.cmp(&b) })
+    });
+    for i in loose {
+        let g = &p[i];
+        let room = |q: usize| q != i && !p[q].batch && kids[q].len() < MAX_KIDS && g.error <= p[q].error * BAND;
+        let land = |q: &usize| p[*q].model == 0 && room(*q) && inside(&hull[i], &hull[*q]);
+        let by_error = |a: &usize, b: &usize| p[*a].error.total_cmp(&p[*b].error);
+        let home = if g.lasts {
+            // It is wanted from as far when the picture is small and the land has lost detail, so it hangs where the
+            // land is open even then. Without room there: from a model that never loses its distance either.
+            let far = (0..n).filter(land).filter(|&q| p[q].error >= g.error * FAR_HOME).min_by(by_error);
+            let same = |q: usize| {
+                let q = &p[q];
+                let more = if q.metres == g.metres { 1.0 } else { OTHER_HOME[usize::from(g.metres)] };
+                q.model > 0 && q.lasts && !q.parents.is_empty() && q.error >= g.error * more
+            };
+            let free = |q: usize| q != i && kids[q].len() < MAX_KIDS && same(q);
+            // On a small picture it must reach further too. The one that reaches furthest is there long before.
+            let model = || (0..n).filter(|&q| free(q) && p[q].error * p[q].often >= g.error * g.often).max_by(by_error);
+            let any = || (0..n).filter(|&q| free(q)).max_by(by_error);
+            far.or_else(model).or_else(any).or_else(|| (0..n).filter(land).max_by(by_error))
+        } else {
+            // The smallest error that will do: it then isn't looked at until it's close.
+            (0..n).filter(land).min_by(by_error)
         };
-        // The smallest error that will do: it then isn't looked at until it's close.
-        let home = (0..n).filter(|&q| fits(q)).min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
         let home = home.ok_or_else(|| format!("group {i} vanishes at a distance, and no coarser group has room for it"))?;
+        // If none does, this one and all that it hangs from stay a little longer.
+        let (mut up, seen) = (home, if p[i].metres { p[i].error * p[i].often } else { 0.0 });
+        while p[up].model > 0 && p[up].metres && p[up].error * p[up].often < seen {
+            p[up].often = seen / p[up].error;
+            let Some(&next) = p[up].parents.first() else { break };
+            up = next as usize;
+        }
         p[i].parents.push(home as u32);
         kids[home].push(i as u32);
         hung += 1;
@@ -190,7 +250,9 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
         }
         for &k in &kids[i] {
             let k = &p[k as usize];
-            if k.error > g.error * BAND {
+            // What keeps its distance only waits for what is there long before, and its parts end with it.
+            let ends = k.lasts || k.model > 0 && uses[k.model].is_some_and(|u| u.lasts);
+            if k.error > g.error * BAND && !ends {
                 return Err(format!("a group with error {} is finer than group {i}, with error {}", k.error, g.error));
             }
         }
@@ -223,6 +285,39 @@ struct Inside {
     wears: Vec<Blocks>,
     /// By group: the box round its own clusters, wherever they slide to. Empty for batches.
     own: Vec<Box3>,
+    /// Which models each batch places, how big at most, and at least.
+    placed: Vec<(usize, usize, f32, f32)>,
+    /// By group, for a batch whose copies all leave for good and that stands still.
+    leaves: Vec<Leaves>,
+}
+
+/// Where the copies of a batch are, and until where the last of them stands.
+#[derive(Clone, Copy, Debug)]
+struct Leaves {
+    bx: Box3,
+    /// Metres from that box at which none is left, on 1,964 rows. The same times [`ChildRef::often`].
+    last: f32,
+    seen: f32,
+    /// Not all of them do.
+    stay: bool,
+}
+
+impl Leaves {
+    const NONE: Self = Self { bx: NOTHING, last: 0.0, seen: 0.0, stay: false };
+
+    /// `ball`: the model's own.
+    fn copy(&mut self, ball: Sphere, big: f32, r: &format::InstanceRun, i: &format::Instance) {
+        self.stay |= r.gone_at <= 0.0;
+        let radius = ball[3] * big;
+        let round = radius + big * (ball[0] * ball[0] + ball[1] * ball[1] + ball[2] * ball[2]).sqrt();
+        join(&mut self.bx, &sphere_box([i.pos[0], i.pos[1], i.pos[2], round]));
+        // Its place in the order says how far it goes, and the smaller the picture, the less that counts.
+        let steep = (steep(r.thin_from, r.gone_at, radius) * LEAST_ROWS * LEAST_ROWS).max(1.0);
+        let gone = r.gone_at - (r.gone_at - r.thin_from) * f32::from(i.rank) / 65_535.0 * (steep - 1.0) / steep;
+        let from_box = (gone - round).max(2.0);
+        self.last = self.last.max(from_box);
+        self.seen = self.seen.max(from_box * often(2.0 * radius, r.gone_at));
+    }
 }
 
 impl Inside {
@@ -238,6 +333,8 @@ impl Inside {
             finer: vec![Vec::new(); pieces.len()],
             wears: vec![Blocks::new(); pieces.len()],
             own: vec![NOTHING; pieces.len()],
+            placed: Vec::new(),
+            leaves: vec![Leaves::NONE; pieces.len()],
         };
         let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
         let mut entries = t.pages.iter();
@@ -257,23 +354,50 @@ impl Inside {
                 }
             }
         }
+        all.settle(pieces);
         Ok(all)
+    }
+
+    /// Once all pages are read: how far each batch is wanted, and with it the models that it places.
+    fn settle(&mut self, pieces: &mut [Piece]) {
+        for (g, l) in pieces.iter_mut().zip(&self.leaves).filter(|(g, l)| g.batch && g.lasts && g.metres && !l.stay && l.last > 0.0) {
+            // Less for steps of 1/32 m.
+            (g.bx, g.error, g.often) = (l.bx, (l.last + 0.1) / format::lod::K_OVER_LIMIT, (l.seen / l.last).max(1.0));
+        }
+        // Of the others nobody says how small their copies get, so they stay as long as any might.
+        for (g, _) in pieces.iter_mut().zip(&self.leaves).filter(|(g, l)| g.batch && g.lasts && g.metres && l.stay) {
+            g.often = f32::from(u16::MAX);
+        }
+        for &(m, batch, big, small) in &self.placed {
+            let at = &pieces[batch];
+            let u = self.uses[m].get_or_insert(Use { bx: at.bx, scale: 0.0, least: f32::MAX, error: 0.0, lasts: false, metres: false, seen: 0.0 });
+            join(&mut u.bx, &at.bx);
+            u.scale = u.scale.max(big);
+            u.least = u.least.min(small);
+            u.error = u.error.max(at.error);
+            u.seen = u.seen.max(at.error * at.often);
+            (u.lasts, u.metres) = (u.lasts || at.lasts, u.metres || at.metres);
+        }
     }
 
     fn batch(&mut self, shard: &Shard<'_>, page: &[u8], batch: usize, pieces: &mut [Piece]) -> Result<(), String> {
         let (runs, placed) = Page::parse_instances(page).map_err(|e| format!("{e:?}"))?;
+        pieces.get_mut(batch).ok_or("a batch without a group")?.metres |= runs.iter().any(|r| r.gone_at > 0.0);
+        // What moves is where its mover is.
+        self.leaves[batch].stay |= Page::header(page).map_err(|e| format!("{e:?}"))?.mover >= 0;
         for r in runs {
             let m = usize::from(r.model);
             let model = shard.tables.models.get(m).filter(|_| m > 0).ok_or("a batch places a model that isn't there")?;
             let run = placed.get(usize::from(r.first)..usize::from(r.first) + usize::from(r.count)).ok_or("placements out of range")?;
             let sizes = run.iter().map(|i| i.scale.map(|s| half_to_f32(s).abs()).into_iter().fold(0.0, f32::max));
             let (big, small) = sizes.fold((0.0f32, f32::MAX), |(big, small), s| (big.max(s), small.min(s)));
+            let ball = model.sphere;
+            for i in run {
+                let big = i.scale.map(|s| half_to_f32(s).abs()).into_iter().fold(0.0, f32::max);
+                self.leaves[batch].copy(ball, big, r, i);
+            }
+            self.placed.push((m, batch, big, small));
             let at = pieces.get_mut(batch).ok_or("a batch without a group")?;
-            let u = self.uses[m].get_or_insert(Use { bx: at.bx, scale: 0.0, least: f32::MAX, error: 0.0 });
-            join(&mut u.bx, &at.bx);
-            u.scale = u.scale.max(big);
-            u.least = u.least.min(small);
-            u.error = u.error.max(at.error);
             // Without a top group the model vanishes far off, so there's nothing to wait for.
             if model.top != NONE && !at.parents.contains(&model.top) {
                 at.parents.push(model.top);
@@ -343,10 +467,13 @@ impl RealZone {
                 model: usize::from(g.model),
                 batch: g.flags & group_flags::BATCH != 0,
                 pages: usize::from(g.page_count),
+                lasts: g.flags & group_flags::FADES != 0,
+                metres: false,
+                often: 1.0,
             })
             .collect();
 
-        let Inside { uses, coarser, finer, wears, mut own } = Inside::read(shard, &mut pieces)?;
+        let Inside { uses, coarser, finer, wears, mut own, .. } = Inside::read(shard, &mut pieces)?;
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
         // The top group holds the ground picture, plants and skies of the whole zone.
         own.iter_mut().enumerate().filter(|(i, _)| *i == top as usize || pieces[*i].model > 0).for_each(|(_, b)| *b = NOTHING);
@@ -382,7 +509,12 @@ impl RealZone {
         let describe = |i: u32| {
             let g = groups[i as usize];
             // The list holds clusters, however full they are, so count each as a full one.
-            let coarse = (coarser[i as usize] * 255).div_ceil(u32::from(g.cluster_count).max(1)).min(255) as u8;
+            let piece = &pieces[i as usize];
+            let coarse = match (piece.lasts, piece.metres) {
+                (true, true) => ChildRef::pack_often(piece.often),
+                (true, false) => FOLLOWS,
+                _ => (coarser[i as usize] * 255).div_ceil(u32::from(g.cluster_count).max(1)).min(255) as u8,
+            };
             ChildRef {
                 bounds: ChildRef::pack_bounds(&pieces[i as usize].bx),
                 group: i,
@@ -394,7 +526,10 @@ impl RealZone {
                 coarse,
                 space: 0,
                 shader: 255,
-                tier: g.tier | if g.model > 0 { MODEL | COPIES } else if g.flags & group_flags::BATCH != 0 { COPIES } else { 0 },
+                tier: g.tier & STEP
+                    | if g.model > 0 { MODEL | COPIES } else if g.flags & group_flags::BATCH != 0 { COPIES } else { 0 }
+                    | if pieces[i as usize].lasts { LASTS } else { 0 }
+                    | if pieces[i as usize].metres { IN_METRES } else { 0 },
             }
         };
         let lists = kids.iter().map(|l| l.iter().map(|&k| describe(k)).collect()).collect();
@@ -433,7 +568,7 @@ impl RealZone {
         let mut seen = vec![false; self.kids.len()];
         for k in self.kids.iter().flatten() {
             if !std::mem::replace(&mut seen[k.group as usize], true) {
-                let s = &mut out[usize::from((k.tier & !(MODEL | COPIES)).min(11))];
+                let s = &mut out[usize::from((k.tier & STEP).min(11))];
                 *s = (s.0 + 1, s.1 + u32::from(k.tris), s.2.min(k.error), s.3.max(k.error));
             }
         }
@@ -612,7 +747,9 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
             let full = list.len() - at + wears[i].len() > MOST_BLOCKS;
             let to = &wears[up as usize];
             let suits = above <= 4.0 * seen && to.len() < MOST_BLOCKS;
-            let home = if full || suits || to.contains_key(&block) { up as usize } else { i };
+            // A model that only hangs from another has nothing in common with it.
+            let guest = p[up as usize].model > 0 && p[i].model > 0 && p[i].model != p[up as usize].model;
+            let home = if !guest && (full || suits || to.contains_key(&block)) { up as usize } else { i };
             // The coarser one may be that much further away.
             let seen = if home == i { seen } else { seen + over(&p[home].bx, &p[i].bx).1 };
             let b = wears[home].entry(block).or_insert((0, 0.0));
@@ -711,7 +848,7 @@ mod tests {
 
     fn piece(half: f32, error: f32, parents: &[u32], model: usize, batch: bool) -> Piece {
         let bx = [-half, -half, -half, half, half, half];
-        Piece { bx, error, parents: parents.to_vec(), model, batch, pages: 1 }
+        Piece { bx, error, parents: parents.to_vec(), model, batch, pages: 1, lasts: false, metres: false, often: 1.0 }
     }
 
     #[test]
@@ -764,7 +901,7 @@ mod tests {
             piece(1.0, 0.25, &[5], 1, false),
         ];
         let bx = p[4].bx;
-        (p, vec![None, Some(Use { bx, scale: 2.0, least: 2.0, error: 2.0 })])
+        (p, vec![None, Some(Use { bx, scale: 2.0, least: 2.0, error: 2.0, lasts: false, metres: false, seen: 0.0 })])
     }
 
     #[test]
@@ -781,6 +918,90 @@ mod tests {
             next.extend(&kids[i as usize]);
         }
         assert!(seen.iter().all(|&s| s), "{seen:?}");
+    }
+
+    /// More models than the land has places, most with hardly a place in reach that would do.
+    #[test]
+    fn models_that_keep_their_distance_always_find_a_home() {
+        let mut rng = crate::layout::Rng(9);
+        let (mut p, mut uses) = zone();
+        let first = p.len();
+        for m in 2..900usize {
+            let batch = p.len() as u32;
+            let (metres, bx) = (rng.unit() < 0.8, piece(20.0 + 60.0 * rng.unit(), 0.0, &[], 0, false).bx);
+            let error = if rng.unit() < 0.05 { 5.0 } else { 0.05 + rng.unit() };
+            let often = if metres { 1.0 + 40.0 * rng.unit().powi(4) } else { 1.0 };
+            p.push(Piece { lasts: true, metres, often, bx, ..piece(1.0, error, &[batch + 1], 0, true) });
+            p.push(piece(1.0, NEVER, &[], m, false));
+            p.push(piece(1.0, 3.0 * rng.unit(), &[batch + 1], m, false));
+            uses.push(Some(Use { bx, scale: 1.0, least: 1.0, error, lasts: true, metres, seen: error * often }));
+        }
+        let (kids, _) = link(&mut p, 0, &uses).unwrap();
+        let mut guests = 0;
+        for g in p[first..].iter().filter(|g| g.model > 0 && g.lasts) {
+            let mut up = g;
+            // The way up to the land: whatever the picture, each stays at least as long as what hangs from it.
+            loop {
+                let q = &p[up.parents[0] as usize];
+                if q.model == 0 {
+                    break;
+                }
+                guests += 1;
+                assert!(q.lasts && !q.batch && q.error >= up.error);
+                if q.metres && up.metres {
+                    assert!(q.error * q.often >= up.error * up.often * 0.9999);
+                } else {
+                    assert!(q.metres == up.metres || q.error >= up.error * 2.0);
+                }
+                up = q;
+            }
+        }
+        assert!(guests > 800, "{guests}");
+        let mut seen = vec![false; p.len()];
+        let mut next = vec![0u32];
+        while let Some(i) = next.pop() {
+            seen[i as usize] = true;
+            next.extend(&kids[i as usize]);
+        }
+        assert!(seen.iter().all(|&s| s));
+    }
+
+    /// Wherever a copy still stands on the card, its batch is wanted. And not for much longer.
+    #[test]
+    fn a_batch_ends_with_its_last_copy() {
+        let mut rng = crate::layout::Rng(11);
+        let (mut stood, mut wanted, mut old) = (0, 0, 0);
+        for _ in 0..4000 {
+            let ball = [rng.unit(), 2.0 * rng.unit(), rng.unit(), 0.1 + 12.0 * rng.unit().powi(3)];
+            let gone_at = 80.0 + 1200.0 * rng.unit().powi(2);
+            let run = format::InstanceRun { thin_from: gone_at * (0.3 + 0.5 * rng.unit()), gone_at, ..bytemuck::Zeroable::zeroed() };
+            let mut leaves = Leaves::NONE;
+            let copies: Vec<_> = (0..1 + (rng.unit() * 9.0) as usize)
+                .map(|_| {
+                    let pos = std::array::from_fn(|_| 60.0 * rng.unit());
+                    (format::Instance { pos, rank: (65_535.0 * rng.unit()) as u16, ..bytemuck::Zeroable::zeroed() }, 0.5 + rng.unit())
+                })
+                .collect();
+            copies.iter().for_each(|(i, big)| leaves.copy(ball, *big, &run, i));
+            for _ in 0..50 {
+                let px = LEAST_ROWS + 1.2 * rng.unit();
+                let now = [px, px.min(1.0) + (1.0 - px.min(1.0)) * rng.unit()];
+                let way: [f32; 3] = std::array::from_fn(|_| rng.unit() - 0.5);
+                let far = 1.4 * gone_at * rng.unit() / crate::pos::len(way).max(0.01);
+                let eye: [f32; 3] = std::array::from_fn(|k| 30.0 + way[k] * far);
+                let stands = copies.iter().any(|(i, big)| {
+                    let foot = crate::pos::len(std::array::from_fn(|k| i.pos[k] - eye[k]));
+                    crate::costs::grow(foot, [run.thin_from, run.gone_at], f32::from(i.rank) / 65_535.0, 1.0, ball[3] * big, now) > 0.0
+                });
+                let reach = leaves.last * crate::costs::nearer((leaves.seen / leaves.last).max(1.0), now);
+                let d = crate::pos::box_dist(eye, &leaves.bx);
+                assert!(!stands || d <= reach, "{d} m away, wanted within {reach}");
+                (stood, wanted) = (stood + u32::from(stands), wanted + u32::from(d <= reach));
+                old += u32::from(d <= gone_at);
+            }
+        }
+        println!("{stood} stand, {wanted} are wanted, {old} would be by the file's metres alone");
+        assert!(stood > 20_000 && wanted < stood * 5 / 4);
     }
 
     #[test]

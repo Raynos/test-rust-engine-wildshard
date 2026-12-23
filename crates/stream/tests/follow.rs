@@ -91,3 +91,46 @@ fn a_slow_line_costs_detail_and_a_fast_one_nothing() {
     println!("wanted at most {slow:.1} px on the slow line, {fast:.1} on the fast one");
     assert!(slow > 5.0 && fast < 1.8);
 }
+
+/// A zone's file goes from the server, or this visit can't have it for another reason. All others get as fine
+/// as they would, and the world gets calm. If it comes after all, it is taken in without a step back.
+#[test]
+fn a_lost_zone_holds_up_no_other() {
+    let world = small_world(3);
+    let net = Net { bytes_per_s: 30.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let here = WorldPos::new(0, 0, HERE);
+    // The one under the camera: without it the picture is never good enough.
+    let victim = world.places.iter().find(|p| p.origin == WorldPos::new(0, 0, [0.0; 3])).unwrap().content;
+    let mut rig = Rig::new(small(), net, &world, 1);
+    rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+    rig.brain.look([1.0, 0.0, 0.0]);
+    rig.host.gone = Some(victim);
+    let mut calm = 0;
+    for f in 0..60 * 60 {
+        rig.frame(here, [0.0; 3], false, &mut |work| work());
+        rig.check().unwrap();
+        let s = &rig.brain.stats;
+        calm = if s.in_flight == s.lost_pages && rig.brain.copies().is_empty() { calm + 1 } else { 0 };
+        assert!(f < 60 * 30 || rig.brain.wanted_px() < 1.701, "frame {f}: still {} px", rig.brain.wanted_px());
+    }
+    assert!(rig.brain.stats.queued > 0, "it is still wanted");
+    assert!(calm > 60 * 20, "calm for only {calm} frames");
+    let asked = rig.brain.stats.asked;
+    for _ in 0..60 * 16 {
+        rig.frame(here, [0.0; 3], false, &mut |work| work());
+    }
+    let (again, waits) = (rig.brain.stats.asked - asked, rig.brain.stats.queued);
+    println!("{again} questions in 16 s for the {waits} that are lost");
+    assert!((1..=waits * 3).contains(&again));
+
+    rig.host.gone = None;
+    for f in 0..60 * 30 {
+        rig.frame(here, [0.0; 3], false, &mut |work| work());
+        rig.check().unwrap();
+        assert!(rig.brain.wanted_px() < 1.701, "frame {f}: back to {} px", rig.brain.wanted_px());
+    }
+    let s = &rig.brain.stats;
+    assert_eq!((s.queued, s.in_flight, s.lost_pages), (0, 0, 0), "all of it is there");
+    assert_eq!(s.rough, 0.0);
+    check::books(&rig.brain).unwrap();
+}

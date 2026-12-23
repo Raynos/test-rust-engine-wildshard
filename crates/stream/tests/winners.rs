@@ -145,3 +145,35 @@ fn whole_when_only_the_view_decides() {
         assert!(most > 0.0, "the pool must get full");
     }
 }
+
+/// Whoever is first to ask for something that keeps its distance, one of the coarser groups that list it or a
+/// finer one that needs it, and whatever the size of the picture then: it ends where the file says.
+#[test]
+fn a_distance_in_metres_is_the_same_whoever_asked_first() {
+    let mut world = small_world(2, false);
+    for z in &mut world.zones {
+        *z = Zone::exact(Kind { lasts: true, ..z.kind }, z.seed, z.count, 1, 650);
+    }
+    let mut called = 0;
+    for seed in 0..3 {
+        let net = Net { latency_s: 0.02, jitter_s: 0.4, ..Net::local() };
+        let mut rig = Rig::new(Config { winners: true, rows: 560.0, ..small() }, net, &world, seed);
+        // One group in five is hidden, so finer ones are seen whose coarser ones nobody asked for.
+        let sees = behind_a_wall(&world, -1.0e6);
+        let mut cam = Camera::new(&jumpy(seed + 90, 30, 2));
+        for f in 0..1500u32 {
+            let hits = check::answer(&rig.brain, &sees);
+            rig.brain.won(rig.brain.frame, &hits);
+            if f % 500 == 250 {
+                rig.brain.set_picture([830.0, 1504.0, 560.0][f as usize / 500], 1.989);
+            }
+            cam.step(world.surface(&cam.pos));
+            rig.frame(cam.pos, cam.vel, false, &mut |work| work());
+            rig.check().unwrap_or_else(|e| panic!("seed {seed}, frame {f}: {e}"));
+            let [all, wrong] = check::lasting(&rig.brain);
+            assert_eq!(wrong, 0, "of {all}, seed {seed}, frame {f}");
+            called += all;
+        }
+    }
+    assert!(called > 10_000, "the test must try it: {called}");
+}

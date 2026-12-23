@@ -254,7 +254,9 @@ impl Brain {
         for i in 0..count {
             let k: ChildRef = self.kid_lists.step(&mut at, i);
             let there = self.by_key.get(crate::brain::key(n.cell, k.group));
-            let id = there.or_else(|| self.create(n.cell, &k, k.bounds(), [k.error * self.reach, crate::brain::NO_CAP]));
+            // By its own rule, as if from a coarser group that reaches everywhere: the true one sets the rest.
+            let (reach, cap) = self.reach_of(&k, f32::MAX, crate::brain::NO_CAP);
+            let id = there.or_else(|| self.create(n.cell, &k, k.bounds(), [reach, cap]));
             if let Some(p) = id {
                 self.called(p, true);
             }

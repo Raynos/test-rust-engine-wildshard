@@ -8,7 +8,7 @@
 //! because every piece is a stretch of a line, "covered exactly once" can be checked.
 
 use crate::layout::{Grid, GridSpec, Rng, mix};
-use crate::meta::{COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
+use crate::meta::{COPIES, ChildRef, IN_METRES, LASTS, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
 use crate::pos::{Box3, PITCH, WorldPos};
 use crate::real::RealZone;
 use crate::seats::{Needs, RUNGS};
@@ -45,6 +45,8 @@ pub struct Kind {
     pub plants: bool,
     /// Boxes that break promise 1 of [`ChildRef`]: each holds only a corner of its group.
     pub crooked: bool,
+    /// Its third and fourth finest steps keep their distance in metres, as batches of trees and their models do.
+    pub lasts: bool,
     /// See `seats.rs`.
     pub needs: Needs,
 }
@@ -70,6 +72,7 @@ const PLAIN: Kind = Kind {
     picture: false,
     plants: false,
     crooked: false,
+    lasts: false,
     needs: [[0; 8]; RUNGS],
 };
 
@@ -111,6 +114,7 @@ pub const FLOOR_STACK: Kind = Kind {
     picture: false,
     plants: false,
     crooked: false,
+    lasts: false,
     needs: [[0; 8]; RUNGS],
 };
 pub const ISLAND_SET: Kind = Kind {
@@ -265,18 +269,20 @@ impl Zone {
                 bx[k + 3] = bx[k] + wide * 0.2;
             }
         }
+        let lasts = self.kind.lasts && (t == 2 || t == 3);
         ChildRef {
             bounds: ChildRef::pack_bounds(&bx),
             group: self.first[t] + i,
             first_page: if top { 0 } else { u32::from(self.top_pages) + self.first[t] + i - 1 },
-            error: (1 << t) as f32 / 32.0 * vary,
+            // Short enough to end within the next coarser step in a small picture too.
+            error: (1 << t) as f32 / 32.0 * vary * if lasts { 0.4 } else { 1.0 },
             tris: (self.tris_per_page * u32::from(pages)) as u16,
             pages,
             parents: parents as u8,
-            coarse: (left.min(1.0) * 255.0) as u8,
+            coarse: if lasts { ChildRef::pack_often(4.0) } else { (left.min(1.0) * 255.0) as u8 },
             space: 0,
             shader: (mix(self.seed + u64::from(i)) % u64::from(self.kind.shaders)) as u8,
-            tier: t as u8 | if t <= COPIES_TO { COPIES } else { 0 },
+            tier: t as u8 | if t <= COPIES_TO { COPIES } else { 0 } | if lasts { LASTS | IN_METRES } else { 0 },
         }
     }
 

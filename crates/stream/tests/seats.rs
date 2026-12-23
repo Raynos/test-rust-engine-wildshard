@@ -184,7 +184,8 @@ fn a_sharp_turn_moves_the_end_of_the_line_slowly() {
     let (mut at, speed, step) = (WorldPos::new(-4, 0, [0.0, 40.0, 0.0]), 500.0f32, 1.0f64 / 120.0);
     rig.settle(at, 60.0);
     rig.step = step;
-    let (mut before, mut most) = ([0.0f32; RUNGS], [0.0f32; RUNGS]);
+    // Over every tenth of a second, as a sweep takes some frames.
+    let (mut before, mut most) = (std::collections::VecDeque::new(), [0.0f32; RUNGS]);
     for f in 0..1800 {
         // Four sharp turns, each a right angle in a tenth of a second.
         let turned = (0..4).map(|k| ((f as f32 - 300.0 - 360.0 * k as f32) / 12.0).clamp(0.0, 1.0)).sum::<f32>();
@@ -194,14 +195,14 @@ fn a_sharp_turn_moves_the_end_of_the_line_slowly() {
         rig.frame(at, vel, false, &mut |work| work());
         rig.check().unwrap_or_else(|e| panic!("frame {f}: {e}"));
         let now = rig.brain.seated().map(|s| s.1);
-        // Over a tenth of a second, as a sweep takes some frames.
-        if f % 12 == 0 {
+        before.push_back(now);
+        if before.len() > 12 {
+            let old = before.pop_front().unwrap();
             for k in 0..RUNGS {
-                if f > 120 && before[k] < 1.0e6 && now[k] < 1.0e6 {
-                    most[k] = most[k].max((before[k] - now[k]) / 0.1);
+                if f > 120 && old[k] < 1.0e6 && now[k] < 1.0e6 {
+                    most[k] = most[k].max((old[k] - now[k]) / 0.1);
                 }
             }
-            before = now;
         }
     }
     println!("the end of the line comes nearer by at most {most:.0?} m/s");

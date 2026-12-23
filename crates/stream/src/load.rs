@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, key};
+use crate::brain::{Ask, Brain, CopyIn, FIRM, firm, MOST_PACE, NEAR_BY, LASTS_LAND, LASTS_MODEL, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, key};
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -34,8 +34,14 @@ const STEP: f64 = 32.0;
 const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
+/// Something lost that is asked for again is refused within so many seconds, if it is still lost.
+const REFUSED_S: f64 = 1.0;
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
+
+/// Seconds within which only this machine itself answers, and seconds of work that may then wait.
+const NEAR_LINE_S: f32 = 0.02;
+const NEAR_QUEUE_S: f32 = 0.2;
 
 /// How much to have on its way at once. More than the line needs to stay busy only makes a queue,
 /// and what turns out to be urgent then waits behind all of it. So this measures how much comes in
@@ -70,7 +76,8 @@ impl Line {
     /// `queue_s`: seconds of work that may wait in the line.
     /// `line`: what the page says must be under way to keep the line busy, in pages. It still counts when
     /// the quickest answers come from the disk.
-    fn room(&mut self, now: f64, queue_s: f32, line: f32) -> u32 {
+    /// `frame_s`: an answer is only seen at the next frame.
+    fn room(&mut self, now: f64, queue_s: f32, line: f32, frame_s: f32) -> u32 {
         let over = (now - self.since) as f32;
         if over >= 0.1 {
             let rate = self.came as f32 / over;
@@ -81,7 +88,11 @@ impl Line {
             (self.quickest, self.turned_at) = ([f32::MAX, self.quickest[0]], now);
         }
         let quickest = self.quickest[0].min(self.quickest[1]).min(1.0);
-        (self.rate * (quickest + queue_s) * 1.5).max(Self::LEAST).max(line) as u32
+        // This machine's own disk answers so soon that the work itself is most of the wait, and the quickest
+        // answer says little of that. With too little asked for, the loaders stand idle between frames, and
+        // the rate follows down to what was asked for.
+        let queue_s = if quickest < NEAR_LINE_S + 2.0 * frame_s { queue_s.max(NEAR_QUEUE_S) } else { queue_s };
+        (self.rate * (quickest + frame_s + queue_s) * 1.5).max(Self::LEAST).max(line) as u32
     }
 }
 
@@ -147,10 +158,12 @@ impl Brain {
         let Some((kids, tex, ups, [kids_n, tex_n, ups_n])) = record.and_then(|r| self.store_record(&r, if self.winners.on { ups } else { &[] })) else {
             self.stats.retries += 1;
             self.ask_again(h);
+            self.asset_mut(h).lost = true;
             return;
         };
         let at = self.held.len() as u32;
         let a = self.asset_mut(h);
+        a.lost = false;
         a.state = State::Held;
         a.has_record = true;
         (a.kids, a.tex, a.kids_n, a.tex_n) = (kids, tex, kids_n, tex_n);
@@ -215,8 +228,8 @@ impl Brain {
 
     /// Is something with this box and reach worth having, and how far can the camera (or
     /// the end of its path) move before the answer could change?
-    /// `held` is as far as it may be drawn for want of seats.
-    fn wanted(&self, at: V3, bx: &Box3, [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
+    /// `held` is as far as it may be drawn for want of seats. It is no nearer than `least`.
+    fn wanted(&self, at: V3, bx: &Box3, least: f32, [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let held = loads_to(held);
         let mut lead = lead_s * self.stats.margin * self.top;
         let reach = self.far(&self.soft_load, [reach, cap], seen).min(held);
@@ -224,8 +237,8 @@ impl Brain {
             lead = lead.min(reach);
         }
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
-        let all_round = box_dist(at, bx) - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
-        let on_path = path_dist(at, self.path, bx).0 - (reach + keep);
+        let all_round = box_dist(at, bx).max(least) - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
+        let on_path = path_dist(at, self.path, bx).0.max(least - len(self.path)) - (reach + keep);
         let gap = all_round.min(on_path);
         (gap <= 0.0, gap.abs())
     }
@@ -240,14 +253,24 @@ impl Brain {
         let seen = !n.is(UNSEEN) || !self.winners.by_view;
         let own = self.far(&self.soft_load, [n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false)));
         let live = self.live[1] * if seen { 1.0 } else { (-self.winners.behind).exp2() };
-        let (gap, lead) = (box_dist(at, &n.bx), self.live_lead);
+        let (gap, lead) = (box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false)), self.live_lead);
         let gap = gap - live.min(own) - lead - if have { 4.0 } else { 0.0 };
         let (want, slack) = (gap <= 0.0, gap.abs());
         if bare <= 0.0 {
             return (want, slack);
         }
-        let cap = if n.cap == NO_CAP { NO_CAP } else { n.cap * 0.98 };
-        let finer = self.soften(&self.soft_least, (bare * self.reach).min(n.reach * BAND), cap);
+        // Land stays land: with a cap it would count as a part of a model, which reaches further than land when
+        // the detail of land falls.
+        let as_land = (bare * self.reach).min(n.reach * BAND);
+        let (reach, cap) = if n.cap == NO_CAP {
+            (as_land, NO_CAP)
+        } else {
+            match self.under(n.reach, n.cap) {
+                cap if cap >= FIRM => (bare * self.reach, cap),
+                cap => (as_land, cap),
+            }
+        };
+        let finer = self.soften(&self.soft_least, reach, cap);
         if finer > live + lead {
             return (false, LONG); // a change of detail wakes it
         }
@@ -283,7 +306,8 @@ impl Brain {
             self.nodes[id as usize].flags ^= UNSEEN;
             self.cut_due.push(id);
         }
-        let (want, s) = self.wanted(at, &n.bx, [n.reach, n.cap, held], self.cfg.lead_s, [true, seen]);
+        let least = self.nearest(at, n.cell, n.group, false);
+        let (want, s) = self.wanted(at, &n.bx, least, [n.reach, n.cap, held], self.cfg.lead_s, [true, seen]);
         if want {
             slack = slack.min(s);
         } else if n.kids == 0 && !n.is(ON) {
@@ -320,7 +344,12 @@ impl Brain {
                     let due = have || t.reach > PITCH || self.wanted_px() < SKY_PX[1];
                     if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
                 } else {
-                    self.wanted(at, &n.bx, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
+                    // Textures are made for one size of picture, so only the end of what wears them is another.
+                    let (ends, cap) = match self.ends(n.reach, n.cap) {
+                        Some(m) if n.cap >= LASTS_MODEL => (m, LASTS_LAND * f32::from(u16::MAX) * 0.97),
+                        _ => (n.reach, n.cap),
+                    };
+                    self.wanted(at, &n.bx, least, [(t.reach * sharp).min(ends), cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -338,10 +367,35 @@ impl Brain {
     #[inline]
     pub(crate) fn reach_of(&self, k: &ChildRef, above: f32, cap: f32) -> (f32, f32) {
         let model = k.tier & meta::MODEL != 0;
-        let own = k.error * self.reach;
-        // A little less at each step, so that the coarser one always comes first.
-        let cap = if !model { NO_CAP } else if cap == NO_CAP { above * 0.98 } else { cap * 0.98 };
-        (own.min(above * BAND), cap)
+        let own = self.own_reach(k);
+        let cap = match (k.tier & meta::LASTS != 0, model) {
+            (true, true) => LASTS_MODEL * k.often(),
+            (true, false) => LASTS_LAND * k.often(),
+            (false, false) => NO_CAP,
+            (false, true) => self.under(above, cap),
+        };
+        // What keeps its distance hangs from what is there long before, whatever the size of the picture then.
+        let own = if (FIRM..NO_CAP * 0.5).contains(&cap) { own } else { own.min(above * BAND) };
+        (own, cap)
+    }
+
+    /// The cap on what is finer than a group with this reach and cap, if it's a part of a model. A little less at
+    /// each step, so that the coarser one always comes first.
+    fn under(&self, above: f32, cap: f32) -> f32 {
+        if (LASTS_MODEL..LASTS_LAND).contains(&cap) {
+            let follows = cap / LASTS_MODEL > (254.5 / meta::OFTEN_STEPS).exp2();
+            firm(if follows { above / self.reach * format::lod::K_OVER_LIMIT } else { above }, cap)
+        } else if cap >= LASTS_LAND {
+            above * 0.98
+        } else if cap >= FIRM {
+            cap
+        } else {
+            cap * 0.98
+        }
+    }
+
+    fn own_reach(&self, k: &ChildRef) -> f32 {
+        k.error * if k.tier & meta::IN_METRES != 0 { format::lod::K_OVER_LIMIT } else { self.reach }
     }
 
     /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
@@ -349,11 +403,12 @@ impl Brain {
         let bx = k.bounds();
         let at = self.local(cell);
         // Most are far off, whoever sees them.
-        let far = k.error * self.reach;
+        let far = self.own_reach(k);
         let gap = box_dist(at, &bx) - (far * self.cfg.lead_mul.max(1.0) + (self.cfg.lead_s * self.stats.margin * self.top).max(len(self.path)));
         if gap > FAR_OFF {
             return gap;
         }
+        let least = if k.tier & meta::MODEL != 0 { self.nearest(at, cell, k.group, false) } else { 0.0 };
         // Never let a file's mistake put a finer group ahead of its coarser one.
         let up = &self.nodes[parent as usize];
         let tight = tighter(up.tight);
@@ -361,7 +416,7 @@ impl Brain {
         let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
         let there = self.by_key.get(key(cell, k.group));
         let seen = self.kid_seen(up, sure, bit, cell, &bx) || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
-        let (want, slack) = self.wanted(at, &bx, [reach, cap, held], self.cfg.lead_s, [false, seen]);
+        let (want, slack) = self.wanted(at, &bx, least, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             return slack;
         }
@@ -410,11 +465,12 @@ impl Brain {
             coarse: k.coarse_tris() as f32,
             tris: k.tris,
             flags: USED | Needing::of(k).flags(),
-            tier: k.tier & !(meta::MODEL | meta::COPIES),
+            tier: k.tier & meta::STEP,
             need: k.parents,
             space: k.space,
             shader: k.shader,
             pages: k.pages,
+            metres: k.tier & meta::IN_METRES != 0,
             ..Node::EMPTY
         };
         self.by_key.insert(key(cell, k.group), id);
@@ -614,13 +670,15 @@ impl Brain {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
         let reach = self.far(&self.soft_load, [reach, n.cap], !n.is(UNSEEN)).min(self.held(n));
-        let mut t = (box_dist(at, &n.bx) - reach) / self.top;
+        let least = self.nearest(at, n.cell, n.group, false);
+        let mut t = (box_dist(at, &n.bx).max(least) - reach) / self.top;
         if t > 0.0 {
             let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);
             let ahead = dot(to, self.path) / (len(to) * len(self.path)).max(1.0);
             let soonest = t;
             t *= 1.25 - 0.25 * ahead;
             let (dp, along) = path_dist(at, self.path, &n.bx);
+            let dp = dp.max(least - len(self.path));
             if dp < reach {
                 let back = (reach * reach - dp * dp).sqrt();
                 t = t.min(((along * len(self.path) - back) / self.speed.max(1.0)).max(soonest));
@@ -641,7 +699,7 @@ impl Brain {
             return if to > 0.0 { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from((-reach).log2()), -reach) };
         }
         let need_at = self.need_at(who, reach);
-        let away = box_dist(at, &n.bx);
+        let away = box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false));
         let px = self.cfg.limit_px * self.whole(reach) / away.max(AT_LEAST) * if tile { BLUR_COUNTS } else { 1.0 };
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
@@ -687,6 +745,17 @@ impl Brain {
         let a = self.asset(h);
         // Finish what was started.
         if a.copied > 0 { f64::MIN } else { a.rank + if self.is_shape(h) { 0.0 } else { TILE_WAITS } }
+    }
+
+    /// The order to ask in. A loader unpacks a dozen pages at a time, so of what matters about as much, to half
+    /// a doubling of its error, what lies side by side in a file comes in one go.
+    fn by_file(&self, h: u32) -> f64 {
+        let (a, rank) = (self.asset(h), self.rank(h));
+        if rank == f64::MIN {
+            return rank;
+        }
+        let at = u64::from(h & TILE != 0) << 44 | (a.key >> 32 & 0xF_FFFF) << 24 | u64::from(a.first & 0xFF_FFFF);
+        ((rank * 2.0).floor() + at as f64 / (1u64 << 45) as f64) * 0.5
     }
 
     /// Is it still the first picture, or the first after a jump? Then nothing moves smoothly yet
@@ -761,9 +830,21 @@ impl Brain {
         }
     }
 
-    /// Counts what the line still has to bring.
+    /// Will it stay away, by all that is known? The last answer brought nothing, and what was given up is
+    /// refused at once each time. A question that stays open for longer may bring it after all.
+    fn is_lost(&self, h: u32) -> bool {
+        let a = self.asset(h);
+        a.lost && (a.state != State::Sent || self.now - a.asked_at < REFUSED_S)
+    }
+
+    /// Counts what the line still has to bring. What is lost doesn't count, or detail would wait for it
+    /// for ever.
     fn wait_for(&mut self, h: u32) {
         let a = self.asset(h);
+        if self.is_lost(h) {
+            self.stats.lost_pages += if a.state == State::Sent { u32::from(a.n) } else { 0 };
+            return;
+        }
         let (n, soon) = (u32::from(a.n), a.need_at < self.now + f64::from(self.cfg.lead_s));
         let view = a.rank < LADDER_LATER;
         let w = &mut self.follow.waiting;
@@ -790,6 +871,7 @@ impl Brain {
         let best = &mut most[..n];
         self.missing = [[0.0; 2]; 2];
         self.follow.waiting = [0; 2];
+        self.stats.lost_pages = 0;
         for i in 0..self.held.len() {
             self.miss(self.held[i]);
         }
@@ -806,7 +888,7 @@ impl Brain {
             let h = self.queued[i];
             self.miss(h);
             self.wait_for(h);
-            let at = self.rank(h);
+            let at = self.by_file(h);
             if at < best[n - 1].0 && self.asset(h).not_before <= self.now {
                 let mut i = n - 1;
                 while i > 0 && best[i - 1].0 > at {
@@ -816,7 +898,8 @@ impl Brain {
                 best[i] = (at, h);
             }
         }
-        let room = self.line.room(self.now, self.cfg.queue_s, self.follow.under_way()).min(self.cfg.ring_pages);
+        let room = self.line.room(self.now, self.cfg.queue_s, self.follow.under_way(), self.dt).min(self.cfg.ring_pages);
+        self.stats.under_way_most = room;
         // Without room for one, smaller ones that matter less must not take what comes free. But a
         // full pool of tiles keeps no page waiting, nor the other way round.
         let mut shut = [false; 2];
@@ -862,6 +945,7 @@ impl Brain {
         let x = self.asset_mut(h);
         (x.state, x.ticket, x.asked_at) = (State::Sent, ticket, now);
         self.stats.asked += 1;
+        self.stats.lost_pages += if a.lost { n } else { 0 };
         let near = self.is_near(h);
         self.asks.push(Ask {
             ticket: self.number(ticket),
@@ -875,5 +959,50 @@ impl Brain {
             px: a.off.abs(),
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use crate::layout::Rng;
+    use crate::pos::WorldPos;
+    use crate::sim::{flight::Rig, host::Net, model::World};
+
+    /// Where a piece of the ground is drawn itself, because the finer pieces don't reach its furthest corner, it has
+    /// its near pages. Also when land has less detail than models.
+    #[test]
+    fn ground_that_is_drawn_has_its_near_pages() {
+        let world = World::nine_kinds(1, 3, false, 650);
+        let mut rig = Rig::new(Config::laptop(), Net::local(), &world, 1);
+        rig.settle(WorldPos::new(0, 0, [20.0, 2.0, 20.0]), 5.0);
+        let b = &mut rig.brain;
+        let id = b.nodes.iter().position(|n| n.is(USED) && !n.is(FIXED) && n.cap == NO_CAP).expect("no ground");
+        let mut n = b.nodes[id];
+        n.flags &= !UNSEEN;
+        let mut rng = Rng(5);
+        for [land, models] in [[1.0, 1.0], [0.85, 1.0], [0.6, 0.83], [0.3, 0.6]] {
+            for soft in [&mut b.soft_least, &mut b.soft_load] {
+                (soft.land, soft.models) = ([land, 0.0], [models, 0.0]);
+            }
+            let (mut drawn, mut without) = (0, 0);
+            for _ in 0..20_000 {
+                let size = 2.0 + 60.0 * rng.unit();
+                let from = 80.0 * rng.unit();
+                n.bx = [from, 0.0, 0.0, from + size, 1.0, size];
+                n.reach = size * (1.0 + 8.0 * rng.unit());
+                let bare = n.reach * (0.3 + 0.7 * rng.unit()) / b.reach;
+                let finer = b.soften(&b.soft_least, (bare * b.reach).min(n.reach * BAND), NO_CAP);
+                let corner = len([from + size, 1.0, size]);
+                if from < b.live[1].min(b.far(&b.soft_load, [n.reach, NO_CAP], true)) && corner > finer {
+                    drawn += 1;
+                    without += u32::from(!b.near_wanted([0.0; 3], &n, bare, false).0);
+                }
+            }
+            println!("land {land}, models {models}: {without} of {drawn} without near pages");
+            assert!(drawn > 1000, "only {drawn} cases");
+            assert_eq!(without, 0, "land {land}, models {models}");
+        }
     }
 }
