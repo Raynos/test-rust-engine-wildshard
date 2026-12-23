@@ -79,7 +79,6 @@ pub(crate) struct Steps {
 }
 /// Eight numbers, and then what each rank wanted: see `Steps` in cut.wgsl.
 pub(crate) const STEP_BYTES: u32 = 32 + 128 * 4;
-/// Rows in `struct Lists` of wgsl/cut.wgsl.
 
 pub(crate) fn buffer(gpu: &Gpu, label: &str, bytes: u64, usage: u32) -> Result<GpuBuffer, String> {
     let d = obj(&[
