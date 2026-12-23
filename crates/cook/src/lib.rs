@@ -2,6 +2,7 @@
 
 pub mod across;
 pub mod astc;
+pub mod back;
 pub mod bvh;
 pub mod cluster;
 pub mod compare;
@@ -10,7 +11,6 @@ pub mod dag;
 pub mod evaluate;
 pub mod fields;
 pub mod ground;
-pub mod half;
 pub mod light;
 pub mod lit;
 pub mod look;
@@ -36,6 +36,8 @@ pub mod tables;
 pub mod texture;
 pub mod world;
 pub mod wspack;
+
+pub use format::zone::half;
 
 pub use cook::{Cooked, cook, cooked_by, streamable};
 pub use dag::Options;
