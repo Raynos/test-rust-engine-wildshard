@@ -236,11 +236,15 @@ a few level faces in it does not.
 where the land bends and makes large ones where it doesn't:
 
 ```ts
-land.geometry = thinLand(land.geometry);   // before anything else changes the grid
+land.geometry = thinLand(land.geometry, { light: lightOn(zone, land, 251) });   // last, once everything stands
 ```
 
 - Nothing is off by more than its limits: `height` (0.02 m), `facing` (0.05, which is 3 degrees)
   and `rest` (0.03: colours and whatever else a point carries).
+- **It needs the light.** The cook stores light at the land's points, so the edge of a shadow on
+  flat land needs points as a bend does. `lightOn(zone, mesh, pointsInARow)` works it out with
+  the cook's own rays; `dark` (0.1 of full sunlight) says how far it may be off. Without it, bushes
+  lost their shadows. `light: false` is for land on which nothing throws one.
 - The rim, the edges of holes and those of another material keep every corner. `keep(x, z)`
   keeps all points of a place.
 

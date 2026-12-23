@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { marksOf, solid, throwsShade, kind, far, TINTS, type Marks, type Space } from './author.ts';
 import { ZoneError } from './errors.ts';
 import { leavesOf } from './leaves.ts';
+import { LIFT, Shades, SKY as sky, SKY_REACH, SUN_REACH, skyAt, sunAt, sunRays } from './rays.ts';
 
 export interface ShadeOptions {
   /** Which copies to look at. All that stay where they are, if left out. */
@@ -20,15 +21,14 @@ export interface ShadeOptions {
 }
 export interface ShadeReport { /** Copies looked at, and how many of them are welded now. */ copies: number; welded: number; /** The same for each name. */ of: Record<string, { copies: number; welded: number; /** For each copy, in order, the share of its surface that would be off. */ off: number[] }> }
 
-/** Points on a copy, rays to the sky from each, metres off the surface, and how far shade reaches. The last three are the cook's own (crates/cook/src/light.rs). */
-const SPOTS = 48, RAYS = 48, LIFT = .02, SKY_REACH = 250, SUN_REACH = 2000;
+/** Points looked at on a copy. */
+const SPOTS = 48;
 
-/** Looks at the copies in a space once everything stands in it. Call it last, before the build ends. */
-export function keepShade(space: Space, { only, carries, weldedAs, share = .12, step = .15 }: ShadeOptions = {}): ShadeReport {
-  const report: ShadeReport = { copies: 0, welded: 0, of: {} };
+/** Everything in a space that throws shade, its sun, and how bright its lights are. `each` is told of every set of copies that stays where it is. */
+function standing(space: Space, each?: (mesh: InstancedMesh, first: number, marks: Marks) => void): { shades: Shades; sun: Vector3 | undefined; power: number; ambient: (y: number) => number; full: number } {
   const bright = (c: readonly number[]): number => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], glow = { up: bright(space.ambientExtra?.up ?? [0, 0, 0]), down: bright(space.ambientExtra?.down ?? [0, 0, 0]) }, lamps: { dir: Vector3; power: number }[] = [];
   if (space.sunOptions) lamps.push({ dir: new Vector3().fromArray(space.sunOptions.dir).normalize(), power: bright(space.sunOptions.color) });
-  const shades = new Shades(), many: { mesh: InstancedMesh; first: number; marks: Marks }[] = [], one = new Matrix4();
+  const shades = new Shades(), one = new Matrix4();
   space.scene.updateMatrixWorld(true);
   const walk = (o: Object3D, above: Marks): void => {
     const marks = { ...above, ...marksOf(o) }, mesh = o as Mesh & { isInstancedMesh?: boolean };
@@ -38,7 +38,7 @@ export function keepShade(space: Space, { only, carries, weldedAs, share = .12, 
       if (marks.shade !== false && marks.kind !== 'plant' && !materials.every((m) => m.transparent)) {
         if (copies) for (let i = 0; i < copies.count; i++) { copies.getMatrixAt(i, one); shades.add(mesh.geometry, one.clone().premultiply(mesh.matrixWorld)); } else shades.add(mesh.geometry, mesh.matrixWorld);
       }
-      if (copies && copies.count && marks.kind !== 'plant' && !leavesOf(copies.geometry) && (!only || only(copies))) many.push({ mesh: copies, first: shades.casters.length > first ? first : -1, marks });
+      if (copies && copies.count && marks.kind !== 'plant' && !leavesOf(copies.geometry) && each) each(copies, shades.casters.length > first ? first : -1, marks);
     }
     const light = o as Light & Partial<Record<'isHemisphereLight' | 'isAmbientLight' | 'isDirectionalLight', boolean>>;
     if (light.isHemisphereLight || light.isAmbientLight) { glow.up += bright(light.color.toArray()) * light.intensity; glow.down += bright((light.isAmbientLight ? light.color : (o as HemisphereLight).groundColor).toArray()) * light.intensity; }
@@ -47,9 +47,39 @@ export function keepShade(space: Space, { only, carries, weldedAs, share = .12, 
   };
   walk(space.scene, {}); shades.close();
   const brightest = lamps.sort((a, b) => b.power - a.power)[0], sun = brightest?.dir, power = brightest?.power ?? 0, ambient = (y: number): number => glow.down + (glow.up - glow.down) * (y * .5 + .5), full = power + ambient(sun ? sun.y : 1);
-  if (!(full > 0)) return report;
+  return { shades, sun, power, ambient, full };
+}
 
-  const sky = Array.from({ length: RAYS }, (_, i) => { const y = 1 - (i + .5) * 2 / RAYS, r = Math.sqrt(1 - y * y); return new Vector3(r * Math.cos(i * 2.399963), y, r * Math.sin(i * 2.399963)); });
+/** The light at each point of a mesh, as shares of all that a face looking at the sun in the open gets. */
+export interface PointLight { sun: Float32Array; sky: Float32Array }
+/**
+ * The light the cook will give each point of a mesh that stands in the space. Call it once everything stands there, and give it to thinLand: a shadow's
+ * edge needs points just as a bend does. `across`: the points are a grid with so many in a row, and the sky's soft light is worked out at every second one.
+ */
+export function lightOn(space: Space, mesh: Mesh, across = 0): PointLight {
+  const { shades, sun, power, ambient, full } = standing(space), P = mesh.geometry.getAttribute('position'), N = mesh.geometry.getAttribute('normal'), n = P.count, out: PointLight = { sun: new Float32Array(n), sky: new Float32Array(n) };
+  if (!(full > 0)) return out;
+  if (!N) throw new ZoneError(mesh.name || 'a mesh', 'its light is asked for, but it has no normals', 'make its normals first');
+  const rays = sun ? sunRays(sun) : [], turn = mesh.matrixWorld.clone().invert().transpose(), p = new Vector3(), f = new Vector3(), q = new Vector3(), spots = [p], deep = across ? n / across : 0;
+  const stand = (i: number): void => { p.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld); f.fromBufferAttribute(N, i).transformDirection(turn); };
+  for (let i = 0; i < n; i++) {
+    stand(i); const faces = sun ? Math.max(0, f.dot(sun)) : 0; if (faces > 0) out.sun[i] = sunAt(shades, spots, f, rays, q) * faces * power / full;
+    const x = across ? i % across : 0, y = across ? (i - x) / across : 0; if (!across || ((x % 2 === 0 || x === across - 1) && (y % 2 === 0 || y === deep - 1))) out.sky[i] = skyAt(shades, spots, f, q) * ambient(f.y) / full; else out.sky[i] = NaN;
+  }
+  // Between those that were worked out: the middle of the neighbours on both sides, or of all four round it.
+  if (across) for (let i = 0; i < n; i++) if (Number.isNaN(out.sky[i])) {
+    const x = i % across, y = (i - x) / across, xs = x % 2 && x < across - 1 ? [x - 1, x + 1] : [x], ys = y % 2 && y < deep - 1 ? [y - 1, y + 1] : [y]; let all = 0;
+    for (const v of ys) for (const u of xs) all += out.sky[v * across + u]; out.sky[i] = all / (xs.length * ys.length);
+  }
+  return out;
+}
+
+/** Looks at the copies in a space once everything stands in it. Call it last, before the build ends. */
+export function keepShade(space: Space, { only, carries, weldedAs, share = .12, step = .15 }: ShadeOptions = {}): ShadeReport {
+  const report: ShadeReport = { copies: 0, welded: 0, of: {} };
+  const many: { mesh: InstancedMesh; first: number; marks: Marks }[] = [], one = new Matrix4();
+  const { shades, sun, power, ambient, full } = standing(space, (mesh, first, marks) => { if (!only || only(mesh)) many.push({ mesh, first, marks }); });
+  if (!(full > 0)) return report;
   const open = (p: Vector3, n: Vector3, but: number, above = false): number => { let all = 0, seen = 0; for (const d of sky) { const w = d.dot(n); if (w > .05 && !(above && d.y < .1)) { all += w; if (!shades.blocked(p, d, SKY_REACH, but)) seen += w; } } return all ? seen / all : 1; };
   const p = new Vector3(), n = new Vector3(), up = new Vector3(0, 1, 0), turn = new Matrix4();
   for (const { mesh, first, marks } of many) {
@@ -113,81 +143,4 @@ function spread(g: BufferGeometry): { p: Vector3; n: Vector3 }[] {
     out.push({ n: b.clone().cross(c).normalize(), p: a.addScaledVector(b, u).addScaledVector(c, v) });
   }
   return out;
-}
-
-// ---- What throws shade: a tree of boxes over the things, and one over the triangles of each shape. ----
-
-interface Tree { box: Float32Array; next: Int32Array; from: Int32Array; many: Int32Array; order: Uint32Array }
-function tree(n: number, low: Float32Array, high: Float32Array): Tree {
-  const order = Uint32Array.from({ length: n }, (_, i) => i), box: number[] = [], next: number[] = [], from: number[] = [], many: number[] = [];
-  const build = (a: number, b: number): void => {
-    const id = next.push(-1) - 1, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], cl = [Infinity, Infinity, Infinity], ch = [-Infinity, -Infinity, -Infinity]; from.push(a); many.push(b - a);
-    for (let i = a; i < b; i++) for (let k = 0; k < 3; k++) { const l = low[order[i] * 3 + k], h = high[order[i] * 3 + k], c = l + h; if (l < lo[k]) lo[k] = l; if (h > hi[k]) hi[k] = h; if (c < cl[k]) cl[k] = c; if (c > ch[k]) ch[k] = c; }
-    box.push(...lo, ...hi); if (b - a <= 4) return;
-    const wide = [0, 1, 2].map((k) => ch[k] - cl[k]), k = wide.indexOf(Math.max(...wide)), cut = (cl[k] + ch[k]) / 2; let i = a, j = b - 1;
-    while (i <= j) { const o = order[i]; if (low[o * 3 + k] + high[o * 3 + k] < cut) i++; else { order[i] = order[j]; order[j--] = o; } }
-    if (i === a || i === b) i = (a + b) >> 1;
-    build(a, i); next[id] = next.length; build(i, b);
-  };
-  if (n) build(0, n);
-  return { box: Float32Array.from(box), next: Int32Array.from(next), from: Int32Array.from(from), many: Int32Array.from(many), order };
-}
-/** Asks `hit` about everything whose box the ray meets, until one says yes. */
-function meets(t: Tree, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number, stack: Int32Array, hit: (i: number) => boolean): boolean {
-  if (!t.next.length) return false;
-  const B = t.box, ix = 1 / (dx || 1e-12), iy = 1 / (dy || 1e-12), iz = 1 / (dz || 1e-12); let top = 0; stack[top++] = 0;
-  while (top) {
-    const q = stack[--top], b = q * 6, x0 = (B[b] - ox) * ix, x1 = (B[b + 3] - ox) * ix, y0 = (B[b + 1] - oy) * iy, y1 = (B[b + 4] - oy) * iy, z0 = (B[b + 2] - oz) * iz, z1 = (B[b + 5] - oz) * iz;
-    if (Math.max(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), 0) > Math.min(Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1), reach)) continue;
-    if (t.next[q] >= 0) { stack[top++] = t.next[q]; stack[top++] = q + 1; continue; }
-    for (let i = t.from[q], e = i + t.many[q]; i < e; i++) if (hit(t.order[i])) return true;
-  }
-  return false;
-}
-/** Where a ray meets a triangle, and whether it is the back that it meets. */
-function cross(T: Float32Array, v: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): { far: number; back: boolean } | null {
-  const ax = T[v + 3] - T[v], ay = T[v + 4] - T[v + 1], az = T[v + 5] - T[v + 2], bx = T[v + 6] - T[v], by = T[v + 7] - T[v + 1], bz = T[v + 8] - T[v + 2];
-  const px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx, det = ax * px + ay * py + az * pz; if (Math.abs(det) < 1e-14) return null;
-  const sx = x - T[v], sy = y - T[v + 1], sz = z - T[v + 2], u = (sx * px + sy * py + sz * pz) / det; if (u < 0 || u > 1) return null;
-  const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax, w = (dx * qx + dy * qy + dz * qz) / det; if (w < 0 || u + w > 1) return null;
-  const far = (bx * qx + by * qy + bz * qz) / det; return far > 1e-4 ? { far, back: det < 0 } : null;
-}
-interface Shape { at: Float32Array; tree: Tree; low: number[]; high: number[] }
-class Shades {
-  readonly casters: { shape: Shape; back: number[] }[] = [];
-  private readonly shapes = new Map<BufferGeometry, Shape>(); private readonly low: number[] = []; private readonly high: number[] = [];
-  private top!: Tree; private readonly outer = new Int32Array(128); private readonly inner = new Int32Array(128);
-  add(g: BufferGeometry, m: Matrix4): void {
-    let s = this.shapes.get(g);
-    if (!s) {
-      const P = g.getAttribute('position'), I = g.index?.array, n = I ? I.length : P.count, at = new Float32Array(n * 3), lo = new Float32Array(n), hi = new Float32Array(n), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < n; i++) { const v = I ? I[i] : i; at[i * 3] = P.getX(v); at[i * 3 + 1] = P.getY(v); at[i * 3 + 2] = P.getZ(v); }
-      for (let t = 0; t < n; t += 3) for (let k = 0; k < 3; k++) { const q = [at[t * 3 + k], at[t * 3 + 3 + k], at[t * 3 + 6 + k]]; lo[t + k] = Math.min(...q); hi[t + k] = Math.max(...q); low[k] = Math.min(low[k], lo[t + k]); high[k] = Math.max(high[k], hi[t + k]); }
-      this.shapes.set(g, (s = { at, tree: tree(n / 3, lo, hi), low, high }));
-    }
-    const c = new Vector3(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let k = 0; k < 8; k++) { c.set(k & 1 ? s.high[0] : s.low[0], k & 2 ? s.high[1] : s.low[1], k & 4 ? s.high[2] : s.low[2]).applyMatrix4(m); for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], c.getComponent(j)); hi[j] = Math.max(hi[j], c.getComponent(j)); } }
-    // A thing scaled to nothing is hidden: it keeps its number, and no ray finds it.
-    const flat = Math.abs(m.determinant()) < 1e-12; this.casters.push({ shape: s, back: flat ? [] : [...m.clone().invert().elements] }); this.low.push(...(flat ? [1e9, 1e9, 1e9] : lo)); this.high.push(...(flat ? [1e9, 1e9, 1e9] : hi));
-  }
-  close(): void { this.top = tree(this.casters.length, Float32Array.from(this.low), Float32Array.from(this.high)); }
-  /** Whether a point is under the ground or inside something: the first face over it, within 1.5 m, shows it its back. */
-  inside(p: Vector3, but: number): boolean {
-    let near = 1.5, back = false;
-    meets(this.top, p.x, p.y, p.z, 0, 1, 0, near, this.outer, (i) => {
-      const { shape, back: m } = this.casters[i]; if (i === but || !m.length) return false;
-      const x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14], mirrored = new Matrix4().fromArray(m).determinant() < 0;
-      return meets(shape.tree, x, y, z, m[4], m[5], m[6], near, this.inner, (t) => { const h = cross(shape.at, t * 9, x, y, z, m[4], m[5], m[6]); if (h && h.far < near) { near = h.far; back = h.back !== mirrored; } return false; });
-    });
-    return back;
-  }
-  /** Whether anything stands in the way from `p` along `d`, leaving out one caster by its number. */
-  blocked(p: Vector3, d: Vector3, reach: number, but: number): boolean {
-    return meets(this.top, p.x, p.y, p.z, d.x, d.y, d.z, reach, this.outer, (i) => {
-      const { shape, back: m } = this.casters[i]; if (i === but || !m.length) return false;
-      const x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14];
-      const dx = m[0] * d.x + m[4] * d.y + m[8] * d.z, dy = m[1] * d.x + m[5] * d.y + m[9] * d.z, dz = m[2] * d.x + m[6] * d.y + m[10] * d.z, T = shape.at;
-      return meets(shape.tree, x, y, z, dx, dy, dz, reach, this.inner, (t) => { const h = cross(T, t * 9, x, y, z, dx, dy, dz); return !!h && h.far < reach; });
-    });
-  }
 }

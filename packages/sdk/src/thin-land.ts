@@ -1,9 +1,10 @@
 // Land with small triangles where it bends and large ones where it doesn't. A square grid spends as much on a meadow as on a river bank.
 // Points of the grid are taken one by one, always the worst one next, until the land between them is right everywhere: in height, in the
-// way it faces, since that is what the light shows, and in its colours. The points that stay keep all they had.
+// way it faces, since that is what the light shows, in its colours, and in the shadows on it. The points that stay keep all they had.
 // The old land's edges are looked at as well as its points: on a cliff, a triangle can be right at every point and metres off between them.
 import { BufferAttribute, BufferGeometry } from 'three';
 import { ZoneError } from './errors.ts';
+import type { PointLight } from './shade.ts';
 
 export interface ThinLand {
   /** Metres the land may lie above or below where it was. */
@@ -12,6 +13,13 @@ export interface ThinLand {
   facing?: number;
   /** How far any other number of a point may be off, such as its colour (as seen, not linear) or a share of sand. */
   rest?: number;
+  /**
+   * The light at each point, from `lightOn(zone, mesh)`: the cook stores light at the points, so a shadow's edge on flat land needs them too.
+   * `false` says that nothing throws a shadow here.
+   */
+  light: PointLight | false;
+  /** How far the light may be off, as a share of full sunlight. */
+  dark?: number;
   /** Points in a row, if the grid isn't square. */
   across?: number;
   /** Places where every point stays. The rim, and all round a hole, they always do. */
@@ -23,11 +31,13 @@ export interface ThinLand {
  * another material. The edges of what is there stay corner for corner. Gives the same land with fewer triangles; give the result to the
  * ground's mesh, and what is solid follows, since it is made from the same mesh.
  */
-export function thinLand(land: BufferGeometry, { height = .02, facing = .05, rest = .03, across, keep }: ThinLand = {}): BufferGeometry {
+export function thinLand(land: BufferGeometry, { light, dark = .1, height = .02, facing = .05, rest = .03, across, keep }: ThinLand = {} as ThinLand): BufferGeometry {
   const who = `thinLand '${land.name}'`, P = land.getAttribute('position'), N = land.getAttribute('normal'), was = land.index?.array, n = P.count, W = across ?? Math.round(Math.sqrt(n)), L = n / W;
   if (!was || !N) throw new ZoneError(who, 'it has no index or no normals', 'give it the geometry of zone.ground()');
   if (!Number.isInteger(L) || W < 2 || L < 2) throw new ZoneError(who, `${n} points are no grid with ${W} in a row`, 'say how many points a row has with `across`');
-  if (!(height > 0 && facing > 0 && rest > 0)) throw new ZoneError(who, 'a limit is not above zero', 'give metres, and shares of one');
+  if (light === undefined) throw new ZoneError(who, 'it is not told how the land is lit', 'give it `light: lightOn(zone, mesh)` once everything stands, or false if nothing throws a shadow on it');
+  if (light && (light.sun.length !== n || light.sky.length !== n)) throw new ZoneError(who, `it has ${n} points, and light for ${light.sun.length}`, 'ask lightOn for the light of the same mesh');
+  if (!(height > 0 && facing > 0 && rest > 0 && dark > 0)) throw new ZoneError(who, 'a limit is not above zero', 'give metres, and shares of one');
   const Y = new Float64Array(n), A = new Float64Array(n), B = new Float64Array(n), must = new Uint8Array(n), H = 1 / height, F = 1 / facing, R = 1 / rest;
   // Whatever else a point carries that isn't the same everywhere. Colours are compared as the eye does.
   const more: Float64Array[] = [];
@@ -36,6 +46,8 @@ export function thinLand(land: BufferGeometry, { height = .02, facing = .05, res
     for (let i = 0; i < n; i++) { const v = a.getComponent(i, c); d[i] = name === 'color' && c < 3 ? Math.sqrt(Math.max(0, v)) : v; even &&= d[i] === d[0]; }
     if (!even) more.push(d);
   }
+  // Sun and sky count together, as the eye sees them. In its own limit, so that `rest` fits both.
+  if (light) { const d = new Float64Array(n); for (let i = 0; i < n; i++) d[i] = (light.sun[i] + light.sky[i]) * rest / dark; more.push(d); }
   // Squares that lack a triangle keep their corners, and get back just the triangles they had.
   const cell = new Uint8Array((W - 1) * (L - 1));
   // Which way each square is cut: 1 from its first corner to the last, 0 between the other two.

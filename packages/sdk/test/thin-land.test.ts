@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { thinLand, type ThinLand } from '../src/index.ts';
+import { lightOn, thinLand, type ThinLand } from '../src/index.ts';
+import { build } from './helpers.ts';
 
 const height = (x: number, z: number): number => (x < -10 ? 0 : 1.5 * Math.sin(x * .2) * Math.cos(z * .13) + .1 * x);
 /** A grid of `w` by `l` metres with a point each metre. */
@@ -36,7 +37,7 @@ function furthest(old: THREE.BufferGeometry, g: THREE.BufferGeometry, name: stri
   }
   assert.equal(found.size, used.size, 'some land is gone'); return most;
 }
-const limits: ThinLand = { height: .03, facing: .06 };
+const limits: ThinLand = { light: false, height: .03, facing: .06 };
 
 test('a thinned land lies and faces as before, and its rim keeps every corner', () => {
   const old = land(48, 48), g = thinLand(old, limits);
@@ -61,7 +62,7 @@ test('a path keeps its edge on flat land', () => {
 });
 
 test('what can\'t be thinned says why', () => {
-  assert.throws(() => thinLand(land(48, 32)), /no grid/); assert.throws(() => thinLand(thinLand(land(48, 48), limits)), /no grid|half a square/); assert.throws(() => thinLand(land(16, 16), { height: 0 }), /above zero/);
+  assert.throws(() => thinLand(land(48, 32), { light: false }), /no grid/); assert.throws(() => thinLand(thinLand(land(48, 48), limits), limits), /no grid|half a square/); assert.throws(() => thinLand(land(16, 16), { light: false, height: 0 }), /above zero/);
 });
 
 /** The largest height between two lands over the same square, surface against surface: at every point of both, and at every crossing of their edges. */
@@ -91,6 +92,26 @@ test('a steep ridge across the grid stays within the limit over all of its surfa
     for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i), off = x * .8 + z * .6; P.setY(i, 40 * Math.max(0, 1 - Math.abs(off) / 9) + (off > 25 ? 15 : 0) + .3 * Math.sin(x * .2)); }
     for (let y = 0; y < W - 1; y++) for (let x = 0; x < W - 1; x++) { const a = y * W + x, b = a + 1, c = a + W, d = c + 1; index.push(...(way === 0 || (way === 2 && (x + y) % 2) ? [a, d, b, a, c, d] : [a, c, b, b, c, d])); }
     g.setIndex(index); g.computeVertexNormals();
-    for (const height of [.02, .1]) { const thin = thinLand(g, { height, facing: Infinity }), off = apart(g, thin); assert.ok(thin.index!.count < g.index!.count * .9, `${thin.index!.count} of ${g.index!.count}`); assert.ok(off <= height * 1.0001, `cut ${way}: the land moved by ${off} m where ${height} is allowed`); }
+    for (const height of [.02, .1]) { const thin = thinLand(g, { light: false, height, facing: Infinity }), off = apart(g, thin); assert.ok(thin.index!.count < g.index!.count * .9, `${thin.index!.count} of ${g.index!.count}`); assert.ok(off <= height * 1.0001, `cut ${way}: the land moved by ${off} m where ${height} is allowed`); }
   }
+});
+
+test('on flat land a shadow keeps its edge, and nobody forgets the light', async () => {
+  await build((zone) => {
+    zone.sun({ towards: [-2, 1, .3], intensity: 3 }); zone.ambient('#ffffff', '#ffffff', .6);
+    const mesh = zone.ground(() => 0, { step: 2, material: new THREE.MeshStandardMaterial() }), n = mesh.geometry.getAttribute('position').count, W = Math.round(Math.sqrt(n)), wall = new THREE.Mesh(new THREE.BoxGeometry(2, 10, 60).translate(0, 5, 0), new THREE.MeshStandardMaterial()); zone.add(wall);
+    const light = lightOn(zone, mesh, W), blind = thinLand(mesh.geometry, { light: false }), thin = thinLand(mesh.geometry, { light, dark: .1 });
+    assert.ok(blind.index!.count < thin.index!.count && thin.index!.count < mesh.geometry.index!.count / 4, `${blind.index!.count} ${thin.index!.count}`);
+    const at = (x: number, z: number): number => Math.round((z + 250) / 2) * W + Math.round((x + 250) / 2);
+    assert.ok(light.sun[at(-20, 0)] > .3 && light.sun[at(10, 0)] === 0 && light.sun[at(60, 0)] > .3, 'its shadow lies on the side away from the sun'); assert.ok(light.sky[at(4, 0)] < light.sky[at(100, 0)] * .8, 'and by the wall there is less sky');
+    // Every old point: the light between the corners of the new triangle over it is what it was.
+    const sun = (g: THREE.BufferGeometry): number => { const P = g.getAttribute('position'), I = g.index!.array; let most = 0;
+      for (let t = 0; t < I.length; t += 3) { const p = [0, 1, 2].map((k) => [P.getX(I[t + k]), P.getZ(I[t + k])]), v = p.map(([x, z]) => light.sun[at(x, z)] + light.sky[at(x, z)]), all = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+        for (let z = Math.min(...p.map((q) => q[1])); z <= Math.max(...p.map((q) => q[1])); z += 2) for (let x = Math.min(...p.map((q) => q[0])); x <= Math.max(...p.map((q) => q[0])); x += 2) {
+          const b = ((x - p[0][0]) * (p[2][1] - p[0][1]) - (z - p[0][1]) * (p[2][0] - p[0][0])) / all, c = ((p[1][0] - p[0][0]) * (z - p[0][1]) - (p[1][1] - p[0][1]) * (x - p[0][0])) / all; if (b < -1e-9 || c < -1e-9 || b + c > 1 + 1e-9) continue;
+          most = Math.max(most, Math.abs(v[0] * (1 - b - c) + v[1] * b + v[2] * c - light.sun[at(x, z)] - light.sky[at(x, z)])); } }
+      return most; };
+    assert.ok(sun(blind) > .3 && sun(thin) <= .1 + 1e-6, `${sun(blind)} ${sun(thin)}`);
+  });
+  assert.throws(() => thinLand(land(48, 48), {} as never), /how the land is lit/); assert.throws(() => thinLand(land(48, 48), { light: { sun: new Float32Array(3), sky: new Float32Array(3) } }), /light for 3/);
 });
