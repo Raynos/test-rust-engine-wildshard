@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { BufferAttribute, Group, Mesh, SkinnedMesh } from 'three';
 import { Bone, Color, Matrix4, Object3D, Vector3 } from 'three';
 import type { Hero, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, surfaceOf, tallOf, tidy, writeWebp } from '../src/hero-kit.ts';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, writeWebp } from '../src/hero-kit.ts';
 
 interface Motion { time: number; locomotion: 'ground' | 'air'; speed: number; moveZ: number; vy: number; landT: number; jumpT: number; [more: string]: unknown }
 interface Gait { phase: number; out: { footPos: Vector3[] }; lastLoco: string }
@@ -36,6 +36,8 @@ const PICTURE = [1024, 1280] as const, TRIANGLES = [28_000, 8_000];
 /** Speeds over the ground: slow enough to only walk, half way to a run, a run and a sprint. */
 const STRIDES = [['walk', 2], ['jog', 4.2], ['run', 6.6], ['sprint', 9.8]] as const;
 const SAMPLES = 32, ROUNDS = 4;
+/** The hem whips round within a sample. So often its turns are evened out with those before and after. */
+const SOFT = 6;
 
 const recipe: HeroRecipe<Room> = {
   name: 'Rook',
@@ -71,9 +73,10 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     wait(4);
     while (rig.lids > 0) wait(0.1);
 
-    // The scarf hangs in rings. Each second one is a bone, and those between follow both neighbours.
+    // The scarf hangs in rings. Each second one is a bone, and those between follow both neighbours. The hem folds
+    // right back on itself at times, so the last rings follow the bone before them.
     const cloth = ribbon!, rings = cloth.spec.n + 1, wide = cloth.mesh.geometry.getAttribute('position').count / rings;
-    const scarf = Array.from({ length: Math.ceil(rings / RINGS) }, () => { const o = new Object3D(); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; return o; });
+    const scarf = Array.from({ length: Math.floor((rings - 1) / RINGS) }, () => { const o = new Object3D(); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; return o; });
     const follow = (): void => {
       const at = cloth.mesh.geometry.getAttribute('position') as BufferAttribute, x = new Vector3(), y = new Vector3(), z = new Vector3();
       scarf.forEach((o, i) => {
@@ -112,7 +115,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     scarfMesh.surface.position.set(strip.getAttribute('position').array); scarfMesh.surface.normal.set(strip.getAttribute('normal').array);
     const cut = strip.getAttribute('uv1'), first = rest.findIndex((b) => b.name === 'scarf_0');
     for (let i = 0; i < n; i++) {
-      const r = Math.floor(i / wide), low = Math.floor(r / RINGS), part = r / RINGS - low;
+      const r = Math.floor(i / wide), low = Math.min(Math.floor(r / RINGS), scarf.length - 1), part = low < scarf.length - 1 ? r / RINGS - low : 0;
       scarfMesh.surface.uv.set([CLOTH[0] + (1 - cut.getY(i)) * CLOTH[2], CLOTH[1] + cut.getX(i) * CLOTH[3]], i * 2);
       scarfMesh.surface.bones.set([first + low, first + Math.min(low + 1, scarf.length - 1)], i * 4);
       scarfMesh.surface.weights.set([1 - part, part], i * 4);
@@ -146,7 +149,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
 
     // ---- the movements
     const clips: HeroClip[] = [], add = (shape: Parameters<typeof clipOf>[0], shots: readonly Shot[]): void => { clips.push(clipOf(shape, shots, rest)); };
-    const isFace = rest.map((b) => FACE.test(b.name)), isCloth = rest.map((b) => b.name.startsWith('scarf'));
+    const isFace = rest.map((b) => FACE.test(b.name)), isCloth = rest.map((b) => b.name.startsWith('scarf')), hangs = (i: number): boolean => isCloth[i]!;
     /** A blink in a loop of two seconds would be a tic, so only the idle clip has a face that moves. */
     const calm = (shots: Shot[]): Shot[] => shots.map((s) => s.map((b, i) => (isFace[i] ? { move: rest[i]!.move, turn: rest[i]!.turn } : b)));
 
@@ -165,7 +168,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       const off = offBy(mesh, root, body, rest, take());
       if (off > 0.001) throw new Error(`At a ${name} the recorded body is ${(off * 1000).toFixed(1)} mm away from the game's`);
       const left = lastDown(rig, room, go, seconds, 0), right = lastDown(rig, room, go, seconds, 1);
-      add({ name, drive: 'stride', seconds: seconds * ROUNDS, speed, from: 0, strides: ROUNDS, stride, feet: [0, 0.5, left, right] }, loop(calm(shots), before, (i) => isCloth[i]!));
+      add({ name, drive: 'stride', seconds: seconds * ROUNDS, speed, from: 0, strides: ROUNDS, stride, feet: [0, 0.5, left, right] }, soften(loop(calm(shots), before, hangs), hangs, SOFT, true));
     }
 
     // Up: the crouch and the push while the feet are still taken to be down, then the stretch, until it rises no more.
@@ -177,7 +180,6 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       up.push(take());
       for (let k = 0; k < 4; k++) { const t = (i + (k + 1) / 4) * (rise / ups); pose.vy = Math.max(0, UP - PULL * t); pose.locomotion = t < 0.08 ? 'ground' : 'air'; go(rise / ups / 4, AHEAD, pose.vy); }
     }
-    add({ name: 'jump', drive: 'rise', seconds: rise, speed: UP }, calm(up));
 
     // Down: from the top to a full fall, and then the arms beat the air twice, over and over.
     const beat = (2 * Math.PI / 11) * 2, falls = 48, drop = 16, DOWN = 12, fall: Shot[] = [], dt = beat / falls;
@@ -186,8 +188,10 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       fall.push(take());
       for (let k = 0; k < 4; k++) { pose.vy = -DOWN * Math.min(1, (i + (k + 1) / 4) / drop); go(dt / 4, AHEAD, pose.vy); }
     }
-    const still = calm(fall), lead = still.slice(0, drop);
-    add({ name: 'fall', drive: 'fall', seconds: dt * (drop + falls), speed: DOWN, from: drop }, [...lead, ...loop(still.slice(drop), lead.slice(-12), (i) => isCloth[i]!)]);
+    // The fall goes on where the jump ends, so the cloth is evened out across both.
+    const both = soften([...calm(up), ...calm(fall)], hangs, SOFT, false), still = both.slice(up.length), lead = still.slice(0, drop);
+    add({ name: 'jump', drive: 'rise', seconds: rise, speed: UP }, both.slice(0, up.length));
+    add({ name: 'fall', drive: 'fall', seconds: dt * (drop + falls), speed: DOWN, from: drop }, [...lead, ...loop(still.slice(drop), lead.slice(-12), hangs)]);
 
     // Landing goes on top of whatever else the body does. Time stands still, so nothing but the knees moves.
     pose.locomotion = 'ground'; pose.vy = 0; pose.jumpT = 9; pose.landT = 9;

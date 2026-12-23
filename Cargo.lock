@@ -462,6 +462,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hero"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.4",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

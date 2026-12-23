@@ -23,17 +23,22 @@ and stops if one is more than 1 mm off.
 
 | Rook | |
 | --- | ---: |
-| File | 1.67 MB |
+| File | 1.66 MB |
 | Triangles, near | 28,000 |
 | Triangles, from 20 m | 8,000 |
 | Corners | 26,363 |
-| Bones | 49, of which 8 are the scarf |
+| Bones | 48, of which 7 are the scarf |
 | Picture | 1024 x 1280, 0.41 MB |
 | Movements | 0.29 MB |
 | Off from the game's bones | 0.006 mm |
 
 The room's own mesh has 40,906 triangles once the armour he starts without is gone. The second
 level has small holes in it close up: use it only from 20 m.
+
+`crates/hero` plays it: `Hero::read(file)`, then for each body a `Player`, which is told each
+frame how fast it goes and whether it stands (`go`), and gives a matrix for each bone
+(`matrices`). It allocates nothing. The small file `crates/hero/tests/post.wshero` is written by
+the SDK's tests and read by the crate's, so the two can't drift apart.
 
 ## 2. What the numbers mean
 

@@ -63,6 +63,16 @@ export function loop(shots: readonly Shot[], before: readonly Shot[], which: (bo
     return shot.map((b, k) => { const o = before[i - from]![k]!; return which(k) ? { move: b.move.clone().lerp(o.move, part), turn: b.turn.clone().slerp(o.turn, part) } : b; });
   });
 }
+/** Takes the whip out of cloth: each shot goes half way to the middle of its neighbours, `times` over. In a loop the ends are neighbours. */
+export function soften(shots: readonly Shot[], which: (bone: number) => boolean, times: number, round: boolean): Shot[] {
+  let now = [...shots];
+  const n = now.length;
+  for (; times > 0; times--) now = now.map((shot, i) => {
+    const a = now[round ? (i + n - 1) % n : Math.max(0, i - 1)]!, c = now[round ? (i + 1) % n : Math.min(n - 1, i + 1)]!;
+    return shot.map((b, k) => (which(k) ? { move: a[k]!.move.clone().lerp(c[k]!.move, 0.5).lerp(b.move, 0.5), turn: a[k]!.turn.clone().slerp(c[k]!.turn, 0.5).slerp(b.turn, 0.5) } : b));
+  });
+  return now;
+}
 /** What `shots` do on top of `plain`, to be added to any other pose. */
 export function beyond(shots: readonly Shot[], plain: readonly Shot[]): Shot[] {
   return shots.map((s, k) => s.map((b, i) => ({ move: b.move.clone().sub(plain[k]![i]!.move), turn: plain[k]![i]!.turn.clone().invert().multiply(b.turn) })));

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import { decodeHero, encodeHero, fold, poseHero, skin, unfold, type Hero } from '../src/hero.ts';
+import { decodeHero, encodeHero, fold, poseHero, skin, unfold, type Drive, type Hero } from '../src/hero.ts';
 import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, type Shot } from '../src/hero-kit.ts';
 
 const X = new Vector3(1, 0, 0), about = (angle: number): Quaternion => new Quaternion().setFromAxisAngle(X, angle);
@@ -82,4 +83,36 @@ test('fewer triangles keep the joint, and corners nobody uses go', async () => {
   less.index.forEach((v, i) => assert.equal(t.surface.position[t.levels[0]!.index[i]! * 3 + 1], hero.surface.position[v * 3 + 1]));
   const two = joinSurfaces([{ surface: hero.surface, index: full }, { surface: hero.surface, index: full }]);
   assert.equal(two.index[full.length], full[0]! + hero.surface.paint.length);
+});
+
+/**
+ * The post with a clip of every kind, and where its bones go in each. crates/hero reads the same two files, so the
+ * writer here and the reader there can't drift apart. After a wanted change: HERO_FIXTURE=write node --test test/hero.test.ts
+ */
+test('crates/hero has the file that this writes', () => {
+  const { hero, root, low, high } = post(), recorder = new Recorder(root, [{ name: 'low', at: low }, { name: 'high', at: high, under: 'low' }]);
+  const add = (name: string, drive: Drive, speed: number, tilt: (i: number) => number, more: object): void => {
+    const shots: Shot[] = [];
+    for (let i = 0; i < 8; i++) { high.quaternion.copy(about(tilt(i))); low.position.y = tilt(i) / 10; shots.push(recorder.take()); }
+    high.quaternion.identity(); low.position.y = 0;
+    const added = (more as { added?: boolean }).added, plain = recorder.take();
+    hero.clips.push(clipOf({ name, drive, seconds: 1, speed, ...more }, added ? beyond(shots, shots.map(() => plain)) : shots, hero.bones));
+  };
+  const wave = (i: number): number => Math.sin((i / 8) * 2 * Math.PI);
+  add('idle', 'time', 0, (i) => wave(i) * 0.05, { from: 0 });
+  add('walk', 'stride', 2, (i) => wave(i) * 0.3, { from: 0, strides: 1, stride: 1.5, feet: [0, 0.5, 0.6, 0.1] });
+  add('run', 'stride', 6, (i) => wave(i) * 0.9, { from: 0, strides: 1, stride: 3, feet: [0, 0.5, 0.3, 0.8] });
+  add('jump', 'rise', 8, (i) => i * 0.1, {});
+  add('fall', 'fall', 10, (i) => 0.7 + Math.min(i, 4) * 0.1, { from: 4 });
+  add('land', 'time', 0, (i) => i * 0.02, { added: true });
+  const file = encodeHero(hero), back = decodeHero(file), poses: number[] = [];
+  for (const [i, clip] of back.clips.entries()) for (const sample of [0, 2.25, 6.5, 7.5]) {
+    poses.push(i, sample);
+    for (const m of poseHero(back, clip, sample)) for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) poses.push(m.elements[c * 4 + r]!);
+  }
+  const at = new URL('../../../crates/hero/tests/', import.meta.url), want = Buffer.from(Float32Array.from(poses).buffer);
+  if (process.env.HERO_FIXTURE === 'write') { writeFileSync(new URL('post.wshero', at), file); writeFileSync(new URL('post.poses', at), want); }
+  assert.ok(existsSync(at), 'crates/hero is there');
+  assert.ok(readFileSync(new URL('post.wshero', at)).equals(file), 'post.wshero is another file. If that is meant, raise VERSION and write it again');
+  assert.ok(readFileSync(new URL('post.poses', at)).equals(want), 'post.poses differs');
 });
