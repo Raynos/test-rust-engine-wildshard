@@ -3,7 +3,6 @@
 // a metre is four pixels high.
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Vector3, type InstancedMesh, type Object3D } from 'three';
 import { far, type SurfaceMaterial } from '@engine2/sdk';
-import { coarser } from './slim.ts';
 
 /** Loose pieces shorter than this, in metres, leave: at 500 m they are six pixels long. */
 const SMALL = 1.6;
@@ -14,14 +13,23 @@ const LEAST = 10.5;
 /** Only plain things. Lamps stay: they are what you see of a village from afar. */
 const PLAIN = new Set(['wood', 'stone', 'metal', 'cloth', 'foliage', 'hide']);
 
-/** Ends a mesh at 500 m. It shrinks away towards its own middle, so its points are set round that first. */
-export function leaves(mesh: Mesh, middle?: Vector3): Mesh {
+/** Metres by which a block is gone, and where the cook lets it start to thin out. A wide one it keeps whole for longer: see `whole` in crates/cook/src/cook.rs. */
+const GONE = 500, THIN = 175;
+
+/** Ends a mesh at 500 m. It shrinks away towards its own middle, so its points are set round that first. `still`: it hangs on nothing that moves,
+ * so it can be told to stay whole for whoever stands at its far end: distance counts from the middle. */
+export function leaves(mesh: Mesh, middle?: Vector3, still = false): Mesh {
   const g = mesh.geometry.clone(); g.computeBoundingSphere();
   const c = middle ?? g.boundingSphere!.center.clone();
   g.translate(-c.x, -c.y, -c.z); mesh.geometry = g;
   if (mesh.matrixAutoUpdate) mesh.updateMatrix();
   mesh.matrixAutoUpdate = false; mesh.matrix.multiply(new Matrix4().makeTranslation(c.x, c.y, c.z));
-  return far(mesh, 'none');
+  if (!still) return far(mesh, 'none');
+  g.computeBoundingBox(); const p = g.attributes.position, v = new Vector3(), grow = mesh.matrixWorld.getMaxScaleOnAxis(), half = g.boundingBox!.getSize(new Vector3()).length() / 2 * grow; let reach = 0;
+  for (let i = 0; i < p.count; i++) reach = Math.max(reach, v.fromBufferAttribute(p, i).length() * grow);
+  const whole = GONE - (GONE - THIN) / Math.min(11, Math.max(1, (GONE ** 2 - THIN ** 2) / (450 * half)));
+  // The widest would start to go while someone still stands at their far end.
+  return reach < whole ? far(mesh, 'none') : far(mesh, 'none', { gone: Math.max(GONE, Math.ceil(reach / .8)), thin: Math.ceil(reach) });
 }
 
 /** Parts a shape in two: its one biggest loose piece, by surface, and all the rest. */
@@ -70,7 +78,7 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     triangles += g.index!.count / 3; blocks++;
     root.add(mesh);
     // What stands close together and nowhere else would thin out from 175 m on. It stays for good instead.
-    if (g.boundingSphere!.radius > LEAST) leaves(mesh); else { mesh.name += ' that stays'; stay += g.index!.count / 3; }
+    if (g.boundingSphere!.radius > LEAST) { mesh.updateMatrixWorld(true); leaves(mesh, undefined, true); } else { mesh.name += ' that stays'; stay += g.index!.count / 3; }
   }
   return { blocks, triangles, stay };
 }
@@ -162,22 +170,4 @@ function picked(from: readonly Taken[]): BufferGeometry {
   }
   const g = new BufferGeometry(); for (const n of names) g.setAttribute(n, new BufferAttribute(Float32Array.from(data.get(n)!), from[0].geometry.attributes[n].itemSize));
   g.setIndex(new BufferAttribute(Uint32Array.from(index), 1)); return g;
-}
-
-/** How far in metres the whale's hide may be off. */
-const WHALE_OFF = 0.12;
-/**
- * The whale and its garden are one closed shape of 225 m, a quarter of the zone's triangles at 16 km. A mover can't be told where to leave,
- * and by its size it never does, so a plain stand-in for far away doesn't work: the shape itself has to be light. Returns its triangles.
- */
-export function plainWhale(root: Object3D): number {
-  let mesh: Mesh | undefined; root.traverse((o) => { if ((o as Mesh).isMesh && o.name.includes('beneath the garden')) mesh = o as Mesh; });
-  if (!mesh) throw new Error('sky-reach: the whale has no garden');
-  const g = mesh.geometry, p = g.getAttribute('position'), grow = mesh.matrixWorld.getMaxScaleOnAxis(), at = new Map<string, number>(), first: number[] = [], to: number[] = [];
-  for (let i = 0; i < p.count; i++) { const k = `${Math.round(p.getX(i) * 1000)} ${Math.round(p.getY(i) * 1000)} ${Math.round(p.getZ(i) * 1000)}`; let v = at.get(k); if (v === undefined) { at.set(k, (v = first.length)); first.push(i); } to.push(v); }
-  const verts = Float32Array.from(first.flatMap((i) => [p.getX(i), p.getY(i), p.getZ(i)])), index = Uint32Array.from(g.index!.array, (i) => to[i]), small = coarser(verts, index, WHALE_OFF / grow), count = small.verts.length / 3;
-  const out = new BufferGeometry(), from = Array.from({ length: count }, (_, i) => first[at.get(`${Math.round(small.verts[i * 3] * 1000)} ${Math.round(small.verts[i * 3 + 1] * 1000)} ${Math.round(small.verts[i * 3 + 2] * 1000)}`)!]);
-  for (const [name, a] of Object.entries(g.attributes)) { const v = new Float32Array(count * a.itemSize); from.forEach((i, k) => { for (let q = 0; q < a.itemSize; q++) v[k * a.itemSize + q] = a.getComponent(i, q); }); out.setAttribute(name, new BufferAttribute(v, a.itemSize)); }
-  out.setIndex(new BufferAttribute(small.index, 1)); mesh.geometry = out;
-  return small.index.length / 3;
 }

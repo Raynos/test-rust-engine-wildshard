@@ -192,8 +192,26 @@ fn surface_storm(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var c = mix(vec3f(.1, .055, .17), vec3f(.36, .2, .34), cloud) * (.82 + .18 * ws_noise2(vec2f(a * 60.0, y * .05 + p.time * .6)));
   c += vec3f(1.0, .5, .26) * ((max(0.0, cos(a)) * .5 + .2) * cloud * .42) + vec3f(1.32, 2.16, 2.4) * flash;
   let alpha = edge * .9 * (.55 + .45 * cloud) * (.75 + .25 * step(layer, .5)) * (.55 + .45 * smoothstep(.3, .62, n3));
-  let k = z.fog.w * max(0.0, p.dist - z.sun_dir.w);
-  let e = max(exp(-k * k), .05);
-  return Surface(max((c / z.sun_col.w - z.fog.rgb * (1.0 - e)) / e, vec3f(0.0)), alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(max(c / z.sun_col.w, vec3f(0.0)), alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/** The mist that closes the zone's square below the roads: the sky's own colour just under the horizon, and lower down that of the sea of cloud. It looks at
+ * its own place and not at the eye, so near and far show the same. */
+export const mist = shader({
+  name: 'mist', uses: ['air'], params: { outside: 0 },
+  code: /* wgsl */ `
+fn surface_mist(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let sa = max(0.0, dot(normalize(vec3f(p.pos.x, -20.0, p.pos.z)), z.sun_dir.xyz));
+  let day = z.sun_col.rgb / 3.14159;
+  let high = @haze(sa) + vec3f(.149, .101, .117) + day * (pow(sa, 7.0) * .28);
+  let heaps = ws_noise2(p.pos.xz * .0095) * .6 + ws_noise2(p.pos.xz * .027 + 7.0) * .4;
+  let sea = mix(vec3f(.34, .275, .52), vec3f(.62, .47, .66), mix(.5, heaps, abs(p.nrm.y)));
+  // outside: only for eyes beyond the zone's border, full from 60 m on. It needs a shape that keeps its shader at every distance.
+  let eye = p.pos + p.view * p.dist;
+  let there = clamp((max(abs(eye.x), abs(eye.z)) - 250.0) / 60.0, 0.0, 1.0);
+  let grain = fract(52.9829189 * fract(dot(p.px, vec2f(.06711056, .00583715))));
+  let alpha = select(1.0, step(grain + .001, there), $outside > .5);
+  return @end(mix(high, mix(high, sea, .6), smoothstep(-40.0, -238.0, p.pos.y)), alpha, p.nrm, p, z);
 }`,
 });

@@ -5,7 +5,7 @@ import {
   BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PointLight, Vector3,
   type DataTexture, type Object3D, type ShaderMaterial, type SkinnedMesh, type Texture,
 } from 'three';
-import { far, kind, pixels, shareRepeats, surface, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, leaves as looseLeaves, pixels, shareRepeats, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
 import * as air from '../shaders/air.ts';
@@ -95,8 +95,9 @@ export function convert(root: Object3D, zone: Zone): Report {
       leaf.set([s[i * 4] / 255, s[i * 4 + 2] > 0 ? 1 + s[i * 4 + 1] / 255 : 0], i * 2);
     }
     out.setAttribute('uv', g.attributes.uv); out.setAttribute('color', new BufferAttribute(colour, 4)); out.setAttribute('aLeaf', new BufferAttribute(leaf, 2));
-    crowns.set(g, out);
-    kind(place(mesh, out, material(land.canopy, true, {}, { alpha: 'mask', cutoff: .4 }), 'leaves'), 'tree');
+    // Loose boughs of mixed sizes: near by nothing changes, and the cook fits one closed far shape to each crown. Without the mark it slides their points and gets stuck at 28 triangles a tree, 8 km away.
+    crowns.set(g, looseLeaves(out, { islands: true }));
+    kind(place(mesh, crowns.get(g)!, material(land.canopy, true, {}, { alpha: 'mask', cutoff: .4 }), 'leaves'), 'tree');
   };
 
   // ---- grass: every tuft in the zone is one shape with one material ----
@@ -113,7 +114,8 @@ export function convert(root: Object3D, zone: Zone): Report {
       }
       let moving = false; for (let o: Object3D | null = mesh; o; o = o.parent) moving ||= !!o.userData.moves;
       const made = moving ? [far(kind(new Mesh(looseBlades(tufts), turf), 'tree'), 'none')] : clumps(tufts).map(([shape, matrices, colours]) => { const many = new InstancedMesh(shape, turf, matrices.length); matrices.forEach((x, i) => { many.setMatrixAt(i, x); many.setColorAt(i, c.setRGB(...colours[i])); }); return kind(far(many, 'none', LAWN), 'tree'); });     // (a 'plant' can't say where it leaves, and what is 'static' is solid)
-      for (const o of made) { o.name = 'grass'; o.matrixAutoUpdate = false; o.matrix.copy(mesh.matrix); mesh.parent!.add(o); }
+      // The room's grass throws no shade (its `grass.ts` never gets the shadow's layer), and a 'tree' here would.
+      for (const o of made) { o.name = 'grass'; throwsShade(o, false); o.matrixAutoUpdate = false; o.matrix.copy(mesh.matrix); mesh.parent!.add(o); }
       report.tufts += n; count('grass', moving ? 7 * n : 21 * n); return;
     }
     const copies = new InstancedMesh(tuft, turf, n);
@@ -162,9 +164,9 @@ export function convert(root: Object3D, zone: Zone): Report {
   };
   const light = (): SurfaceMaterial => material(air.glow, true, { fades: travel.on ? 1 : 0 }, { alpha: 'add', fog: false });
   /** Its shader has faded it out by 240 m; `gone` counts from its middle, so what is wide goes later. */
-  const soft = (mesh: Mesh, gone: number): Mesh => {
+  const soft = (mesh: Mesh, gone: number, middle = false): Mesh => {
     let moves = false; mesh.traverseAncestors((o) => { moves ||= o.userData.moves === true; });     // the engine decides when those leave
-    return !travel.on ? mesh : moves ? far(mesh, 'none') : far(mesh, 'none', { gone, thin: gone * .8 });
+    return !travel.on ? mesh : moves ? far(mesh, 'none') : far(mesh, 'none', { gone, thin: gone * .8, ...(middle ? { from: 'own middle' as const } : {}) });     // `middle`: its points are in the room's coordinates
   };
   const orb = new IcosahedronGeometry(1, travel.on ? 1 : 2);
   { const n = orb.attributes.position.count; orb.setAttribute('normal', orb.attributes.position.clone()); orb.setIndex([...Array(n).keys()]); orb.setAttribute('aGlow', new BufferAttribute(f32(n * 3), 3));
@@ -188,7 +190,7 @@ export function convert(root: Object3D, zone: Zone): Report {
   const storm = (mesh: Mesh): void => {
     const g = mesh.geometry, out = trimmed(g);
     out.setAttribute('uv', g.attributes.uv);
-    const shell = place(mesh, out, material(air.storm, true, { layer: (mesh.material as ShaderMaterial).uniforms.uLayer.value }, { alpha: 'blend' }), 'storm');
+    const shell = place(mesh, out, material(air.storm, true, { layer: (mesh.material as ShaderMaterial).uniforms.uLayer.value }, { alpha: 'blend', fog: false }), 'storm');
     if (!travel.on || !shell.visible) return;
     // From 240 m on the baked look has the clearness of the copy alone: here none, or the storm would be a purple drum.
     const group = zone.scatter('storm', shell, 1, (spot) => { spot.alpha = 0; }), clear = group.children[0];
@@ -230,12 +232,12 @@ export function convert(root: Object3D, zone: Zone): Report {
       else if (u.uThin) storm(mesh);
       else if (u.uAlong) {
         const t = mesh.geometry.attributes.aUv, along = u.uAlong.value > 0 ? 1 : 0;
-        soft(place(mesh, glowGeo(mesh.geometry, () => [.5, 1.6, 1.9], (i) => [t.getX(i), t.getY(i)], (i) => [3, t.getZ(i), along]), light(), 'bridge of light'), 400).visible = true;
+        soft(place(mesh, glowGeo(mesh.geometry, () => [.5, 1.6, 1.9], (i) => [t.getX(i), t.getY(i)], (i) => [3, t.getZ(i), along]), light(), 'bridge of light'), 400, true).visible = true;
       } else if (mesh.geometry.attributes.contour) place(mesh, flameShape(mesh.geometry), material(air.flame, false, {}, { alpha: 'blend' }), 'flame');
       else if (mesh.geometry.attributes.aCorner) halos(mesh);
       else if (mesh.geometry.attributes.aColor) {
         const c = mesh.geometry.attributes.aColor, t = mesh.geometry.attributes.aUv;
-        soft(place(mesh, glowGeo(mesh.geometry, (i) => [c.getX(i), c.getY(i), c.getZ(i)], (i) => [t.getX(i), t.getY(i)], (i) => [c.getW(i) > .5 ? 2 : 1, 0, 0]), light(), 'soft light'), 400);
+        soft(place(mesh, glowGeo(mesh.geometry, (i) => [c.getX(i), c.getY(i), c.getZ(i)], (i) => [t.getX(i), t.getY(i)], (i) => [c.getW(i) > .5 ? 2 : 1, 0, 0]), light(), 'soft light'), 400, true);
       } else if (u.uStrength) drop("the Bellwing's silver thread, a quest's hint");
       else throw new Error(`sky-reach: no shader here stands in for ${mesh.name || hold.name || 'a mesh'} (${Object.keys(u).join(' ')})`);
     }

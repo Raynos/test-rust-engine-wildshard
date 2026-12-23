@@ -107,7 +107,7 @@
     "stone": [202374],
     "storm": [2304],
     "water": [4158],
-    "whale": [5698],
+    "whale": [18732],
     "wind": [45864],
     "wood": [853152]
   },
@@ -324,7 +324,7 @@
     "world/mover #/Mossback • breath beneath the grate copies": [576, 3],
     "world/mover #/Mossback • meadow of the bells/grass": [45525, 6],
     "world/mover #/Old Mossback • amber eye": [3707, 2],
-    "world/mover #/Old Mossback • beneath the garden": [5698, 1],
+    "world/mover #/Old Mossback • beneath the garden": [18732, 1],
     "world/mover #/The crossing bell • clapper/metal": [154, 1],
     "world/mover #/The crossing bell • clapper/wood": [40, 2],
     "world/mover #/White signal • lower for distress/cloth": [288, 1],

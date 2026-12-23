@@ -12,7 +12,9 @@ import { G, type Physics } from './src/cuts/solids.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Motions } from './src/motion.ts';
 import { endAtBorder, layDownSills } from './src/edge.ts';
-import { gatherMoving, gatherSmall, plainWhale } from './src/leave.ts';
+import * as air from './shaders/air.ts';
+import { mistFloor, mistWalls } from './src/mist.ts';
+import { gatherMoving, gatherSmall } from './src/leave.ts';
 import { coarser, land } from './src/slim.ts';
 import { boats } from './src/sky-roads.ts';
 import { line, ROADS, travel, WIDTH } from './src/travel.ts';
@@ -38,16 +40,23 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.add(world);
   if (zone.travel) roads(zone, room.zone);
   const report = convert(zone.scene, zone);
-  if (zone.travel) { const ended = endAtBorder(world); layDownSills(world); const small = gatherSmall(world), moving = gatherMoving(world), whale = plainWhale(world); if (process.env.SKY_REACH_TELL) console.log('cut at the border', ended, 'small things that leave', small, 'and on what moves', moving, 'the whale', whale); }
+  if (zone.travel) { const ended = endAtBorder(world); layDownSills(world); const small = gatherSmall(world), moving = gatherMoving(world); if (process.env.SKY_REACH_TELL) console.log('cut at the border', ended, 'small things that leave', small, 'and on what moves', moving); }
+  // A trial, off in every version for a world: seen from outside, the walls of mist have straight edges against the clouds. Until a shape can keep
+  // its shader at every distance, and so show only what it should from there, they stay out. SKY_REACH_MIST=walls or outside shows them.
+  if (zone.travel && process.env.SKY_REACH_MIST) {
+    const outside = process.env.SKY_REACH_MIST === 'outside', mist = surface(air.mist, { outside: outside ? 1 : 0 }, outside ? { alpha: 'mask', cutoff: .5 } : {});
+    zone.add(mistWalls(mist)); if (outside) zone.add(mistFloor(mist));
+  }
   solids(room.solids, world);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
 
   zone.sun({ towards: SUN, colour: light(3.23, 2.04, .99) });
   zone.sky({ zenith: '#5a7fc8', horizon: '#f0b48c', ground: '#c08a9c', shader: surface(sky) });
   zone.ambient(light(.244, .263, .456), light(.296, .161, .239));
-  // Travel looks a third further, so the far gate shows from the near one. The shaders' own air follows this number.
   zone.grade((light) => tone.srgb(tone.aces(roomGrade(light))));
-  zone.fog({ colour: new Color(.46, .34, .46), density: zone.travel ? .00066 : .0011, start: 40 });
+  // The room's own air, fitted. Travel has 0.6 of it, so the far gate shows from the near one.
+  const thick = zone.travel ? 1 : 1 / .6;
+  zone.fog({ colour: new Color(.476, .335, .53), density: .000145 * thick, low: { density: .000842 * thick, height: 325 }, most: .913 });
   zone.halo('#ffb070');
   zone.spawn([-227, 1, 0], -Math.PI / 2);
   for (const [why, n] of report.dropped) zone.loss(`${n} meshes left out: ${why}`);

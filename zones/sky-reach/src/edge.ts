@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
 
 const HALF = 250;
-/** Where all but the sills end: the cook holds what lies on the line itself in place however far away, and that costs at every distance. */
+/** Where everything ends, just short of the line: the cook holds what lies on the line itself in place however far away, and that costs at every distance. */
 const END = 249.98;
 /** How far to each side of a gate, and between which heights, the islands are cut. What floats higher or lower may lean out. */
 const WIDE = 45, LOW = -60, HIGH = 6;
@@ -57,8 +57,9 @@ function ended(mesh: Mesh, axis: 'x' | 'z', sign: number): { geometry: BufferGeo
   geometry.setIndex(new BufferAttribute(Uint32Array.from(index), 1)); return { geometry, cut };
 }
 
-/** A stone sill under each road's end, `x` to both sides of its middle, from `top` down to `foot` in metres from the road's height. Its top falls to `inner` at `deep` metres from the line, under the road's deck. */
-const SILL = { x: 9.6, deep: 3, top: -.01, inner: -.4, foot: -4 };
+/** A stone sill under each road's end, `x` to both sides of its middle, from `top` down to `foot` in metres from the road's height. Its top falls to `inner` at `deep` metres from the line, under the road's deck.
+ * Its outer face stands `face` metres behind the line: on the line itself it shared a plane with the ends of the east road's planks, and could flicker through them. */
+const SILL = { x: 9.6, face: .02, deep: 3, top: -.01, inner: -.4, foot: -4 };
 /**
  * Closes the four gates: the islands there end short of the line in places, or have holes under the road, and the sky showed
  * between them and the ring road's land. Each sill is cut from its own island's rock. Call it after `endAtBorder`.
@@ -77,7 +78,7 @@ export function layDownSills(root: Object3D): number {
     if (!best) throw new Error('sky-reach: no island at a gate');
     const { mesh, at } = best as { mesh: Mesh; at: number }, back = mesh.matrixWorld.clone().invert(), from = mesh.geometry, pos: number[] = [], nor: number[] = [], index: number[] = [];
     const corner = (a: number, y: number, d: number): Vector3 => { const out = sign * (HALF - d); return new Vector3(axis === 'x' ? out : a, y, axis === 'x' ? a : out); };
-    const { x, deep, top, inner, foot } = SILL, c = [corner(-x, top, 0), corner(x, top, 0), corner(x, inner, deep), corner(-x, inner, deep), corner(-x, foot, 0), corner(x, foot, 0), corner(x, foot, deep), corner(-x, foot, deep)], mid = corner(0, (top + foot) / 2, deep / 2);
+    const { x, face: near, deep, top, inner, foot } = SILL, c = [corner(-x, top, near), corner(x, top, near), corner(x, inner, deep), corner(-x, inner, deep), corner(-x, foot, near), corner(x, foot, near), corner(x, foot, deep), corner(-x, foot, deep)], mid = corner(0, (top + foot) / 2, deep / 2);
     for (const f of [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]]) {
       const q = f.map((i) => c[i]), face = new Vector3().crossVectors(q[1].clone().sub(q[0]), q[2].clone().sub(q[0])).normalize(), turned = face.dot(q[0].clone().sub(mid)) < 0, first = pos.length / 3;
       if (turned) { face.negate(); q.reverse(); }
