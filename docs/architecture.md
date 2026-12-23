@@ -352,9 +352,10 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    for each. An answer without bytes means broken for good; none yet means a slow line.
 9. **The cook refuses a zone that takes over a ninth of a budget,** so that 3 x 3 always sit, or
    over a quarter on rungs 2 and 4: four meet at a corner. A sky is one pipeline.
-10. **Known gaps:** a zone without `.tables` is read whole into memory. Until the new files, rung 0
-    reads whole fronts and links, again and again from disk if many kinds are asked about. With
-    the disk refused, a front may be downloaded twice. WebGPU can only let go of a pipeline.
+10. **Known gaps:** a zone without `.tables` that fit opens late: its pages come first, and the loader
+    works the tables out from them. Until the new files, rung 0 reads whole fronts and links, again
+    and again from disk if many kinds are asked about. With the disk refused, a front may be
+    downloaded twice. WebGPU can only let go of a pipeline.
 
 **Decided on 2026-12-22, not built yet: a kind opens when it comes near and closes when it's far.**
 It fills in points 1, 7 and 8 for main memory, and is about memory only: everything within 5 x 5 is
