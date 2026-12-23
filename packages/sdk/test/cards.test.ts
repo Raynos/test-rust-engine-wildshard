@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { far, leaves, paint, surface, wgsl } from '../src/index.ts';
-import { wholeCards } from '../src/materials.ts';
+import { defineZone, far, leaves, paint, surface, wgsl } from '../src/index.ts';
+import { cutCards, wholeCards } from '../src/materials.ts';
 import { areaOf, clip, ears, fit, trace, type P2 } from '../src/outline.ts';
 import type { OpenPack } from '../src/read.ts';
-import { build } from './helpers.ts';
+import { runZone } from '../src/run.ts';
+import { build, refuses } from './helpers.ts';
 
 process.env.WSHARD_CARDS = 'cut';
 // A fir: a triangle of green on a clear ground, half of the picture.
@@ -50,6 +51,22 @@ test('cards that would not stand there as boards stay whole', async () => {
   assert.equal(await count(() => card(6, wholeCards(cutout()))), 2, 'the author said so');
   assert.equal(await count(() => card(6, cutout(paint(32, 32, () => [9, 9, 9, 255])))), 2, 'a full picture');
   assert.equal(await count(() => card(6, new THREE.MeshStandardMaterial({ map: fir() }))), 2, 'not cut out');
+});
+
+test('cutCards has a material cut in a build that leaves the others whole', async () => {
+  const pair = (mark: (m: THREE.Material) => THREE.Material) => build((zone) => { const other = card(); other.position.x = 9; zone.scene.add(card(6, mark(cutout())), other); });
+  const sizes = (open: OpenPack) => open.pack.instances.map((g) => open.pack.meshes[g.mesh].idx.n / 3).sort((a, b) => a - b);
+  delete process.env.WSHARD_CARDS;
+  try {
+    const plain = await pair((m) => m), marked = await pair(cutCards);
+    assert.ok(sizes(plain).every((n) => n === 2), 'nobody asked for a cut');
+    assert.equal(sizes(marked)[0], 2, 'unmarked stays whole'); assert.ok(sizes(marked)[1] > 2, 'marked is cut');
+    assert.equal(marked.pack.materials.length, plain.pack.materials.length + 1, 'the two are not merged');
+    // One that can't be cut says so: it would stand there as a board.
+    const notes = (await runZone(defineZone({ slug: 'test', seed: 5 }, (zone) => { zone.scene.add(card(6, cutCards(cutout(paint(32, 32, () => [9, 9, 9, 255]))))); }))).notes;
+    assert.ok(notes.some((n) => /cutCards\(\) asked for these, but they stay whole: 'card'/.test(n)), notes.join('\n'));
+    await refuses((zone) => { zone.scene.add(card(6, cutCards(wholeCards(cutout())))); }, /fir/, /cutCards and with wholeCards/);
+  } finally { process.env.WSHARD_CARDS = 'cut'; }
 });
 
 test('a shader that reads its picture only in places is asked, not guessed', async () => {

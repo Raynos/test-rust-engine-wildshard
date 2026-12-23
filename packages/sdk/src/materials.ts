@@ -36,6 +36,8 @@ export function apart<M extends ThreeMaterial>(material: M, name: string): M {
 
 /** Leaves the cards of a cut-out material whole, instead of cutting them along what their picture shows. */
 export function wholeCards<M extends ThreeMaterial>(material: M): M { material.userData = { ...material.userData, wholeCards: true }; return material; }
+/** Cuts the cards of a cut-out material along what their picture shows, also in a build that leaves the others whole. */
+export function cutCards<M extends ThreeMaterial>(material: M): M { material.userData = { ...material.userData, cutCards: true }; return material; }
 
 export class MaterialTable {
   readonly materials: Material[] = [];
@@ -43,6 +45,8 @@ export class MaterialTable {
   readonly shaders: ShaderModule[] = [];
   /** Rows whose cards stay as the author made them. */
   readonly whole = new Set<Material>();
+  /** Rows whose cards are to be cut in any build. */
+  readonly cut = new Set<Material>();
   #done = new Map<ThreeMaterial, Lowered>();
   #same = new Map<string, number>();
   #textures = new Map<Texture, number>();
@@ -131,9 +135,10 @@ export class MaterialTable {
 
   /** Equal rows are stored once, whatever they are called, unless one was set apart. */
   #push(row: Material, from: ThreeMaterial): number {
-    const whole = (from.userData as { wholeCards?: boolean }).wholeCards === true, key = JSON.stringify({ ...row, name: (from.userData as { apart?: string }).apart ?? '', whole });
+    const { wholeCards: whole = false, cutCards: cut = false } = from.userData as { wholeCards?: boolean; cutCards?: boolean }, key = JSON.stringify({ ...row, name: (from.userData as { apart?: string }).apart ?? '', whole, cut });
+    if (whole && cut) throw new ZoneError(`material '${row.name}'`, 'it is marked with cutCards and with wholeCards', 'take one of the two away');
     let at = this.#same.get(key);
-    if (at === undefined) { at = this.materials.push(row) - 1; this.#same.set(key, at); if (whole) this.whole.add(row); }
+    if (at === undefined) { at = this.materials.push(row) - 1; this.#same.set(key, at); if (whole) this.whole.add(row); if (cut) this.cut.add(row); }
     return at;
   }
 }

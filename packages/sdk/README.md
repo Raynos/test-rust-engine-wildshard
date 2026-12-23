@@ -264,10 +264,29 @@ with `WSHARD_CARDS=cut` in the environment; without it nothing changes.
   ones, shapes that would lose less than an eighth of their surface, things gone before 60 m,
   fields, and looks that change with time or place. Holes inside a picture stay filled, so nets
   and railings aren't helped.
-- `wholeCards(material)` leaves a material's cards alone.
+- `wholeCards(material)` leaves a material's cards alone. `cutCards(material)` has them cut in any
+  build, with or without the variable; the notes name those that stayed whole all the same.
 - A crowd of loose cards that says nothing of `leaves()` gets its steps by itself; without them
   every card would be drawn as far as one can see. A crowd is 8 cards or more, all of the same
   number of triangles, close together and facing all ways. Marks on walls are left as they are.
+
+## Nothing may hide by its distance in a shader
+
+Beyond some distance the engine no longer runs a zone's shaders. It draws the colours that the
+cook painted onto the points. Paint has the point's own alpha and doesn't move, so a shape that
+its shader hides, with alpha or by shrinking its points together, is there again.
+
+| Screen, full detail | Change begins | Shaders end |
+| ------------------- | ------------: | ----------: |
+| 720 rows            |          59 m |        88 m |
+| 1,330 rows          |         108 m |       163 m |
+| 1,964 rows and more |         160 m |       240 m |
+
+With less detail it can be as near as 27 to 40 m, so there is no safe distance to hide at.
+`wshard check` runs every shader from 20 m to 1 km and names each mesh that this happens to.
+
+- A thing that should leave with distance: use `far(object, 'none', { gone: ... })`.
+- A stand-in for a thing far away: leave it out. The cook makes the coarser shapes itself.
 
 ## Things merged again and again
 
