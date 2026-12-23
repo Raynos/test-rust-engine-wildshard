@@ -55,7 +55,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   // Their zone had no room for them until just now. They grow in, or all would stand there at once.
   var here = 1.0;
   if (cell.late != 0u && ws_tables[model] + parts >= cell.late) {
-    here = round(clamp((ws_frame.cam_pos.w - cell.came) / LATE_S, 0.0, 1.0) * 255.0) / 255.0;
+    let since = ws_frame.cam_pos.w - cell.came;   // less than 0 if the clock was put back for a still
+    here = select(round(min(since / LATE_S, 1.0) * 255.0) / 255.0, 1.0, since < 0.0);
     grow = min(grow, here);
     if (grow <= 0.0) { return; }
   }
