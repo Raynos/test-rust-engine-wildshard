@@ -810,6 +810,18 @@ Newest first. Each line says what the plan said, what happened, and what replace
   pine on the real card first, then every kind of copy in all ten zones.
 - **2026-12-22, everything that can jump gets a fade and a count:** textures, painted look to live
   shader, near pages and skies. In a second build, not flown yet.
+- **2026-12-22, why trees jump, second cause, and why release 24 is held.** The batch's weight followed
+  the distance in steps of 1/32, and each step moved a copy by a third of its size: up to 110 px on
+  giants 600 m away, with every page there in time. The online build has 8 parting pines in 9.3 s,
+  release 22 had 17. Release 24 has no step at the places checked and no hole, but each clump grew
+  about its own middle, so bits of twig floated beside the pines for seconds. Flying backwards, a
+  whole form could still leave in one picture (Astra's test, 30 pictures a second). Release 25: crowns
+  grow out of the trunk, the weight no longer follows the distance, the way back is bounded, and
+  downloads no longer stay in the page's memory. A film now counts jumps, holes and floating pieces.
+- **2026-12-22, a zone can't hide shapes by its shader beyond the live distance.** Pine Hollow hid its
+  own far forest up to 230 m, but the engine goes over to baked colours between about 110 and 160 m,
+  so smooth green cones stood between the trees. The cook makes its own far shapes, so a zone should
+  leave its own out. The SDK's check will refuse a material that hides by distance beyond that.
 - **2026-12-22, a stand-in was lit as if it stood in the shade of what it stands in for.** So dark
   cliffs show in Nalati when the full shape leaves. The first cure (4384c23) is wrong for trees made
   of crown and trunk: it took the shaded trunk's light and darkened good far trees. No zone may be
