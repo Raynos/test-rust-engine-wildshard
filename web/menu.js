@@ -725,6 +725,8 @@
   }
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("menu-report")) return;
+    // "Downloading is paused" lies over the menu too, and has keys of its own.
+    if (e.target.closest?.("#paused") || window.loadingScreen?.pausedKey?.(e)) return;
     if (mode === "measuring") {
       e.stopImmediatePropagation();
       if (e.code === "Escape") window.benchmark.stop();

@@ -111,12 +111,12 @@
   #loading .now { min-height: 1.55em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #loading .keys:empty, #loading .hint:empty { display: none; }
   #loading .hint { font-size: 12px; color: var(--text); }
-  #loading button, #loading .keys a {
+  #loading button, #loading .keys a, #paused button {
     min-height: 44px; box-sizing: border-box; padding: 11px 26px; border: 1px solid var(--cyan);
     background: rgba(6, 10, 18, .78); color: var(--cyan); font: 12px/20px var(--mono); letter-spacing: .1em; text-decoration: none; cursor: pointer;
   }
-  #loading button:hover, #loading .keys a:hover { background: rgba(143, 227, 255, .16); }
-  #loading button:focus-visible, #loading .keys a:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  #loading button:hover, #loading .keys a:hover, #paused button:hover { background: rgba(143, 227, 255, .16); }
+  #loading button:focus-visible, #loading .keys a:focus-visible, #paused button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
   #loading .fault { width: min(860px, 100%); margin-top: auto; padding: 20px 24px 22px; background: rgba(6, 10, 18, .9); border-color: var(--amber); font-size: 14px; line-height: 1.6; -webkit-user-select: text; user-select: text; }
   #loading .fault h1 { margin: 0; font: 700 30px/1.2 var(--wide); letter-spacing: .03em; color: var(--amber); }
   #loading .fault ol { margin: 12px 0 16px; padding-left: 24px; }
@@ -186,6 +186,25 @@
     #loading .fault h1 { font-size: 22px; }
     #loading .fault ol { margin: 6px 0 10px; }
   }
+  #paused {
+    --cyan: #8fe3ff; --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    position: fixed; z-index: 25; top: max(72px, calc(env(safe-area-inset-top) + 64px)); left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(560px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow: auto;
+    padding: 14px 18px 16px; border: 1px solid #ffcd73; background: #060a12; color: #e6f2f8; font: 13px/1.55 var(--mono);
+  }
+  #paused p { margin: 0 0 12px; }
+  #paused .keys { display: flex; flex-wrap: wrap; gap: 10px; }
+  #paused button { flex: 1 1 auto; padding: 11px 12px; letter-spacing: .04em; }
+  #paused button:first-child { background: rgba(143, 227, 255, .16); color: #e6f2f8; }
+  #paused kbd { margin-left: 8px; padding: 1px 5px; border: 1px solid currentColor; font: inherit; font-size: 10.5px; opacity: .7; }
+  #paused pre { flex: 1 1 100%; margin: 0; max-height: 30vh; overflow: auto; font: 11px/1.5 var(--mono); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+  /* Closed: a small button, under the menu. */
+  #paused.small { z-index: 15; width: max-content; padding: 0; border: 0; background: none; }
+  #paused.small button { background: #060a12; }
+  @media (hover: none) { #paused kbd { display: none; } }
+  /* Beside the menu's name, not on it. */
+  @media (min-width: 1100px) { #paused { left: auto; right: 36px; transform: none; } }
+  @media (max-height: 500px) and (min-aspect-ratio: 1/1) { #paused { top: max(12px, env(safe-area-inset-top)); width: min(480px, calc(100vw - 200px)); max-height: calc(100vh - 24px); padding: 10px 14px 12px; font-size: 12px; } #paused p { margin-bottom: 8px; } }
+  #sharpening[hidden] { display: none; }
   #sharpening {
     position: fixed; right: 12px; bottom: 10px; padding: 5px 10px; font: 12px/1.45 ui-monospace, Menlo, monospace;
     color: #e8f4fa; background: #0009; pointer-events: none;

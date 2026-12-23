@@ -8,9 +8,7 @@ import { join } from 'node:path';
 
 /** Faults that somebody has understood, that are online already, and whose cure is on its way. Out with each as soon as
  *  its cure is in. `says`: all that may be wrong in that check, or it counts as another fault. */
-const KNOWN: { check: string; says: RegExp; why: string }[] = [
-  { check: 'a broken line goes on by itself', says: /: no word about it while it tries$/, why: 'when nothing came for 30 s and then the line breaks, loading.js wipes "The download broke off"; the page still goes on' },
-];
+const KNOWN: { check: string; says: RegExp; why: string }[] = [];
 
 export interface Wrong { where: string; check: string; says: string[] }
 /** What `browsers.ts` found wrong, from what it printed. */

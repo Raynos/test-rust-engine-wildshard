@@ -231,6 +231,12 @@ async function standIn(v: Visit) {
   await line(v);
   await p.evaluate('window.ready()');
   v.say('flies by itself', (await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  await p.evaluate(`window.loadingScreen.port.postMessage({ step: 'too_much', value: { stopped: true, came: 1434e6, needed: 717e6, text: '' } })`);
+  await v.until(`document.getElementById('paused')`, 3000);
+  await v.check('downloading is paused', ['#paused p'], ['#paused button']);
+  // At a computer the mouse steers and has no pointer, so there it is the key.
+  const pressed = await (v.phone ? p.locator('#paused button').first().tap({ timeout: 15000 }) : p.keyboard.press('k')).then(() => '', (e: Error) => `: ${e.message.replace(/\s+/g, ' ').slice(0, 400)}`);
+  v.say('Keep going', (await v.until(`!document.getElementById('paused')`, 3000)) === false ? [`the panel stays${pressed}`] : (await p.evaluate(MODE)) === 'flying' ? [] : [`it is ${await p.evaluate(MODE)}`]);
   await fly(v);
   await v.check('pause', ['#menu .mark'], ENTRIES);
   v.say('no errors', v.errors.splice(0));

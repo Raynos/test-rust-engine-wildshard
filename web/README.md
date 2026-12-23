@@ -210,6 +210,16 @@ state, done, total, unit, from, to, cached, why}}`, with `zone:<name>` as the ke
 fits, says nothing meanwhile. Then only the clock, the line's own seconds and "Time left" move, for
 3.3 s at worst with release 17's engine. With release 22's nothing stood still for more than 0.35 s.
 
+**A visit may only download so much.** The loader counts, and sends `{step: "too_much", value:
+{stopped, came, needed, text}}`. The first one, with `stopped` false, shows nothing: the page sends
+one report in each visit, with the build and `text`, which is the files' names, how often and why.
+With `stopped` true nothing comes any more, and a panel over the menu, the loading screen or the
+flight says "Downloading is paused to save your data". **Keep going** (or K) answers `"more"` on the
+port, and the loader lets one more world's size come before it asks again. **Close** (or X) leaves a
+small button. In flight the mouse is locked and can't click, so the buttons name their keys. One can
+fly on through what is here: "Fly early" opens even if the first view isn't
+complete. While it is paused the page never loads itself again.
+
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu.
 While it is there, keys and wheel don't move the camera.

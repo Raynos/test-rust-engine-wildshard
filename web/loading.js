@@ -160,7 +160,7 @@
       set(speed, !runs ? (state === "done" && this.cached ? "from disk" : "")
         : this.trouble ? "broke off" : this.busy?.() || (fast ? this.unit === "bytes" ? rate(fast) : `${fast < 10 ? fast.toFixed(1) : count(fast)} a s`
           : quiet > QUIET_MS ? `quiet ${(quiet / 1000).toFixed(0)} s` : ""));
-      const left = runs && fast ? this.left(now) : null;
+      const left = runs && fast && this.busy?.() !== "paused" ? this.left(now) : null;
       set(time, state === "wait" ? "" : left === null ? took(this.ran(now)) : left < 100 ? `${Math.max(1, Math.round(left))} s left` : `${Math.round(left / 60)} min`);
     }
     /** Whoever does the work says all of it in one message. Times are ms since the page was opened. */
@@ -188,7 +188,7 @@
       Object.assign(this, { file, size: 0, got: 0, wire: 0, unpacks: false });
       this.node.classList.add("zone");
     }
-    busy() { return this.cached ? "from disk" : this.unpacks && !this.rest ? "unpacking" : ""; }
+    busy() { return much?.stopped ? "paused" : this.cached ? "from disk" : this.unpacks && !this.rest ? "unpacking" : ""; }
     paint(now) {
       if (this.byPart) return super.paint(now);
       if (this.rest) {
@@ -233,6 +233,9 @@
   let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
   /** What of the world is still to come: `{missing, total, rate}`. Null where whole files are loaded first. */
   let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
+  /** This visit downloaded more than the world needs: `{stopped, came, needed, text}`. While it is `stopped`
+   *  nothing comes, until the player lets it. */
+  let much = null, hadBytes = 0, pausedBox = null;
   /** One can fly, says the drawing worker, and whether all is sharp. */
   let fit = false, sharp = false, fitAt = 0;
   /** `{done, total}` of the first view, or null where nobody counts it. */
@@ -298,7 +301,7 @@
 
   /** The first file that hasn't opened yet. What comes of it later, nobody waits for. */
   const reading = () => zones.find((z) => z.state !== "done" && !z.opened);
-  const got = () => (rest ? rest.total - rest.missing : zones.reduce((sum, z) => sum + z.got, 0));
+  const got = () => (rest?.total ? rest.total - rest.missing : Math.max(hadBytes, zones.reduce((sum, z) => sum + z.got, 0)));
   /** Nothing until the size of every file is known: a part must never pass for the whole. */
   const total = () => (rest ? rest.total : zones.every((z) => z.size) ? zones.reduce((sum, z) => sum + z.size, 0) : 0);
   /** Nothing is left to download. */
@@ -368,11 +371,22 @@
     },
     /** Zones are open, and the rest of their files comes by itself until all of it is there. */
     rest(all) {
+      if (!all.total) return onlyNeeded();
       [rest, restTold] = [all, true];
       news = clock();
-      if (all.rate) restRate = restRate ? restRate + (all.rate - restRate) * 0.1 : all.rate;
+      if (all.rate && !much?.stopped) restRate = restRate ? restRate + (all.rate - restRate) * 0.1 : all.rate;
       zones.forEach((z, i) => { if (all.zones[2 * i + 1]) z.rest = [all.zones[2 * i], all.zones[2 * i + 1]]; });
       if (!all.missing && fit) leave();
+    },
+    /** A visit may only download so much. The first message is a warning, and only for us. */
+    too_much(v) {
+      much = v;
+      note(`${mb(v.came)} came, ${times(v)} what the world needs${v.stopped ? ". Downloading is paused" : ""}`);
+      // Once in each visit. The files' names, how often and why: nothing about who or where.
+      send("too-much", `build ${build}, engine ${engine}\n${v.text}`);
+      if (!v.stopped) return;
+      restRate = 0;
+      sayPaused();
     },
     /** After `broken`, something came again. */
     flows() { hint("", true); },
@@ -441,10 +455,54 @@
       offer("The download broke off. It goes on where it stopped, by itself, as soon as the line is back.", "Try now", goOn);
     },
   };
+  const times = ({ came, needed }) => { const n = (came / needed).toFixed(1); return n === "2.0" ? "twice" : `${n} times`; };
+  /** Without a disk the whole world never gets here, so nothing waits for it. */
+  function onlyNeeded() {
+    if (!rest || rest.total) hadBytes = got();
+    [rest, restTold, news] = [{ missing: 0, total: 0 }, true, clock()];
+    for (const z of zones) if (z.rest?.[0]) z.rest = [0, z.rest[1] - z.rest[0]];
+    if (fit) leave();
+  }
+  /** In flight the mouse is locked and can't click, so the button names its key. */
+  const key = (b, letter) => { b.append(make("kbd", "", letter)); return b; };
+  /** Lies over the menu, the loading screen and the flight: it has to be read wherever the player is. They can
+   *  let one more world's size come, or close it and fly on with what is here. Then a small button stays. */
+  function sayPaused() {
+    pausedBox?.remove();
+    const box = pausedBox = make("div"), keys = make("div", "keys");
+    box.id = "paused";
+    box.setAttribute("role", "alert");
+    keys.append(key(button("Keep going", keepGoing), "K"), button("Copy details", (b) => copy(b, report())), key(button("Close", closePaused), "X"));
+    box.append(make("p", "", `This visit has downloaded ${mb(much.came)}, ${times(much)} what the world needs. Downloading is paused to save your data.`), keys);
+    // A finger or a click on it doesn't steer.
+    for (const name of ["pointerdown", "mousedown", "touchstart", "click"]) box.addEventListener(name, (e) => e.stopPropagation());
+    document.body.append(box);
+  }
+  function keepGoing() {
+    if (!much?.stopped) return;
+    much = { ...much, stopped: false };
+    pausedBox.remove();
+    note("The player lets more come");           // also news, or the wait would count as a standstill
+    channel.port1.postMessage("more");
+  }
+  function closePaused() {
+    if (pausedBox.className === "small") return;
+    pausedBox.className = "small";
+    pausedBox.replaceChildren(key(button("Downloading is paused. Keep going", keepGoing), "K"));
+  }
+  /** Says whether the key was for the panel. The menu takes all keys while it is open, so it asks here first. */
+  hear.pausedKey = (e) => {
+    if (!much?.stopped || faulty || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !["KeyK", "KeyX"].includes(e.code)) return false;
+    if (e.code === "KeyK") keepGoing();
+    else closePaused();
+    return true;
+  };
+  addEventListener("keydown", hear.pausedKey, true);
+  const muchSaid = () => [`loaded   ${mb(much.came)}, ${times(much)} the ${mb(much.needed)} the world needs${much.stopped ? ", so downloading is paused" : ""}`, ...String(much.text ?? "").trim().split("\n").map((l) => `         ${l}`)].join("\n");
   const channel = new MessageChannel();
   channel.port1.onmessage = ({ data }) => {
     if (data.step === "broken" || data.step === "flows") restBroke = data.step === "broken";
-    if (gone && (data.step === "rest" || data.step === "part")) LOADER[data.step](data.value);
+    if (gone && !faulty && ["rest", "part", "too_much"].includes(data.step)) LOADER[data.step](data.value);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   function goOn() {
@@ -463,7 +521,7 @@
   let waits = false;
   /** `news`: something happened that may have brought the line back, so also when nothing has come for a while. */
   const lineBack = (news) => {
-    if (!gone && !faulty && !document.hidden && (waits || (news && asked))) goOn();
+    if (!gone && !faulty && !much?.stopped && !document.hidden && (waits || (news && asked))) goOn();
   };
   document.addEventListener("visibilitychange", () => lineBack(true));
   for (const name of ["online", "pageshow"]) addEventListener(name, () => lineBack(true));
@@ -625,7 +683,7 @@
 
   /** Milliseconds left, or nothing while there is too little to judge by. */
   function left(now) {
-    if (!real || !total()) return null;
+    if (!real || (!total() && !(rest && !reading()))) return null;
     if (rest?.missing) return restRate ? rest.missing / restRate * 1000 : null;
     const zone = reading();
     if (zone) {
@@ -658,7 +716,7 @@
     const zone = reading(), fast = zone ? speed() : 0, arriving = zones.filter((z) => z.state === "on" && (z.rest || !z.unpacks));
     // The same speed stands in the box: that of all zones that load now.
     const sum = rest?.missing ? restRate : arriving.reduce((all, z) => all + (z.cached ? 0 : z.speed(now)), 0) || (arriving.length ? fast : 0);
-    if (zones.length) set(el("speed"), !zone && !rest?.missing ? "all here" : !arriving.length ? "–" : rate(sum || (now - arriving.at(-1).from < 1000 ? topRate : 0)));
+    if (zones.length) set(el("speed"), much?.stopped && rest?.missing ? "paused" : !zone && !rest?.missing && rest?.total !== 0 ? "all here" : !arriving.length ? "–" : rate(sum || (now - arriving.at(-1).from < 1000 ? topRate : 0)));
     if (sum) topRate = sum;
     const wait = left(now);
     if (wait === null) {
@@ -688,7 +746,7 @@
     const busy = every().filter((s) => s.state === "on" && !(s instanceof Zone)).map((s) => s.name);
     const names = zones.filter((z) => z.state === "on").map((z) => z.name).join(", ");
     const doing = loads ? (busy.length ? `${busy.join(", ")}, ${loads}` : `${loads}: ${names}`) : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : "";
-    set(el("now"), trouble ?? (back ? "The graphics card went away. The engine opens it again." : doing));
+    set(el("now"), trouble ?? (much?.stopped ? "Downloading is paused." : back ? "The graphics card went away. The engine opens it again." : doing));
     offers(now, n);
     remember(now);
     stuck(now);
@@ -696,6 +754,7 @@
 
   /** `3 loading, 1 unpacking`, or nothing. */
   function counted() {
+    if (much?.stopped && rest?.missing) return "paused";
     const on = zones.filter((z) => z.state === "on"), unpack = on.filter((z) => z.unpacks && !z.rest).length, load = on.length - unpack;
     return [load && `${load} loading`, unpack && `${unpack} unpacking`].filter(Boolean).join(", ");
   }
@@ -740,7 +799,7 @@
     earlyKey = button("", () => (window.menu?.fly ? window.menu.fly() : leave()));
     earlyKey.className = "early";
     earlyKey.append(make("i"), make("b", "", "Fly early"), make("small"));
-    el("keys").replaceChildren(earlyKey, make("span", "", "Or wait: it starts by itself when all is here."));
+    el("keys").replaceChildren(earlyKey, make("span"));
     paintEarly();
   }
   /** Locked, it fills up and says what it waits for. */
@@ -749,7 +808,8 @@
     const can = early(), [fill, , says] = earlyKey.children;
     if (earlyKey.disabled === can) earlyKey.disabled = !can;
     fill.style.transform = `scaleX(${can || !near ? 0 : (near.done / near.total).toFixed(4)})`;
-    set(says, can || !near ? "Without waiting for the download. It gets sharper while you fly." : nearSays());
+    set(earlyKey.nextSibling, much?.stopped ? "" : "Or wait: it starts by itself when all is here.");
+    set(says, can && much?.stopped ? "With what is here so far." : can || !near ? "Without waiting for the download. It gets sharper while you fly." : nearSays());
   }
   const nearSays = () => `First view: ${Math.floor(near.done / near.total * 100)}%, ${near.done < near.total ? `${mb(near.total - near.done)} to go` : "almost ready"}`;
 
@@ -779,6 +839,7 @@
       `memory   ${memory()}`,
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
+      ...(much ? [muchSaid()] : []),
       ...(error ? [`error    ${plain(error)}`] : []),
       "latest first:", ...latest.map(line), ...(start.length ? ["how it began:", ...start.map(line)] : []),
       ...(machine ? [machine.trim()] : [])].join("\n");
@@ -828,7 +889,7 @@
     // Only time counts in which the page was seen and awake, so not that of a locked phone.
     still = news === newest ? still + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
     [newest, ticked] = [news, now];
-    if (still < STUCK_MS || broke || (offered && stands()) || navigator.onLine === false) return;
+    if (still < STUCK_MS || much?.stopped || broke || (offered && stands()) || navigator.onLine === false) return;
     try {
       if (sessionStorage.getItem(AGAIN)) return;
       sessionStorage.setItem(AGAIN, JSON.stringify({ share: shown, text: report() }));
@@ -837,17 +898,18 @@
   }
 
   function offers(now, n) {
-    if (silent !== (now - Math.max(news, alive) > SILENT_MS)) {
+    // While the download is broken off, that is said, with a button: no second word takes its place or wipes it.
+    if (!much?.stopped && silent !== (!broke && now - Math.max(news, alive) > SILENT_MS)) {
       silent = !silent;
       if (silent) {
         offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));
         send("silent", report());
       }
-      else el("keys").replaceChildren();
+      else if (!broke) el("keys").replaceChildren();
     }
     const zone = reading();
     const still = zone ? performance.now() - (reads.at(-1)?.[0] ?? 0) : 0;
-    if (zone && !zone.trouble && !zone.unpacks && still > 8000 && !asked) {
+    if (zone && !zone.trouble && !zone.unpacks && still > 8000 && !asked && !much?.stopped) {
       asked = true;
       offer(`Nothing more of ${zone.name} has come for 8 s. You can ask the server again; what is here stays.`, "Ask again", goOn);
     } else if (asked && zone && still < 1000) {
@@ -878,7 +940,6 @@
     // In one step: a fade would have the card draw both pictures, just when it has most to do.
     root.remove();
     if (!sharp || rest?.missing) inCorner();
-    else channel.port1.close();
   }
 
   /** You can fly already. A line in the corner says what still comes, until all is here and the worker says `sharp`. */
@@ -890,9 +951,9 @@
       const n = hear.counts?.(), missing = rest?.missing;
       if (!missing && sharp) {
         clearInterval(tick);
-        channel.port1.close();
         return corner.remove();
       }
+      corner.hidden = !!much?.stopped;           // the panel stands there, and says it
       if (missing && restBroke) set(corner, `The download broke off, ${mb(missing)} to go. It goes on by itself.`);
       else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${restRate ? `, ${about(missing / restRate)}` : ""}`);
       else if (n) set(corner, `Sharpening: ${count(n.coming)} groups to come`);
@@ -941,6 +1002,7 @@
     const text = report(why);
     forget();
     document.getElementById("menu")?.remove();
+    pausedBox?.remove();
     const box = make("section", "fault"), list = make("ol"), keys = make("div", "keys");
     list.append(...help.map((h) => make("li", "", h)));
     keys.append(button("Try again", () => location.reload()));
@@ -990,13 +1052,13 @@
   /** The same numbers as on the screen, for the menu. `ready`: one can fly and all of the world is here, also after an early start. */
   let whole = false;
   /** There is a picture one can fly in. */
-  const stands = () => (inParts ? fit && !(near?.done < near?.total) : offered) && !gone && !faulty;
+  const stands = () => (inParts ? fit && (much?.stopped || !(near?.done < near?.total)) : offered) && !gone && !faulty;
   /** One can fly, and it saves waiting for the download. */
   const early = () => stands() && !allHere();
   hear.progress = () => {
     whole ||= gone && !rest?.missing;
     const wait = whole ? 0 : left(clock());
-    return { share: whole ? 1 : gone ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() && !allHere() ? nearSays() : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() && !allHere() ? nearSays() : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {
