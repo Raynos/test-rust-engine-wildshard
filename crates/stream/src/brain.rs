@@ -84,6 +84,12 @@ pub struct Config {
     pub page_ahead_s: f32,
     /// A late group slides in over this long.
     pub ease_s: f32,
+    /// Nothing that comes late may change by more pixels a second than this, so a large change takes longer
+    /// than `ease_s`, up to `late_most_s`. 0: always `ease_s`.
+    pub late_px_per_s: f32,
+    /// The longest slide of a group, and of a batch of copies. Finer groups wait until a group's slide is
+    /// over, so a long one keeps the picture coarse. Nothing waits for a batch.
+    pub late_most_s: [f32; 2],
     /// The smallest slide worth sending to the GPU. 1/32 is a twentieth of a pixel.
     pub morph_step: f32,
     pub cut_budget: u32,
@@ -163,6 +169,8 @@ impl Config {
             ahead_s: 6.5,
             page_ahead_s: 0.0,
             ease_s: 0.4,
+            late_px_per_s: 8.0,
+            late_most_s: [0.4, 2.0],
             morph_step: 1.0 / 32.0,
             cut_budget: 12_288,
             far_first: 0.75,
@@ -452,6 +460,11 @@ pub struct Stats {
     pub easing: u32,
     pub queued: u32,
     pub in_flight: u32,
+    /// Batches of copies in view that took over from their joined shapes, or gave way to them, with no slide:
+    /// by more than a quarter of a pixel in one frame, and not because the camera jumped. Since the start.
+    pub parted_at_once: u32,
+    /// Zone and group of the last few of them.
+    pub parted_last: [[u32; 2]; 4],
     pub cut_checks: u32,
     /// What this frame did: groups checked for drawing and for loading, looked at for being in view, and
     /// steps of the count of what everything needs, and finer groups and textures looked at.
@@ -550,6 +563,8 @@ const PICTURE_SHARE: u32 = 4;
 pub const NEAR_BY: f32 = 60.0;
 /// The part of a slide that one small shift of quality moves, with a little to spare.
 const SHIFT: f32 = 0.06;
+/// A change of so few pixels may come in one frame.
+const EASY_PX: f32 = 0.25;
 /// The most that a long frame does at once, in frames of a 120th of a second.
 pub(crate) const MOST_PACE: f32 = 4.0;
 /// What each step takes, in nanoseconds: measured over a tour of the online world with many quick turns,
@@ -1280,13 +1295,8 @@ impl Brain {
     }
 
     fn count_late(&mut self, n: &Node, reach: f32, d: f32) {
-        // What of it is seen, and from how far. Inside its box the nearest part could be
-        // anywhere, and half the way to its middle is a fair guess.
-        let at = self.local(n.cell);
-        let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
-        let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
-        if self.sizes.in_view(middle, radius) {
-            let px = self.cfg.limit_px * self.whole(reach) / d.max(0.5 * len(middle)).max(0.05);
+        if self.sees(n.cell, &n.bx) {
+            let px = self.change_px(n, reach, d);
             self.stats.late_px = self.stats.late_px.max(px.min(9999.0));
             self.stats.late_seen += 1;
         }
@@ -1297,8 +1307,71 @@ impl Brain {
         }
     }
 
+    /// How many pixels a change of its shape is worth. Inside its box the nearest part could be anywhere,
+    /// and half the way to its middle is a fair guess.
+    pub(crate) fn change_px(&self, n: &Node, reach: f32, d: f32) -> f32 {
+        let at = self.local(n.cell);
+        let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
+        self.cfg.limit_px * self.whole(reach.max(self.joined(n))) / d.max(0.5 * len(middle)).max(0.05)
+    }
+
+    /// Places copies of models, whose coarsest forms it hangs from.
+    pub(crate) fn is_batch(&self, n: &Node) -> bool {
+        n.is(COPIES) && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
+    }
+
+    /// After a batch came or went: did it do so with a slide? `was`: its weight before.
+    fn count_parted(&mut self, id: u32, was: f32, d: f32) {
+        let n = self.nodes[id as usize];
+        let by = (n.w - was).abs();
+        // A slide's own steps are smaller than this.
+        if by <= 0.15 || self.snap || !self.is_batch(&n) || by * self.change_px(&n, n.reach, d) <= EASY_PX || !self.sees(n.cell, &n.bx) {
+            return;
+        }
+        let k = self.stats.parted_at_once as usize % self.stats.parted_last.len();
+        self.stats.parted_last[k] = [n.cell, n.group];
+        self.stats.parted_at_once += 1;
+    }
+
+    /// May a weight that isn't easing change by so much in this frame?
+    fn may_step(&self, n: &Node, by: f32, follow: f32, reach: f32, d: f32) -> bool {
+        if by == 0.0 {
+            return true;
+        }
+        // With a batch its copies change by several steps at once, so nothing but the pixels counts.
+        if self.cfg.late_px_per_s > 0.0 && self.is_batch(n) {
+            return by.abs() * self.change_px(n, n.reach, d) <= EASY_PX;
+        }
+        // The last case: the whole slide is under a quarter of a pixel.
+        by.abs() <= follow || (by < 0.0 && reach < 0.15 * d)
+    }
+
+    /// For a batch of copies: as far as anything finer than the shapes they are joined into is wanted. Those
+    /// are the coarsest forms of its models, and the copies slide from there to what their distance asks for.
+    fn joined(&self, n: &Node) -> f32 {
+        let mut far = 0.0f32;
+        if !self.is_batch(n) {
+            return far;
+        }
+        for p in n.parents() {
+            let top = &self.nodes[(p >> 5) as usize];
+            if top.cap == NO_CAP || top.asset == NONE {
+                continue;
+            }
+            let a = &self.pages.assets[top.asset as usize];
+            let mut kid = a.kids;
+            for bit in 0..usize::from(a.kids_n) {
+                let k = self.kid_lists.step(&mut kid, bit);
+                if k.tier & crate::meta::MODEL != 0 {
+                    far = far.max(self.reach_of(&k, top.reach, top.cap).0);
+                }
+            }
+        }
+        far
+    }
+
     /// Is any of a box in the picture?
-    fn sees(&self, cell: u32, bx: &Box3) -> bool {
+    pub(crate) fn sees(&self, cell: u32, bx: &Box3) -> bool {
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         self.sizes.in_view(c, 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])))
@@ -1335,6 +1408,8 @@ impl Brain {
         }
         // Nobody sees it change there.
         let outside = self.winners.by_view && !n.is(FIXED) && !self.sees(n.cell, &n.bx);
+        // The shapes that copies are joined into go in this frame, so the copies have to look like them.
+        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || t * self.change_px(&n, n.reach, d) <= EASY_PX;
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
@@ -1343,16 +1418,17 @@ impl Brain {
         if !n.is(FIXED) {
             self.seats.count(content, n.needing(), true);
         }
-        if t <= follow || self.snap || outside {
+        if self.snap || outside || t <= follow && easy {
             node.w = t;
         } else {
             node.w = 0.0;
             self.start_easing(id);
             // Right after a jump detail may change in one step, and what that asks for isn't late.
-            if !(self.settling && self.sizes.just_changed(self.now)) {
+            if t > follow && !(self.settling && self.sizes.just_changed(self.now)) {
                 self.count_late(&n, reach, d);
             }
         }
+        self.count_parted(id, 0.0, d);
         let tell = if self.cfg.sabotage == Sabotage::TellOneParent { 1 } else { MAX_PARENTS };
         for &p in n.parents().iter().take(tell) {
             let q = &mut self.nodes[(p >> 5) as usize];
@@ -1374,7 +1450,14 @@ impl Brain {
         if n.is(EASING) {
             // What is far too coarse must not wait for a smooth change at every step on the way.
             let hurry = if self.winners.on { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
-            let step = ((self.now - n.eased) as f32 * hurry / self.cfg.ease_s).min(0.1 * hurry);
+            let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
+                // By its true reach: what is softened is wrong by more pixels, not by fewer.
+                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n))];
+                (self.change_px(&n, n.reach, d) / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
+            } else {
+                self.cfg.ease_s
+            };
+            let step = ((self.now - n.eased) as f32 * hurry / long).min(0.1 * hurry);
             self.nodes[id as usize].eased = self.now;
             if (goal - w).abs() <= step || self.snap {
                 w = goal;
@@ -1382,14 +1465,14 @@ impl Brain {
             } else {
                 w += step.copysign(goal - w);
             }
-        } else if (goal - w).abs() <= follow || self.snap || (goal < w && reach < 0.15 * d) {
-            // The last case: the whole slide is under a quarter of a pixel.
+        } else if self.snap || self.may_step(&n, goal - w, follow, reach, d) {
             w = goal;
         } else {
             self.start_easing(id);
         }
         self.nodes[id as usize].w = w;
         if w == 0.0 && t == 0.0 && n.kids_on == 0 {
+            self.count_parted(id, n.w, d);
             self.turn_off(id);
         } else if w != n.w {
             self.show(id);

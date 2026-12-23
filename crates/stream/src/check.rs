@@ -6,7 +6,7 @@ use crate::layout::mix;
 use crate::meta::NEAR;
 use crate::seats::{Needing, RUNGS};
 use crate::pool::State;
-use crate::pos::{Box3, WorldPos, len, scale};
+use crate::pos::{Box3, WorldPos, box_dist, len, scale};
 use crate::view::{PerView, Views};
 use crate::sim::host::{Gpu, Held};
 use crate::sim::model::{COPIES_TO, RECORD_TIER, World};
@@ -526,6 +526,41 @@ pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
         ([n.cell, n.group, u32::from(n.pages)], finer)
     })
     .collect()
+}
+
+/// Watches how fast shapes change on the screen, from one frame to the next.
+#[derive(Default)]
+pub struct Pace {
+    was: HashMap<(u32, u32), f32>,
+    /// The most pixels a second so far, of what comes or goes in view: groups by the clock, and batches of
+    /// copies in any way.
+    pub most: [f32; 2],
+    /// Batches that came on or went off with a step, against all that did.
+    pub steps: [u32; 2],
+}
+
+impl Pace {
+    /// After a frame of the brain. `dt`: what it took. After a jump of the camera use a new one.
+    pub fn look(&mut self, b: &Brain, dt: f32) {
+        let mut now = HashMap::new();
+        for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+            let w = if n.is(ON) { n.w } else { 0.0 };
+            now.insert((n.cell, n.group), w);
+            let Some(&was) = self.was.get(&(n.cell, n.group)) else { continue };
+            let (batch, d) = (b.is_batch(n), box_dist(b.local(n.cell), &n.bx));
+            if w == was || !b.sees(n.cell, &n.bx) || !(batch || n.is(EASING)) {
+                continue;
+            }
+            let px = (w - was).abs() * b.change_px(n, n.reach, d);
+            let k = usize::from(batch);
+            self.most[k] = self.most[k].max(px / dt);
+            if batch && (w == 0.0 || was == 0.0) {
+                self.steps[0] += u32::from(px > 0.5);
+                self.steps[1] += 1;
+            }
+        }
+        self.was = now;
+    }
 }
 
 /// Near pages that are needed.

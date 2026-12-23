@@ -118,6 +118,7 @@ fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
     let mut times: Vec<(f64, String)> = Vec::new();
     let (mut all, mut first, mut line) = (Vec::<[f32; 2]>::new(), 0, rig.host.wire_bytes);
     let (mut before, mut told) = (ride.at(0.0).0, 0.0);
+    let mut pace = stream::check::Pace::default();
     let (mut low, mut wrong, mut looks, mut worst, mut full, mut slow) = ([1.0f32; 2], [0.0f32; 4], 0.0f32, 0.0f32, [0.0f32; 7], 0.0f64);
     for n in 1..=(end / rig.step) as u64 {
         let t = n as f64 * rig.step;
@@ -136,6 +137,7 @@ fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
             took = (cpu_ns() - t) as f64 / 1e6;
         });
         slow = slow.max(took);
+        pace.look(&rig.brain, rig.step as f32);
         let s = rig.brain.stats;
         if std::env::var_os("FRAMES").is_some() {
             println!("FRAME {took:.3} {} {} {} {} {} {} {} {} {}", s.work[0], s.work[1], s.work[2], s.work[3], rig.brain.changed().len(), rig.brain.copies().len(), s.easing, s.queued, s.work[4]);
@@ -173,6 +175,7 @@ fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
         }
         count
     });
+    println!("RIDE late: groups changed by at most {:.1} px a second, batches of copies by {:.1}; {} of {} batches came or went with a step, {} at once", pace.most[0], pace.most[1], pace.steps[0], pace.steps[1], rig.brain.stats.parted_at_once);
     println!("RIDE over: land and copies turned back {swings:?} times");
     times.sort_by(|a, b| b.0.total_cmp(&a.0));
     let part = |p: f64| times[(times.len() as f64 * p) as usize].0;
@@ -239,6 +242,8 @@ fn main() {
     cfg.view_first = args.has("--view-first");
     cfg.slice_ns = args.num("--slice", 0);
     cfg.back_px_per_s = args.num("--back", 0.0);
+    cfg.late_px_per_s = args.num("--late-px", cfg.late_px_per_s);
+    cfg.late_most_s[0] = args.num("--late-most", cfg.late_most_s[0]);
     cfg.winners = !args.has("--off") && !cfg.view_first;
     let mut net = Net::local();
     net.bytes_per_s = args.num("--mb-s", net.bytes_per_s / 1.0e6) * 1.0e6;
