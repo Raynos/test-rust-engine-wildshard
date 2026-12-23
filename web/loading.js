@@ -305,11 +305,13 @@
 
   // ---- what the engine says ------------------------------------------------------------------
 
+  /** Kinds that nobody needs before the player comes near them have no line, and nobody waits for them. */
+  const needed = () => zones.filter((z) => !z.later);
   /** The first file that hasn't opened yet. What comes of it later, nobody waits for. */
   const reading = () => zones.find((z) => z.state !== "done" && !z.opened);
   const got = () => (rest?.total ? rest.total - rest.missing : Math.max(hadBytes, zones.reduce((sum, z) => sum + z.got, 0)));
   /** Nothing until the size of every file is known: a part must never pass for the whole. */
-  const total = () => (rest ? rest.total : zones.every((z) => z.size) ? zones.reduce((sum, z) => sum + z.size, 0) : 0);
+  const total = () => (rest ? rest.total : needed().every((z) => z.size) ? needed().reduce((sum, z) => sum + z.size, 0) : 0);
   /** Nothing is left to download. */
   const allHere = () => (rest ? !rest.missing : !inParts && total() > 0 && got() >= total());
   const partOf = (v) => (v.of ? `${count(v.n)} of ${count(v.of)}` : v.n ? count(v.n) : "");
@@ -381,7 +383,11 @@
       [rest, restTold] = [all, true];
       news = clock();
       if (all.rate && !much?.stopped) restRate = restRate ? restRate + (all.rate - restRate) * 0.1 : all.rate;
-      zones.forEach((z, i) => { if (all.zones[2 * i + 1]) z.rest = [all.zones[2 * i], all.zones[2 * i + 1]]; });
+      zones.forEach((z, i) => {
+        if (!all.zones[2 * i + 1]) return;
+        z.rest = [all.zones[2 * i], all.zones[2 * i + 1]];
+        if (z.later) [z.later] = [false, zoneBox.append(z.node)];
+      });
       if (!all.missing && fit) leave();
     },
     /** A visit may only download so much. The first message is a warning, and only for us. */
@@ -423,6 +429,15 @@
       mended("world");
       zones[0]?.start();
       reads.push([performance.now(), 0]);
+    },
+    /** Which of the kinds are needed at the start. The others open when the player comes near them. */
+    first(kinds) {
+      const now = new Set(kinds);
+      zones.forEach((z, i) => { if (!now.has(i)) Object.assign(z, { later: true, opened: true, state: "done", from: clock(), to: clock() }); });
+      if (needed().length === zones.length) return;
+      note(`${needed().length} of them are near the start`);
+      zoneBox.replaceChildren(...needed().map((z) => z.node));
+      reading()?.start();
     },
     bytes(bytes, zone) {
       mended(zone?.file ?? "world");
@@ -831,7 +846,7 @@
     set(heads.start.fact, span(first));
     set(heads.picture.fact, span(last));
     const loads = counted();
-    if (zones.length) set(heads.zones.fact, loads ? `${loads}${sum && !loads.includes("unpacking") ? `, ${rate(sum)}` : ""}` : `${zones.filter((z) => z.state === "done").length} of ${zones.length} kinds`);
+    if (zones.length) set(heads.zones.fact, loads ? `${loads}${sum && !loads.includes("unpacking") ? `, ${rate(sum)}` : ""}` : `${needed().filter((z) => z.state === "done").length} of ${needed().length} kinds`);
     paintNumbers(n);
     for (let i = 0; i < LINES; i++) {
       const [at, text] = log[i] ?? [0, ""], [time, what] = lines.children[i].children;

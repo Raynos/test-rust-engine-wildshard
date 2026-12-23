@@ -485,6 +485,27 @@ impl Brain {
         self.seats.filled.push(what);
     }
 
+    /// The file of this kind isn't open yet: until [`Brain::opened`] its record stands, it gets no seat and
+    /// nobody asks for anything of it. Only before the first frame.
+    pub fn shut(&mut self, content: u32) {
+        assert!(self.frame == 0, "a kind that may be drawn can't be shut");
+        self.closed[content as usize] = std::mem::take(&mut self.zones[content as usize].top.pages);
+    }
+
+    /// The file of this kind is open from now on: it may sit, and its groups may be asked for.
+    pub fn opened(&mut self, content: u32) {
+        let pages = std::mem::take(&mut self.closed[content as usize]);
+        if pages == 0 {
+            return;
+        }
+        self.zones[content as usize].top.pages = pages;
+        for cell in 0..self.places.len() {
+            if self.places[cell].content == content {
+                self.want_due.push(self.supers + self.block_of[cell]);
+            }
+        }
+    }
+
     /// Metres within which a node may be drawn, for want of seats.
     #[inline]
     pub(crate) fn held(&self, n: &Node) -> f32 {
@@ -516,6 +537,9 @@ impl Brain {
         let way = scale(self.far_path, self.cfg.seats_ahead_s / self.cfg.ahead_s.max(0.1));
         for cell in self.seats.at..end {
             let c = self.places[cell].content as usize;
+            if self.closed[c] > 0 {
+                continue; // it takes no seat, and nobody's place either
+            }
             let at = self.local(cell as u32);
             let away = path_dist(at, way, &self.zones[c].bounds).0;
             let next = &mut self.seats.next[c];

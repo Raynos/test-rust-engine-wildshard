@@ -7,6 +7,7 @@
 //!
 //! The modules above those have no browser in them and are tested natively.
 
+pub mod brief;
 pub mod camera;
 pub mod feet;
 pub mod fit;
@@ -21,6 +22,7 @@ pub mod loss;
 pub mod maps;
 pub mod mover;
 pub mod needs;
+pub mod openings;
 pub mod order;
 pub mod params;
 pub mod pieces;

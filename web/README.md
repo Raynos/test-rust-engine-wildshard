@@ -145,6 +145,14 @@ them again after every build and cook.
 doesn't fit, or if that page takes tables of other code.
 Pieces are smallest in files that went through `cook repack <in> <out> alone`.
 
+**Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
+beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
+open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight
+those open that come into the 5 x 5, and those that will after one more cell (`openings.rs`). Until then
+their far shape from the world file stands there. While kinds open in flight nothing is loaded ahead,
+for at most 10 s. Without a `.kinds` file that belongs to the world file and to this code, all kinds open
+at the start, and the console says so.
+
 Up to four workers load the zones side by side, each its own. The first one also does this for all:
 
 - It fetches the pieces (`order.rs`, `fetcher.rs`). First comes the coarse look of every kind of

@@ -15,6 +15,7 @@ use web_sys::{
 };
 
 use crate::kept::{FRONT, Keeper};
+use crate::openings::Openings;
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
 use crate::steps::{Steps, Watch, let_go, part_in};
 use crate::tally::{Limit, Tally, Why};
@@ -41,6 +42,8 @@ pub mod says {
     /// 1 for its tables, and requests and bytes that the worker made itself since it last said so.
     /// The kind after the last one is the world file.
     pub const LOADED: u32 = 8;
+    /// The zone couldn't be opened.
+    pub const FAILED: u32 = 9;
 }
 
 /// What the fetcher says to a worker.
@@ -57,12 +60,18 @@ pub mod tells {
     pub const LEFT: u32 = 3;
     /// In place of a kind 1: the visit has downloaded too much, so nobody loads anything. 0: go on.
     pub const STOPPED: u32 = 4;
+    /// A kind to open, and how the worker is to say that it's done: `ADD` or `FAILED`.
+    pub const OPEN: u32 = 5;
 }
 
 /// For so many seconds at most the first view goes before everything that is loaded ahead.
 const FIRST_VIEW: f64 = 30.0;
 /// Metres the camera has to move before what lies ahead is sorted anew.
 const MOVED: f32 = 50.0;
+/// More than this between two looks, in metres, was no flight: somebody has put the camera elsewhere.
+const JUMP: f32 = 2_500.0;
+/// For so many seconds at most zones that are being opened keep the line for themselves.
+const OPENING: f64 = 10.0;
 /// Without a byte for so long a request is given up and made again.
 const SILENT_MS: i32 = 15_000;
 /// While none of the requests brings anything: how long the first and the second time.
@@ -166,12 +175,15 @@ pub struct Fetcher {
     places: Vec<Vec<[f32; 3]>>,
     /// The ways to the workers. Each has every so-many-th zone.
     workers: Vec<MessagePort>,
-    /// Zones whose tables aren't here yet. Nothing is loaded ahead until all are.
-    unknown: Cell<usize>,
+    openings: RefCell<Openings>,
+    /// The zones round the start are open. Nothing is loaded ahead before that.
+    begun: Cell<bool>,
     /// The camera and its speed, and where it was when `order` was last told.
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
     view_until: Cell<Option<f64>>,
+    /// When it was last said, in seconds.
+    looked: Cell<Option<f64>>,
     aimed: Cell<Option<[f32; 3]>>,
     /// Bytes since the last look at the clock, and when that was. Only while something comes.
     came: Cell<f64>,
@@ -198,14 +210,17 @@ impl Fetcher {
         workers: Vec<MessagePort>,
         keeper: Option<Keeper>,
         tally: Tally,
+        first: &[u32],
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
+        first.iter().for_each(|&k| line.opens(k as usize, true));
         line.set_left(tally.left());
         line.set_room(keeper.as_ref().map_or(0, Keeper::room));
         let fetcher = Rc::new(Fetcher {
             scope,
             steps,
+            openings: RefCell::new(Openings::new(&places, first)),
             line: RefCell::new(line),
             tally: RefCell::new(tally),
             keeper: RefCell::new(keeper),
@@ -214,9 +229,10 @@ impl Fetcher {
             sources: RefCell::new(vec![Source::default(); kinds]),
             places,
             workers,
-            unknown: Cell::new(kinds),
+            begun: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
+            looked: Cell::new(None),
             aimed: Cell::new(None),
             came: Cell::new(0.0),
             since: Cell::new(0.0),
@@ -302,11 +318,15 @@ impl Fetcher {
                     let here: Vec<bool> = here.collect();
                     line.add(kind, pieces, &here, self.places[kind].clone());
                 }
-                self.unknown.set(self.unknown.get().saturating_sub(1));
-                // By now all fronts and tables are there.
-                if let (0, Some(k)) = (self.unknown.get(), &*self.keeper.borrow()) {
-                    line.set_room(k.room());
-                }
+                line.opens(kind, false);
+                self.openings.borrow_mut().opened(kind);
+                self.has_opened(&mut line);
+            }
+            says::FAILED => {
+                line.opens(kind, false);
+                let now = now_ms() / 1000.0;
+                self.openings.borrow_mut().failed(kind, now);
+                self.has_opened(&mut line);
             }
             says::WANT => {
                 let mut there = Vec::new();
@@ -409,8 +429,44 @@ impl Fetcher {
         }
         drop(line);
         self.pump();
-        if n(0) as u32 == says::ADD {
+        if [says::ADD, says::FAILED].contains(&(n(0) as u32)) {
             self.tell_rest(0.0);
+        }
+    }
+
+    /// One zone less is being opened.
+    fn has_opened(&self, line: &mut Line) {
+        self.aimed.set(None);
+        if self.openings.borrow().coming() > 0 {
+            return;
+        }
+        line.open_first(0.0);
+        self.begun.set(true);
+        // By now their fronts and tables are there.
+        if let Some(k) = &*self.keeper.borrow() {
+            line.set_room(k.room());
+        }
+    }
+
+    /// Has the zones opened that come near. `way` is where the camera has moved to since `seconds`.
+    fn open_ahead(&self, eye: [f32; 3], old: [f32; 3], seconds: f64) {
+        if !self.begun.get() {
+            return;
+        }
+        let way = [0, 2].map(|k| eye[k] - old[k]);
+        let jumped = way[0].hypot(way[1]) > JUMP || seconds <= 0.0;
+        let way = way.map(|m| if jumped { 0.0 } else { m / seconds as f32 });
+        let now = now_ms() / 1000.0;
+        let kinds = self.openings.borrow_mut().look(eye, way, now);
+        if kinds.is_empty() {
+            return;
+        }
+        let mut line = self.line.borrow_mut();
+        line.open_first(now + OPENING);
+        for kind in kinds {
+            line.opens(kind as usize, true);
+            let open = Array::of2(&tells::OPEN.into(), &kind.into());
+            let _ = self.worker_of(kind as usize).post_message(&open);
         }
     }
 
@@ -480,8 +536,8 @@ impl Fetcher {
     fn make_room(&self, line: &mut Line) {
         let now = now_ms() / 1000.0;
         let mut keeper = self.keeper.borrow_mut();
-        // Before all zones are known, nobody can say what is worth keeping.
-        while let Some(k) = keeper.as_mut().filter(|_| self.unknown.get() == 0) {
+        // Before the first zones are known, nobody can say what is worth keeping.
+        while let Some(k) = keeper.as_mut().filter(|_| self.begun.get()) {
             let worth = |id: (u32, u32)| match id.1 < FRONT {
                 true => line.worth(id.0 as usize, id.1 as usize, now),
                 false => line.worth_open(id.0 as usize, now),
@@ -531,11 +587,14 @@ impl Fetcher {
 
     /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there.
     pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool) {
-        self.eye.set((eye, speed));
+        let (old, _) = self.eye.replace((eye, speed));
+        let now = now_ms() / 1000.0;
+        let since = self.looked.replace(Some(now)).map_or(0.0, |at| now - at);
+        self.open_ahead(eye, old, since);
         // Only the first time: later nobody waits for a whole view.
         let until = match self.view_until.get() {
             _ if flies => 0.0,
-            None => now_ms() / 1000.0 + FIRST_VIEW,
+            None => now + FIRST_VIEW,
             Some(until) => until,
         };
         self.view_until.set(Some(until));
@@ -550,7 +609,7 @@ impl Fetcher {
     fn pump(self: &Rc<Self>) {
         let now = now_ms() / 1000.0;
         let mut line = self.line.borrow_mut();
-        if self.unknown.get() == 0 {
+        if self.begun.get() {
             let (eye, speed) = self.eye.get();
             let anew = |old: [f32; 3]| {
                 let moved = (0..3).map(|k| (old[k] - eye[k]).powi(2)).sum::<f32>();
@@ -846,7 +905,7 @@ impl Fetcher {
 
     /// Tells the loading screen and `World` how much is still to come, and that the line lives.
     fn tell_rest(&self, rate: f64) {
-        if self.unknown.get() > 0 {
+        if !self.begun.get() {
             return;
         }
         self.told.set(self.missing());
@@ -868,8 +927,17 @@ impl Fetcher {
         if self.heard.get() {
             let answers = self.answers.borrow();
             let quickest = answers.iter().map(|a| a[1]).fold(1.0, f64::min);
-            let whole = self.line.borrow().is_whole() as u8 as f64;
-            let news = [rate, coarse, whole, quickest, missing];
+            let openings = self.openings.borrow();
+            let whole = openings.is_all() && self.line.borrow().is_whole();
+            // Of one that is just being opened nobody knows yet how much it is.
+            let opens = openings.coming() as f64;
+            let news = [
+                rate,
+                coarse + opens,
+                whole as u8 as f64,
+                quickest,
+                missing + opens,
+            ];
             let _ = self.scope.post_message(&Float64Array::from(&news[..]));
         }
     }

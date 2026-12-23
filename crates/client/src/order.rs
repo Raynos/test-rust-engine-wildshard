@@ -35,7 +35,7 @@ const REACH: f32 = 1_000.0;
 const SPEED: f32 = 100.0;
 /// Zones that stand at most so many cells away, to each side, are loaded ahead and no others: the
 /// 5 x 5 cells around the player.
-const AROUND: i32 = 2;
+pub const AROUND: i32 = 2;
 /// Pieces ahead go into one request if they are needed within so many seconds of each other.
 const TOGETHER: f32 = 4.0;
 /// While somebody waits for the first view, the line counts as full once so many times the bytes are under
@@ -112,6 +112,8 @@ struct File {
     all_short: u8,
     /// It was given up, and this is how it is tried again.
     trial: Option<Trial>,
+    /// The zone is just being opened, so what is on disk of it is about to be read.
+    opens: bool,
 }
 
 #[derive(Default)]
@@ -210,6 +212,8 @@ pub struct Line {
     lacks: bool,
     /// Until then somebody waits for the first view.
     view_until: f64,
+    /// Until then zones are being opened, and nothing is loaded ahead beside that.
+    open_until: f64,
 }
 
 /// The cell that a place lies in, east and south from the middle one. On the border between two it's the
@@ -253,6 +257,11 @@ impl Line {
             places,
             ..File::default()
         };
+    }
+
+    /// The zone is being opened, or that failed. [`Line::add`] ends it too.
+    pub fn opens(&mut self, zone: usize, opens: bool) {
+        self.files[zone].opens = opens;
     }
 
     pub fn pieces(&self, zone: usize) -> &[Piece] {
@@ -318,6 +327,12 @@ impl Line {
     /// something is loaded ahead only where the line would run empty.
     pub fn view_first(&mut self, until: f64) {
         self.view_until = until;
+    }
+
+    /// Zones are being opened. Until that time, in seconds, they get the line, together with what is wanted:
+    /// a zone that isn't open shows only its far shape.
+    pub fn open_first(&mut self, until: f64) {
+        self.open_until = until;
     }
 
     /// Nothing is under way, and all that could be asked for would bring more than may come.
@@ -427,7 +442,8 @@ impl Line {
     pub fn worth(&self, zone: usize, piece: usize, now: f64) -> f32 {
         let f = &self.files[zone];
         if f.pieces.is_empty() {
-            return 0.5; // The zone isn't open yet, or was opened from its whole file.
+            // From an earlier visit. Nobody has come near the zone on this one.
+            return if f.opens { 1.0 } else { 0.5 };
         }
         match (f.fits.get(piece), f.used.get(piece)) {
             (Some(true), _) => 1.0,
@@ -440,10 +456,10 @@ impl Line {
     /// they go after its last piece: never while any of it is needed, and else by when it was left.
     pub fn worth_open(&self, zone: usize, now: f64) -> f32 {
         let f = &self.files[zone];
-        if f.pieces.is_empty() || f.fits.contains(&true) {
+        if f.opens || f.fits.contains(&true) {
             return 2.0;
         }
-        let all = (0..f.pieces.len()).map(|i| self.worth(zone, i, now));
+        let all = (0..f.pieces.len().max(1)).map(|i| self.worth(zone, i, now));
         all.fold(0.0, f32::max) * 1.01 + 1e-6
     }
 
@@ -490,6 +506,9 @@ impl Line {
         });
         if let Some(&(z, i)) = soonest {
             return self.ask(z, i, true);
+        }
+        if now < self.open_until {
+            return None;
         }
         let enough = (self.rate * self.first_byte * FULL).max(LEAST as f64);
         if now < self.view_until && self.running[0] > 0 && self.on_way as f64 >= enough {
