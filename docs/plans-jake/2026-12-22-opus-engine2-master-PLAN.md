@@ -799,11 +799,21 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, the card is the limit now.** Corner dive again with the card's clock on, 3456x2234,
+  headless at 60 frames a second: card median 6.0 ms, slowest 5% from 10.8, slowest 1% from 11.9,
+  10% of frames over 8.3 ms. Worker in the same ride: 0.9% over. The card may have been clocked
+  down at that pace, and release 25 hasn't flown with this clock yet. Next: where the slow frames
+  are, which pass grows there, and cuts to bloom and tone that keep the picture the same.
+- **2026-12-23, sharp sooner on a second visit.** While the view rests the loaders are less than half
+  busy; the streamer's 512 KB per frame sets the pace (8.1 s from flyable to sharp). New: more per
+  frame while the camera rests and behind the loading screen, as far as the frame time allows.
+  Expected about 4 s, not tried. In fast flight one loader of four is full for 1.5 s and a page
+  waits up to 190 ms; the shared board has to prove itself on that.
 - **2026-12-23, frame times in the quiet.** Trial build against release 25, 3456x2234, headless, nothing
   else running. Worker per frame, corner dive: median 10.9 to 3.9 ms, slowest 1% from 22.2 to 7.7.
   Reversals: 9.6 to 3.9 and 11.8 to 6.6. Under the 8.3 ms of 120 FPS, not yet under our own goal of
   5. What is left: the streamer's two checks (3.4 of 6.1 ms in slow frames) and the list of drawn
-  pages (1.1). The card's own time was not recorded; it may be the next limit.
+  pages (1.1). The card's own time was not recorded in these two rides.
 - **2026-12-23, noclip off before the shapes are there.** Walking already waits for solid ground.
   Turning noclip off in flight doesn't: until the shapes have loaded the player goes through ground
   and walls while the menu says "off", and later a slow shape holds them for 120 frames at most.
