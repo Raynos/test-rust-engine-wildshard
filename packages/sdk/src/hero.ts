@@ -38,6 +38,8 @@ export interface HeroSurface {
   finish: Float32Array;
   paint: Uint8Array;
 }
+/** `PAINTS` in crates/gpu/src/hero.rs: a page refuses a body with more. */
+export const MOST_PAINTS = 64;
 /** What a level is of: the body, or else the board that it can ride on. */
 export const BOARD = 1;
 export interface HeroLevel { index: Uint32Array; /** Metres that its surface is off. */ error: number; board?: boolean }
@@ -115,6 +117,7 @@ class Writer {
 /** The file. */
 export function encodeHero(hero: Hero): Buffer {
   const { surface: s, bones, paints, levels, clips, picture } = hero, count = s.position.length / 3;
+  if (paints.length > MOST_PAINTS) throw new Error(`${hero.name} has ${paints.length} paints, and the page takes ${MOST_PAINTS}`);
   if (bones.length > MOST_BONES) throw new Error(`${hero.name} has ${bones.length} bones, and ${MOST_BONES} is the most`);
   if (count > 65536) throw new Error(`${hero.name} has ${count} corners, and 65,536 is the most`);
   bones.forEach((b, i) => { if (b.parent !== -1 && b.parent >= i) throw new Error(`The bone ${b.name} comes before its parent`); });

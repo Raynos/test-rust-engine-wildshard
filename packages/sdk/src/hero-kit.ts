@@ -8,7 +8,7 @@ import type { BufferGeometry, Object3D, SkinnedMesh } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 // @ts-expect-error three.js ships this one without types.
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
-import { poseHero, skin, type Drive, type Hero, type HeroBone, type HeroClip, type HeroLevel, type HeroPicture, type HeroSurface, type HeroTrack, type Joint } from './hero.ts';
+import { poseHero, skin, type Drive, type Hero, type HeroBone, type HeroClip, type HeroLevel, type HeroPaint, type HeroPicture, type HeroSurface, type HeroTrack, type Joint } from './hero.ts';
 import { decodePng, encodePng, type Pixels } from './png.ts';
 
 export type { Hero, HeroBone, HeroClip, HeroPaint, HeroSurface, Joint } from './hero.ts';
@@ -136,6 +136,13 @@ export function joinSurfaces(parts: readonly { surface: HeroSurface; index: Uint
     for (const [k, wide] of [['position', 3], ['normal', 3], ['uv', 2], ['bones', 4], ['weights', 4], ['finish', 3], ['paint', 1]] as const) all[k].set(s[k], at * wide);
   });
   return { surface: all, index: Uint32Array.from(parts.flatMap((p, i) => Array.from(p.index, (v) => v + starts[i]!))) };
+}
+
+/** Only the paints that some corner has. The corners get their new numbers. */
+export function usedPaints(surface: HeroSurface, paints: readonly HeroPaint[]): HeroPaint[] {
+  const used = [...new Set(surface.paint)].sort((a, b) => a - b);
+  surface.paint.forEach((p, i) => { surface.paint[i] = used.indexOf(p); });
+  return used.map((p) => paints[p]!);
 }
 
 /** The top of the head at rest, in metres. */

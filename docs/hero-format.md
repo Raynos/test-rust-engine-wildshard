@@ -25,7 +25,7 @@ and stops if one is more than 1 mm off.
 
 | Rook | |
 | --- | ---: |
-| File | 2.01 MB, of which 0.26 for the board |
+| File | 2.00 MB, of which 0.26 for the board |
 | Triangles, near | 28,000 |
 | Triangles, from 20 m | 8,000 |
 | Triangles for a crowd, from some 15 m and 60 m | 1,600 and 320 |

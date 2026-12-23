@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { decodeHero, encodeHero, fold, poseHero, skin, unfold, type Drive, type Hero } from '../src/hero.ts';
 import { fromAfar } from '../src/hero-far.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, type Shot } from '../src/hero-kit.ts';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, usedPaints, type Shot } from '../src/hero-kit.ts';
 
 const X = new Vector3(1, 0, 0), about = (angle: number): Quaternion => new Quaternion().setFromAxisAngle(X, angle);
 
@@ -88,6 +88,15 @@ test('fewer triangles keep the joint, and corners nobody uses go', async () => {
   less.index.forEach((v, i) => assert.equal(t.surface.position[t.levels[0]!.index[i]! * 3 + 1], hero.surface.position[v * 3 + 1]));
   const two = joinSurfaces([{ surface: hero.surface, index: full }, { surface: hero.surface, index: full }]);
   assert.equal(two.index[full.length], full[0]! + hero.surface.paint.length);
+});
+
+test('paints that nobody has go, and a page gets no more than it takes', () => {
+  const { hero } = post(), [grey] = hero.paints, many = Array.from({ length: 65 }, (_, i) => ({ ...grey!, name: `${i}`, colour: [i / 65, 0, 0] as const }));
+  assert.throws(() => encodeHero({ ...hero, paints: many }), /65 paints, and the page takes 64/);
+  hero.surface.paint.forEach((_, i) => { hero.surface.paint[i] = i % 2 ? 60 : 3; });
+  const left = usedPaints(hero.surface, many);
+  assert.deepEqual([left.map((p) => p.name), [...hero.surface.paint.slice(0, 3)]], [['3', '60'], [0, 1, 0]]);
+  assert.equal(decodeHero(encodeHero({ ...hero, paints: left })).paints.length, 2);
 });
 
 test('from afar a body is one closed skin, though it is made of open parts', async () => {

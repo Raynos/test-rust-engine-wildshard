@@ -8,7 +8,7 @@ import type { HeroLevel } from '../src/hero.ts';
 import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
 import { fromAfar } from '../src/hero-far.ts';
 import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, writeWebp } from '../src/hero-kit.ts';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
 
 interface Motion { time: number; locomotion: 'ground' | 'air'; speed: number; moveZ: number; vy: number; landT: number; jumpT: number; [more: string]: unknown }
 interface Gait { phase: number; out: { footPos: Vector3[] }; lastLoco: string }
@@ -40,7 +40,7 @@ const PICTURE = [1024, 1280] as const, TRIANGLES = [28_000, 8_000];
 const WHITE = [600, 0, 40, 10] as const;
 const BOARD_TRIANGLES = [6_000, 1_500];
 /** For a crowd, from some 15 m and from some 60 m on: him and the board as one closed skin (`hero-far.ts`), and how many paints of its own each gets. */
-const FAR = { body: [1_600, 320], board: [300, 80], paints: [20, 5] } as const;
+const FAR = { body: [1_600, 320], board: [300, 80], paints: [13, 4] } as const;
 /** Speeds over the ground: slow enough to only walk, half way to a run, a run and a sprint. */
 const STRIDES = [['walk', 2], ['jog', 4.2], ['run', 6.6], ['sprint', 9.8]] as const;
 const SAMPLES = 32, ROUNDS = 4;
@@ -244,7 +244,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       add({ name, drive: 'time', seconds: 1, speed: 0, added: true }, beyond([on], [plainly]));
     }
 
-    return { name: recipe.name, tall: tallOf(body.surface, rest), bones: rest, paints, surface, levels: light, clips, picture: writeWebp(all, 90) };
+    return { name: recipe.name, tall: tallOf(body.surface, rest), bones: rest, paints: usedPaints(surface, paints), surface, levels: light, clips, picture: writeWebp(all, 90) };
   },
 };
 export default recipe;
