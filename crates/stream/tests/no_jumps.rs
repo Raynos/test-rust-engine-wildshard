@@ -1,5 +1,8 @@
-//! Offline screen-space probes. NO_JUMPS_WORLD names the matching .wsworld.
-//! cargo test --release -p stream --test no_jumps -- --ignored --nocapture
+//! The worst shapes of a world: how many pixels each copy and part could move in one step, worked out from
+//! its zone files alone. This never runs the streamer or the card's shaders, so it is a list of where to look
+//! and NO PROOF that nothing jumps: `no_jump_turns.rs` and `pace.rs` run the streamer.
+//! NO_JUMPS_WORLD=/path/world.wsworld cargo test --release -p stream --test no_jumps -- --ignored --nocapture
+//! By Astra.
 #[path = "no_jumps/contract.rs"]
 mod contract;
 

@@ -25,48 +25,6 @@ fn reach_of(full: f32, soft: &Softness) -> f32 {
     far.max(whole_near(full))
 }
 
-/// Of the copies that thin out: how many pictures they would fill where they stand, as balls and with nothing
-/// hidden, and how much of that is short of its size by over 2, 8 and 32 pixels, for its batch still grows.
-pub fn behind(b: &Brain, files: &[PageFile], eye: &Eye) -> [f64; 4] {
-    let sides = planes(eye);
-    let per_metre = b.cfg.reach() * b.cfg.limit_px;
-    let picture = b.cfg.rows * b.cfg.rows * eye.aspect;
-    let mut on: HashMap<(u32, u32), f32> = HashMap::new();
-    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
-        on.insert((n.cell, n.group), n.w);
-    }
-    let mut out = [0.0f64; 4];
-    for (cell, place) in b.places.iter().enumerate() {
-        let stands: V3 = place.origin.rel(&eye.at);
-        if len(stands) > 1500.0 {
-            continue;
-        }
-        let zone = &files[place.content as usize];
-        for (g, batch) in zone.groups.iter().enumerate().filter(|(_, g)| g.batch) {
-            let w = on.get(&(cell as u32, g as u32)).copied().unwrap_or(0.0);
-            for i in batch.copies.iter().filter(|i| i.gone_at > 0.0) {
-                let ball = zone.models[i.model as usize].0;
-                let c = carry(&i.rows, [ball[0], ball[1], ball[2]]);
-                let at: V3 = std::array::from_fn(|k| c[k] + stands[k]);
-                let radius = ball[3] * i.big;
-                let far = len(std::array::from_fn(|k| i.rows[k][3] + stands[k]));
-                if far > i.gone_at || !in_view(&sides, at, radius) {
-                    continue;
-                }
-                let due = grown(far, [i.thin_from, i.gone_at], i.rank, 1.0, true);
-                let px = radius * per_metre / len(at).max(radius).max(1.0);
-                let area = f64::from((std::f32::consts::PI * px * px * due * due / picture).min(1.0));
-                out[0] += area;
-                let short = 2.0 * px * (due - due.min(w)).max(0.0);
-                for (k, least) in [2.0, 8.0, 32.0].into_iter().enumerate() {
-                    out[k + 1] += if short > least { area } else { 0.0 };
-                }
-            }
-        }
-    }
-    out
-}
-
 /// How a kind of copy comes and goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Way {
@@ -138,12 +96,6 @@ pub fn thinning(files: &[PageFile]) -> HashMap<(u32, u32), (usize, bool)> {
 pub fn growing(b: &Brain) -> HashSet<(u32, u32)> {
     let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && b.grows(n));
     nodes.map(|n| (b.places[n.cell as usize].content, n.group)).collect()
-}
-
-/// Of all the groups in the files, those that the costs mark so.
-pub fn marked(b: &Brain, files: &[PageFile]) -> HashSet<(u32, u32)> {
-    let all = files.iter().enumerate().flat_map(|(f, zone)| (0..zone.groups.len() as u32).map(move |g| (f as u32, g)));
-    all.filter(|&(f, g)| b.costs[f as usize].thins(g)).collect()
 }
 
 /// And all that it has linked.

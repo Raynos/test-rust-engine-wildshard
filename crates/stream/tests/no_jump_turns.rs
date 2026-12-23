@@ -1,5 +1,5 @@
 //! Native ownership check on real assets while a turn outruns delivery.
-//! NO_JUMPS_WORLD points at the ten-shard world.wsworld.
+//! NO_JUMPS_WORLD points at the ten-shard world.wsworld. By Astra.
 use format::{Shard, world::World};
 use std::{env, fs, path::PathBuf};
 use stream::{
@@ -39,7 +39,7 @@ fn small_pool_reversals() {
             page_limit: 20400,
             tile_slots: 8192,
             tile_limit: 6963,
-            view_tris: 4762282.0,
+            seen_tris: 4286054.0,
             ..Config::laptop()
         };
         let mut rig = Rig::new(

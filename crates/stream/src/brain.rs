@@ -87,9 +87,6 @@ pub struct Config {
     /// Nothing that comes late may change by more pixels a second than this, so a large change takes longer
     /// than `ease_s`, up to `late_most_s`. 0: always `ease_s`.
     pub late_px_per_s: f32,
-    /// For trials: copies that thin out have a mark of their own.
-    pub mark: bool,
-    pub grow_lead: f32,
     /// The longest slide of a group, and of a batch of copies. Finer groups wait until a group's slide is
     /// over, so a long one keeps the picture coarse. Nothing waits for a batch.
     pub late_most_s: [f32; 2],
@@ -169,8 +166,6 @@ impl Config {
             page_ahead_s: 0.0,
             ease_s: 0.4,
             late_px_per_s: 8.0,
-            mark: true,
-            grow_lead: 0.0,
             late_most_s: [0.4, 2.0],
             morph_step: 1.0 / 32.0,
             cut_budget: 12_288,
@@ -1208,13 +1203,8 @@ impl Brain {
             return;
         }
         let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(&n));
-        let mut reach = free.min(held);
+        let reach = free.min(held);
         let d = box_dist(self.local(n.cell), &n.bx);
-        // Its slide takes as long as the camera needs for so many metres. It is over by the time that the first
-        // copy is wanted, if it begins that much earlier, and until then the card draws none.
-        if self.cfg.grow_lead > 0.0 && self.grows(&n) {
-            reach = (reach + self.speed * self.cfg.late_most_s[1] * self.cfg.grow_lead).min(2.0 * reach).min(held);
-        }
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
