@@ -10,10 +10,6 @@ pub enum Mode {
     Compile,
 }
 
-/// How far off zones' own shaders draw, in metres, until `live` says otherwise. The contract allows 240, but from
-/// there to here some zones' own look is duller than the one painted onto their points, so the change would show.
-const OWN_LOOK: f32 = 173.0;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
     pub mode: Mode,
@@ -37,7 +33,7 @@ pub struct Params {
     pub seed: Option<u32>,
     /// Makes the first pipelines new as well, instead of the same ones every time.
     pub cold: bool,
-    /// Where the real shaders fade out, in metres: at most the contract's 240. `None` draws
+    /// Where the real shaders fade out, in metres. The contract's 240, or `None` to draw
     /// them at any distance, which is the heaviest case.
     pub live: Option<f32>,
     /// Draw new groups on screen, in place of old ones, once they are ready.
@@ -174,7 +170,7 @@ impl Params {
         }
         if p.real() || any(&["zone=", "world="]) {
             // A real zone starts out as the contract says it should look.
-            (p.live, p.bloom, p.autopilot) = (Some(OWN_LOOK), true, false);
+            (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
             p.warmup = 0.0; // it settles first anyway
         }
         for part in parts() {
@@ -301,7 +297,7 @@ mod tests {
     fn a_zone_brings_its_own_defaults() {
         let p = Params::parse("?bloom=0&zone=glowfen.travel,village&copies=3").unwrap();
         assert_eq!(p.zones, ["glowfen.travel", "village"]);
-        assert_eq!((p.live, p.bloom, p.copies), (Some(OWN_LOOK), false, 3));
+        assert_eq!((p.live, p.bloom, p.copies), (Some(240.0), false, 3));
         assert!(!p.autopilot);
     }
 

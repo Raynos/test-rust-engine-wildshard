@@ -91,9 +91,9 @@ own kind, with the village in the middle. Its files are `out/all-*.wshard` and `
 The overlay's `zone` line names the zone and cell the camera is in, and the one in the middle of
 the picture, so that anybody can say where something is wrong.
 
-`live=173` is what a real zone starts with; the contract allows 240. `all` runs the real shaders
-everywhere, which is harder than the engine will ever ask for. The first 48 groups are the same
-every time, so Chrome may remember them. The streamed ones are new in every run.
+`live=240` is the contract's distance. `all` runs the real shaders everywhere, which is
+harder than the engine will ever ask for. The first 48 groups are the same every time, so
+Chrome may remember them. The streamed ones are new in every run.
 
 Without `pools` the page takes a share of the graphics card that fits the machine
 (`crates/client/src/share.rs`). It goes one down when the card refuses it, when the card is lost
@@ -170,7 +170,7 @@ the few MB before the pages into memory. One that broke off goes on from there. 
 page says so and stops: a phone can't hold them in memory.
 
 With several zones, no two neighbours are alike where that can be, and the first one stands
-in the middle. A real zone changes three defaults: `live=173`, `bloom=1` and `cam=free`.
+in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `cam=free`.
 
 ## The main menu
 
