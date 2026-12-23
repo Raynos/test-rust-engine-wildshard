@@ -4,9 +4,9 @@
 
 // One page the streamer says is drawn: stream::DrawEntry.
 struct Entry { slot_morph: u32, cell_space: u32, hidden: u32, kind: u32 }
-// One page of a model's group, in one placed zone. The lower half is news from `main`, true
-// only while `frame` is this frame.
-struct PartRow { sphere: vec4f, error: f32, slot_morph: u32, hidden: u32, frame: u32 }
+// One page of a model's group, in one placed zone: news from `main`, true only while `frame` is
+// this frame. What is the same in all zones of a kind is in the tables: `ws_part_error`.
+struct PartRow { slot_morph: u32, hidden: u32, frame: u32 }
 // One copy of a model: where its record and its run are, what carries it, and its zone's row
 // in the cells table with the weight of the batch << 16.
 struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }

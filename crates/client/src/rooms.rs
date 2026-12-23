@@ -2,7 +2,7 @@
 //! parts, and the poses of its movers. From high up that's many hundreds of zones, each with its
 //! own number of parts, so every zone gets just what it needs.
 
-use gpu::rows::{InstanceRow, PartRow};
+use gpu::rows::{CellRow, InstanceRow};
 
 /// Rows in one table on the card: the first, and how many.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,7 +103,7 @@ impl Want {
     /// Bytes that go to the card with a room for it. `grew`: see [`Took`].
     fn bytes(&self, grew: bool) -> u32 {
         let poses = if grew { 0 } else { self.poses };
-        self.parts * size_of::<PartRow>() as u32 + poses * size_of::<InstanceRow>() as u32
+        (size_of::<CellRow>() + poses as usize * size_of::<InstanceRow>()) as u32
     }
 }
 
@@ -606,8 +606,9 @@ mod tests {
             // There and back: from one end to the other would be a jump, and those `forgive`.
             let on = step / 120 % 114;
             line.eye = on.min(114 - on) + (step / 7) % 2;
-            let (parts, _) = line.frame(50_000);
-            assert!(parts * 32 <= 50_000, "{parts} parts in one picture");
+            let (parts, _) = line.frame(500);
+            let rooms = line.news.took.len();
+            assert!(rooms <= 2, "{rooms} rooms in one picture");
             written += parts;
             let own = line.rooms.of(line.eye as usize);
             assert!(
@@ -707,6 +708,6 @@ mod tests {
         // What it had to wait with comes in late, and its movers needn't be written again.
         let (grown, later, less) = ask(20, false);
         assert_eq!((grown, later), (Some((Some(10), true, 20)), false));
-        assert!(less < whole + 10 * 32);
+        assert!(less < whole);
     }
 }

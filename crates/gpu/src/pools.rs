@@ -318,7 +318,6 @@ impl Pools {
             step(&[
                 (&spots, ro),
                 (&tables, ro),
-                (&parts, ro),
                 (&chores, rw),
                 (&instances, rw),
                 (&steps.chores, rw),
@@ -532,8 +531,10 @@ impl Pools {
         assert!(words.len() == FIELD_BLOCK_WORDS as usize);
         self.write(&self.fields, FIELD_MAPS + block * FIELD_BLOCK_WORDS, words);
     }
-    pub fn write_parts(&self, first: u32, rows: &[PartRow]) {
-        self.write(&self.parts, first, rows);
+    /// A kind's parts, once for all of its zones.
+    pub fn write_part_shapes(&self, first: u32, rows: &[PartShape]) {
+        let words = (size_of::<PartShape>() / 4) as u32;
+        self.write_table(TABLE_SHAPES + first * words, bytemuck::cast_slice(rows));
     }
     pub fn write_cells(&self, first: u32, rows: &[CellRow]) {
         self.write_table(TABLE_CELLS + first * 16, bytemuck::cast_slice(rows));

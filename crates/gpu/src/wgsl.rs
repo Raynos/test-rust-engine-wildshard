@@ -446,7 +446,8 @@ mod tests {
             format!("BLOCK_STEP = vec2u({}u, {}u)", step[0], step[1]),
         );
         assert_eq!((size_of::<CellRow>(), size_of::<ModelRow>()), (64, 32));
-        assert_eq!(size_of::<PartRow>(), 32);
+        has(CELL_TABLE, format!("SHAPES_FROM = {TABLE_SHAPES}u"));
+        assert_eq!((size_of::<PartShape>(), size_of::<PartRow>()), (20, 12));
         assert_eq!(TABLE_CELLS - TABLE_MATERIALS, PoolSizes::LAPTOP.materials);
     }
 
