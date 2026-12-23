@@ -1,0 +1,250 @@
+//! The four messages. All numbers are little-endian, and all times are milliseconds on the teller's own clock.
+//! Whoever gets a message that they can't read gets `None`, whatever is in it.
+
+use crate::state::{Id, Packed, State};
+use crate::{MOST_SEEN, VERSION};
+
+const HELLO: u8 = 0;
+const WALKS: u8 = 1;
+const WATCHES: u8 = 2;
+const WELCOME: u8 = 128;
+const NEWS: u8 = 129;
+
+fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
+}
+fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// The first word of a page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hello {
+    pub version: u8,
+}
+impl Hello {
+    pub fn write(self) -> [u8; 2] {
+        [HELLO, self.version]
+    }
+    pub fn read(b: &[u8]) -> Option<Hello> {
+        match *b {
+            [HELLO, version] => Some(Hello { version }),
+            _ => None,
+        }
+    }
+}
+
+/// The server's answer. With another version than one's own there is nothing more to say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Welcome {
+    pub version: u8,
+    pub id: Id,
+}
+impl Welcome {
+    pub fn write(self) -> [u8; 4] {
+        let [a, b] = self.id.0.to_le_bytes();
+        [WELCOME, self.version, a, b]
+    }
+    pub fn read(b: &[u8]) -> Option<Welcome> {
+        let id = Id(u16_at(b, 2)?);
+        (b.len() == 4 && b[0] == WELCOME).then_some(Welcome { version: b[1], id })
+    }
+    pub fn fits(self) -> bool {
+        self.version == VERSION
+    }
+}
+
+/// Where one is, `TICK_MS` after the last.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mine {
+    /// Only looks on, from a camera. Nobody sees them.
+    pub watches: bool,
+    /// The last bits of `News::time` in the last news that came. So the server knows how much is still on
+    /// its way, and sends no more to somebody who doesn't get it.
+    pub heard: u16,
+    pub time: u32,
+    pub state: State,
+}
+impl Mine {
+    pub const BYTES: usize = 28;
+    pub fn write(&self) -> [u8; Mine::BYTES] {
+        let s = self.state.settled();
+        let mut b = [0; Mine::BYTES];
+        b[0] = if self.watches { WATCHES } else { WALKS };
+        b[2..4].copy_from_slice(&self.heard.to_le_bytes());
+        b[4..8].copy_from_slice(&self.time.to_le_bytes());
+        b[8..10].copy_from_slice(&(s.cell[0] as i16).to_le_bytes());
+        b[10..12].copy_from_slice(&(s.cell[1] as i16).to_le_bytes());
+        b[12..].copy_from_slice(&s.pack(Id(0), 0));
+        b
+    }
+    pub fn read(b: &[u8]) -> Option<Mine> {
+        if b.len() != Mine::BYTES || !matches!(b[0], WALKS | WATCHES) {
+            return None;
+        }
+        let cell = [u16_at(b, 8)?, u16_at(b, 10)?].map(|c| i32::from(c as i16));
+        let packed: &Packed = b[12..].try_into().ok()?;
+        Some(Mine {
+            watches: b[0] == WATCHES,
+            heard: u16_at(b, 2)?,
+            time: u32_at(b, 4)?,
+            state: State::unpack(packed, cell).2,
+        })
+    }
+}
+
+/// Others, as the server knows them at `time`, and who is out of sight now.
+#[derive(Clone, Copy, Debug)]
+pub struct News<'a> {
+    pub time: u32,
+    states: &'a [u8],
+    gone: &'a [u8],
+}
+impl<'a> News<'a> {
+    const HEAD: usize = 8;
+    /// No news is longer.
+    pub const MOST_BYTES: usize = News::HEAD + MOST_SEEN * (16 + 2);
+
+    pub fn read(b: &'a [u8]) -> Option<News<'a>> {
+        if b.len() < News::HEAD || b[0] != NEWS {
+            return None;
+        }
+        let (states, gone) = (usize::from(b[1]) * 16, usize::from(b[2]) * 2);
+        let rest = &b[News::HEAD..];
+        (rest.len() == states + gone).then(|| News {
+            time: u32_at(b, 4).unwrap_or(0),
+            states: &rest[..states],
+            gone: &rest[states..],
+        })
+    }
+    pub fn states(&self) -> impl Iterator<Item = &'a Packed> + use<'a> {
+        self.states.as_chunks::<16>().0.iter()
+    }
+    pub fn gone(&self) -> impl Iterator<Item = Id> + use<'a> {
+        self.gone
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| Id(u16::from_le_bytes(*b)))
+    }
+}
+
+/// Writes news into a buffer of at least `News::MOST_BYTES`: first the states, then who is gone.
+pub struct Writer<'a> {
+    to: &'a mut [u8],
+    len: usize,
+}
+impl<'a> Writer<'a> {
+    pub fn new(to: &'a mut [u8], time: u32) -> Self {
+        to[..4].copy_from_slice(&[NEWS, 0, 0, 0]);
+        to[4..8].copy_from_slice(&time.to_le_bytes());
+        Writer {
+            to,
+            len: News::HEAD,
+        }
+    }
+    pub fn state(&mut self, s: &Packed) {
+        debug_assert!(self.to[2] == 0 && usize::from(self.to[1]) < MOST_SEEN);
+        self.to[self.len..self.len + 16].copy_from_slice(s);
+        self.len += 16;
+        self.to[1] += 1;
+    }
+    pub fn gone(&mut self, id: Id) {
+        debug_assert!(usize::from(self.to[2]) < MOST_SEEN);
+        self.to[self.len..self.len + 2].copy_from_slice(&id.0.to_le_bytes());
+        self.len += 2;
+        self.to[2] += 1;
+    }
+    /// How many bytes it is.
+    pub fn done(self) -> usize {
+        self.len
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_message_comes_back() {
+        assert_eq!(
+            Hello::read(&Hello { version: 9 }.write()),
+            Some(Hello { version: 9 })
+        );
+        let w = Welcome {
+            version: 1,
+            id: Id::new(700, 5),
+        };
+        assert_eq!(Welcome::read(&w.write()), Some(w));
+        let state = State {
+            cell: [-40, 39],
+            feet: [1.0, 2.0, 3.0],
+            on_ground: true,
+            ..State::default()
+        };
+        let mine = Mine {
+            watches: false,
+            heard: 65_000,
+            time: 4_000_000_000,
+            state,
+        };
+        let back = Mine::read(&mine.write()).unwrap();
+        assert_eq!(
+            (back.heard, back.time, back.watches, back.state.cell),
+            (65_000, 4_000_000_000, false, [-40, 39])
+        );
+        assert!(back.state.from(&state).iter().all(|d| d.abs() < 0.01));
+
+        let mut to = [0; News::MOST_BYTES];
+        let mut w = Writer::new(&mut to, 77);
+        for i in 0..MOST_SEEN {
+            w.state(&state.pack(Id(i as u16), 5));
+        }
+        for i in 0..MOST_SEEN {
+            w.gone(Id(1000 + i as u16));
+        }
+        let len = w.done();
+        assert_eq!(len, News::MOST_BYTES);
+        let n = News::read(&to[..len]).unwrap();
+        assert_eq!((n.time, n.states().count()), (77, MOST_SEEN));
+        assert_eq!(n.gone().last(), Some(Id(1199)));
+    }
+
+    #[test]
+    fn what_was_cut_or_mangled_is_no_message() {
+        let mut to = [0; News::MOST_BYTES];
+        let mut w = Writer::new(&mut to, 1);
+        w.state(&State::default().pack(Id(1), 0));
+        w.gone(Id(2));
+        let len = w.done();
+        let mine = Mine {
+            watches: true,
+            heard: 0,
+            time: 0,
+            state: State::default(),
+        }
+        .write();
+        for cut in 0..len {
+            assert!(News::read(&to[..cut]).is_none());
+        }
+        for cut in 0..mine.len() {
+            assert!(Mine::read(&mine[..cut]).is_none() && Welcome::read(&mine[..cut]).is_none());
+        }
+        // Any bytes at all: it may be wrong, but it ends.
+        let mut n = 1u32;
+        for i in 0..50_000 {
+            let mut any = [0u8; 60];
+            for b in &mut any {
+                n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *b = (n >> 24) as u8;
+            }
+            any[0] = [HELLO, WALKS, WATCHES, WELCOME, NEWS][i % 5];
+            let any = &any[..i % 61];
+            let _ = (Hello::read(any), Welcome::read(any), Mine::read(any));
+            if let Some(n) = News::read(any) {
+                n.states()
+                    .for_each(|s| assert!(State::unpack(s, [0, 0]).2.feet[1].is_finite()));
+            }
+        }
+    }
+}

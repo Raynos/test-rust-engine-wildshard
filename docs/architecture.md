@@ -24,7 +24,8 @@ No TypeScript and no JSON reach the game. JSON is allowed in `.wspack` only.
 | `crates/stream` | Layout, cut selection, pools, priorities, replay |
 | `crates/gpu` | WebGPU through web-sys: device, pipelines, passes |
 | `crates/client` | The WASM page: worker, camera, input, overlay |
-| `crates/server` | Static localhost server, throttling |
+| `crates/net` | What people tell each other: messages, and smooth movement of others |
+| `crates/server` | Static localhost server, throttling, and people who see each other |
 | `web` | `index.html` and the small worker loaders |
 | `packages/sdk` | What a zone imports; writes `.wspack`; `wshard` CLI |
 | `packages/shader` | Shader graphs, WGSL, grouping, cost, checks |

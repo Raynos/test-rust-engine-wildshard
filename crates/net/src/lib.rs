@@ -1,0 +1,26 @@
+//! What people in the same world tell each other: the messages between a page and the server, and how a page
+//! makes smooth movement of them again. Nothing here knows a browser, a socket or a clock, so that the server,
+//! the page and the program that plays a crowd all run the same code.
+//!
+//! - [`State`] is one person at one moment, 16 bytes on the way ([`state`]).
+//! - [`Mine`] goes to the server, [`News`] comes back ([`say`]).
+//! - [`Company`] is everybody in sight, a little in the past ([`company`]).
+
+pub mod company;
+pub mod say;
+pub mod state;
+
+pub use company::{Company, LATE_MS, Person};
+pub use say::{Hello, Mine, News, Welcome};
+pub use state::{Id, Packed, State};
+
+/// Changes whenever a message does. A page and a server with different numbers have nothing to say to each other.
+pub const VERSION: u8 = 1;
+/// People at once on one server: a number has ten bits.
+pub const MOST_PEOPLE: usize = 1024;
+/// Others that one page hears of at once.
+pub const MOST_SEEN: usize = 200;
+/// The server passes on what it knows so often, and a page says where it is as often.
+pub const TICK_MS: u32 = 50;
+/// Metres from one cell to the next.
+pub const PITCH: f32 = 562.5;
