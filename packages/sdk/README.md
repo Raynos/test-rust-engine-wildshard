@@ -292,6 +292,22 @@ With less detail it can be as near as 27 to 40 m, so there is no safe distance t
 - A thing that should leave with distance: use `far(object, 'none', { gone: ... })`.
 - A stand-in for a thing far away: leave it out. The cook makes the coarser shapes itself.
 
+## Things that leave with distance
+
+`far(object, 'none', { gone, thin })` lets a thing thin out from `thin` metres and be gone at
+`gone`. The engine measures from the eye to the thing's **origin**. So a wide thing can go while
+you stand on it, and one whose origin is far from its shape may never show at all.
+
+- **Origins:** if a leaving thing's origin lies outside its shape, the build puts it into the
+  middle of the shape and says for how many. Nothing moves in the zone. An origin at the foot of a
+  tree stays there. So does that of a thing whose shader reads `origin`.
+- **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
+  point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
+  says so too, as a warning.
+- **On purpose:** if nobody can miss it, say why, and it passes:
+  `far(floor, 'none', { gone: 120, indoors: 'one room, seen only from inside' })`. The reason is
+  listed among the losses.
+
 ## No haze of its own in a shader
 
 The cook paints a thing as its shader shows it from 400 m, without the haze between: the engine

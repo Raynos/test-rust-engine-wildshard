@@ -14,6 +14,7 @@ import { buildZone, findZone, repoRoot, reopen } from './run.ts';
 import { drawPicture } from './picture.ts';
 import { toGlb } from './view.ts';
 import { hiddenFaults, readHidden } from './hidden.ts';
+import { tooNear, tooNearFaults } from './reach.ts';
 
 const HELP = `wshard new <slug>       makes a small working zone in zones/<slug>
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
@@ -68,7 +69,8 @@ async function build(): Promise<number> {
   const { hash } = writePack(out, pack, data);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
-  const sheets = closeSheets(readPack(out));
+  const sheets = closeSheets(readPack(out)), leave = tooNear(readPack(out)), never = leave.filter((t) => t.never).length;
+  if (leave.length) print(`WARNING: ${leave.length} things leave while someone may stand at them${never ? `, ${never} of them never show` : ''} (\`wshard check\` fails on them)`, tooNearFaults(leave.slice(0, 5)));
   print('Notes', [...(last?.note ? [last.note] : []), ...notes, ...sheets.slice(0, 5), ...(sheets.length > 5 ? [`and ${sheets.length - 5} more pairs of sheets like these`] : [])]);
   print(`Losses (${pack.losses.length})`, pack.losses);
   return flags['no-cook'] ? 0 : cook(root, out);
@@ -106,7 +108,7 @@ function check(): number {
     if (hashes[0] === hashes[1]) console.log(`Same bytes twice: ${hashes[0].slice(0, 16)}`);
     else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
     const open = readPack(join(dir, 'a.wspack'));
-    faults.push(...checkPack(open), ...hidden(repoRoot(folder), join(dir, 'a.wspack')));
+    faults.push(...checkPack(open), ...tooNearFaults(tooNear(open)), ...hidden(repoRoot(folder), join(dir, 'a.wspack')));
     if (!flags.rough) { const last = compareWithLast(folder, open, { accept: flags.accept, keep: false }); if (last.fault) faults.push(last.fault); else if (last.note) console.log(last.note); }
     if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); const over = overRoads(open); print('Drawn over the roads (look at each; nothing here fails the check)', over.slice(0, 20).concat(over.length > 20 ? [`and ${over.length - 20} more`] : [])); }
   } finally { rmSync(dir, { recursive: true, force: true }); }

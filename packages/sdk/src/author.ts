@@ -36,10 +36,11 @@ export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object,
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
   if (leaving) {
-    const { gone, thin } = leaving, who = object.name || object.type;
+    const { gone, thin, indoors } = leaving, who = object.name || object.type;
     if (how !== 'none') throw new ZoneError(who, `far is '${how}', but it is told where to leave`, "use far(object, 'none', { gone: ... })");
     if (!(gone > 0 && Number.isFinite(gone))) throw new ZoneError(who, `gone is ${gone}`, 'give the metres by which it is gone');
     if (thin !== undefined && !(thin >= 0 && thin <= gone * 0.8)) throw new ZoneError(who, `thin is ${thin} with gone at ${gone}`, 'let it start to thin at 0.8 of gone or nearer, or its leaving shows');
+    if (indoors !== undefined && !indoors.trim()) throw new ZoneError(who, 'indoors is empty', 'say why nobody can miss it');
   }
   return mark(object, { far: how, leaving });
 }
@@ -51,7 +52,8 @@ export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T
 // ---- Options ----
 
 /** Where something that is only drawn near by leaves. Without `thin` it starts to thin out at 0.35 of `gone`. */
-export interface Leaving { /** Metres by which it is gone. */ gone: number; /** Metres where it starts to thin out: 0.8 of `gone` at most. */ thin?: number }
+export interface Leaving { /** Metres by which it is gone. */ gone: number; /** Metres where it starts to thin out: 0.8 of `gone` at most. */ thin?: number;
+  /** Why it may go while someone could still stand at it, as in 'one room, seen only from inside'. Without this `wshard check` calls it a fault. */ indoors?: string }
 
 export interface SunOptions {
   /** Degrees clockwise from north (-z), and up from the horizon. */
