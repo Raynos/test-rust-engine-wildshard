@@ -39,7 +39,7 @@ const PACK: Shape = {
   zone: { slug: 'string', name: 'string', variant: ['full', 'travel'], seed: 'number', source: 'string', bounds: 'box', ground: 'number' },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) } }),
   materials: list({
-    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean',
+    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'takesShade?': 'boolean',
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
   }),

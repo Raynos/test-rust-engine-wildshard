@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { keepShade, kind, type Zone } from '../src/index.ts';
+import { keepShade, kind, lightOn, takesShade, type Zone } from '../src/index.ts';
 import { build } from './helpers.ts';
 
 /** Flat land, a wall 4 m high along z at x 0, and the sun low in the west: its shadow ends 8 m east of it at the ground. Posts stand in a row to the east. */
@@ -42,4 +42,15 @@ test('plants are left alone, and a copy that throws shade on itself is judged by
     tables = new THREE.InstancedMesh(both, plain, 3); [0, 9, 18].forEach((x, i) => tables.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0, 0))); zone.add(tables); keepShade(zone);
   });
   assert.equal(tables.count, 0);
+});
+
+test('what takes no shade has the whole sun behind a wall, and the sky it had', async () => {
+  const lit: ReturnType<typeof lightOn>[] = []; let told!: ReturnType<typeof keepShade>;
+  await build((zone) => {
+    row(zone, []); const block = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(2, .6, 0), new THREE.MeshStandardMaterial()), group = new THREE.Group(); group.add(block); zone.add(group);
+    lit.push(lightOn(zone, block)); takesShade(group, false); lit.push(lightOn(zone, block));
+  });
+  await build((zone) => { takesShade(row(zone, [2, 6, 14, 20]), false); told = keepShade(zone, { carries: () => true }); });
+  assert.ok(Math.max(...lit[0].sun) < .05 && Math.max(...lit[1].sun) > .5, `${Math.max(...lit[0].sun)} ${Math.max(...lit[1].sun)}`); assert.deepEqual(lit[0].sky, lit[1].sky);
+  assert.equal(told.welded, 0, 'the edge of a shadow is not on them');
 });

@@ -21,7 +21,7 @@ export interface SolidOptions {
   surface?: string;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
@@ -49,6 +49,9 @@ export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving):
 }
 /** Whether it throws shade on the rest of its space. It is lit either way. Turn it off for sheets that light comes through and that must still be solid: a sea seen from below, a cloud sheet, glass. */
 export const throwsShade = <T extends Object3D>(object: T, does: boolean): T => mark(object, { shade: does });
+/** Whether other things, and its own parts, throw the sun's shade on it. With false it gets the whole sun wherever it stands, as a three.js mesh does whose `receiveShadow` is false; the
+ *  sky's soft light stays as it is. Only say so where the room does: `receiveShadow` is false on every new Mesh, so the SDK never reads it by itself. */
+export const takesShade = <T extends Object3D>(object: T, does: boolean): T => mark(object, { takes: does });
 /** Makes a point or spot light waver. */
 export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T { mark(light as Object3D, { pulse: how }); return light; }
 
@@ -365,6 +368,13 @@ export class Zone extends Space {
   swapMaterials(swap: Swap): void { this.swaps.push(swap); }
   /** Records something the source had and this zone doesn't. */
   loss(text: string): void { this.losses.push(text); }
+  /** Files that may be missing, and why that is right. Any other file that isn't found ends the build. */
+  readonly absent = new Map<string, string>();
+  /** Says that a file its code asks for may be missing. `path`: the whole path or its end, such as 'tex/clouds.png'. */
+  mayMiss(path: string, why: string): void {
+    if (!path.trim() || !why.trim()) throw new ZoneError('mayMiss()', 'it needs a path and a reason', "say zone.mayMiss('tex/clouds.png', 'the sky here has none')");
+    this.absent.set(path, why);
+  }
 }
 
 export interface ZoneIdentity {

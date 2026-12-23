@@ -25,8 +25,8 @@ export function ownMiddle(geometry: BufferGeometry): { geometry: BufferGeometry;
   return moved;
 }
 
-/** A thing as its author placed it. `own`: its origin goes into its middle. */
-export interface Stand { who: string; space: number; matrix: Matrix4; geometry: BufferGeometry; own: boolean }
+/** A thing as its author placed it. `own`: its origin goes into its middle. `shade`: it throws shade; a stand-in never does, and the cook knows it by that. */
+export interface Stand { who: string; space: number; matrix: Matrix4; geometry: BufferGeometry; own: boolean; shade: boolean }
 /** Things that lose a partner by getting their own origin: something much like them stands at the same place. The cook knows a stand-in by its equal place. */
 export function twins(stands: readonly Stand[]): string[] {
   const places = new Map<string, Stand[]>(), key = (s: Stand): string => `${s.space} ${s.matrix.elements.join()}`, out: string[] = [];
@@ -36,7 +36,7 @@ export function twins(stands: readonly Stand[]): string[] {
   for (const there of places.values()) for (const s of there) {
     if (!s.own) continue;
     const a = box(s.geometry), other = there.find((o) => {
-      if (o.geometry === s.geometry) return false;
+      if (o.geometry === s.geometry || o.shade === s.shade) return false;
       const b = box(o.geometry), [low, high] = [size(a), size(b)].sort((x, y) => x - y);
       return low >= high / 2 && a.getCenter(new Vector3()).distanceTo(b.getCenter(new Vector3())) <= high / 4;
     });

@@ -2,7 +2,7 @@
 // stone in the open and wrong for one with the edge of a shadow across it. Here every copy is lit both ways, and those that would show it are welded.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, Vector3, type HemisphereLight, type Light, type Material, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { marksOf, solid, throwsShade, kind, far, TINTS, type Marks, type Space } from './author.ts';
+import { marksOf, solid, takesShade, throwsShade, kind, far, TINTS, type Marks, type Space } from './author.ts';
 import { ZoneError } from './errors.ts';
 import { leavesOf } from './leaves.ts';
 import { LIFT, Shades, SKY as sky, SKY_REACH, SUN_REACH, skyAt, sunAt, sunRays } from './rays.ts';
@@ -61,9 +61,11 @@ export function lightOn(space: Space, mesh: Mesh, across = 0): PointLight {
   if (!(full > 0)) return out;
   if (!N) throw new ZoneError(mesh.name || 'a mesh', 'its light is asked for, but it has no normals', 'make its normals first');
   const rays = sun ? sunRays(sun) : [], turn = mesh.matrixWorld.clone().invert().transpose(), p = new Vector3(), f = new Vector3(), q = new Vector3(), spots = [p], deep = across ? n / across : 0;
+  let above: Object3D | null = mesh; while (above && marksOf(above).takes === undefined) above = above.parent;
+  const whole = above !== null && marksOf(above).takes === false;
   const stand = (i: number): void => { p.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld); f.fromBufferAttribute(N, i).transformDirection(turn); };
   for (let i = 0; i < n; i++) {
-    stand(i); const faces = sun ? Math.max(0, f.dot(sun)) : 0; if (faces > 0) out.sun[i] = sunAt(shades, spots, f, rays, q) * faces * power / full;
+    stand(i); const faces = sun ? Math.max(0, f.dot(sun)) : 0; if (faces > 0) out.sun[i] = (whole ? 1 : sunAt(shades, spots, f, rays, q)) * faces * power / full;
     const x = across ? i % across : 0, y = across ? (i - x) / across : 0; if (!across || ((x % 2 === 0 || x === across - 1) && (y % 2 === 0 || y === deep - 1))) out.sky[i] = skyAt(shades, spots, f, q) * ambient(f.y) / full; else out.sky[i] = NaN;
   }
   // Between those that were worked out: the middle of the neighbours on both sides, or of all four round it.
@@ -91,14 +93,14 @@ export function keepShade(space: Space, { only, carries, weldedAs, share = .12, 
       let lit = 0, sees = 0;
       for (const [x, z] of [[0, 0], [.5, 0], [-.5, 0], [0, .5], [0, -.5]]) {
         p.set((min.x + max.x) / 2 + x * (max.x - min.x) / 2, max.y, (min.z + max.z) / 2 + z * (max.z - min.z) / 2).applyMatrix4(one); p.y += .1 + LIFT;
-        if (sun && !shades.blocked(p, sun, SUN_REACH, -1)) lit += .2; sees += open(p, up, -1) / 5;
+        if (sun && (marks.takes === false || !shades.blocked(p, sun, SUN_REACH, -1))) lit += .2; sees += open(p, up, -1) / 5;
       }
       const but = alone && first >= 0 ? first + i : -1, own = first >= 0 ? first + i : -1; let off = 0;
       // What stands in the ground or in a wall is seen by nobody.
       const spots = all.filter((s) => { n.copy(s.n).transformDirection(turn); return !shades.inside(p.copy(s.p).applyMatrix4(one).addScaledVector(n, LIFT), own); });
       for (const s of spots) {
         n.copy(s.n).transformDirection(turn); p.copy(s.p).applyMatrix4(one).addScaledVector(n, LIFT);
-        const faces = sun ? Math.max(0, n.dot(sun)) : 0, sunny = sun && faces > 0 && !shades.blocked(p, sun, SUN_REACH, but) ? 1 : 0;
+        const faces = sun ? Math.max(0, n.dot(sun)) : 0, sunny = sun && faces > 0 && (marks.takes === false || !shades.blocked(p, sun, SUN_REACH, but)) ? 1 : 0;
         if (Math.abs((sunny - lit) * faces * power + (open(p, n, but, alone) - sees) * ambient(n.y)) > step * full) off++;
       }
       const part = spots.length ? off / spots.length : 0; report.copies++; told.copies++; told.off.push(part); if (part > share) weld.push(i);
@@ -126,7 +128,7 @@ function apart(mesh: InstancedMesh, gone: readonly number[], marks: Marks, mater
   });
   const whole = mergeGeometries(shapes); if (!whole) throw new ZoneError(who, 'its copies could not be joined into one shape', 'keep them as copies: leave them out with `only`');
   whole.name = `${mesh.geometry.name || who} welded`; const welded = new Mesh(whole, material); welded.name = `${who} welded`; welded.matrix.copy(mesh.matrix); welded.matrix.decompose(welded.position, welded.quaternion, welded.scale);
-  if (marks.kind) kind(welded, marks.kind); if (marks.far) far(welded, marks.far, marks.leaving); if (marks.solid) solid(welded, marks.solid); if (marks.shade === false) throwsShade(welded, false);
+  if (marks.kind) kind(welded, marks.kind); if (marks.far) far(welded, marks.far, marks.leaving); if (marks.solid) solid(welded, marks.solid); if (marks.shade === false) throwsShade(welded, false); if (marks.takes === false) takesShade(welded, false);
   mesh.parent!.add(welded);
   let k = 0; for (let i = 0; i < mesh.count; i++) { if (out.has(i)) continue; if (k !== i) { mesh.getMatrixAt(i, one); mesh.setMatrixAt(k, one); if (mesh.instanceColor) { mesh.getColorAt(i, tint); mesh.setColorAt(k, tint); } own?.copyWithin(k * 4, i * 4, i * 4 + 4); } k++; }
   mesh.count = k; if (!k) mesh.removeFromParent();

@@ -1,6 +1,7 @@
 // Same input, same bytes: while a zone builds, anything that could differ between two runs throws and says what to use.
 import net from 'node:net';
 import { installFixedMath } from './math.ts';
+import { miss } from './missing.ts';
 
 const refuse = (what: string, fix: string): never => { throw new Error(`${what} is not allowed while a zone builds, because two builds would differ.\n  Fix: ${fix}`); };
 
@@ -42,7 +43,8 @@ export function installGuards(): () => void {
   swap(performance, 'now', () => 0);
 
   const network = 'save the file in the zone folder and read it from there';
-  swap(globalThis, 'fetch', () => refuse('fetch()', network));
+  // (noted too: a loader that catches this would go on without its file)
+  swap(globalThis, 'fetch', (from: unknown) => { miss(`${from instanceof Request ? from.url : String(from)} (over the network)`); return refuse('fetch()', network); });
   swap(globalThis, 'WebSocket', class { constructor() { refuse('WebSocket', network); } });
   swap(net.Socket.prototype, 'connect', () => refuse('A network connection', network));
   swap(crypto, 'randomUUID', () => refuse('crypto.randomUUID()', "use zone.random('name')"));

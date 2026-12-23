@@ -81,7 +81,10 @@ A space has the same calls as the zone, from `part` to `mover`.
 `far(object, 'none')`. On a group they cover everything inside. `solid` works on hidden
 objects too, so you can give a complex thing a simple shape. `shape` is `'mesh'`, `'box'`
 or `'none'`. `throwsShade(object, false)` is for a solid sheet that light comes through, such
-as the sea seen from below: it is lit, but it darkens nothing.
+as the sea seen from below: it is lit, but it darkens nothing. `takesShade(object, false)` is the other
+half: it gets the whole sun, whatever stands before it. Use it only for what the room draws without
+shadows on it, which in three.js is a mesh whose `receiveShadow` is false. The SDK doesn't read that
+flag, because it is false on every new `Mesh`, and most zones never set it.
 
 **Roads.** Lay them before `zone.ground`, which then bends the land to meet them. With `from`
 and `to` a road is a route between gates too.
@@ -295,7 +298,8 @@ With less detail it can be as near as 27 to 40 m, so there is no safe distance t
 ## Things that leave with distance
 
 `far(object, 'none', { gone, thin })` lets a thing thin out from `thin` metres and be gone at
-`gone`. The engine measures from the eye to the thing's **origin**. So a wide thing can go while
+`gone`. In between, each copy goes at a point of its own, so a single thing may be gone soon after
+`thin`. The engine measures from the eye to the thing's **origin**. So a wide thing can go while
 you stand on it, and one whose origin is far from its shape may never show at all.
 
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
@@ -311,6 +315,16 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **On purpose:** if nobody can miss it, say why, and it passes:
   `far(floor, 'none', { gone: 120, indoors: 'one room, seen only from inside' })`. The reason is
   listed among the losses.
+
+## A file that isn't there ends the build
+
+If the zone's code asks for a file and doesn't get it, `wshard build` fails and names it, even if the
+code caught the error and went on with something plainer. That covers `readFileSync`, `readFile`,
+`git show` on a room's pinned commit, and `fetch`, which is refused. Look with `existsSync` first where
+a file may stand in one of two places.
+
+If the zone is right without it, say so: `zone.mayMiss('tex/clouds.png', 'the sky here has none')`.
+The reason is listed among the losses.
 
 ## No haze of its own in a shader
 

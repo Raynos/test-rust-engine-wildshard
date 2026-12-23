@@ -22,7 +22,7 @@ const MIRROR = new Matrix4().makeScale(-1, 1, 1);
 const PLAIN: Need = { flat: false, back: false, mirror: false, uv: null, extra: [], group: null };
 
 /** Where the walk is: matrices are relative to `mover`, or to the zone when that is -1. */
-interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; solid: Marks['solid']; hidden: boolean }
+interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; takes: boolean; solid: Marks['solid']; hidden: boolean }
 interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; surface: string | null; xf: number[]; tint: number[] | null }
 interface Bounds { min: Vector3; max: Vector3 }
 
@@ -104,13 +104,13 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
       for (const swap of zone.swaps) { const next = swap(material, object); if (next === null) { material = null; break; } if (next) material = next; }
       if (!material) continue;
       if (!material.visible) { hidden++; continue; }
-      const row = table.add(material, who), surface = place.solid?.shape === 'mesh' ? place.solid.surface : null;
+      const row = table.add(material, who, place.takes), surface = place.solid?.shape === 'mesh' ? place.solid.surface : null;
       const tinted = tintOf || copies?.instanceColor || row.opacity !== 1;
       const own = place.leaving?.from ? ownMiddle(geometry) : null;
       if (own && /\.origin\b/.test((material as Partial<SurfaceMaterial>).shader?.module.wgsl ?? '')) throw new ZoneError(who, `it is given an origin of its own, but its material '${material.name}' reads the origin`, "leave out from: 'own middle'");
       for (const i of list) {
         let matrix = at(i);
-        if (place.far !== undefined && place.mover < 0) stands.push({ who, space: place.space, matrix, geometry, own: own !== null });
+        if (place.far !== undefined && place.mover < 0) stands.push({ who, space: place.space, matrix, geometry, own: own !== null, shade: place.shade });
         if (own) matrix = matrix.clone().multiply(own.back);
         const size = matrix.determinant();
         if (!Number.isFinite(size)) throw new ZoneError(who, `${copies ? `copy ${i}` : 'its place'} is not made of ordinary numbers`, 'check its position, rotation and scale for NaN');
@@ -154,7 +154,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (object.matrixAutoUpdate) object.updateMatrix();
     const place: Place = {
       path, matrix: new Matrix4().multiplyMatrices(parent.matrix, object.matrix), space: parent.space, mover: parent.mover,
-      kind: marks.kind ?? parent.kind, far: marks.far ?? parent.far, leaving: marks.far ? marks.leaving : parent.leaving, shade: marks.shade ?? parent.shade, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
+      kind: marks.kind ?? parent.kind, far: marks.far ?? parent.far, leaving: marks.far ? marks.leaving : parent.leaving, shade: marks.shade ?? parent.shade, takes: marks.takes ?? parent.takes, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
     };
     if (marks.motion) {
       const moving = compileMotion(object, marks.motion, parent.matrix, path), inner = new Vector3();
@@ -214,7 +214,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     visitScene(space, index);
   });
   function visitScene(space: Space, index: number): void {
-    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', far: undefined, leaving: undefined, shade: true, solid: undefined, hidden: false };
+    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', far: undefined, leaving: undefined, shade: true, takes: true, solid: undefined, hidden: false };
     if (scene.environment) lose(space.name, 'scene.environment is left out; add its light with ambient()');
     if (scene.background && !(scene.background as Color).isColor) lose(space.name, 'a picture as scene.background is left out; use sky()');
     if (scene.overrideMaterial) lose(space.name, 'scene.overrideMaterial is left out');

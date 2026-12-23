@@ -47,15 +47,16 @@ export class MaterialTable {
   readonly whole = new Set<Material>();
   /** Rows whose cards are to be cut in any build. */
   readonly cut = new Set<Material>();
-  #done = new Map<ThreeMaterial, Lowered>();
+  #done = [new Map<ThreeMaterial, Lowered>(), new Map<ThreeMaterial, Lowered>()];
   #same = new Map<string, number>();
   #textures = new Map<Texture, number>();
   #data: PackData; #lose: Lose; #rough: boolean;
   constructor(data: PackData, lose: Lose, rough: boolean) { this.#data = data; this.#lose = lose; this.#rough = rough; }
 
-  add(material: ThreeMaterial, who: string): Lowered {
-    let row = this.#done.get(material);
-    if (!row) { row = this.#lower(material as AnyMaterial, who); this.#done.set(material, row); }
+  /** `takes`: whether shade falls on what wears it. What gets the whole sun has a row of its own, so the engine can tell it by its material. */
+  add(material: ThreeMaterial, who: string, takes = true): Lowered {
+    const done = this.#done[takes ? 0 : 1]; let row = done.get(material);
+    if (!row) { row = this.#lower(material as AnyMaterial, who, takes); done.set(material, row); }
     return row;
   }
 
@@ -78,9 +79,9 @@ export class MaterialTable {
     return at;
   }
 
-  #lower(m: AnyMaterial, who: string): Lowered {
+  #lower(m: AnyMaterial, who: string, takes: boolean): Lowered {
     const label = `${who}: material '${m.name || m.type}'`;
-    if (m.isSurfaceMaterial) return this.#surface(m as unknown as SurfaceMaterial, label);
+    if (m.isSurfaceMaterial) return this.#surface(m as unknown as SurfaceMaterial, label, takes);
     const patched = m.onBeforeCompile !== undefined && Object.hasOwn(m, 'onBeforeCompile');
     const standard = m.isMeshStandardMaterial === true, basic = m.isMeshBasicMaterial === true;
     const known = standard || basic || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial;
@@ -105,7 +106,7 @@ export class MaterialTable {
 
     const opacity = m.transparent ? m.opacity : 1;
     const index = this.#push({
-      name: m.name || `${m.type}-${this.materials.length}`, side: m.side === DoubleSide ? 'double' : 'front', ...this.#alpha(m, who), ...(m.fog === false ? { fog: false as const } : {}),
+      name: m.name || `${m.type}-${this.materials.length}`, side: m.side === DoubleSide ? 'double' : 'front', ...this.#alpha(m, who), ...(m.fog === false ? { fog: false as const } : {}), ...(takes ? {} : { takesShade: false as const }),
       standard: {
         color: unlit ? [0, 0, 0] : color, rough: standard ? m.roughness! : 1, metal: standard ? m.metalness! : 0, emissive: unlit ? color : emissive,
         ...(map ? { map: this.#texture(map, label) } : {}), ...(normal ? { normal: this.#texture(normal, label) } : {}), vertexColor: known === true && m.vertexColors,
@@ -123,11 +124,11 @@ export class MaterialTable {
     return m.alphaTest > 0 ? { alpha: 'mask', cutoff: m.alphaTest } : { alpha: 'opaque' };
   }
 
-  #surface(m: SurfaceMaterial, label: string): Lowered {
+  #surface(m: SurfaceMaterial, label: string, takes: boolean): Lowered {
     const { module } = m.shader, look = m.look, alpha = look.alpha ?? 'opaque';
     const index = this.#push({
       name: m.name, side: look.side === 'double' ? 'double' : 'front', alpha, ...(alpha === 'mask' ? { cutoff: look.cutoff ?? 0.5 } : {}),
-      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}),
+      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(takes ? {} : { takesShade: false as const }),
       surface: { shader: this.shader(module), params: m.values, textures: m.pictures.map((t) => this.#texture(t, label)) },
     }, m);
     return { index, opacity: 1, need: { flat: false, back: look.side === 'back', uv: { channel: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, extra: module.usesExtra } };

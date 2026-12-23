@@ -1,4 +1,4 @@
-export { defineZone, far, kind, pulse, solid, Space, throwsShade, Zone } from './author.ts';
+export { defineZone, far, kind, pulse, solid, Space, takesShade, throwsShade, Zone } from './author.ts';
 export type {
   FieldOptions, FogOptions, GroundOptions, Leaving, LightOptions, OpeningOptions, Placement, Pulse, RideOptions, RouteOptions, ScatterOptions, SkyOptions, SolidOptions, SpaceOptions, SunOptions, Swap,
   ZoneDefinition, ZoneIdentity,

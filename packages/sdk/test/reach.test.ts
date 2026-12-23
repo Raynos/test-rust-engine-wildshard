@@ -44,9 +44,9 @@ test('own middle: the origin moves, the shape does not, and a shared shape goes 
 });
 
 test('one that has a twin at the same place is named, because the cook knows stand-ins by it', () => {
-  const at = new THREE.Matrix4(), stand = (who: string, geometry: THREE.BufferGeometry, own: boolean) => ({ who, space: 0, matrix: at, geometry, own }), b = (w: number, x: number) => new THREE.BoxGeometry(w, w, w).translate(x, 0, 0);
-  assert.deepEqual(twins([stand('full', b(4, 50), true), stand('elsewhere', b(4, 60), false), stand('large', b(40, 50), false)]), []);
-  const said = twins([stand('full', b(4, 50), true), stand('plain', b(3.6, 50.2), false)]); assert.equal(said.length, 1); assert.match(said[0], /'full' gets an origin of its own, but 'plain'/);
+  const at = new THREE.Matrix4(), stand = (who: string, geometry: THREE.BufferGeometry, own: boolean, shade = true) => ({ who, space: 0, matrix: at, geometry, own, shade }), b = (w: number, x: number) => new THREE.BoxGeometry(w, w, w).translate(x, 0, 0);
+  assert.deepEqual(twins([stand('full', b(4, 50), true), stand('elsewhere', b(4, 60), false, false), stand('large', b(40, 50), false, false), stand('of another material', b(3.6, 50.2), true)]), []);
+  const said = twins([stand('full', b(4, 50), true), stand('plain', b(3.6, 50.2), false, false)]); assert.equal(said.length, 1); assert.match(said[0], /'full' gets an origin of its own, but 'plain'/);
 });
 
 test('things that share an origin on purpose are measured as one', async () => {

@@ -7,6 +7,7 @@ import { Zone, type ZoneDefinition } from './author.ts';
 import { isFingerprint } from './fingerprint.ts';
 import { installGuards } from './guard.ts';
 import { lower, type Lowering } from './lower.ts';
+import { checkMissed, watchFiles } from './missing.ts';
 import { encodePack, type Variant } from './pack.ts';
 import { checkPack, openPack, type OpenPack } from './read.ts';
 import { setZoneFolder } from './texture.ts';
@@ -15,11 +16,12 @@ export interface RunOptions { variant?: Variant; /** Shaders that aren't ported 
 
 /** Builds a zone that is already loaded. */
 export async function runZone(zone: ZoneDefinition, options: RunOptions = {}): Promise<Lowering> {
-  const { identity } = zone, author = new Zone(identity.slug, identity.seed ?? 1, options.variant ?? 'full'), restore = installGuards();
+  const { identity } = zone, author = new Zone(identity.slug, identity.seed ?? 1, options.variant ?? 'full'), restore = installGuards(), unwatch = watchFiles();
   try {
     await zone.build(author);
+    author.losses.push(...checkMissed(author.absent));
     return lower(identity, author, identity.source ?? options.source ?? 'none', options.rough);
-  } finally { restore(); }
+  } finally { unwatch(); restore(); }
 }
 
 /** A pack in memory, as if read from a file. */
@@ -61,11 +63,11 @@ function sourceHash(folder: string): string {
 
 /** Loads zone.ts with the guards already on, because modules may do work as they load. */
 export async function buildZone(file: string, options: RunOptions = {}): Promise<Lowering> {
-  const folder = dirname(file), source = sourceHash(folder), restore = installGuards();
+  const folder = dirname(file), source = sourceHash(folder), restore = installGuards(), unwatch = watchFiles();
   setZoneFolder(folder);
   try {
     const module = await import(pathToFileURL(file).href) as { default?: ZoneDefinition };
     if (typeof module.default?.build !== 'function') throw new Error(`${file} does not export a zone.\n  Fix: export default defineZone({ slug: '...' }, (zone) => { ... })`);
     return await runZone(module.default, { source, ...options });
-  } finally { restore(); }
+  } finally { unwatch(); restore(); }
 }

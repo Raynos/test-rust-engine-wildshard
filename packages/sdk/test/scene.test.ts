@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { far, kind, Random, solid, throwsShade } from '../src/index.ts';
+import { far, kind, Random, solid, takesShade, throwsShade } from '../src/index.ts';
 import { box, build, close, faceNormal, soup } from './helpers.ts';
 
 /** What three.js itself would draw: corners in world metres, turned the right way round for mirrored objects. */
@@ -164,6 +164,14 @@ test('only what is marked so throws no shade, and one shape with and without the
   const { pack } = await build((zone) => { zone.add(at(0)); zone.add(sheets); });
   assert.equal(pack.meshes.length, 1);
   assert.deepEqual(pack.instances.map((i) => [i.xf.n, 'shade' in i ? i.shade : 'left out']).sort(), [[2, 'left out'], [2, false]].sort());
+});
+
+test('only what is marked so takes no shade: groups hand it on, a part may say otherwise, and it is not read from three.js', async () => {
+  const shape = new THREE.BoxGeometry(), look = new THREE.MeshStandardMaterial(), at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(shape, look); m.position.x = x; return m; };
+  const plain = at(0), timber = takesShade(new THREE.Group(), false); assert.equal(plain.receiveShadow, false); timber.add(at(3), at(6), takesShade(at(9), true));
+  const { pack } = await build((zone) => { zone.add(plain); zone.add(timber); });
+  assert.equal(pack.meshes.length, 1); assert.equal(pack.materials.length, 2);
+  assert.deepEqual(pack.instances.map((i) => [i.xf.n, pack.materials[i.material].takesShade ?? 'left out', i.shade ?? 'left out']).sort(), [[2, 'left out', 'left out'], [2, false, 'left out']].sort());
 });
 
 test('spaces keep their own light, and lamps, cones and openings come through', async () => {
