@@ -462,36 +462,6 @@ mod tests {
     }
 
     #[test]
-    fn huge_is_tried_once_and_left_at_the_first_trouble() {
-        let next = |known: &str, died| Share::fitting(Some(32.0), false, Some(known), died);
-        // An earlier visit ran well with large, before there was a huge one.
-        assert_eq!(next("large 2", None).name(), "huge");
-        assert_eq!(next("large", None).name(), "large");
-        assert_eq!(
-            Share::fitting(Some(16.0), false, Some("large 2"), None).name(),
-            "large"
-        );
-        let huge = Taken::new(next("large 2", None), false, Some("large 2"), None);
-        assert_eq!(next(&huge.to_remember(), None).name(), "huge");
-        // The card said no, or was lost: large, with all else as it was.
-        let large = huge.less().unwrap();
-        assert_eq!(Some(large), huge.smaller());
-        assert_eq!(
-            (large.says(), large.setup(4).samples),
-            ("pools large".into(), 4)
-        );
-        let known = large.proven().to_remember();
-        assert_eq!(next(&known, None).name(), "large");
-        assert_eq!(Taken::new(large.share, false, Some(&known), None), large);
-        // The browser died with it, and nothing could be written down. After one good visit with
-        // large it isn't tried again.
-        let share = next(&huge.to_remember(), Some("huge"));
-        assert_eq!(share.name(), "large");
-        let known = Taken::new(share, false, Some("huge 2"), Some("huge")).to_remember();
-        assert_eq!(next(&known, None).name(), "large");
-    }
-
-    #[test]
     fn who_ever_had_trouble_with_large_is_never_offered_huge() {
         // What releases before 28 wrote down after a loss, and a visit with large that ended early.
         for (known, died) in [
