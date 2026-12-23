@@ -269,6 +269,9 @@ struct App {
     /// Draw also what is hidden.
     show_hidden: bool,
     names: bool,
+    /// `View::surfaces`, and how far off zones' own shaders draw at most, whatever the address says.
+    surfaces: bool,
+    live: Option<f32>,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
     lose_near: bool,
@@ -349,6 +352,8 @@ impl App {
             self.still = mode >> 12 & 1 != 0;
             self.show_hidden = mode >> 13 & 1 != 0;
             self.names = mode >> 14 & 1 != 0;
+            self.surfaces = mode >> 25 & 1 != 0;
+            self.live = n("live").filter(|&m| m > 0.0).map(|m| m as f32);
             self.show_missing = mode >> 23 & 1 != 0;
             self.lose_near = mode >> 24 & 1 != 0;
             let from: Float64Array = get(data, "detailFrom").unchecked_into();
@@ -893,7 +898,7 @@ impl App {
         let [_, copies] = world.as_deref().map_or([1.0; 2], World::detail);
         // Shapes from this error on only know the painted look. They come nearer as detail gives way,
         // and the live look has to be gone by then, or the change would show.
-        let mut far = self.params.live.unwrap_or(1e9);
+        let mut far = self.live.or(self.params.live).unwrap_or(1e9);
         if let Some(w) = world.as_deref().filter(|_| self.params.live.is_some()) {
             far = far.min(w.live_reach());
         }
@@ -916,6 +921,7 @@ impl App {
             test: self.test,
             crowns: self.crowns,
             names: self.names,
+            surfaces: self.surfaces,
             show_missing: self.show_missing,
             lose_near: self.lose_near,
             detail_from,
@@ -1597,6 +1603,8 @@ async fn run(
         still: false,
         show_hidden: false,
         names: false,
+        surfaces: false,
+        live: None,
         show_missing: false,
         lose_near: false,
         part: None,
