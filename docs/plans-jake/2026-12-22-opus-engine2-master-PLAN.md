@@ -747,6 +747,17 @@ Each step has a mark to hit before the next one is trusted.
 
 Then the spirit and the hoverboard, once 1 and 2 are online.
 
+**In the plan for good (Jake, 2026-12-23: "We need all of this too"):**
+
+- **Playing:** the spirit seen from behind, turning into each zone's hero at its border, the
+  hoverboard, climbing, gliding, swimming, lifts and moving platforms, one ride per world (horse,
+  camel, boar, elk, sailboat, flying ship), crates and barrels that tumble. First Cratefall's hero with the
+  third-person camera, then the spirit with that hero's moves
+  ([characters.md](../research/characters.md)).
+- **Other people:** one Rust server on this laptop, then many walkers at once (1,000 cost 21 to
+  27 ms a step today: several cores or fewer steps), then online for real.
+- **A native app:** the same engine without a browser, on the Mac first, after the first demo.
+
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
 
 ## 11. Who builds it (settled)
@@ -805,6 +816,12 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, the zones hardly got lighter.** Ten zones were 717 MB on 22 December and are 700 now;
+  the newest versions together would be about 705. Driftwood saved 24 MB; mended light, closed corners
+  and missing places made others bigger. The new file form is what saves: about 40%, so about
+  420 MB. Under 240 MB needs less in the zones themselves.
+- **2026-12-23, one heavy job at a time.** Seven builds and cooks at once, and more outside the line,
+  starved each other and the release build. Now one place in the line and four threads a job.
 - **2026-12-23, the kinds gate for release 25.** With 9, 32 and 100 kinds of zones: download until you
   fly 157, 539 and 1,660 MB; disk 322, 1,088 and 2,901 MB (at most 1,000). The card's memory and the
   seats hold. The page loads every kind's file at the start, needed or not.
