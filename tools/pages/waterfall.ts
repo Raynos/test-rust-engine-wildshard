@@ -218,7 +218,7 @@ function understand(v: Visit): Facts {
   [...words.map((w) => w.at), waits].forEach((at, i, all) => { const was = i ? all[i - 1]! : v.began; if (at - was > still) { still = at - was; stillAt = was; } });
   const s = (at: number | undefined) => (at ? `${t(at).toFixed(1)} s` : 'never');
   // The menu looks at the start of the world file and drops the rest: that isn't the download.
-  const firstZone = Math.min(...zones.map((z) => z.from!)), firstWorld = Math.min(...world.filter((z) => ZONE.test(z.name) || !z.cut).map((z) => z.from!));
+  const firstZone = Math.min(...zones.map((z) => z.from!)), firstWorld = Math.min(...world.filter((z) => ZONE.test(z.name) || z.name.startsWith('data/begin.') || !z.cut).map((z) => z.from!));
   const own = sent.filter((a) => !a.name.startsWith('data/')).reduce((x, a) => x + a.sent, 0);
   // A phone ends a page that takes too much; nobody knows its limit, so there is no goal.
   const memory: Facts['marks'] = [['Most memory, page and workers', '', mb(v.most.page), null], ['Most memory, graphics process', '', mb(v.most.card), null]];
@@ -299,7 +299,7 @@ try {
       const facts = understand(visit), { site: _, ...all } = visit;
       results.push({ page: i, visit, facts });
       for (const [goal, , now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) {
-        if (goal === 'World starts to come' && visit.visit === 1 && swamped(visit) && ahead(visit) > 0) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come after ${now}. In the right order: asked for ${ahead(visit).toFixed(2)} s before the second load.\n`); continue; }
+        if (goal === 'World starts to come' && visit.visit === 1 && now !== 'never' && swamped(visit) && ahead(visit) > 0) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come after ${now}. In the right order: asked for ${ahead(visit).toFixed(2)} s before the second load.\n`); continue; }
         lost++; say(`LOST in ${browser}: "${goal}" was met before, and is ${now} now.\n`);
       }
       bad += facts.marks.filter((m) => m[3] === false).length + (visit.why ? 1 : 0);
