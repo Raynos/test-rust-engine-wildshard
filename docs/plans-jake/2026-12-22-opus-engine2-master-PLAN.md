@@ -718,38 +718,29 @@ Each step has a mark to hit before the next one is trusted.
 
 | Step | State |
 | --- | --- |
-| 1 | Not judged yet: needs a quiet Mac. An empty page misses 0.4% too |
-| 2 | Cracks are checked at every cook. Pop flights are running |
-| 3 | Done but for polish: Glowfen draws, with its own fog and light |
-| 4 | Full 81 x 81 is online with ten kinds. Heavy zones being made lighter |
-| 5 | Worlds of 9, 32, 100 and 1,000 kinds are made. The page refuses |
-|   | from 14 heavy or 31 light kinds on: seats for zones are being built |
-| 6 | Ten built, crossable and online; still being made lighter |
-| 7, 8 | Not started |
+| 1 | Engine's own work: 0.4% of frames over 8.3 ms in the quiet. Card: 10% over, |
+|   | probably clocked down; the test that settles it is ready |
+| 2 | Cracks are checked at every cook. Copies now grow in flight. Flicker of |
+|   | see-through leaves: cure built, picture proof open |
+| 3 | Done: Glowfen goes the whole way from its code |
+| 4 | Full 81 x 81 online with ten kinds, 700 MB. Goal 240 MB: smaller file form |
+|   | and lighter zones are being checked |
+| 5 | Worlds of 9 to 1,000 kinds are made. 32 and 100 kinds fail on download |
+|   | and disk, because every kind is loaded at the start |
+| 6 | Ten built, crossable and online; being made lighter without a change in look |
+| 7 | Not started: needs steps 1, 2, 4 and 5 |
+| 8 | Loads and flies in Safari's engine at phone size; not smooth yet |
+| 9 | Not started: spirit, hoverboard, other players |
 
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
 
-## 11. Who builds it: Opus and Astra (settled)
+## 11. Who builds it (settled)
 
-Jake, 2026-12-22: Opus 5.6 and Codex 6.3 Astra work together. There is far more
-Opus usage than Astra usage, so:
+Jake, 2026-12-23: no more Astra, and at most seven Opus 5.6 subagents at once. Opus does the
+engine, the SDK, the cook, the zones, the measuring and the reviews. Work that has no agent waits
+with its state saved and is taken up when a place is free.
 
-- **Opus 5.6 does the volume:** the engine, the SDK, the cook, the nine zones, tests and
-  reviews.
-- **Codex 6.3 Astra (high) is the performance specialist:** it benchmarks, and it
-  takes the hard frame-rate, memory and streaming problems.
-
-**When to call Astra.** At any point where it helps, and always when a pass mark
-in this plan is still missed after two honest tries by Opus. The call has a
-fixed shape, so no usage is wasted on finding out what the problem is:
-
-1. one command that reproduces the problem and prints the number;
-2. the number now, and the target: **ten times better**, not "faster";
-3. what was already tried, with results;
-4. the files it may change, and the tests that must stay green.
-
-Astra also reviews this plan, and each step's result before the next one starts.
-The benchmark never changes during a call, so a win is a real win.
+The benchmark never changes while a target is worked on, so a win is a real win.
 
 ## 12. Biggest risks
 
