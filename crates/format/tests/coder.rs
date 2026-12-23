@@ -79,6 +79,14 @@ fn near_of(rng: &mut Rng, base: &Group) -> Group {
             g.ranges = [[-1.5, 2.5]; 8];
         }
     }
+    // Some hold an extra value as 16-bit floats.
+    if g.ranges[5] != [0.0; 2] && rng.below(3) == 0 {
+        g.ranges[5] = format::group::halves(1, 300);
+        for c in g.clusters.iter().filter(|c| c.parts & parts::EXTRA != 0) {
+            let first = c.first_point as usize;
+            g.points[first..first + c.points as usize].iter_mut().for_each(|p| p.extra[1] = rng.below(32468) as u16);
+        }
+    }
     g.check().unwrap();
     g
 }

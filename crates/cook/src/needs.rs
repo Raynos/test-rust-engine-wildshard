@@ -26,7 +26,7 @@ pub const NAMES: [&str; 14] = [
 ];
 /// How many there are for all seats. A zone may take a ninth, so that 3 x 3 can always sit, or a quarter
 /// of what only the nearest four get.
-const BUDGET: [u32; 14] = [8192, 1024, 8192, 1024, 131_072, 32 << 20, 128, 2048, 128, 767, 80, 12, 65_536, 98_304];
+const BUDGET: [u32; 14] = [8192, 4096, 8192, 680, 131_072, 32 << 20, 128, 2048, 128, 767, 80, 12, 65_536, 98_304];
 const QUARTER: std::ops::RangeInclusive<usize> = 6..=11;
 
 /// Samples of a field map that one block on the card adds: it shares its last row and column with the next.

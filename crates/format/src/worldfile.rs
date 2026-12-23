@@ -11,7 +11,7 @@ use crate::world::{BigLight, BigMover, FAR_POINTS, FarBlock, FarMorph, WORLD_MAG
 use crate::zone::{Entries, FIRST_BLOCK, Look, Made, Pack, Part, Unpacker, entries, made, unpack_part};
 use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
 
-pub const WORLD_MAJOR: u16 = 2;
+pub const WORLD_MAJOR: u16 = 3;
 pub const WORLD_MINOR: u16 = 0;
 
 pub mod world_part {
@@ -54,7 +54,7 @@ records! {
     }
 
     /// One kind of zone.
-    Kind = 128 {
+    Kind = 192 {
         /// The zone file's `root_hash`, which leads to every other checksum in it.
         root_hash: [u8; 32],
         file_len: u32,
@@ -66,7 +66,14 @@ records! {
         piece: u32,
         /// The first 13 of `ZoneHead::needs`.
         needs: [u32; 13],
-        reserved: u32,
+        /// As in the zone's head, for the streamer: all it has to know before the zone's file is open.
+        top: [u32; 8],
+        /// Pages of a better far shape that never unload.
+        far_pages: u32,
+        shader_groups: u32,
+        model_pages: u32,
+        movers: u32,
+        reserved: [u32; 5],
     }
 }
 

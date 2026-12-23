@@ -15,7 +15,7 @@ use format::types::{NearPoint, cluster_flags};
 use format::NONE;
 use glam::{Affine3A, DVec3, Mat3, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A pack mesh, unpacked.
 pub struct Source {
@@ -352,6 +352,27 @@ impl<'a> Baker<'a> {
             }
         }
         drop(index);
+        // What throws no shade is small or thin, and light that changes along it isn't worth points.
+        let mut whole: FxHashSet<u64> = FxHashSet::default();
+        if in_zone {
+            for shade in [false, true] {
+                for (set, list) in parts.iter().filter(|p| p.0.shade == shade) {
+                    let places = list.iter().flat_map(|p| {
+                        self.sources[set.mesh]
+                            .pos
+                            .iter()
+                            .map(|&v| p.to.transform_point3(v))
+                    });
+                    for key in places.map(|v| pos_key(grid.encode(v.as_dvec3()))) {
+                        if shade {
+                            whole.remove(&key)
+                        } else {
+                            whole.insert(key)
+                        };
+                    }
+                }
+            }
+        }
 
         let mut done: Vec<([u8; 4], [u8; 2])> = Vec::new();
         for round in 0..=EDGE_ROUNDS {
@@ -360,7 +381,7 @@ impl<'a> Baker<'a> {
             if std::env::var_os("COOK_TRACE").is_some() && in_zone {
                 eprintln!("round {round}: {} triangles, {} points", tris.len(), raws.len());
             }
-            if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, grid, in_zone, &done)? {
+            if round == EDGE_ROUNDS || !self.cut_edges(&mut raws, &mut tris, grid, in_zone, &done, &whole)? {
                 break;
             }
         }
@@ -780,7 +801,8 @@ impl<'a> Baker<'a> {
         )
     }
     /// Splits long edges whose middle looks different from its ends. Both triangles at an
-    /// edge see the same split, since it depends on nothing but the edge's two places.
+    /// edge see the same split, since it depends on nothing but the edge's two places. Edges that end at a
+    /// place in `whole` stay.
     fn cut_edges(
         &self,
         raws: &mut Vec<Raw<'_>>,
@@ -788,6 +810,7 @@ impl<'a> Baker<'a> {
         grid: Grid,
         in_zone: bool,
         done: &[([u8; 4], [u8; 2])],
+        whole: &FxHashSet<u64>,
     ) -> Result<bool> {
         let long = (LONG_EDGE as f64 / grid.step()).powi(2);
         type Edge = (u64, u64);
@@ -802,7 +825,10 @@ impl<'a> Baker<'a> {
                 let (a, b) = (t[k], t[(k + 1) % 3]);
                 let d = grid_vec(raws[a as usize].pos) - grid_vec(raws[b as usize].pos);
                 if d.length_squared() > long {
-                    list.push((edge(raws, a, b), a.min(b), a.max(b)));
+                    let e = edge(raws, a, b);
+                    if !whole.contains(&e.0) && !whole.contains(&e.1) {
+                        list.push((e, a.min(b), a.max(b)));
+                    }
                 }
             }
         }

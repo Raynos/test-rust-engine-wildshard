@@ -332,6 +332,10 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         };
         model_records.push((name_hash(&json.meshes[set.mesh].name), kind));
     }
+    let rides: Vec<bool> = std::iter::once(false).chain(models.iter().map(|s| s.mover.is_some())).collect();
+    let kept = share_rides(&mut dags, &mut batches, &rides);
+    let names: Vec<&str> = kept[1..].iter().map(|&m| names[m - 1]).collect();
+    let model_records: Vec<_> = kept.iter().map(|&m| model_records[m]).collect();
     check_groups(&dags, &batches, &names)?;
     lap("detail tree");
 
@@ -926,6 +930,27 @@ fn whole_movers<'a>(models: &[&'a Set], src: &[Source]) -> (Vec<Set>, Vec<Vec<&'
         }
     }
     (out, parts)
+}
+
+/// Movers that carry the same thing, like the boat of a ride that has one at each gate, place one model.
+/// Comes with the old numbers of the models that stay; 0 is the zone.
+fn share_rides(dags: &mut Vec<Dag>, batches: &mut [Batch], rides: &[bool]) -> Vec<usize> {
+    let mut kept: Vec<usize> = Vec::new();
+    let mut now = Vec::with_capacity(dags.len());
+    for m in 0..dags.len() {
+        let same = kept.iter().position(|&k| rides[m] && rides[k] && dags[m] == dags[k]);
+        now.push(same.unwrap_or(kept.len()) as u16);
+        if same.is_none() {
+            kept.push(m);
+        }
+    }
+    batches.iter_mut().flat_map(|b| &mut b.runs).for_each(|r| r.model = now[r.model as usize]);
+    let mut m = 0;
+    dags.retain(|_| {
+        m += 1;
+        kept.binary_search(&(m - 1)).is_ok()
+    });
+    kept
 }
 
 /// A placement list identifies a tree only if exactly one solid and one leaf

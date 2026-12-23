@@ -151,7 +151,7 @@ impl Mesh {
 }
 
 /// Up to 64 points and 96 triangles of one surface.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Cluster {
     pub verts: Vec<Vert>,
     pub tris: Vec<[u8; 3]>,

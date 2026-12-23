@@ -741,6 +741,12 @@ impl PackBuilder {
         });
         self.json.meshes.len() - 1
     }
+    /// One number for each point of a mesh, which the zone's shader reads under this name.
+    pub fn extra(&mut self, mesh: usize, name: &str, values: &[f32]) {
+        let values: Vec<[f32; 1]> = values.iter().map(|&v| [v]).collect();
+        let data = self.floats(&values);
+        self.json.meshes[mesh].extra.get_or_insert_default().push(Extra { name: name.into(), size: 1, data });
+    }
     pub fn place(&mut self, mesh: usize, material: usize, kind: Kind, xf: &[[f32; 12]]) -> usize {
         let xf = self.floats(xf);
         self.json.instances.push(Instances {

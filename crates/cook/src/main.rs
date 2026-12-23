@@ -5,6 +5,8 @@
 //! `cook <in.wspack> <out.wshard> rounded` keeps places only as fine as they can be seen, for the new form.
 //! `cook compare <old.wshard> <new.wshard>` sets their sizes and costs side by side, and warns if they weren't cooked alike.
 //! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
+//! `cook back <zone file> <out.wshard>` writes the shard that a loader makes from the new form; `cook check-back` compares
+//! it with the one the zone came from, and `cook check-made` runs the crack proof on it.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
 //! without cooking it again; with `alone` behind it, each page and tile by itself.
 
@@ -66,19 +68,44 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{input}: {} bytes, {output}: {} bytes", old.len(), new.len());
             Ok(())
         }
-        [cmd, input, output, pack @ ..] if cmd == "renew" && pack.len() < 2 => {
+        // With its pack beside it the texture tiles are packed anew, with loss. `--near-first`: without the baked
+        // colour of steps 0 to 2, see `renew::Form`.
+        [cmd, input, output, more @ ..] if cmd == "renew" && more.iter().filter(|m| *m != "--near-first").count() < 2 => {
             let old = read(input)?;
-            let sources = match pack {
-                [pack] => Some(cook::texture::sources_of(&read(pack)?)?),
-                _ => None,
+            let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), ..Default::default() };
+            let sources = match more.iter().find(|m| *m != "--near-first") {
+                Some(pack) => Some(cook::texture::sources_of(&read(pack)?)?),
+                None => None,
             };
-            let (new, report) = cook::renew::renew_from(&old, sources.as_deref())?;
+            let (new, report) = cook::renew::renew_as(&old, form, sources.as_deref())?;
             let shard = format::Shard::parse(&old).map_err(|e| e.to_string())?;
             for (name, n) in cook::needs::NAMES.iter().zip(cook::needs::needs(&shard)?) {
                 println!("  needs {n:>8} {name}");
             }
             println!("{report}{}", cook::renew::same_from(&old, &new, sources.as_deref())?);
             write(output, &new)
+        }
+        // For files that are there already. The zone file says how fine its steps are.
+        [cmd, old, zone, made] if cmd == "check-back" => {
+            print!("{}{}", cook::back::same_pages(&read(old)?, &read(made)?)?, cook::back::steps(&read(zone)?)?);
+            Ok(())
+        }
+        // The crack proof for what `back` wrote.
+        [cmd, path] if cmd == "check-made" => {
+            println!("{}", cook::prove::Prover::of_made(&read(path)?)?.run(200, 1)?);
+            Ok(())
+        }
+        // The shard that a zone file stands for, as the loader makes its pages. Compared with the one it came from.
+        [cmd, input, output, more @ ..] if cmd == "back" && more.len() < 2 => {
+            let shard = cook::back::back(&read(input)?)?;
+            if let [old] = more {
+                let old = read(old)?;
+                print!("{}", cook::back::same_pages(&old, &shard)?);
+                print!("{}", cook::back::steps(&read(input)?)?);
+                print!("Before: {}", cook::back::ends_meet(&old)?);
+            }
+            print!("{}", cook::back::ends_meet(&shard)?);
+            write(output, &shard)
         }
         [cmd, input, more @ ..] if cmd == "size" && more.len() < 2 => {
             // A pack alone is cooked first. With its finished shard beside it that isn't needed.
@@ -122,7 +149,9 @@ fn run(args: &[String]) -> Result<(), String> {
         _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] | cook check <file.wshard> | cook border <file.wshard> \
                   | cook compare <old.wshard> <new.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
-                  | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] \
+                  | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
+                  | cook back <in.wshard, new form> <out.wshard> [the old shard] | cook check-back <old shard> <in.wshard, new form> <what back wrote> \
+                  | cook check-made <what back wrote> \
                   | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),
     }
