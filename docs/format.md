@@ -404,7 +404,8 @@ early enough to be there where its band begins on the way in.
 
 ## 7. The world file
 
-> For zones of version 2. Zones in the new form go into the world file of section 13.
+> For zones of either form, also mixed, as long as the page draws pages. A zone in the new form has 0 for
+> `pinned_pages` and `page_count`. The world file of section 13 is for a page that draws packs.
 
 A 128-byte header, up to 16 KiB of root, then the chunks listed in `world.rs`. Cell (x, z)
 is number `(z + 40) * 81 + (x + 40)`.
@@ -767,8 +768,8 @@ parts. All numbers of one part lie side by side.
 
 ## 13. World files: the new form
 
-> Since 2026-12-22. `cook world` writes it when the layout's zones are in the new form, and refuses
-> old and new ones together. Same magic, version 2. The code is
+> Since 2026-12-22. `cook world` writes it when the layout says `"new_form": true`, and then refuses
+> zones in the old form. Same magic, version 2. The code is
 > [worldfile.rs](../crates/format/src/worldfile.rs).
 
 ```text

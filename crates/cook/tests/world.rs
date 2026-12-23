@@ -99,10 +99,10 @@ fn a_world_of_new_zones_comes_in_pieces() {
     use format::worldfile::WorldFront;
     let old = [zone("a", 500.0, [0.5; 4]), zone("b", 500.0, [0.1, 0.6, 0.2, 1.0])];
     let new = old.each_ref().map(|f| ::cook::renew::renew(f).expect("new form").0);
-    let l = layout(1, 2, "");
+    let l = layout(1, 2, ",\"new_form\":true");
     let file = cook_world(&l, &new).expect("world").file;
     assert!(file == cook_world(&l, &new).expect("again").file, "other bytes");
-    let was = cook_world(&l, &old).expect("the old form").file;
+    let was = cook_world(&layout(1, 2, ""), &old).expect("the old form").file;
     let was = format::world::World::parse(&was).expect("old world");
 
     let front = WorldFront::read(&file[..WorldFront::read(&file).expect("front").head.front_len as usize]).expect("front alone");
@@ -126,4 +126,32 @@ fn a_world_of_new_zones_comes_in_pieces() {
         assert!(WorldFront::read(&bad).is_err(), "byte {at}");
     }
     assert!(cook_world(&l, &[old[0].clone(), new[1].clone()]).is_err(), "old and new together");
+}
+
+/// A page that makes today's pages from packs takes zones of either form, side by side.
+#[test]
+fn old_and_new_zones_share_a_world() {
+    let old = [zone("a", 500.0, [0.5; 4]), zone("b", 500.0, [0.1, 0.6, 0.2, 1.0])];
+    let new = old.each_ref().map(|f| ::cook::renew::renew(f).expect("new form").0);
+    let l = layout(1, 2, "");
+    let was = cook_world(&l, &old).expect("old zones").file;
+    let was = World::parse(&was).expect("old zones");
+    for is_new in [[true, false], [false, true], [true, true]] {
+        let files: Vec<_> = (0..2).map(|k| if is_new[k] { new[k].clone() } else { old[k].clone() }).collect();
+        let file = cook_world(&l, &files).expect("world").file;
+        assert!(file == cook_world(&l, &files).expect("again").file, "other bytes");
+        let w = World::parse(&file).expect("today's world file");
+        // From afar the world looks the same, whatever its zones are packed in.
+        assert_eq!((w.cells, w.far, w.far_morphs), (was.cells, was.far, was.far_morphs));
+        assert_eq!((w.blocks, w.super_blocks), (was.blocks, was.super_blocks));
+        for k in 0..2 {
+            // Each entry leads to the very file that lies beside the world.
+            let root = match is_new[k] {
+                true => format::zone::ZoneFile::read(&files[k]).expect("zone").front.head.root_hash,
+                false => format::Shard::parse(&files[k]).expect("shard").root.header.root_hash,
+            };
+            assert_eq!((w.shards[k].root_hash, w.shards[k].file_len.get()), (root, files[k].len() as u64));
+            assert_eq!((w.shards[k].name, w.shards[k].bounds_max), (was.shards[k].name, was.shards[k].bounds_max));
+        }
+    }
 }

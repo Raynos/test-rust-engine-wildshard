@@ -49,6 +49,9 @@ pub struct Layout {
     pub fixed: Vec<(i32, i32, u8)>,
     /// Every cell, row by row, instead of a shuffle.
     pub cells: Option<Vec<LayoutCell>>,
+    /// Write version 2, for a page that draws packs. All zones have to be in the new form then.
+    #[serde(default)]
+    pub new_form: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -588,7 +591,7 @@ pub fn cook_world(layout: &Layout, files: &[Vec<u8>]) -> Result<CookedWorld, Str
     w.super_blocks = supers.iter().map(Shape::block).collect::<Result<_, _>>()?;
 
     let report = report(&w, &zones, &how);
-    if zones.iter().any(|z| z.look.is_some()) {
+    if layout.new_form {
         return new_form(w, &zones, layout, report);
     }
     let file = w.write().map_err(|e| format!("{e}\n{report}"))?;
