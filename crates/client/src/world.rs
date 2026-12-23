@@ -260,6 +260,7 @@ pub struct World {
     /// `Params::back` and `Params::view`.
     back: f32,
     view: bool,
+    own: f32,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -484,7 +485,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view, p.own))?;
         shut_out(&mut brain, &kinds);
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
@@ -548,6 +549,7 @@ impl World {
             detail: p.detail,
             back: p.back,
             view: p.view,
+            own: p.own,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             grades: Grades::default(),
             grades_far: Vec::new(),
@@ -631,7 +633,13 @@ impl World {
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
+        self.brain = new_brain(
+            &self.source,
+            r,
+            shapes,
+            self.detail,
+            (self.back, self.view, self.own),
+        )?;
         shut_out(&mut self.brain, &self.kinds);
         self.most_rows = r.pools.sizes.rows();
         self.keep_open = keep_open(r);
@@ -1901,7 +1909,7 @@ fn new_brain(
     r: &Renderer,
     shapes: u32,
     detail: f32,
-    (back, view): (f32, bool),
+    (back, view, own): (f32, bool, f32),
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let page_slots = sizes.pages.saturating_sub(shapes);
@@ -1915,6 +1923,7 @@ fn new_brain(
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
+        own_look: own,
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
         // farthest things by themselves.
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
