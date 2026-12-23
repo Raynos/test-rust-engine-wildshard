@@ -1299,7 +1299,7 @@ async fn run(
     let share = params
         .pools
         .unwrap_or_else(|| Share::fitting(memory, phone, known.as_deref(), died.as_deref()));
-    let mut taken = Taken::new(share, params.clock, known.as_deref());
+    let mut taken = Taken::new(share, params.clock, known.as_deref(), died.as_deref());
     let limits = Limits {
         live: params.cap,
         ..Limits::default()
@@ -1318,8 +1318,8 @@ async fn run(
         let setup = taken.setup(params.aa);
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
-            Err(e) => match taken.share.less() {
-                Some(less) if gpu::device::too_large(&e) => taken.share = less,
+            Err(e) => match taken.smaller() {
+                Some(less) if gpu::device::too_large(&e) => taken = less,
                 _ => return Err(e),
             },
         }

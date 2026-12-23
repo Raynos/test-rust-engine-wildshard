@@ -446,6 +446,11 @@ impl PoolSizes {
         TABLE_SHAPES + self.part_shapes * (size_of::<PartShape>() / 4) as u32
     }
 
+    /// For computers with much memory. The number of a slot has 16 bits, so there can't be many more pages.
+    pub const HUGE: PoolSizes = PoolSizes {
+        pages: 65_024,
+        ..Self::LAPTOP
+    };
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
@@ -795,5 +800,9 @@ mod tests {
         assert!(p.pages as u64 * PAGE_BYTES as u64 <= 1_016 << 20);
         assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
         assert!(p.bytes() <= 1_580 << 20, "{} bytes", p.bytes());
+        let p = PoolSizes::HUGE;
+        assert!(p.pages < 65_535, "a slot's number has 16 bits");
+        assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 1_016 << 20);
+        assert!(p.bytes() <= 1_830 << 20, "{} bytes", p.bytes());
     }
 }

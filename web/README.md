@@ -62,7 +62,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `live`          | `all`    | Metres at which real shaders fade out          |
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
-| `pools`         | fits     | `large`, `middle`, `small` or `tiny`, below    |
+| `pools`         | fits     | `huge`, `large`, `middle`, `small`, `tiny`     |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
@@ -116,6 +116,10 @@ When Chrome's whole graphics process has died, the drawing worker may get no fra
 nothing it draws is shown. The page notices within about 2 s and loads itself again. The third time
 within a minute was the last: then it stops with a message (`Page::again` in
 `crates/client/src/page.rs`). `device_losses` starts at 0 again with each load.
+
+`huge` holds a third more shape pages than `large`, and takes 248 MB more. A page tries it where the
+browser owns up to 32 GB or more. If the card refuses it or is lost, or the browser dies while loading
+with it, the page goes on with `large`, and remembers that for later visits.
 
 With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.
