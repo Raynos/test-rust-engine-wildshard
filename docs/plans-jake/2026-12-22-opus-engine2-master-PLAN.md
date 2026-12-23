@@ -799,6 +799,21 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, a change of size takes 100 m of flight, not a fixed time.** Growing took 2 s. At
+  200 m/s that left 36% of the thinning picture short of its size on a large screen (14% before)
+  and 74% at the small size (45% before). It now takes 100 m of flight, never over 2 s and never
+  under 0.4 s. The small size in fast flight stays a job of its own: 45% was already too much.
+- **2026-12-22, a mark must hold for lists that come late.** Astra's review found that copies whose
+  pages arrive before their kind's lists never got the mark, and that our test ran without lists
+  and so proved nothing. The test now uses real lists, few seats and late arrivals.
+- **2026-12-22, slimming may not eat shadows.** Sun and sky light is stored at the ground's points.
+  Slimmed ground in the village, Signal Dunes and Mossgate lost whole shadows, and the comparison
+  didn't see it. Points that a shadow needs now stay, and the comparison will check light too.
+- **2026-12-22, one visit has a limit on downloads.** A test of the new loader in Safari's engine
+  fetched 5,028 MB for a world of 717. At 1.3 times the world's size nothing is fetched again
+  unless somebody waits for it; at 2 times loading pauses and asks.
+- **2026-12-22, where the size stands.** Best known sum of the ten zones in the new form: about
+  382 MB, from 688. A tighter coder for small pictures may bring about 327. The goal stays 240.
 - **2026-12-22, in the big world the zones' own shaders reach much less far than in a zone alone.**
   From one place in Pine Hollow, both at full detail, the bark of a near trunk is there in the zone
   alone and plain in the world. The cause isn't known yet. Side by side with the original, the mist
