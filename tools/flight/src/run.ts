@@ -37,6 +37,8 @@ export interface RunOptions {
 }
 export interface Outcome {
   facts: Facts; zero: number; chrome: string; memory: MemorySample[]; laps: number;
+  /** How sharp the page drew every 2 s; empty if it doesn't say. */
+  sharp: Sharp[];
   breakdown: { before: unknown; after: unknown } | null;
   picture: Buffer | null; canvas: { width: number; height: number };
   /** Why macOS's record wasn't used, when it wasn't. */
@@ -45,6 +47,20 @@ export interface Outcome {
   own: unknown;
   /** What the frames were judged by, as it came: macOS's samples, the page's diary, and what joins them. */
   evidence: { zero: number; end: number; offset: number; refreshMs: number; screen: Recorded | null; diary: Diary | null };
+}
+
+/** Shares of full: detail of the land and of copies, and the picture's side as a part of the screen's; null where the page doesn't say. */
+export interface Sharp { t: number; detail: number | null; copies: number | null; picture: number | null }
+const SHARP = `(() => { const s = window.engine2?.results?.(true)?.stream; return s ? { detail: s.detail ?? null, copies: s.copy_detail ?? null, picture: s.picture ?? null } : null; })()`;
+/** In words: a frame rate means little without it, for a coarse picture is quickly drawn. */
+export function toldSharp(all: Sharp[]): string {
+  const part = (name: string, k: "detail" | "copies" | "picture") => {
+    const v = all.map((s) => s[k]).filter((x) => x !== null);
+    return v.length ? `${name} ${(v.reduce((a, b) => a + b, 0) / v.length * 100).toFixed(0)}% (lowest ${(Math.min(...v) * 100).toFixed(0)}%)` : `${name} unknown`;
+  };
+  if (!all.length) return "unknown: the page doesn't say";
+  const low = all.some((s) => [s.detail, s.copies, s.picture].some((x) => x !== null && x < 0.9));
+  return `${part("land", "detail")}, ${part("copies", "copies")}, ${part("size of the picture", "picture")}${low ? ". NOT AT FULL DETAIL: the frame rate says nothing about the full picture" : ""}`;
 }
 
 /** full: the hook in our README. basic: state() and results() only, as the first test
@@ -129,7 +145,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const recorder = tracer = new Tracer(chrome), traced = o.trace || !glass;
     const clock = await steps.within("joining the page's clock to the Mac's", 60, () => joinClocks(chrome));
     const parts: FrameWindow[] = [], problems: string[] = [];
-    const memorySamples: MemorySample[] = [], loads: LoadSample[] = [];
+    const memorySamples: MemorySample[] = [], loads: LoadSample[] = [], sharp: Sharp[] = [];
     if (traced) await steps.within("starting Chrome's trace", 60, () => recorder.start());
     await sleep(1000);           // whatever the short trace cost is over
     await steps.within("sending the scenario", 70, () => chrome.evaluate(`(() => {
@@ -167,6 +183,8 @@ export async function fly(o: RunOptions): Promise<Outcome> {
         const p = hook === "full" ? await ask<Progress>("engine2.progress()")
           : hook === "basic" ? await ask<Progress>("({ t: undefined, lap: 1, wasmBytes: engine2.results(true).memory.wasm_bytes })") : null;
         lap = p?.lap ?? 1;
+        const s = await ask<Omit<Sharp, "t"> | null>(SHARP);
+        if (s) sharp.push({ t, ...s });
         const seenNow = await ask<string>("document.visibilityState") === "visible";
         visible.push(seenNow);
         hiddenFor = seenNow ? 0 : hiddenFor + 1;
@@ -267,7 +285,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
     const frames = screen ? [screen] : parts;
     if (problems.length && frames.length) frames[0].problems.push(...problems);
     return {
-      zero, chrome: chrome.version, memory: memorySamples, laps: lapsDone, breakdown: { before: breakBefore, after: breakAfter },
+      zero, chrome: chrome.version, memory: memorySamples, sharp, laps: lapsDone, breakdown: { before: breakBefore, after: breakAfter },
       picture: shot, canvas, noScreen, hook, own,
       evidence: { zero, end, offset: clock.offset, refreshMs: clock.refreshMs, screen: seen, diary },
       facts: {

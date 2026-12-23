@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { judge, MEANING, type Check, type Group } from "./judge.ts";
 import { SERIES, SERIES_NAME } from "./memory.ts";
-import type { Outcome } from "./run.ts";
+import { toldSharp, type Outcome } from "./run.ts";
 
 const WORD = { pass: "ok", fail: "FAIL", missing: "not checked", unfit: "UNFIT", note: "" } as const;
 const TITLE: Record<Group, string> = { conditions: "Conditions", frames: "Frame rate", memory: "Memory", world: "The world", holes: "Holes" };
@@ -53,14 +53,14 @@ export function writeReport(folder: string, o: Outcome, meta: Meta, wanted?: Gro
   writeFileSync(join(folder, "report.json"), JSON.stringify({
     version: 1, ...meta, chrome: o.chrome, verdict: j.verdict, judged: wanted ?? "everything", checks: j.checks, frames: j.frames,
     busy: j.load, canvas: o.canvas, laps: o.laps, noScreenRecord: o.noScreen, hook: o.hook, pageOwnReport: o.own,
-    memorySamples: o.memory, memoryBreakdown: o.breakdown, facts: { ...rest, frames: lean(frames), trace: trace && lean(trace), control: { before: leanControl(control.before), after: leanControl(control.after) } },
+    sharp: o.sharp, memorySamples: o.memory, memoryBreakdown: o.breakdown, facts: { ...rest, frames: lean(frames), trace: trace && lean(trace), control: { before: leanControl(control.before), after: leanControl(control.after) } },
   }, null, 1));
 
   const out: string[] = [`# Flight: ${j.verdict}${limited}`, "", `${MEANING[j.verdict][0].toUpperCase()}${MEANING[j.verdict].slice(1)}.`, ""];
   if (j.load.length) out.push(`**The Mac was busy:** ${j.load.join("; ")}. Frame results from this run prove nothing.`, "");
   out.push(`- Scenario: ${o.hook === "full" ? meta.scenario : "none, the page flew itself"}, ${o.facts.seconds.toFixed(0)} s, ${o.laps} whole lap(s)`,
     `- Page: ${meta.url}`, `- Picture drawn: ${o.canvas.width} x ${o.canvas.height} pixels${page ? "" : " (the window; the page did not say)"}${page ? `, ${page.picture.fovDegrees ? `${page.picture.fovDegrees} degree view, ` : ""}${page.adapter}` : ""}`,
-    `- Browser: ${o.chrome}`, `- When: ${meta.when}`, `- Frames shown: ${f.refreshes ? `${f.fps.toFixed(2)} a second` : "none"}`);
+    `- Browser: ${o.chrome}`, `- When: ${meta.when}`, `- Frames shown: ${f.refreshes ? `${f.fps.toFixed(2)} a second` : "none"}`, `- Detail while flying: ${toldSharp(o.sharp)}`);
   if (o.noScreen) out.push(`- macOS's screen record was not used: ${o.noScreen}`);
   for (const g of ["conditions", "frames", "memory", "world", "holes"] as Group[]) {
     const mine = j.checks.filter((c) => c.group === g);

@@ -1,3 +1,4 @@
+import { toldSharp } from "../src/run.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FrameWindow } from "../src/frames.ts";
@@ -219,4 +220,12 @@ test("things left out of the picture fail every flight, and a page that doesn't 
   assert.equal(verdict({ leftOut: 1 }), "FAIL");
   assert.equal(verdict({ leftOut: null }), "INCOMPLETE");
   assert.equal(judge(facts({ leftOut: 1 }), 0, ["frames"]).verdict, "FAIL");
+});
+
+test("a frame rate is told together with how sharp the picture was", () => {
+  assert.match(toldSharp([]), /^unknown/);
+  const full = toldSharp([{ t: 0, detail: 1, copies: 1, picture: 1 }, { t: 2, detail: 0.96, copies: 1, picture: 1 }]);
+  assert.match(full, /land 98% \(lowest 96%\), copies 100% \(lowest 100%\)/); assert.doesNotMatch(full, /NOT AT FULL/);
+  assert.match(toldSharp([{ t: 0, detail: 1, copies: 0.6, picture: 1 }]), /NOT AT FULL DETAIL/);
+  assert.match(toldSharp([{ t: 0, detail: 1, copies: null, picture: null }]), /copies unknown/);
 });

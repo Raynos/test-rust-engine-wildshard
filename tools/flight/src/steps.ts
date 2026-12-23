@@ -69,6 +69,15 @@ export function atMyTurn(check: () => void): () => void {
   return () => { checks.delete(check); };
 }
 
+/** A program that flies several times in a row holds the turn itself and names itself to its children in FLIGHT_TURN.
+ *  Only a direct child of the one that really has the turn may fly in it. Pages of `ownServer` are checked here too. */
+export function heldByParent(file: string, holder = Number(process.env.FLIGHT_TURN), parent = process.ppid): boolean {
+  if (!(holder > 0) || holder !== parent) return false;
+  try { if (!readFileSync(file, "utf8").startsWith(`${holder} `)) return false; } catch { return false; }
+  for (const check of checks) check();
+  return true;
+}
+
 /** Takes the only place there is, or says who has it. A place left by a dead run is free. Whoever asks again
  *  and again stands in a line, and gets it in the order of asking. Pages of `ownServer` are checked once more. */
 export function takeTurn(file: string, alive: (pid: number) => boolean = lives): { other: string } | null {

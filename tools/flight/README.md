@@ -18,6 +18,8 @@ node --test 'test/*.test.ts'
 ```
 
 Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for programs.
+Each says how sharp the page drew while it flew (land, copies, size of the picture, every 2 s):
+120 FPS at 60% detail isn't a pass.
 
 A script with a page of its own: `const { url } = await ownServer({ build, data, worlds: ["world"] })` from
 `src/own.ts`, then `takeTurn` as ever. It gets a free port, and throws if build or world aren't ours, before the

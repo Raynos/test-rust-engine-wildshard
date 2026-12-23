@@ -7,7 +7,7 @@ import { EXIT, type Group } from "./src/judge.ts";
 import { OUT } from "./src/native.ts";
 import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
 import { loadScenario, scenarioNames } from "./src/scenario.ts";
-import { Steps, takeTurn } from "./src/steps.ts";
+import { Steps, heldByParent, takeTurn } from "./src/steps.ts";
 
 const HELP = `flight: does Engine 2 really hold 120 FPS?
 
@@ -161,9 +161,10 @@ async function main(): Promise<number> {
     // What is missing is told now, and not after an hour in the line.
     for (const r of rest) if (existsSync(join(r.split("?")[0], "client_bg.wasm"))) checkBuild(r, !["kinds", "tours"].includes(command), dataFor(rest.indexOf(r)));
     if (v.scenario) for (const name of v.scenario.split(",")) loadScenario(name);
-    let busy = takeTurn(join(OUT, "running"));
+    const running = join(OUT, "running");
+    let busy = heldByParent(running) ? null : takeTurn(running);
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
-    while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(join(OUT, "running")); }
+    while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(running); }
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
   if (command === "run" || command === "series") {
