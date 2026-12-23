@@ -14,7 +14,7 @@ use web_sys::{
     DedicatedWorkerGlobalScope, MessageEvent, MessagePort, ReadableStreamDefaultReader, Response,
 };
 
-use crate::kept::{FRONT, Keeper};
+use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
 use crate::steps::{Steps, Watch, let_go, part_in};
@@ -217,10 +217,12 @@ impl Fetcher {
         first.iter().for_each(|&k| line.opens(k as usize, true));
         line.set_left(tally.left());
         line.set_room(keeper.as_ref().map_or(0, Keeper::room));
+        let mut openings = Openings::new(&places, first);
+        openings.all_fit((0..kinds).map(|k| tally.size(k)).sum::<u64>() <= MOST);
         let fetcher = Rc::new(Fetcher {
             scope,
             steps,
-            openings: RefCell::new(Openings::new(&places, first)),
+            openings: RefCell::new(openings),
             line: RefCell::new(line),
             tally: RefCell::new(tally),
             keeper: RefCell::new(keeper),
@@ -441,7 +443,7 @@ impl Fetcher {
     /// One zone less is being opened.
     fn has_opened(&self, line: &mut Line) {
         self.aimed.set(None);
-        if self.openings.borrow().coming() > 0 {
+        if self.openings.borrow().is_busy() {
             return;
         }
         line.open_first(0.0);
@@ -475,7 +477,7 @@ impl Fetcher {
 
     /// Has zones further out opened while the line has nothing else to do.
     fn open_far(&self) {
-        let near = self.begun.get() && self.heard.get() && self.openings.borrow().coming() == 0;
+        let near = self.begun.get() && self.heard.get() && !self.openings.borrow().is_busy();
         if !near || !self.line.borrow().is_idle() {
             return;
         }

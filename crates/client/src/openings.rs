@@ -30,8 +30,12 @@ pub struct Openings {
     is: Vec<Is>,
     /// By kind: it has been in the 5 x 5 on this visit, so all of it may come.
     near: Vec<bool>,
+    /// By kind: it is, or was, in the 5 x 5 or one cell ahead of it. The line is kept free for these.
+    soon: Vec<bool>,
     /// By kind: the cells it stands in.
     cells: Vec<Vec<[i32; 2]>>,
+    /// The disk holds the whole world. Then what the picture wants comes from everywhere.
+    fits: bool,
 }
 
 impl Openings {
@@ -45,9 +49,15 @@ impl Openings {
         let cells = places.iter().map(|p| p.iter().map(cell_of).collect());
         Openings {
             is,
+            soon: near.clone(),
             near,
             cells: cells.collect(),
+            fits: false,
         }
+    }
+
+    pub fn all_fit(&mut self, fits: bool) {
+        self.fits = fits;
     }
 
     /// Kinds of the 5 x 5 that are being opened.
@@ -57,9 +67,16 @@ impl Openings {
             .count()
     }
 
-    /// May its detail come? Only its coarse look does before it has been in the 5 x 5.
+    /// Kinds of the 5 x 5 or of what lies ahead are being opened.
+    pub fn is_busy(&self) -> bool {
+        let both = self.is.iter().zip(&self.soon);
+        both.into_iter()
+            .any(|(is, soon)| *is == Is::Coming && *soon)
+    }
+
+    /// May its detail come? In a large world only its coarse look does before it has been in the 5 x 5.
     pub fn is_near(&self, kind: usize) -> bool {
-        self.near[kind]
+        self.near[kind] || self.fits
     }
 
     /// Whatever stands somewhere is open.
@@ -104,6 +121,7 @@ impl Openings {
             let near = |i: usize| cells.iter().filter_map(|c| away(c, from[i])).min();
             let rank = near(0).map(|d| (0, d)).or_else(|| near(1).map(|d| (1, d)));
             self.near[kind] |= rank.is_some_and(|r| r.0 == 0);
+            self.soon[kind] |= rank.is_some();
             found.extend(rank.filter(|_| may).map(|rank| (rank, kind as u32)));
         }
         found.sort_unstable();
@@ -193,7 +211,12 @@ mod tests {
         // To the north, at 100 m a second.
         let row = |z: i32| (-2..=2).map(|x| kind(x, z)).collect::<Vec<_>>();
         let look = |o: &mut Openings, z: f32| sorted(o.look([0.0, 50.0, z], [0.0, -100.0], 0.0));
+        assert!(!o.is_busy() || o.coming() == 25);
+        round(0, 0).iter().for_each(|&k| o.opened(k as usize));
+        assert!(!o.is_busy());
         assert_eq!(look(&mut o, 0.0), row(-3));
+        assert!(o.is_busy(), "the line is theirs");
+        assert_eq!(o.coming(), 0, "but nobody waits for them");
         assert_eq!(look(&mut o, -200.0), []);
         assert_eq!(look(&mut o, -300.0), row(-4), "from the middle between two");
         // A sharp turn to the west: what lies ahead there wasn't opened yet.
@@ -248,7 +271,11 @@ mod tests {
             order.len()
         );
         assert_eq!(o.coming(), 0, "PLAY waits for none of them");
+        assert!(!o.is_busy());
         let k = kind(3, 0) as usize;
+        o.all_fit(true);
+        assert!(o.is_near(k), "a small world looks as if all were near");
+        o.all_fit(false);
         assert!(!o.is_near(k), "only its coarse look comes");
         // The flight goes there: what is open needn't open again, and now all of it may come.
         let ahead = o.look([900.0, 50.0, 0.0], [0.0; 2], 0.0);
