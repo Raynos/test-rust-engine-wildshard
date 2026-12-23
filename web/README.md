@@ -204,9 +204,9 @@ Everything that runs has a line of its own, with a bar, how much is done, its sp
 Several run at once. The loader may say all of a line in one message: `{step: "part", value: {key,
 state, done, total, unit, from, to, cached, why}}`, with `zone:<name>` as the key of a zone.
 
-**Known fault:** a loader that unpacks a whole file says nothing meanwhile. Then only the clock, the
-line's own seconds and "Time left" move, for 3.3 s at worst with ten zones. It needs a loader that
-sends `part` while it unpacks.
+**Known fault:** a loader that unpacks a zone's file whole, because there is no `.tables` file that
+fits, says nothing meanwhile. Then only the clock, the line's own seconds and "Time left" move, for
+3.3 s at worst with release 17's engine. With release 22's nothing stood still for more than 0.35 s.
 
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu.

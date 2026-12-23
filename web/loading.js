@@ -141,7 +141,7 @@
     }
     /** Seconds to go at that speed, or null. */
     left(now) {
-      const speed = this.of && this.speed(now);
+      const speed = this.of > this.n && this.speed(now);
       return speed ? (this.of - this.n) / speed : null;
     }
     much() {
