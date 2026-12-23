@@ -18,7 +18,7 @@
   }
   let inst = ws_instances[placed.instance];
   let local = vec4f(c.origin + pos * c.step, 1.0);
-  let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
+  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
   let rel = vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local))
           + (vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz);
   return ws_frame.view_proj * vec4f(rel, 1.0);

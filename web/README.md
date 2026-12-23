@@ -151,6 +151,10 @@ them again after every build and cook.
 doesn't fit, or if that page takes tables of other code.
 Pieces are smallest in files that went through `cook repack <in> <out> alone`.
 
+A copy that wears finished light was painted in full sun. How much of it a place in shade leaves stands in the
+tables too, one number for each model and field. `tables` reads them from `name.shade` beside the zone, and without
+that file nothing gets darker; one of another version of the zone is refused. It is for `tables` alone and doesn't go online.
+
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
 open (`brief.rs`). With that only the kinds in the 5 x 5 cells round the start open at the start. In flight

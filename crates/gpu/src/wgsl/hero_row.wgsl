@@ -49,7 +49,7 @@ fn hero_in_sun(pos: vec3f) -> vec3f {
 
 // ---- the zone's own surfaces, from the feet ----
 fn hero_base(inst: InstanceRow) -> vec3f {
-  let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
+  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
   return vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz - hero.rel.xyz;
 }
 // A corner from the feet, and its baked sun and sky. As entry.wgsl has them.

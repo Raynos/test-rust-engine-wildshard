@@ -93,7 +93,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
 
   let centre = vec4f(c.center, 1.0);
   let stands = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre));
-  let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
+  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
   let base = vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
   let at = stands + base;
   let sx = vec3f(inst.r0.x, inst.r1.x, inst.r2.x);
@@ -124,7 +124,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   // Past the blend its own shader would do nothing, so the cheap baked one draws it. But what one sees
   // through is drawn in the order of the lists, and a sheet must not be on one with half of its clusters
   // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
-  let beside = all(abs(inst.cell - ws_frame.cam_cell.xy) <= vec2i(1));
+  let beside = all(abs(ws_home(inst) - ws_frame.cam_cell.xy) <= vec2i(1));
   if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y
       && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);

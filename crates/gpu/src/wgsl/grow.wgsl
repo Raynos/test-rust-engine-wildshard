@@ -97,10 +97,10 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   inst.r2 = vec4f(sides[0].z, up.z * tallness, sides[1].z, pos.z);
   let tint = mat4x3f(unpack4x8unorm(b.x).rgb, unpack4x8unorm(b.y).rgb, unpack4x8unorm(b.z).rgb, unpack4x8unorm(b.w).rgb) * mixed;
   inst.tint = vec4f(tint, 1.0);
-  inst.cell = cell.cell;
   let sun = dot(vec4f((b >> vec4u(24u)) & vec4u(15u)), mixed) * 17.0;
   let sky = dot(vec4f(b >> vec4u(28u)), mixed) * 17.0;
   inst.space = (cell.spaces + ws_fields[f + 1u]) | (u32(sun + 0.5) << 16u) | (u32(sky + 0.5) << 24u);
+  inst.cell = ws_with_dark(cell.cell, ws_fields[f + 20u], min(sun / 255.0, 1.0));
   inst.seed = ws_unit(ws_pcg(plant.last));
   ws_instances[mine] = inst;
   for (var k = 0u; k < (count & 0xffffu); k++) {

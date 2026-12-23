@@ -48,6 +48,9 @@ pub struct Links {
     pub field_blocks: Vec<[u32; 2]>,
     /// `Costs` as plain words.
     pub costs: Vec<u32>,
+    /// `ModelRow::dark` of each model and then of each field, or nothing. The pages don't know it: only the
+    /// `tables` program is told, in `name.shade`.
+    pub dark: Vec<u32>,
 }
 
 /// `Links` in the making.
@@ -174,6 +177,7 @@ impl Links {
             first("tex", &a.tex, &b.tex),
             first("field_blocks", &a.field_blocks, &b.field_blocks),
             first("costs", &a.costs, &b.costs),
+            first("dark", &a.dark, &b.dark),
         ];
         let parts: Vec<String> = parts.into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("; "))
@@ -219,6 +223,7 @@ impl Links {
         put(cast_slice(&self.tex));
         put(cast_slice(&self.field_blocks));
         put(cast_slice(&self.costs));
+        put(cast_slice(&self.dark));
         out
     }
 
@@ -246,6 +251,7 @@ impl Links {
             tex: take(b)?,
             field_blocks: take(b)?,
             costs: take(b)?,
+            dark: take(b)?,
         };
         let fits = |first: &[u32], len: usize, most: usize| {
             first.len() == groups as usize + 1
