@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { decodeHero, encodeHero, fold, poseHero, skin, unfold, type Drive, type Hero } from '../src/hero.ts';
+import { fromAfar } from '../src/hero-far.ts';
 import { beyond, blank, clipOf, joinSurfaces, lighter, loop, Recorder, tidy, type Shot } from '../src/hero-kit.ts';
 
 const X = new Vector3(1, 0, 0), about = (angle: number): Quaternion => new Quaternion().setFromAxisAngle(X, angle);
@@ -87,6 +88,27 @@ test('fewer triangles keep the joint, and corners nobody uses go', async () => {
   less.index.forEach((v, i) => assert.equal(t.surface.position[t.levels[0]!.index[i]! * 3 + 1], hero.surface.position[v * 3 + 1]));
   const two = joinSurfaces([{ surface: hero.surface, index: full }, { surface: hero.surface, index: full }]);
   assert.equal(two.index[full.length], full[0]! + hero.surface.paint.length);
+});
+
+test('from afar a body is one closed skin, though it is made of open parts', async () => {
+  const { hero } = post(41), full = hero.levels[0]!.index, white = [0.5, 0.5] as const, picture = { data: new Uint8Array(4 * 4 * 4).fill(255), width: 4, height: 4 };
+  // The post is open at both ends, and one triangle in five is missing.
+  const torn = full.filter((_, i) => Math.floor(i / 3) % 5 > 0), { levels, paints } = await fromAfar(hero.surface, torn, hero.bones, [200, 40], { picture, paints: hero.paints, white }, 7, 3);
+  assert.deepEqual(levels.map((l) => l.index.length / 3 <= 200 && l.index.length > 0), [true, true]);
+  assert.ok(levels[1]!.index.length / 3 <= 40);
+  for (const { surface: s, index } of levels) {
+    // Corners in one place are one: each has as many edges to its left as to its right, or there is a hole.
+    const at = (i: number): string => [0, 1, 2].map((k) => s.position[index[i]! * 3 + k]!.toFixed(5)).join(), edges = new Map<string, number>();
+    for (let i = 0; i < index.length; i++) { const a = at(i), b = at(i - (i % 3) + ((i + 1) % 3)), [key, way] = a < b ? [`${a} ${b}`, 1] : [`${b} ${a}`, -1]; edges.set(key, (edges.get(key) ?? 0) + way); }
+    assert.ok([...edges.values()].every((v) => v === 0));
+    for (let i = 0; i < s.paint.length; i++) {
+      const [x, y, z] = [0, 1, 2].map((k) => s.position[i * 3 + k]!) as [number, number, number];
+      assert.ok(Math.hypot(x, z) < 0.12 && y > -0.02 && y < 2.02);
+      assert.equal(s.bones[i * 4], y > 1.03 ? 1 : y < 0.97 ? 0 : s.bones[i * 4]);
+      assert.ok(s.paint[i]! >= 7 && s.paint[i]! < 7 + paints.length);
+    }
+  }
+  assert.ok(paints.length <= 3 && paints.every((p) => p.colour.every((c) => Math.abs(c - 0.5) < 0.01)));
 });
 
 /**

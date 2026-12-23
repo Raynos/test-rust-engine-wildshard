@@ -24,7 +24,8 @@ interface Bring { place(p: Vector3): Vector3; turn: Quaternion; on: [number, num
 /** What of Rook's the spirit has no use for: a face that moves, a scarf, and fingers that hold weapons. */
 const UNUSED = /^(brow|cheek|corner|ear|eye|jaw|lid|nose|scarf|fing|thumb|coat)/;
 /** Triangles near and from afar. Hair has cards of its own for each. */
-const SHARES = { shirt: [6_500, 1_700], trousers: [4_800, 1_300], skin: [9_800, 2_700] } as const, CARDS = [260, 90], ALONG = [9, 5];
+/** The last two are for a crowd, from some 15 m and from some 60 m on. */
+const SHARES = { shirt: [6_500, 1_700, 420, 90], trousers: [4_800, 1_300, 340, 80], skin: [9_800, 2_700, 560, 110] } as const, CARDS = [260, 90, 30, 9], ALONG = [9, 5, 3, 2], WIDEST = [0.022, 0.022, 0.04, 0.07];
 /**
  * Rook's armour holds his arms away from him, and his hands are open for weapons. Radians on top of his moves: the
  * upper arms in to the body and ahead, the elbows, and the fingers. The wrists go so far back to their rest.
@@ -175,7 +176,7 @@ function fitting(names: readonly string[], who: Person, bones: readonly HeroBone
 }
 
 /** Hair as cards. Each stands for the strands around it, and has the shape of the one in their middle. */
-function cards(strands: Float32Array, points: number, many: number, along: number, head: Bring, bone: number, blown: number, middle: Vector3): Mesh {
+function cards(strands: Float32Array, points: number, many: number, along: number, head: Bring, bone: number, blown: number, middle: Vector3, widest: number): Mesh {
   const count = strands.length / 3 / points, P = (s: number, k: number): Vector3 => v3(strands, (s * points + k) * 3), feel = Array.from({ length: count }, (_, s) => [0, 4, 8, points - 1].flatMap((k) => P(s, k).toArray()));
   const apart = (a: readonly number[], b: readonly number[]): number => a.reduce((d, v, i) => d + (v - b[i]!) ** 2, 0);
   // The start is spread out: each next middle is the strand that is furthest from those before.
@@ -196,7 +197,7 @@ function cards(strands: Float32Array, points: number, many: number, along: numbe
       const u = k / along, t = u * (points - 1), i = Math.min(points - 2, Math.floor(t)), on = (o: number): Vector3 => P(o, i).lerp(P(o, i + 1), t - i), at = on(lead), way = P(lead, i + 1).sub(P(lead, i)).normalize(), side = new Vector3().crossVectors(way, at.clone().sub(middle).normalize()).addScaledVector(before.addScaledVector(way, -before.dot(way)), 0.6).normalize(), face = new Vector3().crossVectors(side, way);
       // A strand that stands straight off the head has no side of its own there, and goes on with the last one.
       before.copy(side);
-      const spread = Math.sqrt(mine.reduce((v, o) => v + on(o).sub(at).dot(side) ** 2, 0) / mine.length), half = Math.min(0.022, spread * 1.5 + 0.004) * (1 - 0.35 * u);
+      const spread = Math.sqrt(mine.reduce((v, o) => v + on(o).sub(at).dot(side) ** 2, 0) / mine.length), half = Math.min(widest, spread * 1.5 + 0.004) * (1 - 0.35 * u);
       for (const e of [0, 1]) {
         const v = (c * (along + 1) + k) * 2 + e, off = (e * 2 - 1);
         s.position.set(head.place(at.clone().addScaledVector(side, off * half)).toArray(), v * 3);
@@ -397,7 +398,7 @@ const recipe: HeroRecipe = {
       brow.surface.uv.set([BROW[0] + browUv[i * 2]! * BROW[2], BROW[1] + (1 - browUv[i * 2 + 1]!) * BROW[3]], i * 2);
       brow.surface.finish.set([0.5, 0, 1], i * 3); brow.surface.paint[i] = paintOf('brow'); brow.surface.bones[i * 4] = head; brow.surface.weights[i * 4] = 1;
     }
-    const hair = CARDS.map((many, i) => cards(strands, points, many, ALONG[i]!, fit.head, head, blown, middle));
+    const hair = CARDS.map((many, i) => cards(strands, points, many, ALONG[i]!, fit.head, head, blown, middle, WIDEST[i]!));
     for (const h of hair) h.surface.paint.fill(paintOf('hair'));
 
     // ---- the board is his
@@ -409,13 +410,14 @@ const recipe: HeroRecipe = {
     paints.push(...used.map((p) => body.paints[p]!));
 
     // ---- fewer triangles
-    const parts = [skin, cloth, eyes[0]!.surface, eyes[1]!.surface, brow.surface, hair[0]!.surface, hair[1]!.surface, planks.surface], start = parts.map((_, i) => parts.slice(0, i).reduce((v, p) => v + p.paint.length, 0)), move = (index: Uint32Array, part: number): number[] => Array.from(index, (v) => v + start[part]!), levels: HeroLevel[] = [];
-    for (const l of [0, 1] as const) {
-      const [a, b, c] = [await lighter(skin, skinFaces, bones, SHARES.skin[l]), await lighter(cloth, trousers, bones, SHARES.trousers[l]), await lighter(cloth, shirt, bones, SHARES.shirt[l])];
+    const parts = [skin, cloth, eyes[0]!.surface, eyes[1]!.surface, brow.surface, ...hair.map((h) => h.surface), planks.surface], start = parts.map((_, i) => parts.slice(0, i).reduce((v, p) => v + p.paint.length, 0)), move = (index: Uint32Array, part: number): number[] => Array.from(index, (v) => v + start[part]!), levels: HeroLevel[] = [];
+    for (const l of [0, 1, 2, 3] as const) {
+      const far = l > 1;
+      const [a, b, c] = [await lighter(skin, skinFaces, bones, SHARES.skin[l], far), await lighter(cloth, trousers, bones, SHARES.trousers[l], far), await lighter(cloth, shirt, bones, SHARES.shirt[l], far)];
       const face = l ? [] : [...move(eyes[0]!.index, 2), ...move(eyes[1]!.index, 3), ...move(brow.index, 4)];
       levels.push({ error: Math.max(a.error, b.error, c.error), index: Uint32Array.from([...move(a.index, 0), ...move(b.index, 1), ...move(c.index, 1), ...face, ...move(hair[l]!.index, 5 + l)]) });
     }
-    for (const l of planks.levels) levels.push({ ...l, index: Uint32Array.from(move(l.index, 7)) });
+    for (const l of planks.levels) levels.push({ ...l, index: Uint32Array.from(move(l.index, parts.length - 1)) });
     const { surface, levels: light } = tidy(joinSurfaces(parts.map((surface) => ({ surface, index: new Uint32Array() }))).surface, levels);
 
     const clips = moves.map((c) => ({ ...c, tracks: [...c.tracks.filter((t) => now.has(t.bone)).map((t) => ({ ...t, bone: now.get(t.bone)! })), ...blow(c, blown, bones), ...grip(c, fingers)] }));

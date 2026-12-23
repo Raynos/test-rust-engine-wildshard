@@ -6,6 +6,7 @@ import type { BufferAttribute, Group, Mesh, SkinnedMesh } from 'three';
 import { Bone, Color, Matrix4, Object3D, Vector3 } from 'three';
 import type { HeroLevel } from '../src/hero.ts';
 import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
+import { fromAfar } from '../src/hero-far.ts';
 import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
 import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, writeWebp } from '../src/hero-kit.ts';
 
@@ -38,6 +39,8 @@ const PICTURE = [1024, 1280] as const, TRIANGLES = [28_000, 8_000];
 /** A white spot in the same free corner, for what has paint and no pattern: left, top, width and height in pixels. */
 const WHITE = [600, 0, 40, 10] as const;
 const BOARD_TRIANGLES = [6_000, 1_500];
+/** For a crowd, from some 15 m and from some 60 m on: him and the board as one closed skin (`hero-far.ts`), and how many paints of its own each gets. */
+const FAR = { body: [1_600, 320], board: [300, 80], paints: [20, 5] } as const;
 /** Speeds over the ground: slow enough to only walk, half way to a run, a run and a sprint. */
 const STRIDES = [['walk', 2], ['jog', 4.2], ['run', 6.6], ['sprint', 9.8]] as const;
 const SAMPLES = 32, ROUNDS = 4;
@@ -147,7 +150,6 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       const less = await lighter(hues, split(false), rest, most - fins.length / 3);
       levels.push({ index: Uint32Array.from([...less.index, ...fins], (v) => v + ownCorners + n), error: less.error, board: true });
     }
-    const { surface, levels: light } = tidy(whole.surface, levels);
 
     // ---- the colours
     const paint = (mesh.material as unknown as { palette: { value: Float32Array } }).palette.value;
@@ -167,6 +169,15 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     }
 
     for (let y = WHITE[1]; y < WHITE[1] + WHITE[3]; y++) for (let x = WHITE[0]; x < WHITE[0] + WHITE[2]; x++) all.data.fill(255, (y * all.width + x) * 4, (y * all.width + x) * 4 + 4);
+
+    // ---- from afar
+    const colours = { picture: all, paints, white: [(WHITE[0] + WHITE[2] / 2) / PICTURE[0], (WHITE[1] + WHITE[3] / 2) / PICTURE[1]] } as const;
+    const him = await fromAfar(whole.surface, levels[0]!.index, rest, FAR.body, colours, paints.length, FAR.paints[0]), its = await fromAfar(whole.surface, levels.find((l) => l.board)!.index, rest, FAR.board, colours, paints.length + him.paints.length, FAR.paints[1]);
+    const more = [...him.levels, ...its.levels], every = joinSurfaces([{ surface: whole.surface, index: new Uint32Array() }, ...more]);
+    let after = whole.surface.paint.length;
+    const lightest = more.map((l, i) => { const index = l.index.map((v) => v + after); after += l.surface.paint.length; return { index, error: l.error, ...(i >= him.levels.length ? { board: true } : {}) }; });
+    const { surface, levels: light } = tidy(every.surface, [...levels.filter((l) => !l.board), ...lightest.filter((l) => !l.board), ...levels.filter((l) => l.board), ...lightest.filter((l) => l.board)]);
+    paints.push(...him.paints, ...its.paints);
 
     // ---- the movements
     const clips: HeroClip[] = [], add = (shape: Parameters<typeof clipOf>[0], shots: readonly Shot[]): void => { clips.push(clipOf(shape, shots, rest)); };

@@ -25,12 +25,14 @@ and stops if one is more than 1 mm off.
 
 | Rook | |
 | --- | ---: |
-| File | 1.91 MB, of which 0.25 for the board |
+| File | 2.01 MB, of which 0.26 for the board |
 | Triangles, near | 28,000 |
 | Triangles, from 20 m | 8,000 |
+| Triangles for a crowd, from some 15 m and 60 m | 1,600 and 320 |
 | Triangles of the board, near | 6,000 |
 | Triangles of the board, from 20 m | 2,700 |
-| Corners | 32,770 |
+| Triangles of the board for a crowd | 300 and 80 |
+| Corners | 35,860 |
 | Bones | 50, of which 7 are the scarf and 2 the board |
 | Picture | 1024 x 1280, 0.41 MB |
 | Movements | 0.29 MB |
@@ -38,10 +40,11 @@ and stops if one is more than 1 mm off.
 
 | Spirit | |
 | --- | ---: |
-| File | 1.13 MB, with the same board |
+| File | 1.17 MB, with the same board |
 | Triangles, near | 26,700 (the film's has 530,000) |
 | Triangles, from 20 m | 6,600 |
-| Corners | 24,700 |
+| Triangles for a crowd, from some 15 m and 60 m | 1,500 and 310 |
+| Corners | 25,590 |
 | Bones | 24: Rook's without face, scarf and fingers, then fingers, hair, heart and face |
 | Picture | 512 x 512 |
 
@@ -50,6 +53,10 @@ nearer to the body, bent elbows, closed hands. Its hair has moves of its own, by
 
 The room's own mesh has 40,906 triangles once the armour he starts without is gone. The second
 level has small holes in it close up: use it only from 20 m.
+
+Levels of a kind stand in order, the finest first. The third and fourth are for a crowd. Rook is made of
+many parts and would fall apart with so few triangles, so there `packages/sdk/src/hero-far.ts` lays one
+closed skin round him, whose triangles have one colour each.
 
 `crates/hero` plays it: `Hero::read(file)`, then for each body a `Player`, which is told each
 frame how fast it goes and whether it stands (`go`), and gives a matrix for each bone

@@ -141,8 +141,9 @@ export function joinSurfaces(parts: readonly { surface: HeroSurface; index: Uint
 /** The top of the head at rest, in metres. */
 export const tallOf = (surface: HeroSurface, bones: readonly HeroBone[]): number => skin(surface, poseHero({ bones: [...bones] })).position.reduce((top, v, i) => (i % 3 === 1 ? Math.max(top, v) : top), 0);
 
-/** Fewer triangles, on the same corners. A corner may only go where the surface, its colours and its bones agree. */
-export async function lighter(surface: HeroSurface, index: Uint32Array, bones: readonly HeroBone[], triangles: number): Promise<HeroLevel> {
+/** Fewer triangles, on the same corners. A corner may only go where the surface, its colours and its bones agree. From afar (`far`)
+ *  it may also go over a seam. */
+export async function lighter(surface: HeroSurface, index: Uint32Array, bones: readonly HeroBone[], triangles: number, far = false): Promise<HeroLevel> {
   if (index.length <= triangles * 3) return { index, error: 0 };
   await MeshoptSimplifier.ready;
   const n = surface.paint.length, wide = 9, more = new Float32Array(n * wide), joint = bones.map((b) => new Vector3().setFromMatrixPosition(b.inverse.clone().invert()));
@@ -153,7 +154,7 @@ export async function lighter(surface: HeroSurface, index: Uint32Array, bones: r
     // Bones as a place: the middle of the joints that move this corner.
     for (let k = 0; k < 4; k++) { const b = joint[surface.bones[i * 4 + k]!]!, w = surface.weights[i * 4 + k]!; more[i * wide + 6]! += b.x * w; more[i * wide + 7]! += b.y * w; more[i * wide + 8]! += b.z * w; }
   }
-  const [less, error]: [Uint32Array, number] = MeshoptSimplifier.simplifyWithAttributes(index, surface.position, 3, more, wide, [0.25, 0.25, 0.25, 1.5, 1.5, 0.1, 0.5, 0.5, 0.5], null, triangles * 3, 1, []);
+  const [less, error]: [Uint32Array, number] = MeshoptSimplifier.simplifyWithAttributes(index, surface.position, 3, more, wide, [0.25, 0.25, 0.25, 1.5, 1.5, 0.1, 0.5, 0.5, 0.5], null, Math.floor(triangles) * 3, 1, far ? ['Permissive'] : []);
   return { index: less, error: error * MeshoptSimplifier.getScale(surface.position, 3) };
 }
 
