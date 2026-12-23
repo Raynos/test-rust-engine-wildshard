@@ -254,25 +254,20 @@ impl Rooms {
         }
     }
 
-    /// Sends zones away that are farther than this one, as few rows of them as will do. False, and
-    /// nobody has to go, if that isn't enough. Two zones that are about equally far leave each other
-    /// alone, or a camera on a border would have them take turns.
+    /// Sends zones away that are farther than this one: the farthest, and of those as few rows as will
+    /// do. False, and nobody has to go, if that isn't enough. Two zones that are about equally far leave
+    /// each other alone, or a camera on a border would have them take turns.
     fn make_way(&mut self, w: &Want, away: impl Fn(usize) -> i32, now: f64, news: &mut News) -> bool {
-        let place = w.place as usize;
-        let goes = |i: u32| i == w.place || away(i as usize) > w.away + 1;
-        if self.held[place].is_none() && !self.list.iter().any(|&i| goes(i)) {
-            return false;
-        }
-        let poses = if self.held[place].is_some() { 0 } else { w.poses };
-        let Some(mut out) = self.stretch(&self.parts, |r| r.parts, w.parts, &goes) else {
-            return false;
-        };
-        let Some(more) = self.stretch(&self.poses, |r| r.poses, poses, &goes) else {
+        // Its own room is only taken down to stand elsewhere, so that costs nothing.
+        let far = |i: u32| if i == w.place { i32::MAX } else { away(i as usize) };
+        let had = self.held[w.place as usize].is_some();
+        let poses = if had { 0 } else { w.poses };
+        let parts = self.stretch(&self.parts, |r| r.parts, w.parts, w.away + 2, &far);
+        let poses = self.stretch(&self.poses, |r| r.poses, poses, w.away + 2, &far);
+        let (Some(parts), Some(poses)) = (parts, poses) else {
             return false;
         };
-        out.extend(more);
-        for i in out {
-            // Its own is only taken down to stand elsewhere, and may be in the list twice.
+        for i in parts.into_iter().chain(poses) {
             if self.held[i as usize].is_some() {
                 self.leave(i as usize);
                 if i != w.place {
@@ -284,33 +279,57 @@ impl Rooms {
         true
     }
 
-    /// Whose rooms have to go so that `len` rows in one piece are free? As few rows as possible.
-    fn stretch(&self, free: &Free, of: impl Fn(&Room) -> Rows, len: u32, goes: impl Fn(u32) -> bool) -> Option<Vec<u32>> {
+    /// Whose rooms have to go so that `len` rows in one piece are free? Nobody nearer than `least`.
+    fn stretch(
+        &self,
+        free: &Free,
+        of: impl Fn(&Room) -> Rows,
+        len: u32,
+        least: i32,
+        far: impl Fn(u32) -> i32,
+    ) -> Option<Vec<u32>> {
         if len == 0 {
             return Some(vec![]);
         }
-        let held = self.list.iter().filter_map(|&i| Some((of(self.held[i as usize].as_ref()?), i)));
-        let mut all: Vec<(Rows, u32)> = held.filter(|r| r.0.len > 0).collect();
-        all.extend(free.0.iter().map(|&f| (f, NOBODY)));
+        let held = self.all().map(|(i, room)| (of(&room), i as u32, far(i as u32)));
+        let mut all: Vec<(Rows, u32, i32)> = held.filter(|r| r.0.len > 0).collect();
+        all.extend(free.0.iter().map(|&f| (f, NOBODY, i32::MAX)));
         all.sort_unstable_by_key(|r| r.0.first);
-        let cost = |r: &(Rows, u32)| if r.1 == NOBODY { 0 } else { r.0.len };
-        let (mut from, mut rows, mut lost) = (0, 0, 0);
-        let mut best: Option<(u32, std::ops::Range<usize>)> = None;
-        for (to, r) in all.iter().enumerate() {
-            if r.1 != NOBODY && !goes(r.1) {
-                (from, rows, lost) = (to + 1, 0, 0);
-                continue;
+        // The stretch with the fewest rows in use, if all from so far on may go.
+        let from_on = |least: i32| {
+            let cost = |r: &(Rows, u32, i32)| if r.2 == i32::MAX { 0 } else { r.0.len };
+            let (mut from, mut rows, mut lost) = (0, 0, 0);
+            let mut best: Option<(u32, std::ops::Range<usize>)> = None;
+            for (to, r) in all.iter().enumerate() {
+                if r.2 < least {
+                    (from, rows, lost) = (to + 1, 0, 0);
+                    continue;
+                }
+                (rows, lost) = (rows + r.0.len, lost + cost(r));
+                while rows - all[from].0.len >= len {
+                    (rows, lost) = (rows - all[from].0.len, lost - cost(&all[from]));
+                    from += 1;
+                }
+                if rows >= len && best.as_ref().is_none_or(|b| lost < b.0) {
+                    best = Some((lost, from..to + 1));
+                }
             }
-            (rows, lost) = (rows + r.0.len, lost + cost(r));
-            while rows - all[from].0.len >= len {
-                (rows, lost) = (rows - all[from].0.len, lost - cost(&all[from]));
-                from += 1;
-            }
-            if rows >= len && best.as_ref().is_none_or(|b| lost < b.0) {
-                best = Some((lost, from..to + 1));
+            best
+        };
+        // The farther they all are, the better: found by halves, as more may go the nearer it is.
+        let mut best = from_on(least)?;
+        let mut steps: Vec<i32> = all.iter().map(|r| r.2).filter(|&a| a > least).collect();
+        steps.sort_unstable();
+        steps.dedup();
+        let mut steps = &steps[..];
+        while !steps.is_empty() {
+            let half = steps.len() / 2;
+            match from_on(steps[half]) {
+                Some(b) => (best, steps) = (b, &steps[half + 1..]),
+                None => steps = &steps[..half],
             }
         }
-        let who = all[best?.1].iter().map(|r| r.1);
+        let who = all[best.1].iter().map(|r| r.1);
         Some(who.filter(|&i| i != NOBODY).collect())
     }
 
@@ -504,10 +523,10 @@ mod tests {
         assert_eq!(ask(&mut rooms, 2, 9, 30), (1, vec![], 0));
         // The two farther ones have 60 together, and that isn't enough.
         assert_eq!(ask(&mut rooms, 3, 3, 61), (0, vec![], 1));
-        // For 30 the smallest loss is one of them, not both.
-        assert_eq!(ask(&mut rooms, 3, 3, 30), (1, vec![1], 0));
+        // For 30 one of them is enough, and that's the farther one.
+        assert_eq!(ask(&mut rooms, 3, 3, 30), (1, vec![2], 0));
         // One that grows may stand where it stood.
-        assert_eq!(ask(&mut rooms, 0, 1, 70), (1, vec![3], 0));
+        assert_eq!(ask(&mut rooms, 0, 1, 70), (1, vec![1], 0));
     }
 
     #[test]
