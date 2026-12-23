@@ -5,7 +5,7 @@ import { loadavg } from "node:os";
 import { join } from "node:path";
 import { openFilm } from "./film.ts";
 import { decodePng, encodePng, type Picture } from "./picture.ts";
-import { closeUp, counted, type Page, poseAt } from "./popfly.ts";
+import { closeUp, counted, jumped, type Jumped, leapt, type Leapt, type Page, poseAt, toldJumped } from "./popfly.ts";
 import { Comparers, Finder, type Look, type Pop, type Work, sizeOf } from "./pops.ts";
 import type { Leg } from "./ride.ts";
 import type { Pose, Scenario } from "./scenario.ts";
@@ -97,13 +97,13 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
   } finally { film.stop(); for (const f of files) closeSync(f); }
 }
 
-export interface Looked { folder: string; film: Omit<Filmed, "shots">; full: number; leftOut: number; legs: { name: string; pops: number; flashes: number; unsteady: number; hidden: number; noise: number; detail: [number, number]; copies: [number, number]; /** Seconds at which too much of the picture changed for anybody to judge it. */ unjudged: number[]; /** Every pop that somebody would see: larger than JUMP.pixels of the screen, and by more than JUMP.change. */ jumps: Jump[]; seconds: number; worst: { t: number; kind: string; strength: number; patches: number; box: Pop["box"]; picture: string; /** Land or copies; missing in films without those pictures. */ layer?: string }[] }[] }
-export interface Jump { t: number; kind: Pop["kind"]; /** Longer side, in pixels of the screen. */ size: number; strength: number; box: Pop["box"]; layer?: string }
+export interface Looked { folder: string; film: Omit<Filmed, "shots">; full: number; leftOut: number; /** All that the page says jumped in the flight, also between the parts. */ page: Jumped; legs: { name: string; pops: number; flashes: number; unsteady: number; hidden: number; noise: number; detail: [number, number]; copies: [number, number]; /** Seconds at which too much of the picture changed for anybody to judge it. */ unjudged: number[]; /** Every pop that somebody would see: larger than JUMP.pixels of the screen, and by more than JUMP.change. */ jumps: Jump[]; seconds: number; worst: { t: number; kind: string; strength: number; patches: number; box: Pop["box"]; picture: string; /** Land or copies; missing in films without those pictures. */ layer?: string }[] }[] }
+export interface Jump { t: number; kind: Pop["kind"]; /** Longer side, in pixels of the screen. */ size: number; strength: number; box: Pop["box"]; layer?: string; /** What the page says changed at once since the picture before; null if it doesn't count that. */ page: Jumped; places: Leapt[] }
 export const JUMP = { pixels: 24, change: 40 };
 /** Searches the kept parts of a film, and deletes them when all went well. */
 export async function lookAt(folder: string, say: (what: string) => void, work?: Work, keep = false): Promise<Looked> {
   const { shots, ...film }: Filmed = JSON.parse(readFileSync(join(folder, "film.json"), "utf8")), threads = work ? null : new Comparers(), room = counted(shots.filter(Boolean).map((s) => s.stream));
-  const out: Looked = { folder, film, full: room.full, leftOut: room.leftOut, legs: [] };
+  const out: Looked = { folder, film, full: room.full, leftOut: room.leftOut, page: room.jumped, legs: [] };
   try {
     for (const [n, p] of film.parts.entries()) {
       const bytes = p.width * p.height * 3, f = openSync(join(folder, p.file), "r"), finder = new Finder(work ?? threads!, undefined, (q, a, b) => sizeOf(q, a.picture, b.picture, JUMP.change) * 2 > JUMP.pixels), found: { p: Pop; a: Look; b: Look }[] = [], jumps: Jump[] = [], kinds = { step: 0, flash: 0, unsteady: 0 };
@@ -112,7 +112,7 @@ export async function lookAt(folder: string, say: (what: string) => void, work?:
         const keepOne = (q: Pop, a: Look, b: Look) => {
           kinds[q.kind]++;
           const size = sizeOf(q, a.picture, b.picture, JUMP.change) * 2;
-          if (size > JUMP.pixels) jumps.push({ t: shots[p.first + q.frame].t, kind: q.kind, size, strength: q.most, box: q.box });
+          if (size > JUMP.pixels) jumps.push({ t: shots[p.first + q.frame].t, kind: q.kind, size, strength: q.most, box: q.box, page: jumped(shots[p.first + q.frame - 1].stream, shots[p.first + q.frame].stream), places: leapt(shots[p.first + q.frame - 1].stream, shots[p.first + q.frame].stream) });
           found.push({ p: q, a, b }); if (found.length > 24) { found.sort((x, y) => y.p.score - x.p.score); found.length = 6; } };
         for (let i = 0; i < p.pictures; i++) {
           const rgb = new Uint8Array(bytes);
@@ -145,6 +145,7 @@ export function toldLook(r: Looked): string {
     row("Part", "Land", "Copies", "Stay", "Flicker", "Unsteady"), `|${"-".repeat(15)}|${Array(5).fill("-".repeat(13)).join("|")}|`,
     ...r.legs.map((l) => row(l.name, two(l.detail), two(l.copies), l.pops, l.flashes, l.unsteady)), "",
     `Jumps that show, over ${JUMP.pixels} pixels of the screen and over ${JUMP.change} of 255:`,
-    ...r.legs.map((l) => `- ${l.name}: ${l.jumps.length} in ${l.seconds.toFixed(1)} s, ${(l.jumps.length / l.seconds).toFixed(2)} a second${l.jumps.length ? `; largest ${Math.max(...l.jumps.map((q) => q.size))} pixels` : ""}${l.unjudged.length ? `; NOT judged, as over a tenth of the picture changed: ${l.unjudged.map((t) => t.toFixed(2)).join(", ")} s` : ""}`), "", "The strongest of all:",
+    ...r.legs.map((l) => `- ${l.name}: ${l.jumps.length} in ${l.seconds.toFixed(1)} s, ${(l.jumps.length / l.seconds).toFixed(2)} a second${l.jumps.length ? `; largest ${Math.max(...l.jumps.map((q) => q.size))} pixels` : ""}${l.unjudged.length ? `; NOT judged, as over a tenth of the picture changed: ${l.unjudged.map((t) => t.toFixed(2)).join(", ")} s` : ""}`), "", ...r.legs.flatMap((l) => l.jumps.map((q) => `- ${l.name}, ${q.t.toFixed(2)} s: ${q.size} pixels, strength ${q.strength.toFixed(0)}, at ${q.box.join(",")}${q.layer ? `, in ${q.layer}` : ""}. The page: ${toldJumped(q.page)}${q.places.map((e) => `; ${e.name} ${e.zone}${e.cell ? ` in ${e.cell.join(",")}` : ""}${e.group === undefined ? "" : ` ${e.group}`}`).join("")}`)), "",
+    `The page itself, over the whole flight, says that at once came or went: ${toldJumped(r.page)}.`, "", "The strongest of all:",
     ...r.legs.flatMap((l) => l.worst.map((w) => `- ${l.name}: ${w.kind} at ${w.t.toFixed(2)} s, strength ${w.strength.toFixed(0)} of 255, ${w.patches} patches at ${w.box.join(",")} of the half picture${w.layer ? `, in ${w.layer}` : ""}: ${w.picture}`))].join("\n") + "\n";
 }

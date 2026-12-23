@@ -56,7 +56,24 @@ export interface PopReport {
 }
 
 /** What the engine's own counts say over a flight. Those that only go up count from its first picture. */
+/** What the page itself says came or went at once, without a slide: its counts whose names start with "jump_".
+ *  Null if this build has none of them: then nothing is known, which isn't the same as nothing jumped. */
+export type Jumped = Record<string, number> | null;
+export function jumped(a: Stream, b: Stream): Jumped {
+  const names = Object.keys(b).filter((n) => n.startsWith("jump_") && typeof b[n] === "number" && typeof a[n] === "number");
+  return names.length ? Object.fromEntries(names.map((n) => [n, (b[n] as number) - (a[n] as number)])) : null;
+}
+/** One of them as the page names it; `cell` is null for what all zones of a kind share. */
+export interface Leapt { frame: number; name: string; cell: [number, number] | null; zone: string; group?: string | number }
+/** Those that the page has listed since; it keeps the last 16, so there can be more. */
+export function leapt(a: Stream, b: Stream): Leapt[] {
+  const last = (a.jumps as Leapt[] | undefined)?.at(-1)?.frame ?? -1;
+  return ((b.jumps as Leapt[] | undefined) ?? []).filter((j) => j.frame > last);
+}
+export const toldJumped = (j: Jumped) => (j ? Object.entries(j).filter(([, n]) => n).map(([name, n]) => `${name} ${n}`).join(", ") || "none" : "not counted by this build");
+
 export interface Counted {
+  /** What the page says jumped. */ jumped: Jumped;
   /** Pictures in which something didn't fit in the engine's lists and wasn't drawn. Must be 0. */ full: number;
   /** Most things left out of one picture for that. */ leftOut: number;
   /** Groups of triangles that came on late, for want of their pages and because of another late one. */ late: number; after: number | null;
@@ -69,6 +86,7 @@ export function counted(streams: Stream[]): Counted {
   if (of(first, "lists_full") === null || of(first, "left_out") === null) throw new Error("the page doesn't count what its lists leave out");
   const px = streams.map((s) => of(s, "late_px")).filter((x) => x !== null);
   return {
+    jumped: jumped(first, last),
     full: streams.filter((s, i) => of(s, "left_out")! > 0 || i > 0 && of(s, "lists_full")! > of(streams[i - 1], "lists_full")!).length,
     leftOut: Math.max(...streams.map((s) => of(s, "left_out")!)), late: up("late") ?? 0, after: up("late_after"), px: px.length ? Math.max(...px) : null,
   };
@@ -307,6 +325,7 @@ export function writePops(folder: string, r: PopReport) {
   const lines = [
     `# Pops in ${r.scenario}`, "", `\`${r.url}\`, build ${r.build}`, "",
     r.counted.full ? `- **FAILED: in ${r.counted.full} pictures things were left out because a list was full, up to ${r.counted.leftOut} in one.**` : "- Nothing was left out for want of room in a list.",
+    `- What the page itself says came or went at once: ${toldJumped(r.counted.jumped)}.`,
     `- Late groups of triangles: ${r.counted.late} for want of their pages${r.counted.after === null ? "" : `, ${r.counted.after} because of another`}; the worst was off by ${r.counted.px === null ? "an unknown number of pixels (this build doesn't tell)" : `${r.counted.px.toFixed(1)} pixels`}.`,
     r.delivery ? `- Files came at ${r.delivery.wire / 1e6} MB/s and were unpacked at ${r.delivery.unpack / 1e6} MB/s, by the engine's clock. In all ${(r.series.reduce((n, f) => n + f.came.reduce((m, p) => m + p.bytes, 0), 0) / 1e6).toFixed(1)} MB unpacked; at most ${(Math.max(...r.series.map((f) => f.coming)) / 1e6).toFixed(1)} MB were on their way at once; the slowest piece took ${Math.max(0, ...r.series.flatMap((f) => f.came.map((p) => p.came - p.asked))).toFixed(0)} ms.` : "- Files were there at once: no pop of late loading can show.",
     `- Flown: ${r.seconds.toFixed(1)} s in ${r.frames} pictures of ${r.size}, ${r.perSecond} for each second. The engine's clock moved one step a picture, so the Mac's load (${r.load.map((l) => l.toFixed(0)).join(" to ")}) can't make or hide a pop, except through \`ms\`.`,

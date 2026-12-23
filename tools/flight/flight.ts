@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { allowWindows, needWindows } from "./src/chrome.ts";
 import { EXIT, type Group } from "./src/judge.ts";
@@ -41,6 +41,10 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight film <url> --scenario return [--size 3024x1964] [--per-second 30] [--delivery 40]
                                     film it in fixed steps, and keep the parts where people look
   flight film-look <folder> ...     search those parts for things that pop in; needs no browser
+      --keep                        keep the raw pictures, some GB
+  flight film-list <folder>         hold the jumps found against those of the last release
+      --against <file>              against another list
+      --save                        make them the list for later releases
   flight pops <url> --scenario <name>
                                     fly it in fixed steps and list what pops in
       --per-second <n>              pictures for each second of the flight (60)
@@ -106,7 +110,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, parts: { type: "string" }, frames: { type: "string" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, parts: { type: "string" }, against: { type: "string" }, save: { type: "boolean" }, keep: { type: "boolean" }, "jumps-ok": { type: "boolean" }, frames: { type: "string" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -125,13 +129,15 @@ function checkBuild(url: string, named: boolean, data: string | undefined) {
 }
 /** The address given, a build's folder on a server of our own, or our own pretend engine. `worlds`: those that will
  *  be opened, if not the one in the address. */
+/** With several builds, `--data one,two` gives each its own: tables fit only the build they were made for. */
+function dataFor(i: number): string { const all = need("--data <folder with the worlds>", v.data).split(","); return all[i] ?? all[0]; }
 async function address(i = 0, worlds?: string[]): Promise<string> {
   const url = need("the address", rest[i]);
   const [build, query = ""] = url.split("?");
   if (existsSync(join(build, "client_bg.wasm"))) {
     const { ownServer } = await import("./src/own.ts");
     worlds ??= [need("the world, as in <folder>?world=world,", new URLSearchParams(query).get("world") ?? undefined)];
-    const own = await ownServer({ build, data: need("--data <folder with the worlds>", v.data), worlds, server: v.server });
+    const own = await ownServer({ build, data: dataFor(i), worlds, server: v.server });
     return `${own.url}?${query}`;
   }
   if (!/^test(\?|$)/.test(url)) return url;
@@ -152,7 +158,7 @@ async function main(): Promise<number> {
   if (v.headed) needWindows();
   if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "film", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh", "kinds", "tours"].includes(command)) {
     // What is missing is told now, and not after an hour in the line.
-    for (const r of rest) if (existsSync(join(r.split("?")[0], "client_bg.wasm"))) checkBuild(r, !["kinds", "tours"].includes(command), v.data);
+    for (const r of rest) if (existsSync(join(r.split("?")[0], "client_bg.wasm"))) checkBuild(r, !["kinds", "tours"].includes(command), dataFor(rest.indexOf(r)));
     if (v.scenario) for (const name of v.scenario.split(",")) loadScenario(name);
     let busy = takeTurn(join(OUT, "running"));
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
@@ -224,7 +230,7 @@ async function main(): Promise<number> {
     return v.holes && shots.some((x) => x.holes) ? 1 : 0;
   }
   if (command === "pops") {
-    const { flyPops, Page } = await import("./src/popfly.ts"), steps = new Steps();
+    const { flyPops, Page, toldJumped } = await import("./src/popfly.ts"), steps = new Steps();
     const speed = number("delivery", v.delivery), delivery = speed ? { wire: speed * 1e6, unpack: (number("unpack", v.unpack) ?? 300) * 1e6 } : null;
     const faults = v.fault?.map((f) => ({ at: +f.slice(0, f.indexOf(":")), mode: f.slice(f.indexOf(":") + 1) }));
     const page = await Page.open(await address(), v.size ?? "1152x745", steps);
@@ -237,7 +243,8 @@ async function main(): Promise<number> {
     console.log(join(folder, "pops.md"));
     const c = r.counted;
     console.log(`${c.full ? `FAILED: lists were full in ${c.full} pictures, up to ${c.leftOut} things left out` : "nothing left out for want of room"}; ${c.late} late groups${c.after === null ? "" : ` and ${c.after} after others`}, worst ${c.px === null ? "unknown" : `${c.px.toFixed(1)} pixels`}`);
-    return r.pops || c.full ? 1 : 0;
+    console.log(`the page says that at once came or went: ${toldJumped(c.jumped)}`);
+    return r.pops || c.full || !v["jumps-ok"] && c.jumped && Object.values(c.jumped).some((n) => n > 0) ? 1 : 0;
   }
   if (command === "film") {
     const { Page } = await import("./src/popfly.ts"), { flyFilm } = await import("./src/filmed.ts"), steps = new Steps(), s = scenario();
@@ -253,8 +260,17 @@ async function main(): Promise<number> {
   if (command === "film-look") {
     const { lookAt, toldLook } = await import("./src/filmed.ts");
     let bad = 0;
-    for (const f of rest) { const r = await lookAt(f, (what) => console.log(what)); console.log(`\n${toldLook(r)}`); if (r.legs.some((l) => l.pops)) bad = 1; }
+    for (const f of rest) { const r = await lookAt(f, (what) => console.log(what), undefined, v.keep); console.log(`\n${toldLook(r)}`); if (r.legs.some((l) => l.pops) || !v["jumps-ok"] && r.page && Object.values(r.page).some((n) => n > 0)) bad = 1; }
     return bad;
+  }
+  if (command === "film-list") {
+    // Holds the jumps of a searched film against a list, or keeps them as the list for later releases.
+    const { listOf, against, toldHeld } = await import("./src/jumplist.ts"), now = listOf(JSON.parse(readFileSync(join(need("the folder of a searched film", rest[0]), "look.json"), "utf8")));
+    const file = v.against ?? join(import.meta.dirname, "lists", `${now.scenario}.json`);
+    if (v.save) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, `${JSON.stringify(now)}\n`); console.log(`kept ${file}`); return 0; }
+    const before = JSON.parse(readFileSync(file, "utf8")), held = against(now, before);
+    console.log(toldHeld(held, now, before));
+    return held.some((h) => h.came.length || h.unjudged) ? 1 : 0;
   }
   if (command === "twin") {
     const { Page } = await import("./src/popfly.ts"), { flyTwins, told } = await import("./src/twin.ts"), steps = new Steps();

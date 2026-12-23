@@ -211,6 +211,30 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "return-line.json"), JSON.stringify(legs));
 }
 
+// The standing list of jumps: past every zone of the ten-zone world (seed 81), two at a time, one on each side of the
+// road. Each stretch begins low and fast, so that detail has just given way and comes back while it is filmed.
+{
+  const legs: { name: string; from: number; to: number; look?: boolean }[] = [], points: Point[] = [];
+  let t = 0;
+  for (const [zones, x, z] of [["sky-reach + driftwood", 0, 1], ["village + nalati", 0, 0], ["pine-hollow + mossgate", 0, -1], ["brasscap + glowfen", 2, -1], ["cratefall + signal-dunes", 1, -3]] as const) {
+    const at = road(x), last = zones.startsWith("cratefall");
+    let south = z * CELL + 450, y = 1.7, pitch = 0;
+    const go = (name: string, seconds: number, speed: number, up: number, down: number, look = false) => {
+      for (let i = points.length && points.at(-1)![0] === t ? 1 : 0; i <= seconds * 10; i++) {
+        const k = i / (seconds * 10), s = k * k * (3 - 2 * k);
+        points.push([+(t + i / 10).toFixed(4), at, y + (up - y) * s, south - speed * i / 10, 0, pitch + (down - pitch) * s]);
+      }
+      legs.push({ name: `${zones}, ${name}`, from: t, to: +(t + seconds).toFixed(4), ...(look ? { look } : {}) });
+      t = +(t + seconds).toFixed(4); south -= speed * seconds; y = up; pitch = down;
+    };
+    go("low", 8, 50, 1.7, 0); go("eye", 5, 10, 1.7, 0, true); go("up", 3, 30, 60, -0.12); go("60 m", 5, 60, 60, -0.12, true);
+    if (last) { go("up again", 5, 50, 400, -0.3); go("400 m", 5, 100, 400, -0.3, true); }
+    t = +(t + 0.1).toFixed(4);                                  // and the next stretch, somewhere else, at once
+  }
+  lines("ten-zones", "Past every zone of the ten-zone world, low and fast, then 10 m/s at eye height and 60 m/s at 60 m: for the list of jumps.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "ten-zones.json"), JSON.stringify(legs));
+}
+
 // The flight over worlds of many different zones: north along a road between cells, at 60 m, at 2 m, where the
 // most pages are needed, and at 400 m. It ends low again, for the last half minute is what gets judged.
 {

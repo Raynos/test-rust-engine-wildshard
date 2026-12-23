@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { jumped, leapt, toldJumped } from "../src/popfly.ts";
 import { half, layerOf, lookAt, toldLook, whole } from "../src/filmed.ts";
 
 const W = 256, H = 192, N = 40;
@@ -52,4 +53,13 @@ test("a box belongs to the layer without which it looks different", () => {
   assert.match(layerOf([96, 64, 160, 128], grey, noLand, noCopies), /^land \(land 100%, copies 0%/);
   assert.match(layerOf([0, 0, 32, 32], grey, noLand, noCopies), /^copies/);
   assert.equal(layerOf([200, 150, 232, 182], grey, noLand, noCopies), "neither");
+});
+test("what the page says jumped is told by name, and never as nothing when it doesn't count", () => {
+  assert.equal(jumped({ late: 1 }, { late: 2 }), null);
+  assert.match(toldJumped(null), /not counted/);
+  assert.equal(toldJumped(jumped({ jump_near: 3, jump_sky: 0 }, { jump_near: 3, jump_sky: 0 })), "none");
+  assert.equal(toldJumped(jumped({ jump_near: 3, jump_parted: 1 }, { jump_near: 3, jump_parted: 5 })), "jump_parted 4");
+  const at = (...frames: number[]) => ({ jumps: frames.map((frame) => ({ frame, name: "jump_parted", cell: [0, 1], zone: "pine-hollow" })) });
+  assert.deepEqual(leapt(at(7, 9), at(9, 12, 15)).map((e) => e.frame), [12, 15]);
+  assert.deepEqual(leapt({}, {}), []);
 });

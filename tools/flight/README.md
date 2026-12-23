@@ -215,8 +215,18 @@ The engine draws 120 frames a second (`--frames`), of which one in four is filme
 and land fell to 14% where the rides had 42 to 60%. The end of each part is also
 taken without the zones' own shapes and without copies, to tell which of them a pop lies in. `return-line` is short, for
 files that come slowly. Then the card is free. `flight film-look <folder>` searches those parts for pops without a browser and
-deletes the pictures. It can take an hour. It doesn't fly anything again, so it can't tell the cause of a pop; compare with a
-film of the build before, over the same path.
+deletes the pictures (`--keep` doesn't): 313 pictures took 98 s on a busy Mac. It doesn't fly anything again, so it can't
+tell the cause of a pop; compare with a film of the build before, over the same path.
+
+**The list of jumps.** `ten-zones` passes every zone of the ten-zone world (seed 81), two at a time, at 10 m/s at eye
+height and at 60 m/s at 60 m, each time after 8 s low and fast. Film it with `--size 2992x1504`, search it, and
+`flight film-list <folder>` holds its jumps against `lists/ten-zones.json` and fails for each new one. `--save` makes
+them the list for later releases. A jump is over 24 pixels of the screen and over 40 of 255.
+
+- Lamp posts that pass count as jumps too, but in both lists alike.
+- Pictures of which over a tenth changed at once aren't judged, and that fails.
+- Builds that count their own jumps (`jump_*` in `results().stream`) have them named beside each. Any count above zero
+  fails `film-look` and `pops`, unless `--jumps-ok`.
 
 **What it can't see:** changes smaller than a patch can show at 1152 x 745 (`--size` makes it
 larger); detail that comes late for want of processor time, or because
