@@ -39,8 +39,9 @@ pub(crate) struct Winners {
     pub on: bool,
     /// Without the card: everything in the view and a little round it is seen.
     pub by_view: bool,
-    /// Then: the halvings that all the rest has lost.
+    /// Then: the halvings that all the rest has lost, and the share of its distance that is left.
     pub behind: f32,
+    pub fade: f32,
     pub epoch: u32,
     from: f64,
     /// The next node to look at again. All get their turn in every epoch.
@@ -52,7 +53,7 @@ pub(crate) struct Winners {
 
 impl Winners {
     pub fn new(card: bool, view: bool, entries: usize) -> Self {
-        Self { on: card || view, by_view: view && !card, behind: 0.0, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries] }
+        Self { on: card || view, by_view: view && !card, behind: 0.0, fade: 1.0, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries] }
     }
     pub(crate) fn fresh(&self, epoch: u32) -> bool {
         epoch + 1 >= self.epoch
@@ -231,7 +232,7 @@ impl Brain {
         }
         let mut far = self.soften(soft, reach, cap);
         if !seen {
-            far = far.min(reach * (-self.winners.behind).exp2());
+            far = far.min(reach * self.winners.fade);
         }
         if self.winners.on { far.max(self.ladder(reach)) } else { far }
     }

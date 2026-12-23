@@ -370,6 +370,27 @@ impl Brain {
 
     // ---- What is wanted ----
 
+    /// The leads of pages and of textures in metres, when one distance holds in every direction: nobody looks
+    /// along a path, all have seats, and no card says what it saw. They stay the same during a pass.
+    pub(crate) fn round_leads(&self) -> Option<[f32; 2]> {
+        let card = self.winners.on && !self.winners.by_view;
+        if card || !self.seats.unlimited || self.cfg.lead_mul != 1.0 || self.path != [0.0; 3] {
+            return None;
+        }
+        let leads = [self.cfg.lead_s, self.cfg.tile_lead_s].map(|s| s * self.stats.margin * self.top);
+        (leads[0] >= 0.0 && leads[1] >= 0.0).then_some(leads)
+    }
+
+    /// What `wanted` says then. The clamps and the order of the sums are the same, so the last bit is too.
+    #[inline]
+    fn round_wanted(&self, d: f32, [reach, cap]: [f32; 2], lead: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
+        let reach = self.far(&self.soft_load, [reach, cap], seen).min(f32::MAX);
+        let lead = if seen { lead } else { lead.min(reach) };
+        let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
+        let gap = d - ((reach + lead).min(f32::MAX) + keep);
+        (gap <= 0.0, gap.abs())
+    }
+
     /// Distance to the eye and to the lead path. A group and its textures
     /// share both. With no look-ahead the eye is the entire path.
     #[inline]
@@ -418,7 +439,7 @@ impl Brain {
         let cap = if n.cap == NO_CAP { NO_CAP } else { n.cap * 0.98 };
         let true_finer = (bare * self.reach).min(n.reach * BAND);
         let finer = self.soften(&self.soft_least, true_finer, cap);
-        let finer = if seen { finer } else { finer.min(true_finer * (-self.winners.behind).exp2()) };
+        let finer = if seen { finer } else { finer.min(true_finer * self.winners.fade) };
         if finer > live + lead {
             return (false, LONG); // a change of detail wakes it
         }
@@ -429,7 +450,8 @@ impl Brain {
         if inside > 0.0 { (false, inside) } else { (want, slack.min(-inside)) }
     }
 
-    pub(crate) fn check_want(&mut self, id: u32) {
+    /// `leads`: from `round_leads`.
+    pub(crate) fn check_want(&mut self, id: u32, leads: Option<[f32; 2]>) {
         let n = self.nodes[id as usize];
         if !n.is(USED) || id < self.supers {
             return;
@@ -448,15 +470,18 @@ impl Brain {
             return;
         }
         let at = self.local(n.cell);
-        let held = self.held(&n);
         let seen = self.is_seen(id);
         if n.is(UNSEEN) == seen {
             self.nodes[id as usize].flags ^= UNSEEN;
             self.cut_due.push(id);
         }
         let least = self.nearest(at, n.cell, n.group, false);
-        let distances = self.distances(at, &n.bx, least, box_dist(at, &n.bx));
-        let (want, s) = self.wanted(distances, [n.reach, n.cap, held], self.cfg.lead_s, [true, seen]);
+        let eye = box_dist(at, &n.bx);
+        let distances = if leads.is_some() { [eye.max(least); 2] } else { self.distances(at, &n.bx, least, eye) };
+        let (want, s) = match leads {
+            Some([page, _]) => self.round_wanted(distances[0], [n.reach, n.cap], page, [true, seen]),
+            None => self.wanted(distances, [n.reach, n.cap, self.held(&n)], self.cfg.lead_s, [true, seen]),
+        };
         if want {
             slack = slack.min(s);
         } else if n.kids == 0 && !n.is(ON) {
@@ -483,7 +508,10 @@ impl Brain {
                 let bit = pending.trailing_zeros();
                 pending &= pending - 1;
                 let k = self.kid_lists.forward(&mut kid, &mut chunk, bit);
-                slack = slack.min(self.consider(id, bit, n.cell, at, &k, sure));
+                slack = match leads {
+                    Some([page, _]) => self.consider_round([id, bit, n.cell], at, &k, page, slack),
+                    None => slack.min(self.consider(id, bit, n.cell, at, &k, sure)),
+                };
             }
             for i in 0..tex_n {
                 let t = self.tex_lists.step(&mut tex, i);
@@ -498,7 +526,11 @@ impl Brain {
                     let due = have || t.reach > PITCH || self.wanted_px() < SKY_PX[1];
                     if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
                 } else {
-                    self.wanted(distances, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
+                    let reach = (t.reach * sharp).min(n.reach);
+                    match leads {
+                        Some([_, tile]) => self.round_wanted(distances[0], [reach, n.cap], tile, [have, seen]),
+                        None => self.wanted(distances, [reach, n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen]),
+                    }
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -554,6 +586,48 @@ impl Brain {
             return slack;
         }
         if visible { there = lookup(); }
+        self.link_kid([parent, bit, cell], k, bx, [reach, cap, tight], there, seen)
+    }
+
+    /// `consider` with `round_leads`, for someone who may sleep for `slack` metres. Returns what is left of that.
+    /// Most aren't wanted even if they are in the view, and what is outside is wanted within less. So where
+    /// something lies matters only for the few whose distance could shorten the sleep.
+    fn consider_round(&mut self, [parent, bit, cell]: [u32; 3], at: V3, k: &ChildRef, page: f32, slack: f32) -> f32 {
+        let bx = k.bounds();
+        let eye = box_dist(at, &bx);
+        let gap = eye - (k.error * self.reach + page);
+        if gap > FAR_OFF {
+            return slack.min(gap);
+        }
+        let least = if k.tier & meta::MODEL != 0 { self.nearest(at, cell, k.group, false) } else { 0.0 };
+        let d = eye.max(least);
+        let up = &self.nodes[parent as usize];
+        let (reach, cap) = self.reach_of(k, up.reach, up.cap);
+        let (want, sleep) = self.round_wanted(d, [reach, cap], page, [false, true]);
+        if !want {
+            if sleep >= slack {
+                return slack;
+            }
+            let (_, outside) = self.round_wanted(d, [reach, cap], page, [false, false]);
+            if outside == sleep || !self.winners.by_view {
+                return slack.min(sleep);
+            }
+        }
+        let tight = tighter(up.tight);
+        let visible = self.kid_seen(up, true, bit, cell, &bx);
+        let there = self.by_key.get(key(cell, k.group));
+        let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
+        let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted(d, [reach, cap], page, [false, false]) };
+        if !want {
+            return slack.min(sleep);
+        }
+        slack.min(self.link_kid([parent, bit, cell], k, bx, [reach, cap, tight], there, seen))
+    }
+
+    fn link_kid(
+        &mut self, [parent, bit, cell]: [u32; 3], k: &ChildRef, bx: Box3,
+        [reach, cap, tight]: [f32; 3], there: Option<u32>, seen: bool,
+    ) -> f32 {
         let Some(id) = there.or_else(|| self.create(cell, k, bx, [reach, cap])) else {
             return 2.0; // no room: try again soon
         };
@@ -1154,5 +1228,59 @@ impl Brain {
             px: a.off.abs(),
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Config, brain::Soft, sim::model::World};
+
+    /// The short way must say the same as the full one, up to the last bit, where the answer turns.
+    #[test]
+    fn round_leads_match_the_full_test_at_the_wake_boundary() {
+        let world = World::nine_kinds(1, 1, true, 650);
+        for (view_first, fades) in [(false, &[0.0f32][..]), (true, &[0.0, 0.3, 2.0])] {
+            let mut b = Brain::new(Config { view_first, ..Config::laptop() }, &world).unwrap();
+            b.top = 81.75;
+            b.stats.margin = 0.73;
+            b.cfg.tile_lead_s = 0.0;
+            let [page, tile] = b.round_leads().unwrap();
+            for &behind in fades {
+                (b.winners.behind, b.winners.fade) = (behind, (-behind).exp2());
+                for soft in [Soft::NONE, Soft { land: [0.81, 1.25], models: [0.7, 0.5] }, Soft { land: [0.02, 1.25], models: [0.02, 0.5] }] {
+                    b.soft_load = soft;
+                    for (reach, cap) in [(0.0, NO_CAP), (3.5, NO_CAP), (153.125, NO_CAP), (8192.0, NO_CAP), (730.0, 355.5)] {
+                        for (seconds, lead) in [(b.cfg.lead_s, page), (b.cfg.tile_lead_s, tile)] {
+                            for how in [[false, false], [false, true], [true, false], [true, true]] {
+                                let full = |d| b.wanted([d, d], [reach, cap, f32::MAX], seconds, how);
+                                let edge = full(0.0).1;
+                                for d in [edge.next_down().max(0.0), edge, edge.next_up(), 1.0e6] {
+                                    let (want, slack) = full(d);
+                                    let (quick, sleep) = b.round_wanted(d, [reach, cap], lead, how);
+                                    assert_eq!((quick, sleep.to_bits()), (want, slack.to_bits()));
+                                    // What nobody sees is never wanted sooner. Without `view_first` all counts as seen.
+                                    let seen = b.round_wanted(d, [reach, cap], lead, [how[0], true]);
+                                    assert!(!view_first || how[0] || seen.0 || (!quick && sleep >= seen.1));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            b.path[0] = 0.001;
+            assert!(b.round_leads().is_none());
+            b.path[0] = 0.0;
+            b.cfg.lead_mul = 0.99;
+            assert!(b.round_leads().is_none());
+            b.cfg.lead_mul = 1.0;
+            b.cfg.tile_lead_s = -0.1;
+            assert!(b.round_leads().is_none());
+            b.cfg.tile_lead_s = 1.0;
+            b.seats.unlimited = false;
+            assert!(b.round_leads().is_none());
+        }
+        let b = Brain::new(Config { winners: true, ..Config::laptop() }, &world).unwrap();
+        assert!(b.round_leads().is_none(), "the card says what it saw");
     }
 }

@@ -469,36 +469,57 @@ impl crate::Costs {
     }
 }
 
-impl Brain {
+/// The same group is priced at up to three distances. The model's near floor and
+/// the reach-only parts of the two logarithms are shared.
+/// Keep this local to one visit. Even the next group may have another cap.
+struct Steps {
+    reach: f32,
+    cap: f32,
+    floor: Option<f32>,
+    own: Option<f32>,
+    land: Option<f32>,
+}
+
+impl Steps {
+    #[inline]
+    fn new(reach: f32, cap: f32) -> Self {
+        Self { reach, cap, floor: None, own: None, land: None }
+    }
+
     /// How far down the ladder something is no longer wanted. A part of a model has a `cap`.
     #[inline]
-    fn gone_at(&self, reach: f32, cap: f32, d: f32) -> f32 {
-        let own = self.falls_at(reach, d);
+    fn gone_at(&mut self, b: &Brain, d: f32) -> f32 {
+        let own = b.falls_at(self.reach, d, &mut self.own);
         if own < 0.0 {
             return own;
         }
-        if cap == NO_CAP {
+        if self.cap == NO_CAP {
             return land_gives(own);
         }
-        if d < self.near_floor(reach) {
+        if d < *self.floor.get_or_insert_with(|| b.near_floor(self.reach)) {
             return COARSEST;
         }
-        let land = self.falls_at(cap, d);
+        let land = b.falls_at(self.cap, d, &mut self.land);
         models_give(own).min(if land < 0.0 { land } else { land_gives(land) })
     }
+}
 
+impl Brain {
     /// How many halvings of quality it takes until something `d` metres away, wanted within
     /// `reach`, is no longer wanted. The other way round from `soften`. Below 0: not wanted.
+    /// `half` keeps the part that hangs on `reach` alone.
     #[inline]
-    fn falls_at(&self, reach: f32, d: f32) -> f32 {
+    fn falls_at(&self, reach: f32, d: f32, half: &mut Option<f32>) -> f32 {
         if d >= reach {
             return -1.0;
         }
         let far = self.cfg.far_first;
         let away = (reach / d.max(0.01)).log2();
-        let start = self.reach * NEAR_ERROR;
-        let doublings = if reach <= start { 0.0 } else { (reach / start).log2() };
-        if away * far <= 0.5 * doublings { away } else { (away - 0.5 * doublings) / (1.0 - far).max(0.01) }
+        let half = *half.get_or_insert_with(|| {
+            let start = self.reach * NEAR_ERROR;
+            if reach <= start { 0.0 } else { 0.5 * (reach / start).log2() }
+        });
+        if away * far <= half { away } else { (away - half) / (1.0 - far).max(0.01) }
     }
 
     /// The level a thing needs: when it is wanted for its shape, and for loading at the
@@ -519,17 +540,28 @@ impl Brain {
             lead = lead.min(ladder);
         }
         let load = reach * self.cfg.lead_mul;
-        let level = |d: f32, reach: f32| {
+        let level = |d: f32, steps: &mut Steps| {
             if d < ladder || !seen {
                 return (d < ladder).then_some(LEVELS - 1);
             }
-            let h = self.gone_at(reach, cap, d);
+            let h = steps.gone_at(self, d);
             (h >= 0.0).then_some(((h * PER_HALVING) as usize).min(LEVELS - 1))
         };
         let now = d - lead * self.stats.margin - keep;
         let least = d - lead * MARGIN_MIN - keep;
-        let here = level(now, load);
-        [level(d, reach), here, if least == now { here } else { level(least, load) }]
+        let mut steps = Steps::new(load, cap);
+        let here = level(now, &mut steps);
+        // Only look_ahead asks about an unlinked child. It returns at once
+        // when this margin does not need the child, charging one as before.
+        if !have && here.is_none() {
+            return [None; 3];
+        }
+        let draw = if load.to_bits() == reach.to_bits() {
+            level(d, &mut steps)
+        } else {
+            level(d, &mut Steps::new(reach, cap))
+        };
+        [draw, here, if least == now { here } else { level(least, &mut steps) }]
     }
 
     /// For something outside the view: how many halvings of its distance it takes until it isn't loaded any
@@ -1105,6 +1137,7 @@ impl Brain {
             return;
         }
         self.winners.behind = behind;
+        self.winners.fade = (-behind).exp2();
         self.stats.behind = behind;
         self.sizes.changed_at = self.now;
         for n in 0..self.nodes.len() as u32 {
@@ -1388,6 +1421,22 @@ impl Brain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharing_steps_matches_three_independent_distances() {
+        let world = crate::sim::model::World::nine_kinds(1, 1, true, 650);
+        let b = Brain::new(crate::Config::laptop(), &world).unwrap();
+        let start = b.reach * NEAR_ERROR;
+        for reach in [start.next_down(), start, start.next_up(), 12_345.25] {
+            for cap in [NO_CAP, 173.5, start * 4.0] {
+                let mut shared = Steps::new(reach, cap);
+                for d in [reach, reach.next_down(), start, cap, 172.0, 0.01, 0.0, -10.0] {
+                    let mut fresh = Steps::new(reach, cap);
+                    assert_eq!(shared.gone_at(&b, d).to_bits(), fresh.gone_at(&b, d).to_bits());
+                }
+            }
+        }
+    }
 
     #[test]
     fn land_and_models_take_turns() {

@@ -162,7 +162,7 @@ impl Rung {
 pub(crate) struct Seats {
     /// All the rungs used by geometry have room. Only choose() changes
     /// their distance limits. This does not mean the tables have arrived.
-    unlimited: bool,
+    pub(crate) unlimited: bool,
     /// `None`: all tables are always there.
     rungs: [Option<Rung>; RUNGS],
     needs: Vec<Needs>,

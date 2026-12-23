@@ -1200,9 +1200,10 @@ impl Brain {
         let wants_ns = left_ns.saturating_sub(sweep).max(slice / 100 * WANTS_PART);
         let mut wants = 0;
         self.kids_looked = 0;
+        let leads = self.round_leads();
         while wants < want_budget && wants * WANT_NS + self.kids_looked * KID_NS < wants_ns {
             let Some(n) = self.want_due.pop() else { break };
-            self.check_want(n);
+            self.check_want(n, leads);
             wants += 1;
         }
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
