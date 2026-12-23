@@ -315,7 +315,7 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 
 ### One seat for each kind of zone
 
-> Kept on the card. Main memory still holds all facts, and files and disk grow. Audits: [Opus](research/fixed-size-audit-opus.md), [Astra](research/fixed-size-audit-astra.md).
+> Kept on the card. Main memory still holds all facts. Audits: [Opus](research/fixed-size-audit-opus.md), [Astra](research/fixed-size-audit-astra.md).
 
 A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
@@ -372,6 +372,10 @@ still downloaded ahead at full speed, seen or not.
 - *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
   (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
   Without a disk, front and tables are downloaded again, and the loading screen says so.
+- *The disk* takes 108% of the files that the 5 x 5 cells round the player need, never over 1 GB,
+  whatever the number of cells or kinds, and less if the browser gives less. With more kinds than
+  fit, the one left longest ago goes first. Nothing that the player stands in or beside is dropped.
+  **It goes back to 250 MB as soon as the ten zones together are under 240 MB** (688 MB today).
 - *What stays* for a kind seen only from afar: under 400 bytes in the page (box, coarsest group,
   needs, name, hash).
 - *Three answers:* the bytes, "broken for good", and "late", after which the seat is given back. Each
@@ -410,7 +414,7 @@ between 9 and 1,000 kinds, or between 33 x 33 and 81 x 81 cells.
 | Errors, warnings, waiting calls | page | 10,000 in: 8 kept |
 | Lists by kind, costs, sweeps of cells | streamer | deep bytes, visits: same |
 | Who sits | streamer | sharp turn at 500 m/s; four heavy at a corner |
-| Whole files, disk, cache, Blobs | loaders | never over 250 MB, or if refused |
+| Whole files, disk, cache, Blobs | loaders | never over 1 GB (250 MB later), or if refused |
 | Fronts, links, handles, scratch, segments | loaders | two tours: same bytes |
 | Late answers without a limit | loaders | under way: 8 MB a loader |
 | World file read five times and kept | loaders | one request; bytes kept |
