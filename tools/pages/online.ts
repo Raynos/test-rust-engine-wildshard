@@ -51,7 +51,8 @@ export function online(dist: string, data: string): Record<string, string> {
   const world = join(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
   // Each address in the page names the file's content too: Safari takes what it has in memory without asking anybody,
   // for ten minutes, and that may be of the last release.
-  const own = filesOf(dist), files = `\n<script type="application/json" id="files">${JSON.stringify(own)}</script>`;
+  const own = filesOf(dist), kept = zones ? { ...own, 'data/world.wsworld': hashOf(readFileSync(world)) } : own;
+  const files = `\n<script type="application/json" id="files">${JSON.stringify(kept)}</script>`;
   const address = (name: string) => (own[name] ? `${name}?v=${own[name]}` : name);
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
   const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : ['data/world.wsworld'])];

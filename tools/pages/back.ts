@@ -5,13 +5,15 @@
 // Both are folders as `prepare.ts` leaves them (<out>/site). In Chrome, Safari's engine and Firefox:
 // - the page is opened and loaded again when the browser's cache has run out, so that the server answers
 //   "not changed". Safari's workers once never started then, without a word. And the page's own files must
-//   come from the service worker by then: nothing but the page itself is asked for again;
-// - a release comes while the browser's cache still has the files of the last one: none of those may be used;
+//   come from the service worker by then, and the world's file too: nothing but the page is asked for again;
+// - a release with another world comes while the browser's cache still has the files of the last one: none of
+//   those may be used;
 // - somebody was on the page that is online now, with its service worker, and comes back to the new one;
 // - the same, but the old page stays open in its tab, the new one comes in another tab, and then the old tab is
 //   loaded again;
 // - and the other way round, for the day when a release has to be taken back.
-// A stand-in takes the engine's place, so it needs no world and no graphics card.
+// A stand-in takes the engine's place, so it needs no graphics card. It asks for the world's file as the engine
+// does. Here that file ends in the number of its release.
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -30,13 +32,14 @@ const ENGINE = `export default async () => {};
 export const page_main = () => {
   window.release = 1;
   window.engine2 = { state: () => "loading", overlay() {}, progress: () => ({}) };
+  fetch("./data/world.wsworld").then((r) => r.arrayBuffer()).then((b) => { window.world = new Uint8Array(b).at(-1); });
   if (window.begun?.draw) return void (window.said = "runs");
   const worker = new Worker("./worker.js", { type: "module", name: "draw" });
   worker.onmessage = () => { window.said = "runs"; };
   worker.onerror = (e) => { window.said = "doesn't start: " + (e.message || "the browser gives no reason"); };
 };
 `;
-const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'postMessage({ here: true });', 'client_bg.wasm': '' };
+const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'postMessage({ here: true });', 'client_bg.wasm': '' }, WORLD = 'data/world.wsworld';
 const BROWSERS = [['chrome', 'chromium', { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', '--disable-gpu'] }], ['safari', 'webkit', {}], ['firefox', 'firefox', {}]] as const;
 
 /** The new site with other engine code, as after the next release. */
@@ -49,15 +52,16 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
     const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file);
     if (!existsSync(path) || statSync(path).isDirectory()) return void answer.writeHead(404).end('no such file');
     const s = statSync(path), tag = `W/"${s.mtimeMs.toString(16)}-${s.size.toString(16)}"`;
-    if (/\.(js|css|wasm|webp)$/.test(file) && file !== 'isolate.js') own.push(file);
+    if (file === WORLD || /\.(js|css|wasm|webp)$/.test(file) && file !== 'isolate.js') own.push(file);
     const standIn = (n: string) => Buffer.from(n === 'client.js' ? STAND_IN[n]!.replace('window.release = 1', `window.release = ${release}`) : STAND_IN[n]!);
-    let body = STAND_IN[file] !== undefined ? standIn(file) : file.endsWith('.wshard') ? Buffer.alloc(1000) : readFileSync(path);
+    const world = () => Buffer.concat([readFileSync(join(site, '..', WORLD)), Buffer.from([release])]);
+    let body = STAND_IN[file] !== undefined ? standIn(file) : file === WORLD ? world() : file.endsWith('.wshard') ? Buffer.alloc(1000) : readFileSync(path);
     if (['page.html', 'isolate.js'].includes(file) && existsSync(join(site, 'page.html'))) {
       const page = readFileSync(join(site, 'page.html'), 'utf8');
-      body = Buffer.from(Object.keys(STAND_IN).reduce((text, n) => renamed(text, page, n, standIn(n)), String(body)));
+      body = Buffer.from(Object.keys(STAND_IN).reduce((text, n) => renamed(text, page, n, standIn(n)), renamed(String(body), page, WORLD, world())));
     }
     // One second of cache: what GitHub's ten minutes are to somebody who comes back later.
-    const age = what === SOON && !file.endsWith('.html') ? 600 : 1, now = `${tag.slice(0, -1)}-${['client.js', 'page.html', 'isolate.js'].includes(file) ? release : ''}"`;
+    const age = what === SOON && !file.endsWith('.html') ? 600 : 1, now = `${tag.slice(0, -1)}-${['client.js', 'page.html', 'isolate.js', WORLD].includes(file) ? release : ''}"`;
     const head = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': `max-age=${age}`, etag: now, 'last-modified': s.mtime.toUTCString() };
     if (ask.headers['if-none-match'] === now) return void answer.writeHead(304, head).end();
     answer.writeHead(200, { ...head, 'content-length': body.length }).end(body);
@@ -86,13 +90,13 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
       if (what === LEFT && i) p = i === 1 ? await tab() : tabs[0];
       if (i && !(what === LEFT && i === 1)) await p.reload().catch(() => {}); else await p.goto(`http://127.0.0.1:${port}/`).catch(() => {});
       let there: any = null;
-      const fine = () => there?.isolated && there.said === 'runs' && there.zones === 10 && there.release === release;
+      const fine = () => there?.isolated && there.said === 'runs' && there.zones === 10 && there.release === release && there.world === release;
       while (!fine() && Date.now() - began < 12_000) {
         await sleep(300);
-        there = await p.evaluate(`({ isolated: crossOriginIsolated, said: window.said ?? 'no engine', release: window.release, zones: document.querySelectorAll('#menu .card').length })`).catch(() => null);
+        there = await p.evaluate(`({ isolated: crossOriginIsolated, said: window.said ?? 'no engine', release: window.release, world: window.world, zones: document.querySelectorAll('#menu .card').length })`).catch(() => null);
       }
       const visit = ['first visit', 'second visit', 'third visit'][i], most = i ? 1 : 2;
-      if (!fine()) wrong.push(`${visit}: ${there ? `shared memory ${there.isolated ? 'yes' : 'no'}, ${there.zones} of 10 zones in the menu, worker ${there.said}, code of release ${there.release} on the page of ${release}` : 'the page gives no answer'}`);
+      if (!fine()) wrong.push(`${visit}: ${there ? `shared memory ${there.isolated ? 'yes' : 'no'}, ${there.zones} of 10 zones in the menu, worker ${there.said}, code of release ${there.release} and world of release ${there.world} on the page of ${release}` : 'the page gives no answer'}`);
       await sleep(1500);                         // a page that loads itself once more, and the cache runs out
       if (loads > most) wrong.push(`${visit}: ${loads} loads`);
       if (what === 'loaded again' && i && own.length) wrong.push(`${visit}: asks again for ${[...new Set(own)].join(', ')}`);

@@ -11,13 +11,14 @@
 // And it keeps the page's own files, each under its name and its content's hash. The page says in its first
 // lines which ones it goes with (`online.ts`). So a later visit asks the network for the page alone, 10 KB,
 // and never gets a file of another release: without this, each file stays in the browser for its own 10 minutes.
+// The world's own file is kept the same way. The zones aren't: the engine keeps those on disk itself.
 const BEGIN = []; // `online.ts` puts the addresses here
 /** Bytes that wait here for somebody to take them. Beyond that the browser holds the line back. */
 const MOST = 16 << 20;
 /** Milliseconds after which nobody will come any more, and the memory is given back. */
 const PATIENCE = 20_000;
 
-const KEPT = "page-files", OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+const KEPT = "page-files", WORLD = "data/world.wsworld", OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
 const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"];
 /** Hashes by name, of the page that was opened last. */
@@ -56,8 +57,9 @@ const coming = new Map();
 /** One of the page's own files: what has begun already, or what is kept here, or from the network. */
 async function own(name, request, taken) {
   const hash = (await (goesWith ??= lastList()))?.[name];
-  // Two may ask for the same picture, and the second one waits until the first one has it.
-  if (hash && !taken) await coming.get(name);
+  // Two may ask for the same picture, and the second one waits until the first one has it. Only the engine asks
+  // for the world, and again only when the first answer has stopped coming: waiting for that might never end.
+  if (hash && !taken && name !== WORLD) await coming.get(name);
   const kept = hash && !taken && await caches.open(KEPT).then((c) => c.match(place(name, hash))).catch(() => null);
   if (kept) return { answer: ours(kept) };
   // What the browser itself remembers may be from the last release: with `no-cache` it asks if that still holds.
@@ -161,7 +163,7 @@ self.addEventListener("fetch", (e) => {
   }
   // The page's addresses end in ?v= and the hash, but others ask for a file by its bare name.
   const name = url.startsWith(scope) ? bare(url).slice(scope.length) : "";
-  if (plain && OWN.test(name)) {
+  if (plain && (OWN.test(name) || name === WORLD)) {
     const file = own(name, request, taken);
     e.waitUntil(file.then((f) => f.stored).catch(() => {}));
     return e.respondWith(file.then((f) => f.answer));
