@@ -817,6 +817,19 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 31 is online (16:05).** The new page on the old zone files, so that the page
+  and the files change one after the other: 31 reads both forms, 32 brings the smaller files. In it:
+  what comes late after a quick turn is asked for in the order of need (half turn, copies 1.8 to
+  0.7 s and 2.4 to 1.3 s in the replay).
+- **2026-12-23, a smaller file has to pick the same lamps.** The card takes the first eight lamps
+  that touch a cluster's ball. The new form wrote other balls, and two dark banners glowed. Now each
+  ball is chosen so that the same lamps win, copies included; more than 8 of 255 is an error. And a
+  picture tile under 28 dB today keeps its bytes. Both are part of the standing comparison.
+- **2026-12-23, where the time goes at (34,35).** 12.8 ms in all, 7.5 without the zones' own shaders,
+  6.5 with a quarter of the pixels (busy Mac). So shading comes first, then the hidden triangles:
+  a box in place of a ball in the hiding test takes 6.8 to about 4.8 million.
+- **2026-12-23, two looks of one thing have to agree.** Measured for all zones: Driftwood's haze, the
+  road's lines, the village's leaves, Cratefall's firs, Sky Reach's crowns. Cured in this order.
 - **2026-12-23, release 30 is online (15:05).** The hoverboard: 40 m/s on roads, 20 elsewhere, over
   water too; it stops at the world's edge. Kinds of zones open when they come near, the nearest
   first. A picture at rest stays as it is. The late lanterns moved to 31, so 30 didn't wait.
