@@ -837,7 +837,8 @@ fn publish(page: &Rc<Page>) {
             | grow << 15
             | ((get(&mode, "paint") == "crowns") as u32) << 22
             | on("backs") << 23
-            | on("gaps") << 24;
+            | on("gaps") << 24
+            | on("surfaces") << 25;
         let from = get(&mode, "detailFrom");
         let from = if from.is_object() {
             Array::from(&from)
@@ -850,6 +851,7 @@ fn publish(page: &Rc<Page>) {
                 ("mode", bits.into()),
                 ("block", block.round().into()),
                 ("size", get(&mode, "size")),
+                ("live", get(&mode, "live")),
                 ("detailFrom", Float64Array::new(&from).into()),
             ],
         )

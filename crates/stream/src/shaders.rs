@@ -23,9 +23,10 @@ const PAINTED_FROM: f32 = 40.0;
 pub const OWN_LOOK: f32 = 0.7;
 
 /// How far off zones' own shaders draw anything, when a metre of error may show from `reach` metres and
-/// land and copies keep these shares of their distances. Coarser shapes than these have no near pages.
-pub fn live_until(reach: f32, [land, copies]: [f32; 2]) -> f32 {
-    (PAINTED * reach * land.min(copies).min(OWN_LOOK)).clamp(PAINTED_FROM, LIVE_AT)
+/// land and copies keep these shares of their distances, of which no more than `most` counts ([`crate::brain::Config::own_look`]).
+/// Coarser shapes than these have no near pages.
+pub fn live_until(reach: f32, [land, copies]: [f32; 2], most: f32) -> f32 {
+    (PAINTED * reach * land.min(copies).min(most)).clamp(PAINTED_FROM, LIVE_AT)
 }
 
 /// A zone lets go a little further out than it takes hold, so it can't flicker.

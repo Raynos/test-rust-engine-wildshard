@@ -47,6 +47,8 @@ repeats what they say.
 | `back`          | 0.8      | Pixels of error by which detail returns a second |
 | `view`          | 1        | what is out of view gives way first; 0: all    |
 |                 |          | around gives way together                      |
+| `own`           | 0.7      | more detail than this share takes zones' own   |
+|                 |          | shaders no further out; 1 as far as they can   |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `hero`          | `spirit` | Whom one sees from behind on foot: `spirit`,   |
@@ -378,6 +380,9 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // them from one page of twenty, to see that the test finds it.
 // `names` gives every pixel a colour that names its cluster and copy instead of its light, the
 // same in every frame; black is sky. Use it with `aa=1&bloom=0`, or edges mix two names.
+// `surfaces` does so with the number of its material and its distance (`ws_surface_name` in entry.wgsl),
+// and `live: metres` is the address's `live`: with both, a tool can sum up over each surface how far
+// a zone's own look is from the painted one.
 // `size: 0.7` draws the picture at that part of the screen's width and height, whatever it takes;
 // `still` alone always draws it whole.
 // `grow: 0..1` gives every tree that nothing coarser replaces this much of its width, at any

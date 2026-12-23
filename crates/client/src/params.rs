@@ -88,6 +88,8 @@ pub struct Params {
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
+    /// More detail than this share takes zones' own shaders no further out.
+    pub own: f32,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
@@ -143,6 +145,7 @@ impl Default for Params {
             detail: 1.0,
             back: 0.8,
             view: true,
+            own: stream::shaders::OWN_LOOK,
             hiding: true,
             clock: false,
             ms: 6.0,
@@ -271,6 +274,7 @@ impl Params {
             "detail" => self.detail = between(value, 0.25, 2.0)?,
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
+            "own" => self.own = between(value, 0.1, 1.0)?,
             "hiding" => self.hiding = on()?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
