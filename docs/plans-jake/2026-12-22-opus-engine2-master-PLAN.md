@@ -799,6 +799,13 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, the disk, two rules that met.** The plan said a cache of 250 MB. Later came: all of
+  the 5x5 cells around the player comes ahead, no download walls. Those cells hold 688 MB today, so
+  250 MB would mean fetching zones again and again. Now: at most 1 GB, about 750 MB used, whatever
+  the number of zones. It goes back to 250 MB when the ten zones are under 240 MB.
+- **2026-12-23, a still picture isn't still.** With the clock stopped, today's engine draws small
+  differences from one second to the next. Cause not named yet; ties between surfaces in one place
+  and the order of see-through shapes are the first suspects. One cure for both, after the rooms.
 - **2026-12-23, rooms with 16 sizes, second flight.** The whole ride passed with no room given up,
   at most 3 allocations a frame, and no errors. The old/new pictures from nine places decide whether
   it goes in. It no longer waits for the streamer: loader first, then rooms, then the streamer.
