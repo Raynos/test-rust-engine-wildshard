@@ -14,7 +14,8 @@ import { apart as inParts, type Look, mostKept, storedIn } from "./stored.ts";
 import { type Bytes, emptyChrome, most, total, usual, WholeMeter } from "./whole.ts";
 import { cellsOf, fileOf, type Kind, worldOf } from "../../zonegen/kinds.ts";
 
-export const KINDS = [9, 32, 100, 1000];
+/** 600 and 1,000 both have more openings than may come: only two such worlds show that the limit doesn't grow. */
+export const KINDS = [9, 32, 100, 600, 1000];
 /** Jake's rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". How much more more kinds may
  *  take, how much poorer their picture may be, seconds until ready, seconds of chance in that, bytes kept on the
  *  player's disk, and milliseconds more of the drawing worker's time in a frame than in the world before.
@@ -23,7 +24,7 @@ export const KINDS = [9, 32, 100, 1000];
  *  ceiling it may differ from world to world, so only the ceiling is judged (docs/architecture.md, seats).
  *  Of a zone that isn't needed only the opening may come, with its .tables: so many bytes of one, and of all of them.
  *  `past` is what may be on its way when the page breaks off its first request at the opening's end. */
-export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 1e9, cpu: 0.5, opening: 6.5e6, openings: 4e8, past: 2e6 };
+export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 1e9, cpu: 0.5, opening: 6.5e6, openings: 4e8, past: 2e6, top: 0.1 };
 /** Cells that the player needs on every side of the one they are in, corners included. */
 const NEAR = 2;
 /** Seconds of standing still before the flight, and the part of its end that is judged. */
@@ -48,10 +49,11 @@ export interface Flown {
   /** Bytes that came from the site until one could fly, and in all. */ until: number | null; came: number | null;
   /** What lies round the start, and along the start and the whole flight. */ start: Met | null; route: Met | null;
   /** What came of which zones until one could fly, and in all. */ first: Taken | null; whole: Taken | null;
+  /** The openings of all zones of the world that the way doesn't need. */ outside: Met | null;
   /** The disk, every two seconds. */ kept: Look[];
   drew: Drew[]; errors: number; /** Shaders the page gave up on: what wears them is drawn with the shared look. */ refused: number; load: number; build: string;
 }
-const nothing = (kinds: number, again: boolean): Flown => ({ kinds, zones: kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, first: null, whole: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
+const nothing = (kinds: number, again: boolean): Flown => ({ kinds, zones: kinds, again, failed: "", seconds: 0, started: false, tables: null, cpu: null, draws: null, empty: { gpu: 0, page: 0, rest: 0 }, rest: null, flying: null, peak: null, card: null, until: null, came: null, start: null, route: null, first: null, whole: null, outside: null, kept: [], drew: [], errors: 0, refused: 0, load: loadavg()[0], build: "" });
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const size = (b: number | null) => (b === null ? "-" : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`);
 const mb = (b: Bytes | null) => size(b && total(b));
@@ -150,6 +152,17 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
     }
     const other = f?.whole?.openings;
     add(name("openings of other zones"), good(f) && !!other && other.most <= LIMITS.opening && other.bytes <= LIMITS.openings, !good(f) ? why(f) : !other ? "they weren't counted" : other.zones ? `${size(other.bytes)} from ${other.zones} zones (at most ${size(LIMITS.openings)}), up to ${size(other.most)} each (at most ${size(LIMITS.opening)})${f.first?.openings.zones ? `; ${size(f.first.openings.bytes)} of it before one could fly` : ""}` : "none");
+  }
+  // With 100 kinds nearly all are on the way, and the openings of the rest are far below any limit. So the smallest
+  // and the largest world that have more of them than may come are held against each other.
+  if (worlds.some((f) => f?.outside?.zones)) {
+    const full = worlds.filter((f): f is Flown => !!f?.outside && f.outside.bytes > LIMITS.openings), [a, b] = [full[0], full.at(-1)], what = "openings of other zones, however many there are";
+    if (!a || !b || a === b) add(what, false, `nothing to compare: it takes two worlds with over ${size(LIMITS.openings)} of them, as 600 and 1,000 kinds have`);
+    else if (!good(a) || !good(b) || !a.whole || !b.whole) add(what, false, !good(a) ? why(a) : !good(b) ? why(b) : "they weren't counted");
+    else {
+      const [x, y] = [a.whole.openings.bytes, b.whole.openings.bytes];
+      add(what, y <= x * (1 + LIMITS.top), `${size(y)} of ${size(b.outside!.bytes)} with ${b.kinds} ${unit}, ${size(x)} of ${size(a.outside!.bytes)} with ${a.kinds} (at most +${100 * LIMITS.top}%)`);
+    }
   }
   return marks;
 }
@@ -262,9 +275,15 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
   const sort = async (came: { files: Map<string, number>; begins: Map<string, number> } | null, needed: Map<string, number>) => {
     if (!came) return null;
     const others = new Map<string, Opening>();
-    for (const zone of new Set([...came.files.keys()].map(zoneOf))) if (zone && !needed.has(zone)) others.set(zone, { end: await openingEnd(stretch(`${zone}.wshard`)), tables: await weigh(`${zone}.tables`) ?? 0 });
+    for (const zone of new Set([...came.files.keys()].map(zoneOf))) if (zone && !needed.has(zone)) others.set(zone, await opening(zone));
     return sorted(came.files, came.begins, needed, others);
   };
+  const opening = async (zone: string): Promise<Opening> => ({ end: await openingEnd(stretch(`${zone}.wshard`)), tables: await weigh(`${zone}.tables`) ?? 0 });
+  if (route) {
+    const rest = names([...cells.keys()]).map(bare).filter((k) => !route.of.has(k));
+    f.outside = { zones: rest.length, bytes: 0 };
+    for (let i = 0; i < rest.length; i += 16) for (const o of await Promise.all(rest.slice(i, i + 16).map(opening))) f.outside.bytes += o.end + o.tables;
+  }
   let early: { files: Map<string, number>; begins: Map<string, number> } | null = null;
   f.start = start && start.all;
   f.route = route && route.all;

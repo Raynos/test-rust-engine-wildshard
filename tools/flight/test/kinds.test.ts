@@ -22,7 +22,7 @@ const NONE: Part = { zones: 0, bytes: 0, most: 0 };
 const flown = (kinds: number, mb: number, o: Partial<Flown> = {}): Flown => {
   const zones = Math.min(kinds, 30);
   return { kinds, zones: kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
-    start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, first: { twice: NONE, openings: NONE, detail: NONE }, whole: { twice: NONE, openings: NONE, detail: NONE }, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
+    start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, first: { twice: NONE, openings: NONE, detail: NONE }, whole: { twice: NONE, openings: NONE, detail: NONE }, outside: null, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
 };
 const WORLDS = [9, 32, 100, 1000];
 /** All worlds as a good page flies them, but for what is said here. */
@@ -213,6 +213,21 @@ test("what came is sorted by zone: needed, only the opening, or detail that nobo
   // c overshoots a little, d asks once behind its opening, e never broke off its first request.
   const told = sorted(files, new Map([["/data/a.wshard", 9 * MB], ["/data/d.wshard", 4 * MB]]), new Map([["a", 11 * MB], ["b", 11 * MB]]), others);
   assert.deepEqual(told, { twice: { zones: 1, bytes: 21 * MB, most: 21 * MB }, openings: { zones: 1, bytes: 5.3 * MB, most: 5 * MB }, detail: { zones: 2, bytes: 12 * MB, most: 9 * MB } });
+});
+test("the limit of the openings doesn't grow with the number of kinds: two worlds that have more than may come", () => {
+  const what = "openings of other zones, however many there are", world = (kinds: number, o: Partial<Flown> = {}) => flown(kinds, 1000, { outside: { zones: Math.max(0, kinds - 80), bytes: Math.max(0, kinds - 80) * MB }, ...o }), judge = (small: number, large: number, change: Partial<Flown> = {}) => {
+    const taken = (mb: number) => ({ twice: NONE, detail: NONE, openings: { zones: 300, bytes: mb * MB, most: MB } }), kinds = [9, 100, 600, 1000];
+    return judgeKinds([world(9), world(100, { whole: taken(20), came: 220 * MB }), world(600, { whole: taken(small), came: (200 + small) * MB }), world(1000, { whole: taken(large), came: (200 + large) * MB, ...change }), world(9, { again: true })], kinds);
+  };
+  assert.deepEqual(failed(judge(315, 330)), []);
+  assert.match(judge(315, 330).find((m) => m.name === what)!.detail, /330 MB of 920 MB with 1000 kinds, 315 MB of 520 MB with 600/);
+  // Both under 400 MB, but the larger world took more.
+  assert.deepEqual(failed(judge(315, 380)), [what]);
+  assert.ok(failed(judge(315, 315, { failed: "x" })).includes(what));
+  // A page that takes none passes; one large world alone says nothing; worlds without other zones have no such line.
+  assert.deepEqual(failed(judge(0, 0)), []);
+  assert.deepEqual(failed(judgeKinds([world(9), world(1000), world(9, { again: true })], [9, 1000])), [what]);
+  assert.ok(!judgeKinds([world(9), world(32), world(9, { again: true })], [9, 32]).some((m) => m.name === what));
 });
 test("the opening ends with the last segment of tier 8", async () => {
   const file = Buffer.alloc(4000), chunk = (i: number, tag: string, at: number, bytes: number) => { const o = 256 + 48 * i; file.write(tag, o, "latin1"); file.writeBigUInt64LE(BigInt(at), o + 8); file.writeUInt32LE(bytes, o + 16); };
