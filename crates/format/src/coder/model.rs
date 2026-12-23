@@ -1068,7 +1068,7 @@ fn looks<C: Coder>(c: &mut C, s: Option<&Group>, to: &mut Group, ways: &[Way], b
                             let (x, y) = (a.extra[k] as i32, b.extra[k] as i32);
                             let guess = twin.map_or((x + y) >> 1, |t| t.extra[k] as i32);
                             let off = c.signed(EXTRAS + 4 + k * 4 + size(x - y), s.map_or(0, |s| s.extra[k] as i32 - guess));
-                            guess.wrapping_add(off) as u16 & 1023
+                            guess.wrapping_add(off) as u16
                         });
                         extras.add(v);
                         v

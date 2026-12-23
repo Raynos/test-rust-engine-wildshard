@@ -14,6 +14,10 @@ use crate::world::FarRecord;
 use crate::{NEVER, hash16};
 use bytemuck::{Pod, Zeroable, bytes_of, cast_slice, cast_slice_mut};
 
+pub mod half;
+pub mod light;
+pub mod today;
+
 pub const ZONE_MAJOR: u16 = 3;
 pub const ZONE_MINOR: u16 = 0;
 /// Fetch so much first. It holds the whole root, and what fits of the look from afar.
@@ -48,6 +52,8 @@ pub mod part {
     pub const TABL: [u8; 4] = *b"TABL";
     /// The tables that only the game and tools need, as a `Bundle`.
     pub const MORE: [u8; 4] = *b"MORE";
+    /// What `today` needs to make pages of 16 KiB: see today.rs. Not for a reader that takes packs.
+    pub const PAGE: [u8; 4] = *b"PAGE";
     /// Fields of plants: see field.rs.
     pub const FELD: [u8; 4] = *b"FELD";
 }
@@ -104,7 +110,12 @@ records! {
         cook_changed: u32,
         /// What the zone needs of a seat: `docs/architecture.md`, section 7.
         needs: [u32; 16],
-        reserved: [u32; 11],
+        /// Its coarsest group as the streamer knows it: `stream::meta::ChildRef`, word by word. So that a world file
+        /// can tell it before the zone is open.
+        top: [u32; 8],
+        /// Pages of groups that belong to models.
+        model_pages: u32,
+        reserved: [u32; 2],
         /// BLAKE3 of the first `root_len` bytes with this field zero.
         root_hash: [u8; 32],
     }
@@ -388,6 +399,26 @@ impl<'a> Front<'a> {
     }
 }
 
+/// The part `FELD` as a shard has it. Every part is filled up to whole words, and `Fields::parse` takes no byte more
+/// than there are. Where this finds something odd, it leaves that to `Fields::parse` to say.
+pub(crate) fn fields_of(filled: &[u32]) -> &[u8] {
+    use crate::field::{FieldBlock, FieldRow, FieldsHeader, ShapeRow};
+    let bytes: &[u8] = cast_slice(filled);
+    let len = || -> Option<usize> {
+        let (head, rest) = bytes.split_at_checked(size_of::<FieldsHeader>())?;
+        let h: FieldsHeader = *cast_slice(head).first()?;
+        let rows = (h.fields as usize).checked_mul(size_of::<FieldRow>())?;
+        let shapes = (h.shapes as usize).checked_mul(size_of::<ShapeRow>())?;
+        let blocks = (h.fields as usize).checked_add(1)?.checked_mul(size_of::<FieldBlock>())?;
+        let at = rows.checked_add(shapes)?;
+        let list: &[FieldBlock] = cast_slice(rest.get(at..at.checked_add(blocks)?)?);
+        let stored: u64 = list.iter().map(|b| b.stored as u64).sum();
+        (size_of::<FieldsHeader>() + at + blocks).checked_add(usize::try_from(stored).ok()?)
+    };
+    let len = len().filter(|n| (*n..n.saturating_add(4)).contains(&bytes.len()));
+    &bytes[..len.unwrap_or(bytes.len())]
+}
+
 pub(crate) fn unpack_part(p: &Part, stored: &[u8], u: &mut Unpacker, out: &mut Vec<u32>) -> Result<()> {
     if stored.len() != p.stored as usize {
         return Err(Error::Short("part"));
@@ -432,7 +463,7 @@ fn long((low, how): (&u16, &u8)) -> u32 {
     *low as u32 | (*how as u32 >> 4) << 16
 }
 impl Entry {
-    fn check(&self, number: u32, stored: &[u8]) -> Result<()> {
+    pub(crate) fn check(&self, number: u32, stored: &[u8]) -> Result<()> {
         if stored.len() != self.len as usize {
             return Err(Error::Short("pack"));
         }
@@ -488,6 +519,15 @@ impl<'a> Entries<'a> {
     }
     pub fn is_empty(&self) -> bool {
         self.lengths.is_empty()
+    }
+    /// All of them in their order.
+    pub fn each(&self, mut f: impl FnMut(usize, Entry)) {
+        let mut offset = self.data;
+        for i in 0..self.len() {
+            let len = long((&self.lengths[i], &self.packings[i]));
+            f(i, Entry { offset, len, check: self.checks[i], packing: self.packings[i] & 15 });
+            offset += len as u64;
+        }
     }
     /// `i` counts within the step.
     pub fn get(&self, i: usize) -> Option<Entry> {
@@ -653,7 +693,7 @@ impl<'a> ZoneFile<'a> {
         self.bundle()?.get(tag::EDGE)
     }
     pub fn things(&self) -> Result<Things<'_>> {
-        Things::of(self.bundle()?, Bundle::parse(cast_slice(&self.more))?, cast_slice(&self.fields))
+        Things::of(self.bundle()?, Bundle::parse(cast_slice(&self.more))?, fields_of(&self.fields))
     }
     pub fn entries(&self, step: u8) -> Option<Entries<'_>> {
         let raw = &self.entries.iter().find(|e| e.0 == step)?.1;
@@ -718,6 +758,8 @@ pub struct ZoneParts {
     pub tables: Vec<u8>,
     pub more: Vec<u8>,
     pub fields: Vec<u8>,
+    /// How many pages, and the part `PAGE`: see `today::write_part`. Left out if there are none.
+    pub pages: (u32, Vec<u8>),
 }
 
 pub(crate) type Made = (Part, Vec<u8>);
@@ -837,6 +879,11 @@ impl ZoneParts {
             out.push(e);
             data.push(d);
         }
+        if self.pages.0 > 0 {
+            let lanes = size_of::<today::Row>() as u16;
+            let p = Part { tag: part::PAGE, count: self.pages.0, lanes, ..Default::default() };
+            out.push(made(p, &self.pages.1, zstd));
+        }
         for (tag, raw) in [(part::MORE, &self.more), (part::FELD, &self.fields)] {
             if !raw.is_empty() {
                 out.push(whole(tag, raw));
@@ -890,4 +937,32 @@ pub fn slot_for(slots: &mut Vec<Slot>, own: u16, group: u16, cluster: usize) -> 
 /// A table for `read::write_bundle`.
 pub fn table<T: Pod>(tag: [u8; 4], list: &[T]) -> ([u8; 4], usize, Vec<u8>) {
     (tag, size_of::<T>(), cast_slice::<T, u8>(list).to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::field::{FieldBlock, FieldRow, FieldsHeader};
+
+    #[test]
+    fn fields_get_their_own_length_back() {
+        let head = FieldsHeader { version: 1, fields: 1, ..Default::default() };
+        let blocks = |last| [FieldBlock { stored: 3, raw: 0 }, FieldBlock { stored: last, raw: 0 }];
+        for last in 0..8 {
+            let mut bytes = bytemuck::bytes_of(&head).to_vec();
+            bytes.extend([0; size_of::<FieldRow>()]);
+            bytes.extend(cast_slice::<_, u8>(&blocks(last)));
+            bytes.extend(vec![7; 3 + last as usize]);
+            let mut words = vec![0u32; bytes.len().div_ceil(4)];
+            cast_slice_mut::<u32, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
+            assert_eq!(fields_of(&words), bytes, "{last}");
+            // Whole words too many or too few are for `Fields::parse` to find.
+            words.push(0);
+            assert_eq!(fields_of(&words).len(), words.len() * 4);
+            words.truncate(words.len() - 2);
+            assert_eq!(fields_of(&words).len(), words.len() * 4);
+        }
+        assert!(fields_of(&[]).is_empty() && fields_of(&[1, 2, 3]).len() == 12);
+        assert_eq!(fields_of(&[u32::MAX; 9]).len(), 36);
+    }
 }
