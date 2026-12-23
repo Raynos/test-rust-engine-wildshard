@@ -799,6 +799,36 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, frame times in the quiet.** Trial build against release 25, 3456x2234, headless, nothing
+  else running. Worker per frame, corner dive: median 10.9 to 3.9 ms, slowest 1% from 22.2 to 7.7.
+  Reversals: 9.6 to 3.9 and 11.8 to 6.6. Under the 8.3 ms of 120 FPS, not yet under our own goal of
+  5. What is left: the streamer's two checks (3.4 of 6.1 ms in slow frames) and the list of drawn
+  pages (1.1). The card's own time was not recorded; it may be the next limit.
+- **2026-12-23, noclip off before the shapes are there.** Walking already waits for solid ground.
+  Turning noclip off in flight doesn't: until the shapes have loaded the player goes through ground
+  and walls while the menu says "off", and later a slow shape holds them for 120 frames at most.
+  Online too. New: noclip goes off when the shapes are there, the screen says so, no time limit
+  on the hold, and shapes that were given up are asked for again.
+- **2026-12-23, when "Fly early" opens.** The plan waited for the solid ground under the player. In
+  free flight nobody asks for solid shapes, so it would never open. Now: the drawn ground under the
+  player, nothing missing in any direction, and at most 1% of the picture more than 16 px off. And
+  PLAY opens at the latest 10 s after the whole world is on the disk.
+- **2026-12-23, releases 26, 27, 28.** Everything in one release waited for its slowest part. Now: 26 is
+  the loader that gives up less easily and takes over files already on the disk; 27 adds the
+  faster frames, the settings row that removes the saved world, and lighter zones; 28 brings the
+  streamer's new order, the sorted see-through clusters, "Fly early" and the noclip cure.
+- **2026-12-23, files already on the disk are taken over.** A new release used to fetch the whole world
+  again (721 MB). Now the page moves the old store's pages into the new one: 25 MB in the test. Old
+  and new together reached 1,489 MB on the disk; the store must stay under 1 GB at every moment.
+- **2026-12-23, a zone's check missed a buried lake.** Nalati's lighter land matched its own
+  fingerprint and still buried an arena under 87 m of rock and a lake under 55 m. New for every
+  zone: compare with the version online, a reason for every changed line, and the height of the
+  ground at each named place, in the cooked file too.
+- **2026-12-23, smoke and fire folded by an old cook.** Brasscap's smoke lost its shape in a cook made
+  with an older tool. The present cook keeps it; zones cooked with the old one are cooked again.
+- **2026-12-23, two trials that lost.** Letting trees give way first when space is short makes Mossgate
+  and Nalati land coarser, so it stays out. Pine Hollow's fuller far forest took too much of the
+  grid's budget; a leaner one keeps a quarter of the tallest trees.
 - **2026-12-23, why a still picture isn't still: found.** The lists the card fills come out in another
   order in every frame. See-through clusters behind each other then swap: whole stretches of
   Driftwood's light columns flip by up to 20 of 255. Next: the card sorts the see-through clusters of
