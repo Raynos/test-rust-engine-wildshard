@@ -631,8 +631,9 @@ of 20 bits), and where every 256th pack starts
   that nothing is lost twice. Each tile is as small as it can be while it keeps to these rules, and stays as it
   was if it can't:
   - Its error against the source is at most 1 dB above that of the tile before, or 42 dB. Colour counts as much
-    as it can be seen. It is never under 28 dB: blocks hold some reliefs no better than 23 dB, and a second loss
-    as large makes another pattern of them, which shows from 1.5 m. No solid texel's colour is more than 48 of 255 off, or 16 more than before.
+    as it can be seen. It is never under 28 dB, and a tile that was under it before stays as it was: blocks hold
+    some reliefs no better than 23 dB, and what is wrong with them is a pattern that shows from 1.5 m, so even a
+    truer tile looks different. No solid texel's colour is more than 48 of 255 off, or 16 more than before.
   - The fourth channel is held to rules of its own, over every texel of the picture, seen or not. Where the
     source is 0 or 255 it is at most 4 off; if it isn't opacity but, say, roughness, as far as before if that
     was more, but no more texels than before turn from clear to solid or back. Anywhere it is at most 24 off, or 8 more than before, and on average at most 1 more than before.
@@ -738,6 +739,11 @@ Which parts a cluster has is in its `parts`:
   change, it keeps the light of its 8 until the coarser form comes. So the light may jump there
   if far more than 8 lamps stand together. In Pine Hollow, with 240, the largest jump is 12 of 255
   (online form: 77).
+- **A cluster's ball picks its lamps.** They are the first 8 whose reach touches it, so with other
+  balls other lamps go out. `cook renew` writes a ball that picks the same 8 as the shard's, at every
+  place where a copy stands: the middle moves until it does. If none can be written, the comparison
+  allows no point to get more than 8 of 255 brighter or darker (`LAMPS_OFF`), and the report counts
+  such clusters. Lamps on something that moves aren't looked at.
 - **Ranges** belong to the group: lowest and highest of each of the 8 values. Whole numbers stay
   whole.
 - **Where even steps would lose small extra values beside large ones**, such as a lamp's light beside a
@@ -820,7 +826,7 @@ and is the model for the shader. The cook uses the same writer, so both count th
 | 1 to 3 | lowest x, y, z, i32 |
 | 4 | group 16, source 16 (65,535: none) |
 | 5 | material 16, space 8, log2 of unit 8 |
-| 6 | ball: middle in the box 3 x 8, radius 8, as 2^(v / 11) units |
+| 6 | ball: middle in the box 3 x 8, radius 8, as 2^(v / 11) units. It picks the lamps, see below |
 | 7 | cone: axis 2 x 8, cutoff 8; parts 8 |
 | 8 | where its words start 16, words of heads 11, bits of `fine` 5 |
 | 9 | flags |

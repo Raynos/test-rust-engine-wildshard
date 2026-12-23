@@ -339,8 +339,7 @@ impl Group {
     }
     /// Middle and radius in metres of the ball round a cluster at every moment of its change.
     pub fn ball(&self, c: &Cluster) -> [f32; 4] {
-        let (lo, hi) = box_of(self.points_of(c));
-        ball(c.ball, lo, std::array::from_fn(|k| width(lo[k], hi[k])), c.unit)
+        c.ball_with(self.points_of(c))
     }
     pub fn corners_of(&self, c: &Cluster) -> &[u8] {
         &self.corners[c.first_corner as usize..][..c.triangles as usize * 3]
@@ -1002,9 +1001,18 @@ pub fn ball(b: [u8; 4], lo: [i32; 3], size: [u32; 3], unit: i8) -> [f32; 4] {
 }
 
 impl Cluster {
+    /// Its ball in metres, middle and radius, if these are its points.
+    pub fn ball_with(&self, points: &[Point]) -> [f32; 4] {
+        let (lo, hi) = box_of(points);
+        ball(self.ball, lo, std::array::from_fn(|k| width(lo[k], hi[k])), self.unit)
+    }
     /// The least ball of [`ball`]'s kind that holds all of `points` and `also` (metres): the places its
     /// points slide to. None if it would be too large to write.
     pub fn enclose(&mut self, points: &[Point], also: impl Iterator<Item = [f64; 3]> + Clone) -> Option<()> {
+        self.enclose_round(points, also, None)
+    }
+    /// The same round a given middle, or as near to it as can be written, and at least as wide as the given ball.
+    pub fn enclose_round(&mut self, points: &[Point], also: impl Iterator<Item = [f64; 3]> + Clone, round: Option<[f64; 4]>) -> Option<()> {
         let lo: [i32; 3] = std::array::from_fn(|k| points.iter().map(|p| p.place[k]).min().unwrap_or(0));
         let size = std::array::from_fn(|k| width(lo[k], points.iter().map(|p| p.place[k]).max().unwrap_or(0)));
         let all = points.iter().map(|p| p.at(self.unit)).chain(also);
@@ -1018,13 +1026,14 @@ impl Cluster {
         let step = 2f64.powi(self.unit as i32);
         let mid: [u8; 3] = std::array::from_fn(|k| {
             let side = ((1u64 << size[k]) - 1) as f64;
-            let at = ((a[k] + b[k]) * 0.5 / step - lo[k] as f64) / side.max(1.0);
+            let at = (round.map_or((a[k] + b[k]) * 0.5, |r| r[k]) / step - lo[k] as f64) / side.max(1.0);
             (at.clamp(0.0, 1.0) * 255.0).round() as u8
         });
         let m = ball([mid[0], mid[1], mid[2], 0], lo, size, self.unit);
         let far = all.map(|p| (0..3).map(|k| (p[k] - m[k] as f64).powi(2)).sum::<f64>().sqrt()).fold(0.0, f64::max);
         // A little more than needed, so that no card's own rounding cuts anything off.
-        let steps = ((far / step * 1.001 + 0.01).max(1.0).log2() * RADIUS_STEPS as f64).ceil();
+        let least = far / step * 1.001 + 0.01;
+        let steps = (least.max(round.map_or(1.0, |r| r[3] / step)).max(1.0).log2() * RADIUS_STEPS as f64).ceil();
         if steps > 255.0 {
             return None;
         }

@@ -520,6 +520,10 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
     if x.len() != y.len() || x.iter().zip(&y).any(|(x, y)| x.map(|c| (c.0, c.1)) != y.map(|c| (c.0, c.1))) {
         return Err(format!("other triangles ({} and {})", x.len(), y.len()));
     }
+    let lamps = a.lamps_off(p, [d.center[0], d.center[1], d.center[2], d.radius]);
+    if lamps > crate::renew::LAMPS_OFF {
+        return Err(format!("other lamps, {lamps:.0} of 255 brighter or darker"));
+    }
     // Everything it draws has to be in its ball.
     let step = 2f32.powi(-(d.grid_log2 as i32));
     for i in 0..q.own().len() {

@@ -7,8 +7,8 @@ use format::batch::Batch;
 use format::coder::write::Written;
 use format::coder::{self, Loss};
 use format::group::{self, Cluster, Group, Kind, NO_AIM, NO_SOURCE, OWN, Point, Worn, aim, aim_parts, parts};
-use format::zone::light::{falling, finish, lamps_near, lamps_shown};
-use format::point::decode_normal;
+use format::zone::light::{SHOWN, falling, finish, lamps_near, lamps_shown};
+use format::point::{decode_channel, decode_normal, encode_normal};
 use format::read::write_bundle;
 use format::solid::{SLOT, Solid, SolidPage};
 use format::types::{alpha, cluster_flags, group_flags, page_kind};
@@ -16,7 +16,7 @@ use format::zone::{
     GroupPacks, Look, Pack, Reach, Record, ZoneFile, ZoneHead, ZoneParts, packing, record_flags, slot_for, table,
 };
 use format::{BAKED, NEVER, NONE, NearPoint, PAGE_SIZE, Page, Shard, tag};
-use glam::Vec3;
+use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::fmt::Write as _;
@@ -86,7 +86,16 @@ pub(crate) struct Source<'a> {
     reach: Vec<Reach>,
     /// Coarser groups as the old file has them, then the top groups of the models that a batch places.
     parents: Vec<Vec<u16>>,
+    /// By model: the places where a copy of it has so many lamps about that the renderer leaves some out.
+    crowds: Vec<Vec<Crowd>>,
     form: Form,
+}
+
+/// A place where a model stands among many lamps, and those that may reach it, by their numbers.
+struct Crowd {
+    turn: Affine3A,
+    big: f32,
+    lamps: Vec<usize>,
 }
 
 impl<'a> Source<'a> {
@@ -154,7 +163,101 @@ impl<'a> Source<'a> {
                 *r = Reach::default();
             }
         }
-        Ok(Self { s, groups, by_group, batches, reach, parents, form: Form::default() })
+        let mut src = Self { s, groups, by_group, batches, reach, parents, crowds: vec![], form: Form::default() };
+        src.crowds = src.crowds()?;
+        Ok(src)
+    }
+    fn crowds(&self) -> Result<Vec<Vec<Crowd>>, String> {
+        let mut size = vec![0f32; self.reach.len()];
+        for o in self.by_group.iter().flatten() {
+            let size = &mut size[self.groups[o.c.group as usize].model as usize];
+            *size = size.max(Vec3::from(o.c.center).length() + o.c.radius);
+        }
+        let still = || self.s.lights.iter().enumerate().filter(|l| l.1.mover < 0);
+        let mut crowds: Vec<Vec<Crowd>> = size.iter().map(|_| vec![]).collect();
+        if still().count() > SHOWN {
+            crowds[0].push(Crowd { turn: Affine3A::IDENTITY, big: 1.0, lamps: still().map(|l| l.0).collect() });
+        }
+        for b in self.batches.values() {
+            let (runs, list) = Page::parse_instances(b).map_err(|e| e.to_string())?;
+            for r in runs {
+                for i in &list[r.first as usize..][..r.count as usize] {
+                    let scale = Vec3::from(i.scale.map(half::decode));
+                    let big = scale.abs().max_element();
+                    // More than any new ball needs, so that no lamp is missing here.
+                    let wide = size[r.model as usize] * big * 1.5 + 4.0;
+                    let near = |l: &format::Light| Vec3::from(l.pos).distance(i.pos.into()) < l.range + wide;
+                    let lamps: Vec<usize> = still().filter(|l| near(l.1)).map(|l| l.0).collect();
+                    if lamps.len() > SHOWN {
+                        let [x, y, z] = i.rot.map(|v| v as f32 / 32767.0);
+                        let turn = Quat::from_xyzw(x, y, z, (1.0 - x * x - y * y - z * z).max(0.0).sqrt());
+                        let turn = Affine3A::from_scale_rotation_translation(scale, turn, i.pos.into());
+                        crowds[r.model as usize].push(Crowd { turn, big, lamps });
+                    }
+                }
+            }
+        }
+        Ok(crowds)
+    }
+    /// How far a cluster's shader may move its points, as `cull.wgsl` counts it.
+    fn moved(&self, o: &Old<'_>) -> f32 {
+        let shader = self.s.materials.get(o.c.material as usize).filter(|_| o.c.material != BAKED).map(|m| m.shader);
+        let f = shader.and_then(|f| self.s.shader_functions.get(f as usize));
+        if f.is_some_and(|f| f.flags & 1 != 0) { 2.0 } else { 0.0 }
+    }
+    fn crowds_of(&self, o: &Old<'_>) -> &[Crowd] {
+        &self.crowds[self.groups[o.c.group as usize].model as usize]
+    }
+    /// The lamps that the renderer picks for a cluster with this ball in one place, by their numbers: the first
+    /// eight that reach it.
+    fn picked<'b>(&'b self, c: &'b Crowd, [x, y, z, r]: [f32; 4], moved: f32) -> impl Iterator<Item = usize> + 'b {
+        let (at, r) = (c.turn.transform_point3([x, y, z].into()), r * c.big + moved);
+        let reach = move |l: &usize| {
+            let l = &self.s.lights[*l];
+            Vec3::from(l.pos).distance_squared(at) < (l.range + r) * (l.range + r)
+        };
+        c.lamps.iter().copied().filter(reach).take(SHOWN)
+    }
+    /// Whether it picks the same ones, in the same order, for a cluster with this ball as with its old one,
+    /// wherever it stands.
+    pub fn same_lamps(&self, o: &Old<'_>, ball: [f32; 4]) -> bool {
+        let (moved, [x, y, z]) = (self.moved(o), o.c.center);
+        self.crowds_of(o).iter().all(|c| self.picked(c, [x, y, z, o.c.radius], moved).eq(self.picked(c, ball, moved)))
+    }
+    /// How much brighter or darker any of its points gets by the lamps picked for this ball, in 255ths of the
+    /// picture: 0 if they are the same ones, otherwise at least a little more than 0.
+    pub fn lamps_off(&self, o: &Old<'_>, ball: [f32; 4]) -> f32 {
+        let (moved, [x, y, z]) = (self.moved(o), o.c.center);
+        let space = &self.s.spaces[o.c.space as usize];
+        let mut most = 0f32;
+        for c in self.crowds_of(o) {
+            let was: Vec<usize> = self.picked(c, [x, y, z, o.c.radius], moved).collect();
+            let now: Vec<usize> = self.picked(c, ball, moved).collect();
+            if was == now {
+                continue;
+            }
+            most = most.max(0.01);
+            if o.c.flags & cluster_flags::UNLIT != 0 {
+                continue;
+            }
+            let straight = c.turn.matrix3.inverse().transpose();
+            for q in o.own() {
+                let at = Vec3::from(o.c.origin) + Vec3::from(q.pos().map(|v| v as f32)) * 2f32.powi(-(o.c.grid_log2 as i32));
+                let at = c.turn.transform_point3(at);
+                let normal = encode_normal((straight * Vec3::from(decode_normal(q.normal()))).normalize_or(Vec3::Y).into());
+                let shine = |l: &[usize]| {
+                    let falls = falling(space, l.iter().map(|&l| &self.s.lights[l]), self.s.live, at.into(), normal, q.light());
+                    let color = q.color();
+                    std::array::from_fn::<f32, 3, _>(|k| {
+                        let v = decode_channel(color[k]) * falls[k] * space.sun_col[3].max(0.01);
+                        (v / (v + 1.0)).max(0.0).sqrt() * 255.0
+                    })
+                };
+                let (a, b) = (shine(&was), shine(&now));
+                most = (0..3).map(|k| (a[k] - b[k]).abs()).fold(most, f32::max);
+            }
+        }
+        most
     }
     /// Copies of it stand in many places, so nothing about its light can be finished.
     fn copied(&self, g: u32) -> bool {
@@ -340,6 +443,11 @@ pub struct Sums {
     pub other_look: usize,
     /// Points that go to a place where nothing coarser has a point: they get a hidden one.
     pub nowhere: usize,
+    /// Clusters that the renderer lights with other lamps than before: more than eight reach them, and no ball that
+    /// can be written chooses the same ones.
+    pub other_lamps: usize,
+    /// The most that this changes a point, in 255ths of the picture.
+    pub lamps_off: f32,
     /// The largest such difference of a colour, in 255ths.
     pub worst_look: u8,
     /// KB on the card.
@@ -354,6 +462,8 @@ impl Sums {
         self.aims += o.aims;
         self.other_look += o.other_look;
         self.nowhere += o.nowhere;
+        self.other_lamps += o.other_lamps;
+        self.lamps_off = self.lamps_off.max(o.lamps_off);
         self.worst_look = self.worst_look.max(o.worst_look);
         self.kb += o.kb;
         self.near_kb += o.near_kb;
@@ -768,7 +878,12 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
         let ends = p.order.points.iter().map(|&v| {
             place(&o.points[o.target(v as usize)]).map(|v| v as f64 * step)
         });
-        cluster.enclose(&points, ends).ok_or_else(|| bad("a cluster's ball is too large to write"))?;
+        cluster.enclose(&points, ends.clone()).ok_or_else(|| bad("a cluster's ball is too large to write"))?;
+        // The first eight lamps that reach the ball light it, so where more do, the ball has to pick the same ones as
+        // before, or other lamps go out than those one knows.
+        let off = keep_lamps(src, o, &mut cluster, &points, ends);
+        sums.other_lamps += (off > 0.0) as usize;
+        sums.lamps_off = sums.lamps_off.max(off);
         if !moves {
             for q in &mut points {
                 q.aim = 0;
@@ -828,6 +943,105 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
     out.slots = slots;
     let near = (!near.points.is_empty()).then_some(near);
     Ok((out, near, sums))
+}
+
+/// How much brighter or darker other lamps may make a point, in 255ths of the picture.
+pub const LAMPS_OFF: f32 = 8.0;
+
+/// Gives a cluster a ball for which the renderer picks the same lamps as for the old one. If none can be written it
+/// gets the one that changes least. Returns by how much: see [`Source::lamps_off`].
+fn keep_lamps(src: &Source<'_>, o: &Old<'_>, c: &mut Cluster, points: &[Point], ends: impl Iterator<Item = [f64; 3]> + Clone) -> f32 {
+    if src.same_lamps(o, c.ball_with(points)) {
+        return 0.0;
+    }
+    // What each place asks for: these lamps reach the ball, and those between them don't.
+    struct Ask<'a> {
+        place: &'a Crowd,
+        lamp: Vec3,
+        reach: f32,
+        inside: bool,
+    }
+    let (moved, [x, y, z]) = (src.moved(o), o.c.center);
+    let mut asks: Vec<Ask> = vec![];
+    for place in src.crowds_of(o) {
+        let picked: Vec<usize> = src.picked(place, [x, y, z, o.c.radius], moved).collect();
+        let last = if picked.len() < SHOWN { usize::MAX } else { picked[SHOWN - 1] };
+        asks.extend(place.lamps.iter().take_while(|&&l| l <= last).map(|&n| {
+            let l = &src.s.lights[n];
+            Ask { place, lamp: l.pos.into(), reach: l.range + moved, inside: picked.contains(&n) }
+        }));
+    }
+    let all: Vec<Vec3> = points.iter().map(|p| p.at(c.unit)).chain(ends.clone()).map(|p| Vec3::from(p.map(|v| v as f32))).collect();
+    let mut best = (src.lamps_off(o, c.ball_with(points)), c.ball);
+    // The steps of a radius are 6.5 % apart. Small ones first: what is outside the view should stay out.
+    for wider in 0..16 {
+        let wide = o.c.radius * (0.86 + wider as f32 * 0.03);
+        let mut at = Vec3::from(o.c.center);
+        // The middle goes where most is wrong, a little further each time than it needs.
+        for turn in 0..200 {
+            let round = [at.x as f64, at.y as f64, at.z as f64, wide as f64];
+            if c.enclose_round(points, ends.clone(), Some(round)).is_none() {
+                break;
+            }
+            let ball = c.ball_with(points);
+            if src.same_lamps(o, ball) {
+                return 0.0;
+            }
+            if turn % 20 == 0 {
+                let off = src.lamps_off(o, ball);
+                if off < best.0 {
+                    best = (off, c.ball);
+                }
+            }
+            let more = 1.0 + (turn % 10) as f32 * 0.1;
+            let mut push = (0.0, Vec3::ZERO);
+            for a in &asks {
+                let to = a.place.turn.transform_point3(at) - a.lamp;
+                let over = to.length() - a.reach - ball[3] * a.place.big;
+                let wrong = if a.inside { over } else { -over };
+                if wrong > push.0 {
+                    let way = a.place.turn.inverse().transform_vector3(to.normalize_or(Vec3::Y));
+                    push = (wrong, if a.inside { -way } else { way } * (wrong + 0.01) * more);
+                }
+            }
+            for p in &all {
+                let wrong = (at - *p).length() - wide.max(ball[3]);
+                if wrong > push.0 {
+                    push = (wrong, (*p - at).normalize_or(Vec3::Y) * wrong * more);
+                }
+            }
+            if push.0 == 0.0 {
+                break;
+            }
+            at += push.1;
+        }
+    }
+    // Lamps that reach the ball but none of its points may come and go. So look about for a ball that changes nothing
+    // one could see, always the same way: near the best one so far, now close by, now further off.
+    let mut seed = 0x9e37_79b9u32;
+    let mut dice = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+    };
+    let mut around = (Vec3::from(o.c.center), o.c.radius);
+    for i in 0..5000 {
+        if best.0 <= 0.5 {
+            break;
+        }
+        let step = around.1 * [0.15, 0.05, 0.015][i % 3];
+        let (at, wide) = (around.0 + Vec3::new(dice(), dice(), dice()) * step, o.c.radius * (1.05 + dice() * 0.2));
+        if c.enclose_round(points, ends.clone(), Some([at.x as f64, at.y as f64, at.z as f64, wide as f64])).is_some() {
+            let off = src.lamps_off(o, c.ball_with(points));
+            if off < best.0 {
+                best = (off, c.ball);
+                around.0 = at;
+            }
+        }
+    }
+    c.ball = best.1;
+    best.0
 }
 
 fn pack(raw: &[u8]) -> Pack {
@@ -1225,6 +1439,13 @@ fn report(new: &[u8], sums: &Sums) -> format::read::Result<String> {
         sums.worst_look,
         sums.nowhere,
     );
+    if sums.other_lamps > 0 {
+        let _ = writeln!(
+            out,
+            "{} clusters get other lamps than before, which changes a point by {:.1} of 255 at most",
+            sums.other_lamps, sums.lamps_off
+        );
+    }
     let _ = writeln!(out, "{:>6} {:>5} {:>8} {:>10} {:>10}", "part", "step", "count", "bytes", "unpacked");
     for p in z.front.parts {
         let name = String::from_utf8_lossy(&p.tag);
@@ -1336,7 +1557,7 @@ pub fn same_from(old: &[u8], new: &[u8], sources: Option<&[picture::Texels]>) ->
     let pictures = match sources {
         Some(_) => format!(
             "Every texture tile was held against its source: {others} with loss, within 1 dB of before or at 42 dB, \
-             none under 28 dB, opacity off by {} of 255 at most where it is none or all, a fourth channel by {} anywhere and by {:.2} on \
+             none under 28 dB before or now, opacity off by {} of 255 at most where it is none or all, a fourth channel by {} anywhere and by {:.2} on \
              average in the worst tile; \
              {kept} kept as they were, {coarse} of which are further off than 4 there. ",
             worst.edge, worst.most, worst.mean
@@ -1483,6 +1704,10 @@ fn compare(
             if (0..3).any(|k| p[k] < b[k] as f64 - 1e-4 || p[k] > b[k + 3] as f64 + 1e-4) {
                 return Err(format!("a point of cluster {ci} is outside its group's box"));
             }
+        }
+        let off = src.lamps_off(o, ball.map(|v| v as f32));
+        if off > LAMPS_OFF {
+            return Err(format!("cluster {ci} gets other lamps, {off:.0} of 255 brighter or darker"));
         }
         // Its own look is never wrong: groups on full pages keep it.
         let look = (c.material, c.flags);

@@ -1746,6 +1746,40 @@ fn light_doesnt_jump_among_many_lamps() {
     assert_eq!(is.over[1], 0, "light jumps where a group gives way to its coarser form");
 }
 
+/// The renderer lights a cluster with the first eight lamps that reach its ball. So a new ball has to pick the
+/// same ones as the old one, for a copy wherever it stands.
+#[test]
+fn every_cluster_keeps_its_lamps() {
+    use ::cook::wspack::Light;
+    let mut b = PackBuilder::new("lanterns", [-60.0, -30.0, -60.0, 60.0, 90.0, 60.0]);
+    let (pos, tris, col) = ground(60);
+    let land = b.mesh("land", &pos, &tris, &col);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let (pos, tris, col) = ball(24, |d| d * (1.5 + noise(d * 9.0) * 0.4));
+    let rock = b.mesh("rock", &pos, &tris, &col);
+    let mut rng = Rng(7);
+    let rocks: Vec<[f32; 12]> = (0..60)
+        .map(|_| {
+            let (s, a) = (rng.range(0.5, 3.0), rng.range(0.0, std::f32::consts::TAU));
+            let (x, z) = (rng.range(-50.0, 50.0), rng.range(-50.0, 50.0));
+            [s * a.cos(), 0.0, s * a.sin(), x, 0.0, s, 0.0, 0.6, -s * a.sin(), 0.0, s * a.cos(), z]
+        })
+        .collect();
+    b.place(rock, 0, Kind::Rock, &rocks);
+    for _ in 0..150 {
+        let pos = [rng.range(-55.0, 55.0), 6.0, rng.range(-55.0, 55.0)];
+        b.json.lights.push(Light { space: 0, pos, color: [3.0, 2.0, 0.8], range: 14.0, cone: None, pulse: None, mover: None, live: None });
+    }
+    let file = cook_pack(&b.finish(), &Options { rounded: true, ..Default::default() }).expect("cook").file;
+    let models = format::Shard::parse(&file).expect("shard").tables.models.len();
+    assert!(models > 1, "the rocks aren't copies");
+    let (new, report) = ::cook::renew::renew(&file).expect("new form");
+    println!("{}", report.lines().filter(|l| l.contains("other lamps")).collect::<String>());
+    ::cook::renew::same(&file, &new).expect("the same lamps");
+    let made = ::cook::back::back(&new).expect("pages");
+    ::cook::back::same_pages(&file, &made).expect("the same lamps in its pages");
+}
+
 /// The boat of a ride that has one at each gate is in the file once. A boat with another deck is another model.
 #[test]
 fn movers_that_carry_the_same_share_a_model() {

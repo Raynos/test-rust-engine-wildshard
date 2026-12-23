@@ -81,7 +81,7 @@ fn looks(zone: &[u8], before: &[u8], sources: &[Texels]) {
         if zone[i] == before[i] {
             continue;
         }
-        assert!(!solid || db(&zone[i]) > 27.9, "tile {i}: {:.1} dB, {:.1} before", db(&zone[i]), db(&before[i]));
+        assert!(!solid || db(&zone[i]).min(db(&before[i])) > 27.9, "tile {i}: {:.1} dB, {:.1} before", db(&zone[i]), db(&before[i]));
         let used = || (0..t.used.len()).filter(|at| t.used[*at]);
         let off = |tile: &[[u8; 4]], at: usize| tile[at][3].abs_diff(t.source[at][3]);
         let most = used().map(|at| off(&before[i], at)).max().unwrap_or(0).saturating_add(8).max(24);

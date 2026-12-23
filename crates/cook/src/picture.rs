@@ -272,8 +272,9 @@ const MOST: u8 = 24;
 /// The same for the colour of a solid texel, and how much further than before.
 const COLOUR: [u8; 2] = [48, 16];
 
-/// No tile with loss is further than this from its source, in dB. Blocks can't hold some reliefs any better than
-/// 23 dB. A second loss that small makes another pattern of them, no worse, but one that shows from 1.5 m.
+/// No tile with loss is further than this from its source, in dB, and none that was further before gets one. The
+/// cooked blocks hold some reliefs no better than 23 dB, and what is wrong with them is a pattern that shows from
+/// 1.5 m: even a truer tile looks different there.
 const LEAST: f32 = 28.0;
 
 /// What a tile must keep to.
@@ -288,11 +289,11 @@ pub struct Limit {
 }
 impl Limit {
     /// `today`: the tile's blocks as they were cooked. At most `worse` dB more than theirs, or at `enough` dB, but
-    /// never under [`LEAST`].
+    /// never under [`LEAST`]. Where theirs are under it, nothing but themselves will do.
     pub fn new(t: &Tile, today: &[u8], worse: f32, enough: f32) -> Self {
         let (error, o) = t.compare(today);
         let at = |db: f32| 65025.0 / 10f32.powf(db / 10.0);
-        let error = (error * 10f32.powf(worse / 10.0)).max(at(enough)).min(at(LEAST));
+        let error = if error > at(LEAST) { 0.0 } else { (error * 10f32.powf(worse / 10.0)).max(at(enough)).min(at(LEAST)) };
         let edge = if t.opacity || !t.alpha { EDGE } else { o.edge.max(EDGE) };
         let (most, colour) = (o.most.saturating_add(8).max(MOST), o.colour.saturating_add(COLOUR[1]).max(COLOUR[0]));
         Self { error, opacity: o.mean + MEAN, edge, most, colour, turned: o.turned }
