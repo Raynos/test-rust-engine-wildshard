@@ -43,6 +43,7 @@ use crate::loader::{ALIVE, SOLID};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
+use crate::order::AROUND;
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
@@ -400,6 +401,8 @@ pub struct World {
     /// The places of each kind of zone.
     zones_of: Vec<Vec<u32>>,
     place_at: HashMap<[i32; 2], u32>,
+    /// By kind: it has been in the 5 x 5. Before that its detail may be refused, see `Openings::is_near`.
+    was_near: Vec<bool>,
     /// The places that show more than their far shape, or did until just now. Frames look at these, and
     /// never at all there are.
     active: Vec<u32>,
@@ -625,6 +628,7 @@ impl World {
             own_shaders,
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
+            was_near: vec![false; zones_of.len()],
             zones_of,
             place_at: layout
                 .places
@@ -734,6 +738,21 @@ impl World {
         self.kinds[kind].open(o);
         self.brain.opened(kind as u32);
         self.measure_grades(at.cell);
+    }
+
+    /// A kind that comes into the 5 x 5 for the first time may bring its detail from now on.
+    fn look_who_is_near(&mut self, [x, z]: [i32; 2]) {
+        for cell in
+            (x - AROUND..=x + AROUND).flat_map(|x| (z - AROUND..=z + AROUND).map(move |z| [x, z]))
+        {
+            let Some(&place) = self.place_at.get(&cell) else {
+                continue;
+            };
+            let kind = self.layout.places[place as usize].kind;
+            if !std::mem::replace(&mut self.was_near[kind as usize], true) {
+                self.brain.may_come(kind);
+            }
+        }
     }
 
     /// Starts again on a new device, with nothing loaded.
@@ -1309,6 +1328,7 @@ impl World {
         if self.last_at.is_none_or(|l| l.cell != at.cell) {
             let place = self.place_at.get(&at.cell);
             self.here = place.map_or(self.here, |&i| i as usize);
+            self.look_who_is_near(at.cell);
             self.measure_grades(at.cell);
         }
         if self.grades_wait {
