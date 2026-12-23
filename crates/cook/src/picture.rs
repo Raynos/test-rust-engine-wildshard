@@ -15,8 +15,8 @@ pub struct Texels {
     /// Which of them belong to a picture. Transparent black does; what a tile has too much doesn't. Only the
     /// cook's own layout can tell the two apart.
     pub used: Vec<bool>,
-    /// The fourth channel is how opaque a texel is, so colour under none of it shows only as far as a filter
-    /// reaches.
+    /// The fourth channel may be how opaque a texel is, so 255 in it is as much an edge as 0. It may as well be
+    /// something else: Cratefall's ground has the grass in it. So the colour under it always counts.
     pub opacity: bool,
 }
 
@@ -38,18 +38,7 @@ impl Tile {
     pub fn new(from: &Texels) -> Self {
         let Texels { source, used, opacity } = from;
         let alpha = source.iter().zip(used).any(|(p, u)| *u && p[3] != 255);
-        let weight = |i: usize| {
-            let (x, y) = (i % SIDE, i / SIDE);
-            let near = (y.saturating_sub(1)..(y + 2).min(SIDE))
-                .flat_map(|b| (x.saturating_sub(1)..(x + 2).min(SIDE)).map(move |a| b * SIDE + a));
-            let most = near.filter(|i| used[*i]).map(|i| source[i][3]).max().unwrap_or(0);
-            match (used[i], alpha && *opacity) {
-                (false, _) => 0.0,
-                (true, true) => most as f32 / 255.0,
-                (true, false) => 1.0,
-            }
-        };
-        let weights = (0..AREA).map(weight).collect();
+        let weights = used.iter().map(|u| *u as u8 as f32).collect();
         let mut t = Self {
             source: source.clone(),
             weights,
@@ -166,9 +155,7 @@ impl Tile {
                         edge = by.max(edge);
                         turned += (by > 127) as u32;
                     }
-                    if from[3] == 255 || !self.opacity {
-                        colour = (0..3).map(|k| c[k].abs_diff(from[k])).fold(colour, u8::max);
-                    }
+                    colour = (0..3).map(|k| c[k].abs_diff(from[k])).fold(colour, u8::max);
                     most = by.max(most);
                     off += by as u32;
                     count += 1;
@@ -257,7 +244,7 @@ pub struct Opacity {
     pub mean: f32,
     /// At most, anywhere.
     pub most: u8,
-    /// And the other channels at most, where the texel is solid.
+    /// And the other channels at most, anywhere.
     pub colour: u8,
     /// How many clear texels are more solid than clear now, or the other way round.
     pub turned: u32,
@@ -269,7 +256,7 @@ const EDGE: u8 = 4;
 const MEAN: f32 = 1.0;
 /// This far off may any texel be, or a little further than before.
 const MOST: u8 = 24;
-/// The same for the colour of a solid texel, and how much further than before.
+/// The same for the colour of a texel, and how much further than before.
 const COLOUR: [u8; 2] = [48, 16];
 
 /// No tile with loss is further than this from its source, in dB, and none that was further before gets one. The
@@ -321,7 +308,7 @@ impl Limit {
             return Err(format!("opacity off by {} on average, {} allowed", o.mean, self.opacity));
         }
         if o.colour > self.colour {
-            return Err(format!("a solid texel's colour off by {} of 255, {} allowed", o.colour, self.colour));
+            return Err(format!("a texel's colour off by {} of 255, {} allowed", o.colour, self.colour));
         }
         if error > self.error {
             return Err(format!("mean square error {error}, {} allowed", self.error));
@@ -574,4 +561,51 @@ pub fn good(i: usize, old: &[u8], new: &[u8], source: &Texels) -> Result<Opacity
     let t = Tile::new(source);
     belongs(i, &t, old)?;
     Limit::ours(&t, old).check(&t, new).map_err(|e| format!("texture tile {i}: {e}"))
+}
+
+/// How far a tile's channels are from those it had, for whoever knows nothing about what they mean.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Plain {
+    /// The mean of the whole tile, of the channel that moved most.
+    pub tile: f32,
+    /// The mean of the worst square of 16 texels.
+    pub square: f32,
+    /// The worst texel.
+    pub texel: u8,
+}
+/// Compares a tile's blocks with those it had. It takes no notice of any source, weight or meaning, only of which
+/// texels belong to a picture.
+pub fn plain(old: &[u8], new: &[u8], used: &[bool]) -> Plain {
+    const SQUARE: usize = 16;
+    let open = |blocks: &[u8]| {
+        let mut all = vec![[0u8; 4]; AREA];
+        for (b, block) in blocks.as_chunks::<16>().0.iter().enumerate() {
+            astc_decode::astc_decode_block(block, astc_decode::Footprint::new(4, 4), |x, y, c| {
+                all[(b / 32 * 4 + y as usize) * SIDE + b % 32 * 4 + x as usize] = c;
+            });
+        }
+        all
+    };
+    let (a, b) = (open(old), open(new));
+    let mut out = Plain::default();
+    let (mut whole, mut texels) = ([0i64; 4], 0);
+    for s in 0..(SIDE / SQUARE).pow(2) {
+        let (x, y) = (s % (SIDE / SQUARE) * SQUARE, s / (SIDE / SQUARE) * SQUARE);
+        let (mut sum, mut n) = ([0i64; 4], 0);
+        for i in (0..SQUARE * SQUARE).map(|i| (y + i / SQUARE) * SIDE + x + i % SQUARE).filter(|&i| used[i]) {
+            for k in 0..4 {
+                sum[k] += b[i][k] as i64 - a[i][k] as i64;
+                out.texel = out.texel.max(b[i][k].abs_diff(a[i][k]));
+            }
+            n += 1;
+        }
+        // A sliver says little about a mean.
+        if n >= SQUARE * 2 {
+            out.square = sum.iter().map(|v| v.abs() as f32 / n as f32).fold(out.square, f32::max);
+        }
+        (0..4).for_each(|k| whole[k] += sum[k]);
+        texels += n;
+    }
+    out.tile = whole.iter().map(|v| v.abs() as f32 / texels.max(1) as f32).fold(0.0, f32::max);
+    out
 }

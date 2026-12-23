@@ -71,6 +71,10 @@ pub struct Form {
     /// Leaves the baked colour out of steps 0 to 2 where the author gave one. Only for a renderer that never draws
     /// a page of those steps before its near page is there.
     pub near_first: bool,
+    /// Clusters of coarse steps keep finished light instead of colour, normal, sun and sky, and the baked look from
+    /// 240 m on. That isn't right yet: it is the light of a surface's front, also for who looks at its back, a zone's
+    /// shader finds no sun at the end of a change, and the share of ground isn't at every step.
+    pub frozen: bool,
     /// Every part but the packs without zstd, for tests that change something in it.
     pub plain: bool,
 }
@@ -99,6 +103,13 @@ struct Crowd {
 }
 
 impl<'a> Source<'a> {
+    /// How fine a cluster's places are: as the error of what it stands for, wherever they are finer than that.
+    pub fn metres(&self, c: &format::Cluster) -> f64 {
+        match c.source {
+            NONE => 1.0 / 1024.0,
+            s => (self.groups[s as usize].error as f64 / 8.0).clamp(1.0 / 1024.0, 1.0),
+        }
+    }
     pub fn new(file: &'a [u8], pages: &'a [u8]) -> Result<Self, String> {
         let s = Shard::parse(file).map_err(|e| e.to_string())?;
         let t = &s.tables;
@@ -261,7 +272,7 @@ impl<'a> Source<'a> {
     }
     /// Copies of it stand in many places, so nothing about its light can be finished.
     fn copied(&self, g: u32) -> bool {
-        self.groups[g as usize].model > 0
+        self.groups[g as usize].model > 0 || !self.form.frozen
     }
     /// From how near a cluster can be seen, in metres.
     pub fn from(&self, c: &format::Cluster) -> f32 {
@@ -280,7 +291,7 @@ impl<'a> Source<'a> {
         let own = (o.c.material, o.c.flags);
         let step = self.groups[g as usize].tier;
         let apart = if self.copied(g) { step >= FAR_STEP } else { step > LIT_STEP };
-        let far = apart && self.from(o.c) >= LIVE_REACH;
+        let far = apart && self.from(o.c) >= LIVE_REACH && self.form.frozen;
         match self.s.materials.get(o.c.material as usize) {
             // Without finished light, a plain surface looks no different.
             Some(m) if far && (m.alpha == alpha::OPAQUE || m.alpha == alpha::MASK) && (!self.copied(g) || o.has_uv() || m.kind != 0) => {
@@ -303,7 +314,14 @@ impl<'a> Source<'a> {
             | if extra { EXTRA } else { 0 };
         let seen_near = self.from(o.c) < LIVE_REACH;
         if self.copied(g) {
-            let base = NORMAL | LIGHT | COLOR;
+            let mut base = NORMAL | LIGHT | COLOR;
+            if !self.form.frozen {
+                // Everything that the old page has, for whoever may read it. The share of ground has its place
+                // beside the finished light.
+                let mut ends = (0..o.own().len()).flat_map(|i| [o.c.first_point as usize + i, o.target(i)]);
+                let ground = o.c.material == BAKED && !o.has_uv() && ends.any(|p| o.uv(p)[0] > 0.0);
+                base |= if o.has_uv() { UV } else { 0 } | if ground { LIT } else { 0 };
+            }
             return if step < FAR_STEP { [base | live, 0] } else { [base, if seen_near { live } else { 0 }] };
         }
         // From step 3 on the finished light holds the baked colour too.
@@ -337,6 +355,11 @@ impl<'a> Source<'a> {
         // A surface without a look of its own says in u how much it is ground.
         let ground = if o.c.material == BAKED && !o.has_uv() { o.uv(p)[0].clamp(0.0, 1.0) } else { 0.0 };
         [r, g, b, (ground * 63.0).round() as u8]
+    }
+    /// Whether the coarser form of a group has a point in this place that wears no picture.
+    pub fn bare_above(&self, g: u32, at: [u32; 3]) -> bool {
+        let coarse = self.parents[g as usize].iter().flat_map(|&p| &self.by_group[p as usize]);
+        coarse.filter(|o| !o.has_uv()).any(|o| o.own().iter().any(|q| q.pos() == at))
     }
     /// Lamps that reach a cluster and stand still.
     pub fn lamps(&self, o: &Old<'_>) -> Vec<&format::Light> {
@@ -427,8 +450,6 @@ struct There {
     look: [u32; 2],
     uv: [f32; 2],
     material: u16,
-    /// What the zone's shader reads there.
-    near: [f32; 8],
 }
 
 /// What came out of the change that is worth a line in the report.
@@ -544,11 +565,12 @@ struct Hidden {
     points: Vec<usize>,
 }
 /// Finds or makes the place of point `p` of the page of cluster number `like`. Returns cluster and point.
-fn hide(all: &mut Vec<Hidden>, list: &[Old<'_>], like: usize, p: usize) -> (usize, usize) {
+fn hide(all: &mut Vec<Hidden>, list: &[Old<'_>], plan: &[Plan], like: usize, p: usize) -> (usize, usize) {
     let o = &list[like];
     let alike = |h: &Hidden| {
         let q = list[h.like].c;
-        std::ptr::eq(list[h.like].points, o.points) && (q.material, q.space, q.flags) == (o.c.material, o.c.space, o.c.flags)
+        let parts = plan[h.like].parts[0] == plan[like].parts[0];
+        parts && std::ptr::eq(list[h.like].points, o.points) && (q.material, q.space, q.flags) == (o.c.material, o.c.space, o.c.flags)
     };
     for (ci, h) in all.iter_mut().enumerate() {
         if alike(h) {
@@ -659,6 +681,9 @@ fn look(src: &Source<'_>, o: &Old<'_>, p: usize, has: u8, uv: i8, r: &[[f32; 2];
     }
     if on(parts::LIT) {
         out.lit = src.finished(o, p, lamps);
+        if !src.form.frozen {
+            out.lit = [0, 0, 0, out.lit[3]];
+        }
     }
     if on(parts::AUTHOR | parts::EXTRA) {
         let v = o.near(p);
@@ -673,7 +698,7 @@ fn look(src: &Source<'_>, o: &Old<'_>, p: usize, has: u8, uv: i8, r: &[[f32; 2];
 }
 
 /// Log2 of the step for u and v: as large as what the cluster's places may be off by, laid on the texture.
-fn uv_step(o: &Old<'_>, metres: f64) -> i8 {
+pub(crate) fn uv_step(o: &Old<'_>, metres: f64) -> i8 {
     let mut wrap: Vec<f64> = Vec::new();
     for t in o.tris {
         let at = |v: u8| o.c.first_point as usize + v as usize;
@@ -759,7 +784,6 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
                         look: [q.0[2], q.0[3]],
                         uv: o.uv(at).map(|v| v as f32),
                         material: o.c.material,
-                        near: o.near(at),
                     });
                 }
             }
@@ -770,12 +794,8 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
     let top = src.parents[g as usize].is_empty();
     let values = |which: usize| {
         let points = list.iter().zip(plan).flat_map(move |(o, p)| {
-            p.order.points.iter().flat_map(move |&v| {
-                let own = o.c.first_point as usize + v as usize;
-                // What the top group becomes is in no group, so it has to say it itself.
-                let end = top.then(|| o.target(v as usize));
-                [own].into_iter().chain(end).map(move |i| (p.parts[which], o, i))
-            })
+            // Only of points themselves: no renderer reads such a value of an end, and old pages have zeros there.
+            p.order.points.iter().map(move |&v| (p.parts[which], o, o.c.first_point as usize + v as usize))
         });
         ranges(points.filter(|v| v.0 & (parts::AUTHOR | parts::EXTRA) != 0).map(|(has, o, p)| (has, o.near(p))))
     };
@@ -795,12 +815,7 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
         let places: Vec<[i32; 3]> = p.order.points.iter().map(|&v| place(&o.own()[v as usize])).collect();
         let shift = unit(&places);
         let unit = (shift as i32 - grid) as i8;
-        // As fine as the error of what it stands for, wherever places are finer than that.
-        let metres = match c.source {
-            NONE => 1.0 / 1024.0,
-            s => (src.groups[s as usize].error as f64 / 8.0).clamp(1.0 / 1024.0, 1.0),
-        };
-        let uv = uv_step(o, metres);
+        let uv = uv_step(o, src.metres(c));
         let lamps = if (p.parts[0] | p.parts[1]) & parts::LIT != 0 { src.lamps(o) } else { vec![] };
         let mut points = Vec::with_capacity(places.len());
         let mut moves = false;
@@ -815,33 +830,36 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
             // What it becomes.
             let t = o.target(was as usize);
             let (from, to) = (&o.points[i], &o.points[t]);
-            if from.look() != to.look() || o.near(i) != o.near(t) {
+            if from.look() != to.look() {
                 moves = true;
                 sums.aims += 1;
                 let want = [to.0[2], to.0[3]];
                 let uv = o.uv(t).map(|v| v as f32);
-                let read = o.near(t);
-                let apart = |a: &There| -> ([u32; 4], u32) {
+                let apart = |a: &There| -> ([u32; 3], u32) {
                     let d = |a: u32, b: u32| a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(a, b)| a.abs_diff(b) as u32).max().unwrap_or(0);
                     let color = d(a.look[0], want[0]).max(d(a.look[1] >> 16, want[1] >> 16));
                     let n = Vec3::from(decode_normal([a.look[1] as i8, (a.look[1] >> 8) as i8]));
                     let m = Vec3::from(decode_normal([want[1] as i8, (want[1] >> 8) as i8]));
-                    let turned = ((1.0 - n.dot(m)) * 255.0).round() as u32;
+                    let turned = n.dot(m).clamp(-1.0, 1.0).acos().to_degrees().round() as u32;
+                    // Two surfaces without a look of their own say in u how much they are ground.
+                    let bare = c.material == BAKED && a.material == BAKED && !o.has_uv();
+                    let ground = if bare { ((a.uv[0] - uv[0]).abs() * 255.0).round() as u32 } else { 0 };
                     let slid = if o.has_uv() { (a.uv[0] - uv[0]).hypot(a.uv[1] - uv[1]).min(1e3) } else { 0.0 };
                     // The look counts first. Coordinates of another material mean nothing.
                     let other = a.material != c.material;
-                    let by = a.near.iter().zip(&read).map(|(a, b)| (a - b).abs() / told(*b) * 16.0).fold(0.0, f32::max);
-                    let same = |v: f32| if other { 0 } else { v as u32 };
-                    ([color + turned, other as u32, same(by), same(slid * 1024.0)], color)
+                    ([color + turned + ground, other as u32, if other { 0 } else { (slid * 1024.0) as u32 }], color)
                 };
                 // The nearest look. Of equals the first, which is in its own group if it can be: a page then has one
                 // point less.
                 let best = there.get(&to.pos()).and_then(|l| l.iter().map(|a| (apart(a), a)).min_by_key(|a| a.0.0));
                 // The far record is in no group. And pieces that vanish may shrink to a spot of their own.
-                let fits = best.as_ref().is_some_and(|b| !top || b.1.look == want);
+                // The picture slides towards an end long before it is reached, so it has to be the right one: what is off
+                // here comes on top of the rounding. The author's values don't slide, so an end needs none.
+                let near = |b: &(([u32; 3], u32), &There)| src.form.frozen || b.0.0[0] == 0;
+                let fits = best.as_ref().is_some_and(|b| near(b) && (!top || b.1.look == want));
                 let Some(((_, color), best)) = best.filter(|_| fits) else {
                     sums.nowhere += 1;
-                    let (ci, pi) = hide(&mut hidden, list, oi, t);
+                    let (ci, pi) = hide(&mut hidden, list, plan, oi, t);
                     let (slot, cluster) = slot_for(&mut slots, g as u16, g as u16, list.len() + ci)
                         .ok_or_else(|| bad("too many clusters"))?;
                     q.aim = aim(slot, cluster, pi as u16);
@@ -911,7 +929,10 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
     }
     for h in &hidden {
         let o = &list[h.like];
-        let has = plan[h.like].parts[0];
+        let has = match plan[h.like].parts[0] {
+            has if has & parts::COLOR != 0 => has & !(parts::AUTHOR | parts::EXTRA),
+            has => has,
+        };
         let like = out.clusters[h.like];
         let grid = o.c.grid_log2 as i32;
         let places: Vec<[i32; 3]> = h.points.iter().map(|&p| {
@@ -935,7 +956,7 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
         c.enclose(&points, std::iter::empty()).ok_or_else(|| bad("a cluster's ball is too large to write"))?;
         out.points.extend(points);
         out.clusters.push(c);
-        near.clusters.push(Cluster { first_point: near.points.len() as u32, ..Default::default() });
+        near.clusters.push(Cluster { first_point: near.points.len() as u32, uv_unit: like.uv_unit, ..Default::default() });
     }
     if out.clusters.len() > group::MAX_GROUP_CLUSTERS {
         return Err(bad("too many clusters"));
@@ -1742,6 +1763,8 @@ fn looks(
         by.entry(o.points[p].pos().map(|v| v as i64)).or_default().push(p);
     }
     let lamps = if c.parts & parts::LIT != 0 { src.lamps(o) } else { vec![] };
+    // With a colour to be lit on the page it may say no more than the share of ground.
+    let lit = |old: [u8; 4], new: [u8; 4], painted: bool| new == old || painted && new == [0, 0, 0, old[3]];
     let close = |c: &Cluster, r: &[[f32; 2]; 8], p: &Point, q: usize| {
         let on = |part| c.parts & part != 0;
         let old = &o.points[q];
@@ -1757,7 +1780,7 @@ fn looks(
             && (!on(parts::LIGHT) || bytes(&p.light, &old.light(), 31.0))
             && (!on(parts::COLOR) || bytes(&p.color, &old.color(), 63.0))
             && (!on(parts::UV) || (0..2).all(|k| (p.uv[k] as f64 * unit - uv[k]).abs() <= unit * 0.501))
-            && (!on(parts::LIT) || p.lit == src.finished(o, q, &lamps))
+            && (!on(parts::LIT) || lit(src.finished(o, q, &lamps), p.lit, on(parts::COLOR)))
             && (0..4).all(|k| !on(parts::AUTHOR) || (p.author[k] as f32 / 255.0 - share(v[k], r[k]).sqrt()).abs() <= 0.51 / 255.0)
             && (4..8).all(|k| !on(parts::EXTRA) || (group::extra(p.extra[k - 4], r[k]) - v[k]).abs() <= told(v[k]) * 1.001)
     };

@@ -26,6 +26,7 @@ pub mod renew;
 pub mod repack;
 pub mod report;
 pub mod round;
+pub mod rounds;
 pub mod scene;
 pub mod shader;
 pub mod simplify;

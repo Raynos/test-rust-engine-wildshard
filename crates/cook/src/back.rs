@@ -196,8 +196,8 @@ struct Apart {
     count: [usize; 7],
     /// The group with the worst of each.
     group: [usize; 7],
-    /// What the zone's shaders read, before a change and at its end.
-    read: [[Read; 8]; 2],
+    /// What the zone's shaders read. Of an end nobody ever reads it.
+    read: [Read; 8],
 }
 
 /// How well one of the author's values has come through: his four colours, then the four extra ones.
@@ -314,7 +314,7 @@ pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
     for (g, s) in sums.into_iter().enumerate() {
         all.points += s.points;
         all.triangles += s.triangles;
-        all.read.iter_mut().flatten().zip(s.read.iter().flatten()).for_each(|(a, b)| a.join(b));
+        all.read.iter_mut().zip(&s.read).for_each(|(a, b)| a.join(b));
         for k in 0..7 {
             if s.worst[k] > all.worst[k] {
                 (all.worst[k], all.group[k]) = (s.worst[k], g);
@@ -332,18 +332,17 @@ pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
     for (k, name) in names.iter().enumerate() {
         let _ = writeln!(out, "  {name}: {:.3} and {:.2}, over {} points; the worst in group {}", all.sum[k] / all.count[k].max(1) as f64, all.worst[k], all.count[k], all.group[k]);
     }
-    for (when, read) in ["before a change", "at the end of one"].iter().zip(&all.read) {
-        for (name, v) in ["red", "green", "blue", "alpha", "extra 1", "extra 2", "extra 3", "extra 4"].iter().zip(read) {
-            if v.count > 0 && v.largest > 0.0 {
-                let [_, was, is] = v.worst;
-                let _ = writeln!(
-                    out,
-                    "  {name} {when}: {} of {} are off by more than 2% and {FLOOR} ({:.3}%), the worst from {was} to {is}; the largest is {}",
-                    v.off, v.count, 100.0 * v.off as f64 / v.count as f64, v.largest
-                );
-            }
+    for (name, v) in ["red", "green", "blue", "alpha", "extra 1", "extra 2", "extra 3", "extra 4"].iter().zip(&all.read) {
+        if v.count > 0 && v.largest > 0.0 {
+            let [_, was, is] = v.worst;
+            let _ = writeln!(
+                out,
+                "  {name} before a change: {} of {} are off by more than 2% and {FLOOR} ({:.3}%), the worst from {was} to {is}; the largest is {}",
+                v.off, v.count, 100.0 * v.off as f64 / v.count as f64, v.largest
+            );
         }
     }
+    out.push_str(&crate::rounds::compare(&a, &b)?);
     Ok(out)
 }
 
@@ -540,7 +539,7 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
     // In fine steps the baked colour only shows where the zone's own shader can't. A file may leave it out, and
     // then it is made up from the author's.
     let known = a.groups[c.group as usize].tier >= 3 || c.material == BAKED || p.near.is_none();
-    let author = c.material != BAKED && !far && !finished && p.near.is_some() && q.near.is_some();
+    let author = c.material != BAKED && !far && !finished && p.near.is_some() && q.near.is_some() && a.from(c) < crate::renew::LIVE_REACH;
     let corner = |x: &Corner, y: &Corner| -> [[Option<f32>; 7]; 2] {
         let ends = [(c.first_point as usize + x.2, d.first_point as usize + y.2), (p.target(x.2), q.target(y.2))];
         std::array::from_fn(|end| {
@@ -558,7 +557,7 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
                 // With many lamps about the old page showed only some of them, and so does a new one that has a
                 // colour of its own. One with finished light shows them all.
                 let by = by.min(between(a.finished(p, u, &shown), r));
-                let extra = (author && a.until(c.group) < crate::renew::LIVE_REACH && p.near(u) != [0.0; 8]).then(|| (4..8).map(|k| off(p.near(u)[k], q.near(v)[k])).fold(0.0, f32::max));
+                let extra = (author && end == 0).then(|| (4..8).map(|k| off(p.near(u)[k], q.near(v)[k])).fold(0.0, f32::max));
                 return if known { [None, None, None, Some(by), None, None, extra] } else { [None, None, None, None, None, Some(by), extra] };
             }
             let turned = Vec3::from(decode_normal(m.normal())).dot(Vec3::from(decode_normal(n.normal()))).clamp(-1.0, 1.0);
@@ -576,8 +575,6 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
             ]
         })
     };
-    // Ends that nobody sees in the zone's own look say nothing about it.
-    let near_end = a.until(c.group) < crate::renew::LIVE_REACH;
     let pictured = p.has_uv() && c.material != BAKED && !finished && !far;
     let uv_apart = |x: &Corner, y: &Corner| -> f32 {
         if !pictured {
@@ -618,15 +615,8 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
                 }
             }
             for (x, y) in old.iter().zip(t).filter(|_| author) {
-                let ends = [(c.first_point as usize + x.2, d.first_point as usize + y.2), (p.target(x.2), q.target(y.2))];
-                for (read, (u, v)) in sum.read.iter_mut().zip(ends).take(if gone || !near_end { 1 } else { 2 }) {
-                    let (was, is) = (p.near(u), q.near(v));
-                    // The coarser form of old files has none where it is in the baked look.
-                    if was == [0.0; 8] {
-                        continue;
-                    }
-                    (0..8).for_each(|k| read[k].add(was[k], is[k]));
-                }
+                let (was, is) = (p.near(c.first_point as usize + x.2), q.near(d.first_point as usize + y.2));
+                (0..8).for_each(|k| sum.read[k].add(was[k], is[k]));
             }
             for (x, y) in old.iter().zip(t) {
                 let by = uv_apart(x, y);
@@ -667,4 +657,112 @@ mod tests {
         assert_eq!(model_pages(&part, &groups), 4);
         assert!(split(&mut part, &[6], &groups).is_err(), "one cluster can't be spread");
     }
+}
+
+/// One cluster as the page shows it from each of two files. Without its zone's own shader, which nobody can run here.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    pub group: u32,
+    pub step: u8,
+    /// How often it stands there: 0 is once, without a model.
+    pub model: u16,
+    pub at: [f32; 3],
+    pub radius: f32,
+    /// Metres from the eye between which it is there.
+    pub from: f32,
+    pub until: f32,
+    /// Old and new.
+    pub material: [u16; 2],
+    pub unlit: [bool; 2],
+    /// Lamps that the page adds up, and all that reach it.
+    pub lamps: [usize; 2],
+    pub reach: usize,
+    /// The mean colour on the screen, in 255ths.
+    pub mean: [[f32; 3]; 2],
+    /// The most that one point is off, by channel, and which way it is worst.
+    pub most: f32,
+    /// The mean of normal, sun, sky, and the painted colour, in their own units.
+    pub raw: [[f32; 9]; 2],
+    /// Sun, sky, normal and painted colour where its points end when the coarser form comes: how far they are off
+    /// on the mean. The sun and sky in 255ths, the normal in degrees. A zone's own shader reads them all the way.
+    pub ends: [f32; 3],
+}
+
+/// Every cluster of two files with the same clusters. Each file is taken as the page takes it: the first lamps that
+/// reach its own ball, its own colour, normal, sun and sky.
+pub fn shown(old: &[u8], new: &[u8]) -> Result<Vec<Shown>, String> {
+    let (a, b) = (aligned(old), aligned(new));
+    let old = &bytemuck::cast_slice::<u128, u8>(&a)[..old.len()];
+    let new = &bytemuck::cast_slice::<u128, u8>(&b)[..new.len()];
+    let pages = |f: &[u8]| Shard::parse(f).and_then(|s| s.decode_all_pages()).map(|p| aligned(&p)).map_err(text);
+    let (pa, pb) = (pages(old)?, pages(new)?);
+    let (a, b) = (Source::new(old, bytemuck::cast_slice(&pa))?, Source::new(new, bytemuck::cast_slice(&pb))?);
+    if a.groups.len() != b.groups.len() {
+        return Err("another number of groups".into());
+    }
+    let look = |s: &Source<'_>, o: &Old<'_>| {
+        let lamps = s.lamps_shown(o);
+        let (mut mean, mut raw, mut by) = ([0f32; 3], [0f32; 9], std::collections::HashMap::new());
+        let n = o.own().len() as f32;
+        for i in 0..o.own().len() {
+            let p = o.c.first_point as usize + i;
+            let v = s.finished(o, p, &lamps);
+            let q = &o.points[p];
+            (0..3).for_each(|k| mean[k] += v[k] as f32 * 255.0 / 63.0 / n);
+            let (m, l, c) = (decode_normal(q.normal()), q.light(), q.color());
+            let all = [m[0], m[1], m[2], l[0] as f32, l[1] as f32, c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32];
+            (0..9).for_each(|k| raw[k] += all[k] / n);
+            by.entry(q.pos()).or_insert_with(Vec::new).push(v);
+        }
+        (mean, raw, by, lamps.len())
+    };
+    let rows: Vec<Vec<Shown>> = (0..a.groups.len())
+        .into_par_iter()
+        .map(|g| {
+            a.by_group[g]
+                .iter()
+                .zip(&b.by_group[g])
+                .map(|(p, q)| {
+                    let (x, y) = (look(&a, p), look(&b, q));
+                    let most = x.2.iter().filter_map(|(at, l)| y.2.get(at).map(|r| (l, r))).map(|(l, r)| {
+                        l.iter().map(|l| r.iter().map(|r| between(*l, *r)).fold(f32::MAX, f32::min)).fold(0.0, f32::max)
+                    });
+                    let mut end = std::collections::HashMap::new();
+                    for i in 0..q.own().len() {
+                        end.entry((q.own()[i].pos(), q.points[q.target(i)].pos())).or_insert_with(Vec::new).push(q.target(i));
+                    }
+                    let mut ends = [0f32; 3];
+                    for i in 0..p.own().len() {
+                        let t = &p.points[p.target(i)];
+                        let Some(l) = end.get(&(p.own()[i].pos(), t.pos())) else { continue };
+                        let by = |v: usize| {
+                            let v = &q.points[v];
+                            let turned: f32 = decode_normal(t.normal()).iter().zip(decode_normal(v.normal())).map(|(a, b)| a * b).sum();
+                            [t.light()[0].abs_diff(v.light()[0]) as f32, t.light()[1].abs_diff(v.light()[1]) as f32, turned.clamp(-1.0, 1.0).acos().to_degrees()]
+                        };
+                        let best = l.iter().map(|v| by(*v)).min_by(|a, b| (a[0] + a[1] + a[2]).total_cmp(&(b[0] + b[1] + b[2])));
+                        best.iter().for_each(|b| (0..3).for_each(|k| ends[k] += b[k] / p.own().len() as f32));
+                    }
+                    Shown {
+                        ends,
+                        group: g as u32,
+                        step: a.groups[g].tier,
+                        model: a.groups[g].model,
+                        at: p.c.center,
+                        radius: p.c.radius,
+                        from: a.from(p.c),
+                        until: a.until(p.c.group),
+                        material: [p.c.material, q.c.material],
+                        unlit: [p.c.flags, q.c.flags].map(|f| f & cluster_flags::UNLIT != 0),
+                        lamps: [x.3, y.3],
+                        reach: a.lamps(p).len(),
+                        mean: [x.0, y.0],
+                        most: most.fold(0.0, f32::max),
+                        raw: [x.1, y.1],
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    Ok(rows.into_iter().flatten().collect())
 }

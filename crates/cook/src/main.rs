@@ -69,11 +69,11 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         // With its pack beside it the texture tiles are packed anew, with loss. `--near-first`: without the baked
-        // colour of steps 0 to 2, see `renew::Form`.
-        [cmd, input, output, more @ ..] if cmd == "renew" && more.iter().filter(|m| *m != "--near-first").count() < 2 => {
+        // colour of steps 0 to 2, `--frozen`: finished light from afar, see `renew::Form`.
+        [cmd, input, output, more @ ..] if cmd == "renew" && more.iter().filter(|m| !m.starts_with("--")).count() < 2 => {
             let old = read(input)?;
-            let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), ..Default::default() };
-            let sources = match more.iter().find(|m| *m != "--near-first") {
+            let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), frozen: more.iter().any(|m| m == "--frozen"), ..Default::default() };
+            let sources = match more.iter().find(|m| !m.starts_with("--")) {
                 Some(pack) => Some(cook::texture::sources_of(&read(pack)?)?),
                 None => None,
             };

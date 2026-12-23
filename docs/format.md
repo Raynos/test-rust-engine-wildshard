@@ -689,20 +689,28 @@ The pages show the same as the old ones, with these differences. All are in the 
 - **Places, triangles, both ends of every change, placements, tiles and solid shapes** are the same.
 - **Normals, light and colours** are off by no more than the coarser steps of a pack: 1.9 degrees,
   4 and 2 of 255.
-- **From step 4 on** a shape seen from afar has its finished light instead of colour, normal, sun and
-  sky. On the page it is a cluster without light of its own (`UNLIT`), or, if it can come close, one
-  whose colour is worked out so that the renderer arrives at the same light.
+- **Every cluster keeps its material, flags, colour, normal, sun and sky at every step.** They are only
+  rounded: painted colour by 2 of 255, sun and sky by 4, the share of ground by 2, a normal by 1.9 degrees.
 - **At the end of a change** a point looks as the coarser shape does there. In old files a metal loses
   its shine only after the change, with a jump.
 - **Where a page would be too full**, its clusters write their texture places in one common frame, and points
-  become one that lie in one place and look the same: at most 2 degrees apart, 8 of 255 in light and in
-  colour, 2% in a value that a shader reads. If that isn't enough, the cook spreads the page's clusters over
+  become one that lie in one place and are the same in every value. If that isn't enough, the cook spreads the page's clusters over
   two pages. So a zone file can have a few pages more than the shard that it was made from.
 
 `cook back <zone file> <shard> [old shard]` writes the whole shard that a loader would make, and
 compares it with the old one. It also measures how far the light jumps where a group gives way to its
 coarser form. `cook check-made` runs the crack proof on such a shard. Places have to be the same to the
-bit there; colour, sun and sky needn't be, since the same light may come in other shares of them.
+bit there. The comparison refuses a file with more than the rounding above in any corner of any triangle,
+where it is or where it ends, whatever that value is for ([rounds.rs](../crates/cook/src/rounds.rs)). It
+lets four things pass, and counts them: a picture that ends in another place where the coarser form has
+none, values for a zone's shader further away than any shader runs, a texture place on a page whose
+numbers can't be as fine as its step (1/256 of a picture or twice what the old
+page did at most), and an author's colour beside one in its
+group that is many times brighter than white, or below 0 (4 of 255 at most).
+
+`cook renew --frozen` stores finished light from step 4 on instead. Such files are
+smaller and **wrong**: a wall has the light of its front from behind too, a shader finds a made-up sun at the
+end of a change, and the share of ground is lost. The comparison refuses such a file.
 
 `cook renew --near-first` leaves the baked colour out of steps 0 to 2 where the author gave one. Only a
 renderer that never draws such a page without its near page may take such a file. None does so far.
@@ -722,13 +730,16 @@ Which parts a cluster has is in its `parts`:
 | 6 | author's colour | 4 x 8, square roots over a range | live |
 | 7 | extra values | 4 x 10 over a range, 4 x 16 at most | live |
 
-- **Live** parts are in steps 0 to 3. From step 4 on (half a metre) they are in the near part, and
-  only for clusters that can be seen from within 240 m. So step 3 has both, and the picture can
-  go from one to the other.
-- **A cluster that is only seen from further away** than that names the baked look as its material, since
-  what its own look needs isn't in the file.
-- **What stands more than once has no finished light**, since each copy has light of its own. Its
-  normal, light and baked colour stay in the base at every step.
+- **Live** parts except the author's colour and the extra values are in the base at every step. Those two
+  are in the near part from step 4 on (half a metre), and only for clusters that can be seen from within
+  240 m, since no zone's shader runs further away.
+- **Part 5** has only its share of ground in use: for a cluster in the baked look without u, v that has
+  any. Its three colours are 0.
+- **An end that no point of the coarser form says right** is a hidden point of its own.
+- **The author's colour and the extra values have no end**: a renderer reads a point's own through the whole
+  change. What a near page says for an end means nothing.
+- With `--frozen` only: live parts are in steps 0 to 3 and in the near part from step 4 on, clusters seen
+  only from beyond 240 m name the baked look, and what stands more than once has no finished light.
 - **Without an author's colour** the baked one is meant. Extra values that aren't there are 0.
 - **Finished light** `v` is `sqrt(v / (1 + v)) x 63`: colour under sun, sky and lamps that stand
   still, and glow, times exposure, before fog. Highlights are left out, since they follow the

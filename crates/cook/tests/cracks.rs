@@ -1715,17 +1715,14 @@ fn dim_corners_beside_a_flame_keep_their_light() {
     println!("{told}{steps}");
     let line = told.lines().find(|l| l.contains("extra 1 before a change")).expect("it has lamp light");
     assert!(line.contains(": 0 of ") && line.contains("the largest is 1101"), "{line}");
-    if let Some(line) = told.lines().find(|l| l.contains("extra 1 at the end of one")) {
-        assert!(line.contains(": 0 of "), "{line}");
-    }
     // Only the group with the flame pays for it.
     let line = steps.lines().find(|l| l.contains("extra 1")).expect("steps");
     assert!(line.contains("; 1 of "), "{line}");
 }
 
-/// The renderer adds up eight lamps on a cluster and no more. Where many stand close together, a colour worked back
-/// from finished light has to count the same eight, or the ground gets brighter just before its coarser form comes.
-/// Two clusters that show other lamps can't share an end either.
+/// The renderer adds up eight lamps on a cluster and no more. Where many stand close together, the ground can jump
+/// where its coarser form counts another eight. The cook does that already, and the new form may not add to it.
+/// With finished light, whose colours are worked back from the same eight, it doesn't happen at all.
 #[test]
 fn light_doesnt_jump_among_many_lamps() {
     use ::cook::wspack::Light;
@@ -1743,7 +1740,10 @@ fn light_doesnt_jump_among_many_lamps() {
     println!("{}", ::cook::back::same_pages(&file, &made).expect("the same"));
     let [was, is] = [&file, &made].map(|f| ::cook::back::ends_meet(f).expect("light"));
     println!("before: {was}after: {is}");
-    assert_eq!(is.over[1], 0, "light jumps where a group gives way to its coarser form");
+    assert!(is.over[1] <= was.over[1], "light jumps where a group gives way to its coarser form, and didn't before");
+    let frozen = ::cook::renew::Form { frozen: true, ..Default::default() };
+    let light = ::cook::back::back(&::cook::renew::renew_as(&file, frozen, None).expect("finished light").0).expect("pages");
+    assert_eq!(::cook::back::ends_meet(&light).expect("light").over[1], 0, "finished light jumps");
 }
 
 /// The renderer lights a cluster with the first eight lamps that reach its ball. So a new ball has to pick the
@@ -1893,6 +1893,13 @@ fn the_new_form_holds_the_same() {
     let [was, is] = [&file, &made].map(|f| ::cook::back::ends_meet(f).expect("light"));
     println!("before: {was}after: {is}");
     assert!(is.over[1] <= was.over[1], "light jumps where a group gives way to its coarser form");
+
+    // Finished light in place of colour, normal, sun and sky isn't the same picture, and has to be refused.
+    let frozen = cook::renew::Form { frozen: true, ..Default::default() };
+    let (light, _) = cook::renew::renew_as(&file, frozen, None).expect("the form with finished light");
+    let e = same_pages(&file, &back(&light).expect("its pages")).expect_err("finished light passes for the same");
+    println!("finished light: {e}");
+    assert!(e.contains("more than rounding") || e.contains("material"), "{e}");
 
     let shard = format::Shard::parse(&file).expect("file");
     let finest = ShardParts::of(&shard).expect("parts").pages;
