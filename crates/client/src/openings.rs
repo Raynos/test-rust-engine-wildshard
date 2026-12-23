@@ -13,6 +13,8 @@ const PAUSE: f64 = 10.0;
 pub const FAR_MOST: [u64; 2] = [300 << 20, 80 << 20];
 /// What an opening is taken for before it's known. The heaviest of ours has 6.5 MB.
 const GUESS: u64 = 6_500_000;
+/// A kind's tables, which `bytes` leaves out: ours have 1.4 MB on average.
+const TABLES: u64 = 1_500_000;
 /// So many of those open at once.
 const TOGETHER: usize = 2;
 /// Slower than this, in metres a second, nobody can say where the flight goes.
@@ -132,7 +134,7 @@ impl Openings {
     }
 
     /// The next kinds to open outside the 5 x 5, for a line that has nothing else to bring. `bytes` says how
-    /// many a kind's opening had, once it is open. Those that nobody comes near stay open, but only the
+    /// many a kind's front and coarse look have, once it is open. Those that nobody comes near stay open, but only the
     /// nearest count against `most`: of the others the disk lets go first.
     pub fn far(
         &mut self,
@@ -154,7 +156,7 @@ impl Openings {
         all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let (mut sum, mut found) = (0, Vec::new());
         for (_, k) in all {
-            sum += bytes(k).unwrap_or(GUESS);
+            sum += bytes(k).map_or(GUESS, |b| b + TABLES);
             if sum > most || coming + found.len() >= TOGETHER {
                 break;
             }
@@ -266,8 +268,8 @@ mod tests {
         }
         assert_eq!(order[0], kind(3, 0), "the nearest first");
         assert!(
-            (47..=50).contains(&order.len()),
-            "{} times 4 MB",
+            (35..=38).contains(&order.len()),
+            "{} kinds of 4 MB and their tables",
             order.len()
         );
         assert_eq!(o.coming(), 0, "PLAY waits for none of them");
