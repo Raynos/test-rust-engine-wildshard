@@ -264,7 +264,11 @@ pub struct CellRow {
     pub part_count: u32,
     /// 1 while it shows more than its far shape.
     pub open: u32,
-    pub spare: [u32; 3],
+    /// Models with parts from this one on, counted from 1, only got their room at `came`, in the
+    /// world's seconds, and grow in from then on. 0: there are none.
+    pub late: u32,
+    pub came: f32,
+    pub spare: u32,
 }
 
 /// A model: which of its zone's parts it is made of, coarsest first, and a ball round it.

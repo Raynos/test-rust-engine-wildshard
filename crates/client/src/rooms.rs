@@ -85,15 +85,23 @@ pub struct Want {
     pub poses: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Took {
+    pub place: u32,
+    pub room: Room,
+    /// It had asked before, and its models from this part on weren't shown until now.
+    pub late_from: Option<u32>,
+}
+
 /// What [`Rooms::share`] did, for the card.
 #[derive(Default)]
 pub struct News {
     /// Places with a new room. All that belongs into it has to be written.
-    pub took: Vec<(u32, Room)>,
+    pub took: Vec<Took>,
     /// Places whose room went or became smaller.
     pub less: Vec<u32>,
     /// Places that asked and got nothing, or less than they asked for.
-    pub without: u32,
+    pub without: Vec<u32>,
     /// Somebody only has to wait a little, so asking again is worth it even if nothing changes.
     pub later: bool,
 }
@@ -179,7 +187,7 @@ impl Rooms {
     ///
     /// `wants` come from [`Rooms::nearest_first`]. `limit`: how many parts may be handed out now,
     /// though one room always may. `away` and `keep`: how far a place is, and how many parts it still
-    /// needs.
+    /// needs. `news` is that of the last time: it says who is late.
     pub fn share(
         &mut self,
         wants: &[Want],
@@ -191,7 +199,8 @@ impl Rooms {
     ) {
         news.took.clear();
         news.less.clear();
-        (news.without, news.later) = (0, false);
+        let waited = std::mem::take(&mut news.without);
+        news.later = false;
         let (mut given, mut tidy) = (0, false);
         // What a nearer zone didn't get, no farther one gets either.
         let mut refused: Vec<[u32; 2]> = vec![];
@@ -201,9 +210,10 @@ impl Rooms {
             let soon = new && now - self.out_at[place] < AGAIN_S || given > 0 && given + w.parts > limit;
             if soon || new && refused.iter().any(|r| w.parts >= r[0] && w.poses >= r[1]) {
                 news.later |= soon;
-                news.without += 1;
+                news.without.push(w.place);
                 continue;
             }
+            let had = self.held[place].map_or(0, |room| room.parts.len);
             let mut room = self.take(place, w.parts, w.poses);
             if room.is_none() && !std::mem::replace(&mut tidy, true) {
                 for n in 0..self.list.len() {
@@ -220,11 +230,16 @@ impl Rooms {
             match room {
                 Some(room) => {
                     given += w.parts;
-                    news.took.push((w.place, room));
+                    let late = waited.contains(&w.place);
+                    news.took.push(Took {
+                        place: w.place,
+                        room,
+                        late_from: late.then_some(had),
+                    });
                 }
                 None => {
                     refused.push([w.parts, w.poses]);
-                    news.without += 1;
+                    news.without.push(w.place);
                 }
             }
         }
@@ -421,14 +436,15 @@ mod tests {
                 .collect();
             Rooms::nearest_first(&mut wants);
             self.rooms.share(&wants, self.now, limit, away, Self::len, &mut self.news);
-            for &(i, _) in &self.news.took {
-                assert!(self.now - self.lost[i as usize] >= AGAIN_S, "{i} is back too soon");
+            for t in &self.news.took {
+                let i = t.place as usize;
+                assert!(self.now - self.lost[i] >= AGAIN_S, "{i} is back too soon");
             }
             for &i in &self.news.less {
                 self.lost[i as usize] = self.now;
             }
             whole(&self.rooms.parts, self.rooms.all().map(|r| r.1.parts), self.parts);
-            (self.news.took.iter().map(|t| t.1.parts.len).sum(), self.news.less.len())
+            (self.news.took.iter().map(|t| t.room.parts.len).sum(), self.news.less.len())
         }
     }
 
@@ -438,7 +454,7 @@ mod tests {
             let mut line = Line::new(room);
             line.eye = 30;
             (0..600).for_each(|_| _ = line.frame(u32::MAX));
-            assert!(line.news.without > 0, "{room}: all fit, so this tests nothing");
+            assert!(!line.news.without.is_empty(), "{room}: all fit, so this tests nothing");
             for _ in 0..600 {
                 assert_eq!(line.frame(u32::MAX), (0, 0), "{room}");
             }
@@ -472,7 +488,7 @@ mod tests {
             let wants = [Want { place, away, parts, poses: 0 }];
             let far = |i: usize| [1, 5, 9, 3][i];
             rooms.share(&wants, 0.0, u32::MAX, far, |_| u32::MAX, &mut news);
-            (news.took.len(), std::mem::take(&mut news.less), news.without)
+            (news.took.len(), std::mem::take(&mut news.less), news.without.len())
         };
         assert_eq!(ask(&mut rooms, 0, 1, 40), (1, vec![], 0));
         assert_eq!(ask(&mut rooms, 1, 5, 30), (1, vec![], 0));
@@ -483,5 +499,27 @@ mod tests {
         assert_eq!(ask(&mut rooms, 3, 3, 30), (1, vec![1], 0));
         // One that grows may stand where it stood.
         assert_eq!(ask(&mut rooms, 0, 1, 70), (1, vec![3], 0));
+    }
+
+    #[test]
+    fn who_had_to_wait_is_late_and_nobody_else() {
+        let mut rooms = Rooms::new(3, rows(0, 100), rows(0, 0));
+        let mut news = News::default();
+        let mut ask = |rooms: &mut Rooms, wants: &[(u32, u32)]| {
+            let want = |&(place, parts)| Want { place, away: 1, parts, poses: 0 };
+            let wants: Vec<_> = wants.iter().map(want).collect();
+            rooms.share(&wants, 9.0, u32::MAX, |_| 1, |_| u32::MAX, &mut news);
+            let took = news.took.iter().map(|t| (t.place, t.late_from));
+            took.collect::<Vec<_>>()
+        };
+        assert_eq!(ask(&mut rooms, &[(0, 60), (1, 50)]), [(0, None)]);
+        // The first grows, but not yet, and the second still waits.
+        assert_eq!(ask(&mut rooms, &[(0, 110), (1, 50)]), []);
+        rooms.leave(0);
+        assert_eq!(ask(&mut rooms, &[(1, 50), (2, 10)]), [(1, Some(0)), (2, None)]);
+        assert_eq!(ask(&mut rooms, &[(1, 95)]), []);
+        rooms.leave(2);
+        // What it had shown all the time doesn't come in again.
+        assert_eq!(ask(&mut rooms, &[(1, 95)]), [(1, Some(50))]);
     }
 }

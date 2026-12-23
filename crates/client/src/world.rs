@@ -41,7 +41,7 @@ use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
-use crate::rooms::{News, Room, Rooms, Rows, Want};
+use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::steps::group_name;
@@ -307,6 +307,10 @@ pub struct World {
     /// `Rooms::moves` after the last time rooms were given, and who asked then.
     asked: (u32, Vec<Want>),
     news: News,
+    /// By place: `CellRow::late` and `CellRow::came`.
+    late: Vec<(u32, f32)>,
+    /// The world's clock, as shaders see it.
+    time: f32,
     warnings: Vec<String>,
     /// The camera has just been put somewhere else.
     pub jumped: bool,
@@ -544,6 +548,8 @@ impl World {
             wants: Vec::new(),
             asked: Default::default(),
             news: News::default(),
+            late: Vec::new(),
+            time: 0.0,
             warnings: Vec::new(),
             jumped: false,
             frames_here: 0,
@@ -776,6 +782,7 @@ impl World {
             len: sizes.parts,
         };
         self.rooms = Rooms::new(places as usize, all, self.poses);
+        self.late = vec![(0, 0.0); places as usize];
         self.warnings = self.brain.warnings().to_vec();
         for (k, needs) in self.kinds.iter().zip(&self.source.needs) {
             let much = needs::too_much(needs).into_iter();
@@ -1124,6 +1131,7 @@ impl World {
         // Further than any flight could take it: somebody has put the camera elsewhere.
         let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
         self.jumped = jump;
+        self.time = time as f32;
         self.frames_here = if jump { 0 } else { self.frames_here + 1 };
         self.fit_here &= !jump;
         let vel = if jump || dt <= 0.0 {
@@ -1502,6 +1510,7 @@ impl World {
         let mut news = std::mem::take(&mut self.news);
         if self.jumped {
             rooms.forgive();
+            news.without.clear();
         }
         rooms.share(
             &wants,
@@ -1512,16 +1521,22 @@ impl World {
             &mut news,
         );
         self.rooms = rooms;
-        self.no_room = news.without;
+        self.no_room = news.without.len() as u32;
         for &i in &news.less {
             r.pools.write_cells(i, &[self.cell_row(i as usize)]);
         }
-        for &(i, room) in &news.took {
-            r.pools.write_cells(i, &[self.cell_row(i as usize)]);
-            let rows: &[PartRow] = &self.facts_of(i as usize).parts;
+        for &Took { place, room, late_from } in &news.took {
+            let i = place as usize;
+            // Late models grow in. For pictures that are compared the time stands still.
+            self.late[i] = match late_from {
+                Some(from) if !self.still => (from + 1, self.time),
+                _ => (0, 0.0),
+            };
+            r.pools.write_cells(place, &[self.cell_row(i)]);
+            let rows: &[PartRow] = &self.facts_of(i).parts;
             let rows = &rows[..room.parts.len as usize];
             r.pools.write_parts(room.parts.first, rows);
-            self.pose_movers(r, i as usize, room);
+            self.pose_movers(r, i, room);
         }
         self.news = news;
         self.wants = std::mem::replace(&mut self.asked.1, wants);
