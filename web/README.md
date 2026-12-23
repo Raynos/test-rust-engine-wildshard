@@ -157,7 +157,8 @@ nothing is loaded for it.
   menu away, so the loading screen shows, and that one leaves by itself.
 - **Fly early** doesn't wait for the download; the world gets sharper in flight. It opens once every
   kind of zone is there in simple form. Until then it says how much of the first view is still to
-  come, if the loader counts that (`near`).
+  come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
+  then nothing is left to wait for but the first picture.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
@@ -201,7 +202,8 @@ The workers say where they are with `at`, as in "loader 2: opening the disk". Th
 report, with how long ago it was.
 
 Everything that runs has a line of its own, with a bar, how much is done, its speed and the time left.
-Several run at once. The loader may say all of a line in one message: `{step: "part", value: {key,
+Several run at once; the line above and the box count them alike, as in "3 loading, 1 unpacking".
+The loader may say all of a line in one message: `{step: "part", value: {key,
 state, done, total, unit, from, to, cached, why}}`, with `zone:<name>` as the key of a zone.
 
 **Known fault:** a loader that unpacks a zone's file whole, because there is no `.tables` file that

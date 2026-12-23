@@ -301,6 +301,8 @@
   const got = () => (rest ? rest.total - rest.missing : zones.reduce((sum, z) => sum + z.got, 0));
   /** Nothing until the size of every file is known: a part must never pass for the whole. */
   const total = () => (rest ? rest.total : zones.every((z) => z.size) ? zones.reduce((sum, z) => sum + z.size, 0) : 0);
+  /** Nothing is left to download. */
+  const allHere = () => (rest ? !rest.missing : !inParts && total() > 0 && got() >= total());
   const partOf = (v) => (v.of ? `${count(v.n)} of ${count(v.of)}` : v.n ? count(v.n) : "");
 
   /** How long each zone's whole file is, by its name. Online the page says it, see `tools/pages/online.ts`. */
@@ -653,9 +655,11 @@
     const tenths = Math.floor(now / 100);
     set(el("clock"), `${String(Math.floor(tenths / 600)).padStart(2, "0")}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`);
     if (zones.length) set(el("bytes"), `${(got() / 1e6).toFixed(1)}${total() ? ` of ${count(total() / 1e6)}` : ""} MB`);
-    const zone = reading(), fast = zone ? speed() : 0;
-    if (zones.length) set(el("speed"), rest?.missing ? rate(restRate) : !zone ? "all here" : zone.unpacks ? "unpacking" : rate(fast || (now - zone.from < 1000 ? topRate : 0)));
-    if (fast) topRate = fast;
+    const zone = reading(), fast = zone ? speed() : 0, arriving = zones.filter((z) => z.state === "on" && (z.rest || !z.unpacks));
+    // The same speed stands in the box: that of all zones that load now.
+    const sum = rest?.missing ? restRate : arriving.reduce((all, z) => all + (z.cached ? 0 : z.speed(now)), 0) || (arriving.length ? fast : 0);
+    if (zones.length) set(el("speed"), !zone && !rest?.missing ? "all here" : !arriving.length ? "–" : rate(sum || (now - arriving.at(-1).from < 1000 ? topRate : 0)));
+    if (sum) topRate = sum;
     const wait = left(now);
     if (wait === null) {
       finish = 0;
@@ -672,8 +676,8 @@
     };
     set(heads.start.fact, span(first));
     set(heads.picture.fact, span(last));
-    const loads = zones.filter((z) => z.state === "on" && (z.rest || !z.unpacks)).length, sum = rest?.missing ? restRate : zones.reduce((all, z) => all + (z.state === "on" && !z.cached ? z.speed(now) : 0), 0);
-    if (zones.length) set(heads.zones.fact, loads ? `${loads} at once${sum ? `, ${rate(sum)}` : ""}` : `${zones.filter((z) => z.state === "done").length} of ${zones.length} kinds`);
+    const loads = counted();
+    if (zones.length) set(heads.zones.fact, loads ? `${loads}${sum && !loads.includes("unpacking") ? `, ${rate(sum)}` : ""}` : `${zones.filter((z) => z.state === "done").length} of ${zones.length} kinds`);
     paintNumbers(n);
     for (let i = 0; i < LINES; i++) {
       const [at, text] = log[i] ?? [0, ""], [time, what] = lines.children[i].children;
@@ -681,11 +685,19 @@
       set(what, text);
     }
     const broken = every().find((s) => s.trouble), trouble = broken && (broken.byPart ? `${broken.name} broke off: ${broken.trouble}` : broken.trouble);
-    const busy = every().filter((s) => s.state === "on").map((s) => s.name);
-    set(el("now"), trouble ?? (back ? "The graphics card went away. The engine opens it again." : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : ""));
+    const busy = every().filter((s) => s.state === "on" && !(s instanceof Zone)).map((s) => s.name);
+    const names = zones.filter((z) => z.state === "on").map((z) => z.name).join(", ");
+    const doing = loads ? (busy.length ? `${busy.join(", ")}, ${loads}` : `${loads}: ${names}`) : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : "";
+    set(el("now"), trouble ?? (back ? "The graphics card went away. The engine opens it again." : doing));
     offers(now, n);
     remember(now);
     stuck(now);
+  }
+
+  /** `3 loading, 1 unpacking`, or nothing. */
+  function counted() {
+    const on = zones.filter((z) => z.state === "on"), unpack = on.filter((z) => z.unpacks && !z.rest).length, load = on.length - unpack;
+    return [load && `${load} loading`, unpack && `${unpack} unpacking`].filter(Boolean).join(", ");
   }
 
   function paintNumbers(n) {
@@ -816,7 +828,7 @@
     // Only time counts in which the page was seen and awake, so not that of a locked phone.
     still = news === newest ? still + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
     [newest, ticked] = [news, now];
-    if (still < STUCK_MS || broke || (offered && early()) || navigator.onLine === false) return;
+    if (still < STUCK_MS || broke || (offered && stands()) || navigator.onLine === false) return;
     try {
       if (sessionStorage.getItem(AGAIN)) return;
       sessionStorage.setItem(AGAIN, JSON.stringify({ share: shown, text: report() }));
@@ -842,6 +854,7 @@
       asked = false;
       el("keys").replaceChildren();
     } else if (inParts) {
+      if (allHere()) return void (earlyKey?.isConnected && el("keys").replaceChildren());
       if (offered) return paintEarly();
       if (!early() && !near?.total) return;
       offered = true;
@@ -849,7 +862,7 @@
     } else if (!offered && n.frames && p.shaders.state === "done") {
       // Every zone shows its far look from the first frame on, and now with its own shaders.
       offered = true;
-      offerEarly();
+      if (early()) offerEarly();
     }
   }
 
@@ -976,11 +989,14 @@
   };
   /** The same numbers as on the screen, for the menu. `ready`: one can fly and all of the world is here, also after an early start. */
   let whole = false;
-  const early = () => (inParts ? fit && !(near?.done < near?.total) : offered) && !gone && !faulty;
+  /** There is a picture one can fly in. */
+  const stands = () => (inParts ? fit && !(near?.done < near?.total) : offered) && !gone && !faulty;
+  /** One can fly, and it saves waiting for the download. */
+  const early = () => stands() && !allHere();
   hear.progress = () => {
     whole ||= gone && !rest?.missing;
     const wait = whole ? 0 : left(clock());
-    return { share: whole ? 1 : gone ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() ? nearSays() : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { share: whole ? 1 : gone ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() && !allHere() ? nearSays() : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {
