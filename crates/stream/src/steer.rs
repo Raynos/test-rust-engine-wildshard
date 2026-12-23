@@ -17,7 +17,7 @@
 //! What it can't know is what hills hide, and plants. So the graphics card's own count, a few
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
-use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key, whole_near};
+use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key};
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::shaders::{LIVE_AT, live_until};
@@ -421,7 +421,7 @@ impl Brain {
         if cap == NO_CAP {
             return land_gives(own);
         }
-        if d < whole_near(reach) {
+        if d < self.near_floor(reach) {
             return COARSEST;
         }
         let land = self.falls_at(cap, d);
@@ -437,7 +437,8 @@ impl Brain {
         }
         let far = self.cfg.far_first;
         let away = (reach / d.max(0.01)).log2();
-        let doublings = (reach / (self.reach * NEAR_ERROR)).max(1.0).log2();
+        let start = self.reach * NEAR_ERROR;
+        let doublings = if reach <= start { 0.0 } else { (reach / start).log2() };
         if away * far <= 0.5 * doublings { away } else { (away - 0.5 * doublings) / (1.0 - far).max(0.01) }
     }
 
@@ -459,13 +460,17 @@ impl Brain {
             lead = lead.min(ladder);
         }
         let load = reach * self.cfg.lead_mul;
-        [(d, reach), (d - lead * self.stats.margin - keep, load), (d - lead * MARGIN_MIN - keep, load)].map(|(d, reach)| {
+        let level = |d: f32, reach: f32| {
             if d < ladder || !seen {
                 return (d < ladder).then_some(LEVELS - 1);
             }
             let h = self.gone_at(reach, cap, d);
             (h >= 0.0).then_some(((h * PER_HALVING) as usize).min(LEVELS - 1))
-        })
+        };
+        let now = d - lead * self.stats.margin - keep;
+        let least = d - lead * MARGIN_MIN - keep;
+        let here = level(now, load);
+        [level(d, reach), here, if least == now { here } else { level(least, load) }]
     }
 
     /// For something outside the view: how many halvings of its distance it takes until it isn't loaded any
@@ -621,18 +626,22 @@ impl Brain {
             // One copy of a zone speaks for all of them.
             let speaks = a.who == id || (n.same_next == NONE && n.same_prev == NONE);
             let sure = self.sure(n);
-            for bit in 0..kids_n {
-                let k = self.kid_lists.step(&mut kid, bit);
-                if n.kids >> bit & 1 == 0 {
-                    work += self.look_ahead(n.cell, &k, [n.reach, n.cap, n.tight], Some(&n.bx), [speaks, self.kid_seen(n, sure, bit as u32, n.cell, &k.bounds())]);
-                }
+            let mut parent_view = None;
+            let mut pending = !n.kids & u32::MAX.checked_shr(32 - kids_n as u32).unwrap_or(0);
+            let mut chunk = 0;
+            while pending != 0 {
+                let bit = pending.trailing_zeros();
+                pending &= pending - 1;
+                let k = self.kid_lists.forward(&mut kid, &mut chunk, bit);
+                let seen = self.kid_seen(n, sure, bit, n.cell, &k.bounds());
+                work += self.look_ahead(n.cell, &k, [n.reach, n.cap, n.tight], Some((&n.bx, &mut parent_view)), [speaks, seen]);
             }
         }
         work
     }
 
     /// Counts a finer group that has no node yet.
-    fn look_ahead(&mut self, cell: u32, k: &crate::meta::ChildRef, [above, cap, tight]: [f32; 3], up: Option<&Box3>, [speaks, seen]: [bool; 2]) -> u32 {
+    fn look_ahead(&mut self, cell: u32, k: &crate::meta::ChildRef, [above, cap, tight]: [f32; 3], up: Option<(&Box3, &mut Option<PerView>)>, [speaks, seen]: [bool; 2]) -> u32 {
         let (at, bx) = (self.swept(cell), k.bounds());
         let content = self.places[cell as usize].content;
         let (reach, cap) = self.reach_of(k, above, cap);
@@ -670,10 +679,12 @@ impl Brain {
             let view = self.sizes.views.of(c, r, 1.0);
             self.count(Some(l), false, &view, [1.0, fill].map(|f| f * share * f32::from(k.tris)));
         }
-        if let Some(up) = up {
-            let (c, r) = ball(up);
-            let view = self.sizes.views.of(c, r, 1.0);
-            self.count(Some(l), false, &view, [1.0, fill].map(|f| -f * share * k.coarse_tris() as f32));
+        if let Some((up, cached)) = up && k.coarse_tris() != 0 {
+            let view = cached.get_or_insert_with(|| {
+                let (c, r) = ball(up);
+                self.sizes.views.of(c, r, 1.0)
+            });
+            self.count(Some(l), false, view, [1.0, fill].map(|f| -f * share * k.coarse_tris() as f32));
         }
         // Each batch is a finer group of only one other.
         if let Some(g) = known.filter(|g| g.clumps > 0) {
@@ -793,11 +804,20 @@ impl Brain {
                     }
                     work += 4;
                 }
-            } else if let Some(n) = self.nodes.get(i - cells - blocks) {
-                work += 1;
-                if n.is(USED) {
-                    work += self.size_up((i - cells - blocks) as u32);
+            } else if i - cells - blocks < self.nodes.len() {
+                let id = i - cells - blocks;
+                let rest = self.occupied[id / 64] >> (id % 64);
+                if rest & 1 == 0 {
+                    // Empty slots still cost exactly one work unit each. Stop
+                    // on the same slot even when the budget ends mid-word.
+                    let skip = (rest.trailing_zeros() as usize).min(64 - id % 64)
+                        .min(self.nodes.len() - id).min((budget - work) as usize);
+                    self.sizes.at += skip - 1;
+                    work += skip as u32;
+                    continue;
                 }
+                work += 1;
+                work += self.size_up(id as u32);
             } else {
                 self.finish_sweep();
                 break;
@@ -1059,8 +1079,11 @@ impl Brain {
 
     /// Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
     pub(crate) fn wake(&mut self, cut: bool, want: bool) {
-        for n in 0..self.nodes.len() as u32 {
-            if self.nodes[n as usize].is(USED) {
+        for (i, &word) in self.occupied.iter().enumerate() {
+            let mut bits = word;
+            while bits != 0 {
+                let n = i as u32 * 64 + bits.trailing_zeros();
+                bits &= bits - 1;
                 if want {
                     self.want_due.push(n);
                 }

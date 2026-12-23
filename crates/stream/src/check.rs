@@ -226,6 +226,11 @@ impl Checker {
 
 /// The brain's own books must balance.
 pub fn books(b: &Brain) -> Result<(), String> {
+    for (id, n) in b.nodes.iter().enumerate() {
+        if n.is(USED) != (b.occupied[id / 64] >> (id % 64) & 1 != 0) {
+            return Err(format!("node {id} missing or extra in occupied set"));
+        }
+    }
     let mut refs = vec![0u32; b.pages.assets.len()];
     let mut tile_refs = 0u32;
     for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED)) {

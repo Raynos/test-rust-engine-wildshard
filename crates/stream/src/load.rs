@@ -226,10 +226,20 @@ impl Brain {
 
     // ---- What is wanted ----
 
+    /// Distance to the eye and to the lead path. A group and its textures
+    /// share both. With no look-ahead the eye is the entire path.
+    #[inline]
+    fn distances(&self, at: V3, bx: &Box3, least: f32, eye: f32) -> [f32; 2] {
+        let d = eye.max(least);
+        if self.path == [0.0; 3] { return [d, d]; }
+        [d, path_dist(at, self.path, bx).0.max(least - len(self.path))]
+    }
+
     /// Is something with this box and reach worth having, and how far can the camera (or
     /// the end of its path) move before the answer could change?
     /// `held` is as far as it may be drawn for want of seats. It is no nearer than `least`.
-    fn wanted(&self, at: V3, bx: &Box3, least: f32, [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
+    #[inline]
+    fn wanted(&self, [eye, path]: [f32; 2], [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let held = loads_to(held);
         let mut lead = lead_s * self.stats.margin * self.top;
         let reach = self.far(&self.soft_load, [reach, cap], seen).min(held);
@@ -237,8 +247,8 @@ impl Brain {
             lead = lead.min(reach);
         }
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
-        let all_round = box_dist(at, bx).max(least) - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
-        let on_path = path_dist(at, self.path, bx).0.max(least - len(self.path)) - (reach + keep);
+        let all_round = eye - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
+        let on_path = path - (reach + keep);
         let gap = all_round.min(on_path);
         (gap <= 0.0, gap.abs())
     }
@@ -283,7 +293,7 @@ impl Brain {
                 let cell = self.members[b][bit];
                 let top = self.zones[self.places[cell as usize].content as usize].top;
                 if n.kids >> bit & 1 == 0 && top.pages > 0 {
-                    slack = slack.min(self.consider(id, bit as u32, cell, &top, false));
+                    slack = slack.min(self.consider(id, bit as u32, cell, self.local(cell), &top, false));
                 }
             }
             self.want_wheel.sleep(id, slack.min(self.seats.nap(Needing::File)));
@@ -297,14 +307,15 @@ impl Brain {
             self.cut_due.push(id);
         }
         let least = self.nearest(at, n.cell, n.group, false);
-        let (want, s) = self.wanted(at, &n.bx, least, [n.reach, n.cap, held], self.cfg.lead_s, [true, seen]);
+        let distances = self.distances(at, &n.bx, least, box_dist(at, &n.bx));
+        let (want, s) = self.wanted(distances, [n.reach, n.cap, held], self.cfg.lead_s, [true, seen]);
         if want {
             slack = slack.min(s);
         } else if n.kids == 0 && !n.is(ON) {
             self.remove(id);
             return;
         } // else losing its last finer group, or turning off, wakes it
-        if want && seen {
+        if self.winners.on && want && seen {
             self.call(id);
         }
         let sure = self.sure(&n);
@@ -315,11 +326,13 @@ impl Brain {
         if a.has_record {
             let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));
             self.kids_looked += (kids_n + tex_n) as u32;
-            for bit in 0..kids_n {
-                let k = self.kid_lists.step(&mut kid, bit);
-                if n.kids >> bit & 1 == 0 {
-                    slack = slack.min(self.consider(id, bit as u32, n.cell, &k, sure));
-                }
+            let mut pending = !n.kids & u32::MAX.checked_shr(32 - kids_n as u32).unwrap_or(0);
+            let mut chunk = 0;
+            while pending != 0 {
+                let bit = pending.trailing_zeros();
+                pending &= pending - 1;
+                let k = self.kid_lists.forward(&mut kid, &mut chunk, bit);
+                slack = slack.min(self.consider(id, bit, n.cell, at, &k, sure));
             }
             for i in 0..tex_n {
                 let t = self.tex_lists.step(&mut tex, i);
@@ -334,7 +347,7 @@ impl Brain {
                     let due = have || t.reach > PITCH || self.wanted_px() < SKY_PX[1];
                     if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
                 } else {
-                    self.wanted(at, &n.bx, least, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
+                    self.wanted(distances, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -359,12 +372,12 @@ impl Brain {
     }
 
     /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
-    fn consider(&mut self, parent: u32, bit: u32, cell: u32, k: &ChildRef, sure: bool) -> f32 {
+    fn consider(&mut self, parent: u32, bit: u32, cell: u32, at: V3, k: &ChildRef, sure: bool) -> f32 {
         let bx = k.bounds();
-        let at = self.local(cell);
         // Most are far off, whoever sees them.
         let far = k.error * self.reach;
-        let gap = box_dist(at, &bx) - (far * self.cfg.lead_mul.max(1.0) + (self.cfg.lead_s * self.stats.margin * self.top).max(len(self.path)));
+        let eye = box_dist(at, &bx);
+        let gap = eye - (far * self.cfg.lead_mul.max(1.0) + (self.cfg.lead_s * self.stats.margin * self.top).max(len(self.path)));
         if gap > FAR_OFF {
             return gap;
         }
@@ -374,12 +387,17 @@ impl Brain {
         let tight = tighter(up.tight);
         let (reach, cap) = self.reach_of(k, up.reach, up.cap);
         let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
-        let there = self.by_key.get(key(cell, k.group));
-        let seen = self.kid_seen(up, sure, bit, cell, &bx) || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
-        let (want, slack) = self.wanted(at, &bx, least, [reach, cap, held], self.cfg.lead_s, [false, seen]);
+        // A visible child only needs a hash lookup if it will be linked.
+        let visible = self.kid_seen(up, sure, bit, cell, &bx);
+        let lookup = || self.by_key.get(key(cell, k.group));
+        let mut there = if visible { None } else { lookup() };
+        let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
+        let distances = self.distances(at, &bx, least, eye);
+        let (want, slack) = self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             return slack;
         }
+        if visible { there = lookup(); }
         let Some(id) = there.or_else(|| self.create(cell, k, bx, [reach, cap])) else {
             return 2.0; // no room: try again soon
         };
@@ -410,6 +428,7 @@ impl Brain {
         let have = self.pages.table.get(key(content, k.group));
         let asset = have.or_else(|| self.pages.add(key(content, k.group), k.first_page, k.pages))?;
         self.free_nodes.pop();
+        self.occupied[id as usize / 64] |= 1 << (id % 64);
         let first = std::mem::replace(&mut self.pages.assets[asset as usize].users, id);
         if first != NONE {
             self.nodes[first as usize].same_prev = id;
@@ -467,6 +486,7 @@ impl Brain {
         self.cut_wheel.remove(id);
         self.want_wheel.remove(id);
         self.nodes[id as usize] = Node::EMPTY;
+        self.occupied[id as usize / 64] &= !(1 << (id % 64));
         self.free_nodes.push(id);
         self.release(n.asset);
     }

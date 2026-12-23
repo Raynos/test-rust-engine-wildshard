@@ -86,12 +86,14 @@ impl Views {
     /// `tris` for each direction that a ball at `c` can be seen in, 0 for the others.
     #[inline]
     pub fn of(&self, c: V3, radius: f32, tris: f32) -> PerView {
-        let mut inside = [tris; VIEWS];
-        for [x, y, z] in &self.planes {
-            for (v, i) in inside.iter_mut().enumerate() {
-                let d = x[v] * c[0] + y[v] * c[1] + z[v] * c[2];
-                *i = if d < -radius { 0.0 } else { *i };
-            }
+        // One independent result per direction. Preserve x,y,z order and
+        // combine plane tests before the store so SIMD needn't reload it.
+        let mut inside = [0.0; VIEWS];
+        for (v, i) in inside.iter_mut().enumerate() {
+            let outside = |[x, y, z]: &[PerView; 3]| x[v] * c[0] + y[v] * c[1] + z[v] * c[2] < -radius;
+            let [a, b, d, e] = &self.planes;
+            let miss = outside(a) | outside(b) | outside(d) | outside(e);
+            *i = if miss { 0.0 } else { tris };
         }
         inside
     }
@@ -114,4 +116,19 @@ pub fn add(to: &mut PerView, more: &PerView) {
 
 pub fn worst(of: &PerView) -> f32 {
     of[..FIXED].iter().copied().fold(0.0, f32::max)
+}
+
+#[test]
+fn fused_planes_keep_tangencies() {
+    let views = Views::new(1.547, 1.2);
+    for c in [[0.0; 3], [13.0, 4.0, -7.0], [-5555.5, 12.25, 410.0]] {
+        for v in 0..VIEWS {
+            let planes = views.planes.map(|[x, y, z]| [x[v], y[v], z[v]]);
+            for p in planes {
+                let radius = dot(p, c).abs();
+                let expected = if sees(&planes, c, radius) { 73.0 } else { 0.0 };
+                assert_eq!(views.of(c, radius, 73.0)[v], expected);
+            }
+        }
+    }
 }

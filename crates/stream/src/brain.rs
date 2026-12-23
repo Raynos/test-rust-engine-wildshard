@@ -608,6 +608,13 @@ pub struct Brain {
     pub(crate) places: Vec<Placement>,
     pub(crate) zones: Vec<ZoneInfo>,
     pub(crate) nodes: Vec<Node>,
+    /// Same IDs as USED, for ascending scans without touching every Node.
+    pub(crate) occupied: Vec<u64>,
+    /// Many placements use the same model reach. Cache the exact power
+    /// by its input bits, independent of the eye, quality and residency.
+    /// Like Nearest, this uses Cell for writes through &self. Brain is
+    /// therefore !Sync and belongs to one worker at a time.
+    near_power: Vec<std::cell::Cell<(u32, f32)>>,
     pub(crate) free_nodes: Vec<u32>,
     pub(crate) by_key: Table,
     pub(crate) pages: Pool,
@@ -870,8 +877,10 @@ impl Brain {
             frame: 0,
             stats: Stats { slack_min: f32::MAX, sharp: 1.0, sharp_min: 1.0, quality: 1.0, models: 1.0, goal: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
             shaders: Shaders::new(places.len()),
+            occupied: nodes.chunks(64).map(|word| word.iter().enumerate().fold(0, |v, (i,n)| v | (u64::from(n.is(USED)) << i))).collect(),
             nodes,
             free_nodes: (fixed as u32..count as u32).rev().collect(),
+            near_power: vec![std::cell::Cell::new((0, 0.0)); 1024],
             by_key: Table::new(cfg.nodes as usize),
             fixed_pages: pages.needed,
             pages,
@@ -1077,7 +1086,10 @@ impl Brain {
     }
     /// Main memory taken by `new`. There is never any more.
     pub fn bytes(&self) -> usize {
-        self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (10 + 5))
+        self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (8 + 5))
+            + 2 * 512 * 8
+            + self.occupied.capacity() * 8
+            + self.near_power.capacity() * 8
             + (self.cfg.nodes as usize * 2).next_power_of_two() * 12
             + self.pages.bytes()
             + self.tiles.bytes()
@@ -1188,11 +1200,14 @@ impl Brain {
 
     /// The next node that a shift of quality has yet to reach.
     fn next_shifted(&mut self) -> Option<u32> {
-        while (self.shifted as usize) < self.nodes.len() {
-            self.shifted += 1;
-            if self.nodes[self.shifted as usize - 1].is(USED) {
-                return Some(self.shifted - 1);
+        while let Some(&word) = self.occupied.get(self.shifted as usize / 64) {
+            let rest = word >> (self.shifted % 64);
+            if rest != 0 {
+                let found = self.shifted + rest.trailing_zeros();
+                self.shifted = found + 1;
+                return Some(found);
             }
+            self.shifted = (self.shifted | 63) + 1;
         }
         self.shifted = NONE;
         None
@@ -1250,6 +1265,18 @@ impl Brain {
 
     // ---- The cut ----
 
+    #[inline]
+    pub(crate) fn near_floor(&self, reach: f32) -> f32 {
+        if reach <= WHOLE_WITHIN { return reach; }
+        let key = reach.to_bits();
+        let slot = &self.near_power[(key.wrapping_mul(0x9e37_79b9) >> 22) as usize];
+        let (old, value) = slot.get();
+        if old == key { return value; }
+        let value = whole_near(reach);
+        slot.set((key, value));
+        value
+    }
+
     /// How far something is wanted in the end, when the pools are too full for all of it.
     /// Coarse detail, which is only seen from afar, gives way first. It loses at most half a
     /// halving for each doubling of its error, so finer detail never reaches past coarser.
@@ -1258,12 +1285,16 @@ impl Brain {
         if cap == NO_CAP {
             return self.by(soft.land, reach);
         }
-        self.by(soft.models, reach).min(self.by(soft.land, cap)).max(whole_near(reach))
+        self.by(soft.models, reach).min(self.by(soft.land, cap)).max(self.near_floor(reach))
     }
     #[inline]
     fn by(&self, soft: [f32; 2], reach: f32) -> f32 {
         if soft[0] >= 1.0 && soft[1] <= 0.0 {
             return reach;
+        }
+        // The lower clamp makes the extra factor exactly one here.
+        if reach <= self.reach * NEAR_ERROR && soft[1] >= 0.0 {
+            return reach * soft[0];
         }
         let doublings = (reach / (self.reach * NEAR_ERROR)).max(1.0).log2(); // see `Softness`
         reach * soft[0] * (-(0.5 * doublings).min(soft[1])).exp2()
@@ -1276,11 +1307,11 @@ impl Brain {
     }
 
     fn check_cut(&mut self, id: u32) {
-        let n = self.nodes[id as usize];
+        let n = &self.nodes[id as usize];
         if !n.is(USED) {
             return;
         }
-        let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(&n));
+        let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(n));
         let reach = free.min(held);
         let at = self.local(n.cell);
         let d = box_dist(at, &n.bx).max(if n.is(FIXED) { 0.0 } else { self.nearest(at, n.cell, n.group, false) });
@@ -1289,14 +1320,19 @@ impl Brain {
         let t = ((reach - d) / band).clamp(0.0, 1.0);
         // What nothing coarser stands for is there or not, and gets there slowly. How much of each copy
         // stands at which distance is the card's to say: this weight goes in steps, and each would show.
-        let (t, whole) = if self.grows(&n) { (f32::from(t > 0.0), reach) } else { (t, reach * BAND) };
+        let (t, whole) = if self.grows(n) { (f32::from(t > 0.0), reach) } else { (t, reach * BAND) };
         // What honest movement could have changed since the last look, or a small shift of quality.
         let shifted = if self.shifted == NONE { 0.0 } else { SHIFT };
         // The distance a zone is held to moves faster than the camera, and a few frames at a time.
         let moved = if held < free { 16.0 * self.moved } else { 1.5 * self.moved };
         let follow = self.cfg.morph_step * 1.5 + moved / band + shifted;
         if n.is(ON) {
-            self.slide(id, t, reach, d, follow);
+            // A settled, unchanged weight has no effects in slide. Zero
+            // still has to run, since it can turn the group off.
+            let pinned = n.kids_on != 0 && self.cfg.sabotage != Sabotage::DontWaitForKids;
+            if n.is(EASING) || n.w == 0.0 || n.w != (if pinned { 1.0 } else { t }) {
+                self.slide(id, t, reach, d, follow);
+            }
         } else if t > 0.0 {
             self.try_on(id, t, reach, d, follow);
         }
@@ -1586,16 +1622,17 @@ impl Brain {
 
     /// Writes a node's state into its entries, or into the records it governs.
     fn show(&mut self, id: u32) {
-        let n = self.nodes[id as usize];
+        let n = &self.nodes[id as usize];
         let on = n.is(ON);
         let morph = (n.w * 65_535.0).round() as u16;
+        let kids_on = n.kids_on;
         if !n.is(FIXED) {
             let mut e = n.entry;
             while e != NONE {
                 let x = &mut self.entries[e as usize];
                 x.slot = if on { x.slot } else { NO_SLOT };
                 x.morph = morph;
-                x.hidden = n.kids_on;
+                x.hidden = kids_on;
                 self.touch(e);
                 e = self.entry_next[e as usize];
             }
@@ -1604,14 +1641,14 @@ impl Brain {
             // on and not replaced.
             self.show_record(id, !on, 0, 0);
             for bit in 0..self.super_blocks[id as usize].len() {
-                self.show_record(self.super_blocks[id as usize][bit], on && n.kids_on >> bit & 1 == 0, 0, morph);
+                self.show_record(self.super_blocks[id as usize][bit], on && kids_on >> bit & 1 == 0, 0, morph);
             }
         } else {
             let b = (id - self.supers) as usize;
             for bit in 0..self.members[b].len() {
                 let c = self.members[b][bit];
                 let far = self.far_slot[self.places[c as usize].content as usize];
-                self.show_record(self.supers + self.blocks + c, on && n.kids_on >> bit & 1 == 0, far, morph);
+                self.show_record(self.supers + self.blocks + c, on && kids_on >> bit & 1 == 0, far, morph);
             }
         }
     }

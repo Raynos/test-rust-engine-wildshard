@@ -160,6 +160,9 @@ impl Rung {
 }
 
 pub(crate) struct Seats {
+    /// All the rungs used by geometry have room. Only choose() changes
+    /// their distance limits. This does not mean the tables have arrived.
+    unlimited: bool,
     /// `None`: all tables are always there.
     rungs: [Option<Rung>; RUNGS],
     needs: Vec<Needs>,
@@ -207,6 +210,7 @@ impl Seats {
         let kinds = if rungs.iter().any(Option::is_some) { kinds } else { 0 };
         let most = seats.iter().sum::<u32>() as usize;
         Self {
+            unlimited: true,
             rungs,
             needs: if kinds > 0 { needs } else { Vec::new() },
             near: vec![AWAY; kinds],
@@ -235,6 +239,7 @@ impl Seats {
     /// Metres within which something of this kind may be drawn.
     #[inline]
     pub fn held(&self, content: u32, what: Needing, tight: f32) -> f32 {
+        if self.unlimited { return f32::MAX; }
         let held = what.rungs().iter().map(|&rung| self.sitter(rung, content).map_or(f32::MAX, |s| s.held)).fold(f32::MAX, f32::min);
         if held == f32::MAX { held } else { held * tight }
     }
@@ -242,6 +247,7 @@ impl Seats {
     /// The longest that something may sleep, in metres.
     #[inline]
     pub fn nap(&self, what: Needing) -> f32 {
+        if self.unlimited { return f32::MAX; }
         let edge = what.rungs().iter().map(|&rung| self.rungs[rung].as_ref().map_or(f32::MAX, |r| r.edge)).fold(f32::MAX, f32::min);
         if edge == f32::MAX { edge } else { (edge * LOOK_AGAIN).max(1.0) }
     }
@@ -314,6 +320,7 @@ impl Seats {
                 r.missing += u32::from(s.chosen && s.is == Is::Out);
             }
         }
+        self.unlimited = [FILE, TABLES, MODELS].into_iter().all(|k| self.rungs[k].as_ref().is_none_or(|r| r.edge == f32::MAX));
     }
 
     /// Gives seats to kinds that should have one, the nearest first.

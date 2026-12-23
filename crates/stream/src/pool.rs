@@ -170,6 +170,16 @@ impl<T: Copy + Default> Chunks<T> {
     pub fn left(&self) -> usize {
         self.left
     }
+    /// Read a sparse list in increasing order. Visit skipped chunk links
+    /// without loading their items. Start with the first chunk and index 0.
+    #[inline]
+    pub(crate) fn forward(&self, at: &mut u32, chunk: &mut u32, bit: u32) -> T {
+        while *chunk < bit / 4 {
+            *at = self.next[*at as usize];
+            *chunk += 1;
+        }
+        self.items[*at as usize][(bit % 4) as usize]
+    }
     pub fn bytes(&self) -> usize {
         self.items.len() * (size_of::<[T; 4]>() + 4)
     }

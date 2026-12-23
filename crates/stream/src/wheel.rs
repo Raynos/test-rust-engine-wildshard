@@ -12,10 +12,10 @@ const SLOTS: u64 = 64;
 pub struct Wheel {
     now: u64,
     part: f64,
-    head: [[u32; SLOTS as usize]; LEVELS],
-    next: Vec<u32>,
-    prev: Vec<u32>,
-    at: Vec<u16>,
+    /// Previous and next together. The last 512 links are list heads,
+    /// so even the first sleeper has a predecessor. NONE means awake.
+    links: Vec<[u32; 2]>,
+    heads: usize,
 }
 
 impl Wheel {
@@ -23,50 +23,41 @@ impl Wheel {
         Self {
             now: 0,
             part: 0.0,
-            head: [[NONE; SLOTS as usize]; LEVELS],
-            next: vec![NONE; nodes],
-            prev: vec![NONE; nodes],
-            at: vec![u16::MAX; nodes],
+            links: vec![[NONE; 2]; nodes + LEVELS * SLOTS as usize],
+            heads: nodes,
         }
     }
 
+    #[inline]
     pub fn remove(&mut self, n: u32) {
         let i = n as usize;
-        let at = self.at[i];
-        if at == u16::MAX {
+        let [p, x] = self.links[i];
+        if p == NONE {
             return;
         }
-        let (p, x) = (self.prev[i], self.next[i]);
-        if p == NONE {
-            self.head[usize::from(at) / 64][usize::from(at) % 64] = x;
-        } else {
-            self.next[p as usize] = x;
-        }
+        self.links[p as usize][1] = x;
         if x != NONE {
-            self.prev[x as usize] = p;
+            self.links[x as usize][0] = p;
         }
-        self.at[i] = u16::MAX;
+        self.links[i][0] = NONE;
     }
 
     /// Sleep until about `metres` have been travelled.
+    #[inline]
     pub fn sleep(&mut self, n: u32, metres: f32) {
         self.remove(n);
         let s = ((f64::from(metres.clamp(0.0, 1.0e6)) * TICKS) as u64).max(1);
-        let mut level = 0;
-        while level + 1 < LEVELS && s >= 56 << (3 * level) {
-            level += 1;
-        }
+        // Each level starts at 56 times the next power of eight.
+        let level = ((64 - (s / 56).leading_zeros()) as usize).div_ceil(3).min(LEVELS - 1);
         let s = s.min((56 << (3 * level)) - 1);
         let slot = (((self.now + s) >> (3 * level)) % SLOTS) as usize;
         let i = n as usize;
-        let old = self.head[level][slot];
-        self.next[i] = old;
-        self.prev[i] = NONE;
+        let head = self.heads + level * SLOTS as usize + slot;
+        let old = std::mem::replace(&mut self.links[head][1], n);
+        self.links[i] = [head as u32, old];
         if old != NONE {
-            self.prev[old as usize] = n;
+            self.links[old as usize][0] = n;
         }
-        self.head[level][slot] = n;
-        self.at[i] = (level * 64 + slot) as u16;
     }
 
     /// Moves everything due after another `metres` of travel into `out`.
@@ -80,11 +71,12 @@ impl Wheel {
             let (a, b) = (old >> (3 * level), self.now >> (3 * level));
             for k in 0..(b - a).min(SLOTS) {
                 let slot = ((a + 1 + k) % SLOTS) as usize;
-                let mut n = std::mem::replace(&mut self.head[level][slot], NONE);
+                let head = self.heads + level * SLOTS as usize + slot;
+                let mut n = std::mem::replace(&mut self.links[head][1], NONE);
                 while n != NONE {
-                    self.at[n as usize] = u16::MAX;
+                    self.links[n as usize][0] = NONE;
                     out.push(n);
-                    n = self.next[n as usize];
+                    n = self.links[n as usize][1];
                 }
             }
         }
@@ -128,5 +120,56 @@ impl Due {
     }
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wake_order_across_level_edges_and_relinks() {
+        let mut wheel = Wheel::new(128);
+        let mut due = Due::new(128);
+        // Reference buckets use the old loop to choose a level, and plain
+        // lists in insertion order. Check every wake, including its order.
+        let mut buckets = vec![Vec::<u32>::new(); LEVELS * SLOTS as usize];
+        let mut now = 0u64;
+        for step in 0..160u32 {
+            for j in 0..93 {
+                let id = (step * 17 + j * 21) % 128;
+                for list in &mut buckets {
+                    list.retain(|&n| n != id);
+                }
+                if j % 11 == 0 {
+                    wheel.remove(id);
+                    continue;
+                }
+                let edge = 56u64 << (3 * (j % 7));
+                let metres = (edge + u64::from(j / 7 % 3) - 1) as f32 / TICKS as f32;
+                wheel.sleep(id, metres);
+                let s = (f64::from(metres) * TICKS) as u64;
+                let mut level = 0;
+                while level + 1 < LEVELS && s >= 56 << (3 * level) {
+                    level += 1;
+                }
+                let slot = ((now + s) >> (3 * level)) % SLOTS;
+                buckets[level * SLOTS as usize + slot as usize].push(id);
+            }
+            let delta = 1u64 << (step % 26);
+            wheel.advance(delta as f64 / TICKS, &mut due);
+            for level in 0..LEVELS {
+                let a = now >> (3 * level);
+                let b = (now + delta) >> (3 * level);
+                for k in a + 1..=b.min(a + SLOTS) {
+                    let list = &mut buckets[level * SLOTS as usize + (k % SLOTS) as usize];
+                    while let Some(id) = list.pop() {
+                        assert_eq!(due.pop(), Some(id));
+                    }
+                }
+            }
+            assert!(due.is_empty());
+            now += delta;
+        }
     }
 }
