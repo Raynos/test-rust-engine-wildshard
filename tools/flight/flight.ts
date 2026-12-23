@@ -154,6 +154,9 @@ function scenario() {
   return laps ? { ...s, laps: Math.floor(laps) } : s;
 }
 
+/** What the commands below load only when they need it. test/early.test.ts keeps the list whole. */
+const LATER = ["filmed", "floats", "jumplist", "kinds", "light", "load", "own", "phone", "popfly", "popprove", "prove", "report", "ride", "run", "series", "serve", "shoot", "swaps", "tours", "twin", "weigh"];
+
 async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
   if (v["jake-agreed"]) allowWindows();
@@ -162,6 +165,8 @@ async function main(): Promise<number> {
     // What is missing is told now, and not after an hour in the line.
     for (const r of rest) if (existsSync(join(r.split("?")[0], "client_bg.wasm"))) checkBuild(r, !["kinds", "tours"].includes(command), dataFor(rest.indexOf(r)));
     if (v.scenario) for (const name of v.scenario.split(",")) loadScenario(name);
+    // All parts are loaded before the wait: one that is changed meanwhile wouldn't fit those that were loaded at the start.
+    await Promise.all(LATER.map((part) => import(`./src/${part}.ts`)));
     const running = join(OUT, "running");
     let busy = heldByParent(running) ? null : takeTurn(running);
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
