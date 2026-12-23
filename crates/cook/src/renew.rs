@@ -7,7 +7,7 @@ use format::batch::Batch;
 use format::coder::write::Written;
 use format::coder::{self, Loss};
 use format::group::{self, Cluster, Group, Kind, NO_AIM, NO_SOURCE, OWN, Point, Worn, aim, aim_parts, parts};
-use format::zone::light::{falling, finish, lamps_near};
+use format::zone::light::{falling, finish, lamps_near, lamps_shown};
 use format::point::decode_normal;
 use format::read::write_bundle;
 use format::solid::{SLOT, Solid, SolidPage};
@@ -239,6 +239,12 @@ impl<'a> Source<'a> {
     pub fn lamps(&self, o: &Old<'_>) -> Vec<&format::Light> {
         let [x, y, z] = o.c.center;
         lamps_near(self.s.lights, o.c.space, [x, y, z, o.c.radius]).collect()
+    }
+    /// Those of them that the renderer adds up. Where many lamps stand close together, it leaves some out on large
+    /// clusters, so an old file gets darker from afar.
+    pub fn lamps_shown(&self, o: &Old<'_>) -> Vec<&format::Light> {
+        let [x, y, z] = o.c.center;
+        lamps_shown(self.s.lights, [x, y, z, o.c.radius]).map(|l| l.1).collect()
     }
 }
 

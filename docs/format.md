@@ -731,6 +731,12 @@ Which parts a cluster has is in its `parts`:
 - **Finished light** `v` is `sqrt(v / (1 + v)) x 63`: colour under sun, sky and lamps that stand
   still, and glow, times exposure, before fog. Highlights are left out, since they follow the
   eye. A lamp that pulses counts with its mean.
+  It counts every lamp. The renderer adds up only the first 8 in the file that reach a cluster, so
+  whoever works a colour back from finished light counts those 8 (`light::SHOWN`), and clusters
+  that show other lamps don't share the end of a point. Where a point doesn't move during a
+  change, it keeps the light of its 8 until the coarser form comes. So the light may jump there
+  if far more than 8 lamps stand together. In Pine Hollow, with 240, the largest jump is 12 of 255
+  (online form: 77).
 - **Ranges** belong to the group: lowest and highest of each of the 8 values. Whole numbers stay
   whole.
 - **Where even steps would lose small extra values beside large ones**, such as a lamp's light beside a
