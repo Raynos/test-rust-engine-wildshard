@@ -18,10 +18,14 @@ const PAINTED: f32 = 0.24;
 /// on cards would stand there as dark boards. A change of look that shows is the lesser evil.
 const PAINTED_FROM: f32 = 40.0;
 
+/// More detail than this share takes zones' own shaders no further out. Some zones' own look is duller far off than
+/// the painted one, so where detail is high it would show, and its near pages would take room and upload.
+pub const OWN_LOOK: f32 = 0.7;
+
 /// How far off zones' own shaders draw anything, when a metre of error may show from `reach` metres and
 /// land and copies keep these shares of their distances. Coarser shapes than these have no near pages.
 pub fn live_until(reach: f32, [land, copies]: [f32; 2]) -> f32 {
-    (PAINTED * reach * land.min(copies)).clamp(PAINTED_FROM, LIVE_AT)
+    (PAINTED * reach * land.min(copies).min(OWN_LOOK)).clamp(PAINTED_FROM, LIVE_AT)
 }
 
 /// A zone lets go a little further out than it takes hold, so it can't flicker.
