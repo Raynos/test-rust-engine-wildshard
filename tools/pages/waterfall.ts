@@ -21,7 +21,7 @@
 // It needs the real graphics card, so it stands in the shared line (out/flight/running). The page is served
 // as GitHub Pages does it (`line.ts`), and every thread says itself what it does (`ear.js`). The report goes
 // to out/start/<time>/: waterfall.md to read, and all that was heard as JSON.
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { cpus, loadavg, tmpdir } from 'node:os';
@@ -38,7 +38,8 @@ const { values: o, positionals } = parseArgs({ allowPositionals: true, options: 
   browser: { type: 'string', default: 'safari,chrome' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, slow: { type: 'string', default: '1' },
   visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, memory: { type: 'boolean', default: false }, 'no-card': { type: 'boolean', default: false },
 } });
-const pages = positionals.flatMap((p, i) => (i % 2 ? [] : [[p, positionals[i + 1]!] as const]));
+/** Built page, shard files, and what comes after the page's address: `dist?shaders=1`. */
+const pages = positionals.flatMap((p, i) => (i % 2 ? [] : [[p.split('?')[0]!, positionals[i + 1]!, p.includes('?') ? p.slice(p.indexOf('?')) : ''] as const]));
 if (!pages.length || positionals.length % 2) throw new Error('Usage: waterfall.ts <built page> <shard files> ... [options], see the top of the file');
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
@@ -47,24 +48,26 @@ const HELD: Record<string, (now: string) => boolean> = { 'World starts to come':
 const mbit = Number(o.mbit) || null, delay = Number(o.delay), slower = Number(o.slow), limit = Number(o.limit) * 1000;
 
 type Event = [kind: string, name: string, from: number, to: number | null, more: any];
-interface Visit { browser: string; visit: number; began: number; events: { thread: string; load: number; e: Event }[]; asked: Asked[]; site: Site; ended: number; why: string; load: number; most: { page: number; card: number }; weights: [at: number, page: number, card: number][]; made: Made[] }
+interface Visit { browser: string; visit: number; began: number; events: { thread: string; load: number; e: Event }[]; asked: Asked[]; site: Site; ended: number; why: string; load: number; most: { page: number; card: number }; weights: [at: number, page: number, card: number][]; made: Made[]; /** When this program itself, and with it the line, stood still, and for how long. */ hung: [at: number, ms: number][] }
 /** What the system says a process is made of, in MB. */
 interface Made { what: string; at: number; bytes: number; parts: [name: string, mb: number][] }
 interface Row { name: string; from: number; to: number; note: string }
 
 // ---- one visit -----------------------------------------------------------------------------------
 
+/** Asked beside everything else: this program is also the server, and while it waits for an answer the line stands still. */
+const ask = (what: string, how: string[]) => new Promise<string>((go) => { execFile(what, how, { encoding: 'utf8', maxBuffer: 1 << 26 }, (_, said) => go(said ?? '')); });
 /** Safari's own processes, of Playwright. macOS starts them, so they aren't this program's children. */
-const webkits = () => execFileSync('ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' }).split('\n').flatMap((l) => { const m = l.match(/^\s*(\d+) .*ms-playwright.*com\.apple\.WebKit\.(WebContent|GPU)[^/]*$/); return m ? [{ pid: Number(m[1]), card: m[2] === 'GPU' }] : []; });
+const webkits = async () => (await ask('ps', ['-axo', 'pid=,comm='])).split('\n').flatMap((l) => { const m = l.match(/^\s*(\d+) .*ms-playwright.*com\.apple\.WebKit\.(WebContent|GPU)[^/]*$/); return m ? [{ pid: Number(m[1]), card: m[2] === 'GPU' }] : []; });
 /** Chrome's: children of the one that has this profile. */
-const chromes = (profile: string) => {
-  const all = execFileSync('ps', ['-axwwo', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').flatMap((l) => { const m = l.match(/^\s*(\d+)\s+(\d+) (.*)$/); return m ? [{ pid: Number(m[1]), parent: Number(m[2]), text: m[3]! }] : []; });
+const chromes = async (profile: string) => {
+  const all = (await ask('ps', ['-axwwo', 'pid=,ppid=,command='])).split('\n').flatMap((l) => { const m = l.match(/^\s*(\d+)\s+(\d+) (.*)$/); return m ? [{ pid: Number(m[1]), parent: Number(m[2]), text: m[3]! }] : []; });
   const main = all.find((p) => p.text.includes(`--user-data-dir=${profile}`) && !p.text.includes('--type='))?.pid;
   return all.filter((p) => p.parent === main && /--type=(renderer|gpu-process)/.test(p.text)).map((p) => ({ pid: p.pid, card: p.text.includes('--type=gpu-process') }));
 };
 
-async function browse(browser: 'safari' | 'chrome', site: Site, picture: string): Promise<Visit[]> {
-  const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = mkdtempSync(join(tmpdir(), 'waterfall-')), before = new Set(webkits().map((w) => w.pid));
+async function browse(browser: 'safari' | 'chrome', site: Site, picture: string, query: string): Promise<Visit[]> {
+  const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = mkdtempSync(join(tmpdir(), 'waterfall-')), before = new Set((await webkits()).map((w) => w.pid));
   const context = await pw[browser === 'safari' ? 'webkit' : 'chromium'].launchPersistentContext(profile, {
     headless: true, ...(browser === 'chrome' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust, ...(o['no-card'] ? ['--disable-gpu'] : [])] } : { ignoreHTTPSErrors: true }),
     ...(phone ? { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
@@ -76,30 +79,30 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
     if (!send) console.log("Playwright's recorder can't be kept off: the page's memory is up to 200 MB too high.\n");
     else kind.send = function (what: string, ...more: unknown[]) { return what === 'Network.enable' ? Promise.resolve({}) : send.call(this, what, ...more); };
   }
-  let watch: NodeJS.Timeout | undefined, weigh: NodeJS.Timeout | undefined, most = { page: 0, card: 0 }, weights: [at: number, page: number, card: number][] = [], made: Made[] = [];
+  let over = false, most = { page: 0, card: 0 }, weights: [at: number, page: number, card: number][] = [], made: Made[] = [];
   try {
     // Like a person's browser, or there is no menu.
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });`);
     /** The pages' processes and the one for graphics, of this browser alone. */
-    const processes = () => (browser === 'chrome' ? chromes(profile) : webkits().filter((p) => !before.has(p.pid)));
+    const processes = async () => (browser === 'chrome' ? await chromes(profile) : (await webkits()).filter((p) => !before.has(p.pid)));
+    const every = async (ms: number, what: () => Promise<void>) => { while (!over) { await what(); await sleep(ms); } };
     // What Activity Monitor shows, read from outside twice a second, so it costs the page nothing.
-    weigh = setInterval(() => {
-      const held: Record<string, number> = {}, large: Record<string, [pid: number, bytes: number]> = {}, all = processes(), said = all.length ? execFileSync(helper('ru'), all.map((p) => String(p.pid)), { encoding: 'utf8' }) : '';
+    void every(500, async () => {
+      const held: Record<string, number> = {}, large: Record<string, [pid: number, bytes: number]> = {}, all = await processes(), said = all.length ? await ask(helper('ru'), all.map((p) => String(p.pid))) : '';
       for (const l of said.split('\n').filter(Boolean)) { const [pid, now] = l.split(' ').map(Number), what = all.find((p) => p.pid === pid)!.card ? 'card' : 'page'; most[what] = Math.max(most[what], now!); held[what] = (held[what] ?? 0) + now!; if (now! > (large[what]?.[1] ?? 0)) large[what] = [pid!, now!]; }
       if (said) weights.push([Date.now(), held.page ?? 0, held.card ?? 0]);
       // Reading a whole process takes a second, so only when it has grown by a twentieth, and once a little later.
       if (o.memory) for (const [what, [pid, now]] of Object.entries(large)) {
         const last = made.findLast((m) => m.what === what);
         if (now < 100e6 || (last && now < last.bytes * 1.05 && Date.now() - last.at < 15_000)) continue;
-        const text = execFileSync('footprint', ['-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        const text = await ask('footprint', ['-p', String(pid)]);
         made.push({ what, at: Date.now(), bytes: now, parts: text.split('\n').flatMap((l) => { const m = l.match(/^\s*([\d.]+) (KB|MB|GB)\s.*?\s\d+\s{2,}(\S.*)$/); return m ? [[m[3]!, Number(m[1]) * { KB: 1e-3, MB: 1, GB: 1000 }[m[2] as 'KB']!] as [string, number]] : []; }).filter(([name, mb]) => mb >= 5 && name !== 'TOTAL') });
       }
-    }, 500);
+    });
     if (slower > 1) {
-      const slow = () => {
-        for (const { pid } of processes()) if (!slowed.has(pid)) slowed.set(pid, spawn(helper('slow'), [String(pid), String(slower)], { stdio: ['pipe', 'ignore', 'ignore'] }));
-      };
-      watch = setInterval(slow, 250);
+      void every(250, async () => {
+        for (const { pid } of await processes()) if (!slowed.has(pid)) slowed.set(pid, spawn(helper('slow'), [String(pid), String(slower)], { stdio: ['pipe', 'ignore', 'ignore'] }));
+      });
     }
     for (let visit = 1; visit <= Number(o.visits); visit++) {
       const p = await context.newPage(), asked = site.asked.length, heard = site.heard.length, began = Date.now();
@@ -108,7 +111,7 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
       weights = [];
       made = [];
       p.on('crash', () => { crashed = 'the page crashed'; });
-      void p.goto(`${site.url}${o.query}`, { waitUntil: 'commit' }).catch(() => {});
+      void p.goto(`${site.url}${query || o.query}`, { waitUntil: 'commit' }).catch(() => {});
       const of = (name: string) => site.heard.slice(heard).flatMap((h) => h.heard).filter(([k, n]) => k === 'screen' && n === name).at(-1)?.[4]?.value;
       while (Date.now() - began < limit) {
         await sleep(100);
@@ -122,11 +125,10 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
       await p.screenshot({ path: join(out, `${picture}${browser}-${visit}.png`), timeout: 5000 }).catch(() => {});
       await p.close();
       await sleep(500);
-      visits.push({ browser, visit, began, site, ended, why: why.replace(/\s+/g, ' ').slice(0, 300), load: loadavg()[0]!, most: { ...most }, weights, made, asked: site.asked.slice(asked), events: site.heard.slice(heard).flatMap((h) => h.heard.map((e) => ({ thread: h.thread, load: h.load, e }))) });
+      visits.push({ browser, visit, began, site, ended, why: why.replace(/\s+/g, ' ').slice(0, 300), load: loadavg()[0]!, most: { ...most }, weights, made, hung: site.hung.filter((h) => h[0] >= began), asked: site.asked.slice(asked), events: site.heard.slice(heard).flatMap((h) => h.heard.map((e) => ({ thread: h.thread, load: h.load, e }))) });
     }
   } finally {
-    clearInterval(watch);
-    clearInterval(weigh);
+    over = true;
     for (const s of slowed.values()) s.stdin?.end();
     await context.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
@@ -221,6 +223,7 @@ function understand(v: Visit): Facts {
     ['All is there', '', s(ready ?? whole), null],
     ['Last byte of the world', '', last ? s(last) : 'never', null],
     ['Line full, second 1 to last byte', '90%', room ? `${Math.round(full(v.began + 1000, last) * 100)}%` : 'no limit', room ? full(v.began + 1000, last) >= 0.9 : null],
+    ['  this program itself stood still', '', `${(v.hung.reduce((s, [, ms]) => s + ms, 0) / 1000).toFixed(1)} s`, null],
     ['  not taken by the browser', '', room ? `${Math.round(held / Math.max(1, (last - v.began - 1000) / BIN * room) * 100)}%` : '', null],
     ['Longest task of the page', '50 ms', `${Math.round(longest)} ms`, longest <= 50],
     ['Longest time nothing changes', '1 s', `${(still / 1000).toFixed(1)} s`, still <= 1000],
@@ -286,19 +289,19 @@ try {
   for (const browser of o.browser.split(',') as ('safari' | 'chrome')[]) for (const [i, site] of sites.entries()) {
     site.line(mbit, delay);
     const name = sites.length > 1 ? `${i + 1}-` : '';
-    for (const visit of await browse(browser, site, name)) {
+    for (const visit of await browse(browser, site, name, pages[i]![2])) {
       const facts = understand(visit), { site: _, ...all } = visit;
       results.push({ page: i, visit, facts });
       for (const [goal, , now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) { lost++; say(`LOST in ${browser}: "${goal}" was met before, and is ${now} now.\n`); }
       bad += facts.marks.filter((m) => m[3] === false).length + (visit.why ? 1 : 0);
       writeFileSync(join(out, `${name}${visit.browser}-${visit.visit}.json`), JSON.stringify({ ...all, facts, filled: [...site.filled] }));
-      say(`${sites.length > 1 ? `Page ${i + 1}, ${pages[i]![0]}\n\n` : ''}${told(visit, facts)}`);
+      say(`${sites.length > 1 ? `Page ${i + 1}, ${pages[i]![0]}${pages[i]![2]}\n\n` : ''}${told(visit, facts)}`);
     }
   }
   // Side by side: the same goal of each page.
   if (sites.length > 1) for (const { visit, facts } of results.filter((x) => x.page === 0)) {
     const of = sites.map((_, i) => results.find((x) => x.page === i && x.visit.browser === visit.browser && x.visit.visit === visit.visit)?.facts);
-    say([`## Side by side: ${visit.browser}, visit ${visit.visit}`, '', ...pages.map(([p], i) => `${i + 1}: ${p}`), '',
+    say([`## Side by side: ${visit.browser}, visit ${visit.visit}`, '', ...pages.map(([p, , q], i) => `${i + 1}: ${p}${q}`), '',
       `| Goal                             |   Goal |${of.map((_, i) => `${`${i + 1}`.padStart(9)} |`).join('')}`, `|----------------------------------|-------:|${of.map(() => '---------:|').join('')}`,
       ...facts.marks.map((m, k) => `| ${m[0].padEnd(32)} | ${m[1].padStart(6)} |${of.map((f) => `${(f?.marks[k]?.[2] ?? '').padStart(9)} |`).join('')}`), ''].join('\n'));
   }

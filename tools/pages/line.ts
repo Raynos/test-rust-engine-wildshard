@@ -20,7 +20,7 @@ const AS_THEY_ARE = ['.webp', '.png', '.jpg'], TICK_MS = 4, PART = 64 << 10;
 
 export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean }
 export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
-export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number): void; close(): void }
+export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number): void; close(): void }
 export const BIN = 50;
 
 interface File { path?: string; text?: Buffer; packed?: string; size: number; packedSize: number; tag: string; changed: string }
@@ -132,6 +132,10 @@ export async function serve(dist: string, data: string, work: string, card = tru
       send(s);
     }, wait);
   });
+  // A line that stands still because this program does would look like a browser that takes nothing.
+  const hung: [at: number, ms: number][] = [];
+  let seen = Date.now();
+  const pulse = setInterval(() => { const now = Date.now(); if (now - seen > 150) hung.push([seen, now - seen]); seen = now; }, 50);
   const sessions = new Set<{ destroy(): void }>();
   server.on('session', (s) => { sessions.add(s); s.on('close', () => sessions.delete(s)); s.on('error', () => {}); });
   server.on('sessionError', () => {});
@@ -139,8 +143,8 @@ export async function serve(dist: string, data: string, work: string, card = tru
   const spki = createHash('sha256').update(new X509Certificate(readFileSync(cert)).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
   return {
     trust: `--ignore-certificate-errors-spki-list=${spki}`,
-    url: `https://localhost:${(server.address() as AddressInfo).port}/`, asked, heard, filled, held,
+    url: `https://localhost:${(server.address() as AddressInfo).port}/`, asked, heard, hung, filled, held,
     line(mbit, ms) { bytesPerMs = mbit === null ? null : mbit * 125; delay = ms; },
-    close() { server.close(); if (timer) clearTimeout(timer); for (const s of sessions) s.destroy(); },
+    close() { clearInterval(pulse); server.close(); if (timer) clearTimeout(timer); for (const s of sessions) s.destroy(); },
   };
 }
