@@ -3,10 +3,10 @@
 use format::{Shard, world::World};
 use std::{env, fs, path::PathBuf};
 use stream::{
-    Config, WorldPos,
+    Config, Costs, WorldPos,
     brain::{NO_SLOT, PAGE},
     real::RealZone,
-    sim::{flight::Rig, host::Net, model::World as Layout},
+    sim::{flight::Rig, host::Net, model::World as Layout, parting::unmarked},
 };
 
 #[test]
@@ -16,7 +16,7 @@ fn small_pool_reversals() {
     let data = fs::read(&path).unwrap();
     let w = World::parse(&data).unwrap();
     assert_eq!(w.shards.len(), 10);
-    let mut zones = Vec::new();
+    let (mut zones, mut costs) = (Vec::new(), Vec::new());
     for row in w.shards {
         let name = std::str::from_utf8(&row.name)
             .unwrap()
@@ -27,6 +27,7 @@ fn small_pool_reversals() {
             Shard::parse(&data).unwrap().root.header.root_hash
         );
         zones.push(RealZone::read(&data).unwrap());
+        costs.push(Costs::of(&Shard::parse(&data).unwrap()).unwrap());
         println!("loaded {name}");
     }
     let cells: Vec<_> = w.cells.iter().map(|cell| cell.shard).collect();
@@ -40,6 +41,8 @@ fn small_pool_reversals() {
             tile_slots: 8192,
             tile_limit: 6963,
             seen_tris: 4286054.0,
+            // So few that kinds lose their seats and get them back.
+            seats: [10, 6, 4, 3, 4],
             ..Config::laptop()
         };
         let mut rig = Rig::new(
@@ -52,7 +55,10 @@ fn small_pool_reversals() {
             7,
         );
         rig.step = 1.0 / f64::from(hz);
-        for (k, zone) in w.shards.iter().enumerate() {
+        rig.host.costs = costs.clone();
+        let (mut thin, mut early) = (0, 0);
+        // Twice, so that each kind opens again.
+        for (k, zone) in w.shards.iter().enumerate().chain(w.shards.iter().enumerate()) {
             let cell = layout
                 .places
                 .iter()
@@ -72,6 +78,9 @@ fn small_pool_reversals() {
                 rig.frame(at, [0.; 3], i == 0, &mut |f| f());
                 rig.check()
                     .unwrap_or_else(|e| panic!("zone {k} {hz} Hz frame {i}: {e}"));
+                let [drawn, bare, before] = unmarked(&rig.brain, &costs);
+                assert_eq!(bare, 0, "zone {k} {hz} Hz frame {i}: of {drawn} batches that thin");
+                (thin, early) = (thin + drawn, early + before);
                 if i > 0 && i * 4 % hz < 4 {
                     pending = pending.max(rig.brain.stats.queued + rig.brain.stats.in_flight);
                 }
@@ -85,5 +94,7 @@ fn small_pool_reversals() {
             println!("{hz} Hz zone {k}, {pages} page updates, peak {pending} pending on turn");
             assert!(pages > 0 && pending > 0);
         }
+        println!("{hz} Hz: {thin} batches that thin, {early} linked before their costs, {} tables came", rig.host.tables_came);
+        assert!(thin > 0 && early > 0 && rig.host.tables_came > 40);
     }
 }

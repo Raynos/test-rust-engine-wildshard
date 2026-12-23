@@ -562,6 +562,10 @@ const PICTURE_SHARE: u32 = 4;
 pub const NEAR_BY: f32 = 60.0;
 /// The part of a slide that one small shift of quality moves, with a little to spare.
 const SHIFT: f32 = 0.06;
+/// What grows out of nothing takes so many metres of flight at most. In two seconds at 200 m/s one would stand
+/// among trees that have only begun. The known price at that speed: a crown 251 px tall grows by 4.9 px a frame
+/// at 120 Hz, and by 16.7 at 30 Hz. Up to 50 m/s it is a quarter of that.
+const GROW_WAY: f32 = 100.0;
 /// A change of so few pixels may come in one frame.
 const EASY_PX: f32 = 0.25;
 /// The most that a long frame does at once, in frames of a 120th of a second.
@@ -1416,6 +1420,8 @@ impl Brain {
             let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
                 // By its true reach: what is softened is wrong by more pixels, not by fewer.
                 let most = self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))];
+                // Each step goes on from where the slide is, so another speed only changes how fast it goes.
+                let most = if self.grows(&n) { most.min(GROW_WAY / self.speed.max(1.0)) } else { most };
                 let px = if self.grows(&n) { f32::MAX } else { self.change_px(&n, n.reach, d) };
                 (px / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
             } else {

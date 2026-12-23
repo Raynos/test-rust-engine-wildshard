@@ -4,8 +4,8 @@
 //! against the same rules.
 
 use super::page::{Eye, MOVE, PageFile, in_view, planes};
-use crate::brain::{Brain, FIXED, ON, Softness, USED, whole_near};
-use crate::costs::carry;
+use crate::brain::{Brain, COPIES, FIXED, ON, Softness, USED, whole_near};
+use crate::costs::{Costs, carry};
 use crate::pos::{V3, dot, len};
 use format::NEVER;
 use std::collections::{HashMap, HashSet};
@@ -96,6 +96,27 @@ pub fn thinning(files: &[PageFile]) -> HashMap<(u32, u32), (usize, bool)> {
 pub fn growing(b: &Brain) -> HashSet<(u32, u32)> {
     let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && b.grows(n));
     nodes.map(|n| (b.places[n.cell as usize].content, n.group)).collect()
+}
+
+/// The weight of each batch that grows out of nothing and is in view, by cell and group.
+pub fn weights(b: &Brain) -> HashMap<(u32, u32), f32> {
+    let nodes = b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && b.grows(n) && b.sees(n.cell, &n.bx));
+    nodes.map(|n| ((n.cell, n.group), n.w)).collect()
+}
+
+/// Of the groups of copies that are drawn: how many thin out by `truth`, the costs of each file, how many of
+/// those have no mark, and how many of all that are linked came before the costs of their kind.
+pub fn unmarked(b: &Brain, truth: &[Costs]) -> [u32; 3] {
+    let mut out = [0; 3];
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.is(COPIES)) {
+        let content = b.places[n.cell as usize].content as usize;
+        out[2] += u32::from(b.costs[content].groups.is_empty());
+        if n.is(ON) && truth[content].thins(n.group) {
+            out[0] += 1;
+            out[1] += u32::from(!n.thins);
+        }
+    }
+    out
 }
 
 /// And all that it has linked.

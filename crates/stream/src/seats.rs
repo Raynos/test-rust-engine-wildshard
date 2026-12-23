@@ -530,6 +530,11 @@ impl Brain {
             for id in 0..self.nodes.len() {
                 let n = &self.nodes[id];
                 if n.is(USED) && !n.is(FIXED) && self.places[n.cell as usize].content == content {
+                    if rung == MODELS && n.is(COPIES) {
+                        // Its pages may have been asked for before anybody knew what it places.
+                        let thins = self.costs[content as usize].thins(n.group);
+                        self.nodes[id].thins = thins;
+                    }
                     self.cut_due.push(id as u32);
                     self.want_due.push(id as u32);
                 }
