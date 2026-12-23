@@ -228,6 +228,9 @@ async function standIn(v: Visit) {
   }
   await p.locator('#menu .play')[v.phone ? 'tap' : 'click']();
   await v.check('loading screen', ['#loading .mark', '#loading .share', '#loading .top dl', '#loading .bar.all'], []);
+  // The boxes below it may reach out of a small picture, so they only have to be there, and filled.
+  const [boxes, rows]: number[] = await p.evaluate(`['> *', '.row'].map((s) => document.querySelectorAll('#loading [data-el=cols] ' + s).length)`);
+  v.say('its detail boxes', boxes === 5 && rows! > 12 ? [] : [`there are ${boxes} with ${rows} rows`]);
   await line(v);
   await p.evaluate('window.ready()');
   v.say('flies by itself', (await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);

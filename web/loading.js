@@ -157,7 +157,7 @@
       if (fill.style.transform !== wide) fill.style.transform = wide;
       set(amount, state === "wait" ? this.waits && `after ${this.waits}` : this.much() || this.fact);
       const quiet = now - this.heard;
-      set(speed, !runs ? (state === "done" && this.cached ? "from disk" : "")
+      set(speed, this.partly ? "in part" : !runs ? (state === "done" && this.cached ? "from disk" : "")
         : this.trouble ? "broke off" : this.busy?.() || (fast ? this.unit === "bytes" ? rate(fast) : `${fast < 10 ? fast.toFixed(1) : count(fast)} a s`
           : quiet > QUIET_MS ? `quiet ${(quiet / 1000).toFixed(0)} s` : ""));
       const left = runs && fast && this.busy?.() !== "paused" ? this.left(now) : null;
@@ -229,7 +229,9 @@
   const every = () => [...first, ...(real ? [p.world] : []), ...zones, ...last];
 
   let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", numbers = null;
-  let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false, broke = false;
+  let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
+  /** What broke off and waits for the server: a zone, or the world file. Only its own bytes end that. */
+  const broken = new Map();
   let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
   /** What of the world is still to come: `{missing, total, rate}`. Null where whole files are loaded first. */
   let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
@@ -403,11 +405,12 @@
       for (const z of zones) z.size ||= lengths.get(z.file) ?? 0;
       zoneBox.replaceChildren(...zones.map((z) => z.node));
       if (!inParts) zones.filter((z) => !z.size).forEach(measure);
+      mended("world");
       zones[0]?.start();
       reads.push([performance.now(), 0]);
     },
     bytes(bytes, zone) {
-      if (broke) mended();
+      mended(zone?.file ?? "world");
       news = clock();
       // How long the world file is, nobody has said. So the bar only creeps.
       if (!zones.length) p.world.at(Math.min(0.45, bytes / 3e7)).amount(bytes);
@@ -433,7 +436,8 @@
       if (zone.got) unpackMs = Math.max(unpackMs, ms / zone.got);
       note(`${zone.name} unpacked in ${took(ms)}, ${shaders.length} shader groups`);
       shaderNames.push(...shaders.map((s) => `${zone.name}: ${s}`));
-      [zone.unpacks, zone.opened] = [false, true];
+      [zone.unpacks, zone.opened, zone.trouble] = [false, true, ""];
+      mended(zone.file);
       zone.done();
       // Nothing came while it was unpacked, so that time says nothing about the speed.
       reads.splice(0, reads.length, [performance.now(), got()]);
@@ -443,7 +447,8 @@
     },
     /** The download broke. The loader goes on by itself after `wait` ms, or when asked if that is 0. */
     broken({ why, wait }, zone) {
-      if (zone?.state === "done") {
+      // Open already, so this is about the rest of it, which sends no `bytes`.
+      if (zone?.opened || zone?.state === "done") {
         note(`${zone.name} broke off: ${why}`);
         return hint("The download broke off. It goes on by itself as soon as the line is back.", true);
       }
@@ -451,10 +456,28 @@
       if (zone) zone.trouble = wait ? `${what}. It goes on in ${took(wait)}.` : `${what}. It goes on as soon as the line is back.`;
       note(`${what}: ${why}`);
       if (wait) return;
-      [broke, waits] = [true, true];
-      offer("The download broke off. It goes on where it stopped, by itself, as soon as the line is back.", "Try now", goOn);
+      broken.set(zone?.file ?? "world", zone?.name);
+      waits = true;
+      sayBroken();
+    },
+    /** The server has another version of this file by now, or none, or sends no parts, or only empty
+     *  answers. The loader gives up what is missing of it. */
+    changed(address, zone) {
+      // By the file's name: without a number, `zone` would be the one that is just being read.
+      const file = String(address ?? "").split(/[?#]/)[0].split("/").at(-1).replace(/\.\w+$/, "");
+      const its = zones.find((z) => z.file === file), name = its?.name ?? (file ? title(file) : zone?.name ?? "one zone");
+      note(`The server no longer gives this version of ${name}`);
+      // The loader doesn't count what it gave up, so by the numbers alone the zone would look complete.
+      if (its) its.partly = true;
+      renewed.add(name);
+      sayRenewed();
     },
   };
+  const both = (names) => names.join(", ").replace(/, ([^,]*)$/, " and $1");
+  function sayBroken() {
+    const names = [...new Set([...broken.values()].filter(Boolean))];
+    offer(`The download${names.length ? ` of ${both(names)}` : ""} broke off. It goes on where it stopped, by itself, as soon as the line is back.`, "Try now", goOn);
+  }
   const times = ({ came, needed }) => { const n = (came / needed).toFixed(1); return n === "2.0" ? "twice" : `${n} times`; };
   /** Without a disk the whole world never gets here, so nothing waits for it. */
   function onlyNeeded() {
@@ -465,56 +488,93 @@
   }
   /** In flight the mouse is locked and can't click, so the button names its key. */
   const key = (b, letter) => { b.append(make("kbd", "", letter)); return b; };
+  /** The place for them. Small ones lie under the menu. */
+  const panels = make("div");
+  panels.id = "panels";
+  function notice(id) {
+    const box = make("div", "panel");
+    box.id = id;
+    box.setAttribute("role", "alert");
+    // A finger or a click on it doesn't steer.
+    for (const name of ["pointerdown", "mousedown", "touchstart", "click"]) box.addEventListener(name, (e) => e.stopPropagation());
+    return box;
+  }
+  function show(box) {
+    if (!box.isConnected) panels.append(box);
+    if (!panels.isConnected) document.body.append(panels);
+    panels.classList.toggle("under", !panels.querySelector(".panel:not(.small)"));
+  }
+  function hide(box) {
+    box?.remove();
+    if (panels.firstChild) show(panels.firstChild);
+    else panels.remove();
+  }
+  const renewed = new Set();
+  let renewedBox = null;
+  function sayRenewed() {
+    hide(renewedBox);
+    const box = renewedBox = notice("renewed"), keys = make("div", "keys"), names = [...renewed];
+    keys.append(key(button("Reload", () => location.reload()), "R"), key(button("Close", () => hide(renewedBox)), "X"));
+    box.append(make("p", "", `The server no longer gives this version of ${both(names)}, so the rest of ${names.length > 1 ? "them" : "it"} can't be loaded. Everything else goes on. Reload the page to load ${names.length > 1 ? "them" : "it"} afresh.`), keys);
+    show(box);
+  }
   /** Lies over the menu, the loading screen and the flight: it has to be read wherever the player is. They can
    *  let one more world's size come, or close it and fly on with what is here. Then a small button stays. */
   function sayPaused() {
-    pausedBox?.remove();
-    const box = pausedBox = make("div"), keys = make("div", "keys");
-    box.id = "paused";
-    box.setAttribute("role", "alert");
+    hide(pausedBox);
+    const box = pausedBox = notice("paused"), keys = make("div", "keys");
     keys.append(key(button("Keep going", keepGoing), "K"), button("Copy details", (b) => copy(b, report())), key(button("Close", closePaused), "X"));
     box.append(make("p", "", `This visit has downloaded ${mb(much.came)}, ${times(much)} what the world needs. Downloading is paused to save your data.`), keys);
-    // A finger or a click on it doesn't steer.
-    for (const name of ["pointerdown", "mousedown", "touchstart", "click"]) box.addEventListener(name, (e) => e.stopPropagation());
-    document.body.append(box);
+    show(box);
   }
   function keepGoing() {
     if (!much?.stopped) return;
     much = { ...much, stopped: false };
-    pausedBox.remove();
+    hide(pausedBox);
     note("The player lets more come");           // also news, or the wait would count as a standstill
     channel.port1.postMessage("more");
   }
   function closePaused() {
-    if (pausedBox.className === "small") return;
-    pausedBox.className = "small";
+    pausedBox.classList.add("small");
     pausedBox.replaceChildren(key(button("Downloading is paused. Keep going", keepGoing), "K"));
+    show(pausedBox);
   }
   /** Says whether the key was for the panel. The menu takes all keys while it is open, so it asks here first. */
   hear.pausedKey = (e) => {
-    if (!much?.stopped || faulty || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !["KeyK", "KeyX"].includes(e.code)) return false;
-    if (e.code === "KeyK") keepGoing();
-    else closePaused();
+    if (faulty || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const open = (box) => box?.isConnected && !box.classList.contains("small"), run = {
+      KeyK: much?.stopped && keepGoing, KeyR: open(renewedBox) && (() => location.reload()),
+      KeyX: open(pausedBox) ? closePaused : open(renewedBox) && (() => hide(renewedBox)) }[e.code];
+    if (!run) return false;
+    run();
     return true;
   };
   addEventListener("keydown", hear.pausedKey, true);
   const muchSaid = () => [`loaded   ${mb(much.came)}, ${times(much)} the ${mb(much.needed)} the world needs${much.stopped ? ", so downloading is paused" : ""}`, ...String(much.text ?? "").trim().split("\n").map((l) => `         ${l}`)].join("\n");
   const channel = new MessageChannel();
   channel.port1.onmessage = ({ data }) => {
-    if (data.step === "broken" || data.step === "flows") restBroke = data.step === "broken";
-    if (gone && !faulty && ["rest", "part", "too_much"].includes(data.step)) LOADER[data.step](data.value);
+    // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
+    if (data.step === "flows") restBroke = false;
+    if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
+    if (gone && !faulty && ["rest", "part", "too_much", "changed"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   function goOn() {
     waits = false;
     channel.port1.postMessage("again");
-    if (broke) return;                       // what is said about it stays until something comes
+    if (broken.size) return;                 // what is said about it stays until something comes
     el("keys").replaceChildren();
     [offered, asked] = [false, false];
   }
-  function mended() {
+  /** Something of it came. Another zone's word stays, but the page doesn't ask again while anything comes: that would
+   *  end every download under way. The loader asks for the broken one by itself. */
+  function mended(what) {
+    if (!broken.size) return;
+    waits = false;
+    if (!broken.delete(what)) return;
+    if (broken.size) return sayBroken();
     el("keys").replaceChildren();
-    [broke, waits, offered, asked] = [false, false, false, false];
+    [offered, asked] = [false, false];
   }
   // A phone that is locked, or changes its network, ends every download. So the page asks again by itself:
   // when it is seen again, when the browser is back on the net, and every now and then.
@@ -742,7 +802,7 @@
       set(time, text && (at / 1000).toFixed(3));
       set(what, text);
     }
-    const broken = every().find((s) => s.trouble), trouble = broken && (broken.byPart ? `${broken.name} broke off: ${broken.trouble}` : broken.trouble);
+    const ill = every().find((s) => s.trouble), trouble = ill && (ill.byPart ? `${ill.name} broke off: ${ill.trouble}` : ill.trouble);
     const busy = every().filter((s) => s.state === "on" && !(s instanceof Zone)).map((s) => s.name);
     const names = zones.filter((z) => z.state === "on").map((z) => z.name).join(", ");
     const doing = loads ? (busy.length ? `${busy.join(", ")}, ${loads}` : `${loads}: ${names}`) : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : "";
@@ -889,7 +949,7 @@
     // Only time counts in which the page was seen and awake, so not that of a locked phone.
     still = news === newest ? still + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
     [newest, ticked] = [news, now];
-    if (still < STUCK_MS || much?.stopped || broke || (offered && stands()) || navigator.onLine === false) return;
+    if (still < STUCK_MS || much?.stopped || broken.size || (offered && stands()) || navigator.onLine === false) return;
     try {
       if (sessionStorage.getItem(AGAIN)) return;
       sessionStorage.setItem(AGAIN, JSON.stringify({ share: shown, text: report() }));
@@ -899,13 +959,13 @@
 
   function offers(now, n) {
     // While the download is broken off, that is said, with a button: no second word takes its place or wipes it.
-    if (!much?.stopped && silent !== (!broke && now - Math.max(news, alive) > SILENT_MS)) {
+    if (!much?.stopped && silent !== (!broken.size && now - Math.max(news, alive) > SILENT_MS)) {
       silent = !silent;
       if (silent) {
         offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));
         send("silent", report());
       }
-      else if (!broke) el("keys").replaceChildren();
+      else if (!broken.size) el("keys").replaceChildren();
     }
     const zone = reading();
     const still = zone ? performance.now() - (reads.at(-1)?.[0] ?? 0) : 0;
@@ -986,6 +1046,7 @@
     [/no room on disk for whole zone files/, "This page needs room on the disk", ["A private window doesn't give it. Open this page in a normal window.", "In a normal window: close other tabs with this page, make about 1 GB of room on the disk, and open this page again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
     [/wsworld.*status 404/, "The world file is missing", ["Look at the world's name in the address."]],
+    [/loader \d+ broke: not a word/, "A part of the engine stopped answering", [`The browser may have ended it, often for lack of memory. Close other tabs and ${ios ? "apps" : "programs"}.`, RELOAD, "If it happens again, copy the details and send them to us."]],
     [/loader \d+ broke|\.js didn't start/, "A part of the engine didn't arrive", ["The line may have broken off just then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open it in a normal window, not in a private one.", BROWSER]],
     [/can't use .*=/, "The address has a mistake", ["The page doesn't know one of the options in the address. Take it out, or correct it."]],
@@ -1002,7 +1063,7 @@
     const text = report(why);
     forget();
     document.getElementById("menu")?.remove();
-    pausedBox?.remove();
+    panels.remove();
     const box = make("section", "fault"), list = make("ol"), keys = make("div", "keys");
     list.append(...help.map((h) => make("li", "", h)));
     keys.append(button("Try again", () => location.reload()));
