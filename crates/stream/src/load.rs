@@ -34,6 +34,8 @@ const STEP: f64 = 32.0;
 const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
+/// Something lost that is asked for again is refused within so many seconds, if it is still lost.
+const REFUSED_S: f64 = 1.0;
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
 
@@ -147,10 +149,12 @@ impl Brain {
         let Some((kids, tex, ups, [kids_n, tex_n, ups_n])) = record.and_then(|r| self.store_record(&r, if self.winners.on { ups } else { &[] })) else {
             self.stats.retries += 1;
             self.ask_again(h);
+            self.asset_mut(h).lost = true;
             return;
         };
         let at = self.held.len() as u32;
         let a = self.asset_mut(h);
+        a.lost = false;
         a.state = State::Held;
         a.has_record = true;
         (a.kids, a.tex, a.kids_n, a.tex_n) = (kids, tex, kids_n, tex_n);
@@ -761,9 +765,21 @@ impl Brain {
         }
     }
 
-    /// Counts what the line still has to bring.
+    /// Will it stay away, by all that is known? The last answer brought nothing, and what was given up is
+    /// refused at once each time. A question that stays open for longer may bring it after all.
+    fn is_lost(&self, h: u32) -> bool {
+        let a = self.asset(h);
+        a.lost && (a.state != State::Sent || self.now - a.asked_at < REFUSED_S)
+    }
+
+    /// Counts what the line still has to bring. What is lost doesn't count, or detail would wait for it
+    /// for ever.
     fn wait_for(&mut self, h: u32) {
         let a = self.asset(h);
+        if self.is_lost(h) {
+            self.stats.lost_pages += if a.state == State::Sent { u32::from(a.n) } else { 0 };
+            return;
+        }
         let (n, soon) = (u32::from(a.n), a.need_at < self.now + f64::from(self.cfg.lead_s));
         let view = a.rank < LADDER_LATER;
         let w = &mut self.follow.waiting;
@@ -790,6 +806,7 @@ impl Brain {
         let best = &mut most[..n];
         self.missing = [[0.0; 2]; 2];
         self.follow.waiting = [0; 2];
+        self.stats.lost_pages = 0;
         for i in 0..self.held.len() {
             self.miss(self.held[i]);
         }
@@ -862,6 +879,7 @@ impl Brain {
         let x = self.asset_mut(h);
         (x.state, x.ticket, x.asked_at) = (State::Sent, ticket, now);
         self.stats.asked += 1;
+        self.stats.lost_pages += if a.lost { n } else { 0 };
         let near = self.is_near(h);
         self.asks.push(Ask {
             ticket: self.number(ticket),

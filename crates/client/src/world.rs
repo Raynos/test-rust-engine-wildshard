@@ -4,12 +4,12 @@
 
 mod seated;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use format::field::FieldRow;
-use gpu::js::{get, message};
+use gpu::js::{get, message, now_ms};
 use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
@@ -23,7 +23,7 @@ use gpu::wgsl::{Alpha, Variant};
 use js_sys::{Array, Function, JsString, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
+use web_sys::{DedicatedWorkerGlobalScope, MessageChannel, MessageEvent, MessagePort, Worker};
 
 use stream::meta::{
     ChildRef, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo,
@@ -33,9 +33,12 @@ use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::camera::{Camera, WorldPos};
 use crate::feet;
+use crate::fetcher::eye_out;
 use crate::grade::Grades;
 use crate::layout::{Layout, Place};
-use crate::loader::SOLID;
+use crate::links::kid_from;
+use crate::lives::Lives;
+use crate::loader::{ALIVE, SOLID};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
@@ -45,7 +48,7 @@ use crate::rooms::{Room, Rooms, Rows};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::steps::group_name;
-use crate::zone::{COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
+use crate::zone::{COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT};
 
 /// Where a page's header says what it is for.
 /// Its use, and then for a model's page its part.
@@ -67,9 +70,8 @@ const FAR_TURNS: usize = 16;
 const NO_MORE: [f32; 2] = [1.0, 3.0];
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
-/// The most pixels that anything may be off by when a player is let in: what is near, and what is
-/// further. A tree's coarsest shape is a box, which is off by far more than either.
-const FLY_PX: [f32; 2] = [4.0, 16.0];
+/// Bytes a second and seconds for an answer, once all of the world is on the disk.
+const FROM_DISK: [f32; 2] = [200e6, 0.01];
 /// Seconds without a single page, while some are missing, before the page says so.
 const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
@@ -146,8 +148,10 @@ pub struct Loading {
     first: Array,
 }
 
-/// A loader that hasn't said a word after this many milliseconds won't.
-const START_MS: i32 = 30_000;
+/// So often a loader that opens its zones is asked whether it lives, in milliseconds.
+const LOOK_MS: i32 = 5_000;
+/// One that hasn't said a word after so many times won't. A page that was asleep has only missed them.
+const LOOKS: u32 = 6;
 
 /// Settles with the message that a loader sends once its zones are open. Without somebody who
 /// listens for errors, one that fails for lack of memory would leave the page waiting for ever.
@@ -157,14 +161,21 @@ fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
             let text = format!("loader {share} {why}");
             let _ = refuse.call1(&JsValue::NULL, &text.into());
         });
-        let started = Rc::new(std::cell::Cell::new(false));
-        let (failed, here) = (fail.clone(), started.clone());
+        // Times it was asked since it last said anything. None: its zones are open.
+        let silent = Rc::new(Cell::new(Some(0)));
+        let started = Rc::new(Cell::new(false));
+        let (failed, here, heard) = (fail.clone(), started.clone(), silent.clone());
         worker.set_onmessage(Some(&gpu::js::callback(move |e| {
             let data = get(&e, "data");
             here.set(true);
+            heard.set(heard.get().map(|_| 0));
+            if data == ALIVE {
+                return;
+            }
             if let Some(why) = get(&data, "error").as_string() {
                 failed(&format!("stopped: {why}"));
             } else if get(&data, "started").is_undefined() {
+                heard.set(None);
                 let _ = done.call1(&JsValue::NULL, &data);
             }
         })));
@@ -177,14 +188,20 @@ fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
                 why.unwrap_or("no reason given".into())
             ));
         })));
-        let look = move || {
-            if !started.get() {
-                fail(&format!("didn't start within {} s", START_MS / 1000));
-            }
-        };
+        let worker = worker.clone();
         spawn_local(async move {
-            gpu::device::sleep(START_MS).await;
-            look();
+            while let Some(times) = silent.get() {
+                if times >= LOOKS {
+                    let s = LOOKS * LOOK_MS as u32 / 1000;
+                    return match started.get() {
+                        true => fail(&format!("broke: not a word for {s} s")),
+                        false => fail(&format!("didn't start within {s} s")),
+                    };
+                }
+                let _ = worker.post_message(&ALIVE.into());
+                silent.set(Some(times + 1));
+                gpu::device::sleep(LOOK_MS).await;
+            }
         });
     })
 }
@@ -203,34 +220,30 @@ impl Loading {
         let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
         let ports = steps.dyn_ref::<MessagePort>().map(split);
         let (mut workers, first) = (Vec::new(), Array::new());
-        // The first loader reads the world file, and tells the others what is in it.
-        let lines = (1..shares).map(|_| MessageChannel::new());
-        let lines = lines.collect::<Result<Vec<_>, _>>();
+        // The first one downloads for all, and has a way to each of the others.
+        let more = (1..shares).map(|_| MessageChannel::new());
+        let lines = more.collect::<Result<Vec<_>, _>>();
         let lines = lines.map_err(|e| message(&e))?;
-        let others: Array = lines.iter().map(|l| l.port1()).collect();
         for share in 0..shares {
             let port = ports.as_ref().map(|more| more());
-            let files = (share > 0).then(|| lines[share as usize - 1].port2());
-            let mut given: Array = port.iter().chain(&files).collect();
-            if share == 0 {
-                given = given.concat(&others);
-            }
+            let line = share.checked_sub(1).map(|i| lines[i as usize].port2());
+            let all: Array = match share {
+                0 => lines.iter().map(|l| l.port1()).collect(),
+                _ => Array::new(),
+            };
+            let given = all
+                .iter()
+                .chain(port.iter().chain(&line).map(JsValue::from));
+            let given: Array = given.collect();
             let fields = [
                 ("world", world.clone()),
-                ("files", files.into()),
-                (
-                    "others",
-                    if share == 0 {
-                        others.clone().into()
-                    } else {
-                        JsValue::NULL
-                    },
-                ),
                 ("zones", zones.clone().into()),
                 ("copies", p.copies.into()),
                 ("share", share.into()),
                 ("shares", shares.into()),
-                ("steps", port.clone().into()),
+                ("steps", port.into()),
+                ("line", line.into()),
+                ("lines", all.into()),
             ];
             let worker = spawn_worker("zone", &fields, &given);
             let worker = worker.map_err(|e| message(&e))?;
@@ -275,6 +288,7 @@ pub struct World {
     most_rows: f32,
     /// Each has every so-many-th kind of zone: see `loader_of`.
     workers: Vec<Worker>,
+    lives: Rc<RefCell<Lives>>,
     inbox: Inbox,
     /// The same for solid shapes: see `feet`.
     solid_inbox: Inbox,
@@ -310,6 +324,14 @@ pub struct World {
     pose_bytes: u32,
     /// Seconds without anything new, though something is on its way.
     stuck_for: f32,
+    /// When the loaders last said that bytes come, and when they last heard of the camera.
+    line_at: Rc<Cell<f64>>,
+    /// Some zone's coarse look isn't here yet.
+    coarse_waits: Rc<Cell<bool>>,
+    /// News of the line: bytes a second, and seconds until an answer begins.
+    line_brings: Rc<Cell<Option<[f32; 2]>>>,
+    told_at: f64,
+    told_from: Option<WorldPos>,
     /// Seconds since something was last on its way or was copied.
     idle_for: f32,
     /// What each page slot holds: the part it is of a model, `COPIES` or `NO_PART`.
@@ -356,7 +378,7 @@ pub struct World {
     last_time: f64,
     /// When something was last on its way.
     busy_at: f64,
-    _on_message: Closure<dyn FnMut(MessageEvent)>,
+    _on_message: Vec<Closure<dyn FnMut(MessageEvent)>>,
 }
 
 fn stream_pos(p: WorldPos) -> stream::WorldPos {
@@ -467,8 +489,30 @@ impl World {
         let to = inbox.clone();
         let solid_inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
         let to_solid = solid_inbox.clone();
-        let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-            let a: Array = e.data().unchecked_into();
+        let line_at = Rc::new(Cell::new(f64::NEG_INFINITY));
+        let line = line_at.clone();
+        // Until the fetcher has said so. Without a world file there is none.
+        let coarse_waits = Rc::new(Cell::new(p.world.is_some()));
+        let coarse = coarse_waits.clone();
+        let line_brings = Rc::new(Cell::new(None));
+        let brings = line_brings.clone();
+        let hear = Rc::new(move |data: JsValue| {
+            if data == ALIVE {
+                return;
+            }
+            let Some(a) = data.dyn_ref::<Array>() else {
+                // Bytes come, though no page is whole yet.
+                line.set(now_ms());
+                let said: js_sys::Float64Array = data.unchecked_into();
+                let [rate, first, whole, answer] = [0, 1, 2, 3].map(|i| said.get_index(i));
+                coarse.set(first > 0.0);
+                if whole > 0.0 {
+                    brings.set(Some(FROM_DISK));
+                } else if rate > 0.0 {
+                    brings.set(Some([rate as f32, answer as f32]));
+                }
+                return;
+            };
             let n = |i| a.get(i).as_f64().unwrap_or(0.0) as u32;
             let to = if n(1) & feet::TICKET != 0 {
                 &to_solid
@@ -481,8 +525,23 @@ impl World {
                 bytes: a.get(2).dyn_into().ok(),
             });
         });
-        for w in &workers {
-            w.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        let lives = Rc::new(RefCell::new(Lives::new(workers.len())));
+        let mut on_message = Vec::new();
+        for (i, w) in workers.iter().enumerate() {
+            let (hear, l) = (hear.clone(), lives.clone());
+            let heard = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+                l.borrow_mut().heard(i);
+                hear(e.data());
+            });
+            w.set_onmessage(Some(heard.as_ref().unchecked_ref()));
+            on_message.push(heard);
+            let l = lives.clone();
+            w.set_onerror(Some(&gpu::js::callback(move |e| {
+                let why = get(&e, "message").as_string();
+                let why = why.filter(|w| !w.is_empty());
+                l.borrow_mut()
+                    .broke(i, &why.unwrap_or("no reason given".into()));
+            })));
         }
 
         let place = |p: &Place| Placement {
@@ -540,6 +599,11 @@ impl World {
             fit_here: false,
             pose_bytes: 0,
             stuck_for: 0.0,
+            line_at,
+            coarse_waits,
+            line_brings,
+            told_at: 0.0,
+            told_from: None,
             idle_for: 0.0,
             detail: p.detail,
             back: p.back,
@@ -557,6 +621,7 @@ impl World {
             brain,
             most_rows: r.pools.sizes.rows(),
             workers,
+            lives,
             inbox,
             solid_inbox,
             turn: 0,
@@ -1074,13 +1139,14 @@ impl World {
         s.queued + s.in_flight + s.easing + s.cut_left + s.want_left
     }
 
-    /// Good enough to fly at the place where the camera was last put: every shader is there and
-    /// nothing in view is far off. The rest gets sharp in flight. True once, it stays so until the
-    /// camera is put elsewhere.
+    /// Good enough to fly at the place where the camera was last put: every shader and the coarse
+    /// look of every zone are there, and nothing in view is far off. The rest gets sharp in flight.
+    /// True once, it stays so until the camera is put elsewhere.
     pub fn fit_to_fly(&mut self, r: &Renderer) -> bool {
-        let s = &self.brain.stats;
-        let most = |px: [f32; 2]| px[0].max(px[1]);
-        let good = most(s.near_px) < FLY_PX[0] && most(s.seen_px) < FLY_PX[1];
+        if self.coarse_waits.get() && !self.fit_here {
+            return false;
+        }
+        let good = self.brain.fit_to_fly();
         self.fit_here = self.fit_here
             || self.frames_here > 3 && (good || self.idle_for > NO_MORE[0]) && self.has_shaders(r);
         self.fit_here
@@ -1109,6 +1175,9 @@ impl World {
     /// `eye` is where detail is judged from: the camera, but for tests.
     pub fn update(&mut self, r: &mut Renderer, at: WorldPos, eye: WorldPos, now: f64, time: f64) {
         self.take_answers();
+        if let Some([rate, answer]) = self.line_brings.take() {
+            self.brain.line_brings(rate, answer);
+        }
         let dt = (now - self.last_time) as f32;
         let step = self.last_eye.map_or(glam::Vec3::ZERO, |l| eye.from(l));
         // Further than any flight could take it: somebody has put the camera elsewhere.
@@ -1140,7 +1209,9 @@ impl World {
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
         });
-        let idle = self.brain.stats.in_flight == 0 && self.brain.copies().is_empty();
+        let s = &self.brain.stats;
+        let under_way = s.in_flight.saturating_sub(s.lost_pages);
+        let idle = under_way == 0 && self.brain.copies().is_empty();
         self.idle_for = if idle && !jump {
             self.idle_for + dt.clamp(0.0, 0.1)
         } else {
@@ -1149,8 +1220,10 @@ impl World {
         if jump || self.unsettled() > 0 && self.idle_for < NO_MORE[1] {
             self.busy_at = now;
         }
+        self.look_after_workers(dt);
         let s = &self.brain.stats;
-        let stuck = s.in_flight > 0 && self.brain.copies().is_empty();
+        let comes = now_ms() - self.line_at.get() < 2_000.0;
+        let stuck = under_way > 0 && self.brain.copies().is_empty() && !comes;
         self.stuck_for = if stuck {
             self.stuck_for + dt.clamp(0.0, 0.1)
         } else {
@@ -1240,6 +1313,7 @@ impl World {
             r.pools.write_near_pages(n.slot as u32, &[near]);
         }
         self.send_entries(r);
+        self.tell_line(at);
         for a in self.brain.asks() {
             let tiles = if a.tiles { a.pages as u32 } else { 0 };
             let near = if a.near { a.first_page } else { 0 };
@@ -1251,11 +1325,33 @@ impl World {
                 &tiles.into(),
             );
             ask.set(5, near.into());
+            // What the picture lacks now comes first, the worst of it before the rest.
+            let rank = if a.px > 0.0 { -a.px } else { a.due_in };
+            ask.set(6, rank.into());
             let _ = self.loader_of(a.content).post_message(&ask);
         }
         self.move_things(r, time);
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+    }
+
+    /// Tells the worker that downloads where the camera is, so that it can load ahead.
+    fn tell_line(&mut self, at: WorldPos) {
+        let now = now_ms();
+        let time = (now - self.told_at) / 1000.0;
+        if time < 0.5 {
+            return;
+        }
+        let from = |p: WorldPos| {
+            let [x, z] = p.cell.map(|c| c as f32 * CELL_METRES);
+            p.pos + glam::Vec3::new(x, 0.0, z)
+        };
+        let eye = from(at);
+        let speed = self
+            .told_from
+            .map_or(0.0, |old| (eye - from(old)).length() / time as f32);
+        (self.told_at, self.told_from) = (now, Some(at));
+        let _ = self.workers[0].post_message(&eye_out(eye.into(), speed.min(1_000.0)));
     }
 
     /// Names the plants near the camera for the next frame. `planes` as in `FrameRow`.
@@ -1311,6 +1407,19 @@ impl World {
 
     pub fn plant_blocks(&self) -> u32 {
         self.jobs.len() as u32
+    }
+
+    /// A worker that died would leave what it was asked for open for ever, and the first one loads
+    /// for all. So that ends the flight, with a word and a button on the screen.
+    fn look_after_workers(&self, dt: f32) {
+        let mut lives = self.lives.borrow_mut();
+        for i in lives.pass(dt.clamp(0.0, 0.1)) {
+            let _ = self.workers[i].post_message(&ALIVE.into());
+        }
+        if let Some(why) = lives.dead() {
+            let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+            let _ = scope.post_message(&gpu::js::obj(&[("error", why.into())]));
+        }
     }
 
     fn take_answers(&mut self) {
@@ -1640,6 +1749,8 @@ fn new_brain(
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
         seen_tris: 0.9 * sizes.triangles() as f32,
         lists_drop: true,
+        // A page can take as long as its download. The loaders answer every question in the end.
+        timeout_s: f64::INFINITY,
         // The rest is for the zones' records and what comes and goes.
         entries: sizes.entries / 8 * 7,
         // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.

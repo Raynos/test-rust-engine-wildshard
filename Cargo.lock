@@ -146,6 +146,7 @@ dependencies = [
  "naga",
  "physics",
  "pollster",
+ "ruzstd",
  "stream",
  "wasm-bindgen",
  "wasm-bindgen-futures",

@@ -200,6 +200,8 @@ pub struct Asset {
     pub kids_n: u8,
     pub tex_n: u8,
     pub has_record: bool,
+    /// The last answer brought nothing.
+    pub lost: bool,
     pub slots: [u16; MAX_PAGES],
     pub kids: u32,
     pub tex: u32,
@@ -249,6 +251,7 @@ impl Asset {
         kids_n: 0,
         tex_n: 0,
         has_record: false,
+        lost: false,
         slots: [u16::MAX; MAX_PAGES],
         kids: NONE,
         ups: NONE,

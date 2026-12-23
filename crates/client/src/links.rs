@@ -3,18 +3,27 @@
 //!
 //! Working that out means unpacking the whole file, which takes seconds. So the `tables` program
 //! writes it into a file of its own, `name.tables` beside `name.wshard`, and the page only does
-//! the work where that file is missing or belongs to another shard or program.
+//! the work where that file is missing or belongs to another shard or program. It takes the pages one
+//! piece after another then, as they come.
 
-use bytemuck::{Pod, cast_slice};
+use bytemuck::{Pod, cast_slice, cast_slice_mut};
+use format::codec::Decoder;
 use format::{NONE, Shard};
 use stream::meta::MAX_TEX;
-use stream::real::RealZone;
-use stream::{ChildRef, Costs, TexRef};
+use stream::{ChildRef, TexRef, costs, real};
 
-use crate::zone::{MOST_KIDS, kid_words, words};
+use crate::zone::{MOST_KIDS, words};
 
-/// `WSTABLE1`, and then the fingerprint of the code: see `build.rs`.
+/// `WSTABLE1`, and then the fingerprint of the code that works these tables out: see `build.rs`.
+/// Whoever steers the streamer doesn't change it.
 const MAGIC: [u8; 8] = *b"WSTABLE1";
+
+/// Stands in the page's program as it is, so that `tables check` can look for it there.
+pub const WANTED: &str = concat!(
+    "this page takes tables made by ",
+    env!("TABLES_MADE_BY"),
+    "."
+);
 
 fn made_by() -> u64 {
     env!("TABLES_MADE_BY").parse().unwrap_or(0)
@@ -39,16 +48,46 @@ pub struct Links {
     pub costs: Vec<u32>,
 }
 
-impl Links {
-    /// Works it all out. `file` is what `shard` was read from.
-    pub fn of(file: &[u8], shard: &Shard) -> Result<Links, String> {
-        let real = RealZone::read(file)?;
+/// `Links` in the making.
+pub struct Making {
+    decoder: Decoder,
+    room: Vec<u32>,
+    real: real::Making,
+    costs: costs::Making,
+}
+
+impl Making {
+    pub fn new(shard: &Shard) -> Making {
+        Making {
+            decoder: Decoder::new(),
+            room: Vec::new(),
+            real: real::Making::new(shard),
+            costs: costs::Making::new(shard),
+        }
+    }
+
+    /// Takes the pages of a segment, as they stand in the file. They have to come in order.
+    pub fn add(&mut self, shard: &Shard, number: usize, stored: &[u8]) -> Result<(), String> {
+        let s = shard.tables.segments.get(number as u32);
+        let s = s.ok_or("no such segment")?;
+        let len = s.raw as usize;
+        self.room.resize(self.room.len().max(len.div_ceil(4)), 0);
+        let raw = &mut cast_slice_mut::<u32, u8>(&mut self.room)[..len];
+        let done = self.decoder.decode(s, stored, raw);
+        done.map_err(|e| e.to_string())?;
+        self.real.add(shard, s, raw)?;
+        self.costs.add(shard, s, raw)
+    }
+
+    /// Once it has all segments of pages.
+    pub fn end(self, shard: &Shard) -> Result<Links, String> {
+        let real = self.real.end(shard)?;
         let mut l = Links {
             top: kid_words(&real.info.top),
             far_pages: real.info.far_pages as u32,
             picture: real.picture.unwrap_or([NONE; 3]),
             field_blocks: real.field_blocks.clone(),
-            costs: Costs::of(shard)?.to_words(),
+            costs: self.costs.end().to_words(),
             ..Links::default()
         };
         for g in 0..shard.tables.groups.len() as u32 {
@@ -63,6 +102,18 @@ impl Links {
         l.first_tex.push(l.tex.len() as u32);
         Ok(l)
     }
+}
+
+impl Links {
+    /// Works it all out for a shard that is here as a whole.
+    pub fn of(shard: &Shard) -> Result<Links, String> {
+        let mut making = Making::new(shard);
+        for (i, s) in shard.tables.segments.iter().enumerate() {
+            let stored = shard.segment_bytes(s).map_err(|e| e.to_string())?;
+            making.add(shard, i, stored)?;
+        }
+        making.end(shard)
+    }
 
     /// Finer groups, in the order of the bits in `DrawEntry::hidden`.
     pub fn kids(&self, group: u32) -> &[[u32; 8]] {
@@ -75,7 +126,7 @@ impl Links {
 
     /// Every group that is somebody's finer one.
     pub fn all_kids(&self) -> impl Iterator<Item = ChildRef> {
-        self.kids.iter().map(crate::zone::kid_from)
+        self.kids.iter().map(kid_from)
     }
 
     /// `root` is the shard's root hash, which leads to every other checksum in it.
@@ -141,6 +192,38 @@ impl Links {
             && known(&l.top)
             && l.kids.iter().all(known))
         .then_some(l)
+    }
+}
+
+/// `ChildRef` as plain words, because it has to travel between workers.
+pub(crate) fn kid_words(k: &ChildRef) -> [u32; 8] {
+    let b = k.bounds.map(|v| v as u16 as u32);
+    [
+        b[0] | b[1] << 16,
+        b[2] | b[3] << 16,
+        b[4] | b[5] << 16,
+        k.group,
+        k.first_page,
+        k.error.to_bits(),
+        k.tris as u32 | (k.pages as u32) << 16 | (k.parents as u32) << 24,
+        u32::from_le_bytes([k.coarse, k.space, k.shader, k.tier]),
+    ]
+}
+
+pub fn kid_from(w: &[u32; 8]) -> ChildRef {
+    let [coarse, space, shader, tier] = w[7].to_le_bytes();
+    ChildRef {
+        bounds: std::array::from_fn(|i| (w[i / 2] >> (16 * (i % 2))) as u16 as i16),
+        group: w[3],
+        first_page: w[4],
+        error: f32::from_bits(w[5]),
+        tris: w[6] as u16,
+        pages: (w[6] >> 16) as u8,
+        parents: (w[6] >> 24) as u8,
+        coarse,
+        space,
+        shader,
+        tier,
     }
 }
 

@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use crate::pos::{Box3, PITCH};
 use format::field::{Fields, WIDEST};
 use format::codec::Decoder;
-use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Shard, cluster_flags, group_flags, lod, page_kind};
+use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Segment, Shard, cluster_flags, group_flags, lod, page_kind};
 
 type Sphere = [f32; 4];
 
@@ -225,41 +225,75 @@ struct Inside {
     own: Vec<Box3>,
 }
 
-impl Inside {
-    /// Goes through the pages one segment at a time, so that a zone never lies unpacked in memory
-    /// as a whole: in WebAssembly that room would never be given back. Batches get the top groups
-    /// of the models they place as coarser groups.
-    fn read(shard: &Shard<'_>, pieces: &mut [Piece]) -> Result<Self, String> {
+/// Unpacks a whole file's pages, one segment after another.
+pub(crate) fn each_segment(shard: &Shard<'_>, mut take: impl FnMut(&Segment, &[u8]) -> Result<(), String>) -> Result<(), String> {
+    let odd = |e: format::Error| format!("{e:?}");
+    let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
+    for s in shard.tables.segments.iter() {
+        let len = s.raw as usize;
+        room.resize(room.len().max(len.div_ceil(4)), 0);
+        let raw = &mut bytemuck::cast_slice_mut::<u32, u8>(&mut room)[..len];
+        decoder.decode(s, shard.segment_bytes(s).map_err(odd)?, raw).map_err(odd)?;
+        take(s, raw)?;
+    }
+    Ok(())
+}
+
+/// A [`RealZone`] in the making. It takes the pages one segment at a time and in their order, so that
+/// a zone never lies in memory as a whole: in WebAssembly that room would never be given back.
+pub struct Making {
+    pieces: Vec<Piece>,
+    inside: Inside,
+}
+
+impl Making {
+    pub fn new(shard: &Shard<'_>) -> Self {
         let t = &shard.tables;
-        let odd = |e: format::Error| format!("{e:?}");
-        let mut all = Self {
+        let piece = |g: &format::Group| Piece {
+            bx: sphere_box(g.sphere),
+            error: g.error,
+            parents: t.parents(g).to_vec(),
+            model: usize::from(g.model),
+            batch: g.flags & group_flags::BATCH != 0,
+            pages: usize::from(g.page_count),
+        };
+        let pieces: Vec<Piece> = t.groups.iter().map(piece).collect();
+        let inside = Inside {
             uses: vec![None; t.models.len()],
             coarser: vec![0; pieces.len()],
             finer: vec![Vec::new(); pieces.len()],
             wears: vec![Blocks::new(); pieces.len()],
             own: vec![NOTHING; pieces.len()],
         };
-        let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
-        let mut entries = t.pages.iter();
-        for s in t.segments.iter() {
-            let len = s.raw as usize;
-            if !len.is_multiple_of(format::PAGE_SIZE) {
-                return Err("a segment that isn't whole pages".into());
-            }
-            room.resize(room.len().max(len / 4), 0);
-            let raw = &mut bytemuck::cast_slice_mut::<u32, u8>(&mut room)[..len];
-            decoder.decode(s, shard.segment_bytes(s).map_err(odd)?, raw).map_err(odd)?;
-            for (page, e) in raw.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(&mut entries) {
-                match e.kind {
-                    page_kind::GEOMETRY => all.geometry(shard, &Page::parse(page).map_err(odd)?)?,
-                    page_kind::INSTANCES => all.batch(shard, page, e.first_group as usize, pieces)?,
-                    _ => {}
-                }
-            }
-        }
-        Ok(all)
+        Self { pieces, inside }
     }
 
+    /// `raw`: the unpacked pages of the next segment. Batches get the top groups of the models they
+    /// place as coarser groups.
+    pub fn add(&mut self, shard: &Shard<'_>, s: &Segment, raw: &[u8]) -> Result<(), String> {
+        let odd = |e: format::Error| format!("{e:?}");
+        let (pages, rest) = raw.as_chunks::<{ format::PAGE_SIZE }>();
+        if !rest.is_empty() {
+            return Err("a segment that isn't whole pages".into());
+        }
+        for (page, number) in pages.iter().zip(s.first_page..) {
+            let e = shard.tables.pages.get(number).ok_or("a page that isn't there")?;
+            match e.kind {
+                page_kind::GEOMETRY => self.inside.geometry(shard, &Page::parse(page).map_err(odd)?)?,
+                page_kind::INSTANCES => self.inside.batch(shard, page, e.first_group as usize, &mut self.pieces)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Once all segments of pages were added.
+    pub fn end(self, shard: &Shard<'_>) -> Result<RealZone, String> {
+        RealZone::finish(shard, self)
+    }
+}
+
+impl Inside {
     fn batch(&mut self, shard: &Shard<'_>, page: &[u8], batch: usize, pieces: &mut [Piece]) -> Result<(), String> {
         let (runs, placed) = Page::parse_instances(page).map_err(|e| format!("{e:?}"))?;
         for r in runs {
@@ -327,6 +361,12 @@ impl RealZone {
     }
 
     fn build(shard: &Shard<'_>) -> Result<Self, String> {
+        let mut making = Making::new(shard);
+        each_segment(shard, |s, raw| making.add(shard, s, raw))?;
+        making.end(shard)
+    }
+
+    fn finish(shard: &Shard<'_>, Making { mut pieces, inside }: Making) -> Result<Self, String> {
         let t = &shard.tables;
         let h = shard.root.header;
         let groups: Vec<_> = t.groups.iter().collect();
@@ -334,19 +374,7 @@ impl RealZone {
         if top == NONE {
             return Err("the zone has no top group".into());
         }
-        let mut pieces: Vec<Piece> = groups
-            .iter()
-            .map(|g| Piece {
-                bx: sphere_box(g.sphere),
-                error: g.error,
-                parents: t.parents(g).to_vec(),
-                model: usize::from(g.model),
-                batch: g.flags & group_flags::BATCH != 0,
-                pages: usize::from(g.page_count),
-            })
-            .collect();
-
-        let Inside { uses, coarser, finer, wears, mut own } = Inside::read(shard, &mut pieces)?;
+        let Inside { uses, coarser, finer, wears, mut own } = inside;
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
         // The top group holds the ground picture, plants and skies of the whole zone.
         own.iter_mut().enumerate().filter(|(i, _)| *i == top as usize || pieces[*i].model > 0).for_each(|(_, b)| *b = NOTHING);

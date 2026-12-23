@@ -19,8 +19,23 @@ pub fn version(tag: Option<String>, changed: Option<String>) -> Option<String> {
     tag.filter(|t| !t.starts_with("W/")).or(changed)
 }
 
+/// Where the part begins that an answer brings, and how long the whole file is if the server knows:
+/// from the header `Content-Range`.
+pub fn part_in(header: &str) -> Option<(u64, Option<u64>)> {
+    let (part, all) = header.trim().strip_prefix("bytes ")?.split_once('/')?;
+    let (from, to) = part.split_once('-')?;
+    let from: u64 = from.trim().parse().ok()?;
+    let to: u64 = to.trim().parse().ok()?;
+    let all = match all.trim() {
+        "*" => None,
+        all => Some(all.parse::<u64>().ok()?),
+    };
+    let fits = from <= to && all.is_none_or(|all| to < all);
+    fits.then_some((from, all))
+}
+
 #[cfg(target_arch = "wasm32")]
-pub use browser::{Steps, Watch, let_go, within};
+pub use browser::{Steps, Watch, let_go, sleep, within};
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -37,28 +52,43 @@ mod browser {
     };
 
     /// The way to the loading screen, if there is one.
+    #[derive(Clone)]
     pub struct Steps {
         port: Option<MessagePort>,
         /// The number of the loader that says all this.
         loader: usize,
         /// The zone that all this is about, by its number in the world. None before the first.
         zone: Cell<Option<usize>>,
-        asked: Rc<RefCell<Option<Function>>>,
+        /// All that wait for the player.
+        asked: Rc<RefCell<Vec<Function>>>,
         /// How often the player has asked.
         times: Rc<Cell<u32>>,
+        more: More,
     }
+
+    /// The button "Keep going" says this. Anything else means: ask again for what broke off.
+    const MORE: &str = "more";
+    /// What a pause ends with that the player cut short.
+    const AGAIN: &str = "again";
+
+    /// What to do once the player allows one more time the world's size.
+    type More = Rc<RefCell<Option<Box<dyn Fn()>>>>;
 
     impl Steps {
         pub fn new(port: JsValue, loader: usize) -> Steps {
-            let asked: Rc<RefCell<Option<Function>>> = Rc::default();
+            let asked: Rc<RefCell<Vec<Function>>> = Rc::default();
             let times: Rc<Cell<u32>> = Rc::default();
+            let more: More = Rc::default();
             let port: Option<MessagePort> = port.dyn_into().ok();
             if let Some(port) = &port {
-                let (ask, count) = (asked.clone(), times.clone());
-                let heard = Closure::<dyn FnMut(MessageEvent)>::new(move |_| {
+                let (ask, count, more) = (asked.clone(), times.clone(), more.clone());
+                let heard = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+                    if e.data() == MORE {
+                        return more.borrow().iter().for_each(|go| go());
+                    }
                     count.set(count.get() + 1);
-                    if let Some(go) = ask.borrow_mut().take() {
-                        let _ = go.call1(&JsValue::NULL, &"again".into());
+                    for go in ask.take() {
+                        let _ = go.call1(&JsValue::NULL, &AGAIN.into());
                     }
                 });
                 port.set_onmessage(Some(heard.as_ref().unchecked_ref()));
@@ -70,12 +100,21 @@ mod browser {
                 zone: Cell::default(),
                 asked,
                 times,
+                more,
             }
+        }
+
+        pub fn when_more(&self, go: impl Fn() + 'static) {
+            *self.more.borrow_mut() = Some(Box::new(go));
         }
 
         /// What follows is about this zone.
         pub fn about(&self, zone: usize) {
             self.zone.set(Some(zone));
+        }
+
+        pub fn zone(&self) -> Option<usize> {
+            self.zone.get()
         }
 
         pub fn tell(&self, step: &str, value: JsValue) {
@@ -100,18 +139,15 @@ mod browser {
             self.port.is_some()
         }
 
-        /// Settles with "again" once the player wants the download to go on.
+        /// Settles with `AGAIN` once the player wants the download to go on.
         fn again(&self) -> Promise {
-            Promise::new(&mut |go, _| drop(self.asked.borrow_mut().replace(go)))
+            Promise::new(&mut |go, _| self.asked.borrow_mut().push(go))
         }
 
-        /// Waits so many milliseconds, or less if the player asks. 0 waits for the player.
-        pub async fn pause(&self, ms: i32) {
-            let mut either = vec![self.again()];
-            if ms > 0 {
-                either.push(sleep(ms));
-            }
-            let _ = race(&either).await;
+        /// Waits so many milliseconds, or less if the player asks. Says whether that was so.
+        pub async fn pause(&self, ms: i32) -> bool {
+            let first = race(&[self.again(), sleep(ms)]).await;
+            first.is_ok_and(|said| said == AGAIN)
         }
     }
 
@@ -137,9 +173,22 @@ mod browser {
         why: RefCell<Option<String>>,
     }
 
+    /// Counts what comes with any of many requests, and how long all of them may bring nothing.
+    pub type Others = (Rc<Cell<u32>>, i32);
+
     impl Watch {
-        /// The answer has to begin within so many milliseconds.
-        pub fn new(steps: &Steps, ms: i32) -> Result<Watch, JsValue> {
+        /// The answer has to begin within so many milliseconds. With `steps`, the player can end it.
+        pub fn new(steps: Option<&Steps>, ms: i32) -> Result<Watch, JsValue> {
+            Self::among(steps, ms, None)
+        }
+
+        /// One of many requests. It may have to wait while others bring something, but if none does,
+        /// they are all lost, and that shows much sooner.
+        pub fn among(
+            steps: Option<&Steps>,
+            ms: i32,
+            others: Option<Others>,
+        ) -> Result<Watch, JsValue> {
             let seen = Rc::new(Seen {
                 stop: AbortController::new()?,
                 reader: RefCell::default(),
@@ -149,8 +198,13 @@ mod browser {
                 quiet: Cell::new(false),
                 why: RefCell::default(),
             });
-            let (s, times) = (seen.clone(), steps.times.clone());
+            let (s, times) = (
+                seen.clone(),
+                steps.map(|s| s.times.clone()).unwrap_or_default(),
+            );
             let asked = times.get();
+            let (beats, all_quiet) = others.unwrap_or((Rc::default(), i32::MAX));
+            let (mut beat, mut still) = (beats.get(), 0);
             wasm_bindgen_futures::spawn_local(async move {
                 loop {
                     let _ = JsFuture::from(sleep(TICK_MS)).await;
@@ -158,8 +212,13 @@ mod browser {
                         return;
                     }
                     s.looks.set(s.looks.get() + 1);
+                    still = if beats.get() == beat { still + 1 } else { 0 };
+                    beat = beats.get();
                     let why = if times.get() != asked {
                         "asked again".into()
+                    } else if still >= all_quiet / TICK_MS {
+                        s.quiet.set(true);
+                        format!("nothing at all came for {} s", all_quiet / 1000)
                     } else if s.looks.get() >= s.most.get() {
                         s.quiet.set(true);
                         format!("nothing came for {} s", s.most.get() * TICK_MS / 1000)
@@ -256,7 +315,8 @@ mod browser {
         Ok((first != LATE).then_some(first))
     }
 
-    fn sleep(ms: i32) -> Promise {
+    /// Settles after so many milliseconds.
+    pub fn sleep(ms: i32) -> Promise {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
         Promise::new(&mut |done, _| {
             let _ = scope.set_timeout_with_callback_and_timeout_and_arguments_0(&done, ms);
@@ -303,5 +363,21 @@ mod tests {
         assert_eq!(version(s("\"a1\""), s("Tue")), s("\"a1\""));
         assert_eq!(version(s("W/\"a1\""), s("Tue")), s("Tue"));
         assert_eq!(version(s("W/\"a1\""), None), None);
+    }
+
+    #[test]
+    fn a_part_says_where_it_begins() {
+        assert_eq!(part_in("bytes 5-9/100"), Some((5, Some(100))));
+        assert_eq!(part_in("bytes 0-9/*"), Some((0, None)));
+        assert_eq!(part_in("bytes */100"), None);
+        for bad in [
+            "5-9/100",
+            "bytes 9-5/100",
+            "bytes 5-/100",
+            "bytes 5-100/100",
+            "bytes 5-9/x",
+        ] {
+            assert_eq!(part_in(bad), None, "{bad}");
+        }
     }
 }

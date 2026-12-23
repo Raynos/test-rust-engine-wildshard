@@ -4,6 +4,9 @@
 //! group, or a row of texture tiles, at a time, as the streamer asks for them. Pages are changed a little on the way, so
 //! that the graphics card can use each one without looking anything else up. `patch` says how.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
 use format::field::{FieldRow, Fields, ShapeRow};
@@ -19,10 +22,10 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
+use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
-use stream::{ChildRef, ZoneInfo};
 
-use crate::links::Links;
+use crate::links::{Links, WANTED, kid_from};
 use crate::plants::{self, Tile};
 use crate::ups::Ups;
 
@@ -35,7 +38,8 @@ pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
 pub const COARSER_AT: usize = TEXTURES_AT + MAX_TEX * 12;
 pub const PAGES_AT: usize = COARSER_AT + MAX_PARENTS * 32;
 const TILE: usize = gpu::rows::TILE_BYTES as usize;
-/// Unpacked segments of a zone kept in case a neighbour is asked for next: up to 4 MiB.
+/// Unpacked segments kept in case a neighbour is asked for next: up to 4 MiB. Segments of a
+/// single page or tile have no neighbours, and aren't kept.
 const KEPT_SEGMENTS: usize = 16;
 
 /// Where a zone's file is. It's never in memory as a whole.
@@ -46,6 +50,10 @@ pub trait Body {
     fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String>;
     /// What was read isn't what the file should hold: don't keep it for another visit.
     fn is_broken(&self) {}
+    /// All of it is here and may be read in one go.
+    fn is_whole(&self) -> bool {
+        true
+    }
 }
 
 /// For the tools and the tests.
@@ -90,7 +98,7 @@ pub fn check_all(body: &dyn Body) -> Result<(), String> {
 }
 
 /// Everything of a file but its pages, and how many bytes of the words that is.
-fn front(body: &dyn Body) -> Result<(Vec<u32>, usize), String> {
+pub(crate) fn front(body: &dyn Body) -> Result<(Vec<u32>, usize), String> {
     let len = front_len(body)?;
     let mut words = vec![0u32; len.div_ceil(4)];
     body.read(0, &mut cast_slice_mut(&mut words)[..len])?;
@@ -200,38 +208,6 @@ impl Head {
     }
 }
 
-/// `ChildRef` as plain words, because it has to travel between workers.
-pub(crate) fn kid_words(k: &ChildRef) -> [u32; 8] {
-    let b = k.bounds.map(|v| v as u16 as u32);
-    [
-        b[0] | b[1] << 16,
-        b[2] | b[3] << 16,
-        b[4] | b[5] << 16,
-        k.group,
-        k.first_page,
-        k.error.to_bits(),
-        k.tris as u32 | (k.pages as u32) << 16 | (k.parents as u32) << 24,
-        u32::from_le_bytes([k.coarse, k.space, k.shader, k.tier]),
-    ]
-}
-
-pub fn kid_from(w: &[u32; 8]) -> ChildRef {
-    let [coarse, space, shader, tier] = w[7].to_le_bytes();
-    ChildRef {
-        bounds: std::array::from_fn(|i| (w[i / 2] >> (16 * (i % 2))) as u16 as i16),
-        group: w[3],
-        first_page: w[4],
-        error: f32::from_bits(w[5]),
-        tris: w[6] as u16,
-        pages: (w[6] >> 16) as u8,
-        parents: (w[6] >> 24) as u8,
-        coarse,
-        space,
-        shader,
-        tier,
-    }
-}
-
 /// Bytes from anywhere as a list of `T`, which they must fill exactly.
 pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
     let mut out = vec![T::zeroed(); bytes.len() / size_of::<T>()];
@@ -314,35 +290,49 @@ impl Facts {
     }
 }
 
-pub struct Zone {
-    /// Without its pages: they stay in `body`.
-    shard: Shard<'static>,
-    body: Box<dyn Body>,
+/// Unpacks segments, for all zones of a worker.
+#[derive(Default)]
+pub struct Unpacker {
+    decoder: Decoder,
     /// A segment as the file has it.
     stored: Vec<u8>,
+    /// The zone, the segment's number and its pages, last used first. Texture segments have
+    /// `TILES` added.
+    kept: Vec<([u32; 2], Vec<u32>)>,
+    zones: u32,
+}
+
+pub struct Zone {
+    /// Without its pages: they stay in `body`. Borrows from `_front`, so it must be dropped first.
+    shard: Shard<'static>,
+    _front: Vec<u32>,
+    body: Box<dyn Body>,
+    unpacker: Rc<RefCell<Unpacker>>,
+    /// This zone's number for the unpacker.
+    number: u32,
     links: Links,
     ups: Ups,
     limits: PageLimits,
     /// By group number: the first of its parts, or `NONE` for the zone's own shape.
     first_part: Vec<u32>,
-    decoder: Decoder,
-    /// Segment number and its pages, last used first. Texture segments have `TILES` added.
-    kept: Vec<(u32, Vec<u32>)>,
 }
 
 const TILES: u32 = 1 << 31;
 
 impl Zone {
     /// Opens a file. `tables` is what the `tables` program wrote for it, if there is such a file;
-    /// without that the whole file has to be read once. Also returns the facts, and the shader
+    /// without that the whole file has to be read once, and one that isn't here whole is refused. Also returns the facts, and the shader
     /// code of each job in them.
     pub fn open(
         body: Box<dyn Body>,
         tables: Option<&[u8]>,
+        unpacker: Rc<RefCell<Unpacker>>,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
         let (words, front) = front(&*body)?;
-        // The worker keeps this part of a zone's file until the page closes: a few MB.
-        let bytes = &cast_slice::<u32, u8>(Box::leak(words.into_boxed_slice()))[..front];
+        // SAFETY: the words live on the heap, are never changed, and the zone drops them after
+        // `shard`. Nothing with this lifetime is given away: `shard()` shortens it.
+        let kept = unsafe { std::slice::from_raw_parts(words.as_ptr(), words.len()) };
+        let bytes = &cast_slice::<u32, u8>(kept)[..front];
         let shard = Shard::parse_front(bytes).map_err(|e| e.to_string())?;
         if shard.root.header.file_len.get() != body.size() {
             return Err("only a part of the file".into());
@@ -353,12 +343,13 @@ impl Zone {
         let ready = tables.and_then(|t| Links::from_bytes(t, &header.root_hash, groups));
         let links = match ready {
             Some(l) => l,
+            None if !body.is_whole() => return Err(WANTED.into()),
             None => {
                 let len = body.size() as usize;
                 let mut file = vec![0u32; len.div_ceil(4)];
                 let file = &mut cast_slice_mut::<u32, u8>(&mut file)[..len];
                 body.read(0, file)?;
-                Links::of(file, &Shard::parse(file).map_err(|e| e.to_string())?)?
+                Links::of(&Shard::parse(file).map_err(|e| e.to_string())?)?
             }
         };
         let ups = Ups::of(&links, groups);
@@ -406,18 +397,28 @@ impl Zone {
             models: shard.tables.models.len() as u32,
             movers: shard.movers.len() as u32,
         };
+        let number = {
+            let mut all = unpacker.borrow_mut();
+            all.zones += 1;
+            all.zones
+        };
         let zone = Zone {
             shard,
+            _front: words,
             body,
-            stored: Vec::new(),
+            unpacker,
+            number,
             links,
             ups,
             limits,
             first_part,
-            decoder: Decoder::new(),
-            kept: Vec::new(),
         };
         Ok((zone, facts, codes))
+    }
+
+    /// The file without its pages.
+    pub fn shard(&self) -> &Shard<'_> {
+        &self.shard
     }
 
     /// Leads to every other checksum in the file.
@@ -450,7 +451,7 @@ impl Zone {
             let entry = *self.shard.tables.pages.get(number).ok_or("no such page")?;
             let at = (PAGES_AT + part as usize * PAGE_SIZE) / 4;
             let to = &mut out[at..at + PAGE_SIZE / 4];
-            to.copy_from_slice(self.page(number, entry.segment)?);
+            self.page(number, entry.segment, to)?;
             format::check_page(cast_slice(to), number, &entry, &self.limits)
                 .map_err(|e| format!("page {number}: {e}"))?;
             let first = self.first_part[group as usize];
@@ -472,7 +473,8 @@ impl Zone {
             let owner = (part < g.page_count as u32).then(|| pages.get(g.first_page + part));
             let number = owner.flatten().ok_or("no such page")?.near_page;
             let entry = *pages.get(number).ok_or("no such near page")?;
-            let page = self.page(number, entry.segment)?.to_vec();
+            let mut page = vec![0u32; PAGE_SIZE / 4];
+            self.page(number, entry.segment, &mut page)?;
             format::check_page(cast_slice(&page), number, &entry, &self.limits)
                 .map_err(|e| format!("near page {number}: {e}"))?;
             out.extend(page);
@@ -503,51 +505,67 @@ impl Zone {
 
     /// `count` texture tiles in a row, one after another.
     pub fn tiles(&mut self, first: u32, count: u32) -> Result<Vec<u8>, String> {
-        let mut out = Vec::with_capacity(count as usize * TILE);
-        for tile in first..first + count {
+        let end = first.checked_add(count);
+        if end.is_none_or(|end| end > self.shard.root.header.tile_count) {
+            return Err("no such texture tile".into());
+        }
+        let mut out = vec![0u32; count as usize * TILE / 4];
+        for (tile, to) in (first..end.unwrap_or(first)).zip(out.chunks_mut(TILE / 4)) {
             let segments = self.shard.tile_segments;
             let i = segments.partition_point(|s| s.first_page <= tile);
             let i = i.checked_sub(1).ok_or("no such texture tile")?;
             let s = segments[i];
-            let words = self.unpacked(TILES | i as u32, &s, tile)?;
-            out.extend_from_slice(cast_slice(words));
+            self.unpack(TILES | i as u32, &s, tile, to)?;
         }
-        Ok(out)
+        Ok(cast_slice(&out).to_vec())
     }
 
     /// One page as the file has it.
-    fn page(&mut self, number: u32, segment: u32) -> Result<&[u32], String> {
+    fn page(&self, number: u32, segment: u32, to: &mut [u32]) -> Result<(), String> {
         let s = self.shard.tables.segments.get(segment);
         let s = *s.ok_or("no such segment")?;
-        self.unpacked(segment, &s, number)
+        self.unpack(segment, &s, number, to)
     }
 
     /// One page or tile of a segment; `segment` is its number among those kept.
-    fn unpacked(&mut self, segment: u32, s: &Segment, number: u32) -> Result<&[u32], String> {
-        if let Some(i) = self.kept.iter().position(|k| k.0 == segment) {
-            self.kept[..=i].rotate_right(1);
+    fn unpack(&self, segment: u32, s: &Segment, number: u32, to: &mut [u32]) -> Result<(), String> {
+        let unpacker = &mut *self.unpacker.borrow_mut();
+        let Unpacker {
+            decoder,
+            stored,
+            kept,
+            ..
+        } = unpacker;
+        let name = [self.number, segment];
+        let place = kept.iter().position(|k| k.0 == name);
+        if let Some(i) = place {
+            kept[..=i].rotate_right(1);
         } else {
-            self.stored.resize(s.stored as usize, 0);
-            self.body.read(s.offset.get(), &mut self.stored)?;
-            let mut pages = if self.kept.len() == KEPT_SEGMENTS {
-                self.kept.pop().map(|k| k.1).unwrap_or_default()
+            stored.resize(s.stored as usize, 0);
+            self.body.read(s.offset.get(), stored)?;
+            let mut decode = |out: &mut [u32]| {
+                let done = decoder.decode(s, stored, cast_slice_mut(out));
+                done.map_err(|e| {
+                    self.body.is_broken();
+                    e.to_string()
+                })
+            };
+            if s.page_count == 1 && s.first_page == number {
+                return decode(to);
+            }
+            let mut pages = if kept.len() == KEPT_SEGMENTS {
+                kept.pop().map(|k| k.1).unwrap_or_default()
             } else {
                 Vec::new()
             };
             pages.resize(s.raw as usize / 4, 0);
-            self.decoder
-                .decode(s, &self.stored, cast_slice_mut(&mut pages))
-                .map_err(|e| {
-                    self.body.is_broken();
-                    e.to_string()
-                })?;
-            self.kept.insert(0, (segment, pages));
+            decode(&mut pages)?;
+            kept.insert(0, (name, pages));
         }
         let at = (number - s.first_page) as usize * PAGE_SIZE / 4;
-        self.kept[0]
-            .1
-            .get(at..at + PAGE_SIZE / 4)
-            .ok_or("a page outside its segment".into())
+        let page = kept[0].1.get(at..at + PAGE_SIZE / 4);
+        to.copy_from_slice(page.ok_or("a page outside its segment")?);
+        Ok(())
     }
 }
 
@@ -1050,6 +1068,8 @@ mod cut_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::links::kid_words;
+    use stream::ChildRef;
 
     pub fn kid(group: u32) -> ChildRef {
         ChildRef {
@@ -1167,11 +1187,13 @@ mod tests {
             assert!(check_all(&broken).is_err(), "byte {at}");
         }
         assert!(check_all(&file[..file.len() - 1].to_vec()).is_err());
-        let (mut zone, facts, codes) = Zone::open(Box::new(file.clone()), None).unwrap();
+        let (mut zone, facts, codes) =
+            Zone::open(Box::new(file.clone()), None, Rc::default()).unwrap();
         // Tables from a file of their own say the same, and those of another shard are refused.
         let root = zone.hash();
         let tables = zone.links.to_bytes(&root);
-        let (again, same, _) = Zone::open(Box::new(file.clone()), Some(&tables)).unwrap();
+        let (again, same, _) =
+            Zone::open(Box::new(file.clone()), Some(&tables), Rc::default()).unwrap();
         assert!(again.links == zone.links && same.to_bytes() == facts.to_bytes());
         let n = zone.shard.tables.groups.len() as u32;
         assert!(Links::from_bytes(&tables, &root, n).is_some());

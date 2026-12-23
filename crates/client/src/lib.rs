@@ -16,21 +16,26 @@ pub mod held;
 pub mod hiding;
 pub mod layout;
 pub mod links;
+pub mod lives;
 pub mod loss;
 pub mod maps;
 pub mod mover;
 pub mod needs;
+pub mod order;
 pub mod params;
+pub mod pieces;
 pub mod plants;
 pub mod report;
 pub mod rooms;
 pub mod scene;
 pub mod shadergen;
 pub mod share;
+pub mod shelf;
 pub mod skies;
 pub mod steps;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
+pub mod tally;
 pub mod ups;
 pub mod zone;
 
@@ -38,6 +43,10 @@ pub mod zone;
 mod alloc;
 #[cfg(target_arch = "wasm32")]
 mod draw;
+#[cfg(target_arch = "wasm32")]
+mod fetcher;
+#[cfg(target_arch = "wasm32")]
+mod kept;
 #[cfg(target_arch = "wasm32")]
 mod loader;
 #[cfg(target_arch = "wasm32")]

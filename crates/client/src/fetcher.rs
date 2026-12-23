@@ -1,0 +1,845 @@
+//! Fetches the pieces of all zones' files, in the order that `order` says. Only the first loading
+//! worker does that, for all of them, so that no two requests get in each other's way. It also
+//! writes them to disk, and tells the worker that has the zone where they lie. What can't go to
+//! disk goes to that worker as it is.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gpu::js::{get, message, now_ms, obj, set};
+use js_sys::{Array, Float32Array, Float64Array, Uint8Array, Uint32Array};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{
+    DedicatedWorkerGlobalScope, MessageEvent, MessagePort, ReadableStreamDefaultReader, Response,
+};
+
+use crate::kept::{FRONT, Keeper};
+use crate::order::{Cutter, Fetch, Line, Piece};
+use crate::steps::{Steps, Watch, let_go, part_in};
+use crate::tally::{Limit, Tally, Why};
+
+/// What a worker says to the fetcher, as the first thing in a list. A kind comes next.
+pub mod says {
+    /// Address, version or null, the pieces, and which of them the worker has in memory. Without
+    /// pieces the worker has the whole file already.
+    pub const ADD: u32 = 0;
+    /// How soon, and then pieces.
+    pub const WANT: u32 = 1;
+    /// A piece that isn't what it should be, and its place on disk or -1.
+    pub const DAMAGED: u32 = 2;
+    /// Pieces that had to go from memory.
+    pub const GONE: u32 = 3;
+    /// Pieces that the streamer has just had.
+    pub const USED: u32 = 4;
+    /// The number and the bytes of a piece that the worker has fetched itself.
+    pub const KEEP: u32 = 5;
+    /// Asks for `tells::PLACES`. With `true` behind the kind, the worker can't read the disk.
+    pub const WHERE: u32 = 6;
+    /// Here it's a block in place of a kind: nobody reads there any more.
+    pub const RESTED: u32 = 7;
+    /// 1 for its tables, and requests and bytes that the worker made itself since it last said so.
+    /// The kind after the last one is the world file.
+    pub const LOADED: u32 = 8;
+}
+
+/// What the fetcher says to a worker.
+pub mod tells {
+    /// Kind, pieces, their places on disk or -1, their lengths, and the bytes of those without a
+    /// place, one after another.
+    pub const CAME: u32 = 0;
+    /// Kind and piece. It came damaged too often.
+    pub const BROKEN: u32 = 1;
+    /// Kind, and as with `CAME` everything of it that is on disk. Who can't read the disk gets only
+    /// the front and the tables, as bytes.
+    pub const PLACES: u32 = 2;
+    /// A block, and then kinds, pieces and new places or -1. The worker answers `RESTED`.
+    pub const LEFT: u32 = 3;
+    /// In place of a kind 1: the visit has downloaded too much, so nobody loads anything. 0: go on.
+    pub const STOPPED: u32 = 4;
+}
+
+/// Metres the camera has to move before what lies ahead is sorted anew.
+const MOVED: f32 = 50.0;
+/// Without a byte for so long a request is given up and made again.
+const SILENT_MS: i32 = 15_000;
+/// While none of the requests brings anything: how long the first and the second time.
+const ALL_SILENT_MS: [i32; 2] = [5_000, 10_000];
+/// Seconds. The quickest answer in that time says how far away the server is.
+const LATELY: f64 = 10.0;
+/// Between two times that the list of what is on disk is written down, in milliseconds.
+const SAVE_MS: i32 = 3_000;
+/// Numbers for a piece on its way between workers.
+const PIECE: usize = 8;
+
+pub fn pieces_out(list: &[Piece]) -> Float64Array {
+    let numbers = list.iter().flat_map(|p| {
+        let [x, y, z, r] = p.ball.map(f64::from);
+        let first = p.first as u8 as f64;
+        [p.at as f64, p.len as f64, x, y, z, r, p.error as f64, first]
+    });
+    Float64Array::from(&numbers.collect::<Vec<f64>>()[..])
+}
+
+fn pieces_in(list: &Float64Array) -> Vec<Piece> {
+    let numbers = list.to_vec();
+    let piece = |p: &[f64; PIECE]| Piece {
+        at: p[0] as u64,
+        len: p[1] as u32,
+        ball: [p[2], p[3], p[4], p[5]].map(|v| v as f32),
+        error: p[6] as f32,
+        first: p[7] != 0.0,
+    };
+    numbers.as_chunks().0.iter().map(piece).collect()
+}
+
+/// Number and bytes of a piece, and whether somebody waits for it.
+type Came = (u32, Vec<u8>, bool);
+
+/// Pieces on their way to a worker: number, place on disk and bytes.
+#[derive(Default)]
+struct Parcel {
+    pieces: Vec<u32>,
+    places: Vec<f64>,
+    lens: Vec<u32>,
+    bytes: Vec<u8>,
+}
+
+impl Parcel {
+    fn add(&mut self, piece: u32, place: Option<u64>, len: u32) {
+        self.pieces.push(piece);
+        self.places.push(place.map_or(-1.0, |p| p as f64));
+        self.lens.push(len);
+    }
+    fn send(&self, to: &MessagePort, what: u32, kind: usize) {
+        let all = Array::of5(
+            &what.into(),
+            &(kind as u32).into(),
+            &Uint32Array::from(&self.pieces[..]),
+            &Float64Array::from(&self.places[..]),
+            &Uint32Array::from(&self.lens[..]),
+        );
+        let bytes = Uint8Array::from(&self.bytes[..]);
+        all.push(&bytes);
+        let _ = to.post_message_with_transferable(&all, &Array::of1(&bytes.buffer()));
+    }
+}
+
+/// Why a request brought less than it should.
+enum Ended {
+    /// All requests were silent, and it is too early to call that a failure.
+    Lost,
+    /// The server has another file now or none, or it sends no parts. And how many bytes may have come.
+    Other(String, u64),
+    /// The answer ended as if all were well, before all of it was there.
+    Short,
+    Broke(String),
+}
+
+impl<T: Into<String>> From<T> for Ended {
+    fn from(why: T) -> Ended {
+        Ended::Broke(why.into())
+    }
+}
+
+#[derive(Clone, Default)]
+struct Source {
+    url: String,
+    version: Option<String>,
+}
+
+pub struct Fetcher {
+    scope: DedicatedWorkerGlobalScope,
+    steps: Steps,
+    line: RefCell<Line>,
+    tally: RefCell<Tally>,
+    /// None: the disk can't be used.
+    keeper: RefCell<Option<Keeper>>,
+    /// Blocks that are to be empty, and how many workers may still read there.
+    resting: RefCell<Vec<(usize, usize)>>,
+    /// By worker: it can't read the disk, though this one can.
+    blind: RefCell<Vec<bool>>,
+    sources: RefCell<Vec<Source>>,
+    /// By kind of zone: where it stands, in metres from the middle of the world.
+    places: Vec<Vec<[f32; 3]>>,
+    /// The ways to the workers. Each has every so-many-th zone.
+    workers: Vec<MessagePort>,
+    /// Zones whose tables aren't here yet. Nothing is loaded ahead until all are.
+    unknown: Cell<usize>,
+    /// The camera and its speed, and where it was when `order` was last told.
+    eye: Cell<([f32; 3], f32)>,
+    aimed: Cell<Option<[f32; 3]>>,
+    /// Bytes since the last look at the clock, and when that was. Only while something comes.
+    came: Cell<f64>,
+    since: Cell<f64>,
+    running: Cell<u32>,
+    /// The loading screen was told that the line broke.
+    broke: Cell<bool>,
+    /// When answers began of late, and how many seconds each took to.
+    answers: RefCell<Vec<[f64; 2]>>,
+    /// Counts what comes, and how often in a row all requests were lost at once, and when last.
+    beats: Rc<Cell<u32>>,
+    lost: Cell<(usize, f64)>,
+    /// The drawing worker has said where the camera is, so it listens.
+    heard: Cell<bool>,
+    /// Bytes that were still to come when the loading screen was last told.
+    told: Cell<u64>,
+}
+
+impl Fetcher {
+    pub fn start(
+        scope: DedicatedWorkerGlobalScope,
+        steps: Steps,
+        places: Vec<Vec<[f32; 3]>>,
+        workers: Vec<MessagePort>,
+        keeper: Option<Keeper>,
+        tally: Tally,
+    ) -> Rc<Fetcher> {
+        let kinds = places.len();
+        let mut line = Line::new(kinds);
+        line.set_left(tally.left());
+        line.set_room(keeper.as_ref().map_or(0, Keeper::room));
+        let fetcher = Rc::new(Fetcher {
+            scope,
+            steps,
+            line: RefCell::new(line),
+            tally: RefCell::new(tally),
+            keeper: RefCell::new(keeper),
+            resting: RefCell::default(),
+            blind: RefCell::new(vec![false; workers.len()]),
+            sources: RefCell::new(vec![Source::default(); kinds]),
+            places,
+            workers,
+            unknown: Cell::new(kinds),
+            eye: Cell::new(([0.0; 3], 0.0)),
+            aimed: Cell::new(None),
+            came: Cell::new(0.0),
+            since: Cell::new(0.0),
+            running: Cell::new(0),
+            broke: Cell::new(false),
+            answers: RefCell::default(),
+            beats: Rc::default(),
+            lost: Cell::default(),
+            heard: Cell::new(false),
+            told: Cell::new(0),
+        });
+        for port in &fetcher.workers {
+            let f = fetcher.clone();
+            let hear = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+                f.hear(&e.data().unchecked_into());
+            });
+            port.set_onmessage(Some(hear.as_ref().unchecked_ref()));
+            hear.forget(); // lives as long as the worker
+        }
+        let f = fetcher.clone();
+        fetcher.steps.when_more(move || {
+            f.tally.borrow_mut().keep_going();
+            f.tell_stopped(false);
+            {
+                let (mut line, tally) = (f.line.borrow_mut(), f.tally.borrow());
+                line.set_limit(tally.limit());
+                line.set_left(tally.left());
+            }
+            f.aimed.set(None);
+            f.pump();
+        });
+        let f = fetcher.clone();
+        let save = Closure::<dyn FnMut()>::new(move || f.save()).into_js_value();
+        let _ = fetcher
+            .scope
+            .set_interval_with_callback_and_timeout_and_arguments_0(save.unchecked_ref(), SAVE_MS);
+        fetcher
+    }
+
+    fn save(self: &Rc<Self>) {
+        if let Some(keeper) = &mut *self.keeper.borrow_mut() {
+            keeper.save();
+        }
+        // What had to go or came damaged after it was loaded ahead, though nobody has moved.
+        let lacks = self.line.borrow_mut().lacks();
+        if lacks {
+            self.aimed.set(None);
+            self.pump();
+        }
+    }
+
+    fn hear(self: &Rc<Self>, said: &Array) {
+        let n = |i| said.get(i).as_f64().unwrap_or(0.0);
+        let kind = n(1) as usize;
+        let mut line = self.line.borrow_mut();
+        match n(0) as u32 {
+            says::ADD => {
+                self.sources.borrow_mut()[kind] = Source {
+                    url: said.get(2).as_string().unwrap_or_default(),
+                    version: said.get(3).as_string(),
+                };
+                let pieces = pieces_in(&said.get(4).unchecked_into());
+                if !pieces.is_empty() {
+                    let here = said.get(5).unchecked_into::<Uint8Array>().to_vec();
+                    let keeper = self.keeper.borrow();
+                    let on_disk = |i| {
+                        let found = keeper.as_ref().and_then(|k| k.find((kind as u32, i)));
+                        found.is_some()
+                    };
+                    let here = (0..).zip(&here).map(|(i, &h)| h != 0 || on_disk(i));
+                    let here: Vec<bool> = here.collect();
+                    line.add(kind, pieces, &here, self.places[kind].clone());
+                }
+                self.unknown.set(self.unknown.get().saturating_sub(1));
+                // By now all fronts and tables are there.
+                if let (0, Some(k)) = (self.unknown.get(), &*self.keeper.borrow()) {
+                    line.set_room(k.room());
+                }
+            }
+            says::WANT => {
+                let mut there = Vec::new();
+                for i in 3..said.length() {
+                    let piece = n(i) as usize;
+                    if line.is_broken(kind, piece) {
+                        self.tell_broken(kind, piece);
+                    } else if line.is_here(kind, piece) {
+                        there.push(piece as u32);
+                    } else {
+                        line.want(kind, piece, n(2) as f32);
+                    }
+                }
+                self.tell_places(&mut line, kind, &there, n(2) as f32);
+            }
+            says::DAMAGED => {
+                let piece = n(2) as usize;
+                let id = (kind as u32, piece as u32);
+                let mut keeper = self.keeper.borrow_mut();
+                let place = keeper.as_ref().and_then(|k| k.find(id));
+                // It may have moved while the worker was reading, or somebody has said so already.
+                // The worker also says that it wants it, and that is answered.
+                let blind = self.blind.borrow()[kind % self.workers.len()];
+                if place.map_or(n(3) < 0.0, |p| blind || p as f64 == n(3)) {
+                    if let Some(k) = &mut *keeper {
+                        k.forget(id);
+                    }
+                    if line.damaged(kind, piece) {
+                        self.tell_broken(kind, piece);
+                    }
+                }
+            }
+            says::GONE => {
+                // Gone from the worker's memory. What is on disk is still here.
+                let keeper = self.keeper.borrow();
+                for piece in (2..said.length()).map(n) {
+                    let id = (kind as u32, piece as u32);
+                    if keeper.as_ref().and_then(|k| k.find(id)).is_none() {
+                        line.gone(kind, piece as usize);
+                    }
+                }
+            }
+            says::USED => {
+                let now = now_ms() / 1000.0;
+                (2..said.length()).for_each(|i| line.used(kind, n(i) as usize, now));
+            }
+            says::KEEP => {
+                let (piece, bytes) = (n(2) as u32, said.get(3).unchecked_into::<Uint8Array>());
+                let mut parcel = Parcel::default();
+                self.keep(
+                    &mut line,
+                    kind,
+                    vec![(piece, bytes.to_vec(), false)],
+                    &mut parcel,
+                );
+                if piece < FRONT && parcel.places.first().is_some_and(|&p| p >= 0.0) {
+                    parcel.send(self.worker_of(kind), tells::CAME, kind);
+                }
+                self.make_room(&mut line);
+            }
+            says::WHERE => {
+                let blind = said.get(2).is_truthy();
+                self.blind.borrow_mut()[kind % self.workers.len()] = blind;
+                let mut all = Parcel::default();
+                if let Some(k) = &*self.keeper.borrow() {
+                    for (i, at, len) in k.of(kind as u32) {
+                        if !blind {
+                            all.add(i, Some(at), len);
+                        } else if i >= FRONT {
+                            let mut bytes = vec![0; len as usize];
+                            if k.read(at, &mut bytes) {
+                                all.add(i, None, len);
+                                all.bytes.extend(bytes);
+                            }
+                        }
+                    }
+                }
+                all.send(self.worker_of(kind), tells::PLACES, kind);
+            }
+            says::RESTED => {
+                let mut resting = self.resting.borrow_mut();
+                resting
+                    .iter_mut()
+                    .filter(|r| r.0 == kind)
+                    .for_each(|r| r.1 -= 1);
+                let done = resting.iter().position(|r| r.1 == 0);
+                if let (Some(i), Some(k)) = (done, &mut *self.keeper.borrow_mut()) {
+                    k.rested(resting.swap_remove(i).0);
+                }
+            }
+            says::LOADED => {
+                let why = if n(2) == 1.0 {
+                    Why::Tables
+                } else {
+                    Why::Opening
+                };
+                self.count(&mut line, kind, why, n(3) as u64, n(4) as u64);
+            }
+            _ => {}
+        }
+        drop(line);
+        self.pump();
+        if n(0) as u32 == says::ADD {
+            self.tell_rest(0.0);
+        }
+    }
+
+    /// Tells a worker where pieces lie that are on disk. One that isn't any more is fetched.
+    fn tell_places(&self, line: &mut Line, kind: usize, pieces: &[u32], rank: f32) {
+        let mut parcel = Parcel::default();
+        let blind = self.blind.borrow()[kind % self.workers.len()];
+        let keeper = self.keeper.borrow();
+        for &piece in pieces {
+            let place = keeper.as_ref().and_then(|k| k.find((kind as u32, piece)));
+            let len = line.pieces(kind)[piece as usize].len;
+            let read = |at| {
+                let mut bytes = vec![0; len as usize];
+                let read = keeper.as_ref().is_some_and(|k| k.read(at, &mut bytes));
+                read.then_some(bytes)
+            };
+            match (place, blind) {
+                (Some(at), false) => parcel.add(piece, Some(at), len),
+                (Some(at), true) if let Some(bytes) = read(at) => {
+                    parcel.add(piece, None, len);
+                    parcel.bytes.extend(bytes);
+                }
+                _ => {
+                    line.gone(kind, piece as usize);
+                    line.want(kind, piece as usize, rank);
+                    if line.is_broken(kind, piece as usize) {
+                        self.tell_broken(kind, piece as usize);
+                    }
+                }
+            }
+        }
+        if !parcel.pieces.is_empty() {
+            parcel.send(self.worker_of(kind), tells::CAME, kind);
+        }
+    }
+
+    /// Writes pieces to disk, each with whether somebody waits for it. What can't be written goes
+    /// into the parcel as it is. A worker that can't read the disk gets only what it waits for:
+    /// the rest it asks for when it needs it.
+    fn keep(&self, line: &mut Line, kind: usize, came: Vec<Came>, to: &mut Parcel) {
+        let blind = self.blind.borrow()[kind % self.workers.len()];
+        let mut keeper = self.keeper.borrow_mut();
+        let mut places = vec![None; came.len()];
+        if let Some(k) = &mut *keeper {
+            for ((piece, bytes, _), place) in came.iter().zip(&mut places) {
+                *place = k.put((kind as u32, *piece), bytes);
+            }
+            if !k.flush() {
+                places.fill(None);
+                came.iter().for_each(|c| k.forget((kind as u32, c.0)));
+                line.set_room(0);
+            }
+        }
+        for ((piece, bytes, awaited), place) in came.into_iter().zip(places) {
+            if blind && place.is_some() && !awaited {
+                continue;
+            }
+            let place = place.filter(|_| !blind);
+            to.add(piece, place, bytes.len() as u32);
+            if place.is_none() {
+                to.bytes.extend(bytes);
+            }
+        }
+    }
+
+    /// Empties blocks for the next pieces. Whoever was sent places has to have them before this.
+    fn make_room(&self, line: &mut Line) {
+        let now = now_ms() / 1000.0;
+        let mut keeper = self.keeper.borrow_mut();
+        // Before all zones are known, nobody can say what is worth keeping.
+        while let Some(k) = keeper.as_mut().filter(|_| self.unknown.get() == 0) {
+            let worth = |id: (u32, u32)| match id.1 < FRONT {
+                true => line.worth(id.0 as usize, id.1 as usize, now),
+                false => 2.0, // fronts and tables go last of all
+            };
+            let Some(leaving) = k.make_room(worth) else {
+                break;
+            };
+            for &(z, i) in leaving.gone.iter().filter(|id| id.1 < FRONT) {
+                line.gone(z as usize, i as usize);
+            }
+            let moved = leaving.moves.iter().map(|m| (m.id, m.to as f64));
+            let all = moved.chain(leaving.gone.iter().map(|&id| (id, -1.0)));
+            let all: Vec<_> = all.filter(|(id, _)| id.1 < FRONT).collect();
+            for (w, port) in self.workers.iter().enumerate() {
+                let mine = || {
+                    let mine = |id: &(u32, u32)| id.0 as usize % self.workers.len() == w;
+                    all.iter().filter(move |(id, _)| mine(id))
+                };
+                let kinds: Vec<u32> = mine().map(|(id, _)| id.0).collect();
+                let pieces: Vec<u32> = mine().map(|(id, _)| id.1).collect();
+                let places: Vec<f64> = mine().map(|&(_, at)| at).collect();
+                let _ = port.post_message(&Array::of5(
+                    &tells::LEFT.into(),
+                    &(leaving.block as u32).into(),
+                    &Uint32Array::from(&kinds[..]),
+                    &Uint32Array::from(&pieces[..]),
+                    &Float64Array::from(&places[..]),
+                ));
+            }
+            let mut resting = self.resting.borrow_mut();
+            resting.push((leaving.block, self.workers.len()));
+        }
+    }
+
+    fn worker_of(&self, kind: usize) -> &MessagePort {
+        &self.workers[kind % self.workers.len()]
+    }
+
+    fn tell_broken(&self, kind: usize, piece: usize) {
+        let lost = Array::of3(
+            &tells::BROKEN.into(),
+            &(kind as u32).into(),
+            &(piece as u32).into(),
+        );
+        let _ = self.worker_of(kind).post_message(&lost);
+    }
+
+    /// The camera: metres from the middle of the world, and metres a second.
+    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32) {
+        self.eye.set((eye, speed));
+        self.pump();
+        if !self.heard.replace(true) {
+            self.tell_rest(0.0);
+        }
+    }
+
+    /// Asks for as much as may be asked for now.
+    fn pump(self: &Rc<Self>) {
+        let now = now_ms() / 1000.0;
+        let mut line = self.line.borrow_mut();
+        if self.unknown.get() == 0 {
+            let (eye, speed) = self.eye.get();
+            let anew = |old: [f32; 3]| {
+                let moved = (0..3).map(|k| (old[k] - eye[k]).powi(2)).sum::<f32>();
+                moved > MOVED * MOVED
+            };
+            if self.aimed.get().is_none_or(anew) {
+                self.aimed.set(Some(eye));
+                line.aim(eye, speed);
+            }
+        }
+        while let Some(fetch) = line.next(now) {
+            if self.running.replace(self.running.get() + 1) == 0 {
+                self.since.set(now);
+                self.came.set(0.0);
+            }
+            let cutter = Cutter::new(&fetch, line.pieces(fetch.zone));
+            spawn_local(self.clone().run(fetch, cutter));
+        }
+        if line.is_full() && self.tally.borrow_mut().stop() {
+            self.tell_limit(&mut line, Limit::Careful);
+        }
+        drop(line);
+        // Something was given up, or doesn't come twice any more, and no request will say so.
+        if self.running.get() == 0 && self.missing() != self.told.get() {
+            self.tell_rest(0.0);
+        }
+    }
+
+    async fn run(self: Rc<Self>, fetch: Fetch, cutter: Cutter) {
+        let result = self.fetch(&fetch, cutter).await;
+        let now = now_ms() / 1000.0;
+        self.running.set(self.running.get() - 1);
+        // A request that was lost without a word is made again at once, and nobody is told.
+        let lost = matches!(result, Err(Ended::Lost));
+        let failed = result.is_err() && !lost;
+        let mut broken = Vec::new();
+        let pause = {
+            let mut line = self.line.borrow_mut();
+            if let Err(Ended::Other(_, bytes)) = result {
+                self.count(&mut line, fetch.zone, fetch.why, 1, bytes);
+                if let Some(awaited) = line.is_another(fetch.zone, now) {
+                    self.give_up(fetch.zone, &awaited);
+                }
+            }
+            if matches!(result, Err(Ended::Short)) {
+                match line.is_short(&fetch, now) {
+                    (awaited, true) => self.give_up(fetch.zone, &awaited),
+                    (awaited, false) => broken = awaited,
+                }
+            }
+            line.over(&fetch, failed, now)
+        };
+        broken.iter().for_each(|&p| self.tell_broken(fetch.zone, p));
+        // The others go on while this one waits.
+        self.pump();
+        if self.running.get() == 0 {
+            self.tell_rest(0.0);
+        }
+        let why = match result {
+            Err(Ended::Broke(why) | Ended::Other(why, _)) => Some(why),
+            Err(Ended::Short) => Some("the answer ends too early".into()),
+            _ => None,
+        };
+        if let Some(why) = why {
+            let url = self.sources.borrow()[fetch.zone].url.clone();
+            let why = format!("{url}: {why}");
+            web_sys::console::warn_1(&why.as_str().into());
+            let wait = (pause * 1000.0) as i32;
+            let broken = obj(&[("why", why.into()), ("wait", wait.into())]);
+            self.steps.about(fetch.zone);
+            self.steps.tell("broken", broken.into());
+            self.broke.set(true);
+            // A little more, or the clock may not have got there yet.
+            if self.steps.pause(wait + 20).await {
+                self.line.borrow_mut().hurry(fetch.zone);
+            }
+            self.pump();
+        }
+    }
+
+    /// Nothing more comes of this file: the server has another one now, or can't send this one.
+    fn give_up(&self, kind: usize, awaited: &[usize]) {
+        let url = self.sources.borrow()[kind].url.clone();
+        web_sys::console::error_1(
+            &format!("{url} can't be had, or is another file on the server now").into(),
+        );
+        awaited.iter().for_each(|&p| self.tell_broken(kind, p));
+        self.steps.about(kind);
+        self.steps.tell("changed", url.into());
+    }
+
+    async fn fetch(&self, fetch: &Fetch, cutter: Cutter) -> Result<(), Ended> {
+        let (times, _) = self.lost.get();
+        let short = ALL_SILENT_MS.get(times).copied();
+        let others = short.map(|ms| (self.beats.clone(), ms));
+        let watch = Watch::among(None, SILENT_MS, others).map_err(|e| message(&e))?;
+        let done = self.fetch_with(&watch, fetch, cutter).await;
+        if done.is_ok() || !watch.is_quiet() || short.is_none() {
+            return done;
+        }
+        // They all end together, and that counts once.
+        let now = now_ms();
+        if now - self.lost.get().1 > 2_000.0 {
+            self.lost.set((times + 1, now));
+            self.steps.at(&format!(
+                "asking again for everything: {}",
+                watch.why().unwrap_or_default()
+            ));
+        }
+        Err(Ended::Lost)
+    }
+
+    async fn fetch_with(
+        &self,
+        watch: &Watch,
+        fetch: &Fetch,
+        mut cutter: Cutter,
+    ) -> Result<(), Ended> {
+        let failed = |e: JsValue| watch.why().unwrap_or_else(|| message(&e));
+        let Source { url, version } = self.sources.borrow()[fetch.zone].clone();
+        let (from, to) = (fetch.bytes.start, fetch.bytes.end - 1);
+        let headers = obj(&[("Range", format!("bytes={from}-{to}").into())]);
+        if let Some(v) = &version {
+            set(&headers, "If-Range", &v.as_str().into());
+        }
+        // The browser's cache would keep it a second time.
+        let ask = obj(&[("headers", headers.into()), ("cache", "no-store".into())]);
+        set(&ask, "signal", &watch.signal());
+        let began = now_ms();
+        let answer = self
+            .scope
+            .fetch_with_str_and_init(&url, ask.unchecked_ref());
+        let answer = JsFuture::from(answer).await.map_err(failed)?;
+        let answer: Response = answer.unchecked_into();
+        let status = answer.status();
+        match status {
+            206 => {}
+            408 | 429 | 500.. => return Err(format!("status {status}").into()),
+            // The file is another one now, or shorter, or gone, or the server can't send parts.
+            // Nobody can see how much of a whole one was on its way.
+            _ => {
+                let came = if status == 200 { to + 1 - from } else { 0 };
+                return Err(Ended::Other(
+                    format!("status {status} and not a part"),
+                    came,
+                ));
+            }
+        }
+        let part = answer.headers().get("content-range").ok().flatten();
+        let size = self.tally.borrow().size(fetch.zone);
+        let fits = |(at, all): (u64, Option<u64>)| at == from && all.is_none_or(|all| all == size);
+        if part.is_some_and(|p| !part_in(&p).is_some_and(fits)) {
+            return Err(Ended::Other(
+                "another part than was asked for".into(),
+                to + 1 - from,
+            ));
+        }
+        let first_byte = (now_ms() - began) / 1000.0;
+        {
+            let (now, mut answers) = (now_ms() / 1000.0, self.answers.borrow_mut());
+            answers.retain(|a| now - a[0] < LATELY);
+            answers.push([now, first_byte]);
+        }
+        let body = answer.body().ok_or("an empty answer")?;
+        let reader: ReadableStreamDefaultReader = body.get_reader().unchecked_into();
+        watch.reads(&reader, SILENT_MS);
+        let kind = fetch.zone;
+        let mut first = true;
+        while !cutter.is_done() {
+            let part = JsFuture::from(reader.read()).await.map_err(failed)?;
+            if let Some(why) = watch.why() {
+                return Err(why.into());
+            }
+            watch.heard();
+            self.beats.set(self.beats.get().wrapping_add(1));
+            self.lost.set((0, self.lost.get().1));
+            let Ok(bytes) = get(&part, "value").dyn_into::<Uint8Array>() else {
+                if first {
+                    self.count(&mut self.line.borrow_mut(), kind, fetch.why, 1, 0);
+                }
+                return Err(Ended::Short);
+            };
+            if self.broke.take() {
+                self.steps.tell("flows", JsValue::NULL);
+            }
+            let held = bytes.to_vec();
+            let_go(&bytes);
+            let first = std::mem::take(&mut first) as u64;
+            let mut line = self.line.borrow_mut();
+            self.count(&mut line, kind, fetch.why, first, held.len() as u64);
+            drop(line);
+            let mut came = Vec::new();
+            cutter.add(&held, |piece, bytes| {
+                came.push((piece as u32, bytes.to_vec(), false))
+            });
+            // Of a file that was given up meanwhile nobody waits for anything.
+            came.retain(|c| !self.line.borrow().is_broken(kind, c.0 as usize));
+            if !came.is_empty() {
+                let mut line = self.line.borrow_mut();
+                let now = now_ms() / 1000.0;
+                for (piece, _, awaited) in &mut came {
+                    *awaited = line.came(kind, *piece as usize);
+                    line.used(kind, *piece as usize, now);
+                }
+                let mut parcel = Parcel::default();
+                self.keep(&mut line, kind, came, &mut parcel);
+                if !parcel.pieces.is_empty() {
+                    parcel.send(self.worker_of(kind), tells::CAME, kind);
+                }
+                self.make_room(&mut line);
+            }
+            self.measure(held.len(), first_byte);
+        }
+        Ok(())
+    }
+
+    fn tell_stopped(&self, stopped: bool) {
+        let say = Array::of2(&tells::STOPPED.into(), &(stopped as u32).into());
+        for port in &self.workers {
+            let _ = port.post_message(&say);
+        }
+    }
+
+    /// So much came. If that is too much for one visit, whatever the fault, it ends here.
+    fn count(&self, line: &mut Line, kind: usize, why: Why, requests: u64, bytes: u64) {
+        let mut tally = self.tally.borrow_mut();
+        let before = tally.limit();
+        let further = tally.add(kind, why, requests, bytes);
+        line.set_left(tally.left());
+        drop(tally);
+        if further {
+            self.tell_limit(line, before);
+        }
+    }
+
+    /// The visit has gone past a limit.
+    fn tell_limit(&self, line: &mut Line, before: Limit) {
+        let tally = self.tally.borrow();
+        line.set_limit(tally.limit());
+        if tally.limit() == Limit::Stop {
+            self.tell_stopped(true);
+        }
+        let text = tally.report();
+        if before == Limit::None {
+            web_sys::console::error_1(&format!("Too much downloaded: {text}").into());
+        }
+        let say = [
+            ("stopped", (tally.limit() == Limit::Stop).into()),
+            ("came", (tally.came() as f64).into()),
+            ("needed", (tally.needed() as f64).into()),
+            ("text", text.into()),
+        ];
+        self.steps.tell("too_much", obj(&say).into());
+    }
+
+    fn measure(&self, bytes: usize, first_byte: f64) {
+        let now = now_ms() / 1000.0;
+        self.came.set(self.came.get() + bytes as f64);
+        let time = now - self.since.get();
+        if time >= 0.5 {
+            let rate = self.came.replace(0.0) / time;
+            self.since.set(now);
+            self.line.borrow_mut().measured(rate, first_byte);
+            // Whoever waits for a page can see that the line isn't dead.
+            self.tell_rest(rate);
+        }
+    }
+
+    /// Bytes that are still to come by themselves.
+    fn missing(&self) -> u64 {
+        self.line.borrow().rest().map(|z| z[1]).sum()
+    }
+
+    /// Tells the loading screen and `World` how much is still to come, and that the line lives.
+    fn tell_rest(&self, rate: f64) {
+        if self.unknown.get() > 0 {
+            return;
+        }
+        self.told.set(self.missing());
+        let mut zones = Vec::new();
+        let mut coarse = 0.0;
+        for [first, missing, total] in self.line.borrow().rest().map(|z| z.map(|b| b as f64)) {
+            coarse += first;
+            zones.extend([missing, total]);
+        }
+        let sum = |k: usize| zones.iter().skip(k).step_by(2).sum::<f64>();
+        let (missing, total) = (sum(0), sum(1));
+        let all = [
+            ("missing", missing.into()),
+            ("total", total.into()),
+            ("rate", rate.into()),
+            ("zones", Float64Array::from(&zones[..]).into()),
+        ];
+        self.steps.tell("rest", obj(&all).into());
+        if self.heard.get() {
+            let answers = self.answers.borrow();
+            let quickest = answers.iter().map(|a| a[1]).fold(1.0, f64::min);
+            let whole = self.line.borrow().is_whole() as u8 as f64;
+            let news = [rate, coarse, whole, quickest];
+            let _ = self.scope.post_message(&Float64Array::from(&news[..]));
+        }
+    }
+}
+
+/// The message that tells the first loading worker where the camera is.
+pub fn eye_out(eye: [f32; 3], speed: f32) -> JsValue {
+    Float32Array::from(&[eye[0], eye[1], eye[2], speed][..]).into()
+}
+
+/// None if the message is something else.
+pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32)> {
+    let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
+    let &[x, y, z, speed] = &numbers[..] else {
+        return None;
+    };
+    Some(([x, y, z], speed))
+}

@@ -42,7 +42,7 @@ impl Ups {
         Ups { first, ups, own }
     }
 
-    /// The coarser groups of one, as `zone::kid_from` reads them. No more than the streamer takes.
+    /// The coarser groups of one, as `links::kid_from` reads them. No more than the streamer takes.
     pub fn of_group<'a>(
         &'a self,
         links: &'a Links,

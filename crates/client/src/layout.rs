@@ -90,6 +90,8 @@ pub struct KindFile {
     pub name: String,
     /// What the file's hash was when the world was made, if there is a world file.
     pub hash: Option<[u8; 32]>,
+    /// Bytes of the file, or 0 if there is no world file.
+    pub size: u64,
 }
 
 /// Reads a world file.
@@ -103,6 +105,7 @@ pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
         KindFile {
             name: name.trim_end_matches('\0').to_string(),
             hash: Some(s.root_hash),
+            size: s.file_len.get(),
         }
     });
     let side = w.header.side as i32;

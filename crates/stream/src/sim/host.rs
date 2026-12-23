@@ -144,6 +144,8 @@ pub struct Host {
     pub compiled: u32,
     /// Wraps each hand-over to the brain, so a test can watch it.
     pub watch_arrivals: Option<fn(&mut dyn FnMut())>,
+    /// The file of this zone can't be had: every question about it is refused.
+    pub gone: Option<u32>,
 }
 
 impl Host {
@@ -182,6 +184,7 @@ impl Host {
             segment_pages: 0,
             compiled: 0,
             watch_arrivals: None,
+            gone: None,
         }
     }
 
@@ -198,7 +201,8 @@ impl Host {
                 world.ups(a.content, a.what, &mut self.ups);
                 world.record(a.content, a.what, &mut self.lists)
             };
-            let mut give = || brain.arrived_with(a.ticket, a.good.then_some(record), &self.ups);
+            let good = a.good && self.gone != Some(a.content);
+            let mut give = || brain.arrived_with(a.ticket, good.then_some(record), &self.ups);
             match self.watch_arrivals {
                 Some(watch) => watch(&mut give),
                 None => give(),

@@ -457,6 +457,8 @@ pub struct Stats {
     pub tiles_spare: u32,
     pub nodes: u32,
     pub entries: u32,
+    /// So many of those in flight that won't come, by all that is known: see `Brain::is_lost`.
+    pub lost_pages: u32,
     pub easing: u32,
     pub queued: u32,
     pub in_flight: u32,

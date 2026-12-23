@@ -134,15 +134,33 @@ never grows again until the page is opened anew. A size in the address (`w`, `h`
 
 Beside each `name.wshard` there may be a `name.tables`, made by
 `cargo run --release -p client --bin tables -- <files.wshard>`. It holds what the page would
-otherwise work out from the whole file, which takes seconds. One that belongs to another file or
-another version of the program is ignored, so make them again after every build and cook.
+otherwise work out from all of the zone's pages. The page fetches each zone in **pieces**, the most
+urgent first. Where a `.tables` file is missing, or doesn't come after two tries, or belongs to another file or another version of the
+program, that zone's pages come first and in their order, and the page works its tables out as they
+come. That zone opens much later then, but nothing comes twice, and no other zone notices. So make
+them again after every build and cook.
+`tables check <page>/client_bg.wasm <files.wshard>` writes nothing, and fails if one is missing or
+doesn't fit, or if that page takes tables of other code.
+Pieces are smallest in files that went through `cook repack <in> <out> alone`.
 
-Up to four workers load the zones side by side, each its own. They keep the files in the
-browser's store on disk (`crates/client/src/store.rs`), named by the hash the world file asks for,
-and only the few MB before the pages in memory. So a later visit downloads nothing, one that broke
-off goes on from there once every piece has been checked, and files the world doesn't need are
-taken away. Without that store (`{step: "not_kept"}` on the loading screen's port says why) the
-browser keeps them as blobs for this visit.
+Up to four workers load the zones side by side, each its own. The first one also does this for all:
+
+- It fetches the pieces (`order.rs`, `fetcher.rs`). First comes the coarse look of every kind of
+  zone, so that nothing is ever a hole. Then comes what the picture waits for, then all of the 5 x 5
+  cells round the player, then what lies further out. What is seen only decides the order:
+  everything comes, at full speed, without waiting for anybody to look or fly there. A request that
+  breaks off is made again for as long as it takes, for what is still missing.
+- It keeps them in one file in the browser's store on disk (`shelf.rs`, `kept.rs`), with room for
+  the whole world up to 1 GB, or for as much as the browser allows. So the next visit downloads
+  nothing. Where not everything fits, the coarse looks and what is nearest stay, and the block of
+  4 MB that is worth least goes. The others read from it. A piece that comes back damaged is
+  fetched again.
+- Where the browser gives no disk, as in some private windows, each worker holds the last 16 MB of
+  its pieces in memory, and fetches more often.
+
+Whole files (`store.rs`) go straight to disk, named by the hash the world file asks for, and only
+the few MB before the pages into memory. One that broke off goes on from there. Without a disk the
+page says so and stops: a phone can't hold them in memory.
 
 With several zones, no two neighbours are alike where that can be, and the first one stands
 in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `cam=free`.
@@ -194,21 +212,38 @@ graphics card, the last events, and a clock in tenths. Every number is counted, 
   `MessagePort` of its own, because the drawing worker may be busy.
 - Zone shaders, shapes and textures come from the shared memory that the overlay reads too.
 
-A download that breaks off goes on where it stopped, after 1, 2 and 4 seconds, and then every 10
+A request that brings nothing for 5 seconds is made again, then after 10 and 15 (20 if its answer
+hasn't begun), without a word on the screen. A download that breaks off goes on where it stopped, after 1, 2 and 4 seconds, and then every 10
 seconds or when the page is seen again. When nothing comes for 8 seconds it offers to ask again.
+A server or a disk that doesn't answer is
+given up after 8 to 30 seconds, and the page goes on without that disk.
 When nothing at all has come for 60 seconds, the page loads itself again, once in each tab. It
 doesn't while the line is dead, while nobody sees the page, or once there is a picture.
 The workers say where they are with `at`, as in "loader 2: opening the disk". That stands in the
 report, with how long ago it was.
 
+**A visit never downloads without end**, whatever goes wrong (`tally.rs`). Past 1.3 times the size of
+the world's files, pieces that have come before come again only if somebody waits for them; new ones
+still come ahead. At twice the size it stops: nothing is asked for that would go past it, and files
+that are being opened break off, at most a few MB later.
+
+A server that has another file now, or none, or sends no parts, gets asked twice. Then the loader
+gives up what is missing of that file and says `{step: "changed", value: <address>}`. What is here
+stays, and all other files go on. A piece in which five answers in a row end as if all were well
+is given up too, and so is the file after ten without anything of it in between.
+A file that comes from its start three times and is never whole
+ends the page with a word. When the line breaks, it is asked again for as long as it takes, at most
+every 10 to 15 seconds.
+
+A loader that dies in flight, as when the browser is short of memory, would leave holes for ever. So
+the drawing worker asks each one now and then (`lives.rs`), and after 30 s without an answer the page
+says that the engine stopped, with "Try again". What was downloaded is on the disk.
+
 Everything that runs has a line of its own, with a bar, how much is done, its speed and the time left.
 Several run at once; the line above and the box count them alike, as in "3 loading, 1 unpacking".
-The loader may say all of a line in one message: `{step: "part", value: {key,
-state, done, total, unit, from, to, cached, why}}`, with `zone:<name>` as the key of a zone.
-
-**Known fault:** a loader that unpacks a zone's file whole, because there is no `.tables` file that
-fits, says nothing meanwhile. Then only the clock, the line's own seconds and "Time left" move, for
-3.3 s at worst with release 17's engine. With release 22's nothing stood still for more than 0.35 s.
+The loader may say all of a line in one message: `{step: "part", value: {key, state, done, total,
+unit, from, to, cached, why}}`, with `zone:<name>` as the key of a zone. Today's loader says `rest`
+instead, twice a second: how much is missing of each zone, and in all.
 
 **A visit may only download so much.** The loader counts, and sends `{step: "too_much", value:
 {stopped, came, needed, text}}`. The first one, with `stopped` false, shows nothing: the page sends
@@ -230,8 +265,13 @@ all such zones, with **Reload** (or R) and **Close** (or X), and the zone's row 
 server gives the file again, `{step: "back", value: address, zone}` takes the zone off the panel.
 
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
-itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu.
-While it is there, keys and wheel don't move the camera.
+itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu:
+then the download goes on at full speed, and a line in the corner says how much is still to come. On
+the next visit everything is on disk. Test tools needn't wait for any of it: `engine2.ready` still
+turns true with the first settled picture. While the screen is there, keys and wheel don't move the
+camera.
+
+`loadingScreen.progress()` gives the menu the same numbers. Its `ready` means that all is here.
 
 **Nothing on it may move or fade but the words.** They have a layer of their own over a still
 picture. A first version with a slow zoom, a fade and text shadows left Chrome's graphics process

@@ -4,6 +4,7 @@
 
 use super::tests::{kid, page_with};
 use super::*;
+use crate::links::kid_words;
 use bytemuck::Zeroable;
 use format::read::Split;
 use format::{Cluster, Group, Model};

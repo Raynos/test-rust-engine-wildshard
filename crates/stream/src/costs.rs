@@ -6,10 +6,9 @@
 //! each model and size.
 
 use crate::pos::{V3, len};
-use crate::real::half_to_f32;
+use crate::real::{each_segment, half_to_f32};
 use format::lod::K_OVER_LIMIT;
-use format::codec::Decoder;
-use format::{NEVER, NONE, PAGE_SIZE, Page, Shard, page_kind};
+use format::{NEVER, NONE, PAGE_SIZE, Page, Segment, Shard, page_kind};
 
 /// Steps of a curve, two to each doubling of the error allowed, from 2^-14 m.
 pub const STEPS: usize = 40;
@@ -122,6 +121,97 @@ impl Clump {
     }
 }
 
+/// [`Costs`] in the making, from one segment of pages after another, in their order.
+pub struct Making {
+    /// By group.
+    errors: Vec<f32>,
+    models: Vec<usize>,
+    found: Vec<[u32; 2]>,
+    /// By model. What starts and ends to be drawn at each step.
+    balls: Vec<[f32; 4]>,
+    curves: Vec<Curve>,
+    on: Vec<Rows>,
+    out: Costs,
+    /// The batch, and in it every clump begun.
+    open: (u32, Vec<Gathered>),
+}
+
+impl Making {
+    pub fn new(shard: &Shard<'_>) -> Self {
+        let t = &shard.tables;
+        let errors: Vec<f32> = t.groups.iter().map(|g| if g.error >= NEVER { f32::MAX } else { g.error + g.sphere[3] / K_OVER_LIMIT }).collect();
+        let balls: Vec<[f32; 4]> = t.models.iter().map(|m| m.sphere).collect();
+        Self {
+            models: t.groups.iter().map(|g| usize::from(g.model)).collect(),
+            found: vec![[0; 2]; errors.len()],
+            curves: vec![[[0.0; 2]; STEPS]; balls.len()],
+            on: stands(shard),
+            out: Costs { groups: vec![GroupCost::default(); errors.len()], ..Costs::default() },
+            open: (NONE, Vec::new()),
+            errors,
+            balls,
+        }
+    }
+
+    pub fn add(&mut self, shard: &Shard<'_>, s: &Segment, raw: &[u8]) -> Result<(), String> {
+        let bad = |e: format::Error| format!("{e:?}");
+        for (page, number) in raw.as_chunks::<PAGE_SIZE>().0.iter().zip(s.first_page..) {
+            let e = shard.tables.pages.get(number).ok_or("a page that isn't there")?;
+            if e.kind == page_kind::GEOMETRY {
+                for c in Page::parse(page).map_err(bad)?.clusters {
+                    let g = c.group as usize;
+                    let triangles = u32::from(c.triangle_count);
+                    self.found[g] = [self.found[g][0] + 1, self.found[g][1] + triangles];
+                    let ends = step(self.errors[g]).ceil() as usize;
+                    let starts = if c.source == NONE { 0 } else { (step(self.errors[c.source as usize]).ceil() as usize).min(ends) };
+                    for (k, by) in [(starts, 1.0), (ends, -1.0)] {
+                        if let Some(s) = self.curves[self.models[g]].get_mut(k) {
+                            *s = [s[0] + by, s[1] + by * triangles as f32];
+                        }
+                    }
+                }
+            } else if e.kind == page_kind::INSTANCES {
+                if self.open.0 != e.first_group {
+                    self.out.close(&mut self.open);
+                    self.open.0 = e.first_group;
+                }
+                let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| self.on.get(m)).copied().unwrap_or(STILL);
+                let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
+                for r in runs {
+                    let ball = self.balls.get(usize::from(r.model)).ok_or("copies of a model that isn't there")?;
+                    for i in &placed[usize::from(r.first)..][..usize::from(r.count)] {
+                        let [x, y, z] = i.rot.map(|v| f32::from(v) / 32_767.0);
+                        let w = (1.0 - x * x - y * y - z * z).max(0.0).sqrt();
+                        let size = i.scale.map(half_to_f32);
+                        let rows = chain(&carrier, &turned([x, y, z, w], size, i.pos));
+                        let big = size.into_iter().fold(0.0, f32::max).max(1.0e-3);
+                        let like = Like { model: u32::from(r.model), octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()] };
+                        let at = carry(&rows, [ball[0], ball[1], ball[2]]);
+                        gather(&mut self.open.1, like, at, ball[3] * big, big.log2());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn end(mut self) -> Costs {
+        self.out.close(&mut self.open);
+        let (mut out, mut curves) = (self.out, self.curves);
+        for c in &mut curves {
+            for k in 1..STEPS {
+                c[k] = [c[k][0] + c[k - 1][0], c[k][1] + c[k - 1][1]];
+            }
+        }
+        out.curves = curves;
+        for (g, (&[clusters, triangles], &model)) in out.groups.iter_mut().zip(self.found.iter().zip(&self.models)) {
+            g.model = u8::from(model > 0);
+            g.fill = triangles.checked_div(clusters).unwrap_or(0) as u8;
+        }
+        out
+    }
+}
+
 impl Costs {
     /// Reads them from a file. Allocates; the game does this work in the loading worker.
     pub fn read(file: &[u8]) -> Result<Self, String> {
@@ -134,73 +224,9 @@ impl Costs {
     /// The same for a file that is open already. Unpacks one segment at a time: a whole zone's
     /// pages are hundreds of megabytes, and a page's memory never shrinks again.
     pub fn of(shard: &Shard<'_>) -> Result<Self, String> {
-        let bad = |e: format::Error| format!("{e:?}");
-        let t = &shard.tables;
-        let errors: Vec<f32> = t.groups.iter().map(|g| if g.error >= NEVER { f32::MAX } else { g.error + g.sphere[3] / K_OVER_LIMIT }).collect();
-        let models: Vec<usize> = t.groups.iter().map(|g| usize::from(g.model)).collect();
-        let balls: Vec<[f32; 4]> = t.models.iter().map(|m| m.sphere).collect();
-        // What starts and ends to be drawn at each step.
-        let mut curves = vec![[[0.0f32; 2]; STEPS]; balls.len()];
-        let mut found = vec![[0u32; 2]; errors.len()];
-        let on = stands(shard);
-        let mut out = Self { groups: vec![GroupCost::default(); errors.len()], ..Self::default() };
-        let (mut decoder, mut words) = (Decoder::new(), Vec::<u32>::new());
-        let mut entries = t.pages.iter();
-        // The batch, and in it every clump begun.
-        let mut open: (u32, Vec<Gathered>) = (NONE, Vec::new());
-        for s in t.segments.iter() {
-            words.clear();
-            words.resize(s.raw as usize / 4, 0);
-            decoder.decode(s, shard.segment_bytes(s).map_err(bad)?, bytemuck::cast_slice_mut(&mut words)).map_err(bad)?;
-            for (page, e) in bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0.iter().zip(entries.by_ref()) {
-                if e.kind == page_kind::GEOMETRY {
-                    for c in Page::parse(page).map_err(bad)?.clusters {
-                        let g = c.group as usize;
-                        let triangles = u32::from(c.triangle_count);
-                        found[g] = [found[g][0] + 1, found[g][1] + triangles];
-                        let ends = step(errors[g]).ceil() as usize;
-                        let starts = if c.source == NONE { 0 } else { (step(errors[c.source as usize]).ceil() as usize).min(ends) };
-                        for (k, by) in [(starts, 1.0), (ends, -1.0)] {
-                            if let Some(s) = curves[models[g]].get_mut(k) {
-                                *s = [s[0] + by, s[1] + by * triangles as f32];
-                            }
-                        }
-                    }
-                } else if e.kind == page_kind::INSTANCES {
-                    if open.0 != e.first_group {
-                        out.close(&mut open);
-                        open.0 = e.first_group;
-                    }
-                    let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| on.get(m)).copied().unwrap_or(STILL);
-                    let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
-                    for r in runs {
-                        let ball = balls.get(usize::from(r.model)).ok_or("copies of a model that isn't there")?;
-                        for i in &placed[usize::from(r.first)..][..usize::from(r.count)] {
-                            let [x, y, z] = i.rot.map(|v| f32::from(v) / 32_767.0);
-                            let w = (1.0 - x * x - y * y - z * z).max(0.0).sqrt();
-                            let size = i.scale.map(half_to_f32);
-                            let rows = chain(&carrier, &turned([x, y, z, w], size, i.pos));
-                            let big = size.into_iter().fold(0.0, f32::max).max(1.0e-3);
-                            let like = Like { model: u32::from(r.model), octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()] };
-                            let at = carry(&rows, [ball[0], ball[1], ball[2]]);
-                            gather(&mut open.1, like, at, ball[3] * big, big.log2());
-                        }
-                    }
-                }
-            }
-        }
-        out.close(&mut open);
-        for c in &mut curves {
-            for k in 1..STEPS {
-                c[k] = [c[k][0] + c[k - 1][0], c[k][1] + c[k - 1][1]];
-            }
-        }
-        out.curves = curves;
-        for (g, (&[clusters, triangles], &model)) in out.groups.iter_mut().zip(found.iter().zip(&models)) {
-            g.model = u8::from(model > 0);
-            g.fill = triangles.checked_div(clusters).unwrap_or(0) as u8;
-        }
-        Ok(out)
+        let mut making = Making::new(shard);
+        each_segment(shard, |s, raw| making.add(shard, s, raw))?;
+        Ok(making.end())
     }
 
     fn close(&mut self, open: &mut (u32, Vec<Gathered>)) {
