@@ -27,6 +27,8 @@ for (const name of readdirSync(data)) {
   if (name.endsWith('.wshard') && whole.test(file)) names.push(name);
   // What is needed first, all in one file.
   if (/^begin\..*\.bin$/.test(name)) names.push(name);
+  // Heroes: the page asks for one only when somebody walks as one.
+  if (name.endsWith('.wshero')) names.push(name);
 }
 // Without its tables the page works them out itself, seconds for each zone. It takes them only if its own code
 // made them, for exactly this zone. Tables that don't fit would be loaded for nothing, so they stop it here.
@@ -57,7 +59,7 @@ else {
   for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
   names.push(list);
 }
-if (names.length < 2) throw new Error(`${names[0]} names none of the shards in ${data}`);
+if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
 for (const name of names) {
   copyFileSync(join(data, name), join(out, 'data', name));
