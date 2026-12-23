@@ -286,3 +286,20 @@ The candidate reduced the streamer's reported storage by 272,448 bytes. The dire
 The reservation stress test used 9,000 slots, a 7,650-page quality target and only 900 full pages of physical storage. At the modeled 9.5 KiB mean, one 256 KiB group held in reserve leaves space for about 1,489 average pages. The existing steering correction would need a multiplier of 5.14, above its cap of four. Four stalled runs had only 7–15 KiB free, no spare blocks and no replies in flight. Even one new worst-case page needs 16 KiB. The measured pressure already exceeded one.
 
 The streamer owner therefore tested using the smaller of the logical limit and the estimated physical page capacity for both the sweep and the budget for long-lived copies. The latter had been allowed 42% of 7,650 pages, more than twice the available physical capacity. Admission still reserves the whole group at worst-case size. One view-first case continued to oscillate because two steering rules moved detail behind the camera in opposite directions. After the owner reconciled those rules, **all 48 stress runs settled in 1.9–6.9 seconds**. These covered 3,000 and 9,000 slots, view-first loading off and on, storage for 900, 2,000 or 3,500 full pages, and four seeds. The previously oscillating case took 5.8 seconds. The owner tested this fix separately from the streamer speed comparison.
+
+### How much work the streamer saved
+
+Three native pairs compared the frozen streamer review with `sprint-direct2` on top. Neither build packed pages. Pair order was A/B, B/A, A/B. Slices were off. Both read the same recorded feedback. I took differences of macOS `proc_pid_rusage` counters immediately around each update, excluding world loading, host simulation and trace comparison. The instruction counts include identical probes in both arms. A pair of empty reads cost about 6,600 instructions. CPU time is user time converted from Mach ticks. These figures measure the loaded Mac, with no browser or GPU work included.
+
+| Flight at 120 updates/s | Million instructions per update, before → after | Reduction | User ms before, mean / p99 / max | User ms after, mean / p99 / max |
+|---|---:|---:|---:|---:|
+| Corner dive | 13.842 → 10.749 | 22.3% | 1.55 / 3.65 / 5.50 | 1.37 / 2.98 / 4.26 |
+| Corner dive 28–40 s | 15.583 → 12.235 | 21.5% | 1.78 / 3.63 / 5.34 | 1.66 / 3.13 / 4.26 |
+| Skim dive | 15.322 → 11.491 | 25.0% | 2.17 / 4.60 / 7.83 | 1.76 / 3.36 / 5.03 |
+| Reversals | 14.810 → 11.190 | 24.4% | 2.20 / 4.40 / 7.68 | 1.95 / 4.13 / 8.03 |
+
+A scheduling pause interrupted the first skim pair. Its exact update was unmarked. I excluded the largest instruction outlier at 29.708333 s and the matching step in its partner as a sensitivity check. Including both gives 15.324 → 11.492 million and the same rounded percentage. No wall times from the pause enter the table.
+
+I also timed the cut, load selection and demand sweep on the update thread. Summing those three durations **within each update** before taking p99 gives speedups of 1.25× in corner dive, 1.17× in the high section, 1.40× in skim dive and 1.07× in reversals. This falls short of 3×. The high section still exceeds the streamer's 1.5 ms mean and 3 ms p99 targets in this test. A native replay cannot establish browser frame pacing.
+
+To rank the next changes I apportioned each update’s instructions by its thread CPU shares. These are estimates. In the high section the cut accounts for 3.79 million instructions, choosing loads 3.94 million and the sweep 2.81 million. On the 15 slowest updates by average user time across the three optimized runs these become 8.70, 8.50 and 2.53 million. I fixed those 15 update indices before trying further changes.
