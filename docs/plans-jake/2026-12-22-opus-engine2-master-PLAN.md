@@ -799,6 +799,32 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, models get rooms on the card, first flight.** With rooms and shared rows the hard
+  dive writes 1.5 MB a frame instead of 23.9, and 0.4 at rest instead of 25.3. Time in the same part
+  went from 16.9 to 9.1 ms, on a much busier Mac, so it is a hint. The rows were 96% full and 941
+  rooms were given up. Cause: a zone asked for its parts in only four sizes by distance. Now 16, so
+  each asks for what shows. No thinning, no more memory. Bar: no room given up in view.
+- **2026-12-23, the new streamer is held back, in part.** Its reviewer measured coarser land than
+  online in four of four places. The part that shortens and lengthens the trees' distances waits
+  until its cause is known. Loading, the faster direct search and the cure for a lost zone go first.
+  Rule: land is never coarser than online; if something must give way it is trees under 2 pixels.
+- **2026-12-23, see-through shapes are not sorted.** The renderer draws its lists by number, so
+  water, mist, smoke and flames can lie over each other in the wrong order. Mossgate's flames were
+  looked at in 38 pictures and are right. Nalati's waterfall mist is not, and stays away until the
+  lists are drawn from far to near.
+- **2026-12-23, halls must not shade themselves.** Cratefall's halls were dark because the cook let
+  their own walls and roof take the light. In the room those throw no shade. A zone says it with
+  `throwsShade(object, false)`.
+- **2026-12-23, a far tree must not be a copy of its own.** Pine Hollow's 5,445 far trees took 143%
+  of a zone's clusters from 400 m up, one cluster or more each. Far trees now lie in shared meshes,
+  square by square, two or three to a cluster.
+- **2026-12-23, the small zone form works, but no page reads it.** Newest Mossgate: 66.0 MB today,
+  31.5 in the new form, 27.6 with packed picture tiles. Places are exact, normals and colours lose
+  steps, and it has not been seen in pictures yet. Open: the page that reads it, and the speed of
+  unpacking (230 ms for a quick turn, goal 60). The engine must read both forms, engine first.
+- **2026-12-23, gaps at the zones' borders.** The check reported places that turned out closed. It
+  now looks through each gap itself from 36 directions. Cratefall has none, Brasscap five. The cook
+  held what stands out over the border only from the 2 m step on; the trial holds it at every step.
 - **2026-12-23, a shadow starts where the zone's own light starts it.** Two port houses in Driftwood
   stand in full sun in the room, and we baked two thirds of their roofs dark. The room looks up its
   shadow 35 cm out from a face (`normalBias`) and 19 cm further to the sun (`bias`); our cook starts
