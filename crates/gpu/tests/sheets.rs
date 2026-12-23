@@ -42,7 +42,7 @@ fn starts(sheets: &[Sheet]) -> Option<Vec<u32>> {
     };
     let lists = store(&words);
     let args = store(&vec![0; 256 * 5]);
-    let [fill, clusters, spots, chores] = [16, 8, 8, 8].map(|n| store(&vec![0; n]));
+    let [fill, clusters, spots, chores] = [136, 8, 8, 8].map(|n| store(&vec![0; n]));
     let back = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: lists.size(),
