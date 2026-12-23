@@ -32,9 +32,48 @@ pub mod frame {
     pub const DONE: usize = 14;
     /// Pictures the card hadn't finished when this frame began.
     pub const IN_FLIGHT: usize = 15;
-    pub const COLUMNS: usize = 16;
+    /// Milliseconds of `CPU` in each of [`PARTS`]. Together they are nearly all of it.
+    pub const PART: usize = 16;
+    pub const COLUMNS: usize = PART + PARTS.len();
+    /// What a frame does on the drawing worker, in order.
+    pub const PARTS: [&str; 8] = [
+        "move", "stream", "pages", "tables", "list", "things", "draw", "rest",
+    ];
     /// The last 18 minutes at 120 frames a second.
     pub const ROWS: usize = 1 << 17;
+}
+
+/// Times the parts of a frame on the drawing worker, always. Looking at the clock costs well under a microsecond.
+#[derive(Default)]
+pub struct Parts {
+    last: f64,
+    pub ms: [f64; frame::PARTS.len()],
+}
+
+/// Places in [`frame::PARTS`].
+pub mod part {
+    pub const MOVE: usize = 0;
+    pub const STREAM: usize = 1;
+    pub const PAGES: usize = 2;
+    pub const TABLES: usize = 3;
+    pub const LIST: usize = 4;
+    pub const THINGS: usize = 5;
+    pub const DRAW: usize = 6;
+    pub const REST: usize = 7;
+}
+
+impl Parts {
+    pub fn begin(&mut self, now: f64) {
+        *self = Parts {
+            last: now,
+            ..Default::default()
+        };
+    }
+    /// All since the last call was this part.
+    pub fn was(&mut self, part: usize, now: f64) {
+        self.ms[part] += now - self.last;
+        self.last = now;
+    }
 }
 
 pub mod flag {
@@ -567,6 +606,14 @@ pub fn results(f: &Facts) -> String {
         ),
     );
     j.spread("cpu_ms", spread(column(frame::CPU)));
+    // Only pictures: what is skipped takes no time and would hide what the others take.
+    let drawn = || f.frames.iter().filter(|r| !has(r, flag::SKIPPED));
+    j.key("drawn").number(drawn().count() as f64);
+    j.key("cpu_parts_ms").open('{');
+    for (i, name) in frame::PARTS.iter().enumerate() {
+        j.spread(name, spread(drawn().map(|r| r[frame::PART + i])));
+    }
+    j.close('}');
     j.spread("gpu_ms", spread(column(frame::GPU).filter(|v| *v >= 0.0)));
     for (name, c) in [
         ("gpu_cull_ms", frame::CULL),
@@ -594,6 +641,10 @@ pub fn results(f: &Facts) -> String {
         j.key("start_gap_ms")
             .number(at[frame::START] - before[frame::START]);
         j.key("cpu_before_ms").number(before[frame::CPU]);
+        let parts = &before[frame::PART..];
+        let most = (0..parts.len()).fold(0, |a, b| if parts[b] > parts[a] { b } else { a });
+        j.key("longest_part_before").string(frame::PARTS[most]);
+        j.key("longest_part_before_ms").number(parts[most]);
         j.key("gpu_before_ms").number(before[frame::GPU]);
         j.key("flags_before").number(before[frame::FLAGS]);
         j.key("flags").number(at[frame::FLAGS]);
@@ -800,29 +851,45 @@ mod tests {
     use super::*;
 
     fn frames(times: &[f64]) -> Vec<FrameRow> {
-        times
-            .iter()
-            .map(|&t| {
-                [
-                    t,
-                    t + 0.5,
-                    1.0,
-                    2.0,
-                    0.0,
-                    9.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    1.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                ]
-            })
-            .collect()
+        let row = |&t: &f64| {
+            let mut row = [0.0; frame::COLUMNS];
+            (row[frame::RAF], row[frame::START]) = (t, t + 0.5);
+            (row[frame::CPU], row[frame::GPU]) = (1.0, 2.0);
+            (row[frame::TRIANGLES], row[frame::NUMBER]) = (9.0, 1.0);
+            row
+        };
+        times.iter().map(row).collect()
+    }
+
+    #[test]
+    fn a_gap_names_the_part_that_took_longest() {
+        let mut parts = Parts::default();
+        parts.begin(100.0);
+        parts.was(part::MOVE, 101.0);
+        parts.was(part::PAGES, 351.0);
+        parts.was(part::DRAW, 353.0);
+        parts.was(part::PAGES, 354.0);
+        assert_eq!(parts.ms[part::PAGES], 251.0);
+        assert_eq!(parts.ms.iter().sum::<f64>(), 254.0);
+        let mut rows = frames(&[0.0, 8.0, 16.0, 24.0, 32.0, 290.0]);
+        rows[4][frame::PART..].copy_from_slice(&parts.ms);
+        // One that drew nothing doesn't count among the parts.
+        rows[1][frame::FLAGS] = flag::SKIPPED as f64;
+        let text = results(&Facts {
+            now: &vec![0.0; Now::Count as usize],
+            first_frame: 0,
+            frames: &rows,
+            jobs: &[],
+            texts: &[],
+            warnings: &[],
+            time_origin: 0.0,
+            hidden: 0,
+            brief: true,
+        });
+        check_json(&text);
+        let said = "\"longest_part_before\":\"pages\",\"longest_part_before_ms\":251";
+        assert!(text.replace(' ', "").contains(said), "{text}");
+        assert!(text.replace(' ', "").contains("\"drawn\":5"), "{text}");
     }
 
     #[test]
