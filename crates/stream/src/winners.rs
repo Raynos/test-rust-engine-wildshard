@@ -13,7 +13,9 @@
 //! to the ladder: it stays as it is until the pool is full, and then gives way before the picture does, by
 //! the same pixels everywhere.
 
-use crate::brain::{Brain, FIXED, MAX_PARENTS_BITS as BITS, Node, ON, Sabotage, Soft, UNSEEN, USED};
+use crate::brain::{
+    Brain, FIXED, MAX_PARENTS_BITS as BITS, Node, ON, Sabotage, Soft, UNSEEN, USED,
+};
 use crate::load::LADDER_PX;
 use crate::meta::ChildRef;
 use crate::pos::{Box3, V3, len};
@@ -52,7 +54,16 @@ pub(crate) struct Winners {
 
 impl Winners {
     pub fn new(card: bool, view: bool, entries: usize) -> Self {
-        Self { on: card || view, by_view: view && !card, behind: 0.0, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries] }
+        Self {
+            on: card || view,
+            by_view: view && !card,
+            behind: 0.0,
+            epoch: 2,
+            from: 0.0,
+            at: 0,
+            node_of: vec![NONE; entries],
+            given: vec![0; entries],
+        }
     }
     pub(crate) fn fresh(&self, epoch: u32) -> bool {
         epoch + 1 >= self.epoch
@@ -75,17 +86,23 @@ impl Brain {
         if !self.winners.on || self.winners.by_view {
             return;
         }
-        let records = self.supers + self.blocks..self.supers + self.blocks + self.places.len() as u32;
+        let records =
+            self.supers + self.blocks..self.supers + self.blocks + self.places.len() as u32;
         for &(e, bits) in hits {
             if records.contains(&e) {
                 self.record_won(e - records.start);
                 continue;
             }
-            let Some(&id) = self.winners.node_of.get(e as usize) else { continue };
+            let Some(&id) = self.winners.node_of.get(e as usize) else {
+                continue;
+            };
             if id == NONE || self.winners.given[e as usize] > frame {
                 continue;
             }
-            if !self.winners.fresh(std::mem::replace(&mut self.nodes[id as usize].looked, self.winners.epoch)) {
+            if !self.winners.fresh(std::mem::replace(
+                &mut self.nodes[id as usize].looked,
+                self.winners.epoch,
+            )) {
                 self.want_due.push(id); // its near pages
             }
             self.mark(id, bits);
@@ -130,9 +147,13 @@ impl Brain {
             self.want_due.push(id);
         }
         if n.is(FIXED) {
-            for bit in (0..self.members[(id - self.supers) as usize].len()).filter(|bit| (new & n.kids) >> bit & 1 == 1) {
+            for bit in (0..self.members[(id - self.supers) as usize].len())
+                .filter(|bit| (new & n.kids) >> bit & 1 == 1)
+            {
                 let cell = self.members[(id - self.supers) as usize][bit];
-                let top = self.zones[self.places[cell as usize].content as usize].top.group;
+                let top = self.zones[self.places[cell as usize].content as usize]
+                    .top
+                    .group;
                 if let Some(k) = self.by_key.get(crate::brain::key(cell, top)) {
                     self.see(k, true);
                 }
@@ -142,7 +163,9 @@ impl Brain {
             let (mut at, count) = (a.kids, usize::from(a.kids_n));
             for bit in 0..count {
                 let k = self.kid_lists.step(&mut at, bit);
-                if (new & n.kids) >> bit & 1 == 1 && let Some(k) = self.by_key.get(crate::brain::key(n.cell, k.group)) {
+                if (new & n.kids) >> bit & 1 == 1
+                    && let Some(k) = self.by_key.get(crate::brain::key(n.cell, k.group))
+                {
                     self.see(k, true);
                 }
             }
@@ -161,9 +184,9 @@ impl Brain {
 
     /// Has the card named a cluster of a coarser group that this one would replace?
     fn named(&self, n: &Node) -> bool {
-        n.parents().iter().any(|&p| {
-            self.winners.bits(&self.nodes[(p >> BITS) as usize]) >> (p & 31) & 1 == 1
-        })
+        n.parents()
+            .iter()
+            .any(|&p| self.winners.bits(&self.nodes[(p >> BITS) as usize]) >> (p & 31) & 1 == 1)
     }
 
     /// Nobody can have named its clusters yet. What is finer is guessed at then, so that loading
@@ -178,7 +201,11 @@ impl Brain {
         }
         let at = self.local(n.cell);
         let middle: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
-        self.sizes.in_view_soon(middle, 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])), self.vel)
+        self.sizes.in_view_soon(
+            middle,
+            0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])),
+            self.vel,
+        )
     }
 
     /// Is a finer group that isn't linked yet worth more than its place on the ladder?
@@ -191,7 +218,9 @@ impl Brain {
 
     /// Whether the finer groups of this one may be guessed at.
     pub(crate) fn sure(&self, n: &Node) -> bool {
-        !self.winners.on || self.winners.by_view || (!n.is(FIXED) && self.unanswered(n) && self.named(n))
+        !self.winners.on
+            || self.winners.by_view
+            || (!n.is(FIXED) && self.unanswered(n) && self.named(n))
     }
 
     pub(crate) fn is_seen(&self, id: u32) -> bool {
@@ -213,7 +242,10 @@ impl Brain {
 
     /// Did a cluster of its own win a pixel lately? Only then are its near pages worth anything.
     pub(crate) fn looked_at(&self, n: &Node) -> bool {
-        !self.winners.on || self.winners.by_view || self.winners.fresh(n.looked) || (self.unanswered(n) && self.named(n))
+        !self.winners.on
+            || self.winners.by_view
+            || self.winners.fresh(n.looked)
+            || (self.unanswered(n) && self.named(n))
     }
 
     /// The distance within which something is loaded and drawn that nobody sees.
@@ -233,14 +265,22 @@ impl Brain {
         if !seen {
             far = far.min(reach * (-self.winners.behind).exp2());
         }
-        if self.winners.on { far.max(self.ladder(reach)) } else { far }
+        if self.winners.on {
+            far.max(self.ladder(reach))
+        } else {
+            far
+        }
     }
 
     /// Something that is seen can't be drawn before all its coarser groups are. Some of them may hide
     /// behind other things, so nobody else asks for them.
     pub(crate) fn call(&mut self, id: u32) {
         let n = self.nodes[id as usize];
-        if !self.winners.on || n.is(ON) || n.is(FIXED) || self.cfg.sabotage == Sabotage::DontCallParents {
+        if !self.winners.on
+            || n.is(ON)
+            || n.is(FIXED)
+            || self.cfg.sabotage == Sabotage::DontCallParents
+        {
             return;
         }
         for &p in n.parents() {
@@ -250,11 +290,25 @@ impl Brain {
             return;
         }
         let a = &self.pages.assets[n.asset as usize];
-        let (mut at, count) = (a.ups, if a.has_record { usize::from(a.ups_n) } else { 0 });
+        let (mut at, count) = (
+            a.ups,
+            if a.has_record {
+                usize::from(a.ups_n)
+            } else {
+                0
+            },
+        );
         for i in 0..count {
             let k: ChildRef = self.kid_lists.step(&mut at, i);
             let there = self.by_key.get(crate::brain::key(n.cell, k.group));
-            let id = there.or_else(|| self.create(n.cell, &k, k.bounds(), [k.error * self.reach, crate::brain::NO_CAP]));
+            let id = there.or_else(|| {
+                self.create(
+                    n.cell,
+                    &k,
+                    k.bounds(),
+                    [k.error * self.reach, crate::brain::NO_CAP],
+                )
+            });
             if let Some(p) = id {
                 self.called(p, true);
             }
@@ -266,7 +320,9 @@ impl Brain {
         if n.is(FIXED) {
             return;
         }
-        let new = !self.winners.fresh(std::mem::replace(&mut n.called, self.winners.epoch));
+        let new = !self
+            .winners
+            .fresh(std::mem::replace(&mut n.called, self.winners.epoch));
         self.see(id, true);
         if new || link {
             self.want_due.push(id);
@@ -278,13 +334,18 @@ impl Brain {
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k]));
-        self.sizes.in_view_soon(c, radius + MARGIN * len(c), self.vel)
+        self.sizes
+            .in_view_soon(c, radius + MARGIN * len(c), self.vel)
     }
 
     /// The same without a card. A turn shows in the same frame.
     fn look_round(&mut self, most: u32) {
         let count = self.nodes.len();
-        let share = if self.sizes.turned() { 1.0 } else { (self.dt / ROUND_S).min(1.0) };
+        let share = if self.sizes.turned() {
+            1.0
+        } else {
+            (self.dt / ROUND_S).min(1.0)
+        };
         self.stats.work[2] = (count as f32 * share) as u32 + 1;
         let mut work = 0;
         for _ in 0..self.stats.work[2] {
@@ -337,7 +398,10 @@ impl Brain {
             if seen && !n.is(ON) {
                 self.call(id as u32);
             }
-            if n.kids.count_ones() < u32::from(self.pages.assets[n.asset as usize].kids_n) && self.unanswered(&n) && self.named(&n) {
+            if n.kids.count_ones() < u32::from(self.pages.assets[n.asset as usize].kids_n)
+                && self.unanswered(&n)
+                && self.named(&n)
+            {
                 self.want_due.push(id as u32);
             }
         }

@@ -8,7 +8,10 @@
 //! because every piece is a stretch of a line, "covered exactly once" can be checked.
 
 use crate::layout::{Grid, GridSpec, Rng, mix};
-use crate::meta::{COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef, WorldSource, ZoneInfo};
+use crate::meta::{
+    COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, Record, TexRef,
+    WorldSource, ZoneInfo,
+};
 use crate::pos::{Box3, PITCH, WorldPos};
 use crate::real::RealZone;
 use crate::seats::{Needs, RUNGS};
@@ -50,7 +53,11 @@ pub struct Kind {
 }
 
 /// The made-up texture of plants: its first tile, and as far as the last plant stands.
-pub const PLANTS: TexRef = TexRef { block: 1 << 22, reach: 130.0, tiles: 9 };
+pub const PLANTS: TexRef = TexRef {
+    block: 1 << 22,
+    reach: 130.0,
+    tiles: 9,
+};
 /// First tiles of the made-up ground pictures' mips.
 pub const PICTURE_MIPS: [u32; 3] = [1 << 21, (1 << 21) + 4, (1 << 21) + 5];
 
@@ -74,26 +81,70 @@ const PLAIN: Kind = Kind {
 };
 
 // Measured counts (docs/research/shard-format.md section 3.2).
-const MARKET: [u32; 10] = [567_863, 237_119, 196_611, 156_578, 103_124, 51_621, 23_654, 11_699, 5_791, 1_777];
-const MESA: [u32; 10] = [252_999, 115_713, 80_538, 53_949, 35_838, 21_189, 9_242, 4_263, 2_210, 770];
-const MARSH: [u32; 10] = [227_466, 127_003, 79_080, 48_263, 32_611, 12_594, 4_864, 581, 68, 25];
-const MEADOW: [u32; 10] = [273_034, 78_470, 35_850, 16_518, 7_626, 2_322, 668, 234, 95, 29];
-const SHORE: [u32; 10] = [94_821, 40_605, 29_838, 19_527, 11_679, 6_879, 3_593, 1_351, 575, 58];
+const MARKET: [u32; 10] = [
+    567_863, 237_119, 196_611, 156_578, 103_124, 51_621, 23_654, 11_699, 5_791, 1_777,
+];
+const MESA: [u32; 10] = [
+    252_999, 115_713, 80_538, 53_949, 35_838, 21_189, 9_242, 4_263, 2_210, 770,
+];
+const MARSH: [u32; 10] = [
+    227_466, 127_003, 79_080, 48_263, 32_611, 12_594, 4_864, 581, 68, 25,
+];
+const MEADOW: [u32; 10] = [
+    273_034, 78_470, 35_850, 16_518, 7_626, 2_322, 668, 234, 95, 29,
+];
+const SHORE: [u32; 10] = [
+    94_821, 40_605, 29_838, 19_527, 11_679, 6_879, 3_593, 1_351, 575, 58,
+];
 // The islands: the review's stress counts below 1 m, its fit to three measured meshes above.
-const ISLANDS: [u32; 10] = [2_300_000, 1_600_000, 1_100_000, 850_000, 650_000, 500_000, 224_925, 65_664, 19_170, 6_413];
+const ISLANDS: [u32; 10] = [
+    2_300_000, 1_600_000, 1_100_000, 850_000, 650_000, 500_000, 224_925, 65_664, 19_170, 6_413,
+];
 // Nine floors: 31,000 pages at full detail (zone-samples 5.2), thinning like the market, with
 // nine times the far-tier triangle cap.
-const FLOORS: [u32; 10] =
-    [23_800_000, 9_940_000, 8_240_000, 6_560_000, 4_320_000, 2_160_000, 453_600, 113_400, 28_350, 7_110];
+const FLOORS: [u32; 10] = [
+    23_800_000, 9_940_000, 8_240_000, 6_560_000, 4_320_000, 2_160_000, 453_600, 113_400, 28_350,
+    7_110,
+];
 
 pub const LIGHT: [Kind; 3] = [
-    Kind { label: "marsh", tris: MARSH, textures: 24, ..PLAIN },
-    Kind { label: "meadow", tris: MEADOW, textures: 16, shaders: 3, ..PLAIN },
-    Kind { label: "shore", tris: SHORE, textures: 16, shaders: 3, ..PLAIN },
+    Kind {
+        label: "marsh",
+        tris: MARSH,
+        textures: 24,
+        ..PLAIN
+    },
+    Kind {
+        label: "meadow",
+        tris: MEADOW,
+        textures: 16,
+        shaders: 3,
+        ..PLAIN
+    },
+    Kind {
+        label: "shore",
+        tris: SHORE,
+        textures: 16,
+        shaders: 3,
+        ..PLAIN
+    },
 ];
 pub const MIDDLING: [Kind; 2] = [
-    Kind { label: "market", tris: MARKET, tall: 120.0, textures: 48, shaders: 6, ..PLAIN },
-    Kind { label: "mesa", tris: MESA, tall: 200.0, textures: 48, ..PLAIN },
+    Kind {
+        label: "market",
+        tris: MARKET,
+        tall: 120.0,
+        textures: 48,
+        shaders: 6,
+        ..PLAIN
+    },
+    Kind {
+        label: "mesa",
+        tris: MESA,
+        tall: 200.0,
+        textures: 48,
+        ..PLAIN
+    },
 ];
 /// The three heaviest rooms. 213 textures is 70 MB in tiles.
 pub const FLOOR_STACK: Kind = Kind {
@@ -124,8 +175,15 @@ pub const ISLAND_SET: Kind = Kind {
     shaders: 8,
     ..PLAIN
 };
-pub const FOREST: Kind =
-    Kind { label: "forest", tris: twice(MARKET), tall: 210.0, far_pages: 3, shaders: 8, textures: 213, ..PLAIN };
+pub const FOREST: Kind = Kind {
+    label: "forest",
+    tris: twice(MARKET),
+    tall: 210.0,
+    far_pages: 3,
+    shaders: 8,
+    textures: 213,
+    ..PLAIN
+};
 
 const fn twice(mut t: [u32; 10]) -> [u32; 10] {
     let mut i = 0;
@@ -170,12 +228,26 @@ impl Zone {
     }
 
     /// Any counts at all, for tests that want awkward ones.
-    pub fn exact(kind: Kind, seed: u64, count: [u32; TIERS], top_pages: u8, tris_per_page: u32) -> Self {
+    pub fn exact(
+        kind: Kind,
+        seed: u64,
+        count: [u32; TIERS],
+        top_pages: u8,
+        tris_per_page: u32,
+    ) -> Self {
         let mut first = [0; TIERS];
         for t in (0..TIERS - 1).rev() {
             first[t] = first[t + 1] + count[t + 1];
         }
-        Self { kind, seed, count, first, top_pages, tris_per_page, real: None }
+        Self {
+            kind,
+            seed,
+            count,
+            first,
+            top_pages,
+            tris_per_page,
+            real: None,
+        }
     }
 
     pub fn pages(&self) -> u32 {
@@ -183,7 +255,9 @@ impl Zone {
     }
 
     pub fn place_of(&self, group: u32) -> (usize, u32) {
-        let t = (0..TIERS).find(|&t| group >= self.first[t]).unwrap_or(TIERS - 1);
+        let t = (0..TIERS)
+            .find(|&t| group >= self.first[t])
+            .unwrap_or(TIERS - 1);
         (t, group - self.first[t])
     }
 
@@ -225,15 +299,22 @@ impl Zone {
         // more groups than the rest.
         let warp = |v: f64| {
             let turns = 3.0 * std::f64::consts::TAU;
-            v + 0.6 * ((v * turns + (self.seed % 7) as f64).sin() - ((self.seed % 7) as f64).sin()) / turns
+            v + 0.6 * ((v * turns + (self.seed % 7) as f64).sin() - ((self.seed % 7) as f64).sin())
+                / turns
         };
-        let (a, b) = (warp(lo * layers - la).clamp(0.0, 1.0), warp(hi * layers - la).clamp(0.0, 1.0));
+        let (a, b) = (
+            warp(lo * layers - la).clamp(0.0, 1.0),
+            warp(hi * layers - la).clamp(0.0, 1.0),
+        );
         let mut depth = 1;
         while depth < 10 && 0.25f64.powi(depth) > (b - a) * 0.25 {
             depth += 1;
         }
         let cells = 4f64.powi(depth);
-        let (c0, c1) = ((a * cells).floor() as u32, ((b * cells).ceil() as u32).max((a * cells).floor() as u32 + 1));
+        let (c0, c1) = (
+            (a * cells).floor() as u32,
+            ((b * cells).ceil() as u32).max((a * cells).floor() as u32 + 1),
+        );
         let size = 2.0 * half / (1u32 << depth) as f32;
         let mut bx = [f32::MAX, y(la), f32::MAX, f32::MIN, 0.0, f32::MIN];
         for c in c0..c1.min(1 << (2 * depth)) {
@@ -251,11 +332,24 @@ impl Zone {
     fn describe(&self, t: usize, i: u32) -> ChildRef {
         let top = t == TIERS - 1;
         // Real groups differ a little in how far off their coarser version is.
-        let vary = if top { 1.0 } else { 0.87 + 0.13 * (mix(self.seed ^ u64::from(self.first[t] + i)) >> 40) as f32 / (1 << 24) as f32 };
-        let parents = if top { 1 } else { self.overlapping(t, i, t + 1).len() };
+        let vary = if top {
+            1.0
+        } else {
+            0.87 + 0.13 * (mix(self.seed ^ u64::from(self.first[t] + i)) >> 40) as f32
+                / (1 << 24) as f32
+        };
+        let parents = if top {
+            1
+        } else {
+            self.overlapping(t, i, t + 1).len()
+        };
         assert!(parents <= MAX_PARENTS);
         let pages = if top { self.top_pages } else { 1 };
-        let left = if top { 224.0 / (self.tris_per_page * u32::from(pages)) as f32 } else { self.count[t + 1] as f32 / self.count[t] as f32 };
+        let left = if top {
+            224.0 / (self.tris_per_page * u32::from(pages)) as f32
+        } else {
+            self.count[t + 1] as f32 / self.count[t] as f32
+        };
         let mut bx = self.bounds(t, i);
         if self.kind.crooked && !top {
             let mut rng = Rng(mix(self.seed ^ u64::from(self.first[t] + i) << 8));
@@ -268,7 +362,11 @@ impl Zone {
         ChildRef {
             bounds: ChildRef::pack_bounds(&bx),
             group: self.first[t] + i,
-            first_page: if top { 0 } else { u32::from(self.top_pages) + self.first[t] + i - 1 },
+            first_page: if top {
+                0
+            } else {
+                u32::from(self.top_pages) + self.first[t] + i - 1
+            },
             error: (1 << t) as f32 / 32.0 * vary,
             tris: (self.tris_per_page * u32::from(pages)) as u16,
             pages,
@@ -283,7 +381,14 @@ impl Zone {
     pub fn info(&self) -> ZoneInfo {
         let k = &self.kind;
         ZoneInfo {
-            bounds: [-k.half, k.base, -k.half, k.half, k.base + (k.layers - 1) as f32 * k.gap + k.tall, k.half],
+            bounds: [
+                -k.half,
+                k.base,
+                -k.half,
+                k.half,
+                k.base + (k.layers - 1) as f32 * k.gap + k.tall,
+                k.half,
+            ],
             top: self.describe(TIERS - 1, 0),
             far_pages: k.far_pages,
             shader_groups: k.shaders,
@@ -323,24 +428,44 @@ impl Zone {
         }
         for &(step, tiles) in steps {
             for x in used {
-                out.tex_push(TexRef { block: x * 4 + step, reach: 27.2 * (1 << step) as f32, tiles });
+                out.tex_push(TexRef {
+                    block: x * 4 + step,
+                    reach: 27.2 * (1 << step) as f32,
+                    tiles,
+                });
             }
         }
         if t == 4 {
             // The small sharpness steps of 48 textures fit in 16 tiles.
             for x in used {
-                out.tex_push(TexRef { block: 1 << 20 | (x / 48), reach: 1.0e5, tiles: 16 });
+                out.tex_push(TexRef {
+                    block: 1 << 20 | (x / 48),
+                    reach: 1.0e5,
+                    tiles: 16,
+                });
             }
         }
         if self.kind.plants && t == TIERS - 1 {
             out.tex_push(PLANTS);
         }
         if self.kind.picture && t == TIERS - 1 {
-            for ((block, tiles), reach) in PICTURE_MIPS.into_iter().zip([4, 1, 1]).zip([12_000.0, 23_000.0, f32::MAX]) {
-                out.tex_push(TexRef { block, reach, tiles: tiles | crate::meta::PICTURE });
+            for ((block, tiles), reach) in
+                PICTURE_MIPS
+                    .into_iter()
+                    .zip([4, 1, 1])
+                    .zip([12_000.0, 23_000.0, f32::MAX])
+            {
+                out.tex_push(TexRef {
+                    block,
+                    reach,
+                    tiles: tiles | crate::meta::PICTURE,
+                });
             }
         }
-        Record { kids: &out.kids[..out.kids_n], tex: &out.tex[..out.tex_n] }
+        Record {
+            kids: &out.kids[..out.kids_n],
+            tex: &out.tex[..out.tex_n],
+        }
     }
 }
 
@@ -354,7 +479,12 @@ pub struct Lists {
 
 impl Default for Lists {
     fn default() -> Self {
-        Self { kids: [ChildRef::default(); MAX_KIDS], kids_n: 0, tex: [TexRef::default(); MAX_TEX], tex_n: 0 }
+        Self {
+            kids: [ChildRef::default(); MAX_KIDS],
+            kids_n: 0,
+            tex: [TexRef::default(); MAX_TEX],
+            tex_n: 0,
+        }
     }
 }
 
@@ -402,7 +532,8 @@ impl WorldSource for World {
     }
     fn zone(&self, content: u32) -> ZoneInfo {
         let z = &self.zones[content as usize];
-        z.real.map_or_else(|| z.info(), |r| self.real[r as usize].info)
+        z.real
+            .map_or_else(|| z.info(), |r| self.real[r as usize].info)
     }
     fn needs(&self, content: u32) -> Needs {
         self.zones[content as usize].kind.needs
@@ -418,26 +549,58 @@ impl World {
     /// Nine kinds and a centre, shuffled over 81 x 81. `shared`: copies are the same file.
     /// Otherwise every cell is a different file of that size.
     pub fn nine_kinds(half: i32, seed: u64, shared: bool, tris_per_page: u32) -> Self {
-        let kinds = [FOREST, MIDDLING[0], MIDDLING[1], MIDDLING[1], ISLAND_SET, LIGHT[2], FOREST, MIDDLING[0], FLOOR_STACK, LIGHT[1]];
+        let kinds = [
+            FOREST,
+            MIDDLING[0],
+            MIDDLING[1],
+            MIDDLING[1],
+            ISLAND_SET,
+            LIGHT[2],
+            FOREST,
+            MIDDLING[0],
+            FLOOR_STACK,
+            LIGHT[1],
+        ];
         // The trailer's middle, by kind number; 9 is the centre.
         let mid = [[1, 0, 7], [2, 9, 6], [3, 4, 5]];
-        let fixed: Vec<_> = (0..9).map(|i| (i % 3 - 1, i / 3 - 1, mid[i as usize / 3][i as usize % 3])).collect();
-        let grid = (0..64).find_map(|s| Grid::shuffle(&GridSpec { half, kinds: 9, fixed: &fixed }, seed + s));
+        let fixed: Vec<_> = (0..9)
+            .map(|i| (i % 3 - 1, i / 3 - 1, mid[i as usize / 3][i as usize % 3]))
+            .collect();
+        let grid = (0..64).find_map(|s| {
+            Grid::shuffle(
+                &GridSpec {
+                    half,
+                    kinds: 9,
+                    fixed: &fixed,
+                },
+                seed + s,
+            )
+        });
         let grid = grid.expect("one of 64 seeds works");
-        Self::build(&grid, tris_per_page, |k, at| (kinds[usize::from(k)], if shared { u32::from(k) } else { at }))
+        Self::build(&grid, tris_per_page, |k, at| {
+            (
+                kinds[usize::from(k)],
+                if shared { u32::from(k) } else { at },
+            )
+        })
     }
 
     /// Every cell different: 70% light, 25% middling, 5% heavy. The nine heaviest stand
     /// together in the middle.
     pub fn all_different(half: i32, seed: u64, tris_per_page: u32) -> Self {
         let mut rng = Rng(seed);
-        let grid = Grid { half, kind: vec![0; ((half * 2 + 1) * (half * 2 + 1)) as usize] };
+        let grid = Grid {
+            half,
+            kind: vec![0; ((half * 2 + 1) * (half * 2 + 1)) as usize],
+        };
         let mut last_heavy = Vec::<(i32, i32)>::new();
         let mut kinds = Vec::new();
         for (x, z, _) in grid.cells() {
             let pick = rng.below(100);
             let which = rng.below(6) as usize;
-            let floors_near = last_heavy.iter().any(|&(a, b)| (a - x).abs() <= 1 && (b - z).abs() <= 1);
+            let floors_near = last_heavy
+                .iter()
+                .any(|&(a, b)| (a - x).abs() <= 1 && (b - z).abs() <= 1);
             let kind = if x.abs() <= 1 && z.abs() <= 1 {
                 HEAVY[WORST_NINE[(z + 1) as usize][(x + 1) as usize]]
             } else if pick < 70 {
@@ -462,15 +625,29 @@ impl World {
             let (kind, content) = pick(k, at as u32);
             while zones.len() <= content as usize {
                 let c = zones.len() as u32;
-                let kind = if c == content { kind } else { grid.cells().nth(c as usize).map_or(kind, |(_, _, k)| pick(k, c).0) };
+                let kind = if c == content {
+                    kind
+                } else {
+                    grid.cells()
+                        .nth(c as usize)
+                        .map_or(kind, |(_, _, k)| pick(k, c).0)
+                };
                 zones.push(Zone::new(kind, mix(u64::from(c) + 1), 0.15, tris_per_page));
             }
             if zones[content as usize].kind.label != kind.label {
-                zones[content as usize] = Zone::new(kind, mix(u64::from(content) + 1), 0.15, tris_per_page);
+                zones[content as usize] =
+                    Zone::new(kind, mix(u64::from(content) + 1), 0.15, tris_per_page);
             }
-            places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content });
+            places.push(Placement {
+                origin: WorldPos::new(x, z, [0.0; 3]),
+                content,
+            });
         }
-        Self { places, zones, real: Vec::new() }
+        Self {
+            places,
+            zones,
+            real: Vec::new(),
+        }
     }
 
     /// Cooked files, shuffled over the grid. Every cell counts as a different file, unless
@@ -489,32 +666,61 @@ impl World {
                 if !shared {
                     zones.push(zone(r));
                 }
-                places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content });
+                places.push(Placement {
+                    origin: WorldPos::new(x, z, [0.0; 3]),
+                    content,
+                });
             }
         }
-        Self { places, zones, real: files }
+        Self {
+            places,
+            zones,
+            real: files,
+        }
     }
 
     /// Shared cooked files, laid out as a world file says: which file stands in each cell of
     /// a square grid, row by row.
     pub fn from_layout(files: Vec<RealZone>, cells: &[u32]) -> Self {
         let side = cells.len().isqrt() as i32;
-        assert_eq!((side * side) as usize, cells.len(), "the grid is not square");
+        assert_eq!(
+            (side * side) as usize,
+            cells.len(),
+            "the grid is not square"
+        );
         let place = |(i, &content): (usize, &u32)| {
             let (x, z) = (i as i32 % side - side / 2, i as i32 / side - side / 2);
-            Placement { origin: WorldPos::new(x, z, [0.0; 3]), content }
+            Placement {
+                origin: WorldPos::new(x, z, [0.0; 3]),
+                content,
+            }
         };
         let places = cells.iter().enumerate().map(place).collect();
-        let zones = (0..files.len() as u32).map(|r| Self::cooked(&files, r)).collect();
-        Self { places, zones, real: files }
+        let zones = (0..files.len() as u32)
+            .map(|r| Self::cooked(&files, r))
+            .collect();
+        Self {
+            places,
+            zones,
+            real: files,
+        }
     }
 
     fn cooked(files: &[RealZone], r: u32) -> Zone {
         let b = files[r as usize].info.bounds;
         let half = b[3].max(b[5]).max(-b[0]).max(-b[2]);
         let base = files[r as usize].ground;
-        let kind = Kind { label: "real", half, base, tall: b[4] - base, ..PLAIN };
-        Zone { real: Some(r), ..Zone::exact(kind, u64::from(r), [1; TIERS], 1, 650) }
+        let kind = Kind {
+            label: "real",
+            half,
+            base,
+            tall: b[4] - base,
+            ..PLAIN
+        };
+        Zone {
+            real: Some(r),
+            ..Zone::exact(kind, u64::from(r), [1; TIERS], 1, 650)
+        }
     }
 
     /// Puts a cooked file wherever the made-up zones of one kind stood. Returns how many.
@@ -552,7 +758,8 @@ impl World {
     }
 
     pub fn pages(&self, z: &Zone) -> u32 {
-        z.real.map_or_else(|| z.pages(), |r| self.real[r as usize].pages)
+        z.real
+            .map_or_else(|| z.pages(), |r| self.real[r as usize].pages)
     }
 
     /// Metres from a camera to the nearest ground, floor or island.

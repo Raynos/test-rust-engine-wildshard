@@ -26,32 +26,67 @@ pub struct Flight {
 }
 
 fn go(x: f64, y: f64, z: f64) -> Stop {
-    Stop { at: [x, y, z], cap: 1.0e9, jump: false }
+    Stop {
+        at: [x, y, z],
+        cap: 1.0e9,
+        jump: false,
+    }
 }
 
 /// Middle of a four-way crossroads, one cell out from the centre.
 const CROSS: f64 = 281.25;
 
 pub fn all() -> Vec<Flight> {
-    let one = |name, stops| Flight { name, stops, laps: 1 };
+    let one = |name, stops| Flight {
+        name,
+        stops,
+        laps: 1,
+    };
     let mut v = vec![
-        Flight { name: "long flight, 3 laps", stops: long_lap(), laps: 3 },
-        one("dive from 16 km", vec![go(20.0, 16_000.0, 20.0), go(20.0, 25.0, 20.0), go(900.0, 25.0, 20.0)]),
-        one("corner dive", vec![go(CROSS, 16_000.0, CROSS), go(CROSS, 20.0, CROSS), go(CROSS, 20.0, -900.0)]),
-        one("diagonal, 100 m/s", vec![go(-3000.0, 30.0, -3000.0), go(3000.0, 30.0, 3000.0)]),
-        one("skim then dive", vec![
-            go(-4000.0, 750.0, -4000.0),
-            go(CROSS, 750.0, CROSS),
-            go(CROSS, 20.0, CROSS),
-            go(1500.0, 20.0, CROSS),
-        ]),
+        Flight {
+            name: "long flight, 3 laps",
+            stops: long_lap(),
+            laps: 3,
+        },
+        one(
+            "dive from 16 km",
+            vec![
+                go(20.0, 16_000.0, 20.0),
+                go(20.0, 25.0, 20.0),
+                go(900.0, 25.0, 20.0),
+            ],
+        ),
+        one(
+            "corner dive",
+            vec![
+                go(CROSS, 16_000.0, CROSS),
+                go(CROSS, 20.0, CROSS),
+                go(CROSS, 20.0, -900.0),
+            ],
+        ),
+        one(
+            "diagonal, 100 m/s",
+            vec![go(-3000.0, 30.0, -3000.0), go(3000.0, 30.0, 3000.0)],
+        ),
+        one(
+            "skim then dive",
+            vec![
+                go(-4000.0, 750.0, -4000.0),
+                go(CROSS, 750.0, CROSS),
+                go(CROSS, 20.0, CROSS),
+                go(1500.0, 20.0, CROSS),
+            ],
+        ),
     ];
     v.push(one("sudden reversals", reversals()));
     // In and out between the floors of the nine-floor zone at (-1, -1).
     let c = -562.5;
     let mut weave = vec![go(c - 500.0, 20.0, c)];
     for f in 0..9 {
-        let (y, side) = (f64::from(f) * 54.0 + 25.0, if f % 2 == 0 { 1.0 } else { -1.0 });
+        let (y, side) = (
+            f64::from(f) * 54.0 + 25.0,
+            if f % 2 == 0 { 1.0 } else { -1.0 },
+        );
         weave.push(go(c - 200.0 * side, y, c));
         weave.push(go(c + 200.0 * side, y, c));
     }
@@ -114,11 +149,23 @@ pub fn jumpy(seed: u64, stops: usize, half: i32) -> Flight {
             [(r() * 2.0 - 1.0) * side, high, (r() * 2.0 - 1.0) * side]
         } else {
             let far = last[1] + 100.0;
-            [last[0] + (r() * 2.0 - 1.0) * far, (last[1] * (0.3 + r() * 1.5)).max(5.0), last[2] + (r() * 2.0 - 1.0) * far]
+            [
+                last[0] + (r() * 2.0 - 1.0) * far,
+                (last[1] * (0.3 + r() * 1.5)).max(5.0),
+                last[2] + (r() * 2.0 - 1.0) * far,
+            ]
         };
-        v.push(Stop { at, cap: 1.0e9, jump });
+        v.push(Stop {
+            at,
+            cap: 1.0e9,
+            jump,
+        });
     }
-    Flight { name: "jumps", stops: v, laps: 1 }
+    Flight {
+        name: "jumps",
+        stops: v,
+        laps: 1,
+    }
 }
 
 /// A camera following a flight.
@@ -192,11 +239,25 @@ impl<'w> Rig<'w> {
     pub fn new(cfg: Config, net: Net, world: &'w World, seed: u64) -> Self {
         let brain = Brain::new(cfg, world).expect("the world is usable");
         let host = Host::new(net, &brain, seed);
-        Self { world, brain, host, checker: Checker::default(), now: 1.0, step: FRAME, pose_bytes: 24_000 }
+        Self {
+            world,
+            brain,
+            host,
+            checker: Checker::default(),
+            now: 1.0,
+            step: FRAME,
+            pose_bytes: 24_000,
+        }
     }
 
     /// One frame. `time` wraps the brain's own work, so it can be timed or watched.
-    pub fn frame(&mut self, pos: WorldPos, vel: V3, jump: bool, time: &mut dyn FnMut(&mut dyn FnMut())) {
+    pub fn frame(
+        &mut self,
+        pos: WorldPos,
+        vel: V3,
+        jump: bool,
+        time: &mut dyn FnMut(&mut dyn FnMut()),
+    ) {
         self.now += self.step;
         self.host.deliver(&mut self.brain, self.world, self.now);
         let input = FrameInput {
@@ -227,6 +288,7 @@ impl<'w> Rig<'w> {
     }
 
     pub fn check(&mut self) -> Result<(), String> {
-        self.checker.picture(&self.brain, &self.host.gpu, self.world)
+        self.checker
+            .picture(&self.brain, &self.host.gpu, self.world)
     }
 }

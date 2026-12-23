@@ -42,30 +42,63 @@ impl Stands {
         let mut clumps = vec![0; costs.clumps.len()];
         // What moves is counted where it starts, so then all of its way counts. A mover's box holds all that
         // it carries. Who else stands in there isn't known to stand still.
-        let ways: Vec<Box3> = shard.movers.iter().map(|m| std::array::from_fn(|k| if k < 3 { m.swept_min[k] } else { m.swept_max[k - 3] })).collect();
+        let ways: Vec<Box3> = shard
+            .movers
+            .iter()
+            .map(|m| {
+                std::array::from_fn(|k| {
+                    if k < 3 {
+                        m.swept_min[k]
+                    } else {
+                        m.swept_max[k - 3]
+                    }
+                })
+            })
+            .collect();
         let mut boxes = Vec::new();
         for (i, c) in costs.clumps.iter().enumerate() {
             let on = ways.iter().filter(|w| box_dist(c.at, w) <= 0.1);
-            let way = on.copied().reduce(|a, b| std::array::from_fn(|k| if k < 3 { a[k].min(b[k]) } else { a[k].max(b[k]) }));
+            let way = on.copied().reduce(|a, b| {
+                std::array::from_fn(|k| {
+                    if k < 3 {
+                        a[k].min(b[k])
+                    } else {
+                        a[k].max(b[k])
+                    }
+                })
+            });
             clumps[next[c.curve as usize] as usize] = way.map_or(i as u32, |w| {
                 boxes.push(w);
                 MOVES | (boxes.len() - 1) as u32
             });
             next[c.curve as usize] += 1;
         }
-        Self { model, first, clumps, boxes }
+        Self {
+            model,
+            first,
+            clumps,
+            boxes,
+        }
     }
 
     /// For a report: groups that are parts of models, those of them that go by the nearest copy, and clumps
     /// that may move.
     pub fn told(&self, shard: &Shard<'_>) -> [usize; 3] {
         let parts = shard.tables.groups.iter().filter(|g| g.model > 0).count();
-        [parts, self.model.iter().filter(|&&m| m > 0).count(), self.boxes.len()]
+        [
+            parts,
+            self.model.iter().filter(|&&m| m > 0).count(),
+            self.boxes.len(),
+        ]
     }
 
     /// As words, to pass on from a worker.
     pub fn to_words(&self) -> Vec<u32> {
-        let mut out = vec![self.model.len() as u32, self.first.len() as u32, self.boxes.len() as u32];
+        let mut out = vec![
+            self.model.len() as u32,
+            self.first.len() as u32,
+            self.boxes.len() as u32,
+        ];
         out.extend(self.boxes.iter().flatten().map(|x| x.to_bits()));
         out.extend(self.model.iter().map(|&m| u32::from(m)));
         out.extend_from_slice(&self.first);
@@ -74,19 +107,40 @@ impl Stands {
     }
 
     pub fn from_words(words: &[u32]) -> Option<Self> {
-        let [groups, models, boxes, rest @ ..] = words else { return None };
+        let [groups, models, boxes, rest @ ..] = words else {
+            return None;
+        };
         let (boxes, rest) = rest.split_at_checked(*boxes as usize * 6)?;
-        let boxes: Vec<Box3> = boxes.as_chunks::<6>().0.iter().map(|b| b.map(f32::from_bits)).collect();
+        let boxes: Vec<Box3> = boxes
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .map(|b| b.map(f32::from_bits))
+            .collect();
         let (model, rest) = rest.split_at_checked(*groups as usize)?;
         let (first, clumps) = rest.split_at_checked(*models as usize)?;
-        let good = first.is_sorted() && first.last().is_none_or(|&n| n as usize == clumps.len()) && model.iter().all(|&m| m == 0 || (m as usize) + 1 < first.len());
-        let good = good && clumps.iter().all(|&c| c & MOVES == 0 || ((c & !MOVES) as usize) < boxes.len());
-        good.then(|| Self { model: model.iter().map(|&m| m as u16).collect(), first: first.to_vec(), clumps: clumps.to_vec(), boxes })
+        let good = first.is_sorted()
+            && first.last().is_none_or(|&n| n as usize == clumps.len())
+            && model
+                .iter()
+                .all(|&m| m == 0 || (m as usize) + 1 < first.len());
+        let good = good
+            && clumps
+                .iter()
+                .all(|&c| c & MOVES == 0 || ((c & !MOVES) as usize) < boxes.len());
+        good.then(|| Self {
+            model: model.iter().map(|&m| m as u16).collect(),
+            first: first.to_vec(),
+            clumps: clumps.to_vec(),
+            boxes,
+        })
     }
 
     #[inline]
     fn model(&self, group: u32) -> usize {
-        self.model.get(group as usize).map_or(0, |&m| usize::from(m))
+        self.model
+            .get(group as usize)
+            .map_or(0, |&m| usize::from(m))
     }
 
     /// Metres to the nearest copy of a model, or a little less.
@@ -96,9 +150,15 @@ impl Stands {
             if i & MOVES != 0 {
                 return box_dist(at, &self.boxes[(i & !MOVES) as usize]);
             }
-            costs.clumps.get(i as usize).map_or(0.0, |c| (len(sub(c.at, at)) - c.radius).max(0.0))
+            costs
+                .clumps
+                .get(i as usize)
+                .map_or(0.0, |c| (len(sub(c.at, at)) - c.radius).max(0.0))
         };
-        self.clumps[from..to].iter().map(away).fold(f32::MAX, f32::min)
+        self.clumps[from..to]
+            .iter()
+            .map(away)
+            .fold(f32::MAX, f32::min)
     }
 }
 
@@ -122,12 +182,26 @@ const STALE: [f32; 2] = [0.25, 0.02];
 
 impl Nearest {
     pub fn new() -> Self {
-        Self { known: vec![Cell::new(Known { key: u64::MAX, at: [0.0; 3], away: 0.0 }); KNOWN] }
+        Self {
+            known: vec![
+                Cell::new(Known {
+                    key: u64::MAX,
+                    at: [0.0; 3],
+                    away: 0.0
+                });
+                KNOWN
+            ],
+        }
     }
 
     /// The distances may no longer hold.
     pub fn forget(&self) {
-        self.known.iter().for_each(|k| k.set(Known { key: u64::MAX, ..k.get() }));
+        self.known.iter().for_each(|k| {
+            k.set(Known {
+                key: u64::MAX,
+                ..k.get()
+            })
+        });
     }
 
     pub fn bytes(&self) -> usize {
@@ -147,7 +221,8 @@ impl Brain {
             return 0.0;
         }
         let key = u64::from(cell) << 17 | (model as u64) << 1 | u64::from(ahead);
-        let place = &self.nearest.known[(key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 51) as usize % KNOWN];
+        let place =
+            &self.nearest.known[(key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 51) as usize % KNOWN];
         let k = place.get();
         if k.key == key {
             let moved = len(sub(at, k.at));
@@ -175,9 +250,28 @@ mod tests {
 
     /// Two models. The first stands at three places, the second rides on a mover.
     fn wood() -> (Stands, Costs) {
-        let clump = |x: f32, curve| Clump { at: [x, 0.0, 0.0], radius: 2.0, count: 1.0, curve, ..Clump::default() };
-        let costs = Costs { clumps: vec![clump(0.0, 1), clump(100.0, 1), clump(-50.0, 1), clump(20.0, 2)], ..Costs::default() };
-        let stands = Stands { model: vec![0, 1, 1, 2], first: vec![0, 0, 3, 4], clumps: vec![0, 1, 2, MOVES], boxes: vec![[10.0, -5.0, -5.0, 200.0, 5.0, 5.0]] };
+        let clump = |x: f32, curve| Clump {
+            at: [x, 0.0, 0.0],
+            radius: 2.0,
+            count: 1.0,
+            curve,
+            ..Clump::default()
+        };
+        let costs = Costs {
+            clumps: vec![
+                clump(0.0, 1),
+                clump(100.0, 1),
+                clump(-50.0, 1),
+                clump(20.0, 2),
+            ],
+            ..Costs::default()
+        };
+        let stands = Stands {
+            model: vec![0, 1, 1, 2],
+            first: vec![0, 0, 3, 4],
+            clumps: vec![0, 1, 2, MOVES],
+            boxes: vec![[10.0, -5.0, -5.0, 200.0, 5.0, 5.0]],
+        };
         (stands, costs)
     }
 
@@ -186,9 +280,17 @@ mod tests {
         let (s, costs) = wood();
         assert_eq!(s.nearest(&costs, 1, [60.0, 0.0, 0.0]), 38.0);
         assert_eq!(s.nearest(&costs, 1, [101.0, 0.0, 0.0]), 0.0);
-        assert_eq!(s.nearest(&costs, 2, [150.0, 0.0, 0.0]), 0.0, "it may be there by now");
+        assert_eq!(
+            s.nearest(&costs, 2, [150.0, 0.0, 0.0]),
+            0.0,
+            "it may be there by now"
+        );
         assert_eq!(s.nearest(&costs, 2, [0.0, 0.0, 0.0]), 10.0);
-        assert_eq!(s.nearest(&Costs::default(), 1, [60.0, 0.0, 0.0]), 0.0, "without the clumps nobody knows");
+        assert_eq!(
+            s.nearest(&Costs::default(), 1, [60.0, 0.0, 0.0]),
+            0.0,
+            "without the clumps nobody knows"
+        );
     }
 
     #[test]
@@ -203,7 +305,10 @@ mod tests {
                 w[i] = bad;
                 // Refused, or harmless.
                 if let Some(s) = Stands::from_words(&w) {
-                    (0..s.model.len() as u32).map(|g| s.model(g)).filter(|&m| m > 0).for_each(|m| _ = s.nearest(&wood().1, m, [1.0; 3]));
+                    (0..s.model.len() as u32)
+                        .map(|g| s.model(g))
+                        .filter(|&m| m > 0)
+                        .for_each(|m| _ = s.nearest(&wood().1, m, [1.0; 3]));
                 }
             }
         }

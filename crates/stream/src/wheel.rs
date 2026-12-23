@@ -48,7 +48,9 @@ impl Wheel {
         self.remove(n);
         let s = ((f64::from(metres.clamp(0.0, 1.0e6)) * TICKS) as u64).max(1);
         // Each level starts at 56 times the next power of eight.
-        let level = ((64 - (s / 56).leading_zeros()) as usize).div_ceil(3).min(LEVELS - 1);
+        let level = ((64 - (s / 56).leading_zeros()) as usize)
+            .div_ceil(3)
+            .min(LEVELS - 1);
         let s = s.min((56 << (3 * level)) - 1);
         let slot = (((self.now + s) >> (3 * level)) % SLOTS) as usize;
         let i = n as usize;
@@ -93,7 +95,12 @@ pub struct Due {
 
 impl Due {
     pub fn new(nodes: usize) -> Self {
-        Self { ring: vec![0; nodes], inside: vec![false; nodes], first: 0, len: 0 }
+        Self {
+            ring: vec![0; nodes],
+            inside: vec![false; nodes],
+            first: 0,
+            len: 0,
+        }
     }
     #[inline]
     pub fn push(&mut self, n: u32) {
@@ -110,7 +117,11 @@ impl Due {
             return None;
         }
         let n = self.ring[self.first];
-        self.first = if self.first + 1 == self.ring.len() { 0 } else { self.first + 1 };
+        self.first = if self.first + 1 == self.ring.len() {
+            0
+        } else {
+            self.first + 1
+        };
         self.len -= 1;
         self.inside[n as usize] = false;
         Some(n)

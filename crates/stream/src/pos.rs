@@ -44,7 +44,11 @@ impl WorldPos {
         let c = [(p[0] / pitch).round(), (p[2] / pitch).round()];
         Self {
             cell: [c[0] as i32, c[1] as i32],
-            m: [(p[0] - c[0] * pitch) as f32, p[1] as f32, (p[2] - c[1] * pitch) as f32],
+            m: [
+                (p[0] - c[0] * pitch) as f32,
+                p[1] as f32,
+                (p[2] - c[1] * pitch) as f32,
+            ],
         }
     }
 
@@ -63,11 +67,18 @@ impl WorldPos {
     pub fn rel(&self, origin: &WorldPos) -> V3 {
         let dx = (self.cell[0] - origin.cell[0]) as f32 * PITCH;
         let dz = (self.cell[1] - origin.cell[1]) as f32 * PITCH;
-        [dx + (self.m[0] - origin.m[0]), self.m[1] - origin.m[1], dz + (self.m[2] - origin.m[2])]
+        [
+            dx + (self.m[0] - origin.m[0]),
+            self.m[1] - origin.m[1],
+            dz + (self.m[2] - origin.m[2]),
+        ]
     }
 
     pub fn moved(&self, by: V3) -> Self {
-        let mut p = Self { cell: self.cell, m: add(self.m, by) };
+        let mut p = Self {
+            cell: self.cell,
+            m: add(self.m, by),
+        };
         for (axis, c) in [(0, 0), (2, 1)] {
             let step = (p.m[axis] / PITCH).round();
             p.cell[c] += step as i32;
@@ -96,7 +107,11 @@ pub fn path_dist(p: V3, d: V3, b: &Box3) -> (f32, f32) {
     if l2 < 1.0 {
         return (end, 1.0);
     }
-    let c = [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
+    let c = [
+        (b[0] + b[3]) * 0.5,
+        (b[1] + b[4]) * 0.5,
+        (b[2] + b[5]) * 0.5,
+    ];
     let t = (dot(sub(c, p), d) / l2).clamp(0.0, 1.0);
     let mid = box_dist(add(p, scale(d, t)), b);
     if mid <= end { (mid, t) } else { (end, 1.0) }
@@ -120,7 +135,11 @@ pub fn travel(surface: f32, share: f32, closing: f32, seconds: f32) -> f32 {
     let (mut h, mut s) = (surface, 0.0);
     for _ in 0..STEPS {
         // Never look past the surface.
-        let step = (top_speed(h) * share * dt).min(if closing > 0.05 { h / closing } else { f32::MAX });
+        let step = (top_speed(h) * share * dt).min(if closing > 0.05 {
+            h / closing
+        } else {
+            f32::MAX
+        });
         s += step;
         h = (h - closing * step).max(0.0);
     }

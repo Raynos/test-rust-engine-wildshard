@@ -17,20 +17,30 @@ pub struct Slots {
 impl Slots {
     pub fn new(n: u32) -> Self {
         assert!(n <= 65_535, "slot numbers are 16 bits");
-        Self { blocks: None, free: (0..n as u16).rev().collect(), waiting: vec![(0, 0); n as usize], first: 0, len: 0 }
+        Self {
+            blocks: None,
+            free: (0..n as u16).rev().collect(),
+            waiting: vec![(0, 0); n as usize],
+            first: 0,
+            len: 0,
+        }
     }
     pub fn take(&mut self) -> Option<u16> {
         self.free.pop()
     }
     /// `drawn` is the last frame that may have used the slot.
     pub fn give(&mut self, slot: u16, drawn: u32) {
-        if let Some(b) = &mut self.blocks { b.wait(slot); }
+        if let Some(b) = &mut self.blocks {
+            b.wait(slot);
+        }
         let i = (self.first + self.len) % self.waiting.len();
         self.waiting[i] = (slot, drawn);
         self.len += 1;
     }
     pub fn give_now(&mut self, slot: u16) {
-        if let Some(b) = &mut self.blocks { b.release(slot, false); }
+        if let Some(b) = &mut self.blocks {
+            b.release(slot, false);
+        }
         self.free.push(slot);
     }
     /// The queue is in order of freeing, so an old entry behind a new one waits a little
@@ -38,7 +48,9 @@ impl Slots {
     pub fn reclaim(&mut self, gpu_done: u32) {
         while self.len > 0 && self.waiting[self.first].1 <= gpu_done {
             let slot = self.waiting[self.first].0;
-            if let Some(b) = &mut self.blocks { b.release(slot, true); }
+            if let Some(b) = &mut self.blocks {
+                b.release(slot, true);
+            }
             self.free.push(slot);
             self.first = (self.first + 1) % self.waiting.len();
             self.len -= 1;
@@ -66,7 +78,11 @@ pub struct Table {
 impl Table {
     pub fn new(items: usize) -> Self {
         let n = (items * 2).next_power_of_two();
-        Self { keys: vec![u64::MAX; n], vals: vec![0; n], mask: n - 1 }
+        Self {
+            keys: vec![u64::MAX; n],
+            vals: vec![0; n],
+            mask: n - 1,
+        }
     }
     #[inline]
     fn home(&self, k: u64) -> usize {
@@ -130,8 +146,15 @@ pub struct Chunks<T: Copy + Default> {
 
 impl<T: Copy + Default> Chunks<T> {
     pub fn new(chunks: usize) -> Self {
-        let next = (1..=chunks as u32).map(|i| if i as usize == chunks { NONE } else { i }).collect();
-        Self { items: vec![[T::default(); 4]; chunks], next, free: 0, left: chunks }
+        let next = (1..=chunks as u32)
+            .map(|i| if i as usize == chunks { NONE } else { i })
+            .collect();
+        Self {
+            items: vec![[T::default(); 4]; chunks],
+            next,
+            free: 0,
+            left: chunks,
+        }
     }
     pub fn store(&mut self, list: &[T]) -> Option<u32> {
         if list.is_empty() {
@@ -300,7 +323,11 @@ impl Asset {
     /// How much of a ground picture shows, 0 to 1.
     pub fn shows(&self, now: f64, ease_s: f32) -> f32 {
         let step = (now - self.turned_at) as f32 / ease_s;
-        if self.coming { (self.shown + step).min(1.0) } else { (self.shown - step).max(0.0) }
+        if self.coming {
+            (self.shown + step).min(1.0)
+        } else {
+            (self.shown - step).max(0.0)
+        }
     }
     /// From now on it comes, or goes.
     pub fn turn(&mut self, coming: bool, now: f64, ease_s: f32) {
@@ -341,7 +368,13 @@ impl Pool {
     }
     pub fn add(&mut self, key: u64, first: u32, n: u8) -> Option<u32> {
         let id = self.free.pop()?;
-        self.assets[id as usize] = Asset { key, first, n, state: State::Queued, ..Asset::EMPTY };
+        self.assets[id as usize] = Asset {
+            key,
+            first,
+            n,
+            state: State::Queued,
+            ..Asset::EMPTY
+        };
         self.table.insert(key, id);
         Some(id)
     }
@@ -357,7 +390,9 @@ impl Pool {
         a.older = last;
         a.newer = NONE;
         self.spare += u32::from(a.n);
-        if let Some(b) = &mut self.slots.blocks { b.park(&a.slots[..usize::from(a.n)], true); }
+        if let Some(b) = &mut self.slots.blocks {
+            b.park(&a.slots[..usize::from(a.n)], true);
+        }
         if last == NONE {
             self.oldest = id;
         } else {
@@ -368,7 +403,9 @@ impl Pool {
     pub fn unpark(&mut self, id: u32) {
         let a = self.assets[id as usize];
         self.spare -= u32::from(a.n);
-        if let Some(b) = &mut self.slots.blocks { b.park(&a.slots[..usize::from(a.n)], false); }
+        if let Some(b) = &mut self.slots.blocks {
+            b.park(&a.slots[..usize::from(a.n)], false);
+        }
         if a.older == NONE {
             self.oldest = a.newer;
         } else {
@@ -392,7 +429,9 @@ impl Pool {
         (id != NONE && !stays(&self.assets[id as usize])).then_some(id)
     }
     pub fn bytes(&self) -> usize {
-        self.assets.len() * (size_of::<Asset>() + 4) + self.table.keys.len() * 12 + self.slots.waiting.len() * 10
+        self.assets.len() * (size_of::<Asset>() + 4)
+            + self.table.keys.len() * 12
+            + self.slots.waiting.len() * 10
             + self.slots.blocks.as_ref().map_or(0, |b| b.bytes())
     }
 }
