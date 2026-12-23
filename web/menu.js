@@ -834,7 +834,7 @@
     const now = window.loadingScreen?.progress?.();
     if (!now) return;
     const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
-    set(comeText, now.trouble || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
+    set(comeText, now.trouble || now.moving || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
     fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
     // Before it works it says what it waits for, where the loading screen knows that.
     const can = early(), waits = can || !now.near ? "" : now.near;
