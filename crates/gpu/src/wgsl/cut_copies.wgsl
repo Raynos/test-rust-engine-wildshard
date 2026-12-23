@@ -31,6 +31,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
 
   // Copies with nothing to replace them shrink away one by one, in a fixed order. When their batch
   // comes or goes, each takes all of its time for that: a tenth of it would be a single picture.
+  let tree = ws_tables[model + 2u] != 0u;
+  let test = u32(ws_frame.detail.w);   // `View::crowns`
   var grow = 1.0;
   let gone_at = ws_f32(spot.run + 3u);
   if (gone_at > 0.0) {
@@ -43,6 +45,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
     // so from above, close to a giant's tip, it can be 15.
     let steep = clamp((gone_at - thin_from) * (gone_at + thin_from) / (450.0 * big * ball.w), 1.0, 11.0);
     grow = min(clamp(share * steep - rank * (steep - 1.0), 0.0, 1.0), batch);
+    if (tree && (test & 127u) != 0u) { grow = f32((test & 127u) - 1u) / 100.0; }
     grow = round(grow * 255.0) / 255.0;
     if (grow <= 0.0) { return; }
   }
@@ -57,10 +60,10 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   inst.r2 = ws_row(carrier.r2, x, y, z, pos);
   let root = unpack4x8unorm(ws_pages[r + 7u]);
   inst.tint = vec4f(root.rgb * root.rgb, root.a) * carrier.tint;
+  if (tree && gone_at > 0.0 && (test & 128u) != 0u) { inst.tint = vec4f(6.0, 0.05, 0.05, inst.tint.a); }
   inst.space = (carrier.space & 0xffffu) + ((ws_pages[spot.run + 1u] >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
   // What a tree grows by is its width: it comes out of its trunk, so whatever it stands inside hides
   // it until it reaches through, and no leaf is ever without its branch. All else grows from its foot.
-  let tree = ws_tables[model + 2u] != 0u;
   let high = select(grow, 1.0, tree);
   // 16 bits of it, always the same ones, so that `ws_copy_wide` has room.
   inst.seed = select(0.0, round((1.0 - grow) * 255.0), tree) + floor(65536.0 * ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;

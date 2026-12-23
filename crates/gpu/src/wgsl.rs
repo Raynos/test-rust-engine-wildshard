@@ -460,7 +460,9 @@ mod tests {
             let code = group(&[shader("water", false)], alpha);
             let own = code.find("v.col = vec4f(baked.rgb, inst.tint.a);").unwrap();
             let guard = "if (near != NONE && c.material != BAKED) {";
-            let near = code.find(guard).expect("only the others read the near page");
+            let near = code
+                .find(guard)
+                .expect("only the others read the near page");
             assert!(own < near);
             let reads = |text: &str| text.matches("near * PAGE_WORDS").count();
             let (before, after) = code.split_at(near);
