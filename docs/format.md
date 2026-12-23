@@ -574,7 +574,8 @@ compare a new file with the one before it.
 
 Fetch the first 16 KiB, always. They hold the root, and `Front::parse` checks it against its own
 hash; the world file vouches for that hash. Then each part can be fetched, checked and opened by
-itself, with `Front::unpack`. There is no `.tables` beside the file.
+itself, with `Front::unpack`. A release still puts `name.tables` beside it: the lists that a page would
+otherwise work out by itself ([links.rs](../crates/client/src/links.rs)), bound to the file by its hash.
 
 | Order | Part | Holds |
 | ---: | --- | --- |
