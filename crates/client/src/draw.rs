@@ -26,7 +26,7 @@ use crate::hiding::Hiding;
 use crate::loss;
 use crate::params::{Mode, Params};
 use crate::report::{Now, flag, frame, job};
-use crate::share::{Share, Taken};
+use crate::share::{CALM_MS, Share, Taken};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
 use crate::world::{Loading, World};
@@ -175,6 +175,8 @@ struct App {
     triangles: u32,
     /// This size of the pools has run well, and the next visit knows.
     proven: bool,
+    /// Milliseconds it has flown without a loss, and when it was last counted.
+    calm: (f64, f64),
     /// Everything has been in once since the device was opened. No pass is timed before.
     loaded: bool,
     /// When the device was opened again after a loss, or 0.
@@ -664,6 +666,17 @@ impl App {
                     .post_message(&obj(&[ready, ("sharp", false.into())]));
             }
         }
+        // Only time in which pictures come counts, not that of a hidden page.
+        if self.losses == 0 && (self.flies || self.settled_at.is_some()) {
+            self.calm.0 += (now - self.calm.1).clamp(0.0, 100.0);
+            if self.calm.0 > CALM_MS
+                && let Some(calm) = self.taken.calmed()
+            {
+                self.taken = calm;
+                tell(&self.scope, "known", &calm.to_remember());
+            }
+        }
+        self.calm.1 = now;
         let Some(settled) = self.settled_at else {
             return;
         };
@@ -1204,6 +1217,11 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.taken = less;
             a.most_pixels = a.most_pixels.min(less.share.pixels());
             tell(&a.scope, "pools", less.share.name());
+            tell(
+                &a.scope,
+                "size",
+                &format!("{} after a loss", less.share.name()),
+            );
             tell(&a.scope, "known", &less.to_remember());
         }
         (state, a.params.clone(), a.groups.clone(), blame)
@@ -1296,13 +1314,17 @@ async fn run(
     let phone = get(data, "phone").is_truthy();
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
-    let share = params
-        .pools
-        .unwrap_or_else(|| Share::fitting(memory, phone, known.as_deref(), died.as_deref()));
-    // The window can grow to the whole screen.
-    let screen = get(data, "screen").as_f64().unwrap_or(0.0);
     let window = wanted_size(shared, &params, f64::INFINITY);
-    let share = share.on_screen(screen.max(window.0 as f64 * window.1 as f64));
+    let screen = get(data, "screen").as_f64().unwrap_or(0.0);
+    let screen = screen.max(window.0 as f64 * window.1 as f64);
+    let (share, why) = match params.pools {
+        Some(share) => (share.on_screen(screen), "picked in the address"),
+        None => Share::fitting(memory, phone, known.as_deref(), died.as_deref(), screen),
+    };
+    let before = known.as_deref().unwrap_or("nothing");
+    let not = if why.is_empty() { "" } else { ", not huge: " };
+    let why = format!("{}{not}{why}; known from before: {before}", share.name());
+    tell(scope, "size", &why);
     let mut taken = Taken::new(share, params.clock, known.as_deref(), died.as_deref());
     let limits = Limits {
         live: params.cap,
@@ -1328,7 +1350,12 @@ async fn run(
         match opened {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
-                Some(less) if gpu::device::too_large(&e) => taken = less,
+                Some(less) if gpu::device::too_large(&e) => {
+                    taken = less;
+                    tell(scope, "known", &taken.to_remember());
+                    let size = format!("{} after the card refused more", taken.share.name());
+                    tell(scope, "size", &size);
+                }
                 _ => return Err(e),
             },
         }
@@ -1459,6 +1486,7 @@ async fn run(
         new_size: size,
         size_held: 0,
         losses: 0,
+        calm: (0.0, f64::INFINITY),
         lost_at: [f64::NEG_INFINITY; MANY_LOSSES],
         leaving: false,
         sent: 0,

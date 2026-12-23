@@ -25,8 +25,8 @@ const HUGE: usize = 0;
 const LARGE: usize = 1;
 const SMALLEST: usize = 3;
 
-/// The gigabytes the browser must own up to before a page tries the huge size. Browsers that say
-/// nothing, or never more than 8, get the large one.
+/// The gigabytes the browser must own up to before a page tries the huge size, and even then only after
+/// a calm visit with the large one. Browsers that say nothing, or never more than 8, get the large one.
 ///
 /// What `navigator.deviceMemory` says, looked up on 2026-12-23 in MDN's browser-compat-data: Chrome on
 /// computers 2, 4, 8, 16 or 32 from version 147 on, and at most 8 before. Edge is listed as the same as
@@ -67,11 +67,17 @@ pub struct Taken {
     without: usize,
     /// This machine had some trouble once, with this size or another, so no visit tries huge again.
     not_huge: bool,
+    /// A visit with the large size flew for `CALM_MS` without any trouble. Only then is huge offered.
+    calm: bool,
 }
 
 const AGAIN: &str = "again";
 const PLAIN: &str = "plain";
 const NOT_HUGE: &str = "not-huge";
+const CALM: &str = "calm";
+
+/// A visit that flew for so long without a refusal or a loss was calm.
+pub const CALM_MS: f64 = 120_000.0;
 
 impl Taken {
     /// `known`: what an earlier visit remembered. `died`: see `Share::fitting`.
@@ -86,7 +92,11 @@ impl Taken {
             again: rest.contains(&AGAIN),
             plain: rest.contains(&PLAIN),
             without: without.unwrap_or(0).min(SUSPECTS.len()),
-            not_huge: rest.contains(&NOT_HUGE) || died.is_some(),
+            // Until release 27 nothing but these words told of trouble.
+            not_huge: [NOT_HUGE, AGAIN, PLAIN].iter().any(|w| rest.contains(w))
+                || without.is_some()
+                || died.is_some(),
+            calm: rest.contains(&CALM),
         }
     }
 
@@ -98,7 +108,7 @@ impl Taken {
         if self.share.size == HUGE {
             return self.smaller();
         }
-        self.not_huge = true;
+        (self.not_huge, self.calm) = (true, false);
         if self.clock {
             let (clock, again) = (false, true);
             return Some(Taken {
@@ -133,8 +143,15 @@ impl Taken {
         Some(Taken {
             share: self.share.less()?,
             not_huge: true,
+            calm: false,
             ..self
         })
+    }
+
+    /// After `CALM_MS` in the air without a loss: what the next visit should know, if that's new.
+    pub fn calmed(self) -> Option<Taken> {
+        let news = self.share.size == LARGE && !self.not_huge && !self.calm;
+        news.then_some(Taken { calm: true, ..self })
     }
 
     /// The card has had its minute of peace, so the next loss counts as the first.
@@ -171,8 +188,9 @@ impl Taken {
         let again = if self.again { " again" } else { "" };
         let plain = if self.plain { " plain" } else { "" };
         let not_huge = if self.not_huge { " not-huge" } else { "" };
+        let calm = if self.calm { " calm" } else { "" };
         format!(
-            "{} {EDITION}{without}{again}{plain}{not_huge}",
+            "{} {EDITION}{without}{again}{plain}{not_huge}{calm}",
             self.share.name()
         )
     }
@@ -202,39 +220,51 @@ impl Share {
         Some(Share { size })
     }
 
+    /// The size to start with, and what spoke against the huge one, for reports.
     /// `memory`: the gigabytes the browser owns up to. It rounds them and stops at a number of its
-    /// own, so they only ever speak for a smaller size. The smaller ones have far less detail, so
-    /// everybody else starts with the large one, or with the huge one if there is much memory, and
-    /// only a loss leads away from it.
+    /// own, so they mostly speak for a smaller size. The smaller ones have far less detail, so
+    /// everybody else starts with the large one, and only a loss leads away from it.
     /// `phone`: a phone's browser ends a page that takes too much, and may say nothing of its memory.
-    /// `known`: the size that earlier visits ended up with, or ran well with.
+    /// `known`: what earlier visits ended up with, or ran well with.
     /// `died`: the size with which the last visit ended before its picture was there.
+    /// `screen`: the pixels of the whole screen, as the window can grow to that.
     pub fn fitting(
         memory: Option<f64>,
         phone: bool,
         known: Option<&str>,
         died: Option<&str>,
-    ) -> Share {
+        screen: f64,
+    ) -> (Share, &'static str) {
+        let huge = Share { size: HUGE };
+        let before = known.and_then(Share::remembered).map(|s| s.size);
+        let has = |word| known.is_some_and(|k| k.split(' ').any(|w| w == word));
+        let against = if phone {
+            "a phone"
+        } else if memory.is_none_or(|gb| gb < MUCH_MEMORY) {
+            "the browser doesn't say 32 GB"
+        } else if died.is_some() {
+            "the last visit ended while loading"
+        } else if before.is_some_and(|s| s > LARGE) || [NOT_HUGE, AGAIN, PLAIN].into_iter().any(has)
+        {
+            "there was trouble before"
+        } else if before != Some(HUGE) && !(before == Some(LARGE) && has(CALM)) {
+            "no calm visit with large yet"
+        } else if huge.on_screen(screen) != huge {
+            "the screen is too large"
+        } else {
+            return (huge, "");
+        };
         let by_memory = match memory {
             _ if phone => SMALLEST,
             Some(gb) if gb < 8.0 => SMALLEST,
             // An older browser says 8 for all that have more, too.
             Some(8.0) => LARGE + 1,
-            Some(gb) if gb >= MUCH_MEMORY => HUGE,
             _ => LARGE,
         };
-        // That large ran well says nothing against huge. But where a card was lost with it, or somebody
-        // picked it by hand, the text is longer or shorter.
-        let untried = known.is_some_and(|k| k == format!("{} {EDITION}", SIZES[LARGE].0));
-        let known = known.and_then(Share::remembered);
-        let known = known.map_or(by_memory, |s| match s.size {
-            LARGE if untried => by_memory.min(LARGE),
-            size => size,
-        });
-        let after = died.and_then(Share::named).map_or(HUGE, |s| s.size + 1);
-        Share {
-            size: known.max(after).min(SMALLEST),
-        }
+        let after = died.and_then(Share::named).map_or(LARGE, |s| s.size + 1);
+        let size = before.unwrap_or(by_memory).max(after);
+        let size = size.clamp(LARGE, SMALLEST);
+        (Share { size }, against)
     }
 
     /// A name without a number was picked by hand, and counts in every release.
@@ -292,33 +322,40 @@ impl Share {
 mod tests {
     use super::*;
 
+    /// A whole MacBook screen.
+    const SCREEN: f64 = 3456.0 * 2234.0;
+
+    fn name(memory: Option<f64>, known: Option<&str>, died: Option<&str>) -> &'static str {
+        Share::fitting(memory, false, known, died, SCREEN).0.name()
+    }
+
     #[test]
     fn memory_only_speaks_for_less() {
-        let name = |gb| Share::fitting(gb, false, None, None).name();
-        assert_eq!(name(Some(32.0)), "huge");
-        assert_eq!(name(Some(16.0)), "large");
-        assert_eq!(name(None), "large");
-        assert_eq!(Share::fitting(None, true, None, None).name(), "small");
-        assert_eq!(name(Some(8.0)), "middle");
-        assert_eq!(name(Some(4.0)), "small");
-        assert_eq!(name(Some(0.5)), "small");
+        for gb in [Some(32.0), Some(16.0), None] {
+            assert_eq!(name(gb, None, None), "large");
+        }
+        let phone = Share::fitting(None, true, None, None, SCREEN);
+        assert_eq!((phone.0.name(), phone.1), ("small", "a phone"));
+        assert_eq!(name(Some(8.0), None, None), "middle");
+        assert_eq!(name(Some(4.0), None, None), "small");
+        assert_eq!(name(Some(0.5), None, None), "small");
     }
 
     #[test]
     fn a_visit_that_died_starts_smaller() {
-        let name = |gb, died| Share::fitting(gb, false, None, Some(died)).name();
+        let name = |gb, died| name(gb, None, Some(died));
+        assert_eq!(name(Some(32.0), "huge"), "large");
         assert_eq!(name(Some(32.0), "large"), "middle");
         assert_eq!(name(Some(32.0), "middle"), "small");
         assert_eq!(name(Some(8.0), "large"), "middle");
         assert_eq!(name(Some(8.0), "middle"), "small");
         assert_eq!(name(Some(32.0), "small"), "small");
-        assert_eq!(name(Some(32.0), "nonsense"), "huge");
-        assert_eq!(name(Some(32.0), "huge"), "large");
+        assert_eq!(name(Some(32.0), "nonsense"), "large");
     }
 
     #[test]
     fn goes_by_what_earlier_visits_found_out() {
-        let name = |known, died| Share::fitting(Some(32.0), false, Some(known), died).name();
+        let name = |known, died| name(Some(32.0), Some(known), died);
         assert_eq!(name("large", None), "large");
         assert_eq!(name("small", None), "small");
         assert_eq!(name("large", Some("large")), "middle");
@@ -326,7 +363,65 @@ mod tests {
         let small = Taken::new(Share::named("small").unwrap(), false, None, None);
         let small = small.to_remember();
         assert_eq!(name(&small, None), "small");
-        assert_eq!(name("small 0", None), "huge");
+        assert_eq!(name("small 0", None), "large");
+    }
+
+    #[test]
+    fn huge_comes_after_a_calm_visit_with_large() {
+        let next = |known: Option<&str>| Share::fitting(Some(32.0), false, known, None, SCREEN);
+        // Neither a new machine nor one that ran before release 28 has shown anything.
+        for known in [None, Some("large"), Some("large 2"), Some("large 1 calm")] {
+            let (share, why) = next(known);
+            assert_eq!(
+                (share.name(), why),
+                ("large", "no calm visit with large yet")
+            );
+        }
+        let first = Taken::new(next(None).0, false, None, None);
+        // A minute isn't enough.
+        assert_eq!(next(Some(&first.proven().to_remember())).0.name(), "large");
+        let known = first.proven().calmed().unwrap().to_remember();
+        assert_eq!(next(Some(&known)), (Share::named("huge").unwrap(), ""));
+        // It stays with it, and nothing is news any more.
+        let huge = Taken::new(next(Some(&known)).0, false, Some(&known), None);
+        assert_eq!(huge.calmed(), None);
+        assert_eq!(next(Some(&huge.proven().to_remember())).0.name(), "huge");
+        // Less memory, no word of it, or a larger screen.
+        assert_eq!(name(Some(16.0), Some(&known), None), "large");
+        assert_eq!(name(None, Some(&known), None), "large");
+        let (share, why) = Share::fitting(Some(32.0), false, Some(&known), None, 5120.0 * 2880.0);
+        assert_eq!((share.name(), why), ("large", "the screen is too large"));
+        // On such a screen it stays calm, for the day the screen is a smaller one.
+        let large = Taken::new(share, false, Some(&known), None);
+        assert_eq!(large.to_remember(), known);
+    }
+
+    #[test]
+    fn huge_is_left_at_the_first_trouble() {
+        let huge = Taken::new(
+            Share::named("huge").unwrap(),
+            false,
+            Some("large 2 calm"),
+            None,
+        );
+        // The card said no, or was lost: large, with all else as it was.
+        let large = huge.less().unwrap();
+        assert_eq!(Some(large), huge.smaller());
+        assert_eq!(
+            (large.says(), large.setup(4).samples),
+            ("pools large".into(), 4)
+        );
+        // Never again, however well large runs.
+        assert_eq!(large.calmed(), None);
+        let known = large.proven().to_remember();
+        assert_eq!(name(Some(32.0), Some(&known), None), "large");
+        // The browser died with it, and nothing could be written down.
+        let share = Share::fitting(Some(32.0), false, Some("huge 2"), Some("huge"), SCREEN).0;
+        assert_eq!(share.name(), "large");
+        let after = Taken::new(share, false, Some("huge 2"), Some("huge"));
+        assert_eq!(after.calmed(), None);
+        let known = after.proven().to_remember();
+        assert_eq!(name(Some(32.0), Some(&known), None), "large");
     }
 
     #[test]
@@ -398,25 +493,32 @@ mod tests {
 
     #[test]
     fn who_ever_had_trouble_with_large_is_never_offered_huge() {
-        let next = |known: &str, died| Share::fitting(Some(32.0), false, Some(known), died).name();
-        for known in [
-            "large 2 again",
-            "large 2 plain",
-            "large 2 1",
-            "large 2 not-huge",
+        // What releases before 28 wrote down after a loss, and a visit with large that ended early.
+        for (known, died) in [
+            ("large 2 again", None),
+            ("large 2 plain", None),
+            ("large 2 1", None),
+            ("large 2 calm", Some("large")),
         ] {
-            assert_eq!(next(known, None), "large", "{known}");
+            let share = Share::named("large").unwrap();
+            let taken = Taken::new(share, false, Some(known), died);
+            assert_eq!(taken.calmed(), None, "{known}");
+            let known = taken.proven().to_remember();
+            assert_ne!(name(Some(32.0), Some(&known), None), "huge", "{known}");
         }
-        assert_eq!(next("middle 2", None), "middle");
-        // It ended while loading with large, which nobody could write down.
-        assert_eq!(next("large 2", Some("large")), "middle");
-        let large = Taken::new(Share::named("large").unwrap(), false, None, None);
-        // Every step down from large, and a minute of peace after it.
-        let mut taken = Some(large);
-        while let Some(less) = taken.and_then(Taken::less) {
-            assert_ne!(next(&less.to_remember(), None), "huge", "{}", less.says());
-            assert_ne!(next(&less.proven().to_remember(), None), "huge");
-            taken = Some(less);
+        // Every step down from large, also when it was calm before, and a minute of peace after it.
+        let mut taken = Taken::new(
+            Share::named("large").unwrap(),
+            true,
+            Some("large 2 calm"),
+            None,
+        );
+        while let Some(less) = taken.less() {
+            assert_eq!(less.calmed(), None, "{}", less.says());
+            for known in [less.to_remember(), less.proven().to_remember()] {
+                assert_ne!(name(Some(32.0), Some(&known), None), "huge", "{known}");
+            }
+            taken = less;
         }
     }
 

@@ -236,7 +236,7 @@
   let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
   /** What broke off and waits for the server: a zone, or the world file. Only its own bytes end that. */
   const broken = new Map();
-  let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
+  let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", sizes = [], saved = 0, silent = false;
   /** What of the world is still to come: `{missing, total, rate}`. Null where whole files are loaded first. */
   let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
   /** This visit downloaded more than the world needs: `{stopped, came, needed, text}`. While it is `stopped`
@@ -684,6 +684,7 @@
   function hear(data) {
     if (typeof data.error === "string") return hear.fail(data.error);
     if (typeof data.machine === "string") machine = data.machine;
+    if (typeof data.size === "string") sizes.push(data.size);
     if (typeof data.sharp === "boolean") sharp = data.sharp;
     if (typeof data.lost === "string") {
       back = true;
@@ -932,7 +933,7 @@
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
-      `memory   ${memory()}`,
+      `memory   ${memory()}`, `pools    ${sizes.join("; then ") || "not chosen yet"}`,
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),

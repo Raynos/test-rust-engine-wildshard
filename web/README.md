@@ -120,9 +120,11 @@ within a minute was the last: then it stops with a message (`Page::again` in
 
 `huge` holds a third more shape pages than `large`, and takes 260 MB more. A page tries it where the
 browser says 32 GB, which it does for more than about 24, and where everything together stays under
-2,450 MiB with a picture as large as the screen: 3456 x 2234 does, 5120 x 2880 doesn't. If the card
+2,450 MiB with a picture as large as the screen: 3456 x 2234 does, 5120 x 2880 doesn't. And only after
+an earlier visit flew for two minutes with `large` and without any trouble. If the card
 refuses it or is lost, or the browser dies while loading, the page goes on with `large`. A machine that
-had any such trouble once is never offered `huge` again.
+had any such trouble once is never offered `huge` again. The report that a player can copy has a line
+`pools`: the size, what spoke against `huge`, and every change since.
 
 With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.
