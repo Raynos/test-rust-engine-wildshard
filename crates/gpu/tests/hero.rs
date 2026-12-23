@@ -16,6 +16,8 @@ use wgpu::util::DeviceExt as _;
 const POST: &[u8] = include_bytes!("../../hero/tests/post.wshero");
 const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// As the page draws, where the card can.
+const SAMPLES: u32 = 4;
 
 fn to_sun() -> Vec3 {
     Vec3::new(0.5, 0.65, 0.45).normalize()
@@ -177,7 +179,10 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState {
+                count: if fragment.is_some() { SAMPLES } else { 1 },
+                ..Default::default()
+            },
             multiview_mask: None,
             cache: None,
         })
@@ -243,7 +248,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
     let corners = buffer(&s.file[s.hero.corners.clone()], wgpu::BufferUsages::VERTEX);
     let indexes = buffer(&s.file[s.hero.indexes.clone()], wgpu::BufferUsages::INDEX);
 
-    let texture = |[width, height]: [u32; 2], format, usage| {
+    let texture = |[width, height]: [u32; 2], format, usage, samples| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
@@ -252,7 +257,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format,
             usage,
@@ -261,7 +266,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         })
     };
     use wgpu::TextureUsages as U;
-    let picture = texture(s.picture.1, LIGHT, U::TEXTURE_BINDING | U::COPY_DST);
+    let picture = texture(s.picture.1, LIGHT, U::TEXTURE_BINDING | U::COPY_DST, 1);
     let [width, height] = s.picture.1;
     queue.write_texture(
         picture.as_image_copy(),
@@ -281,11 +286,13 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         [SUN_SIDE; 2],
         DEPTH,
         U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
+        1,
     );
-    let light = texture(s.size, LIGHT, U::RENDER_ATTACHMENT | U::COPY_SRC);
-    let far = texture(s.size, DEPTH, U::RENDER_ATTACHMENT);
-    let [picture, shadow, seen, far] =
-        [&picture, &shadow, &light, &far].map(|t| t.create_view(&Default::default()));
+    let light = texture(s.size, LIGHT, U::RENDER_ATTACHMENT | U::COPY_SRC, 1);
+    let samples = texture(s.size, LIGHT, U::RENDER_ATTACHMENT, SAMPLES);
+    let far = texture(s.size, DEPTH, U::RENDER_ATTACHMENT, SAMPLES);
+    let [picture, shadow, mixed, seen, far] =
+        [&picture, &shadow, &light, &samples, &far].map(|t| t.create_view(&Default::default()));
     let linear = wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
@@ -367,7 +374,7 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &seen,
                 depth_slice: None,
-                resolve_target: None,
+                resolve_target: Some(&mixed),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(grey),
                     store: wgpu::StoreOp::Store,

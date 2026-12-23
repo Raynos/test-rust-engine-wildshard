@@ -37,10 +37,21 @@ struct Spirit {
   o.part = hero.paints[min(v.place.w, 63u)].w;
   return o;
 }
-@fragment fn fs_spirit_depth(v: Spirit) -> @location(0) vec4f {
+struct SpiritDepth { @location(0) none: vec4f, @builtin(sample_mask) mask: u32 }
+@fragment fn fs_spirit_depth(v: Spirit) -> SpiritDepth {
   let cover = textureSample(hero_picture, hero_smooth, v.uv).a;
-  if ((v.part == SPIRIT_HAIR && cover < 0.45) || (v.part > SPIRIT_EYE && cover < 0.3)) { discard; }
-  return vec4f(0.0);
+  var o: SpiritDepth;
+  o.none = vec4f(0.0);
+  o.mask = 15u;
+  if (v.part == SPIRIT_HAIR || v.part > SPIRIT_EYE) {
+    // A strand is thinner than a pixel from a few metres on: it takes as many of the four samples as it covers.
+    // Locks next to each other don't all take the same ones. A pixel of one sample is there from a third on.
+    let some = u32(clamp(cover + 0.05, 0.0, 1.0) * 4.0 + 0.5);
+    let one = select(8u, 2u, v.finish.x > 0.5);
+    o.mask = select(select(select(select(0u, one, some >= 1u), one | 1u, some >= 2u), 15u ^ (10u - one), some >= 3u), 15u, some >= 4u);
+    if (o.mask == 0u) { discard; }
+  }
+  return o;
 }
 
 fn spirit_hash(p: vec3f) -> f32 {
