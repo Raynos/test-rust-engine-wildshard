@@ -214,7 +214,7 @@ copied at half size, as copying a whole one takes a second; `--whole` films ever
 The engine draws 120 frames a second (`--frames`), of which one in four is filmed: at 30 it brought in far less a second,
 and land fell to 14% where the rides had 42 to 60%. The end of each part is also
 taken without the zones' own shapes and without copies, to tell which of them a pop lies in. `return-line` is short, for
-files that come slowly. `return` only flies forwards; `away` flies backwards from the same pines, with the same view. A film also looks for holes, and says "no hole" only if one made on purpose showed up.
+files that come slowly. `return` only flies forwards; `away` flies backwards from the same pines, with the same view; `forest` looks down on Pine Hollow from 60 m, at 10 and at 50 m/s. A film also looks for holes, and says "no hole" only if one made on purpose showed up.
 `film-look` also counts pieces that float: small dark islands in front of the sky that touch nothing and stay longer
 than a tenth of a second. It looks only above the horizon and only before a bright, bluish or white sky; with less than
 5% of that in the picture it says that nobody checked. A piece in front of land, or under 4 pixels of the half picture, is missed. Then the card is free. `flight film-look <folder>` searches those parts for pops without a browser and

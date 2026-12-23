@@ -216,6 +216,19 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "away.json"), JSON.stringify(legs));
 }
 
+// Forest from above: most of what people see change there is trees. In Pine Hollow (cell 0, -1 of the ten-zone world,
+// seed 81), from 120 m south of its middle, at 60 m, looking down a little; the fast part ends beyond its north edge.
+{
+  const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], points: Point[] = [[0, 0, 60, -CELL + 120, 0, -0.35]];
+  for (const [name, speed, seconds] of [["wait", 0, 1], ["forest, 10 m/s", 10, 8], ["forest, 50 m/s", 50, 8]] as const) {
+    const [from, , , south] = points.at(-1)!;
+    for (let i = 1; i <= seconds * 10; i++) points.push([+(from + i / 10).toFixed(4), 0, 60, south - speed * i / 10, 0, -0.35]);
+    legs.push({ name, from, to: +(from + seconds).toFixed(4), ...(speed ? { look: true } : { rest: true }) });
+  }
+  lines("forest", "60 m above Pine Hollow, forwards at 10 and then at 50 m/s, looking down on the trees.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "forest.json"), JSON.stringify(legs));
+}
+
 // The standing list of jumps: past every zone of the ten-zone world (seed 81), two at a time, one on each side of the
 // road. Each stretch begins low and fast, so that detail has just given way and comes back while it is filmed.
 {
