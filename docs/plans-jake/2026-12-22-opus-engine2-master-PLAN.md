@@ -799,6 +799,34 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, rooms with 16 sizes, second flight.** The whole ride passed with no room given up,
+  at most 3 allocations a frame, and no errors. The old/new pictures from nine places decide whether
+  it goes in. It no longer waits for the streamer: loader first, then rooms, then the streamer.
+- **2026-12-23, mountains cut off at a zone's border.** Nalati's west cliff is a flat wall up to
+  140 m high and stands in the menu's first picture. Mossgate has them up to 170 m, Pine Hollow up
+  to 47. The ring closed the land with a plain cliff wherever a mountain met the border. New rule: a
+  mountain at the border ends in a slope or a rock face with relief, and the skyline seen from
+  inside the zone stays. Nalati first, then Mossgate, then Pine Hollow.
+- **2026-12-23, a rough line is not a lost zone.** The rule for a zone that can't be had gave up
+  after three bad answers. On a line that spoils 8% of them this happens by chance, and the zone
+  stood unfinished for up to 15 s. Now it takes four for a zone's first group or eight things in a
+  row, and it asks again after 2, 4, 8 and 15 s.
+- **2026-12-23, bars for the small zone form.** Unpacking costs 5 to 6 times as much processor time
+  per page, so several loaders share one zone over a board in shared memory. Online only when: the
+  ten zones compare clean, nine picture pairs show no difference, the first visit is no slower, the
+  second at most 0.5 s slower, and a quick turn at most 0.2 s slower (phone 0.4 s). Old and new
+  files may stand in one world, so it goes zone by zone.
+- **2026-12-23, light at corners is a zone's own choice.** Fitting the corners' light to the whole
+  face cures large areas in Driftwood and Mossgate that were evenly too dark, and gives the village
+  nothing. So a zone asks for it with `zone.faceLight()`.
+- **2026-12-23, paint must be read where the ground came from.** Driftwood's islands moved, but
+  their ground read its paint at the new place. Every build now compares the paint with the room's
+  and stops on a difference.
+- **2026-12-23, a way down needs its ground looked at from every side.** At one of Cratefall's new
+  entrances one could walk in under the hill. The walk test now leaves every entrance on foot in
+  eight directions.
+- **2026-12-23, later: a side wall for the world's rim.** At the rim one can see under the land, for
+  example the black box round Pine Hollow's mines. An earth wall along the rim would close it.
 - **2026-12-23, models get rooms on the card, first flight.** With rooms and shared rows the hard
   dive writes 1.5 MB a frame instead of 23.9, and 0.4 at rest instead of 25.3. Time in the same part
   went from 16.9 to 9.1 ms, on a much busier Mac, so it is a hint. The rows were 96% full and 941
