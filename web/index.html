@@ -110,7 +110,7 @@
   #loading .early small { font: 12px/1.4 var(--mono); }
   #loading .now { min-height: 1.55em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #loading .keys:empty, #loading .hint:empty { display: none; }
-  #loading .hint { font-size: 12px; color: var(--dim); }
+  #loading .hint { font-size: 12px; color: var(--text); }
   #loading button, #loading .keys a {
     min-height: 44px; box-sizing: border-box; padding: 11px 26px; border: 1px solid var(--cyan);
     background: rgba(6, 10, 18, .78); color: var(--cyan); font: 12px/20px var(--mono); letter-spacing: .1em; text-decoration: none; cursor: pointer;
@@ -249,8 +249,8 @@
     </div>
     <div class="bar all"><i data-el="bar"></i></div>
     <div class="now" data-el="now">Loading the engine</div>
-    <div class="hint" data-el="hint"></div>
     <div class="keys" data-el="keys"></div>
+    <div class="hint" data-el="hint"></div>
     <div class="cols" data-el="cols"></div>
     <footer><span data-el="build"></span></footer>
   </div>

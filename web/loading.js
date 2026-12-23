@@ -342,7 +342,7 @@
     short(bytes) { hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
     not_kept(why) {
       note(`The browser's store said no: ${why}`);
-      hint("The browser keeps nothing of the world on disk now, perhaps because this page is open twice. More of it loads again as you fly.");
+      hint("This browser keeps nothing on disk, so it downloads again every time. Perhaps this is a private window, or the page is open twice.");
     },
     /** One thing that runs, all of it in one message. */
     part(v) {
