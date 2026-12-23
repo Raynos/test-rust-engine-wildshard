@@ -31,7 +31,7 @@ use crate::layout::{self, KindFile, Layout};
 use crate::links::Making;
 use crate::moved;
 use crate::order::Cutter;
-use crate::packed::to_message;
+use crate::packed::{message_of, to_message};
 use crate::pieces::{Ask, Pieces, unpacked, unpacked_words};
 use crate::steps::{self, Steps, Watch, let_go, part_in, within};
 use crate::store::{self, Hash};
@@ -40,6 +40,13 @@ use crate::zone::{Body, Facts, Unpacker, Zone};
 
 /// In place of a number of tiles: asks for solid shapes.
 pub const SOLID: u32 = u32::MAX;
+/// In place of a number of tiles: asks for the map of a field, cut into the card's blocks.
+pub const MAP: u32 = u32::MAX - 1;
+
+/// What the last part of an answer says.
+fn is_map(ask: &Array) -> JsValue {
+    (ask.get(4).as_f64() == Some(MAP as f64)).into()
+}
 
 /// Between two words to the loading screen about the same file, in milliseconds.
 const TELL_MS: f64 = 50.0;
@@ -1035,6 +1042,12 @@ impl Loader {
         let Some(Held { zone, kept }) = zones.get_mut(kind).and_then(Option::as_mut) else {
             return self.answer(ask, Err("no such zone".into()));
         };
+        if n(4) == MAP {
+            // It lies in the front, so it is always here.
+            let map = zone.map(what);
+            let bytes = map.map(|m| message_of(m.bytes(), |out| m.pack(out)));
+            return self.send(ask, bytes);
+        }
         let wait = |missing| {
             let ask = ask.clone();
             self.waiting
@@ -1076,10 +1089,14 @@ impl Loader {
     }
 
     fn answer(&self, ask: &Array, bytes: Result<Vec<u8>, String>) {
+        self.send(ask, bytes.map(|b| Uint8Array::from(&b[..])));
+    }
+
+    /// Gives the bytes away. The last part of an answer says that it is a map.
+    fn send(&self, ask: &Array, bytes: Result<Uint8Array, String>) {
         match bytes {
             Ok(bytes) => {
-                let bytes = Uint8Array::from(&bytes[..]);
-                let answer = Array::of3(&ask.get(0), &ask.get(1), &bytes);
+                let answer = Array::of4(&ask.get(0), &ask.get(1), &bytes, &is_map(ask));
                 let only = Array::of1(&bytes.buffer());
                 let _ = self.scope.post_message_with_transfer(&answer, &only);
             }
@@ -1092,7 +1109,8 @@ impl Loader {
 
     /// An answer with nothing in it.
     fn refuse(&self, ask: &Array) {
-        let answer = Array::of2(&ask.get(0), &ask.get(1));
+        let (none, is_map) = (JsValue::UNDEFINED, is_map(ask));
+        let answer = Array::of4(&ask.get(0), &ask.get(1), &none, &is_map);
         let _ = self.scope.post_message(&answer);
     }
 
@@ -1317,12 +1335,12 @@ async fn open(
 ///
 /// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout}` or
 /// `{error}`; the layout is empty from all but the first worker. After that each message
-/// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes]`, or
-/// without `bytes` if the file is broken there. That can take as long as the download of a piece,
+/// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes, is_map]`,
+/// or without `bytes` if the file is broken there. That can take as long as the download of a piece,
 /// and answers come in any order; the least `rank` is fetched first. `what` is a group if `tiles`
 /// is 0, and otherwise the first of so many texture tiles. If `near` isn't 0, it is the near pages
 /// of that group which are wanted, with a bit for each page that has one. With `SOLID` for
-/// `tiles`, `what` is what `Zone::solid` takes.
+/// `tiles`, `what` is what `Zone::solid` takes, and with `MAP` it is a field.
 ///
 /// The first worker also takes what `eye_out` makes, and sends five numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is

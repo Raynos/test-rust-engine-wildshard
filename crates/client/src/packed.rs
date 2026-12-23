@@ -40,7 +40,7 @@ pub fn number(from: &mut impl Source) -> Option<u32> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::{Message, to_message};
+pub use browser::{Message, message_of, to_message};
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -53,6 +53,11 @@ mod browser {
     pub fn to_message(pack: impl Fn(&mut dyn FnMut(&[u8]))) -> Uint8Array {
         let mut size = 0;
         pack(&mut |bytes| size += bytes.len() as u32);
+        message_of(size, pack)
+    }
+
+    /// The same for `size` bytes, no more and no less.
+    pub fn message_of(size: u32, pack: impl FnOnce(&mut dyn FnMut(&[u8]))) -> Uint8Array {
         let out = Uint8Array::new_with_length(size);
         let mut at = 0;
         pack(&mut |bytes| {

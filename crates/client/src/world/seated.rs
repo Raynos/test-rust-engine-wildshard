@@ -7,6 +7,7 @@ use stream::seats::{MODELS, RUNGS, Seat, TABLES};
 use super::*;
 use crate::held::{Held, ROWS_FOR_TWO};
 use crate::needs::{BUDGETS, SEATS};
+use crate::steps::let_go;
 
 /// Page slots for the shapes of plants, after the far records.
 pub(super) const PLANT_SLOTS: u32 = BUDGETS[PLANTS][needs::PLANT_PAGES] / 2 * ROWS_FOR_TWO;
@@ -40,7 +41,8 @@ pub(super) struct Tables {
     lists: [Vec<u32>; 2],
     /// The draw list of each baked look, by `Variant::bits`.
     baked: [u32; 8],
-    filling: Vec<Filling>,
+    /// Plants whose maps are on their way to the card.
+    filling: maps::Waits<(Seat, Plants), Blocks>,
     /// Frames since a seat was last filled.
     quiet: u32,
     /// Kinds whose zones have to be written again, and whether their light has changed.
@@ -50,11 +52,19 @@ pub(super) struct Tables {
     light: bool,
 }
 
-/// Plants whose maps are on their way to the card.
-struct Filling {
-    seat: Seat,
-    rows: Plants,
-    done: usize,
+/// The map of a field in blocks, as a loader sent it.
+struct Blocks(Uint8Array);
+
+impl maps::Blocks for Blocks {
+    fn blocks(&self) -> f64 {
+        self.0.length() as f64 / (FIELD_BLOCK_WORDS * 4) as f64
+    }
+}
+
+impl Drop for Blocks {
+    fn drop(&mut self) {
+        let_go(&self.0);
+    }
 }
 
 /// What a kind has. Without a part of it the zone is drawn without that.
@@ -179,7 +189,7 @@ impl Tables {
             blocks: (0..blocks).rev().collect(),
             lists: next.map(|first| (first..first + OWN_LISTS).rev().collect()),
             baked,
-            filling: Vec::with_capacity(SEATS[PLANTS] as usize),
+            filling: maps::Waits::new(SEATS[PLANTS] as usize),
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
             stale: Vec::with_capacity(most),
@@ -411,48 +421,43 @@ impl World {
         };
         write_plants(&r.pools, f, &rows);
         k.request(r, self.own_shaders, |kind| kind == SKY);
-        self.tables.filling.push(Filling {
-            seat: s,
-            rows,
-            done: 0,
-        });
+        let counts = k.facts.fields.iter().map(|f| maps::blocks([f.w, f.h]));
+        let tickets = self.tables.filling.begin((s, rows), counts);
+        for (field, ticket) in tickets.enumerate() {
+            self.ask_map(ticket, s.content, field as u32);
+        }
         Some(())
     }
 
-    /// Sends some more blocks of field maps. Whose are all there gets its plants.
+    /// Sends some more blocks of field maps, from whichever have come. Whose are all there gets its
+    /// plants.
     fn fill_maps(&mut self, r: &Renderer) {
-        let mut left = BLOCKS_A_FRAME;
-        while left > 0 && !self.tables.filling.is_empty() {
-            let part = &mut self.tables.filling[0];
-            let k = &mut self.kinds[part.seat.content as usize];
-            let (mut first, all) = (0, part.rows.blocks.len());
-            for f in &k.facts.fields {
-                let count = maps::blocks([f.w, f.h]) as usize;
-                let map = &k.facts.field_maps[f.map as usize..][..(f.w * f.h * 2) as usize];
-                while left > 0 && (first..first + count).contains(&part.done) {
-                    maps::cut(
-                        map,
-                        [f.w, f.h],
-                        (part.done - first) as u32,
-                        &mut self.map_block,
-                    );
-                    r.pools
-                        .write_field_map(part.rows.blocks[part.done], &self.map_block);
-                    (part.done, left) = (part.done + 1, left - 1);
+        let filling = &mut self.tables.filling;
+        while let Some(a) = self.map_inbox.borrow_mut().pop_front() {
+            if a.turn == self.turn {
+                filling.take(a.ticket, a.bytes.map(Blocks));
+            }
+        }
+        filling.write(BLOCKS_A_FRAME, |(_, rows), n, from, at| {
+            let at = at * FIELD_BLOCK_WORDS * 4;
+            r.pools
+                .write_field_map_from(rows.blocks[n as usize], &from.0, at);
+        });
+        while let Some(((seat, rows), whole)) = self.tables.filling.done() {
+            let k = &mut self.kinds[seat.content as usize];
+            if whole {
+                for (i, &share) in k.spread.iter().enumerate() {
+                    write_field(&r.pools, &k.facts, &rows, i, share);
                 }
-                first += count;
+                k.at.plants = Some(rows);
+            } else {
+                // Its file is broken there. It keeps the seat, or it would be asked for again and
+                // again, and stands there without plants.
+                self.tables.blocks.extend(rows.blocks);
             }
-            if part.done < all {
-                return;
-            }
-            let done = self.tables.filling.remove(0);
-            for (i, &share) in k.spread.iter().enumerate() {
-                write_field(&r.pools, &k.facts, &done.rows, i, share);
-            }
-            k.at.plants = Some(done.rows);
-            self.tables.sits[PLANTS].push(done.seat.content);
+            self.tables.sits[PLANTS].push(seat.content);
             self.seats_filled += 1;
-            self.brain.tables(done.seat, Some(Costs::default()));
+            self.brain.tables(seat, Some(Costs::default()));
         }
     }
 
@@ -502,9 +507,8 @@ impl World {
                 self.tables.kinds.leave(s.seat, s.turn);
             }
             PLANTS => {
-                let part = self.tables.filling.iter().position(|f| f.seat == s);
-                let part = part.map(|i| self.tables.filling.remove(i).rows);
-                if let Some(rows) = part.or_else(|| k.at.plants.take()) {
+                let part = self.tables.filling.remove(|f| f.0 == s);
+                if let Some(rows) = part.map(|f| f.1).or_else(|| k.at.plants.take()) {
                     self.tables.blocks.extend(rows.blocks);
                 }
                 self.tables.plants.leave(s.seat, s.turn);
