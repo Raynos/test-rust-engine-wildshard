@@ -13,7 +13,7 @@
 5. **Whole page: 6.0 GB becomes about 0.7 GB [r]**, plus whatever remains of the 1.5 GB in the graphics process that nobody can explain yet. 60 MB isn't possible: three canvas pictures alone are 93 MB.
 6. **The same for 10, 6,561 or a million zones.** 6,561 zones with today's tables kept would need 11.3 GB for the tables alone [r from m]. A million zones add two levels to the tree: under 1 MB.
 7. **Loading by group: 57.1 MB/s becomes 21.2, the worst second 130 becomes 28** [m].
-8. **A sudden turn never shows a hole.** It starts at 27 px, is at 14 px after 5 frames, and after 20 at about full detail up to 30 m and 3.4 to 6.8 px higher up [r from m]. Whether one sees that is being filmed.
+8. **A sudden turn never shows a hole.** But 27 px clearly shows, and 14 px still does on trees and far mountains. So the ladder goes down to about 7 px in all directions, and only finer steps come from disk (2.4, "The films"). Lines 4 and 5 were reckoned with 27 px; with 7 px shapes take about 320 MB near the ground (3).
 9. **50 Mbit/s doesn't carry a first flight at 500 m/s close to the ground**, not even its ladder. At 400 m it carries a ladder of 54 px, at 1,667 m one of 7 px [r from m]. What is on disk is always full.
 10. **The largest open problem is in the cook:** the balls of coarse groups are 3 to 4 times as wide as their own points. So a low flight at 500 m/s needs 144 Mbit/s even for a ladder of 109 px [m].
 
@@ -42,7 +42,7 @@ Today the brain wants the finest detail in *all* directions, and a second ahead,
 
 ### 2.2 The three loops
 
-**The ladder: by distance, all directions, never asks what is seen.** It is today's rule ("wanted within error x 1,000 m") at 27 px instead of 1.7. Coarse comes before fine on every level, and a parent stays until all its children are in.
+**The ladder: by distance, all directions, never asks what is seen.** It is today's rule ("wanted within error x 1,000 m") at about 7 px instead of 1.7; I first took 27 (2.4, "The films"). Coarse comes before fine on every level, and a parent stays until all its children are in.
 
 **The finest: below what won a pixel.** The card notes for 216 x 140 pixels of each frame, 1 in 256, which *cluster* is in front: 121 KB. A cluster knows the group that is finer than it; those groups are wanted, if they are within reach. That goes down one step for each answer. It is asked for now, and for 0.1 and 0.25 s ahead on the path. If the pool is full, one number `q` coarsens everything evenly, as it does today.
 
@@ -76,7 +76,7 @@ The ladder by groups, all round, today's bytes [m]:
 | 6.8 | 289 MB | 125 MB | 249 MB | 116 MB |
 | 1.7 | 3,370 MB | 2,888 MB | 3,283 MB | 2,761 MB |
 
-I take 27 px now, and 14 px once question B has made shapes 3 times smaller (34 MB then).
+I took 27 px, and 14 px once shapes are 3 times smaller. The films changed that: see 2.4, "The films".
 
 ### 2.4 What is seen, a sudden turn, and a wall
 
@@ -111,6 +111,16 @@ It has to be the cluster: all finer groups of the winning *page* are 1.3 to 2 ti
 | Full detail | 17 to 19 | 21 to 24 | 38 | 79 frames |
 
 5 frames bring about 8 MB (500 pieces of 16 KB), 20 frames 21 to 45 MB. In frame 0 the brain already knows the new direction and asks by box, coarse first; that can save the first round. Fetching two steps at once isn't faster and misses more. New detail eases in over 0.2 s as it does today.
+
+**The films, and the rule from them.** The real engine turned by 180 degrees in half a second, 61 pictures, at 2 m in the village and at 60 m in Nalati, held at 27 px, 14 px and full detail. First impressions [b], from single pictures, not from the turn in motion:
+
+- **2 m, 27 px: one sees it.** Trees are large flat shards; houses, path and hills are nearly right. **14 px: milder,** the leaves are still shards.
+- **60 m, 27 px: one sees it.** Far mountains are wedges, near trees balls, some towers are missing. **14 px: much better,** one mountain is still half a wedge.
+- Grass and wheat got thinner only through my test's switch. In the design they don't wait for the disk.
+- **Rule: a quick turn never falls below about 7 px.** Everything down to that size stays on the card, in all directions. Only finer steps come from disk: about 9 more frames at 2 m, 23 at 60 m [r].
+- **That 7 px doesn't show is not filmed yet.** 6.8 and 3.4 px belong in the films of the next world, when coarse trees and far mountains, the weak link, are mended.
+- **Price [m]: 289 MB on the card at 2 m and 249 at 400 m, instead of 56 and 37,** ten zones mixed, today's bytes; the winners come on top. A world of one kind, with the streamer's new boxes, at 60 m / 400 m: Village 143 / 88, Nalati 339 / 268, Cratefall 436 / 355, Sky Reach 1,063 / 955. Tighter boxes save a quarter at most.
+- **Where it can't hold yet:** Sky Reach alone is larger than today's pool of 805 MB, so `q` must still be allowed to go below 7 px there. On a first flight 50 Mbit/s carries 7 px only from 1,667 m up (2.10).
 
 **Out from behind a wall [m].** Share of the pixels whose group had not been seen yet (mean of four places, worst in brackets), if only what is seen is loaded, and if also what is seen 0.25 s ahead is:
 
@@ -248,11 +258,11 @@ So each line carries this ladder, today / if every step shrinks as the whole fil
 | The file's ball | 64 MB, 21.7/s | 35 MB, 5.6/s | 78 MB, 4.2/s |
 | Own points only (floor) | 33 MB, 14.1/s | 19 MB, 2.3/s | 42 MB, 3.5/s |
 
-The second row needs one change in the streamer and today's files. Towards the third row: **the cook stores a grown box.** Wherever a finer group is wanted, all above it must be wanted too. That needs no box round the finer one: the coarser is wanted from further away, by (its error - the finer's error) x 1,000.5 m x `q`. So the cook takes the group's own box, and adds only what a finer box sticks out by more than that at 27 px. It is then right at every finer setting too. The walk from the top stays as it is. A world of one file each, 27 px, 60 m / 400 m, MB on the card [m]:
+The second row needs one change in the streamer and today's files. Towards the third row: **the cook stores a grown box.** Wherever a finer group is wanted, all above it must be wanted too. That needs no box round the finer one: the coarser is wanted from further away, by (its error - the finer's error) x 1,000.5 m x `q`. So the cook takes the group's own box, and adds only what a finer box sticks out by more than that at 27 px. It is then right at every finer setting too. The walk from the top stays as it is. The streamer has these boxes since 31874a7. A world of one file each, 27 px, 60 m / 400 m, MB on the card [m]:
 
 | Box | Nalati | Village | Cratefall | Sky Reach |
 | --- | ---: | ---: | ---: | ---: |
-| Round all finer, today | 97 / 65 | 64 / 26 | 96 / 67 | 257 / 209 |
+| Round all finer, then | 97 / 65 | 64 / 26 | 96 / 67 | 257 / 209 |
 | **Grown for 27 px** | 62 / 29 | 45 / 9 | 54 / 28 | 166 / 118 |
 | Own box, wants passed up | 51 / 19 | 42 / 8 | 48 / 24 | 145 / 101 |
 
@@ -306,6 +316,8 @@ From 400 m up the triangles are smaller than pixels: 8 to 14 million for 7.7 mil
 
 Bytes, today and after all steps: always loaded for the world up to 40 MB, then 0.6; a low flight at 100 m/s over new land 57 MB/s, then 21, or 6 to 8 if only what is seen is fetched; the same land again 0; 6,561 zones on the server 501 GB, then 510; on disk 4 GB, a setting.
 
+**With the 7 px rule (2.4) the tables above are too low:** they were reckoned with a ladder of 27 px. Near the ground shapes then take about 320 MB after all steps instead of 160, and about 110 with B's 3x; both sums grow by as much, to about 860 and 590 MB [r]. Higher up `q` has to give more.
+
 ## 4. What I measured, and how to repeat it
 
 Ten real files of `out/v2/roads/look` (764 MB with all files, copied at 13:29), placed as 6,561 *different* zones: no two share anything. The Mac was busy with others all the time (load 30 to 100): speeds are lower bounds, counts are exact. The programs are in [tools/probe](../../tools/probe/README.md): `need` walks today's rule; `seen` draws in software and finds winners; `win` goes down from the ladder; `turn` turns and passes walls; `floor` and `middle` are the ladder; `wide`, `coarse`, `tight` and `close` its boxes; `again` how long a group stays out of sight; `line` what a flight sees for the first time; `score` orders the line; `round` lists for blocks; `tiles`, `heads`, `pack`, `tree` tiles, tables and packing; `store/` Chrome's storage and the card's answer. Leaves and glass never hide anything in `seen`, and grass isn't counted. The replay is the engine's own, with a counter for requests added:
@@ -324,7 +336,8 @@ Web sources: [Nanite's talk][nanite] (loading by group, two forms, coarse root a
 
 | Risk | Early test |
 | --- | --- |
-| 27 px is seen in a turn | films at 27 and 14 px beside full detail |
+| 7 px is seen in a turn (27 and 14 are) | films of the next world at 7 px |
+| The 7 px ladder doesn't fit | one-kind worlds of all ten files, `close` |
 | Finding the winner is dear on the card | a trial build with timers |
 | Card's answer late under load | log its age in frames; over 4: ladder only |
 | Dropped shaders stay in memory | build and drop 2,000; watch the process |
@@ -343,7 +356,7 @@ Web sources: [Nanite's talk][nanite] (loading by group, two forms, coarse root a
 | Step | Work | Pass mark |
 | --- | --- | --- |
 | 1. Unpacked pages on disk, 4 readers | small | 24 MB cold in under 60 ms |
-| 2. Winners, ladder, balls for boxes | medium | turn as in 2.4; no hole |
+| 2. Winners, ladder, balls for boxes | medium | no turn below 7 px; no hole |
 | 3. Tables by zone, two sizes of seat | medium | 100 kinds, same memory +-2% |
 | 4. New files: groups, links, own boxes | large | 21 MB/s in the replay |
 | 5. Tree in bricks | medium | 6,561 kinds: under 3 MB held |
@@ -352,7 +365,7 @@ Web sources: [Nanite's talk][nanite] (loading by group, two forms, coarse root a
 | 8. Phone budget and "storage refused" | small | an iPhone for 10 minutes |
 
 - **Better by themselves with today's files: 1, 2, 3 and 7.** 1 comes first since 2 leans on it. 1 also ends all unpacking on a second visit.
-- **Step 2 can take the pool from 805 to 268 MB** if the card names winners: full detail up to 30 m, and `q` gives a little at 100 m. With `cover.rs`'s rule it takes 400 MB.
+- **Step 2 could take the pool from 805 to 268 MB** if the card names winners: full detail up to 30 m, and `q` gives a little at 100 m. That was with 27 px; with 7 px it is about 320 MB near the ground [r]. With `cover.rs`'s rule it takes 400 MB.
 - 3 is what makes the world possible that was asked for: today 32 kinds don't fit. 4 changes the files for good, once.
 
 **Thrown away:** page slots of 16 KB, segments, the table of pages, `.wsworld` as one block in memory, `Facts` for every kind for good, files in RAM, and the finest detail in all directions and a second ahead on the card. **Kept:** clusters, groups, the reach rule, `q`, easing in, the brain's shape, the hidden-surface pass for drawing, far records.

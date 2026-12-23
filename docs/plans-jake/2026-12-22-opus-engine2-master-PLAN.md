@@ -799,6 +799,24 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, thinning trees left far too early.** The cook sets in metres how far such a tree
+  stays. The streamer shortened that twice, by the picture's rows and by the land's detail: to
+  46% on a 1,504-row screen, to 6 to 17% on a phone. The cook's metres now hold everywhere, and
+  only shapes get plainer. For the release after 25; phones still have to show that they can hold it.
+- **2026-12-23, haze by distance belongs to the zone's fog, never to its shaders.** The cook
+  paints far things without a shader's own haze, so live and painted differ by up to 40 of 255.
+  Six zones get their haze moved; the fog learns a warmer colour towards the sun.
+- **2026-12-23, no shapes that a shader hides near by.** Nalati's far trees had a second crown
+  hidden inside 170 m. The engine mixed the paint back in before the cut, so it flashed up as green
+  sheets over near trees. The cook now makes far shapes itself, and `wshard check` names the others.
+- **2026-12-23, stand-ins take the light of what they stand for.** Plain rocks inside full ones
+  were lit from inside a shadow, and Nalati's summit looked black from the village.
+- **2026-12-23, where the size stands.** About 382 MB; about 320 with the coder for small pictures,
+  which still has a fault with see-through tiles. Checked and closed, since they save little: finest
+  pictures dropped, unseen faces, corners shared with coarser steps. The goal of 240 now depends
+  on lighter zones, one by one.
+- **2026-12-23, the new loader waits for its review's findings.** A failed download nobody asks for
+  again, a stale side file that pulls whole zones into memory, and requests repeated without end.
 - **2026-12-22, a change of size takes 100 m of flight, not a fixed time.** Growing took 2 s. At
   200 m/s that left 36% of the thinning picture short of its size on a large screen (14% before)
   and 74% at the small size (45% before). It now takes 100 m of flight, never over 2 s and never
