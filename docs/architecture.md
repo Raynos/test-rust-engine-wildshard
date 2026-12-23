@@ -372,10 +372,14 @@ still downloaded ahead at full speed, seen or not.
 - *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
   (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
   Without a disk, front and tables are downloaded again, and the loading screen says so.
-- *The disk* takes 108% of the files that the 5 x 5 cells round the player need, never over 1 GB,
-  whatever the number of cells or kinds, and less if the browser gives less. With more kinds than
-  fit, the one left longest ago goes first. Nothing that the player stands in or beside is dropped.
-  **It goes back to 250 MB as soon as the ten zones together are under 240 MB** (688 MB today).
+- *The disk, now:* never over 1 GB, whatever the number of cells or kinds, and less if the browser
+  gives less. Below that it takes 108% of the files that the 5 x 5 cells round the player need. With
+  more kinds than fit, the one left longest ago goes, and is downloaded again when it comes near.
+  Nothing that the player stands in or beside is dropped.
+- *The disk, as soon as the ten zones together are under 240 MB* (688 MB today): never over 250 MB,
+  Jake's number. That holds about ten kinds. With 25 different kinds round the player, all of them
+  still come ahead into memory, but some are downloaded again on a second visit. That is the price.
+- *The gate* checks the disk's ceiling only.
 - *What stays* for a kind seen only from afar: under 400 bytes in the page (box, coarsest group,
   needs, name, hash).
 - *Three answers:* the bytes, "broken for good", and "late", after which the seat is given back. Each
