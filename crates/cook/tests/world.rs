@@ -111,7 +111,7 @@ fn a_world_of_new_zones_comes_in_pieces() {
     for k in 0..2 {
         let zone = format::zone::ZoneFile::read(&new[k]).expect("zone");
         assert_eq!(front.kinds[k].root_hash, zone.front.head.root_hash);
-        assert_eq!(front.kinds[k].needs[..], zone.front.head.needs[..13]);
+        assert_eq!(front.kinds[k].needs, zone.front.head.needs);
         // The coarsest group, as the streamer finds it in the old file.
         let real = stream::real::RealZone::read(&old[k]).expect("old zone").info;
         let top = front.kinds[k].top;

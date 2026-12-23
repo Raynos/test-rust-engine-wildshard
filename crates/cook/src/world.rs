@@ -280,7 +280,7 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
         let z = ZoneFile::read(file).map_err(say)?;
         let h = z.front.head;
         let things = z.things().map_err(say)?;
-        let mut kind = Kind {
+        let kind = Kind {
             root_hash: h.root_hash,
             file_len: u32::try_from(h.file_len.get()).map_err(|_| format!("{name} is over 4 GB"))?,
             flags: h.flags,
@@ -291,9 +291,9 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
             shader_groups: things.shader_groups.len() as u32,
             model_pages: h.model_pages,
             movers: things.movers.len() as u32,
+            needs: h.needs,
             ..Default::default()
         };
-        kind.needs.copy_from_slice(&h.needs[..13]);
         let entry = WorldShard {
             root_hash: h.root_hash,
             bounds_min: h.bounds_min,

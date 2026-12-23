@@ -64,8 +64,8 @@ records! {
         ground: f32,
         /// Number of its piece. Pieces of kinds that stand side by side lie together.
         piece: u32,
-        /// The first 13 of `ZoneHead::needs`.
-        needs: [u32; 13],
+        /// `ZoneHead::needs`, all of them.
+        needs: [u32; 16],
         /// As in the zone's head, for the streamer: all it has to know before the zone's file is open.
         top: [u32; 8],
         /// Pages of a better far shape that never unload.
@@ -73,7 +73,7 @@ records! {
         shader_groups: u32,
         model_pages: u32,
         movers: u32,
-        reserved: [u32; 5],
+        reserved: [u32; 2],
     }
 }
 

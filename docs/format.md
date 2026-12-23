@@ -831,7 +831,7 @@ parts. All numbers of one part lie side by side.
 
 **The front** is what a page needs at the start, in one range: `WorldFront::read` checks and opens
 it. Its records are those of section 7, but for `Kind`, 192 bytes: the zone's root hash, length and
-bounds, the first 13 of its `needs`, its coarsest group as the streamer knows it (`top`), and how many
+bounds, all 16 of its `needs`, its coarsest group as the streamer knows it (`top`), and how many
 shader groups, pages of models and movers it has. So a page knows before it fetches a zone whether it
 has room, and the streamer can plan with zones whose files nobody has opened.
 
