@@ -799,10 +799,23 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, the new file form isn't proven after all.** It stores a shader's extra numbers in
+  1,023 steps over each group's range, so dim lamp light beside a flame is rounded away, and the
+  comparison allowed errors in proportion to that range. The comparison becomes absolute, wide
+  ranges get a finer form, and all ten zones run again.
+- **2026-12-22, shader data only as far as shaders are drawn.** The small size loaded it out to 240
+  m while shaders faded out at 40 m. That is up to 7,000 of about 23,600 pages at Driftwood.
+- **2026-12-22, no slimmed zone ships without a comparison.** `wshard compare` looks for every
+  triangle of the old pack in the new one and back, drawn and solid. It exists because slimming
+  lost 1,377 m2 of Driftwood's thin sheets and moved steep land by up to 25 m in Mossgate. Both
+  were found before anything went online. Each zone also keeps a fingerprint of what it holds.
+- **2026-12-22, the parallel start is online.** At 200 Mbit/s one can fly after 35 s instead of 56
+  in Chrome on a first visit, and after 2.6 s instead of 10.6 on the next. One run each, on a
+  busy Mac. Next: more zone shaders at once until the first flight, then "Fly early".
 - **2026-12-22, a world's number of zone kinds is no longer limited by the card's tables.** 32
   kinds start and fly for the first time, without errors, with the same 168 draw lists as ten
   kinds: tables, plants and shaders sit in a fixed number of seats that change hands in flight.
-  Tested in a copy, not on main yet. 100 kinds are not flown yet, and every kind's facts still
+  On main since 451afd4, not online yet. 100 kinds are not flown yet, and every kind's facts still
   load at the start.
 - **2026-12-22, the start was serial.** The engine's code, the card, the shaders and the world
   file waited for each other, and the loading screen hid what did run. Now a tiny first page
@@ -811,8 +824,11 @@ Newest first. Each line says what the plan said, what happened, and what replace
 - **2026-12-22, everything within 5 x 5 cells comes ahead at full speed.** Jake: loading a zone
   only when it is near risks a wall. What is seen decides the order, never whether it comes.
   Heavy zones stay near the start. PLAY waits for all of it; "Fly early" doesn't.
-- **2026-12-22, detail drops in flight because fixed room runs out,** not because frames are
-  slow: page slots near the ground, probably the card's lists higher up. Measured next.
+- **2026-12-22, detail falls when the page slots fill and then comes back far too slowly.** Near
+  the ground the slots do fill; everywhere else nothing was full in 81% of the frames, yet detail
+  returned at 3% a second, and only while the camera moved. (An earlier line here blamed full
+  lists higher up. That was a guess, and wrong.) Two cures: a fast way back, limited in pixels a
+  second instead of percent, and giving slots first to what is in view.
 - **2026-12-22, our own coder brings all ten zones from 532 to 406 MB** with nothing lost.
 - **2026-12-22, only committed files go online.** For three minutes an unfinished first page was
   live, because the upload took the working copy. The upload now builds from the commit.
