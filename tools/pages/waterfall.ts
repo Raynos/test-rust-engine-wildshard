@@ -21,7 +21,7 @@
 // as GitHub Pages does it (`line.ts`), and every thread says itself what it does (`ear.js`). The report goes
 // to out/start/<time>/: waterfall.md to read, and all that was heard as JSON.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -46,36 +46,48 @@ const HELD: Record<string, (now: string) => boolean> = { 'World starts to come':
 const mbit = Number(o.mbit) || null, delay = Number(o.delay), slower = Number(o.slow), limit = Number(o.limit) * 1000;
 
 type Event = [kind: string, name: string, from: number, to: number | null, more: any];
-interface Visit { browser: string; visit: number; began: number; events: { thread: string; load: number; e: Event }[]; asked: Asked[]; site: Site; ended: number; why: string; load: number }
+interface Visit { browser: string; visit: number; began: number; events: { thread: string; load: number; e: Event }[]; asked: Asked[]; site: Site; ended: number; why: string; load: number; most: { page: number; card: number } }
 interface Row { name: string; from: number; to: number; note: string }
 
 // ---- one visit -----------------------------------------------------------------------------------
 
 /** Safari's own processes, of Playwright. macOS starts them, so they aren't this program's children. */
-const webkits = () => execFileSync('ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' }).split('\n').flatMap((l) => { const m = l.match(/^\s*(\d+) .*ms-playwright.*com\.apple\.WebKit\.(WebContent|GPU)[^/]*$/); return m ? [Number(m[1])] : []; });
+const webkits = () => execFileSync('ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' }).split('\n').flatMap((l) => { const m = l.match(/^\s*(\d+) .*ms-playwright.*com\.apple\.WebKit\.(WebContent|GPU)[^/]*$/); return m ? [{ pid: Number(m[1]), card: m[2] === 'GPU' }] : []; });
+/** Chrome's: children of the one that has this profile. */
+const chromes = (profile: string) => {
+  const all = execFileSync('ps', ['-axwwo', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').flatMap((l) => { const m = l.match(/^\s*(\d+)\s+(\d+) (.*)$/); return m ? [{ pid: Number(m[1]), parent: Number(m[2]), text: m[3]! }] : []; });
+  const main = all.find((p) => p.text.includes(`--user-data-dir=${profile}`) && !p.text.includes('--type='))?.pid;
+  return all.filter((p) => p.parent === main && /--type=(renderer|gpu-process)/.test(p.text)).map((p) => ({ pid: p.pid, card: p.text.includes('--type=gpu-process') }));
+};
 
 async function browse(browser: 'safari' | 'chrome', site: Site, picture: string): Promise<Visit[]> {
-  const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = mkdtempSync(join(tmpdir(), 'waterfall-')), before = new Set(webkits());
+  const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = mkdtempSync(join(tmpdir(), 'waterfall-')), before = new Set(webkits().map((w) => w.pid));
   const context = await pw[browser === 'safari' ? 'webkit' : 'chromium'].launchPersistentContext(profile, {
     headless: true, ...(browser === 'chrome' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust, ...(o['no-card'] ? ['--disable-gpu'] : [])] } : { ignoreHTTPSErrors: true }),
     ...(phone ? { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
   });
   const slowed = new Map<number, ChildProcess>(), visits: Visit[] = [];
-  let watch: NodeJS.Timeout | undefined;
+  let watch: NodeJS.Timeout | undefined, weigh: NodeJS.Timeout | undefined, most = { page: 0, card: 0 };
   try {
     // Like a person's browser, or there is no menu.
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });`);
+    /** The pages' processes and the one for graphics, of this browser alone. */
+    const processes = () => (browser === 'chrome' ? chromes(profile) : webkits().filter((p) => !before.has(p.pid)));
+    // What Activity Monitor shows, read from outside twice a second, so it costs the page nothing.
+    weigh = setInterval(() => {
+      const all = processes(), said = all.length ? execFileSync(helper('ru'), all.map((p) => String(p.pid)), { encoding: 'utf8' }) : '';
+      for (const l of said.split('\n').filter(Boolean)) { const [pid, now] = l.split(' ').map(Number), what = all.find((p) => p.pid === pid)!.card ? 'card' : 'page'; most[what] = Math.max(most[what], now!); }
+    }, 500);
     if (slower > 1) {
-      const cdp = browser === 'chrome' ? await context.newCDPSession(context.pages()[0]) : null;
-      const slow = async () => {
-        const pids: number[] = cdp ? (await cdp.send('SystemInfo.getProcessInfo').catch(() => ({ processInfo: [] }))).processInfo.filter((p: any) => p.type === 'renderer' || p.type === 'GPU').map((p: any) => p.id) : webkits().filter((p) => !before.has(p));
-        for (const pid of pids) if (!slowed.has(pid)) slowed.set(pid, spawn(helper('slow'), [String(pid), String(slower)], { stdio: ['pipe', 'ignore', 'ignore'] }));
+      const slow = () => {
+        for (const { pid } of processes()) if (!slowed.has(pid)) slowed.set(pid, spawn(helper('slow'), [String(pid), String(slower)], { stdio: ['pipe', 'ignore', 'ignore'] }));
       };
-      watch = setInterval(() => void slow(), 100);
+      watch = setInterval(slow, 250);
     }
     for (let visit = 1; visit <= Number(o.visits); visit++) {
       const p = await context.newPage(), asked = site.asked.length, heard = site.heard.length, began = Date.now();
       let ended = 0, why = '', crashed = '';
+      most = { page: 0, card: 0 };
       p.on('crash', () => { crashed = 'the page crashed'; });
       void p.goto(`${site.url}${o.query}`, { waitUntil: 'commit' }).catch(() => {});
       const of = (name: string) => site.heard.slice(heard).flatMap((h) => h.heard).filter(([k, n]) => k === 'screen' && n === name).at(-1)?.[4]?.value;
@@ -91,10 +103,11 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
       await p.screenshot({ path: join(out, `${picture}${browser}-${visit}.png`), timeout: 5000 }).catch(() => {});
       await p.close();
       await sleep(500);
-      visits.push({ browser, visit, began, site, ended, why: why.replace(/\s+/g, ' ').slice(0, 300), load: loadavg()[0]!, asked: site.asked.slice(asked), events: site.heard.slice(heard).flatMap((h) => h.heard.map((e) => ({ thread: h.thread, load: h.load, e }))) });
+      visits.push({ browser, visit, began, site, ended, why: why.replace(/\s+/g, ' ').slice(0, 300), load: loadavg()[0]!, most: { ...most }, asked: site.asked.slice(asked), events: site.heard.slice(heard).flatMap((h) => h.heard.map((e) => ({ thread: h.thread, load: h.load, e }))) });
     }
   } finally {
     clearInterval(watch);
+    clearInterval(weigh);
     for (const s of slowed.values()) s.stdin?.end();
     await context.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
@@ -104,6 +117,13 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
 
 // ---- what it means -------------------------------------------------------------------------------
 
+/** On disk a zone's file is named by the first half of its root hash. */
+const ZONES = new Map(pages.flatMap(([, data]) => readdirSync(data).filter((n) => n.endsWith('.wshard')).map((n) => {
+  const file = openSync(join(data, n), 'r'), hash = Buffer.alloc(16);
+  readSync(file, hash, 0, 16, 224);
+  closeSync(file);
+  return [hash.toString('hex'), n.slice(0, -7)] as const;
+})));
 const ZONE = /^data\/(.*)\.(wshard|tables)$/;
 interface Facts { rows: Row[]; marks: [name: string, goal: string, now: string, ok: boolean | null][]; line: string; end: number }
 
@@ -172,6 +192,8 @@ function understand(v: Visit): Facts {
   const s = (at: number | undefined) => (at ? `${t(at).toFixed(1)} s` : 'never');
   // The menu looks at the start of the world file and drops the rest: that isn't the download.
   const firstZone = Math.min(...zones.map((z) => z.from!)), firstWorld = Math.min(...world.filter((z) => ZONE.test(z.name) || !z.cut).map((z) => z.from!));
+  // A phone ends a page that takes too much; nobody knows its limit, so there is no goal.
+  const memory: Facts['marks'] = [['Most memory, page and workers', '', mb(v.most.page), null], ['Most memory, graphics process', '', mb(v.most.card), null]];
   const marks: Facts['marks'] = v.visit === 1 ? [
     ['World starts to come', '0.5 s', Number.isFinite(firstWorld) ? `${t(firstWorld).toFixed(2)} s` : 'never', firstWorld - v.began <= 500],
     ['Zones start to come', '', Number.isFinite(firstZone) ? s(firstZone) : 'never', null],
@@ -182,6 +204,7 @@ function understand(v: Visit): Facts {
     ['  not taken by the browser', '', room ? `${Math.round(held / Math.max(1, (last - v.began - 1000) / BIN * room) * 100)}%` : '', null],
     ['Longest task of the page', '50 ms', `${Math.round(longest)} ms`, longest <= 50],
     ['Longest time nothing changes', '1 s', `${(still / 1000).toFixed(1)} s`, still <= 1000],
+    ...memory,
     ['Downloaded twice', '0', mb(twice), twice < 1000],
   ] : [
     ['Downloads of the world', '0', mb(world.reduce((x, a) => x + a.sent, 0)), !world.length],
@@ -189,8 +212,16 @@ function understand(v: Visit): Facts {
     ['All is there', '', s(ready ?? whole), null],
     ['Longest task of the page', '50 ms', `${Math.round(longest)} ms`, longest <= 50],
     ['Longest time nothing changes', '1 s', `${(still / 1000).toFixed(1)} s`, still <= 1000],
+    ...memory,
   ];
-  const notes = [chart && `Line, one sign for ${each / 1000} s: |${chart}|`, again.length ? `Twice: ${again.join(', ')}` : '', worst ? `Longest task at ${t(worst.from).toFixed(1)} s ${worst.name}` : '', still > 1000 ? `Nothing changes from ${t(stillAt).toFixed(1)} s on` : '', v.why ? `STOPPED: ${v.why}` : '', ...ends('error').slice(0, 5).map((e) => `error in ${e.thread}: ${e.more?.why}`)];
+  // Which loader had how much to read until one could fly: one that has most of it makes the others wait.
+  const loaders = Object.entries(Object.groupBy(v.events.filter((x) => x.e[0] === 'disk' && x.e[1] === 'read' && x.e[2] < waits), (x) => x.thread)).map(([thread, list]) => {
+    const each: Record<string, number> = {};
+    for (const x of list!) for (const [file, bytes] of Object.entries(x.e[4]?.files ?? {})) each[file] = (each[file] ?? 0) + (bytes as number);
+    const long = v.events.filter((x) => x.thread === thread && x.e[0] === 'busy' && x.e[2] < waits).reduce((s, x) => s + x.e[3]! - x.e[2], 0);
+    return `${thread}: read ${mb(Object.values(each).reduce((s, b) => s + b, 0))}, last at ${t(Math.max(...list!.map((x) => x.e[3]!))).toFixed(1)} s, busy ${(long / 1000).toFixed(1)} s (${Object.entries(each).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([f, b]) => `${ZONES.get(f.slice(0, 32)) ?? f.slice(0, 12)} ${(b / 1e6).toFixed(0)}`).join(', ')})`;
+  });
+  const notes = [chart && `Line, one sign for ${each / 1000} s: |${chart}|`, again.length ? `Twice: ${again.join(', ')}` : '', worst ? `Longest task at ${t(worst.from).toFixed(1)} s ${worst.name}` : '', still > 1000 ? `Nothing changes from ${t(stillAt).toFixed(1)} s on` : '', v.why ? `STOPPED: ${v.why}` : '', ...ends('error').slice(0, 5).map((e) => `error in ${e.thread}: ${e.more?.why}`), ...loaders];
   return { rows: rows.sort((a, b) => a.from - b.from || a.to - b.to), marks, line: notes.filter(Boolean).join('\n'), end: Math.max(...rows.map((r) => r.to)) };
 }
 

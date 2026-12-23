@@ -52,13 +52,15 @@
   promised(self.StorageManager?.prototype, "getDirectory", "disk", () => "getDirectory");
   promised(self.FileSystemFileHandle?.prototype, "createSyncAccessHandle", "disk", () => "open");
   // Every read and write alone would be too much to tell.
-  const disk = {};
+  const disk = {}, files = new WeakMap(), open = self.FileSystemFileHandle?.prototype?.createSyncAccessHandle;
+  if (open) FileSystemFileHandle.prototype.createSyncAccessHandle = async function (...given) { const h = await open.apply(this, given); files.set(h, this.name); return h; };
   for (const key of ["read", "write", "flush"]) {
     const of = self.FileSystemSyncAccessHandle?.prototype, was = of?.[key];
     if (!was) continue;
     of[key] = function (...given) {
-      const from = now(), answer = was.apply(this, given), d = disk[key] ??= { from, ms: 0, bytes: 0, calls: 0, longest: 0 }, ms = now() - from;
+      const from = now(), answer = was.apply(this, given), d = disk[key] ??= { from, ms: 0, bytes: 0, calls: 0, longest: 0, files: {} }, ms = now() - from, file = files.get(this) ?? "?";
       d.ms += ms; d.calls++; d.bytes += typeof answer === "number" ? answer : 0; d.longest = Math.max(d.longest, ms);
+      if (typeof answer === "number") d.files[file] = (d.files[file] ?? 0) + answer;
       return answer;
     };
   }
