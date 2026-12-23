@@ -12,6 +12,7 @@
 pub mod board;
 pub mod brief;
 pub mod camera;
+pub mod change;
 pub mod closing;
 pub mod desk;
 pub mod feet;

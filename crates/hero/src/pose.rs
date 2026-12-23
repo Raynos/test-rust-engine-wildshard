@@ -82,6 +82,19 @@ impl Pose {
         p
     }
 
+    /// The same pose on another body, bone by bone of the same name: turned as here, and as far from where it rests.
+    pub fn on(&self, own: &Hero, next: &Hero) -> Self {
+        let mut p = Self::new(next);
+        for (i, b) in next.bones.iter().enumerate() {
+            if let Some(k) = own.bones.iter().position(|o| o.name == b.name) {
+                let was = &own.bones[k];
+                p.turns[i] = self.turns[k];
+                p.steps[i] = b.step + self.steps[k] - was.step;
+            }
+        }
+        p
+    }
+
     /// As a clip has it, at a sample that may lie between two.
     pub fn at(hero: &Hero, clip: usize, sample: f32) -> Self {
         let mut p = Self::new(hero);

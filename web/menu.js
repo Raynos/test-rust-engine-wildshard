@@ -699,13 +699,13 @@
     return [...rows, ...savedRow()];
   }
 
-  /** Whom one walks as: the spirit, or Rook in its place. Both are seen from behind, come after PLAY, and maybe not at all. */
+  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the one or the other. All are seen from behind, come after PLAY, and maybe not at all. */
   function heroRow() {
-    const on = saved.hero ?? new URLSearchParams(location.search).get("hero") === "1", help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes.");
+    const asked = new URLSearchParams(location.search).get("hero"), on = saved.hero ?? { 1: true, rook: true, spirit: false }[asked] ?? "auto", help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes.");
     help.hidden = true;
-    const row = choices("Walk as", on, [["Spirit", false], ["Rook", true]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
+    const row = choices("Walk as", on, [["Automatic", "auto"], ["Spirit", false], ["Rook", true]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
     void (async () => { do help.hidden = engine()?.hero?.() !== "failed", await sleep(1000); while (help.isConnected); })();
-    return [row, help];
+    return [row, make("p", "", "Automatic: the spirit on the roads, and Rook in Cratefall."), help];
   }
 
   // ---- the saved world -----------------------------------------------------------------------

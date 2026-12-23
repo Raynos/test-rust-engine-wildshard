@@ -17,6 +17,18 @@ impl Who {
             Who::Rook => "./data/rook.wshero",
         }
     }
+
+    /// The hero of a zone, by the name of its file: `cratefall`, or `cratefall.travel`.
+    pub fn of_zone(name: &str) -> Option<Who> {
+        (name.split('.').next() == Some("cratefall")).then_some(Who::Rook)
+    }
+
+    pub fn other(self) -> Who {
+        match self {
+            Who::Spirit => Who::Rook,
+            Who::Rook => Who::Spirit,
+        }
+    }
 }
 
 /// Whom one wants to be on foot.
@@ -85,7 +97,9 @@ pub struct Params {
     /// Starts on foot. Key F.
     pub walk: bool,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
-    pub hero: Option<Who>,
+    pub hero: Choice,
+    /// Seconds in which one body turns into another.
+    pub change: f32,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -148,7 +162,8 @@ impl Default for Params {
             loading: true,
             noclip: true,
             walk: false,
-            hero: Some(Who::Spirit),
+            hero: Choice::Zones,
+            change: crate::change::TAKES,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -271,12 +286,14 @@ impl Params {
             "walk" => self.walk = on()?,
             "hero" => {
                 self.hero = match value {
-                    "0" => None,
-                    "1" | "rook" => Some(Who::Rook),
-                    "spirit" => Some(Who::Spirit),
+                    "0" => Choice::Nobody,
+                    "1" | "rook" => Choice::Always(Who::Rook),
+                    "spirit" => Choice::Always(Who::Spirit),
+                    "auto" => Choice::Zones,
                     _ => return None,
                 }
             }
+            "change" => self.change = between(value, 0.0, 60.0)?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,
@@ -341,11 +358,16 @@ mod tests {
     }
 
     #[test]
-    fn one_is_a_spirit_unless_the_address_says_otherwise() {
+    fn the_zones_say_who_one_is_unless_the_address_does() {
         let who = |s: &str| Params::parse(s).unwrap().hero;
-        assert_eq!(who(""), Some(Who::Spirit));
-        assert_eq!(who("?hero=1"), Some(Who::Rook));
-        assert_eq!(who("?hero=0"), None);
+        assert_eq!(who(""), Choice::Zones);
+        assert_eq!(who("?hero=auto"), Choice::Zones);
+        assert_eq!(who("?hero=spirit"), Choice::Always(Who::Spirit));
+        assert_eq!(who("?hero=1"), Choice::Always(Who::Rook));
+        assert_eq!(who("?hero=0"), Choice::Nobody);
+        assert_eq!(Who::of_zone("cratefall.travel"), Some(Who::Rook));
+        assert_eq!(Who::of_zone("cratefall"), Some(Who::Rook));
+        assert_eq!(Who::of_zone("village.travel"), None);
         assert!(Params::parse("?hero=king").is_err());
     }
 

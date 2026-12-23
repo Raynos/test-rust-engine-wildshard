@@ -1,6 +1,6 @@
-//! Somebody seen from behind while on foot: the spirit, or Rook with `?hero=1` or `engine2.hero("rook")`. Loads
-//! them once the player is let in, plays them by how the walker moves, and says from where to look. With
-//! `?hero=0` nothing here does anything.
+//! Somebody seen from behind while on foot: the spirit, or the hero of the zone one is in (`change.rs`), or whom
+//! `?hero=` and `engine2.hero()` say. Loads them once the player is let in, plays them by how the walker moves,
+//! turns one into the other, and says from where to look. With `?hero=0` nothing here does anything.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,8 +17,9 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{DedicatedWorkerGlobalScope, Response};
 
 use crate::camera::WorldPos;
+use crate::change::{Place, Worn, ahead};
 use crate::feet::Feet;
-use crate::params::Who;
+use crate::params::{Choice, Who};
 
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
 const SUN: f32 = 80.0;
@@ -32,6 +33,7 @@ const UNDER_ROOF: f32 = 0.55;
 /// What `engine2.hero()` says.
 pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];
 pub const LOADS: usize = 1;
+const ON: usize = 2;
 
 #[derive(Default)]
 enum State {
@@ -73,43 +75,22 @@ pub struct OnFoot<'a> {
     pub light: (u32, Vec3),
 }
 
+/// One body on its way here.
 #[derive(Default)]
-pub struct Walks {
-    /// Who is wanted. Until they are here, whoever was here before goes on.
-    who: Who,
+struct Body {
     state: State,
     inbox: Inbox,
     file: Rc<Vec<u8>>,
-    /// Goes on from frame to frame while on foot.
-    now: Option<Now>,
-}
-struct Now {
-    player: Player,
-    follow: Follow,
-    sun: f32,
 }
 
-impl Walks {
-    /// Every frame once the player is let in: takes the next step towards having it. Returns what went
-    /// wrong, once. `soon`: the player waits for it.
-    pub fn load(&mut self, r: &mut Renderer, who: Who, soon: bool) -> Option<String> {
-        if who != self.who {
-            // The browser keeps the file of the one before, for the way back.
-            let now = self.now.take();
-            *self = Self {
-                who,
-                now,
-                ..Self::default()
-            };
-        }
+impl Body {
+    /// The next step towards having it. Returns what went wrong, once.
+    fn load(&mut self, r: &mut Renderer, who: Who, soon: bool) -> Option<String> {
         let news = self.inbox.borrow_mut().take();
         match news {
             Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
             Some(News::Painter(p)) => {
-                if let Some(now) = &mut self.now {
-                    now.player = Player::new(p.hero(), now.player.yaw());
-                }
-                (r.hero, self.state) = (Some(*p), State::Ready);
+                (r.heroes[who as usize], self.state) = (Some(*p), State::Ready);
             }
             Some(News::Failed(why)) => {
                 self.state = State::Failed;
@@ -148,52 +129,138 @@ impl Walks {
         None
     }
 
-    /// The card was lost, and with it all that was on it. Answers from the old one go nowhere.
-    pub fn new_card(&mut self) {
-        self.inbox = Inbox::default();
-        self.state = match self.state {
-            State::Failed => State::Failed,
-            _ if self.file.is_empty() => State::Off,
-            _ => State::Here,
+    /// Nothing of it is on its way.
+    fn rests(&self) -> bool {
+        matches!(self.state, State::Off | State::Ready | State::Failed)
+    }
+}
+
+#[derive(Default)]
+pub struct Walks {
+    /// By `Who`.
+    bodies: [Body; 2],
+    place: Place,
+    /// Who was wanted in the last frame.
+    wanted: Who,
+    /// Goes on from frame to frame while on foot.
+    now: Option<Now>,
+}
+struct Now {
+    worn: Worn,
+    /// By `Who`: those that one sees.
+    players: [Option<Player>; 2],
+    follow: Follow,
+    sun: f32,
+}
+
+const ALL: [Who; 2] = [Who::Spirit, Who::Rook];
+
+impl Walks {
+    /// Every frame once the player is let in: finds out who is wanted there, and takes the next step towards
+    /// having them, and then whoever may be wanted soon. Returns what went wrong, once. `soon`: the player
+    /// waits for it.
+    pub fn load(
+        &mut self,
+        r: &mut Renderer,
+        choice: Choice,
+        at: WorldPos,
+        hero_of: impl Fn([i32; 2]) -> Option<Who>,
+        soon: bool,
+    ) -> Option<String> {
+        let next;
+        (self.wanted, next) = match choice {
+            Choice::Nobody => return None,
+            Choice::Always(who) => (who, None),
+            Choice::Zones => match self.place.who(at, self.now.is_none(), &hero_of) {
+                Who::Spirit => (Who::Spirit, ahead(at, hero_of)),
+                hero => (hero, Some(Who::Spirit)),
+            },
         };
+        let (who, other) = (self.wanted, self.wanted.other());
+        let wrong = self.bodies[who as usize].load(r, who, soon);
+        // One begins after the other, but what is on its way comes in any case.
+        let begins = next.is_some() && self.bodies[who as usize].rests();
+        let body = &mut self.bodies[other as usize];
+        if begins || !body.rests() {
+            return wrong.or(body.load(r, other, false));
+        }
+        wrong
     }
 
-    /// The place in `HAVE`, for who is wanted.
-    pub fn have(&self, wanted: Option<Who>) -> usize {
-        let Some(who) = wanted else { return 0 };
-        if who != self.who {
-            return LOADS;
+    /// The card was lost, and with it all that was on it. Answers from the old one go nowhere.
+    pub fn new_card(&mut self) {
+        for body in &mut self.bodies {
+            body.inbox = Inbox::default();
+            body.state = match body.state {
+                State::Failed => State::Failed,
+                _ if body.file.is_empty() => State::Off,
+                _ => State::Here,
+            };
         }
-        match self.state {
+    }
+
+    /// The place in `HAVE`. Where the zones say who one is, the other goes on until that one comes.
+    pub fn have(&self, choice: Choice) -> usize {
+        let of = |who: Who| match self.bodies[who as usize].state {
             State::Failed => 3,
-            State::Ready => 2,
+            State::Ready => ON,
             _ => LOADS,
+        };
+        match choice {
+            Choice::Nobody => 0,
+            Choice::Always(who) => of(who),
+            Choice::Zones if of(self.wanted.other()) == ON => ON,
+            Choice::Zones => of(self.wanted),
         }
+    }
+
+    /// The height of the water around whoever is on foot, in metres of the zone's cell.
+    pub fn water(&self, r: &Renderer) -> Option<f32> {
+        let who = self.now.as_ref()?.worn.who();
+        r.heroes[who as usize].as_ref()?.water()
     }
 
     /// Nobody is on foot, or they don't want to see anybody.
     pub fn leave(&mut self, r: &mut Renderer) {
         self.now = None;
-        if let Some(painter) = &mut r.hero {
+        for painter in r.heroes.iter_mut().flatten() {
             painter.stand(&r.pools, None, |_, _| {});
         }
     }
 
-    /// Goes on for `dt` seconds. None: nobody is on foot, or the hero isn't here, so look from the eyes.
-    pub fn go(&mut self, r: &mut Renderer, on_foot: Option<OnFoot>, dt: f32) -> Option<Seat> {
+    /// Goes on for `dt` seconds. None: nobody is on foot, or no hero is here, so look from the eyes.
+    /// `takes`: seconds in which one body turns into another.
+    pub fn go(
+        &mut self,
+        r: &mut Renderer,
+        on_foot: Option<OnFoot>,
+        dt: f32,
+        takes: f32,
+    ) -> Option<Seat> {
         let Some(o) = on_foot else {
             self.leave(r);
             return None;
         };
-        let painter = r.hero.as_mut()?;
-        // The body faces +z without a turn, the camera -z.
-        let ahead = o.yaw + std::f32::consts::PI;
+        let here = |who: Who| r.heroes[who as usize].is_some();
         let first = self.now.is_none();
-        let now = self.now.get_or_insert_with(|| Now {
-            player: Player::new(painter.hero(), ahead),
-            follow: Follow::new(),
-            sun: 1.0,
-        });
+        match &mut self.now {
+            Some(now) => {
+                if !now.worn.go(self.wanted, here, dt, takes) {
+                    self.leave(r);
+                    return None;
+                }
+            }
+            None => {
+                self.now = Some(Now {
+                    worn: Worn::new(self.wanted, here)?,
+                    players: [None, None],
+                    follow: Follow::new(),
+                    sun: 1.0,
+                });
+            }
+        }
+        let now = self.now.as_mut()?;
+        let (pools, heroes) = (&r.pools, &mut r.heroes);
         let motion = Motion {
             velocity: o.feet.velocity(),
             on_ground: o.feet.stands(),
@@ -205,18 +272,50 @@ impl Walks {
                 face: r.face,
             }),
         };
-        now.player.go(painter.hero(), motion, dt);
+
+        // Who comes takes over the step from who was there, and what is known of the water.
+        let mut comes = [false; 2];
+        for who in ALL {
+            let (i, k) = (who as usize, who.other() as usize);
+            if now.players[i].is_some() || now.worn.part(who).is_none() {
+                continue;
+            }
+            let was = now.players[k].as_ref().zip(heroes[k].as_ref());
+            let water = was.and_then(|(_, p)| p.water());
+            let hero = heroes[i].as_ref()?.hero();
+            let player = match was {
+                Some((player, p)) => player.becomes(p.hero(), hero),
+                // The body faces +z without a turn, the camera -z.
+                None => Player::new(hero, o.yaw + std::f32::consts::PI),
+            };
+            (now.players[i], comes[i]) = (Some(player), true);
+            heroes[i].as_mut()?.told_of_water(water);
+        }
+        for who in ALL {
+            let i = who as usize;
+            if now.worn.part(who).is_some() {
+                now.players[i]
+                    .as_mut()?
+                    .go(heroes[i].as_ref()?.hero(), motion, dt);
+                continue;
+            }
+            now.players[i] = None;
+            if let Some(painter) = &mut heroes[i] {
+                painter.stand(pools, None, |_, _| {});
+            }
+        }
 
         // Solid things count from the middle of the cell that the feet keep, until they look round again.
         let base = o.feet.middle();
         let feet = o.eyes.moved(Vec3::NEG_Y * EYES);
         let at = feet.from(base);
+        let water = heroes[now.worn.who() as usize].as_ref()?.water();
         let look = Look {
             feet: at,
             velocity: motion.velocity,
             turn: o.turn,
             aspect: o.aspect,
-            water: painter.water().filter(|_| !first),
+            water: water.filter(|_| !first),
             fast: motion.ride.map_or(0.0, |r| r.speed),
         };
         let shot = now.follow.go(look, dt, |from, way| {
@@ -232,26 +331,34 @@ impl Walks {
         let low = at + Vec3::Y * 0.15;
         let feet_lit = o.feet.sweep(0.05, low, to_sun * SUN).is_none();
         let sky = 1.0 + (UNDER_ROOF - 1.0) * now.follow.roof();
-        let stand = Stand {
-            feet: feet.pos,
-            from_camera: feet.from(eye),
-            yaw: now.player.yaw(),
-            space,
-            light: [now.sun, sky],
-            follow: if first {
-                1.0
-            } else {
-                1.0 - (-dt / BAKED).exp()
-            },
-            feet_lit,
-            to_sun,
-            shows: shot.shows,
-            board: if now.player.rides() { DIPS } else { 0.0 },
-        };
-        let player = &now.player;
-        painter.stand(&r.pools, Some(stand), |hero, bones| {
-            player.matrices(hero, bones)
-        });
+        for who in ALL {
+            let i = who as usize;
+            let (Some(player), Some(part)) = (&now.players[i], now.worn.part(who)) else {
+                continue;
+            };
+            let stand = Stand {
+                feet: feet.pos,
+                from_camera: feet.from(eye),
+                yaw: player.yaw(),
+                space,
+                light: [now.sun, sky],
+                follow: if comes[i] {
+                    1.0
+                } else {
+                    1.0 - (-dt / BAKED).exp()
+                },
+                feet_lit,
+                to_sun,
+                shows: shot.shows,
+                board: if player.rides() { DIPS } else { 0.0 },
+                part,
+            };
+            heroes[i]
+                .as_mut()?
+                .stand(pools, Some(stand), |hero, bones| {
+                    player.matrices(hero, bones)
+                });
+        }
         Some(Seat {
             at: eye,
             fov: shot.fov,

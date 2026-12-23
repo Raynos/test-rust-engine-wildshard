@@ -108,12 +108,61 @@ fn hero_pixel(pos: vec3f, nrm: vec3f, px: vec2f, sun: f32) -> PixelIn {
   p.air = ws_air(at, view, dist, z.box_min.xyz, z.box_max.xyz);
   return p;
 }
+// ---- one body turns into another: from the feet up the next takes the place of the last ----
+// Over so many metres the two fade into each other, and so high the light is that runs along there.
+const HERO_SOFT = 0.09;
+const HERO_SEAM = 0.07;
+// How much of the body is there, so high over its feet. Where that is less than all, it is drawn without a depth
+// and after everything else, as `fs_body_edge` and `fs_spirit_edge` do it.
+fn hero_there(high: f32) -> f32 {
+  let c = hero.change;
+  return smoothstep(c.x - HERO_SOFT, c.x + HERO_SOFT, high) * (1.0 - smoothstep(c.y - HERO_SOFT, c.y + HERO_SOFT, high));
+}
+fn hero_seam(high: f32) -> vec3f {
+  let d = (vec2f(high) - hero.change.xy) / HERO_SEAM;
+  return vec3f(0.2, 0.23, 0.29) * (exp(-d.x * d.x) + exp(-d.y * d.y));
+}
+// The shape of a body in nothing but light. The colours are the film's on the screen, by height over the feet: a
+// greyish blue at the feet, lavender at the hips, nearly white from the chest up. It has almost no form of its own
+// there, only an edge: paler than the legs, and darker than the head, so that both can be told from what is behind.
+const HERO_HIGH = array<f32, 5>(0.1, 0.5, 0.92, 1.28, 1.65);
+const HERO_LIT = array<vec3f, 5>(vec3f(0.07, 0.15, 0.34), vec3f(0.16, 0.23, 0.43), vec3f(0.42, 0.42, 0.55),
+                                 vec3f(0.75, 0.69, 0.72), vec3f(0.87, 0.78, 0.73));
+const HERO_EDGE = array<vec3f, 5>(vec3f(0.24, 0.37, 0.61), vec3f(0.33, 0.44, 0.67), vec3f(0.53, 0.56, 0.75),
+                                  vec3f(0.6, 0.6, 0.74), vec3f(0.6, 0.58, 0.7));
+fn hero_shape(v: Body, nrm: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+  var lit = HERO_LIT[0];
+  var rim = HERO_EDGE[0];
+  for (var i = 1; i < 5; i++) {
+    let t = clamp((v.pos.y - HERO_HIGH[i - 1]) / (HERO_HIGH[i] - HERO_HIGH[i - 1]), 0.0, 1.0);
+    lit = mix(lit, HERO_LIT[i], t);
+    rim = mix(rim, HERO_EDGE[i], t);
+  }
+  let away = 1.0 - clamp(abs(dot(nrm, p.view)), 0.0, 1.0);
+  let c = mix(lit, rim, 0.75 * away * away) * (0.94 + 0.06 * nrm.y) + hero_seam(v.pos.y);
+  // No halo that hides it at night: less of all of it, or the colour would go.
+  let shown = spirit_shown(c);
+  let most = max(max(shown.r, shown.g), max(shown.b, SPIRIT_HEAD));
+  let haze = ws_fog(vec3f(0.0), p, z);
+  return shown * (SPIRIT_HEAD / most) * (ws_fog(vec3f(1.0), p, z) - haze) + haze * z.sun_col.w;
+}
+@fragment fn fs_body_edge(v: Body, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let seen = textureSample(hero_picture, hero_smooth, v.uv);
+  let there = hero_there(v.pos.y);
+  let cloth = v.paint.w > 0.5;
+  if (there <= 0.0 || there >= 1.0 || (cloth && seen.a < 0.45)) { discard; }
+  let nrm = normalize(v.nrm) * select(1.0, -1.0, cloth && !front);
+  let light = hero_shape(v, nrm, hero_pixel(v.pos, nrm, v.clip.xy, 1.0), ws_zones[hero.place.x]);
+  return vec4f(light, 1.0) * (there * hero.low.w);
+}
 @fragment fn fs_body(v: Body, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let seen = textureSample(hero_picture, hero_smooth, v.uv);
   let cloth = v.paint.w > 0.5;
   // Fades in a pattern, so that it needs no order.
   let grain = fract(52.9829189 * fract(dot(floor(v.clip.xy), vec2f(0.06711056, 0.00583715))));
-  if ((cloth && seen.a < 0.45) || grain >= hero.low.w) { discard; }
+  // A spirit's board is drawn by this too, and stays as it is.
+  let changes = hero.heart.w == 0.0;
+  if ((cloth && seen.a < 0.45) || grain >= hero.low.w || (changes && hero_there(v.pos.y) < 1.0)) { discard; }
   let painted = select(smoothstep(0.02, 0.9, seen.a), 1.0, cloth);
   let color = seen.rgb * mix(vec3f(1.0), v.paint.rgb, painted);
   let nrm = normalize(v.nrm) * select(1.0, -1.0, cloth && !front);
@@ -138,8 +187,12 @@ fn hero_pixel(pos: vec3f, nrm: vec3f, px: vec2f, sun: f32) -> PixelIn {
   light += color * tint * max(HERO_LEAST - has, 0.0) * round / (PI * max(z.sun_col.w, 1e-3));
   // Metal shows the sky, which `ws_shade` leaves out.
   light += color * metal * ws_space_sky(reflect(-p.view, nrm), z) * p.sky * (1.0 - 0.5 * s.rough);
+  light = ws_fog(light, p, z) * z.sun_col.w;
+  // Its own colours come up from the ground.
+  let shape = max(hero.change.w, smoothstep(hero.change.z - 0.25, hero.change.z + 0.25, v.pos.y));
+  if (changes && shape > 0.0) { light = mix(light, hero_shape(v, nrm, p, z), shape); }
   // Alpha is the look of the final colours, as on everything solid.
-  return vec4f(ws_fog(light, p, z) * z.sun_col.w, z.sky_ground.w);
+  return vec4f(light, z.sky_ground.w);
 }
 
 // ---- its shadow, on whatever of the zone it falls: `find` lists those triangles, and they are drawn once
@@ -200,5 +253,5 @@ struct Fallen {
     shade *= 0.7;
   }
   let left = (sun * (1.0 - shade) + sky + glow) / all;
-  return vec4f(mix(vec3f(1.0), left, hero.low.w), 1.0);
+  return vec4f(mix(vec3f(1.0), left, hero.low.w * hero.sun.w), 1.0);
 }

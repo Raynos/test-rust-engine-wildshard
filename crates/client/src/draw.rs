@@ -25,7 +25,7 @@ use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
-use crate::params::{Mode, Params, Who};
+use crate::params::{Choice, Mode, Params, Who};
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
@@ -521,7 +521,7 @@ impl App {
         self.feet.set(way, self.camera.at, self.camera.velocity());
         // It comes with who rides it, not before.
         let boards = self.boards && self.walking;
-        let waits = boards && self.hero.have(self.wants_hero()) == LOADS;
+        let waits = boards && self.hero.have(self.choice()) == LOADS;
         self.feet.board(boards && !waits);
         self.put(Now::BoardWaits, waits as u8 as f64);
         if self.walking && self.feet.known() == Known::Nothing {
@@ -532,14 +532,18 @@ impl App {
     }
 
     /// Who is seen on foot. Whoever rides wants to see it, so then there is always somebody.
-    fn wants_hero(&self) -> Option<Who> {
-        let who = match self.shared.load(In::Hero) {
+    fn choice(&self) -> Choice {
+        let choice = match self.shared.load(In::Hero) {
             0 => self.params.hero,
-            1 => None,
-            2 => Some(Who::Spirit),
-            _ => Some(Who::Rook),
+            1 => Choice::Nobody,
+            2 => Choice::Always(Who::Spirit),
+            3 => Choice::Always(Who::Rook),
+            _ => Choice::Zones,
         };
-        who.or((self.boards && self.walking).then_some(Who::Spirit))
+        match choice {
+            Choice::Nobody if self.boards && self.walking => Choice::Always(Who::Spirit),
+            choice => choice,
+        }
     }
 
     fn among_solids(&mut self, input: Input, raf: f64, dt: f32, height: f32) {
@@ -576,8 +580,7 @@ impl App {
             let run = input.keys & keys::RUN != 0;
             let wish = Wish { way, run, jump };
             let ahead = self.camera.yaw + std::f32::consts::PI;
-            let hero = self.renderer.as_ref().and_then(|r| r.hero.as_ref());
-            let water = hero.and_then(|h| h.water());
+            let water = self.renderer.as_ref().and_then(|r| self.hero.water(r));
             self.camera.at = feet.walk(at, wish, ahead, water, dt);
             self.camera.moving(feet.velocity());
             if let Some(r) = feet.riding() {
@@ -816,7 +819,7 @@ impl App {
         self.resize();
         self.fly(raf, dt);
         let first_use = self.shaders(start);
-        let hero = self.wants_hero();
+        let choice = self.choice();
 
         let Some(r) = &mut self.renderer else {
             return true;
@@ -827,16 +830,18 @@ impl App {
         r.look_at_card();
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
-        self.shared.put(Now::Hero, self.hero.have(hero) as f64);
-        if hero.is_none() {
+        self.shared.put(Now::Hero, self.hero.have(choice) as f64);
+        if choice == Choice::Nobody {
             self.hero.leave(r);
         }
-        if let Some(who) = hero.filter(|_| self.flies || self.settled_at.is_some()) {
-            if let Some(why) = self.hero.load(r, who, self.boards) {
-                tell(&self.scope, "warning", &why);
-            }
+        if choice != Choice::Nobody && (self.flies || self.settled_at.is_some()) {
             let (width, height) = r.size();
             let world = self.world.as_ref();
+            let hero_of = |cell| world.and_then(|w| w.hero_of(cell));
+            let at = self.camera.at;
+            if let Some(why) = self.hero.load(r, choice, at, hero_of, self.boards) {
+                tell(&self.scope, "warning", &why);
+            }
             let on_foot = self.feet.way == Way::Walking && !self.autopilot;
             let on_foot = world.filter(|_| on_foot).map(|w| OnFoot {
                 feet: &self.feet,
@@ -846,7 +851,7 @@ impl App {
                 aspect: width as f32 / height as f32,
                 light: w.light_at(self.camera.at.cell),
             });
-            if let Some(seat) = self.hero.go(r, on_foot, dt) {
+            if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
                 (here, fov_y) = (seat.at, seat.fov);
             }
         }

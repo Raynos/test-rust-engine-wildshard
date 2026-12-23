@@ -194,6 +194,18 @@ impl Player {
         }
     }
 
+    /// Another body that goes on in the middle of the step, the jump or the curve that this one is in. Both must
+    /// know the same clips, or it looks as if it slid into its own.
+    pub fn becomes(&self, own: &Hero, next: &Hero) -> Self {
+        let now = Self::new(next, self.yaw);
+        Self {
+            known: now.known,
+            out: self.out.on(own, next),
+            from: self.from.on(own, next),
+            ..self.clone()
+        }
+    }
+
     /// Goes on for `dt` seconds.
     pub fn go(&mut self, hero: &Hero, motion: Motion, dt: f32) {
         let dt = dt.clamp(0.0, 0.25);

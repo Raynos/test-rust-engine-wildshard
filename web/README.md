@@ -49,9 +49,11 @@ repeats what they say.
 |                 |          | around gives way together                      |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
-| `hero`          | `spirit` | Whom one sees from behind on foot: `spirit`,   |
-|                 |          | `rook` (or 1), or 0 for one's own eyes. Loads  |
-|                 |          | `data/<name>.wshero` after PLAY is open        |
+| `hero`          | `auto`   | Whom one sees from behind on foot: `spirit`,   |
+|                 |          | `rook` (or 1), or 0 for one's own eyes. With   |
+|                 |          | `auto` the spirit, and Rook in Cratefall.      |
+|                 |          | Loads `data/<name>.wshero` after PLAY is open  |
+| `change`        | 0.45     | seconds in which one body turns into another   |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
@@ -392,8 +394,9 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
-hero(who?: "spirit" | "rook" | "none"): string // whom one sees from behind on foot; true is Rook, false the
-                                     // spirit. Fetches `data/<who>.wshero` the first time. Says "off",
+hero(who?: "auto" | "spirit" | "rook" | "none"): string // whom one sees from behind on foot; "auto": the
+                                     // spirit on the roads, and in each zone its hero. true is Rook, false the
+                                     // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
 place(): { x, y, z, heading, cell: [i, j], kind, walking, riding } | null // where the eye is, as of the last frame, so

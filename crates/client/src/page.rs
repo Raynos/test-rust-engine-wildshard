@@ -821,6 +821,7 @@ fn publish(page: &Rc<Page>) {
             (_, Some("none")) => 1,
             (Some(false), _) | (_, Some("spirit")) => 2,
             (Some(true), _) | (_, Some("rook")) => 3,
+            (_, Some("auto")) => 4,
             _ => 0,
         };
         if who > 0 {

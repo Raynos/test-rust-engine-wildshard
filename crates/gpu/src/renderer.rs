@@ -124,7 +124,9 @@ pub struct Renderer {
     pub pools: Pools,
     pub pipelines: PipelineManager,
     /// Somebody on foot. Gone with the device.
-    pub hero: Option<HeroPainter>,
+    /// The bodies on this card. Only those that stand somewhere are drawn: one, and two while the one turns
+    /// into the other.
+    pub heroes: [Option<HeroPainter>; 2],
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -295,7 +297,7 @@ impl Renderer {
             gpu,
             pools,
             pipelines,
-            hero: None,
+            heroes: [None, None],
             canvas,
             context,
             engine,
@@ -662,7 +664,7 @@ impl Renderer {
 
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);
-        if let Some(hero) = &self.hero {
+        for hero in self.heroes.iter().flatten() {
             hero.prepare(&encoder, &self.pools);
         }
         self.draw_world(&encoder, view, frame, &mut report);
@@ -780,8 +782,8 @@ impl Renderer {
         // Each covers so much of those before it that in the end all have their share.
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
-            let hero = self.hero.as_ref().filter(|_| !view.names);
-            if let Some(hero) = hero {
+            let heroes = || self.heroes.iter().flatten().filter(|_| !view.names);
+            for hero in heroes() {
                 hero.draw(&main, &self.pools);
             }
             let mut sum = 0.0;
@@ -802,7 +804,7 @@ impl Renderer {
                     3, 1, 0, i as u32,
                 );
             }
-            if let Some(hero) = hero {
+            for hero in heroes() {
                 hero.draw_light(&main, &self.pools);
             }
         };
