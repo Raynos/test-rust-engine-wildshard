@@ -42,7 +42,9 @@ For named finest terrain and floors, **0.64 MB** of points looked necessary main
 
 Only 435 of 15.46 million tested finest triangles had a longest edge below one pixel at all sampled placements, about 0.003 MB and zero whole clusters. The screen used a 1,701 px focal length and one eye per occupied metre cube, 1.7 m above upward land-solid centroids. Movers and absent placements were excluded. Flight can get closer.
 
-**Reject the current picture trial.** The paired Cratefall control saves 16.93 MB. Decoding against real source texels found 154 tiles outside the 1 dB or 42 dB rule. Falling back on these costs 51,933 bytes. Sky Reach has 43 such rejects, 44 including half-opacity crossings, costing 85,969 bytes. Check every decoded tile against source coverage, including transparent edges, before judging rendered patches. The sheet shows twenty full-resolution tiles tied for the worst 16 × 16 mean change, 63.75/255 across RGBA. Sky scale depends on direction alone. These are offline sky-layer comparisons, without scene occluders.
+**Reject the current picture trial.** The paired Cratefall control saves 16.93 MB. Decoding against real source texels found 154 tiles outside the 1 dB or 42 dB rule. Falling back on these costs 51,933 bytes. Also rejecting transparent or opaque source texels that cross half opacity brings that to **170 tiles and 139,667 bytes**, leaving 16.79 MB on the control and an estimated 15.29 MB on matching Cratefall 11 tiles. Sky Reach has 43 quality rejects, 44 including opacity crossings, costing 85,969 bytes. Check every decoded tile against source coverage, including transparent edges, before judging rendered patches. The sheet shows twenty full-resolution tiles tied for the worst 16 × 16 mean change, 63.75/255 across RGBA. Sky scale depends on direction alone. These are offline sky-layer comparisons, without scene occluders.
+
+The [finest geometry measurements](codex-240-geometry.md) trace the cost of repeated corners, test the Dry Deep result against the other zones and screen for hidden faces and edge collapses.
 
 [Open the sheet at native size](codex-240-cratefall.png)
 
