@@ -688,11 +688,11 @@
     return [...rows, ...savedRow()];
   }
 
-  /** Rook to walk as, in place of the spirit. Both are seen from behind, come after PLAY, and maybe not at all. */
+  /** Whom one walks as: the spirit, or Rook in its place. Both are seen from behind, come after PLAY, and maybe not at all. */
   function heroRow() {
     const on = saved.hero ?? new URLSearchParams(location.search).get("hero") === "1", help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes.");
     help.hidden = true;
-    const row = choices("Walk as Rook", on, [["On", true], ["Off", false]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
+    const row = choices("Walk as", on, [["Spirit", false], ["Rook", true]], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); });
     void (async () => { do help.hidden = engine()?.hero?.() !== "failed", await sleep(1000); while (help.isConnected); })();
     return [row, help];
   }

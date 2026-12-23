@@ -30,8 +30,8 @@ const SHARES = { shirt: [6_500, 1_700], trousers: [4_800, 1_300], skin: [9_800, 
  * upper arms in to the body and ahead, the elbows, and the fingers. The wrists go so far back to their rest.
  */
 const EASY: Record<string, readonly [number, number, number, number, number]> = {
-  idle: [0.13, 0.1, 0.06, 0.1, 0.5], walk: [0.1, 0.08, 0.12, 0.2, 0.5], jog: [0.13, 0.14, 0.32, 0.55, 0.6], run: [0.15, 0.22, 0.48, 0.75, 0.7], sprint: [0.15, 0.24, 0.55, 0.85, 0.7],
-  jump: [0.12, 0, 0.1, 0.3, 0.5], fall: [0.3, 0, -0.1, 0.1, 0.6], ride: [0.14, 0, 0, 0.1, 0.4],
+  idle: [0.13, 0.1, -0.06, 0.1, 0.5], walk: [0.1, 0.08, -0.08, 0.2, 0.5], jog: [0.13, 0.2, 0.25, 0.6, 0.6], run: [0.15, 0.3, 0.38, 0.95, 0.7], sprint: [0.15, 0.3, 0.5, 1.05, 0.7],
+  jump: [0.12, 0, -0.1, 0.3, 0.5], fall: [0.3, 0, 0.1, 0.1, 0.6], ride: [0.14, 0, 0, 0.1, 0.4],
 };
 /** Metres that his shoulders come down and in, and his neck with them. */
 const SHOULDERS = [0.02, 0.024] as const, NECK = 0.012;
@@ -39,8 +39,10 @@ const SHOULDERS = [0.02, 0.024] as const, NECK = 0.012;
 const WAIST = 0.13;
 /** Metres that the shirt and the trousers stand further off, so that they hang and don't cling. */
 const LOOSE = [0.006, 0.014] as const;
+/** How wide a trouser leg is on average, at heights from the cuff to above the knee: straight, and not like a balloon at the calf. */
+const LEG = [[0.2, 0.06], [0.26, 0.067], [0.34, 0.071], [0.5, 0.071], [0.62, 0.073], [0.7, 0.078]] as const;
 /** How much of the film's shapes the face takes on: it is at ease. */
-const FACE = { browUp: 0.45, wide: 0.12 } as const;
+const FACE = { browUp: 0.45, wide: 0.12, smile: 0.12 } as const;
 /** Metres that Rook's soles are lower under his ankles than bare feet are. */
 const SOLE = 0.023;
 /** The picture: strands of hair side by side, brows and lashes, and a white spot for the board. */
@@ -189,8 +191,11 @@ function cards(strands: Float32Array, points: number, many: number, along: numbe
     const mine = feel.map((_, i) => i).filter((i) => own[i] === c);
     if (!mine.length) return;
     const lead = mine.reduce((a, b) => (apart(feel[b]!, m) < apart(feel[a]!, m) ? b : a));
+    const before = new Vector3();
     for (let k = 0; k <= along; k++) {
-      const u = k / along, t = u * (points - 1), i = Math.min(points - 2, Math.floor(t)), on = (o: number): Vector3 => P(o, i).lerp(P(o, i + 1), t - i), at = on(lead), way = P(lead, i + 1).sub(P(lead, i)).normalize(), side = new Vector3().crossVectors(way, at.clone().sub(middle)).normalize(), face = new Vector3().crossVectors(side, way);
+      const u = k / along, t = u * (points - 1), i = Math.min(points - 2, Math.floor(t)), on = (o: number): Vector3 => P(o, i).lerp(P(o, i + 1), t - i), at = on(lead), way = P(lead, i + 1).sub(P(lead, i)).normalize(), side = new Vector3().crossVectors(way, at.clone().sub(middle).normalize()).addScaledVector(before.addScaledVector(way, -before.dot(way)), 0.6).normalize(), face = new Vector3().crossVectors(side, way);
+      // A strand that stands straight off the head has no side of its own there, and goes on with the last one.
+      before.copy(side);
       const spread = Math.sqrt(mine.reduce((v, o) => v + on(o).sub(at).dot(side) ** 2, 0) / mine.length), half = Math.min(0.022, spread * 1.5 + 0.004) * (1 - 0.35 * u);
       for (const e of [0, 1]) {
         const v = (c * (along + 1) + k) * 2 + e, off = (e * 2 - 1);
@@ -277,7 +282,7 @@ const recipe: HeroRecipe = {
     const ease = (bone: string, clip: string, q: Quaternion): Quaternion => {
       const [inward, ahead, elbow, , wrist] = EASY[clip]!, side = bone.endsWith('_L') ? 1 : -1;
       if (bone.startsWith('armU')) return about(Z, -side * inward).multiply(about(X, -ahead)).multiply(q);
-      if (bone.startsWith('armF')) return about(X, -elbow).multiply(q);
+      if (bone.startsWith('armF')) return about(X, elbow).multiply(q);
       return q.clone().slerp(body.bones[joint(bone)]!.turn, wrist);
     };
     const ARMS = his.map((b) => /^(arm[UF]|hand)_/.test(b.name)), moves = body.clips.map((c): HeroClip => {
@@ -360,6 +365,18 @@ const recipe: HeroRecipe = {
     });
     // Less so at the waist, or the trousers would come through the shirt.
     sheet.forEach((s, i) => { const off = lowest.get(s)! > 0.5 ? LOOSE[0] : LOOSE[1] * smooth(0.92, 0.78, clothAt[i * 3 + 1]!) * smooth(0, 0.3, clothAux[i * 4 + 3]! / 255); for (let k = 0; k < 3; k++) cloth.position[i * 3 + k]! += cloth.normal[i * 3 + k]! * off; });
+    for (const side of [1, -1]) {
+      const leg = Array.from(sheet, (s, i) => (lowest.get(s)! <= 0.5 && cloth.position[i * 3]! * side > 0.01 && cloth.position[i * 3 + 1]! < 0.76 ? i : -1)).filter((i) => i >= 0), heights = Array.from({ length: 32 }, (_, k) => 0.16 + k * 0.02);
+      const rings = heights.map((y) => {
+        const share = leg.map((i) => Math.exp(-(((cloth.position[i * 3 + 1]! - y) / 0.018) ** 2))), all = share.reduce((a, b) => a + b, 1e-9), mean = (f: (i: number) => number): number => leg.reduce((v, i, k) => v + f(i) * share[k]!, 0) / all;
+        const x = mean((i) => cloth.position[i * 3]!), z = mean((i) => cloth.position[i * 3 + 2]!), k = LEG.findIndex((l) => l[0] >= y), [a, b] = k < 0 ? [LEG.at(-1)!, LEG.at(-1)!] : [LEG[Math.max(0, k - 1)]!, LEG[k]!], want = lerp(a[1], b[1], a === b ? 0 : (y - a[0]) / (b[0] - a[0]));
+        return { x, z, by: lerp(want / mean((i) => Math.hypot(cloth.position[i * 3]! - x, cloth.position[i * 3 + 2]! - z)), 1, smooth(0.6, 0.72, y)) };
+      });
+      for (const i of leg) {
+        const t = clamp((cloth.position[i * 3 + 1]! - heights[0]!) / 0.02, 0, heights.length - 1.001), k = Math.floor(t), a = rings[k]!, b = rings[k + 1]!, by = lerp(a.by, b.by, t - k), x = lerp(a.x, b.x, t - k), z = lerp(a.z, b.z, t - k);
+        cloth.position[i * 3] = x + (cloth.position[i * 3]! - x) * by; cloth.position[i * 3 + 2] = z + (cloth.position[i * 3 + 2]! - z) * by;
+      }
+    }
     const worn = (shirt: boolean): Uint32Array => clothFaces.filter((_, k) => lowest.get(sheet[clothFaces[k - (k % 3)]!]!)! > 0.5 === shirt), shirt = worn(true), trousers = worn(false);
 
     // ---- eyes: a ball each, whose iris the shader draws, and the film's cards for brows and lashes
