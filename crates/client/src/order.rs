@@ -1,14 +1,15 @@
 //! What to download next, and in how large pieces.
 //!
 //! A zone's file comes in **pieces**, each a segment of pages or tiles, in any order. What the
-//! streamer asks for is *wanted*; the rest is loaded *ahead* of the flight, onto the disk, from the
-//! first second until all of it is there. What is seen and near decides only the order, never
-//! whether something comes: whoever waited until it is needed would meet it unloaded on a slow line.
+//! streamer asks for is *wanted*; the rest of all zones in the 5 x 5 cells around the player is loaded
+//! *ahead* of the flight, onto the disk, at once and as fast as the line can. What is seen there decides
+//! only the order, never whether something comes: whoever waited until it is needed would meet it
+//! unloaded on a slow line. Zones further out aren't loaded ahead, or a world of 100 kinds would come
+//! whole.
 //!
-//! First comes the coarse look of every zone, then what is wanted, then the rest of all zones in
-//! the 5 x 5 cells around the player, then those further out. Wanted pieces and the others have
-//! requests of their own, so none waits behind a long line of others, and nothing new is loaded
-//! ahead while something wanted has no request yet.
+//! First comes the coarse look of every zone, then what is wanted, then the rest of the zones around.
+//! Wanted pieces and the others have requests of their own, so none waits behind a long line of
+//! others, and nothing new is loaded ahead while something wanted has no request yet.
 //!
 //! No browser code here: `loader` fetches what [`Line::next`] says, and tells what came of it.
 
@@ -32,8 +33,9 @@ const GAP: u64 = 64 << 10;
 const REACH: f32 = 1_000.0;
 /// Metres a second that the flight ahead is planned for, at least.
 const SPEED: f32 = 100.0;
-/// All zones that stand at most so many cells away come before any other.
-const AROUND: f32 = 2.0;
+/// Zones that stand at most so many cells away, to each side, are loaded ahead and no others: the
+/// 5 x 5 cells around the player.
+const AROUND: i32 = 2;
 /// Pieces ahead go into one request if they are needed within so many seconds of each other.
 const TOGETHER: f32 = 4.0;
 /// Before trying again after a request that failed, in seconds.
@@ -205,6 +207,12 @@ pub struct Line {
     lacks: bool,
 }
 
+/// The cell that a place lies in, east and south from the middle one. On the border between two it's the
+/// outer one, as in `stream::WorldPos::from_metres`.
+pub fn cell_of(place: &[f32; 3]) -> [i32; 2] {
+    [place[0], place[2]].map(|m| (m / CELL_METRES).round() as i32)
+}
+
 /// Places of a zone that can be the nearest one to anything in it.
 const NEAREST: usize = 4;
 
@@ -311,15 +319,21 @@ impl Line {
         std::mem::take(&mut self.lacks)
     }
 
-    /// Plans what to load ahead for a camera at `eye`, which flies `speed` metres a second: no
-    /// more than fits on disk, so that nothing is loaded ahead only to be thrown away.
+    /// Plans what to load ahead for a camera at `eye`, which flies `speed` metres a second: every zone's
+    /// coarse look, and all of the zones around. No more than fits on disk, so that nothing is loaded
+    /// ahead only to be thrown away. Of the zones further out comes only what is wanted.
     pub fn aim(&mut self, eye: [f32; 3], speed: f32) {
         if self.room == 0 {
             return;
         }
         let speed = speed.max(SPEED);
+        let here = cell_of(&eye);
         let mut all = Vec::new();
         for (z, f) in self.files.iter_mut().enumerate() {
+            let is_around = f.places.iter().any(|p| {
+                let cell = cell_of(p);
+                (0..2).all(|k| (cell[k] - here[k]).abs() <= AROUND)
+            });
             // A kind of zone may stand in hundreds of places.
             let apart = |p: &[f32; 3]| (0..3).map(|k| (p[k] - eye[k]).powi(2)).sum::<f32>();
             let mut places = f.places.clone();
@@ -327,12 +341,11 @@ impl Line {
                 places.select_nth_unstable_by(NEAREST, |a, b| apart(a).total_cmp(&apart(b)));
                 places.truncate(NEAREST);
             }
-            let cells = |p: &[f32; 3]| {
-                ((p[0] - eye[0]).abs().max((p[2] - eye[2]).abs()) / CELL_METRES).round()
-            };
-            let ring = places.iter().map(cells).fold(f32::INFINITY, f32::min);
-            let ring = if ring <= AROUND { 0.0 } else { ring };
             for (i, p) in f.pieces.iter().enumerate() {
+                if !is_around && !p.first {
+                    (f.fits[i], f.ahead[i]) = (false, f32::INFINITY);
+                    continue;
+                }
                 let away = |place: &[f32; 3]| {
                     let d: f32 = (0..3)
                         .map(|k| (place[k] + p.ball[k] - eye[k]).powi(2))
@@ -344,13 +357,13 @@ impl Line {
                     true => -p.error,
                     false => (near - REACH * p.error).max(0.0) / speed,
                 };
-                all.push((if p.first { -1.0 } else { ring }, f.ahead[i], p.error, z, i));
+                all.push((!p.first, f.ahead[i], p.error, z, i));
             }
         }
         // Of two that are needed at the same time, the coarser one comes first: without it the
         // finer one can't show.
         all.sort_unstable_by(|a, b| {
-            let soon = a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1));
+            let soon = a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
             soon.then(b.2.total_cmp(&a.2))
         });
         let mut left = self.room;
@@ -1609,47 +1622,95 @@ mod tests {
         assert_eq!(l.request_bytes(false), MOST);
     }
 
-    #[test]
-    fn the_cells_around_come_whole_and_before_those_further_out() {
-        let mut l = Line::new(3);
-        let piece = |i: u64, error: f32, first: bool| Piece {
+    /// A coarse look, a piece with so much error that it would be needed at once, and a fine one.
+    fn three_pieces() -> Vec<Piece> {
+        let piece = |i: u64, error: f32| Piece {
             at: i * 400 * KB as u64,
             len: 300 * KB,
             ball: [0.0, 0.0, 0.0, 1.0],
             error,
-            first,
+            first: i == 0,
         };
-        // The second piece of the far zone has so much error that it would be needed at once.
-        let file = || {
-            vec![
-                piece(0, 9.0, true),
-                piece(1, 5.0, false),
-                piece(2, 0.001, false),
-            ]
-        };
+        vec![piece(0, 9.0), piece(1, 5.0), piece(2, 0.001)]
+    }
+
+    /// Everything that comes now, as zones and pieces.
+    fn all_of(l: &mut Line) -> Vec<(usize, usize)> {
+        let mut order = Vec::new();
+        while let Some(f) = l.next(0.0) {
+            order.extend(f.pieces.clone().map(|i| (f.zone, i)));
+            finish(l, &f);
+        }
+        order
+    }
+
+    #[test]
+    fn the_cells_around_come_whole_and_those_further_out_only_when_wanted() {
+        let mut l = Line::new(3);
         let cells = |n: f32| vec![[n * CELL_METRES, 0.0, 0.0]];
-        l.add(0, file(), &[], cells(3.0));
-        l.add(1, file(), &[], cells(2.0));
-        l.add(2, file(), &[true], cells(0.0));
+        l.add(0, three_pieces(), &[], cells(3.0));
+        l.add(1, three_pieces(), &[], cells(2.0));
+        l.add(2, three_pieces(), &[true], cells(0.0));
         l.set_room(u64::MAX);
         l.aim([0.0; 3], 0.0);
         l.want(2, 2, -50.0);
-        let mut order = Vec::new();
-        while let Some(f) = l.next(0.0) {
-            order.push((f.zone, f.pieces.start));
-            finish(&mut l, &f);
-        }
-        let coarse = &order[..2];
-        assert!(
-            coarse.contains(&(0, 0)) && coarse.contains(&(1, 0)),
-            "{order:?}"
-        );
-        assert_eq!(order[2], (2, 2), "then what is wanted");
-        let mut around = order[3..6].to_vec();
-        around.sort_unstable();
-        assert_eq!(around, [(1, 1), (1, 2), (2, 1)]);
-        assert_eq!(order[6..], [(0, 1), (0, 2)]);
+        let mut order = all_of(&mut l);
+        order[..2].sort_unstable();
+        assert_eq!(order[..3], [(0, 0), (1, 0), (2, 2)], "coarse, then wanted");
+        order[3..].sort_unstable();
+        assert_eq!(order[3..], [(1, 1), (1, 2), (2, 1)]);
         assert!(l.rest().all(|[_, missing, _]| missing == 0));
+        assert!(!l.is_whole());
+        // Seen from afar it still comes, but nothing beside it.
+        l.want(0, 1, 1.0);
+        assert_eq!(all_of(&mut l), [(0, 1)]);
+        // And all of it once the player is a cell nearer.
+        l.aim([CELL_METRES, 0.0, 0.0], 0.0);
+        assert_eq!(all_of(&mut l), [(0, 2)]);
+        assert!(l.is_whole());
+    }
+
+    #[test]
+    fn five_by_five_cells_are_around_also_at_corners_and_on_borders() {
+        // One kind of zone in each cell, 9 x 9 of them.
+        let cells = || (0..81).map(|i| [i % 9 - 4, i / 9 - 4]);
+        let around = |x: f32, z: f32| {
+            let mut l = Line::new(81);
+            for (kind, cell) in cells().enumerate() {
+                let place = [
+                    cell[0] as f32 * CELL_METRES,
+                    0.0,
+                    cell[1] as f32 * CELL_METRES,
+                ];
+                l.add(kind, three_pieces(), &[true], vec![place]);
+            }
+            l.set_room(u64::MAX);
+            l.aim([x, 700.0, z], 500.0);
+            let come: Vec<_> = l.rest().zip(cells()).filter(|(r, _)| r[1] > 0).collect();
+            let side = |k: usize| {
+                let all = || come.iter().map(|(_, c)| c[k]);
+                (all().min().unwrap(), all().max().unwrap())
+            };
+            (come.len(), side(0), side(1))
+        };
+        assert_eq!(around(0.0, 0.0), (25, (-2, 2), (-2, 2)));
+        assert_eq!(around(281.0, -281.0), (25, (-2, 2), (-2, 2)));
+        assert_eq!(around(281.25, 0.0), (25, (-1, 3), (-2, 2)), "on the border");
+        assert_eq!(around(-281.25, 300.0), (25, (-3, 1), (-1, 3)));
+    }
+
+    #[test]
+    fn one_of_many_places_in_a_corner_is_enough() {
+        // Four others are nearer, each just outside.
+        let far = [[-3, 0], [0, -3], [-3, -1], [-1, -3], [2, 2]];
+        let places = far.map(|c| [c[0] as f32 * CELL_METRES, 0.0, c[1] as f32 * CELL_METRES]);
+        for (n, comes) in [(4, 0), (5, 2)] {
+            let mut l = Line::new(1);
+            l.add(0, three_pieces(), &[true], places[..n].to_vec());
+            l.set_room(u64::MAX);
+            l.aim([-270.0, 0.0, -270.0], 0.0);
+            assert_eq!(all_of(&mut l).len(), comes);
+        }
     }
 
     #[test]
