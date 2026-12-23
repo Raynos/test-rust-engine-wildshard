@@ -10,3 +10,8 @@ workspace = true
 
 [dependencies]
 glam.workspace = true
+
+[dev-dependencies]
+bytemuck.workspace = true
+format.workspace = true
+touch.workspace = true
