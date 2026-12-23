@@ -194,6 +194,7 @@ pub enum Now {
     ModelRoomsShort,
     /// Since the start: zones that lost theirs to a nearer one, and zones that got one late.
     ModelRoomsSentAway,
+    ModelRoomsSentAwaySeen,
     ModelRoomsLate,
     ModelPartsAsked,
     ModelPartsAskedMost,
@@ -665,6 +666,10 @@ pub fn results(f: &Facts) -> String {
         ("model_rooms", Now::ModelRooms),
         ("model_rooms_short", Now::ModelRoomsShort),
         ("model_rooms_sent_away_ever", Now::ModelRoomsSentAway),
+        (
+            "model_rooms_sent_away_seen_ever",
+            Now::ModelRoomsSentAwaySeen,
+        ),
         ("model_rooms_late_ever", Now::ModelRoomsLate),
         ("model_parts_asked", Now::ModelPartsAsked),
         ("model_parts_asked_most", Now::ModelPartsAskedMost),

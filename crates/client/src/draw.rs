@@ -840,7 +840,8 @@ impl App {
         if let Some(w) = &mut world {
             let (width, height) = r.size();
             let planes = view.row(width, height).planes;
-            w.grow(r, self.camera.at, detail_from, planes, view.plants.1);
+            let px = height as f32 * 0.5 / (view.fov_y * 0.5).tan();
+            w.grow(r, self.camera.at, detail_from, planes, px, view.plants.1);
         }
         let world = self.world.as_ref();
         let report = r.draw(&view, self.sent + 1);
@@ -1086,6 +1087,7 @@ impl App {
             (Now::ModelRooms, w.rooms_used() as f64),
             (Now::ModelRoomsShort, w.no_room as f64),
             (Now::ModelRoomsSentAway, w.sent_away as f64),
+            (Now::ModelRoomsSentAwaySeen, w.sent_away_seen as f64),
             (Now::ModelRoomsLate, w.came_late as f64),
             (Now::ModelPartsAsked, w.parts_asked[0] as f64),
             (Now::ModelPartsAskedMost, w.parts_asked[1] as f64),

@@ -109,8 +109,8 @@ pub struct News {
     pub took: Vec<Took>,
     /// Places whose room went or became smaller.
     pub less: Vec<u32>,
-    /// How many had to leave: their models go at once.
-    pub sent_away: u32,
+    /// Those of them that had to leave: their models go at once.
+    pub gone: Vec<u32>,
     /// Places that asked and got nothing, or less than they asked for.
     pub without: Vec<u32>,
     /// Somebody only has to wait a little, so asking again is worth it even if nothing changes.
@@ -231,7 +231,8 @@ impl Rooms {
         news.took.clear();
         news.less.clear();
         let waited = std::mem::take(&mut news.without);
-        (news.later, news.sent_away) = (false, 0);
+        news.gone.clear();
+        news.later = false;
         let (mut given, mut tidy) = (0, false);
         // What a nearer zone didn't get, no farther one gets either.
         self.refused.clear();
@@ -335,7 +336,7 @@ impl Rooms {
                 if i != w.place {
                     self.out_at[i as usize] = now;
                     news.less.push(i);
-                    news.sent_away += 1;
+                    news.gone.push(i);
                 }
             }
         }

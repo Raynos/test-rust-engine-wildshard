@@ -45,7 +45,9 @@ use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::steps::group_name;
-use crate::zone::{COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, SKY, TEXTURES_AT, kid_from};
+use crate::zone::{
+    COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, kid_from,
+};
 
 /// Where a page's header says what it is for.
 /// Its use, and then for a model's page its part.
@@ -75,6 +77,8 @@ const FLY_PX: [f32; 2] = [4.0, 16.0];
 /// Seconds without a single page, while some are missing, before the page says so.
 const STUCK: f32 = 20.0;
 const NO_ENTRY: u16 = u16::MAX;
+/// Rows of pixels that a model may have for nobody to see it go.
+const SEEN_PX: f32 = 1.5;
 /// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
 const NEARLY: f32 = 0.7;
 const NO_PART: u32 = u32::MAX;
@@ -288,11 +292,11 @@ pub struct World {
     moved: Vec<InstanceRow>,
     /// Zones, 3 x 3 blocks, and all blocks.
     block_counts: (u32, u32, u32),
-    /// For each entry, the place whose page it showed and its step << 14, or `NO_ENTRY`.
-    showed: Vec<u16>,
+    /// For each entry, the place whose page it showed and its step << 16, or `NO_PART`.
+    showed: Vec<u32>,
     /// For each place, how many of its pages are on that need the parts up to each of
     /// `Head::part_steps`.
-    pages_on: Vec<[u16; 4]>,
+    pages_on: Vec<[u16; PART_STEPS]>,
     /// For each entry, the place it shows any page of, or `NO_ENTRY`, and how many each has.
     opens: Vec<u16>,
     opened: Vec<u16>,
@@ -311,6 +315,13 @@ pub struct World {
     /// late, since the start. Where the camera has just jumped to nobody saw either.
     pub sent_away: u32,
     pub came_late: u32,
+    /// Those of `sent_away` that stood in the picture with a model that may be larger than `SEEN_PX`
+    /// there: somebody can have seen it go. 0 in a good run.
+    pub sent_away_seen: u32,
+    /// The last frame's `FrameRow::planes`, and how many rows of pixels something as large as its
+    /// distance has.
+    planes: [[f32; 4]; 5],
+    px: f32,
     /// Parts that all zones in view want just now, whether they have the room or not; and the most since
     /// the start.
     pub parts_asked: [u32; 2],
@@ -544,8 +555,8 @@ impl World {
             sky_look: 0.0,
             looks: Looks::default(),
             still: false,
-            showed: vec![NO_ENTRY; entries],
-            pages_on: vec![[0; 4]; layout.places.len()],
+            showed: vec![NO_PART; entries],
+            pages_on: vec![[0; PART_STEPS]; layout.places.len()],
             opens: vec![NO_ENTRY; entries],
             opened: vec![0; layout.places.len()],
             rooms: Rooms::new(0, Rows::default(), Rows::default()),
@@ -557,6 +568,9 @@ impl World {
             news: News::default(),
             sent_away: 0,
             came_late: 0,
+            sent_away_seen: 0,
+            planes: [[0.0; 4]; 5],
+            px: 0.0,
             parts_asked: [0; 2],
             late: Vec::new(),
             time: 0.0,
@@ -627,9 +641,9 @@ impl World {
             k.jobs.fill(Handle::NONE);
             k.lists.fill(NONE);
         }
-        self.showed.fill(NO_ENTRY);
+        self.showed.fill(NO_PART);
         self.active.clear();
-        self.pages_on.fill([0; 4]);
+        self.pages_on.fill([0; PART_STEPS]);
         self.opens.fill(NO_ENTRY);
         self.opened.fill(0);
         self.last_at = None;
@@ -1067,6 +1081,7 @@ impl World {
     /// The worst that came late is counted from now on.
     pub fn forget_late(&mut self) {
         self.brain.stats.late_px = 0.0;
+        self.parts_asked[1] = 0;
     }
 
     pub fn stats(&self) -> &stream::Stats {
@@ -1294,8 +1309,10 @@ impl World {
         at: WorldPos,
         detail: glam::Vec3,
         planes: [[f32; 4]; 5],
+        px: f32,
         more: f32,
     ) {
+        (self.planes, self.px) = (planes, px);
         self.jobs.clear();
         self.plants_lost = 0;
         // No field reaches further than a zone.
@@ -1433,17 +1450,17 @@ impl World {
                 false => NO_PART,
             };
             let new = if part == NO_PART {
-                NO_ENTRY
+                NO_PART
             } else {
-                e.cell | (self.step_of(e.cell as usize, part) as u16) << 14
+                e.cell as u32 | (self.step_of(e.cell as usize, part) as u32) << 16
             };
             let old = std::mem::replace(&mut self.showed[id as usize], new);
-            let on = |n: u16| ((n & 0x3fff) as usize, (n >> 14) as usize);
-            if old != NO_ENTRY {
+            let on = |n: u32| ((n & 0xffff) as usize, (n >> 16) as usize);
+            if old != NO_PART {
                 let (place, step) = on(old);
                 self.pages_on[place][step] -= 1;
             }
-            if new != NO_ENTRY {
+            if new != NO_PART {
                 let (place, step) = on(new);
                 self.pages_on[place][step] += 1;
             }
@@ -1548,7 +1565,12 @@ impl World {
         self.rooms = rooms;
         self.no_room = news.without.len() as u32;
         if !self.jumped {
-            self.sent_away += news.sent_away;
+            self.sent_away += news.gone.len() as u32;
+            let seen = news
+                .gone
+                .iter()
+                .filter(|&&i| self.may_see_models(i as usize));
+            self.sent_away_seen += seen.count() as u32;
             self.came_late += news.took.iter().filter(|t| t.late_from.is_some()).count() as u32;
         }
         for &i in &news.less {
@@ -1575,6 +1597,31 @@ impl World {
         self.news = news;
         self.wants = std::mem::replace(&mut self.asked.1, wants);
         self.asked.0 = self.rooms.moves;
+    }
+
+    /// Is it in the last frame's picture, and may one of its models be larger than `SEEN_PX`? It says so
+    /// rather too often: a model may stand anywhere in its zone.
+    fn may_see_models(&self, place: usize) -> bool {
+        let (Some(at), Some(eye)) = (self.last_at, self.last_eye) else {
+            return false;
+        };
+        let f = self.facts_of(place);
+        let from = |p: WorldPos| {
+            let cell = self.layout.places[place].cell;
+            let away = [0, 1].map(|k| (cell[k] - p.cell[k]) as f32 * CELL_METRES);
+            glam::Vec3::new(away[0], 0.0, away[1])
+        };
+        let [x, y, z, a, b, c] = f.head.bounds;
+        let (low, high) = (glam::Vec3::new(x, y, z), glam::Vec3::new(a, b, c));
+        let (middle, radius) = ((low + high) * 0.5 + from(at), 0.5 * low.distance(high));
+        let inside = |q: &[f32; 4]| glam::Vec4::from(*q).dot(middle.extend(1.0)) >= -radius;
+        let eye_there = eye.pos - from(eye);
+        let far = eye_there.distance(eye_there.clamp(low, high)).max(1.0);
+        let largest = f
+            .models
+            .iter()
+            .fold(0.0, |most: f32, m| most.max(m.sphere[3]));
+        self.planes.iter().all(inside) && 2.0 * largest * self.px / far > SEEN_PX
     }
 
     fn leave_room(&mut self, r: &Renderer, place: usize) {
