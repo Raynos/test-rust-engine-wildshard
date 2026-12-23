@@ -55,7 +55,16 @@ struct Lists {
   sheets: atomic<u32>, rings_in_order: u32,
   rings: array<atomic<u32>, RINGS>,
   sheet: array<Sheet, SHEETS>,
+  steps: array<atomic<u32>, 1024>,
 }
+// `steps`: the same as `rows` for each step of distance in a list. What is near is drawn first, since the card needn't
+// work out what lies behind something it has. What one sees through has an order of its own and stays in one step.
+const STEPS = 4u;
+// How many metres off a step ends.
+const STEP_ENDS = vec3f(20.0, 50.0, 110.0);
+fn ws_list_step(away: f32) -> u32 { return dot(vec3u(1u), select(vec3u(0u), vec3u(1u), vec3f(away) >= STEP_ENDS)); }
+// A cluster's list and step, in the bits that no draw looks at.
+fn ws_step_of(bits: u32) -> u32 { return ((bits >> 4u) & 0xffu) * STEPS + ((bits >> 12u) & 3u); }
 const RINGS = 64u;
 const SHEETS = 8192u;
 const IN_ORDER = 2048u;   // of them
