@@ -2,7 +2,8 @@
 @group(0) @binding(0) var ws_light: texture_2d<f32>;
 @group(0) @binding(1) var ws_glow: texture_2d<f32>;   // a single black pixel when bloom is off
 @group(0) @binding(2) var ws_linear: sampler;
-// For test tools: x 1 = paint the frame's number, 2 = show holes, 4 = as it is; y = the number;
+// For test tools: x 1 = paint the frame's number, 2 = show holes, 4 = as it is, 8 = show where a zone's
+// own shader lacks its colours; y = the number;
 // z = the size of a block in pixels. w is where the text panel starts, in pixels from the
 // top left, or 0 for no panel.
 @group(0) @binding(3) var<uniform> ws_test: vec4u;
@@ -94,6 +95,10 @@ fn ws_scaled(at: vec2f) -> vec3f {
   var light = seen.rgb;
   if ((ws_test.x & 2u) != 0u && light.r > 50000.0 && light.b > 50000.0 && light.g < 10000.0) {
     return vec4f(1.0, 0.0, 1.0, 1.0);
+  }
+  // What a zone's own shader would draw without its colours: entry.wgsl.
+  if ((ws_test.x & 8u) != 0u && light.r < 10000.0 && light.g > 50000.0 && light.b > 50000.0) {
+    return vec4f(0.0, 1.0, 1.0, 1.0);
   }
   if ((ws_test.x & 4u) != 0u) { return vec4f(light, 1.0); }
   if (smaller) { light = ws_scaled(p); }

@@ -5,7 +5,7 @@ struct Frame {
   view_proj: mat4x4f,        // from metres relative to the camera
   planes: array<vec4f, 5>,   // the view's sides and front, relative to the camera
   cam_pos: vec4f,            // metres inside the camera's cell; w = time in seconds
-  cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w = 1 while looking for holes
+  cam_cell: vec4i,           // xy = cell; z = 1 while pixels name their shape; w: 1 looks for holes, 2 for missing colours, 4 loses some
   screen: vec4f,             // width, height, 1/width, 1/height
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
@@ -48,6 +48,7 @@ const CELL = 562.5;
 const NO_FOG = 0x4000u;
 const PI = 3.14159265;
 const NONE = 0xffffffffu;
+const MISSING = 0xfffffffeu;   // in `ws_near_page`: it has one, which isn't here
 
 @group(0) @binding(0) var<uniform> ws_frame: Frame;
 @group(0) @binding(1) var<storage, read> ws_pages: array<u32>;

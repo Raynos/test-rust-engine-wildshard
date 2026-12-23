@@ -140,6 +140,8 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
         time: 0.0,
         blend: (0.0, 0.0),
         holes: None,
+        show_missing: false,
+        lose_near: false,
         reach: 1.0,
         soft: [0.0; 3],
         plants: (0.0, 0.0),

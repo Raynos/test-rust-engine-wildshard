@@ -1385,12 +1385,8 @@ impl World {
             }
         }
         for n in self.brain.near_changes() {
-            let near = if n.near == NO_SLOT {
-                NONE
-            } else {
-                n.near as u32
-            };
-            r.pools.write_near_pages(n.slot as u32, &[near]);
+            r.pools
+                .write_near_pages(n.slot as u32, &[near_page(n.near)]);
         }
         self.send_entries(r);
         self.tell_line(at);
@@ -1874,6 +1870,15 @@ fn newer(a: u32, b: u32) -> bool {
 }
 
 /// The scheduler's name for a shader group.
+/// What the card's table says about a page's near page: its slot, that it has none, or that it lacks it.
+fn near_page(near: u16) -> u32 {
+    match near {
+        NO_SLOT => NONE,
+        stream::NEAR_LACKS => gpu::rows::MISSING,
+        slot => slot as u32,
+    }
+}
+
 fn content(job: &Job) -> u64 {
     job.hash[0] as u64 | (job.hash[1] as u64) << 32
 }

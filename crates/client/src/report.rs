@@ -145,6 +145,11 @@ pub enum Now {
     Crowded,
     CrowdedFrom,
     LateAfter,
+    /// Pages in view that a zone's own shader draws and whose near page isn't there; how many changed
+    /// their look in view because one came or went; and pieces that waited for theirs alone.
+    NearLacks,
+    NearFlips,
+    NearLate,
     LatePx,
     /// How far copies of models keep their detail, of the distance they should: now, and at
     /// its lowest.
@@ -660,6 +665,9 @@ pub fn results(f: &Facts) -> String {
         ("crowded", Now::Crowded),
         ("crowded_from", Now::CrowdedFrom),
         ("late_after", Now::LateAfter),
+        ("near_lacks", Now::NearLacks),
+        ("near_flips", Now::NearFlips),
+        ("near_late", Now::NearLate),
         ("late_px", Now::LatePx),
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),

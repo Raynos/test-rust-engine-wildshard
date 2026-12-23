@@ -812,7 +812,9 @@ fn publish(page: &Rc<Page>) {
             | on("showHidden") << 13
             | on("names") << 14
             | grow << 15
-            | ((get(&mode, "paint") == "crowns") as u32) << 22;
+            | ((get(&mode, "paint") == "crowns") as u32) << 22
+            | on("backs") << 23
+            | on("gaps") << 24;
         let from = get(&mode, "detailFrom");
         let from = if from.is_object() {
             Array::from(&from)

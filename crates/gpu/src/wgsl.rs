@@ -460,7 +460,7 @@ mod tests {
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             let code = group(&[shader("water", false)], alpha);
             let own = code.find("v.col = vec4f(baked.rgb, inst.tint.a);").unwrap();
-            let guard = "if (near != NONE && c.material != BAKED) {";
+            let guard = "if (near < MISSING && c.material != BAKED) {";
             let near = code
                 .find(guard)
                 .expect("only the others read the near page");
@@ -469,6 +469,27 @@ mod tests {
             let (before, after) = code.split_at(near);
             let inside = &after[..after.find("\n  }").unwrap()];
             assert_eq!((reads(before), reads(inside), reads(after)), (0, 1, 1));
+        }
+    }
+
+    /// After a quick turn a cliff was nearly black: its shape was there before its near page, and the
+    /// zone's own shader took zeros for its colours. Now the painted look stays until the page is there.
+    #[test]
+    fn no_shader_works_without_its_near_page() {
+        for (name, n) in [
+            ("NONE", crate::rows::NONE),
+            ("MISSING", crate::rows::MISSING),
+        ] {
+            assert!(WORLD.contains(&format!("const {name} = {n:#x}u;")));
+        }
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            let code = group(&[shader("cliff", false)], alpha);
+            let place = |text: &str| code.find(text).unwrap_or_else(|| panic!("no {text}"));
+            let (told, points) = code.split_at(place("@fragment"));
+            assert!(told.contains("let bare = near == MISSING && c.material != BAKED;"));
+            assert!(told.contains("select(0u, BARE, bare)"));
+            assert!(points.contains("let keep = select(live, 0.0, bare);"));
+            assert!(place("let keep = select(live, 0.0, bare);") < place("if (keep > 0.0) {"));
         }
     }
 
