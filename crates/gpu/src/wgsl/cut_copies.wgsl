@@ -72,6 +72,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   inst.tint = vec4f(root.rgb * root.rgb, root.a) * carrier.tint;
   if (tree && gone_at > 0.0 && (test & 128u) != 0u) { inst.tint = vec4f(6.0, 0.05, 0.05, inst.tint.a); }
   inst.space = (carrier.space & 0xffffu) + ((ws_pages[spot.run + 1u] >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
+  inst.cell = ws_with_dark(carrier.cell, ws_tables[model + 3u], f32((w6 >> 16u) & 255u) / 255.0);
   // What a tree grows by is its width: it comes out of its trunk, so whatever it stands inside hides
   // it until it reaches through, and no leaf is ever without its branch. All else grows from its foot.
   let high = select(grow, 1.0, tree);

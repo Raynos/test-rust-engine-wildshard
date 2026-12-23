@@ -429,7 +429,7 @@ pub fn build(
         let row = |transform: [f32; 12], tint: [f32; 4], seed: f32| InstanceRow {
             transform,
             tint,
-            cell,
+            cell: InstanceRow::cell(cell),
             space: InstanceRow::space(zone as u32 + 1, [255; 2]),
             seed,
         };

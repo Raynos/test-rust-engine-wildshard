@@ -1967,7 +1967,7 @@ fn still(cell: [i32; 2], space: u32) -> InstanceRow {
     InstanceRow {
         transform: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
         tint: [1.0; 4],
-        cell,
+        cell: InstanceRow::cell(cell),
         space: InstanceRow::space(space, [255; 2]),
         seed: 0.5,
     }

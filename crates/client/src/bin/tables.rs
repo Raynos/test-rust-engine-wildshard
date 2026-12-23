@@ -4,6 +4,8 @@
 //! Given the page's `client_bg.wasm` too, it also fails if that page takes tables of other code.
 //! See `links.rs`.
 //!
+//! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
+//!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
 
@@ -21,6 +23,8 @@ use client::front::Start;
 use client::layout;
 use client::links::{Links, WANTED};
 use client::zone::{Body, Zone, check_all};
+use format::Shard;
+use format::field::Fields;
 
 /// The most that one zone may take of a loader's memory while it opens, with the facts it sends off.
 /// Measured on 2026-12-22 for the ten zones: up to MOST_NOW MB.
@@ -142,6 +146,36 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// `Links::dark` from `name.shade`. Its first line is the zone file's `hash16`, since models get other numbers with
+/// every cook. Then a hexadecimal number in each line, for each model and then for each field: see
+/// `ModelRow::dark`. Without that file finished light is as bright in shade as in the sun.
+fn dark_of(path: &Path, file: &[u8], shard: &Shard) -> Result<Vec<u32>, String> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Ok(Vec::new());
+    };
+    let number = |l: &str| u32::from_str_radix(l, 16).map_err(|e| format!("{l}: {e}"));
+    let mut lines = text.lines();
+    let of: String = format::hash16(file)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if lines.next() != Some(of.as_str()) {
+        return Err(format!(
+            "{} is of another file: make it anew",
+            path.display()
+        ));
+    }
+    let all = lines.map(number).collect::<Result<Vec<_>, _>>()?;
+    let (materials, spaces) = (shard.materials.len() as u32, shard.spaces.len() as u32);
+    let fields = Fields::parse(shard.fields, materials, spaces).map_err(|e| e.to_string())?;
+    let wanted = shard.tables.models.len() + fields.rows.len();
+    if all.len() != wanted {
+        let (is, of) = (all.len(), path.display());
+        return Err(format!("{of} has {is} numbers for {wanted}"));
+    }
+    Ok(all)
+}
+
 /// Under another name first, so that nobody ever reads half a file.
 fn put(to: &Path, bytes: &[u8]) -> Result<(), String> {
     let half = to.with_added_extension("half");
@@ -158,7 +192,9 @@ fn write(name: &str, only_check: bool) -> Result<(), String> {
     let to = path.with_extension("tables");
     let old = std::fs::read(&to).unwrap_or_default();
     let began = Instant::now();
-    let out = Links::of(&mut start, &file)?.to_bytes(&start.hash);
+    let mut links = Links::of(&mut start, &file)?;
+    links.dark = dark_of(&path.with_extension("shade"), &file, &start.shard()?)?;
+    let out = links.to_bytes(&start.hash);
     if old == out {
         println!("{}: still right", to.display());
         return Ok(());
