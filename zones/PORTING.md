@@ -74,6 +74,33 @@ a load between 14 and 160, so builds that take 20 to 35 s alone sometimes took t
 The importer, recorder, viewer, picture tools and checks are done now, and only their names say Sky
 Reach. A second room pays mostly for shaders and colour.
 
+## Which build the room draws where
+
+Do this before you slim a zone or make stand-ins. The room's look at 60 m is the look of the build it
+draws at 60 m, and that can be a different tree from the one beside you. The engine simplifies a full
+tree but keeps its leaf area, so it never arrives at the room's plain one.
+
+Pine Hollow used only the full trees. From 30 m on they were too full and too green, and no trunk or gap
+showed. What the room does, and what we had missed:
+
+| Distance | Pine Hollow's room draws | Light |
+|---|---|---|
+| to 30 m | the full tree: pine 1,291 m² of leaves | as usual |
+| 30 to 84 m | a plain build: 452 m², one trunk, no limbs | the same |
+| past 84 m | a picture of the plain build, on two crossed cards | about half, less at the foot |
+
+1. **Find the switches.** Search the room for `lod`, `level`, `billboard`, `impostor`, `near`, `far` and
+   for `.count =` and `.visible =`. Look at limits too: Pine Hollow draws at most 96 full trees of a kind.
+2. **Write one row for each kind and stage:** distance, triangles, leaf area, and the light: the
+   material, the way its normals face, any factor on its colour, and whether it takes shadow. Note what
+   changes a distance, such as the quality setting or how high the camera stands.
+3. **Measure one thing in both pictures,** at 60, 150 and 250 m: mean colour, contrast, haze taken off.
+4. **Let the room's own plain build take over** where the room does, or a little later. The full one
+   leaves with `far(full, 'none', { thin, gone })`. With `leaves()` each leaf shrinks where it hangs, so a
+   crown goes tree by tree. The room may switch at once, ours should slide.
+5. **Never hide the plain one by its distance** if it would look wrong when seen. Shaders can end at 30 to
+   60 m. It has to lie inside the full one, made of the same boughs.
+
 ## Traps
 
 **Getting the room to run**
@@ -86,8 +113,8 @@ Reach. A second room pays mostly for shaders and colour.
 - Quests lock things. Choose a state on purpose ("everything open, nothing running") and write it
   down. It makes a few pictures differ from the room's for a good reason.
 - Many rooms draw by the camera: three builds of a tree, grass in rings, 200 rocks out of 1,300. The
-  finished scene then holds only what one camera saw. Read the *placement lists* behind it, and use
-  the best build of each thing once. The engine does the rest.
+  finished scene then holds only what one camera saw. Read the *placement lists* behind it, and list the
+  room's builds with their distances (see "Which build the room draws where").
 - Read what the game changes while it runs (weather, wind, time) from the running room, not from the
   starting value in the code. Nalati's clouds are 0.4 in the code and 0.62 to 0.66 in the room's
   pictures, and at 0.4 the sky was almost empty. `tools/room-pictures.ts` prints such values.
