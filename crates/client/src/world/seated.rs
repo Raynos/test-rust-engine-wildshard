@@ -519,10 +519,7 @@ impl World {
         for (i, near) in near.iter_mut().enumerate() {
             let [x, z] = [i as i32 % 3 - 1, i as i32 / 3 - 1];
             if let Some(&place) = self.place_at.get(&[at.cell[0] + x, at.cell[1] + z]) {
-                *near = (
-                    x.abs() + z.abs(),
-                    self.layout.places[place as usize].kind,
-                );
+                *near = (x.abs() + z.abs(), self.layout.places[place as usize].kind);
             }
         }
         near.sort_unstable();
