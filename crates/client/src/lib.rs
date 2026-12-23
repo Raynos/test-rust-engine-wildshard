@@ -22,6 +22,7 @@ pub mod maps;
 pub mod mover;
 pub mod needs;
 pub mod order;
+pub mod packed;
 pub mod params;
 pub mod pieces;
 pub mod plants;

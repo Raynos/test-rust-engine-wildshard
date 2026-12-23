@@ -179,9 +179,39 @@ impl Pieces {
     }
 }
 
+const ZSTD: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// More than this no packed file may say it holds: a damaged one could ask for any amount.
+const MOST_UNPACKED: u64 = 1 << 28;
+
+/// `unpacked` for a file of `size` bytes in whole words. What comes out starts on a word too. A packed
+/// file has to say how long it gets, as `zstd` writes it for a file.
+pub fn unpacked_words(words: Vec<u32>, size: usize) -> Result<(Vec<u32>, usize), String> {
+    use std::io::Read;
+    let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..size];
+    if !bytes.starts_with(&ZSTD) {
+        return Ok((words, size));
+    }
+    let bad = |e: &dyn std::fmt::Display| format!("packed badly: {e}");
+    let mut from = ruzstd::decoding::StreamingDecoder::new(bytes).map_err(|e| bad(&e))?;
+    let size = from.decoder.content_size();
+    if !(1..=MOST_UNPACKED).contains(&size) {
+        return Err(bad(&format!("it says that it holds {size} bytes")));
+    }
+    let size = size as usize;
+    let mut out = vec![0u32; size.div_ceil(4)];
+    let to = &mut bytemuck::cast_slice_mut(&mut out)[..size];
+    from.read_exact(to).map_err(|e| bad(&e))?;
+    match from.read(&mut [0]) {
+        Ok(0) => Ok((out, size)),
+        Ok(_) => Err(bad(&"it is longer than it says")),
+        Err(e) => Err(bad(&e)),
+    }
+}
+
 /// Small files may come packed with zstd. Those that aren't stay as they are.
 pub fn unpacked(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
-    if !bytes.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+    if !bytes.starts_with(&ZSTD) {
         return Ok(bytes);
     }
     let bad = |e: &dyn std::fmt::Display| format!("packed badly: {e}");
@@ -204,6 +234,21 @@ mod tests {
         assert_eq!(around(a, small), a);
         assert_eq!(around(small, a), a);
         assert_eq!(around(a, a), a);
+    }
+
+    #[test]
+    fn a_packed_file_fills_whole_words() {
+        // One block of five plain bytes, after the size of the whole.
+        let file = |size: u8| {
+            let head = [0x28, 0xb5, 0x2f, 0xfd, 0x20, size, 5 << 3 | 1, 0, 0];
+            let bytes = [&head[..], &[1, 2, 3, 4, 5]].concat();
+            let mut words = vec![0u32; bytes.len().div_ceil(4)];
+            bytemuck::cast_slice_mut(&mut words)[..bytes.len()].copy_from_slice(&bytes);
+            unpacked_words(words, bytes.len())
+        };
+        assert_eq!(file(5), Ok((vec![0x0403_0201, 5], 5)));
+        assert!([0, 4, 6].iter().all(|&n| file(n).is_err()));
+        assert_eq!(unpacked_words(vec![7, 8], 6), Ok((vec![7, 8], 6)));
     }
 
     /// With a real file: `PACKED="a.zst a" cargo test -p client pieces`.

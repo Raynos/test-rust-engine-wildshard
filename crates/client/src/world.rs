@@ -20,7 +20,7 @@ use gpu::rows::{
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
 use gpu::wgsl::{Alpha, Variant};
-use js_sys::{Array, Function, JsString, Uint8Array, Uint32Array};
+use js_sys::{Array, Function, JsString, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{DedicatedWorkerGlobalScope, MessageChannel, MessageEvent, MessagePort, Worker};
@@ -42,6 +42,7 @@ use crate::loader::{ALIVE, SOLID};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
+use crate::packed::Message;
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
@@ -484,12 +485,13 @@ impl World {
         let all = JsFuture::from(js_sys::Promise::all(&l.first)).await;
         let all: Array = all.map_err(|e| message(&e))?.unchecked_into();
         for first in all.iter() {
-            let words = get(&first, "layout").dyn_into::<Uint32Array>().ok();
-            layout = layout.or(words.and_then(|w| Layout::from_words(&w.to_vec())));
+            let packed = get(&first, "layout").dyn_into::<Uint8Array>().ok();
+            layout = layout.or(packed.and_then(|p| Layout::from_packed(&mut Message::new(p))));
             for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
                 let number = get(&k, "kind").as_f64().ok_or(odd)? as u32;
-                let bytes = get(&k, "facts").unchecked_into::<Uint8Array>().to_vec();
-                let facts = Facts::from_bytes(&bytes).ok_or(odd)?;
+                let mut packed = Message::new(get(&k, "facts").unchecked_into());
+                let facts = Facts::from_packed(&mut packed).ok_or(odd)?;
+                drop(packed);
                 let codes: Array = get(&k, "codes").unchecked_into();
                 let kind = Kind {
                     name: get(&k, "name").as_string().unwrap_or_default(),

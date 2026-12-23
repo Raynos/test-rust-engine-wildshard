@@ -31,7 +31,8 @@ use crate::layout::{self, KindFile, Layout};
 use crate::links::Making;
 use crate::moved;
 use crate::order::Cutter;
-use crate::pieces::{Ask, Pieces, unpacked};
+use crate::packed::to_message;
+use crate::pieces::{Ask, Pieces, unpacked, unpacked_words};
 use crate::steps::{self, Steps, Watch, let_go, part_in, within};
 use crate::store::{self, Hash};
 use crate::tally::Tally;
@@ -209,6 +210,44 @@ impl Sink for Vec<u8> {
         bytes.copy_to(&mut self[at..]);
         let_go(bytes);
         Ok(())
+    }
+}
+
+/// A small file, in the parts it came in until all is there. A list that grows stands in memory twice,
+/// and a worker's memory never shrinks.
+#[derive(Default)]
+struct InParts {
+    all: Vec<Uint8Array>,
+    size: usize,
+}
+
+impl Sink for InParts {
+    fn size(&self) -> u64 {
+        self.size as u64
+    }
+    fn start_over(&mut self, _: Option<u64>) -> Result<(), String> {
+        self.all.drain(..).for_each(|part| let_go(&part));
+        self.size = 0;
+        Ok(())
+    }
+    fn add(&mut self, bytes: &Uint8Array) -> Result<(), String> {
+        self.size += bytes.length() as usize;
+        self.all.push(bytes.clone());
+        Ok(())
+    }
+}
+
+impl InParts {
+    /// The file from its start, with zeros up to a whole word at the end.
+    fn whole(self) -> Vec<u32> {
+        let mut words = vec![0u32; self.size.div_ceil(4)];
+        let mut rest = bytemuck::cast_slice_mut::<u32, u8>(&mut words);
+        for part in self.all {
+            let to = rest.split_off_mut(..part.length() as usize);
+            part.copy_to(to.expect_throw("the sizes add up"));
+            let_go(&part);
+        }
+        words
     }
 }
 
@@ -1135,13 +1174,14 @@ fn hear(port: &MessagePort, mut take: impl FnMut(&JsValue) + 'static) {
     hear.forget(); // lives as long as the worker
 }
 
-/// Opens this worker's zones. Returns the first answer, and the fetcher if it is here.
+/// Opens this worker's zones. Returns the first answer, what of it goes to the drawing worker and
+/// doesn't stay here too, and the fetcher if it is here.
 async fn open(
     loader: &Loader,
     data: &JsValue,
     lines: Vec<MessagePort>,
     files: Promise,
-) -> Result<(JsValue, Option<Rc<Fetcher>>), String> {
+) -> Result<(JsValue, Array, Option<Rc<Fetcher>>), String> {
     let scope = &loader.scope;
     let n = |name| get(data, name).as_f64().unwrap_or(0.0) as usize;
     let (share, shares) = (n("share"), n("shares").max(1));
@@ -1151,12 +1191,15 @@ async fn open(
     let (files, layout) = match &world {
         Some(url) if share == 0 => {
             steps.at("loading the world file");
-            let mut file = Vec::new();
+            let mut file = InParts::default();
             fetch(scope, url, &steps, &mut file).await?;
-            let world_size = file.len() as u64;
+            let (size, world_size) = (file.size, file.size as u64);
             steps.tell("world", (world_size as f64).into());
-            let file = unpacked(file).map_err(|e| format!("{url}: {e}"))?;
-            let (files, layout) = layout::from_world(&file).map_err(|e| format!("{url}: {e}"))?;
+            let odd = |e: String| format!("{url}: {e}");
+            let (file, size) = unpacked_words(file.whole(), size).map_err(odd)?;
+            let world = layout::from_world(&bytemuck::cast_slice(&file)[..size]);
+            drop(file);
+            let (files, layout) = world.map_err(odd)?;
             let places = places(files.len(), &layout);
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
@@ -1196,7 +1239,7 @@ async fn open(
             (files, (share == 0).then_some(layout))
         }
     };
-    let kinds = Array::new();
+    let (kinds, given) = (Array::new(), Array::new());
     let names: Array = files.iter().map(|f| JsValue::from_str(&f.name)).collect();
     if share == 0 {
         if world.is_some() {
@@ -1231,7 +1274,8 @@ async fn open(
         let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
         let shaders = groups.collect::<Array>().into();
         let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
-        let facts = Uint8Array::from(&opened.facts.to_bytes()[..]);
+        let facts = to_message(|out| opened.facts.pack(out));
+        given.push(&facts.buffer());
         let fields = [
             ("kind", (kind as u32).into()),
             ("name", name.as_str().into()),
@@ -1262,10 +1306,10 @@ async fn open(
     }
     steps.at("ready");
     // Empty from all but the first worker.
-    let layout = layout.map_or(Vec::new(), |l| l.to_words());
-    let layout = Uint32Array::from(&layout[..]);
+    let layout = to_message(|out| layout.iter().for_each(|l| l.pack(out)));
+    given.push(&layout.buffer());
     let answer = obj(&[("kinds", kinds.into()), ("layout", layout.into())]);
-    Ok((answer.into(), fetcher))
+    Ok((answer.into(), given, fetcher))
 }
 
 /// `share` of `shares` says which of the zones are this worker's. `line` is its way to the first
@@ -1323,7 +1367,7 @@ pub async fn start(data: &JsValue) {
     // The list of files may come before anybody waits for it, so it is waited for first.
     let files = Promise::new(&mut |go, _| drop(loader.files.borrow_mut().replace(go)));
     hear(&loader.line, move |said| l.hear_line(said));
-    let (answer, fetcher) = match open(&loader, data, lines, files).await {
+    let (answer, given, fetcher) = match open(&loader, data, lines, files).await {
         Ok(all) => all,
         Err(e) => {
             let _ = scope.post_message(&obj(&[("error", e.into())]));
@@ -1349,7 +1393,7 @@ pub async fn start(data: &JsValue) {
     });
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     on_message.forget(); // lives as long as the worker
-    let _ = scope.post_message(&answer);
+    let _ = scope.post_message_with_transfer(&answer, &given);
     if get(data, "share").as_f64() == Some(0.0) {
         store::tidy(&[]).await; // nobody waits for that
     }
