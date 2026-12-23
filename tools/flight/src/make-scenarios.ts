@@ -336,7 +336,7 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
 {
   const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], points: Point[] = [], to = Math.PI / 4;
   let t = 0;
-  for (const [name, x, z] of [["20,-25", 20, -25], ["-11,-8", -11, -8], ["34,35", 34, 35]] as const) {
+  for (const [name, x, z] of [["34,35", 34, 35], ["20,-25", 20, -25], ["-11,-8", -11, -8]] as const) {
     const go = (what: string, seconds: number, yaw: (at: number) => number, kind: { rest?: boolean; look?: boolean } = {}) => {
       for (let i = points.length && points.at(-1)![0] === t ? 1 : 0; i <= seconds * 20; i++) points.push([+(t + i / 20).toFixed(4), road(x) - 8, 2, road(z) + 8, yaw(i / 20), 0]);
       legs.push({ name: `${name}, ${what}`, from: t, to: +(t + seconds).toFixed(4), ...kind }); t = +(t + seconds).toFixed(4);

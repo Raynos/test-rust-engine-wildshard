@@ -93,6 +93,8 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
         for (const f of mine) writeSync(f, small);
       } else await page.steps.step(1000 / o.perSecond / every, false);
       shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes, slits } : {}) };
+      // Each part can be looked at as soon as it is there.
+      if (parts.some((p) => i === p.first + p.pictures - 1)) writeFileSync(join(o.folder, "so-far.json"), JSON.stringify({ size: page.size, scenario: s.name, parts, shots }));
       if (Date.now() - told > 30_000) { told = Date.now(); steps.say(`picture ${i + 1} of ${pictures}, ${((told - began) / 1000 / (i - start + 1)).toFixed(2)} s each, load ${loadavg()[0].toFixed(0)}`); }
     }
     const report: Filmed = { url: page.url, build: page.build, scenario: s.name, size: page.size, perSecond: o.perSecond, frames: every * o.perSecond, delivery: o.delivery, seconds: length, load: [load0, loadavg()[0]], said: await film.end(), shots, parts };
