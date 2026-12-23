@@ -21,7 +21,7 @@ use crate::zone::{
     fields_of, part, record_flags,
 };
 use super::half;
-use crate::{BAKED, NONE, NearPoint, PAGE_SIZE, Point};
+use crate::{BAKED, NONE, NearPoint, PAGE_SIZE, PageLimits, Point};
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 
 pub const PAGE_WORDS: usize = PAGE_SIZE / 4;
@@ -171,6 +171,21 @@ impl Kit {
             live: take(w)?,
         };
         w.is_empty().then_some(kit)
+    }
+}
+
+// Here and not in check.rs, because every change of that file makes all players fetch their tables again: see the
+// client's build.rs.
+#[allow(clippy::derivable_impls)]
+impl Default for PageLimits {
+    fn default() -> Self {
+        Self { groups: 0, materials: 0, spaces: 0, models: 0, movers: 0 }
+    }
+}
+impl PartialEq for PageLimits {
+    fn eq(&self, o: &Self) -> bool {
+        let all = |l: &Self| [l.groups, l.materials, l.spaces, l.models, l.movers];
+        all(self) == all(o)
     }
 }
 
