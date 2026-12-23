@@ -26,6 +26,11 @@ pub const NO_ROOM: &str = "the graphics card has no room for the pools";
 const NEED: &str = "the pools need ";
 
 /// Whether smaller pools may help against this error.
+/// As a card that holds less would say it.
+pub fn refusal(what: &str) -> String {
+    format!("{NO_ROOM}: {what}")
+}
+
 pub fn too_large(error: &str) -> bool {
     error.contains(NO_ROOM) || error.contains(NEED)
 }

@@ -76,6 +76,7 @@ A name or value the page doesn't know is an error, so a typing mistake can't spo
 | `lose`          | none     | Kills the graphics device after these seconds  |
 | `lose_at`       | none     | The same, since the page was opened: `8,12`    |
 | `lose_why`      | none     | As if by itself: `memory` or `unknown`         |
+| `holds`         | none     | The card refuses pools larger than these       |
 | `zone`          | none     | Shard files from `/data/`: `glowfen,village`   |
 | `copies`        | 1        | Those zones fill this many cells each way      |
 | `world`         | none     | A world file from `/data/`, without `.wsworld` |
@@ -117,9 +118,11 @@ nothing it draws is shown. The page notices within about 2 s and loads itself ag
 within a minute was the last: then it stops with a message (`Page::again` in
 `crates/client/src/page.rs`). `device_losses` starts at 0 again with each load.
 
-`huge` holds a third more shape pages than `large`, and takes 248 MB more. A page tries it where the
-browser owns up to 32 GB or more. If the card refuses it or is lost, or the browser dies while loading
-with it, the page goes on with `large`, and remembers that for later visits.
+`huge` holds a third more shape pages than `large`, and takes 260 MB more. A page tries it where the
+browser says 32 GB, which it does for more than about 24, and where everything together stays under
+2,450 MiB with a picture as large as the screen: 3456 x 2234 does, 5120 x 2880 doesn't. If the card
+refuses it or is lost, or the browser dies while loading, the page goes on with `large`. A machine that
+had any such trouble once is never offered `huge` again.
 
 With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.

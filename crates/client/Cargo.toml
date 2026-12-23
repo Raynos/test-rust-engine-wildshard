@@ -41,5 +41,5 @@ web-sys = { workspace = true, features = [
   "ReadableStream", "ReadableStreamDefaultReader", "RequestInit", "Response", "Url",
   "WorkerGlobalScope", "WorkerLocation",
   "ResizeObserver", "ResizeObserverBoxOptions", "ResizeObserverOptions", "WheelEvent",
-  "Window", "Worker", "WorkerOptions", "WorkerType", "console",
+  "Screen", "Window", "Worker", "WorkerOptions", "WorkerType", "console",
 ] }

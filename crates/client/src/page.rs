@@ -622,6 +622,13 @@ fn watch_size(window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) -> R
 }
 
 /// Phones and tablets. An iPad says that it's a Mac, but no Mac has a touch screen.
+/// Pixels of the whole screen that the window is on.
+fn screen_pixels(window: &Window) -> f64 {
+    let of = |v: Result<i32, JsValue>| v.unwrap_or(0) as f64 * window.device_pixel_ratio();
+    let screen = window.screen();
+    screen.map_or(0.0, |s| of(s.width()) * of(s.height()))
+}
+
 fn is_phone(window: &Window) -> bool {
     let navigator = window.navigator();
     let name = navigator.user_agent().unwrap_or_default();
@@ -963,6 +970,7 @@ pub fn start() -> Result<(), JsValue> {
             ("died", died),
             ("known", known),
             ("phone", is_phone(&window).into()),
+            ("screen", screen_pixels(&window).into()),
             ("begin", begin.into()),
         ],
         &passed,

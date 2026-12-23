@@ -1299,6 +1299,10 @@ async fn run(
     let share = params
         .pools
         .unwrap_or_else(|| Share::fitting(memory, phone, known.as_deref(), died.as_deref()));
+    // The window can grow to the whole screen.
+    let screen = get(data, "screen").as_f64().unwrap_or(0.0);
+    let window = wanted_size(shared, &params, f64::INFINITY);
+    let share = share.on_screen(screen.max(window.0 as f64 * window.1 as f64));
     let mut taken = Taken::new(share, params.clock, known.as_deref(), died.as_deref());
     let limits = Limits {
         live: params.cap,
@@ -1316,7 +1320,12 @@ async fn run(
         let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
         let (bloom, grades) = (params.bloom, params.real());
         let setup = taken.setup(params.aa);
-        match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
+        let refused = params.holds.is_some_and(|s| sizes.pages > s.sizes().pages);
+        let opened = match refused {
+            true => Err(gpu::device::refusal("a test")),
+            false => Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await,
+        };
+        match opened {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
                 Some(less) if gpu::device::too_large(&e) => taken = less,

@@ -539,6 +539,34 @@ impl PoolSizes {
     }
 }
 
+/// What the card holds for each pixel of the picture beside the pools, if it keeps everything, in
+/// bytes: the light, its samples and their depth, the glow, the picture of what hides others, and three
+/// canvases. Cards that never store the samples hold 48 bytes less.
+fn picture_bytes(samples: u32) -> f64 {
+    const LIGHT: f64 = 8.0;
+    const DEPTH: f64 = 4.0;
+    let samples = match samples {
+        0 | 1 => DEPTH,
+        n => n as f64 * (LIGHT + DEPTH),
+    };
+    LIGHT + samples + LIGHT / 3.0 + 4.0 / 3.0 + 3.0 * 4.0
+}
+
+/// Room for what is on its way to the card: up to four frames' writes, and what the browser keeps.
+const ON_ITS_WAY: f64 = 64.0 * 1024.0 * 1024.0;
+
+impl PoolSizes {
+    /// All that we ask of the card, for a picture of so many pixels.
+    pub fn bytes_with_picture(&self, pixels: f64, samples: u32) -> f64 {
+        self.bytes() as f64 + ON_ITS_WAY + pixels * picture_bytes(samples)
+    }
+
+    /// The largest picture with which all of it stays within so many bytes.
+    pub fn most_pixels(&self, bytes: f64, samples: u32) -> f64 {
+        (bytes - self.bytes() as f64 - ON_ITS_WAY) / picture_bytes(samples)
+    }
+}
+
 /// Skies that can blend into each other: four zones meet at a corner.
 pub const SKIES: usize = 4;
 
@@ -804,5 +832,15 @@ mod tests {
         assert!(p.pages < 65_535, "a slot's number has 16 bits");
         assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 1_016 << 20);
         assert!(p.bytes() <= 1_830 << 20, "{} bytes", p.bytes());
+        for size in [[2992.0, 1504.0], [3456.0, 1964.0], [3456.0, 2234.0]] {
+            let mb = |p: PoolSizes| p.bytes_with_picture(size[0] * size[1], 4) / 1e6;
+            println!(
+                "{size:?}: large {:.0} MB, huge {:.0}",
+                mb(PoolSizes::LAPTOP),
+                mb(p)
+            );
+        }
+        let most = p.bytes_with_picture(1e6, 4);
+        assert!((p.most_pixels(most, 4) - 1e6).abs() < 1.0);
     }
 }

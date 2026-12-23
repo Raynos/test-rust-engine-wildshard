@@ -83,6 +83,8 @@ pub struct Params {
     pub lose_at: Vec<f64>,
     /// As if for this reason; by itself the browser says that we did it.
     pub lose_why: Option<String>,
+    /// For tests: the card refuses pools larger than these.
+    pub holds: Option<Share>,
 }
 
 impl Default for Params {
@@ -128,6 +130,7 @@ impl Default for Params {
             lose: None,
             lose_at: Vec::new(),
             lose_why: None,
+            holds: None,
         }
     }
 }
@@ -202,6 +205,7 @@ impl Params {
             "h" => self.height = Some(between(value, 16, 8192)?),
             "scale" => self.scale = between(value, 0.1, 2.0)?,
             "pools" => self.pools = Some(Share::named(value)?),
+            "holds" => self.holds = Some(Share::named(value)?),
             "cap" => self.cap = between(value, 48, 192)?,
             "cam" => {
                 self.autopilot = match value {

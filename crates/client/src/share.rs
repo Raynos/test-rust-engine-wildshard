@@ -27,7 +27,16 @@ const SMALLEST: usize = 3;
 
 /// The gigabytes the browser must own up to before a page tries the huge size. Browsers that say
 /// nothing, or never more than 8, get the large one.
+///
+/// What `navigator.deviceMemory` says, looked up on 2026-12-23 in MDN's browser-compat-data: Chrome on
+/// computers 2, 4, 8, 16 or 32 from version 147 on, and at most 8 before. Edge is listed as the same as
+/// Chrome. Firefox and Safari have no such value. The W3C draft rounds to the nearest power of two, so
+/// 24 GB say 16, and 32 stands for 36, 48, 128 or more.
 const MUCH_MEMORY: f64 = 32.0;
+
+/// Pools, pictures and all else on the card together stay under this with the huge size. That fits the
+/// whole screen of a 16 inch MacBook Pro, 3456 x 2234. A larger screen gets the large size.
+const MOST_WITH_HUGE: f64 = 2_450.0 * 1024.0 * 1024.0;
 
 /// Goes up by one with every release that needs clearly less memory. What a page remembers from
 /// before that no longer counts, so every machine gets one fresh try.
@@ -56,7 +65,7 @@ pub struct Taken {
     plain: bool,
     /// How many of `SUSPECTS` are given up.
     without: usize,
-    /// The huge size was too much here once, so no later visit tries it.
+    /// This machine had some trouble once, with this size or another, so no visit tries huge again.
     not_huge: bool,
 }
 
@@ -77,7 +86,7 @@ impl Taken {
             again: rest.contains(&AGAIN),
             plain: rest.contains(&PLAIN),
             without: without.unwrap_or(0).min(SUSPECTS.len()),
-            not_huge: rest.contains(&NOT_HUGE) || died == Some(SIZES[HUGE].0),
+            not_huge: rest.contains(&NOT_HUGE) || died.is_some(),
         }
     }
 
@@ -85,10 +94,11 @@ impl Taken {
     /// the same, then without smooth edges, then the smaller sizes, then without one suspect more
     /// each time. None if nothing is left to give up.
     /// The huge size is given up at once: the large one is what everybody else has.
-    pub fn less(self) -> Option<Taken> {
+    pub fn less(mut self) -> Option<Taken> {
         if self.share.size == HUGE {
             return self.smaller();
         }
+        self.not_huge = true;
         if self.clock {
             let (clock, again) = (false, true);
             return Some(Taken {
@@ -122,7 +132,7 @@ impl Taken {
     pub fn smaller(self) -> Option<Taken> {
         Some(Taken {
             share: self.share.less()?,
-            not_huge: self.not_huge || self.share.size == HUGE,
+            not_huge: true,
             ..self
         })
     }
@@ -213,8 +223,9 @@ impl Share {
             Some(gb) if gb >= MUCH_MEMORY => HUGE,
             _ => LARGE,
         };
-        // That large ran well says nothing against huge, unless it was picked by hand.
-        let untried = known.is_some_and(|k| k.contains(' ') && !k.contains(NOT_HUGE));
+        // That large ran well says nothing against huge. But where a card was lost with it, or somebody
+        // picked it by hand, the text is longer or shorter.
+        let untried = known.is_some_and(|k| k == format!("{} {EDITION}", SIZES[LARGE].0));
         let known = known.and_then(Share::remembered);
         let known = known.map_or(by_memory, |s| match s.size {
             LARGE if untried => by_memory.min(LARGE),
@@ -233,12 +244,26 @@ impl Share {
         parts.next().is_none_or(counts).then_some(share)
     }
 
+    /// The large size instead of the huge one, if all of it would be too much for a screen of so many
+    /// pixels.
+    pub fn on_screen(self, pixels: f64) -> Share {
+        let all = self.sizes().bytes_with_picture(pixels, self.samples());
+        match self.size {
+            HUGE if all > MOST_WITH_HUGE => Share { size: LARGE },
+            _ => self,
+        }
+    }
+
     pub fn sizes(self) -> PoolSizes {
         SIZES[self.size].1
     }
 
     pub fn pixels(self) -> f64 {
-        PIXELS[self.size]
+        match self.size {
+            // For a window that moves to a larger screen later on.
+            HUGE => self.sizes().most_pixels(MOST_WITH_HUGE, self.samples()),
+            size => PIXELS[size],
+        }
     }
 
     /// Samples for each pixel, at most.
@@ -334,7 +359,7 @@ mod tests {
         // One loss a day costs nothing.
         let one = Taken::new(Share::named("large").unwrap(), false, None, None);
         assert_eq!(one.less().unwrap().says(), one.says());
-        assert_eq!(one.less().unwrap().proven(), one);
+        assert_eq!(one.less().unwrap().proven().says(), one.says());
         let two = one.less().and_then(Taken::less).unwrap();
         assert_eq!(two.says(), "pools large, one sample");
         assert_eq!((two.setup(4).samples, one.setup(4).samples), (1, 4));
@@ -369,6 +394,44 @@ mod tests {
         assert_eq!(share.name(), "large");
         let known = Taken::new(share, false, Some("huge 2"), Some("huge")).to_remember();
         assert_eq!(next(&known, None).name(), "large");
+    }
+
+    #[test]
+    fn who_ever_had_trouble_with_large_is_never_offered_huge() {
+        let next = |known: &str, died| Share::fitting(Some(32.0), false, Some(known), died).name();
+        for known in [
+            "large 2 again",
+            "large 2 plain",
+            "large 2 1",
+            "large 2 not-huge",
+        ] {
+            assert_eq!(next(known, None), "large", "{known}");
+        }
+        assert_eq!(next("middle 2", None), "middle");
+        // It ended while loading with large, which nobody could write down.
+        assert_eq!(next("large 2", Some("large")), "middle");
+        let large = Taken::new(Share::named("large").unwrap(), false, None, None);
+        // Every step down from large, and a minute of peace after it.
+        let mut taken = Some(large);
+        while let Some(less) = taken.and_then(Taken::less) {
+            assert_ne!(next(&less.to_remember(), None), "huge", "{}", less.says());
+            assert_ne!(next(&less.proven().to_remember(), None), "huge");
+            taken = Some(less);
+        }
+    }
+
+    #[test]
+    fn a_screen_with_more_pixels_stays_with_large() {
+        let huge = Share::named("huge").unwrap();
+        for [w, h] in [[2992.0, 1504.0], [3456.0, 1964.0], [3456.0, 2234.0]] {
+            assert_eq!(huge.on_screen(w * h).name(), "huge");
+            assert!(huge.pixels() >= w * h);
+        }
+        assert_eq!(huge.on_screen(5120.0 * 2880.0).name(), "large");
+        let all = huge.sizes().bytes_with_picture(huge.pixels(), 4);
+        assert!(all <= MOST_WITH_HUGE + 1.0);
+        let small = Share::named("small").unwrap();
+        assert_eq!(small.on_screen(1e9), small);
     }
 
     #[test]
