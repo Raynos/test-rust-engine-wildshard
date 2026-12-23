@@ -7,6 +7,7 @@ import { openFilm } from "./film.ts";
 import { decodePng, encodePng, findHoles, type Holes, type Picture } from "./picture.ts";
 import { closeUp, counted, jumped, type Jumped, leapt, type Leapt, type Page, poseAt, toldJumped } from "./popfly.ts";
 import { Comparers, Finder, type Look, type Pop, type Work, sizeOf } from "./pops.ts";
+import { type Floating, Floats, floorOf, islands, LASTS, skyShare } from "./floats.ts";
 import type { Leg } from "./ride.ts";
 import type { Pose, Scenario } from "./scenario.ts";
 import type { Steps } from "./steps.ts";
@@ -112,7 +113,7 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
   } finally { film.stop(); for (const f of files) closeSync(f); }
 }
 
-export interface Looked { folder: string; film: Omit<Filmed, "shots">; full: number; leftOut: number; /** All that the page says jumped in the flight, also between the parts. */ page: Jumped; /** What toldHoles says; missing in older ones. */ holes?: string; legs: { name: string; pops: number; flashes: number; unsteady: number; hidden: number; noise: number; detail: [number, number]; copies: [number, number]; /** Seconds at which too much of the picture changed for anybody to judge it. */ unjudged: number[]; /** Every pop that somebody would see: larger than JUMP.pixels of the screen, and by more than JUMP.change. */ jumps: Jump[]; seconds: number; worst: { t: number; kind: string; strength: number; patches: number; box: Pop["box"]; picture: string; /** Land or copies; missing in films without those pictures. */ layer?: string }[] }[] }
+export interface Looked { folder: string; film: Omit<Filmed, "shots">; full: number; leftOut: number; /** All that the page says jumped in the flight, also between the parts. */ page: Jumped; /** What toldHoles says; missing in older ones. */ holes?: string; legs: { name: string; pops: number; flashes: number; unsteady: number; hidden: number; noise: number; detail: [number, number]; copies: [number, number]; /** Seconds at which too much of the picture changed for anybody to judge it. */ unjudged: number[]; /** Pieces that hung in front of the sky and touched nothing, the most at once, and how much of the picture above the horizon was sky; missing in older ones. */ floats?: Floating[]; floatsMost?: number; sky?: number; /** Every pop that somebody would see: larger than JUMP.pixels of the screen, and by more than JUMP.change. */ jumps: Jump[]; seconds: number; worst: { t: number; kind: string; strength: number; patches: number; box: Pop["box"]; picture: string; /** Land or copies; missing in films without those pictures. */ layer?: string }[] }[] }
 export interface Jump { t: number; kind: Pop["kind"]; /** Longer side, in pixels of the screen. */ size: number; strength: number; box: Pop["box"]; layer?: string; /** What the page says changed at once since the picture before; null if it doesn't count that. */ page: Jumped; places: Leapt[] }
 export const JUMP = { pixels: 24, change: 40 };
 /** Searches the kept parts of a film, and deletes them when all went well. */
@@ -121,7 +122,7 @@ export async function lookAt(folder: string, say: (what: string) => void, work?:
   const out: Looked = { folder, film, full: room.full, leftOut: room.leftOut, page: room.jumped, holes: toldHoles({ parts: film.parts, shots }).text, legs: [] };
   try {
     for (const [n, p] of film.parts.entries()) {
-      const bytes = p.width * p.height * 3, f = openSync(join(folder, p.file), "r"), finder = new Finder(work ?? threads!, undefined, (q, a, b) => sizeOf(q, a.picture, b.picture, JUMP.change) * 2 > JUMP.pixels), found: { p: Pop; a: Look; b: Look }[] = [], jumps: Jump[] = [], kinds = { step: 0, flash: 0, unsteady: 0 };
+      const bytes = p.width * p.height * 3, f = openSync(join(folder, p.file), "r"), finder = new Finder(work ?? threads!, undefined, (q, a, b) => sizeOf(q, a.picture, b.picture, JUMP.change) * 2 > JUMP.pixels), found: { p: Pop; a: Look; b: Look }[] = [], jumps: Jump[] = [], floats = new Floats(), skies: number[] = [], kinds = { step: 0, flash: 0, unsteady: 0 };
       try {
         if (fstatSync(f).size !== bytes * p.pictures) throw new Error(`${p.file} doesn't have its ${p.pictures} pictures`);
         const keepOne = (q: Pop, a: Look, b: Look) => {
@@ -132,7 +133,10 @@ export async function lookAt(folder: string, say: (what: string) => void, work?:
         for (let i = 0; i < p.pictures; i++) {
           const rgb = new Uint8Array(bytes);
           for (let at = 0; at < bytes;) at += readSync(f, rgb, at, bytes - at, i * bytes + at);
-          await finder.add({ pose: shots[p.first + i].pose, picture: whole(rgb, p.width, p.height) }, keepOne);
+          const { t, pose } = shots[p.first + i], picture = whole(rgb, p.width, p.height), floor = floorOf(pose, p.height);
+          floats.add(t, islands(picture, floor));
+          if (i % 10 === 0) skies.push(skyShare(picture, floor));
+          await finder.add({ pose, picture }, keepOne);
           if (i % 100 === 99) say(`${p.name}: picture ${i + 1} of ${p.pictures}, ${kinds.step} pops`);
         }
         await finder.end(keepOne);
@@ -144,13 +148,21 @@ export async function lookAt(folder: string, say: (what: string) => void, work?:
         writeFileSync(join(folder, picture), encodePng(closeUp(a.picture, b.picture, q.box)));
         return { t: shots[p.first + q.frame].t, kind: q.kind, strength: q.most, patches: q.patches.length, box: q.box, picture, ...(layers ? { layer: layerOf(q.box, ...layers) } : {}) };
       });
-      out.legs.push({ name: p.name, pops: kinds.step, flashes: kinds.flash, unsteady: kinds.unsteady, hidden: finder.hidden, noise: finder.noise.reduce((x, y) => x + (y ?? 0), 0) / p.pictures, detail: span("detail"), copies: span("copy_detail"), unjudged: finder.wide.map((k) => shots[p.first + k].t), jumps: layers ? jumps.map((q) => ({ ...q, layer: layerOf(q.box, ...layers) })) : jumps, seconds: p.pictures / film.perSecond, worst });
+      out.legs.push({ name: p.name, pops: kinds.step, flashes: kinds.flash, unsteady: kinds.unsteady, hidden: finder.hidden, noise: finder.noise.reduce((x, y) => x + (y ?? 0), 0) / p.pictures, detail: span("detail"), copies: span("copy_detail"), unjudged: finder.wide.map((k) => shots[p.first + k].t), floats: floats.end(), floatsMost: floats.most, sky: skies.reduce((x, y) => x + y, 0) / skies.length, jumps: layers ? jumps.map((q) => ({ ...q, layer: layerOf(q.box, ...layers) })) : jumps, seconds: p.pictures / film.perSecond, worst });
     }
   } finally { threads?.close(); }
   writeFileSync(join(folder, "look.json"), JSON.stringify(out));
   writeFileSync(join(folder, "look.md"), toldLook(out));
   if (!keep) for (const p of film.parts) rmSync(join(folder, p.file), { force: true });
   return out;
+}
+
+/** At least so much of the picture above the horizon must be a sky that islands are looked for in. */
+const SKY = 0.05;
+export function toldFloats(l: Pick<Looked["legs"][number], "floats" | "floatsMost" | "sky">): string {
+  if (!l.floats || (l.sky ?? 0) < SKY) return `floating pieces: NOT CHECKED${l.floats ? ", too little bright sky" : ""}`;
+  if (!l.floats.length) return `no floating piece (longer than ${LASTS} s in front of the sky)`;
+  return `${l.floats.length} FLOATING PIECES, up to ${l.floatsMost} at once: ${l.floats.slice(0, 8).map((f) => `${f.from.toFixed(2)}-${f.to.toFixed(2)} s at ${f.box.join(",")}`).join("; ")}`;
 }
 
 export function toldLook(r: Looked): string {
@@ -161,6 +173,6 @@ export function toldLook(r: Looked): string {
     ...r.legs.map((l) => row(l.name, two(l.detail), two(l.copies), l.pops, l.flashes, l.unsteady)), "",
     `Jumps that show, over ${JUMP.pixels} pixels of the screen and over ${JUMP.change} of 255:`,
     ...r.legs.map((l) => `- ${l.name}: ${l.jumps.length} in ${l.seconds.toFixed(1)} s, ${(l.jumps.length / l.seconds).toFixed(2)} a second${l.jumps.length ? `; largest ${Math.max(...l.jumps.map((q) => q.size))} pixels` : ""}${l.unjudged.length ? `; NOT judged, as over a tenth of the picture changed: ${l.unjudged.map((t) => t.toFixed(2)).join(", ")} s` : ""}`), "", ...r.legs.flatMap((l) => l.jumps.map((q) => `- ${l.name}, ${q.t.toFixed(2)} s: ${q.size} pixels, strength ${q.strength.toFixed(0)}, at ${q.box.join(",")}${q.layer ? `, in ${q.layer}` : ""}. The page: ${toldJumped(q.page)}${q.places.map((e) => `; ${e.name} ${e.zone}${e.cell ? ` in ${e.cell.join(",")}` : ""}${e.group === undefined ? "" : ` ${e.group}`}`).join("")}`)), "",
-    r.holes ?? "holes: NOT CHECKED", "", `The page itself, over the whole flight, says that at once came or went: ${toldJumped(r.page)}.`, "", "The strongest of all:",
+    r.holes ?? "holes: NOT CHECKED", "", ...r.legs.map((l) => `- ${l.name}: ${toldFloats(l)}`), "", `The page itself, over the whole flight, says that at once came or went: ${toldJumped(r.page)}.`, "", "The strongest of all:",
     ...r.legs.flatMap((l) => l.worst.map((w) => `- ${l.name}: ${w.kind} at ${w.t.toFixed(2)} s, strength ${w.strength.toFixed(0)} of 255, ${w.patches} patches at ${w.box.join(",")} of the half picture${w.layer ? `, in ${w.layer}` : ""}: ${w.picture}`))].join("\n") + "\n";
 }

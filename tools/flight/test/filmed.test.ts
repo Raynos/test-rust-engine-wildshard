@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { jumped, leapt, toldJumped } from "../src/popfly.ts";
-import { type Filmed, half, layerOf, lookAt, toldHoles, toldLook, whole } from "../src/filmed.ts";
+import { type Filmed, half, layerOf, lookAt, toldFloats, toldHoles, toldLook, whole } from "../src/filmed.ts";
 
 const W = 256, H = 192, N = 40;
 /** A still view: a pattern, on which something may change. */
@@ -71,4 +71,11 @@ test("a film without holes is only called so when a hole made on purpose was see
   assert.match(toldHoles(film(900, none, undefined)).text, /NOT CHECKED/);
   const bad = toldHoles(film(900, none, { pixels: 4, box: [1, 2, 3, 4] }));
   assert.deepEqual([bad.ok, /HOLES in 1 of 2 pictures: 1\.00 s 4 pixels at 1,2,3,4/.test(bad.text)], [false, true]);
+});
+test("floating pieces are told, and too little sky is never told as none", () => {
+  const one = { from: 1, to: 2, at: 1, pictures: 30, area: 9, box: [1, 2, 3, 4] as [number, number, number, number] };
+  assert.match(toldFloats({ floats: [one], floatsMost: 1, sky: 0.4 }), /^1 FLOATING PIECES/);
+  assert.match(toldFloats({ floats: [], floatsMost: 0, sky: 0.4 }), /^no floating piece/);
+  assert.match(toldFloats({ floats: [], floatsMost: 0, sky: 0.01 }), /NOT CHECKED/);
+  assert.match(toldFloats({}), /NOT CHECKED/);
 });
