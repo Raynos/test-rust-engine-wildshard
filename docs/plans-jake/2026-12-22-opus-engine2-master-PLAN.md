@@ -799,6 +799,22 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 25 is online, and the next one changes only the world.** Pines no longer
+  jump, forwards or backwards. New zones and a new engine used to go out together, and one late
+  part held all the others. Now zones go out on a proven engine, and the engine by itself.
+- **2026-12-23, trees that never leave.** Nalati's far trees are two cards halved along the trunk.
+  The cook closes them to 4 triangles, so all 1,743 stay at any distance, without sheet or cones.
+  Pine Hollow with 5,482 single trees came out at 251% of its triangles from 400 m and stays back;
+  there the far trees of a square share one mesh.
+- **2026-12-23, a thing may not leave nearer than its own reach.** The engine measures to a copy's
+  origin. Driftwood's prints were one object of 323 m that was gone at 88 m, so prints were missing
+  at the player's feet. Build, cook and fingerprints all missed it. `wshard check` gets the rule.
+- **2026-12-23, small devices share one factor.** At the worst place 560 rows ask for 8,860 of
+  11,900 pages for fixed batches alone. Those may take half of the pool; copies under 3 px leave,
+  lists without a copy left aren't loaded, and what remains shrinks by one common factor. Later,
+  groups share a packed page: 3,121 of the 8,860 are copies of the same page.
+- **2026-12-23, side files help and never decide.** The new loader made tables itself only when
+  none came at all; a server that kept saying 503 held it for ever. After two tries it makes them.
 - **2026-12-23, thinning trees left far too early.** The cook sets in metres how far such a tree
   stays. The streamer shortened that twice, by the picture's rows and by the land's detail: to
   46% on a 1,504-row screen, to 6 to 17% on a phone. The cook's metres now hold everywhere, and
