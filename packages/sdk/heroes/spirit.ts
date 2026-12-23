@@ -37,6 +37,8 @@ const EASY: Record<string, readonly [number, number, number, number, number]> = 
 const SHOULDERS = [0.02, 0.024] as const, NECK = 0.012;
 /** Rook is longer from the hips to the shoulders, and ours would look laced up: the waist gets so much wider. */
 const WAIST = 0.13;
+/** Metres that the shirt and the trousers stand further off, so that they hang and don't cling. */
+const LOOSE = [0.006, 0.014] as const;
 /** How much of the film's shapes the face takes on: it is at ease. */
 const FACE = { browUp: 0.45, wide: 0.12 } as const;
 /** Metres that Rook's soles are lower under his ankles than bare feet are. */
@@ -216,7 +218,7 @@ function blow(clip: HeroClip, first: number, bones: readonly HeroBone[]): HeroTr
   // Radians: back, to the side and round; then metres up and back.
   const at = (tips: number, k: number): readonly [number, number, number, number, number?] => {
     const u = k / n, late = tips * 0.9, wave = (times: number, by = 0): number => Math.sin(TAU * times * u - late + by);
-    if (clip.drive === 'stride') { const steps = clip.strides! * 2, wind = 1 - Math.exp(-speed / 6); return [wind * (0.5 - 0.26 * tips) + (0.05 + 0.07 * wind) * wave(steps) + 0.04 * wind * wave(steps * 3 + 1, 2), 0.06 * wind * wave(steps / 2, 1) + 0.03 * wind * wave(steps * 2 + 1), 0.04 * wind * wave(steps * 2 - 1, 3), 0.004 * wave(steps, 1), wind * (0.012 + 0.05 * tips)]; }
+    if (clip.drive === 'stride') { const steps = clip.strides! * 2, wind = 1 - Math.exp(-speed / 6); return [wind * (0.5 - 0.26 * tips) + (0.05 + 0.07 * wind) * wave(steps) + 0.04 * wind * wave(steps * 3 + 1, 2), 0.06 * wind * wave(steps / 2, 1) + 0.03 * wind * wave(steps * 2 + 1), 0.04 * wind * wave(steps * 2 - 1, 3), 0.004 * wave(steps, 1), wind * (0.018 + 0.075 * tips)]; }
     if (name === 'idle') return [0.03 + 0.025 * wave(3) + 0.012 * wave(7, 1), 0.02 * wave(4, 2), 0.02 * wave(5, 1), 0];
     // Up: pressed down and back. Down: it flies up.
     if (name === 'jump') { const t = k / (n - 1); return [0.12 * t, 0, 0, -0.012 * Math.sin(Math.PI * t) + 0.012 * tips * t]; }
@@ -332,7 +334,8 @@ const recipe: HeroRecipe = {
     const skin = fit.surface(skinAt, skinUp, whole('ix'), whole('w')), hidden = under(skinAt, skinUp, clothAt, clothFaces);
     for (let i = 0; i < hidden.length; i++) {
       const p = v3(skinAt, i * 3), hair = p.y > 1.5 ? roots.reduce((d, r) => Math.min(d, r.distanceToSquared(p)), 9) : 9;
-      skin.finish.set([aux[i * 4]! / 255, aux[i * 4 + 1]! / 255, aux[i * 4 + 3]! / 255], i * 3);
+      // The dark inside of the mouth comes out at its corners once there are fewer triangles, so it isn't as dark.
+      skin.finish.set([Math.max(aux[i * 4]! / 255, 0.4 * (aux[i * 4 + 3]! / 255)), aux[i * 4 + 1]! / 255, aux[i * 4 + 3]! / 255], i * 3);
       // The crown has hair all over, also in the parting.
       const crown = smooth(1.635, 1.65, p.y) * smooth(0.25, 0.5, skinUp[i * 3 + 1]!);
       skin.uv.set([p.distanceTo(heart) / 1.6, Math.max(crown, 1 - smooth(0.012, 0.024, Math.sqrt(hair)))], i * 2);
@@ -343,7 +346,7 @@ const recipe: HeroRecipe = {
     // Skin that shows, and 4 cm more under the hems. Specks that show through a fold don't count.
     const EDGE = 0.04, faces = whole('f'), open3 = faces.filter((_, k) => { const t = k - (k % 3); return !hidden[faces[t]!] && !hidden[faces[t + 1]!] && !hidden[faces[t + 2]!]; }), piece = pieces(hidden.length, open3), size = new Map<number, number>(), shown = new Set<string>();
     for (const g of piece) size.set(g, (size.get(g) ?? 0) + 1);
-    const bare = Array.from(hidden, (h, i) => !h && size.get(piece[i]!)! > 1500);
+    const bare = Array.from(hidden, (h, i) => skinAt[i * 3 + 1]! > 1.5 || (!h && size.get(piece[i]!)! > 1500));
     bare.forEach((b, i) => { if (b) shown.add([0, 1, 2].map((k) => Math.floor(skinAt[i * 3 + k]! / EDGE)).join()); });
     const near = bare.map((b, i) => { if (b) return true; const [x, y, z] = [0, 1, 2].map((k) => Math.floor(skinAt[i * 3 + k]! / EDGE - 0.5)) as Three; for (let k = 0; k < 8; k++) if (shown.has([x + (k & 1), y + ((k >> 1) & 1), z + (k >> 2)].join())) return true; return false; });
     const skinFaces = faces.filter((_, k) => near[faces[k - (k % 3)]!]!);
@@ -355,6 +358,8 @@ const recipe: HeroRecipe = {
       cloth.uv.set([v3(clothAt, i * 3).distanceTo(heart) / 1.6, 0], i * 2);
       cloth.paint[i] = paintOf('cloth');
     });
+    // Less so at the waist, or the trousers would come through the shirt.
+    sheet.forEach((s, i) => { const off = lowest.get(s)! > 0.5 ? LOOSE[0] : LOOSE[1] * smooth(0.92, 0.78, clothAt[i * 3 + 1]!) * smooth(0, 0.3, clothAux[i * 4 + 3]! / 255); for (let k = 0; k < 3; k++) cloth.position[i * 3 + k]! += cloth.normal[i * 3 + k]! * off; });
     const worn = (shirt: boolean): Uint32Array => clothFaces.filter((_, k) => lowest.get(sheet[clothFaces[k - (k % 3)]!]!)! > 0.5 === shirt), shirt = worn(true), trousers = worn(false);
 
     // ---- eyes: a ball each, whose iris the shader draws, and the film's cards for brows and lashes

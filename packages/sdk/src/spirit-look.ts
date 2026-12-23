@@ -22,7 +22,7 @@ export interface SpiritPoint {
 
 /** Light and how much it hides of what is behind it: light + (1 - hides) x behind. */
 function glow(nv: number, form: number, mark: number, heart: number, face: number, thin: number, thread: number): { light: Rgb; hides: number } {
-  const edge = (1 - nv) ** 3.6, band = smooth(0.25, 0.75, 1 - nv) * (1 - edge), heat = Math.max(Math.exp(-((heart / 0.122) ** 1.15)), 0.42 * Math.exp(-(face * face) / 0.0049)), fire = Math.exp(-(heart * heart) / 0.001156);
+  const edge = (1 - nv) ** 3, band = smooth(0.25, 0.75, 1 - nv) * (1 - edge), heat = Math.max(Math.exp(-((heart / 0.122) ** 1.15)), 0.42 * Math.exp(-(face * face) / 0.0049)), fire = Math.exp(-(heart * heart) / 0.001156);
   const l = Math.min(2.2, form * 2 ** (mark * 1.9)), high = smooth(0.12, 0.95, l);
   let c = mix(mix(DEEP, BODY, high), PALE, smooth(0.7, 1.5, l) * 0.8);
   // Blue, then rose, then amber, then gold, as you come to the heart.
@@ -34,14 +34,14 @@ function glow(nv: number, form: number, mark: number, heart: number, face: numbe
   c = plus(c, mix(PALE, GOLD, smooth(0.04, 0.35, heat) * 0.8), edge * 2.6 * lit);
   c = times(c, 1 + 0.35 * Math.exp(-(face * face) / 0.005625));
   // A veil of pale light over all of it, which the film gets from its lens.
-  c = mix(c, times(mix([0.42, 0.78, 1], [1, 0.8, 0.5], smooth(0.05, 0.5, heat)), 0.5 + 0.45 * form), VEIL);
+  c = mix(c, times(mix(mix([0.36, 0.8, 1], [1, 0.72, 0.8], smooth(0.02, 0.2, heat)), [1, 0.86, 0.46], smooth(0.2, 0.5, heat)), 0.55 + 0.45 * form), VEIL);
   const hides = lerp(lerp(0.74, 0.6, thin), 0.95, clamp(fire + 1.2 * heat)), rim = smooth(0, 0.34, nv);
   // It ends in light and not in a line: the last of it lets through what is behind.
   return { light: times(c, hides * (0.35 + 0.65 * rim)), hides: hides * rim };
 }
 
 /** How much of the veil there is. */
-const VEIL = 0.24;
+const VEIL = 0.34;
 const KEY: Rgb = [0.42, 0.66, 0.62].map((v) => v / Math.hypot(0.42, 0.66, 0.62)) as unknown as Rgb;
 
 /** Nothing where nothing is drawn. */
@@ -57,7 +57,7 @@ export function spirit(p: SpiritPoint): { light: Rgb; hides: number } | undefine
     const hem = smooth(0.016, 0.019, d) * (1 - smooth(0.026, 0.029, d)) + 0.6 * smooth(0.033, 0.035, d) * (1 - smooth(0.037, 0.039, d)) + 0.5 * (1 - smooth(0.002, 0.008, d));
     return { light: plus(g.light, mix(PALE, GOLD, 0.35), hem * 0.42 * (0.4 + form)), hides: g.hides };
   }
-  const skull = p.finish[2], scalp = p.uv[1], thin = 1 - smooth(0.06, 0.5, p.finish[1]), mark = (p.finish[0] - 0.5) * lerp(2, 1.5, skull), soft = lerp(nv, Math.max(nv, 0.55), skull * smooth(0.1, -0.45, p.facing[1]));
+  const skull = p.finish[2], scalp = p.uv[1], thin = 1 - smooth(0.06, 0.5, p.finish[1]), mark = (p.finish[0] - 0.5) * lerp(2, 1.5, skull), soft = lerp(nv, Math.max(nv, 0.55), skull * Math.max(smooth(0.1, -0.45, p.facing[1]), Math.exp(-(p.face * p.face) / 0.0012)));     // No edges in the middle of a face or under a jaw.
   const g = glow(soft, form, mark, p.heart, lerp(9, p.face, smooth(0.2, 0.6, skull)), thin * (1 - skull), p.thread * (1 - 0.8 * skull)), solid = lerp(1, 1.25, skull), h = hair(0.1, 0.55, form, nv);
   return { light: mix(times(g.light, solid), h.light, scalp), hides: lerp(g.hides * solid, h.hides, scalp) };
 }

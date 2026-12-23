@@ -8,7 +8,7 @@ const SPIRIT_PALE = vec3f(0.52, 0.8, 1.0);
 const SPIRIT_ROSE = vec3f(1.0, 0.4, 0.34);
 const SPIRIT_WARM = vec3f(1.0, 0.5, 0.16);
 const SPIRIT_GOLD = vec3f(1.0, 0.76, 0.4);
-const SPIRIT_VEIL = 0.24;
+const SPIRIT_VEIL = 0.34;
 // Parts, as a paint's w has them: `SPIRIT` in hero.ts, from 2 on.
 const SPIRIT_SKIN = 2.0;
 const SPIRIT_CLOTH = 3.0;
@@ -65,7 +65,7 @@ fn spirit_thread(rest: vec3f, far: f32, time: f32) -> f32 {
 }
 // Light, and w = how much it hides of what is behind it. The light is multiplied by that already.
 fn spirit_glow(nv: f32, form: f32, mark: f32, heart: f32, face: f32, thin: f32, thread: f32) -> vec4f {
-  let edge = pow(1.0 - nv, 3.6);
+  let edge = (1.0 - nv) * (1.0 - nv) * (1.0 - nv);
   let band = smoothstep(0.25, 0.75, 1.0 - nv) * (1.0 - edge);
   let near = face * face;
   let heat = max(exp(-pow(heart / 0.122, 1.15)), 0.42 * exp(-near / 0.0049));
@@ -81,7 +81,9 @@ fn spirit_glow(nv: f32, form: f32, mark: f32, heart: f32, face: f32, thin: f32, 
   let lit = (0.22 + 0.78 * smoothstep(0.25, 0.85, form)) * (1.0 - 0.85 * exp(-near / 0.002025));
   c += mix(SPIRIT_PALE, SPIRIT_GOLD, smoothstep(0.04, 0.35, heat) * 0.8) * edge * 2.6 * lit;
   c *= 1.0 + 0.35 * exp(-near / 0.005625);
-  c = mix(c, mix(vec3f(0.42, 0.78, 1.0), vec3f(1.0, 0.8, 0.5), smoothstep(0.05, 0.5, heat)) * (0.5 + 0.45 * form), SPIRIT_VEIL);
+  // A veil of pale light over all of it, which the film gets from its lens.
+  let veil = mix(mix(vec3f(0.36, 0.8, 1.0), vec3f(1.0, 0.72, 0.8), smoothstep(0.02, 0.2, heat)), vec3f(1.0, 0.86, 0.46), smoothstep(0.2, 0.5, heat));
+  c = mix(c, veil * (0.55 + 0.45 * form), SPIRIT_VEIL);
   let hides = mix(mix(0.74, 0.6, thin), 0.95, clamp(fire + 1.2 * heat, 0.0, 1.0));
   // It ends in light and not in a line: the last of it lets through what is behind.
   let rim = smoothstep(0.0, 0.34, nv);
@@ -145,8 +147,10 @@ fn spirit_eye(at: vec2f) -> vec3f {
     c += vec4f(mix(SPIRIT_PALE, SPIRIT_GOLD, 0.35) * hem * 0.42 * (0.4 + form), 0.0);
   } else {
     let skull = v.finish.z;
-    let face = mix(9.0, length(cross(view, hero.face.xyz + hero.rel.xyz)) / hero.heart.w, smoothstep(0.2, 0.6, skull));
-    let soft = mix(nv, max(nv, 0.55), skull * (1.0 - smoothstep(-0.45, 0.1, facing.y)));
+    let middle = length(cross(view, hero.face.xyz + hero.rel.xyz)) / hero.heart.w;
+    let face = mix(9.0, middle, smoothstep(0.2, 0.6, skull));
+    // No edges in the middle of a face or under a jaw.
+    let soft = mix(nv, max(nv, 0.55), skull * max(1.0 - smoothstep(-0.45, 0.1, facing.y), exp(-middle * middle / 0.0012)));
     let thin = 1.0 - smoothstep(0.06, 0.5, v.finish.y);
     let thread = spirit_thread(v.rest, far, ws_frame.cam_pos.w);
     c = spirit_glow(soft, form, (v.finish.x - 0.5) * mix(2.0, 1.5, skull), heart, face, thin * (1.0 - skull), thread * (1.0 - 0.8 * skull));

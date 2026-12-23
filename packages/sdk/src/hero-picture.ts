@@ -34,7 +34,7 @@ export function drawHero(hero: Hero, bones: readonly Matrix4[] = poseHero(hero),
     if (area === 0) continue;
     // Seen from behind: only cloth and hair have two sides.
     const look = hero.paints[paint[i]!]!, away = area > 0;
-    if (away && !look.cut) continue;
+    if (away && !look.cut && !look.spirit) continue;
     const x0 = Math.max(0, Math.ceil(Math.min(sx[i]!, sx[j]!, sx[k]!))), x1 = Math.min(W - 1, Math.floor(Math.max(sx[i]!, sx[j]!, sx[k]!))), y0 = Math.max(0, Math.ceil(Math.min(sy[i]!, sy[j]!, sy[k]!))), y1 = Math.min(H - 1, Math.floor(Math.max(sy[i]!, sy[j]!, sy[k]!)));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const b = ((x - sx[i]!) * (sy[k]! - sy[i]!) - (sx[k]! - sx[i]!) * (y - sy[i]!)) / area, c = ((sx[j]! - sx[i]!) * (y - sy[i]!) - (x - sx[i]!) * (sy[j]! - sy[i]!)) / area, d = 1 - b - c;
