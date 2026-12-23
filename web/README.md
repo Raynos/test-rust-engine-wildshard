@@ -225,8 +225,9 @@ the zones that wait, and only what comes of a zone ends its own. While anything 
 send `"again"` by itself: that would end every download under way.
 
 **A file that changed on the server** comes as `{step: "changed", value: address, zone}`, also in flight.
-The loader gives up what is missing of it and goes on with the rest. A panel names all such zones, with
-**Reload** (or R) and **Close** (or X), and the zone's row says "in part".
+The loader gives up what is missing of it, goes on with the rest and asks again now and then. A panel names
+all such zones, with **Reload** (or R) and **Close** (or X), and the zone's row says "in part". When the
+server gives the file again, `{step: "back", value: address, zone}` takes the zone off the panel.
 
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu.

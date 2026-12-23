@@ -461,18 +461,31 @@
       sayBroken();
     },
     /** The server has another version of this file by now, or none, or sends no parts, or only empty
-     *  answers. The loader gives up what is missing of it. */
+     *  answers. The loader gives up what is missing of it, and asks again now and then. */
     changed(address, zone) {
-      // By the file's name: without a number, `zone` would be the one that is just being read.
-      const file = String(address ?? "").split(/[?#]/)[0].split("/").at(-1).replace(/\.\w+$/, "");
-      const its = zones.find((z) => z.file === file), name = its?.name ?? (file ? title(file) : zone?.name ?? "one zone");
+      const [its, name] = zoneOf(address, zone);
       note(`The server no longer gives this version of ${name}`);
       // The loader doesn't count what it gave up, so by the numbers alone the zone would look complete.
       if (its) its.partly = true;
       renewed.add(name);
       sayRenewed();
     },
+    /** It gives that version again, so the rest of the file still comes. */
+    back(address, zone) {
+      const [its, name] = zoneOf(address, zone);
+      if (its) its.partly = false;
+      if (!renewed.delete(name)) return;
+      note(`The server gives ${name} again`);
+      // A panel that the player closed stays closed.
+      if (!renewedBox?.isConnected) return;
+      if (renewed.size) sayRenewed(); else hide(renewedBox);
+    },
   };
+  /** The zone and its name by the file's address: without a number, `zone` would be the one that is just being read. */
+  function zoneOf(address, zone) {
+    const file = String(address ?? "").split(/[?#]/)[0].split("/").at(-1).replace(/\.\w+$/, ""), its = zones.find((z) => z.file === file);
+    return [its, its?.name ?? (file ? title(file) : zone?.name ?? "one zone")];
+  }
   const both = (names) => names.join(", ").replace(/, ([^,]*)$/, " and $1");
   function sayBroken() {
     const names = [...new Set([...broken.values()].filter(Boolean))];
@@ -513,9 +526,9 @@
   let renewedBox = null;
   function sayRenewed() {
     hide(renewedBox);
-    const box = renewedBox = notice("renewed"), keys = make("div", "keys"), names = [...renewed];
+    const box = renewedBox = notice("renewed"), keys = make("div", "keys"), names = [...renewed], it = names.length > 1 ? "them" : "it";
     keys.append(key(button("Reload", () => location.reload()), "R"), key(button("Close", () => hide(renewedBox)), "X"));
-    box.append(make("p", "", `The server no longer gives this version of ${both(names)}, so the rest of ${names.length > 1 ? "them" : "it"} can't be loaded. Everything else goes on. Reload the page to load ${names.length > 1 ? "them" : "it"} afresh.`), keys);
+    box.append(make("p", "", `The server no longer gives this version of ${both(names)}, so the rest of ${it} is missing. The page asks for ${it} again now and then, and everything else goes on. Reload the page to load ${it} afresh.`), keys);
     show(box);
   }
   /** Lies over the menu, the loading screen and the flight: it has to be read wherever the player is. They can
@@ -553,10 +566,12 @@
   const muchSaid = () => [`loaded   ${mb(much.came)}, ${times(much)} the ${mb(much.needed)} the world needs${much.stopped ? ", so downloading is paused" : ""}`, ...String(much.text ?? "").trim().split("\n").map((l) => `         ${l}`)].join("\n");
   const channel = new MessageChannel();
   channel.port1.onmessage = ({ data }) => {
+    // Before this message: a file that the server gives again makes something missing once more.
+    whole ||= gone && !rest?.missing;
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
-    if (gone && !faulty && ["rest", "part", "too_much", "changed"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
+    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   function goOn() {
