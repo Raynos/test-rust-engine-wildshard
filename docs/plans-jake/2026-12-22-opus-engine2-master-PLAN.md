@@ -799,6 +799,31 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, a shadow starts where the zone's own light starts it.** Two port houses in Driftwood
+  stand in full sun in the room, and we baked two thirds of their roofs dark. The room looks up its
+  shadow 35 cm out from a face (`normalBias`) and 19 cm further to the sun (`bias`); our cook starts
+  2 cm out, so every beam and rib darkens its own wall. With the room's distances the baked share
+  goes from 31-34% to 100% on the roofs and from 30-43% to 88% on the walls (reckoned from the pack,
+  no cooked file yet). The distance becomes a number of each sun, read from the zone's own light.
+  Each corner then takes the value that fits the whole face best, which adds no corners.
+- **2026-12-23, what 120 FPS costs, measured on a quiet Mac.** At 3456 x 2234 in the hard dive the
+  worker takes 16.9 ms a frame: 11.0 for the tables of models, 4.3 for the streamer, 1.6 for the
+  rest. At rest 11.4, of which 10.3 is tables that should not be written at all. Without them about
+  6 ms are left. Goal for the streamer: under 1.5 ms on average and 3 ms in the worst frames of a
+  hundred, with the same choices as today.
+- **2026-12-23, the shared table was too small.** Four of the ten zones have more model parts than
+  the budget had reckoned with. It is now 98,304 parts, 2.9 MB.
+- **2026-12-23, flames fade before they end.** Kept flames were seen as pink slabs at the distance
+  where a zone's shader hands over to plain colour. A mesh can now say `fadesOut(mesh)`: its plain
+  colour is see-through there. It costs a new cook of Mossgate and Nalati.
+- **2026-12-23, a missing file ends a build.** Loaders caught the error and went on without the
+  picture or model. Now the build stops unless the zone says `zone.mayMiss(path, why)`.
+- **2026-12-23, one lost zone must not hold the others down.** With one zone's file gone, the whole
+  world stayed coarse. That holds back the next engine release; the cure is being tested.
+- **2026-12-23, "no holes" was only true for wide ones.** The films' count missed slits thinner than
+  a pixel. It now looks for both and says so. Known: a slit at a land corner in Mossgate, Nalati
+  and Sky Reach (the roads' cliffs), and a seam in the King's Hall floor (blocks of one floor given
+  origins of their own).
 - **2026-12-23, why the worker is late: rooms for models.** Every placed zone had its own table of
   model parts on the card. From high up more zones want one than fit; they threw each other out and
   wrote themselves back in every frame, 19.8 MB a frame even at rest (trial on a busy Mac, 18.6 of
