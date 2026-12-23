@@ -385,6 +385,15 @@ fn models_give(halvings: f32) -> f32 {
     }
 }
 
+impl crate::Costs {
+    /// Does any copy that this group places leave with distance?
+    pub(crate) fn thins(&self, group: u32) -> bool {
+        let Some(g) = self.groups.get(group as usize) else { return false };
+        let first = g.first_clump as usize;
+        self.clumps.get(first..first + usize::from(g.clumps)).is_some_and(|c| c.iter().any(|c| c.gone_at > 0.0))
+    }
+}
+
 impl Brain {
     /// How far down the ladder something is no longer wanted. A part of a model has a `cap`.
     #[inline]
@@ -972,7 +981,7 @@ impl Brain {
     }
 
     /// So far down the ladder, what `Softness` says.
-    fn soft_at(&self, down: f32) -> Soft {
+    pub(crate) fn soft_at(&self, down: f32) -> Soft {
         let [land, models] = given_at(down).map(|h| [(-h * (1.0 - self.cfg.far_first)).exp2(), h * self.cfg.far_first]);
         Soft { land, models }
     }
@@ -1079,10 +1088,10 @@ impl Brain {
                 self.settling = false;
             }
         }
-        if self.down == self.aims {
+        if self.down == self.aims && self.glide == self.aims {
             return;
         }
-        let coarser = self.aims > self.down;
+        let coarser = self.aims > self.glide;
         let hurry = |full: f32, [from, to]: [f32; 2]| ((full - from) / (to - from)).clamp(0.0, 1.0);
         let pools = self.fullest(6);
         let hurry = hurry(pools, POOL_BRIM).max(hurry(self.stats.full[6], LIST_BRIM));
@@ -1094,8 +1103,8 @@ impl Brain {
             return;
         }
         // What is at its distance is wrong by so many pixels, so this share of them changes in a second.
-        let [land, models] = detail_at(self.down);
-        let q = if detail_at(self.down + if coarser { SHOWN } else { -SHOWN })[0] == land { models } else { land };
+        let [land, models] = detail_at(self.glide);
+        let q = if detail_at(self.glide + if coarser { SHOWN } else { -SHOWN })[0] == land { models } else { land };
         let share = |px: f32| px * q / self.cfg.limit_px;
         let by = if !coarser {
             self.cfg.finer_per_s.max(share(back))
@@ -1107,8 +1116,14 @@ impl Brain {
         // Only one of the two moves at a time, so this is the share it loses or gains.
         let step = (1.0 + by).log2() * self.dt;
         self.glide = if coarser { (self.glide + step).min(self.aims) } else { (self.glide - step).max(self.aims) };
-        if self.glide == self.aims || (self.glide - self.down).abs() >= SHOWN {
-            self.show_quality(self.glide);
+        // The card gets `glide` in every frame. The brain's own cut goes in steps and always stays on the finer
+        // side of it, so that what the card slides to is there.
+        let next = if coarser { self.glide } else { (self.glide - SHOWN).max(self.aims) };
+        let due = if coarser { self.glide - self.down >= SHOWN } else { self.glide <= self.down };
+        if self.down != next && (due || self.glide == self.aims) {
+            let glide = self.glide;
+            self.show_quality(next);
+            self.glide = glide;
         }
     }
 

@@ -87,6 +87,9 @@ pub struct Config {
     /// Nothing that comes late may change by more pixels a second than this, so a large change takes longer
     /// than `ease_s`, up to `late_most_s`. 0: always `ease_s`.
     pub late_px_per_s: f32,
+    /// For trials: copies that thin out have a mark of their own.
+    pub mark: bool,
+    pub grow_lead: f32,
     /// The longest slide of a group, and of a batch of copies. Finer groups wait until a group's slide is
     /// over, so a long one keeps the picture coarse. Nothing waits for a batch.
     pub late_most_s: [f32; 2],
@@ -166,6 +169,8 @@ impl Config {
             page_ahead_s: 0.0,
             ease_s: 0.4,
             late_px_per_s: 8.0,
+            mark: true,
+            grow_lead: 0.0,
             late_most_s: [0.4, 2.0],
             morph_step: 1.0 / 32.0,
             cut_budget: 12_288,
@@ -375,6 +380,9 @@ pub(crate) struct Node {
     pub space: u8,
     pub shader: u8,
     pub pages: u8,
+    /// Places copies that leave one by one with distance. Nothing coarser stands for those, even if it hangs
+    /// from a model: that is only so that it waits for the model's pages.
+    pub thins: bool,
     pub tex_on: u64,
     /// Finer groups that the card named, in the epoch `epoch` and in the one before.
     pub won: u32,
@@ -415,6 +423,7 @@ impl Node {
         space: 0,
         shader: 255,
         pages: 0,
+        thins: false,
         tex_on: 0,
         won: 0,
         was: 0,
@@ -924,8 +933,9 @@ impl Brain {
         self.softness_from(self.soft.land)
     }
     /// The same for copies of models, which keep their detail longer.
+    /// It glides a little in every frame: a copy that stands large in the picture would show each step.
     pub fn softness_of_models(&self) -> Softness {
-        self.softness_from(self.soft.models)
+        self.softness_from(self.soft_at(self.glide).models)
     }
     fn softness_from(&self, [all, far]: [f32; 2]) -> Softness {
         Softness { all, far, start: self.reach * NEAR_ERROR }
@@ -1198,8 +1208,13 @@ impl Brain {
             return;
         }
         let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(&n));
-        let reach = free.min(held);
+        let mut reach = free.min(held);
         let d = box_dist(self.local(n.cell), &n.bx);
+        // Its slide takes as long as the camera needs for so many metres. It is over by the time that the first
+        // copy is wanted, if it begins that much earlier, and until then the card draws none.
+        if self.cfg.grow_lead > 0.0 && self.grows(&n) {
+            reach = (reach + self.speed * self.cfg.late_most_s[1] * self.cfg.grow_lead).min(2.0 * reach).min(held);
+        }
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
@@ -1257,7 +1272,7 @@ impl Brain {
 
     /// Places copies of models, whose coarsest forms it hangs from.
     pub(crate) fn is_batch(&self, n: &Node) -> bool {
-        n.is(COPIES) && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
+        n.is(COPIES) && !n.thins && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
     }
 
     /// Places copies that nothing coarser stands for. They grow out of nothing, so their error says far too
@@ -1320,6 +1335,11 @@ impl Brain {
         far
     }
 
+    /// Is it out of the picture, so that nobody sees it change?
+    fn unseen(&self, n: &Node) -> bool {
+        (self.winners.by_view || self.cfg.late_px_per_s > 0.0) && !n.is(FIXED) && !self.sees(n.cell, &n.bx)
+    }
+
     /// Is any of a box in the picture?
     pub(crate) fn sees(&self, cell: u32, bx: &Box3) -> bool {
         let at = self.local(cell);
@@ -1357,7 +1377,7 @@ impl Brain {
             return;
         }
         // Nobody sees it change there.
-        let outside = self.winners.by_view && !n.is(FIXED) && !self.sees(n.cell, &n.bx);
+        let outside = self.unseen(&n);
         // The shapes that copies are joined into go in this frame, so the copies have to look like them.
         let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || !self.grows(&n) && t * self.change_px(&n, n.reach, d) <= EASY_PX;
         let node = &mut self.nodes[id as usize];
@@ -1373,8 +1393,10 @@ impl Brain {
         } else {
             node.w = 0.0;
             self.start_easing(id);
+            // What grows starts at its full weight, so only the distance says whether it comes late.
+            let due = ((reach - d) / (reach * (1.0 - BAND)).max(1.0e-6)).min(t);
             // Right after a jump detail may change in one step, and what that asks for isn't late.
-            if t > follow && !(self.settling && self.sizes.just_changed(self.now)) {
+            if due > follow && !(self.settling && self.sizes.just_changed(self.now)) {
                 self.count_late(&n, reach, d);
             }
         }
@@ -1398,8 +1420,9 @@ impl Brain {
         let goal = if hold { 1.0 } else { t };
         let mut w = n.w;
         if n.is(EASING) {
-            // What is far too coarse must not wait for a smooth change at every step on the way.
-            let hurry = if self.winners.on { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
+            // What is far too coarse must not wait for a smooth change at every step on the way. For copies
+            // that part from the land nothing waits.
+            let hurry = if self.winners.on && !(self.is_batch(&n) || self.grows(&n)) { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
             let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
                 // By its true reach: what is softened is wrong by more pixels, not by fewer.
                 let most = self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))];
@@ -1410,7 +1433,8 @@ impl Brain {
             };
             let step = ((self.now - n.eased) as f32 * hurry / long).min(0.1 * hurry);
             self.nodes[id as usize].eased = self.now;
-            if (goal - w).abs() <= step || self.snap {
+            // A slide that nobody sees is over at once, or a quick turn would show the rest of it.
+            if (goal - w).abs() <= step || self.snap || self.unseen(&n) {
                 w = goal;
                 self.stop_easing(id);
             } else {

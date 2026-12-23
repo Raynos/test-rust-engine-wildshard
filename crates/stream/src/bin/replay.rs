@@ -141,6 +141,9 @@ fn main() {
     cfg.turn_share = [args.num("--wide-share", cfg.turn_share[0]), args.num("--turn-share", cfg.turn_share[1])];
     cfg.tex_chunks = args.num("--tex-chunks", cfg.tex_chunks);
     cfg.rows = args.num("--rows", cfg.rows);
+    cfg.grow_lead = args.num("--grow-lead", 0.0);
+    cfg.mark = !args.has("--no-mark");
+    cfg.late_most_s[1] = args.num("--late-most", cfg.late_most_s[1]);
     cfg.back_px_per_s = args.num("--back", cfg.back_px_per_s);
     cfg.aspect = args.num("--aspect", cfg.aspect);
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
@@ -161,6 +164,9 @@ fn main() {
         cfg.lead_s,
         cfg.page_ahead_s
     );
+    if args.has("--thinning") {
+        return thinning(&world, net, cfg, &args);
+    }
     if args.has("--ride") {
         ride(&world, net, cfg, &args);
         return;
@@ -736,6 +742,34 @@ fn from_empty(mut rig: Rig, files: &[PageFile], eye: &Eye, step: f32, args: &Arg
     }
 }
 
+/// Does the brain know every copy that thins out for one? Stands at many places in one zone of each kind.
+fn thinning(world: &World, net: Net, cfg: Config, args: &Args) {
+    let files = page_files(args);
+    let (shards, _) = layout(&std::fs::read_to_string(args.text("--layout").expect("--layout world.json")).expect("the layout"));
+    let all = stream::sim::parting::thinning(&files);
+    let mut rig = told(cfg, net, world, args);
+    let marked = stream::sim::parting::marked(&rig.brain, &files);
+    println!("MARKED {} of {} batches that thin, {} others; {} copies", all.keys().filter(|k| marked.contains(*k)).count(), all.len(), marked.iter().filter(|k| !all.contains_key(*k)).count(), all.values().map(|v| v.0).sum::<usize>());
+    if args.has("--marks-only") {
+        return;
+    }
+    println!("zone, batches that thin and their copies, batches with others too, linked, linked and known, others taken for such");
+    for (f, name) in shards.iter().enumerate() {
+        let own: Vec<_> = all.iter().filter(|(k, _)| k.0 == f as u32).collect();
+        let Some(place) = world.places.iter().find(|p| p.content == f as u32) else { continue };
+        let (mut linked, mut grow) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for k in (0..25).filter(|_| !own.is_empty()) {
+            rig.settle(place.origin.moved([(k % 5 - 2) as f32 * 100.0, 20.0, (k / 5 - 2) as f32 * 100.0]), 20.0);
+            linked.extend(stream::sim::parting::linked(&rig.brain));
+            grow.extend(stream::sim::parting::growing(&rig.brain));
+        }
+        let count = |of: &std::collections::HashSet<_>| own.iter().filter(|(k, _)| of.contains(*k)).fold([0, 0], |[n, c], (_, v)| [n + 1, c + v.0]);
+        let mixed = own.iter().filter(|(_, v)| !v.1).count();
+        let wrong = grow.iter().filter(|k| k.0 == f as u32 && !all.contains_key(*k)).count();
+        println!("THIN {name} {:?} {mixed} {:?} {:?} {wrong}", [own.len(), own.iter().map(|(_, v)| v.0).sum()], count(&linked), count(&grow));
+    }
+}
+
 /// What changed at once along a ride, by kind of copy, and the worst of it one by one.
 fn parted(p: &Parting, files: &[PageFile], args: &Args) {
     let (shards, _) = layout(&std::fs::read_to_string(args.text("--layout").expect("--layout world.json")).expect("the layout"));
@@ -797,6 +831,7 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     let mut parting = Parting::new(args.num("--least-px", 2.0), args.has("--whole"));
     let picture = args.num("--picture-s", 1.0 / 30.0);
     let mut shot = 0;
+    let mut short = [0.0f64; 4];
     let (line, mut needed) = (rig.host.wire_bytes, 0);
     // Per frame: land, copies, the fullest list, what the brain says it is.
     let mut all: Vec<[f32; 5]> = Vec::new();
@@ -824,6 +859,8 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         if args.has("--parting") && (n as f64 * step - 2.0) >= f64::from(shot) * picture {
             shot += 1;
             parting.look(&rig.brain, &files, &eye, t);
+            let b = stream::sim::parting::behind(&rig.brain, &files, &eye);
+            (0..4).for_each(|k| short[k] += b[k]);
         }
         let s = rig.brain.stats;
         most = [most[0].max(s.cut_checks), most[1].max(s.cut_left), most[2].max(s.want_left)];
@@ -848,6 +885,7 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         }
     }
     if args.has("--parting") {
+        println!("BEHIND copies that thin: {:.2}% of their picture is short by over 2 px, {:.2}% by over 8, {:.2}% by over 32; they fill {:.2} pictures; {} changes at once over the least", 100.0 * short[1] / short[0], 100.0 * short[2] / short[0], 100.0 * short[3] / short[0], short[0] / f64::from(shot), parting.changes.len());
         return parted(&parting, &files, args);
     }
     let second = (1.0 / step) as usize;
