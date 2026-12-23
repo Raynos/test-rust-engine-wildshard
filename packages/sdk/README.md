@@ -254,8 +254,9 @@ with `WSHARD_CARDS=cut` in the environment; without it nothing changes.
   colours and other point data are kept.
 - A larger card gets more corners, up to 16 triangles. Loose leaves (`leaves()`) and shapes of
   more than 8 cards get 4 a card at most; all leaves of one crown get the same number.
-- These stay whole: cards under about 4 pixels, nearly full or nearly empty ones, things gone
-  before 60 m, fields, and looks that change with time or place. Holes inside a picture stay filled, so nets
+- These stay whole: cards under about 4 pixels, nearly full or nearly empty ones, strongly bent
+  ones, shapes that would lose less than an eighth of their surface, things gone before 60 m,
+  fields, and looks that change with time or place. Holes inside a picture stay filled, so nets
   and railings aren't helped.
 - `wholeCards(material)` leaves a material's cards alone.
 - A crowd of loose cards that says nothing of `leaves()` gets its steps by itself; without them

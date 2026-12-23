@@ -176,7 +176,7 @@ export class Cutter {
     row.shows = shows; row.left = left; row.full = plans.reduce((s, p) => s + (p?.area ?? 0), 0);
     row.why = said();
     if (!any) return null;
-    if (each && left > 0.88 * row.full) { row.why = `too little to take away; ${row.why}`; return null; }
+    if (left > 0.88 * row.full) { row.why = `too little to take away; ${row.why}`; return null; }
     row.cut = any;
     const made = Float32Array.from(points), n = made.length / stride;
     let at = 0;
