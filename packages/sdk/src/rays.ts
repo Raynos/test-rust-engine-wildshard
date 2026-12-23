@@ -11,9 +11,14 @@ export function sunRays(sun: Vector3): Vector3[] {
   const to = sun.clone().normalize(), side = new Vector3(Math.abs(to.y) < .9 ? 0 : 1, Math.abs(to.y) < .9 ? 1 : 0, 0).cross(to).normalize(), up = new Vector3().crossVectors(to, side);
   return [0, 1, 2, 3].map((k) => to.clone().addScaledVector(side, Math.cos(k * 2.4) * .012).addScaledVector(up, Math.sin(k * 2.4) * .012).normalize());
 }
+/** Where the sun's rays start from a surface: so far out along its normal, and so much on towards the sun. */
+export interface Start { lift: number; on: Vector3 }
+/** Without an offset of the sun's own it is the cook's 2 cm, and an offset is never less than that. */
+export const startOf = (sun?: Vector3, offset?: { normal: number; along: number }): Start => ({ lift: Math.max(LIFT, offset?.normal ?? 0), on: sun ? sun.clone().normalize().multiplyScalar(offset?.along ?? 0) : new Vector3() });
+const NEAR = startOf();
 /** The share of the sun, 0 to 1, that reaches a point just over a surface. `spots` lie closely round it. */
-export function sunAt(shades: Shades, spots: readonly Vector3[], n: Vector3, rays: readonly Vector3[], p = new Vector3()): number {
-  let lit = 0; rays.forEach((d, k) => { if (!shades.blocked(p.copy(spots[k % spots.length]).addScaledVector(n, LIFT), d, SUN_REACH, -1)) lit++; }); return lit / rays.length;
+export function sunAt(shades: Shades, spots: readonly Vector3[], n: Vector3, rays: readonly Vector3[], p = new Vector3(), { lift, on }: Start = NEAR): number {
+  let lit = 0; rays.forEach((d, k) => { if (!shades.blocked(p.copy(spots[k % spots.length]).addScaledVector(n, lift).add(on), d, SUN_REACH, -1)) lit++; }); return lit / rays.length;
 }
 /** The share of the sky, 0 to 1. */
 export function skyAt(shades: Shades, spots: readonly Vector3[], n: Vector3, p = new Vector3()): number {

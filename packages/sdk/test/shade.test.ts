@@ -54,3 +54,16 @@ test('what takes no shade has the whole sun behind a wall, and the sky it had', 
   assert.ok(Math.max(...lit[0].sun) < .05 && Math.max(...lit[1].sun) > .5, `${Math.max(...lit[0].sun)} ${Math.max(...lit[1].sun)}`); assert.deepEqual(lit[0].sky, lit[1].sky);
   assert.equal(told.welded, 0, 'the edge of a shadow is not on them');
 });
+
+test('with the sun\'s offset a low batten shades nothing beside it, and a wall still does', async () => {
+  // The strip lies on the ground: at x 0.5 to 1 in the shade of a batten 0.2 m high, and at 22 in that of a wall 2 m high.
+  const lit = async (offset?: { normal: number; along: number }): Promise<number[]> => {
+    let sun!: Float32Array;
+    await build((zone) => {
+      zone.sun({ towards: [-2, 1, 0], intensity: 3, ...(offset ? { offset } : {}) }); zone.ambient('#ffffff', '#ffffff', .6); const plain = new THREE.MeshStandardMaterial();
+      const strip = new THREE.Mesh(new THREE.BufferGeometry(), plain); strip.geometry.setAttribute('position', new THREE.Float32BufferAttribute([.3, 0, 0, 22, 0, 0, 40, 0, 0], 3)); strip.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+      zone.add(new THREE.Mesh(new THREE.BoxGeometry(.1, .2, 40).translate(0, .1, 0), plain), new THREE.Mesh(new THREE.BoxGeometry(.1, 2, 40).translate(20, 1, 0), plain)); sun = lightOn(zone, strip).sun;
+    }); return [...sun].map((s) => Math.round(s / Math.max(...sun)));
+  };
+  assert.deepEqual(await lit(), [0, 0, 1]); assert.deepEqual(await lit({ normal: .35, along: 0 }), [1, 0, 1]); assert.deepEqual(await lit({ normal: 0, along: .5 }), [1, 0, 1]);
+});

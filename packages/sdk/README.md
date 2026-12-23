@@ -86,6 +86,13 @@ half: it gets the whole sun, whatever stands before it. Use it only for what the
 shadows on it, which in three.js is a mesh whose `receiveShadow` is false. The SDK doesn't read that
 flag, because it is false on every new `Mesh`, and most zones never set it.
 
+**Where shade begins.** A three.js room looks for the sun's shade a little way off each surface, so what
+stands nearer than that shades nothing: a batten on its roof, a shutter on its wall. The cook looks from
+2 cm off, and would draw those shadows. Give the sun the room's own distances, in metres:
+`zone.sun({ ..., offset: { normal: .35, along: .19 } })`. `normal` is the light's `shadow.normalBias`, and
+`along` is `-shadow.bias * (shadow.camera.far - shadow.camera.near)`. A `DirectionalLight` in the scene
+that casts shadow brings its own. Without them, or with both under a centimetre, nothing changes.
+
 **Roads.** Lay them before `zone.ground`, which then bends the land to meet them. With `from`
 and `to` a road is a route between gates too.
 

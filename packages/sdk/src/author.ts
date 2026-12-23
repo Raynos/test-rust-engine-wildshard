@@ -1,13 +1,13 @@
 // What a zone's code sees. It only records; lower.ts reads it all afterwards.
 import {
   Color, Euler, Group, InstancedMesh, Matrix4, Mesh, Object3D, PlaneGeometry, PointLight, Quaternion, Scene, SpotLight, Vector3,
-  BufferAttribute, type BufferGeometry, type ColorRepresentation, type Material,
+  BufferAttribute, type BufferGeometry, type ColorRepresentation, type Material, type DirectionalLight,
 } from 'three';
 import { linear } from './colour.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
-import type { Box, Far, Gate, Kind, Ride, Variant, Vec3 } from './pack.ts';
+import type { Box, Far, Gate, Kind, Ride, SunOffset, Variant, Vec3 } from './pack.ts';
 import { Noise, Random } from './random.ts';
 import { cutGrid, layGround, Road, withRoads, type RoadOptions } from './road.ts';
 import { LiveValue, type SurfaceMaterial } from './shader.ts';
@@ -63,12 +63,31 @@ export interface Leaving { /** Metres by which it is gone. Without it, 80 to 500
   /** The engine measures from its origin. This moves the origin into the middle of its shape; the shape stays where it is. Not for what has a stand-in or a partner at the same place, such as a trunk and its crown: those have to share one. */ from?: 'own middle';
   /** What goes all at once, because its parts share one origin on purpose, as in 'the tiles of the Deep'. The check then measures all of them as one: none may go while someone is inside any other. */ shares?: string }
 
+/** The offset as the pack has it: nothing at all under a centimetre, so such a sun stays as it was. */
+export function sunOffset(who: string, offset: SunOffset | undefined): { offset?: SunOffset } {
+  if (!offset) return {};
+  const { normal, along } = offset;
+  for (const v of [normal, along]) if (!(v >= 0 && v <= 5)) throw new ZoneError(who, `its shadow offset is ${normal} m along the normal and ${along} m towards the sun`, 'give both in metres, 0 to 5: normalBias, and -bias times the depth of the shadow camera');
+  return normal < .01 && along < .01 ? {} : { offset: { normal, along } };
+}
+/** The offset of a three.js light: its own numbers, if it casts shadow. */
+export function offsetOfLight(who: string, light: DirectionalLight): { offset?: SunOffset } {
+  if (!light.castShadow) return {};
+  const { bias, normalBias, camera } = light.shadow;
+  return sunOffset(who, { normal: Math.max(0, normalBias), along: Math.max(0, -bias * (camera.far - camera.near)) });
+}
 export interface SunOptions {
   /** Degrees clockwise from north (-z), and up from the horizon. */
   azimuth?: number; elevation?: number;
   /** Or simply the way towards the sun. */
   towards?: Point;
   colour?: ColorRepresentation; intensity?: number;
+  /**
+   * Where the room looks for this sun's shade, in metres from the surface. What stands nearer than that throws none on it, such as a batten on its own roof.
+   * `normal` is the `shadow.normalBias` of the room's light. `along` is its `-shadow.bias * (shadow.camera.far - shadow.camera.near)`. Both 0 to 5.
+   * The SDK reads them by itself only when the sun is a DirectionalLight in the scene that casts shadow.
+   */
+  offset?: SunOffset;
 }
 export interface SkyOptions { zenith: ColorRepresentation; horizon: ColorRepresentation; ground: ColorRepresentation; /** A surface() that paints the sky: `p.nrm` is the way you look, and it returns finished light. */ shader?: SurfaceMaterial }
 export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ density?: number; /** Metres of clear air first. */ start?: number; /** Instead of density: where it is almost solid. */ end?: number;
@@ -137,7 +156,7 @@ export class Space {
   /** An ordinary three.js scene. Add anything to it; `part` only keeps things tidy. */
   readonly scene = new Scene();
   readonly options: SpaceOptions;
-  sunOptions: { dir: Vec3; color: Vec3 } | null | undefined;
+  sunOptions: { dir: Vec3; color: Vec3; offset?: SunOffset } | null | undefined;
   skyOptions: SkyOptions | undefined;
   fogOptions: FogOptions | undefined;
   ambientExtra: { up: Vec3; down: Vec3 } | undefined;
@@ -255,7 +274,7 @@ export class Space {
     const d = options.towards ? new Vector3(...triple(options.towards)) : new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
     if (!(d.length() > 0)) throw new ZoneError(`${this.name} sun`, 'its direction has no length', 'point it somewhere');
     d.normalize();
-    this.sunOptions = { dir: [d.x, d.y, d.z], color: linear(colour, number('sun', 'intensity', intensity)) };
+    this.sunOptions = { dir: [d.x, d.y, d.z], color: linear(colour, number('sun', 'intensity', intensity)), ...sunOffset(`${this.name} sun`, options.offset) };
   }
   sky(options: SkyOptions): void { this.skyOptions = options; }
   /** Without this call, `scene.fog` is used. */

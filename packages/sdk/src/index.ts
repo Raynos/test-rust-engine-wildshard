@@ -12,7 +12,7 @@ export type { Grade } from './grade.ts';
 export { leaves } from './leaves.ts';
 export type { LeafOptions } from './leaves.ts';
 export type { Craft, Motion, Point, Pose, Switch, Track, Turn } from './movers.ts';
-export type { ShaderModule, Variant, Vec3 } from './pack.ts';
+export type { ShaderModule, SunOffset, Variant, Vec3 } from './pack.ts';
 export { Noise, Random } from './random.ts';
 export { apart, cutCards, wholeCards } from './materials.ts';
 export { shareRepeats } from './repeats.ts';

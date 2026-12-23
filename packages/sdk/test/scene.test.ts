@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { far, kind, Random, solid, takesShade, throwsShade } from '../src/index.ts';
+import { far, kind, Random, solid, takesShade, throwsShade, type Zone } from '../src/index.ts';
 import { box, build, close, faceNormal, soup } from './helpers.ts';
 
 /** What three.js itself would draw: corners in world metres, turned the right way round for mirrored objects. */
@@ -172,6 +172,15 @@ test('only what is marked so takes no shade: groups hand it on, a part may say o
   const { pack } = await build((zone) => { zone.add(plain); zone.add(timber); });
   assert.equal(pack.meshes.length, 1); assert.equal(pack.materials.length, 2);
   assert.deepEqual(pack.instances.map((i) => [i.xf.n, pack.materials[i.material].takesShade ?? 'left out', i.shade ?? 'left out']).sort(), [[2, 'left out', 'left out'], [2, false, 'left out']].sort());
+});
+
+test('a sun says where its shade begins: by its own light, or by hand, and else not at all', async () => {
+  const lamp = (does: boolean) => (zone: Zone): void => { const l = new THREE.DirectionalLight('white', 2); l.position.set(0, 9, 9); l.castShadow = does; l.shadow.normalBias = .35; l.shadow.bias = -.0006; l.shadow.camera.near = 1; l.shadow.camera.far = 320; zone.add(l, box('one')); };
+  const by = (offset?: { normal: number; along: number }) => (zone: Zone): void => { zone.sun({ elevation: 40, ...(offset ? { offset } : {}) }); zone.add(box('one')); }, of = async (make: (zone: Zone) => void) => (await build(make)).pack.spaces[0].sun!;
+  const read = (await of(lamp(true))).offset!; close([read.normal, read.along], [.35, .1914]);
+  assert.deepEqual((await of(by({ normal: .1, along: 0 }))).offset, { normal: .1, along: 0 });
+  for (const plain of [lamp(false), by(), by({ normal: .009, along: .009 })]) assert.deepEqual(Object.keys(await of(plain)), ['dir', 'color']);
+  for (const wrong of [{ normal: 35, along: 0 }, { normal: 0, along: -.1 }, { normal: NaN, along: 0 }]) await assert.rejects(build(by(wrong)), /shadow offset/);
 });
 
 test('spaces keep their own light, and lamps, cones and openings come through', async () => {

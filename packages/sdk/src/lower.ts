@@ -5,7 +5,7 @@ import {
   type AmbientLight, type BufferGeometry, type ColorRepresentation, type DirectionalLight, type FogExp2, type Fog, type HemisphereLight, type Material as ThreeMaterial, type Mesh as ThreeMesh,
   type Object3D, type PointLight, type SkinnedMesh, type SpotLight,
 } from 'three';
-import { marksOf, share, TINTS, triple, type Leaving, type Marks, type Space, type Zone, type ZoneIdentity } from './author.ts';
+import { marksOf, offsetOfLight, share, TINTS, triple, type Leaving, type Marks, type Space, type Zone, type ZoneIdentity } from './author.ts';
 import { linear } from './colour.ts';
 import { gradeTable } from './grade.ts';
 import { ZoneError } from './errors.ts';
@@ -14,7 +14,7 @@ import { extract, needKey, type Need, type RawMesh } from './geometry.ts';
 import { leavesOf, type LeafSteps } from './leaves.ts';
 import { brightest, MaterialTable } from './materials.ts';
 import { compileMotion, moverMatrix, type RunningMover } from './movers.ts';
-import { PackData, type Box, type Collider, type Far, type Field, type Kind, type Light, type Mesh, type Pack, type Space as PackSpace, type Vec3 } from './pack.ts';
+import { PackData, type Box, type Collider, type Far, type Field, type Kind, type Light, type Mesh, type Pack, type Space as PackSpace, type SunOffset, type Vec3 } from './pack.ts';
 import { excuse, ownMiddle, sharing, twins, type Stand } from './reach.ts';
 import type { SurfaceMaterial } from './shader.ts';
 
@@ -146,7 +146,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   };
 
   // ---- the walk ----
-  const suns: { color: Vec3; dir: Vec3; path: string }[][] = zone.spaces.map(() => []), ambient = zone.spaces.map(() => ({ up: [0, 0, 0] as Vec3, down: [0, 0, 0] as Vec3 }));
+  const suns: { color: Vec3; dir: Vec3; path: string; offset?: SunOffset }[][] = zone.spaces.map(() => []), ambient = zone.spaces.map(() => ({ up: [0, 0, 0] as Vec3, down: [0, 0, 0] as Vec3 }));
   const addTo = (into: Vec3, c: Color, times: number): void => { into[0] += c.r * times; into[1] += c.g * times; into[2] += c.b * times; };
 
   const visit = (object: Object3D, parent: Place, number: number): void => {
@@ -185,7 +185,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
       const d = l as unknown as DirectionalLight;
       d.target.updateWorldMatrix(true, false); d.updateWorldMatrix(true, false);
       const dir = new Vector3().setFromMatrixPosition(d.matrixWorld).sub(new Vector3().setFromMatrixPosition(d.target.matrixWorld)).normalize();
-      suns[place.space].push({ color: colour, dir: [dir.x, dir.y, dir.z], path: place.path });
+      suns[place.space].push({ color: colour, dir: [dir.x, dir.y, dir.z], path: place.path, ...offsetOfLight(place.path, d) });
       return;
     }
     if (!flags.isPointLight && !flags.isSpotLight) { lose(place.path, `a ${l.type} can't be carried`); return; }
@@ -302,7 +302,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     const fog = fogOf(space), sky = space.skyOptions, plain = back ?? fog.color;
     if (!sky && i === 0) notes.push('no sky() was given, so the sky is one flat colour');
     return {
-      name: space.name, sun: sun ? { dir: sun.dir, color: sun.color } : null,
+      name: space.name, sun: sun ? { dir: sun.dir, color: sun.color, ...(sun.offset ? { offset: sun.offset } : {}) } : null,
       sky: {
         zenith: sky ? linear(sky.zenith) : plain, horizon: sky ? linear(sky.horizon) : plain, ground: sky ? linear(sky.ground) : plain,
         ...(sky?.shader ? { material: skyMaterial(sky.shader, space.name) } : {}),

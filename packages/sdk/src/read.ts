@@ -47,7 +47,7 @@ const PACK: Shape = {
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
   instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
-    name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3' } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
+    name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3', 'offset?': { normal: 'number', along: 'number' } } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
     ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' } }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), box: 'box',
   }),
   openings: list({ from: 'whole', to: 'whole', quad: list('vec3') }),
@@ -175,6 +175,7 @@ export function checkPack(open: OpenPack): string[] {
     p.spaces.forEach((s, i) => {
       if (s.grade) { if (s.grade.n !== 32 ** 3) say(`spaces[${i}] ${s.name} has a grade of ${s.grade.n} colours, not 32 x 32 x 32`); open.u8(s.grade, 4); }
       if (s.sun && Math.abs(Math.hypot(...s.sun.dir) - 1) > 1e-3) say(`spaces[${i}] ${s.name} has a sun direction that is not one long`);
+      if (s.sun?.offset && !Object.values(s.sun.offset).every((v) => v >= 0 && v <= 5)) say(`spaces[${i}] ${s.name} has a sun offset that is not 0 to 5 metres`);
       link(`spaces[${i}] sky material`, s.sky.material, p.materials);
       const above = s.sky.material === undefined ? undefined : p.materials[s.sky.material];
       if (above && (!above.surface || above.alpha !== 'opaque' || above.screen)) say(`spaces[${i}] ${s.name} has a sky material that is not an opaque surface shader`);
