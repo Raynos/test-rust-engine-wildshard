@@ -184,6 +184,8 @@ pub struct Fetcher {
     view_until: Cell<Option<f64>>,
     /// When it was last said, in seconds.
     looked: Cell<Option<f64>>,
+    /// Metres a second, east and south.
+    way: Cell<[f32; 2]>,
     aimed: Cell<Option<[f32; 3]>>,
     /// Bytes since the last look at the clock, and when that was. Only while something comes.
     came: Cell<f64>,
@@ -217,7 +219,7 @@ impl Fetcher {
         first.iter().for_each(|&k| line.opens(k as usize, true));
         line.set_left(tally.left());
         line.set_room(keeper.as_ref().map_or(0, Keeper::room));
-        let mut openings = Openings::new(&places, first);
+        let mut openings = Openings::new(&places, first, workers.len());
         openings.all_fit((0..kinds).map(|k| tally.size(k)).sum::<u64>() <= MOST);
         let fetcher = Rc::new(Fetcher {
             scope,
@@ -235,6 +237,7 @@ impl Fetcher {
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
             looked: Cell::new(None),
+            way: Cell::default(),
             aimed: Cell::new(None),
             came: Cell::new(0.0),
             since: Cell::new(0.0),
@@ -323,13 +326,11 @@ impl Fetcher {
                 }
                 line.opens(kind, false);
                 self.openings.borrow_mut().opened(kind);
-                self.has_opened(&mut line);
             }
             says::FAILED => {
                 line.opens(kind, false);
                 let now = now_ms() / 1000.0;
                 self.openings.borrow_mut().failed(kind, now);
-                self.has_opened(&mut line);
             }
             says::WANT => {
                 let mut there = Vec::new();
@@ -434,18 +435,25 @@ impl Fetcher {
             _ => {}
         }
         drop(line);
+        let is_over = [says::ADD, says::FAILED].contains(&(n(0) as u32));
+        if is_over {
+            self.has_opened();
+        }
         self.pump();
-        if [says::ADD, says::FAILED].contains(&(n(0) as u32)) {
+        if is_over {
             self.tell_rest(0.0);
         }
     }
 
     /// One zone less is being opened.
-    fn has_opened(&self, line: &mut Line) {
+    fn has_opened(&self) {
         self.aimed.set(None);
+        // Its loader is free for the next one.
+        self.open_ahead();
         if self.openings.borrow().is_busy() {
             return;
         }
+        let mut line = self.line.borrow_mut();
         line.open_first(0.0);
         self.begun.set(true);
         // By now their fronts and tables are there.
@@ -454,16 +462,15 @@ impl Fetcher {
         }
     }
 
-    /// Has the zones opened that come near. `way` is where the camera has moved to since `seconds`.
-    fn open_ahead(&self, eye: [f32; 3], old: [f32; 3], seconds: f64) {
+    /// Has the zones opened that come near: whenever the camera has moved, and when a loader is free again.
+    fn open_ahead(&self) {
         if !self.begun.get() {
             return;
         }
-        let way = [0, 2].map(|k| eye[k] - old[k]);
-        let jumped = way[0].hypot(way[1]) > JUMP || seconds <= 0.0;
-        let way = way.map(|m| if jumped { 0.0 } else { m / seconds as f32 });
         let now = now_ms() / 1000.0;
-        let kinds = self.openings.borrow_mut().look(eye, way, now);
+        let ((eye, _), way) = (self.eye.get(), self.way.get());
+        let rate = self.line.borrow().rate();
+        let kinds = self.openings.borrow_mut().look(eye, way, now, rate);
         if kinds.is_empty() {
             return;
         }
@@ -617,7 +624,11 @@ impl Fetcher {
         let (old, _) = self.eye.replace((eye, speed));
         let now = now_ms() / 1000.0;
         let since = self.looked.replace(Some(now)).map_or(0.0, |at| now - at);
-        self.open_ahead(eye, old, since);
+        let way = [0, 2].map(|k| eye[k] - old[k]);
+        let jumped = way[0].hypot(way[1]) > JUMP || since <= 0.0;
+        let way = way.map(|m| if jumped { 0.0 } else { m / since as f32 });
+        self.way.set(way);
+        self.open_ahead();
         // Only the first time: later nobody waits for a whole view.
         let until = match self.view_until.get() {
             _ if flies => 0.0,

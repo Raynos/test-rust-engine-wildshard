@@ -708,6 +708,11 @@ impl Line {
         self.first_byte = mix(self.first_byte, first_byte);
     }
 
+    /// Bytes a second that came lately, or 0 before anybody knows.
+    pub fn rate(&self) -> f64 {
+        self.rate
+    }
+
     /// A piece is on disk. Says whether somebody waits for it.
     pub fn came(&mut self, zone: usize, piece: usize) -> bool {
         let f = &mut self.files[zone];

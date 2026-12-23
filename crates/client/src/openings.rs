@@ -17,6 +17,10 @@ const GUESS: u64 = 6_500_000;
 const TABLES: u64 = 1_500_000;
 /// So many of those open at once.
 const TOGETHER: usize = 2;
+/// What an opening usually brings, tables and all.
+const USUAL: f64 = 4e6;
+/// When the line can't keep up, nobody looks further ahead than so many cells.
+const FURTHEST: f32 = 6.0;
 /// Slower than this, in metres a second, nobody can say where the flight goes.
 const FLIES: f32 = 5.0;
 
@@ -34,6 +38,12 @@ pub struct Openings {
     near: Vec<bool>,
     /// By kind: it is, or was, in the 5 x 5 or one cell ahead of it. The line is kept free for these.
     soon: Vec<bool>,
+    /// By kind: it stands in the 5 x 5 and has to wait until a loader is free.
+    waits: Vec<bool>,
+    /// The same one cell ahead.
+    waits_ahead: bool,
+    /// Loaders. Kind `k` belongs to number `k % loaders`, and each opens one after another.
+    loaders: usize,
     /// By kind: the cells it stands in.
     cells: Vec<Vec<[i32; 2]>>,
     /// The disk holds the whole world. Then what the picture wants comes from everywhere.
@@ -42,7 +52,7 @@ pub struct Openings {
 
 impl Openings {
     /// `places`: by kind, where it stands in metres. The kinds in `first` are being opened already.
-    pub fn new(places: &[Vec<[f32; 3]>], first: &[u32]) -> Openings {
+    pub fn new(places: &[Vec<[f32; 3]>], first: &[u32], loaders: usize) -> Openings {
         let mut is = vec![Is::Shut(0.0); places.len()];
         let mut near = vec![false; places.len()];
         for &k in first {
@@ -52,6 +62,9 @@ impl Openings {
         Openings {
             is,
             soon: near.clone(),
+            waits: vec![false; places.len()],
+            waits_ahead: false,
+            loaders: loaders.max(1),
             near,
             cells: cells.collect(),
             fits: false,
@@ -62,18 +75,19 @@ impl Openings {
         self.fits = fits;
     }
 
-    /// Kinds of the 5 x 5 that are being opened.
+    /// Kinds of the 5 x 5 that are being opened, or will be.
     pub fn coming(&self) -> usize {
-        let both = self.is.iter().zip(&self.near);
-        both.filter(|(is, near)| **is == Is::Coming && **near)
+        let all = self.is.iter().zip(&self.near).zip(&self.waits);
+        all.filter(|((is, near), waits)| **is == Is::Coming && **near || **waits)
             .count()
     }
 
-    /// Kinds of the 5 x 5 or of what lies ahead are being opened.
+    /// Kinds of the 5 x 5 or of what lies ahead are being opened, or will be.
     pub fn is_busy(&self) -> bool {
-        let both = self.is.iter().zip(&self.soon);
-        both.into_iter()
-            .any(|(is, soon)| *is == Is::Coming && *soon)
+        let mut both = self.is.iter().zip(&self.soon);
+        self.waits_ahead
+            || self.waits.contains(&true)
+            || both.any(|(is, soon)| *is == Is::Coming && *soon)
     }
 
     /// May its detail come? In a large world only its coarse look does before it has been in the 5 x 5.
@@ -95,42 +109,115 @@ impl Openings {
         self.is[kind] = Is::Shut(now + PAUSE);
     }
 
-    /// The kinds to open now, the nearest first; from here on they count as coming. `way`: metres a
-    /// second, east and south.
-    pub fn look(&mut self, eye: [f32; 3], way: [f32; 2], now: f64) -> Vec<u32> {
-        if self.near.iter().all(|&n| n) {
+    /// The kinds to open now, the most needed first; from here on they count as coming. Each loader gets one, and
+    /// a slow line fewer at once: whoever has to wait may be passed by the time it's their turn, and then
+    /// others need the line more. `way`: metres a second, east and south. `rate`: bytes a second that the
+    /// line brings, or 0 if nobody knows.
+    pub fn look(&mut self, eye: [f32; 3], way: [f32; 2], now: f64, rate: f64) -> Vec<u32> {
+        self.waits.fill(false);
+        self.waits_ahead = false;
+        if self.is_all() && self.near.iter().all(|&n| n) {
             return Vec::new();
         }
         let speed = way[0].hypot(way[1]);
-        let ahead = if speed > FLIES {
-            CELL_METRES / speed
-        } else {
-            0.0
+        let flies = speed > FLIES;
+        let slow = flies && rate > 0.0;
+        let most = match slow {
+            true => (1 + (rate / USUAL) as usize).min(self.loaders),
+            false => self.loaders,
         };
-        let next = [eye[0] + way[0] * ahead, eye[1], eye[2] + way[1] * ahead];
-        let from = [eye, next].map(|at| cell_of(&at));
         let away = |cell: &[i32; 2], from: [i32; 2]| {
             let [x, z] = [0, 1].map(|k| (cell[k] - from[k]).abs());
-            (x.max(z) <= AROUND).then_some(x * x + z * z)
+            (x.max(z) <= AROUND).then_some((x * x + z * z) as f32)
+        };
+        let may = |kind: usize| matches!(self.is[kind], Is::Shut(from) if from <= now);
+        // Where the flight is after so many cells.
+        let to = way.map(|m| if flies { m / speed } else { 0.0 });
+        let after = |cells: f32| {
+            let [x, z] = to.map(|m| m * cells * CELL_METRES);
+            cell_of(&[eye[0] + x, eye[1], eye[2] + z])
+        };
+        let here = after(0.0);
+        let lacks = |(kind, cells): (usize, &Vec<[i32; 2]>)| {
+            may(kind) && cells.iter().any(|c| away(c, here).is_some())
+        };
+        // How many cells the flight goes on until those are open that are asked for now.
+        let gone = match slow {
+            true => (most as f64 * USUAL / rate) as f32 * speed / CELL_METRES,
+            false => 0.0,
+        };
+        // The line can't keep up. Then those go first that the flight comes to, or close by, and that can be
+        // open by then. Whoever is passed anyway has to wait.
+        let is_late = slow && (gone > 1.0 || self.cells.iter().enumerate().any(lacks));
+        let lead = gone + 0.5;
+        let reach = if is_late {
+            (lead + 2.0).min(FURTHEST)
+        } else {
+            1.0
+        };
+        let on_the_way = (0..=reach.ceil() as u32).map(|i| after((i as f32).min(reach)));
+        let from: Vec<[i32; 2]> = on_the_way.collect();
+        let lateness = |c: &[i32; 2]| {
+            let [x, z] = [(c[0], eye[0]), (c[1], eye[2])].map(|(c, e)| c as f32 - e / CELL_METRES);
+            let (along, aside) = (x * to[0] + z * to[1], (x * to[1] - z * to[0]).abs());
+            let wait = along - lead;
+            2.0 * aside + if wait < 0.0 { -2.0 * wait } else { wait }
         };
         let mut found = Vec::new();
         for (kind, cells) in self.cells.iter().enumerate() {
-            let may = matches!(self.is[kind], Is::Shut(from) if from <= now);
+            let may = may(kind);
             if self.near[kind] && !may {
                 continue;
             }
-            // All that is needed here comes before what is needed next.
-            let near = |i: usize| cells.iter().filter_map(|c| away(c, from[i])).min();
-            let rank = near(0).map(|d| (0, d)).or_else(|| near(1).map(|d| (1, d)));
-            self.near[kind] |= rank.is_some_and(|r| r.0 == 0);
-            self.soon[kind] |= rank.is_some();
-            found.extend(rank.filter(|_| may).map(|rank| (rank, kind as u32)));
+            let near = |from: &[i32; 2]| {
+                cells
+                    .iter()
+                    .filter_map(|c| away(c, *from))
+                    .min_by(f32::total_cmp)
+            };
+            let here = near(&from[0]);
+            let later = || from[1..].iter().filter_map(near).min_by(f32::total_cmp);
+            // All that is needed here comes before what is needed next, unless the line can't keep up.
+            let Some(rank) = here.map(|d| (0, d)).or_else(|| later().map(|d| (1, d))) else {
+                continue;
+            };
+            self.near[kind] |= here.is_some();
+            self.soon[kind] = true;
+            if !may {
+                continue;
+            }
+            let rank = match is_late {
+                true => (0, cells.iter().map(lateness).fold(f32::INFINITY, f32::min)),
+                false => rank,
+            };
+            self.waits[kind] = here.is_some();
+            found.push((rank, kind));
         }
-        found.sort_unstable();
-        for (_, kind) in &found {
-            self.is[*kind as usize] = Is::Coming;
+        found.sort_unstable_by(|(a, i), (b, k)| {
+            let far = a.1.total_cmp(&b.1);
+            a.0.cmp(&b.0).then(far).then(i.cmp(k))
+        });
+        let mut busy = vec![false; self.loaders];
+        for (kind, _) in self
+            .is
+            .iter()
+            .enumerate()
+            .filter(|(_, is)| **is == Is::Coming)
+        {
+            busy[kind % self.loaders] = true;
         }
-        found.into_iter().map(|(_, kind)| kind).collect()
+        let mut free = most.saturating_sub(busy.iter().filter(|b| **b).count());
+        let mut open = Vec::new();
+        for (_, kind) in found {
+            if free > 0 && !std::mem::replace(&mut busy[kind % self.loaders], true) {
+                free -= 1;
+                (self.is[kind], self.waits[kind]) = (Is::Coming, false);
+                open.push(kind as u32);
+            } else {
+                self.waits_ahead |= !self.waits[kind];
+            }
+        }
+        open
     }
 
     /// The next kinds to open outside the 5 x 5, for a line that has nothing else to bring. `bytes` says how
@@ -150,7 +237,7 @@ impl Openings {
         let from = [eye[0], eye[2]].map(|m| m / CELL_METRES);
         let away = |c: &[i32; 2]| (c[0] as f32 - from[0]).hypot(c[1] as f32 - from[1]);
         let mut all: Vec<(f32, usize)> = (0..self.cells.len())
-            .filter(|&k| !self.near[k])
+            .filter(|&k| !self.near[k] || matches!(self.is[k], Is::Shut(_)))
             .filter_map(|k| Some((self.cells[k].iter().map(away).min_by(f32::total_cmp)?, k)))
             .collect();
         all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -172,6 +259,9 @@ impl Openings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// So many loaders that every kind has one of its own.
+    const EACH: usize = 441;
 
     /// Every cell of 21 x 21 has a kind of its own, which counts from the north-western corner.
     fn all_new() -> Vec<Vec<[f32; 3]>> {
@@ -197,22 +287,23 @@ mod tests {
 
     #[test]
     fn who_stands_opens_the_five_by_five_and_no_more() {
-        let mut o = Openings::new(&all_new(), &[]);
-        let first = o.look([0.0, 50.0, 0.0], [0.0; 2], 0.0);
+        let mut o = Openings::new(&all_new(), &[], EACH);
+        let first = o.look([0.0, 50.0, 0.0], [0.0; 2], 0.0, 0.0);
         assert_eq!(first[0], kind(0, 0), "the nearest first");
         assert_eq!(sorted(first), round(0, 0));
         assert_eq!(o.coming(), 25);
-        assert_eq!(o.look([0.0, 50.0, 0.0], [0.0; 2], 1.0), [], "once");
+        assert_eq!(o.look([0.0, 50.0, 0.0], [0.0; 2], 1.0, 0.0), [], "once");
         round(0, 0).iter().for_each(|&k| o.opened(k as usize));
         assert_eq!((o.coming(), o.is_all()), (0, false));
     }
 
     #[test]
     fn the_row_ahead_opens_a_cell_before_it_is_needed() {
-        let mut o = Openings::new(&all_new(), &round(0, 0));
+        let mut o = Openings::new(&all_new(), &round(0, 0), EACH);
         // To the north, at 100 m a second.
         let row = |z: i32| (-2..=2).map(|x| kind(x, z)).collect::<Vec<_>>();
-        let look = |o: &mut Openings, z: f32| sorted(o.look([0.0, 50.0, z], [0.0, -100.0], 0.0));
+        let look =
+            |o: &mut Openings, z: f32| sorted(o.look([0.0, 50.0, z], [0.0, -100.0], 0.0, 0.0));
         assert!(!o.is_busy() || o.coming() == 25);
         round(0, 0).iter().for_each(|&k| o.opened(k as usize));
         assert!(!o.is_busy());
@@ -222,34 +313,148 @@ mod tests {
         assert_eq!(look(&mut o, -200.0), []);
         assert_eq!(look(&mut o, -300.0), row(-4), "from the middle between two");
         // A sharp turn to the west: what lies ahead there wasn't opened yet.
-        let west = sorted(o.look([-10.0, 50.0, -300.0], [-100.0, 0.0], 0.0));
+        let west = sorted(o.look([-10.0, 50.0, -300.0], [-100.0, 0.0], 0.0, 0.0));
         assert_eq!(west, (-3..=1).map(|z| kind(-3, z)).collect::<Vec<_>>());
         // Slantwise it is a row and a column.
-        let mut o = Openings::new(&all_new(), &round(0, 0));
-        assert_eq!(o.look([0.0; 3], [80.0, 80.0], 0.0).len(), 9);
+        let mut o = Openings::new(&all_new(), &round(0, 0), EACH);
+        assert_eq!(o.look([0.0; 3], [80.0, 80.0], 0.0, 0.0).len(), 9);
     }
 
     #[test]
     fn what_is_needed_here_comes_before_what_lies_ahead() {
-        let mut o = Openings::new(&all_new(), &[]);
-        let all = o.look([0.0, 50.0, 0.0], [300.0, 0.0], 0.0);
+        let mut o = Openings::new(&all_new(), &[], EACH);
+        let all = o.look([0.0, 50.0, 0.0], [300.0, 0.0], 0.0, 0.0);
         assert_eq!(sorted(all[..25].to_vec()), round(0, 0));
         assert_eq!(all.len(), 30);
     }
 
     #[test]
+    fn each_loader_gets_one_and_who_waits_counts() {
+        let mut o = Openings::new(&all_new(), &[], 4);
+        let mut left = 25;
+        let mut opening = o.look([0.0; 3], [0.0; 2], 0.0, 1e6);
+        assert_eq!(opening[0], kind(0, 0), "the nearest first");
+        while let Some(k) = opening.pop() {
+            let mut loaders: Vec<u32> = opening.iter().map(|k| k % 4).collect();
+            loaders.push(k % 4);
+            loaders.sort_unstable();
+            loaders.dedup();
+            assert_eq!(loaders.len(), opening.len() + 1, "one each");
+            assert_eq!(
+                (o.coming(), o.is_busy()),
+                (left, true),
+                "PLAY waits for all"
+            );
+            o.opened(k as usize);
+            left -= 1;
+            opening.extend(o.look([0.0; 3], [0.0; 2], 0.0, 1e6));
+        }
+        assert_eq!((left, o.coming(), o.is_busy()), (0, 0, false));
+    }
+
+    /// Over 60 cells of nothing but new kinds: how many of those right below were open when the flight came.
+    fn open_below(metres_a_second: f32, bytes_a_second: f64) -> usize {
+        let places: Vec<_> = (0..60 * 5)
+            .map(|i| {
+                vec![[
+                    (i % 5 - 2) as f32 * CELL_METRES,
+                    0.0,
+                    -(i / 5) as f32 * CELL_METRES,
+                ]]
+            })
+            .collect();
+        let first: Vec<u32> = (0..15).collect();
+        let mut o = Openings::new(&places, &first, 4);
+        first.iter().for_each(|&k| o.opened(k as usize));
+        let (mut coming, mut open): (Vec<(u32, f64)>, _) = (Vec::new(), first.clone());
+        let (mut below, mut last) = (0, 0);
+        for tick in 1.. {
+            let now = tick as f64 * 0.1;
+            let z = metres_a_second * now as f32;
+            let cell = (z / CELL_METRES).round() as u32;
+            if cell >= 58 {
+                break;
+            }
+            if cell != last {
+                last = cell;
+                below += open.contains(&(cell * 5 + 2)) as usize;
+            }
+            // All that is on the line gets the same share of it.
+            let share = bytes_a_second * 0.1 / coming.len().max(1) as f64;
+            coming.iter_mut().for_each(|c| c.1 -= share);
+            for (k, _) in coming.extract_if(.., |c| c.1 <= 0.0) {
+                o.opened(k as usize);
+                open.push(k);
+            }
+            let next = o.look(
+                [0.0, 60.0, -z],
+                [0.0, -metres_a_second],
+                now,
+                bytes_a_second,
+            );
+            coming.extend(next.into_iter().map(|k| (k, USUAL)));
+        }
+        below
+    }
+
+    #[test]
+    fn a_line_that_cant_keep_up_brings_those_that_the_flight_will_come_to() {
+        // At 100 m a second and 50 Mbit/s everything is there in time.
+        assert_eq!(open_below(100.0, 6.25e6), 57);
+        // Five new kinds a cell take 142 Mbit/s at 500 m a second. The one in the middle takes 28.
+        let below = [6.25e6, 3.125e6, 1.25e6].map(|rate| open_below(500.0, rate));
+        assert!(below[0] >= 50, "50 Mbit/s: {below:?} of 57");
+        assert!(below[1] >= 30, "25 Mbit/s: {below:?} of 57");
+        assert!(below[2] >= 12, "10 Mbit/s: {below:?} of 57");
+    }
+
+    #[test]
+    fn who_was_passed_waits_until_the_line_is_idle() {
+        let mut o = Openings::new(&all_new(), &[], 4);
+        assert_eq!(o.look([0.0; 3], [0.0; 2], 0.0, 1e6).len(), 4);
+        // Nine cells further on nobody asks for those of the start any more.
+        let north = [0.0, 0.0, -9.0 * CELL_METRES];
+        let next = o.look(north, [0.0; 2], 1.0, 1e6);
+        assert!(next.is_empty(), "all four are at work");
+        round(0, 0).iter().for_each(|&k| {
+            if o.is[k as usize] == Is::Coming {
+                o.opened(k as usize);
+            }
+        });
+        let mut there = 0;
+        loop {
+            let next = o.look(north, [0.0; 2], 1.0, 1e6);
+            if next.is_empty() {
+                break;
+            }
+            for k in next {
+                assert!(!round(0, 0).contains(&k));
+                o.opened(k as usize);
+                there += 1;
+            }
+        }
+        assert_eq!(
+            (there, o.is_busy()),
+            (20, false),
+            "a row lies outside of the world"
+        );
+        let far = o.far([0.0; 3], 1.0, 300 << 20, |_| None);
+        assert!(round(0, 0).contains(&far[0]), "but now they do come");
+    }
+
+    #[test]
     fn one_that_failed_is_tried_again_later() {
-        let mut o = Openings::new(&all_new(), &round(0, 0));
+        let mut o = Openings::new(&all_new(), &round(0, 0), EACH);
         round(0, 0).iter().for_each(|&k| o.opened(k as usize));
         o.failed(kind(1, 1) as usize, 5.0);
-        assert_eq!(o.look([0.0; 3], [0.0; 2], 6.0), []);
-        assert_eq!(o.look([0.0; 3], [0.0; 2], 15.0), [kind(1, 1)]);
+        assert_eq!(o.look([0.0; 3], [0.0; 2], 6.0, 0.0), []);
+        assert_eq!(o.look([0.0; 3], [0.0; 2], 15.0, 0.0), [kind(1, 1)]);
         assert_eq!(o.coming(), 1);
     }
 
     #[test]
     fn those_further_out_follow_by_nearness_and_never_without_end() {
-        let mut o = Openings::new(&all_new(), &round(0, 0));
+        let mut o = Openings::new(&all_new(), &round(0, 0), EACH);
         round(0, 0).iter().for_each(|&k| o.opened(k as usize));
         let eye = [40.0, 50.0, 0.0];
         let mut order = Vec::new();
@@ -280,7 +485,7 @@ mod tests {
         o.all_fit(false);
         assert!(!o.is_near(k), "only its coarse look comes");
         // The flight goes there: what is open needn't open again, and now all of it may come.
-        let ahead = o.look([900.0, 50.0, 0.0], [0.0; 2], 0.0);
+        let ahead = o.look([900.0, 50.0, 0.0], [0.0; 2], 0.0, 0.0);
         assert!(o.is_near(k) && !ahead.contains(&kind(3, 0)));
         ahead.iter().for_each(|&k| o.opened(k as usize));
         // The camera is put elsewhere. The nearest there are opened, though as many are open here.
@@ -299,9 +504,9 @@ mod tests {
         }
         // The last kind stands nowhere, and nobody waits for it.
         let near: Vec<u32> = (0..10).collect();
-        let mut o = Openings::new(&places, &near);
+        let mut o = Openings::new(&places, &near, EACH);
         near.iter().for_each(|&k| o.opened(k as usize));
         assert!(o.is_all());
-        assert_eq!(o.look([900.0, 0.0, 900.0], [500.0, 0.0], 1e3), []);
+        assert_eq!(o.look([900.0, 0.0, 900.0], [500.0, 0.0], 1e3, 0.0), []);
     }
 }
