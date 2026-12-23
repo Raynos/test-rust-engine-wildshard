@@ -41,7 +41,7 @@ use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
-use crate::rooms::{Room, Rooms, Rows};
+use crate::rooms::{News, Room, Rooms, Rows, Want};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::steps::group_name;
@@ -59,6 +59,8 @@ use seated::{At, PLANT_SLOTS, Tables};
 const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
+/// Parts of models that zones get rooms for in one picture. The rest waits for the next.
+const ROOM_PARTS: u32 = 32_768;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
@@ -300,6 +302,11 @@ pub struct World {
     turn_of_far: usize,
     /// Zones without room for their models right now: those show no models. 0 in a good run.
     pub no_room: u32,
+    /// Zones that want a room or a larger one, only kept for its space.
+    wants: Vec<Want>,
+    /// `Rooms::moves` after the last time rooms were given, and who asked then.
+    asked: (u32, Vec<Want>),
+    news: News,
     warnings: Vec<String>,
     /// The camera has just been put somewhere else.
     pub jumped: bool,
@@ -534,6 +541,9 @@ impl World {
             poses: Rows::default(),
             turn_of_far: 0,
             no_room: 0,
+            wants: Vec::new(),
+            asked: Default::default(),
+            news: News::default(),
             warnings: Vec::new(),
             jumped: false,
             frames_here: 0,
@@ -1430,16 +1440,7 @@ impl World {
             self.opened[i] > 0
         });
         self.active = active;
-        self.no_room = 0;
-        for n in 0..self.active.len() {
-            let i = self.active[n] as usize;
-            let Some(want) = self.parts_wanted(i) else {
-                continue;
-            };
-            if self.rooms.of(i).is_none_or(|room| room.parts.len < want) {
-                self.no_room += !self.take_room(r, i, want) as u32;
-            }
-        }
+        self.share_rooms(r);
         let (places, threes, blocks) = self.block_counts;
         let mut left = &self.changed[..];
         while let Some(&first) = left.first() {
@@ -1476,37 +1477,55 @@ impl World {
         Some(self.facts_of(place).head.part_steps[step])
     }
 
-    /// Gives a zone room for so many parts, or more than it had. If there's no space left, all
-    /// give up what they no longer need, and then zones further away give up theirs.
-    fn take_room(&mut self, r: &Renderer, place: usize, parts: u32) -> bool {
-        let movers = self.facts_of(place).movers.len() as u32;
-        let mut tidy = false;
-        let room = loop {
-            if let Some(room) = self.rooms.take(place, parts, movers) {
-                break room;
-            }
-            if !std::mem::replace(&mut tidy, true) {
-                for n in 0..self.active.len() {
-                    let i = self.active[n] as usize;
-                    let want = self.parts_wanted(i).unwrap_or(0);
-                    if i != place && self.rooms.shrink(i, want) {
-                        r.pools.write_cells(i as u32, &[self.cell_row(i)]);
-                    }
-                }
+    /// Gives rooms to the zones that want one or a larger one, and writes only what that changes.
+    fn share_rooms(&mut self, r: &Renderer) {
+        let mut wants = std::mem::take(&mut self.wants);
+        wants.clear();
+        for &i in &self.active {
+            let place = i as usize;
+            let Some(parts) = self.parts_wanted(place) else {
                 continue;
+            };
+            if self.rooms.of(place).is_none_or(|room| room.parts.len < parts) {
+                let poses = self.facts_of(place).movers.len() as u32;
+                let away = self.cells_away(place);
+                wants.push(Want { place: i, away, parts, poses });
             }
-            let held = self.rooms.all().map(|(i, _)| i);
-            match held.max_by_key(|&i| self.cells_away(i)) {
-                Some(i) if self.cells_away(i) > self.cells_away(place) => self.leave_room(r, i),
-                _ => return false,
-            }
-        };
-        r.pools.write_cells(place as u32, &[self.cell_row(place)]);
-        let rows: &[PartRow] = &self.facts_of(place).parts;
-        r.pools
-            .write_parts(room.parts.first, &rows[..parts as usize]);
-        self.pose_movers(r, place, room);
-        true
+        }
+        Rooms::nearest_first(&mut wants);
+        // The same question gets the same answer. High up, where not all fit, that is every picture.
+        if !self.news.later && self.asked.0 == self.rooms.moves && self.asked.1 == wants {
+            self.wants = wants;
+            return;
+        }
+        let mut rooms = std::mem::replace(&mut self.rooms, Rooms::new(0, Rows::default(), Rows::default()));
+        let mut news = std::mem::take(&mut self.news);
+        if self.jumped {
+            rooms.forgive();
+        }
+        rooms.share(
+            &wants,
+            self.last_time,
+            if self.jumped { u32::MAX } else { ROOM_PARTS },
+            |i| self.cells_away(i),
+            |i| self.parts_wanted(i).unwrap_or(0),
+            &mut news,
+        );
+        self.rooms = rooms;
+        self.no_room = news.without;
+        for &i in &news.less {
+            r.pools.write_cells(i, &[self.cell_row(i as usize)]);
+        }
+        for &(i, room) in &news.took {
+            r.pools.write_cells(i, &[self.cell_row(i as usize)]);
+            let rows: &[PartRow] = &self.facts_of(i as usize).parts;
+            let rows = &rows[..room.parts.len as usize];
+            r.pools.write_parts(room.parts.first, rows);
+            self.pose_movers(r, i as usize, room);
+        }
+        self.news = news;
+        self.wants = std::mem::replace(&mut self.asked.1, wants);
+        self.asked.0 = self.rooms.moves;
     }
 
     fn leave_room(&mut self, r: &Renderer, place: usize) {
