@@ -1,5 +1,5 @@
 // How a spirit looks, worked out on the processor for hero-picture.ts. crates/gpu/src/wgsl/spirit.wgsl does the same
-// on the card, so whoever changes one changes both. The colours and the way that they mix are the trailer's.
+// on the card, so whoever changes one changes both. (Only the card has a tone step after it, which it makes up for.) The colours and the way that they mix are the trailer's.
 import type { SpiritPart } from './hero.ts';
 
 type Rgb = readonly [number, number, number];

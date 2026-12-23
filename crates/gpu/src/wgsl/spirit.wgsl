@@ -9,6 +9,8 @@ const SPIRIT_ROSE = vec3f(1.0, 0.4, 0.34);
 const SPIRIT_WARM = vec3f(1.0, 0.5, 0.16);
 const SPIRIT_GOLD = vec3f(1.0, 0.76, 0.4);
 const SPIRIT_VEIL = 0.34;
+// The most light a head gives. What is over 1 gets a halo, and at night that of the hair would hide the face.
+const SPIRIT_HEAD = 1.15;
 // Parts, as a paint's w has them: `SPIRIT` in hero.ts, from 2 on.
 const SPIRIT_SKIN = 2.0;
 const SPIRIT_CLOTH = 3.0;
@@ -120,6 +122,16 @@ fn spirit_eye(at: vec2f) -> vec3f {
   return mix(c, vec3f(0.5, 0.52, 0.8), 0.42) + vec3f(1.0, 0.95, 0.84) * 1.2 * spark;
 }
 
+// The film's colours are those on the screen, and the last step of a frame (`aces` in tone.wgsl) makes strong ones pale.
+// This is the light that comes out of it as `c`: that step backwards, up to nine tenths of white.
+fn spirit_shown(c: vec3f) -> vec3f {
+  let y = min(mat3x3f(0.64304, 0.05927, 0.00596, 0.31119, 0.93144, 0.06393, 0.04578, 0.00929, 0.93012) * c, vec3f(0.9));
+  let a = 1.0 - 0.983729 * y;
+  let b = 0.4329510 * y - 0.0245786;
+  let v = (b + sqrt(b * b + 4.0 * a * (0.000090537 + 0.238081 * y))) / (2.0 * a);
+  return max(mat3x3f(1.05884, -0.08822, -0.0218, -0.40547, 0.69615, -0.09746, -0.05338, -0.00793, 0.71926) * v, vec3f(0.0));
+}
+
 @fragment fn fs_spirit(v: Spirit, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let seen = textureSample(hero_picture, hero_smooth, v.uv);
   let z = ws_zones[hero.place.x];
@@ -171,6 +183,9 @@ fn spirit_eye(at: vec2f) -> vec3f {
   // The sun catches the side that is turned to it.
   let sun = z.sun_col.rgb * z.sun_col.w * hero_gets().x;
   c += vec4f(SPIRIT_GOLD * sun * (0.05 * pow(1.0 - nv, 2.4) * smoothstep(-0.1, 0.7, dot(n, z.sun_dir.xyz)) * c.w), 0.0);
+
+  let head = select(select(v.finish.z, 1.0, v.part > SPIRIT_CLOTH), 0.0, v.part == SPIRIT_CLOTH);
+  c = vec4f(min(spirit_shown(c.rgb), vec3f(mix(8.0, SPIRIT_HEAD, head))), c.w);
 
   // Haze in between, over as much as the body hides.
   let at = v.pos + hero.at.xyz;

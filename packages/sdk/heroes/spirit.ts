@@ -223,7 +223,7 @@ function blow(clip: HeroClip, first: number, bones: readonly HeroBone[]): HeroTr
   // Radians: back, to the side and round; then metres up and back.
   const at = (tips: number, k: number): readonly [number, number, number, number, number?] => {
     const u = k / n, late = tips * 0.9, wave = (times: number, by = 0): number => Math.sin(TAU * times * u - late + by);
-    if (clip.drive === 'stride') { const steps = clip.strides! * 2, wind = 1 - Math.exp(-speed / 6); return [wind * (0.5 - 0.26 * tips) + (0.05 + 0.07 * wind) * wave(steps) + 0.04 * wind * wave(steps * 3 + 1, 2), 0.06 * wind * wave(steps / 2, 1) + 0.03 * wind * wave(steps * 2 + 1), 0.04 * wind * wave(steps * 2 - 1, 3), 0.004 * wave(steps, 1), wind * (0.018 + 0.075 * tips)]; }
+    if (clip.drive === 'stride') { const steps = clip.strides! * 2, wind = 1 - Math.exp(-speed / 6); return [wind * (0.4 - 0.2 * tips) + (0.05 + 0.07 * wind) * wave(steps) + 0.04 * wind * wave(steps * 3 + 1, 2), 0.06 * wind * wave(steps / 2, 1) + 0.03 * wind * wave(steps * 2 + 1), 0.04 * wind * wave(steps * 2 - 1, 3), 0.004 * wave(steps, 1), wind * (0.018 + 0.075 * tips)]; }
     if (name === 'idle') return [0.03 + 0.025 * wave(3) + 0.012 * wave(7, 1), 0.02 * wave(4, 2), 0.02 * wave(5, 1), 0];
     // Up: pressed down and back. Down: it flies up.
     if (name === 'jump') { const t = k / (n - 1); return [0.12 * t, 0, 0, -0.012 * Math.sin(Math.PI * t) + 0.012 * tips * t]; }
