@@ -285,6 +285,7 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
     for (let i = 1; i <= (seconds + 0.5) * 10; i++) stand(start + rest + i / 10, 2 + walk * i / 10);
     legs.push({ name: `${name}, wait`, from: start, to: +(start + rest).toFixed(4), rest: true }, { name: `${name}, ${walk} m/s`, from: +(start + rest).toFixed(4), to: +(start + rest + seconds).toFixed(4), look: true }, { name: `${name}, on`, from: +(start + rest + seconds).toFixed(4), to: +(start + rest + seconds + 0.5).toFixed(4) });
   }
+  legs.push({ name: "past the corner, 22 to 28 s", from: 22, to: 28, look: true });   // a short film of where world 27 had holes
   lines("mossgate", "From the start in the village to Mossgate, then at a walk through the King's Hall and the Root Halls under it.", ...points);
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "mossgate.json"), JSON.stringify(legs));
 }
