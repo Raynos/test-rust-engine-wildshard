@@ -631,7 +631,7 @@
 
   function controlsSheet() {
     // What `web/touch.js` puts on the picture, by the names it has there.
-    const keys = touch && document.querySelector('script[src$="touch.js"]') ? [
+    const keys = touch && document.querySelector('script[src*="touch.js"]') ? [
       [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
       [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["MENU"], "this menu"],
     ] : [

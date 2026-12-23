@@ -761,7 +761,7 @@
 
   /** The engine's code is here and runs. */
   hear.engineHere = () => {
-    const files = performance.getEntriesByType("resource").filter((e) => /client(_bg)?\.(js|wasm)$/.test(e.name));
+    const files = performance.getEntriesByType("resource").filter((e) => /client(_bg)?\.(js|wasm)(\?|$)/.test(e.name));
     const size = files.reduce((sum, e) => sum + e.encodedBodySize, 0);
     const cached = files.length > 0 && files.every((e) => e.transferSize <= 300);
     p.engine.done(size ? `${mb(size)}${cached ? ", from cache" : ""}` : "");
