@@ -233,6 +233,9 @@ fn main() {
             (costs, stands)
         })
         .collect();
+    // Where the near pages lie in each file, or each would cost a whole segment.
+    let of = |f: &Vec<u8>| format::Shard::parse(f).expect("a good shard").tables.pages.iter().map(|e| e.near_page).collect();
+    let near_pages: Vec<Vec<u32>> = raw.iter().map(of).collect();
     drop(raw);
     let mut world = match &laid {
         Some((_, text)) => {
@@ -284,6 +287,7 @@ fn main() {
     println!("{} kinds from {} files, {} slots, {} rows, {high} m up, {speed} m/s, winners {}", world.zones.len(), names.len(), cfg.page_slots, cfg.rows, if cfg.view_first { "by the view" } else if cfg.winners { "on" } else { "OFF" });
 
     let mut rig = Rig::new(cfg, net, &world, 7);
+    rig.host.near_pages = world.zones.iter().map(|z| near_pages[z.real.expect("a real file") as usize].clone()).collect();
     rig.step = 1.0 / args.num("--fps", 60.0);
     for (content, z) in world.zones.iter().enumerate() {
         let (costs, stands) = &told[z.real.expect("a real file") as usize];
