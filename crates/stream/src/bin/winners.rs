@@ -12,6 +12,17 @@ use stream::sim::page::{Eye, PageFile};
 use stream::real::RealZone;
 use stream::{Config, WorldPos};
 use std::collections::VecDeque;
+use std::f32::consts::PI;
+
+/// Processor time of this thread, so other work on a shared Mac doesn't count.
+fn cpu_ns() -> u64 {
+    unsafe extern "C" {
+        fn clock_gettime_nsec_np(clock: u32) -> u64;
+    }
+    const THREAD_CPUTIME: u32 = 16;
+    // SAFETY: a plain macOS call that takes a clock number and returns a count.
+    unsafe { clock_gettime_nsec_np(THREAD_CPUTIME) }
+}
 
 struct Args(Vec<String>);
 impl Args {
@@ -77,6 +88,95 @@ impl Card<'_> {
     }
 }
 
+/// A flight of `tools/flight`: seconds, cell, place, yaw and pitch.
+struct Ride(Vec<[f64; 8]>);
+
+impl Ride {
+    fn read(path: &str) -> Self {
+        let text = std::fs::read_to_string(path).expect("the ride");
+        let rows = text.split("\"poses\":").nth(1).expect("poses");
+        let pose = |row: &str| -> Vec<f64> { row.split(']').next().unwrap_or("").split(',').filter_map(|n| n.trim().parse().ok()).collect() };
+        Self(rows.split('[').skip(2).map(|r| pose(r).try_into().expect("eight numbers")).collect())
+    }
+    fn at(&self, t: f64) -> (WorldPos, f32, f32) {
+        let k = self.0.partition_point(|p| p[0] <= t).clamp(1, self.0.len() - 1);
+        let (a, b) = (&self.0[k - 1], &self.0[k]);
+        let part = ((t - a[0]) / (b[0] - a[0]).max(1.0e-9)).clamp(0.0, 1.0);
+        let pos = |p: &[f64; 8]| WorldPos::new(p[1] as i32, p[2] as i32, [p[3] as f32, p[4] as f32, p[5] as f32]);
+        let way = pos(b).rel(&pos(a));
+        let turn = (b[6] - a[6] + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        (pos(a).moved(way.map(|w| w * part as f32)), (a[6] + turn * part) as f32, (a[7] + (b[7] - a[7]) * part) as f32)
+    }
+}
+
+/// Flies it, and tells every so many seconds how it went: detail at least and at the end, the worst pixel,
+/// how much of the picture was wrong, and how full everything got.
+fn fly(rig: &mut Rig, card: &mut Card, ride: &Ride, each: f64) {
+    let end = ride.0[ride.0.len() - 1][0];
+    let (second, limit) = ((1.0 / rig.step).round() as usize, rig.brain.cfg.limit_px);
+    // Pixels that land and copies are wrong by at their distances, frame by frame.
+    let mut times: Vec<(f64, String)> = Vec::new();
+    let (mut all, mut first, mut line) = (Vec::<[f32; 2]>::new(), 0, rig.host.wire_bytes);
+    let (mut before, mut told) = (ride.at(0.0).0, 0.0);
+    let (mut low, mut wrong, mut looks, mut worst, mut full, mut slow) = ([1.0f32; 2], [0.0f32; 4], 0.0f32, 0.0f32, [0.0f32; 7], 0.0f64);
+    for n in 1..=(end / rig.step) as u64 {
+        let t = n as f64 * rig.step;
+        let (at, yaw, pitch) = ride.at(t);
+        if card.frame(rig, at, yaw, pitch) {
+            looks += 1.0;
+            (0..4).for_each(|k| wrong[k] += card.look.wrong[k]);
+            worst = worst.max(card.look.worst);
+        }
+        let vel = at.rel(&before).map(|v| v / rig.step as f32);
+        before = at;
+        let mut took = 0.0;
+        rig.frame(at, vel, false, &mut |work| {
+            let t = cpu_ns();
+            work();
+            took = (cpu_ns() - t) as f64 / 1e6;
+        });
+        slow = slow.max(took);
+        let s = rig.brain.stats;
+        times.push((took, format!("{took:.1} ms at {t:.2} s: {} cuts, {} wants, {} looked at, {} counted, {} changed, {} copied in", s.work[0], s.work[1], s.work[2], s.work[3], rig.brain.changed().len(), rig.brain.copies().len())));
+        low = [low[0].min(s.quality), low[1].min(s.models)];
+        all.push([limit / s.quality, limit / s.models]);
+        (0..7).for_each(|k| full[k] = full[k].max(s.full[k]));
+        if n.is_multiple_of(60) && let Err(e) = rig.check() {
+            println!("  BAD PICTURE: {e}");
+        }
+        if t - told >= each || t + rig.step > end {
+            let speed = stream::pos::len(vel);
+            let change = [0, 1].map(|k| (first.max(second)..all.len()).map(|i| (all[i][k] - all[i - second][k]).abs()).fold(0.0, f32::max));
+            let mb = (rig.host.wire_bytes - line) / 1e6;
+            (first, line) = (all.len(), rig.host.wire_bytes);
+            println!(
+                "RIDE {t:4.0} s, {:4.0} m, {speed:3.0} m/s: goal {:.2}, land {:.2} (least {:.2}), copies {:.2} ({:.2}), outside -{:.1}, changed by {change:.2?} px in a second, {mb:.0} MB, wrong {}, worst {worst:.0} px, full {:.0?}, slowest {slow:.1} ms",
+                at.m[1], s.goal, s.quality, low[0], s.models, low[1], s.behind, percent(wrong.map(|w| w / looks.max(1.0))), full.map(|f| f * 100.0)
+            );
+            told = t;
+            (low, wrong, looks, worst, full, slow) = ([1.0; 2], [0.0; 4], 0.0, 0.0, [0.0; 7], 0.0);
+        }
+    }
+    // A swing: turning back by more than a twentieth.
+    let swings = [0, 1].map(|k| {
+        let (mut count, mut turn, mut up) = (0, all[0][k], None);
+        for v in all.iter().map(|a| a[k]) {
+            if up.is_some_and(|up| up == (v > turn)) {
+                turn = v;
+            } else if (v / turn - 1.0).abs() > 0.05 {
+                count += u32::from(up.is_some());
+                (up, turn) = (Some(v > turn), v);
+            }
+        }
+        count
+    });
+    println!("RIDE over: land and copies turned back {swings:?} times");
+    times.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let part = |p: f64| times[(times.len() as f64 * p) as usize].0;
+    println!("RIDE frames: middle {:.2} ms, one in 100 over {:.1}, one in 1000 over {:.1}; the longest:", part(0.5), part(0.01), part(0.001));
+    times.iter().take(8).for_each(|t| println!("RIDE   {}", t.1));
+}
+
 fn percent(w: [f32; 4]) -> String {
     let all: Vec<String> = w.iter().map(|w| format!("{:.1}", w * 100.0)).collect();
     all.join("/")
@@ -84,39 +184,65 @@ fn percent(w: [f32; 4]) -> String {
 
 fn main() {
     let args = Args(std::env::args().skip(1).collect());
-    let names: Vec<&str> = args.text("--files").expect("--files a.wshard,b.wshard").split(',').collect();
+    // Either files, scattered, or a world as `tools/world` laid it out.
+    let laid = args.text("--layout").map(|p| (std::path::Path::new(p), std::fs::read_to_string(p).expect("the layout")));
+    let shards: Vec<String> = match &laid {
+        Some((path, text)) => {
+            let list = text.split("\"shards\":").nth(1).and_then(|t| t.split(']').next()).expect("a list of shards");
+            list.split('"').skip(1).step_by(2).map(|s| path.with_file_name(s).to_string_lossy().into_owned()).collect()
+        }
+        None => args.text("--files").expect("--files a.wshard,b.wshard").split(',').map(str::to_owned).collect(),
+    };
+    let names: Vec<&str> = shards.iter().map(String::as_str).collect();
     let raw: Vec<Vec<u8>> = names.iter().map(|p| std::fs::read(p).unwrap_or_else(|e| panic!("{p}: {e}"))).collect();
     let files: Vec<PageFile> = raw.iter().map(|f| PageFile::read_with(f, true).expect("a good file")).collect();
     let zones = raw.iter().map(|f| RealZone::read(f).expect("a good file")).collect();
     drop(raw);
-    let mut world = World::from_files(40, 81, zones, false);
+    let mut world = match &laid {
+        Some((_, text)) => {
+            let number = |t: &str| t.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok();
+            let cells: Vec<u32> = text.split("\"shard\":").skip(1).map(|t| number(t).expect("a shard's number")).collect();
+            World::from_layout(zones, &cells)
+        }
+        None => World::from_files(40, 81, zones, false),
+    };
     let kinds: usize = args.num("--kinds", 1000);
-    if kinds < world.zones.len() {
+    if laid.is_none() && kinds < world.zones.len() {
         world.zones.truncate(kinds);
         // Scattered, so that the same kind never stands near itself.
         world.places.iter_mut().for_each(|p| p.content = (p.content * 31) % kinds as u32);
     }
     let file_of: Vec<u32> = world.zones.iter().map(|z| z.real.expect("a real file")).collect();
     let mut cfg = Config::laptop();
-    cfg.page_slots = args.num("--slots", 26_000);
+    // The page's three sizes, as crates/gpu/src/rows.rs has them: pages, tiles, triangles in view.
+    let (slots, tiles, triangles) = match args.text("--size") {
+        Some("large") => (49_152, 16_384, 12_150_000.0),
+        Some("middle") => (32_000, 12_288, 7_431_782.0),
+        Some("small") => (24_000, 8_192, 4_285_848.0),
+        _ => (26_000, cfg.tile_slots, 20.2e6),
+    };
+    (cfg.tile_slots, cfg.tile_limit) = (tiles, tiles / 100 * 85);
+    cfg.page_slots = args.num("--slots", slots);
     cfg.page_limit = args.num("--pages", cfg.page_slots / 100 * 85);
     cfg.rows = args.num("--rows", 1117.0);
     cfg.aspect = args.num("--aspect", 1.5397);
     cfg.view_tris = args.num("--view-tris", 33_973_862.0);
-    cfg.seen_tris = args.num("--seen-tris", 20.2e6);
-    cfg.entries = args.num("--entries", 196_608);
+    cfg.seen_tris = args.num("--seen-tris", triangles);
+    cfg.entries = args.num("--entries", 172_032);
     cfg.tex_chunks = args.num("--tex-chunks", 131_072);
     cfg.kid_chunks = args.num("--kid-chunks", cfg.kid_chunks);
     cfg.lead_s = args.num("--lead", cfg.lead_s);
     cfg.lists_drop = true;
-    cfg.winners = !args.has("--off");
+    cfg.view_first = args.has("--view-first");
+    cfg.back_px_per_s = args.num("--back", 0.0);
+    cfg.winners = !args.has("--off") && !cfg.view_first;
     let mut net = Net::local();
     net.bytes_per_s = args.num("--mb-s", net.bytes_per_s / 1.0e6) * 1.0e6;
     net.latency_s = args.num("--answer", net.latency_s);
     // 16 for today's files; 1 for the new ones, where each group is packed by itself.
     net.segment = args.num("--segment", net.segment);
     let (high, speed): (f32, f32) = (args.num("--high", 30.0), args.num("--speed", 100.0));
-    println!("{} kinds from {} files, {} slots, {} rows, {high} m up, {speed} m/s, winners {}", world.zones.len(), names.len(), cfg.page_slots, cfg.rows, if args.has("--off") { "OFF" } else { "on" });
+    println!("{} kinds from {} files, {} slots, {} rows, {high} m up, {speed} m/s, winners {}", world.zones.len(), names.len(), cfg.page_slots, cfg.rows, if cfg.view_first { "by the view" } else if cfg.winners { "on" } else { "OFF" });
 
     let mut rig = Rig::new(cfg, net, &world, 7);
     rig.step = 1.0 / args.num("--fps", 60.0);
@@ -148,11 +274,15 @@ fn main() {
     if !args.has("--beside") {
         at.m[1] = ground(&at) + high;
     }
-    let (yaw, pitch) = (args.num("--yaw", -1.4f32), args.num("--pitch", -0.1f32));
+    let (mut yaw, mut pitch) = (args.num("--yaw", -1.4f32), args.num("--pitch", -0.1f32));
+    let ride = args.text("--ride").map(Ride::read);
+    if let Some(r) = &ride {
+        (at, yaw, pitch) = r.at(0.0);
+    }
     let say = |rig: &Rig, card: &Card| {
         let s = &rig.brain.stats;
         format!(
-            "want {:.1} px{}, rough {:.1} %, near {:.0?} seen {:.0?}; pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2} and {:.2}, sharp {:.2}, waiting {:4}, cancelled {:5}, nodes {:5}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
+            "want {:.1} px{}, rough {:.1} %, near {:.0?} seen {:.0?}; pages {:5} ({:.0}%), tiles {:5}, spare {:?}, detail {:.2} and {:.2}, outside -{:.1}, sharp {:.2}, waiting {:4}, cancelled {:5}, full: pages, tiles, nodes, entries, finer, textures, view {:.0?}; wrong by over {WRONG_PX:?} px: {} %, worst {:.0} px",
             rig.brain.wanted_px(),
             if rig.brain.fit_to_fly() { ", fit" } else { "" },
             s.rough * 100.0,
@@ -164,10 +294,11 @@ fn main() {
             [s.pages_spare, s.tiles_spare],
             s.quality,
             s.models,
+            s.behind,
             s.sharp,
             s.queued + s.in_flight,
             s.cancelled,
-            s.nodes,
+            s.full.map(|f| f * 100.0),
             percent(card.look.wrong),
             card.look.worst
         )
@@ -215,6 +346,29 @@ fn main() {
     if let Err(e) = rig.check() {
         println!("  BAD PICTURE: {e}");
     }
+    if args.has("--idle") {
+        let mut sum = [0u32; 3];
+        for ([cell, group, pages], finer) in stream::check::standing(&rig.brain) {
+            let file = &files[world.zones[world.places[cell as usize].content as usize].real.expect("a real file") as usize];
+            let idle = file.idle_pages(group, &finer);
+            sum = [sum[0] + pages, sum[1] + idle, sum[2] + if idle == pages { idle } else { 0 }];
+        }
+        println!("  frame: want {} entries of groups, {} of them draw nothing, {} belong to groups that draw nothing at all", sum[0], sum[1], sum[2]);
+    }
+    if args.has("--copies") {
+        let edges = stream::sim::page::edges(&Eye { at, yaw, pitch, aspect: cfg.aspect });
+        let reach = cfg.reach();
+        let mut sums: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+        for ([_, seen, on], [cell, group, pages]) in stream::check::held_by(&rig.brain) {
+            let place = &world.places[cell as usize];
+            let file = &files[world.zones[place.content as usize].real.expect("a real file") as usize];
+            let best = file.best_copy(group, at.rel(&place.origin), reach, &|c, r| stream::view::sees(&edges, c, r + 0.15 * stream::pos::len(c)));
+            let of = |x: f32| if x >= 1.0 { "needed" } else if x >= 0.6 { "at 0.6 not" } else if x >= 0.36 { "nearly" } else { "far off" };
+            let what = best.map_or("land".to_string(), |[all, view]| format!("copies {}, in view {}", of(all), of(view)));
+            *sums.entry(format!("{} {} {what}", if seen { "seen" } else { "unseen" }, if on { "on" } else { "off" })).or_default() += pages;
+        }
+        sums.iter().for_each(|(k, v)| println!("  frame: want {v:6} pages {k}"));
+    }
     if args.has("--tiles") {
         for (z, name) in world.real.iter().zip(&names) {
             let mut by: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
@@ -223,14 +377,19 @@ fn main() {
         }
         println!("  frame: tiles by step: pictures, seen, unseen: {:?}", stream::check::tiles_by_step(&rig.brain));
     }
+    if let Some(r) = ride.as_ref().filter(|_| !args.has("--turn")) {
+        rig.brain.forget_history();
+        fly(&mut rig, &mut card, r, args.num("--each", 1.0));
+        return;
+    }
     if args.has("--turn") {
-        for (name, yaw, frames) in [("turned round", yaw + std::f32::consts::PI, 180), ("and back", yaw, 120)] {
+        for (name, yaw, frames) in [("a quarter", yaw + PI * 0.5, 180), ("half round from there", yaw + PI * 1.5, 180), ("and back", yaw + PI * 0.5, 120)] {
             let before = rig.host.wire_bytes;
             for f in 1..=frames {
                 card.every = 1;
                 card.frame(&mut rig, at, yaw, pitch);
                 rig.frame(at, [0.0; 3], false, &mut |f| f());
-                if [1, 2, 3, 5, 10, 20, 40, 80, 120, 180].contains(&f) {
+                if [1, 3, 6, 12, 18, 30, 60, 120, 180].contains(&f) {
                     println!("  {name}, frame {f:3}: {}; {:.1} MB", say(&rig, &card), (rig.host.wire_bytes - before) / 1e6);
                 }
                 if let Err(e) = rig.check() {
@@ -248,6 +407,7 @@ fn main() {
     let (mut sum, mut looks, mut most, mut low, mut bad) = ([0.0f32; 4], 0.0f32, 0, 1.0f32, 0);
     let (mut cpu, mut cpu_most, mut frames) = (0.0f64, 0.0f64, 0);
     let mut second = 0;
+    let mut slow: Vec<(f64, String)> = Vec::new();
     for f in 0..(seconds / rig.step) as u32 {
         let by = speed * rig.step as f32;
         at = at.moved(way.map(|w| w * by));
@@ -259,11 +419,13 @@ fn main() {
         }
         let mut took = 0.0;
         rig.frame(at, way.map(|w| w * speed), false, &mut |work| {
-            let t = std::time::Instant::now();
+            let t = cpu_ns();
             work();
-            took = t.elapsed().as_secs_f64();
+            took = (cpu_ns() - t) as f64 * 1e-9;
         });
         (cpu, cpu_most, frames) = (cpu + took, cpu_most.max(took), frames + 1);
+        let b = &rig.brain.stats;
+        slow.push((took, format!("frame {f}: {:.1} ms; {} queued, {} on the way, {} sliding, {} to cut, {} to want, {} nodes", took * 1e3, b.queued, b.in_flight, b.easing, b.cut_left, b.want_left, b.nodes)));
         most = most.max(rig.brain.stats.pages_needed);
         low = low.min(rig.brain.stats.quality);
         if f % 30 == 0 && let Err(e) = rig.check() {
@@ -275,6 +437,8 @@ fn main() {
             println!("  {second:2} s: {}", say(&rig, &card));
         }
     }
+    slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!("  frame: longest: {:?}; one in a hundred over {:.1} ms", slow.iter().take(4).map(|s| &s.1).collect::<Vec<_>>(), slow[slow.len() / 100].0 * 1e3);
     let s = &rig.brain.stats;
     println!(
         "FLOWN: at most {most} pages ({:.0}% of what may be used), detail down to {low:.2}; {:.1} MB/s; late groups {} and {} after, {} of them in view, at most {:.0} px; overdue pages {}; wrong by over {WRONG_PX:?} px: {} % of the picture on average; bad pictures {bad}; CPU {:.2} ms, at most {:.1}",

@@ -201,11 +201,12 @@ impl Brain {
     fn judge_group(&self, id: u32) -> [f32; 2] {
         let n = &self.nodes[id as usize];
         let a = &self.pages.assets[n.asset as usize];
-        if n.tier & MODEL != 0 || !self.looked_at(n) {
+        let content = self.places[n.cell as usize].content;
+        if self.costs[content as usize].is_model(n.group) || !self.looked_at(n) {
             return [0.0; 2];
         }
         let at = self.local(n.cell);
-        let content = self.places[n.cell as usize].content;
+        let sure = self.sure(n);
         let away = box_dist(at, &n.bx);
         let mut tex = a.tex;
         let blurred = (0..usize::from(a.tex_n)).any(|i| {
@@ -228,7 +229,7 @@ impl Brain {
             let area = self.area(at, &bx) / f32::from(k.parents.max(1));
             let (reach, cap) = self.reach_of(&k, n.reach, n.cap);
             let far = self.soften(&self.soft, self.whole(reach), cap).min(self.seats.held(content, Needing::of(&k), tighter(n.tight)));
-            let rough = blurred || box_dist(at, &bx) < far;
+            let rough = blurred || box_dist(at, &bx) < far && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
             sum = [sum[0] + if rough { area } else { 0.0 }, sum[1] + area];
         }
         sum

@@ -517,6 +517,25 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
     (pages, tiles)
 }
 
+/// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
+pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
+    let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));
+    on.map(|i| {
+        let n = &b.nodes[i];
+        let finer = finer(b, i).filter(|(bit, ..)| n.kids_on >> bit & 1 == 1).map(|(_, k, _)| k.group).collect();
+        ([n.cell, n.group, u32::from(n.pages)], finer)
+    })
+    .collect()
+}
+
+/// Pages of shapes held, by group: whether it is a copy's part, whether it counts as seen, whether it is on,
+/// then zone, group and pages. A page that several zones share counts for the first.
+pub fn held_by(b: &Brain) -> Vec<([bool; 3], [u32; 3])> {
+    let mut done = std::collections::HashSet::new();
+    let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && b.pages.assets[n.asset as usize].state == State::Live);
+    nodes.filter(|n| done.insert(n.asset)).map(|n| ([n.tier & crate::meta::MODEL != 0, !n.is(crate::brain::UNSEEN), n.is(ON)], [n.cell, n.group, u32::from(b.pages.assets[n.asset as usize].n)])).collect()
+}
+
 /// For looking into a slow start: why a group isn't drawn, and all the coarser ones it waits for.
 pub fn why_not(b: &Brain, cell: u32, group: u32) -> Vec<String> {
     let mut all = Vec::new();

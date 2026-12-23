@@ -346,7 +346,7 @@ impl Brain {
         let (reach, cap) = self.reach_of(k, up.reach, up.cap);
         let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
         let there = self.by_key.get(key(cell, k.group));
-        let seen = self.kid_seen(up, sure, bit, &bx) || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
+        let seen = self.kid_seen(up, sure, bit, cell, &bx) || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
         let (want, slack) = self.wanted(self.local(cell), &bx, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             return slack;

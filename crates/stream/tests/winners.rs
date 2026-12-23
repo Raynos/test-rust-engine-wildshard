@@ -114,3 +114,34 @@ fn all_that_is_seen_gets_fine_and_nothing_else() {
     }
     assert!(without_calls > 0, "the test must try it");
 }
+
+/// Without a card, only the view decides. It turns, jumps and stands still, in a pool that is too small.
+#[test]
+fn whole_when_only_the_view_decides() {
+    for seed in 0..3 {
+        let world = small_world(3, seed == 1);
+        let net = Net { latency_s: 0.02, jitter_s: 0.4, lost: 0.03, broken: 0.05, ..Net::local() };
+        let mut rig = Rig::new(Config { view_first: true, page_slots: 2700, page_limit: 2400, ..small() }, net, &world, seed);
+        let mut cam = Camera::new(&jumpy(seed + 170, 60, 3));
+        let mut rng = Rng(seed + 19);
+        let (mut yaw, mut turn, mut most, mut pages) = (0.0f32, 0.0f32, 0.0f32, 0);
+        for f in 0..3000u32 {
+            if f % 90 == 0 {
+                turn = if rng.unit() < 0.5 { 0.0 } else { (rng.unit() - 0.5) * 0.2 };
+                yaw += if rng.unit() < 0.3 { rng.unit() * 6.0 } else { 0.0 };
+            }
+            yaw += turn;
+            rig.brain.look([-yaw.sin(), 0.0, -yaw.cos()]);
+            cam.step(world.surface(&cam.pos));
+            rig.frame(cam.pos, cam.vel, false, &mut |work| work());
+            rig.check().unwrap_or_else(|e| panic!("seed {seed}, frame {f}: {e}"));
+            if f % 16 == 0 {
+                check::books(&rig.brain).unwrap_or_else(|e| panic!("seed {seed}, frame {f}, books: {e}"));
+            }
+            most = most.max(rig.brain.stats.behind);
+            pages = pages.max(rig.brain.stats.pages_needed);
+        }
+        println!("seed {seed}: what is outside the view lost up to {most} halvings, {pages} pages, detail {:.2}", rig.brain.stats.models);
+        assert!(most > 0.0, "the pool must get full");
+    }
+}

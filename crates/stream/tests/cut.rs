@@ -257,6 +257,43 @@ fn quality_slides_and_never_steps() {
     }
 }
 
+/// After a fall detail is back within seconds, by a bounded number of pixels a second, and also for somebody
+/// who stands still. There it may rise and never falls.
+#[test]
+fn detail_comes_back_where_there_is_room() {
+    let world = small_world(8);
+    let cfg = Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, ..Config::laptop() };
+    let (low, high) = ([0.0, 300.0, 0.0], [0.0, 30_000.0, 0.0]);
+    let mut free = Rig::new(cfg, Net::local(), &world, 1);
+    free.settle(WorldPos::from_metres(low), 60.0);
+    let room = free.brain.stats.view_tris * 0.4;
+    for (back_px_per_s, returns) in [(0.0, false), (0.8, true)] {
+        let mut rig = Rig::new(Config { view_tris: room, back_px_per_s, ..cfg }, Net::local(), &world, 1);
+        rig.settle(WorldPos::from_metres(low), 60.0);
+        // Up and away faster than detail can follow, and then it stands.
+        let (mut q, mut stood) = (Vec::new(), 0);
+        for i in 0..120 * 14 {
+            let t = (f64::from(i) / 240.0).min(1.0);
+            let at = WorldPos::from_metres([0.0, low[1] + (high[1] - low[1]) * t, 0.0]);
+            let vel = if t < 1.0 { [0.0, 14_850.0, 0.0] } else { [0.0; 3] };
+            stood = if t < 1.0 { i as usize + 1 } else { stood };
+            rig.frame(at, vel, false, &mut |work| work());
+            q.push([rig.brain.stats.quality, rig.brain.stats.models]);
+        }
+        rig.check().unwrap();
+        let (at_first, last) = (q[stood], q[q.len() - 1]);
+        println!("{back_px_per_s} px a second: {at_first:?} when it stopped, then {last:?}, full {:.2?}", rig.brain.stats.full);
+        assert!(at_first[0] < 0.8, "it was meant to be too heavy");
+        assert_eq!(last[0] > 0.95 && last[1] > 0.95, returns);
+        for k in 0..2 {
+            let px = |i: usize| cfg.limit_px / q[i][k];
+            let most = (stood + 120..q.len()).map(|i| px(i - 120) - px(i)).fold(0.0, f32::max);
+            assert!(most < 0.9, "{most} px in a second");
+            assert!(q[stood..].windows(2).all(|w| w[1][k] >= w[0][k]), "it fell while nobody moved");
+        }
+    }
+}
+
 #[test]
 fn a_limit_that_moves_with_the_picture_makes_no_pulse() {
     // The renderer sets the limit from what it could really draw, so finer detail can lower it.

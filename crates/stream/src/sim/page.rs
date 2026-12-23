@@ -174,6 +174,33 @@ impl PageFile {
     pub fn stands(&self) -> Vec<V3> {
         self.groups.iter().flat_map(|g| &g.copies).map(|c| std::array::from_fn(|k| c.rows[k][3])).collect()
     }
+    /// Of a group's pages: how many draw nothing while these finer groups stand in for their clusters. Only
+    /// the land can have such pages: another copy of a model may still want the coarser shape.
+    pub fn idle_pages(&self, group: u32, finer: &[u32]) -> u32 {
+        let g = &self.groups[group as usize];
+        if g.model > 0 || g.batch || g.clusters.is_empty() {
+            return 0;
+        }
+        let busy: std::collections::HashSet<u32> = g.clusters.iter().filter(|c| !finer.contains(&c.source)).map(|c| c.page).collect();
+        let all: std::collections::HashSet<u32> = g.clusters.iter().map(|c| c.page).collect();
+        (all.len() - busy.len()) as u32
+    }
+    /// How well inside its distance the best placed copy of a group's model is, at full detail: 1 is just at
+    /// it. First of all copies, then of those that `sees` lets through. Nothing for the land.
+    pub fn best_copy(&self, group: u32, from: V3, reach: f32, sees: &dyn Fn(V3, f32) -> bool) -> Option<[f32; 2]> {
+        let g = &self.groups[group as usize];
+        let (ball, _) = self.models.get(g.model as usize).filter(|_| g.model > 0)?;
+        let mut best = [0.0f32; 2];
+        for i in self.groups.iter().flat_map(|b| &b.copies).filter(|i| i.model == g.model) {
+            let c = carry(&i.rows, [ball[0], ball[1], ball[2]]);
+            let (c, r) = (std::array::from_fn(|k| c[k] - from[k]), ball[3] * i.big);
+            let inside = g.error * i.big * reach / (len(c) - r).max(0.01);
+            if i.gone_at <= 0.0 || len(c) < i.gone_at {
+                best = [best[0].max(inside), if sees(c, r) { best[1].max(inside) } else { best[1] }];
+            }
+        }
+        Some(best)
+    }
     pub fn read(file: &[u8]) -> Result<Self, String> {
         Self::read_with(file, false)
     }

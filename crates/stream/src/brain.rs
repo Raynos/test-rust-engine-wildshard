@@ -94,6 +94,10 @@ pub struct Config {
     /// Nobody should see detail change by itself.
     pub coarser_per_s: f32,
     pub finer_per_s: f32,
+    /// With room in every list detail comes back by so many pixels of error in a second, also while the
+    /// camera stands still, and goes by no more unless a list is about to overflow. 0: it comes back only
+    /// in flight, and never faster than `finer_per_s`.
+    pub back_px_per_s: f32,
     /// What the renderer's list can hold for one view, before culling. Detail drops before
     /// any view could overflow it. The default is 128k clusters of 96 triangles.
     pub view_tris: f32,
@@ -123,6 +127,9 @@ pub struct Config {
     /// The page tells what won a pixel, after each picture: [`Brain::won`]. Fine detail then loads only
     /// there. Without it, everything within its distance does.
     pub winners: bool,
+    /// When the page pool is full, what lies outside the view gives way first. Needs
+    /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
+    pub view_first: bool,
     pub sabotage: Sabotage,
 }
 
@@ -158,6 +165,7 @@ impl Config {
             want_budget: 3072,
             coarser_per_s: 0.04,
             finer_per_s: 0.03,
+            back_px_per_s: 0.0,
             view_tris: 12_582_912.0,
             seen_tris: 9.9e6,
             lists_drop: false,
@@ -169,6 +177,7 @@ impl Config {
             budgets: [[0; 8]; RUNGS],
             seats_ahead_s: 2.0,
             winners: false,
+            view_first: false,
             sabotage: Sabotage::None,
         }
     }
@@ -439,6 +448,9 @@ pub struct Stats {
     pub queued: u32,
     pub in_flight: u32,
     pub cut_checks: u32,
+    /// What this frame did: groups checked for drawing and for loading, looked at for being in view, and
+    /// steps of the count of what everything needs.
+    pub work: [u32; 4],
     pub want_checks: u32,
     pub cut_left: u32,
     pub want_left: u32,
@@ -475,6 +487,8 @@ pub struct Stats {
     /// a shape or a texture. Twice a second, roughly, by balls round the groups. Hills hide nothing, and
     /// the parts of models that are drawn in copies don't count.
     pub rough: f32,
+    /// Halvings of their distances that things outside the view have lost, with `Config::view_first`.
+    pub behind: f32,
     pub quality_frames: u32,
     pub quality_min: f32,
     /// How full each thing is, 1 being its limit: pages, tiles, nodes, draw entries, lists
@@ -806,7 +820,7 @@ impl Brain {
             free_entries: ((fixed + places.len()) as u32..entries_n as u32).rev().collect(),
             changed: Vec::with_capacity(entries_n),
             changed_in: vec![0; entries_n],
-            winners: Winners::new(cfg.winners, entries_n),
+            winners: Winners::new(cfg.winners, cfg.view_first, entries_n),
             entries,
             queued: Vec::with_capacity((cfg.page_slots + cfg.tile_slots + 32_768) as usize),
             held: Vec::with_capacity(TICKETS),
@@ -983,8 +997,8 @@ impl Brain {
         }
     }
     pub fn forget_history(&mut self) {
-        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, rough, .. } = self.stats;
-        self.stats = Stats { near_px, seen_px, rough, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
+        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, rough, behind, .. } = self.stats;
+        self.stats = Stats { near_px, seen_px, rough, behind, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.
@@ -1220,6 +1234,13 @@ impl Brain {
         }
     }
 
+    /// Is any of a box in the picture?
+    fn sees(&self, cell: u32, bx: &Box3) -> bool {
+        let at = self.local(cell);
+        let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
+        self.sizes.in_view(c, 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])))
+    }
+
     fn try_on(&mut self, id: u32, t: f32, reach: f32, d: f32, follow: f32) {
         let n = self.nodes[id as usize];
         let loaded = n.is(FIXED) || self.pages.assets[n.asset as usize].state == State::Live;
@@ -1249,6 +1270,8 @@ impl Brain {
             self.cut_due.push(id);
             return;
         }
+        // Nobody sees it change there.
+        let outside = self.winners.by_view && !n.is(FIXED) && !self.sees(n.cell, &n.bx);
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
@@ -1257,7 +1280,7 @@ impl Brain {
         if !n.is(FIXED) {
             self.seats.count(content, n.needing(), true);
         }
-        if t <= follow || self.snap {
+        if t <= follow || self.snap || outside {
             node.w = t;
         } else {
             node.w = 0.0;
@@ -1473,6 +1496,7 @@ impl Brain {
         s.queued = self.queued.len() as u32;
         s.in_flight = self.ring_used;
         s.cut_checks = cuts;
+        (s.work[0], s.work[1]) = (cuts, wants);
         s.want_checks = wants;
         s.cut_left = self.cut_due.len() as u32;
         s.want_left = self.want_due.len() as u32;

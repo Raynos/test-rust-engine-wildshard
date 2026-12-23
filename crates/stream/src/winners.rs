@@ -8,6 +8,10 @@
 //! pool has room.
 //!
 //! All of this is off unless `Config::winners` is set.
+//!
+//! `Config::view_first` is the same without a card. What is in the view counts as seen. The rest isn't held
+//! to the ladder: it stays as it is until the pool is full, and then gives way before the picture does, by
+//! the same pixels everywhere.
 
 use crate::brain::{Brain, FIXED, MAX_PARENTS_BITS as BITS, Node, ON, Sabotage, Soft, UNSEEN, USED};
 use crate::load::LADDER_PX;
@@ -22,8 +26,21 @@ const FULL: [f32; 2] = [0.9, 0.6];
 /// So many frames after a group came on, the card must have named it if it is seen.
 const ANSWERED: u32 = 8;
 
+/// What lies this much outside the view, as a share of its distance, counts as in it.
+const MARGIN: f32 = 0.15;
+/// Halvings of its distance that what lies outside may lose before the picture itself loses any: from 1.7
+/// pixels wrong to 6.8, if the camera turns there.
+pub(crate) const BEHIND_MOST: f32 = 2.0;
+/// Seconds in which everything is looked at once again while the camera doesn't turn.
+const ROUND_S: f32 = 0.25;
+
 pub(crate) struct Winners {
+    /// The card says what is seen, or else the view does.
     pub on: bool,
+    /// Without the card: everything in the view and a little round it is seen.
+    pub by_view: bool,
+    /// Then: the halvings that all the rest has lost.
+    pub behind: f32,
     pub epoch: u32,
     from: f64,
     /// The next node to look at again. All get their turn in every epoch.
@@ -34,8 +51,8 @@ pub(crate) struct Winners {
 }
 
 impl Winners {
-    pub fn new(on: bool, entries: usize) -> Self {
-        Self { on, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries] }
+    pub fn new(card: bool, view: bool, entries: usize) -> Self {
+        Self { on: card || view, by_view: view && !card, behind: 0.0, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries] }
     }
     pub(crate) fn fresh(&self, epoch: u32) -> bool {
         epoch + 1 >= self.epoch
@@ -55,7 +72,7 @@ impl Brain {
     /// nothing finer replaces, and for the record that stands for a whole zone. In any order; an entry
     /// may come more than once.
     pub fn won(&mut self, frame: u32, hits: &[(u32, u32)]) {
-        if !self.winners.on {
+        if !self.winners.on || self.winners.by_view {
             return;
         }
         let records = self.supers + self.blocks..self.supers + self.blocks + self.places.len() as u32;
@@ -165,18 +182,27 @@ impl Brain {
     }
 
     /// Is a finer group that isn't linked yet worth more than its place on the ladder?
-    pub(crate) fn kid_seen(&self, up: &Node, sure: bool, bit: u32, bx: &Box3) -> bool {
+    pub(crate) fn kid_seen(&self, up: &Node, sure: bool, bit: u32, cell: u32, bx: &Box3) -> bool {
+        if self.winners.by_view {
+            return self.around_view(cell, bx);
+        }
         !self.winners.on || self.winners.bits(up) >> bit & 1 == 1 || self.guessed(up, sure, bx)
     }
 
     /// Whether the finer groups of this one may be guessed at.
     pub(crate) fn sure(&self, n: &Node) -> bool {
-        !self.winners.on || (!n.is(FIXED) && self.unanswered(n) && self.named(n))
+        !self.winners.on || self.winners.by_view || (!n.is(FIXED) && self.unanswered(n) && self.named(n))
     }
 
     pub(crate) fn is_seen(&self, id: u32) -> bool {
         let n = &self.nodes[id as usize];
-        if !self.winners.on || n.is(FIXED) || self.winners.fresh(n.called) || self.named(n) {
+        if !self.winners.on || n.is(FIXED) || self.winners.fresh(n.called) {
+            return true;
+        }
+        if self.winners.by_view {
+            return self.around_view(n.cell, &n.bx);
+        }
+        if self.named(n) {
             return true;
         }
         n.parents().iter().any(|&p| {
@@ -187,7 +213,7 @@ impl Brain {
 
     /// Did a cluster of its own win a pixel lately? Only then are its near pages worth anything.
     pub(crate) fn looked_at(&self, n: &Node) -> bool {
-        !self.winners.on || self.winners.fresh(n.looked) || (self.unanswered(n) && self.named(n))
+        !self.winners.on || self.winners.by_view && !n.is(UNSEEN) || self.winners.fresh(n.looked) || (self.unanswered(n) && self.named(n))
     }
 
     /// The distance within which something is loaded and drawn that nobody sees.
@@ -200,10 +226,13 @@ impl Brain {
     /// nothing.
     #[inline]
     pub(crate) fn far(&self, soft: &Soft, [reach, cap]: [f32; 2], seen: bool) -> f32 {
-        if !seen {
+        if !seen && !self.winners.by_view {
             return self.ladder(reach);
         }
-        let far = self.soften(soft, reach, cap);
+        let mut far = self.soften(soft, reach, cap);
+        if !seen {
+            far = far.min(reach * (-self.winners.behind).exp2());
+        }
         if self.winners.on { far.max(self.ladder(reach)) } else { far }
     }
 
@@ -244,9 +273,46 @@ impl Brain {
         }
     }
 
+    /// Is something in the view, or a little outside it?
+    fn around_view(&self, cell: u32, bx: &Box3) -> bool {
+        let at = self.local(cell);
+        let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
+        let radius = 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k]));
+        self.sizes.in_view_soon(c, radius + MARGIN * len(c), self.vel)
+    }
+
+    /// The same without a card. A turn shows in the same frame.
+    fn look_round(&mut self) {
+        let count = self.nodes.len();
+        let share = if self.sizes.turned() { 1.0 } else { (self.dt / ROUND_S).min(1.0) };
+        self.stats.work[2] = (count as f32 * share) as u32 + 1;
+        for _ in 0..self.stats.work[2] {
+            self.winners.at = (self.winners.at + 1) % count;
+            let id = self.winners.at as u32;
+            let n = &self.nodes[id as usize];
+            if !n.is(USED) || n.is(FIXED) {
+                continue;
+            }
+            let on = n.is(ON);
+            let seen = self.is_seen(id);
+            self.see(id, seen);
+            if seen && !on {
+                self.call(id);
+            }
+        }
+        if self.now - self.winners.from >= f64::from(EPOCH_S[0]) {
+            self.winners.epoch += 1;
+            self.winners.from = self.now;
+        }
+    }
+
     /// Looks at some nodes again each frame: is this still seen?
     pub(crate) fn look_again(&mut self) {
         if !self.winners.on {
+            return;
+        }
+        if self.winners.by_view {
+            self.look_round();
             return;
         }
         let full = self.pages.needed as f32 / self.cfg.page_limit as f32;
