@@ -334,10 +334,11 @@ struct Work {
     crowds: Vec<[u16; SHOWN]>,
     table: Vec<u16>,
 }
-/// Ends in one place become one on a full page only if nobody can tell them apart: this many steps of a normal,
-/// of which 127 are 90 degrees, 255ths of light and colour, hundredths of a value that a shader reads, and
-/// 256ths of a texture. If that isn't enough, the cook spreads the page's clusters over two.
-const CLOSE: [u32; 5] = [2, 8, 8, 2, 8];
+/// Ends in one place become one on a full page only if they say the same: this many steps of a normal, of which 127
+/// are 90 degrees, 255ths of light and colour, and 4096ths of a texture.
+/// They are rounded already, so any step here would come on top. If that isn't enough, the cook spreads the page's
+/// clusters over two.
+const CLOSE: [u32; 4] = [0; 4];
 
 /// Everything about a point, from its group and its near part together.
 #[derive(Clone, Copy, Default)]
@@ -814,9 +815,20 @@ impl Sheet<'_> {
             flags |= cluster_flags::UNLIT;
         }
         let laid = flags & cluster_flags::HAS_UV != 0 && has & parts::UV != 0;
+        // A page's clusters of one material share a frame, as long as its numbers can be as fine as each needs.
+        let own = |k: usize| {
+            let unit = 2f64.powi(live.map_or(c.uv_unit, |n| n.0.uv_unit) as i32);
+            let list = live.filter(|n| n.0.parts & parts::UV != 0).map_or(points, |(c, n)| n.points_of(c));
+            list.iter().map(|p| p.uv[k] as f64 * unit).fold([f64::MAX, f64::MIN], |[l, h], v| [l.min(v), h.max(v)])
+        };
+        let span = if laid { [own(0), own(1)] } else { [[0.0; 2]; 2] };
+        let holds = |f: &Frame| {
+            let unit = 2f64.powi(f.fine.min(live.map_or(c.uv_unit, |n| n.0.uv_unit)) as i32);
+            (0..2).all(|k| f.high[k].max(span[k][1]) - f.low[k].min(span[k][0]) <= 65000.0 * unit)
+        };
         let frame = match laid {
             false => 0,
-            true => match w.frames.iter().skip(1).position(|f| f.material == material) {
+            true => match w.frames.iter().skip(1).position(|f| f.material == material && holds(f)) {
                 Some(i) => i + 1,
                 None => {
                     let (low, high) = ([f64::MAX; 2], [f64::MIN; 2]);
@@ -931,8 +943,8 @@ impl Sheet<'_> {
             if point as u8 >= to.points {
                 return Err(Error::Bad("aim"));
             }
-            // Points that become the same one have one end, also where each would keep something of its own: the
-            // coarser form lacks that because it is only ever seen from too far away for it to show.
+            // Points that become the same one have one end, also where each would keep its own place on a texture:
+            // the coarser form lacks that because it is only ever seen from too far away for it to show.
             let to_group = if slot == OWN { g as u16 } else { base.slots[slot as usize].group };
             let key = (to_group as u64) << 48
                 | ((bank + cluster as usize) as u64) << 40
@@ -941,10 +953,13 @@ impl Sheet<'_> {
                 | (c.space as u64) << 8
                 | look as u64;
             let mut place = (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - HASH_BITS)) as usize;
+            // What the author gave for a zone's shader doesn't slide: the renderer only ever reads a point's own.
+            let live = n.map(|n| (&n.clusters[bank + cluster as usize], n)).filter(|n| n.0.parts != 0);
+            let of = (frame as u32) << 16;
             let known = loop {
                 match w.seen[place] {
                     (_, NONE) => break None,
-                    (k, end) if k == key => break Some(end),
+                    (k, end) if k == key && end & 0xffff << 16 == of => break Some(end & 0xffff),
                     _ => place = (place + 1) & ((1 << HASH_BITS) - 1),
                 }
             };
@@ -955,8 +970,7 @@ impl Sheet<'_> {
             if w.ends.len() > TARGET_MAX as usize {
                 return Err(Error::Bad("too many points on a page"));
             }
-            w.seen[place] = (key, w.ends.len() as u32);
-            let live = n.map(|n| (&n.clusters[bank + cluster as usize], n)).filter(|n| n.0.parts != 0);
+            w.seen[place] = (key, w.ends.len() as u32 | of);
             let mut end = raw(b, to, live, point as usize);
             if end.has & parts::UV != 0 {
                 fine = fine.min(live.map_or(to.uv_unit, |n| n.0.uv_unit));
@@ -1083,18 +1097,21 @@ fn cone(c: [i8; 3]) -> [i8; 4] {
 }
 
 /// Finds which points can share a number. Returns the numbers of the ends: each that of a point on the page.
+/// Gives a frame the finest step it needs, or the finest that numbers of 16 bits span it with.
+fn fit(f: &mut Frame) {
+    let wide = (0..2).map(|k| f.high[k] - f.low[k]).fold(0.0, f64::max);
+    let mut log2 = (-(f.fine as i32)).clamp(-20, 20);
+    while wide * 2f64.powi(log2) > 65534.0 {
+        log2 -= 1;
+    }
+    let step = 2f64.powi(-log2);
+    f.log2 = log2.max(-127) as i8;
+    f.from = f.low.map(|v| ((v / step).floor() * step) as f32);
+}
+
 /// `all`: every end may take the number of another one in its place, whatever texture it goes by.
 fn number(w: &mut Work, all: bool) -> Result<Vec<u16>> {
-    for f in &mut w.frames[1..] {
-        let wide = (0..2).map(|k| f.high[k] - f.low[k]).fold(0.0, f64::max);
-        let mut log2 = (-(f.fine as i32)).clamp(-20, 20);
-        while wide * 2f64.powi(log2) > 65534.0 {
-            log2 -= 1;
-        }
-        let step = 2f64.powi(-log2);
-        f.log2 = log2.max(-127) as i8;
-        f.from = f.low.map(|v| ((v / step).floor() * step) as f32);
-    }
+    w.frames[1..].iter_mut().for_each(fit);
     let frames = &w.frames;
     for s in w.own.iter_mut().chain(&mut w.ends) {
         let f = &frames[s.frame as usize];
@@ -1109,7 +1126,7 @@ fn number(w: &mut Work, all: bool) -> Result<Vec<u16>> {
         let mix = |h: u32, v: u32| (h ^ v).wrapping_mul(0x9e37_79b1).rotate_left(15);
         (s.point.0.iter().fold(s.frame as u32, |h, v| mix(h, *v)).wrapping_mul(0x85eb_ca6b) >> (32 - HASH_BITS)) as usize
     };
-    let alike = |a: &Seen, b: &Seen| a.point == b.point && a.frame == b.frame && a.near == b.near;
+    let alike = |a: &Seen, b: &Seen| a.point == b.point && a.frame == b.frame;
     w.ghosts.clear();
     let own = w.own.len();
     if own > TARGET_MAX as usize {
@@ -1180,15 +1197,24 @@ fn lay(w: &mut Work, order: &Order, out: &mut [u32; PAGE_WORDS]) -> Result<()> {
     };
     if bytes(w) > PAGE_SIZE {
         // Then one frame for the coordinates of all its textures, so that ends of clusters with different ones can
-        // be the same. There are never more places than on the page that the cook made, and that one had room.
-        if let Some((first, more)) = w.frames[1..].split_first_mut() {
-            for f in more {
+        // be the same. Not if it had to be coarser than one of theirs: then the page is too full, and the cook, who
+        // tries this too, spreads its clusters over two.
+        let mut one = w.frames[1..].first().copied();
+        if let Some(one) = &mut one {
+            for f in &w.frames[2..] {
                 for k in 0..2 {
-                    first.low[k] = first.low[k].min(f.low[k]);
-                    first.high[k] = first.high[k].max(f.high[k]);
+                    one.low[k] = one.low[k].min(f.low[k]);
+                    one.high[k] = one.high[k].max(f.high[k]);
                 }
-                first.fine = first.fine.min(f.fine);
+                one.fine = one.fine.min(f.fine);
             }
+            fit(one);
+        }
+        if one.is_some_and(|one| w.frames[1..].iter().any(|f| f.log2 > one.log2)) {
+            return Err(Error::Bad("a page is too full"));
+        }
+        if let Some(one) = one {
+            w.frames[1] = one;
             w.frames.truncate(2);
             w.own.iter_mut().chain(&mut w.ends).for_each(|s| s.frame = s.frame.min(1));
             w.clusters.iter_mut().for_each(|c| c.uv_log2 = [c.uv_log2[0].min(1); 2]);
@@ -1264,21 +1290,16 @@ fn lay(w: &mut Work, order: &Order, out: &mut [u32; PAGE_WORDS]) -> Result<()> {
 }
 
 /// How far two points are apart in each of what `CLOSE` limits.
-fn apart(a: &Seen, b: &Seen) -> [u32; 5] {
+fn apart(a: &Seen, b: &Seen) -> [u32; 4] {
     let bytes = |a: u32, b: u32| a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(a, b)| a.abs_diff(b) as u32).max().unwrap_or(0);
     let [n, m] = [a, b].map(|s| s.point.normal());
     let [l, k] = [a, b].map(|s| s.point.light());
-    let slid = (0..2).map(|i| ((a.uv[i] - b.uv[i]).abs() * 256.0).min(1e4) as u32).max().unwrap_or(0);
-    let read = a.near.iter().zip(&b.near).map(|(a, b)| {
-        let [a, b] = [a, b].map(|v| half::decode(*v));
-        ((a - b).abs() / (a.abs().max(b.abs()) + 0.01) * 100.0) as u32
-    });
+    let slid = (0..2).map(|i| ((a.uv[i] - b.uv[i]).abs() * 4096.0).min(1e4) as u32).max().unwrap_or(0);
     [
         // Around the edge of the octahedron two bytes far apart can be one direction. Then they stay two ends.
         n[0].abs_diff(m[0]).max(n[1].abs_diff(m[1])) as u32,
         l[0].abs_diff(k[0]).max(l[1].abs_diff(k[1])) as u32,
         bytes(a.point.0[2], b.point.0[2]),
-        read.max().unwrap_or(0),
         slid,
     ]
 }
@@ -1293,7 +1314,7 @@ fn squeeze(ends: &[Seen], own: usize, ghosts: &mut Vec<u32>, number: &mut [u16])
         let s = &ends[g as usize];
         let fits = |h: &u32| {
             let o = &ends[*h as usize];
-            o.frame != 0 && o.lit == s.lit && o.point.pos() == s.point.pos() && o.point.color() == s.point.color() && (ground(o) - ground(s)).abs() < 0.02 && (0..2).all(|k| apart(o, s)[k] <= CLOSE[k])
+            o.frame != 0 && o.lit == s.lit && o.point.pos() == s.point.pos() && o.point.color() == s.point.color() && (ground(o) - ground(s)).abs() < 0.002 && (0..2).all(|k| apart(o, s)[k] <= CLOSE[k])
         };
         // Those of other looks stay, so one that is found here has a number of its own.
         match ghosts.iter().position(fits).filter(|_| s.frame == 0) {
@@ -1602,14 +1623,14 @@ mod tests {
     use super::*;
 
     /// Two clusters with different textures become the same coarser form. Each place is an end of both, which is
-    /// more than the page has room for unless they share. They may if they look the same, and never otherwise.
+    /// more than the page has room for unless they share. They may if they are the same, and never otherwise.
     #[test]
     fn a_full_page_shares_ends_across_textures() {
         let frame = |material| Frame { material, low: [0.0; 2], high: [1.0; 2], fine: -10, log2: 0, from: [0.0; 2] };
         let seen = |i: u32, frame: u16, sun: u8| {
             let mut point = Point::new([i * 7, i, 3], 0);
             point.set_light([100 + sun * (frame - 1) as u8, 50]);
-            Seen { point, uv: [i as f64 / 1000.0, frame as f64 / 100.0], frame, near: [0; 8], lit: false }
+            Seen { point, uv: [i as f64 / 1000.0, 0.5], frame, near: [0; 8], lit: false }
         };
         let work = |places: u32, sun: u8| Work {
             ends: (1..=2).flat_map(|f| (0..places).map(move |i| seen(i, f, sun))).collect(),
@@ -1632,8 +1653,8 @@ mod tests {
         };
         let (points, _) = try_with(300, 0);
         assert_eq!(points, Some(600), "with room for all, none are shared");
-        let (points, w) = try_with(500, CLOSE[1] as u8);
-        assert_eq!(points, Some(((PAGE_SIZE - size_of::<PageHeader>() - 2400) / size_of::<Point>()) as u16), "no more are shared than needed");
+        let (points, w) = try_with(500, 0);
+        assert_eq!(points, Some(500), "each place is one end of both");
         assert_eq!(w.frames.len(), 2);
         let mut w = work(500, 0);
         w.frames.truncate(2);
@@ -1644,7 +1665,16 @@ mod tests {
         }
         // More places than fit are refused.
         assert_eq!(try_with(1000, 0).0, None);
-        // So are ends that one could tell apart: the cook has to give the page's clusters more room.
-        assert_eq!(try_with(500, CLOSE[1] as u8 + 1).0, None);
+        // So are ends that differ at all: the cook has to give the page's clusters more room.
+        assert_eq!(try_with(500, 1).0, None);
+        // And so is a page whose textures are only fine enough each in a frame of its own.
+        let far = |high: f64| {
+            let mut w = work(500, 0);
+            (w.frames[2].low, w.frames[2].high) = ([high - 1.0; 2], [high; 2]);
+            let owner = PageEntry { kind: page_kind::GEOMETRY, point_count: 500, triangle_count: 600, ..Default::default() };
+            lay(&mut w, &Order { owner, ..Default::default() }, &mut Box::new([0; PAGE_WORDS])).err().map(|e| e.to_string())
+        };
+        assert_eq!(far(60.0), None);
+        assert!(far(70.0).is_some_and(|e| e.contains("too full")));
     }
 }
