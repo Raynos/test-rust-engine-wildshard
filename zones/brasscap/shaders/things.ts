@@ -1,6 +1,8 @@
 // What people built, what grows, the painted signs and the river (the room: base/mat.ts `litNode`, base/ports.ts `river`).
+import { LAMP_STEPS, SHADE_STEPS, SKY_STEPS, TURNED, UPRIGHT, WAY } from '../src/grain.ts';
 import { rgb, shader, SKY, v3, type Piece } from './common.ts';
 
+const n = (v: number): string => v.toFixed(4);
 const SUN = v3(SKY.towards), RAW = v3(SKY.raw), DOME = v3(SKY.sky), GROUND = v3(SKY.ground);
 const fill0 = SKY.sky.map((v, i) => v * .55 + SKY.ground[i] * .6), grey = fill0[0] * .2126 + fill0[1] * .7152 + fill0[2] * .0722, FILL = v3(fill0.map((v) => (v + grey) / 2 * 1.7));
 
@@ -33,33 +35,80 @@ fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32,
   return mix(1.0 + runs * dull, (1.0 - D.r * where_ * .3) * (1.0 + (D.g - .5) * .22 * (where_ * .8 + .2)) * (1.0 + runs * .6), min(-kind, 1.0));
 }`;
 const LAMP = `vec3f(1.0, .4, .1)`;
+/** The grain of what stands once, laid from where a point is (src/grain.ts): the file then needs no place on a face, and the faces round a corner share it. */
+const LAID = /* wgsl */ `
+fn @along(q: vec2f) -> vec3f {
+  let turned = q.x > ${n(TURNED / 2)};
+  let a = vec2f(select(q.x, q.x - ${n(TURNED)}, turned), q.y) / ${n(WAY)};
+  let s = dot(a, a);
+  return vec3f(2.0 * a.x, 1.0 - s, 2.0 * a.y) * (select(1.0, -1.0, turned) / (1.0 + s));
+}
+fn @across(x: vec3f, n: vec3f, a: vec3f) -> vec3f {
+  let b = cross(x, a);
+  let p = dot(n, a);
+  let q = dot(n, b);
+  return select(a * -sign(q), b * sign(p), abs(p) > abs(q));
+}`;
 
-const thing = (name: string, uses: Piece[], extra: string[], air: string) => shader({
+const thing = (name: string, uses: Piece[], extra: string[], air: string, laid: string, more = '') => shader({
   name, uses: ['clouds', 'ambient', 'sun', 'end', ...uses], textures: ['cloud', 'detail'], extra, params: { lamp: [1, .4, .1] },
-  code: PAINT + BUILT + /* wgsl */ `
+  code: PAINT + BUILT + more + /* wgsl */ `
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${air}
   let g = max(length(p.ddx_pos), length(p.ddy_pos));
   let gloss = clamp(p.col.a, 0.0, 1.0);
-  let alb = @pale(p.col.rgb) * (@mottle(m, at, g) * @built(m, p.uv, p.ddx_uv, p.ddy_uv, p.extra.x, 1.0 - smoothstep(.12, .4, gloss), select(.2, 0.0, abs(p.nrm.y) > .7), g));
+  let dull = 1.0 - smoothstep(.12, .4, gloss);
+${laid}
+  let alb = @pale(p.col.rgb * end) * (@mottle(m, at, g) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g));
   let n = p.nrm;
   let light = @ambient(n, n, sky, 0.0) + @sun(n, p.sun, shade, sky, @clouds(p, m)) + lamp;
   return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * 5.0 + @rim(p, sky, .25), 1.0, n, p, z);
 }`,
 });
-/** Everything that stands once. Extra: what it is made of (above 0 timber, below 0 masonry), sky seen, shade of a far cliff, lamp light. */
+/** Everything that stands once. Extra, in whole steps (src/grain.ts `whole`): what it is made of and how its other numbers are kept, sky seen, shade of a far cliff, lamp light. */
 export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
   let at = p.pos + 250.0;
-  let sky = p.extra.y;
-  let shade = p.extra.z;
-  let lamp = $lamp * p.extra.w;`);
+  let made = u32(p.extra.x + .5);
+  let sky = p.extra.y / ${n(SKY_STEPS)};
+  let shade = p.extra.z / ${n(SHADE_STEPS)};
+  let lamp = $lamp * (p.extra.w / select(${n(LAMP_STEPS[0])}, select(${n(LAMP_STEPS[1])}, ${n(LAMP_STEPS[2])}, made % 9u > 5u), made % 9u > 2u));`, `
+  var uv = p.uv;
+  var dx = p.ddx_uv;
+  var dy = p.ddy_uv;
+  let kind = f32(made % 3u) - 1.0;
+  var end = 1.0;
+  if (made < 9u) {
+    let steep = abs(p.nrm.y) <= .7;
+    let side = steep && abs(p.nrm.x) > abs(p.nrm.z);
+    var e1 = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), side);
+    var e2 = select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), steep);
+    if (kind > 0.0) {
+      if (uv.x > ${n(UPRIGHT - 64)}) {
+        let t = (uv.x - ${n(UPRIGHT)}) / ${n(WAY)};
+        e1 = vec3f(0.0, 1.0, 0.0);
+        e2 = @across(e1, p.nrm, vec3f(1.0 - t * t, 0.0, 2.0 * t) / (1.0 + t * t));
+      } else {
+        e1 = @along(uv);
+        e2 = @across(e1, p.nrm, normalize(cross(e1, select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(e1.y) > .9))));
+      }
+      end = 1.0 - smoothstep(.75, .95, abs(dot(e1, p.nrm))) * .22 * kind * (1.0 - clamp((p.col.a - .12) / .28, 0.0, 1.0));
+    }
+    uv = vec2f(dot(at, e1), dot(at, e2));
+    dx = vec2f(dot(p.ddx_pos, e1), dot(p.ddx_pos, e2));
+    dy = vec2f(dot(p.ddy_pos, e1), dot(p.ddy_pos, e2));
+  }`, LAID);
 /** What stands in many copies, which reads the air where it stands. */
 export const copy = thing('copy', ['air'], ['aKind'], `
   let at = p.pos - p.origin;
   let a = @air(p, m, p.pos);
   let sky = a.r;
   let shade = a.g;
-  let lamp = ${LAMP} * (a.b * a.b * 6.0) + vec3f(.2, .55, 1.0) * (a.a * a.a * 6.0);`);
+  let lamp = ${LAMP} * (a.b * a.b * 6.0) + vec3f(.2, .55, 1.0) * (a.a * a.a * 6.0);`, `
+  let uv = p.uv;
+  let dx = p.ddx_uv;
+  let dy = p.ddy_uv;
+  let kind = p.extra.x;
+  let end = 1.0;`)
 
 /** Brush, grass, trees and cactus: light gets round a leaf, and it leans with the gusts. */
 export const plant = shader({

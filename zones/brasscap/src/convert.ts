@@ -8,6 +8,7 @@ import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
 import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
+import { KEPT, way, whole } from './grain.ts';
 import { airPicture, cliffShade, lampLight, skyAt, table } from './light.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
@@ -66,7 +67,7 @@ class Shape {
 const PLACE = [['position', 3], ['normal', 3]] as const;
 
 /** Faces of a room shape, one by one: corners, the face's normal, and the grain laid flat on it as metres along and across. */
-function faces(g: BufferGeometry, each: (corner: [number, number, number], n: number[], lay: (x: number, y: number, z: number) => [number, number], kind: number, end: number, first: number) => void): void {
+function faces(g: BufferGeometry, each: (corner: [number, number, number], n: number[], lay: (x: number, y: number, z: number) => [number, number], kind: number, end: number, first: number, runs: [number, number, number] | null) => void): void {
   const P = g.attributes.position, G = g.attributes.grain, I = g.index!.array;
   for (let t = 0; t < I.length; t += 3) {
     const [a, b, c] = [I[t], I[t + 1], I[t + 2]], ux = P.getX(b) - P.getX(a), uy = P.getY(b) - P.getY(a), uz = P.getZ(b) - P.getZ(a), vx = P.getX(c) - P.getX(a), vy = P.getY(c) - P.getY(a), vz = P.getZ(c) - P.getZ(a);
@@ -75,8 +76,8 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
     if (w > 0) {
       const x = [G.getX(a), G.getY(a) + 1e-4, G.getZ(a)], m = Math.hypot(...x); for (let k = 0; k < 3; k++) x[k] /= m;
       const y = [x[1] * n[2] - x[2] * n[1], x[2] * n[0] - x[0] * n[2], x[0] * n[1] - x[1] * n[0]], e = Math.abs(x[0] * n[0] + x[1] * n[1] + x[2] * n[2]), s = Math.min(1, Math.max(0, (e - .75) / .2));
-      each([a, b, c], n, (px, py, pz) => [px * x[0] + py * x[1] + pz * x[2], px * y[0] + py * y[1] + pz * y[2]], w, s * s * (3 - 2 * s), t);
-    } else each([a, b, c], n, Math.abs(n[1]) > .7 ? (px, _py, pz) => [px, pz] : Math.abs(n[0]) > Math.abs(n[2]) ? (_px, py, pz) => [pz, py] : (px, py) => [px, py], w, 0, t);
+      each([a, b, c], n, (px, py, pz) => [px * x[0] + py * x[1] + pz * x[2], px * y[0] + py * y[1] + pz * y[2]], w, s * s * (3 - 2 * s), t, x as [number, number, number]);
+    } else each([a, b, c], n, Math.abs(n[1]) > .7 ? (px, _py, pz) => [px, pz] : Math.abs(n[0]) > Math.abs(n[2]) ? (_px, py, pz) => [pz, py] : (px, py) => [px, py], w, 0, t, null);
   }
 }
 /**
@@ -166,23 +167,29 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   /** A foot set a little into the ground asks for the ground's own shade. */
   const shadeOn = (x: number, y: number, z: number): number => { const top = terrain.heightAt(x, z); return shade(x, y < top + .6 && y > top - 4 ? top + .6 : y, z); };
   const inside = (x: number, z: number): boolean => x >= 0 && z >= 0 && x <= 500 && z <= 500;
+  /** Shade and lamp light of the faces round one corner: a face takes a neighbour's if nobody could tell them apart. */
+  const alike = (known: Map<string, [number, number][]>, at: string, shade: number, lamp: number): [number, number] => {
+    const list = known.get(at) ?? known.set(at, []).get(at)!, same = list.find(([s, l]) => Math.abs(s - shade) < .03 && Math.abs(Math.sqrt(l) - Math.sqrt(lamp)) < .02); if (same) return same;
+    list.push([shade, lamp]); return [shade, lamp];
+  };
   scene.traverse((o: any) => {
     if (!o.isMesh) return;
     const g = o.geometry as BufferGeometry, P = g.attributes.position, C = g.attributes.color, u = o.material.uniforms ?? {};
     if (g.attributes.sn) return;
     if (o.isInstancedMesh) return copies(o);
     if (g.attributes.grain) {
-      const tint = u.uTint.value.r, both = new Map<string, Shape>(), of = blocks(g, o.userData.rock, o.userData.near);
-      faces(g, (tri, n, lay, w, end, first) => {
+      const tint = u.uTint.value.r, both = new Map<string, Shape>(), of = blocks(g, o.userData.rock, o.userData.near), known = new Map<string, [number, number][]>();
+      faces(g, (tri, n, lay, w, end, first, runs) => {
         const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
-        const blue = inLode(mx, my, mz), id = isSoft(tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const)) ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!, face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w}`;
+        const corners = tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const), soft = isSoft(corners);
+        const grain = way(corners, n as [number, number, number], runs, lay), blue = inLode(mx, my, mz), id = soft ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!, face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w} ${grain ?? 'kept'}`;
         s.index.push(...tri.map((i) => s.point(`${i} ${face}`, () => {
-          const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (1 - end * .22 * w * dull); shed(x, y, z, n[0], n[1], n[2], light);
-          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...lay(x, y, z), w, sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0]];
+          const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (grain ? 1 : 1 - end * .22 * w * dull); shed(x, y, z, n[0], n[1], n[2], light);
+          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...(grain ?? lay(x, y, z)), grain ? w : w + KEPT, sky(x, y, z), ...alike(known, `${x} ${y} ${z}`, shadeOn(x + n[0], y + n[1], z + n[2]), blue ? Math.max(light[2], light[0]) : light[0])];
         })));
       });
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'), shape = s.clip(SHORT).geometry(); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
+        const [lode, block] = id.split('|'), shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } if (!block) { add(lode ? 'props of the lode' : 'props', shape, lode ? cool : warm); continue; }
         fading(o.userData.rock ? 'mine props' : 'small props', shape, lode ? cool : warm);
       }
     } else if (o.name === 'river') river(o);

@@ -61,20 +61,10 @@ fn @ambient(nn: vec3f, face: vec3f, sky: f32, land: f32) -> vec3f {
 fn @sun(nn: vec3f, lit: f32, shade: f32, sky: f32, cloud: f32) -> vec3f {
   return ${v3(SKY.sun)} * (vec3f(lit) + vec3f(2.8, 3.0, 3.7) * ((1.0 - lit) * shade)) * (max(dot(nn, ${SUN}), 0.0) * smoothstep(0.0, .03, sky) * cloud);
 }`,
-  /** The engine's haze has one colour; the room's is gold towards the sun and dusty violet away from it. This adds the difference, undone by the engine's fade. */
+  /** Finished light. The air between here and the eye is the engine's (zone.fog), near and far alike. */
   end: `
 fn @end(c: vec3f, alpha: f32, nn: vec3f, p: PixelIn, z: ZoneRow) -> Surface {
-  let d = -p.view;
-  let az = clamp(dot(normalize(d.xz + 1e-5), ${S2}) * .5 + .5, 0.0, 1.0);
-  let lit = smoothstep(-220.0, -10.0, p.pos.y - d.y * p.dist * .5) * .8 + .2;
-  let s = max(dot(d, ${SUN}), 0.0);
-  let s4 = s * s * s * s;
-  let gold = mix(vec3f(.7, .4, .25), vec3f(1.0, .54, .2), az * az);
-  let own = mix(vec3f(.44, .27, .32), gold, lit * (az * .7 + .3)) + vec3f(.39, .195, .06) * (s4 * s4 * s4 * lit);
-  let x = p.air * ${n(HAZE.density)};
-  let low = ${n(HAZE.low)} * p.air * exp(min(-(p.pos.y - d.y * p.air * .5) / ${n(HAZE.height)}, 5.5));
-  let gone = min(exp(x * x + low) - 1.0, 6.0);
-  return Surface(max(c + (own - z.fog.rgb) * (gone * (1.0 - smoothstep(170.0, 240.0, p.dist))), vec3f(0.0)), alpha, nn, .9, vec3f(0.0), 0.0, 1.0);
+  return Surface(max(c, vec3f(0.0)), alpha, nn, .9, vec3f(0.0), 0.0, 1.0);
 }`,
   /** The bare sky in a direction, with no sun, cloud or far country. */
   dome: `
