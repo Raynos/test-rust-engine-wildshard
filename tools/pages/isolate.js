@@ -17,10 +17,15 @@ const BEGIN = []; // `online.ts` puts the addresses here
 const MOST = 16 << 20;
 /** Milliseconds after which nobody will come any more, and the memory is given back. */
 const PATIENCE = 20_000;
+/** Milliseconds without a byte after which a file on its way counts as lost, and whoever waits asks for it anew. */
+const QUIET = 5000;
+/** Milliseconds that a new service worker leaves to the one before it. */
+const AFTER = 30_000;
 
 const KEPT = "page-files", WORLD = "data/world.wsworld", OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
 const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"];
+const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
 /** Hashes by name, of the page that was opened last. */
 let goesWith = null;
 const lastList = () => caches.open(KEPT).then((c) => c.match(place(...LIST))).then((r) => r?.json()).catch(() => null);
@@ -36,9 +41,11 @@ async function learn(page) {
   return { list, stored: list ? store().catch(() => {}) : null };
 }
 
-/** Keeps a file, if it is the one that the page goes with. */
-async function keep(name, hash, copy) {
-  const bytes = await copy.arrayBuffer(), is = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes), 0, 8);
+/** Keeps a file, if it is the one that the page goes with. `moved` is told whenever something of it comes. */
+async function keep(name, hash, copy, moved) {
+  const reader = copy.body.getReader(), parts = [];
+  for (let part; !(part = await reader.read()).done; moved()) parts.push(part.value);
+  const bytes = await new Blob(parts).arrayBuffer(), is = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes), 0, 8);
   if ([...is].map((b) => b.toString(16).padStart(2, "0")).join("") !== hash) return;
   const c = await caches.open(KEPT);
   await c.put(place(name, hash), new Response(bytes, { headers: { "content-type": copy.headers.get("content-type") ?? "" } }));
@@ -51,23 +58,33 @@ function ours(r) {
   return answer;
 }
 
-/** Files on their way into the cache, by name. */
+/** Files on their way into the cache, by name, and when something of each came last. */
 const coming = new Map();
+/** Waits until a file is in the cache. One that has stopped coming is given up: while it hangs, Chrome and Firefox
+ *  let nobody else ask for the same address. */
+async function arrived(name) {
+  for (let file; (file = coming.get(name)); await Promise.race([file.stored, sleep(500)])) {
+    if (Date.now() - file.at < QUIET) continue;
+    file.stop();
+    return void coming.delete(name);
+  }
+}
 
 /** One of the page's own files: what has begun already, or what is kept here, or from the network. */
-async function own(name, request, taken) {
+async function own(name, request, taken, stop) {
   const hash = (await (goesWith ??= lastList()))?.[name];
   // Two may ask for the same picture, and the second one waits until the first one has it. Only the engine asks
-  // for the world, and again only when the first answer has stopped coming: waiting for that might never end.
-  if (hash && !taken && name !== WORLD) await coming.get(name);
+  // for the world, and again only when it has given up the first answer.
+  if (hash && !taken && name !== WORLD) await arrived(name);
   const kept = hash && !taken && await caches.open(KEPT).then((c) => c.match(place(name, hash))).catch(() => null);
   if (kept) return { answer: ours(kept) };
   // What the browser itself remembers may be from the last release: with `no-cache` it asks if that still holds.
-  const r = await (taken ?? get(request.url, hash ? "no-cache" : request.cache));
+  const line = new AbortController(), r = await (taken ?? get(request.url, hash ? "no-cache" : request.cache, line.signal));
   if (!hash || !r.ok) return { answer: ours(r) };
-  const stored = keep(name, hash, r.clone()).catch(() => {}).finally(() => { if (coming.get(name) === stored) coming.delete(name); });
-  coming.set(name, stored);
-  return { answer: ours(r), stored };
+  const file = { at: Date.now(), stop: stop ?? (() => line.abort()) };
+  file.stored = keep(name, hash, r.clone(), () => { file.at = Date.now(); }).catch(() => {}).finally(() => { if (coming.get(name) === file) coming.delete(name); });
+  coming.set(name, file);
+  return { answer: ours(r), stored: file.stored };
 }
 
 /** By address, without what stands behind a question mark: what was asked for and nobody has taken yet. */
@@ -106,7 +123,7 @@ function begin(url) {
       while (waiting > MOST) await new Promise((go) => { room = go; });
     }
   }).catch((e) => { wrong = e; }).finally(() => { over = true; wake(); });
-  begun.set(bare(url), async () => {
+  const take = async () => {
     taken = true;
     const r = await answer;
     if (!r.ok) return fetch(url);
@@ -121,7 +138,8 @@ function begin(url) {
       },
       cancel: forget,
     }));
-  });
+  };
+  begun.set(bare(url), Object.assign(take, { stop: forget }));
   setTimeout(() => {
     if (taken) return;
     begun.delete(bare(url));
@@ -131,8 +149,11 @@ function begin(url) {
 }
 
 let all = Promise.resolve();
-self.addEventListener("install", () => {
-  self.skipWaiting();
+self.addEventListener("install", (e) => {
+  // The one before is still giving a page its files. Firefox ends it at once when the next one takes over: a file
+  // on its way then ends too early, without an error, or comes from the browser's cache and the last release.
+  if (self.registration.active) e.waitUntil(sleep(AFTER).then(() => self.skipWaiting()));
+  else self.skipWaiting();
   // Only on the very first visit: later the page finds its world on disk, and asks for what is new itself.
   if (!self.registration.active) all = Promise.all(BEGIN.map((name) => begin(new URL(name, self.registration.scope).href)));
 });
@@ -142,7 +163,7 @@ self.addEventListener("message", (e) => { if (e.data === "begin") e.waitUntil(al
 /** Asked anew by address. When a page is loaded again, Safari asks for the worker's script with a condition of
  *  its own ("only if it changed"), and the answer to that, 304 without a body, can't be passed on: the worker
  *  then never starts, and its error has no words. This way the browser's own cache sees to it. */
-const get = (url, cache) => fetch(url, { cache: cache === "only-if-cached" ? "default" : cache });
+const get = (url, cache, signal) => fetch(url, { cache: cache === "only-if-cached" ? "default" : cache, signal });
 
 self.addEventListener("fetch", (e) => {
   const { request } = e, page = request.mode === "navigate", scope = self.registration.scope;
@@ -164,7 +185,7 @@ self.addEventListener("fetch", (e) => {
   // The page's addresses end in ?v= and the hash, but others ask for a file by its bare name.
   const name = url.startsWith(scope) ? bare(url).slice(scope.length) : "";
   if (plain && (OWN.test(name) || name === WORLD)) {
-    const file = own(name, request, taken);
+    const file = own(name, request, taken, take?.stop);
     e.waitUntil(file.then((f) => f.stored).catch(() => {}));
     return e.respondWith(file.then((f) => f.answer));
   }

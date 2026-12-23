@@ -8,6 +8,8 @@
 //   come from the service worker by then, and the world's file too: nothing but the page is asked for again;
 // - a release with another world comes while the browser's cache still has the files of the last one: none of
 //   those may be used;
+// - the drawing worker's code stops coming in the middle, and the page is loaded again: nobody may wait for the
+//   first answer then;
 // - somebody was on the page that is online now, with its service worker, and comes back to the new one;
 // - the same, but the old page stays open in its tab, the new one comes in another tab, and then the old tab is
 //   loaded again;
@@ -43,10 +45,10 @@ const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'po
 const BROWSERS = [['chrome', 'chromium', { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', '--disable-gpu'] }], ['safari', 'webkit', {}], ['firefox', 'firefox', {}]] as const;
 
 /** The new site with other engine code, as after the next release. */
-const NEXT = 'next', SOON = 'a release while the old files are still in the cache', LEFT = 'beside a tab left open on the page that is online now';
+const NEXT = 'next', LOST = 'loaded again after a file stopped coming', SOON = 'a release while the old files are still in the cache', LEFT = 'beside a tab left open on the page that is online now';
 let bad = 0;
-for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loaded again', [now, now, now]], [SOON, [now, NEXT, NEXT]], ...(was ? [['from the page that is online now', [was, now, now]], [LEFT, [was, now, now]], ['back to the page that is online now', [now, was, was]]] : [])] as [string, string[]][]) {
-  let site = sites[0]!, release = 1;
+for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loaded again', [now, now, now]], [SOON, [now, NEXT, NEXT]], [LOST, [now, now]], ...(was ? [['from the page that is online now', [was, now, now]], [LEFT, [was, now, now]], ['back to the page that is online now', [now, was, was]]] : [])] as [string, string[]][]) {
+  let site = sites[0]!, release = 1, lost = what === LOST;
   const own: string[] = [];
   const server = createServer((ask, answer) => {
     const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file);
@@ -64,7 +66,9 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
     const age = what === SOON && !file.endsWith('.html') ? 600 : 1, now = `${tag.slice(0, -1)}-${['client.js', 'page.html', 'isolate.js', WORLD].includes(file) ? release : ''}"`;
     const head = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': `max-age=${age}`, etag: now, 'last-modified': s.mtime.toUTCString() };
     if (ask.headers['if-none-match'] === now) return void answer.writeHead(304, head).end();
-    answer.writeHead(200, { ...head, 'content-length': body.length }).end(body);
+    answer.writeHead(200, { ...head, 'content-length': body.length });
+    if (lost && file === 'worker.js') return void answer.write(body.subarray(0, 5));
+    answer.end(body);
   });
   const port = await new Promise<number>((got) => { const s = listen().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => got(port)); }); });
   await new Promise<void>((up) => server.listen(port, '127.0.0.1', up));
@@ -89,6 +93,7 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
       const began = Date.now();
       if (what === LEFT && i) p = i === 1 ? await tab() : tabs[0];
       if (i && !(what === LEFT && i === 1)) await p.reload().catch(() => {}); else await p.goto(`http://127.0.0.1:${port}/`).catch(() => {});
+      if (what === LOST && !i) { await sleep(6000); lost = false; continue; }
       let there: any = null;
       const fine = () => there?.isolated && there.said === 'runs' && there.zones === 10 && there.release === release && there.world === release;
       while (!fine() && Date.now() - began < 12_000) {
