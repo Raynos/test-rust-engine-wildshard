@@ -396,11 +396,10 @@ fn a_calm_flight_is_never_late() {
         rig.brain.forget_history();
         s
     };
-    // It starts at full speed from one frame to the next. At rest near pages are held for what is near alone, so a
-    // few shapes wait for theirs then, and the next finer ones for those.
+    // It starts at full speed from one frame to the next. A few shapes may wait for their near pages then.
     let s = go(120);
-    assert_eq!((s.late_pages, s.overdue_pages, s.quality_frames), (0, 0, 0), "{s:?}");
-    assert!(s.late_near <= 3 && s.late_after <= 3 && s.late_px < 3.0, "{s:?}");
+    assert_eq!((s.late_pages, s.late_after, s.overdue_pages, s.quality_frames), (0, 0, 0, 0), "{s:?}");
+    assert!(s.late_near <= 3 && s.late_px < 2.0, "{s:?}");
     // From then on nothing is late.
     let s = go(3000);
     assert_eq!((s.late_pages, s.late_after, s.late_near, s.overdue_pages, s.quality_frames), (0, 0, 0, 0, 0), "{s:?}");

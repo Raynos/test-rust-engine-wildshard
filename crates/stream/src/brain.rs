@@ -605,6 +605,9 @@ const LOOK_PART: u32 = 20;
 const CUTS_PART: u32 = 35;
 const WANTS_PART: u32 = 30;
 const SWEEP_PART: u32 = 15;
+/// Near pages are held so many metres further out also at rest, or a sudden start would find shapes that are here
+/// and near pages that aren't.
+const NEAR_SPARE: f32 = 12.0;
 /// Metres a second by which the lead of near pages shrinks when the camera slows down.
 const LEAD_GOES: f32 = 20.0;
 /// A slide is looked at once in so many frames at least.
@@ -1296,7 +1299,7 @@ impl Brain {
         let end = len(std::array::from_fn(|k| self.path[k] - old_path[k] + step[k]));
         // It grows at once with the speed, and goes slowly.
         let old_lead = self.live_lead;
-        self.live_lead = (self.speed * self.cfg.near_lead_s).min(LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
+        self.live_lead = (self.speed * self.cfg.near_lead_s).clamp(NEAR_SPARE, LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
         let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
