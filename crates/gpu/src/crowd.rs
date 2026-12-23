@@ -286,7 +286,7 @@ impl Filling {
     pub fn whole(&self) -> bool {
         self.done == self.library.len()
     }
-    /// The next few, and the byte that they go to.
+    /// The next few, and the place of the first among all matrices.
     pub fn next(&mut self, hero: &Hero) -> Option<(usize, &[hero::Matrix])> {
         if self.whole() {
             return None;
@@ -294,7 +294,7 @@ impl Filling {
         let to = (self.done + A_FRAME).min(self.library.len());
         self.some.clear();
         self.library.fill(hero, self.done..to, &mut self.some);
-        let at = self.done * hero.bones.len() * size_of::<hero::Matrix>();
+        let at = self.done * hero.bones.len();
         self.done = to;
         Some((at, &self.some))
     }

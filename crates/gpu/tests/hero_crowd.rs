@@ -826,3 +826,16 @@ fn look() {
         std::fs::write(format!("{dir}/crowd-{name}.rgba"), picture.as_flattened()).unwrap();
     }
 }
+
+#[test]
+fn the_moments_come_one_after_the_other_and_fill_their_room() {
+    let hero = Hero::read(POST).unwrap();
+    let mut filling = gpu::crowd::Filling::new(&hero);
+    let mut there = 0;
+    while let Some((at, some)) = filling.next(&hero) {
+        assert_eq!(at, there);
+        there += some.len();
+    }
+    assert!(filling.whole());
+    assert_eq!(there, Library::new(&hero).len() * hero.bones.len());
+}
