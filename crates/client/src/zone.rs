@@ -193,8 +193,8 @@ pub struct Head {
     pub picture: [u32; 3],
     /// That picture's row, which follows the zone's tiles in the texture table: `ground_row`.
     pub picture_row: [u32; 4],
-    /// How many of its parts belong to models that can be seen from so far away: see `STEPS`.
-    pub part_steps: [u32; STEPS.len() + 1],
+    /// See [`part_steps`].
+    pub part_steps: [u32; PART_STEPS],
 }
 
 impl Head {
@@ -677,10 +677,20 @@ fn note_ball(page: &mut [u32], models: &[Model]) {
     page[at..at + 4].copy_from_slice(&centre.extend(radius).to_array().map(f32::to_bits));
 }
 
-/// Metres of error of a model that is seen from about 2 km, 1 km and 500 m. A zone keeps the
-/// state only of the models that can be seen, so one with thousands of small ones takes little
-/// room from afar.
-const STEPS: [f32; 3] = [1.8, 0.9, 0.45];
+pub const PART_STEPS: usize = 16;
+
+/// `ends`: how many parts there are up to the end of each model, with those first that are seen from
+/// farthest away. A zone keeps the state only of the models that can be seen, so it takes little room
+/// from afar. This is how many parts it asks for: each step has about 1.4 times those of the one
+/// before, so it never has much more than it needs, and always whole models.
+fn part_steps(ends: &[u32]) -> [u32; PART_STEPS] {
+    let all = ends.last().copied().unwrap_or(0);
+    std::array::from_fn(|k| {
+        let least = all as f32 * 0.5f32.powf((PART_STEPS - 1 - k) as f32 * 0.5);
+        let end = ends.iter().find(|&&end| end > 0 && end as f32 >= least);
+        end.copied().unwrap_or(all)
+    })
+}
 
 /// What the zone calls a tree, and what else stands as high as one on its own foot: the crowns and
 /// limbs of Pine Hollow's giants are only `static` in its file.
@@ -691,10 +701,12 @@ fn is_tree(m: &format::Model) -> bool {
 }
 
 /// Every model's parts, and the first part of each group, both counted from the zone's first.
-/// Then how many parts the models up to each of `STEPS` have, and all. `errors` are the
-/// streamer's.
+/// Then [`part_steps`]. `errors` are the streamer's.
 #[allow(clippy::type_complexity)]
-fn models(t: &Tables, errors: &[f32]) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>, [u32; 4]) {
+fn models(
+    t: &Tables,
+    errors: &[f32],
+) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>, [u32; PART_STEPS]) {
     // How far off a model is still seen, as the error that its coarsest groups have.
     let mut far = vec![0f32; t.models.len()];
     for (g, &error) in t.groups.iter().zip(errors) {
@@ -709,7 +721,7 @@ fn models(t: &Tables, errors: &[f32]) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>,
     for (i, g) in t.groups.iter().enumerate() {
         groups[g.model as usize].push((i, g));
     }
-    let mut steps = [0; 4];
+    let mut ends = Vec::with_capacity(t.models.len());
     let mut rows = vec![ModelRow::default(); t.models.len()];
     let mut first_part = vec![NONE; t.groups.len()];
     let mut parts = Vec::new();
@@ -737,12 +749,9 @@ fn models(t: &Tables, errors: &[f32]) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>,
             sphere: t.models[m].sphere,
             ..Default::default()
         };
-        for (step, least) in steps.iter_mut().zip(STEPS.into_iter().chain([0.0])) {
-            if far[m] >= least {
-                *step = parts.len() as u32;
-            }
-        }
+        ends.push(parts.len() as u32);
     }
+    let steps = part_steps(&ends);
     (rows, parts, first_part, steps)
 }
 
@@ -1070,6 +1079,21 @@ mod tests {
     use super::*;
     use crate::links::kid_words;
     use stream::ChildRef;
+
+    #[test]
+    fn a_step_ends_with_a_model_and_is_never_much_too_large() {
+        let mut ends = vec![0];
+        (0..900u32).for_each(|i| ends.push(ends[i as usize] + [1, 3, 40, 2, 0][i as usize % 5]));
+        let steps = part_steps(&ends);
+        assert_eq!(steps[PART_STEPS - 1], ends[900]);
+        assert!(steps.iter().all(|s| ends.contains(s)));
+        for (a, b) in steps.iter().zip(&steps[1..]) {
+            assert!(a <= b && *b as f32 <= *a as f32 * 1.42 + 40.0, "{a} {b}");
+        }
+        assert_eq!(part_steps(&[0, 0]), [0; PART_STEPS]);
+        assert_eq!(part_steps(&[]), [0; PART_STEPS]);
+        assert_eq!(part_steps(&[0, 7]), [7; PART_STEPS]);
+    }
 
     pub fn kid(group: u32) -> ChildRef {
         ChildRef {

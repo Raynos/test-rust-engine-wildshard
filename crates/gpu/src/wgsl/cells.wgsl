@@ -10,6 +10,8 @@ struct Cell {
   cell: vec2i,
   part_count: u32,   // it has room for so many; models with later parts aren't shown
   open: u32,         // 1 while the zone shows more than its far shape
+  late: u32,         // not 0: models with so many parts or later ones had no room until `came`
+  came: f32,
 }
 
 fn ws_cell_row(row: u32) -> Cell {
@@ -17,5 +19,6 @@ fn ws_cell_row(row: u32) -> Cell {
   return Cell(ws_tables[at], ws_tables[at + 1u], ws_tables[at + 2u], ws_tables[at + 3u],
               ws_tables[at + 4u], ws_tables[at + 5u], ws_tables[at + 6u], ws_tables[at + 7u],
               ws_tables[at + 8u], vec2i(vec2u(ws_tables[at + 9u], ws_tables[at + 10u])),
-              ws_tables[at + 11u], ws_tables[at + 12u]);
+              ws_tables[at + 11u], ws_tables[at + 12u], ws_tables[at + 13u],
+              bitcast<f32>(ws_tables[at + 14u]));
 }

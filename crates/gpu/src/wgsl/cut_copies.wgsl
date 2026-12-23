@@ -6,6 +6,9 @@
 @group(0) @binding(8) var<storage, read_write> ws_chores_next: Steps;
 @group(0) @binding(9) var<storage, read> ws_spots_done: array<u32, 8>;
 
+// About as long as a slide between two shapes takes.
+const LATE_S = 0.5;
+
 @compute @workgroup_size(64)
 fn place(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= min(ws_spots_done[3], arrayLength(&ws_spots))) { return; }
@@ -49,6 +52,14 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
     grow = round(grow * 255.0) / 255.0;
     if (grow <= 0.0) { return; }
   }
+  // Their zone had no room for them until just now. They grow in, or all would stand there at once.
+  var here = 1.0;
+  if (cell.late != 0u && ws_tables[model] + parts >= cell.late) {
+    let since = ws_frame.cam_pos.w - cell.came;   // less than 0 if the clock was put back for a still
+    here = select(round(min(since / LATE_S, 1.0) * 255.0) / 255.0, 1.0, since < 0.0);
+    grow = min(grow, here);
+    if (grow <= 0.0) { return; }
+  }
   let q = vec4f(xyz, sqrt(max(1.0 - dot(xyz, xyz), 0.0)));
   // The columns of its turn, each by its own scale.
   let x = vec3f(1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + q.w * q.z), 2.0 * (q.x * q.z - q.w * q.y)) * size.x;
@@ -88,7 +99,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   // nothing. A form's error is in proportion to the distance from which it is wanted, so the picture
   // changes by the same number of pixels in every moment, however near the eye is.
   var away = 0.0;
-  if (gone_at <= 0.0 && batch < 1.0) {
+  if (gone_at <= 0.0 && batch < 1.0 && here >= 1.0) {
     var top = 0u;
     while (top < parts && ws_parts[first_part + top].error > 1e30) { top++; }
     if (top < parts) {
