@@ -1,5 +1,6 @@
 //! Turns a scene pack (`.wspack`) into a shard (`.wshard`), and shards into a world.
 
+pub mod across;
 pub mod astc;
 pub mod bvh;
 pub mod cluster;
@@ -10,6 +11,7 @@ pub mod fields;
 pub mod ground;
 pub mod half;
 pub mod light;
+pub mod lit;
 pub mod look;
 pub mod marks;
 pub mod mesh;

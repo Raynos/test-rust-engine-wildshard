@@ -34,6 +34,8 @@ pub struct Shade {
     meshes: Vec<Bvh>,
     spaces: Vec<Stand>,
     sky: Vec<Vec3>,
+    /// For each space, how far from a point the sun's rays start: metres along its normal, and then towards the sun.
+    offsets: Vec<[f32; 2]>,
 }
 
 /// What stands in one space.
@@ -70,6 +72,8 @@ struct Node {
 pub const SKY_RAYS: usize = 48;
 const SKY_REACH: f32 = 250.0;
 const SUN_REACH: f32 = 2_000.0;
+/// Metres off a face where rays start, so that it doesn't shade itself.
+const LIFT: f32 = 0.02;
 
 pub struct Caster {
     pub mesh: usize,
@@ -79,8 +83,8 @@ pub struct Caster {
 }
 
 impl Shade {
-    /// `casters` holds a list for each space.
-    pub fn new(meshes: Vec<Bvh>, casters: &[Vec<Caster>]) -> Self {
+    /// `casters` and `offsets` hold an entry for each space.
+    pub fn new(meshes: Vec<Bvh>, casters: &[Vec<Caster>], offsets: Vec<[f32; 2]>) -> Self {
         let spaces = casters.iter().map(|c| Stand::new(c)).collect();
         // Evenly spread directions, the same at every point: smooth, never speckled.
         let sky = (0..SKY_RAYS)
@@ -91,7 +95,7 @@ impl Shade {
                 Vec3::new(r * a.cos(), y, r * a.sin())
             })
             .collect();
-        Self { meshes, spaces, sky }
+        Self { meshes, spaces, sky, offsets }
     }
 
     fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, far: f32, but: Option<&Instead>) -> bool {
@@ -145,17 +149,19 @@ impl Shade {
         if spots.is_empty() {
             return [1.0; 2];
         }
-        let lift = normal * 0.02;
+        let lift = normal * LIFT;
         let mut lit = 0.0;
         if let Some(sun) = sun {
             let sun = sun.normalize_or(Vec3::Y);
             let side = sun.any_orthonormal_vector();
             let up = sun.cross(side);
+            let [out, along] = self.offsets.get(space).copied().unwrap_or_default();
+            let start = if along > 0.0 { normal * out.max(LIFT) + sun * along } else { normal * out.max(LIFT) };
             let n = spots.len().max(4);
             for k in 0..n {
                 let a = k as f32 * 2.4;
                 let d = (sun + (side * a.cos() + up * a.sin()) * 0.012).normalize();
-                if !self.blocked(space, spots[k % spots.len()] + lift, d, SUN_REACH, but) {
+                if !self.blocked(space, spots[k % spots.len()] + start, d, SUN_REACH, but) {
                     lit += 1.0 / n as f32;
                 }
             }
@@ -241,4 +247,94 @@ fn build(list: &[Caster], ids: &mut [u32], offset: u32, nodes: &mut Vec<Node>) {
     nodes[me].at = nodes.len() as u32;
     nodes[me].count = 0;
     build(list, r, offset + mid as u32, nodes);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A box from `min` to `max`, as triangles that face outward.
+    fn block(min: Vec3, max: Vec3) -> Vec<[Vec3; 3]> {
+        let p = |i: usize| Vec3::new([min.x, max.x][i & 1], [min.y, max.y][i >> 1 & 1], [min.z, max.z][i >> 2 & 1]);
+        let t = [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]];
+        t.iter().map(|t| t.map(p)).collect()
+    }
+    fn shade(blocks: &[[Vec3; 2]], offset: [f32; 2]) -> Shade {
+        let t: Vec<[Vec3; 3]> = blocks.iter().flat_map(|b| block(b[0], b[1])).collect();
+        let (min, max) = blocks.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |a, b| (a.0.min(b[0]), a.1.max(b[1])));
+        Shade::new(vec![Bvh::new(&t)], &[vec![Caster { mesh: 0, to_zone: Affine3A::IDENTITY, min, max }]], vec![offset])
+    }
+    const OUT: f32 = 0.35;
+
+    /// A rib 20 cm high on a roof shades the tiles beside it, unless the shade is asked for further out, as a room does
+    /// with `normalBias`. The sky's light doesn't change, and what is higher shades as before.
+    #[test]
+    fn what_stands_nearer_than_the_offset_throws_no_shade() {
+        let sun = Some(Vec3::new(1.0, 1.0, 0.0));
+        let look = |high: f32, offset| {
+            let rib = [Vec3::new(0.0, -0.1, -5.0), Vec3::new(0.3, high, 5.0)];
+            shade(&[rib], offset).at(0, &[Vec3::new(-0.05, 0.0, 0.0)], Vec3::Y, sun)
+        };
+        let (now, out) = (look(0.2, [0.0, 0.0]), look(0.2, [OUT, 0.0]));
+        assert_eq!((now[0], out[0]), (0.0, 1.0));
+        assert_eq!(now[1], out[1], "the sky's light");
+        assert_eq!(look(2.0, [OUT, 0.0])[0], 0.0, "a wall still shades");
+        // Towards the sun as well: 0.35 m up and 0.3 m along reach over a rib of half a metre.
+        assert_eq!((look(0.5, [OUT, 0.0])[0], look(0.5, [OUT, 0.3])[0]), (0.0, 1.0));
+        assert_eq!(look(0.2, [0.0, 0.0]), look(0.2, [0.02, 0.0]), "less than the 2 cm changes nothing");
+    }
+
+    /// Of the places on the inside of a closed room with walls and a roof 20 cm thick that look towards the sun: how
+    /// many get sun, and how far the furthest of them lies from the next wall or the roof. A face turned away gets
+    /// none from its shader, whatever is stored there.
+    fn leaks(offset: [f32; 2]) -> (usize, usize, f32) {
+        const T: f32 = 0.2;
+        let (a, b) = (Vec3::new(-3.0, 0.0, -3.0), Vec3::new(3.0, 3.0, 3.0));
+        let mut walls = vec![];
+        for k in 0..3 {
+            for (from, to) in [(a[k] - T, a[k]), (b[k], b[k] + T)] {
+                let (mut min, mut max) = (a - Vec3::splat(T), b + Vec3::splat(T));
+                (min[k], max[k]) = (from, to);
+                walls.push([min, max]);
+            }
+        }
+        let house = shade(&walls, offset);
+        let (mut sunny, mut all, mut deep) = (0, 0, 0.0f32);
+        for sun in [Vec3::new(-0.5, 1.0, -0.34), Vec3::new(1.0, 0.3, 0.2), Vec3::new(0.1, 1.0, 0.0)] {
+            for (k, (side, n)) in (0..3).flat_map(|k| [(k, (a[k], 1.0)), (k, (b[k], -1.0))]) {
+                let mut normal = Vec3::ZERO;
+                normal[k] = n;
+                if normal.dot(sun) <= 0.0 {
+                    continue;
+                }
+                for i in 0..41 * 41 {
+                    let on = [i % 41, i / 41].map(|v| v as f32 / 40.0 * 0.98 + 0.01);
+                    let mut at = Vec3::ZERO;
+                    at[k] = side;
+                    for (j, on) in [(k + 1) % 3, (k + 2) % 3].into_iter().zip(on) {
+                        at[j] = a[j] + (b - a)[j] * on;
+                    }
+                    all += 1;
+                    if house.at(0, &[at], normal, Some(sun))[0] > 0.0 {
+                        sunny += 1;
+                        let to = |j: usize| if sun[j] > 0.0 { b[j] - at[j] } else { at[j] - a[j] };
+                        deep = deep.max((0..3).filter(|j| *j != k).map(to).fold(f32::INFINITY, f32::min));
+                    }
+                }
+            }
+        }
+        (sunny, all, deep)
+    }
+
+    /// A room that asks for its shade nearly a metre on towards the sun sees through a thin roof just below it. So does
+    /// the cook, there and nowhere else.
+    #[test]
+    fn sun_gets_into_a_house_only_just_below_its_roof() {
+        for offset in [[0.0, 0.0], [0.35, 0.19], [0.12, 0.91], [0.06, 1.46]] {
+            let (sunny, all, deep) = leaks(offset);
+            println!("offset {offset:?}: {sunny} of {all} places inside get sun, up to {deep:.2} m from the roof or a wall");
+            assert!(deep <= offset[1], "{deep} m with {offset:?}");
+            assert!(offset[1] > 0.0 || sunny == 0);
+        }
+    }
 }

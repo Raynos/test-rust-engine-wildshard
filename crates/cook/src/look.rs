@@ -39,12 +39,15 @@ pub struct Looks<'a> {
     shaders: Option<Evaluator>,
     /// Materials whose shaders return finished light.
     unlit: Vec<bool>,
+    /// Those that do so wherever they were asked, so that the engine adds no light of its own.
+    finished: Vec<bool>,
 }
 
 impl<'a> Looks<'a> {
     pub fn new(pack: &'a Pack, pictures: &'a Pictures) -> Result<Self> {
         let shaders = Evaluator::new(pack, pictures)?;
         let mut unlit = vec![false; pack.json.materials.len()];
+        let mut finished = unlit.clone();
         if let Some(e) = &shaders {
             // Whether a shader finishes its own light is asked of the shader itself, on
             // a few spots that have nothing special about them.
@@ -71,9 +74,10 @@ impl<'a> Looks<'a> {
             for ((m, _), r) in spots.iter().zip(e.run(pack, &spots)?) {
                 sums[*m as usize] += r.lit / 16.0;
             }
+            finished = sums.iter().map(|l| *l > 0.999).collect();
             unlit = sums.into_iter().map(|l| l > 0.5).collect();
         }
-        Ok(Self { pack, pictures, shaders, unlit })
+        Ok(Self { pack, pictures, shaders, unlit, finished })
     }
     pub fn is_unlit(&self, material: usize) -> bool {
         self.unlit[material]
@@ -100,6 +104,15 @@ impl<'a> Looks<'a> {
     /// Whether its shader reads the author's colour or extra values.
     pub fn needs_near(&self, material: usize) -> bool {
         self.shader_reads(material, &["col", "extra"])
+    }
+    /// Whether a point's look goes by the sun and sky that reach it.
+    pub fn reads_light(&self, material: usize) -> bool {
+        self.shader_reads(material, &["sun", "sky"])
+    }
+    /// Whether the sun and the sky stored at the points show on it. A shader that finishes its own light gets none
+    /// from the engine, so what it doesn't read itself nobody sees.
+    pub fn shows(&self, material: usize) -> [bool; 2] {
+        ["sun", "sky"].map(|n| !self.finished[material] || self.shader_reads(material, &[n]))
     }
     /// Whether the material's shader, or anything in its module, touches one of these
     /// inputs. Input names are fixed by the contract, so looking for `.name` is enough: a

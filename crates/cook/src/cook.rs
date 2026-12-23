@@ -8,7 +8,7 @@ use crate::look::Looks;
 use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
-use crate::scene::{Baker, Placement, Set, Source, THIN_FROM, sets, shade, sources};
+use crate::scene::{Baker, FACE_OFF, Placement, Set, Source, THIN_FROM, sets, shade, sources};
 use crate::stand_ins::{LightOf, StandIns, over_surface, swaps};
 use crate::texture::Pictures;
 use crate::wspack::{Alpha, Far, Kind, Pack, Result, Side};
@@ -22,6 +22,7 @@ use format::{NONE, name_hash};
 use glam::{Affine3A, DVec3, Mat3, Quat, Vec3, Vec4};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::BTreeMap;
 use std::time::Instant;
 use stream::meta::{MAX_KIDS, MAX_PARENTS};
 
@@ -80,13 +81,14 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let sun = |set: &Set| json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
     let surface_light = |set: &Set, p: &Placement, but: Option<&Instead>| {
         let both = json.materials[set.material].side == Side::Double;
-        over_surface(&src[set.mesh], &p.to, both, |at, up| shadows.without(but, set.space, &[at], up, sun(set)))
+        let [lit, open] = over_surface(&src[set.mesh], &p.to, both, set.list.len(), |at, up| shadows.without(but, set.space, &[at], up, sun(set)));
+        [if set.full_sun { 1.0 } else { lit }, open]
     };
     let crowns: Vec<bool> = json.meshes.iter().map(|m| m.leaves.is_some()).collect();
     let stand_ins = StandIns::find(&src, &crowns, &all, &shadows, |at, p, crown| {
         let set = &all[at];
         if !lit_in_place(set, crowns[set.mesh]) {
-            return Some(copy_light(set, p, &src[set.mesh], &shadows, None, sun(set)));
+            return Some(copy_light(set, p, &src[set.mesh], &shadows, None, json).0);
         }
         crown.then(|| surface_light(set, p, None))
     });
@@ -119,7 +121,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
             if points[i] || lit_in_place(set, crowns[set.mesh]) {
                 surface_light(set, p, but)
             } else {
-                copy_light(set, p, src, &shadows, but, sun(set))
+                copy_light(set, p, src, &shadows, but, json).0
             }
         },
     );
@@ -128,6 +130,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         for l in &lines {
             eprintln!("cook:   {l}");
         }
+        dark_tops(&models, &src, &crowns, &shadows, &stand_ins, json);
     }
     let (min, max) = still_bounds(&all, &src);
     let grid = Grid::fit(min, max);
@@ -158,11 +161,13 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         let list: Vec<(&Set, &[Placement])> = parts.iter().map(|s| (*s, &s.list[..])).collect();
         shapes.push((grid, baker.shape(&list, grid, false)?));
     }
-    let Baker { surfaces, near, stuck, .. } = baker;
-    lap("light and look");
-    if std::env::var_os("COOK_LOOK_ONLY").is_some() {
-        return Err("stopped after light and look, as asked".into());
+    let Baker { surfaces, near, faces, stuck, .. } = baker;
+    if options.progress && json.spaces.iter().any(|s| s.face_light == Some(true)) {
+        eprintln!("cook: light on {} faces over 1 m2: {} are off by over {FACE_OFF} of 255, {} of them evenly lit, at worst {:.0} at {:.1?}", faces.seen, faces.off, faces.plain, faces.worst, faces.at.to_array());
+        let mean = faces.added.map(|v| v / faces.area.max(1.0));
+        eprintln!("cook: light fitted at {} corners: over {:.0} m2 on average {:+.2} of 255 sun and {:+.2} sky", faces.moved, faces.area, mean[0], mean[1]);
     }
+    lap("light and look");
 
     let squares = [HALF_CELL, HALF_LAND].map(|half| grid.square(half));
     let mut ground = Ground::find(&pack_file, &src, &all, &looks);
@@ -397,6 +402,12 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         "material '{}': {n} of its folded triangles have two corners that agree in everything, so its shader can't open them, and they are left out. Give the corners different numbers in `uv` or `extra` that the shader reads",
         json.materials[m as usize].name
     )).collect());
+    if faces.off > 0 {
+        report.warn(vec![format!(
+            "{} of {} faces over 1 m2 have corners that give over {FACE_OFF} of 255 more or less light than reaches the face; {} of them are evenly lit, where it shows, at worst {:.0} at {:.1?}",
+            faces.off, faces.seen, faces.plain, faces.worst, faces.at.to_array()
+        )]);
+    }
     report.warn(crate::tables::over_share(&file)?);
     report.warn(crown_notes);
     report.warn(seen);
@@ -1307,14 +1318,53 @@ struct Placed {
     sphere: [f64; 4],
 }
 /// Sun and sky on a copy, just above its top: is this spot in the open? `but`: a thing that throws no shade on it.
-fn copy_light(set: &Set, p: &Placement, src: &Source, shadows: &Shade, but: Option<&Instead>, sun: Option<Vec3>) -> [f32; 2] {
+/// Second, whether no light at all comes there. Its top then mostly lies inside a neighbour while the rest of it may
+/// stand in the open, so it has the mean light on its faces.
+fn copy_light(set: &Set, p: &Placement, src: &Source, shadows: &Shade, but: Option<&Instead>, json: &crate::wspack::Json) -> ([f32; 2], bool) {
+    let sun = json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
     let (mid, top) = ((src.min + src.max) / 2.0, src.max.y);
     let half = (src.max - src.min) / 2.0;
     let spots = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)].map(|(x, z)| {
         let at = Vec3::new(mid.x + x * half.x, top, mid.z + z * half.z);
         p.to.transform_point3(at) + Vec3::Y * 0.1
     });
-    shadows.without(but, set.space, &spots, Vec3::Y, sun)
+    let light = shadows.without(but, set.space, &spots, Vec3::Y, sun);
+    let dark = light[0].max(light[1]) < crate::scene::NO_LIGHT as f32 / 255.0;
+    let [lit, open] = if dark {
+        let both = json.materials[set.material].side == Side::Double;
+        over_surface(src, &p.to, both, set.list.len(), |at, up| shadows.without(but, set.space, &[at], up, sun))
+    } else {
+        light
+    };
+    ([if set.full_sun { 1.0 } else { lit }, open], dark)
+}
+
+/// Says which copies have no light at their top, and what they get from their faces.
+fn dark_tops(models: &[&Set], src: &[Source], crowns: &[bool], shadows: &Shade, stand_ins: &StandIns, json: &crate::wspack::Json) {
+    let mut kinds: BTreeMap<&str, (usize, usize, f32)> = BTreeMap::new();
+    for set in models.iter().filter(|s| s.mover.is_none() && !lit_in_place(s, crowns[s.mesh])) {
+        let found: Vec<f32> = set.list.par_iter().filter_map(|p| {
+            let but = match stand_ins.of(set, &p.to) {
+                Some(LightOf::Copy(_)) => return None,
+                of => of.and_then(LightOf::without),
+            };
+            let (light, dark) = copy_light(set, p, &src[set.mesh], shadows, but, json);
+            dark.then_some(light[0].max(light[1]) * 255.0)
+        }).collect();
+        if !found.is_empty() {
+            let k = kinds.entry(&json.meshes[set.mesh].name).or_default();
+            k.0 += found.len();
+            k.1 += found.iter().filter(|l| **l > 20.0).count();
+            k.2 = found.iter().fold(k.2, |a, &b| a.max(b));
+        }
+    }
+    let (all, lit) = kinds.values().fold((0, 0), |a, k| (a.0 + k.0, a.1 + k.1));
+    eprintln!("cook: light on copies: {all} have none at their top, {lit} of them more than 20 of 255 on their faces");
+    let mut list: Vec<_> = kinds.into_iter().filter(|k| k.1.1 > 0).collect();
+    list.sort_by_key(|k| std::cmp::Reverse(k.1.1));
+    for (name, (n, lit, most)) in list.into_iter().take(12) {
+        eprintln!("cook:   light on {name}: {n} dark at the top, {lit} over 20, at most {most:.0}");
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1338,10 +1388,9 @@ fn place(
     let ms = sphere_around(&spheres);
     let c = p.to.transform_point3(Vec3::new(ms[0] as f32, ms[1] as f32, ms[2] as f32));
     let light = if set.mover.is_none() && !built.prelit {
-        let sun = json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
         match stand_ins.of(set, &p.to) {
             Some(LightOf::Copy(light)) => *light,
-            of => copy_light(set, p, src, shadows, of.and_then(LightOf::without), sun),
+            of => copy_light(set, p, src, shadows, of.and_then(LightOf::without), json).0,
         }
     } else {
         [1.0, 1.0]

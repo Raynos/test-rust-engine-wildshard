@@ -58,7 +58,8 @@ fn replaced(s: &Set, list: &[(usize, usize)], sources: &[Source], sets: &[Set]) 
         .filter(|&(i, _)| {
             let m = &sources[sets[i].mesh];
             let room = sizes(m) * APART;
-            !std::ptr::eq(&sets[i], s) && end(&sets[i]) < end(s) && m.min.cmpge(own.min - room).all() && m.max.cmple(own.max + room).all()
+            !std::ptr::eq(&sets[i], s) && end(&sets[i]) < end(s)
+                && (slimmer(own, m) || m.min.cmpge(own.min - room).all() && m.max.cmple(own.max + room).all())
         })
         .collect();
     found.sort_unstable();
@@ -69,10 +70,19 @@ fn replaced(s: &Set, list: &[(usize, usize)], sources: &[Source], sets: &[Set]) 
     let off = (min - own.min).abs().max((max - own.max).abs()) / size;
     // Nor is a cave the stand-in of the many things in it.
     let alike = found.iter().any(|&(i, _)| overlap(own, &sources[sets[i].mesh]));
-    if !alike || off.max_element() > APART {
+    let slim = found.iter().any(|&(i, _)| slimmer(own, &sources[sets[i].mesh]));
+    if !slim && (!alike || off.max_element() > APART) {
         found.clear();
     }
     found
+}
+
+/// Whether `own` lies within `full` and is as high: the plain trunk of a tree has lost the branches that make the
+/// full one's box so wide.
+fn slimmer(own: &Source, full: &Source) -> bool {
+    let size = (full.max - full.min).max(Vec3::splat(1e-3));
+    let (low, high) = ((own.min - full.min) / size, (full.max - own.max) / size);
+    low.min(high).min_element() > -0.01 && low.y.max(high.y) < 0.05
 }
 
 /// Of these, what is on the screen just before `s` takes over: those that leave together with the last that is like
@@ -179,8 +189,11 @@ impl StandIns {
 }
 
 /// The mean light of a shape that is lit point by point, taken at places spread evenly over its surface.
-pub fn over_surface(src: &Source, to: &Affine3A, both_sides: bool, light: impl Fn(Vec3, Vec3) -> [f32; 2]) -> [f32; 2] {
-    const PLACES: usize = 48;
+///
+/// Sun is there or not at each place, so a mean over 48 of them is easily off by 20 of 255. Among many copies that
+/// evens out. A shape that stands only a few times is looked at in a thousand places.
+pub fn over_surface(src: &Source, to: &Affine3A, both_sides: bool, copies: usize, light: impl Fn(Vec3, Vec3) -> [f32; 2]) -> [f32; 2] {
+    let places: usize = if copies > 16 { 48 } else { 1024 };
     let turn = Mat3::from(to.matrix3);
     let flip = turn.determinant().signum();
     let faces: Vec<(Vec3, Vec3)> = src
@@ -195,7 +208,7 @@ pub fn over_surface(src: &Source, to: &Affine3A, both_sides: bool, light: impl F
     let (mut sum, mut passed, mut n) = ([0.0; 2], 0.0, 0);
     for (at, up) in faces {
         passed += up.length();
-        while n < PLACES && passed >= all * (n as f32 + 0.5) / PLACES as f32 {
+        while n < places && passed >= all * (n as f32 + 0.5) / places as f32 {
             let up = up.normalize_or(Vec3::Y);
             let mut l = light(at, up);
             if both_sides {
@@ -263,4 +276,33 @@ pub fn swaps(sources: &[Source], crowns: &[bool], sets: &[Set], shade: &Shade, s
         out[0].push(line);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Of a crown that stands once every leaf may have sun or none, and a stand-in gets the mean of them.
+    #[test]
+    fn the_light_of_a_single_crown_is_more_than_a_lucky_guess() {
+        let mut dice = 1u32;
+        let mut next = || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 8) as f32 / (1u32 << 24) as f32
+        };
+        for share in [0.1f32, 0.3, 0.6] {
+            // Leaves of one size, each in a place of its own, `share` of them in the sun.
+            let mut src = Source { pos: vec![], nrm: vec![], uv: vec![], col: vec![], extra: vec![], tris: vec![], flat: true, leaf: Some(1), min: Vec3::ZERO, max: Vec3::ONE };
+            let sunny: Vec<bool> = (0..5000).map(|_| next() < share).collect();
+            for i in 0..5000 {
+                let at = Vec3::new(i as f32 * 10.0, 0.0, 0.0);
+                src.pos.extend([at, at + Vec3::Z, at + Vec3::X]);
+                src.tris.push([0, 1, 2].map(|k| i as u32 * 3 + k));
+            }
+            let truth = sunny.iter().filter(|s| **s).count() as f32 / 5000.0;
+            let light = |at: Vec3, _: Vec3| [sunny[(at.x / 10.0) as usize] as u32 as f32; 2];
+            let l = over_surface(&src, &Affine3A::IDENTITY, false, 1, light);
+            assert!((l[0] - truth).abs() * 255.0 < 12.0, "{} instead of {} of 255", l[0] * 255.0, truth * 255.0);
+        }
+    }
 }

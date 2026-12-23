@@ -24,7 +24,7 @@ fn zone(sun: Option<Sun>, warm: Option<SunFog>) -> Vec<u8> {
 }
 
 fn sun() -> Option<Sun> {
-    Some(Sun { dir: [0.0, 1.0, 0.0], color: [1.0; 3] })
+    Some(Sun { dir: [0.0, 1.0, 0.0], color: [1.0; 3], offset: None })
 }
 
 #[test]

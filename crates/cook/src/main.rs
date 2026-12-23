@@ -1,5 +1,6 @@
 //! `cook <in.wspack> <out.wshard>`, `cook check <file.wshard>` for the crack proof, and
-//! `cook world <layout.json> <out.wsworld>`. `cook pieces <in.wspack>` lists the props that
+//! `cook world <layout.json> <out.wsworld>`. `cook border <file.wshard>` is the first part of
+//! that proof alone: every step by itself, and where the zone's edges are open. `cook pieces <in.wspack>` lists the props that
 //! a zone holds many times over without saying that they are copies.
 //! `cook <in.wspack> <out.wshard> rounded` keeps places only as fine as they can be seen, for the new form.
 //! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
@@ -45,6 +46,10 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", proof?);
             fits.map(|_| ())
         }
+        [cmd, path] if cmd == "border" => {
+            println!("{}", cook::prove::Prover::new(&read(path)?)?.run(0, 1)?);
+            Ok(())
+        }
         [cmd, path] if cmd == "pieces" => {
             println!("{}", cook::pieces(&read(path)?)?);
             Ok(())
@@ -85,6 +90,13 @@ fn run(args: &[String]) -> Result<(), String> {
             print!("{input}: {}", cook::size::size(&file, pack.as_ref())?);
             Ok(())
         }
+        [cmd, input, shard, more @ ..] if cmd == "light" && matches!(more.len(), 0 | 1 | 5) => {
+            let n: Vec<f32> = more.iter().map(|a| a.parse().map_err(|_| format!("{a} is no number"))).collect::<Result<_, _>>()?;
+            let near = n.get(1..5).map(|p| (glam::Vec3::new(p[0], p[1], p[2]), p[3]));
+            let pack = cook::wspack::Pack::read(&read(input)?)?;
+            print!("{}", cook::lit::report(&pack, &read(shard)?, n.first().map_or(1, |n| n.max(1.0) as usize), near)?);
+            Ok(())
+        }
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =
                 serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
@@ -102,9 +114,10 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cooked.report.text);
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] | cook check <file.wshard> \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] | cook check <file.wshard> | cook border <file.wshard> \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] \
+                  | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),
     }
 }

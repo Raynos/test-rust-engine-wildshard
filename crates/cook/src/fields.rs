@@ -53,6 +53,7 @@ pub fn fields(
                 diameter: 0.,
                 mover: None,
                 shade: false,
+                full_sun: false,
                 list: vec![],
             };
             let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];

@@ -132,6 +132,9 @@ json! {
         /// False if its shader does its own fog.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fog: Option<bool>,
+        /// False if it gets the whole sun, whatever stands before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        takes_shade: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         standard: Option<Standard>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,10 +187,22 @@ json! {
         /// cook's warnings.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mist: Option<[f32; 2]>,
+        /// Corners get the light that suits the faces around them, not that at the corner alone.
+        #[serde(default, rename = "faceLight", skip_serializing_if = "Option::is_none")]
+        face_light: Option<bool>,
         #[serde(rename = "box")]
         bounds: [f32; 6],
     }
-    Sun { dir: V3, color: V3, }
+    Sun {
+        dir: V3,
+        color: V3,
+        /// Where the room asks for the sun's shade of a point, if not right at it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<SunOffset>,
+    }
+    /// Metres from a point: along its normal, and from there on towards the sun. What stands nearer throws no shade
+    /// on it. A shadow picture's `normalBias` and `bias` do the same.
+    SunOffset { normal: f32, along: f32, }
     Sky {
         zenith: V3,
         horizon: V3,
@@ -490,6 +505,11 @@ impl Pack {
                     return Err(format!("spaces[{i}].grade has {n} entries, not 32 x 32 x 32"));
                 }
             }
+            if let Some(o) = s.sun.as_ref().and_then(|s| s.offset.as_ref())
+                && ![o.normal, o.along].iter().all(|v| (0.0..=5.0).contains(v))
+            {
+                return Err(format!("spaces[{i}].sun.offset takes metres from 0 to 5"));
+            }
             if let Some(f) = &s.fog.sun {
                 finite(&f.color, format!("spaces[{i}].fog.sun"))?;
                 if !(f.power.is_finite() && f.power > 0.0) || s.sun.is_none() {
@@ -642,6 +662,7 @@ impl PackBuilder {
                 cutoff: None,
                 screen: None,
                 fog: None,
+                takes_shade: None,
                 standard: Some(Standard {
                     color: [1.0; 3],
                     rough: 1.0,
@@ -658,7 +679,7 @@ impl PackBuilder {
             instances: vec![],
             spaces: vec![Space {
                 name: "open".into(),
-                sun: Some(Sun { dir: [0.5, 0.7, 0.3], color: [3.0, 2.9, 2.6] }),
+                sun: Some(Sun { dir: [0.5, 0.7, 0.3], color: [3.0, 2.9, 2.6], offset: None }),
                 sky: Sky {
                     zenith: [0.2, 0.4, 0.8],
                     horizon: [0.6, 0.7, 0.8],
@@ -672,6 +693,7 @@ impl PackBuilder {
                 glow: None,
                 grade: None,
                 mist: None,
+                face_light: None,
                 bounds,
             }],
             openings: vec![],

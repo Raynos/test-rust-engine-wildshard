@@ -15,6 +15,7 @@ use format::point::morph;
 use format::types::{cluster_flags, group_flags};
 use format::world::unpack_far_triangle;
 use format::{Group, NEVER, NONE, Page, Shard, lod};
+use crate::across::Sight;
 use glam::Vec3;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -567,18 +568,42 @@ impl Prover {
         // Along both lines the two sides must also meet in height at every step. A slit of a
         // sixteenth of the step's error is a sixteenth of a pixel high where the step begins.
         let lines = [cell, land].map(|half| Outline::of(&source, half));
-        let finest = [vec![0.0; lines[0].tops.len()], lines[1].slits()];
+        let mut finest = [vec![0.0; lines[0].tops.len()], lines[1].slits()];
         let step = 2.0 * self.trees[0].step;
         // All of them are named at the end, after the proof has followed every cut.
         let mut parted: Vec<String> = Vec::new();
+        // What the finest shape shows, for who looks across a place. Made when the first one is found.
+        let mut whole: Option<Sight> = None;
+        // The pack itself may be open. That too is looked at, or heights alone would excuse gaps in later steps.
+        for k in 0..finest[1].len() {
+            if finest[1][k] > 0.05 {
+                let whole = whole.get_or_insert_with(|| Sight::new(&source));
+                finest[1][k] = lines[1].seen_through(k, land, 0.05, whole, None);
+            }
+        }
+        let mut closed = 0;
         for (i, cut) in steps.iter().enumerate() {
             let drawn = self.check(cut).map_err(|e| format!("step cut {i}: {e}"))?;
             let error = if i == 0 { 0.0 } else { 2f32.powi(i as i32 - 1) / 64.0 };
             let most = (error.min(16.0) / 16.0).max(0.05) + step;
             let [outer, inner] = [cell, land].map(|half| Outline::of(&drawn, half));
-            for (slits, finest, half) in [(outer.slits_to(&lines[0], most), &finest[0], cell), (inner.slits(), &finest[1], land)] {
+            // Heights that differ only say where to look. Inside, both sides are in the file: a look across decides.
+            let mut slits = inner.slits();
+            let named: Vec<usize> = (0..slits.len()).filter(|&k| slits[k] > most).collect();
+            if error <= 16.0 && !named.is_empty() {
+                let (now, whole) = (Sight::new(&drawn), &*whole.get_or_insert_with(|| Sight::new(&source)));
+                for k in named {
+                    let open = inner.seen_through(k, land, most, &now, Some(whole));
+                    slits[k] = finest[1][k] + open;
+                    closed += (open <= most) as usize;
+                }
+            }
+            for (slits, finest, half, tops) in [
+                (outer.slits_to(&lines[0], most), &finest[0], cell, &outer.tops),
+                (slits, &finest[1], land, &inner.tops),
+            ] {
                 // From 16 m of error on it's the last shape, again and again.
-                if error <= 16.0 && let Err(e) = shut(&slits, finest, most, half) {
+                if error <= 16.0 && let Err(e) = shut(&slits, finest, most, half, tops) {
                     let from = if i == 0 { 0.0 } else { away(i as i32 - 1) };
                     parted.push(format!("\n  {error} m of error, seen from {from:.0} m above: {e}"));
                 }
@@ -614,6 +639,12 @@ impl Prover {
                 " WARNING: the pack itself is open at {land} m, along {:.1} m of the line and up to {:.2} m high.",
                 open as f32 * SPOTS,
                 finest[1].iter().copied().fold(0.0, f32::max)
+            );
+        }
+        if closed > 0 {
+            let _ = write!(
+                out,
+                " At {closed} places and steps along {land} m the two sides end at different heights, but no look across finds a gap."
             );
         }
         if s.apart.places > 0 {
@@ -699,7 +730,7 @@ const NEAR_LINE: f32 = 1.5;
 /// How far behind it, for steep faces: a rock whose top edge lies on the line has its face
 /// further in. Ground that rises there closes nothing, and what is seen from beyond that is not
 /// what should be there.
-const BEHIND_LINE: f32 = 12.0;
+pub const BEHIND_LINE: f32 = 12.0;
 
 /// Things this high may stand on ground that crosses the outer border and be gone on one side of
 /// it: the ground under a kerb closes the line without it.
@@ -853,6 +884,21 @@ impl Outline {
         self.tops.iter().enumerate().map(|(k, t)| Self::open(&look(t)[k], t[0], t[1])).collect()
     }
 
+    /// Metres of height that are truly open at spot `k`, for who looks across the line from its lower side: the most
+    /// that any one direction shows.
+    pub fn seen_through(&self, k: usize, half: f32, most: f32, now: &Sight, finest: Option<&Sight>) -> f32 {
+        let n = self.tops.len() / 4;
+        let [inside, outside] = self.tops[k];
+        if !inside.is_finite() || !outside.is_finite() {
+            return 0.0;
+        }
+        let along = ((k % n) as f32 + 0.73) * SPOTS - half;
+        let out = [Vec3::NEG_X, Vec3::X, Vec3::NEG_Z, Vec3::Z][k / n];
+        let place = out * half + if k / n < 2 { Vec3::Z } else { Vec3::X } * along;
+        let over = if inside < outside { out } else { -out };
+        now.open(place, over, [inside.min(outside), inside.max(outside)], most, finest)
+    }
+
     /// The same between this outline and what a neighbour with the finest shape has there, where
     /// `most` metres may be open.
     pub fn slits_to(&self, finest: &Self, most: f32) -> Vec<f32> {
@@ -873,7 +919,7 @@ impl Outline {
 
 /// Says where a line is open by more than `most` past what the finest shape already is, and by
 /// how much more.
-fn shut(slits: &[f32], finest: &[f32], most: f32, half: f32) -> Result<(), String> {
+fn shut(slits: &[f32], finest: &[f32], most: f32, half: f32, tops: &[[f32; 2]]) -> Result<(), String> {
     let over: Vec<f32> = slits.iter().zip(finest).map(|(s, f)| if s - f > most { s - f } else { 0.0 }).collect();
     // The highest places, each away from those before it: one known opening must not hide others.
     let n = slits.len() / 4;
@@ -893,7 +939,9 @@ fn shut(slits: &[f32], finest: &[f32], most: f32, half: f32) -> Result<(), Strin
     let named = places.iter().map(|&at| {
         let known = if finest[at] >= 0.01 { format!(" (and {:.2} m in the finest shape)", finest[at]) } else { String::new() };
         let side = ["west", "east", "north", "south"][at / n];
-        format!("{:.2} m high on the {side} side at {:.0} m{known}", over[at], (at % n) as f32 * SPOTS - half)
+        let from = tops[at][0].min(tops[at][1]);
+        let from = if from.is_finite() { format!(", from y {from:.2} up") } else { String::new() };
+        format!("{:.2} m high on the {side} side at {:.0} m{from}{known}", over[at], (at % n) as f32 * SPOTS - half)
     });
     Err(format!(
         "at {half} m, up to {}, where {most:.2} m is allowed; {length:.0} m of the line in all, {:.0} m2",

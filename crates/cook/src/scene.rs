@@ -115,6 +115,8 @@ pub struct Set {
     pub mover: Option<usize>,
     /// Whether it throws shade.
     pub shade: bool,
+    /// Whether nothing throws shade on it, its own parts included. Never in a space without a sun.
+    pub full_sun: bool,
     pub list: Vec<Placement>,
 }
 
@@ -127,6 +129,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
     for i in &pack.json.instances {
         let far = i.far.unwrap_or(Far::Auto);
         let shade = i.shade.unwrap_or(true);
+        let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
         let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
         let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade);
         let at = *index.entry(key).or_insert_with(|| {
@@ -140,6 +143,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 diameter: 0.,
                 mover: i.mover,
                 shade,
+                full_sun,
                 list: vec![],
             });
             out.len() - 1
@@ -170,6 +174,8 @@ struct Raw<'a> {
     origin: Vec3,
     /// Whose light it has, if it isn't its own.
     light_of: Option<&'a LightOf>,
+    /// Whether it has the whole sun: so does all of its material.
+    full_sun: bool,
 }
 
 impl Raw<'_> {
@@ -210,6 +216,8 @@ pub struct Baker<'a> {
     pub sources: &'a [Source],
     pub looks: &'a Looks<'a>,
     pub shade: &'a Shade,
+    /// How well corners give the light of their faces, over all shapes so far.
+    pub faces: Faces,
     pub stand_ins: &'a StandIns,
     pub surfaces: Surfaces,
     /// Triangles of puffs that no shader can open, by material: two of their corners agree in everything.
@@ -220,6 +228,8 @@ pub struct Baker<'a> {
 }
 type NearKey = [u16; 8];
 
+/// Below this, of 255, in sun and sky no light comes to a place at all: mostly it lies inside something.
+pub const NO_LIGHT: u8 = 5;
 /// Edges longer than this are cut where light or colour changes along them.
 const LONG_EDGE: f32 = 3.0;
 const EDGE_ROUNDS: usize = 5;
@@ -238,6 +248,7 @@ impl<'a> Baker<'a> {
             looks,
             shade,
             stand_ins,
+            faces: Faces::default(),
             surfaces: Surfaces::new(crate::marks::puffs(pack, sources)),
             stuck: Default::default(),
             near: Vec::new(),
@@ -316,6 +327,7 @@ impl<'a> Baker<'a> {
                             tint: p.tint,
                             origin: p.to.translation.into(),
                             light_of,
+                            full_sun: set.full_sun,
                         };
                         *index.entry(raw.bits()).or_insert_with(|| {
                             raws.push(raw);
@@ -344,7 +356,7 @@ impl<'a> Baker<'a> {
         let mut done: Vec<([u8; 4], [u8; 2])> = Vec::new();
         for round in 0..=EDGE_ROUNDS {
             let all: Vec<_> = tris.iter().chain(&loose).copied().collect();
-            self.bake(&mut raws, &all, grid, in_zone, &mut done)?;
+            self.bake(&mut raws, &all, grid, in_zone, &mut done, &[])?;
             if std::env::var_os("COOK_TRACE").is_some() && in_zone {
                 eprintln!("round {round}: {} triangles, {} points", tris.len(), raws.len());
             }
@@ -353,6 +365,17 @@ impl<'a> Baker<'a> {
             }
         }
 
+        if (in_zone || self.crown_at.is_some()) && self.pack.json.spaces.iter().any(|s| s.face_light == Some(true)) {
+            let fit = self.fit_light(&raws, &tris, grid, &mut done);
+            // Shaders that go by the light painted these corners as dark as they were.
+            let reads: Vec<bool> = (0..self.pack.json.materials.len()).map(|m| self.looks.reads_light(m)).collect();
+            let again: Vec<u32> = fit.moved.into_iter().filter(|&v| reads[raws[v as usize].material as usize]).collect();
+            if !again.is_empty() {
+                let all: Vec<_> = tris.iter().chain(&loose).copied().collect();
+                self.bake(&mut raws, &all, grid, in_zone, &mut done, &again)?;
+            }
+            self.faces.add(fit.faces);
+        }
         let needs_near: Vec<bool> =
             (0..self.pack.json.materials.len()).map(|m| self.looks.needs_near(m)).collect();
         let verts: Vec<Vert> = raws
@@ -435,7 +458,8 @@ impl<'a> Baker<'a> {
     }
 
     /// Fills in light and look for points that don't have them yet, and one normal for
-    /// all points of a flat-shaded surface that share a place.
+    /// all points of a flat-shaded surface that share a place. With `again` only these points get a new look, from
+    /// the light they have by now.
     fn bake(
         &self,
         raws: &mut [Raw],
@@ -443,14 +467,20 @@ impl<'a> Baker<'a> {
         grid: Grid,
         in_zone: bool,
         done: &mut Vec<([u8; 4], [u8; 2])>,
+        again: &[u32],
     ) -> Result<()> {
         let first = done.len();
-        let new = raws.len() - first;
+        let list: Vec<u32> = if again.is_empty() { (first as u32..raws.len() as u32).collect() } else { again.to_vec() };
+        let new = list.len();
+        let mut slot = vec![u32::MAX; raws.len()];
+        for (i, &v) in list.iter().enumerate() {
+            slot[v as usize] = i as u32;
+        }
         // Up to six triangles around each new point.
         let mut around: Vec<Vec<u32>> = vec![Vec::new(); new];
         for (i, t) in tris.iter().enumerate() {
             for &v in t {
-                if let Some(l) = (v as usize).checked_sub(first).map(|v| &mut around[v])
+                if let Some(l) = around.get_mut(slot[v as usize] as usize)
                     && l.len() < 6
                 {
                     l.push(i as u32);
@@ -474,18 +504,21 @@ impl<'a> Baker<'a> {
                 }
             }
         }
-        let normals: Vec<Vec3> = raws[first..]
+        let normals: Vec<Vec3> = list
             .iter()
+            .map(|&v| &raws[v as usize])
             .map(|r| match flat.get(&(pos_key(r.pos), r.surface)) {
                 Some(n) => n.normalize_or(DVec3::Y).as_vec3(),
                 None => r.nrm,
             })
             .collect();
+        let has: &[([u8; 4], [u8; 2])] = done;
         let spots: Vec<(u32, Spot)> = (0..new)
             .into_par_iter()
             .map(|i| {
-                let r = &raws[first + i];
-                let p = place((first + i) as u32);
+                let v = list[i];
+                let r = &raws[v as usize];
+                let p = place(v);
                 let (mut spots, mut size, mut uv_size) = (vec![], 0f32, 0f32);
                 for &t in &around[i] {
                     let t = &tris[t as usize];
@@ -500,7 +533,9 @@ impl<'a> Baker<'a> {
                     uv_size = uv_size.max(uv.distance(r.uv));
                 }
                 let surface = &self.surfaces.list[r.surface as usize];
-                let light = if let Some(&LightOf::Copy(light)) = r.light_of {
+                let light = if !again.is_empty() {
+                    has[v as usize].1.map(|l| l as f32 / 255.0)
+                } else if let Some(&LightOf::Copy(light)) = r.light_of {
                     light
                 } else if in_zone || self.crown_at.is_some() {
                     // A single static crown has one known place. Sample the world there,
@@ -524,6 +559,7 @@ impl<'a> Baker<'a> {
                 } else {
                     [1.0, 1.0]
                 };
+                let light = [if r.full_sun { 1.0 } else { light[0] }, light[1]];
                 // A block that stands once is looked at where it stands, as it is lit there: a
                 // shader may go by its place in the zone.
                 let (at, facing, stands) = self.stood(p, normals[i], r.origin);
@@ -542,15 +578,192 @@ impl<'a> Baker<'a> {
             })
             .collect();
         let looks = self.looks.many(&spots)?;
-        for ((r, n), (look, (_, spot))) in
-            raws[first..].iter_mut().zip(normals).zip(looks.iter().zip(&spots))
-        {
-            r.nrm = n;
+        for ((&v, n), (look, (_, spot))) in list.iter().zip(normals).zip(looks.iter().zip(&spots)) {
             let c = look.color.map(encode_channel);
             let light = spot.light.map(|v| (v * 255.0).round() as u8);
-            done.push(([c[0], c[1], c[2], encode_glow(look.glow)], light));
+            let one = ([c[0], c[1], c[2], encode_glow(look.glow)], light);
+            if again.is_empty() {
+                raws[v as usize].nrm = n;
+                done.push(one);
+            } else {
+                done[v as usize].0 = one.0;
+            }
         }
         Ok(())
+    }
+
+    /// The light at a place of a triangle, `w` between its corners, seen from the triangle itself.
+    fn light_on(&self, raws: &[Raw<'_>], t: &[u32; 3], grid: Grid, w: [f32; 3]) -> [f32; 2] {
+        let r = t.map(|v| &raws[v as usize]);
+        let p = r.map(|r| self.stood(grid.decode(r.pos).as_vec3(), Vec3::Y, Vec3::ZERO).0);
+        let surface = &self.surfaces.list[r[0].surface as usize];
+        let flat = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
+        let n = if surface.is_flat() {
+            flat
+        } else {
+            // Once a mesh is baked its points have their normals. They may bend, but not to the other side.
+            let n = r[0].nrm * w[0] + r[1].nrm * w[1] + r[2].nrm * w[2];
+            self.stood(Vec3::ZERO, n, Vec3::ZERO).1.normalize_or(flat)
+        };
+        let sun = self.pack.json.spaces[surface.space as usize].sun.as_ref().map(|s| Vec3::from(s.dir));
+        let at = [p[0] * w[0] + p[1] * w[1] + p[2] * w[2]];
+        let but = r[0].light_of.and_then(LightOf::without);
+        let mut l = self.shade.without(but, surface.space as usize, &at, n, sun);
+        if surface.flags & cluster_flags::DOUBLE_SIDED != 0 {
+            let b = self.shade.without(but, surface.space as usize, &at, -n, sun);
+            l = [l[0].max(b[0]), l[1].max(b[1])];
+        }
+        [if r[0].full_sun { 1.0 } else { l[0] }, l[1]]
+    }
+
+    /// Corners often lie inside a post or under a rib, where no light comes, and would darken the whole face between
+    /// them. So wherever the middle of a face isn't as its corners say, they get the light that fits the places on
+    /// the faces around them best, as least squares have it. Points stay as they are, and so does the size. Only in
+    /// spaces that ask for it: where large faces have the edge of a shadow on them, it blurs that edge further.
+    fn fit_light(&self, raws: &[Raw<'_>], tris: &[[u32; 3]], grid: Grid, done: &mut [([u8; 4], [u8; 2])]) -> Fit {
+        /// Square metres from which a face is looked at.
+        const SMALL: f32 = 0.02;
+        /// How far apart, of 1, the light in the middle and between the corners may be.
+        const NEAR: f32 = 8.0 / 255.0;
+        /// Metres between places on a face.
+        const APART: f32 = 0.3;
+        /// How much a corner's own light counts against that of its faces.
+        const OWN: f32 = 0.05;
+        let area = |t: &[u32; 3]| {
+            let p = t.map(|v| grid.decode(raws[v as usize].pos).as_vec3());
+            (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0
+        };
+        let given = |t: &[u32; 3], c: usize| t.map(|v| done[v as usize].1[c] as f32 / 255.0);
+        let middle = [1.0 / 3.0; 3];
+        // The light in the middle of each face, where it's worth a look.
+        let middles: Vec<Option<[f32; 2]>> = tris
+            .par_iter()
+            .map(|t| {
+                let r = &raws[t[0] as usize];
+                let copied = matches!(r.light_of, Some(LightOf::Copy(_)));
+                let asked = self.pack.json.spaces[self.surfaces.list[r.surface as usize].space as usize].face_light == Some(true);
+                (asked && !copied && area(t) > SMALL).then(|| self.light_on(raws, t, grid, middle))
+            })
+            .collect();
+        let mut moves = vec![false; raws.len()];
+        let off: Vec<bool> = tris
+            .iter()
+            .zip(&middles)
+            .map(|(t, m)| m.is_some_and(|m| (0..2).any(|c| (given(t, c).iter().sum::<f32>() / 3.0 - m[c]).abs() > NEAR)))
+            .collect();
+        for (t, _) in tris.iter().zip(&off).filter(|o| *o.1) {
+            t.iter().for_each(|&v| moves[v as usize] = true);
+        }
+        // Places on all faces that share a corner with such a one: face, weight, corners, shares and light.
+        type Place = (u32, f32, [u32; 3], [f32; 3], [f32; 2]);
+        let places: Vec<Place> = tris
+            .par_iter()
+            .enumerate()
+            .filter(|(_, t)| t.iter().any(|&v| moves[v as usize]))
+            .flat_map_iter(|(i, t)| {
+                let area = area(t);
+                let rows = if off[i] { ((area * 2.0).sqrt() / APART).ceil().clamp(2.0, 8.0) as usize } else { 1 };
+                let n = (rows * (rows + 1) / 2) as f32;
+                let mut out: Vec<Place> = Vec::new();
+                for a in 0..rows {
+                    for b in 0..rows - a {
+                        let (a, b) = ((a as f32 + 1.0 / 3.0) / rows as f32, (b as f32 + 1.0 / 3.0) / rows as f32);
+                        let w = [1.0 - a - b, a, b];
+                        // A small face has no look of its own: its corners say what it should keep.
+                        let l = match middles[i] {
+                            Some(l) if rows == 1 => l,
+                            Some(_) => self.light_on(raws, t, grid, w),
+                            None => [0, 1].map(|c| given(t, c).iter().sum::<f32>() / 3.0),
+                        };
+                        out.push((i as u32, area / n, *t, w, l));
+                    }
+                }
+                out
+            })
+            .collect();
+        // By corner: its places.
+        let mut first = vec![0u32; raws.len() + 1];
+        for p in &places {
+            p.2.iter().for_each(|&v| first[v as usize + 1] += 1);
+        }
+        for v in 0..raws.len() {
+            first[v + 1] += first[v];
+        }
+        let mut next = first.clone();
+        let mut of = vec![(0u32, 0u8); places.len() * 3];
+        for (i, p) in places.iter().enumerate() {
+            for (k, &v) in p.2.iter().enumerate() {
+                of[next[v as usize] as usize] = (i as u32, k as u8);
+                next[v as usize] += 1;
+            }
+        }
+        let corners: Vec<usize> = (0..raws.len()).filter(|&v| moves[v]).collect();
+        let before: Vec<[u8; 2]> = done.iter().map(|d| d.1).collect();
+        for c in 0..2 {
+            let own: Vec<f32> = done.iter().map(|d| d.1[c] as f32 / 255.0).collect();
+            let mut x = own.clone();
+            // One corner after the other gets what fits best with the others as they are. Ends well before 40 rounds.
+            for _ in 0..40 {
+                let mut most = 0.0f32;
+                for &v in &corners {
+                    let list = &of[first[v] as usize..first[v + 1] as usize];
+                    let (mut up, mut down, mut mean, mut all) = (0.0, 0.0, 0.0, 0.0);
+                    for &(i, k) in list {
+                        let (_, weight, t, w, l) = &places[i as usize];
+                        let k = k as usize;
+                        let others: f32 = (0..3).filter(|o| *o != k).map(|o| w[o] * x[t[o] as usize]).sum();
+                        up += weight * w[k] * (l[c] - others);
+                        down += weight * w[k] * w[k];
+                        mean += weight * w[k] * l[c];
+                        all += weight * w[k];
+                    }
+                    if all <= 0.0 {
+                        continue;
+                    }
+                    // A corner in the dark says nothing about its faces.
+                    let toward = if own[v] < 0.02 { mean / all } else { own[v] };
+                    let to = ((up + OWN * all * toward) / (down + OWN * all)).clamp(0.0, 1.0);
+                    most = most.max((to - x[v]).abs());
+                    x[v] = to;
+                }
+                if most < 0.002 {
+                    break;
+                }
+            }
+            for &v in &corners {
+                done[v].1[c] = (x[v] * 255.0).round() as u8;
+            }
+        }
+        let moved: Vec<u32> = corners.iter().filter(|&&v| done[v].1 != before[v]).map(|&v| v as u32).collect();
+        // What is left between the corners and the faces, by the same places.
+        let mut faces = Faces { seen: tris.iter().filter(|t| area(t) > 1.0).count(), moved: moved.len(), ..Faces::default() };
+        for t in tris {
+            let area = area(t);
+            faces.area += area;
+            for (c, sum) in faces.added.iter_mut().enumerate() {
+                *sum += area * t.iter().map(|&v| done[v as usize].1[c] as f32 - before[v as usize][c] as f32).sum::<f32>() / 3.0;
+            }
+        }
+        let shows: Vec<[bool; 2]> = (0..self.pack.json.materials.len()).map(|m| self.looks.shows(m)).collect();
+        for run in places.chunk_by(|a, b| a.0 == b.0) {
+            let t = run[0].2;
+            if run.len() == 1 || run[0].1 * run.len() as f32 <= 1.0 {
+                continue;
+            }
+            let shown = shows[self.surfaces.list[raws[t[0] as usize].surface as usize].material as usize];
+            let (mut off, mut spread) = (0.0f32, 0.0f32);
+            // Light that its shader doesn't read is never off.
+            for c in (0..2).filter(|&c| shown[c]) {
+                let x = t.map(|v| done[v as usize].1[c] as f32);
+                let miss: f32 = run.iter().map(|(.., w, l)| l[c] * 255.0 - (0..3).map(|k| x[k] * w[k]).sum::<f32>()).sum();
+                off = off.max((miss / run.len() as f32).abs());
+                // From the darkest to the brightest place on it: a face with the edge of a shadow has both.
+                let (dark, bright) = run.iter().fold((1.0f32, 0.0f32), |a, p| (a.0.min(p.4[c]), a.1.max(p.4[c])));
+                spread = spread.max((bright - dark) * 255.0);
+            }
+            faces.note(off, spread < EVEN, grid.decode(raws[t[0] as usize].pos).as_vec3());
+        }
+        Fit { faces, moved }
     }
 
     /// Where a point of a shape stands in the zone, which way it faces there and where its
@@ -612,6 +825,7 @@ impl<'a> Baker<'a> {
                 } else {
                     [1.0; 2]
                 };
+                let light = [if m.full_sun { 1.0 } else { light[0] }, light[1]];
                 (m.material, Spot {
                     pos: at,
                     normal: facing,
@@ -733,6 +947,52 @@ fn split(
     }
 }
 
+/// How well the corners of faces over 1 m2 give the light that reaches the faces.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Faces {
+    pub seen: usize,
+    /// Off by over `FACE_OFF` of 255.
+    pub off: usize,
+    /// Those of them with even light. There it shows, while in the others the edge of a shadow is only washed out.
+    pub plain: usize,
+    /// How much such a one is off at worst, and where that is.
+    pub worst: f32,
+    pub at: Vec3,
+    /// Square metres of all faces, and the sun and sky that the fit added over them: of 255 times square metres.
+    pub area: f32,
+    pub added: [f32; 2],
+    /// Corners that got another light.
+    pub moved: usize,
+}
+pub const FACE_OFF: f32 = 20.0;
+/// Of 255: how far the light on a face may go up and down and still be even.
+const EVEN: f32 = 40.0;
+
+/// The faces after a fit.
+struct Fit {
+    faces: Faces,
+    /// Corners that have another light now.
+    moved: Vec<u32>,
+}
+
+impl Faces {
+    fn note(&mut self, off: f32, even: bool, at: Vec3) {
+        self.off += (off > FACE_OFF) as usize;
+        self.plain += (even && off > FACE_OFF) as usize;
+        if even && off > self.worst {
+            (self.worst, self.at) = (off, at);
+        }
+    }
+    fn add(&mut self, o: Self) {
+        (self.seen, self.off, self.plain) = (self.seen + o.seen, self.off + o.off, self.plain + o.plain);
+        (self.area, self.moved) = (self.area + o.area, self.moved + o.moved);
+        self.added = [0, 1].map(|c| self.added[c] + o.added[c]);
+        if o.worst > self.worst {
+            (self.worst, self.at) = (o.worst, o.at);
+        }
+    }
+}
+
 /// Everything still in the zone, for shadows, by space: islands don't darken the sea floor
 /// below them, which has a light of its own. Plants and see-through things are left out:
 /// they are too fine for light on points.
@@ -763,5 +1023,6 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
             casters[s.space].push(Caster { mesh: s.mesh, to_zone: p.to, min, max });
         }
     }
-    Shade::new(trees, &casters)
+    let offset = |s: &crate::wspack::Space| s.sun.as_ref()?.offset.as_ref().map(|o| [o.normal, o.along]);
+    Shade::new(trees, &casters, pack.json.spaces.iter().map(|s| offset(s).unwrap_or_default()).collect())
 }

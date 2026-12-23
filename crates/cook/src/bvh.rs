@@ -83,7 +83,12 @@ impl Bvh {
     }
 
     /// How far along `origin + dir * t` the first triangle is, if it is nearer than `far`.
-    pub fn first(&self, origin: Vec3, dir: Vec3, mut far: f32) -> Option<f32> {
+    pub fn first(&self, origin: Vec3, dir: Vec3, far: f32) -> Option<f32> {
+        self.hit(origin, dir, far).map(|(t, _)| t)
+    }
+
+    /// The same, and which triangle it is.
+    pub fn hit(&self, origin: Vec3, dir: Vec3, mut far: f32) -> Option<(f32, u32)> {
         let inv = dir.recip();
         let mut found = None;
         let mut stack = [0u32; 64];
@@ -97,9 +102,9 @@ impl Bvh {
                 continue;
             }
             if n.count > 0 {
-                for t in &self.tris[n.at as usize..(n.at + n.count) as usize] {
-                    if let Some(t) = ray_at(origin, dir, far, t) {
-                        (far, found) = (t, Some(t));
+                for k in n.at as usize..(n.at + n.count) as usize {
+                    if let Some(t) = ray_at(origin, dir, far, &self.tris[k]) {
+                        (far, found) = (t, Some((t, self.ids[k])));
                     }
                 }
             } else {

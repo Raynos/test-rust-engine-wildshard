@@ -191,8 +191,14 @@ them. Two squares are lines the cook keeps to: the cell's border at 281.25 m, an
   shapes with up to about half a metre of error near the line.
   At 281.25 m a thing up to 0.2 m high, such as a kerb, may be gone if the ground under it
   meets. Nothing taller should cross that line.
+  At 250 m, where both sides are in the file, heights only say where to look. The check then
+  looks across each such place from the lower side, in 9 directions from 4 distances up to
+  10 m. It is open if a ray gets under the ground there: it meets the back of a face, or
+  nothing with ground above it. A front that it meets more than 12 m behind the line closes
+  it only if the finest shape shows the same there. The finest shape is looked at too.
   What is reported is what a step opens past the finest shape, with that one's own opening
-  beside it, at the three highest places of each step.
+  beside it, at the three highest places of each step, and from which height up.
+  `cook border <file.wshard>` runs only this and the steps by themselves, in about a minute.
 - The far record has few points. It holds one unbroken path along each side. If that is
   still too much it gives up the 250 m line, never the border. It never does so for the sake
   of a peak: `cook check` refuses a zone that is open there. A zone whose border needs
@@ -287,13 +293,27 @@ It belongs to a group with the `BATCH` flag.
 - A shape that throws no shade and stands exactly where others leave, which together have much the same size, has
   their light, each counted by how much of it is seen from around. Else it would lie in their shade. The cook warns
   if the mean light of any such kind changes by over 6 of 255 when it takes over.
+- The plain trunk of a tree is much slimmer than the full one with its branches. It counts as its stand-in if it lies
+  within its box and is as high to 5%.
+- `Instance::light` is how much sun and sky reach that spot, measured just above the top. It multiplies the points'
+  own, which know only the model's shade on itself. If no light at all comes there, the top lies inside something, and
+  the copy has the mean light on its faces.
 - **Puffs.** Smoke, flames and mist are often squares folded to a line, which only their shader opens. The cook drops
   triangles without area, but not those of a puff: a material that blends or adds, whose shader moves points, and whose
   triangles are all closed at rest (area under 1/10,000 of the square of `max_offset`). They stay as they are, with their
   near data, up to the first painted step, and end there. Two corners in one place must differ in `uv` or `extra` that the
   shader reads; if they don't, the report names the material.
-- `Instance::light` is how much sun and sky reach that spot. It multiplies the points'
-  own, which know only the model's shade on itself.
+- **Corners inside something.** Where a corner lies in a post or under a rib, no light comes to it, and it would darken
+  the whole face. In a space with `faceLight: true` the light of corners isn't that at the corner alone: it is what
+  gives the faces around them the light that reaches them, as closely as least squares get. No point is added for it,
+  and the edges of shadows stay blurred, on open ground sometimes more so. The report says how many large faces are
+  still off. It is off unless a zone asks for it: hold the zone against its room first, with `cook light` and pictures.
+- **Where the sun's shade is asked for.** 2 cm in front of a point, and further out if the pack's
+  `sun.offset { normal, along }` says so: `max(0.02, normal)` metres along the point's normal, then `along` metres
+  towards the sun. That is what `normalBias` and `bias` of a room's shadow picture do: what stands nearer throws no
+  shade there, such as a beam on its own wall. The sky's light always starts at 2 cm.
+- **`takesShade: false`** on a material gives all that wears it the whole sun, wherever it stands. The sky's light stays
+  as it is, and it still throws shade. In a space without a sun nothing changes.
 - `PageHeader::mover` names the mover that carries them. Those batches never merge.
 
 ## 4. Segments
@@ -513,6 +533,23 @@ A piece can fold flat onto its neighbour while that neighbour is still moving. N
 drawn uses the folded points any more, so they go wherever the pieces they were joined
 to go. If those disagree it is a crack, and if what folded was not flat, its triangles
 are missing from the picture, which is one too.
+
+**Light.** `cook light <in.wspack> <its shard> [one face in how many [x y z metres]]` holds the light in a finished
+file against the light that rays find at 15 places on each face of 0.1 m2 and more. It prints square metres off by over
+20 of 255, for each material:
+
+- sunny faces with a corner in the shade: over 80% of the face stands in the sun, but one corner lies under a beam or a
+  rib and darkens it. The report also says how many such faces over 1 m2 there are;
+- faces with the edge of a sun shadow on them. There it is only blurred;
+- faces evenly in the sun or in its shade with too little or too much of it;
+- the same for the sky's light. Too little mostly means corners that lie inside something.
+
+A shader that finishes its own light (`lit` 1) and never reads `p.sky` shows no sky light, however wrong it is. That
+isn't counted, and the report says on how many square metres. The same holds for the sun.
+
+Only the zone's own shape counts. With a place and a distance, copies count too, and the worst faces are listed.
+Leaves are listed as wrong there, though they take their light in their own way. It is a yardstick and refuses nothing:
+compare a new file with the one before it.
 
 ## 12. Zone files: the new form
 

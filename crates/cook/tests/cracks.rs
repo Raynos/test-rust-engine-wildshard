@@ -291,6 +291,93 @@ fn only_what_stands_in_a_space_shades_it() {
     assert_eq!(clear, [1.0, 1.0], "a roof that throws no shade");
 }
 
+/// The plain trunk of a tree is much slimmer than the full one with its branches, but as high. It lies all inside it.
+#[test]
+fn a_plain_trunk_has_the_light_of_the_full_one() {
+    use ::cook::wspack::Far;
+    let cook = |shade: Option<bool>| {
+        let mut b = PackBuilder::new("trunks", [-100.0, 0.0, -100.0, 100.0, 40.0, 100.0]);
+        let quad = |x: [f32; 2], y: f32| [[x[0], y, -100.0], [x[1], y, -100.0], [x[1], y, 100.0], [x[0], y, 100.0]];
+        let land = b.mesh("land", &quad([-100.0, 100.0], 0.0), &[[0, 2, 1], [0, 3, 2]], &[]);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        let roof = b.mesh("roof", &quad([-100.0, 0.0], 30.0), &[[0, 2, 1], [0, 3, 2]], &[]);
+        b.place(roof, 0, Kind::Static, &[IDENTITY]);
+        let at: Vec<[f32; 12]> = (0..64).map(|i| {
+            let mut to = IDENTITY;
+            (to[3], to[7], to[11]) = ((i % 8) as f32 * 20.0 - 70.0, 0.1, (i / 8) as f32 * 20.0 - 70.0);
+            to
+        }).collect();
+        for (name, half, high, gone) in [("full", 0.7, 4.0, 200.0), ("plain", 0.08, 3.85, 900.0)] {
+            let p: Vec<[f32; 3]> = (0..8).map(|i| [0, 1, 2].map(|k| match (k, i >> k & 1 == 1) {
+                (1, up) => if up { high } else { 0.0 },
+                (_, up) => if up { half } else { -half },
+            })).collect();
+            let t = [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]];
+            let m = b.mesh(name, &p, &t, &[]);
+            let i = b.place(m, 0, Kind::Rock, &at);
+            (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(gone));
+            b.json.instances[i].shade = if gone == 900.0 { shade } else { None };
+        }
+        let file = ::cook::cook(&b.finish(), &Options::default()).expect("cook").file;
+        let s = format::Shard::parse(&file).expect("shard");
+        let pages = s.decode_all_pages().expect("pages");
+        let mut lights: Vec<([i32; 2], bool, [u8; 2])> = vec![];
+        for (_, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::INSTANCES) {
+            let (runs, list) = format::Page::parse_instances(page).expect("placements");
+            for r in runs {
+                lights.extend(list[r.first as usize..][..r.count as usize].iter().map(|c| ([c.pos[0].round() as i32, c.pos[2].round() as i32], r.gone_at > 500.0, c.light)));
+            }
+        }
+        lights.sort_unstable();
+        assert_eq!(lights.len(), 128);
+        lights
+    };
+    assert!(cook(None).chunks(2).all(|l| l[1].2[1] < 20), "without the mark it is dark inside the full one");
+    for l in cook(Some(false)).chunks(2) {
+        assert!(l[0].0 == l[1].0 && !l[0].1 && l[1].1, "one of each at a place: {l:?}");
+        assert!(l[0].2[1] > 25 && (0..2).all(|k| l[0].2[k].abs_diff(l[1].2[k]) < 6), "the plain trunk is lit as the full one: {l:?}");
+    }
+}
+
+/// A copy has one light, measured above its top. A copy whose top lies in a neighbour is still lit on its sides.
+#[test]
+fn a_copy_whose_top_lies_in_another_thing_has_the_light_of_its_faces() {
+    use ::cook::wspack::Far;
+    let mut b = PackBuilder::new("tops", [-200.0, 0.0, -200.0, 200.0, 40.0, 200.0]);
+    let land = b.mesh("land", &[[-200.0, 0.0, -200.0], [200.0, 0.0, -200.0], [200.0, 0.0, 200.0], [-200.0, 0.0, 200.0]], &[[0, 2, 1], [0, 3, 2]], &[]);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let mut block = |name: &str, x: f32, y: f32| {
+        let p: Vec<[f32; 3]> = (0..8).map(|i| std::array::from_fn(|k| [x, y, x][k] * if i >> k & 1 == 1 { 1.0 } else { -1.0 })).collect();
+        let t = [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]];
+        b.mesh(name, &p, &t, &[])
+    };
+    // Every second post has a cap that hides the uppermost of its four metres.
+    let (post, cap) = (block("post", 0.5, 2.0), block("cap", 0.6, 0.5));
+    let at = |i: usize, y: f32| {
+        let mut to = IDENTITY;
+        (to[3], to[7], to[11]) = ((i % 16) as f32 * 20.0 - 150.0, y, (i / 16) as f32 * 20.0 - 150.0);
+        to
+    };
+    let i = b.place(post, 0, Kind::Rock, &(0..256).map(|i| at(i, 2.0)).collect::<Vec<_>>());
+    (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(300.0));
+    b.place(cap, 0, Kind::Static, &(0..256).step_by(2).map(|i| at(i, 3.6)).collect::<Vec<_>>());
+    let file = ::cook::cook(&b.finish(), &Options::default()).expect("cook").file;
+    let s = format::Shard::parse(&file).expect("shard");
+    let pages = s.decode_all_pages().expect("pages");
+    let mut sky = [vec![], vec![]];
+    for (_, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::INSTANCES) {
+        let (runs, list) = format::Page::parse_instances(page).expect("placements");
+        for c in runs.iter().flat_map(|r| &list[r.first as usize..][..r.count as usize]).filter(|c| (c.pos[1] - 2.0).abs() < 0.01) {
+            let i = (0..256).find(|&i| (at(i, 0.0)[3] - c.pos[0]).abs() < 0.1 && (at(i, 0.0)[11] - c.pos[2]).abs() < 0.1).expect("a post");
+            sky[i % 2].push(c.light[1]);
+        }
+    }
+    let [capped, open] = sky;
+    assert!(capped.len() >= 128 && open.len() >= 128, "{} and {} posts", capped.len(), open.len());
+    assert!(open.iter().all(|&l| l > 250), "an open post keeps the light above its top: {open:?}");
+    assert!(capped.iter().all(|&l| l > 60), "a capped post is lit on its sides: {capped:?}");
+}
+
 /// A rock that leaves, and a plainer one inside it that stays and throws no shade: when the first goes, the second
 /// has to look the same, whether it is a copy or part of the zone's own shape. Without the mark it lies in the shade
 /// of the first.
@@ -298,7 +385,7 @@ fn only_what_stands_in_a_space_shades_it() {
 fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
     use ::cook::wspack::Far;
     // Light and colour of all that is drawn of the rocks, by rock: of the full ones, then of the plain ones.
-    let look = |rocks: usize, kind: Kind, shade: Option<bool>| -> [Vec<Vec<[u8; 5]>>; 2] {
+    let look = |rocks: usize, kind: Kind, shade: Option<bool>, takes: Option<bool>| -> [Vec<Vec<[u8; 5]>>; 2] {
         let mut b = PackBuilder::new("rocks", [-100.0, 0.0, -100.0, 100.0, 40.0, 100.0]);
         let quad = |l: [[f32; 3]; 4]| (l, [[0u32, 2, 1], [0, 3, 2]]);
         let (p, t) = quad([[-100.0, 0.0, -100.0], [100.0, 0.0, -100.0], [100.0, 0.0, 100.0], [-100.0, 0.0, 100.0]]);
@@ -308,6 +395,10 @@ fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
         let (p, t) = quad([[-100.0, 30.0, -100.0], [0.0, 30.0, -100.0], [0.0, 30.0, 100.0], [-100.0, 30.0, 100.0]]);
         let roof = b.mesh("roof", &p, &t, &[]);
         b.place(roof, 0, Kind::Static, &[IDENTITY]);
+        // And a knoll away from them: a zone that is flat and evenly lit has no last step for the rocks to end in.
+        let p = [[80.0, -1.0, 60.0], [96.0, -1.0, 60.0], [96.0, -1.0, 76.0], [80.0, -1.0, 76.0], [87.0, 5.0, 69.0]];
+        let knoll = b.mesh("knoll", &p, &[[0, 4, 1], [1, 4, 2], [2, 4, 3], [3, 4, 0]], &[]);
+        b.place(knoll, 0, Kind::Static, &[IDENTITY]);
         let block = |b: &mut PackBuilder, name: &str, half: f32| {
             let p: Vec<[f32; 3]> = (0..8).map(|i| std::array::from_fn(|k| if i >> k & 1 == 1 { half } else { -half })).collect();
             let t = [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]];
@@ -323,6 +414,7 @@ fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
         (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(200.0));
         let i = b.place(plain, 0, kind, &at);
         b.json.instances[i].shade = shade;
+        b.json.materials[0].takes_shade = takes;
         if kind == Kind::Rock {
             (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(900.0));
         }
@@ -335,18 +427,11 @@ fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
         let which = |v: [f32; 3]| at.iter().position(|to| (0..3).all(|k| (v[k] - to[k * 4 + 3]).abs() < 2.1))
             .map(|i| (i, (0..3).all(|k| (v[k] - at[i][k * 4 + 3]).abs() < 1.8) as usize));
         let mut own: Vec<Vec<([f32; 3], [u8; 5])>> = vec![vec![]; s.tables.models.len()];
-        // Every group in which no finer one ends: the finest shape of all.
-        let coarser: std::collections::BTreeSet<u32> = s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE))
-            .filter(|p| p.0.kind == format::types::page_kind::GEOMETRY)
-            .flat_map(|(_, page)| format::Page::parse(page).expect("page").clusters.iter().filter(|c| c.source != format::NONE).map(|c| c.group).collect::<Vec<_>>())
-            .collect();
         let each = |f: &mut dyn FnMut(usize, [f32; 3], [u8; 5])| {
-            for (e, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::GEOMETRY) {
-                if (e.first_group..e.first_group + e.group_count as u32).any(|g| coarser.contains(&g)) {
-                    continue;
-                }
+            for (_, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::GEOMETRY) {
                 let p = format::Page::parse(page).expect("page");
-                for c in p.clusters {
+                // What takes the place of nothing finer: the finest shape of all.
+                for c in p.clusters.iter().filter(|c| c.source == format::NONE) {
                     for v in &p.points[c.first_point as usize..][..c.point_count as usize] {
                         let at = std::array::from_fn(|k| c.origin[k] + v.pos()[k] as f32 * 2f32.powi(-(c.grid_log2 as i32)));
                         let ([r, g, b, _], [sun, sky]) = (v.color(), v.light());
@@ -381,11 +466,15 @@ fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
         full.iter().zip(plain).filter_map(|(a, b)| far(a, b)).max().unwrap_or(0)
     };
     for (rocks, kind) in [(64, Kind::Rock), (16, Kind::Static)] {
-        let with = look(rocks, kind, Some(false));
+        let with = look(rocks, kind, Some(false), None);
         let suns: Vec<u8> = with[0].iter().map(|l| l[0][3]).collect();
         assert!(suns.contains(&255) && suns.iter().any(|s| *s < 100), "some stand in the sun and some don't: {suns:?}");
         assert!(apart(&with) < 6, "{} of 255 apart as {kind:?}", apart(&with));
-        assert!(apart(&look(rocks, kind, None)) > 100, "without the mark the plain one is in the shade of the full one");
+        assert!(apart(&look(rocks, kind, None, None)) > 100, "without the mark the plain one is in the shade of the full one");
+        // What takes no shade has the whole sun under the roof as well, and there still less of the sky.
+        let whole = look(rocks, kind, Some(false), Some(false));
+        assert!(whole.iter().flatten().flatten().all(|l| l[3] == 255), "whole sun on all of them as {kind:?}");
+        assert!(whole.iter().flatten().flatten().any(|l| l[4] < 200), "the roof still hides the sky as {kind:?}");
     }
 }
 
@@ -447,6 +536,82 @@ fn a_plain_tree_has_the_light_of_the_crown_and_not_of_the_trunk() {
     // Without its mark the plain tree lies in the crown's shade, and the cook warns.
     let (_, said) = cook(None);
     assert!(said.contains("plain") && said.contains("takes over from"), "no warning: {said}");
+}
+
+/// A wall between posts, or tiles between ribs: the corners of the large face lie inside something else, where no
+/// light comes. The face is in the sun all the same, and its corners have to say so.
+#[test]
+fn a_face_is_as_bright_as_the_light_on_it_though_its_corners_are_buried() {
+    let (corners, text) = slab_between_posts(false);
+    assert!(corners.len() >= 4, "the slab has its corners: {corners:?}");
+    assert!(corners.iter().all(|l| l[0] > 200 && l[1] > 200), "the slab is dark: {corners:?}");
+    assert!(!text.contains("than reaches the face"), "{text}");
+}
+
+/// The slab's shadow falls inside the large faces of the land, where no corner can say so: the cook has to tell.
+#[test]
+fn a_shadow_that_no_corner_can_give_is_told() {
+    let (_, text) = slab_between_posts(true);
+    assert!(text.contains("than reaches the face"), "{text}");
+}
+
+/// Offsets of nothing are the same as none, to the byte. Metres that can't be meant are refused.
+#[test]
+fn a_sun_without_offsets_cooks_as_ever() {
+    use ::cook::wspack::SunOffset;
+    let cook = |offset: Option<SunOffset>| {
+        let mut b = PackBuilder::new("sun", [-20.0, 0.0, -20.0, 20.0, 20.0, 20.0]);
+        let quad = |s: f32, y: f32| [[-s, y, -s], [s, y, -s], [s, y, s], [-s, y, s]];
+        for (name, s, y) in [("land", 20.0, 0.0), ("low", 1.0, 0.25), ("roof", 5.0, 5.0)] {
+            let m = b.mesh(name, &quad(s, y), &[[0, 2, 1], [0, 3, 2]], &[]);
+            b.place(m, 0, Kind::Static, &[IDENTITY]);
+        }
+        b.json.spaces[0].sun.as_mut().expect("a sun").offset = offset;
+        ::cook::cook(&b.finish(), &Options::default()).map(|c| c.file)
+    };
+    let plain = cook(None).expect("cook");
+    assert!(plain == cook(Some(SunOffset { normal: 0.0, along: 0.0 })).expect("cook"));
+    assert!(plain != cook(Some(SunOffset { normal: 0.35, along: 0.0 })).expect("cook"), "the low sheet shades no more");
+    for bad in [-0.1, 6.0, f32::NAN] {
+        assert!(cook(Some(SunOffset { normal: bad, along: 0.0 })).is_err(), "{bad} m");
+    }
+}
+
+/// The light on the corners of a slab with a post around each of them, and the cook's report.
+fn slab_between_posts(on_land: bool) -> (Vec<[u8; 2]>, String) {
+    let mut b = PackBuilder::new("slab", [-20.0, 0.0, -20.0, 20.0, 20.0, 20.0]);
+    b.json.spaces[0].face_light = Some(true);
+    let quad = |s: f32, y: f32| [[-s, y, -s], [s, y, -s], [s, y, s], [-s, y, s]];
+    let land = b.mesh("land", &quad(20.0, 0.0), &[[0, 2, 1], [0, 3, 2]], &[]);
+    let slab = b.mesh("slab", &quad(3.0, 5.0), &[[0, 2, 1], [0, 3, 2]], &[]);
+    let p: Vec<[f32; 3]> = (0..8).map(|i| [0, 1, 2].map(|k| if i >> k & 1 == 1 { 0.3 } else { -0.3 })).collect();
+    let t = [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]];
+    let post = b.mesh("post", &p, &t, &[]);
+    if on_land {
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+    }
+    b.place(slab, 0, Kind::Static, &[IDENTITY]);
+    for (x, z) in [(-3.0, -3.0), (3.0, -3.0), (3.0, 3.0), (-3.0, 3.0)] {
+        let mut to = IDENTITY;
+        (to[3], to[7], to[11]) = (x, 5.0, z);
+        b.place(post, 0, Kind::Static, &[to]);
+    }
+    let cooked = ::cook::cook(&b.finish(), &Options::default()).expect("cook");
+    let s = format::Shard::parse(&cooked.file).expect("shard");
+    let pages = s.decode_all_pages().expect("pages");
+    let mut corners = vec![];
+    for (_, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::GEOMETRY) {
+        let p = format::Page::parse(page).expect("page");
+        for c in p.clusters {
+            for v in &p.points[c.first_point as usize..][..c.point_count as usize] {
+                let at: [f32; 3] = std::array::from_fn(|k| c.origin[k] + v.pos()[k] as f32 * 2f32.powi(-(c.grid_log2 as i32)));
+                if (at[0].abs() - 3.0).abs() < 0.01 && (at[1] - 5.0).abs() < 0.01 && (at[2].abs() - 3.0).abs() < 0.01 {
+                    corners.push(v.light());
+                }
+            }
+        }
+    }
+    (corners, cooked.report.text)
 }
 
 /// A large block that ends far away and stands once is lit where it stands, by all that stands
@@ -817,6 +982,41 @@ fn a_face_behind_the_line_closes_it() {
     assert_eq!(open(&sheet([[4.0, 0.0], [0.0, 5.0]], true)), 0.0, "one that is drawn on both sides");
     assert_eq!(open(&sheet([[30.0, 5.0], [30.0, 0.0]], false)), 5.0, "far behind");
     assert!(open(&sheet([[11.0, 5.0], [2.0, 0.0]], false)) > 4.0, "ground that rises behind");
+}
+
+/// Where the heights differ, a look across says whether it is open: a face far behind that belongs there closes it, and
+/// one that only shows because the nearer one is gone doesn't.
+#[test]
+fn a_look_across_tells_a_gap_from_a_face_further_in() {
+    use ::cook::across::Sight;
+    use ::cook::prove::{Drawn, Outline};
+    let half = 250.0;
+    let sheet = |[a, b]: [[f32; 2]; 2]| -> [Drawn; 2] {
+        let p = [[half - a[0], a[1], -9.0], [half - a[0], a[1], 9.0], [half - b[0], b[1], 9.0], [half - b[0], b[1], -9.0]].map(Vec3::from);
+        [([p[0], p[1], p[2]], 0, false), ([p[0], p[2], p[3]], 0, false)]
+    };
+    // How high the check calls it open by heights, and by looking, at the middle of the east side.
+    let open = |now: &[[Drawn; 2]], finest: &[[Drawn; 2]]| {
+        let (now, finest) = (now.concat(), finest.concat());
+        let line = Outline::of(&now, half);
+        let slits = line.slits();
+        let k = slits.len() / 4 * 3 / 2;
+        let seen = line.seen_through(k, half, 0.05, &Sight::new(&now), Some(&Sight::new(&finest)));
+        [slits[k], seen].map(|v| (v * 100.0).round() / 100.0)
+    };
+    let ring = sheet([[0.0, 0.0], [-31.0, 0.0]]);
+    let top = sheet([[20.0, 5.0], [0.0, 5.0]]);
+    let (near, far) = (sheet([[0.0, 5.0], [4.0, 0.0]]), sheet([[20.0, 5.0], [20.0, 0.0]]));
+    assert_eq!(open(&[ring, top], &[ring, top, near]), [5.0; 2], "nothing under the rock's edge");
+    assert_eq!(open(&[ring, top, far], &[ring, top, far]), [5.0, 0.0], "a rock whose face is 20 m further in");
+    assert_eq!(open(&[ring, top, far], &[ring, top, near]), [5.0; 2], "that face shows only because another is gone");
+    let back = sheet([[4.0, 0.0], [0.0, 5.0]]);
+    assert_eq!(open(&[ring, top, back], &[ring, top, near]), [5.0; 2], "the back of a face");
+    // The ring sank by 40 cm: who stands on it is under the finest ground, and still sees through.
+    let (sunk, level) = (sheet([[0.0, -0.4], [-31.0, -0.4]]), sheet([[20.0, 0.0], [0.0, 0.0]]));
+    assert_eq!(open(&[sunk, level], &[ring, level]), [0.4; 2], "the ground sank");
+    let slope = sheet([[11.0, 5.0], [0.0, 0.0]]);
+    assert_eq!(open(&[ring, slope], &[ring, slope]), [0.0; 2], "ground that meets");
 }
 
 /// A wall outside may touch the line with a crease, a little above the ground, and go on above
