@@ -929,6 +929,9 @@ pub fn start() -> Result<(), JsValue> {
     let off = canvas.transfer_control_to_offscreen()?;
     let loading = page.loading();
     let steps = loading.as_ref().map(|l| get(l, "port"));
+    // The file with all that is needed first, if there is one: `tools/pages/online.ts` names it.
+    let begin = document.query_selector("meta[name=begin]")?;
+    let begin = begin.and_then(|m| m.get_attribute("content"));
     let passed = Array::of1(&off);
     if let Some(port) = &steps {
         passed.push(port);
@@ -943,6 +946,7 @@ pub fn start() -> Result<(), JsValue> {
             ("died", died),
             ("known", known),
             ("phone", is_phone(&window).into()),
+            ("begin", begin.into()),
         ],
         &passed,
     )?;
