@@ -152,8 +152,11 @@ The author's words for three of these are `takesShade(object, false)`, `zone.sun
 It changes only the sun's rays, not the sky's. In a space without a sun, `takesShade` changes nothing.
 `faceLight` keeps a corner that lies in a post or under a rib from darkening its whole face. On large
 open ground it blurs the edges of shadows a little more, so a zone is held against its room, with and
-without, before it asks for it. The built cook that all zones share still refuses all three, until a
-pack without them is proven to cook as before.
+without, before it asks for it.
+
+A copy whose top lies inside something, where no light comes, gets the mean light of its faces: always,
+not only when a zone asks. So a pack without the new values isn't the same byte for byte as with the
+cook before; only light differs.
 
 ### Loose leaves
 
