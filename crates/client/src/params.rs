@@ -43,6 +43,8 @@ pub struct Params {
     pub scale: f32,
     /// How much of the card to take. `None`: what fits the machine.
     pub pools: Option<Share>,
+    /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
+    pub loaders: u32,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
     pub cap: usize,
@@ -108,6 +110,7 @@ impl Default for Params {
             height: None,
             scale: 1.0,
             pools: None,
+            loaders: 4,
             ahead: 4,
             cap: 192,
             autopilot: true,
@@ -228,6 +231,7 @@ impl Params {
                     _ => return None,
                 }
             }
+            "loaders" => self.loaders = between(value, 1, 4)?,
             "ahead" => self.ahead = between(value, 1, 4)?,
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,

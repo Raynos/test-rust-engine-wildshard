@@ -8,7 +8,7 @@
 //! would be a hundred thousand pieces for ten zones, so neighbours are one piece together.
 
 use format::solid::Solid;
-use format::today::{Of, Today};
+use format::zone::today::{Of, Today};
 use format::{FAR_TIER, NONE, PageEntry, Segment, Shard, page_kind, tag};
 
 use crate::front::Start;

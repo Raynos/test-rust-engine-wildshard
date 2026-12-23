@@ -8,7 +8,7 @@
 
 use bytemuck::{Pod, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
-use format::today::Today;
+use format::zone::today::Today;
 use format::{NONE, PAGE_SIZE, Shard};
 use stream::meta::MAX_TEX;
 use stream::{ChildRef, TexRef, costs, real};

@@ -141,7 +141,9 @@ fn sum(bytes: &[u8]) -> u32 {
 /// The sum of a slot's head.
 fn whole(owner: i32, zone: u32, parts: [u32; PART_COUNT], sums: [u32; PART_COUNT]) -> u32 {
     let all = [owner as u32, zone].into_iter().chain(parts).chain(sums);
-    all.fold(1, |s: u32, v| (s.rotate_left(5) ^ v).wrapping_mul(0x9e37_79b1))
+    all.fold(1, |s: u32, v| {
+        (s.rotate_left(5) ^ v).wrapping_mul(0x9e37_79b1)
+    })
 }
 
 fn owner(state: i32) -> i32 {
@@ -289,19 +291,17 @@ impl<M: Memory> Board<M> {
             *state = now;
         }
         self.seen.set(seen);
-        (0..)
-            .zip(seen)
-            .find_map(|(slot, (state, same))| {
-                let (to, late) = match state & KIND {
-                    TAKEN if same >= times => (failed(state, &ALL_FAILED) | LEFT, Late::Job),
-                    READY if state & CAREFUL != 0 && same >= 8 * times => {
-                        (failed(state, &ALL_FAILED) | LEFT, Late::Job)
-                    }
-                    FILLING if same >= 2 * times => (EMPTY, Late::Slot),
-                    _ => return None,
-                };
-                self.turn(slot, state, to).then_some(late)
-            })
+        (0..).zip(seen).find_map(|(slot, (state, same))| {
+            let (to, late) = match state & KIND {
+                TAKEN if same >= times => (failed(state, &ALL_FAILED) | LEFT, Late::Job),
+                READY if state & CAREFUL != 0 && same >= 8 * times => {
+                    (failed(state, &ALL_FAILED) | LEFT, Late::Job)
+                }
+                FILLING if same >= 2 * times => (EMPTY, Late::Slot),
+                _ => return None,
+            };
+            self.turn(slot, state, to).then_some(late)
+        })
     }
 
     /// One part of a job. None if it isn't as it was written: somebody else has the slot by now, or wrote into
@@ -357,9 +357,9 @@ fn failed(state: i32, numbers: &[u32]) -> i32 {
 mod tests {
     use super::*;
     use bytemuck::cast_slice;
-    use std::sync::atomic::{AtomicI32, AtomicU8, AtomicU32, Ordering::*};
     use std::cell::RefCell;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicI32, AtomicU8, AtomicU32, Ordering::*};
 
     struct Real {
         words: Vec<AtomicI32>,
@@ -454,7 +454,14 @@ mod tests {
         assert!(a.finish(&taken, &[0, 15]) && !a.finish(&taken, &[]));
         assert_eq!(a.back(), None);
         let (numbers, left) = (vec![0, 15], false);
-        assert_eq!(b.back(), Some(Back { slot, numbers, left }));
+        assert_eq!(
+            b.back(),
+            Some(Back {
+                slot,
+                numbers,
+                left
+            })
+        );
         assert_eq!(b.back(), None);
         let again = b.claim(-1).unwrap();
         assert_eq!(again.slot, slot);
@@ -474,7 +481,11 @@ mod tests {
 
     fn all_back(slot: u32) -> Option<Back> {
         let (numbers, left) = (ALL_FAILED.to_vec(), true);
-        Some(Back { slot, numbers, left })
+        Some(Back {
+            slot,
+            numbers,
+            left,
+        })
     }
 
     #[test]
@@ -511,12 +522,22 @@ mod tests {
         assert_eq!((taken.zone, b.words(&taken, 0)), (9, Some(vec![1])));
         assert!(b.finish(&taken, &[2]));
         let (slot, numbers, left) = (claim.slot, vec![2], false);
-        assert_eq!(a.back(), Some(Back { slot, numbers, left }));
+        assert_eq!(
+            a.back(),
+            Some(Back {
+                slot,
+                numbers,
+                left
+            })
+        );
         // There is nobody else any more.
         let claim = a.claim(0).unwrap();
         assert!(a.give(claim, (0, true), 9, [&[], &[], &[]]));
         let looked = looks(&c, 40);
-        assert_eq!((looked.find('j'), looked.matches('-').count()), (Some(31), 39));
+        assert_eq!(
+            (looked.find('j'), looked.matches('-').count()),
+            (Some(31), 39)
+        );
         assert_eq!(a.back(), all_back(claim.slot));
     }
 
@@ -568,14 +589,22 @@ mod tests {
             assert!(!(given && lost.get()), "{at}");
             a.give_up(claim);
             let taken = b.take(claim.slot).unwrap();
-            let read = b.bytes(&taken, 0).zip(b.bytes(&taken, 1).zip(b.bytes(&taken, 2)));
+            let read = b
+                .bytes(&taken, 0)
+                .zip(b.bytes(&taken, 1).zip(b.bytes(&taken, 2)));
             match (read, lost.get()) {
                 (Some(read), false) => {
-                    assert_eq!((taken.zone, read), (5, (vec![9; 12], (vec![8; 8], vec![7; 5]))));
+                    assert_eq!(
+                        (taken.zone, read),
+                        (5, (vec![9; 12], (vec![8; 8], vec![7; 5])))
+                    );
                     own += 1;
                 }
                 (Some(read), true) => {
-                    assert_eq!((taken.zone, read), (7, (vec![1; 8], (vec![2; 4], vec![3; 9]))));
+                    assert_eq!(
+                        (taken.zone, read),
+                        (7, (vec![1; 8], (vec![2; 4], vec![3; 9])))
+                    );
                     whole += 1;
                 }
                 (None, true) => broken += 1,

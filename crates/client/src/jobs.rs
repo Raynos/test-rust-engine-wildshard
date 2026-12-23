@@ -11,7 +11,7 @@
 use std::cell::{Cell, RefCell};
 
 use bytemuck::cast_slice;
-use gpu::js::get;
+use gpu::js::{get, now_ms};
 use js_sys::{Array, Atomics, Int32Array, Promise, SharedArrayBuffer, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -173,6 +173,9 @@ pub struct Jobs {
     /// By number of the zone, last used first.
     kits: RefCell<Vec<(u32, Kit)>>,
     pub bench: RefCell<Bench>,
+    /// Milliseconds spent on answers that the drawing worker wasn't told yet, and since when it works on one.
+    worked: Cell<f64>,
+    since: Cell<Option<f64>>,
 }
 
 impl Jobs {
@@ -193,7 +196,26 @@ impl Jobs {
             zones: Cell::new(0),
             kits: RefCell::default(),
             bench: RefCell::default(),
+            worked: Cell::new(0.0),
+            since: Cell::new(None),
         }
+    }
+
+    /// Counts how long it takes.
+    pub fn time<R>(&self, work: impl FnOnce() -> R) -> R {
+        if self.since.get().is_some() {
+            return work(); // it is part of something that is being timed
+        }
+        self.since.set(Some(now_ms()));
+        let made = work();
+        let took = self.since.take().map_or(0.0, |from| now_ms() - from);
+        self.worked.set(self.worked.get() + took);
+        made
+    }
+
+    /// Milliseconds of work since this was last asked. It goes out with an answer.
+    pub fn worked(&self) -> f64 {
+        self.worked.take()
     }
 
     /// A number for a zone that opens. No other zone has it, in any loader.
@@ -203,12 +225,6 @@ impl Jobs {
             self.zones.get()
         };
         self.board.as_ref().map_or_else(own, Board::new_zone)
-    }
-
-    /// Somebody waits for an answer about this zone, and it hasn't been handed out.
-    pub fn waits(&self, kind: usize) -> bool {
-        let is_in = |all: &[Ready]| all.iter().any(|r| r.kind == kind);
-        is_in(&self.ready.borrow()) || is_in(&self.left.borrow())
     }
 
     /// Whether this question has cost two loaders already.
@@ -326,7 +342,7 @@ impl Loader {
         jobs.rang.set(false);
         // Before looking: what comes meanwhile isn't slept through.
         let news = jobs.board.as_ref().map(|b| b.memory.load(NEWS));
-        if self.do_one() {
+        if jobs.time(|| self.do_one()) {
             return jobs.ring();
         }
         let (Some(news), Some(me)) = (news, self.me.upgrade()) else {
@@ -463,7 +479,8 @@ impl Loader {
             return;
         }
         for ([turn, ticket], bytes) in good {
-            let answer = Array::of4(&turn.into(), &ticket.into(), &bytes, &false.into());
+            let worked = self.jobs.worked().into();
+            let answer = Array::of5(&turn.into(), &ticket.into(), &bytes, &false.into(), &worked);
             let only = Array::of1(&bytes.buffer());
             let _ = self.scope.post_message_with_transfer(&answer, &only);
         }

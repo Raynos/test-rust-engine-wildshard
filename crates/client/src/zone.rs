@@ -7,11 +7,11 @@
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::field::{FieldRow, Fields, ShapeRow};
 use format::solid::{SLOT, Solid};
-use format::today::Today;
 use format::world::{
     FAR_TRI_FLAT, FAR_TRI_UNLIT, FarBlock, FarHeader, FarRecord, unpack_far_triangle,
     unpack_triangle,
 };
+use format::zone::today::Today;
 use format::{
     BAKED, ClipKey, Cluster, GROUND_MIPS, Instance, InstanceRun, MAX_CLUSTER_POINTS,
     MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, Point, Shard,
@@ -1386,8 +1386,15 @@ mod tests {
         let room = if whole.today.is_some() { 16 } else { 4_096 };
         for (end, next) in ends.zip(places[1..].iter().map(|p| p.0).chain([file.len() as u64])) {
             // The coarse packs lie in the middle of the front, and the rest of it comes behind them.
-            let end = if end < len as u64 && next >= len as u64 { len as u64 } else { end };
-            assert!((end..end + room).contains(&next), "between {end} and {next}");
+            let end = if end < len as u64 && next >= len as u64 {
+                len as u64
+            } else {
+                end
+            };
+            assert!(
+                (end..end + room).contains(&next),
+                "between {end} and {next}"
+            );
         }
         let of_pieces: u64 = pieces.list.iter().map(|p| p.len as u64).sum();
         assert!(stored.len() as u64 + of_pieces <= file.len() as u64);

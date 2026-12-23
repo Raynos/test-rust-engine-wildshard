@@ -216,8 +216,8 @@ fn opened(worker: &Worker, share: u32) -> js_sys::Promise {
     })
 }
 
-/// More would only wait for the same disk, network and processor.
-const LOADERS: u32 = 4;
+/// More would only wait for the same disk, network and processor. `Now::LoaderMs` has a place for each.
+pub const LOADERS: u32 = 4;
 
 impl Loading {
     /// Loads what the address asks for: a world file, or a few zones side by side.
@@ -225,7 +225,7 @@ impl Loading {
     pub fn start(p: &Params, steps: &JsValue) -> Result<Loading, String> {
         let world = p.world.as_ref();
         let shares = world.map_or(p.zones.len() as u32, |_| LOADERS);
-        let shares = shares.clamp(1, LOADERS);
+        let shares = shares.clamp(1, p.loaders);
         let world = world.map_or(JsValue::NULL, |w| format!("./data/{w}.wsworld").into());
         let zones: Array = p.zones.iter().map(|z| JsValue::from_str(z)).collect();
         let ports = steps.dyn_ref::<MessagePort>().map(split);
@@ -306,6 +306,8 @@ pub struct World {
     solid_inbox: Inbox,
     /// The same for maps of fields: see `maps::Waits`.
     map_inbox: Inbox,
+    /// How long each loader has worked on answers, in milliseconds.
+    pub loader_ms: Rc<Cell<[f64; LOADERS as usize]>>,
     /// Goes up when the device is lost, so that old answers can't be taken for new ones.
     turn: u32,
     held: Vec<Option<(u32, Uint8Array)>>,
@@ -542,7 +544,9 @@ impl World {
         let all_here = all_here_at.clone();
         let line_brings = Rc::new(Cell::new(None));
         let brings = line_brings.clone();
-        let hear = Rc::new(move |data: JsValue| {
+        let loader_ms: Rc<Cell<[f64; LOADERS as usize]>> = Rc::default();
+        let worked = loader_ms.clone();
+        let hear = Rc::new(move |from: usize, data: JsValue| {
             if data == ALIVE {
                 return;
             }
@@ -565,6 +569,9 @@ impl World {
                 }
                 return;
             };
+            let mut ms = worked.get();
+            ms[from] += a.get(4).as_f64().unwrap_or(0.0);
+            worked.set(ms);
             let n = |i| a.get(i).as_f64().unwrap_or(0.0) as u32;
             let to = if a.get(3).is_truthy() {
                 &to_maps
@@ -585,7 +592,7 @@ impl World {
             let (hear, l) = (hear.clone(), lives.clone());
             let heard = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
                 l.borrow_mut().heard(i);
-                hear(e.data());
+                hear(i, e.data());
             });
             w.set_onmessage(Some(heard.as_ref().unchecked_ref()));
             on_message.push(heard);
@@ -692,6 +699,7 @@ impl World {
             inbox,
             solid_inbox,
             map_inbox,
+            loader_ms,
             turn: 0,
             held: vec![None; TICKETS],
             changed: Vec::with_capacity(entries),

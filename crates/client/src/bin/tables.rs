@@ -7,6 +7,7 @@
 //! Then it opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
 use std::fs::File;
@@ -27,12 +28,14 @@ const MOST_OPENING: usize = 32_000_000;
 const MOST_KEPT: usize = 10_000_000;
 
 /// Counts the bytes in use.
+#[cfg(not(target_arch = "wasm32"))]
 struct Counting;
 
 static NOW: AtomicUsize = AtomicUsize::new(0);
 static MOST: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: every call goes straight to the system allocator with the same arguments.
+#[cfg(not(target_arch = "wasm32"))]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let now = NOW.fetch_add(layout.size(), Relaxed) + layout.size();

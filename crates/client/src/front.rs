@@ -1,12 +1,12 @@
 //! The start of a zone's file, opened. There are two kinds of files, and one world may hold both:
 //!
 //! - a **shard**: its pages lie in it as the renderer takes them, up to 16 in a segment;
-//! - a **zone file** (`format::zone`): its groups lie in packs, and `format::today` makes the same pages.
+//! - a **zone file** (`format::zone`): its groups lie in packs, and `format::zone::today` makes the same pages.
 //!
 //! Whoever has a [`Start`] needn't know which it is. All numbers of groups, pages and tiles are alike.
 
 use bytemuck::{cast_slice, cast_slice_mut};
-use format::today::Today;
+use format::zone::today::Today;
 use format::zone::{FIRST_BLOCK, Front, SOLIDS, TILES, ZONE_MAJOR, part};
 use format::{FAR_TIER, Root, Shard};
 
@@ -165,7 +165,8 @@ impl Start {
         Start::read(&Beginning(front))
     }
 
-    fn bytes(&self) -> &[u8] {
+    /// The front, for a shard just as it lies in the file.
+    pub fn bytes(&self) -> &[u8] {
         &cast_slice(&self.words)[..self.len]
     }
 

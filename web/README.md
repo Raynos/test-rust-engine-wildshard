@@ -68,6 +68,7 @@ repeats what they say.
 | `scale`         | 1        | Picture size as a part of the window's         |
 | `pools`         | fits     | `large`, `middle`, `small` or `tiny`, below    |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
+| `loaders`       | 4        | Workers that load, 1 to 4                      |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |
@@ -436,6 +437,8 @@ interface Results1 {
             // how full each of the streamer's own limits is; over 1 lowers `detail`
             full: { pages; tiles; nodes; entries; finer; textures; view: number };
             copy_detail: number; copy_detail_lowest: number;
+            // how long each loader has worked on answers since the start, in milliseconds
+            loader_ms_ever: [number, number, number, number];
             // 64 plants of a field each; `lost` found no room and must be 0
             plant_blocks: number; plant_blocks_lost: number;
             triangles_most: number;   // what a frame may draw

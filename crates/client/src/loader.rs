@@ -13,7 +13,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gpu::js::{get, message, now_ms, obj};
 use js_sys::{Array, Float64Array, Function, Promise, Uint8Array, Uint32Array};
@@ -877,7 +877,9 @@ const SHARE_SHARDS: bool = option_env!("SHARE_SHARDS").is_some();
 
 /// One loading worker.
 pub struct Loader {
+    pub me: Weak<Loader>,
     pub scope: DedicatedWorkerGlobalScope,
+    pub steps: Steps,
     /// Those of this loader, by kind.
     pub zones: RefCell<HashMap<usize, Held>>,
     waiting: RefCell<Vec<Waiting>>,
@@ -1104,7 +1106,7 @@ impl Loader {
         }
         match shares {
             true => self.jobs.push(Ready::new(ask, kind, wants, place, pages)),
-            false => self.make(ask, kind, &wants),
+            false => self.jobs.time(|| self.make(ask, kind, &wants)),
         }
     }
 
@@ -1155,7 +1157,8 @@ impl Loader {
     fn send(&self, ask: &Array, bytes: Result<Uint8Array, String>) {
         match bytes {
             Ok(bytes) => {
-                let answer = Array::of4(&ask.get(0), &ask.get(1), &bytes, &is_map(ask));
+                let worked = self.jobs.worked().into();
+                let answer = Array::of5(&ask.get(0), &ask.get(1), &bytes, &is_map(ask), &worked);
                 let only = Array::of1(&bytes.buffer());
                 let _ = self.scope.post_message_with_transfer(&answer, &only);
             }
@@ -1262,7 +1265,7 @@ async fn open(
     let scope = &loader.scope;
     let n = |name| get(data, name).as_f64().unwrap_or(0.0) as usize;
     let (share, shares) = (n("share"), n("shares").max(1));
-    let steps = Steps::new(get(data, "steps"), share);
+    let steps = loader.steps.clone();
     let mut fetcher = None;
     let world = get(data, "world").as_string();
     let (files, layout) = match &world {
@@ -1390,8 +1393,9 @@ async fn open(
 ///
 /// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout}` or
 /// `{error}`; the layout is empty from all but the first worker. After that each message
-/// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes, is_map]`,
-/// or without `bytes` if the file is broken there. That can take as long as the download of a piece,
+/// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes, is_map, ms]`,
+/// where `ms` is how long this worker has worked on answers since the last one, or without `bytes` if the file
+/// is broken there. That can take as long as the download of a piece,
 /// and answers come in any order; the least `rank` is fetched first. `what` is a group if `tiles`
 /// is 0, and otherwise the first of so many texture tiles. If `near` isn't 0, it is the near pages
 /// of that group which are wanted, with a bit for each page that has one. With `SOLID` for
@@ -1423,8 +1427,11 @@ pub async fn start(data: &JsValue) {
     if let Ok(more) = get(data, "lines").dyn_into::<Array>() {
         lines.extend(more.iter().map(|p| p.unchecked_into::<MessagePort>()));
     }
-    let loader = Rc::new(Loader {
+    let share = get(data, "share").as_f64().unwrap_or(0.0) as usize;
+    let loader = Rc::new_cyclic(|me| Loader {
+        me: me.clone(),
         scope: scope.clone(),
+        steps: Steps::new(get(data, "steps"), share),
         zones: RefCell::default(),
         waiting: RefCell::default(),
         reader: Rc::default(),
@@ -1468,7 +1475,7 @@ pub async fn start(data: &JsValue) {
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     on_message.forget(); // lives as long as the worker
     let _ = scope.post_message_with_transfer(&answer, &given);
-    if get(data, "share").as_f64() == Some(0.0) {
+    if share == 0 {
         store::tidy(&[]).await; // nobody waits for that
     }
 }
