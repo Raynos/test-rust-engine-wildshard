@@ -36,7 +36,7 @@ pub struct Pools {
     pub(crate) pages: GpuBuffer,
     near_pages: GpuBuffer,
     placed: GpuBuffer,
-    seen: GpuBuffer,
+    pub(crate) seen: GpuBuffer,
     pub(crate) entries: GpuBuffer,
     pub(crate) tables: GpuBuffer,
     parts: GpuBuffer,
@@ -93,7 +93,7 @@ pub(crate) fn buffer(gpu: &Gpu, label: &str, bytes: u64, usage: u32) -> Result<G
         .map_err(|e| message(&e))
 }
 
-fn layout(gpu: &Gpu, entries: &[(u32, u32, &str)]) -> GpuBindGroupLayout {
+pub(crate) fn layout(gpu: &Gpu, entries: &[(u32, u32, &str)]) -> GpuBindGroupLayout {
     let all = Array::new();
     for &(binding, stages, kind) in entries {
         let what = match kind {
@@ -115,7 +115,11 @@ fn layout(gpu: &Gpu, entries: &[(u32, u32, &str)]) -> GpuBindGroupLayout {
         .expect_throw("bind group layout")
 }
 
-fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, resources: &[(u32, JsValue)]) -> GpuBindGroup {
+pub(crate) fn bind(
+    gpu: &Gpu,
+    layout: &GpuBindGroupLayout,
+    resources: &[(u32, JsValue)],
+) -> GpuBindGroup {
     let all = Array::new();
     for (binding, r) in resources {
         all.push(&obj(&[

@@ -75,3 +75,35 @@ fn what_a_turn_shows_has_its_near_pages() {
     }
     assert_eq!(all, 0, "at rest nothing lacks them, nor while it turns");
 }
+
+/// Looks another way every second, with a full pool and little time a frame. So room is made while many
+/// groups still wait to be asked what they need.
+#[test]
+fn what_comes_on_holds_on_to_its_near_pages() {
+    let (world, mut all) = (world(), 0);
+    for (slots, budget) in [(6_000, 200), (7_500, 200), (9_000, 200), (7_500, 1_000)] {
+        let cfg = Config { view_first: true, page_slots: slots, page_limit: slots * 85 / 100, want_budget: budget, ..Config::laptop() };
+        let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
+        rig.step = 1.0 / 60.0;
+        let at = WorldPos::new(0, 0, [270.0, 2.0, 270.0]);
+        let mut lacks = Lacks::default();
+        let mut before = 0;
+        for f in 0..5400u32 {
+            let yaw = 0.7 + if f < 1800 { 0.0 } else { (f / 60 * 7 % 12) as f32 * std::f32::consts::PI / 6.0 };
+            rig.brain.look([-yaw.sin(), 0.0, -yaw.cos()]);
+            rig.frame(at, [0.0; 3], false, &mut |work| work());
+            if f == 1800 {
+                before = rig.brain.stats.near_flips;
+            }
+            if f >= 1800 {
+                let [seen, _] = check::near_lacks(&rig.brain);
+                lacks.most = lacks.most.max(seen);
+                lacks.frames += u32::from(seen > 0);
+            }
+        }
+        lacks.flips = rig.brain.stats.near_flips - before;
+        all += lacks.most + lacks.flips;
+        println!("{slots} slots, {budget} looks a frame: {lacks:?}; outside -{:.2}", rig.brain.stats.behind);
+    }
+    assert_eq!(all, 0, "nothing lacks them, and nothing changes its look");
+}

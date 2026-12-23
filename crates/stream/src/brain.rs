@@ -1656,8 +1656,16 @@ impl Brain {
             return;
         }
         self.want_due.push(id);
+        let q = &self.nodes[id as usize];
+        let (on, whole) = (q.is(ON), q.is(ON) && q.w == 1.0);
+        if on {
+            self.keep_near(id);
+        }
         for &p in n.parents() {
             self.want_due.push(p >> 5);
+            if !whole && !self.nodes[(p >> 5) as usize].is(FIXED) {
+                self.keep_near(p >> 5);
+            }
         }
     }
 

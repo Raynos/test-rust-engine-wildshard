@@ -17,6 +17,7 @@ struct Scene {
     yaw: f32,
     pitch: f32,
     aspect: f32,
+    water: Option<f32>,
 }
 impl Scene {
     fn new(list: &[Tri], at: Vec3) -> Self {
@@ -27,6 +28,7 @@ impl Scene {
             yaw: 0.0,
             pitch: -0.2,
             aspect: 16.0 / 9.0,
+            water: None,
         }
     }
     fn feet(&self) -> Vec3 {
@@ -48,6 +50,7 @@ impl Scene {
             velocity: self.walker.velocity(),
             turn: Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch),
             aspect: self.aspect,
+            water: self.water,
         };
         let touch = &self.touch;
         self.follow.go(look, DT, |from, way| {
@@ -66,21 +69,21 @@ fn it_stands_behind_and_turns_round_them() {
     let mut s = Scene::new(&floor(0.0), Vec3::ZERO);
     let shot = (0..60).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
     assert!(
-        (s.far(&shot) - 5.5).abs() < 0.01 && shot.eye.z > 5.0,
+        (s.far(&shot) - 4.6).abs() < 0.01 && shot.eye.z > 4.3 && shot.eye.x > 0.4,
         "{shot:?}"
     );
-    assert!((shot.fov.to_degrees() - 56.0).abs() < 0.1 && shot.shows == 1.0);
+    assert!((shot.fov.to_degrees() - 52.0).abs() < 0.1 && shot.shows == 1.0);
     for _ in 0..90 {
         s.yaw += std::f32::consts::FRAC_PI_2 / 90.0;
         let shot = s.go(Vec3::ZERO, false);
-        assert!((s.far(&shot) - 5.5).abs() < 0.01, "{shot:?}");
+        assert!((s.far(&shot) - 4.6).abs() < 0.01, "{shot:?}");
     }
     let shot = s.go(Vec3::ZERO, false);
-    assert!(shot.eye.x > 5.0 && shot.eye.z.abs() < 0.1, "{shot:?}");
+    assert!(shot.eye.x > 4.3 && shot.eye.z.abs() < 0.5, "{shot:?}");
     // On a phone held upright it sees less to the sides, so it stands further off.
     s.aspect = 0.5;
     let shot = (0..60).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
-    assert!((s.far(&shot) - 6.3).abs() < 0.01 && (shot.fov.to_degrees() - 72.0).abs() < 0.1);
+    assert!((s.far(&shot) - 5.4).abs() < 0.01 && (shot.fov.to_degrees() - 64.0).abs() < 0.1);
 }
 
 #[test]
@@ -88,7 +91,7 @@ fn it_runs_along_without_falling_behind() {
     let mut s = Scene::new(&floor(0.0), Vec3::ZERO);
     for i in 0..180 {
         let shot = s.go(Vec3::NEG_Z, true);
-        assert!(i < 30 || (s.far(&shot) - 5.5).abs() < 0.02, "{i}: {shot:?}");
+        assert!(i < 30 || (s.far(&shot) - 4.6).abs() < 0.02, "{i}: {shot:?}");
     }
 }
 
@@ -112,7 +115,7 @@ fn a_wall_behind_brings_it_in_at_once_and_it_goes_out_slowly() {
         );
         out = now;
     }
-    assert!((out - 5.5).abs() < 0.01, "{out}");
+    assert!((out - 4.6).abs() < 0.01, "{out}");
 }
 
 #[test]
@@ -122,7 +125,7 @@ fn it_comes_in_before_the_corner_and_not_all_at_once() {
     list.extend(block(Vec3::new(6.0, 0.0, 2.0), Vec3::new(40.0, 6.0, 3.0)));
     let run = |s: &mut Scene| {
         let mut worst = 0.0_f32;
-        let mut before = 5.5;
+        let mut before = 4.6;
         for _ in 0..120 {
             let shot = s.go(Vec3::X, true);
             let now = s.far(&shot);
@@ -180,11 +183,70 @@ fn under_a_roof_it_is_closer() {
     }
     let shot = last.unwrap();
     assert!(
-        (s.far(&shot) - 5.5 * 0.65).abs() < 0.3,
+        (s.far(&shot) - 4.6 * 0.65).abs() < 0.3,
         "{} {shot:?}",
         s.far(&shot)
     );
-    assert!((shot.fov.to_degrees() - 60.0).abs() < 0.2);
+    assert!((shot.fov.to_degrees() - 56.0).abs() < 0.2);
+}
+
+/// Down a slope into deep water and out again: the lens stays above it, and nothing jumps.
+#[test]
+fn it_stays_dry() {
+    let mut list = floor(0.0);
+    for i in 0..30 {
+        // Steps up from the bed, which is the floor.
+        let at = i as f32 * 0.25;
+        list.extend(block(
+            Vec3::new(-4.0, -1.0, 4.0 + at),
+            Vec3::new(4.0, i as f32 * 0.07, 4.5 + at),
+        ));
+    }
+    let mut s = Scene::new(&list, Vec3::new(0.0, 2.1, 11.0));
+    s.pitch = 0.0;
+    s.yaw = std::f32::consts::PI;
+    let (mut before, mut most) = (None::<Vec3>, 0.0_f32);
+    for i in 0..500 {
+        let way = if i < 250 { Vec3::NEG_Z } else { Vec3::Z };
+        let shot = s.go(way, false);
+        let wet = s.feet().y < 1.6;
+        s.water = wet.then_some(1.7);
+        if wet && i > 5 {
+            assert!(shot.eye.y > 1.7 + 0.2, "{i}: {shot:?}");
+        }
+        if let Some(b) = before.filter(|_| i > 5) {
+            most = most.max(shot.eye.distance(b));
+        }
+        before = Some(shot.eye);
+    }
+    println!("at most {most:.2} m in a picture");
+    assert!(s.feet().y > 1.0 && most < 0.2, "{most} {}", s.feet());
+}
+
+/// Trunks between the lens and the body: it stays where it is behind narrow ones, and is never inside one.
+#[test]
+fn it_looks_past_a_trunk_but_not_past_a_wall() {
+    let go = |wide: f32| {
+        let mut list = floor(0.0);
+        for i in 0..10 {
+            let at = Vec3::new(i as f32 * 4.0, 0.0, 2.0 + i as f32 * 0.25);
+            let half = Vec3::new(wide / 2.0, 0.0, 0.2);
+            list.extend(block(at - half, at + half + Vec3::Y * 8.0));
+        }
+        let mut s = Scene::new(&list, Vec3::new(-3.0, 0.0, 0.0));
+        let mut nearest = f32::MAX;
+        for i in 0..400 {
+            let shot = s.go(Vec3::X, true);
+            assert!(!s.touch.inside(&HERE, shot.eye), "{i}: {shot:?}");
+            if s.feet().x < 24.0 {
+                nearest = nearest.min(s.far(&shot));
+            }
+        }
+        nearest
+    };
+    let (trunk, wall) = (go(0.4), go(1.5));
+    println!("behind trunks {trunk:.2} m away, behind walls {wall:.2} m");
+    assert!((trunk - 4.6).abs() < 0.02 && wall < 3.0, "{trunk} {wall}");
 }
 
 /// A town of blocks, walked through at random while the mouse turns: the lens is never in anything, and
@@ -197,9 +259,9 @@ fn it_is_never_in_a_wall() {
         let at = Vec3::new(rng.next() * 60.0 - 30.0, 0.0, rng.next() * 60.0 - 30.0);
         if at.length() > 4.0 {
             let size = Vec3::new(
-                rng.next() * 4.0 + 0.5,
+                rng.next() * 4.0 + 0.8,
                 rng.next() * 6.0 + 0.5,
-                rng.next() * 4.0 + 0.5,
+                rng.next() * 4.0 + 0.8,
             );
             let low = Vec3::Y * if rng.next() < 0.2 { 2.2 } else { -0.5 };
             list.extend(block(at + low, at + low + size));

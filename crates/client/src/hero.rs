@@ -1,5 +1,6 @@
-//! Somebody seen from behind while on foot, with `?hero=1`: loads the hero once the player is let in, plays
-//! it by how the walker moves, and says from where to look. Without it nothing here does anything.
+//! Somebody seen from behind while on foot, with `?hero=1` or `engine2.hero(true)`: loads the hero once the
+//! player is let in, plays it by how the walker moves, and says from where to look. Without it nothing
+//! here does anything.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,14 +20,17 @@ use crate::camera::WorldPos;
 use crate::feet::Feet;
 
 const URL: &str = "./data/rook.wshero";
-/// The ground under it is looked for so many metres down.
-const DOWN: f32 = 7.0;
 /// Something this many metres off, on the way to the sun, still lays its shadow on it.
 const SUN: f32 = 80.0;
-/// Seconds in which light and the way the ground faces follow.
+/// Seconds in which it goes from the sun into a shadow.
 const EASE: f32 = 0.12;
-/// How much of the sky gets under a roof.
+/// Seconds in which the zone's baked light follows the ground.
+const BAKED: f32 = 0.35;
+/// How much of the sky gets under a roof, until the ground there is in view.
 const UNDER_ROOF: f32 = 0.55;
+
+/// What `engine2.hero()` says.
+pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];
 
 #[derive(Default)]
 enum State {
@@ -80,7 +84,6 @@ struct Now {
     player: Player,
     follow: Follow,
     sun: f32,
-    slope: Vec3,
 }
 
 impl Walks {
@@ -136,21 +139,38 @@ impl Walks {
         };
     }
 
+    /// The place in `HAVE`, for who wants it or not.
+    pub fn have(&self, wanted: bool) -> usize {
+        match self.state {
+            State::Failed => 3,
+            _ if !wanted => 0,
+            State::Ready => 2,
+            _ => 1,
+        }
+    }
+
+    /// Nobody is on foot, or they don't want to see anybody.
+    pub fn leave(&mut self, r: &mut Renderer) {
+        self.now = None;
+        if let Some(painter) = &mut r.hero {
+            painter.stand(&r.pools, None, |_, _| {});
+        }
+    }
+
     /// Goes on for `dt` seconds. None: nobody is on foot, or the hero isn't here, so look from the eyes.
     pub fn go(&mut self, r: &mut Renderer, on_foot: Option<OnFoot>, dt: f32) -> Option<Seat> {
-        let painter = r.hero.as_mut()?;
         let Some(o) = on_foot else {
-            self.now = None;
-            painter.stand(&r.pools, None, |_, _| {});
+            self.leave(r);
             return None;
         };
+        let painter = r.hero.as_mut()?;
         // The body faces +z without a turn, the camera -z.
         let ahead = o.yaw + std::f32::consts::PI;
+        let first = self.now.is_none();
         let now = self.now.get_or_insert_with(|| Now {
             player: Player::new(painter.hero(), ahead),
             follow: Follow::new(),
             sun: 1.0,
-            slope: Vec3::Y,
         });
         let motion = Motion {
             velocity: o.feet.velocity(),
@@ -167,6 +187,7 @@ impl Walks {
             velocity: motion.velocity,
             turn: o.turn,
             aspect: o.aspect,
+            water: painter.water().filter(|_| !first),
         };
         let shot = now.follow.go(look, dt, |from, way| {
             o.feet.sweep(LENS, from, way).map_or(1.0, |h| h.part)
@@ -178,19 +199,8 @@ impl Walks {
         let chest = at + Vec3::Y * 1.2;
         let lit = o.feet.sweep(0.05, chest, to_sun * SUN).is_none();
         now.sun += (lit as u8 as f32 - now.sun) * ease;
-        let from = at + Vec3::Y * 0.6;
-        let ground = o.feet.sweep(0.1, from, Vec3::NEG_Y * (DOWN + 0.5));
-        let ground = ground.map(|hit| {
-            let face = if hit.normal.y > 0.5 {
-                hit.normal
-            } else {
-                Vec3::Y
-            };
-            now.slope = (now.slope + (face - now.slope) * ease).normalize();
-            // Where the plane that it touched is, right under the feet.
-            let down = hit.part * (DOWN + 0.5) + 0.1 / face.y - 0.6;
-            (down.max(0.0), now.slope)
-        });
+        let low = at + Vec3::Y * 0.15;
+        let feet_lit = o.feet.sweep(0.05, low, to_sun * SUN).is_none();
         let sky = 1.0 + (UNDER_ROOF - 1.0) * now.follow.roof();
         let stand = Stand {
             feet: feet.pos,
@@ -198,8 +208,13 @@ impl Walks {
             yaw: now.player.yaw(),
             space,
             light: [now.sun, sky],
-            ground,
-            lamps: [0; 3],
+            follow: if first {
+                1.0
+            } else {
+                1.0 - (-dt / BAKED).exp()
+            },
+            feet_lit,
+            to_sun,
             shows: shot.shows,
         };
         let player = &now.player;

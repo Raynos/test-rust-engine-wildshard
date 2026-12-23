@@ -1,0 +1,158 @@
+// How much of the zone's baked light gets to somebody with bones: what the ground under the feet has.
+// `find` looks for that ground among the clusters in view, and for what the body's shadow may fall on.
+// `keep` lets what is known of the light follow the ground slowly.
+// Nothing of it goes through the CPU. It follows world.wgsl and hero_row.wgsl.
+@group(0) @binding(3) var<storage, read> ws_lists: SeenLists;
+@group(0) @binding(4) var<storage, read> ws_seen: array<SeenRow>;
+@group(0) @binding(5) var<storage, read> ws_instances: array<InstanceRow>;
+@group(0) @binding(6) var<storage, read_write> hero_found: Found;
+@group(0) @binding(7) var<storage, read_write> hero_light: HeroLight;
+@group(0) @binding(8) var<uniform> hero: HeroRow;
+@group(0) @binding(9) var<storage, read_write> hero_falls_on: FallsOn;
+
+// `Lists` of cut.wgsl, once it is done.
+struct SeenLists { rows: array<u32, 256>, seen: u32, lost: u32 }
+// The least of each is the first ground below a point. `light`: how far down, sun << 8, sky.
+// `cluster`: how far down, then its place in `ws_seen`, for the lamps. `water`: how far up, in millimetres.
+struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32> }
+// The triangles that the shadow may fall on, as an indirect draw and then its corners, as in `fill`.
+struct FallsOn { corners: atomic<u32>, copies: u32, first: u32, first_copy: u32, list: array<u32> }
+
+const POINTS = 9u;
+const AROUND = 0.7;      // metres from the feet to the outer points
+const ABOVE = 0.6;       // the ground may be this far above the feet, and
+const DEEP = 8.0;        // is looked for so many metres down from there
+const SEEN_BITS = 19u;
+const NOT_SOLID = 60u;   // unlit, cut out, blended or added: ws_cluster's flags
+const DOUBLE_SIDED = 1u;
+// Water is a mirror, or blended. As deep as this the second may be water; more, and it is mist or a roof.
+const BLENDED = 16u;
+const MIRROR = 0x8000u;
+const WADES = array(1.7, 3.0);
+const NO_WATER = -1e6;
+
+fn hero_point(i: u32) -> vec2f {
+  if (i == 0u) { return vec2f(0.0); }
+  let turn = f32(i) * PI * 0.25;
+  return vec2f(cos(turn), sin(turn)) * AROUND * select(1.0, 0.5, (i & 1u) == 0u);
+}
+fn hero_across(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
+
+// As many workgroups as `fill` has, which also takes four clusters at a time.
+@compute @workgroup_size(4)
+fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) thread: u32) {
+  let id = (wg.y * FILL_ROW + wg.x) * 4u + thread + WARM_CLUSTERS;
+  if (id >= min(WARM_CLUSTERS + ws_lists.seen, arrayLength(&ws_seen))) { return; }
+  let seen = ws_seen[id];
+  let flags = ws_pages[seen.cluster + 15u];
+  let mirror = (seen.bits & MIRROR) != 0u;
+  let wet = mirror || (flags & BLENDED) != 0u;
+  if (!wet && ((seen.bits & 8u) != 0u || (flags & NOT_SOLID) != 0u)) { return; }
+  let c = ws_cluster(seen.cluster);
+  let inst = ws_instances[seen.instance];
+  let base = hero_base(inst);
+  let centre = vec4f(c.center, 1.0);
+  let away = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre)) + base;
+  let sx = vec3f(inst.r0.x, inst.r1.x, inst.r2.x);
+  let sy = vec3f(inst.r0.y, inst.r1.y, inst.r2.y);
+  let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
+  let radius = c.radius * sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
+  if (wet) {
+    let most = WADES[select(0u, 1u, mirror)];
+    if (length(away.xz) > radius || away.y + radius < 0.1 || away.y - radius > most) { return; }
+    let weight = f32(seen.material >> 16u) / 65535.0;
+    for (var t = 0u; t < min(c.triangles, 96u); t++) {
+      let tri = ws_pages[c.triangles_at + t];
+      let p = hero_corner(c, tri & 63u, weight, inst, base).pos;
+      let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base).pos - p;
+      let r = hero_corner(c, (tri >> 16u) & 63u, weight, inst, base).pos - p;
+      let n = cross(q, r);
+      if (abs(n.y) < 0.8 * length(n) || abs(n.y) < 1e-7) { continue; }
+      let area = hero_across(q.xz, r.xz);
+      let u = hero_across(-p.xz, r.xz) / area;
+      let v = hero_across(q.xz, -p.xz) / area;
+      let high = p.y + q.y * u + r.y * v;
+      if (u < 0.0 || v < 0.0 || u + v > 1.0 || high < 0.1 || high > most) { continue; }
+      atomicMin(&hero_found.water, u32(high * 1000.0));
+    }
+    return;
+  }
+  let below = (c.flags & DOUBLE_SIDED) == 0u && length(away.xz) <= radius + AROUND
+    && away.y - radius <= ABOVE && away.y + radius >= ABOVE - DEEP;
+  let sun = hero_in_sun(away) * vec3f(HERO_WIDE, HERO_WIDE, 1.0);
+  let behind = dot(HERO_MIDDLE - away, hero.sun.xyz);
+  let falls = max(abs(sun.x), abs(sun.y)) < HERO_WIDE + radius && behind > -1.5 - radius && behind < HERO_LONG + radius;
+  if (!below && !falls) { return; }
+
+  let weight = f32(seen.material >> 16u) / 65535.0;
+  for (var t = 0u; t < min(c.triangles, 96u); t++) {
+    let tri = ws_pages[c.triangles_at + t];
+    let p = hero_corner(c, tri & 63u, weight, inst, base);
+    let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base);
+    let r = hero_corner(c, (tri >> 16u) & 63u, weight, inst, base);
+    if (falls && dot(p.nrm + q.nrm + r.nrm, hero.sun.xyz) > 0.0) {
+      let a = hero_in_sun(p.pos).xy;
+      let b = hero_in_sun(q.pos).xy;
+      let d = hero_in_sun(r.pos).xy;
+      if (all(min(a, min(b, d)) < vec2f(1.0)) && all(max(a, max(b, d)) > vec2f(-1.0))) {
+        let at = atomicAdd(&hero_falls_on.corners, 3u);
+        if (at + 3u <= arrayLength(&hero_falls_on.list)) {
+          hero_falls_on.list[at] = (id << 6u) | (tri & 63u);
+          hero_falls_on.list[at + 1u] = (id << 6u) | ((tri >> 8u) & 63u);
+          hero_falls_on.list[at + 2u] = (id << 6u) | ((tri >> 16u) & 63u);
+        }
+      }
+    }
+    let area = hero_across(q.pos.xz - p.pos.xz, r.pos.xz - p.pos.xz);
+    if (!below || abs(area) < 1e-7) { continue; }
+    for (var i = 0u; i < POINTS; i++) {
+      let at = hero_point(i);
+      let u = hero_across(at - p.pos.xz, r.pos.xz - p.pos.xz) / area;
+      let v = hero_across(q.pos.xz - p.pos.xz, at - p.pos.xz) / area;
+      if (u < 0.0 || v < 0.0 || u + v > 1.0) { continue; }
+      let down = ABOVE - (p.pos.y + (q.pos.y - p.pos.y) * u + (r.pos.y - p.pos.y) * v);
+      if (down < 0.0 || down >= DEEP) { continue; }
+      let light = clamp(p.light + (q.light - p.light) * u + (r.light - p.light) * v, vec2f(0.0), vec2f(1.0));
+      let both = vec2u(light * 255.0 + 0.5);
+      atomicMin(&hero_found.light[i], (u32(down / DEEP * 65535.0) << 16u) | (both.x << 8u) | both.y);
+      if (i == 0u) {
+        atomicMin(&hero_found.cluster, (u32(down / DEEP * 8191.0) << SEEN_BITS) | id);
+      }
+    }
+  }
+}
+
+@compute @workgroup_size(1)
+fn keep() {
+  atomicMin(&hero_falls_on.corners, arrayLength(&hero_falls_on.list));
+  let middle = atomicLoad(&hero_found.light[0]);
+  let level = f32(middle >> 16u) / 65535.0 * DEEP;
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < POINTS; i++) {
+    let found = atomicExchange(&hero_found.light[i], NONE);
+    // Another floor, or a roof next to the feet, is none of theirs.
+    if (found == NONE || abs(f32(found >> 16u) / 65535.0 * DEEP - level) > 0.6) { continue; }
+    sum += vec3f(f32((found >> 8u) & 255u) / 255.0, f32(found & 255u) / 255.0, 1.0);
+  }
+  let cluster = atomicExchange(&hero_found.cluster, NONE);
+  let first = hero.sky.y >= 1.0;
+  if (first) { hero_light = HeroLight(vec4f(1.0, 1.0, 0.0, 0.0), vec4u(0u), vec4f(NO_WATER)); }
+  // If neither water nor ground is in view, what was known holds.
+  let high = atomicExchange(&hero_found.water, NONE);
+  if (high != NONE) {
+    hero_light.water.x = hero.at.y + f32(high) / 1000.0;
+  } else if (middle != NONE) {
+    hero_light.water.x = NO_WATER;
+  }
+  if (middle == NONE || cluster == NONE) { return; }
+  let had = hero_light.light;
+  let light = sum.xy / sum.z;
+  // `z` and `w` say which of the two is known at all.
+  let follow = select(vec2f(hero.sky.y), vec2f(1.0), had.zw == vec2f(0.0));
+  var now = vec4f(mix(had.xy, light, follow), 1.0, 1.0);
+  // Something solid keeps the sun from the feet alone. That says nothing about the rest.
+  if (hero.sky.z < 0.5) { now = vec4f(had.x, now.y, had.z, 1.0); }
+  let seen = ws_seen[cluster & ((1u << SEEN_BITS) - 1u)];
+  hero_light.light = now;
+  hero_light.lamps = vec4u(seen.lamps, seen.lamp_base, 0u);
+}

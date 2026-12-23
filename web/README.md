@@ -45,8 +45,8 @@ repeats what they say.
 | `loading`       | 1        | 0: no loading screen                           |
 | `menu`          | 1        | 0: no main menu. Off by itself for test tools  |
 | `back`          | 0.8      | Pixels of error by which detail returns a second |
-| `view`          | 0        | 1: what is out of view gives way first, not    |
-|                 |          | all around together                            |
+| `view`          | 1        | what is out of view gives way first; 0: all    |
+|                 |          | around gives way together                      |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `hero`          | 0        | 1: on foot one sees Rook from behind. Needs    |
@@ -361,6 +361,8 @@ results(brief?: boolean): Results1   // any time; true leaves out `series` and `
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
+hero(on?: boolean): string           // on foot: see Rook from behind, or not. Fetches `data/rook.wshero` the
+                                     // first time. Says "off", "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there

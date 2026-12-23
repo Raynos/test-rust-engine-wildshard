@@ -166,6 +166,14 @@ impl Brain {
             // Without its zone's tables it is drawn in the painted look anyway.
             && self.looked_at(n) && d < loads_to(self.held_worn(n, false))
     }
+    /// Near pages that nobody has asked for lately may still be there. Holds on to them, before room is made.
+    pub(crate) fn keep_near(&mut self, id: u32) {
+        let n = &self.nodes[id as usize];
+        if let Some((i, t)) = self.near_ref(n.asset) && n.tex_on >> i & 1 == 0
+            && self.pages.table.get(self.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).is_some() {
+            self.use_tiles(id, i as usize, &t, true);
+        }
+    }
     /// Did its near pages come just now?
     pub(crate) fn near_came_last(&self, n: &Node) -> bool {
         !n.is(FIXED) && self.near_ref(n.asset).is_some()
@@ -740,7 +748,7 @@ impl Brain {
         let a = *self.asset(h);
         if h & TILE != 0 && a.state == State::Live {
             self.tile_change(h, false);
-        } else if h & TILE == 0 {
+        } else if h & TILE == 0 && a.state == State::Live {
             self.pair(h, false);
         }
         if a.has_record {

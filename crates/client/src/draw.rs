@@ -775,9 +775,16 @@ impl App {
         r.look_at_card();
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
-        if self.params.hero && (self.flies || self.settled_at.is_some()) {
+        let hero = match self.shared.load(In::Hero) {
+            0 => self.params.hero,
+            n => n == 2,
+        };
+        self.shared.put(Now::Hero, self.hero.have(hero) as f64);
+        if !hero {
+            self.hero.leave(r);
+        } else if self.flies || self.settled_at.is_some() {
             if let Some(why) = self.hero.load(r) {
-                tell(&self.scope, "hero", &why);
+                tell(&self.scope, "warning", &why);
             }
             let (width, height) = r.size();
             let world = self.world.as_ref();
