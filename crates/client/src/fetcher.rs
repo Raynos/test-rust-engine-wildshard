@@ -856,7 +856,7 @@ impl Fetcher {
             let answers = self.answers.borrow();
             let quickest = answers.iter().map(|a| a[1]).fold(1.0, f64::min);
             let whole = self.line.borrow().is_whole() as u8 as f64;
-            let news = [rate, coarse, whole, quickest];
+            let news = [rate, coarse, whole, quickest, missing];
             let _ = self.scope.post_message(&Float64Array::from(&news[..]));
         }
     }

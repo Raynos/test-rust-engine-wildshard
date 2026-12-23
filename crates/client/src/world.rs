@@ -70,6 +70,9 @@ const FAR_TURNS: usize = 16;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
+/// Milliseconds after which one can fly whatever is still missing, once all that was to come is on the
+/// disk: with ground to stand on, and without. On a slow computer detail may arrive for ever.
+const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
 /// Bytes a second and seconds for an answer, once all of the world is on the disk.
@@ -357,6 +360,10 @@ pub struct World {
     line_at: Rc<Cell<f64>>,
     /// Some zone's coarse look isn't here yet.
     coarse_waits: Rc<Cell<bool>>,
+    /// Since when all that comes by itself has been here, and since when the camera has been where it
+    /// was put. In milliseconds; infinite until then.
+    all_here_at: Rc<Cell<f64>>,
+    placed_at: f64,
     /// News of the line: bytes a second, and seconds until an answer begins.
     line_brings: Rc<Cell<Option<[f32; 2]>>>,
     told_at: f64,
@@ -523,6 +530,8 @@ impl World {
         // Until the fetcher has said so. Without a world file there is none.
         let coarse_waits = Rc::new(Cell::new(p.world.is_some()));
         let coarse = coarse_waits.clone();
+        let all_here_at = Rc::new(Cell::new(f64::INFINITY));
+        let all_here = all_here_at.clone();
         let line_brings = Rc::new(Cell::new(None));
         let brings = line_brings.clone();
         let hear = Rc::new(move |data: JsValue| {
@@ -533,8 +542,14 @@ impl World {
                 // Bytes come, though no page is whole yet.
                 line.set(now_ms());
                 let said: js_sys::Float64Array = data.unchecked_into();
-                let [rate, first, whole, answer] = [0, 1, 2, 3].map(|i| said.get_index(i));
+                let [rate, first, whole, answer, missing] =
+                    [0, 1, 2, 3, 4].map(|i| said.get_index(i));
                 coarse.set(first > 0.0);
+                all_here.set(if missing > 0.0 {
+                    f64::INFINITY
+                } else {
+                    all_here.get().min(now_ms())
+                });
                 if whole > 0.0 {
                     brings.set(Some(FROM_DISK));
                 } else if rate > 0.0 {
@@ -642,6 +657,8 @@ impl World {
             stuck_for: 0.0,
             line_at,
             coarse_waits,
+            all_here_at,
+            placed_at: f64::INFINITY,
             line_brings,
             told_at: 0.0,
             told_from: None,
@@ -1184,6 +1201,7 @@ impl World {
 
     /// Good enough to fly at the place where the camera was last put: every shader and the coarse
     /// look of every zone are there, and nothing in view is far off. The rest gets sharp in flight.
+    /// But nobody waits for that longer than `PATIENCE`.
     /// True once, it stays so until the camera is put elsewhere.
     pub fn fit_to_fly(&mut self, r: &Renderer) -> bool {
         if self.coarse_waits.get() && !self.fit_here {
@@ -1191,8 +1209,14 @@ impl World {
         }
         let good = self.brain.fit_to_fly();
         self.fit_here = self.fit_here
-            || self.frames_here > 3 && (good || self.idle_for > NO_MORE[0]) && self.has_shaders(r);
+            || self.frames_here > 3 && (good || self.idle_for > NO_MORE[0]) && self.has_shaders(r)
+            || self.frames_here > 3 && self.waited_enough();
         self.fit_here
+    }
+
+    fn waited_enough(&self) -> bool {
+        let since = self.all_here_at.get().max(self.placed_at);
+        now_ms() - since > PATIENCE[!self.brain.stands_on_something() as usize]
     }
 
     /// Whoever has a seat has all of it, down to the shaders.
@@ -1229,6 +1253,9 @@ impl World {
         self.time = time as f32;
         self.frames_here = if jump { 0 } else { self.frames_here + 1 };
         self.fit_here &= !jump;
+        if jump {
+            self.placed_at = now_ms();
+        }
         let vel = if jump || dt <= 0.0 {
             glam::Vec3::ZERO
         } else {
