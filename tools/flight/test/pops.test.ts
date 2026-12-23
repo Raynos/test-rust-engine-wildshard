@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Picture } from "../src/picture.ts";
-import { AROUND, Comparers, Finder, PATCH, popsAt, ready, residual, type Look, type Pop } from "../src/pops.ts";
+import { AROUND, Comparers, Finder, PATCH, popsAt, ready, residual, sizeOf, type Look, type Pop } from "../src/pops.ts";
 import type { Pose } from "../src/scenario.ts";
 
 const W = 320, H = 208, F = H / 2 / Math.tan(Math.PI / 6);
@@ -131,4 +131,20 @@ test("other threads, which remember the last search, find the same", async () =>
     }
     assert.ok(Math.max(...rows[3].left) > 20 && Math.max(...rows[2].left) < 8);
   } finally { threads.close(); }
+});
+
+test("a tree whose twigs come in as many small bits is as large as the tree, and one bit far off isn't part of it", () => {
+  const blank = (): Picture => ({ width: W, height: H, rgba: new Uint8Array(W * H * 4).fill(200) }), dab = (p: Picture, x: number, y: number) => {
+    for (let v = 0; v < 6; v++) for (let u = 0; u < 6; u++) p.rgba.set([20, 60, 20, 255], ((y + v) * W + x + u) * 4);
+  };
+  const a = blank(), b = blank(), nx = W / PATCH, patches = Array.from({ length: nx * (H / PATCH) }, (_, i) => i), pop = { patches, moved: patches.flatMap(() => [0, 0]) } as unknown as Pop;
+  for (let k = 0; k < 6; k++) dab(b, 100 + (k % 2) * 7, 40 + k * 9);
+  assert.equal(sizeOf(pop, a, a, 40), 0);
+  const tree = sizeOf(pop, a, b, 40);
+  assert.ok(tree > 40 && tree < 56, `the tree is ${tree} pixels`);
+  dab(b, 300, 190);
+  assert.equal(sizeOf(pop, a, b, 40), tree);
+  // Two bits at the two ends of neighbouring lines lie far apart, though their numbers follow each other.
+  const c = blank(); dab(c, 0, 50); dab(c, W - 6, 50);
+  assert.ok(sizeOf(pop, a, c, 40) <= 6);
 });

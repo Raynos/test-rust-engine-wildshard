@@ -268,7 +268,11 @@ function outline(patches: number[], nx: number, ny: number): Pick<Pop, "box" | "
   };
 }
 
-/** The longer side, in pixels, of the largest piece of a pop in which every pixel changed by over `least` of 255.
+/** Pixels that may lie between two changed ones of the same thing. Twigs come in as many bits with sky between
+ *  them: measured one by one, half a tree that came in at once was 14 pixels large, and nobody was told. */
+const GAP = 4;
+
+/** The longer side, in pixels, of the largest cluster in a pop of pixels that changed by over `least` of 255.
  *  The camera's movement is taken out first, and a pixel either way doesn't count, or every edge would. */
 export function sizeOf(p: Pop, a: Picture, b: Picture, least: number): number {
   const { width: W, height: H } = b, nx = Math.floor(W / PATCH), on = new Set<number>();
@@ -292,7 +296,7 @@ export function sizeOf(p: Pop, a: Picture, b: Picture, least: number): number {
     for (let n = 0; n < piece.length; n++) {
       const x = piece[n] % W, y = Math.floor(piece[n] / W);
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-      for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (on.delete((y + v) * W + x + u)) piece.push((y + v) * W + x + u);
+      for (let v = -GAP; v <= GAP; v++) for (let u = Math.max(-GAP, -x); u <= Math.min(GAP, W - 1 - x); u++) if (on.delete((y + v) * W + x + u)) piece.push((y + v) * W + x + u);
     }
     most = Math.max(most, x1 - x0 + 1, y1 - y0 + 1);
   }
