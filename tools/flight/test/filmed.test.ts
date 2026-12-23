@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { jumped, leapt, toldJumped } from "../src/popfly.ts";
-import { half, layerOf, lookAt, toldLook, whole } from "../src/filmed.ts";
+import { type Filmed, half, layerOf, lookAt, toldHoles, toldLook, whole } from "../src/filmed.ts";
 
 const W = 256, H = 192, N = 40;
 /** A still view: a pattern, on which something may change. */
@@ -62,4 +62,13 @@ test("what the page says jumped is told by name, and never as nothing when it do
   const at = (...frames: number[]) => ({ jumps: frames.map((frame) => ({ frame, name: "jump_parted", cell: [0, 1], zone: "pine-hollow" })) });
   assert.deepEqual(leapt(at(7, 9), at(9, 12, 15)).map((e) => e.frame), [12, 15]);
   assert.deepEqual(leapt({}, {}), []);
+});
+test("a film without holes is only called so when a hole made on purpose was seen, and every picture was looked at", () => {
+  const none = { pixels: 0, box: null }, film = (control: number | undefined, ...holes: unknown[]) => ({ parts: [{ name: "eye", pictures: 2, control }], shots: holes.map((h, i) => ({ t: i, holes: h })) }) as unknown as Filmed;
+  assert.equal(toldHoles(film(900, none, none)).ok, true);
+  assert.match(toldHoles(film(0, none, none)).text, /NOT CHECKED/);
+  assert.match(toldHoles(film(undefined, none, none)).text, /NOT CHECKED/);
+  assert.match(toldHoles(film(900, none, undefined)).text, /NOT CHECKED/);
+  const bad = toldHoles(film(900, none, { pixels: 4, box: [1, 2, 3, 4] }));
+  assert.deepEqual([bad.ok, /HOLES in 1 of 2 pictures: 1\.00 s 4 pixels at 1,2,3,4/.test(bad.text)], [false, true]);
 });

@@ -247,13 +247,13 @@ async function main(): Promise<number> {
     return r.pops || c.full || !v["jumps-ok"] && c.jumped && Object.values(c.jumped).some((n) => n > 0) ? 1 : 0;
   }
   if (command === "film") {
-    const { Page } = await import("./src/popfly.ts"), { flyFilm } = await import("./src/filmed.ts"), steps = new Steps(), s = scenario();
+    const { Page } = await import("./src/popfly.ts"), { flyFilm, toldHoles } = await import("./src/filmed.ts"), steps = new Steps(), s = scenario();
     const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8"));
     const speed = number("delivery", v.delivery), delivery = speed ? { wire: speed * 1e6, unpack: (number("unpack", v.unpack) ?? 300) * 1e6 } : null;
     for (const i of rest.keys()) {
       const page = await Page.open(await address(i), v.size ?? "3024x1964", steps);
       const r = await flyFilm(page, { scenario: s, legs, perSecond: number("per-second", v["per-second"]) ?? 30, seconds: number("seconds", v.seconds), folder: join(folder, String(i + 1)), steps, delivery, frames: number("frames", v.frames) ?? undefined, from: number("from", v.from) ?? undefined, whole: v.whole, only: v.parts?.split(";").map((p) => p.trim()) }).finally(() => page.close());
-      console.log(`${r.url}, build ${r.build}: ${r.said}`);
+      console.log(`${r.url}, build ${r.build}: ${r.said}\n${toldHoles(r).text}`);
     }
     return 0;
   }

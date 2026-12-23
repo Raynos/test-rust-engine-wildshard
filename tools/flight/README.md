@@ -214,7 +214,7 @@ copied at half size, as copying a whole one takes a second; `--whole` films ever
 The engine draws 120 frames a second (`--frames`), of which one in four is filmed: at 30 it brought in far less a second,
 and land fell to 14% where the rides had 42 to 60%. The end of each part is also
 taken without the zones' own shapes and without copies, to tell which of them a pop lies in. `return-line` is short, for
-files that come slowly. `return` only flies forwards; `away` flies backwards from the same pines, with the same view. Then the card is free. `flight film-look <folder>` searches those parts for pops without a browser and
+files that come slowly. `return` only flies forwards; `away` flies backwards from the same pines, with the same view. A film also looks for holes, and says "no hole" only if one made on purpose showed up. Then the card is free. `flight film-look <folder>` searches those parts for pops without a browser and
 deletes the pictures (`--keep` doesn't): 313 pictures took 98 s on a busy Mac. It doesn't fly anything again, so it can't
 tell the cause of a pop; compare with a film of the build before, over the same path.
 
