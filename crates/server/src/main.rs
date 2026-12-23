@@ -1,27 +1,19 @@
 //! Serves the built page and the shard files to this computer only.
 //!
-//! `server [--dir dist] [--data out] [--port 8200] [--mbps N] [--latency-ms N]`
+//! `server [--dir dist] [--data out] [--port 8200] [--mbps N] [--latency-ms N] [--alone yes]`
 //!
 //! It only listens on 127.0.0.1, uses nothing outside the standard library, and can slow
-//! itself down to act like a phone connection.
-
-mod http;
-mod throttle;
+//! itself down to act like a phone connection. Those who have the page open see each other, unless it gets
+//! `--alone yes`.
 
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use throttle::Throttle;
-
-pub struct Site {
-    /// Served at `/`.
-    pub dir: PathBuf,
-    /// Served at `/data/`: the `.wshard` and `.wsworld` files.
-    pub data: PathBuf,
-    pub throttle: Throttle,
-}
+use server::live::Live;
+use server::throttle::Throttle;
+use server::{Site, http};
 
 const USAGE: &str = "\
 Usage: server [options]
@@ -29,7 +21,8 @@ Usage: server [options]
   --data <folder>     shard files, served at /data/      (default: out)
   --port <number>     0 picks a free one                 (default: 8200)
   --mbps <number>     limit the total speed, in megabits a second
-  --latency-ms <ms>   wait this long before each answer";
+  --latency-ms <ms>   wait this long before each answer
+  --alone <yes|no>    whoever opens the page sees nobody else  (default: no)";
 
 struct Options {
     dir: PathBuf,
@@ -37,6 +30,7 @@ struct Options {
     port: u16,
     mbps: Option<f64>,
     latency_ms: u64,
+    alone: bool,
 }
 
 fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -46,6 +40,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
         port: 8200,
         mbps: None,
         latency_ms: 0,
+        alone: false,
     };
     let mut args = args;
     while let Some(name) = args.next() {
@@ -77,6 +72,13 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
                 o.latency_ms = value
                     .parse()
                     .map_err(|e: std::num::ParseIntError| bad(e.to_string()))?;
+            }
+            "--alone" => {
+                o.alone = match value.as_str() {
+                    "yes" => true,
+                    "no" => false,
+                    _ => return Err(bad(String::new())),
+                }
             }
             _ => return Err(format!("unknown option {name}\n{USAGE}")),
         }
@@ -114,6 +116,7 @@ fn main() {
         dir,
         data: o.data,
         throttle,
+        live: (!o.alone).then(Live::open),
     });
     for stream in listener.incoming().flatten() {
         let site = site.clone();
@@ -134,6 +137,7 @@ mod tests {
         let o = parse(&["--port", "9", "--mbps", "20", "--latency-ms", "50"]).unwrap();
         assert_eq!((o.port, o.mbps, o.latency_ms), (9, Some(20.0), 50));
         assert!(parse(&["--mbps", "0"]).is_err());
+        assert!(!o.alone && parse(&["--alone", "yes"]).unwrap().alone);
         assert!(parse(&["--port"]).is_err());
         assert!(parse(&["--host", "0.0.0.0"]).is_err());
     }

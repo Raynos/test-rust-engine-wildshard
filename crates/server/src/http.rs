@@ -7,7 +7,8 @@ use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::Site;
+use crate::live;
+use crate::{Site, wire};
 
 const LONGEST_LINE: u64 = 8 * 1024;
 const MOST_HEADERS: usize = 100;
@@ -19,6 +20,9 @@ struct Request {
     host: String,
     range: Option<String>,
     close: bool,
+    /// Of a page that wants a WebSocket: whose it is, and what the answer is reckoned from.
+    origin: String,
+    key: Option<String>,
 }
 
 pub fn serve(stream: TcpStream, site: &Site) {
@@ -29,6 +33,13 @@ pub fn serve(stream: TcpStream, site: &Site) {
     };
     let mut input = BufReader::new(stream);
     while let Some(request) = read_request(&mut input) {
+        if let (Some(live), Some(key)) = (&site.live, joins(&request)) {
+            // Nobody says a word before the answer, so nothing has been read too far.
+            if join(&mut out, key).is_ok() {
+                live.enter(out);
+            }
+            return;
+        }
         // An error here means the browser went away, so there is nobody to tell.
         if answer(&request, site, &mut out).is_err() || request.close {
             return;
@@ -64,6 +75,8 @@ fn read_request(input: &mut impl BufRead) -> Option<Request> {
         let value = value.trim();
         match name.to_ascii_lowercase().as_str() {
             "host" => r.host = value.into(),
+            "origin" => r.origin = value.into(),
+            "sec-websocket-key" => r.key = Some(value.into()),
             "range" => r.range = Some(value.into()),
             "connection" => r.close = value.eq_ignore_ascii_case("close"),
             // We never read bodies, so what follows one can't be trusted.
@@ -77,12 +90,16 @@ fn read_request(input: &mut impl BufRead) -> Option<Request> {
 fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()> {
     std::thread::sleep(site.throttle.latency);
     // Another website could point its own name at 127.0.0.1 and read our files.
-    let host = r.host.rsplit_once(':').map_or(r.host.as_str(), |h| h.0);
-    if host != "127.0.0.1" && host != "localhost" {
+    if !is_ours(&r.host) {
         return plain(out, "403 Forbidden", "only for this computer");
     }
     if r.method != "GET" && r.method != "HEAD" {
         return plain(out, "405 Method Not Allowed", "only GET and HEAD");
+    }
+    if let Some(live) = &site.live
+        && r.target.strip_prefix(live::PATH) == Some("/stats")
+    {
+        return text(out, "200 OK", "application/json", &live.stats());
     }
     let Some(path) = find(&r.target, site) else {
         return plain(out, "404 Not Found", "no such file");
@@ -91,7 +108,7 @@ fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()>
         return plain(out, "404 Not Found", "no such file");
     };
     let size = file.metadata()?.len();
-    let (status, from, length, extra) = match r.range.as_deref().map(|v| parse_range(v, size)) {
+    let (status, from, length, mut extra) = match r.range.as_deref().map(|v| parse_range(v, size)) {
         None | Some(Range::Ignore) => ("200 OK", 0, size, String::new()),
         Some(Range::Part(from, to)) => (
             "206 Partial Content",
@@ -110,6 +127,11 @@ fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()>
             return out.flush();
         }
     };
+    // So the page knows, without asking, that there is somebody to see others with. Asking in vain would leave
+    // an error in the console.
+    if site.live.is_some() && path.extension().is_some_and(|e| e == "html") {
+        extra += "Server-Timing: live\r\n";
+    }
     head(out, status, mime(&path), length, &extra)?;
     if r.method == "GET" {
         file.seek(SeekFrom::Start(from))?;
@@ -151,14 +173,36 @@ fn head(
     out.write_all(text.as_bytes())
 }
 
-fn plain(out: &mut impl Write, status: &str, text: &str) -> std::io::Result<()> {
-    head(
-        out,
-        status,
-        "text/plain; charset=utf-8",
-        text.len() as u64,
-        "",
-    )?;
+/// Whether an address, with or without a port, is this computer's.
+fn is_ours(host: &str) -> bool {
+    let name = host.rsplit_once(':').map_or(host, |h| h.0);
+    name == "127.0.0.1" || name == "localhost"
+}
+
+/// The key of a page that wants to see others. A page of another website may ask too, so it says whose it is.
+fn joins(r: &Request) -> Option<&str> {
+    let is_page = r.origin.strip_prefix("http://").is_some_and(is_ours);
+    let is_right = r.method == "GET" && r.target == live::PATH && is_ours(&r.host) && is_page;
+    r.key.as_deref().filter(|_| is_right)
+}
+
+fn join(out: &mut impl Write, key: &str) -> std::io::Result<()> {
+    let accept = wire::accept(key);
+    let text = format!(
+        "HTTP/1.1 101 Switching Protocols\r\n\
+         Upgrade: websocket\r\n\
+         Connection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {accept}\r\n\r\n"
+    );
+    out.write_all(text.as_bytes())
+}
+
+fn plain(out: &mut impl Write, status: &str, what: &str) -> std::io::Result<()> {
+    text(out, status, "text/plain; charset=utf-8", what)
+}
+
+fn text(out: &mut impl Write, status: &str, kind: &str, text: &str) -> std::io::Result<()> {
+    head(out, status, kind, text.len() as u64, "")?;
     out.write_all(text.as_bytes())?;
     out.flush()
 }
@@ -262,6 +306,7 @@ mod tests {
             dir: dir.canonicalize().unwrap(),
             data,
             throttle: Throttle::new(None, Duration::ZERO),
+            live: Some(live::Live::open()),
         }
     }
 
@@ -347,6 +392,39 @@ mod tests {
         assert!(ask(&s, "GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 403"));
         let r = ask(&s, "POST / HTTP/1.1\r\nHost: localhost\r\n\r\n");
         assert!(r.starts_with("HTTP/1.1 405"));
+    }
+
+    #[test]
+    fn only_our_own_page_may_join() {
+        let ask = |origin: &str, host: &str, path: &str| {
+            let r = Request {
+                method: "GET".into(),
+                target: path.into(),
+                host: host.into(),
+                origin: origin.into(),
+                key: Some("k".into()),
+                ..Default::default()
+            };
+            joins(&r).is_some()
+        };
+        assert!(ask("http://127.0.0.1:8200", "127.0.0.1:8200", "/live"));
+        assert!(ask("http://localhost:1", "localhost:1", "/live"));
+        assert!(!ask("https://evil.example", "127.0.0.1:8200", "/live"));
+        assert!(!ask("http://localhost.evil.example", "127.0.0.1", "/live"));
+        assert!(!ask("", "127.0.0.1", "/live"));
+        assert!(!ask("http://127.0.0.1", "evil.example", "/live"));
+        assert!(!ask("http://127.0.0.1", "127.0.0.1", "/"));
+    }
+
+    #[test]
+    fn the_page_says_whether_others_can_be_seen() {
+        let mut s = site("live");
+        assert!(get(&s, "/", "").contains("Server-Timing: live\r\n"));
+        assert!(!get(&s, "/client_bg.wasm", "").contains("Server-Timing"));
+        assert!(get(&s, "/live/stats", "").contains("\"people\":0"));
+        s.live = None;
+        assert!(!get(&s, "/", "").contains("Server-Timing"));
+        assert!(get(&s, "/live/stats", "").starts_with("HTTP/1.1 404"));
     }
 
     #[test]
