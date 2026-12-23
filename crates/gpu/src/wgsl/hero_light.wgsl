@@ -14,7 +14,8 @@
 struct SeenLists { rows: array<u32, 256>, seen: u32, lost: u32 }
 // The least of each is the first ground below a point. `light`: how far down, sun << 8, sky.
 // `cluster`: how far down, 0 if its lamps are the body's already, then its place in `ws_seen`, which is another in
-// every frame: where two clusters meet, the lamps would take turns. `water`: how far up, in millimetres.
+// every frame: where two clusters meet, the lamps would take turns. `water`: how far up, in millimetres. Under a
+// board the highest water counts: how far it is below the most that water may be up.
 struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32> }
 // The triangles that the shadow may fall on, as an indirect draw and then its corners, as in `fill`.
 struct FallsOn { corners: atomic<u32>, copies: u32, first: u32, first_copy: u32, list: array<u32> }
@@ -63,7 +64,9 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let radius = c.radius * sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
   if (wet) {
     let most = WADES[select(0u, 1u, mirror)];
-    if (length(away.xz) > radius || away.y + radius < 0.1 || away.y - radius > most) { return; }
+    let board = hero.sky.w > 0.0;
+    let least = select(0.1, -hero.sky.w, board);
+    if (length(away.xz) > radius || away.y + radius < least || away.y - radius > most) { return; }
     let weight = f32(seen.material >> 16u) / 65535.0;
     for (var t = 0u; t < min(c.triangles, 96u); t++) {
       let tri = ws_pages[c.triangles_at + t];
@@ -76,8 +79,8 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
       let u = hero_across(-p.xz, r.xz) / area;
       let v = hero_across(q.xz, -p.xz) / area;
       let high = p.y + q.y * u + r.y * v;
-      if (u < 0.0 || v < 0.0 || u + v > 1.0 || high < 0.1 || high > most) { continue; }
-      atomicMin(&hero_found.water, u32(high * 1000.0));
+      if (u < 0.0 || v < 0.0 || u + v > 1.0 || high < least || high > most) { continue; }
+      atomicMin(&hero_found.water, u32(select(high, WADES[1] - high, board) * 1000.0));
     }
     return;
   }
@@ -145,7 +148,8 @@ fn keep() {
   // If neither water nor ground is in view, what was known holds.
   let high = atomicExchange(&hero_found.water, NONE);
   if (high != NONE) {
-    hero_light.water.x = hero.at.y + f32(high) / 1000.0;
+    let up = f32(high) / 1000.0;
+    hero_light.water.x = hero.at.y + select(up, WADES[1] - up, hero.sky.w > 0.0);
   } else if (middle != NONE) {
     hero_light.water.x = NO_WATER;
   }

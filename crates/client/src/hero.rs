@@ -6,10 +6,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::{Quat, Vec3};
-use gpu::hero::{HeroPainter, Stand, Tools};
+use gpu::hero::{DIPS, HeroPainter, Stand, Tools};
 use gpu::js::{message, obj};
 use gpu::renderer::Renderer;
-use hero::{Follow, Hero, LENS, Look, Motion, Player};
+use hero::{Follow, Hero, LENS, Look, Motion, Player, Ride};
 use js_sys::Uint8Array;
 use touch::EYES;
 use wasm_bindgen::prelude::*;
@@ -31,6 +31,7 @@ const UNDER_ROOF: f32 = 0.55;
 
 /// What `engine2.hero()` says.
 pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];
+pub const LOADS: usize = 1;
 
 #[derive(Default)]
 enum State {
@@ -88,8 +89,8 @@ struct Now {
 
 impl Walks {
     /// Every frame once the player is let in: takes the next step towards having it. Returns what went
-    /// wrong, once.
-    pub fn load(&mut self, r: &mut Renderer) -> Option<String> {
+    /// wrong, once. `soon`: the player waits for it.
+    pub fn load(&mut self, r: &mut Renderer, soon: bool) -> Option<String> {
         let news = self.inbox.borrow_mut().take();
         match news {
             Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
@@ -105,7 +106,7 @@ impl Walks {
                 self.state = State::Busy;
                 let inbox = self.inbox.clone();
                 spawn_local(async move {
-                    let news = fetch().await.map_or_else(News::Failed, News::File);
+                    let news = fetch(soon).await.map_or_else(News::Failed, News::File);
                     *inbox.borrow_mut() = Some(news);
                 });
             }
@@ -145,7 +146,7 @@ impl Walks {
             State::Failed => 3,
             _ if !wanted => 0,
             State::Ready => 2,
-            _ => 1,
+            _ => LOADS,
         }
     }
 
@@ -175,6 +176,13 @@ impl Walks {
         let motion = Motion {
             velocity: o.feet.velocity(),
             on_ground: o.feet.stands(),
+            ride: o.feet.riding().map(|r| Ride {
+                yaw: r.yaw,
+                bank: r.bank,
+                speed: r.speed,
+                low: r.low,
+                face: r.face,
+            }),
         };
         now.player.go(painter.hero(), motion, dt);
 
@@ -188,6 +196,7 @@ impl Walks {
             turn: o.turn,
             aspect: o.aspect,
             water: painter.water().filter(|_| !first),
+            fast: motion.ride.map_or(0.0, |r| r.speed),
         };
         let shot = now.follow.go(look, dt, |from, way| {
             o.feet.sweep(LENS, from, way).map_or(1.0, |h| h.part)
@@ -216,6 +225,7 @@ impl Walks {
             feet_lit,
             to_sun,
             shows: shot.shows,
+            board: if now.player.rides() { DIPS } else { 0.0 },
         };
         let player = &now.player;
         painter.stand(&r.pools, Some(stand), |hero, bones| {
@@ -228,11 +238,11 @@ impl Walks {
     }
 }
 
-/// After everything that the world still wants.
-async fn fetch() -> Result<Vec<u8>, String> {
+/// After everything that the world still wants, unless the player waits for it.
+async fn fetch(soon: bool) -> Result<Vec<u8>, String> {
     let text = |e: JsValue| message(&e);
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
-    let ask = obj(&[("priority", "low".into())]);
+    let ask = obj(&[("priority", if soon { "high" } else { "low" }.into())]);
     let response = JsFuture::from(scope.fetch_with_str_and_init(URL, ask.unchecked_ref()))
         .await
         .map_err(text)?;

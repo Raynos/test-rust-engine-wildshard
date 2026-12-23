@@ -137,12 +137,14 @@
     let timer = 0;
     return [() => { speed(by); timer = setInterval(speed, AGAIN_MS, by); }, () => clearInterval(timer)];
   };
-  button("UP", "Up", { right: 14, bottom: 138 }, ...hold("KeyE"));
+  // On foot nobody goes up without a jump, and in the air nobody jumps.
+  button("UP", "Up, or jump", { right: 14, bottom: 138 }, () => { tap("Space"); key("KeyE", true); }, () => key("KeyE", false));
   button("DOWN", "Down", { right: 14, bottom: 78 }, ...hold("KeyQ"));
   button("+", "Faster", { right: 82, bottom: 138 }, ...steps(1));
   button("−", "Slower", { right: 82, bottom: 78 }, ...steps(-1));
   button("NOCLIP", "Fly through things, or not", { right: 14, bottom: 18 }, () => tap("KeyN"));
   button("WALK", "Walk or fly", { right: 92, bottom: 18 }, () => tap("KeyF"));
+  button("BOARD", "Onto the hoverboard, or off it", { right: 14, bottom: 198 }, () => tap("KeyB"));
   button("MENU", "Menu", { left: 14, top: 14 }, () => {}, () => tap("Escape"));
 
   // ---- when it shows ----------------------------------------------------------------------------

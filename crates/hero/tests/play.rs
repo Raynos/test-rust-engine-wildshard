@@ -1,7 +1,7 @@
 //! Plays the small post that packages/sdk/test/hero.test.ts writes, and Rook himself if he was made.
 
 use glam::{Quat, Vec3};
-use hero::{Error, Hero, Joint, MOST_BONES, Matrix, Motion, Player, Pose};
+use hero::{Error, Hero, Joint, MOST_BONES, Matrix, Motion, Player, Pose, Ride};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -32,12 +32,14 @@ fn ahead(speed: f32) -> Motion {
     Motion {
         velocity: Vec3::Z * speed,
         on_ground: true,
+        ..Default::default()
     }
 }
 fn aloft(up: f32) -> Motion {
     Motion {
         velocity: Vec3::new(0.0, up, 3.0),
         on_ground: false,
+        ..Default::default()
     }
 }
 /// The largest turn of any bone between two poses, in radians.
@@ -133,6 +135,7 @@ fn never_jumps(hero: &Hero, most: f32) {
         let m = Motion {
             velocity: Vec3::new(0.0, up, speed),
             on_ground: !flies,
+            ..Default::default()
         };
         p.go(hero, m, DT);
         let far = turned(hero, &before, p.pose());
@@ -162,6 +165,7 @@ fn it_faces_where_it_goes_by_the_short_way() {
     let to = |yaw: f32| Motion {
         velocity: Quat::from_rotation_y(yaw) * Vec3::Z * 5.0,
         on_ground: true,
+        ..Default::default()
     };
     let mut before = p.yaw();
     for _ in 0..120 {
@@ -211,6 +215,7 @@ fn a_small_step_down_is_no_fall_and_a_long_one_bends_the_knees() {
     let short = Motion {
         velocity: Vec3::Y * -1.0,
         on_ground: false,
+        ..Default::default()
     };
     step(&mut p, short, 6);
     step(&mut twin, ahead(0.0), 6);
@@ -220,6 +225,7 @@ fn a_small_step_down_is_no_fall_and_a_long_one_bends_the_knees() {
         Motion {
             velocity: Vec3::Y * -9.0,
             on_ground: false,
+            ..Default::default()
         },
         60,
     );
@@ -308,6 +314,61 @@ fn rooks_feet_stand_while_they_are_down() {
     }
 }
 
+fn riding(yaw: f32, bank: f32, speed: f32, on_ground: bool) -> Motion {
+    let ride = Ride {
+        yaw,
+        bank,
+        speed,
+        low: 0.0,
+        face: Vec3::new(0.2, 1.0, 0.1),
+    };
+    Motion {
+        velocity: Vec3::new(yaw.sin(), 0.0, yaw.cos()) * speed * 40.0,
+        on_ground,
+        ride: Some(ride),
+    }
+}
+
+#[test]
+fn rook_stands_on_the_board_and_steps_on_and_off_without_a_jump() {
+    let Some(hero) = rook() else {
+        return;
+    };
+    assert!(hero.level(true, false).is_some() && hero.level(false, true).is_some());
+    let board = hero.bones.iter().position(|b| b.name == "board").unwrap();
+    let feet = [Joint::FootLeft, Joint::FootRight].map(|j| hero.joint(j).unwrap());
+    let on_it = |p: &Player| {
+        let places = p.pose().places(&hero);
+        feet.map(|f| (places[board].inverse() * places[f]).translation)
+    };
+    let mut p = Player::new(&hero, 0.0);
+    (0..60).for_each(|_| p.go(&hero, ahead(5.0), DT));
+    let (mut before, mut worst, mut pads) = (*p.pose(), 0.0_f32, None);
+    for i in 0..1200 {
+        let now = i as f32 * DT;
+        let m = if now < 8.0 {
+            let rate = (now * 1.7).sin();
+            riding(1.0 + now * 0.5, rate, (now / 5.0).min(1.0), now % 3.0 < 2.4)
+        } else {
+            ahead(6.0)
+        };
+        p.go(&hero, m, DT);
+        assert_eq!(p.rides(), now < 8.0);
+        worst = worst.max(turned(&hero, &before, p.pose()));
+        before = *p.pose();
+        if (0.5..8.0).contains(&now) {
+            // However it leans, the feet stay on their pads.
+            let feet = on_it(&p);
+            for (now, first) in feet.iter().zip(pads.get_or_insert(feet)) {
+                let off = now.distance(*first);
+                assert!(off < 0.03, "{:.0} mm off the pad", off * 1000.0);
+            }
+        }
+    }
+    // The wheel turns 0.23 in a step at full speed.
+    assert!(worst < 0.8, "a bone turns {worst} in one step");
+}
+
 /// Matrices of a small film, for a picture of it: HERO_FILM=<file> cargo test -p hero film
 #[test]
 fn film() {
@@ -330,9 +391,30 @@ fn film() {
             Motion {
                 velocity: Vec3::new(0.0, up, speed),
                 on_ground: t.is_none(),
+                ..Default::default()
             },
             1.0 / 60.0,
         );
+        p.matrices(&hero, &mut out);
+        for v in out[..hero.bones.len()].as_flattened().as_flattened() {
+            film.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    // Then on the board: straight on, to the left, to the right, up a slope, and a jump.
+    for i in 0..10 * 60 {
+        let now = i as f32 / 60.0;
+        let bank = [0.0, 0.0, -1.0, -1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0][now as usize];
+        let mut m = riding(0.0, bank, (now / 4.0).min(1.0), now < 9.0);
+        let ride = m.ride.as_mut().unwrap();
+        ride.face = if (6.0..8.0).contains(&now) {
+            Vec3::new(0.0, 0.9, -0.45)
+        } else {
+            Vec3::Y
+        };
+        if now >= 9.0 {
+            m.velocity.y = 8.8 - 22.0 * (now - 9.0);
+        }
+        p.go(&hero, m, 1.0 / 60.0);
         p.matrices(&hero, &mut out);
         for v in out[..hero.bones.len()].as_flattened().as_flattened() {
             film.extend_from_slice(&v.to_le_bytes());

@@ -35,7 +35,9 @@ export interface HeroSurface {
   finish: Float32Array;
   paint: Uint8Array;
 }
-export interface HeroLevel { index: Uint32Array; /** Metres that its surface is off. */ error: number }
+/** What a level is of: the body, or else the board that it can ride on. */
+export const BOARD = 1;
+export interface HeroLevel { index: Uint32Array; /** Metres that its surface is off. */ error: number; board?: boolean }
 export interface HeroTrack { bone: number; /** Four numbers a sample. */ turn?: Float32Array; /** Three numbers a sample. */ move?: Float32Array }
 export interface HeroClip {
   name: string; drive: Drive;
@@ -129,9 +131,9 @@ export function encodeHero(hero: Hero): Buffer {
   }
   at.push(w.even(16));
   let first = 0;
-  const cuts = levels.map((l) => { const cut = { first, count: l.index.length, error: l.error }; first += l.index.length; for (const v of l.index) w.u16(v); return cut; });
+  const cuts = levels.map((l) => { const cut = { first, count: l.index.length, error: l.error, board: l.board }; first += l.index.length; for (const v of l.index) w.u16(v); return cut; });
   at.push(w.even(16));
-  for (const l of cuts) w.u32(l.first, l.count).f32(l.error).u32(0);
+  for (const l of cuts) w.u32(l.first, l.count).f32(l.error).u32(l.board ? BOARD : 0);
   at.push(w.even(16));
   for (const b of bones) {
     const m = b.inverse.elements;
@@ -199,7 +201,7 @@ export function decodeHero(file: Uint8Array): Hero {
   const names = Array.from({ length: bones }, (_, i) => name(atBone + i * BONE));
   return {
     name: name(16), tall, surface: s,
-    levels: Array.from({ length: levels }, (_, i) => { const at = atLevel + i * LEVEL; return { index: index.slice(u32(at), u32(at) + u32(at + 4)), error: f32(at + 8) }; }),
+    levels: Array.from({ length: levels }, (_, i) => { const at = atLevel + i * LEVEL; return { index: index.slice(u32(at), u32(at) + u32(at + 4)), error: f32(at + 8), ...(u32(at + 12) === BOARD ? { board: true } : {}) }; }),
     bones: names.map((name, i) => {
       const at = atBone + i * BONE, parent = u16(at + 16), joint = u16(at + 18), m = Array.from({ length: 12 }, (_, k) => f32(at + 60 + k * 4));
       return { name, parent: parent === NONE ? -1 : parent, joint: JOINTS[joint], move: three(at + 20), turn: new Quaternion(f32(at + 32), f32(at + 36), f32(at + 40), f32(at + 44)), scale: three(at + 48), inverse: new Matrix4().set(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!, 0, 0, 0, 1) };
@@ -220,18 +222,18 @@ export function decodeHero(file: Uint8Array): Hero {
   };
 }
 
-/** Where each bone's surface goes at `sample` of a clip, which may lie between two. The plain way, to check others by. */
-export function poseHero(hero: Pick<Hero, 'bones'>, clip?: HeroClip, sample = 0): Matrix4[] {
+/** Where each bone's surface goes at `sample` of a clip, which may lie between two, with the start of clips that are `added`. The plain way, to check others by. */
+export function poseHero(hero: Pick<Hero, 'bones'>, clip?: HeroClip, sample = 0, added: readonly HeroClip[] = []): Matrix4[] {
   const move = hero.bones.map((b) => b.move.clone()), turn = hero.bones.map((b) => b.turn.clone());
-  if (clip) {
-    const a = Math.floor(sample), last = clip.samples - 1, i = Math.min(a, last), j = a < last ? a + 1 : clip.from ?? last, part = sample - a;
-    for (const t of clip.tracks) {
+  for (const [c, at] of [...(clip ? [[clip, sample] as const] : []), ...added.map((c) => [c, 0] as const)]) {
+    const a = Math.floor(at), last = c.samples - 1, i = Math.min(a, last), j = a < last ? a + 1 : c.from ?? last, part = at - a;
+    for (const t of c.tracks) {
       if (t.turn) {
         const one = t.turn.length === 4, q = new Quaternion().fromArray(t.turn, one ? 0 : i * 4).normalize().slerp(new Quaternion().fromArray(t.turn, one ? 0 : j * 4).normalize(), part);
-        if (clip.added) turn[t.bone]!.multiply(q); else turn[t.bone]!.copy(q);
+        if (c.added) turn[t.bone]!.multiply(q); else turn[t.bone]!.copy(q);
       } else if (t.move) {
         const one = t.move.length === 3, v = new Vector3().fromArray(t.move, one ? 0 : i * 3).lerp(new Vector3().fromArray(t.move, one ? 0 : j * 3), part);
-        if (clip.added) move[t.bone]!.add(v); else move[t.bone]!.copy(v);
+        if (c.added) move[t.bone]!.add(v); else move[t.bone]!.copy(v);
       }
     }
   }

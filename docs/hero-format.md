@@ -9,11 +9,12 @@ is code, and the game reads no JSON.
 ## 1. Making one
 
 ```text
-node packages/sdk/src/cli.ts hero rook --room <the game's folder> [--out file] [--png file]
+node packages/sdk/src/cli.ts hero rook --room <the game's folder> --also <Sky Reach's folder> \
+  [--out file] [--png file]
 ```
 
-The recipe `packages/sdk/heroes/rook.ts` says what to take. The game's folder is only read. Its
-own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
+The recipe `packages/sdk/heroes/rook.ts` says what to take, and `rook-board.ts` the hoverboard out
+of a second game, with `--also`. The games' folders are only read. Their own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
 
 `--png` draws the hero on the processor, standing and in every movement. It needs Google's
 WebP tools (`brew install webp`), as the making does.
@@ -23,11 +24,13 @@ and stops if one is more than 1 mm off.
 
 | Rook | |
 | --- | ---: |
-| File | 1.66 MB |
+| File | 1.91 MB, of which 0.25 for the board |
 | Triangles, near | 28,000 |
 | Triangles, from 20 m | 8,000 |
-| Corners | 26,363 |
-| Bones | 48, of which 7 are the scarf |
+| Triangles of the board, near | 6,000 |
+| Triangles of the board, from 20 m | 2,700 |
+| Corners | 32,770 |
+| Bones | 50, of which 7 are the scarf and 2 the board |
 | Picture | 1024 x 1280, 0.41 MB |
 | Movements | 0.29 MB |
 | Off from the game's bones | 0.006 mm |
@@ -84,6 +87,17 @@ So a jump fits any height, and feet don't slide.
 Strides are recorded four at a time, 32 samples each, because the scarf doesn't do the same
 twice. Only the idle clip moves the face.
 
+### A board
+
+A level marked as `board` is of what the body can ride on. It is drawn too while somebody rides,
+near and far as the body is. Its bones are called `board`, at 0 between the feet, and `board wheel`,
+which turns about its own Z. It looks to +Z, and the body stands on it sideways.
+
+The clip `ride` is somebody who goes straight on. `ride left`, `ride right`, `ride fast` and
+`ride low` (deep in the knees) are `added`, one sample each, as strongly as they apply. In all of
+them the feet stay where they are on the board, and `crates/hero` leans both together: the roots of
+the body and of the board turn about 0. A hero without a board has none of this.
+
 ### Colour
 
 ```text
@@ -136,7 +150,7 @@ Indexes are u16.
 
 | Record | Bytes | Holds |
 | --- | ---: | --- |
-| Level | 16 | u32 first index, u32 how many, f32 metres off, u32 0 |
+| Level | 16 | u32 first index, u32 how many, f32 metres off, u32 1 if it is of the board; those come after the body's |
 | Bone | 112 | name, u16 parent (0xffff: none), u16 joint (0xffff: none), move 3 f32, turn 4 f32 (x, y, z, w), scale 3 f32, inverse 12 f32 (three rows of four), u32 0 |
 | Paint | 16 | colour 3 f32, which may be above 1; u32 1 if it is `cut` |
 | Clip | 80 | name, u32 each: drive, added, samples, `from`, first track, tracks; f32 each: seconds, speed, strides, stride, `feet` (4); u32 0 twice |

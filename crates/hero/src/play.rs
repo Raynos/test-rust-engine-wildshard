@@ -12,6 +12,23 @@ pub struct Motion {
     /// Metres a second.
     pub velocity: Vec3,
     pub on_ground: bool,
+    /// On a board. Then `on_ground` says that it hovers over something.
+    pub ride: Option<Ride>,
+}
+
+/// How somebody stands on a board.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ride {
+    /// Which way the board looks.
+    pub yaw: f32,
+    /// Into a curve to the left, -1, or right, 1.
+    pub bank: f32,
+    /// Part of the greatest speed.
+    pub speed: f32,
+    /// How deep in the knees, 0 to 1.
+    pub low: f32,
+    /// The ground below faces this way.
+    pub face: Vec3,
 }
 
 /// Seconds without ground before it counts as falling: small steps down don't.
@@ -40,6 +57,21 @@ const LEAN: f32 = 0.125;
 const LEANS: f32 = 0.0216;
 const MOST_LEAN: f32 = 0.24;
 
+/// Seconds to step on a board and off again, and in which everything on it follows.
+const MOUNTS: f32 = 0.3;
+const RIDES: f32 = 0.07;
+/// Where the board comes from: behind the feet.
+const COMES: Vec3 = Vec3::new(0.0, -0.2, -1.5);
+/// Radians it leans in the sharpest curve, and at most with the ground. The chest stays more upright.
+const BANKS: f32 = 0.42;
+const TILTS: f32 = 0.5;
+const UPRIGHT: f32 = 0.55;
+/// Radians that the nose rises for each metre a second upwards in the air, and how the knees are there.
+const NOSE_UP: f32 = 0.025;
+const IN_AIR: f32 = 0.55;
+/// Radians a second of the small wheel at rest, and more at full speed.
+const WHEEL: [f32; 2] = [1.5, 26.0];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Air {
     No,
@@ -58,6 +90,12 @@ struct Known {
     jump: Option<usize>,
     fall: Option<usize>,
     land: Option<usize>,
+    /// On a board, and what goes on top of it: a curve to the left and right, speed, and bent knees.
+    ride: Option<usize>,
+    on_ride: [Option<usize>; 4],
+    /// Bones: the board and its wheel.
+    board: Option<usize>,
+    wheel: Option<usize>,
 }
 
 /// One body that is being played.
@@ -83,6 +121,11 @@ pub struct Player {
     phase: f32,
     yaw: f32,
     lean: f32,
+    /// How it rides, a little later. None on foot.
+    ride: Option<Ride>,
+    /// Radians: how far it still has to turn after stepping on, and how far the wheel is round.
+    aside: f32,
+    wheel: f32,
 }
 
 fn smooth(a: f32, b: f32, v: f32) -> f32 {
@@ -121,6 +164,11 @@ impl Player {
             jump: one("jump", Drive::Rise, false),
             fall: one("fall", Drive::Fall, false),
             land: one("land", Drive::Time, true),
+            ride: one("ride", Drive::Time, false),
+            on_ride: ["ride left", "ride right", "ride fast", "ride low"]
+                .map(|name| one(name, Drive::Time, true)),
+            board: hero.bones.iter().position(|b| b.name == "board"),
+            wheel: hero.bones.iter().position(|b| b.name == "board wheel"),
         };
         let out = Pose::new(hero);
         Self {
@@ -140,6 +188,9 @@ impl Player {
             phase: 0.0,
             yaw,
             lean: 0.0,
+            ride: None,
+            aside: 0.0,
+            wheel: 0.0,
         }
     }
 
@@ -148,6 +199,15 @@ impl Player {
         let dt = dt.clamp(0.0, 0.25);
         let (up, level) = (motion.velocity.y, motion.velocity.with_y(0.0));
         let speed = level.length();
+        if let Some(ride) = motion.ride {
+            let pose = self.ride(hero, ride, motion, dt);
+            return self.show(hero, pose, dt);
+        }
+        if self.ride.take().is_some() {
+            (self.air, self.aloft, self.up) = (Air::No, 0.0, up);
+            (self.gait, self.lean) = (0.0, 0.0);
+            self.slide(MOUNTS);
+        }
         self.turn(level, speed, dt);
         self.change(motion, up, dt);
 
@@ -169,7 +229,16 @@ impl Player {
                 }
             }
         }
-        // Whatever it was doing slides into what it does now, so nothing ever jumps.
+        self.show(hero, pose, dt);
+    }
+
+    /// From what it looks like now, something else begins.
+    fn slide(&mut self, takes: f32) {
+        (self.from, self.over, self.takes) = (self.out, 0.0, takes);
+    }
+
+    /// Whatever it was doing slides into what it does now, so nothing ever jumps.
+    fn show(&mut self, hero: &Hero, mut pose: Pose, dt: f32) {
         self.over = (self.over + dt / self.takes).min(1.0);
         if self.over < 1.0 {
             let mut mixed = self.from;
@@ -177,6 +246,73 @@ impl Player {
             pose = mixed;
         }
         self.out = pose;
+    }
+
+    /// Sideways on the board. Both lean together.
+    fn ride(&mut self, hero: &Hero, to: Ride, motion: Motion, dt: f32) -> Pose {
+        let mut to = to;
+        if !motion.on_ground {
+            to.low = to.low.max(IN_AIR);
+        }
+        let mut now = self.ride.unwrap_or_else(|| {
+            self.slide(MOUNTS);
+            if let Some(b) = self.known.board {
+                self.from.steps[b] = COMES;
+            }
+            self.aside = apart(to.yaw, self.yaw);
+            Ride { bank: 0.0, ..to }
+        });
+        let part = closes(dt, RIDES);
+        now.bank += (to.bank - now.bank) * part;
+        now.speed += (to.speed - now.speed) * part;
+        now.low += (to.low - now.low) * part;
+        let face = to.face.try_normalize().unwrap_or(Vec3::Y);
+        now.face = (now.face + (face - now.face) * part).normalize_or(Vec3::Y);
+        self.ride = Some(now);
+        self.aside *= 1.0 - closes(dt, MOUNTS * 0.4);
+        self.yaw = apart(0.0, to.yaw + self.aside);
+        self.idle += dt;
+        self.wheel = (self.wheel + (WHEEL[0] + WHEEL[1] * now.speed) * dt) % TAU;
+
+        let Some(ride) = self.known.ride else {
+            return self.standing(hero);
+        };
+        let clip = &hero.clips[ride];
+        let sample = (self.idle / clip.seconds).fract() * clip.samples as f32;
+        let mut pose = Pose::at(hero, ride, sample);
+        let how = [-now.bank, now.bank, now.speed, now.low];
+        for (clip, part) in self.known.on_ride.iter().zip(how) {
+            if let Some(clip) = clip.filter(|_| part > 0.001) {
+                pose.add(hero, clip, 0.0, part.min(1.0));
+            }
+        }
+        // With the ground, or in the air along the way it flies.
+        let level = Quat::from_rotation_y(-self.yaw) * now.face;
+        let mut ground = Quat::from_rotation_arc(Vec3::Y, level);
+        if !motion.on_ground {
+            ground *= Quat::from_rotation_x((-motion.velocity.y * NOSE_UP).clamp(-0.3, 0.3));
+        }
+        let (axis, angle) = ground.to_axis_angle();
+        let ground = Quat::from_axis_angle(axis, angle.min(TILTS));
+        let tilt = ground * Quat::from_rotation_z(now.bank * BANKS);
+        for (i, _) in hero
+            .bones
+            .iter()
+            .enumerate()
+            .filter(|b| b.1.parent.is_none())
+        {
+            pose.turns[i] = tilt * pose.turns[i];
+            pose.steps[i] = tilt * pose.steps[i];
+        }
+        if let (Some(hips), Some(spine)) = (hero.joint(Joint::Hips), hero.joint(Joint::Spine)) {
+            let back = Quat::from_axis_angle(axis, -angle.min(TILTS) * UPRIGHT);
+            let hips = pose.turns[hips];
+            pose.turns[spine] = hips.inverse() * back * hips * pose.turns[spine];
+        }
+        if let Some(wheel) = self.known.wheel {
+            pose.turns[wheel] *= Quat::from_rotation_z(self.wheel);
+        }
+        pose
     }
 
     fn turn(&mut self, level: Vec3, speed: f32, dt: f32) {
@@ -218,13 +354,11 @@ impl Player {
         if next == self.air && !(pushed && matches!(next, Air::Up(_))) {
             return;
         }
-        self.from = self.out;
-        self.over = 0.0;
-        self.takes = if next == Air::No {
+        self.slide(if next == Air::No {
             INTO_GROUND
         } else {
             INTO_AIR
-        };
+        });
         if next == Air::Down {
             self.falling = 0.0;
         }
@@ -328,6 +462,10 @@ impl Player {
     /// Radians it faces: 0 is +Z, and a quarter turn is +X.
     pub fn yaw(&self) -> f32 {
         self.yaw
+    }
+    /// It is on a board, which is to be drawn.
+    pub fn rides(&self) -> bool {
+        self.ride.is_some()
     }
     pub fn pose(&self) -> &Pose {
         &self.out

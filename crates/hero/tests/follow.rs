@@ -51,6 +51,7 @@ impl Scene {
             turn: Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch),
             aspect: self.aspect,
             water: self.water,
+            fast: 0.0,
         };
         let touch = &self.touch;
         self.follow.go(look, DT, |from, way| {

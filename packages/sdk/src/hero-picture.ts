@@ -10,7 +10,7 @@ export interface HeroView {
   round?: number;
   distance?: number; /** Metres above the feet: the eye, and what it looks at. */ eye?: number; at?: number;
   /** Degrees from top to bottom. */
-  open?: number; width?: number; height?: number; level?: number;
+  open?: number; width?: number; height?: number; level?: number; /** With the board. */ rides?: boolean;
 }
 const linear = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 const shown = (v: number): number => Math.round(255 * Math.min(1, v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
@@ -18,12 +18,12 @@ const FINE = 3, SUN = new Vector3(0.45, 0.75, -0.5).normalize();
 
 /** One view of him, on grey, as pixels. */
 export function drawHero(hero: Hero, bones: readonly Matrix4[] = poseHero(hero), view: HeroView = {}, picture: Pixels = readWebpBytes(hero.picture.bytes)): Pixels {
-  const { round = 0, distance = 5.5, eye = 1.6, at = 0.95, open = 24, width = 400, height = 560, level = 0 } = view, W = width * FINE, H = height * FINE;
+  const { round = 0, distance = 5.5, eye = 1.6, at = 0.95, open = 24, width = 400, height = 560, level = 0, rides = false } = view, W = width * FINE, H = height * FINE;
   const { position, normal } = skin(hero.surface, bones), a = (round * Math.PI) / 180;
   const from = new Vector3(Math.sin(a) * distance, eye, -Math.cos(a) * distance), ahead = new Vector3(0, at, 0).sub(from).normalize(), right = new Vector3().crossVectors(ahead, new Vector3(0, 1, 0)).normalize(), up = new Vector3().crossVectors(right, ahead);
   const zoom = H / 2 / Math.tan((open * Math.PI) / 360), n = hero.surface.paint.length, sx = new Float32Array(n), sy = new Float32Array(n), sz = new Float32Array(n), p = new Vector3();
   for (let i = 0; i < n; i++) { p.fromArray(position, i * 3).sub(from); sz[i] = 1 / p.dot(ahead); sx[i] = W / 2 + p.dot(right) * zoom * sz[i]!; sy[i] = H / 2 - p.dot(up) * zoom * sz[i]!; }
-  const depth = new Float32Array(W * H), colour = new Float32Array(W * H * 3).fill(0.32), { uv, paint, finish } = hero.surface, index = hero.levels[level]!.index;
+  const depth = new Float32Array(W * H), colour = new Float32Array(W * H * 3).fill(0.32), { uv, paint, finish } = hero.surface, index = [...hero.levels[level]!.index, ...((rides && hero.levels.find((l) => l.board)?.index) || [])];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let k = 0; k < 3; k++) colour[(y * W + x) * 3 + k] = 0.2 + 0.25 * (y / H);
 
   for (let t = 0; t < index.length; t += 3) {
@@ -75,6 +75,12 @@ export function heroSheet(hero: Hero): Buffer {
   for (const [name, parts4] of [['walk', [0, 8, 16, 24]], ['run', [0, 8, 16, 24]], ['sprint', [0, 8, 16, 24]], ['jump', [2, 4, 10, 24]], ['fall', [6, 16, 24, 32]]] as const) {
     const clip = of(name);
     if (clip) for (const s of parts4) parts.push(draw(poseHero(hero, clip, s), { round: 35 }));
+  }
+  // On the board: straight from three sides, then in a curve to the left and right, fast, and deep in the knees.
+  const rides = of('ride');
+  if (rides) for (const [name, round] of [['', 0], ['', 60], ['', 200], ['', 290], ['ride left', 20], ['ride right', 20], ['ride fast', 60], ['ride low', 60]] as const) {
+    const more = of(name);
+    parts.push(draw(poseHero(hero, rides, 0, more && [more]), { round, rides: true, distance: 6.5 }));
   }
   return encodePng(sheet(parts, 4));
 }

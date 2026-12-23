@@ -60,12 +60,12 @@ class Picture {
 
 /**
  * Opens `imports`, a few lines that export what is wanted from the game, with paths from the game's folder.
- * It changes this process for good: chance is no longer chance, and there is a `document`.
+ * The game's own esbuild puts it together, or that of `tools`. It changes this process for good: chance is no longer chance, and there is a `document`.
  */
-export async function openRoom<T>(folder: string, imports: string): Promise<T> {
+export async function openRoom<T>(folder: string, imports: string, tools = folder): Promise<T> {
   const room = realpathSync(resolve(folder));
   let esbuild: Esbuild;
-  try { esbuild = createRequire(join(room, 'package.json'))('esbuild') as Esbuild; } catch {
+  try { esbuild = createRequire(join(realpathSync(resolve(tools)), 'package.json'))('esbuild') as Esbuild; } catch {
     throw new Error(`The game in ${room} has no esbuild.\n  Fix: give the folder of a game whose node_modules are installed`);
   }
   const built = await esbuild.build({

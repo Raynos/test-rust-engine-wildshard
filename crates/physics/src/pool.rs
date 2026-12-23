@@ -333,10 +333,18 @@ impl Touch {
         down: f32,
         out: &mut [Ask],
     ) -> usize {
+        self.plan_line(near, &below(at, wide, down), out)
+    }
+    /// The same for what `has` asks about: a place, a way from there, and how far round it.
+    pub fn plan_way(&mut self, near: &[Near], needs: [Vec3; 3], out: &mut [Ask]) -> usize {
+        let [from, way, wide] = needs;
+        self.plan_line(near, &Line { from, way, wide }, out)
+    }
+    fn plan_line(&mut self, near: &[Near], line: &Line, out: &mut [Ask]) -> usize {
         let mut found = [0; 16];
         let most = out.len().min(found.len());
         let mut count = 0;
-        self.each(near, &below(at, wide, down), 1.0, &mut |i, t, page| {
+        self.each(near, line, 1.0, &mut |i, t, page| {
             let Some(s) = self.solid(t) else { return };
             let needs = s.needs(&s.pages[page as usize]);
             for p in std::iter::once(page).chain(needs.iter().copied()) {
@@ -596,6 +604,16 @@ impl Touch {
     /// The same, but what couldn't be had doesn't count: it may never come.
     pub fn ready_or_given_up(&self, near: &[Near], at: Vec3, wide: f32, down: f32) -> bool {
         self.here(near, &below(at, wide, down), true)
+    }
+
+    /// Whether everything is here that a box of `wide` metres to each side of `at` may touch on `way`.
+    pub fn has(&self, near: &[Near], at: Vec3, way: Vec3, wide: Vec3) -> bool {
+        let line = Line {
+            from: at,
+            way,
+            wide,
+        };
+        self.here(near, &line, false)
     }
 
     fn here(&self, near: &[Near], line: &Line, or_given_up: bool) -> bool {

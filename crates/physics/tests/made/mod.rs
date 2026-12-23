@@ -48,6 +48,9 @@ pub fn floor(y: f32) -> Vec<Tri> {
 }
 
 pub fn raw(kind: u32, list: &[Tri], double: bool) -> Vec<u8> {
+    raw_of(kind, list, if double { DOUBLE | 2 } else { 2 })
+}
+fn raw_of(kind: u32, list: &[Tri], surface: u8) -> Vec<u8> {
     let (mut points, mut tris) = (vec![], vec![]);
     let step = 1.0 / 128.0;
     for t in list {
@@ -55,7 +58,7 @@ pub fn raw(kind: u32, list: &[Tri], double: bool) -> Vec<u8> {
         points.extend(t.map(|p| ((p + 200.0) / step).to_array().map(|v| v.round() as u16)));
     }
     tris.resize(tris.len().next_multiple_of(8), [0; 3]);
-    let kinds = vec![if double { DOUBLE | 2 } else { 2 }; tris.len()];
+    let kinds = vec![surface; tris.len()];
     write_triangles(kind, [-200.0; 3], step, &points, &tris, &kinds)
 }
 
@@ -108,6 +111,13 @@ pub fn zone(pages: &[(SolidPage, Vec<u8>)], shapes: &[SolidShape], needs: &[u32]
 }
 
 pub fn land(list: &[Tri], double: bool) -> Touch {
+    land_of(list, if double { DOUBLE | 2 } else { 2 })
+}
+/// All of it is a road.
+pub fn road(list: &[Tri]) -> Touch {
+    land_of(list, 6)
+}
+fn land_of(list: &[Tri], surface: u8) -> Touch {
     let all = || list.iter().flatten().copied();
     let min = all().reduce(Vec3::min).unwrap().to_array();
     let max = all().reduce(Vec3::max).unwrap().to_array();
@@ -118,7 +128,7 @@ pub fn land(list: &[Tri], double: bool) -> Touch {
                 max,
                 ..page(LAND, 0)
             },
-            raw(LAND, list, double),
+            raw_of(LAND, list, surface),
         )],
         &[],
         &[],

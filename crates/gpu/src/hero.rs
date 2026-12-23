@@ -73,7 +73,11 @@ pub struct Stand {
     pub to_sun: Vec3,
     /// How much of it to draw, 0 to 1.
     pub shows: f32,
+    /// On its board, which hovers over water too: water is looked for so many metres below. 0: on foot.
+    pub board: f32,
 }
+/// Metres below a board in which water is looked for: as far as one falls in the frames until it is known.
+pub const DIPS: f32 = 12.0;
 
 /// `HeroRow` in hero.wgsl.
 #[repr(C)]
@@ -112,16 +116,19 @@ impl HeroRow {
         self.rel = s.from_camera.extend(sin).into();
         self.low[3] = s.shows;
         self.size[3] = s.light[0];
-        self.sky = [s.light[1], s.follow, s.feet_lit as u8 as f32, 0.0];
+        self.sky = [s.light[1], s.follow, s.feet_lit as u8 as f32, s.board];
         self.sun = s.to_sun.extend(0.0).into();
         self.place = [s.space, 0, 0, 0];
     }
 
-    /// The indexes to draw.
-    pub fn level(&self, hero: &Hero) -> std::ops::Range<u32> {
+    /// The indexes to draw: the body, and its board if it is on one.
+    pub fn levels(&self, hero: &Hero) -> impl Iterator<Item = std::ops::Range<u32>> {
         let far = Vec3::from_slice(&self.rel[..3]).length() > FAR;
-        let level = (far as usize).min(hero.levels.len() - 1);
-        hero.levels[level].indexes.clone()
+        let board = (self.sky[3] > 0.0).then_some(true);
+        [Some(false), board]
+            .into_iter()
+            .flatten()
+            .filter_map(move |board| Some(hero.level(board, far)?.indexes.clone()))
     }
 }
 
@@ -566,6 +573,10 @@ mod card {
         ) {
             self.hear();
             self.stands = at.is_some_and(|s| s.shows > 0.0);
+            if at.is_none() {
+                // The next one may stand elsewhere.
+                self.water = None;
+            }
             if let Some(s) = at.filter(|_| self.stands) {
                 self.row.stand(&s);
                 bones(&self.hero, &mut self.row.bones);
@@ -573,7 +584,7 @@ mod card {
             }
         }
 
-        /// The height of the water it stands in, in metres of the zone's cell. It is known some frames late.
+        /// The height of the water it stands in, or that its board is over, in metres of the zone's cell. It is known some frames late.
         pub fn water(&self) -> Option<f32> {
             self.water
         }
@@ -602,9 +613,10 @@ mod card {
             pass.set_pipeline(pipeline);
             pass.set_vertex_buffer(0, Some(&self.corners));
             pass.set_index_buffer(&self.indexes, GpuIndexFormat::Uint16);
-            let level = self.row.level(&self.hero);
-            let count = level.end - level.start;
-            pass.draw_indexed_with_instance_count_and_first_index(count, 1, level.start);
+            for level in self.row.levels(&self.hero) {
+                let count = level.end - level.start;
+                pass.draw_indexed_with_instance_count_and_first_index(count, 1, level.start);
+            }
         }
 
         /// Two passes of its own, after the lists of what is seen are written and before the world is drawn:

@@ -84,6 +84,8 @@ pub struct Level {
     pub indexes: Range<u32>,
     /// Metres that its surface is off.
     pub error: f32,
+    /// It is of the board that the body can ride on, and not of the body.
+    pub board: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drive {
@@ -259,6 +261,7 @@ impl Hero {
             Ok(Level {
                 indexes: first..end,
                 error: b.f32(l + 8)?,
+                board: flag(b.u32(l + 12))?,
             })
         });
         let mut joints = [None; JOINTS];
@@ -415,6 +418,12 @@ impl Hero {
 
     pub fn clip(&self, name: &str) -> Option<usize> {
         self.clips.iter().position(|c| c.name == name)
+    }
+    /// The triangles of the body, or of its board if it has one: the finest, or simpler ones.
+    pub fn level(&self, board: bool, simple: bool) -> Option<&Level> {
+        let mut own = self.levels.iter().filter(|l| l.board == board);
+        let first = own.next();
+        if simple { own.next().or(first) } else { first }
     }
     pub fn joint(&self, joint: Joint) -> Option<usize> {
         self.joints[joint as usize].map(|b| b as usize)

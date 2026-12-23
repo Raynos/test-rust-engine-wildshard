@@ -31,6 +31,8 @@ pub enum In {
     PushAhead,
     /// Whether to show the hero on foot: 1 no, 2 yes. 0: as the address says.
     Hero,
+    /// Goes up by one with a press of B.
+    Board,
     Count,
 }
 

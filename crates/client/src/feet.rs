@@ -4,7 +4,7 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
-use touch::{Ask, Body, Hit, Near, Stats, Touch, Walker, Wish};
+use touch::{Ask, Body, Hit, Near, Rider, Riding, Stats, Touch, Walker, Wish};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -59,6 +59,26 @@ fn ask_of(ticket: u32) -> Ask {
     }
 }
 
+/// Metres from the end of the world at which the board stops.
+const SHY: f32 = 0.6;
+
+/// How far one may ride from the middle of the zone: to its border on a side where there is no other.
+fn ends(touch: &Touch, near: &[Near]) -> [Vec3; 2] {
+    let end = |way: Vec3| {
+        let next = near.iter().find(|n| n.at == way * GROUND_CELL);
+        let open = next.is_some_and(|n| touch.has_shapes(n.zone) != Some(false));
+        if open {
+            f32::INFINITY
+        } else {
+            GROUND_CELL * 0.5 - SHY
+        }
+    };
+    [
+        -Vec3::new(end(-Vec3::X), 0.0, end(-Vec3::Z)),
+        Vec3::new(end(Vec3::X), 0.0, end(Vec3::Z)),
+    ]
+}
+
 /// Seconds after which what couldn't be had is asked for again.
 const AGAIN: f32 = 5.0;
 /// Seconds of waiting that nobody needs to be told of.
@@ -73,6 +93,9 @@ pub struct Feet {
     /// How it is meant to. Noclip only goes off once the shapes round the camera are here.
     wish: Way,
     walker: Option<Walker>,
+    /// On the hoverboard, in place of the walker, as soon as `board` says so and it has found its feet.
+    rider: Option<Rider>,
+    board: bool,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
     count: usize,
@@ -112,9 +135,13 @@ impl Feet {
         };
         (self.left_at, self.ahead) = (None, None);
         (self.holds, self.waited, self.waits) = (false, 0.0, false);
-        if let Some(w) = self.walker.take() {
-            self.held += w.counts.held;
-            self.rescued += w.counts.rescued;
+        let of = [
+            self.walker.take().map(|w| w.counts),
+            self.rider.take().map(|r| r.counts),
+        ];
+        for counts in of.into_iter().flatten() {
+            self.held += counts.held;
+            self.rescued += counts.rescued;
         }
         if way == Way::Noclip {
             return;
@@ -127,6 +154,15 @@ impl Feet {
         }
     }
 
+    /// On foot: onto the hoverboard, or off it.
+    pub fn board(&mut self, on: bool) {
+        self.board = on;
+    }
+    /// How somebody stands on it, if they do.
+    pub fn riding(&self) -> Option<Riding> {
+        self.rider.map(|r| r.riding())
+    }
+
     /// Nothing solid matters: noclip is on, and is meant to be.
     pub fn idle(&self) -> bool {
         self.wish == Way::Noclip
@@ -134,7 +170,7 @@ impl Feet {
     /// The player waits for shapes: noclip hasn't gone off yet, or something holds them that
     /// they can only leave by flying on.
     pub fn waits(&self) -> bool {
-        self.waits || self.walker.is_some_and(|w| w.is_lost())
+        self.waits || self.rider.is_none() && self.walker.is_some_and(|w| w.is_lost())
     }
 
     pub fn stats(&self) -> Stats {
@@ -144,11 +180,18 @@ impl Feet {
     }
     /// Steps and frames held for want of ground, and falls ended by putting it back.
     pub fn counts(&self) -> [u32; 2] {
-        let now = self.walker.map(|w| w.counts).unwrap_or_default();
-        [self.held + now.held, self.rescued + now.rescued]
+        let walks = self.walker.map(|w| w.counts).unwrap_or_default();
+        let rides = self.rider.map(|r| r.counts).unwrap_or_default();
+        [
+            self.held + walks.held + rides.held,
+            self.rescued + walks.rescued + rides.rescued,
+        ]
     }
     pub fn stands(&self) -> bool {
-        self.walker.is_some_and(|w| w.stands_on().is_some())
+        match &self.rider {
+            Some(r) => r.rides(),
+            None => self.walker.is_some_and(|w| w.stands_on().is_some()),
+        }
     }
 
     /// What is known of the zone the camera is in.
@@ -170,9 +213,15 @@ impl Feet {
         if self.cell == Some(at.cell) && self.count > 0 {
             return;
         }
-        if let (Some(old), Some(w)) = (self.cell, &mut self.walker) {
+        if let Some(old) = self.cell {
             let by = [at.cell[0] - old[0], at.cell[1] - old[1]].map(|c| c as f32 * GROUND_CELL);
-            w.shift(Vec3::new(by[0], 0.0, by[1]));
+            let by = Vec3::new(by[0], 0.0, by[1]);
+            if let Some(w) = &mut self.walker {
+                w.shift(by);
+            }
+            if let Some(r) = &mut self.rider {
+                r.shift(by);
+            }
         }
         self.cell = Some(at.cell);
         self.count = 0;
@@ -227,12 +276,24 @@ impl Feet {
             (None, Some((ahead, wide))) => (ahead, wide, 0.0),
             (None, None) => (at.pos, 1.0, 0.0),
         };
-        let short = !touch.ready(near, here, wide, down);
-        let most = if calm || short { CALM } else { BUSY };
+        // On the board, all of the way that it needs to stop on.
+        let rides = self.rider.map(|r| r.needs());
+        let short = match rides {
+            Some([from, way, wide]) => !touch.has(near, from, way, wide),
+            None => !touch.ready(near, here, wide, down),
+        };
+        let most = if calm || short || rides.is_some() {
+            CALM
+        } else {
+            BUSY
+        };
         let asks = &mut asks[..most.saturating_sub(self.under_way) as usize];
         let mut n = 0;
         if short {
-            n = touch.plan_here(near, here, wide, down, asks);
+            n = match rides {
+                Some(needs) => touch.plan_way(near, needs, asks),
+                None => touch.plan_here(near, here, wide, down, asks),
+            };
         }
         if n == 0 {
             n = touch.plan(near, at.pos, velocity, asks);
@@ -252,7 +313,8 @@ impl Feet {
         if ready && (self.free || !self.ready) {
             // What has just arrived may be all round the camera.
             self.free = touch.inside(near, at.pos);
-            if let Some(w) = self.walker.as_mut().filter(|_| !self.ready) {
+            let walks = self.walker.as_mut().filter(|_| self.rider.is_none());
+            if let Some(w) = walks.filter(|_| !self.ready) {
                 w.unstick(touch, near);
                 self.free = false;
             }
@@ -307,15 +369,47 @@ impl Feet {
         by
     }
 
-    /// Goes on foot for `dt` seconds; returns where the eyes are.
-    pub fn walk(&mut self, at: WorldPos, wish: Wish, dt: f32) -> WorldPos {
+    /// Goes on foot or on the board for `dt` seconds; returns where the eyes are. `yaw` is where they look,
+    /// for stepping on, and `water` the height of the water below, if there is any.
+    pub fn walk(
+        &mut self,
+        at: WorldPos,
+        wish: Wish,
+        yaw: f32,
+        water: Option<f32>,
+        dt: f32,
+    ) -> WorldPos {
         let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else {
             return at;
         };
-        let held = w.counts.held;
-        w.go(touch, &self.near[..self.count], wish, dt);
-        self.holds = w.counts.held > held;
-        let to = WorldPos::new(self.cell.unwrap_or(at.cell), w.eyes());
+        match self.rider {
+            None if self.board && self.ready => {
+                self.rider = Some(Rider::new(w.feet(), w.velocity(), yaw));
+            }
+            Some(r) if !self.board => {
+                let counts = w.counts;
+                *w = Walker::new(r.eyes(), r.velocity());
+                w.counts = counts;
+                w.counts.held += r.counts.held;
+                w.counts.rescued += r.counts.rescued;
+                self.rider = None;
+            }
+            _ => {}
+        }
+        let near = &self.near[..self.count];
+        let (eyes, holds) = if let Some(r) = &mut self.rider {
+            let held = r.counts.held;
+            r.go(touch, near, wish, water, dt);
+            let [low, high] = ends(touch, near);
+            r.keep_in(low, high);
+            (r.eyes(), r.counts.held > held)
+        } else {
+            let held = w.counts.held;
+            w.go(touch, near, wish, dt);
+            (w.eyes(), w.counts.held > held)
+        };
+        self.holds = holds;
+        let to = WorldPos::new(self.cell.unwrap_or(at.cell), eyes);
         self.left_at = Some(to);
         to
     }
@@ -334,7 +428,10 @@ impl Feet {
 
     /// Metres a second, on foot.
     pub fn velocity(&self) -> Vec3 {
-        self.walker.map_or(Vec3::ZERO, |w| w.velocity())
+        match &self.rider {
+            Some(r) => r.velocity(),
+            None => self.walker.map_or(Vec3::ZERO, |w| w.velocity()),
+        }
     }
 }
 

@@ -30,7 +30,7 @@ build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.w
                --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
-hero           --out <file>  --png <file>
+hero           --out <file>  --png <file>  --also <folder of a second game>
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
 compare        --within .1        metres a surface may be off (places: .2)
                --spot .5          square metres a spot may have before the run fails
@@ -47,7 +47,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -206,7 +206,10 @@ async function hero(): Promise<number> {
   if (!/^[a-z][a-z0-9-]*$/.test(target) || !existsSync(file)) throw new Error(`There is no recipe for '${target}'.\n  Fix: write packages/sdk/heroes/${target}.ts, as rook.ts does it`);
   if (!flags.room) throw new Error('A hero comes out of a game.\n  Fix: add --room and the folder of the game');
   const [{ openRoom }, { encodeHero, decodeHero }] = await Promise.all([import('./hero-room.ts'), import('./hero.ts')]), recipe = ((await import(file)) as { default: HeroRecipe }).default, start = now();
-  const made = await recipe.make(await openRoom(flags.room, recipe.imports), resolve(flags.room)), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${target}.wshero`));
+  if (recipe.also && !flags.also) throw new Error(`Part of '${target}' comes out of a second game.\n  Fix: add --also and the folder of that game`);
+  // The hero's own game last: files are asked for from the one that was opened last.
+  const also = recipe.also ? await openRoom(flags.also!, recipe.also, flags.room) : undefined, room = await openRoom(flags.room, recipe.imports);
+  const made = await recipe.make(room, resolve(flags.room), also), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${target}.wshero`));
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, bytes);
   console.log(`${made.name}: ${mb(bytes.length)}, ${made.levels.map((l) => thousands(l.index.length / 3)).join(' and ')} triangles, ${thousands(made.surface.paint.length)} corners, ${made.bones.length} bones, ${made.tall.toFixed(2)} m tall`);

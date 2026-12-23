@@ -22,7 +22,7 @@ use crate::camera::{Camera, Input, WorldPos, keys};
 use crate::feet::{Feet, Known, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
-use crate::hero::{OnFoot, Walks};
+use crate::hero::{LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
 use crate::params::{Mode, Params};
@@ -33,6 +33,10 @@ use crate::source::Recipe;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
 
+/// What the keys N, F, Space and B count.
+const PRESSES: [In; 4] = [In::Noclip, In::Walk, In::Jump, In::Board];
+/// Radians a second at most in which the camera comes round behind the hoverboard.
+const COMES_ROUND: f32 = 1.1;
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
 const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
@@ -199,7 +203,10 @@ struct App {
     noclip: bool,
     walking: bool,
     /// Presses of N, F and Space so far.
-    presses: [i32; 3],
+    presses: [i32; 4],
+    /// On foot, on the hoverboard. And radians a second in which the camera comes round behind it.
+    boards: bool,
+    swings: f32,
     feet: Feet,
     /// Only with `Params::hero`.
     hero: Walks,
@@ -481,13 +488,13 @@ impl App {
         }
     }
 
-    /// Keys N, F and Space.
+    /// Keys N, F, Space and B.
     fn choose(&mut self, raf: f64) {
-        let presses = [In::Noclip, In::Walk, In::Jump].map(|k| self.shared.load(k));
+        let presses = PRESSES.map(|k| self.shared.load(k));
         let new = |i: usize| presses[i] != self.presses[i];
-        let (n, f, jump) = (new(0), new(1), new(2));
+        let (n, f, jump, b) = (new(0), new(1), new(2), new(3));
         // A jump waits for `among_solids`.
-        self.presses = [presses[0], presses[1], self.presses[2]];
+        self.presses = [presses[0], presses[1], self.presses[2], presses[3]];
         if !self.walking && jump {
             self.presses[2] = presses[2];
         }
@@ -496,6 +503,12 @@ impl App {
         }
         if f {
             self.walking = !self.walking;
+            self.boards = false;
+        }
+        if b {
+            // Out of the air, too: it is under the feet when they land.
+            self.boards = !(self.walking && self.boards);
+            self.walking = true;
         }
         let way = match (self.walking, self.noclip) {
             (true, _) => Way::Walking,
@@ -503,10 +516,22 @@ impl App {
             (false, false) => Way::Solid,
         };
         self.feet.set(way, self.camera.at, self.camera.velocity());
+        // It comes with who rides it, not before.
+        let boards = self.boards && self.walking;
+        let waits = boards && self.hero.have(self.wants_hero()) == LOADS;
+        self.feet.board(boards && !waits);
+        self.put(Now::BoardWaits, waits as u8 as f64);
         if self.walking && self.feet.known() == Known::Nothing {
             // Nothing to stand on here: on through the air.
             (self.walking, self.refused_at) = (false, raf);
             self.choose(raf);
+        }
+    }
+
+    fn wants_hero(&self) -> bool {
+        match self.shared.load(In::Hero) {
+            0 => self.params.hero,
+            n => n == 2,
         }
     }
 
@@ -537,8 +562,21 @@ impl App {
             let way = Quat::from_rotation_y(self.camera.yaw) * input.way().with_y(0.0);
             let way = way.clamp_length_max(1.0);
             let run = input.keys & keys::RUN != 0;
-            self.camera.at = feet.walk(at, Wish { way, run, jump }, dt);
+            let wish = Wish { way, run, jump };
+            let ahead = self.camera.yaw + std::f32::consts::PI;
+            let hero = self.renderer.as_ref().and_then(|r| r.hero.as_ref());
+            let water = hero.and_then(|h| h.water());
+            self.camera.at = feet.walk(at, wish, ahead, water, dt);
             self.camera.moving(feet.velocity());
+            if let Some(r) = feet.riding() {
+                // To the side it comes round behind the board, slowly, so one can steer with one hand.
+                let aside = way.cross(Quat::from_rotation_y(ahead) * Vec3::Z).y;
+                let off = (r.yaw - ahead).sin();
+                self.swings += (aside.abs() * off * COMES_ROUND * r.speed.sqrt() - self.swings)
+                    * (1.0 - (-dt / 0.25).exp());
+                self.camera.yaw =
+                    (self.camera.yaw + self.swings * dt).rem_euclid(std::f32::consts::TAU);
+            }
         } else {
             self.camera
                 .step_by(input, dt, height, |at, way| feet.fly(at, way));
@@ -765,6 +803,7 @@ impl App {
         self.resize();
         self.fly(raf, dt);
         let first_use = self.shaders(start);
+        let hero = self.wants_hero();
 
         let Some(r) = &mut self.renderer else {
             return true;
@@ -775,15 +814,11 @@ impl App {
         r.look_at_card();
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
-        let hero = match self.shared.load(In::Hero) {
-            0 => self.params.hero,
-            n => n == 2,
-        };
         self.shared.put(Now::Hero, self.hero.have(hero) as f64);
         if !hero {
             self.hero.leave(r);
         } else if self.flies || self.settled_at.is_some() {
-            if let Some(why) = self.hero.load(r) {
+            if let Some(why) = self.hero.load(r, self.boards) {
                 tell(&self.scope, "warning", &why);
             }
             let (width, height) = r.size();
@@ -1067,6 +1102,7 @@ impl App {
             (Now::WalkHeld, self.feet.counts()[0] as f64),
             (Now::WalkRescued, self.feet.counts()[1] as f64),
             (Now::Stands, self.feet.stands() as u8 as f64),
+            (Now::Rides, self.feet.riding().is_some() as u8 as f64),
             (
                 Now::SolidWaits,
                 (self.feet.waits() && !self.autopilot) as u8 as f64,
@@ -1474,7 +1510,9 @@ async fn run(
         autopilot_asks: 0,
         noclip: params.noclip,
         walking: params.walk,
-        presses: [In::Noclip, In::Walk, In::Jump].map(|k| shared.load(k)),
+        presses: PRESSES.map(|k| shared.load(k)),
+        boards: false,
+        swings: 0.0,
         feet: Feet::default(),
         hero: Walks::default(),
         refused_at: f64::NEG_INFINITY,

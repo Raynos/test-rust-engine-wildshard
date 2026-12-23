@@ -17,7 +17,9 @@ export interface HeroRecipe<Room = unknown> {
   name: string;
   /** Lines that export what the recipe needs from the game. */
   imports: string;
-  make(room: Room, folder: string): Promise<Hero>;
+  /** The same for a second game, if something comes from there: `--also <folder>`. */
+  also?: string;
+  make(room: Room, folder: string, also: unknown): Promise<Hero>;
 }
 
 /** A bone to record: where it is in the world now, and which one it hangs on in the hero. */
@@ -155,7 +157,7 @@ export async function lighter(surface: HeroSurface, index: Uint32Array, bones: r
 
 /** Drops corners that no level uses and puts the rest in the order in which they are first drawn. */
 export function tidy(surface: HeroSurface, levels: readonly HeroLevel[]): { surface: HeroSurface; levels: HeroLevel[] } {
-  const at = new Map<number, number>(), out = levels.map((l) => ({ error: l.error, index: l.index.map((v) => { if (!at.has(v)) at.set(v, at.size); return at.get(v)!; }) })), s = blank(at.size);
+  const at = new Map<number, number>(), out = levels.map((l) => ({ ...l, index: l.index.map((v) => { if (!at.has(v)) at.set(v, at.size); return at.get(v)!; }) })), s = blank(at.size);
   for (const [v, i] of at) for (const [k, wide] of [['position', 3], ['normal', 3], ['uv', 2], ['bones', 4], ['weights', 4], ['finish', 3], ['paint', 1]] as const) s[k].set(surface[k].subarray(v * wide, (v + 1) * wide), i * wide);
   return { surface: s, levels: out };
 }

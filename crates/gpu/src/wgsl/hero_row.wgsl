@@ -7,7 +7,8 @@ struct HeroRow {
   sun: vec4f,       // the way to the sun
   place: vec4u,     // x = the space
   // x = how much sky gets there, unless the ground says so; y = how far what is kept follows the ground in
-  // this frame, 1 at first; z = 1 if nothing solid keeps the sun from the feet.
+  // this frame, 1 at first; z = 1 if nothing solid keeps the sun from the feet; w = on a board, how many metres
+  // below it water is looked for, else 0.
   sky: vec4f,
   paints: array<vec4f, 64>,   // w = 1 for hair and cloth
   bones: array<vec4f, 216>,   // three rows for each

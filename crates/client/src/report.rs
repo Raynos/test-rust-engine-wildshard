@@ -251,6 +251,10 @@ pub enum Now {
     WalkHeld,
     WalkRescued,
     Stands,
+    /// On the hoverboard.
+    Rides,
+    /// B was pressed, and the hero isn't here yet: the board comes with them.
+    BoardWaits,
     /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held.
     SolidWaits,
     /// Somebody wanted to walk where nothing is solid, a moment ago.

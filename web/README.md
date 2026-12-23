@@ -331,7 +331,14 @@ out.
 **F** changes between flying and walking. On foot, W A S D walk, Shift runs, Space jumps, and
 Space again in the air jumps once more. F in the air drops you, F again flies on from there.
 
-Both need the zone's solid shapes, which come after the picture. A zone cooked before
+**B** steps on the hoverboard, on foot or out of the air, and off again. It does 40 m/s on roads
+and 20 elsewhere, less uphill, hovers over ground and water, and leans into curves. W A S D say where
+to go, as seen from the camera, S against the way it goes brakes, and Space jumps. To the side the
+camera comes round behind it. It stops at walls, before shapes that aren't here yet, and where the
+world ends. Stuck for 1.5 s with a key held, it hops back. B also shows Rook, even if the menu says
+off, because only then the water below is known: he and the board come as soon as his file is here.
+
+All three need the zone's solid shapes, which come after the picture. A zone cooked before
 2026-12-22 has none: the page says so, nothing in it stops the camera, and F stays in flight.
 Scripts' poses and flights, and P, always switch noclip on.
 

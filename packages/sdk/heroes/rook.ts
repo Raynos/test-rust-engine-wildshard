@@ -1,10 +1,12 @@
 // Rook from Cratefall, posed by that game's own animator.
 //
-//   node packages/sdk/src/cli.ts hero rook --room <the game's folder>
+//   node packages/sdk/src/cli.ts hero rook --room <that game's folder> --also <Sky Reach's folder, for the board>
 import { join } from 'node:path';
 import type { BufferAttribute, Group, Mesh, SkinnedMesh } from 'three';
 import { Bone, Color, Matrix4, Object3D, Vector3 } from 'three';
-import type { Hero, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
+import type { HeroLevel } from '../src/hero.ts';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
 import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, writeWebp } from '../src/hero-kit.ts';
 
 interface Motion { time: number; locomotion: 'ground' | 'air'; speed: number; moveZ: number; vy: number; landT: number; jumpT: number; [more: string]: unknown }
@@ -33,6 +35,9 @@ const RINGS = 2;
 /** The free corner of the picture, where the scarf's cloth goes: left, top, width and height as parts of the whole. */
 const CLOTH = [0.505, 0.012, 0.485, 0.17] as const;
 const PICTURE = [1024, 1280] as const, TRIANGLES = [28_000, 8_000];
+/** A white spot in the same free corner, for what has paint and no pattern: left, top, width and height in pixels. */
+const WHITE = [600, 0, 40, 10] as const;
+const BOARD_TRIANGLES = [6_000, 1_500];
 /** Speeds over the ground: slow enough to only walk, half way to a run, a run and a sprint. */
 const STRIDES = [['walk', 2], ['jog', 4.2], ['run', 6.6], ['sprint', 9.8]] as const;
 const SAMPLES = 32, ROUNDS = 4;
@@ -48,7 +53,10 @@ export { loadModels, SLOTS } from './src/gfx/models';
 export { Ribbon } from './src/entities/humanoid/ribbon';
 export { cycleLength, SK } from './src/entities/humanoid/anim';`,
 
-  async make(room, folder): Promise<Hero> {
+  also: BOARD_IMPORTS,
+
+  async make(room, folder, also): Promise<Hero> {
+    const rides = also as BoardRoom;
     await room.loadModels(['rook']);
     let ribbon: Ribbon | undefined;
     const update = room.Ribbon.prototype.update;
@@ -93,7 +101,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       ...worn.map((b): Watched => ({ name: b.name, joint: JOINTS[b.name], at: b, under: b.name === 'hips' ? undefined : b.name.startsWith('thigh') ? 'hips' : (b.parent as Bone).name })),
       ...scarf.map((at, i): Watched => ({ name: `scarf_${i}`, at, under: i ? `scarf_${i - 1}` : 'chest' })),
     ];
-    const recorder = new Recorder(root, watched), take = (): Shot => { follow(); return recorder.take(); };
+    const board = boardBones(rides, watched.length), recorder = new Recorder(root, watched), fixed = (b: HeroBone): Shot[number] => ({ move: b.move, turn: b.turn }), take = (): Shot => { follow(); return [...recorder.take(), ...board.map(fixed)]; };
     root.updateWorldMatrix(true, true);
     follow();
     const back = root.matrixWorld.clone().invert();
@@ -101,6 +109,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       const i = mesh.skeleton.bones.indexOf(b.at as Bone);
       return i < 0 ? new Matrix4().multiplyMatrices(back, b.at.matrixWorld).invert() : mesh.skeleton.boneInverses[i]!.clone().multiply(mesh.bindMatrix);
     });
+    rest.push(...board);
 
     // ---- the surface
     const g = mesh.geometry, slot = g.getAttribute('aSlot'), mre = g.getAttribute('aMRE'), si = g.getAttribute('skinIndex'), bones = mesh.skeleton.bones, SCARF = room.SLOTS.length;
@@ -124,10 +133,19 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     }
 
     // Only the body gets lighter: the scarf has few triangles, and bends.
-    const whole = joinSurfaces([body, scarfMesh]), ownCorners = body.surface.paint.length, scarfIndex = scarfMesh.index.map((v) => v + ownCorners), levels = [];
+    const plank = boardSurface(rides, watched.length, room.SLOTS.length + 2, [(WHITE[0] + WHITE[2] / 2) / PICTURE[0], (WHITE[1] + WHITE[3] / 2) / PICTURE[1]]);
+    const whole = joinSurfaces([body, scarfMesh, plank]), ownCorners = body.surface.paint.length, scarfIndex = scarfMesh.index.map((v) => v + ownCorners), levels: HeroLevel[] = [];
     for (const most of TRIANGLES) {
       const less = await lighter(body.surface, body.index, rest, most - scarfIndex.length / 3);
       levels.push({ index: Uint32Array.from([...less.index, ...scarfIndex]), error: less.error });
+    }
+    // Its colours stand in for a place in a picture, so that corners don't slide from one colour into another.
+    const hues = { ...plank.surface, uv: Float32Array.from({ length: plank.surface.uv.length }, (_, i) => Math.sqrt(plank.paints[plank.surface.paint[i >> 1]! - room.SLOTS.length - 2]!.colour[i & 1]!)) };
+    // The cloth on its fins has holes if it gets lighter.
+    const split = (cut: boolean): Uint32Array => plank.index.filter((_, i) => !!plank.paints[plank.surface.paint[plank.index[i - (i % 3)]!]! - room.SLOTS.length - 2]!.cut === cut), fins = split(true);
+    for (const most of BOARD_TRIANGLES) {
+      const less = await lighter(hues, split(false), rest, most - fins.length / 3);
+      levels.push({ index: Uint32Array.from([...less.index, ...fins], (v) => v + ownCorners + n), error: less.error, board: true });
     }
     const { surface, levels: light } = tidy(whole.surface, levels);
 
@@ -137,6 +155,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     // As ribbon.ts dyes it, on linen that keeps 0.6 of the light. Its back is darker.
     const dye = new Color(room.HERO_LOOK.accent).lerp(new Color(0xc8a58b), 0.11);
     for (const [name, k] of [['scarf', 0.6], ['scarf back', 0.6 * 0.83]] as const) paints.push({ name, colour: [dye.r * k, dye.g * k, dye.b * k], cut: true });
+    paints.push(...plank.paints);
 
     const all = readWebp(join(folder, 'public/models/rook.webp'), PICTURE), [left, top, w, h] = CLOTH.map((v, i) => Math.round(v * PICTURE[i % 2]!)) as [number, number, number, number];
     const pattern = readWebp(join(folder, 'public/tex/rook-neckcloth.webp'), [h, w]);
@@ -146,6 +165,8 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       for (let k = 0; k < 3; k++) all.data[to + k] = Math.round(pattern.data[from + k]! * tone);
       all.data[to + 3] = pattern.data[from + 3]!;
     }
+
+    for (let y = WHITE[1]; y < WHITE[1] + WHITE[3]; y++) for (let x = WHITE[0]; x < WHITE[0] + WHITE[2]; x++) all.data.fill(255, (y * all.width + x) * 4, (y * all.width + x) * 4 + 4);
 
     // ---- the movements
     const clips: HeroClip[] = [], add = (shape: Parameters<typeof clipOf>[0], shots: readonly Shot[]): void => { clips.push(clipOf(shape, shots, rest)); };
@@ -158,6 +179,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     for (let i = -idle.over; i < idle.count; i++) { (i < 0 ? before : shots).push(take()); for (let k = 0; k < 8; k++) go(idle.seconds / idle.count / 8); }
     add({ name: 'idle', drive: 'time', seconds: idle.seconds, speed: 0, from: 0 }, loop(shots, before));
 
+    let fastest!: { shots: Shot[]; seconds: number };
     for (const [name, speed] of STRIDES) {
       const stride = room.cycleLength(speed), seconds = stride / speed, steps = Math.ceil(seconds / SAMPLES * 120), dt = seconds / SAMPLES / steps;
       pose.speed = speed; pose.moveZ = 1; rig.anim.phase = 0;
@@ -167,8 +189,10 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       for (let i = -24; i < SAMPLES * ROUNDS; i++) { (i < 0 ? before : shots).push(take()); next(); }
       const off = offBy(mesh, root, body, rest, take());
       if (off > 0.001) throw new Error(`At a ${name} the recorded body is ${(off * 1000).toFixed(1)} mm away from the game's`);
+      const even = soften(loop(calm(shots), before, hangs), hangs, SOFT, true);
       const left = lastDown(rig, room, go, seconds, 0), right = lastDown(rig, room, go, seconds, 1);
-      add({ name, drive: 'stride', seconds: seconds * ROUNDS, speed, from: 0, strides: ROUNDS, stride, feet: [0, 0.5, left, right] }, soften(loop(calm(shots), before, hangs), hangs, SOFT, true));
+      add({ name, drive: 'stride', seconds: seconds * ROUNDS, speed, from: 0, strides: ROUNDS, stride, feet: [0, 0.5, left, right] }, even);
+      if (name === 'sprint') fastest = { shots: even, seconds: seconds * ROUNDS };
     }
 
     // Up: the crouch and the push while the feet are still taken to be down, then the stretch, until it rises no more.
@@ -201,7 +225,15 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     const only = (s: Shot[]): Shot[] => calm(s).map((shot) => shot.map((b, i) => (isCloth[i] ? plain[i]! : b)));
     add({ name: 'land', drive: 'time', seconds: long, speed: 0, added: true }, beyond(only(lands), lands.map(() => only([plain])[0]!)));
 
-    return { name: recipe.name, tall: tallOf(surface, rest), bones: rest, paints, surface, levels: light, clips, picture: writeWebp(all, 90) };
+    // On the board. Only the scarf moves by itself. A curve, speed and bent knees go on top.
+    const scarfAt = fastest.shots, rideAs = (how: Riding, k = 0): Shot => { const s = ride(rides, rest, how, scarfAt[k]!), off = offPads(rides, rest, s); if (off > 0.002) throw new Error(`On the board a foot is ${(off * 1000).toFixed(0)} mm off its pad`); return s; };
+    add({ name: 'ride', drive: 'time', seconds: fastest.seconds, speed: 0, from: 0 }, scarfAt.map((_, k) => rideAs({}, k)));
+    for (const [name, how] of [['ride left', { bank: -1 }], ['ride right', { bank: 1 }], ['ride fast', { speed: 1 }], ['ride low', { low: 1 }]] as const) {
+      const plainly = rideAs({}), on = rideAs(how).map((b, i) => (isCloth[i] ? plainly[i]! : b));
+      add({ name, drive: 'time', seconds: 1, speed: 0, added: true }, beyond([on], [plainly]));
+    }
+
+    return { name: recipe.name, tall: tallOf(body.surface, rest), bones: rest, paints, surface, levels: light, clips, picture: writeWebp(all, 90) };
   },
 };
 export default recipe;

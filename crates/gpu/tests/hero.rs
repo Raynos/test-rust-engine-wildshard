@@ -6,7 +6,7 @@
 use bytemuck::Zeroable;
 use glam::{Quat, Vec3};
 use gpu::hero::{
-    CORNER, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, SUN_SIDE, Stand, WATER, code, light_code,
+    CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, SUN_SIDE, Stand, WATER, code, light_code,
 };
 use gpu::rows::{InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
 use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
@@ -403,6 +403,7 @@ fn stand(yaw: f32, shows: f32) -> (Stand, Quat) {
         follow: 1.0,
         feet_lit: true,
         shows,
+        board: 0.0,
     };
     (stand, turn)
 }
@@ -747,6 +748,7 @@ fn look() {
                 Motion {
                     velocity,
                     on_ground: true,
+                    ride: None,
                 },
                 1.0 / 60.0,
             );
@@ -786,4 +788,17 @@ fn the_water_round_the_body_is_found() {
     for (water, x) in [(-2.3, 1.0), (1.5, 1.0), (-1.2, 30.0)] {
         assert!(find(water, x).unwrap() < -1e5, "{water} {x}");
     }
+    // A board hovers over it, and comes up if it is under it.
+    let board = |water| {
+        let s = Stand {
+            board: DIPS,
+            ..at(1.0)
+        };
+        ground_light(&[(-14.5, 255)], Some(water), &[s]).unwrap()[0].2
+    };
+    for water in [-2.3, -8.0, -13.5, -1.2] {
+        let high = board(water);
+        assert!((high - 3.0 - water).abs() < 0.01, "{high} for {water}");
+    }
+    assert!(board(-14.3) < -1e5, "too far below");
 }

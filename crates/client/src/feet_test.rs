@@ -151,7 +151,7 @@ impl Game {
                 run: false,
                 jump,
             };
-            self.at = self.feet.walk(self.at, wish, self.dt);
+            self.at = self.feet.walk(self.at, wish, 0.0, None, self.dt);
         } else {
             let by = self.feet.fly(self.at, velocity * self.dt);
             self.at = self.at.moved(by);
@@ -322,4 +322,28 @@ fn what_somebody_waits_for_comes_first_and_not_one_by_one() {
     }
     // The tables, and then what is under it all at once.
     assert!(g.most == 6 && stood < 1.5, "{} {stood}", g.most);
+}
+
+#[test]
+fn the_board_stops_where_the_world_ends() {
+    // This zone has no other beside it, and its ground goes right up to the border.
+    let mut g = Game::new(
+        &[ground(200.0, 290.0)],
+        Vec3::new(230.0, 1.7, 0.0),
+        |_, _| (0.02, true),
+    );
+    g.press(Way::Walking);
+    g.feet.board(true);
+    g.go(Vec3::ZERO, 1.0);
+    assert!(g.feet.riding().is_some());
+    let mut far = 0.0_f32;
+    for _ in 0..600 {
+        g.frame(Vec3::X, false);
+        far = far.max(g.at.pos.x);
+        assert!(g.at.cell == [0, 0] && g.feet.riding().is_some());
+    }
+    assert!((280.0..281.0).contains(&far), "{far}");
+    // And it rides away again.
+    g.go(-Vec3::X, 4.0);
+    assert!(g.at.pos.x < 260.0, "{:?}", g.at);
 }

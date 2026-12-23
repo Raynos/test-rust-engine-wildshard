@@ -14,6 +14,11 @@ const SIDE: [f32; 2] = [0.45, 0.2];
 /// Under a roof: this part of the distance, and so many degrees more.
 const ROOF_NEAR: f32 = 0.65;
 const ROOF_OPEN: f32 = 4.0;
+/// On a board at full speed: so many metres further off and so many degrees more, eased in about so many
+/// seconds.
+const FAST_FAR: f32 = 2.2;
+const FAST_OPEN: f32 = 11.0;
+const FAST_EASES: f32 = 0.9;
 /// Height above the feet of what it looks at, in the open and under a roof, and of the chest, which is
 /// always in free air.
 const AIM: [f32; 2] = [1.5, 1.3];
@@ -25,6 +30,7 @@ const BELIEVES: f32 = 0.8;
 const OUT: f32 = 3.0;
 /// It looks so many seconds ahead, and comes in for what will be between then, about this fast.
 const AHEAD: f32 = 0.6;
+const MOST_AHEAD: f32 = 9.0;
 const EASES_IN: f32 = 0.25;
 /// Seconds that it lags behind in height, and the most it does, in metres.
 const HEIGHT: f32 = 0.09;
@@ -52,6 +58,8 @@ pub struct Look {
     pub aspect: f32,
     /// The height of the water that they stand in.
     pub water: Option<f32>,
+    /// On a board, the part of its greatest speed. 0 on foot.
+    pub fast: f32,
 }
 
 /// Where the camera is.
@@ -72,6 +80,7 @@ pub struct Follow {
     roof: f32,
     /// Metres that it is lifted to stay dry.
     lift: f32,
+    fast: f32,
 }
 
 /// The part of the way there after `dt` seconds, if it takes about `takes`.
@@ -166,12 +175,13 @@ impl Follow {
 
         let rise = Vec3::Y * (mix(AIM, self.roof) - CHEST + lag);
         let aim = chest + rise.normalize_or_zero() * gets(chest, rise);
-        let far = mix(FAR, tall) * mix([1.0, ROOF_NEAR], self.roof);
+        self.fast += (look.fast - self.fast) * part(dt, FAST_EASES);
+        let far = (mix(FAR, tall) + FAST_FAR * self.fast) * mix([1.0, ROOF_NEAR], self.roof);
         // Straight back from the aim and a little to the side, in one line.
         let back = look.turn * Vec3::new(mix(SIDE, tall) / mix(FAR, tall), 0.0, 1.0).normalize();
         let now = looks(&mut gets, aim, back * far);
         // The same from where they will be soon.
-        let way = look.velocity.with_y(0.0) * AHEAD;
+        let way = (look.velocity.with_y(0.0) * AHEAD).clamp_length_max(MOST_AHEAD);
         let soon = if way.length_squared() > 1.0 {
             let there = aim + way.normalize() * gets(aim, way);
             looks(&mut gets, there, back * far)
@@ -199,7 +209,7 @@ impl Follow {
         let near = eye.distance(chest);
         Shot {
             eye,
-            fov: (mix(OPEN, tall) + ROOF_OPEN * self.roof).to_radians(),
+            fov: (mix(OPEN, tall) + ROOF_OPEN * self.roof + FAST_OPEN * self.fast).to_radians(),
             shows: ((near - SHOWS[0]) / (SHOWS[1] - SHOWS[0])).clamp(0.0, 1.0),
         }
     }
