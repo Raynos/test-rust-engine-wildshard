@@ -51,11 +51,14 @@ export function online(dist: string, data: string): Record<string, string> {
   const world = join(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
   // Each address in the page names the file's content too: Safari takes what it has in memory without asking anybody,
   // for ten minutes, and that may be of the last release.
-  const own = filesOf(dist), kept = zones ? { ...own, 'data/world.wsworld': hashOf(readFileSync(world)) } : own;
+  const own = filesOf(dist), ofWorld = zones ? ['data/world.wsworld', 'data/world.kinds'].filter((n) => existsSync(join(data, n.slice(5)))) : [];
+  // Heroes are kept too, but nobody asks for one ahead of time.
+  const heroes = readdirSync(data).filter((n) => n.endsWith('.wshero')).map((n) => `data/${n}`);
+  const kept = { ...own, ...Object.fromEntries([...ofWorld, ...heroes].map((n) => [n, hashOf(readFileSync(join(data, n.slice(5))))])) };
   const files = `\n<script type="application/json" id="files">${JSON.stringify(kept)}</script>`;
   const address = (name: string) => (own[name] ? `${name}?v=${own[name]}` : name);
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
-  const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : ['data/world.wsworld'])];
+  const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : ofWorld.length ? ofWorld : ['data/world.wsworld'])];
   return {
     'index.html': read('first.html'),
     // Without shared memory the engine can't run, and the loading screen says so.

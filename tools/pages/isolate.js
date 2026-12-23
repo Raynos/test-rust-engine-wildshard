@@ -22,7 +22,7 @@ const QUIET = 5000;
 /** Milliseconds that a new service worker leaves to the one before it. */
 const AFTER = 30_000;
 
-const KEPT = "page-files", WORLD = "data/world.wsworld", OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+const KEPT = "page-files", DATA = /^data\/(world\.(wsworld|kinds)|[\w-]+\.wshero)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
 const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"];
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
@@ -75,7 +75,7 @@ async function own(name, request, taken, stop) {
   const hash = (await (goesWith ??= lastList()))?.[name];
   // Two may ask for the same picture, and the second one waits until the first one has it. Only the engine asks
   // for the world, and again only when it has given up the first answer.
-  if (hash && !taken && name !== WORLD) await arrived(name);
+  if (hash && !taken && !DATA.test(name)) await arrived(name);
   const kept = hash && !taken && await caches.open(KEPT).then((c) => c.match(place(name, hash))).catch(() => null);
   if (kept) return { answer: ours(kept) };
   // What the browser itself remembers may be from the last release: with `no-cache` it asks if that still holds.
@@ -184,7 +184,7 @@ self.addEventListener("fetch", (e) => {
   }
   // The page's addresses end in ?v= and the hash, but others ask for a file by its bare name.
   const name = url.startsWith(scope) ? bare(url).slice(scope.length) : "";
-  if (plain && (OWN.test(name) || name === WORLD)) {
+  if (plain && (OWN.test(name) || DATA.test(name))) {
     const file = own(name, request, taken, take?.stop);
     e.waitUntil(file.then((f) => f.stored).catch(() => {}));
     return e.respondWith(file.then((f) => f.answer));

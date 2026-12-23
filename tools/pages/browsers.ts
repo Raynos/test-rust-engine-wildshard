@@ -156,8 +156,8 @@ async function visit(name: string, engine: string, [size, width, height]: readon
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); ${before}`);
     const p = await context.newPage(), errors: string[] = [];
     p.on('pageerror', (e: Error) => errors.push(`error in the page: ${e.message.slice(0, 200)}`));
-    p.on('console', (m: any) => { if (m.type() === 'error' && !(m.location()?.url ?? '').endsWith('.tables')) errors.push(`the console: ${m.text().slice(0, 200)}`); });
-    p.on('response', (r: any) => { if (r.status() >= 400 && !r.url().endsWith('.tables')) errors.push(`${r.status()} ${r.url()}`); });
+    p.on('console', (m: any) => { if (m.type() === 'error' && !/\.(tables|kinds)$/.test(m.location()?.url ?? '')) errors.push(`the console: ${m.text().slice(0, 200)}`); });
+    p.on('response', (r: any) => { if (r.status() >= 400 && !/\.(tables|kinds)$/.test(r.url())) errors.push(`${r.status()} ${r.url()}`); });
     p.on('crash', () => errors.push('the page crashed'));
     const file = (what: string) => join(pictures, `${name}-${width}x${height}-${what}.png`);
     await run({
