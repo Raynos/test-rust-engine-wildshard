@@ -60,6 +60,7 @@
 #menu .come span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(3, 8, 15, .95); }
 /* The way in before that. */
 #menu .early { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 58px; padding: 8px 14px 9px 26px; margin-bottom: 8px; box-sizing: border-box; text-align: left; color: var(--navy); background: linear-gradient(180deg, #c8f2ff, #9be6ff); }
+#menu .early:disabled { background: rgba(10, 22, 34, .82); color: #e6f2f8; cursor: default; filter: none; box-shadow: none; }
 #menu .early b { font: 700 22px/1 var(--wide); letter-spacing: .12em; text-transform: uppercase; }
 #menu .early small { font-size: 11px; line-height: 1.25; }
 #menu .early:hover, #menu .early:focus-visible { filter: brightness(1.07); box-shadow: 0 0 0 2px var(--navy), 0 0 0 4px #eaf8ff; }

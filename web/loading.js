@@ -13,8 +13,8 @@
   /** Where on the bar the files begin and end, by the time they take on a laptop. */
   const FILES_FROM = 0.05, FILES_TO = 0.55;
   /** The picture after the files took so long on that laptop, in milliseconds. */
-  const PICTURE_MS = 14_000;
-  const BEGAN = "loading-began", LAST = "loading-last";
+  const PICTURE_MS = 7000;
+  const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost";
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
   /** After so long the page loads itself again, once in each tab. */
@@ -28,6 +28,7 @@
   const root = document.getElementById("loading");
   const el = (name) => root.querySelector(`[data-el=${name}]`);
   const build = document.querySelector("meta[name=build]").content.replace("@build@", "unknown");
+  const engine = (document.querySelector("meta[name=engine]")?.content ?? "").replace("@engine@", "unknown");
   const mac = /Mac/.test(navigator.platform);
   // Chrome on an iPhone is Safari inside, and an iPad calls itself a Mac.
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (mac && navigator.maxTouchPoints > 1);
@@ -36,7 +37,7 @@
   const count = (n) => Math.round(n).toLocaleString("en");
   const mb = (bytes) => `${bytes < 1e8 ? (bytes / 1e6).toFixed(1) : count(bytes / 1e6)} MB`;
   const took = (ms) => (ms < 10_000 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
-  const rate = (perSecond) => (perSecond >= 1e7 ? `${count(perSecond / 1e6)} MB/s` : `${(perSecond / 1e6).toFixed(1)} MB/s`);
+  const rate = (perSecond) => (perSecond >= 1e9 ? `${(perSecond / 1e9).toFixed(1)} GB/s` : perSecond >= 1e7 ? `${count(perSecond / 1e6)} MB/s` : `${(perSecond / 1e6).toFixed(1)} MB/s`);
   const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   const make = (tag, className = "", text = "") => {
     const node = document.createElement(tag);
@@ -66,7 +67,10 @@
 
   let news = 0;
   /** The newest lines, last first, the oldest ones in order, and when and why the card was lost. */
-  const log = [], oldest = [], losses = [];
+  const log = [], oldest = [], losses = [], today = new Date().toISOString().slice(0, 16);
+  /** The same from earlier visits, with the time, in case a tab died of it. */
+  let lostBefore = [];
+  try { lostBefore = JSON.parse(localStorage.getItem(LOST)) ?? []; } catch { /* no storage, or not ours */ }
   const note = (text, at = clock()) => {
     news = clock();
     log.unshift([at, text]);
@@ -83,17 +87,26 @@
     heard.set(String(text).split(":")[0], [alive, text]);
   };
 
-  /** One line of the table. Its time counts while it runs; what it says comes from the engine. */
+  /** One line of the table: how much of it is done, how fast, and how long it still takes. Many of them run
+   *  at the same time. What a line says comes from the engine; speed and time left are made from that. */
   class Phase {
-    constructor(name, waits = "") {
-      Object.assign(this, { name, waits, state: "wait", part: 0, fact: "", from: 0, to: 0, heard: 0 });
+    constructor(name, waits = "", key = "", unit = "pieces") {
+      Object.assign(this, { name, waits, key, unit, state: "wait", part: 0, fact: "", from: 0, to: 0, heard: 0, n: 0, of: 0, cached: false, trouble: "" });
+      /** [time, how much was done], for the speed of the last seconds. */
+      this.seen = [];
       this.node = make("div", "row");
-      this.cells = Array.from({ length: 5 }, () => this.node.appendChild(make("span")));
-      this.cells[3].dataset.clock = this.cells[4].dataset.clock = "";
-      set(this.cells[1], name);
+      const [mark, what, bar, amount, speed, time] = ["span", "span", "div", "span", "span", "span"].map((tag) => this.node.appendChild(make(tag)));
+      bar.className = "bar";
+      bar.append(make("i"));
+      Object.assign(this, { cells: { mark, fill: bar.firstChild, amount, speed, time } });
+      time.dataset.clock = "";
+      set(what, name);
     }
     start(at = clock()) {
-      if (this.state === "wait") [this.state, this.from, this.heard] = ["on", at, at];
+      if (this.state === "wait") {
+        [this.state, this.from, this.heard] = ["on", at, at];
+        this.seen.push([at, this.n]);
+      }
       return this;
     }
     /** `part` of it is done, 0 to 1. It never goes back. */
@@ -103,6 +116,15 @@
       if (fact !== undefined && fact !== this.fact) [this.fact, this.heard] = [fact, clock()];
       return this;
     }
+    /** So much of it is done: `n` of `of` in its unit. `of` is 0 while nobody knows the end. */
+    amount(n, of = 0) {
+      if (n !== this.n) {
+        this.seen.push([this.heard = clock(), n]);
+        if (this.seen.length > 80) this.seen.shift();
+      }
+      [this.n, this.of] = [n, of];
+      return this;
+    }
     done(fact) {
       if (this.state === "done") return this;
       this.at(1, fact);
@@ -110,67 +132,115 @@
       return this;
     }
     ran(now) { return this.state === "wait" ? 0 : (this.to || now) - this.from; }
+    /** How much a second, over the last three seconds. */
+    speed(now) {
+      const { seen } = this;
+      while (seen.length > 2 && now - seen[1][0] > 3000) seen.shift();
+      const [a, b] = [seen[0], seen.at(-1)];
+      return a && b[1] > a[1] && now - a[0] > 400 && now - b[0] < 3000 ? (b[1] - a[1]) / ((now - a[0]) / 1000) : 0;
+    }
+    /** Seconds to go at that speed, or null. */
+    left(now) {
+      const speed = this.of && this.speed(now);
+      return speed ? (this.of - this.n) / speed : null;
+    }
+    much() {
+      const { n, of } = this;
+      if (this.unit === "bytes") return !n && !of ? "" : of && n < of ? `${n < 1e8 ? (n / 1e6).toFixed(1) : count(n / 1e6)} of ${mb(of)}` : mb(n);
+      return of && n < of ? `${count(n)} of ${count(of)}` : n ? count(n) : "";
+    }
     paint(now) {
-      if (this.node.dataset.state !== this.state) this.node.dataset.state = this.state;
-      const [mark, , fact, from, time] = this.cells;
-      set(mark, { wait: "·", on: "▸", done: "✓" }[this.state]);
+      const { mark, fill, amount, speed, time } = this.cells, { state } = this, runs = state === "on", fast = runs ? this.speed(now) : 0;
+      if (this.node.dataset.state !== state) this.node.dataset.state = state;
+      set(mark, { wait: "·", on: "▸", done: "✓" }[state]);
+      const wide = `scaleX(${(state === "done" ? 1 : this.of ? this.n / this.of : this.part).toFixed(4)})`;
+      if (fill.style.transform !== wide) fill.style.transform = wide;
+      set(amount, state === "wait" ? this.waits && `after ${this.waits}` : this.much() || this.fact);
       const quiet = now - this.heard;
-      const waits = this.state === "wait" ? this.waits && `waits for ${this.waits}`
-        : this.state === "on" && quiet > QUIET_MS ? `${this.fact ? `${this.fact}, ` : ""}quiet ${(quiet / 1000).toFixed(1)} s` : this.fact;
-      set(fact, waits);
-      set(from, this.state === "wait" ? "" : (this.from / 1000).toFixed(2));
-      set(time, this.state === "wait" ? "" : took(this.ran(now)));
+      set(speed, !runs ? (state === "done" && this.cached ? "from disk" : "")
+        : this.trouble ? "broke off" : this.busy?.() || (fast ? this.unit === "bytes" ? rate(fast) : `${fast < 10 ? fast.toFixed(1) : count(fast)} a s`
+          : quiet > QUIET_MS ? `quiet ${(quiet / 1000).toFixed(0)} s` : ""));
+      const left = runs && fast ? this.left(now) : null;
+      set(time, state === "wait" ? "" : left === null ? took(this.ran(now)) : left < 100 ? `${Math.max(1, Math.round(left))} s left` : `${Math.round(left / 60)} min`);
+    }
+    /** Whoever does the work says all of it in one message. Times are ms since the page was opened. */
+    told({ state, done = 0, total = 0, unit, from, to, cached = false, why = "" }) {
+      const was = this.state;
+      Object.assign(this, { byPart: true, state: { waits: "wait", done: "done" }[state] ?? "on", cached, trouble: state === "failed" ? why || "no reason given" : "" });
+      if (unit) this.unit = unit;
+      if (this.state === "wait") return;
+      if (was === "wait") this.seen.push([this.heard = clock(), done]);
+      this.from = from || this.from || clock();
+      this.to = this.state === "done" ? to || this.to || clock() : 0;
+      this.amount(done, total);
+      if (total) this.part = done / total;
+    }
+    /** For the menu and for test tools. */
+    tell() {
+      return { key: this.key, name: this.name, state: { wait: "waits", on: this.trouble ? "failed" : "runs", done: "done" }[this.state], done: this.n || this.part, total: this.of || (this.n ? 0 : 1), unit: this.unit, from: this.from, to: this.to };
     }
   }
 
   /** A kind of zone: its file comes, and is unpacked. */
   class Zone extends Phase {
     constructor(file) {
-      super(title(file));
-      Object.assign(this, { file, size: 0, got: 0, wire: 0, cached: false, trouble: "", unpacks: false });
+      super(title(file), "", `zone:${file}`, "bytes");
+      Object.assign(this, { file, size: 0, got: 0, wire: 0, unpacks: false });
       this.node.classList.add("zone");
-      this.bar = make("div", "bar");
-      this.bar.append(make("i"));
-      this.cells[2].replaceWith(this.bar);
-      delete this.cells[3].dataset.clock;
     }
+    busy() { return this.cached ? "from disk" : this.unpacks && !this.rest ? "unpacking" : ""; }
     paint(now) {
-      if (this.node.dataset.state !== this.state) this.node.dataset.state = this.state;
-      const [mark, , , size, time] = this.cells;
-      set(mark, { wait: "·", on: "▸", done: "✓" }[this.state]);
-      this.bar.firstChild.style.transform = `scaleX(${(this.size ? this.got / this.size : 0).toFixed(4)})`;
-      set(size, this.state === "on" && !this.unpacks && this.size ? `${(this.got / 1e6).toFixed(1)} of ${mb(this.size)}` : this.size || this.got ? mb(this.size || this.got) : "");
-      if (!this.speed) this.node.insertBefore(this.speed = make("span"), time);
-      set(this.speed, this.state === "wait" ? "" : this.cached ? "from cache" : this.unpacks && this.state === "on" ? "unpacking" : this.got && this.wire ? rate(this.got / (this.wire / 1000)) : "");
-      set(time, this.state === "wait" ? "" : took(this.ran(now)));
+      if (this.byPart) return super.paint(now);
+      if (this.rest) {
+        // It is open, and the rest of its file is on its way to the disk.
+        const [missing, all] = this.rest;
+        this.amount(all - missing, all);
+        if (missing) [this.state, this.to] = ["on", 0];
+        else if (!this.to || this.state === "on") [this.state, this.to] = ["done", now];
+      } else this.amount(this.got, this.size);
+      super.paint(now);
     }
   }
+
+  /** Seconds in words. */
+  const about = (s) => (s < 2 ? "a moment" : s < 100 ? `about ${Math.round(s)} s` : `about ${Math.round(s / 60)} min`);
 
   /** Not the page with made-up shaders, which `mode` asks for. */
   const real = query.has("world") || query.has("zone") || !query.has("mode");
   const p = {
-    share: new Phase("Shared memory"),
-    engine: new Phase("Engine code"),
-    card: new Phase("Graphics card", "the engine"),
-    pools: new Phase("Memory on the card", "the card"),
-    own: new Phase("Engine's own shaders", "memory"),
-    world: new Phase("World file", "the card"),
-    lay: new Phase("World laid out", "the zones"),
-    fill: new Phase("Tables to the card", "the zones"),
-    frame: new Phase("First frame", "the world"),
-    shaders: new Phase("Zone shaders", "the world"),
-    shapes: new Phase("Shapes around you", "the first frame"),
-    tiles: new Phase("Textures around you", "the first frame"),
-    calm: new Phase("Everything in place", "all of these"),
+    share: new Phase("Shared memory", "", "shared"),
+    engine: new Phase("Engine code", "", "code"),
+    card: new Phase("Graphics card", "the engine", "card"),
+    pools: new Phase("Card memory", "the card", "memory", "bytes"),
+    own: new Phase("Engine shaders", "memory", "own-shaders"),
+    world: new Phase("World file", "", "world", "bytes"),
+    lay: new Phase("World laid out", "zones", "layout"),
+    fill: new Phase("Tables to card", "zones", "unpack", "bytes"),
+    frame: new Phase("First frame", "world", "frame"),
+    shaders: new Phase("Zone shaders", "world", "shaders"),
+    shapes: new Phase("Shapes near you", "first frame", "shapes", "bytes"),
+    tiles: new Phase("Textures", "first frame", "textures", "bytes"),
+    calm: new Phase("All in place", "all that", "whole"),
   };
-  const first = [p.share, p.engine, p.card, p.pools, p.own, ...(real ? [p.world] : [])];
+  const first = [p.share, p.engine, p.card, p.pools, p.own];
   const last = real ? [p.lay, p.fill, p.frame, p.shaders, p.shapes, p.tiles, p.calm] : [p.frame, p.shaders, p.calm];
+
+  /** All of them. Those that run do so side by side. */
+  const every = () => [...first, ...(real ? [p.world] : []), ...zones, ...last];
 
   let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", numbers = null;
   let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false, broke = false;
   let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
+  /** What of the world is still to come: `{missing, total, rate}`. Null where whole files are loaded first. */
+  let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
+  /** One can fly, says the drawing worker, and whether all is sharp. */
+  let fit = false, sharp = false, fitAt = 0;
+  /** `{done, total}` of the first view, or null where nobody counts it. */
+  let near = null, earlyKey = null;
   const coming = [];                        // [time, groups to come], once a second
   const reads = [];                         // [time, bytes of all files], for the speed
+  /** The slowest unpacking so far, in ms a byte: the loader says nothing while it unpacks. */
+  let unpackMs = 0;
 
   // ---- what stands on the screen -------------------------------------------------------------
 
@@ -196,7 +266,7 @@
     return [box, cells];
   }
   const heads = {
-    start: heading("Start"), picture: heading("First picture"), zones: heading("Zones", false), shaders: heading("Shaders", false),
+    start: heading("Graphics card"), picture: heading("First picture"), zones: heading("Download", false), shaders: heading("Shaders", false),
     memory: heading("Memory on the card", false), now: heading("Numbers now", false), log: heading("Last events", false),
   };
   const [shaderBox, shader] = pairs({ now: "making now", waiting: "waiting", slow: "slowest", failed: "failed" });
@@ -212,11 +282,12 @@
     line.append(make("b"), make("span"));
     lines.append(line);
   }
-  const zoneBox = make("div");
-  zoneBox.append(make("div", "row", ""));
+  const zoneBox = make("div", "zones");
+  if (real) panel(heads.zones, p.world.node, zoneBox);
   panel(heads.start, first.map((s) => s.node), heads.picture, last.map((s) => s.node));
-  panel(...(real ? [heads.zones, zoneBox] : []), heads.shaders, shaderBox, heads.memory, poolBox);
   panel(heads.now, nowBox, heads.log, lines);
+  panel(heads.shaders, shaderBox);
+  panel(heads.memory, poolBox);
   set(heads.log.fact, "seconds since opening");
   set(el("build"), `Build ${build}`);
   const worldName = !real ? "Test world" : query.get("zone") ? query.get("zone").split(",").map(title).join(", ")
@@ -225,13 +296,21 @@
 
   // ---- what the engine says ------------------------------------------------------------------
 
-  const reading = () => zones.find((z) => z.state !== "done");
-  const got = () => zones.reduce((sum, z) => sum + z.got, 0);
+  /** The first file that hasn't opened yet. What comes of it later, nobody waits for. */
+  const reading = () => zones.find((z) => z.state !== "done" && !z.opened);
+  const got = () => (rest ? rest.total - rest.missing : zones.reduce((sum, z) => sum + z.got, 0));
   /** Nothing until the size of every file is known: a part must never pass for the whole. */
-  const total = () => (zones.every((z) => z.size) ? zones.reduce((sum, z) => sum + z.size, 0) : 0);
+  const total = () => (rest ? rest.total : zones.every((z) => z.size) ? zones.reduce((sum, z) => sum + z.size, 0) : 0);
   const partOf = (v) => (v.of ? `${count(v.n)} of ${count(v.of)}` : v.n ? count(v.n) : "");
 
-  /** Learns the sizes before the files come, so that the bars have an end. */
+  /** How long each zone's whole file is, by its name. Online the page says it, see `tools/pages/online.ts`. */
+  const lengths = new Map();
+  try {
+    const { names, sizes = [] } = JSON.parse(document.getElementById("zones")?.textContent ?? '{"names":[]}');
+    if (!query.has("zone") && (query.get("world") ?? "world") === "world") names.forEach((name, i) => { if (sizes[i] > 0) lengths.set(name, sizes[i]); });
+  } catch { /* not ours: then the server is asked */ }
+
+  /** Learns how long a whole file is before it comes, so that its bar has an end. */
   async function measure(zone) {
     // Some servers pack files for the way, and then name the packed length. Never when a part is asked for.
     const ask = { method: "HEAD", headers: { Range: "bytes=0-0" }, cache: "no-store" };
@@ -241,18 +320,73 @@
     if (!zone.size && size >= zone.got && size > 1 && !head.get("content-encoding")) zone.size = size;
   }
 
+  let diskSays = "";
+  /** What is wrong with the disk stays on the screen; a broken line shows as long as it is broken. */
+  const hint = (text, passing = false) => {
+    if (!passing) diskSays = text;
+    if (text && el("hint").textContent !== text) note(text);
+    set(el("hint"), text || diskSays);
+  };
+  /** The files come in parts, and the loader says how much of each it needs before the start. */
+  let inParts = false;
   /** The zone loader, on a port of its own: the drawing worker may be busy. */
+  const line = new Phase("The line");
   const LOADER = {
     at,
+    parts() { inParts = true; },
+    /** So much of it has to come before it opens. The bar shows the whole file where that is known. */
+    size(bytes, zone) { if (zone) zone.size = lengths.get(zone.file) ?? bytes; },
+    /** The whole world goes to the disk, or as much as the browser gives room for. */
+    short(bytes) { hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
+    not_kept(why) {
+      note(`The browser's store said no: ${why}`);
+      hint("The browser keeps nothing of the world on disk now, perhaps because this page is open twice. More of it loads again as you fly.");
+    },
+    /** One thing that runs, all of it in one message. */
+    part(v) {
+      news = clock();
+      let s = every().find((s) => s.key === v.key);
+      if (!s && v.key.startsWith("zone:")) {
+        zones.push(s = new Zone(v.key.slice(5)));
+        zoneBox.replaceChildren(...zones.map((z) => z.node));
+      }
+      s?.told(v);
+      reads.push([performance.now(), got()]);
+      // Until every kind is known, and how long its file is, a part would pass for the whole.
+      if (restTold || !kindsKnown || !zones.every((z) => z.byPart && z.of)) return;
+      const all = zones.reduce((sum, z) => sum + z.of, 0), here = zones.reduce((sum, z) => sum + z.n, 0);
+      rest = { missing: all - here, total: all };
+      restRate = line.amount(zones.reduce((sum, z) => sum + (z.cached ? 0 : z.n), 0)).speed(clock());
+      if (!rest.missing && fit) leave();
+    },
+    /** What has to be here before one can fly early, in bytes: every zone in simple form, and what is seen
+     *  from the start sharp enough. */
+    near({ done, total }) {
+      if (near?.done !== done) [news, near] = [clock(), { done, total }];
+    },
+    /** Zones are open, and the rest of their files comes by itself until all of it is there. */
+    rest(all) {
+      [rest, restTold] = [all, true];
+      news = clock();
+      if (all.rate) restRate = restRate ? restRate + (all.rate - restRate) * 0.1 : all.rate;
+      zones.forEach((z, i) => { if (all.zones[2 * i + 1]) z.rest = [all.zones[2 * i], all.zones[2 * i + 1]]; });
+      if (!all.missing && fit) leave();
+    },
+    /** After `broken`, something came again. */
+    flows() { hint("", true); },
+    whole(_, zone) { if (zone) measure(zone); },
     world(bytes) {
-      p.world.at(0.5, mb(bytes));
+      p.world.at(0.5).amount(bytes, bytes);
       note(`World file read, ${mb(bytes)}`);
     },
     kinds(names) {
-      p.world.done(`${p.world.fact ? `${p.world.fact}, ` : ""}${names.length} kinds of zone`);
-      zones = names.map((n) => new Zone(n));
+      p.world.done();
+      note(`The world has ${names.length} kinds of zone`);
+      zones = names.map((n) => zones.find((z) => z.file === n) ?? new Zone(n));
+      kindsKnown = true;
+      for (const z of zones) z.size ||= lengths.get(z.file) ?? 0;
       zoneBox.replaceChildren(...zones.map((z) => z.node));
-      zones.forEach(measure);
+      if (!inParts) zones.filter((z) => !z.size).forEach(measure);
       zones[0]?.start();
       reads.push([performance.now(), 0]);
     },
@@ -260,24 +394,30 @@
       if (broke) mended();
       news = clock();
       // How long the world file is, nobody has said. So the bar only creeps.
-      if (!zones.length) p.world.at(Math.min(0.45, bytes / 3e7), mb(bytes));
+      if (!zones.length) p.world.at(Math.min(0.45, bytes / 3e7)).amount(bytes);
       if (!zone) return;
       zone.got = bytes;
       if (bytes > zone.size) zone.size = 0;
+      zone.start();
+      if (zone.size) zone.part = Math.max(zone.part, bytes / zone.size);
       zone.wire = clock() - zone.from;
       zone.trouble = "";
       reads.push([performance.now(), got()]);
     },
-    fetched({ bytes, cached }, zone) {
+    /** `size` is the whole file, `bytes` what it took to open it. */
+    fetched({ bytes, cached, size = bytes }, zone) {
       if (!zone) return;
       LOADER.bytes(bytes, zone);
-      [zone.size, zone.cached, zone.unpacks] = [bytes, cached, true];
+      [zone.size, zone.cached, zone.unpacks] = [Math.max(size, lengths.get(zone.file) ?? 0), cached, true];
       note(`${zone.name}: ${mb(bytes)} ${cached ? "from the cache" : "read"} in ${took(zone.wire)}`);
     },
     opened({ shaders }, zone) {
       if (!zone) return;
-      note(`${zone.name} unpacked in ${took(clock() - zone.from - zone.wire)}, ${shaders.length} shader groups`);
+      const ms = clock() - zone.from - zone.wire;
+      if (zone.got) unpackMs = Math.max(unpackMs, ms / zone.got);
+      note(`${zone.name} unpacked in ${took(ms)}, ${shaders.length} shader groups`);
       shaderNames.push(...shaders.map((s) => `${zone.name}: ${s}`));
+      [zone.unpacks, zone.opened] = [false, true];
       zone.done();
       // Nothing came while it was unpacked, so that time says nothing about the speed.
       reads.splice(0, reads.length, [performance.now(), got()]);
@@ -287,6 +427,10 @@
     },
     /** The download broke. The loader goes on by itself after `wait` ms, or when asked if that is 0. */
     broken({ why, wait }, zone) {
+      if (zone?.state === "done") {
+        note(`${zone.name} broke off: ${why}`);
+        return hint("The download broke off. It goes on by itself as soon as the line is back.", true);
+      }
       const what = zone ? `${zone.name} broke off at ${mb(zone.got)}` : "The world file broke off";
       if (zone) zone.trouble = wait ? `${what}. It goes on in ${took(wait)}.` : `${what}. It goes on as soon as the line is back.`;
       note(`${what}: ${why}`);
@@ -296,7 +440,11 @@
     },
   };
   const channel = new MessageChannel();
-  channel.port1.onmessage = ({ data }) => { if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading()); };
+  channel.port1.onmessage = ({ data }) => {
+    if (data.step === "broken" || data.step === "flows") restBroke = data.step === "broken";
+    if (gone && (data.step === "rest" || data.step === "part")) LOADER[data.step](data.value);
+    if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
+  };
   function goOn() {
     waits = false;
     channel.port1.postMessage("again");
@@ -319,6 +467,11 @@
   for (const name of ["online", "pageshow"]) addEventListener(name, () => lineBack(true));
   const asking = setInterval(() => (gone || faulty ? clearInterval(asking) : lineBack(false)), AGAIN_MS);
 
+  /** How large the world is, once that is known. */
+  function tellSize(all) {
+    if (all > 1) set(el("world"), `${worldName}: ${count(all)} zones of ${zones.length} kinds`);
+  }
+
   /** The drawing worker. Most of its start goes in small pieces: number `n` of `of`. */
   const WORKER = {
     at,
@@ -328,14 +481,15 @@
       note(`Graphics card open: ${name}`);
     },
     memory(bytes) {
-      p.pools.done(`${count(pools.length)} pools, ${mb(bytes)}`);
+      p.pools.amount(bytes).done();
       p.own.start();
       note(`Memory on the card is set aside: ${mb(bytes)}`);
     },
     laid({ zones, blocks }) {
-      p.lay.done(`${count(zones)} zones, ${count(blocks)} blocks of zones`);
+      p.lay.amount(zones, zones).done();
       p.fill.start();
       note(`World laid out: ${count(zones)} zones`);
+      tellSize(zones);
     },
     piece: (v) => PIECES[v.what]?.(v),
   };
@@ -345,27 +499,27 @@
     if (old) old[0] += bytes;
     else pools.push([bytes, name]);
     pools.sort((a, b) => b[0] - a[0]);
-    return mb(pools.reduce((sum, [size]) => sum + size, 0));
+    return pools.reduce((sum, [size]) => sum + size, 0);
   }
   const PIECES = {
     // The pools take about as long as the tiles after them.
     pool({ name, n, of, bytes, ms }) {
-      p.pools.at(n / of / 2, `${n} of ${of + 1} pools, ${grow(name, bytes)}`);
+      p.pools.at(n / of / 2).amount(grow(name, bytes));
       note(`Memory for ${name}: ${mb(bytes)}, ${count(ms)} ms`);
     },
     tiles({ n, of, bytes, ms }) {
-      p.pools.at(0.5 + n / of / 2, `textures ${n} of ${of}, ${grow("textures", bytes)}`);
+      p.pools.at(0.5 + n / of / 2).amount(grow("textures", bytes));
       note(`Memory for textures, ${n} of ${of}: ${mb(bytes)}, ${count(ms)} ms`);
     },
     pipeline({ name, n, of, ms }) {
-      p.own.at(n / of, `${n} of ${of}, ${name}`);
+      p.own.at(n / of).amount(n, of);
       if (ms > slowest[0]) slowest = [ms, name];
       note(`Engine shader ${n} of ${of}, ${name}: ${count(ms)} ms`);
     },
     fill({ name, n, of, bytes, ms }) {
       sentToCard += bytes;
       const what = name === "world" ? "the world's own" : title(name);
-      p.fill.at(n / of, `${n} of ${of}, ${mb(sentToCard)}, ${what}`);
+      p.fill.at(n / of).amount(sentToCard);
       note(`To the card: ${mb(bytes)} of ${what}, ${count(ms)} ms`);
     },
   };
@@ -374,11 +528,13 @@
   function hear(data) {
     if (typeof data.error === "string") return hear.fail(data.error);
     if (typeof data.machine === "string") machine = data.machine;
-    if (data.sharp) corner?.remove();
+    if (typeof data.sharp === "boolean") sharp = data.sharp;
     if (typeof data.lost === "string") {
       back = true;
       const why = data.lost.trim().replace(/:$/, "") || "the browser gave no reason";
-      losses.push(`after ${took(clock())}: ${why}`); send("lost", report());
+      losses.push(`after ${took(clock())}: ${why}`);
+      try { localStorage.setItem(LOST, JSON.stringify([...lostBefore, ...losses.map((l) => `${today}, ${l}`)].slice(-5))); } catch { /* no storage */ }
+      send("lost", report());
       note(`The graphics card went away: ${why}`);
     }
     if (gone || faulty) return;
@@ -386,9 +542,8 @@
     if (typeof data.card === "string") {
       p.card.done(cardName = data.card);
       p.pools.done();
-      p.own.done(p.own.fact.replace(/, .*/, ""));
-      if (real) p.world.start();
-      else p.frame.start();
+      p.own.done();
+      if (!real) p.frame.start();
       note("Engine's own shaders ready");
     }
     if (typeof data.zones === "string") {
@@ -398,8 +553,8 @@
       note("The world stands, drawing starts");
     }
     if (data.ready) {
-      leave();
-      if (data.sharp === false) sharpen();
+      [fit, fitAt] = [true, clock()];
+      if (!rest?.missing) leave();
     }
   }
 
@@ -418,10 +573,10 @@
     back = false;
     p.lay.done();
     p.fill.done();
-    p.frame.done(`${count(n.width)} x ${count(n.height)} points`);
+    p.frame.done(`${count(n.width)} x ${count(n.height)}`);
     const all = n.shaders + n.waiting + n.compiling + n.warming;
-    if (all) p.shaders.at(n.shaders / all, `${count(n.shaders)} of ${count(all)}, ${count(n.compiling)} at once`);
-    if (all && n.shaders === all) p.shaders.done(`${count(all)}`);
+    if (all) p.shaders.at(n.shaders / all).amount(n.shaders, all);
+    if (all && n.shaders === all) p.shaders.done();
     if (real) {
       const here = n.pages + n.coming;
       if (clock() - toldAt >= 1000 && p.shapes.state !== "done") {
@@ -430,14 +585,14 @@
         note(`Around you: ${count(n.pages)} pages, ${count(n.tiles)} tiles, ${count(n.coming)} groups to come`);
       }
       // The first groups come fast and the last ones slowly.
-      p.shapes.at(here ? (n.pages / here) ** 4 : 0, `${count(n.pages)} pages, ${mb(n.pages * PAGE)}`);
-      p.tiles.at(here ? (n.pages / here) ** 4 : 0, `${count(n.tiles)} tiles, ${mb(n.tiles * PAGE)}`);
+      p.shapes.at(here ? (n.pages / here) ** 4 : 0).amount(n.pages * PAGE);
+      p.tiles.at(here ? (n.pages / here) ** 4 : 0).amount(n.tiles * PAGE);
       if (n.pages && !n.coming) {
         p.shapes.done();
         p.tiles.done();
       }
     }
-    if (last.slice(0, -1).every((s) => s.state === "done")) p.calm.start().at(0, "watching that nothing more comes");
+    if (last.slice(0, -1).every((s) => s.state === "done")) p.calm.start().at(0, "watching");
   }
 
   // ---- numbers made from those ---------------------------------------------------------------
@@ -454,6 +609,13 @@
   function done() {
     if (!real) return (share(first) + share(last)) / 2;
     if (!zones.length) return share(first) * FILES_FROM;
+    if (inParts) {
+      if (!rest) return FILES_FROM;
+      // All of the world has to be here, and the picture has to stand. What came from the disk took no time.
+      cameWith ??= rest.total ? 1 - rest.missing / rest.total : 1;
+      const line = cameWith > 0.9 ? 0 : 0.8, picture = fit ? 1 : 0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part;
+      return FILES_FROM + (1 - FILES_FROM) * (line * (rest.total ? 1 - rest.missing / rest.total : 1) + (1 - line) * picture);
+    }
     if (zones.every((z) => z.state === "done")) return FILES_TO + (1 - FILES_TO) * (0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part);
     // Before every size is known, nobody can say which part of it is here, and the bar can't go back.
     return FILES_FROM + (FILES_TO - FILES_FROM) * (total() ? got() / total() : 0);
@@ -462,12 +624,15 @@
   /** Milliseconds left, or nothing while there is too little to judge by. */
   function left(now) {
     if (!real || !total()) return null;
+    if (rest?.missing) return restRate ? rest.missing / restRate * 1000 : null;
     const zone = reading();
     if (zone) {
       // By all the time the files took so far, with the unpacking.
       const since = now - zones[0].from;
       if (since < 4000 || got() < 2e6 || zone.trouble) return null;
-      return since * (total() - got()) / got() + PICTURE_MS;
+      // The last one is unpacked after that, by what the zones before it took.
+      const unpack = Math.max(0, ...zones.filter((z) => !z.opened).map((z) => unpackMs * z.size - (z.unpacks ? now - z.from - z.wire : 0)));
+      return since * (total() - got()) / got() + unpack + PICTURE_MS;
     }
     // At first the groups to come only grow. Once they fall, the last second says how fast.
     const since = now - p.lay.from, [was, is] = [coming.at(-2), coming.at(-1)];
@@ -481,7 +646,7 @@
     if (gone || faulty) return;
     look();
     const now = clock(), n = numbers ?? {};
-    for (const s of [...first, ...zones, ...last]) s.paint(now);
+    for (const s of every()) s.paint(now);
     shown = Math.max(shown, Math.min(0.999, done()));
     el("bar").style.transform = `scaleX(${shown.toFixed(4)})`;
     set(el("share"), (Math.floor(shown * 1000) / 10).toFixed(1));
@@ -489,18 +654,17 @@
     set(el("clock"), `${String(Math.floor(tenths / 600)).padStart(2, "0")}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`);
     if (zones.length) set(el("bytes"), `${(got() / 1e6).toFixed(1)}${total() ? ` of ${count(total() / 1e6)}` : ""} MB`);
     const zone = reading(), fast = zone ? speed() : 0;
-    if (zones.length) set(el("speed"), !zone ? "all here" : zone.unpacks ? "unpacking" : rate(fast || (now - zone.from < 1000 ? topRate : 0)));
+    if (zones.length) set(el("speed"), rest?.missing ? rate(restRate) : !zone ? "all here" : zone.unpacks ? "unpacking" : rate(fast || (now - zone.from < 1000 ? topRate : 0)));
     if (fast) topRate = fast;
-    const rest = left(now);
-    if (rest === null) {
+    const wait = left(now);
+    if (wait === null) {
       finish = 0;
       set(el("left"), "–");
     } else {
       // Follows a new guess slowly, and otherwise counts down with the clock.
-      const target = now + rest;
+      const target = now + wait;
       finish = finish ? finish + (target - finish) * 0.06 : target;
-      const s = Math.max(0, Math.round((finish - now) / 1000));
-      set(el("left"), s < 2 ? "a moment" : s < 100 ? `about ${s} s` : `about ${Math.round(s / 60)} min`);
+      set(el("left"), about(Math.max(0, (finish - now) / 1000)));
     }
     const span = (list) => {
       const began = list.filter((s) => s.state !== "wait");
@@ -508,16 +672,17 @@
     };
     set(heads.start.fact, span(first));
     set(heads.picture.fact, span(last));
-    if (zones.length) set(heads.zones.fact, `${zones.filter((z) => z.state === "done").length} of ${zones.length} kinds`);
+    const loads = zones.filter((z) => z.state === "on" && (z.rest || !z.unpacks)).length, sum = rest?.missing ? restRate : zones.reduce((all, z) => all + (z.state === "on" && !z.cached ? z.speed(now) : 0), 0);
+    if (zones.length) set(heads.zones.fact, loads ? `${loads} at once${sum ? `, ${rate(sum)}` : ""}` : `${zones.filter((z) => z.state === "done").length} of ${zones.length} kinds`);
     paintNumbers(n);
     for (let i = 0; i < LINES; i++) {
       const [at, text] = log[i] ?? [0, ""], [time, what] = lines.children[i].children;
       set(time, text && (at / 1000).toFixed(3));
       set(what, text);
     }
-    const trouble = zones.find((z) => z.trouble)?.trouble;
-    const busy = [...first, ...zones, ...last].filter((s) => s.state === "on").map((s) => s.name);
-    set(el("now"), trouble ?? (back ? "The graphics card went away. The engine opens it again." : busy.length ? `Now: ${busy.join(", ")}` : ""));
+    const broken = every().find((s) => s.trouble), trouble = broken && (broken.byPart ? `${broken.name} broke off: ${broken.trouble}` : broken.trouble);
+    const busy = every().filter((s) => s.state === "on").map((s) => s.name);
+    set(el("now"), trouble ?? (back ? "The graphics card went away. The engine opens it again." : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : ""));
     offers(now, n);
     remember(now);
     stuck(now);
@@ -558,6 +723,23 @@
   function offer(text, name, run) {
     el("keys").replaceChildren(button(name, run), make("span", "", text));
   }
+  /** Every zone is here in simple form. The wait may go on: then the screen leaves by itself. */
+  function offerEarly() {
+    earlyKey = button("", () => (window.menu?.fly ? window.menu.fly() : leave()));
+    earlyKey.className = "early";
+    earlyKey.append(make("i"), make("b", "", "Fly early"), make("small"));
+    el("keys").replaceChildren(earlyKey, make("span", "", "Or wait: it starts by itself when all is here."));
+    paintEarly();
+  }
+  /** Locked, it fills up and says what it waits for. */
+  function paintEarly() {
+    if (!earlyKey?.isConnected) return;
+    const can = early(), [fill, , says] = earlyKey.children;
+    if (earlyKey.disabled === can) earlyKey.disabled = !can;
+    fill.style.transform = `scaleX(${can || !near ? 0 : (near.done / near.total).toFixed(4)})`;
+    set(says, can || !near ? "Without waiting for the download. It gets sharper while you fly." : nearSays());
+  }
+  const nearSays = () => `First view: ${Math.floor(near.done / near.total * 100)}%, ${near.done < near.total ? `${mb(near.total - near.done)} to go` : "almost ready"}`;
 
   /** Words of the engine's own that say nothing to a person. */
   const PLAIN = [[/\bBlocked\b/, "A shader was in use when the graphics card went away, so the engine doesn't use it again."]];
@@ -577,13 +759,14 @@
   function report(error) {
     const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
     const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
-    const running = [...first, ...zones, ...last].filter((s) => s.state === "on").map((s) => s.name);
-    return [`build    ${build}`, `card     ${cardName || "not opened"}`, `address  ${location.href}`, `browser  ${navigator.userAgent}`,
+    const running = every().filter((s) => s.state === "on").map((s) => s.name);
+    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `address  ${location.href}`, `browser  ${navigator.userAgent}`,
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
       `memory   ${memory()}`,
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
+      ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(error ? [`error    ${plain(error)}`] : []),
       "latest first:", ...latest.map(line), ...(start.length ? ["how it began:", ...start.map(line)] : []),
       ...(machine ? [machine.trim()] : [])].join("\n");
@@ -633,7 +816,7 @@
     // Only time counts in which the page was seen and awake, so not that of a locked phone.
     still = news === newest ? still + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
     [newest, ticked] = [news, now];
-    if (still < STUCK_MS || broke || offered || navigator.onLine === false) return;
+    if (still < STUCK_MS || broke || (offered && early()) || navigator.onLine === false) return;
     try {
       if (sessionStorage.getItem(AGAIN)) return;
       sessionStorage.setItem(AGAIN, JSON.stringify({ share: shown, text: report() }));
@@ -658,10 +841,15 @@
     } else if (asked && zone && still < 1000) {
       asked = false;
       el("keys").replaceChildren();
+    } else if (inParts) {
+      if (offered) return paintEarly();
+      if (!early() && !near?.total) return;
+      offered = true;
+      offerEarly();
     } else if (!offered && n.frames && p.shaders.state === "done") {
       // Every zone shows its far look from the first frame on, and now with its own shaders.
       offered = true;
-      offer("There is a picture already. What is missing comes while you fly.", "Start now", leave);
+      offerEarly();
     }
   }
 
@@ -674,21 +862,27 @@
     forget();
     ended = clock();
     clearInterval(timer);
-    channel.port1.close();
     // In one step: a fade would have the card draw both pictures, just when it has most to do.
     root.remove();
+    if (!sharp || rest?.missing) inCorner();
+    else channel.port1.close();
   }
 
-  /** You can fly already. A line in the corner says what still comes, until the worker says `sharp`. */
-  function sharpen() {
-    if (navigator.webdriver) return;
+  /** You can fly already. A line in the corner says what still comes, until all is here and the worker says `sharp`. */
+  function inCorner() {
     corner = make("div");
     corner.id = "sharpening";
-    document.body.append(corner);
+    if (!navigator.webdriver) document.body.append(corner);   // not in the pictures of test tools
     const tick = setInterval(() => {
-      if (!corner.isConnected) return clearInterval(tick);
-      const n = hear.counts?.();
-      if (n) set(corner, `Sharpening: ${count(n.coming)} groups to come`);
+      const n = hear.counts?.(), missing = rest?.missing;
+      if (!missing && sharp) {
+        clearInterval(tick);
+        channel.port1.close();
+        return corner.remove();
+      }
+      if (missing && restBroke) set(corner, `The download broke off, ${mb(missing)} to go. It goes on by itself.`);
+      else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${restRate ? `, ${about(missing / restRate)}` : ""}`);
+      else if (n) set(corner, `Sharpening: ${count(n.coming)} groups to come`);
     }, PAINT_MS);
   }
 
@@ -715,8 +909,10 @@
     [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],
     [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code.", BROWSER]],
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],
+    [/no room on disk for whole zone files/, "This page needs room on the disk", ["A private window doesn't give it. Open this page in a normal window.", "In a normal window: close other tabs with this page, make about 1 GB of room on the disk, and open this page again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
     [/wsworld.*status 404/, "The world file is missing", ["Look at the world's name in the address."]],
+    [/loader \d+ broke|\.js didn't start/, "A part of the engine didn't arrive", ["The line may have broken off just then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open it in a normal window, not in a private one.", BROWSER]],
     [/can't use .*=/, "The address has a mistake", ["The page doesn't know one of the options in the address. Take it out, or correct it."]],
     [/status \d+|HTTP status|fetch|network|load failed|\.js\b/i, "The server doesn't answer", ["Look at your connection, or whether the server still runs.", RELOAD]],
@@ -739,10 +935,10 @@
     const told = make("p", "told", "");
     box.append(make("h1", "", name), list, keys, told, make("pre", "", text));
     send("fault", text).then((number) => { if (number) told.textContent = `We have this report. Its number is ${number}.`; });
-    for (const part of [root.querySelector(".top"), root.querySelector(".bar.all"), el("keys"), el("cols")]) part.remove();
+    for (const part of [root.querySelector(".top"), root.querySelector(".bar.all"), el("hint"), el("keys"), el("cols")]) part.remove();
     root.querySelector("footer").before(box);
     root.setAttribute("role", "alert");
-    set(el("now"), "Stopped");
+    el("now").remove();
     if (!root.isConnected) document.body.append(root);
   };
 
@@ -764,7 +960,8 @@
     const files = performance.getEntriesByType("resource").filter((e) => /client(_bg)?\.(js|wasm)(\?|$)/.test(e.name));
     const size = files.reduce((sum, e) => sum + e.encodedBodySize, 0);
     const cached = files.length > 0 && files.every((e) => e.transferSize <= 300);
-    p.engine.done(size ? `${mb(size)}${cached ? ", from cache" : ""}` : "");
+    p.engine.cached = cached;
+    p.engine.done(size ? mb(size) : "");
     p.card.start();
     note(`Engine code here${size ? `, ${mb(size)}` : ""}`);
   };
@@ -773,15 +970,21 @@
   hear.phases = () => {
     const files = { from: zones[0]?.from ?? 0, to: zones.every((z) => z.to) ? Math.max(0, ...zones.map((z) => z.to)) : 0 };
     const parts = { "engine code": p.engine, device: p.card, pools: p.pools, "engine pipelines": p.own, "world file": p.world, files, layout: p.lay, tables: p.fill,
-      "first frame": p.frame, shaders: p.shaders, shapes: p.shapes, textures: p.tiles, "first picture": { from: last[0].from, to: ended } };
+      "first frame": p.frame, shaders: p.shaders, shapes: p.shapes, textures: p.tiles, "first picture": { from: last[0].from, to: fitAt || ended } };
     for (const z of zones) parts[`file ${z.file}`] = z;
     return Object.entries(parts).filter(([, s]) => s.from).map(([name, s]) => ({ name, from_ms: Math.round(s.from), to_ms: s.to || ended ? Math.round(s.to || ended) : null }));
   };
-  /** The same numbers as on the screen, for the menu. */
-  hear.progress = () => ({ share: gone ? 1 : shown, got: got(), total: total(), trouble: zones.find((z) => z.trouble)?.trouble ?? "", ready: gone, early: offered && !gone && !faulty, fault: faulty });
-  /** Starts early if "Start now" is on offer, and says whether one can fly. For PLAY in the menu. */
+  /** The same numbers as on the screen, for the menu. `ready`: one can fly and all of the world is here, also after an early start. */
+  let whole = false;
+  const early = () => (inParts ? fit && !(near?.done < near?.total) : offered) && !gone && !faulty;
+  hear.progress = () => {
+    whole ||= gone && !rest?.missing;
+    const wait = whole ? 0 : left(clock());
+    return { share: whole ? 1 : gone ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() ? nearSays() : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+  };
+  /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {
-    if (offered) leave();
+    if (early()) leave();
     return gone;
   };
   hear.port = channel.port2;
@@ -792,7 +995,7 @@
 
   p.share.start(0);
   if (crossOriginIsolated) {
-    p.share.done(earlier ? "set up, page opened twice" : "on");
+    p.share.done(earlier ? "set up" : "on");
     p.engine.start(earlier);
     if (earlier) note("Shared memory is on");
   } else {

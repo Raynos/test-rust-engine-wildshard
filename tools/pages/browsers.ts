@@ -237,8 +237,8 @@ async function standIn(v: Visit) {
   for (const [what, fault] of [['no card', 'no graphics card is available'], ['no WebGPU', 'this browser has no WebGPU'], ['no shared memory', 'this browser gives no shared memory'], ['anything else', 'something nobody thought of']] as const) {
     await p.goto(`${base}?fault=${encodeURIComponent(fault)}`);
     await v.until(`document.querySelector('#loading .fault')`, 8000);
-    // On a computer the report may lie over it.
-    await p.locator('#menu-report .back').click({ timeout: 700 }).catch(() => {});
+    // On a computer the report may lie over it, on a busy one a good while later.
+    await p.locator('#menu-report .back').click({ timeout: v.phone ? 700 : 4000 }).catch(() => {});
     await v.check(`error, ${what}`, ['#loading .mark', '#loading .fault h1'], v.phone ? [] : ['#loading .fault button']);
     const reason: string = await p.evaluate(REASON);
     if (!reason.includes(fault)) v.say(`the reason for ${what}`, [reason]);

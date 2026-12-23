@@ -153,9 +153,11 @@ in the middle. A real zone changes three defaults: `live=240`, `bloom=1` and `ca
 runs under it. The same menu is the pause: Esc while flying. The world goes on behind it, and
 nothing is loaded for it.
 
-- **Play** (or Enter) flies at once when the world is there, and also as soon as the loading screen
-  offers "Start now". Before that it only takes the menu away, so the loading screen shows, and
-  that one leaves by itself.
+- **Play** (or Enter) flies at once when all of the world is there. Before that it only takes the
+  menu away, so the loading screen shows, and that one leaves by itself.
+- **Fly early** doesn't wait for the download; the world gets sharper in flight. It opens once every
+  kind of zone is there in simple form. Until then it says how much of the first view is still to
+  come, if the loader counts that (`near`).
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
@@ -198,10 +200,17 @@ doesn't while the line is dead, while nobody sees the page, or once there is a p
 The workers say where they are with `at`, as in "loader 2: opening the disk". That stands in the
 report, with how long ago it was.
 
-It leaves with `engine2.ready`, in one step, and takes itself out of the page. It never comes back
-while flying. Once there is a picture with all shaders it offers
-"Start now". While it is there, keys and wheel don't move the
-camera.
+Everything that runs has a line of its own, with a bar, how much is done, its speed and the time left.
+Several run at once. The loader may say all of a line in one message: `{step: "part", value: {key,
+state, done, total, unit, from, to, cached, why}}`, with `zone:<name>` as the key of a zone.
+
+**Known fault:** a loader that unpacks a whole file says nothing meanwhile. Then only the clock, the
+line's own seconds and "Time left" move, for 3.3 s at worst with ten zones. It needs a loader that
+sends `part` while it unpacks.
+
+It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
+itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu.
+While it is there, keys and wheel don't move the camera.
 
 **Nothing on it may move or fade but the words.** They have a layer of their own over a still
 picture. A first version with a slow zoom, a fade and text shadows left Chrome's graphics process

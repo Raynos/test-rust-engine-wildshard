@@ -78,15 +78,16 @@
   #loading .bar { height: 3px; background: var(--faint); overflow: hidden; }
   #loading .bar i { display: block; height: 100%; background: linear-gradient(90deg, rgba(143, 227, 255, .55), var(--cyan)); transform: scaleX(0); transform-origin: 0 0; }
   #loading .bar.all { flex: none; height: 6px; background: rgba(143, 227, 255, .2); }
-  #loading .cols { display: grid; grid-template-columns: 1.06fr 1.06fr .92fr; gap: 12px; }
+  #loading .cols { display: grid; grid-template-columns: 1fr 1fr .86fr; gap: 12px; align-items: start; }
+  #loading .cols > :nth-child(3) { grid-row: span 2; }
   #loading section { box-sizing: border-box; min-width: 0; padding: 12px 16px 14px; background: rgba(6, 10, 18, .66); border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--faint); }
   #loading h2 { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0 6px; font: 11px/1.6 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--cyan); }
   #loading h2:first-child { margin-top: 0; }
   #loading h2 span { letter-spacing: .02em; text-transform: none; color: #fff; white-space: nowrap; }
-  #loading .row { display: grid; grid-template-columns: 12px minmax(0, 1.1fr) minmax(0, 1.6fr) 44px 52px; gap: 0 8px; align-items: center; color: var(--dim); white-space: nowrap; }
-  #loading .row.zone { grid-template-columns: 12px 100px 1fr 122px 70px 50px; }
+  #loading .row { display: grid; grid-template-columns: 10px 104px minmax(20px, 1fr) 116px 66px 72px; gap: 0 8px; align-items: center; color: var(--dim); white-space: nowrap; }
   #loading .row > * { overflow: hidden; text-overflow: ellipsis; }
   #loading .row > :nth-child(n+4) { text-align: right; }
+  #loading .row[data-state=wait] .bar { opacity: .4; }
   #loading .row[data-state=on] { color: #fff; }
   #loading .row[data-state=done] { color: rgba(214, 233, 242, .92); }
   #loading .row > :first-child { color: var(--cyan); }
@@ -99,7 +100,17 @@
   #loading .log b { font-weight: 400; color: var(--cyan); }
   #loading .log div:first-child { color: #fff; }
   #loading .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; font-size: 12px; }
-  #loading .keys:empty { display: none; }
+  #loading .keys .early { min-width: 270px; padding: 9px 22px 10px; border: 0; text-align: left; letter-spacing: 0; background: linear-gradient(180deg, #c9f1ff, #9fe6ff); color: #06131d; }
+  #loading .keys .early:hover { background: #dcf6ff; }
+  #loading .keys .early { position: relative; overflow: hidden; }
+  #loading .early > :not(i) { position: relative; }
+  #loading .early i { position: absolute; inset: 0; background: rgba(143, 227, 255, .3); transform: scaleX(0); transform-origin: 0 0; }
+  #loading .keys .early:disabled { background: rgba(10, 22, 34, .88); color: #e6f2f8; cursor: default; }
+  #loading .early b { display: block; font: 700 24px/1.1 var(--wide); letter-spacing: .06em; text-transform: uppercase; }
+  #loading .early small { font: 12px/1.4 var(--mono); }
+  #loading .now { min-height: 1.55em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #loading .keys:empty, #loading .hint:empty { display: none; }
+  #loading .hint { font-size: 12px; color: var(--dim); }
   #loading button, #loading .keys a {
     min-height: 44px; box-sizing: border-box; padding: 11px 26px; border: 1px solid var(--cyan);
     background: rgba(6, 10, 18, .78); color: var(--cyan); font: 12px/20px var(--mono); letter-spacing: .1em; text-decoration: none; cursor: pointer;
@@ -113,6 +124,13 @@
   #loading footer { display: flex; justify-content: space-between; gap: 20px; font-size: 10.5px; color: var(--dim); }
   #loading footer > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #loading footer > :last-child { white-space: nowrap; }
+  /* On a low screen the numbers stand higher up, before the sky. */
+  @media (max-height: 1000px) and (min-width: 761px) {
+    #loading .shade {
+      background: radial-gradient(ellipse 760px 260px at 0 0, rgba(3, 8, 15, .62), rgba(3, 8, 15, 0)),
+        linear-gradient(180deg, rgba(3, 8, 15, .1) 8%, rgba(4, 8, 14, .74) 32%, rgba(4, 8, 14, .86) 55%, rgba(4, 8, 14, .96) 100%);
+    }
+  }
   @media (max-width: 1150px) { #loading .cols { grid-template-columns: 1fr 1fr; } }
   /* A phone upright, or a narrow window. */
   @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px) {
@@ -126,15 +144,26 @@
     #loading dl { gap: 8px; }
     #loading dd { font-size: 16px; }
     #loading .cols { grid-template-columns: minmax(0, 1fr); }
+    #loading .cols > :nth-child(3) { grid-row: auto; }
+    #loading .keys .early { flex: 1 1 100%; }
     #loading section { padding: 10px 12px 12px; }
-    #loading .row { grid-template-columns: 12px minmax(0, 1fr) auto 44px; font-size: 10.5px; }
-    #loading .row:not(.zone) > :nth-child(3) { text-align: right; }
-    #loading .row:not(.zone) > :nth-child(4), #loading .row.zone > :nth-child(5) { display: none; }
-    #loading .row.zone { grid-template-columns: 12px 88px 1fr 104px 44px; }
+    #loading .row { grid-template-columns: 10px minmax(0, 1fr) auto 59px 62px; gap: 0 6px; padding-bottom: 3px; font-size: 10.5px; }
+    #loading .row .bar { grid-row: 2; grid-column: 2 / -1; height: 2px; }
     #loading footer { flex-direction: column; gap: 2px; }
     #loading .fault { margin-top: 12px; padding: 14px 16px 16px; font-size: 13px; }
     #loading .fault h1 { font-size: 24px; }
     #loading .fault .keys > * { flex: 1; }
+  }
+  /* The narrowest phones: speed and time stand beside the bar, under name and amount. */
+  @media (max-width: 379px) and (max-aspect-ratio: 1/1) {
+    #loading .tag { display: none; }
+    #loading dt { letter-spacing: .02em; white-space: nowrap; }
+    #loading .row { grid-template-columns: 10px minmax(0, 1fr) 59px 62px; }
+    #loading .row > :nth-child(4) { grid-column: 3 / -1; }
+    #loading .row > :nth-child(5) { grid-area: 2 / 3; }
+    #loading .row > :nth-child(6) { grid-area: 2 / 4; }
+    #loading .row .bar { grid-column: 2; }
+    #loading .row[data-state=wait] > :nth-child(n+5), #loading .row[data-state=wait] .bar { display: none; }
   }
   /* A phone on its side: how far it is and the buttons first, the rest by scrolling. */
   @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
@@ -151,10 +180,8 @@
     #loading dd { font-size: 18px; }
     #loading .cols { grid-template-columns: 1fr 1fr; gap: 8px; }
     #loading section { padding: 9px 12px 11px; }
-    #loading .row { grid-template-columns: 12px minmax(0, 1fr) auto 44px; font-size: 10.5px; }
-    #loading .row:not(.zone) > :nth-child(3) { text-align: right; }
-    #loading .row:not(.zone) > :nth-child(4), #loading .row.zone > :nth-child(5) { display: none; }
-    #loading .row.zone { grid-template-columns: 12px 88px 1fr 104px 44px; }
+    #loading .row { grid-template-columns: 10px minmax(0, 1fr) auto 59px 62px; gap: 0 6px; padding-bottom: 3px; font-size: 10.5px; }
+    #loading .row .bar { grid-row: 2; grid-column: 2 / -1; height: 2px; }
     #loading .fault { width: 100%; margin-top: 0; padding: 10px 16px 14px; font-size: 13px; }
     #loading .fault h1 { font-size: 22px; }
     #loading .fault ol { margin: 6px 0 10px; }
@@ -221,9 +248,11 @@
       </dl>
     </div>
     <div class="bar all"><i data-el="bar"></i></div>
+    <div class="now" data-el="now">Loading the engine</div>
+    <div class="hint" data-el="hint"></div>
     <div class="keys" data-el="keys"></div>
     <div class="cols" data-el="cols"></div>
-    <footer><span data-el="now">Loading the engine</span><span data-el="build"></span></footer>
+    <footer><span data-el="build"></span></footer>
   </div>
 </div>
 <script src="./loading.js" defer></script>
