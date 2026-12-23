@@ -735,9 +735,10 @@ Each step has a mark to hit before the next one is trusted.
 ### What comes next (approved by Jake, 2026-12-23)
 
 1. **The low-poly look in busy corners.** The pool for shapes is 92 to 98% full by Pine Hollow, so
-   land stands at 0.39 and copies at 0.60 of the wanted detail at full screen. More room on
-   computers with enough memory (768 MB, at most about 1,024 while slot numbers have 16 bits), and
-   zones that cost less there. Phones keep their size.
+   land stands at 0.39 and copies at 0.60 of the wanted detail at full screen. The way now: what is
+   out of view gives way first, which needs no more memory and helps every size. A bigger pool
+   (about 1,016 MB, only with 32 GB or more) comes only if it adds much on top. Zones that cost
+   less there stay on the list.
 2. **No zone is loaded before it is needed.** Everything in the 5 x 5 cells still comes ahead at
    full line speed. Done when 32 and 100 kinds pass the disk and download gates.
 3. **The smaller zone form goes online,** when it looks the same and gets sharp as fast as today's,
@@ -816,6 +817,18 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, view first instead of more memory.** The plan was a bigger pool. At the five weakest
+  corners, giving way first outside the view lifts land from 0.40-0.57 to 0.81-0.98 in the same
+  pool. Open: how long things are coarse after a quick turn (bar: 0.3 s), and 3 to 5 ms more on the
+  card, measured on a loaded Mac. A gentler form keeps a ring beside the view sharp.
+- **2026-12-23, only the 5 x 5 is loaded ahead.** On main for 28. Openings of kinds outside it: 12 MB
+  with 32 kinds, 112 MB with 100. Today's ten all lie inside, so nothing changes for them. For 29 a
+  zone opens only when it comes near, with a fixed top for the openings of far kinds.
+- **2026-12-23, release 27 is online.** Zones saved by older releases are moved: 0 MB of zones loaded
+  again in the test, 8.7 s until ready to fly. The film past ten zones showed no new jump or hole.
+- **2026-12-23, Cratefall's open entrances sent back.** Every number was right; the pictures showed
+  bright holes from the air, a mast without a foot and a gate without its skull. Pictures from the
+  air and a lamp by lamp comparison at each entrance are now part of its check.
 - **2026-12-23, the zones hardly got lighter.** Ten zones were 717 MB on 22 December and are 700 now;
   the newest versions together would be about 705. Driftwood saved 24 MB; mended light, closed corners
   and missing places made others bigger. The new file form is what saves: about 40%, so about

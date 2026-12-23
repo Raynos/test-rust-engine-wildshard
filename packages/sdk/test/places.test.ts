@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
-import { solid, type Zone } from '../src/index.ts';
+import { kind, leaves, solid, type Zone } from '../src/index.ts';
 import { comparePlaces, compareThings, type Place } from '../src/places.ts';
 import { box, build } from './helpers.ts';
 
@@ -36,6 +36,13 @@ test('land that sinks under a roof shows in the ground, not in the highest solid
   const roofed = (y: number) => (zone: Zone): void => { const g = new Mesh(new PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new MeshStandardMaterial({ name: 'grass' })), b = box('roof'); g.name = 'land'; g.position.y = y; b.scale.setScalar(30); b.position.y = 30; zone.scene.add(solid(g), solid(b)); };
   const [t] = comparePlaces(await build(roofed(0)), await build(roofed(-3)), [{ name: 'hall', x: 0, z: 0, r: 5 }]);
   assert.equal(t.most.columns, 0); assert.ok(t.ground.most.columns > 70); assert.ok(Math.abs(t.ground.most.by + 3) < .01 && Math.abs(t.ground.old) < .01 && Math.abs(t.ground.now + 3) < .01);
+});
+
+test('a crown that is only marked as leaves or as a plant now is as it was, and one that is gone is told', async () => {
+  const crown = (mark?: 'leaves' | 'plant') => (zone: Zone): void => { land(25)(zone); const b = new Mesh(new PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new MeshStandardMaterial({ name: 'leaf' })); b.name = 'crown'; b.position.set(-15, 6, 0); if (mark === 'leaves') leaves(b.geometry); if (mark === 'plant') kind(b, 'plant'); zone.scene.add(b); };
+  const [bare, leafy, plant, felled] = [await build(crown()), await build(crown('leaves')), await build(crown('plant')), await build(land(25))], ford = (a: typeof bare, b: typeof bare) => comparePlaces(a, b, [PLACES[1]])[0].drawn;
+  for (const [a, b] of [[bare, leafy], [leafy, bare], [bare, plant], [leafy, plant]]) assert.equal(ford(a, b).gone.length + ford(a, b).fresh.length, 0);
+  assert.match(ford(leafy, felled).gone[0].mesh, /crown/);
 });
 
 test('a space that the pack does not have is refused', async () => {

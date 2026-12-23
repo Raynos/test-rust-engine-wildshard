@@ -36,7 +36,7 @@ export function toldHoles({ parts, shots }: Pick<Filmed, "parts" | "shots">): { 
   const thin = looked.filter((s) => (s.slits?.pixels ?? 0) >= 8), worst = thin.reduce((m, s) => (s.slits!.pixels > (m?.slits!.pixels ?? 0) ? s : m), thin[0]);
   const slits = thin.length ? `SLITS thinner than a pixel in ${thin.length} of ${looked.length} pictures, ${thin[0].t.toFixed(2)} to ${thin.at(-1)!.t.toFixed(2)} s, most at ${worst.t.toFixed(2)} s: ${worst.slits!.pixels} pixels at ${worst.slits!.box!.join(",")}` : "";
   if (bad.length) return { ok: false, text: `${slits && `${slits}; `}HOLES in ${bad.length} of ${looked.length} pictures: ${bad.slice(0, 12).map((s) => `${s.t.toFixed(2)} s ${s.holes!.pixels} pixels at ${s.holes!.box!.join(",")}`).join("; ")}` };
-  if (blind.length || looked.length < parts.reduce((n, p) => n + p.pictures, 0)) return { ok: false, text: `holes: NOT CHECKED${blind.length ? `, a hole made on purpose was not seen in ${blind.join("; ")}` : ""}` };
+  if (blind.length || parts.some((p) => Array.from({ length: p.pictures }, (_, i) => shots[p.first + i]).some((x) => !x?.holes))) return { ok: false, text: `holes: NOT CHECKED${blind.length ? `, a hole made on purpose was not seen in ${blind.join("; ")}` : ""}` };
   if (slits) return { ok: false, text: slits };
   if (looked.some((s) => !s.slits)) return { ok: true, text: `no hole in ${looked.length} pictures (a hole made on purpose was seen); slits thinner than a pixel: NOT CHECKED` };
   return { ok: true, text: `no hole and no slit in ${looked.length} pictures (a hole made on purpose was seen)` };
@@ -93,6 +93,8 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
         for (const f of mine) writeSync(f, small);
       } else await page.steps.step(1000 / o.perSecond / every, false);
       shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes, slits } : {}) };
+      // Each part can be looked at as soon as it is there.
+      if (parts.some((p) => i === p.first + p.pictures - 1)) writeFileSync(join(o.folder, "so-far.json"), JSON.stringify({ size: page.size, scenario: s.name, parts, shots }));
       if (Date.now() - told > 30_000) { told = Date.now(); steps.say(`picture ${i + 1} of ${pictures}, ${((told - began) / 1000 / (i - start + 1)).toFixed(2)} s each, load ${loadavg()[0].toFixed(0)}`); }
     }
     const report: Filmed = { url: page.url, build: page.build, scenario: s.name, size: page.size, perSecond: o.perSecond, frames: every * o.perSecond, delivery: o.delivery, seconds: length, load: [load0, loadavg()[0]], said: await film.end(), shots, parts };

@@ -221,7 +221,8 @@ and land fell to 14% where the rides had 42 to 60%. The end of each part is also
 taken without the zones' own shapes and without copies, to tell which of them a pop lies in. `return-line` is short, for
 files that come slowly. `return` only flies forwards; `away` flies backwards from the same pines, with the same view; `forest` looks down on Pine Hollow from 60 m, at 10 and at 50 m/s. `nalati` goes from the start in the village over the
 border to Nalati. `trees-leave` (`--size 1476x830`) flies backwards from Pine Hollow's trees, 250 to 1,250 m, and from
-Driftwood's palms, 900 to 3,000 m, to show at what distance trees go. A film also looks for holes, and says "no hole" only if one made on purpose showed up.
+Driftwood's palms, 900 to 3,000 m, to show at what distance trees go. `look-around` stands where four heavy zones meet, at two corners of the ten-zone world, and turns: a circle at 30 degrees a second and back, then 20 degrees to and fro within a second. `half-turn` turns round at once at three such corners and then stands still. Give both `--delivery 2000 --unpack 300`, or what was given away is back at once.
+A film also looks for holes, and says "no hole" only if one made on purpose showed up.
 It also names slits and pinholes thinner than a pixel, which only tint the picture; the page shows them as fine lines or dots.
 `film-look` also counts pieces that float: small dark islands in front of the sky that touch nothing and stay longer
 than a tenth of a second. It looks only above the horizon and only before a bright, bluish or white sky; with less than
@@ -482,12 +483,12 @@ out of the line. A program that only looks at the file jumps the line.
 
 ## Does a world of more different zones cost more?
 
-    node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 1000 takes about 17 GB
+    node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 600,1000 take about 17 GB
     node tools/zonegen/kinds.ts --set heavy          # 32 zones as heavy as the heaviest real one, 2 GB
     node flight.ts kinds <build folder or url> [--data ../../out/honest/kinds] [--set heavy] [--only 9,32]
 
 The rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". The same flight
-over the same land, made of 9, 32, 100 and 1,000 different zones. In every world a cell comes from
+over the same land, made of 9, 32, 100, 600 and 1,000 different zones. In every world a cell comes from
 the same source, so only the number of kinds differs. Each world gets a fresh Chrome. Every rule is
 a line of its own for every world:
 
@@ -517,19 +518,21 @@ a line of its own for every world:
 | disk               | over 1 GB is kept; below that it may differ from world  |
 |                    | to world                                                |
 | download until you | more came than the whole files, with their .tables, of  |
-| fly                | the zones that the start needs; anything of a zone it   |
+| fly                | the zones that the start needs; detail of a zone it     |
 |                    | doesn't need; one that came twice; or over 5% more than |
 |                    | in a smaller world                                      |
 | download in all    | the same for the zones that the start and the way need, |
-|                    | without what was opened ahead                           |
-| opened ahead       | over 6.5 MB of a zone just outside, on the side that    |
-|                    | the flight heads for                                    |
+|                    | without the openings of others                          |
+| openings of other  | over 6.5 MB of a zone that isn't needed, or over 400 MB |
+| zones              | of all of them; or over 10% more with 1,000 kinds than  |
+|                    | with 600, which both have more than may come            |
 
 - **What is needed.** Every cell at most 2 from the player's in x and at most 2 in z, corners included: 5 x 5
   round the start, which is cell (0, 0), and round every cell that the flight passes through. A kind is needed
   if one such cell has it, and then its whole file may come, once. The usual way needs 80 cells.
-- **Opened ahead.** The front, coarse look and tables of the zones that one more cell in the direction of
-  flight would need. They have a line of their own, so that they don't hide in the 5% of the others.
+- **Openings.** Of any other zone the front, the .tables and the coarse look (segments of tier 8 and above) may
+  come, so that the land far away isn't empty. A request that begins behind them asks for detail, and fails;
+  so does one that isn't broken off within 2 MB of their end.
 - **Larger worlds.** `--cells 33,81 --only 32` flies the same 32 zones in 33 x 33 and in 81 x 81 cells, under the
   same rules. The world comes from `kinds.ts --kinds 32 --size 81`, and the way meets the same zones in both.
 - **Two sets of zones.** The usual ones are 16 MB each. `--set heavy` flies 9 and 32 zones made from

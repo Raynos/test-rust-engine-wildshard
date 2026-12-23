@@ -64,8 +64,11 @@ test("what the page says jumped is told by name, and never as nothing when it do
   assert.deepEqual(leapt({}, {}), []);
 });
 test("a film without holes is only called so when a hole made on purpose was seen, and every picture was looked at", () => {
-  const none = { pixels: 0, box: null }, film = (control: number | undefined, ...holes: unknown[]) => ({ parts: [{ name: "eye", pictures: 2, control }], shots: holes.map((h, i) => ({ t: i, holes: h })) }) as unknown as Filmed;
+  const none = { pixels: 0, box: null }, film = (control: number | undefined, ...holes: unknown[]) => ({ parts: [{ name: "eye", first: 0, pictures: 2, control }], shots: holes.map((h, i) => ({ t: i, holes: h })) }) as unknown as Filmed;
   assert.equal(toldHoles(film(900, none, none)).ok, true);
+  // Parts that follow each other directly share the pictures round their border.
+  const twice = film(900, none, none); twice.parts.push(twice.parts[0]);
+  assert.equal(toldHoles(twice).ok, true);
   assert.match(toldHoles(film(0, none, none)).text, /NOT CHECKED/);
   assert.match(toldHoles(film(undefined, none, none)).text, /NOT CHECKED/);
   assert.match(toldHoles(film(900, none, undefined)).text, /NOT CHECKED/);

@@ -1,45 +1,26 @@
-// The room's one light, one fog and one grade, as WGSL every shader here shares.
+// The room's one light and one grade, as WGSL every shader here shares. Its fog is zone.fog.
 // A zone's helpers must carry the shader's own name, so `@` becomes `<name>_`.
 import { wgsl, type WgslOptions } from '@engine2/sdk';
 
 /** Room height of the zone's y 0. */
 export const ROAD = 250;
 
+/** The colour of the far air by how near the sun it is seen, for the sky and what mirrors it. */
 const HAZE = /* wgsl */ `
 fn @haze(sa: f32) -> vec3f {
   let s = sa * sa;
   return mix(vec3f(.382, .302, .57), vec3f(1.05, .51, .275), s * s * .65 + s * .35);
-}`;
-// Directional, height-based air. The engine then adds its own one-colour fog and tone curve, so the
-// last lines turn the room's grade into light that comes out right after both.
-const AIR = HAZE + /* wgsl */ `
-fn @fog(col: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
-  let d = p.dist;
-  let sun = z.sun_col.rgb / 3.14159;
-  let sa = max(-dot(p.view, z.sun_dir.xyz), 0.0);
-  let h1 = p.pos.y + 238.0;
-  let h0 = h1 + p.view.y * d;
-  let e0 = exp(-.0095 * max(h0, -40.0));
-  let e1 = exp(-.0095 * max(h1, -40.0));
-  let run = select(e0, (e1 - e0) / (.0095 * (h0 - h1)), abs(h1 - h0) > .05);
-  let od = d * (z.fog.w / .0011) * (.0045 * run + .00086) * smoothstep(0.0, 26.0, d) * (1.0 - .25 * smoothstep(308.0, 508.0, h1));
-  let f = min(.86, 1.0 - exp(-od));
-  var c = mix(@haze(sa), vec3f(.93, .406, .418), (1.0 - smoothstep(0.0, 140.0, h1)) * .55);
-  c += sun * (pow(sa, 24.0) * .12 * f);
-  c = mix(c, vec3f(.44, .37, .59), smoothstep(14.0, 95.0, d) * (1.0 - smoothstep(120.0, 290.0, d)) * .72);
-  return mix(col, c, f);
 }`;
 /** The room's last colour step, for zone.grade: fitted on 1,790 pixels: one curve on the brightest channel, then a small mix of the three. */
 export function roomGrade(c: readonly number[]): [number, number, number] {
   const k = Math.max(c[0], c[1], c[2]), s = (1.41071 * k + .67471) / (k * (.51266 * k + 1.35155) + 1), [r, g, b] = c.map((v) => v * s);
   return [Math.max(0, 1.39936 * r - .0642 * g - .00731 * b + .01818), Math.max(0, -.11776 * r + 1.26517 * g - .01344 * b + .02876), Math.max(0, -.06811 * r - .16494 * g + 1.21816 * b + .04247)];
 }
+// The air between here and the eye is the engine's (zone.fog): it is there near and far alike, and the
+// far look must hold none of it.
 const END = /* wgsl */ `
 fn @end(col: vec3f, alpha: f32, n: vec3f, p: PixelIn, z: ZoneRow) -> Surface {
-  let k = z.fog.w * max(0.0, p.dist - z.sun_dir.w);
-  let e = max(exp(-k * k), .05);
-  let c = (@fog(col, p, z) / z.sun_col.w - z.fog.rgb * (1.0 - e)) / e;
-  return Surface(max(c, vec3f(0.0)), alpha, n, .9, vec3f(0.0), 0.0, 1.0);
+  return Surface(max(col / z.sun_col.w, vec3f(0.0)), alpha, n, .9, vec3f(0.0), 0.0, 1.0);
 }`;
 const AMBIENT = /* wgsl */ `
 fn @amb(n: vec3f, z: ZoneRow) -> vec3f {
@@ -101,7 +82,7 @@ fn @facet(p: PixelIn) -> vec3f {
   let c = cross(p.ddx_pos, p.ddy_pos);
   return normalize(c) * select(-1.0, 1.0, dot(c, p.view) >= 0.0);
 }`;
-const PIECES = { facet: FACET, haze: HAZE, air: AIR + END, amb: AMBIENT, toon: TOON, gloss: GLOSS, sway: SWAY };
+const PIECES = { facet: FACET, haze: HAZE, air: HAZE + END, amb: AMBIENT, toon: TOON, gloss: GLOSS, sway: SWAY };
 export type Piece = keyof typeof PIECES;
 
 /** A shader whose code may use `@` for its own prefix, and any of the shared pieces. */

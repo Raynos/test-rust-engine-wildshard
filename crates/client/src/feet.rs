@@ -13,7 +13,8 @@ use crate::layout::Place;
 const BALL: Body = Body::ball(0.5);
 /// The own cell and those around it.
 const CELLS: usize = 9;
-/// Answers under way at once: while the picture still loads, and when it is there.
+/// Answers under way at once: while the picture still loads, and when it is there or
+/// somebody waits for them.
 const BUSY: u32 = 1;
 const CALM: u32 = 6;
 
@@ -58,14 +59,19 @@ fn ask_of(ticket: u32) -> Ask {
     }
 }
 
-/// About two seconds.
-const MOST_WAITS: u32 = 120;
+/// Seconds after which what couldn't be had is asked for again.
+const AGAIN: f32 = 5.0;
+/// Seconds of waiting that nobody needs to be told of.
+const SHORT: f32 = 0.3;
 
 #[derive(Default)]
 pub struct Feet {
     /// 32 MB, made when it is first needed and kept from then on.
     touch: Option<Box<Touch>>,
+    /// How it moves now.
     pub way: Way,
+    /// How it is meant to. Noclip only goes off once the shapes round the camera are here.
+    wish: Way,
     walker: Option<Walker>,
     /// Zones round `cell`, whose middle all places count from.
     near: [Near; CELLS],
@@ -78,8 +84,15 @@ pub struct Feet {
     /// It is inside something, and moves freely until it is out.
     free: bool,
     under_way: u32,
-    /// Frames on end in which the flying camera waited for what is ahead of it.
-    waits: u32,
+    /// What the flying camera is held for: a place, and how far round it.
+    ahead: Option<(Vec3, f32)>,
+    /// It was held in the last frame.
+    holds: bool,
+    /// Seconds it was held of late, and whether that is worth saying.
+    waited: f32,
+    waits: bool,
+    /// Seconds since what couldn't be had was asked for again.
+    since: f32,
     /// Times it was held for want of ground, and put back after a fall, on earlier walks.
     held: u32,
     rescued: u32,
@@ -88,11 +101,17 @@ pub struct Feet {
 impl Feet {
     /// Makes room for the shapes, unless they won't be used.
     pub fn set(&mut self, way: Way, eyes: WorldPos, velocity: Vec3) {
-        if way == self.way {
+        if way == self.wish {
             return;
         }
-        self.way = way;
-        self.left_at = None;
+        self.wish = way;
+        self.way = if way == Way::Walking {
+            way
+        } else {
+            Way::Noclip
+        };
+        (self.left_at, self.ahead) = (None, None);
+        (self.holds, self.waited, self.waits) = (false, 0.0, false);
         if let Some(w) = self.walker.take() {
             self.held += w.counts.held;
             self.rescued += w.counts.rescued;
@@ -106,6 +125,16 @@ impl Feet {
             self.cell = Some(eyes.cell);
             self.count = 0;
         }
+    }
+
+    /// Nothing solid matters: noclip is on, and is meant to be.
+    pub fn idle(&self) -> bool {
+        self.wish == Way::Noclip
+    }
+    /// The player waits for shapes: noclip hasn't gone off yet, or something holds them that
+    /// they can only leave by flying on.
+    pub fn waits(&self) -> bool {
+        self.waits || self.walker.is_some_and(|w| w.is_lost())
     }
 
     pub fn stats(&self) -> Stats {
@@ -161,32 +190,65 @@ impl Feet {
     }
 
     /// Call it every frame, before moving, with noclip off or on foot. Asks for what is
-    /// missing through `send`; `calm` says that the picture is complete.
+    /// missing through `send`; `calm` says that the picture is complete. `dt` is in seconds.
     pub fn load(
         &mut self,
         places: &[Place],
         at: WorldPos,
         velocity: Vec3,
         calm: bool,
+        dt: f32,
         send: &mut dyn FnMut(Ask),
     ) {
-        if self.way == Way::Noclip {
+        if self.idle() {
             return;
         }
         if self.left_at.is_none_or(|l| l != at) {
-            (self.ready, self.free) = (false, true);
+            (self.ready, self.free, self.ahead) = (false, true, None);
+            if self.wish == Way::Solid {
+                self.way = Way::Noclip;
+            }
         }
+        let holds = std::mem::take(&mut self.holds) || self.way != self.wish;
+        self.waited = (self.waited + if holds { dt } else { -dt }).clamp(0.0, 2.0 * SHORT);
+        self.waits = self.waited > if self.waits { 0.0 } else { SHORT };
         self.look_round(places, at);
         let Some(touch) = &mut self.touch else { return };
+        self.since += dt;
+        if self.since > AGAIN {
+            self.since = 0.0;
+            touch.try_again();
+        }
         let near = &self.near[..self.count];
         let mut asks = [Ask::Tables { zone: 0 }; CALM as usize];
-        let room = if calm { CALM } else { BUSY }.saturating_sub(self.under_way) as usize;
-        let n = touch.plan(near, at.pos, velocity, &mut asks[..room]);
+        // What somebody waits for comes first, and not one after the other.
+        let (here, wide, down) = match (&self.walker, self.ahead) {
+            (Some(w), _) => w.needs(),
+            (None, Some((ahead, wide))) => (ahead, wide, 0.0),
+            (None, None) => (at.pos, 1.0, 0.0),
+        };
+        let short = !touch.ready(near, here, wide, down);
+        let most = if calm || short { CALM } else { BUSY };
+        let asks = &mut asks[..most.saturating_sub(self.under_way) as usize];
+        let mut n = 0;
+        if short {
+            n = touch.plan_here(near, here, wide, down, asks);
+        }
+        if n == 0 {
+            n = touch.plan(near, at.pos, velocity, asks);
+        }
         for a in &asks[..n] {
             self.under_way += 1;
             send(*a);
         }
-        let ready = touch.ready(near, at.pos, 1.0, 0.0);
+        let ready = match self.walker {
+            Some(_) => touch.ready(near, at.pos, 1.0, 0.0),
+            // What never comes mustn't keep noclip on.
+            None => touch.ready_or_given_up(near, at.pos, 1.0, 0.0),
+        };
+        if ready {
+            self.way = self.wish;
+        }
         if ready && (self.free || !self.ready) {
             // What has just arrived may be all round the camera.
             self.free = touch.inside(near, at.pos);
@@ -204,7 +266,10 @@ impl Feet {
         self.under_way = self.under_way.saturating_sub(1);
         let Some(touch) = &mut self.touch else { return };
         match ask_of(ticket) {
-            Ask::Tables { zone } => touch.fill_tables(zone, len.unwrap_or(0), fill),
+            Ask::Tables { zone } => match len {
+                Some(len) => touch.fill_tables(zone, len, fill),
+                None => touch.no_tables(zone),
+            },
             Ask::Page { zone, page } => {
                 let whole = len == Some(4 * SLOT);
                 let fill = |to: &mut [u32]| fill(bytemuck::cast_slice_mut(to));
@@ -224,20 +289,18 @@ impl Feet {
     /// How far the flying camera gets of the way it wants to go.
     pub fn fly(&mut self, at: WorldPos, way: Vec3) -> Vec3 {
         let mut by = way;
+        self.ahead = None;
         if let (Way::Solid, false, Some(touch)) = (self.way, self.free, &self.touch) {
             let near = &self.near[..self.count];
             // At full speed it can be faster than the loader, and would fly through what isn't
-            // there yet. An answer that never comes mustn't hold it for ever.
-            let there = touch.ready(near, at.pos + way * 0.5, 1.0 + way.length() * 0.5, 0.0);
-            if !there && self.waits < MOST_WAITS {
-                self.waits += 1;
+            // there yet. With noclip on, nothing holds it.
+            let (ahead, wide) = (at.pos + way * 0.5, 1.0 + way.length() * 0.5);
+            if touch.ready_or_given_up(near, ahead, wide, 0.0) {
+                by = touch.slide(near, &BALL, at.pos, way).to - at.pos;
+            } else {
+                (self.ahead, self.holds) = (Some((ahead, wide)), true);
                 self.held += 1;
                 by = Vec3::ZERO;
-            } else {
-                if there {
-                    self.waits = 0;
-                }
-                by = touch.slide(near, &BALL, at.pos, way).to - at.pos;
             }
         }
         self.left_at = Some(at.moved(by));
@@ -249,7 +312,9 @@ impl Feet {
         let (Some(w), Some(touch)) = (&mut self.walker, &self.touch) else {
             return at;
         };
+        let held = w.counts.held;
         w.go(touch, &self.near[..self.count], wish, dt);
+        self.holds = w.counts.held > held;
         let to = WorldPos::new(self.cell.unwrap_or(at.cell), w.eyes());
         self.left_at = Some(to);
         to
@@ -260,3 +325,7 @@ impl Feet {
         self.walker.map_or(Vec3::ZERO, |w| w.velocity())
     }
 }
+
+#[cfg(test)]
+#[path = "feet_test.rs"]
+mod tests;

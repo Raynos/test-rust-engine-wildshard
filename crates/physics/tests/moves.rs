@@ -262,3 +262,40 @@ fn ending_noclip_partway_through_a_wall_pushes_the_ball_out() {
         assert!((-0.51..=-0.5).contains(&to.x), "{to}");
     }
 }
+
+#[test]
+fn what_could_not_be_had_is_missing_until_it_comes() {
+    let mut t = Touch::new();
+    let mut asks = [Ask::Tables { zone: 0 }; 4];
+    let ready = |t: &Touch| {
+        (
+            t.ready(&HERE, Vec3::Y, 1.0, 1.0),
+            t.ready_or_given_up(&HERE, Vec3::Y, 1.0, 1.0),
+        )
+    };
+    assert_eq!(t.plan(&HERE, Vec3::ZERO, Vec3::ZERO, &mut asks), 1);
+    assert_eq!(ready(&t), (false, false));
+    t.no_tables(3);
+    // That isn't a zone without shapes, and it is asked for again only when that is wanted.
+    assert_eq!((t.has_shapes(3), ready(&t)), (None, (false, true)));
+    assert_eq!(t.plan(&HERE, Vec3::ZERO, Vec3::ZERO, &mut asks), 0);
+    t.try_again();
+    assert_eq!(t.plan(&HERE, Vec3::ZERO, Vec3::ZERO, &mut asks), 1);
+    assert_eq!(asks[0], Ask::Tables { zone: 3 });
+    let tables = write_tables(0.05, &[page(LAND, 0)], &[], &[]);
+    t.put_tables(3, bytemuck::cast_slice(&words(&tables)));
+    // The same with a page.
+    let first = Ask::Page { zone: 3, page: 0 };
+    assert_eq!(ready(&t), (false, false));
+    assert_eq!(t.plan_here(&HERE, Vec3::Y, 1.0, 1.0, &mut asks), 1);
+    assert_eq!(asks[0], first);
+    assert_eq!(t.plan_here(&HERE, Vec3::Y, 1.0, 1.0, &mut asks), 0);
+    t.put_page(3, 0, None);
+    assert_eq!(ready(&t), (false, true));
+    t.try_again();
+    assert_eq!(t.plan_here(&HERE, Vec3::Y, 1.0, 1.0, &mut asks), 1);
+    // Asked for again, it still holds nobody who may pass.
+    assert_eq!(ready(&t), (false, true));
+    t.put_page(3, 0, Some(&[0; format::solid::SLOT]));
+    assert_eq!(ready(&t), (true, true));
+}

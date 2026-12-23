@@ -52,7 +52,11 @@ pub struct Stats {
 #[derive(Clone, Copy, PartialEq)]
 enum State {
     Free,
+    /// Given up once, and to be asked for again.
+    Wanted,
     Asked,
+    /// Couldn't be had.
+    Broken,
     /// The zone has no solid shapes.
     Nothing,
     Here,
@@ -62,6 +66,8 @@ enum State {
 struct Table {
     zone: u32,
     state: State,
+    /// It couldn't be had, and hasn't come since.
+    given_up: bool,
     /// In u32s.
     len: usize,
     min: Vec3,
@@ -84,6 +90,8 @@ pub struct Touch {
     tables: [Table; ZONES],
     /// For each table and page its slot, or what else is known of it.
     slot_of: Box<[u16]>,
+    /// The same for whether it couldn't be had, and hasn't come since.
+    given_up: Box<[bool]>,
     slots: Box<[Slot]>,
     used: usize,
     /// Goes up with each `plan`.
@@ -92,6 +100,14 @@ pub struct Touch {
     missed: Cell<u32>,
     /// Goes up with everything that comes.
     changes: u32,
+}
+
+fn below(at: Vec3, wide: f32, down: f32) -> Line {
+    Line {
+        from: at,
+        way: Vec3::Y * -down,
+        wide: Vec3::splat(wide),
+    }
 }
 
 /// Pages a body may meet on its next steps.
@@ -114,6 +130,7 @@ impl Touch {
         let free = Table {
             zone: 0,
             state: State::Free,
+            given_up: false,
             len: 0,
             min: Vec3::ZERO,
             max: Vec3::ZERO,
@@ -125,6 +142,7 @@ impl Touch {
             words: vec![0; ZONES * TABLES + SLOTS * SLOT].into_boxed_slice(),
             tables: [free; ZONES],
             slot_of: vec![NONE; ZONES * MAX_PAGES].into_boxed_slice(),
+            given_up: vec![false; ZONES * MAX_PAGES].into_boxed_slice(),
             slots: vec![
                 Slot {
                     table: 0,
@@ -146,6 +164,7 @@ impl Touch {
         ZONES * 32 * 1024
             + self.words.len() * 4
             + self.slot_of.len() * 2
+            + self.given_up.len()
             + size_of_val(&*self.slots)
     }
 
@@ -210,10 +229,16 @@ impl Touch {
         for n in near {
             if let Some(t) = self.find(n.zone) {
                 self.tables[t].used = self.clock;
+                if self.tables[t].state == State::Wanted {
+                    self.tables[t].state = State::Asked;
+                    out[0] = Ask::Tables { zone: n.zone };
+                    return 1;
+                }
             } else if let Some(t) = self.make_room(near) {
                 self.tables[t] = Table {
                     zone: n.zone,
                     state: State::Asked,
+                    given_up: false,
                     used: self.clock,
                     ..self.tables[t]
                 };
@@ -298,6 +323,47 @@ impl Touch {
         count
     }
 
+    /// The pages that `ready` misses with the same numbers. Ask for these before what `plan`
+    /// names. They count as asked for too.
+    pub fn plan_here(
+        &mut self,
+        near: &[Near],
+        at: Vec3,
+        wide: f32,
+        down: f32,
+        out: &mut [Ask],
+    ) -> usize {
+        let mut found = [0; 16];
+        let most = out.len().min(found.len());
+        let mut count = 0;
+        self.each(near, &below(at, wide, down), 1.0, &mut |i, t, page| {
+            let Some(s) = self.solid(t) else { return };
+            let needs = s.needs(&s.pages[page as usize]);
+            for p in std::iter::once(page).chain(needs.iter().copied()) {
+                let k = t * MAX_PAGES + p as usize;
+                if count < most && self.slot_of[k] == NONE && !found[..count].contains(&k) {
+                    let zone = near[i].zone;
+                    (found[count], out[count]) = (k, Ask::Page { zone, page: p });
+                    count += 1;
+                }
+            }
+        });
+        for &k in &found[..count] {
+            self.slot_of[k] = ASKED;
+        }
+        count
+    }
+
+    /// What couldn't be had may be asked for again. Call it every few seconds.
+    pub fn try_again(&mut self) {
+        for s in self.slot_of.iter_mut().filter(|s| **s == BROKEN) {
+            *s = NONE;
+        }
+        for t in self.tables.iter_mut().filter(|t| t.state == State::Broken) {
+            t.state = State::Wanted;
+        }
+    }
+
     /// A table nobody near needs, emptied.
     fn make_room(&mut self, near: &[Near]) -> Option<usize> {
         let t = (0..ZONES)
@@ -309,6 +375,7 @@ impl Touch {
         if self.tables[t].state != State::Free {
             self.changes = self.changes.wrapping_add(1);
             self.slot_of[t * MAX_PAGES..(t + 1) * MAX_PAGES].fill(NONE);
+            self.given_up[t * MAX_PAGES..(t + 1) * MAX_PAGES].fill(false);
             for s in self.slots[..self.used]
                 .iter_mut()
                 .filter(|s| s.table as usize == t)
@@ -333,7 +400,7 @@ impl Touch {
         else {
             return;
         };
-        self.tables[t].state = State::Nothing;
+        (self.tables[t].state, self.tables[t].given_up) = (State::Nothing, false);
         self.changes = self.changes.wrapping_add(1);
         if len == 0 || len > MAX_TABLES || !len.is_multiple_of(4) {
             return;
@@ -358,6 +425,14 @@ impl Touch {
         (self.tables[t].min, self.tables[t].max) = (min, max);
     }
 
+    /// They can't be had. That isn't the same as a zone without shapes.
+    pub fn no_tables(&mut self, zone: u32) {
+        let asked = |t: &&mut Table| t.zone == zone && t.state == State::Asked;
+        if let Some(t) = self.tables.iter_mut().find(asked) {
+            (t.state, t.given_up) = (State::Broken, true);
+        }
+    }
+
     /// A page as `Solid::unpack` made it; `None` if it can't be had.
     pub fn put_page(&mut self, zone: u32, page: u32, words: Option<&[u32]>) {
         let words = words.filter(|w| w.len() == SLOT);
@@ -376,7 +451,7 @@ impl Touch {
             return;
         }
         let Some(fill) = fill else {
-            self.slot_of[at] = BROKEN;
+            (self.slot_of[at], self.given_up[at]) = (BROKEN, true);
             return;
         };
         let Some(s) = self.free_slot() else {
@@ -392,7 +467,7 @@ impl Touch {
             page: page as u16,
             used: self.clock,
         };
-        self.slot_of[at] = s as u16;
+        (self.slot_of[at], self.given_up[at]) = (s as u16, false);
         self.changes = self.changes.wrapping_add(1);
     }
 
@@ -403,7 +478,11 @@ impl Touch {
             .filter(|s| **s == ASKED)
             .for_each(|s| *s = NONE);
         for t in self.tables.iter_mut().filter(|t| t.state == State::Asked) {
-            t.state = State::Free;
+            t.state = if t.given_up {
+                State::Wanted
+            } else {
+                State::Free
+            };
         }
     }
 
@@ -512,21 +591,24 @@ impl Touch {
     /// Whether everything is here that a body at `at` may touch: `wide` metres round it and
     /// `down` metres below. False too while it isn't known what a zone has.
     pub fn ready(&self, near: &[Near], at: Vec3, wide: f32, down: f32) -> bool {
-        let line = Line {
-            from: at,
-            way: Vec3::Y * -down,
-            wide: Vec3::splat(wide),
-        };
+        self.here(near, &below(at, wide, down), false)
+    }
+    /// The same, but what couldn't be had doesn't count: it may never come.
+    pub fn ready_or_given_up(&self, near: &[Near], at: Vec3, wide: f32, down: f32) -> bool {
+        self.here(near, &below(at, wide, down), true)
+    }
+
+    fn here(&self, near: &[Near], line: &Line, or_given_up: bool) -> bool {
         let mut here = near.iter().all(|n| {
             // Zones further off can't matter: their pages are asked for later.
-            (at - n.at).with_y(0.0).abs().max_element() > format::GROUND_CELL * 0.6
+            (line.from - n.at).with_y(0.0).abs().max_element() > format::GROUND_CELL * 0.6
                 || self.has_shapes(n.zone).is_some()
+                || or_given_up && self.find(n.zone).is_some_and(|t| self.tables[t].given_up)
         });
-        self.each(near, &line, 1.0, &mut |_, t, page| {
+        self.each(near, line, 1.0, &mut |_, t, page| {
             let there = |p: u32| {
-                // What is broken never comes: better to fall and be put back.
-                let s = self.slot_of[t * MAX_PAGES + p as usize];
-                s != NONE && s != ASKED
+                let k = t * MAX_PAGES + p as usize;
+                self.slot_of[k] < BROKEN || or_given_up && self.given_up[k]
             };
             here &= there(page);
             if let Some(s) = self.solid(t) {

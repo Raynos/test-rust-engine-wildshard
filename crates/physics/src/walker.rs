@@ -51,6 +51,8 @@ const LEANS: f32 = 0.4;
 const TRIES: u8 = 6;
 /// Room that a step up must leave above the head: else it gets in where it can't get out.
 const HEADROOM: f32 = 0.08;
+/// Put back this near to where it was put back before is the same place, in metres.
+const AGAIN: f32 = 3.0;
 
 /// What the keys ask for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -106,6 +108,14 @@ pub struct Walker {
     /// The last walk that led nowhere: from where, how fast, on what ground, and how many
     /// shapes there were then.
     nowhere: Option<([Vec3; 3], u32)>,
+    /// All it may touch where it is was here when `Touch` had changed so many times.
+    sure: Option<u32>,
+    /// Where it began.
+    began: Vec3,
+    /// Where it was last put back to, and how many times on end that was the same place.
+    back: Option<(Vec3, u32)>,
+    /// There was no ground at all when `Touch` had changed so many times.
+    no_ground: Option<u32>,
     pub counts: Counts,
 }
 
@@ -141,6 +151,10 @@ impl Walker {
             trail: [None; 2],
             pit: None,
             nowhere: None,
+            sure: None,
+            began: feet,
+            back: None,
+            no_ground: None,
             counts: Counts::default(),
         }
     }
@@ -171,7 +185,21 @@ impl Walker {
         self.anchor -= by;
         self.pit = self.pit.map(|p| p - by);
         self.trail = self.trail.map(|t| t.map(|p| p - by));
-        self.nowhere = None;
+        self.began -= by;
+        self.back = self.back.map(|(p, n)| (p - by, n));
+        (self.nowhere, self.sure) = (None, None);
+    }
+
+    /// What `Touch::ready` wants to know before the next step: a place, how far round it, and
+    /// how far down.
+    pub fn needs(&self) -> (Vec3, f32, f32) {
+        let falls = -self.velocity.y.min(0.0) * 0.1;
+        (middle(self.feet), RADIUS + 1.0, 3.0 + falls)
+    }
+
+    /// It was put back to the same place again and again, or has no ground at all to go to.
+    pub fn is_lost(&self) -> bool {
+        self.no_ground.is_some() || self.back.is_some_and(|b| b.1 > 1)
     }
 
     /// Goes on for `dt` seconds.
@@ -261,16 +289,50 @@ impl Walker {
         self.before = self.feet;
         self.lag_before = self.lag;
         self.lag *= (-STEP / EYE_EASE).exp();
-        if !touch.ready(
-            near,
-            middle(self.feet),
-            RADIUS + 1.0,
-            3.0 + -self.velocity.y.min(0.0) * 0.1,
-        ) {
-            self.counts.held += 1;
-            self.velocity = Vec3::ZERO;
+        let changes = touch.changes();
+        if self.no_ground == Some(changes) {
+            self.hold();
             return;
         }
+        self.no_ground = None;
+        let ready = |w: &Self| {
+            let (at, wide, down) = w.needs();
+            touch.ready(near, at, wide, down)
+        };
+        if self.sure != Some(changes) && !ready(self) {
+            self.hold();
+            let (at, wide, down) = self.needs();
+            // What couldn't be had may never come.
+            if touch.ready_or_given_up(near, at, wide, down)
+                && let Some(firm) = self.firm.filter(|f| *f != self.feet)
+                && ready(&Self::new(firm + Vec3::Y * EYES, Vec3::ZERO))
+            {
+                self.counts.rescued += 1;
+                self.put_back(firm);
+            }
+            return;
+        }
+        let start = Self {
+            sure: Some(changes),
+            ..*self
+        };
+        self.stride(touch, near, wish);
+        let there = ready(self);
+        self.sure = there.then_some(changes);
+        if !there && start.ground.is_some() {
+            // Not a step further than what is here. The way back stays open.
+            let counts = self.counts;
+            *self = Self { counts, ..start };
+            self.hold();
+        }
+    }
+
+    fn hold(&mut self) {
+        self.counts.held += 1;
+        self.velocity = Vec3::ZERO;
+    }
+
+    fn stride(&mut self, touch: &Touch, near: &[Near], wish: Wish) {
         if wish.jump {
             self.jump();
         }
@@ -340,6 +402,8 @@ impl Walker {
             self.wedged = 0.0;
             if self.settled {
                 self.firm = Some(self.feet);
+                // Away from there, it is no longer the same fall.
+                self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
                 if self.trail[0].is_none_or(|p| p.distance(self.feet) > 1.5) {
                     self.trail = [self.firm, self.trail[0]];
                 }
@@ -360,6 +424,8 @@ impl Walker {
         *self = Self {
             counts,
             firm: Some(back),
+            began: self.began,
+            back: self.back,
             ..Self::new(back + Vec3::Y * EYES, Vec3::ZERO)
         };
     }
@@ -370,16 +436,26 @@ impl Walker {
         let above = Vec3::new(self.feet.x, self.feet.y + 1000.0, self.feet.z);
         let top = touch.sweep(near, &Body::ball(RADIUS), above, Vec3::Y * -1100.0);
         let top = top.map(|h| Vec3::new(above.x, h.point.y + 0.1, above.z));
-        let to = self.firm.or(top).unwrap_or(above);
-        let shifted = Self {
-            counts: self.counts,
-            firm: self.firm,
-            ..Self::new(to, Vec3::ZERO)
-        };
+        match self.firm.or(top) {
+            Some(to) => self.put_back(to),
+            None => {
+                // Nothing to stand on far and wide.
+                self.put_back(self.began);
+                self.no_ground = Some(touch.changes());
+            }
+        }
+    }
+
+    fn put_back(&mut self, to: Vec3) {
+        let same = self.back.filter(|b| b.0.distance(to) < AGAIN);
         *self = Self {
             feet: to,
             before: to,
-            ..shifted
+            counts: self.counts,
+            firm: self.firm,
+            began: self.began,
+            back: Some((to, same.map_or(1, |b| b.1 + 1))),
+            ..Self::new(to + Vec3::Y * EYES, Vec3::ZERO)
         };
     }
 

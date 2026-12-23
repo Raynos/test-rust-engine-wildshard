@@ -440,6 +440,7 @@ the roads and some places picked by hand had all looked right.
   needs a reason.** Half a ring of banners is only a slightly smaller number in the fingerprint.
 - It fails when a place differs, also on purpose. Read the lines, and say why in the commit.
 - A place where neither pack has a surface is named as not checked, and fails too.
+- Leaves are compared like any other surface; plants only if one of the packs has the same thing as no plant.
 - Movers, grass fields, colours and light aren't compared, nor is the cooked file.
 
 ## Tests

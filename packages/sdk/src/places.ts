@@ -21,12 +21,13 @@ type Hit = [y: number, mesh: string];
 interface Job { name: string; space: number; pos: Float32Array; idx: Uint32Array; xf: ArrayLike<number> }
 const STILL = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
-/** What stands still in a pack. Movers are left out: where they are is a matter of the hour. */
-function* jobs(open: OpenPack, solid: boolean, plants: boolean, only?: RegExp): Generator<Job> {
+const called = (open: OpenPack, g: { mesh: number; material: number }): string => `${open.pack.meshes[g.mesh].name}, ${open.pack.materials[g.material].name}`;
+/** What stands still in a pack. Movers are left out: where they are is a matter of the hour. `plants`: all of them, or only these by "mesh, material". */
+function* jobs(open: OpenPack, solid: boolean, plants: true | ReadonlySet<string>, only?: RegExp): Generator<Job> {
   const p = open.pack, home = new Map<number, number>(); for (const g of p.instances) if (!home.has(g.mesh)) home.set(g.mesh, g.space);
   const job = (mesh: number, space: number, xf: ArrayLike<number>): Job => ({ name: p.meshes[mesh].name, space, pos: open.f32(p.meshes[mesh].pos, 3), idx: open.u32(p.meshes[mesh].idx), xf }), rides = (m?: number): boolean => m !== undefined && m >= 0;
   if (!solid) for (const g of p.instances) {
-    const m = p.meshes[g.mesh]; if (rides(g.mover) || (!plants && (g.kind === 'plant' || m.leaves)) || (only && !only.test(`${m.name}, ${p.materials[g.material].name}`))) continue;
+    if (rides(g.mover) || (plants !== true && g.kind === 'plant' && !plants.has(called(open, g))) || (only && !only.test(called(open, g)))) continue;
     yield job(g.mesh, g.space, open.f32(g.xf, 12));
   } else for (const c of p.colliders) {
     const g = c.instances === undefined ? null : p.instances[c.instances]; if (rides(c.mover ?? g?.mover) || (only && !only.test(`${p.meshes[c.mesh].name}, solid`))) continue;
@@ -43,9 +44,11 @@ function triangles({ pos, idx, xf }: Job, call: (t: Float64Array) => void): void
 }
 
 /** Every named place in both packs, by a column on each metre of its circle, with all surfaces in it, however many floors lie above each other.
- *  Plants and leaves aren't looked at here, only in `compareThings`. */
+ *  Leaves count like any other surface. Plants are only looked at in `compareThings`, unless one of the packs has the same thing as no plant:
+ *  a new mark on a thing that stands where it stood isn't a loss. */
 export function comparePlaces(old: OpenPack, now: OpenPack, places: readonly Place[], { within = .2, only, ground = GROUND }: PlaceOptions = {}): PlaceReport[] {
-  const [a, b] = [old, now].map((open) => [columns(open, places, false, only), columns(open, places, true, only)]);
+  const firm = new Set([old, now].flatMap((open) => open.pack.instances.filter((g) => g.kind !== 'plant').map((g) => called(open, g))));
+  const [a, b] = [old, now].map((open) => [columns(open, places, false, firm, only), columns(open, places, true, firm, only)]);
   return places.map((place, k) => {
     const land = (h?: Hit[]): Hit[] | undefined => h?.filter(([, mesh]) => ground.test(mesh)), [old, now] = [a, b].map((s) => s[0][k].map(land)), middle = (old.length - 1) / 2;
     return { place, drawn: layer(place, a[0][k], b[0][k], within), solid: layer(place, a[1][k], b[1][k], within), most: moved(place, a[1][k], b[1][k], within), ground: { old: top(old[middle]), now: top(now[middle]), most: moved(place, old, now, within) } };
@@ -60,7 +63,7 @@ function moved(p: Place, a: (Hit[] | undefined)[], b: (Hit[] | undefined)[], wit
   return most;
 }
 
-function columns(open: OpenPack, places: readonly Place[], solid: boolean, only?: RegExp): (Hit[] | undefined)[][] {
+function columns(open: OpenPack, places: readonly Place[], solid: boolean, plants: ReadonlySet<string>, only?: RegExp): (Hit[] | undefined)[][] {
   const out = places.map((p) => Array.from({ length: (2 * reach(p) + 1) ** 2 }, (): Hit[] | undefined => undefined)), spaces = places.map((p) => {
     if (p.space === undefined) return -1;
     const at = open.pack.spaces.findIndex((s) => s.name === p.space); if (at < 0) throw new Error(`${p.name}: the pack has no space '${p.space}'.\n  Fix: use one of ${open.pack.spaces.map((s) => `'${s.name}'`).join(', ')}`);
@@ -69,7 +72,7 @@ function columns(open: OpenPack, places: readonly Place[], solid: boolean, only?
   // Which places a small triangle can touch, by the square its lowest corner is in.
   const near = new Map<number, number[]>(), key = (i: number, j: number): number => i * 65536 + j, all = places.map((_, k) => k), none: number[] = [];
   places.forEach((p, k) => { const R = reach(p) + 1, c = (v: number): number => Math.floor(v / CELL); for (let i = c(p.x - R) - 1; i <= c(p.x + R); i++) for (let j = c(p.z - R) - 1; j <= c(p.z + R); j++) { const l = near.get(key(i, j)); if (l) l.push(k); else near.set(key(i, j), [k]); } });
-  for (const job of jobs(open, solid, false, only)) triangles(job, (t) => {
+  for (const job of jobs(open, solid, plants, only)) triangles(job, (t) => {
     const x0 = Math.min(t[0], t[3], t[6]), x1 = Math.max(t[0], t[3], t[6]), z0 = Math.min(t[2], t[5], t[8]), z1 = Math.max(t[2], t[5], t[8]), D = (t[3] - t[0]) * (t[8] - t[2]) - (t[6] - t[0]) * (t[5] - t[2]); if (Math.abs(D) < 1e-7) return;
     for (const k of x1 - x0 > CELL || z1 - z0 > CELL ? all : near.get(key(Math.floor(x0 / CELL), Math.floor(z0 / CELL))) ?? none) {
       const p = places[k], R = reach(p); if (x1 < p.x - R || x0 > p.x + R + 1 || z1 < p.z - R || z0 > p.z + R + 1 || (spaces[k] >= 0 && spaces[k] !== job.space)) continue;

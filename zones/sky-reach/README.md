@@ -20,10 +20,22 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 - `src/edge.ts`: still things at the four gates end at 250.000 m. Two islands stop short of that, and all have holes under the
   road's end, so a stone sill 19 m wide lies under each.
 
-## How it stands (2026-12-22)
+## How it stands (2026-12-23)
 
-The newest travel pack is `out/sky-reach.travel.wspack`, sha256 `9dfe27f5418b7532...`. Both columns are the pack with its road
-ring in a full grid, by `cost --limits`, cooked with 093630a; "before" is pack 66028f71.
+The newest travel version is the pack `042d6bd00c20dcf5...` (without the roads), cooked with 7557e8b: 125.1 MB, sha256
+`9131776e5f38fd5c...`, 4.7 MB less than the one before. By that cook's own `check` it is 2.00 times too heavy for a full grid
+from 400 m and 1.77 times from the ground. The table below is older, and was measured with another tool.
+
+- All 218 cuts are clean, and the new border check finds no gap at the gates.
+- Against the pack before, all solid shapes and all crowns are the same. What else differs lies at the gates and the border.
+- **It looks different on purpose:** the haze is the engine's own now (`zone.fog`, fitted to the room's formula), so near and far
+  shapes get the same air, and grass throws no shade, as in the room.
+- `src/mist.ts` can close the square below the roads with walls of mist. They are off: from outside one saw their straight
+  edges against the clouds. `SKY_REACH_MIST=walls` or `outside` shows them.
+- Known blemishes: a hard straight edge in the shade on Harrowmere, a rectangular darker patch on Goatfell. The one sill
+  that shared a plane with the east road's planks has moved back by 2 cm, like the other three.
+
+By `cost --limits`, cooked with 093630a, pack 66028f71 before and `9dfe27f5418b7532...` after:
 
 | Times too heavy  | Before |  Now | Goal |
 | ---------------- | -----: | ---: | ---: |
@@ -32,19 +44,13 @@ ring in a full grid, by `cost --limits`, cooked with 093630a; "before" is pack 6
 | worst, at 16 km  |  11.40 | 8.80 |    2 |
 | file, MB         |    129 |  130 |   52 |
 
-In the zone's own viewer, without what leaves by 500 m, 1.1 and 1.3% of the land's pixels differ between the two at about
-500 m, and 0.2% at 1.4 km. The pack before it had no crack, but its border was open in small places at the gates, up to 4.5 m
-high at the 0.5 and 1 m steps. This one isn't proved yet.
-
-`pictures/lighter/engine-450-650-1000m.jpg` shows an earlier step in the engine; the dark frame on the left is the ring.
-
 Open, by worth:
 
 1. The islands' own shapes: 28% of the triangles at 2 km, 33% at 4 and 8 km. Each is one closed shell. It isn't their colour
    noise: with colour, uv and the other point data made even, each alone and all together, their weight stayed the same.
 2. The whale's garden ("Old Mossback, beneath the garden", mover 156): 25% of the triangles at 16 km, 9% at 8 km. It moves,
-   so it never joins the land, and nothing this big ever leaves. `plainWhale` now makes the shape itself lighter, at most
-   12 cm off. That, and the gates' sills, are newer than the numbers above: they build, but aren't weighed or looked at.
+   so it never joins the land, and nothing this big ever leaves. A lighter hide, at most 12 cm off, was tried and taken
+   back: at 5 and 10 m its bands and fin tips looked blocky.
 3. Trees: 22% at 16 km, 19% at 8 km.
 4. Mover 165's wood: 40 clusters from 8 km on, 13% at 16 km.
 5. The cook warns of 1,655 pages of models seen from 2 km, where a zone's share is 1,000.

@@ -1,0 +1,325 @@
+//! Pressing N or F before the solid shapes are here, or where some can't be had.
+
+use bytemuck::{cast_slice, cast_slice_mut};
+use format::solid::{LAND, SLOT, Solid, SolidPage, write_tables, write_triangles};
+use glam::Vec3;
+use touch::{Ask, Wish};
+
+use super::{Feet, Way, ask_of, ticket};
+use crate::camera::WorldPos;
+use crate::layout::Place;
+
+const ZONE: u32 = 3;
+const HOME: [Place; 1] = [Place {
+    cell: [0, 0],
+    kind: ZONE,
+}];
+/// Pages of the zone after the first, which is ground up to x = 10: ground from there on, and a wall
+/// from 20 to 21.
+const FAR: u32 = 1;
+const WALL: u32 = 2;
+
+type Tri = [Vec3; 3];
+
+fn ground(from: f32, to: f32) -> Vec<Tri> {
+    let p = |x, z| Vec3::new(x, 0.0, z);
+    let [a, b, c, d] = [p(from, -99.0), p(from, 99.0), p(to, 99.0), p(to, -99.0)];
+    vec![[a, b, c], [a, c, d]]
+}
+fn wall() -> Vec<Tri> {
+    let p = |x, y, z| Vec3::new(x, y, z);
+    let side = |x: f32, s: f32| {
+        let (a, b) = (p(x, 0.0, -50.0 * s), p(x, 0.0, 50.0 * s));
+        let (c, d) = (b + Vec3::Y * 30.0, a + Vec3::Y * 30.0);
+        [[a, b, c], [a, c, d]]
+    };
+    [side(20.0, 1.0), side(21.0, -1.0)].concat()
+}
+
+/// How a page answers: after how many seconds, and whether it is there, each time it is asked.
+type Answers = fn(Ask, usize) -> (f32, bool);
+
+/// A page with a player in it, and a loader that answers when it is told to.
+struct Game {
+    feet: Feet,
+    at: WorldPos,
+    tables: Vec<u32>,
+    pages: Vec<Vec<u32>>,
+    answers: Answers,
+    asked: Vec<Ask>,
+    /// When it comes, its ticket, and whether it does.
+    under_way: Vec<(f32, u32, bool)>,
+    most: usize,
+    now: f32,
+    dt: f32,
+}
+
+impl Game {
+    fn new(shapes: &[Vec<Tri>], eyes: Vec3, answers: Answers) -> Self {
+        let step = 1.0 / 128.0;
+        let mut list = vec![];
+        let mut raw = vec![];
+        for tris in shapes {
+            let all = || tris.iter().flatten();
+            let min = all().fold(Vec3::INFINITY, |a, b| a.min(*b));
+            let max = all().fold(Vec3::NEG_INFINITY, |a, b| a.max(*b));
+            list.push(SolidPage {
+                min: min.into(),
+                max: max.into(),
+                kind: LAND,
+                ..Default::default()
+            });
+            let word = |v: f32| ((v + 200.0) / step).round() as u16;
+            let points: Vec<[u16; 3]> = all().map(|p| p.to_array().map(word)).collect();
+            let three = |i: usize| [0, 1, 2].map(|k| (3 * i + k) as u16);
+            let mut index: Vec<[u16; 3]> = (0..tris.len()).map(three).collect();
+            index.resize(tris.len().next_multiple_of(8), [0; 3]);
+            let kinds = vec![2; index.len()];
+            raw.push(write_triangles(
+                LAND,
+                [-200.0; 3],
+                step,
+                &points,
+                &index,
+                &kinds,
+            ));
+        }
+        let bytes = write_tables(0.05, &list, &[], &[]);
+        let mut tables = vec![0u32; bytes.len() / 4];
+        cast_slice_mut(&mut tables).copy_from_slice(&bytes);
+        let solid = Solid::parse(cast_slice(&tables), 0).unwrap();
+        let page = |(i, bytes): (usize, &Vec<u8>)| {
+            let mut out = [0u32; SLOT];
+            cast_slice_mut(&mut out)[..bytes.len()].copy_from_slice(bytes);
+            solid.finish(i, bytes.len(), &mut out).unwrap();
+            out.to_vec()
+        };
+        Self {
+            feet: Feet::default(),
+            at: WorldPos::new([0, 0], eyes),
+            pages: raw.iter().enumerate().map(page).collect(),
+            tables,
+            answers,
+            asked: vec![],
+            under_way: vec![],
+            most: 0,
+            now: 0.0,
+            dt: 1.0 / 120.0,
+        }
+    }
+
+    fn press(&mut self, way: Way) {
+        self.feet.set(way, self.at, Vec3::ZERO);
+    }
+
+    /// One frame as the drawing worker has it. The camera wants to go at `velocity`.
+    fn frame(&mut self, velocity: Vec3, jump: bool) {
+        self.now += self.dt;
+        if self.feet.idle() {
+            self.at = self.at.moved(velocity * self.dt);
+            return;
+        }
+        let now = self.now;
+        let (come, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.under_way)
+            .into_iter()
+            .partition(|a| a.0 <= now);
+        self.under_way = stay;
+        for (_, ticket, there) in come {
+            let bytes: &[u8] = match ask_of(ticket) {
+                Ask::Tables { .. } => cast_slice(&self.tables),
+                Ask::Page { page, .. } => cast_slice(&self.pages[page as usize]),
+            };
+            let len = there.then_some(bytes.len());
+            self.feet
+                .arrived(ticket, len, |to| to.copy_from_slice(bytes));
+        }
+        let mut new = vec![];
+        let mut send = |a: Ask| new.push(a);
+        // The picture isn't complete yet.
+        self.feet
+            .load(&HOME, self.at, velocity, false, self.dt, &mut send);
+        for a in new {
+            let times = self.asked.iter().filter(|b| **b == a).count();
+            let (wait, there) = (self.answers)(a, times);
+            self.asked.push(a);
+            self.under_way.push((now + wait, ticket(a), there));
+        }
+        self.most = self.most.max(self.under_way.len());
+        if self.feet.way == Way::Walking {
+            let wish = Wish {
+                way: velocity.clamp_length_max(1.0),
+                run: false,
+                jump,
+            };
+            self.at = self.feet.walk(self.at, wish, self.dt);
+        } else {
+            let by = self.feet.fly(self.at, velocity * self.dt);
+            self.at = self.at.moved(by);
+        }
+    }
+
+    /// The lowest and the highest place of the eyes on the way.
+    fn go(&mut self, velocity: Vec3, seconds: f32) -> [f32; 2] {
+        let mut y = [f32::INFINITY, f32::NEG_INFINITY];
+        for _ in 0..(seconds / self.dt).round() as u32 {
+            self.frame(velocity, false);
+            y = [y[0].min(self.at.pos.y), y[1].max(self.at.pos.y)];
+        }
+        y
+    }
+}
+
+fn zone() -> [Vec<Tri>; 3] {
+    [ground(-90.0, 10.0), ground(10.0, 90.0), wall()]
+}
+fn after_three_seconds(_: Ask, _: usize) -> (f32, bool) {
+    (1.5, true)
+}
+/// The ground beyond x = 10 can't be had.
+fn never_far(a: Ask, _: usize) -> (f32, bool) {
+    (0.02, !matches!(a, Ask::Page { page: FAR, .. }))
+}
+
+#[test]
+fn on_foot_nobody_falls_before_the_ground_is_here() {
+    // Near the ground they stay where they are.
+    let mut g = Game::new(&zone(), Vec3::Y * 3.0, after_three_seconds);
+    g.press(Way::Walking);
+    let y = g.go(Vec3::X, 2.9);
+    assert!(y.iter().all(|y| (y - 3.0).abs() < 0.01), "{y:?}");
+    assert!(g.feet.waits());
+    g.go(Vec3::ZERO, 3.0);
+    assert!(g.feet.stands() && (g.at.pos.y - 1.7).abs() < 0.02);
+    assert!(!g.feet.waits());
+    // Higher up they come down through air that is known to be empty, and stop well above
+    // what is missing.
+    let mut g = Game::new(&zone(), Vec3::Y * 20.0, after_three_seconds);
+    g.press(Way::Walking);
+    let [low, _] = g.go(Vec3::ZERO, 2.9);
+    assert!(low > 4.0, "{low}");
+    let [low, _] = g.go(Vec3::ZERO, 4.0);
+    assert!(low > 1.6 && g.feet.stands(), "{low} {:?}", g.at);
+}
+
+#[test]
+fn noclip_goes_off_only_once_the_shapes_are_here() {
+    let mut g = Game::new(&zone(), Vec3::Y * 0.9, after_three_seconds);
+    g.press(Way::Solid);
+    g.go(Vec3::X * 5.0, 2.9);
+    // It flies on meanwhile, and is told why.
+    assert!(g.feet.way == Way::Noclip && g.feet.waits());
+    assert!((g.at.pos.x - 14.5).abs() < 0.1);
+    g.go(Vec3::X * 5.0, 5.0);
+    assert!(g.feet.way == Way::Solid && !g.feet.waits());
+    assert!((19.0..=19.51).contains(&g.at.pos.x), "{:?}", g.at);
+}
+
+#[test]
+fn a_second_press_calls_it_off() {
+    let mut g = Game::new(&zone(), Vec3::Y * 5.0, after_three_seconds);
+    g.press(Way::Solid);
+    g.go(Vec3::ZERO, 0.4);
+    assert!(g.feet.waits());
+    g.press(Way::Noclip);
+    for _ in 0..360 {
+        g.frame(Vec3::ZERO, false);
+        assert!(g.feet.way == Way::Noclip && !g.feet.waits());
+    }
+    g.press(Way::Solid);
+    g.go(Vec3::ZERO, 2.0);
+    for _ in 0..360 {
+        g.frame(Vec3::ZERO, false);
+        assert!(g.feet.way == Way::Solid && !g.feet.waits());
+    }
+}
+
+#[test]
+fn nobody_flies_through_a_wall_that_comes_late() {
+    let late = |a: Ask, _: usize| match a {
+        Ask::Page { page: WALL, .. } => (8.0, true),
+        _ => (0.02, true),
+    };
+    for rate in [60.0, 120.0] {
+        let mut g = Game::new(&zone(), Vec3::Y * 5.0, late);
+        g.dt = 1.0 / rate;
+        g.press(Way::Solid);
+        g.go(Vec3::X * 20.0, 7.0);
+        assert!(g.at.pos.x < 19.51, "{rate}: {:?}", g.at);
+        assert!(g.feet.waits());
+        // Nothing keeps it there with noclip on.
+        g.press(Way::Noclip);
+        g.go(Vec3::X * 20.0, 1.0);
+        assert!(g.at.pos.x > 25.0 && !g.feet.waits(), "{rate}: {:?}", g.at);
+    }
+}
+
+#[test]
+fn what_was_given_up_is_asked_for_again() {
+    let second = |a: Ask, times: usize| match a {
+        Ask::Page { page: FAR, .. } => (0.02, times > 0),
+        _ => (0.02, true),
+    };
+    let mut g = Game::new(&zone(), Vec3::Y * 1.7, second);
+    g.press(Way::Walking);
+    let [low, _] = g.go(Vec3::X, 12.0);
+    assert!(low > 1.6 && g.at.pos.x > 18.0, "{low} {:?}", g.at);
+    assert_eq!(g.feet.counts()[1], 0);
+    // The tables too.
+    let second = |a: Ask, times: usize| (0.02, a != Ask::Tables { zone: ZONE } || times > 0);
+    let mut g = Game::new(&zone(), Vec3::Y * 1.7, second);
+    g.press(Way::Walking);
+    g.go(Vec3::ZERO, 12.0);
+    assert!(g.feet.stands());
+}
+
+#[test]
+fn stops_at_ground_that_cannot_be_had_and_may_turn_back() {
+    let mut g = Game::new(&zone(), Vec3::Y * 1.7, never_far);
+    g.press(Way::Walking);
+    let [low, _] = g.go(Vec3::X, 20.0);
+    assert!(low > 1.6 && g.at.pos.x < 10.0, "{low} {:?}", g.at);
+    assert!(g.feet.waits());
+    g.go(-Vec3::X, 2.0);
+    assert!(g.at.pos.x < 2.0 && !g.feet.waits(), "{:?}", g.at);
+}
+
+#[test]
+fn a_jump_over_ground_that_cannot_be_had_ends_where_it_began() {
+    let mut g = Game::new(&zone(), Vec3::new(5.0, 1.7, 0.0), never_far);
+    g.press(Way::Walking);
+    g.go(Vec3::ZERO, 1.0);
+    let mut low = f32::INFINITY;
+    for i in 0..1200 {
+        g.frame(Vec3::X, i % 60 == 0);
+        low = low.min(g.at.pos.y);
+    }
+    assert!(low > 1.6 && g.at.pos.x < 12.0, "{low} {:?}", g.at);
+    assert!(g.feet.waits());
+}
+
+#[test]
+fn without_any_ground_nobody_falls_again_and_again() {
+    let far_off = vec![ground(80.0, 90.0)];
+    let mut g = Game::new(&far_off, Vec3::Y * 1.7, |_, _| (0.02, true));
+    g.press(Way::Walking);
+    g.go(Vec3::ZERO, 20.0);
+    assert_eq!(g.feet.counts()[1], 1);
+    assert!(g.feet.waits() && (g.at.pos.y - 1.7).abs() < 0.01);
+}
+
+#[test]
+fn what_somebody_waits_for_comes_first_and_not_one_by_one() {
+    // The ground is in many small pieces.
+    let strips: Vec<_> = (-20..20)
+        .map(|i| ground(i as f32, i as f32 + 1.0))
+        .collect();
+    let mut g = Game::new(&strips, Vec3::Y * 1.7, |_, _| (0.5, true));
+    g.press(Way::Walking);
+    let mut stood = 0.0;
+    while !g.feet.stands() && stood < 20.0 {
+        g.frame(Vec3::ZERO, false);
+        stood += g.dt;
+    }
+    // The tables, and then what is under it all at once.
+    assert!(g.most == 6 && stood < 1.5, "{} {stood}", g.most);
+}
