@@ -331,11 +331,11 @@ struct Work {
     /// Which point of which group, for a cluster of which look, is which of `ends`.
     seen: Vec<(u64, u32)>,
     table: Vec<u16>,
-    /// How different the least alike two ends were that had to become one, as `press` has it.
-    rough: u32,
 }
-/// From here on that shows: twelve steps of a colour, or 12% of a value that a shader reads.
-const ROUGH: u32 = 48;
+/// Ends in one place become one on a full page only if nobody can tell them apart: this many steps of a normal,
+/// of which 127 are 90 degrees, 255ths of light and colour, hundredths of a value that a shader reads, and
+/// 256ths of a texture. If that isn't enough, the cook spreads the page's clusters over two.
+const CLOSE: [u32; 5] = [2, 8, 8, 2, 8];
 
 /// Everything about a point, from its group and its near part together.
 #[derive(Clone, Copy, Default)]
@@ -1057,7 +1057,6 @@ fn cone(c: [i8; 3]) -> [i8; 4] {
 /// Finds which points can share a number. Returns the numbers of the ends: each that of a point on the page.
 /// `all`: every end may take the number of another one in its place, whatever texture it goes by.
 fn number(w: &mut Work, all: bool) -> Result<Vec<u16>> {
-    w.rough = 0;
     for f in &mut w.frames[1..] {
         let wide = (0..2).map(|k| f.high[k] - f.low[k]).fold(0.0, f64::max);
         let mut log2 = (-(f.fine as i32)).clamp(-20, 20);
@@ -1137,7 +1136,7 @@ fn number(w: &mut Work, all: bool) -> Result<Vec<u16>> {
         squeeze(&w.ends, own, &mut w.ghosts, &mut number);
         let over = size(w.ghosts.len()).saturating_sub(PAGE_SIZE).div_ceil(size_of::<Point>());
         if over > 0 {
-            w.rough = press(&w.own, &w.ends, &mut w.ghosts, &mut number, over, all);
+            press(&w.own, &w.ends, &mut w.ghosts, &mut number, over, all);
         }
     }
     Ok(number)
@@ -1236,9 +1235,28 @@ fn lay(w: &mut Work, order: &Order, out: &mut [u32; PAGE_WORDS]) -> Result<()> {
     Ok(())
 }
 
+/// How far two points are apart in each of what `CLOSE` limits.
+fn apart(a: &Seen, b: &Seen) -> [u32; 5] {
+    let bytes = |a: u32, b: u32| a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(a, b)| a.abs_diff(b) as u32).max().unwrap_or(0);
+    let [n, m] = [a, b].map(|s| s.point.normal());
+    let [l, k] = [a, b].map(|s| s.point.light());
+    let slid = (0..2).map(|i| ((a.uv[i] - b.uv[i]).abs() * 256.0).min(1e4) as u32).max().unwrap_or(0);
+    let read = a.near.iter().zip(&b.near).map(|(a, b)| {
+        let [a, b] = [a, b].map(|v| half::decode(*v));
+        ((a - b).abs() / (a.abs().max(b.abs()) + 0.01) * 100.0) as u32
+    });
+    [
+        // Around the edge of the octahedron two bytes far apart can be one direction. Then they stay two ends.
+        n[0].abs_diff(m[0]).max(n[1].abs_diff(m[1])) as u32,
+        l[0].abs_diff(k[0]).max(l[1].abs_diff(k[1])) as u32,
+        bytes(a.point.0[2], b.point.0[2]),
+        read.max().unwrap_or(0),
+        slid,
+    ]
+}
+
 /// Saves points on a page that would be too full. A cluster in the baked look takes, as the end of its change,
-/// one of another look that lies there and has its colour. Its normal and light may be a little off then, for
-/// the last moment of a change that is only seen from afar.
+/// one of another look that lies there and has its colour, and nearly its normal and light.
 fn squeeze(ends: &[Seen], own: usize, ghosts: &mut Vec<u32>, number: &mut [u16]) {
     let ground = |s: &Seen| s.point.uv()[0] as f32 * 2f32.powi(-(GROUND_LOG2 as i32));
     let mut to: Vec<u16> = Vec::with_capacity(ghosts.len());
@@ -1247,7 +1265,7 @@ fn squeeze(ends: &[Seen], own: usize, ghosts: &mut Vec<u32>, number: &mut [u16])
         let s = &ends[g as usize];
         let fits = |h: &u32| {
             let o = &ends[*h as usize];
-            o.frame != 0 && o.lit == s.lit && o.point.pos() == s.point.pos() && o.point.color() == s.point.color() && (ground(o) - ground(s)).abs() < 0.02
+            o.frame != 0 && o.lit == s.lit && o.point.pos() == s.point.pos() && o.point.color() == s.point.color() && (ground(o) - ground(s)).abs() < 0.02 && (0..2).all(|k| apart(o, s)[k] <= CLOSE[k])
         };
         // Those of other looks stay, so one that is found here has a number of its own.
         match ghosts.iter().position(fits).filter(|_| s.frame == 0) {
@@ -1274,33 +1292,20 @@ fn renumber(own: usize, to: &[u16], number: &mut [u16]) {
     }
 }
 
-/// Where that isn't enough: of the ends that lie in the place of another one, or of a point of the page, the
-/// `over` that differ least from it take its numbers. `all`: also across textures, though rather not.
-fn press(points: &[Seen], ends: &[Seen], ghosts: &mut Vec<u32>, number: &mut [u16], over: usize, all: bool) -> u32 {
-    let apart = |a: &Seen, b: &Seen| -> u32 {
-        let bytes = |a: u32, b: u32| a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(a, b)| a.abs_diff(b) as u32).max().unwrap_or(0);
-        let [n, m] = [a, b].map(|s| s.point.normal());
-        let turned = n[0].abs_diff(m[0]).max(n[1].abs_diff(m[1])) as u32;
-        let [l, k] = [a, b].map(|s| s.point.light());
-        let slid = (0..2).map(|i| ((a.uv[i] - b.uv[i]).abs() * 256.0).min(1e4) as u32).max().unwrap_or(0);
-        // What the zone's shader reads: in hundredths of itself.
-        let read = a.near.iter().zip(&b.near).map(|(a, b)| {
-            let [a, b] = [a, b].map(|v| half::decode(*v));
-            ((a - b).abs() / (a.abs().max(b.abs()) + 0.01) * 100.0) as u32
-        });
-        read.max().unwrap_or(0) * 4 + bytes(a.point.0[2], b.point.0[2]) * 4 + turned + l[0].abs_diff(k[0]).max(l[1].abs_diff(k[1])) as u32 + slid
-    };
+/// Where that isn't enough: of the ends that lie in the place of another one, or of a point of the page, and look
+/// like it, the `over` that differ least from it take its numbers. `all`: also across textures, though rather not.
+fn press(points: &[Seen], ends: &[Seen], ghosts: &mut Vec<u32>, number: &mut [u16], over: usize, all: bool) {
     let own = points.len();
     let mut near: Vec<(u32, u16, u16)> = Vec::new();
     for (i, &g) in ghosts.iter().enumerate() {
         let s = &ends[g as usize];
         let before = ghosts[..i].iter().map(|h| &ends[*h as usize]);
-        let list = points.iter().chain(before).enumerate().filter(|(_, o)| (all || o.frame == s.frame) && o.point.pos() == s.point.pos());
-        near.extend(list.map(|(k, o)| (apart(s, o) + (o.frame != s.frame) as u32 * ROUGH + (o.lit != s.lit) as u32 * (1 << 20), i as u16, k as u16)).min());
+        let there = points.iter().chain(before).enumerate().filter(|(_, o)| (all || o.frame == s.frame) && o.lit == s.lit && o.point.pos() == s.point.pos());
+        let list = there.map(|(k, o)| (k, apart(s, o), o.frame != s.frame)).filter(|(_, by, _)| by.iter().zip(CLOSE).all(|(by, most)| *by <= most));
+        near.extend(list.map(|(k, by, other)| (by.iter().sum::<u32>() + other as u32 * 100, i as u16, k as u16)).min());
     }
     near.sort_unstable();
     near.truncate(over);
-    let rough = near.last().map_or(0, |n| n.0);
     // The new number of each ghost. One that goes only ever goes to a lower number, so in their order the
     // number it takes is known.
     let mut to = vec![u16::MAX; ghosts.len()];
@@ -1320,7 +1325,6 @@ fn press(points: &[Seen], ends: &[Seen], ghosts: &mut Vec<u32>, number: &mut [u1
         *n = to[*n as usize - own];
     }
     *ghosts = left;
-    rough
 }
 
 /// The tables of the old form.
@@ -1541,14 +1545,14 @@ impl Made {
 
 impl Today {
     /// For the cook, which has to write down how many clusters, points and triangles a page has when a reader
-    /// makes it. None if that is more than it has room for. And whether ends became one that look different.
-    pub fn count(&mut self, page: u32, read: &mut Read<'_>) -> Done<Option<([u16; 3], bool)>> {
+    /// makes it. None if that is more than it has room for.
+    pub fn count(&mut self, page: u32, read: &mut Read<'_>) -> Done<Option<[u16; 3]>> {
         let (owner, of) = self.owner(page)?;
         let mut out = Box::new([0; PAGE_WORDS]);
         // The first try fills `work`, whatever it says about the counts.
         let tried = self.page(owner, read, &mut out);
         if of.kind == page_kind::INSTANCES {
-            return tried.map(|()| Some(([of.cluster_count, of.point_count, 0], false)));
+            return tried.map(|()| Some([of.cluster_count, of.point_count, 0]));
         }
         let w = &self.maker.work;
         let counts = [w.clusters.len(), w.own.len() + w.ghosts.len(), w.tris.len()];
@@ -1561,7 +1565,7 @@ impl Today {
         let e = &mut self.pages[owner as usize];
         (e.cluster_count, e.point_count, e.triangle_count) = (counts[0], counts[1], counts[2]);
         self.page(owner, read, &mut out)?;
-        Ok(Some((counts, self.maker.work.rough >= ROUGH)))
+        Ok(Some(counts))
     }
 }
 
@@ -1569,14 +1573,18 @@ impl Today {
 mod tests {
     use super::*;
 
-    /// Two clusters with different textures become the same coarser form. Each place is an end of both, with
-    /// texture places of its own, which is more than the page has room for unless they share.
+    /// Two clusters with different textures become the same coarser form. Each place is an end of both, which is
+    /// more than the page has room for unless they share. They may if they look the same, and never otherwise.
     #[test]
     fn a_full_page_shares_ends_across_textures() {
         let frame = |material| Frame { material, low: [0.0; 2], high: [1.0; 2], fine: -10, log2: 0, from: [0.0; 2] };
-        let seen = |i: u32, frame: u16| Seen { point: Point::new([i * 7, i, 3], 0), uv: [i as f64 / 1000.0, frame as f64 / 2.0], frame, near: [0; 8], lit: false };
-        let work = |places: u32| Work {
-            ends: (1..=2).flat_map(|f| (0..places).map(move |i| seen(i, f))).collect(),
+        let seen = |i: u32, frame: u16, sun: u8| {
+            let mut point = Point::new([i * 7, i, 3], 0);
+            point.set_light([100 + sun * (frame - 1) as u8, 50]);
+            Seen { point, uv: [i as f64 / 1000.0, frame as f64 / 100.0], frame, near: [0; 8], lit: false }
+        };
+        let work = |places: u32, sun: u8| Work {
+            ends: (1..=2).flat_map(|f| (0..places).map(move |i| seen(i, f, sun))).collect(),
             tris: vec![[0; 4]; 600],
             to: (0..places * 2).map(|i| 1 << 31 | i).collect(),
             own: vec![],
@@ -1584,22 +1592,22 @@ mod tests {
             ..Default::default()
         };
         let mut out = Box::new([0; PAGE_WORDS]);
-        let mut try_with = |places: u32| {
-            let mut w = work(places);
+        let mut try_with = |places: u32, sun: u8| {
+            let mut w = work(places, sun);
             // The counts in its entry only have to fit in the end, so they are found first.
             let points = (1..=1023).find(|&n| {
                 let owner = PageEntry { kind: page_kind::GEOMETRY, point_count: n, triangle_count: 600, ..Default::default() };
-                w = work(places);
+                w = work(places, sun);
                 lay(&mut w, &Order { owner, ..Default::default() }, &mut out).is_ok()
             });
             (points, w)
         };
-        let (points, _) = try_with(300);
+        let (points, _) = try_with(300, 0);
         assert_eq!(points, Some(600), "with room for all, none are shared");
-        let (points, w) = try_with(500);
+        let (points, w) = try_with(500, CLOSE[1] as u8);
         assert_eq!(points, Some(((PAGE_SIZE - size_of::<PageHeader>() - 2400) / size_of::<Point>()) as u16), "no more are shared than needed");
         assert_eq!(w.frames.len(), 2);
-        let mut w = work(500);
+        let mut w = work(500, 0);
         w.frames.truncate(2);
         w.ends.iter_mut().for_each(|s| s.frame = 1);
         let number = number(&mut w, true).expect("numbers");
@@ -1607,6 +1615,8 @@ mod tests {
             assert_eq!(w.ends[w.ghosts[*n as usize] as usize].point.pos(), w.ends[i].point.pos(), "end {i} is somewhere else");
         }
         // More places than fit are refused.
-        assert_eq!(try_with(1000).0, None);
+        assert_eq!(try_with(1000, 0).0, None);
+        // So are ends that one could tell apart: the cook has to give the page's clusters more room.
+        assert_eq!(try_with(500, CLOSE[1] as u8 + 1).0, None);
     }
 }

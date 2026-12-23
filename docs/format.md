@@ -692,8 +692,10 @@ The pages show the same as the old ones, with these differences. All are in the 
   whose colour is worked out so that the renderer arrives at the same light.
 - **At the end of a change** a point looks as the coarser shape does there. In old files a metal loses
   its shine only after the change, with a jump.
-- **Where a page would be too full**, points that lie in one place and differ least in look become one,
-  and its clusters write their texture places in one common frame.
+- **Where a page would be too full**, its clusters write their texture places in one common frame, and points
+  become one that lie in one place and look the same: at most 2 degrees apart, 8 of 255 in light and in
+  colour, 2% in a value that a shader reads. If that isn't enough, the cook spreads the page's clusters over
+  two pages. So a zone file can have a few pages more than the shard that it was made from.
 
 `cook back <zone file> <shard> [old shard]` writes the whole shard that a loader would make, and
 compares it with the old one. It also measures how far the light jumps where a group gives way to its

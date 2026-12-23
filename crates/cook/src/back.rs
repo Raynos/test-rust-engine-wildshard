@@ -67,14 +67,12 @@ fn tints(src: &Source<'_>) -> Vec<[u16; 4]> {
 }
 
 /// Puts the right counts into the rows of a zone file's part `PAGE`: those of the pages that a reader makes.
-/// Returns the groups whose pages would be too full, then those on whose pages ends had to become one that look
-/// different.
-pub(crate) fn count(file: &[u8], part: &mut (u32, Vec<u8>)) -> Result<[Vec<u32>; 2], String> {
+/// Returns the rows of pages that would be too full.
+pub(crate) fn count(file: &[u8], part: &mut (u32, Vec<u8>)) -> Result<Vec<usize>, String> {
     let (_, today) = Today::open(&mut reader(file), file.len() as u64).map_err(text)?;
     let table = today.pages();
     let pages: Vec<u32> = (0..table.len() as u32).filter(|&p| table[p as usize].kind != page_kind::NEAR).collect();
-    type Counts = Option<([u16; 3], bool)>;
-    let counts: Vec<Vec<Counts>> = pages
+    let counts: Vec<Vec<Option<[u16; 3]>>> = pages
         .par_chunks(256)
         .map(|list| {
             let (_, mut today) = Today::open(&mut reader(file), file.len() as u64).map_err(text)?;
@@ -83,22 +81,71 @@ pub(crate) fn count(file: &[u8], part: &mut (u32, Vec<u8>)) -> Result<[Vec<u32>;
         .collect::<Result<_, String>>()?;
     let rows = part.0 as usize * size_of::<Row>();
     let rows: &mut [Row] = bytemuck::cast_slice_mut(&mut part.1[..rows]);
-    let (mut full, mut rough) = (Vec::new(), Vec::new());
-    for ((r, counts), page) in rows.iter_mut().zip(counts.into_iter().flatten()).zip(pages) {
-        let e = &table[page as usize];
+    let mut full = Vec::new();
+    for (i, (r, counts)) in rows.iter_mut().zip(counts.into_iter().flatten()).enumerate() {
         match counts {
-            Some(([clusters, points, triangles], other)) => {
-                *r = Row { clusters, points, triangles, ..*r };
-                if other {
-                    rough.extend(e.first_group..e.first_group + e.group_count as u32);
-                }
-            }
-            None => full.extend(e.first_group..e.first_group + e.group_count as u32),
+            Some([clusters, points, triangles]) => *r = Row { clusters, points, triangles, ..*r },
+            None => full.push(i),
         }
     }
-    full.dedup();
-    rough.dedup();
-    Ok([full, rough])
+    Ok(full)
+}
+
+/// Spreads each of the pages `full` over two: its groups, or the clusters of the one group on it.
+pub(crate) fn split(part: &mut (u32, Vec<u8>), full: &[usize], groups: &[format::Group]) -> Result<(), String> {
+    let end = part.0 as usize * size_of::<Row>();
+    let rows: Vec<Row> = bytemuck::cast_slice(&part.1[..end]).to_vec();
+    let mut out: Vec<Row> = Vec::with_capacity(rows.len() + full.len());
+    let mut next = 0;
+    for (i, r) in rows.into_iter().enumerate() {
+        let here = &groups[next..next + r.groups as usize];
+        next += r.groups as usize;
+        if full.binary_search(&i).is_err() {
+            out.push(r);
+            continue;
+        }
+        let half = r.clusters.div_ceil(2);
+        let [a, b] = if r.groups > 1 {
+            let (mut n, mut clusters) = (1, here[0].cluster_count);
+            while n + 1 < r.groups && clusters < half {
+                clusters += here[n as usize].cluster_count;
+                n += 1;
+            }
+            [Row { groups: n, clusters, ..r }, Row { groups: r.groups - n, clusters: r.clusters - clusters, ..r }]
+        } else {
+            [Row { clusters: half, ..r }, Row { groups: 0, clusters: r.clusters - half, ..r }]
+        };
+        if b.clusters == 0 {
+            return Err(format!("a cluster of group {} doesn't fit on a page", next.saturating_sub(1)));
+        }
+        out.extend([a, b]);
+    }
+    let rest = part.1.split_off(end);
+    *part = (out.len() as u32, [bytemuck::cast_slice(&out), &rest].concat());
+    Ok(())
+}
+/// The first page of a group and how many it has, as a reader numbers them. No group may have more than the
+/// streamer takes at once.
+pub(crate) fn pages_of(file: &[u8], group: u32) -> Result<[u32; 2], String> {
+    let (front, _) = Today::open(&mut reader(file), file.len() as u64).map_err(text)?;
+    let shard = Shard::parse_front(bytemuck::cast_slice(&front)).map_err(text)?;
+    if let Some((g, r)) = shard.tables.groups.iter().enumerate().find(|(_, g)| g.page_count as usize > stream::meta::MAX_PAGES) {
+        return Err(format!("group {g} needs {} pages, and {} are the most", r.page_count, stream::meta::MAX_PAGES));
+    }
+    let g = shard.tables.groups.get(group).ok_or("no top group")?;
+    Ok([g.first_page, g.page_count as u32])
+}
+/// How many pages the shapes of parts of models take.
+pub(crate) fn model_pages(part: &(u32, Vec<u8>), groups: &[format::Group]) -> u32 {
+    let rows: &[Row] = bytemuck::cast_slice(&part.1[..part.0 as usize * size_of::<Row>()]);
+    let (mut next, mut pages) = (0, 0);
+    for r in rows {
+        let first = if r.groups == 0 { next - 1 } else { next };
+        next = first + r.groups.max(1) as usize;
+        let shape = |g: &&format::Group| g.model > 0 && g.flags & format::group_flags::BATCH == 0;
+        pages += groups[first..next].iter().filter(shape).count() as u32;
+    }
+    pages
 }
 
 /// The shard that a zone file stands for, with pages as `format::zone::today` makes them.
@@ -199,35 +246,56 @@ pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
     let (pa, pb) = (pages(old)?, pages(new)?);
     let (a, b) = (Source::new(old, bytemuck::cast_slice(&pa))?, Source::new(new, bytemuck::cast_slice(&pb))?);
     let (s, t) = (&a.s, &b.s);
-    if a.groups.len() != b.groups.len() || s.tables.pages.len() != t.tables.pages.len() {
-        return Err("another number of groups or pages".into());
+    if a.groups.len() != b.groups.len() {
+        return Err("another number of groups".into());
     }
     for (g, (p, q)) in s.tables.groups.iter().zip(t.tables.groups.iter()).enumerate() {
-        let one = |g: &format::Group| (g.sphere, g.error, g.first_page, g.page_count, g.first_edge, g.parent_count, g.child_count, g.model, g.tier, g.flags);
-        if one(p) != one(q) {
+        let one = |g: &format::Group| (g.sphere, g.error, g.first_edge, g.parent_count, g.child_count, g.model, g.tier, g.flags);
+        if one(p) != one(q) || p.page_count > q.page_count {
             return Err(format!("group {g} has another row: {p:?} and {q:?}"));
         }
     }
     if s.tables.edges.iter().ne(t.tables.edges.iter()) || s.tables.models != t.tables.models {
         return Err("other edges or models".into());
     }
-    for (i, (p, q)) in s.tables.pages.iter().zip(t.tables.pages.iter()).enumerate() {
-        let one = |e: &format::PageEntry| (e.segment, e.near_page, e.first_group, e.group_count, e.cluster_count, e.kind, e.tier, e.flags, e.space, e.error);
-        if one(p) != one(q) {
-            return Err(format!("page {i} has another row: {p:?} and {q:?}"));
+    // A page may have become several, one after another, with the same clusters in the same order.
+    let whole = |s: &Shard<'_>| s.tables.pages.iter().copied().enumerate().filter(|(_, e)| e.kind != page_kind::NEAR).collect::<Vec<_>>();
+    let mut new_pages = whole(t).into_iter();
+    let mut more = 0;
+    for (i, p) in whole(s) {
+        let (mut clusters, mut parts) = (0, 0);
+        while parts == 0 || clusters < p.cluster_count {
+            let (j, q) = new_pages.next().ok_or("a page is missing")?;
+            let one = |e: &format::PageEntry| (e.near_page != NONE, e.kind, e.tier, e.flags, e.space);
+            let last = p.first_group + p.group_count as u32;
+            if one(&p) != one(&q) || q.error > p.error || !(p.first_group..last).contains(&q.first_group) || q.first_group + q.group_count as u32 > last {
+                return Err(format!("page {i} has another row: {p:?} and {q:?}"));
+            }
+            clusters += q.cluster_count;
+            parts += 1;
+            let of = |all: &[u128], i: usize| bytemuck::cast_slice::<u128, u8>(all)[i * PAGE_SIZE..][size_of::<format::PageHeader>()..PAGE_SIZE - size_of::<format::PageHeader>()].to_vec();
+            if p.kind == page_kind::INSTANCES && of(&pa, i) != of(&pb, j) {
+                return Err(format!("page {i} has other placements"));
+            }
         }
-        let limits = format::PageLimits {
-            groups: b.groups.len() as u32,
-            materials: t.materials.len() as u32,
-            spaces: t.spaces.len() as u32,
-            models: t.tables.models.len() as u32,
-            movers: t.movers.len() as u32,
-        };
+        if clusters != p.cluster_count {
+            return Err(format!("page {i} has other clusters"));
+        }
+        more += parts - 1;
+    }
+    if new_pages.next().is_some() {
+        return Err("a page too many".into());
+    }
+    let limits = format::PageLimits {
+        groups: b.groups.len() as u32,
+        materials: t.materials.len() as u32,
+        spaces: t.spaces.len() as u32,
+        models: t.tables.models.len() as u32,
+        movers: t.movers.len() as u32,
+    };
+    for (i, q) in t.tables.pages.iter().enumerate() {
         let page = &bytemuck::cast_slice::<u128, u8>(&pb)[i * PAGE_SIZE..][..PAGE_SIZE];
         format::check_page(page, i as u32, q, &limits).map_err(|e| format!("page {i}: {e}"))?;
-        if p.kind == page_kind::INSTANCES && page[size_of::<format::PageHeader>()..] != bytemuck::cast_slice::<u128, u8>(&pa)[i * PAGE_SIZE..][size_of::<format::PageHeader>()..PAGE_SIZE] {
-            return Err(format!("page {i} has other placements"));
-        }
     }
     let sums: Vec<Apart> = (0..a.groups.len())
         .into_par_iter()
@@ -256,7 +324,7 @@ pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
         }
     }
     let mut out = format!(
-        "The pages made from the zone file show the same: {} triangles, {} points at both ends, all in their places. \
+        "The pages made from the zone file show the same: {} triangles, {} points at both ends, all in their places, on {more} pages more. \
          Looks differ by, on the mean and at most:\n",
         all.triangles, all.points
     );
@@ -558,4 +626,33 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(part: &(u32, Vec<u8>)) -> Vec<(u16, u16)> {
+        let end = part.0 as usize * size_of::<Row>();
+        bytemuck::pod_collect_to_vec::<u8, Row>(&part.1[..end]).iter().map(|r| (r.groups, r.clusters)).collect()
+    }
+
+    #[test]
+    fn a_full_page_becomes_two() {
+        let group = |clusters: u16, model: u16| format::Group { cluster_count: clusters, model, ..bytemuck::Zeroable::zeroed() };
+        let groups = [group(9, 0), group(2, 1), group(6, 1), group(3, 1), group(1, 0)];
+        let row = |groups, clusters| Row { groups, clusters, flags: HAS_NEAR, ..Default::default() };
+        // The first group lies on two pages, the next three on one.
+        let mut part = (4, write_part(&[row(1, 5), row(0, 4), row(3, 11), row(1, 1)], &[[1.0; 4]; 5], &[]));
+        let balls = part.1.len() - 4 * size_of::<Row>();
+        assert_eq!(model_pages(&part, &groups), 3);
+        split(&mut part, &[1, 2], &groups).expect("room");
+        assert_eq!(rows(&part), [(1, 5), (0, 2), (0, 2), (2, 8), (1, 3), (1, 1)]);
+        assert_eq!(part.1.len() - 6 * size_of::<Row>(), balls, "what follows the rows stays");
+        assert_eq!(model_pages(&part, &groups), 3, "each group is still whole on a page");
+        split(&mut part, &[4], &groups).expect("room");
+        assert_eq!(rows(&part)[4..], [(1, 2), (0, 1), (1, 1)]);
+        assert_eq!(model_pages(&part, &groups), 4);
+        assert!(split(&mut part, &[6], &groups).is_err(), "one cluster can't be spread");
+    }
 }

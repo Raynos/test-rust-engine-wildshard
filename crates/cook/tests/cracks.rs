@@ -1833,7 +1833,9 @@ fn the_new_form_holds_the_same() {
     let made = back(&new).expect("pages from the new form");
     println!("{}", same_pages(&file, &made).expect("the same pages"));
     println!("{}", ::cook::prove::Prover::of_made(&made).expect("file").run(60, 3).expect("no crack in those pages"));
-    println!("before: {}after: {}", ::cook::back::ends_meet(&file).expect("light"), ::cook::back::ends_meet(&made).expect("light"));
+    let [was, is] = [&file, &made].map(|f| ::cook::back::ends_meet(f).expect("light"));
+    println!("before: {was}after: {is}");
+    assert!(is.over[1] <= was.over[1], "light jumps where a group gives way to its coarser form");
 
     let shard = format::Shard::parse(&file).expect("file");
     let finest = ShardParts::of(&shard).expect("parts").pages;

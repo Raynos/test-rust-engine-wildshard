@@ -86,9 +86,6 @@ pub(crate) struct Source<'a> {
     reach: Vec<Reach>,
     /// Coarser groups as the old file has them, then the top groups of the models that a batch places.
     parents: Vec<Vec<u16>>,
-    /// Groups whose clusters all get live values, though some are never seen from close by: with two kinds of
-    /// clusters on a page, points that go to the same place can't be shared, and these would be too full.
-    alike: Vec<bool>,
     form: Form,
 }
 
@@ -157,8 +154,7 @@ impl<'a> Source<'a> {
                 *r = Reach::default();
             }
         }
-        let alike = vec![false; groups.len()];
-        Ok(Self { s, groups, by_group, batches, reach, parents, alike, form: Form::default() })
+        Ok(Self { s, groups, by_group, batches, reach, parents, form: Form::default() })
     }
     /// Copies of it stand in many places, so nothing about its light can be finished.
     fn copied(&self, g: u32) -> bool {
@@ -181,7 +177,7 @@ impl<'a> Source<'a> {
         let own = (o.c.material, o.c.flags);
         let step = self.groups[g as usize].tier;
         let apart = if self.copied(g) { step >= FAR_STEP } else { step > LIT_STEP };
-        let far = apart && self.from(o.c) >= LIVE_REACH && !self.alike[g as usize];
+        let far = apart && self.from(o.c) >= LIVE_REACH;
         match self.s.materials.get(o.c.material as usize) {
             // Without finished light, a plain surface looks no different.
             Some(m) if far && (m.alpha == alpha::OPAQUE || m.alpha == alpha::MASK) && (!self.copied(g) || o.has_uv() || m.kind != 0) => {
@@ -202,7 +198,7 @@ impl<'a> Source<'a> {
         let live = if o.has_uv() && own_look { UV } else { 0 }
             | if author { AUTHOR } else { 0 }
             | if extra { EXTRA } else { 0 };
-        let seen_near = self.from(o.c) < LIVE_REACH || self.alike[g as usize];
+        let seen_near = self.from(o.c) < LIVE_REACH;
         if self.copied(g) {
             let base = NORMAL | LIGHT | COLOR;
             return if step < FAR_STEP { [base | live, 0] } else { [base, if seen_near { live } else { 0 }] };
@@ -988,27 +984,7 @@ pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(V
 }
 pub fn renew_as(file: &[u8], form: Form, sources: Option<&[picture::Texels]>) -> Result<(Vec<u8>, String), String> {
     let tiles = tiles(file, sources)?;
-    let mut alike: Vec<u32> = Vec::new();
-    let mut strict = true;
-    // Which pages come out too full only a reader of them can tell. A few do.
-    loop {
-        match renew_with(file, form, &tiles, &alike, strict)? {
-            Tried::Done(new, report) => return Ok((new, report)),
-            Tried::TooFull(groups) => {
-                let had = alike.len();
-                alike.extend(groups);
-                alike.sort_unstable();
-                alike.dedup();
-                if alike.len() > had {
-                    continue;
-                }
-                if !strict {
-                    return Err(format!("pages of these groups are too full: {alike:?}"));
-                }
-                strict = false;
-            }
-        }
-    }
+    renew_with(file, form, &tiles)
 }
 
 /// The shard's texture tiles, each packed as small as it comes out.
@@ -1033,12 +1009,6 @@ fn tiles(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<Vec<Pack>, 
     Ok(tiles.par_chunks(PAGE_SIZE).zip(small).map(pack).collect())
 }
 
-enum Tried {
-    Done(Vec<u8>, String),
-    /// Groups that need clusters of one kind.
-    TooFull(Vec<u32>),
-}
-
 /// As it lies in memory, which is how the page passes it between its workers.
 fn top_words(k: &stream::ChildRef) -> [u32; 8] {
     let b = k.bounds.map(|v| v as u16 as u32);
@@ -1054,16 +1024,13 @@ fn top_words(k: &stream::ChildRef) -> [u32; 8] {
     ]
 }
 
-/// `alike`: see `Source::alike`. `strict`: groups on pages where ends of different looks became one count as too
-/// full.
-fn renew_with(file: &[u8], form: Form, tiles: &[Pack], alike: &[u32], strict: bool) -> Result<Tried, String> {
+fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, String), String> {
     let text = |e: format::Error| e.to_string();
     let old = aligned(file);
     let file = &bytemuck::cast_slice::<u128, u8>(&old)[..file.len()];
     let pages = Shard::parse(file).and_then(|s| s.decode_all_pages()).map_err(text)?;
     let pages = aligned(&pages);
     let mut src = Source::new(file, bytemuck::cast_slice(&pages))?;
-    alike.iter().for_each(|&g| src.alike[g as usize] = true);
     src.form = form;
     let s = &src.s;
     let n = src.groups.len();
@@ -1208,21 +1175,30 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack], alike: &[u32], strict: bo
     let pages = crate::back::part(&src);
     let mut parts = ZoneParts { head, look, groups, tiles: tiles.to_vec(), solids, tables, more, fields: s.fields.to_vec(), pages };
     let zip = |b: &[u8]| if form.plain { b.to_vec() } else { zstd::bulk::compress(b, 19).expect("zstd into memory") };
-    // Once as it is, to see how many points each page has when a reader makes it, and once with those counts.
-    let first = parts.write(&zip).map_err(text)?;
-    let [mut full, rough] = crate::back::count(&first, &mut parts.pages)?;
-    if strict {
-        full.extend(&rough);
-    }
-    if !full.is_empty() {
-        return Ok(Tried::TooFull(full));
+    // Only a reader knows how many points a page of its own has. Pages with more than fit are spread over two
+    // until all fit, then the file is written with the right counts.
+    let mut more = 0;
+    loop {
+        let first = parts.write(&zip).map_err(text)?;
+        let full = crate::back::count(&first, &mut parts.pages)?;
+        if full.is_empty() {
+            let [page, count] = crate::back::pages_of(&first, top.group)?;
+            parts.head.top[4] = page;
+            parts.head.top[6] = parts.head.top[6] & !(0xff << 16) | count << 16;
+            break;
+        }
+        more += full.len();
+        crate::back::split(&mut parts.pages, &full, &src.groups)?;
+        let pages = crate::back::model_pages(&parts.pages, &src.groups);
+        parts.head.needs[13] = parts.head.needs[13] + pages - parts.head.model_pages;
+        parts.head.model_pages = pages;
     }
     let new = parts.write(&zip).map_err(text)?;
     let mut report = report(&new, &sums).map_err(text)?;
-    if !alike.is_empty() {
-        let _ = writeln!(report, "{} groups in one look so that their pages have room; on the pages of {} a few ends still look different", alike.len(), rough.len());
+    if more > 0 {
+        let _ = writeln!(report, "{more} pages more than the shard has, since points that become different ones need room");
     }
-    Ok(Tried::Done(new, report))
+    Ok((new, report))
 }
 
 fn report(new: &[u8], sums: &Sums) -> format::read::Result<String> {
