@@ -49,6 +49,8 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight film-look <folder> ...     search those parts for things that pop in; needs no browser
       --keep                        keep the raw pictures, some GB
   flight film-floats <new> <old>    pieces that float in one searched film and not in the other
+  flight film-beside <new> <old>    places that show other colours than an older film of the same flight;
+                                    before film-look, which deletes the pictures
   flight film-list <folder>         hold the jumps found against those of the last release
       --against <file>              against another list
       --save                        make them the list for later releases
@@ -160,7 +162,7 @@ function scenario() {
 }
 
 /** What the commands below load only when they need it. test/early.test.ts keeps the list whole. */
-const LATER = ["filmed", "floats", "jumplist", "kinds", "light", "load", "own", "phone", "popfly", "popprove", "prove", "report", "ride", "run", "series", "serve", "shoot", "swaps", "tours", "twin", "weigh"];
+const LATER = ["beside", "filmed", "floats", "jumplist", "kinds", "light", "load", "own", "phone", "popfly", "popprove", "prove", "report", "ride", "run", "series", "serve", "shoot", "swaps", "tours", "twin", "weigh"];
 
 /** Files at 2,000 MB/s and unpacked at 300, unless told otherwise. 0: as fast as the Mac gives them, so that a film
  *  depends on what else the Mac is doing. All films before 24 December 2026 without --delivery were made that way. */
@@ -294,6 +296,11 @@ async function main(): Promise<number> {
       console.log(`${l.name}: ${sure ? `${l.floats.length} floating pieces, ${o.floats.length} in the old film, ${more.length} new` : "NOT CHECKED"}${more.map((f) => `\n  ${f.from.toFixed(2)}-${f.to.toFixed(2)} s, ${f.area} pixels at ${f.at.toFixed(2)} s, ${f.box.join(",")}`).join("")}`);
     }
     return bad;
+  }
+  if (command === "film-beside") {
+    const { beside, toldBeside } = await import("./src/beside.ts"), [now, old] = [0, 1].map((i) => need("the folders of a new and an old film", rest[i])), r = beside(now!, old!);
+    console.log(toldBeside(r));
+    return r.alone.length || r.parts.some((p) => p.offs.length) ? 1 : 0;
   }
   if (command === "film-list") {
     // Holds the jumps of a searched film against a list, or keeps them as the list for later releases.

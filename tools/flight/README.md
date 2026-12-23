@@ -231,6 +231,13 @@ those that an older film of the same flight does not show on the same path: towe
 deletes the pictures (`--keep` doesn't): 313 pictures took 98 s on a busy Mac. It doesn't fly anything again, so it can't
 tell the cause of a pop; compare with a film of the build before, over the same path.
 
+**Colours beside an older film.** `flight film-beside <new> <old>` finds places whose mean colour over 64 pixels of
+the half picture is 8 of 255 or more off for half a second or longer. The search for jumps can't see a look that comes
+on slowly: release 29's first page drew Driftwood's volcano hazier than 28 from 11 s on, and no picture had a step.
+Run it before `film-look`, which deletes the pictures. A part that only one film has fails.
+What it finds isn't always a fault: a fir that has its full shape earlier hides more sky, and that counts as another
+colour too. So look at each place. It says nothing of parts where both films are wrong alike.
+
 **The list of jumps.** `ten-zones` passes every zone of the ten-zone world (seed 81), two at a time, at 10 m/s at eye
 height and at 60 m/s at 60 m, each time after 8 s low and fast. Film it with `--size 2992x1504`, search it, and
 `flight film-list <folder>` holds its jumps against `lists/ten-zones.json` and fails for each new one. `--save` makes
