@@ -20,11 +20,12 @@ export const KINDS = [9, 32, 100, 1000];
  *  player's disk, and milliseconds more of the drawing worker's time in a frame than in the world before.
  *  The disk takes 108% of the files that the 5 x 5 cells round the player need, never over 1 GB, whatever the number of
  *  zones or kinds. It goes back to 250 MB as soon as the ten zones together are under 240 MB (688 MB today). Below that
- *  ceiling it may differ from world to world, so only the ceiling is judged (docs/architecture.md, seats). */
-export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 1e9, cpu: 0.5, opening: 6.5e6 };
-/** Cells that the player needs on every side of the one they are in, corners included; and how far ahead of a
- *  flight the page may open a zone (its front, coarse look and tables). */
-const NEAR = 2, AHEAD = 1;
+ *  ceiling it may differ from world to world, so only the ceiling is judged (docs/architecture.md, seats).
+ *  Of a zone that isn't needed only the opening may come, with its .tables: so many bytes of one, and of all of them.
+ *  `past` is what may be on its way when the page breaks off its first request at the opening's end. */
+export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 1e9, cpu: 0.5, opening: 6.5e6, openings: 4e8, past: 2e6 };
+/** Cells that the player needs on every side of the one they are in, corners included. */
+const NEAR = 2;
 /** Seconds of standing still before the flight, and the part of its end that is judged. */
 const STAND = 10, END = 30;
 
@@ -35,7 +36,9 @@ export interface Met { zones: number; bytes: number }
 /** Zones, what came of them, and the most that came of one. */
 export interface Part { zones: number; bytes: number; most: number }
 /** What came of the zones, sorted by whether the way needs them. */
-export interface Taken { /** Needed ones of which more came than the whole file, once. */ twice: Part; /** Not needed, but the flight heads for them. */ ahead: Part; /** Neither. */ others: Part }
+export interface Taken { /** Needed ones of which more came than the whole file, once. */ twice: Part; /** Not needed: only their openings came. */ openings: Part; /** Not needed, and yet detail of them came. */ detail: Part }
+/** How far the opening of a zone goes in its file (front and coarse look), and the size of its .tables. */
+export interface Opening { end: number; tables: number }
 export interface Flown {
   /** What tells the worlds apart: the kinds in it, or its cells each way. */ kinds: number; /** Different zones in it. */ zones: number; again: boolean; /** Why it never got ready, or didn't fly to its end. */ failed: string; seconds: number;
   /** One could fly; the .tables beside the zones are of this build. */ started: boolean; tables: boolean | null;
@@ -137,33 +140,31 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
       add(name("disk"), kept <= LIMITS.disk, `${size(kept)} kept (at most ${size(LIMITS.disk)})${parts ? `: ${size(parts.own)} by the page, ${size(parts.cache)} in the browser's cache` : ""}`);
     }
 
-    // What it opens ahead of the flight has a line of its own, so that it doesn't hide in the room for the rest.
-    const inAll = (g?: Flown) => (g && g.came !== null && g.whole ? g.came - g.whole.ahead.bytes : null);
-    for (const [what, near, taken, of] of [["download until you fly", f?.start, f?.first, (g?: Flown) => g?.until ?? null], ["download in all", f?.route, f?.whole, inAll]] as const) {
+    // The openings of other zones have a line of their own, so that they don't hide in the room for the rest.
+    const without = (all: number | null | undefined, t: Taken | null | undefined) => (all === null || all === undefined || !t ? null : all - t.openings.bytes);
+    for (const [what, near, taken, of] of [["download until you fly", f?.start, f?.first, (g?: Flown) => without(g?.until, g?.first)], ["download in all", f?.route, f?.whole, (g?: Flown) => without(g?.came, g?.whole)]] as const) {
       const bytes = of(f);
       if (!good(f) || bytes === null || !near || !taken || !f.route) { add(name(what), false, `${good(f) ? "it wasn't counted" : why(f)}${f?.came ? `; ${size(f.came)} had come by then` : ""}`); continue; }
-      const early = what !== "download in all", strange = early ? [taken.ahead, taken.others] : [taken.others], no = strange.reduce((a, x) => a + x.zones, 0);
-      const room = near.bytes * (1 + LIMITS.more), than = of(wide), compared = f !== wide && f.route.zones === meets, same = !compared || (good(wide) && than !== null && bytes <= than * (1 + LIMITS.more));
-      add(name(what), bytes <= room && same && !no && !taken.twice.zones, `${size(bytes)}; the ${near.zones} different zones ${early ? "round the start" : "along the way"} are ${size(near.bytes)} as whole files with their .tables${no ? `; ${size(strange.reduce((a, x) => a + x.bytes, 0))} of it from ${no} zones that aren't needed` : ""}${taken.twice.zones ? `; of ${taken.twice.zones} zones more came than there is, up to ${size(taken.twice.most)}` : ""}${!compared ? "" : good(wide) && than !== null ? `; ${percent(bytes / than - 1)} against ${wide.kinds} ${unit} on the same way (${MORE})` : `; nothing to compare with, as ${wide?.kinds} ${unit} failed`}`);
+      const { detail, twice } = taken, room = near.bytes * (1 + LIMITS.more), than = of(wide), compared = f !== wide && f.route.zones === meets, same = !compared || (good(wide) && than !== null && bytes <= than * (1 + LIMITS.more));
+      add(name(what), bytes <= room && same && !detail.zones && !twice.zones, `${size(bytes)}; the ${near.zones} different zones ${what === "download in all" ? "along the way" : "round the start"} are ${size(near.bytes)} as whole files with their .tables${detail.zones ? `; ${size(detail.bytes)} of it from ${detail.zones} zones that aren't needed, detail too` : ""}${twice.zones ? `; of ${twice.zones} zones more came than there is, up to ${size(twice.most)}` : ""}${!compared ? "" : good(wide) && than !== null ? `; ${percent(bytes / than - 1)} against ${wide.kinds} ${unit} on the same way (${MORE})` : `; nothing to compare with, as ${wide?.kinds} ${unit} failed`}`);
     }
-    const ahead = f?.whole?.ahead;
-    add(name("opened ahead"), good(f) && !!ahead && ahead.most <= LIMITS.opening, !good(f) ? why(f) : !ahead ? "it wasn't counted" : ahead.zones ? `${size(ahead.bytes)} from ${ahead.zones} zones just outside, up to ${size(ahead.most)} each (at most ${size(LIMITS.opening)})` : "nothing");
+    const other = f?.whole?.openings;
+    add(name("openings of other zones"), good(f) && !!other && other.most <= LIMITS.opening && other.bytes <= LIMITS.openings, !good(f) ? why(f) : !other ? "they weren't counted" : other.zones ? `${size(other.bytes)} from ${other.zones} zones (at most ${size(LIMITS.openings)}), up to ${size(other.most)} each (at most ${size(LIMITS.opening)})${f.first?.openings.zones ? `; ${size(f.first.openings.bytes)} of it before one could fly` : ""}` : "none");
   }
   return marks;
 }
 
-/** Every cell that a flight passes through, with the cell it heads for from there. Two poses may lie cells apart. */
-export function passed(poses: readonly (readonly number[])[]): [x: number, z: number, nextX: number, nextZ: number][] {
-  const out: [number, number, number, number][] = [], at = (p: readonly number[]) => [p[1] * CELL + p[3], p[2] * CELL + p[5]];
+/** Every cell that a flight passes through. Two poses may lie cells apart. */
+export function passed(poses: readonly (readonly number[])[]): [x: number, z: number][] {
+  const out: [number, number][] = [], at = (p: readonly number[]) => [p[1] * CELL + p[3], p[2] * CELL + p[5]];
   for (const [i, p] of poses.entries()) {
-    const q = poses[i + 1] ?? p, [ax, az] = at(p), [bx, bz] = at(q), far = Math.hypot(bx - ax, bz - az), sx = far && Math.round((bx - ax) / far), sz = far && Math.round((bz - az) / far);
-    const add = (x: number, z: number) => out.push([x, z, x + sx * AHEAD, z + sz * AHEAD]);
-    add(p[1], p[2]);
+    const q = poses[i + 1] ?? p, [ax, az] = at(p), [bx, bz] = at(q);
+    out.push([p[1], p[2]]);
     // Between neighbours that share a side a straight line meets no other cell.
     if (Math.abs(q[1] - p[1]) + Math.abs(q[2] - p[2]) < 2) continue;
     const cuts = [0, 1];
     for (const [a, b] of [[ax, bx], [az, bz]]) for (let k = Math.ceil(Math.min(a, b) / CELL - 0.5); k <= Math.max(a, b) / CELL - 0.5; k++) if (a !== b) cuts.push(((k + 0.5) * CELL - a) / (b - a));
-    cuts.sort((a, b) => a - b).forEach((t, k) => { const m = (t + (cuts[k + 1] ?? t)) / 2; if (k + 1 < cuts.length && cuts[k + 1] - t > 1e-9) add(Math.floor((ax + (bx - ax) * m) / CELL + 0.5), Math.floor((az + (bz - az) * m) / CELL + 0.5)); });
+    cuts.sort((a, b) => a - b).forEach((t, k) => { const m = (t + (cuts[k + 1] ?? t)) / 2; if (k + 1 < cuts.length && cuts[k + 1] - t > 1e-9) out.push([Math.floor((ax + (bx - ax) * m) / CELL + 0.5), Math.floor((az + (bz - az) * m) / CELL + 0.5)]); });
   }
   return out;
 }
@@ -178,20 +179,37 @@ function round(size: number, cells: readonly (readonly [number, number])[]): Set
 }
 /** The cells that are needed: at most two from the start, or from a cell the flight passes through, in x and in z.
  *  The page opens in the middle of the world, wherever the flight begins. */
-export const along = (size: number, poses: readonly (readonly number[])[], start = false): number[] => [...round(size, [[0, 0], ...(start ? [] : passed(poses).map(([x, z]) => [x, z] as const))])];
-/** The cells just outside those, on the side that the flight heads for. */
-export function ahead(size: number, poses: readonly (readonly number[])[]): number[] {
-  const needed = new Set(along(size, poses));
-  return [...round(size, passed(poses).map(([, , x, z]) => [x, z] as const))].filter((i) => !needed.has(i));
+export const along = (size: number, poses: readonly (readonly number[])[], start = false): number[] => [...round(size, [[0, 0], ...(start ? [] : passed(poses))])];
+/** Where the coarse look of a zone ends in its file: the last segment of tier 8 and above (crates/format, FIRST_LOOK
+ *  of the page). `read` gives a stretch of the file. */
+export async function openingEnd(read: (from: number, bytes: number) => Promise<Uint8Array>): Promise<number> {
+  const see = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength), start = see(await read(0, 256)), chunks = start.getUint32(24, true), list = see(await read(256, chunks * 48));
+  let end = start.getUint32(12, true);
+  for (let i = 0; i < chunks; i++) {
+    const at = i * 48, whole = Number(list.getBigUint64(at + 8, true)), bytes = list.getUint32(at + 16, true);
+    if (String.fromCharCode(...[0, 1, 2, 3].map((k) => list.getUint8(at + k))) !== "SEGS") continue;
+    const segments = see(await read(whole, bytes));
+    for (let s = 0; s + 48 <= bytes; s += 48) if (segments.getUint8(s + 23) >= 8) end = Math.max(end, Number(segments.getBigUint64(s, true)) + segments.getUint32(s + 8, true));
+  }
+  return end;
 }
-/** What came of each zone, sorted. `files` says how much came from each address, `needed` how large each needed
- *  zone is; zones go by the name of their files, without folder and ending. */
-export function sorted(files: ReadonlyMap<string, number>, needed: ReadonlyMap<string, number>, ahead: ReadonlySet<string>): Taken {
-  const zones = new Map<string, number>(), none = (): Part => ({ zones: 0, bytes: 0, most: 0 }), out: Taken = { twice: none(), ahead: none(), others: none() };
-  for (const [file, n] of files) { const zone = file.match(/([^/]+)\.(wshard|tables)$/)?.[1]; if (zone) zones.set(zone, (zones.get(zone) ?? 0) + n); }
-  for (const [zone, n] of zones) {
-    const whole = needed.get(zone), part = whole === undefined ? (ahead.has(zone) ? out.ahead : out.others) : n > whole * (1 + LIMITS.more) ? out.twice : null;
-    if (part) { part.zones++; part.bytes += n; part.most = Math.max(part.most, n); }
+/** The names of the zones among these addresses, without folder and ending. */
+export const zoneOf = (file: string) => file.match(/([^/]+)\.(wshard|tables)$/)?.[1];
+/** What came of each zone, sorted. `files` says how much came from each address and `begins` the farthest place at
+ *  which a request for it began, `needed` how large each needed zone is, `others` the openings of the rest. A request
+ *  that begins behind the opening asks for detail, and so does one that isn't broken off there. */
+export function sorted(files: ReadonlyMap<string, number>, begins: ReadonlyMap<string, number>, needed: ReadonlyMap<string, number>, others: ReadonlyMap<string, Opening>): Taken {
+  const zones = new Map<string, { bytes: number; detail: boolean }>(), none = (): Part => ({ zones: 0, bytes: 0, most: 0 }), out: Taken = { twice: none(), openings: none(), detail: none() };
+  for (const [file, n] of files) {
+    const zone = zoneOf(file); if (!zone) continue;
+    const z = zones.get(zone) ?? { bytes: 0, detail: false }, end = others.get(zone)?.end ?? 0;
+    z.bytes += n; if (file.endsWith(".wshard")) z.detail ||= (begins.get(file) ?? 0) >= end || n > end + LIMITS.past;
+    zones.set(zone, z);
+  }
+  for (const [zone, z] of zones) {
+    const whole = needed.get(zone), part = whole === undefined ? (z.detail ? out.detail : out.openings) : z.bytes > whole * (1 + LIMITS.more) ? out.twice : null, o = others.get(zone);
+    // What was only on its way when a request was broken off counts with all the bytes, but doesn't make the opening larger.
+    if (part) { part.zones++; part.bytes += z.bytes; part.most = Math.max(part.most, part === out.openings && o ? Math.min(z.bytes, o.end + o.tables) : z.bytes); }
   }
   return out;
 }
@@ -238,7 +256,16 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
     const files = names(along(size, s.poses, start)), bytes = await Promise.all(files.map(async (k) => { const [zone, tables] = await Promise.all([weigh(k), weigh(k.replace(".wshard", ".tables"))]); return zone && zone + (tables ?? 0); }));
     return bytes.some((b) => !b) ? null : { of: new Map(files.map((k, i) => [bare(k), bytes[i]!])), all: { zones: files.length, bytes: bytes.reduce<number>((a, b) => a + b!, 0) } };
   };
-  const start = await met(true), route = await met(false), front = new Set(names(ahead(size, s.poses)).map(bare));
+  const start = await met(true), route = await met(false);
+  const stretch = (file: string) => async (from: number, bytes: number) => { const a = await fetch(new URL(`data/${file}`, site), { headers: { range: `bytes=${from}-${from + bytes - 1}` } }), b = new Uint8Array(await a.arrayBuffer()); if (a.status !== 206 || b.length !== bytes) throw new Error(`the server doesn't give parts of ${file}`); return b; };
+  // The openings of those that came though the way doesn't need them.
+  const sort = async (came: { files: Map<string, number>; begins: Map<string, number> } | null, needed: Map<string, number>) => {
+    if (!came) return null;
+    const others = new Map<string, Opening>();
+    for (const zone of new Set([...came.files.keys()].map(zoneOf))) if (zone && !needed.has(zone)) others.set(zone, { end: await openingEnd(stretch(`${zone}.wshard`)), tables: await weigh(`${zone}.tables`) ?? 0 });
+    return sorted(came.files, came.begins, needed, others);
+  };
+  let early: { files: Map<string, number>; begins: Map<string, number> } | null = null;
   f.start = start && start.all;
   f.route = route && route.all;
   // Our server forbids the browser to keep files. A website doesn't, and then they are on the player's disk too.
@@ -264,7 +291,7 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
     f.build = createHash("sha256").update(wasm).digest("hex").slice(0, 12);
     f.tables = madeFor(await fetch(new URL(`data/${fileOf(0, o.set).replace(".wshard", ".tables")}`, site)).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null), () => null), wasm);
     // Whatever way this ends, what came and what was kept until then is told.
-    const finish = async () => { clearInterval(reading); await read(); f.came = line.bytes(); f.whole = route && sorted(line.files(), route.of, front); f.card = Math.max(...meter.samples.filter((x) => x.at >= from).map((x) => x.gpu)); };
+    const finish = async () => { clearInterval(reading); await read(); f.came = line.bytes(); f.whole = route && await sort({ files: line.files(), begins: line.begins() }, route.of); f.first = start && await sort(early, start.of); f.card = Math.max(...meter.samples.filter((x) => x.at >= from).map((x) => x.gpu)); };
     reading = setInterval(() => void read().catch(() => {}), 2000);
     await chrome.send("Page.navigate", { url: url.href }, LIMITS.ready * 1000).catch(() => {});
     for (let state = "";;) {
@@ -280,7 +307,7 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
       await sleep(200);
     }
     f.until = line.bytes();
-    f.first = start && sorted(line.files(), start.of, front);
+    early = { files: line.files(), begins: line.begins() };
     f.started = true;
     await chrome.evaluate(`engine2.pose(${JSON.stringify([0, ...s.poses[0].slice(1)])})`, 120_000).catch((e: Error) => { f.failed = `didn't get to the start: ${e.message}`; });
     await sleep(STAND * 1000);

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { ahead, along, COUNT, type Drew, type Flown, judgeKinds, madeFor, type Part, passed, sorted } from "../src/kinds.ts";
+import { along, COUNT, type Drew, type Flown, judgeKinds, madeFor, openingEnd, type Part, passed, sorted } from "../src/kinds.ts";
 import { mayKeep, openLine } from "../src/line.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { type Look, storedIn } from "../src/stored.ts";
@@ -22,7 +22,7 @@ const NONE: Part = { zones: 0, bytes: 0, most: 0 };
 const flown = (kinds: number, mb: number, o: Partial<Flown> = {}): Flown => {
   const zones = Math.min(kinds, 30);
   return { kinds, zones: kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
-    start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, first: { twice: NONE, ahead: NONE, others: NONE }, whole: { twice: NONE, ahead: NONE, others: NONE }, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
+    start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, first: { twice: NONE, openings: NONE, detail: NONE }, whole: { twice: NONE, openings: NONE, detail: NONE }, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
 };
 const WORLDS = [9, 32, 100, 1000];
 /** All worlds as a good page flies them, but for what is said here. */
@@ -186,6 +186,8 @@ test("a site that lets the browser keep files: only the head of an answer change
     for (let i = 0; i < 3; i++) { const r = await fetch(line.url); assert.equal(r.headers.get("cache-control"), "max-age=600"); assert.ok(Buffer.from(await r.arrayBuffer()).equals(body)); }
     assert.ok(line.bytes() > 3 * body.length);
     assert.deepEqual([...line.files()], [["/x", line.bytes()]]);
+    await (await fetch(line.url, { headers: { Range: "bytes=7000-" } })).arrayBuffer();
+    assert.deepEqual([...line.begins()], [["/x", 7000]]);
     assert.ok(mayKeep(body, 600).equals(body));
   } finally { line.close(); site.close(); }
 });
@@ -197,8 +199,6 @@ test("the zones of the way: from 100 kinds on it meets equally many, so 1,000 ca
   assert.ok(met(32) <= 32 && met(1000) > 35, `${met(32)} ${met(1000)}`);
   assert.equal(along(33, [], true).length, 25);
   assert.equal(way.length, 80);
-  // Straight north in column 1: the row beyond the last 5 x 5, and nothing at the sides or behind.
-  assert.deepEqual(ahead(33, loadScenario("kinds").poses).map((i) => [i % 33 - 16, Math.floor(i / 33) - 16]), [-1, 0, 1, 2, 3].map((x) => [x, -8]));
 });
 test("a flight that is faster than its poses skips no cell", () => {
   const cells = (poses: number[][]) => [...new Set(passed(poses).map(([x, z]) => `${x},${z}`))];
@@ -206,23 +206,34 @@ test("a flight that is faster than its poses skips no cell", () => {
   assert.deepEqual(cells([[0, 0, 0, 0, 60, 0, 0, 0], [1, 0, -3, 0, 60, 0, 0, 0]]), ["0,0", "0,-1", "0,-2", "0,-3"]);
   assert.deepEqual(cells([[0, 0, 0, 0, 60, 100, 0, 0], [1, 2, 1, 0, 60, 100, 0, 0]]), ["0,0", "1,0", "1,1", "2,1"]);
   assert.deepEqual(cells([[0, 0, 0, 200, 60, 0, 0, 0], [1, 1, 0, -200, 60, 0, 0, 0]]), ["0,0", "1,0"]);
-  assert.deepEqual(passed([[0, 0, 0, 0, 60, 0, 0, 0], [1, 1, -1, 0, 60, 0, 0, 0]])[0], [0, 0, 1, -1]);
 });
-test("what came is sorted by zone: needed, ahead of the flight, or neither, and no needed one twice", () => {
-  const files = new Map([["/data/a.wshard", 10 * MB], ["/data/a.tables", 1 * MB], ["/data/b.wshard", 21 * MB], ["/data/c.wshard", 4 * MB], ["/data/c.tables", 1 * MB], ["/data/d.wshard", 3 * MB], ["/client_bg.wasm", 9 * MB]]);
-  assert.deepEqual(sorted(files, new Map([["a", 11 * MB], ["b", 11 * MB]]), new Set(["c"])), { twice: { zones: 1, bytes: 21 * MB, most: 21 * MB }, ahead: { zones: 1, bytes: 5 * MB, most: 5 * MB }, others: { zones: 1, bytes: 3 * MB, most: 3 * MB } });
+test("what came is sorted by zone: needed, only the opening, or detail that nobody needs, and no needed one twice", () => {
+  const files = new Map([["/data/a.wshard", 10 * MB], ["/data/a.tables", 1 * MB], ["/data/b.wshard", 21 * MB], ["/data/c.wshard", 4.3 * MB], ["/data/c.tables", 1 * MB], ["/data/d.wshard", 3 * MB], ["/data/e.wshard", 9 * MB], ["/data/w.kinds", 1 * MB], ["/client_bg.wasm", 9 * MB]]);
+  const others = new Map(["c", "d", "e"].map((z) => [z, { end: 4 * MB, tables: 1 * MB }] as const));
+  // c overshoots a little, d asks once behind its opening, e never broke off its first request.
+  const told = sorted(files, new Map([["/data/a.wshard", 9 * MB], ["/data/d.wshard", 4 * MB]]), new Map([["a", 11 * MB], ["b", 11 * MB]]), others);
+  assert.deepEqual(told, { twice: { zones: 1, bytes: 21 * MB, most: 21 * MB }, openings: { zones: 1, bytes: 5.3 * MB, most: 5 * MB }, detail: { zones: 2, bytes: 12 * MB, most: 9 * MB } });
 });
-test("zones opened ahead of the flight have a line of their own, and don't count as the way's", () => {
-  const part = (zones: number, each: number): Part => ({ zones, bytes: zones * each * MB, most: each * MB }), of = (o: object) => ({ twice: NONE, ahead: NONE, others: NONE, ...o });
-  const opened = all({ 1000: { came: 221 * MB, whole: of({ ahead: part(5, 4.2) }) } });
+test("the opening ends with the last segment of tier 8", async () => {
+  const file = Buffer.alloc(4000), chunk = (i: number, tag: string, at: number, bytes: number) => { const o = 256 + 48 * i; file.write(tag, o, "latin1"); file.writeBigUInt64LE(BigInt(at), o + 8); file.writeUInt32LE(bytes, o + 16); };
+  file.writeUInt32LE(400, 12); file.writeUInt32LE(3, 24);
+  chunk(0, "GRUP", 400, 100); chunk(1, "SEGS", 500, 96); chunk(2, "SEGS", 600, 48);
+  for (const [at, from, bytes, tier] of [[500, 1000, 300, 11], [548, 1300, 200, 8], [600, 1500, 900, 7]]) { file.writeBigUInt64LE(BigInt(from), at); file.writeUInt32LE(bytes, at + 8); file[at + 23] = tier; }
+  assert.equal(await openingEnd(async (from, bytes) => new Uint8Array(file.subarray(from, from + bytes))), 1500);
+});
+test("openings of other zones have a line of their own, with a limit for each and for all; their detail fails", () => {
+  const part = (zones: number, each: number): Part => ({ zones, bytes: zones * each * MB, most: each * MB }), of = (o: object) => ({ twice: NONE, openings: NONE, detail: NONE, ...o });
+  const opened = all({ 1000: { came: (200 + 336) * MB, whole: of({ openings: part(80, 4.2) }), until: 71 * MB, first: of({ openings: part(5, 4.2) }) } });
   assert.deepEqual(failed(opened), []);
-  assert.match(opened.find((m) => m.name === "1000 kinds: opened ahead")!.detail, /21 MB from 5 zones just outside, up to 4.2 MB each/);
-  assert.deepEqual(failed(all({ 1000: { came: 240 * MB, whole: of({ ahead: part(5, 8) }) } })), ["1000 kinds: opened ahead"]);
-  // Before one can fly nothing may be opened ahead, and a zone that nobody needs never comes.
-  assert.deepEqual(failed(all({ 1000: { first: of({ ahead: part(1, 1) }) } })), ["1000 kinds: download until you fly"]);
-  assert.deepEqual(failed(all({ 1000: { whole: of({ others: part(1, 1) }) } })), ["1000 kinds: download in all"]);
+  assert.match(opened.find((m) => m.name === "1000 kinds: openings of other zones")!.detail, /336 MB from 80 zones \(at most 400 MB\), up to 4.2 MB each \(at most 6.5 MB\); 21 MB of it before one could fly/);
+  assert.deepEqual(failed(all({ 1000: { came: 240 * MB, whole: of({ openings: part(5, 8) }) } })), ["1000 kinds: openings of other zones"]);
+  assert.deepEqual(failed(all({ 1000: { came: 620 * MB, whole: of({ openings: part(100, 4.2) }) } })), ["1000 kinds: openings of other zones"]);
+  // What comes for the zones themselves still can't hide behind them.
+  assert.deepEqual(failed(all({ 1000: { came: 260 * MB, whole: of({ openings: part(5, 4) }) } })), ["1000 kinds: download in all"]);
+  assert.deepEqual(failed(all({ 1000: { first: of({ detail: part(1, 1) }) } })), ["1000 kinds: download until you fly"]);
+  assert.deepEqual(failed(all({ 1000: { whole: of({ detail: part(1, 1) }) } })), ["1000 kinds: download in all"]);
   assert.deepEqual(failed(all({ 1000: { whole: of({ twice: part(1, 33) }) } })), ["1000 kinds: download in all"]);
-  assert.deepEqual(failed(all({ 1000: { whole: null } })), ["1000 kinds: download in all", "1000 kinds: opened ahead"]);
+  assert.deepEqual(failed(all({ 1000: { whole: null } })), ["1000 kinds: download in all", "1000 kinds: openings of other zones"]);
 });
 test("the worlds hold every kind, and each cell comes from the same source in all of them", () => {
   const size = 33, worlds = [9, 32, 100, 1000].map((k) => ({ k, cells: cellsOf(k, size) }));
