@@ -732,6 +732,21 @@ Each step has a mark to hit before the next one is trusted.
 | 8 | Loads and flies in Safari's engine at phone size; not smooth yet |
 | 9 | Not started: spirit, hoverboard, other players |
 
+### What comes next (approved by Jake, 2026-12-23)
+
+1. **The low-poly look in busy corners.** The pool for shapes is 92 to 98% full by Pine Hollow, so
+   land stands at 0.39 and copies at 0.60 of the wanted detail at full screen. More room on
+   computers with enough memory (768 MB, at most about 1,024 while slot numbers have 16 bits), and
+   zones that cost less there. Phones keep their size.
+2. **No zone is loaded before it is needed.** Everything in the 5 x 5 cells still comes ahead at
+   full line speed. Done when 32 and 100 kinds pass the disk and download gates.
+3. **The smaller zone form goes online,** when it looks the same and gets sharp as fast as today's,
+   on the phone too.
+4. **120 FPS proven in the quiet,** and the card's rest made cheaper, the glow first.
+5. **The last jumps and flicker,** in release 28.
+
+Then the spirit and the hoverboard, once 1 and 2 are online.
+
 Who owns which folder, and the formats between them: [architecture.md](../architecture.md).
 
 ## 11. Who builds it (settled)
@@ -790,6 +805,12 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, the kinds gate for release 25.** With 9, 32 and 100 kinds of zones: download until you
+  fly 157, 539 and 1,660 MB; disk 322, 1,088 and 2,901 MB (at most 1,000). The card's memory and the
+  seats hold. The page loads every kind's file at the start, needed or not.
+- **2026-12-23, the quick turn has no result yet.** The script stopped a place after 1.5 s without news,
+  and the two sides flew over different zones. At phone size the new form was still loading after 30 s
+  at every place it reached, on a loaded Mac. Repeated with the same zones on the same page.
 - **2026-12-23, zones saved by older releases are moved.** The new store would have thrown away the
   whole files of releases before 26, and everybody who came back would have loaded 700 MB again. Now
   their pieces are copied, one zone after another. First case in Safari's engine: 0 MB of zones from
