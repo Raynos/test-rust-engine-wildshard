@@ -6,30 +6,27 @@
 //! shape. Each step of the work keeps that true by itself, so the work can stop at any
 //! point, at any frame, and the picture still covers everything exactly once.
 
-mod blocks;
 pub mod brain;
+mod blocks;
 pub mod check;
+pub mod layout;
 pub mod costs;
 pub mod follow;
-pub mod layout;
 mod load;
-pub mod meta;
 pub mod nearest;
+pub mod meta;
 pub mod pool;
 pub mod pos;
 pub mod real;
 pub mod seats;
+mod winners;
 pub mod shaders;
 pub mod sim;
 mod steer;
 pub mod view;
 pub mod wheel;
-mod winners;
 
-pub use brain::{
-    Brain, Config, DrawEntry, FrameInput, NEAR_POWER, NearChange, Sabotage, Softness, Stall, Stats,
-    TileChange, WHOLE_WITHIN,
-};
+pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stall, Stats, TileChange, NearChange, Softness, NEAR_POWER, WHOLE_WITHIN};
 pub use costs::Costs;
 pub use meta::{ChildRef, NEAR, Record, TexRef, WorldSource, ZoneInfo};
 pub use pos::WorldPos;

@@ -46,10 +46,7 @@ impl Meter {
         // SAFETY: mach_timebase_info writes the two u32 fields above.
         assert_eq!(unsafe { mach_timebase_info(&mut base) }, 0);
         assert!(base.denom != 0 && base.numer != 0);
-        Self {
-            pid: std::process::id() as i32,
-            base,
-        }
+        Self { pid: std::process::id() as i32, base }
     }
 
     fn read(&self) -> Usage {
@@ -68,11 +65,7 @@ impl Meter {
         let b = self.read();
         let ticks = b.user - a.user;
         let ns = u128::from(ticks) * u128::from(self.base.numer) / u128::from(self.base.denom);
-        Sample {
-            instructions: b.instructions - a.instructions,
-            user_ns: ns as u64,
-            cycles: b.cycles - a.cycles,
-        }
+        Sample { instructions: b.instructions - a.instructions, user_ns: ns as u64, cycles: b.cycles - a.cycles }
     }
 
     pub fn calibration(&self) {

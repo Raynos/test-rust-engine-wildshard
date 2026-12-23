@@ -1,18 +1,15 @@
 //! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
 //! notes, so a mistake in the brain can't hide itself.
 
-use crate::brain::{
-    BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NO_CAP, NO_SLOT,
-    Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS,
-};
+use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
 use crate::layout::mix;
 use crate::meta::NEAR;
+use crate::seats::{Needing, RUNGS};
 use crate::pool::State;
 use crate::pos::{Box3, WorldPos, box_dist, len, scale};
-use crate::seats::{Needing, RUNGS};
+use crate::view::{PerView, Views};
 use crate::sim::host::{Gpu, Held};
 use crate::sim::model::{COPIES_TO, RECORD_TIER, World};
-use crate::view::{PerView, Views};
 use std::collections::HashMap;
 
 /// One drawn piece of a zone's line, and the group it belongs to.
@@ -56,43 +53,22 @@ impl Checker {
         for (&tile, &slot) in &gpu.tile_table {
             let holds = gpu.tile_slots[usize::from(slot)];
             if holds != Some(tile) {
-                return Err(format!(
-                    "tile {tile:?} should be in slot {slot}, which holds {holds:?}"
-                ));
+                return Err(format!("tile {tile:?} should be in slot {slot}, which holds {holds:?}"));
             }
         }
         // Every loaded near page is tied to the right shape, and nothing else is.
         let mut tied = 0;
-        for a in brain
-            .pages
-            .assets
-            .iter()
-            .filter(|a| a.state == State::Live && a.key as u32 & NEAR != 0)
-        {
-            let shape = brain
-                .pages
-                .table
-                .get(a.key ^ u64::from(NEAR))
-                .map(|i| &brain.pages.assets[i as usize]);
-            let Some(shape) = shape.filter(|s| s.state == State::Live) else {
-                continue;
-            };
+        for a in brain.pages.assets.iter().filter(|a| a.state == State::Live && a.key as u32 & NEAR != 0) {
+            let shape = brain.pages.table.get(a.key ^ u64::from(NEAR)).map(|i| &brain.pages.assets[i as usize]);
+            let Some(shape) = shape.filter(|s| s.state == State::Live) else { continue };
             let parts = (0..shape.n).filter(|i| a.first >> i & 1 == 1);
             for (part, i) in parts.enumerate() {
                 let slot = shape.slots[usize::from(i)];
                 let near = gpu.near[usize::from(slot)];
                 let holds = gpu.slots[usize::from(a.slots[part])];
-                let want = Held {
-                    content: (a.key >> 32) as u32,
-                    group: a.key as u32,
-                    part: part as u8,
-                    full: true,
-                };
+                let want = Held { content: (a.key >> 32) as u32, group: a.key as u32, part: part as u8, full: true };
                 if near != a.slots[part] || holds != want {
-                    return Err(format!(
-                        "slot {slot} has near page {near}, not {}, which holds {holds:?} and not {want:?}",
-                        a.slots[part]
-                    ));
+                    return Err(format!("slot {slot} has near page {near}, not {}, which holds {holds:?} and not {want:?}", a.slots[part]));
                 }
                 tied += 1;
             }
@@ -111,9 +87,7 @@ impl Checker {
         self.real.clear();
         for (i, (mine, theirs)) in gpu.entries.iter().zip(brain.entries()).enumerate() {
             if mine != theirs {
-                return Err(format!(
-                    "entry {i} changed without being listed: GPU has {mine:?}, brain has {theirs:?}"
-                ));
+                return Err(format!("entry {i} changed without being listed: GPU has {mine:?}, brain has {theirs:?}"));
             }
         }
         for e in gpu.entries.iter().filter(|e| e.slot != NO_SLOT) {
@@ -125,13 +99,7 @@ impl Checker {
                     }
                 }
                 BLOCK_RECORD => self.block(brain, c),
-                ZONE_RECORD => self.pieces[c].push(Piece {
-                    lo: 0.0,
-                    hi: 1.0,
-                    group: (0.0, 1.0),
-                    tier: RECORD_TIER,
-                    morph: e.morph,
-                }),
+                ZONE_RECORD => self.pieces[c].push(Piece { lo: 0.0, hi: 1.0, group: (0.0, 1.0), tier: RECORD_TIER, morph: e.morph }),
                 PAGE => self.page(e, gpu, world)?,
                 k => return Err(format!("unknown kind {k}")),
             }
@@ -148,10 +116,7 @@ impl Checker {
             p.sort_by(|a, b| a.lo.total_cmp(&b.lo));
             let ends = p.first().zip(p.last());
             if ends.is_none_or(|(a, b)| a.lo != 0.0 || b.hi != 1.0) {
-                return Err(format!(
-                    "hole in zone {c}: {} pieces, ends {ends:?}",
-                    p.len()
-                ));
+                return Err(format!("hole in zone {c}: {} pieces, ends {ends:?}", p.len()));
             }
             for w in p.windows(2) {
                 let (a, b) = (w[0], w[1]);
@@ -161,10 +126,7 @@ impl Checker {
                 }
                 let (x, y) = (a.offset(a.hi), b.offset(b.lo));
                 if (x - y).abs() > 1.0e-3 {
-                    return Err(format!(
-                        "crack of {} in zone {c}: {a:?} then {b:?}",
-                        (x - y).abs()
-                    ));
+                    return Err(format!("crack of {} in zone {c}: {a:?} then {b:?}", (x - y).abs()));
                 }
             }
         }
@@ -175,25 +137,17 @@ impl Checker {
     /// whole, only over fully slid coarser groups, and each of them hides what it replaces.
     fn real_groups(&self, world: &World) -> Result<(), String> {
         for (&(cell, group), &(pages, _, hidden)) in &self.real {
-            let Some(r) = world.zones[world.places[usize::from(cell)].content as usize].real else {
-                continue;
-            };
+            let Some(r) = world.zones[world.places[usize::from(cell)].content as usize].real else { continue };
             let z = &world.real[r as usize];
             let bad = |why: &str| Err(format!("zone {cell}, group {group}: {why}"));
             if pages != z.group_pages[group as usize] {
                 return bad("only part of it is drawn");
             }
             for &p in &z.parents[group as usize] {
-                let bit = z
-                    .kids(p)
-                    .iter()
-                    .position(|k| k.group == group)
-                    .unwrap_or(32);
+                let bit = z.kids(p).iter().position(|k| k.group == group).unwrap_or(32);
                 match self.real.get(&(cell, p)) {
                     None => return bad("drawn without a coarser group"),
-                    Some(&(_, morph, _)) if morph != u16::MAX => {
-                        return bad("drawn over a sliding group");
-                    }
+                    Some(&(_, morph, _)) if morph != u16::MAX => return bad("drawn over a sliding group"),
                     Some(&(_, _, h)) if h >> bit & 1 == 0 => return bad("drawn twice"),
                     _ => {}
                 }
@@ -219,10 +173,7 @@ impl Checker {
         let zone = &world.zones[content as usize];
         let h = gpu.slots[usize::from(e.slot)];
         if !h.full || h.content != content {
-            return Err(format!(
-                "zone {c} (file {content}) draws slot {}, which holds {h:?}",
-                e.slot
-            ));
+            return Err(format!("zone {c} (file {content}) draws slot {}, which holds {h:?}", e.slot));
         }
         let copies = zone.real.is_none() && zone.place_of(h.group).0 <= COPIES_TO;
         // The made-up steps up to the sixth are less than a metre wrong.
@@ -231,61 +182,32 @@ impl Checker {
             g if zone.real.is_none() && zone.place_of(g).0 <= 5 => Needing::Tables,
             _ => Needing::File,
         };
-        for (rung, seats) in what
-            .rungs()
-            .iter()
-            .map(|&k| (k, &gpu.seats[k]))
-            .filter(|(_, s)| !s.is_empty())
-        {
+        for (rung, seats) in what.rungs().iter().map(|&k| (k, &gpu.seats[k])).filter(|(_, s)| !s.is_empty()) {
             let seat = gpu.seat_of.get(&(content, rung as u8));
             if seat.is_none_or(|&s| seats[usize::from(s)].0 != content) {
-                return Err(format!(
-                    "zone {c} (file {content}) is drawn without its tables of rung {rung}: seat {seat:?}"
-                ));
+                return Err(format!("zone {c} (file {content}) is drawn without its tables of rung {rung}: seat {seat:?}"));
             }
         }
         if let Some(r) = zone.real {
-            let g = self
-                .real
-                .entry((e.cell, h.group))
-                .or_insert((0, e.morph, e.hidden));
+            let g = self.real.entry((e.cell, h.group)).or_insert((0, e.morph, e.hidden));
             if (g.1, g.2) != (e.morph, e.hidden) {
                 return Err(format!("zone {c}: pages of group {} disagree", h.group));
             }
             g.0 += 1;
             // The top group stands for the whole zone; `real_groups` checks the rest.
             if h.group == world.real[r as usize].info.top.group && h.part == 0 {
-                self.pieces[c].push(Piece {
-                    lo: 0.0,
-                    hi: 1.0,
-                    group: (0.0, 1.0),
-                    tier: 0,
-                    morph: e.morph,
-                });
+                self.pieces[c].push(Piece { lo: 0.0, hi: 1.0, group: (0.0, 1.0), tier: 0, morph: e.morph });
             }
             return Ok(());
         }
         let (t, i) = zone.place_of(h.group);
         let group = zone.stretch(t, i);
-        let pages = if h.group == 0 {
-            f64::from(zone.top_pages)
-        } else {
-            1.0
-        };
+        let pages = if h.group == 0 { f64::from(zone.top_pages) } else { 1.0 };
         let part = f64::from(h.part);
-        let (lo, hi) = (
-            group.0 + (group.1 - group.0) * part / pages,
-            group.0 + (group.1 - group.0) * (part + 1.0) / pages,
-        );
+        let (lo, hi) = (group.0 + (group.1 - group.0) * part / pages, group.0 + (group.1 - group.0) * (part + 1.0) / pages);
         let mut add = |lo: f64, hi: f64| {
             if lo < hi {
-                self.pieces[c].push(Piece {
-                    lo,
-                    hi,
-                    group,
-                    tier: t as u8,
-                    morph: e.morph,
-                });
+                self.pieces[c].push(Piece { lo, hi, group, tier: t as u8, morph: e.morph });
             }
         };
         if t == 0 {
@@ -312,17 +234,8 @@ pub fn books(b: &Brain) -> Result<(), String> {
     let mut refs = vec![0u32; b.pages.assets.len()];
     let mut tile_refs = 0u32;
     for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED)) {
-        let bad = |why: &str| {
-            Err(format!(
-                "node {id} of step {}, zone {}, group {}: {why}",
-                n.tier, n.cell, n.group
-            ))
-        };
-        if n.is(EASING)
-            != (b.easing.get(n.ease_at as usize) == Some(&(id as u32))
-                && n.ease_at != u32::MAX
-                && n.is(EASING))
-        {
+        let bad = |why: &str| Err(format!("node {id} of step {}, zone {}, group {}: {why}", n.tier, n.cell, n.group));
+        if n.is(EASING) != (b.easing.get(n.ease_at as usize) == Some(&(id as u32)) && n.ease_at != u32::MAX && n.is(EASING)) {
             return bad("easing list is wrong");
         }
         if n.kids_on & !n.kids != 0 {
@@ -357,27 +270,15 @@ pub fn books(b: &Brain) -> Result<(), String> {
     }
     for (what, pool) in [("page", &b.pages), ("tile", &b.tiles)] {
         let (mut needed, mut spare, mut slots) = (0, 0, 0);
-        for (i, a) in pool
-            .assets
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| a.state != State::Free)
-        {
+        for (i, a) in pool.assets.iter().enumerate().filter(|(_, a)| a.state != State::Free) {
             let near = what == "page" && a.key as u32 & NEAR != 0;
             if what == "page" && !near && a.refs != refs[i] {
-                return Err(format!(
-                    "page group {i} counts {} users, has {}",
-                    a.refs, refs[i]
-                ));
+                return Err(format!("page group {i} counts {} users, has {}", a.refs, refs[i]));
             }
             if what == "tile" || near {
                 tile_refs -= a.refs;
             }
-            if a.refs > 0 {
-                needed += u32::from(a.n)
-            } else {
-                spare += u32::from(a.n)
-            }
+            if a.refs > 0 { needed += u32::from(a.n) } else { spare += u32::from(a.n) }
             slots += usize::from(a.copied);
         }
         if what == "page" {
@@ -385,22 +286,11 @@ pub fn books(b: &Brain) -> Result<(), String> {
             slots += b.far_shape_pages() as usize;
         }
         if (needed, spare) != (pool.needed, pool.spare) {
-            return Err(format!(
-                "{what}s: needed {needed} and spare {spare}, but counted {} and {}",
-                pool.needed, pool.spare
-            ));
+            return Err(format!("{what}s: needed {needed} and spare {spare}, but counted {} and {}", pool.needed, pool.spare));
         }
-        let all = if what == "page" {
-            b.cfg.page_slots
-        } else {
-            b.cfg.tile_slots
-        } as usize;
+        let all = if what == "page" { b.cfg.page_slots } else { b.cfg.tile_slots } as usize;
         if slots + pool.slots.free() + pool.slots.waiting() != all {
-            return Err(format!(
-                "{what} slots leaked: {slots} used, {} free, {} waiting",
-                pool.slots.free(),
-                pool.slots.waiting()
-            ));
+            return Err(format!("{what} slots leaked: {slots} used, {} free, {} waiting", pool.slots.free(), pool.slots.waiting()));
         }
     }
     blocks(b)?;
@@ -418,55 +308,29 @@ pub fn books(b: &Brain) -> Result<(), String> {
 
 /// With packed pages: every block counted again from the tickets, the assets and the slots.
 fn blocks(b: &Brain) -> Result<(), String> {
-    let Some(l) = &b.pages.slots.blocks else {
-        return Ok(());
-    };
+    let Some(l) = &b.pages.slots.blocks else { return Ok(()) };
     let sum = |s: &[u8]| s.iter().map(|&n| u32::from(n)).sum::<u32>();
     let (tickets, slots) = (l.ticket.iter().map(|t| sum(t)).sum::<u32>(), sum(&l.slot));
-    if l.resident != slots {
-        return Err(format!("{} resident blocks, counted {slots}", l.resident));
-    }
+    if l.resident != slots { return Err(format!("{} resident blocks, counted {slots}", l.resident)); }
     if l.free + tickets + slots != l.capacity {
-        return Err(format!(
-            "blocks leaked: {} free, {tickets} promised, {slots} in slots, of {}",
-            l.free, l.capacity
-        ));
+        return Err(format!("blocks leaked: {} free, {tickets} promised, {slots} in slots, of {}", l.free, l.capacity));
     }
     // A ticket owes a block to each page that isn't copied yet, and to nothing else.
     for (i, t) in b.tickets.iter().enumerate() {
         let pages = t.open && t.asset & crate::load::TILE == 0;
-        let left = if pages {
-            b.asset(t.asset).copied..b.asset(t.asset).n
-        } else {
-            0..0
-        };
-        if l.ticket[i]
-            .iter()
-            .enumerate()
-            .any(|(k, &n)| (n > 0) != left.contains(&(k as u8)))
-        {
-            return Err(format!(
-                "ticket {i} holds blocks {:?}, but waits for pages {left:?}",
-                l.ticket[i]
-            ));
+        let left = if pages { b.asset(t.asset).copied..b.asset(t.asset).n } else { 0..0 };
+        if l.ticket[i].iter().enumerate().any(|(k, &n)| (n > 0) != left.contains(&(k as u8))) {
+            return Err(format!("ticket {i} holds blocks {:?}, but waits for pages {left:?}", l.ticket[i]));
         }
     }
     let (mut held, mut spare) = (0, 0);
     for a in b.pages.assets.iter().filter(|a| a.state != State::Free) {
-        let mine = a.slots[..usize::from(a.copied)]
-            .iter()
-            .map(|&s| u32::from(l.slot[s as usize]))
-            .sum::<u32>();
+        let mine = a.slots[..usize::from(a.copied)].iter().map(|&s| u32::from(l.slot[s as usize])).sum::<u32>();
         held += mine;
         spare += if a.refs == 0 { mine } else { 0 };
     }
     if (l.spare, l.waiting) != (spare, slots - held) {
-        return Err(format!(
-            "{} blocks spare and {} waiting, but counted {spare} and {}",
-            l.spare,
-            l.waiting,
-            slots - held
-        ));
+        return Err(format!("{} blocks spare and {} waiting, but counted {spare} and {}", l.spare, l.waiting, slots - held));
     }
     Ok(())
 }
@@ -487,8 +351,7 @@ pub fn by_kind(b: &Brain, world: &World) -> std::collections::BTreeMap<&'static 
     let mut out = std::collections::BTreeMap::new();
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
         let content = b.places[n.cell as usize].content;
-        *out.entry(world.zones[content as usize].kind.label)
-            .or_default() += u32::from(n.pages);
+        *out.entry(world.zones[content as usize].kind.label).or_default() += u32::from(n.pages);
     }
     out
 }
@@ -496,28 +359,16 @@ pub fn by_kind(b: &Brain, world: &World) -> std::collections::BTreeMap<&'static 
 /// How much of each step of detail is drawn round a place: for one file and one band of
 /// distances, the zones there, and the groups of each step that are on in all of them, one
 /// that is still sliding in counting for as much as it has slid.
-pub fn steps_near(
-    b: &Brain,
-    cam: WorldPos,
-    content: u32,
-    band: std::ops::Range<f32>,
-) -> (u32, [f32; 12]) {
+pub fn steps_near(b: &Brain, cam: WorldPos, content: u32, band: std::ops::Range<f32>) -> (u32, [f32; 12]) {
     let mut out = [0.0; 12];
     let inside = |cell: usize| {
         let p = &b.places[cell];
         p.content == content && band.contains(&len(cam.rel(&p.origin)))
     };
-    for n in b
-        .nodes
-        .iter()
-        .filter(|n| n.is(ON) && !n.is(FIXED) && inside(n.cell as usize))
-    {
+    for n in b.nodes.iter().filter(|n| n.is(ON) && !n.is(FIXED) && inside(n.cell as usize)) {
         out[usize::from(n.tier.min(11))] += n.w;
     }
-    (
-        (0..b.places.len()).filter(|&c| inside(c)).count() as u32,
-        out,
-    )
+    ((0..b.places.len()).filter(|&c| inside(c)).count() as u32, out)
 }
 
 /// The far record of a zone, among the steps of [`costs`].
@@ -546,35 +397,19 @@ pub fn costs(b: &Brain) -> Vec<Cost> {
         let middle = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
         let all = n.net / FULL;
-        out.push(Cost {
-            content,
-            step: usize::from(n.tier.min(11)),
-            away: len(at),
-            all,
-            seen: views.of(middle, radius, all),
-        });
+        out.push(Cost { content, step: usize::from(n.tier.min(11)), away: len(at), all, seen: views.of(middle, radius, all) });
     }
     let (cells, first) = (b.places.len(), (b.supers + b.blocks) as usize);
     for i in 0..cells + b.blocks as usize {
         let (e, cell, tris) = match i.checked_sub(cells) {
             None => (&b.entries[first + i], i as u32, ZONE_TRIS),
-            Some(k) => (
-                &b.entries[b.supers as usize + k],
-                b.members[k][0],
-                BLOCK_TRIS,
-            ),
+            Some(k) => (&b.entries[b.supers as usize + k], b.members[k][0], BLOCK_TRIS),
         };
         if e.slot != NO_SLOT {
             let (content, at) = place(cell);
             let content = if i < cells { content } else { u32::MAX };
             let all = tris / FULL;
-            out.push(Cost {
-                content,
-                step: FAR_STEP,
-                away: len(at),
-                all,
-                seen: views.of(scale(at, -1.0), 500.0, all),
-            });
+            out.push(Cost { content, step: FAR_STEP, away: len(at), all, seen: views.of(scale(at, -1.0), 500.0, all) });
         }
     }
     out
@@ -582,30 +417,15 @@ pub fn costs(b: &Brain) -> Vec<Cost> {
 
 /// Groups that are wanted while a coarser one that they need isn't. They wait.
 pub fn without_parents(b: &Brain) -> usize {
-    b.nodes
-        .iter()
-        .filter(|n| n.is(USED) && !n.is(FIXED) && n.linked < n.need)
-        .count()
+    b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.linked < n.need).count()
 }
 
 /// The most pixels that a shape still missing leaves the picture wrong by, and how many are missing in
 /// view. Worked out afresh, not taken from what the queue goes by.
 pub fn missing(b: &Brain) -> (f32, usize) {
     let on_way = b.tickets.iter().filter(|t| t.open).map(|t| t.asset);
-    let all = b
-        .queued
-        .iter()
-        .chain(&b.held)
-        .copied()
-        .chain(on_way)
-        .filter(|&h| b.is_shape(h));
-    let px = all
-        .map(|h| {
-            b.score(b.asset(h).who, b.asset(h).reach, [true, false])
-                .2
-                .abs()
-        })
-        .filter(|&px| px > 0.0);
+    let all = b.queued.iter().chain(&b.held).copied().chain(on_way).filter(|&h| b.is_shape(h));
+    let px = all.map(|h| b.score(b.asset(h).who, b.asset(h).reach, [true, false]).2.abs()).filter(|&px| px > 0.0);
     px.fold((0.0, 0), |(most, n), px| (px.max(most), n + 1))
 }
 
@@ -623,24 +443,17 @@ fn finer(b: &Brain, id: usize) -> impl Iterator<Item = (u32, crate::meta::ChildR
 /// A card's answer for [`Brain::won`], in a world where only what touches some region is seen.
 /// `sees` gets a zone and a box in it.
 pub fn answer(b: &Brain, sees: &dyn Fn(u32, &Box3) -> bool) -> Vec<(u32, u32)> {
-    let drawn =
-        |n: &crate::brain::Node| n.is(USED) && n.is(ON) && !n.is(FIXED) && sees(n.cell, &n.bx);
+    let drawn = |n: &crate::brain::Node| n.is(USED) && n.is(ON) && !n.is(FIXED) && sees(n.cell, &n.bx);
     let ids = (0..b.nodes.len()).filter(|&i| drawn(&b.nodes[i]));
     ids.map(|i| {
         let n = &b.nodes[i];
-        let bits = finer(b, i)
-            .filter(|(bit, k, _)| n.kids_on >> bit & 1 == 0 && sees(n.cell, &k.bounds()));
+        let bits = finer(b, i).filter(|(bit, k, _)| n.kids_on >> bit & 1 == 0 && sees(n.cell, &k.bounds()));
         (n.entry, bits.map(|(bit, ..)| 1 << bit).sum())
     })
-    .chain(
-        (0..b.places.len())
-            .map(|c| (c, b.entries[(b.supers + b.blocks) as usize + c]))
-            .filter_map(|(c, e)| {
-                let bounds = b.zones[b.places[c].content as usize].bounds;
-                (e.slot != NO_SLOT && sees(c as u32, &bounds))
-                    .then_some((b.supers + b.blocks + c as u32, 0))
-            }),
-    )
+    .chain((0..b.places.len()).map(|c| (c, b.entries[(b.supers + b.blocks) as usize + c])).filter_map(|(c, e)| {
+        let bounds = b.zones[b.places[c].content as usize].bounds;
+        (e.slot != NO_SLOT && sees(c as u32, &bounds)).then_some((b.supers + b.blocks + c as u32, 0))
+    }))
     .collect()
 }
 
@@ -648,16 +461,13 @@ pub fn answer(b: &Brain, sees: &dyn Fn(u32, &Box3) -> bool) -> Vec<(u32, u32)> {
 /// drawn ones that nobody sees and the ladder doesn't need.
 pub fn misplaced(b: &Brain, sees: &dyn Fn(u32, &Box3) -> bool) -> [usize; 2] {
     let mut out = [0; 2];
-    for i in (0..b.nodes.len())
-        .filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED))
-    {
+    for i in (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED)) {
         let n = &b.nodes[i];
         for (bit, k, reach) in finer(b, i) {
             let bx = k.bounds();
             let away = crate::pos::box_dist(b.local(n.cell), &bx);
             let on = n.kids_on >> bit & 1 == 1;
-            out[0] +=
-                usize::from(!on && away < reach * 0.7 && sees(n.cell, &bx) && sees(n.cell, &n.bx));
+            out[0] += usize::from(!on && away < reach * 0.7 && sees(n.cell, &bx) && sees(n.cell, &n.bx));
         }
         // Whoever has finer groups on is needed for them.
         let away = crate::pos::box_dist(b.local(n.cell), &n.bx);
@@ -676,37 +486,21 @@ pub fn tiles_by_step(b: &Brain) -> [[u32; 3]; 13] {
         let mut at = a.tex;
         for i in 0..usize::from(a.tex_n) {
             let t = b.tex_lists.step(&mut at, i);
-            let Some(h) = b
-                .tiles
-                .table
-                .get(crate::brain::key(content, t.block))
-                .filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1)
-            else {
-                continue;
-            };
-            let class = if t.tiles & crate::meta::PICTURE != 0 {
-                0
-            } else {
-                1 + usize::from(n.is(crate::brain::UNSEEN))
-            };
+            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
+            let class = if t.tiles & crate::meta::PICTURE != 0 { 0 } else { 1 + usize::from(n.is(crate::brain::UNSEEN)) };
             let old = of.entry(h).or_insert((usize::from(n.tier.min(12)), class));
             *old = (old.0.max(usize::from(n.tier.min(12))), old.1.min(class));
         }
     }
     let mut out = [[0; 3]; 13];
-    of.into_iter()
-        .for_each(|(h, (tier, class))| out[tier][class] += u32::from(b.tiles.assets[h as usize].n));
+    of.into_iter().for_each(|(h, (tier, class))| out[tier][class] += u32::from(b.tiles.assets[h as usize].n));
     out
 }
 
 /// Texture tiles that groups wear which won a pixel lately: how many aren't there yet, and how many are.
 pub fn tiles_of_winners(b: &Brain) -> [u32; 2] {
     let mut all = std::collections::HashSet::new();
-    for n in b
-        .nodes
-        .iter()
-        .filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && n.looked + 1 >= b.winners.epoch)
-    {
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && n.looked + 1 >= b.winners.epoch) {
         let content = b.places[n.cell as usize].content;
         let a = &b.pages.assets[n.asset as usize];
         let mut at = a.tex;
@@ -729,13 +523,7 @@ pub fn tiles_of_winners(b: &Brain) -> [u32; 2] {
 /// winners, other seen groups and the ladder wear, and those that nothing needs.
 pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
     let class = |n: &crate::brain::Node| {
-        if n.is(crate::brain::UNSEEN) {
-            2
-        } else if n.is(ON) && n.looked + 1 >= b.winners.epoch {
-            0
-        } else {
-            1
-        }
+        if n.is(crate::brain::UNSEEN) { 2 } else if n.is(ON) && n.looked + 1 >= b.winners.epoch { 0 } else { 1 }
     };
     let (mut pages, mut tiles) = ([0; 5], [0; 6]);
     let mut of: HashMap<u32, usize> = HashMap::new();
@@ -748,48 +536,17 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
         let mut at = a.tex;
         for i in 0..usize::from(a.tex_n) {
             let t = b.tex_lists.step(&mut at, i);
-            let Some(h) = b
-                .tiles
-                .table
-                .get(crate::brain::key(content, t.block))
-                .filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1)
-            else {
-                continue;
-            };
-            let c = if t.tiles & crate::meta::PICTURE != 0 {
-                0
-            } else if t.tiles & crate::meta::SKY != 0 {
-                1
-            } else {
-                2 + class(n)
-            };
+            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
+            let c = if t.tiles & crate::meta::PICTURE != 0 { 0 } else if t.tiles & crate::meta::SKY != 0 { 1 } else { 2 + class(n) };
             let old = of.entry(h).or_insert(c);
             *old = (*old).min(c);
         }
     }
-    for (i, a) in b
-        .pages
-        .assets
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| a.state == State::Live)
-    {
+    for (i, a) in b.pages.assets.iter().enumerate().filter(|(_, a)| a.state == State::Live) {
         let near = a.key as u32 & NEAR != 0;
-        pages[if a.refs == 0 {
-            4
-        } else if near {
-            3
-        } else {
-            shape[i]
-        }] += u32::from(a.n);
+        pages[if a.refs == 0 { 4 } else if near { 3 } else { shape[i] }] += u32::from(a.n);
     }
-    for (i, a) in b
-        .tiles
-        .assets
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| a.state == State::Live)
-    {
+    for (i, a) in b.tiles.assets.iter().enumerate().filter(|(_, a)| a.state == State::Live) {
         tiles[of.get(&(i as u32)).copied().unwrap_or(5)] += u32::from(a.n);
     }
     (pages, tiles)
@@ -797,14 +554,10 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
 
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
 pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
-    let on = (0..b.nodes.len())
-        .filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));
+    let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));
     on.map(|i| {
         let n = &b.nodes[i];
-        let finer = finer(b, i)
-            .filter(|(bit, ..)| n.kids_on >> bit & 1 == 1)
-            .map(|(_, k, _)| k.group)
-            .collect();
+        let finer = finer(b, i).filter(|(bit, ..)| n.kids_on >> bit & 1 == 1).map(|(_, k, _)| k.group).collect();
         ([n.cell, n.group, u32::from(n.pages)], finer)
     })
     .collect()
@@ -829,26 +582,16 @@ pub fn batches(b: &Brain) -> Vec<Batch> {
     let mut finer: HashMap<u32, Vec<usize>> = HashMap::new();
     for (i, n) in b.nodes.iter().enumerate() {
         if n.is(USED) && n.is(ON) && !n.is(FIXED) && model(n) {
-            n.parents()
-                .iter()
-                .for_each(|p| finer.entry(p >> 5).or_default().push(i));
+            n.parents().iter().for_each(|p| finer.entry(p >> 5).or_default().push(i));
         }
     }
     let far = |n: &Node| b.far(&b.soft, [n.reach, n.cap], true);
     let mut out = Vec::new();
-    for n in b
-        .nodes
-        .iter()
-        .filter(|n| n.is(USED) && !n.is(FIXED) && n.is(COPIES) && !model(n))
-    {
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.is(COPIES) && !model(n)) {
         let away = box_dist(b.local(n.cell), &n.bx);
         // The coarsest step of its models that is drawn already, for others' sake.
         let mut reach = 0.0f32;
-        for p in n
-            .parents()
-            .iter()
-            .filter(|p| model(&b.nodes[(**p >> 5) as usize]))
-        {
+        for p in n.parents().iter().filter(|p| model(&b.nodes[(**p >> 5) as usize])) {
             for &i in finer.get(&(p >> 5)).into_iter().flatten() {
                 if away < far(&b.nodes[i]) {
                     reach = reach.max(b.nodes[i].reach);
@@ -902,9 +645,7 @@ impl Pace {
         let soft = [[s.all, s.far], b.soft.models].map(|[all, far]| [all.log2(), far]);
         // Right after a jump detail goes where it fits at once.
         if let Some(was) = self.soft.replace(soft).filter(|_| !b.settling) {
-            self.shift = [0, 1].map(|k| {
-                self.shift[k].max((soft[k][0] - was[k][0]).abs() + (soft[k][1] - was[k][1]).abs())
-            });
+            self.shift = [0, 1].map(|k| self.shift[k].max((soft[k][0] - was[k][0]).abs() + (soft[k][1] - was[k][1]).abs()));
         }
         let (mut now, mut hidden) = (HashMap::new(), std::collections::HashSet::new());
         for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
@@ -917,9 +658,7 @@ impl Pace {
                     hidden.insert((n.cell, n.group));
                 }
             }
-            let Some(&was) = self.was.get(&(n.cell, n.group)) else {
-                continue;
-            };
+            let Some(&was) = self.was.get(&(n.cell, n.group)) else { continue };
             let (batch, d) = (b.is_batch(n), box_dist(b.local(n.cell), &n.bx));
             if w != was && b.grows(n) && b.sees(n.cell, &n.bx) {
                 // Flying fast it may take less, see `GROW_WAY`.
@@ -936,8 +675,7 @@ impl Pace {
             if batch && (w == 0.0 || was == 0.0) {
                 if px > 0.5 {
                     self.steps[0] += 1;
-                    self.which
-                        .push(((n.cell, n.group), d, px / (w - was).abs(), [was, w]));
+                    self.which.push(((n.cell, n.group), d, px / (w - was).abs(), [was, w]));
                 }
                 self.steps[1] += 1;
             }
@@ -948,39 +686,15 @@ impl Pace {
 
 /// Near pages that are needed.
 pub fn near_held(b: &Brain) -> u32 {
-    b.pages
-        .assets
-        .iter()
-        .filter(|a| a.refs > 0 && a.key as u32 & NEAR != 0)
-        .map(|a| u32::from(a.n))
-        .sum()
+    b.pages.assets.iter().filter(|a| a.refs > 0 && a.key as u32 & NEAR != 0).map(|a| u32::from(a.n)).sum()
 }
 
 /// Pages of shapes held, by group: whether it is a copy's part, whether it counts as seen, whether it is on,
 /// then zone, group and pages, and its box. A page that several zones share counts for the first.
 pub fn held_by(b: &Brain) -> Vec<([bool; 3], [u32; 3], Box3)> {
     let mut done = std::collections::HashSet::new();
-    let nodes = b.nodes.iter().filter(|n| {
-        n.is(USED) && !n.is(FIXED) && b.pages.assets[n.asset as usize].state == State::Live
-    });
-    nodes
-        .filter(|n| done.insert(n.asset))
-        .map(|n| {
-            (
-                [
-                    n.tier & crate::meta::MODEL != 0,
-                    !n.is(crate::brain::UNSEEN),
-                    n.is(ON),
-                ],
-                [
-                    n.cell,
-                    n.group,
-                    u32::from(b.pages.assets[n.asset as usize].n),
-                ],
-                n.bx,
-            )
-        })
-        .collect()
+    let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && b.pages.assets[n.asset as usize].state == State::Live);
+    nodes.filter(|n| done.insert(n.asset)).map(|n| ([n.tier & crate::meta::MODEL != 0, !n.is(crate::brain::UNSEEN), n.is(ON)], [n.cell, n.group, u32::from(b.pages.assets[n.asset as usize].n)], n.bx)).collect()
 }
 
 /// For looking into a slow start: why a group isn't drawn, and all the coarser ones it waits for.
@@ -996,8 +710,7 @@ pub fn why_not(b: &Brain, cell: u32, group: u32) -> Vec<String> {
         if n.is(ON) || n.is(FIXED) || all.len() > 24 {
             continue;
         }
-        let px = b.cfg.limit_px * b.whole(n.reach)
-            / crate::pos::box_dist(b.local(n.cell), &n.bx).max(1.5);
+        let px = b.cfg.limit_px * b.whole(n.reach) / crate::pos::box_dist(b.local(n.cell), &n.bx).max(1.5);
         let a = &b.pages.assets[n.asset as usize];
         let old = b.winners.epoch;
         all.push(format!(

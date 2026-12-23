@@ -18,10 +18,7 @@ struct Hit {
     near: f32,
     of: u32,
 }
-const SKY: Hit = Hit {
-    near: 0.0,
-    of: NONE,
-};
+const SKY: Hit = Hit { near: 0.0, of: NONE };
 
 pub struct Look {
     pub counter: Counter,
@@ -52,10 +49,7 @@ struct Lens {
 
 /// The samples in a box: first and last, or none.
 fn span(lo: f32, hi: f32, n: usize) -> Option<(usize, usize)> {
-    let (a, b) = (
-        (lo - 0.5).ceil().max(0.0),
-        (hi - 0.5).floor().min(n as f32 - 1.0),
-    );
+    let (a, b) = ((lo - 0.5).ceil().max(0.0), (hi - 0.5).floor().min(n as f32 - 1.0));
     (a <= b).then_some((a as usize, b as usize))
 }
 
@@ -64,11 +58,7 @@ impl Lens {
         [dot(v, self.right), dot(v, self.up), dot(v, self.ahead)]
     }
     fn put(&self, v: V3) -> V3 {
-        [
-            self.middle[0] + v[0] / v[2] * self.scale[0],
-            self.middle[1] - v[1] / v[2] * self.scale[1],
-            1.0 / v[2],
-        ]
+        [self.middle[0] + v[0] / v[2] * self.scale[0], self.middle[1] - v[1] / v[2] * self.scale[1], 1.0 / v[2]]
     }
     /// The samples that a ball could cover.
     fn ball(&self, at: V3, r: f32) -> Option<[(usize, usize); 2]> {
@@ -79,10 +69,7 @@ impl Lens {
         let mut out = [(0, 0); 2];
         for k in 0..2 {
             let ends = [v[k] - r, v[k] + r].map(|x| [x / (v[2] - r), x / (v[2] + r)]);
-            let (lo, hi) = (
-                ends[0][0].min(ends[0][1]) * self.scale[k],
-                ends[1][0].max(ends[1][1]) * self.scale[k],
-            );
+            let (lo, hi) = (ends[0][0].min(ends[0][1]) * self.scale[k], ends[1][0].max(ends[1][1]) * self.scale[k]);
             let (lo, hi) = if k == 0 { (lo, hi) } else { (-hi, -lo) };
             out[k] = span(self.middle[k] + lo, self.middle[k] + hi, self.size[k])?;
         }
@@ -106,8 +93,7 @@ impl Lens {
         }
         for k in 2..n {
             let mut p = [cut[0], cut[k - 1], cut[k]].map(|q| self.put(q));
-            let mut area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
-                - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+            let mut area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
             if area > 0.0 {
                 if !both {
                     return;
@@ -115,32 +101,18 @@ impl Lens {
                 p.swap(1, 2);
                 area = -area;
             }
-            let ends = |k: usize| {
-                (
-                    p[0][k].min(p[1][k]).min(p[2][k]),
-                    p[0][k].max(p[1][k]).max(p[2][k]),
-                )
-            };
-            let (Some(xs), Some(ys)) = (
-                span(ends(0).0, ends(0).1, self.size[0]),
-                span(ends(1).0, ends(1).1, self.size[1]),
-            ) else {
-                continue;
-            };
+            let ends = |k: usize| (p[0][k].min(p[1][k]).min(p[2][k]), p[0][k].max(p[1][k]).max(p[2][k]));
+            let (Some(xs), Some(ys)) = (span(ends(0).0, ends(0).1, self.size[0]), span(ends(1).0, ends(1).1, self.size[1])) else { continue };
             if area > -1.0e-9 {
                 continue;
             }
             for y in ys.0..=ys.1 {
                 for x in xs.0..=xs.1 {
                     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let e =
-                        |a: V3, b: V3| (b[0] - a[0]) * (fy - a[1]) - (b[1] - a[1]) * (fx - a[0]);
+                    let e = |a: V3, b: V3| (b[0] - a[0]) * (fy - a[1]) - (b[1] - a[1]) * (fx - a[0]);
                     let (a, b, c) = (e(p[1], p[2]), e(p[2], p[0]), e(p[0], p[1]));
                     if a <= 0.0 && b <= 0.0 && c <= 0.0 {
-                        on(
-                            y * self.size[0] + x,
-                            (a * p[0][2] + b * p[1][2] + c * p[2][2]) / area,
-                        );
+                        on(y * self.size[0] + x, (a * p[0][2] + b * p[1][2] + c * p[2][2]) / area);
                     }
                 }
             }
@@ -184,25 +156,13 @@ impl Look {
         self.solid.fill(SKY);
         self.soft.fill(SKY);
         // The card looks at another pixel of each 16 x 16 in every frame.
-        let shift =
-            [1, 2].map(|k| mixed(u64::from(self.number) * 2 + k) as f32 / u32::MAX as f32 - 0.5);
+        let shift = [1, 2].map(|k| mixed(u64::from(self.number) * 2 + k) as f32 / u32::MAX as f32 - 0.5);
         let ahead = planes(eye)[4];
         let right = [eye.yaw.cos(), 0.0, -eye.yaw.sin()];
-        let up = [
-            right[1] * ahead[2] - right[2] * ahead[1],
-            right[2] * ahead[0] - right[0] * ahead[2],
-            right[0] * ahead[1] - right[1] * ahead[0],
-        ];
+        let up = [right[1] * ahead[2] - right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2], right[0] * ahead[1] - right[1] * ahead[0]];
         let f = 1.0 / (b.cfg.fov_y * 0.5).tan();
         let half = self.size.map(|n| n as f32 * 0.5);
-        let lens = Lens {
-            right,
-            up,
-            ahead,
-            scale: [half[1] * f; 2],
-            middle: [half[0] + shift[0], half[1] + shift[1]],
-            size: self.size,
-        };
+        let lens = Lens { right, up, ahead, scale: [half[1] * f; 2], middle: [half[0] + shift[0], half[1] + shift[1]], size: self.size };
         let kinds = &self.counter.file_of;
         let file = |s: &Shown| {
             let c = b.places[s.cell as usize].content;
@@ -225,28 +185,17 @@ impl Look {
                 };
                 let middle = carry(rows, c.centre);
                 let middle: V3 = std::array::from_fn(|k| middle[k] + stands[k]);
-                let Some([xs, ys]) = lens.ball(middle, c.radius * big) else {
-                    continue;
-                };
+                let Some([xs, ys]) = lens.ball(middle, c.radius * big) else { continue };
                 // Behind everything that is there already?
                 let front = 1.0 / (lens.see(middle)[2] - c.radius * big).max(NEAR);
                 let small = (xs.1 - xs.0 + 1) * (ys.1 - ys.0 + 1) <= 256;
-                if small
-                    && (ys.0..=ys.1).all(|y| {
-                        (xs.0..=xs.1).all(|x| self.solid[y * self.size[0] + x].near >= front)
-                    })
-                {
+                if small && (ys.0..=ys.1).all(|y| (xs.0..=xs.1).all(|x| self.solid[y * self.size[0] + x].near >= front)) {
                     continue;
                 }
                 let own = &files[file(s)].points[c.mesh[0] as usize..][..usize::from(c.count[0])];
                 self.points.clear();
                 self.points.extend(own.iter().map(|p| {
-                    let p = carry(
-                        rows,
-                        std::array::from_fn(|k| {
-                            c.centre[k] + f32::from(p[k]) / 32_000.0 * c.radius
-                        }),
-                    );
+                    let p = carry(rows, std::array::from_fn(|k| c.centre[k] + f32::from(p[k]) / 32_000.0 * c.radius));
                     lens.see(std::array::from_fn(|k| p[k] + stands[k]))
                 }));
                 for t in &files[file(s)].corners[c.mesh[1] as usize..][..usize::from(c.count[1])] {
@@ -258,10 +207,7 @@ impl Look {
                         }
                         if !soft {
                             solid[at] = Hit { near, of: i as u32 };
-                        } else if near > front[at].near
-                            && mixed((i as u64) << 32 ^ (at as u64) << 8 ^ u64::from(number)) & 1
-                                == 0
-                        {
+                        } else if near > front[at].near && mixed((i as u64) << 32 ^ (at as u64) << 8 ^ u64::from(number)) & 1 == 0 {
                             // Half of a leaf's picture is holes.
                             front[at] = Hit { near, of: i as u32 };
                         }
@@ -277,23 +223,14 @@ impl Look {
         for at in 0..self.solid.len() {
             let (solid, soft) = (self.solid[at], self.soft[at]);
             for (h, first) in [(soft, true), (solid, soft.of == NONE)] {
-                let Some(s) = shown.get(h.of as usize) else {
-                    continue;
-                };
+                let Some(s) = shown.get(h.of as usize) else { continue };
                 let f = file(s);
                 let c = &files[f].groups[s.group as usize].clusters[s.cluster as usize];
                 if first && c.source != NONE {
                     let (x, y) = (at % self.size[0], at / self.size[0]);
-                    let side = [
-                        (x as f32 + 0.5 - lens.middle[0]) / lens.scale[0],
-                        (y as f32 + 0.5 - lens.middle[1]) / lens.scale[1],
-                        1.0,
-                    ];
-                    let big = s.copy.map_or(1.0, |(batch, k)| {
-                        files[f].groups[batch as usize].copies[k as usize].big
-                    });
-                    let px = files[f].groups[c.source as usize].error * big * pixels * h.near
-                        / len(side);
+                    let side = [(x as f32 + 0.5 - lens.middle[0]) / lens.scale[0], (y as f32 + 0.5 - lens.middle[1]) / lens.scale[1], 1.0];
+                    let big = s.copy.map_or(1.0, |(batch, k)| files[f].groups[batch as usize].copies[k as usize].big);
+                    let px = files[f].groups[c.source as usize].error * big * pixels * h.near / len(side);
                     if px > self.worst {
                         (self.worst, self.missing) = (px, [s.cell, c.source]);
                     }
@@ -301,48 +238,29 @@ impl Look {
                         *w += f32::from(u8::from(px > most));
                     }
                 }
-                let Some(id) = b.by_key.get(key(s.cell, s.group)) else {
-                    continue;
-                };
+                let Some(id) = b.by_key.get(key(s.cell, s.group)) else { continue };
                 let mut e = b.nodes[id as usize].entry;
                 for _ in 0..c.page - files[f].first_page[s.group as usize] {
                     e = b.entry_next.get(e as usize).copied().unwrap_or(NONE);
                 }
-                let bit = world.real[f]
-                    .kids(s.group)
-                    .iter()
-                    .position(|k| k.group == c.source);
+                let bit = world.real[f].kids(s.group).iter().position(|k| k.group == c.source);
                 self.hits.push((e, bit.map_or(0, |b| 1 << b)));
             }
         }
         self.wrong = self.wrong.map(|w| w / self.solid.len() as f32);
         // Records aren't drawn here. Their zone's box shows if one of a few points in it does.
         let first = (b.supers + b.blocks) as usize;
-        for (c, p) in b
-            .places
-            .iter()
-            .enumerate()
-            .filter(|(c, _)| b.entries[first + c].slot != NO_SLOT)
-        {
+        for (c, p) in b.places.iter().enumerate().filter(|(c, _)| b.entries[first + c].slot != NO_SLOT) {
             let bx = b.zones[p.content as usize].bounds;
             let stands = p.origin.rel(&eye.at);
             let shows = (0..75).any(|i| {
-                let part = [
-                    (i % 5) as f32 / 4.0,
-                    (i / 25) as f32 / 2.0,
-                    (i / 5 % 5) as f32 / 4.0,
-                ];
-                let v = lens.see(std::array::from_fn(|k| {
-                    bx[k] + (bx[k + 3] - bx[k]) * part[k] + stands[k]
-                }));
+                let part = [(i % 5) as f32 / 4.0, (i / 25) as f32 / 2.0, (i / 5 % 5) as f32 / 4.0];
+                let v = lens.see(std::array::from_fn(|k| bx[k] + (bx[k + 3] - bx[k]) * part[k] + stands[k]));
                 if v[2] < NEAR {
                     return false;
                 }
                 let q = lens.put(v);
-                let inside = q[0] >= 0.0
-                    && q[1] >= 0.0
-                    && q[0] < self.size[0] as f32
-                    && q[1] < self.size[1] as f32;
+                let inside = q[0] >= 0.0 && q[1] >= 0.0 && q[0] < self.size[0] as f32 && q[1] < self.size[1] as f32;
                 inside && self.solid[q[1] as usize * self.size[0] + q[0] as usize].near < q[2]
             });
             if shows {

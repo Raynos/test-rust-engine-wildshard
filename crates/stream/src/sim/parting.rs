@@ -16,11 +16,7 @@ use std::collections::{HashMap, HashSet};
 pub fn grown(far: f32, [thin_from, gone_at]: [f32; 2], rank: f32, batch: f32, whole: bool) -> f32 {
     let share = (gone_at - far) / (gone_at - thin_from).max(1.0e-3);
     let own = |share: f32| ((share * 1.1 - rank) * 10.0).clamp(0.0, 1.0);
-    if whole {
-        own(share).min(batch)
-    } else {
-        own(share.min(batch))
-    }
+    if whole { own(share).min(batch) } else { own(share.min(batch)) }
 }
 
 /// `ws_reach`.
@@ -98,49 +94,27 @@ pub fn thinning(files: &[PageFile]) -> HashMap<(u32, u32), (usize, bool)> {
 
 /// Of the groups that the brain has linked, those that it lets grow, by file.
 pub fn growing(b: &Brain) -> HashSet<(u32, u32)> {
-    let nodes = b
-        .nodes
-        .iter()
-        .filter(|n| n.is(USED) && !n.is(FIXED) && b.grows(n));
-    nodes
-        .map(|n| (b.places[n.cell as usize].content, n.group))
-        .collect()
+    let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && b.grows(n));
+    nodes.map(|n| (b.places[n.cell as usize].content, n.group)).collect()
 }
 
 /// The weight of each batch that grows out of nothing and is in view, by cell and group.
 pub fn weights(b: &Brain) -> HashMap<(u32, u32), f32> {
-    let nodes = b
-        .nodes
-        .iter()
-        .filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && b.grows(n) && b.sees(n.cell, &n.bx));
+    let nodes = b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && b.grows(n) && b.sees(n.cell, &n.bx));
     nodes.map(|n| ((n.cell, n.group), n.w)).collect()
 }
 
 /// The same for all that is linked, nothing for what isn't drawn, and whether it is in view.
 pub fn all_weights(b: &Brain) -> HashMap<(u32, u32), (f32, bool)> {
-    let nodes = b
-        .nodes
-        .iter()
-        .filter(|n| n.is(USED) && !n.is(FIXED) && b.grows(n));
-    nodes
-        .map(|n| {
-            (
-                (n.cell, n.group),
-                (if n.is(ON) { n.w } else { 0.0 }, b.sees(n.cell, &n.bx)),
-            )
-        })
-        .collect()
+    let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && b.grows(n));
+    nodes.map(|n| ((n.cell, n.group), (if n.is(ON) { n.w } else { 0.0 }, b.sees(n.cell, &n.bx)))).collect()
 }
 
 /// Of the groups of copies that are drawn: how many thin out by `truth`, the costs of each file, how many of
 /// those have no mark, and how many of all that are linked came before the costs of their kind.
 pub fn unmarked(b: &Brain, truth: &[Costs]) -> [u32; 3] {
     let mut out = [0; 3];
-    for n in b
-        .nodes
-        .iter()
-        .filter(|n| n.is(USED) && !n.is(FIXED) && n.is(COPIES))
-    {
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.is(COPIES)) {
         let content = b.places[n.cell as usize].content as usize;
         out[2] += u32::from(b.costs[content].groups.is_empty());
         if n.is(ON) && truth[content].thins(n.group) {
@@ -154,18 +128,12 @@ pub fn unmarked(b: &Brain, truth: &[Costs]) -> [u32; 3] {
 /// And all that it has linked.
 pub fn linked(b: &Brain) -> HashSet<(u32, u32)> {
     let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED));
-    nodes
-        .map(|n| (b.places[n.cell as usize].content, n.group))
-        .collect()
+    nodes.map(|n| (b.places[n.cell as usize].content, n.group)).collect()
 }
 
 impl Parting {
     pub fn new(least_px: f32, whole: bool) -> Self {
-        Self {
-            least_px,
-            whole,
-            ..Self::default()
-        }
+        Self { least_px, whole, ..Self::default() }
     }
 
     pub fn look(&mut self, b: &Brain, files: &[PageFile], eye: &Eye, t: f64) {
@@ -176,18 +144,13 @@ impl Parting {
             .nodes
             .iter()
             .filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED))
-            .filter(|n| {
-                files[b.places[n.cell as usize].content as usize].groups[n.group as usize].batch
-            })
+            .filter(|n| files[b.places[n.cell as usize].content as usize].groups[n.group as usize].batch)
             .map(|n| ((n.cell, n.group), n.w))
             .collect();
         let mut looks = HashMap::new();
         let all: HashSet<_> = now.keys().chain(self.batches.keys()).copied().collect();
         for (cell, group) in all {
-            let (w, was) = (
-                now.get(&(cell, group)).copied(),
-                self.batches.get(&(cell, group)).copied(),
-            );
+            let (w, was) = (now.get(&(cell, group)).copied(), self.batches.get(&(cell, group)).copied());
             let file = b.places[cell as usize].content;
             let zone = &files[file as usize];
             let batch = &zone.groups[group as usize];
@@ -203,11 +166,7 @@ impl Parting {
                 if !in_view(&sides, at, ball[3] * i.big) {
                     continue;
                 }
-                let coarsest = parts
-                    .iter()
-                    .map(|&g| zone.groups[g as usize].error)
-                    .filter(|e| *e < NEVER)
-                    .fold(0.0, f32::max);
+                let coarsest = parts.iter().map(|&g| zone.groups[g as usize].error).filter(|e| *e < NEVER).fold(0.0, f32::max);
                 let way = match (i.gone_at > 0.0, coarsest > 0.0) {
                     (true, _) => Way::Grows,
                     (_, true) => Way::Forms,
@@ -218,50 +177,22 @@ impl Parting {
                 let look = |w: Option<f32>| match way {
                     Way::Grows => {
                         let from_eye: V3 = std::array::from_fn(|k| i.rows[k][3] + stands[k]);
-                        Look {
-                            size: w.map_or(0.0, |w| {
-                                grown(
-                                    len(from_eye),
-                                    [i.thin_from, i.gone_at],
-                                    i.rank,
-                                    w,
-                                    self.whole,
-                                )
-                            }),
-                            wrong: 0.0,
-                        }
+                        Look { size: w.map_or(0.0, |w| grown(len(from_eye), [i.thin_from, i.gone_at], i.rank, w, self.whole)), wrong: 0.0 }
                     }
                     // The land shows what the batch takes the place of.
-                    Way::AtOnce => Look {
-                        size: 1.0,
-                        wrong: if w.is_some() { 0.0 } else { batch.error },
-                    },
+                    Way::AtOnce => Look { size: 1.0, wrong: if w.is_some() { 0.0 } else { batch.error } },
                     Way::Forms => {
                         let top = coarsest * i.big * reach;
                         let Some(w) = w.filter(|w| *w > 0.0) else {
-                            return Look {
-                                size: 1.0,
-                                wrong: coarsest * i.big,
-                            };
+                            return Look { size: 1.0, wrong: coarsest * i.big };
                         };
-                        let away = if w < 1.0 {
-                            (reach_of(top, &soft) / near * (1.0 - w) + w).clamp(1.0, 6.0e4)
-                        } else {
-                            1.0
-                        };
+                        let away = if w < 1.0 { (reach_of(top, &soft) / near * (1.0 - w) + w).clamp(1.0, 6.0e4) } else { 1.0 };
                         let (mut lo, mut hi) = (0.0, top);
                         for _ in 0..16 {
                             let mid = 0.5 * (lo + hi);
-                            if reach_of(mid, &soft) > near * away {
-                                hi = mid
-                            } else {
-                                lo = mid
-                            }
+                            if reach_of(mid, &soft) > near * away { hi = mid } else { lo = mid }
                         }
-                        Look {
-                            size: 1.0,
-                            wrong: hi / reach,
-                        }
+                        Look { size: 1.0, wrong: hi / reach }
                     }
                 };
                 let to = look(w);
@@ -301,10 +232,7 @@ impl Parting {
                     way,
                     px,
                     part,
-                    at: [
-                        0.5 + 0.5 * f / eye.aspect * dot(right, at) / deep,
-                        0.5 - 0.5 * f * dot(up, at) / deep,
-                    ],
+                    at: [0.5 + 0.5 * f / eye.aspect * dot(right, at) / deep, 0.5 - 0.5 * f * dot(up, at) / deep],
                     far,
                     leaves: [i.thin_from, i.gone_at],
                     weight: [w.unwrap_or(-1.0), was.unwrap_or(-1.0)],

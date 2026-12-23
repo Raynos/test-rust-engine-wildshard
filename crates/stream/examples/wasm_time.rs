@@ -38,14 +38,7 @@ pub extern "C" fn start(which: u32) -> *mut Run {
     let brain = Brain::new(Config::laptop(), &world).unwrap_or_else(|_| std::process::abort());
     let host = Host::new(Net::local(), &brain, 7);
     let cam = Camera::new(&flight::all()[which as usize]);
-    Box::into_raw(Box::new(Run {
-        world,
-        brain,
-        host,
-        cam,
-        input: FrameInput::default(),
-        now: 1.0,
-    }))
+    Box::into_raw(Box::new(Run { world, brain, host, cam, input: FrameInput::default(), now: 1.0 }))
 }
 
 /// The host's half of a frame. Returns 1 when the flight is over.

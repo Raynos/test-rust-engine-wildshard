@@ -24,19 +24,12 @@ pub struct Views {
 /// Forward, right and up for a yaw and pitch in radians.
 pub fn axes(yaw: f32, pitch: f32) -> [V3; 3] {
     let ((sy, cy), (sp, cp)) = (yaw.sin_cos(), pitch.sin_cos());
-    [
-        [cp * sy, sp, cp * cy],
-        [cy, 0.0, -sy],
-        [-sp * sy, cp, -sp * cy],
-    ]
+    [[cp * sy, sp, cp * cy], [cy, 0.0, -sy], [-sp * sy, cp, -sp * cy]]
 }
 
 /// The same for a direction.
 pub fn axes_of(dir: V3) -> [V3; 3] {
-    axes(
-        dir[0].atan2(dir[2]),
-        dir[1].atan2((dir[0] * dir[0] + dir[2] * dir[2]).sqrt()),
-    )
+    axes(dir[0].atan2(dir[2]), dir[1].atan2((dir[0] * dir[0] + dir[2] * dir[2]).sqrt()))
 }
 
 /// The four side planes of a view, facing inwards.
@@ -47,13 +40,8 @@ pub fn planes(axes: [V3; 3], aspect: f32, fov_y: f32) -> [V3; 4] {
 
 /// The same for half of the view's width and of its height, as angles.
 fn planes_of([f, r, u]: [V3; 3], half_h: f32, half_v: f32) -> [V3; 4] {
-    [
-        (r, half_h),
-        (scale(r, -1.0), half_h),
-        (u, half_v),
-        (scale(u, -1.0), half_v),
-    ]
-    .map(|(side, half)| std::array::from_fn(|k| f[k] * half.sin() - side[k] * half.cos()))
+    [(r, half_h), (scale(r, -1.0), half_h), (u, half_v), (scale(u, -1.0), half_v)]
+        .map(|(side, half)| std::array::from_fn(|k| f[k] * half.sin() - side[k] * half.cos()))
 }
 
 /// Does a ball at `c` touch the view?
@@ -68,10 +56,7 @@ impl Views {
         for (pitch, count) in [(-90.0f32, 1), (-55.0, 8), (-25.0, 12), (0.0, 16), (30.0, 8)] {
             for k in 0..count {
                 let yaw = k as f32 / count as f32 * std::f32::consts::TAU;
-                for (p, plane) in planes(axes(yaw, pitch.to_radians()), aspect, fov_y)
-                    .iter()
-                    .enumerate()
-                {
+                for (p, plane) in planes(axes(yaw, pitch.to_radians()), aspect, fov_y).iter().enumerate() {
                     for axis in 0..3 {
                         all[p][axis][v] = plane[axis];
                     }
@@ -91,14 +76,7 @@ impl Views {
     fn point(&mut self, slot: usize, dir: V3, aspect: f32, fov_y: f32, room: f32) {
         let half_v = fov_y * 0.5;
         let half_h = (half_v.tan() * aspect).atan();
-        for (p, plane) in planes_of(
-            axes_of(dir),
-            (half_h + room).min(1.5),
-            (half_v + room).min(1.5),
-        )
-        .iter()
-        .enumerate()
-        {
+        for (p, plane) in planes_of(axes_of(dir), (half_h + room).min(1.5), (half_v + room).min(1.5)).iter().enumerate() {
             for axis in 0..3 {
                 self.planes[p][axis][slot] = plane[axis];
             }
@@ -112,8 +90,7 @@ impl Views {
         // combine plane tests before the store so SIMD needn't reload it.
         let mut inside = [0.0; VIEWS];
         for (v, i) in inside.iter_mut().enumerate() {
-            let outside =
-                |[x, y, z]: &[PerView; 3]| x[v] * c[0] + y[v] * c[1] + z[v] * c[2] < -radius;
+            let outside = |[x, y, z]: &[PerView; 3]| x[v] * c[0] + y[v] * c[1] + z[v] * c[2] < -radius;
             let [a, b, d, e] = &self.planes;
             let miss = outside(a) | outside(b) | outside(d) | outside(e);
             *i = if miss { 0.0 } else { tris };
