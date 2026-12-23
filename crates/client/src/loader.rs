@@ -11,12 +11,11 @@ use js_sys::{Array, Promise, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    AbortController, DedicatedWorkerGlobalScope, MessageEvent, MessagePort,
-    ReadableStreamDefaultReader, Response,
+    DedicatedWorkerGlobalScope, MessageEvent, MessagePort, ReadableStreamDefaultReader, Response,
 };
 
 use crate::layout::{self, KindFile};
-use crate::steps::{self, LATE, Steps, late, race, within};
+use crate::steps::{self, Steps, Watch, let_go, within};
 use crate::store;
 use crate::zone::Zone;
 
@@ -27,8 +26,7 @@ pub const SOLID: u32 = u32::MAX;
 const TELL_MS: f64 = 50.0;
 /// Before each new try of a download that broke off. After the last one only the player can go on.
 const PAUSES: [i32; 3] = [1_000, 2_000, 4_000];
-/// A download that brings nothing for this long has broken off, whatever the browser says. It's
-/// noticed after twice that at the latest.
+/// A download that brings nothing for this long has broken off, whatever the browser says.
 const QUIET_MS: i32 = 15_000;
 
 enum Broken {
@@ -43,6 +41,7 @@ pub trait Sink {
     fn size(&self) -> u64;
     /// What came so far belongs to an older version. `size` is how long the new one will be.
     fn start_over(&mut self, size: Option<u64>) -> Result<(), String>;
+    /// Nobody uses `bytes` after this, so whoever has copied them lets them go: see `let_go`.
     fn add(&mut self, bytes: &Uint8Array) -> Result<(), String>;
 }
 
@@ -60,6 +59,7 @@ impl Sink for Vec<u8> {
         let at = self.len();
         self.resize(at + bytes.length() as usize, 0);
         bytes.copy_to(&mut self[at..]);
+        let_go(bytes);
         Ok(())
     }
 }
@@ -101,24 +101,9 @@ async fn fetch_on(
     file: &mut dyn Sink,
     version: &mut Option<String>,
 ) -> Result<(), Broken> {
-    let stop = AbortController::new().map_err(|e| Broken::ForGood(message(&e)))?;
-    let done = fetch_until(scope, url, steps, file, version, &stop).await;
-    if done.is_err() {
-        // Otherwise a request that nobody waits for any more would keep its connection.
-        stop.abort();
-    }
-    done
-}
-
-async fn fetch_until(
-    scope: &DedicatedWorkerGlobalScope,
-    url: &str,
-    steps: &Steps,
-    file: &mut dyn Sink,
-    version: &mut Option<String>,
-    stop: &AbortController,
-) -> Result<(), Broken> {
-    let now = |e: JsValue| Broken::Now(message(&e));
+    // Ends the request when it goes, also where only the start of a file was wanted.
+    let watch = Watch::new(steps, 2 * QUIET_MS).map_err(|e| Broken::ForGood(message(&e)))?;
+    let failed = |e: JsValue| Broken::Now(watch.why().unwrap_or_else(|| message(&e)));
     let ask = match &*version {
         _ if file.size() == 0 => obj(&[]),
         // Without a version, what is there came with an earlier visit: `Filling::done` checks
@@ -131,17 +116,10 @@ async fn fetch_until(
             obj(&[("headers", headers.into())])
         }
     };
-    gpu::js::set(&ask, "signal", &stop.signal());
-    let again = steps.again();
-    let response = scope.fetch_with_str_and_init(url, ask.unchecked_ref());
-    let response = race(&[response, again.clone(), late(2 * QUIET_MS)]).await;
-    let response = response.map_err(now)?;
-    if response == LATE {
-        let text = format!("no answer for {} s", 2 * QUIET_MS / 1000);
-        return Err(Broken::Now(text));
-    }
-    let response = response.dyn_into::<Response>();
-    let response = response.map_err(|_| Broken::Now("asked again".into()))?;
+    gpu::js::set(&ask, "signal", &watch.signal());
+    let response = JsFuture::from(scope.fetch_with_str_and_init(url, ask.unchecked_ref())).await;
+    let response = response.map_err(failed)?;
+    let response: Response = response.unchecked_into();
     let status = response.status();
     if status == 416 {
         file.start_over(None).map_err(Broken::ForGood)?;
@@ -169,27 +147,14 @@ async fn fetch_until(
         return Ok(());
     };
     let reader: ReadableStreamDefaultReader = body.get_reader().unchecked_into();
-    let (mut told, mut heard) = (0.0, now_ms());
-    let mut limit = late(QUIET_MS);
+    watch.reads(&reader, QUIET_MS);
+    let mut told = 0.0;
     loop {
-        let read = reader.read();
-        let part = loop {
-            let part = race(&[read.clone(), again.clone(), limit.clone()]).await;
-            let part = part.map_err(now)?;
-            if part != LATE {
-                break part;
-            }
-            let quiet = now_ms() - heard;
-            if quiet >= QUIET_MS as f64 {
-                let text = format!("nothing came for {:.0} s", quiet / 1000.0);
-                return Err(Broken::Now(text));
-            }
-            limit = late(QUIET_MS);
-        };
-        if part.is_string() {
-            return Err(Broken::Now("asked again".into()));
+        let part = JsFuture::from(reader.read()).await.map_err(failed)?;
+        if let Some(why) = watch.why() {
+            return Err(Broken::Now(why));
         }
-        heard = now_ms();
+        watch.heard();
         let Ok(bytes) = get(&part, "value").dyn_into::<Uint8Array>() else {
             return Ok(());
         };

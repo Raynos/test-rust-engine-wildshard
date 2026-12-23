@@ -20,7 +20,7 @@ pub fn version(tag: Option<String>, changed: Option<String>) -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::{LATE, Steps, late, race, within};
+pub use browser::{Steps, Watch, let_go, within};
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -28,10 +28,13 @@ mod browser {
     use std::rc::Rc;
 
     use gpu::js::{get, obj};
-    use js_sys::{Array, Function, Promise};
+    use js_sys::{Array, Function, Promise, Uint8Array};
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
-    use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, MessagePort};
+    use web_sys::{
+        AbortController, AbortSignal, DedicatedWorkerGlobalScope, MessageEvent, MessagePort,
+        ReadableStreamDefaultReader,
+    };
 
     /// The way to the loading screen, if there is one.
     pub struct Steps {
@@ -41,15 +44,19 @@ mod browser {
         /// The zone that all this is about, by its number in the world. None before the first.
         zone: Cell<Option<usize>>,
         asked: Rc<RefCell<Option<Function>>>,
+        /// How often the player has asked.
+        times: Rc<Cell<u32>>,
     }
 
     impl Steps {
         pub fn new(port: JsValue, loader: usize) -> Steps {
             let asked: Rc<RefCell<Option<Function>>> = Rc::default();
+            let times: Rc<Cell<u32>> = Rc::default();
             let port: Option<MessagePort> = port.dyn_into().ok();
             if let Some(port) = &port {
-                let ask = asked.clone();
+                let (ask, count) = (asked.clone(), times.clone());
                 let heard = Closure::<dyn FnMut(MessageEvent)>::new(move |_| {
+                    count.set(count.get() + 1);
                     if let Some(go) = ask.borrow_mut().take() {
                         let _ = go.call1(&JsValue::NULL, &"again".into());
                     }
@@ -62,6 +69,7 @@ mod browser {
                 loader,
                 zone: Cell::default(),
                 asked,
+                times,
             }
         }
 
@@ -93,7 +101,7 @@ mod browser {
         }
 
         /// Settles with "again" once the player wants the download to go on.
-        pub fn again(&self) -> Promise {
+        fn again(&self) -> Promise {
             Promise::new(&mut |go, _| drop(self.asked.borrow_mut().replace(go)))
         }
 
@@ -107,11 +115,118 @@ mod browser {
         }
     }
 
+    /// How often a request is looked at, in milliseconds.
+    const TICK_MS: i32 = 250;
+
+    /// Ends a request that has brought nothing for too long, or once the player asks again.
+    ///
+    /// It isn't done with `race`: a promise that lives on holds everything that ever won a race
+    /// against it, so the whole download would stay in memory.
+    pub struct Watch {
+        seen: Rc<Seen>,
+    }
+
+    struct Seen {
+        stop: AbortController,
+        reader: RefCell<Option<ReadableStreamDefaultReader>>,
+        /// Looks since something came. A page that was asleep has only missed looks.
+        looks: Cell<i32>,
+        most: Cell<i32>,
+        over: Cell<bool>,
+        why: RefCell<Option<String>>,
+    }
+
+    impl Watch {
+        /// The answer has to begin within so many milliseconds.
+        pub fn new(steps: &Steps, ms: i32) -> Result<Watch, JsValue> {
+            let seen = Rc::new(Seen {
+                stop: AbortController::new()?,
+                reader: RefCell::default(),
+                looks: Cell::new(0),
+                most: Cell::new(ms / TICK_MS),
+                over: Cell::new(false),
+                why: RefCell::default(),
+            });
+            let (s, times) = (seen.clone(), steps.times.clone());
+            let asked = times.get();
+            wasm_bindgen_futures::spawn_local(async move {
+                loop {
+                    let _ = JsFuture::from(sleep(TICK_MS)).await;
+                    if s.over.get() {
+                        return;
+                    }
+                    s.looks.set(s.looks.get() + 1);
+                    let why = if times.get() != asked {
+                        "asked again".into()
+                    } else if s.looks.get() >= s.most.get() {
+                        format!("nothing came for {} s", s.most.get() * TICK_MS / 1000)
+                    } else {
+                        continue;
+                    };
+                    *s.why.borrow_mut() = Some(why);
+                    return s.end();
+                }
+            });
+            Ok(Watch { seen })
+        }
+
+        pub fn signal(&self) -> AbortSignal {
+            self.seen.stop.signal()
+        }
+
+        /// The answer has begun. From now on so many milliseconds may pass without a piece.
+        pub fn reads(&self, reader: &ReadableStreamDefaultReader, ms: i32) {
+            *self.seen.reader.borrow_mut() = Some(reader.clone());
+            self.seen.most.set(ms / TICK_MS);
+            self.heard();
+        }
+
+        pub fn heard(&self) {
+            self.seen.looks.set(0);
+        }
+
+        /// Why this ended the request, or None if it didn't. An answer that it ended may look like
+        /// one that is complete.
+        pub fn why(&self) -> Option<String> {
+            self.seen.why.borrow().clone()
+        }
+    }
+
+    impl Drop for Watch {
+        /// Nobody waits for the rest any more, so its connection is free again.
+        fn drop(&mut self) {
+            self.seen.over.set(true);
+            self.seen.end();
+        }
+    }
+
+    impl Seen {
+        fn end(&self) {
+            self.stop.abort();
+            // A read that takes no notice of that would wait for ever.
+            if let Some(reader) = self.reader.take() {
+                let done = reader.cancel();
+                wasm_bindgen_futures::spawn_local(async move {
+                    let _ = JsFuture::from(done).await;
+                });
+            }
+        }
+    }
+
+    /// Gives the memory of a piece back at once. The browser doesn't know how much hangs on so small
+    /// an object, and would let hundreds of MB pile up. Nobody may use the piece after that.
+    pub fn let_go(bytes: &Uint8Array) {
+        let buffer = bytes.buffer();
+        if let Ok(transfer) = get(&buffer, "transfer").dyn_into::<Function>() {
+            let _ = transfer.call1(&buffer, &0.into());
+        }
+    }
+
     /// What `late` settles with.
-    pub const LATE: &str = "late";
+    const LATE: &str = "late";
 
     /// Settles after so many milliseconds.
-    pub fn late(ms: i32) -> Promise {
+    fn late(ms: i32) -> Promise {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
         Promise::new(&mut |done, _| {
             let _ = scope.set_timeout_with_callback_and_timeout_and_arguments_1(
@@ -123,7 +238,7 @@ mod browser {
     }
 
     /// Whatever settles first.
-    pub async fn race(all: &[Promise]) -> Result<JsValue, JsValue> {
+    async fn race(all: &[Promise]) -> Result<JsValue, JsValue> {
         JsFuture::from(Promise::race(&all.iter().collect::<Array>())).await
     }
 
