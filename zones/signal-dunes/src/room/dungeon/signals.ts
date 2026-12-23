@@ -1,7 +1,7 @@
 import { Counterweight } from './balance.ts';
 import { G } from '../core/g.ts';
 import { smoothstep } from '../core/math.ts';
-import type { UndercroftLayout } from '../../cuts/types.ts';
+import type { UndercroftLayout } from './layout.ts';
 
 export const VOICE_LABEL: Record<string, string> = { erg: 'Erg', marrow: 'Marrow', glass: 'Glass', high: 'High', fifth: 'empty socket' };
 export const VOICE_COLOR: Readonly<Record<string, number>> = { erg: 0xeab772, marrow: 0xffe6b8, glass: 0x8fd8ff, high: 0xc7b4ff };

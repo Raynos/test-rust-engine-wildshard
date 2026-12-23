@@ -1,5 +1,5 @@
 import { lerp, smoothstep } from '../core/math.ts';
-import type { UndercroftLayout } from '../../cuts/types.ts';
+import type { UndercroftLayout } from './layout.ts';
 
 // The rooms step sideways down the hillside. The grooves are in the
 // east wall, the gallery, the parapet and the back of the last flight.

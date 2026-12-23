@@ -1,6 +1,6 @@
 import { smoothstep } from '../core/math.ts';
 import type { Vec3Like } from '../core/events.ts';
-import type { ChimeSlot, UndercroftLayout } from '../../cuts/types.ts';
+import type { ChimeSlot, UndercroftLayout } from '../dungeon/layout.ts';
 import { Relief } from './embossing.ts';
 import { VOICE_GLYPH } from './voiceGlyph.ts';
 import { MAT_ID as M } from './undercroftStone.ts';

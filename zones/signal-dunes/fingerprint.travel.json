@@ -1,6 +1,7 @@
 {
   "light": {
-    "outside": [6.82, 1.93, 1.82]
+    "outside": [6.82, 1.93, 1.82],
+    "undercroft": [0, 0.0366, 0.0366]
   },
   "lamps": {
     "outside": [12, 1365]
@@ -18,9 +19,11 @@
   "solids": {
     "east edge, stone": [5, 6519],
     "north edge, stone": [4, 6262],
-    "sand, sand": [1, 336107],
+    "sand, sand": [1, 336009],
     "solid stone and wood (solid), stone": [1, 212879],
     "south edge, stone": [5, 5886],
+    "undercroft mouth, stone": [1, 987],
+    "undercroft/solid undercroft (solid), stone": [1, 66350],
     "west edge, stone": [4, 12856]
   },
   "movers": {
@@ -68,7 +71,7 @@
     "earth# cfa#a": [18804],
     "ember# b#e": [448],
     "ember# cfa#a": [5200],
-    "flames": [24912],
+    "flames": [47748],
     "flint# #a#d#e": [1344],
     "flint# b#e": [1254],
     "flint# cfa#a": [34110],
@@ -100,9 +103,9 @@
     "pottery# cfa#a": [14640],
     "rock #c#e#": [11448],
     "rock be#b": [199767],
-    "rock cfb#c": [143700],
+    "rock cfb#c": [145500],
     "rock toll be#b": [23840],
-    "sand": [315651],
+    "sand": [315474],
     "silk": [9348],
     "sleeper stone": [8782],
     "stone# b#e": [258],
@@ -111,6 +114,9 @@
     "tower # c#b#ff": [14720],
     "tower # eab#": [15411],
     "tower # ffe#b#": [16364],
+    "under beams": [2688],
+    "under metal, cloth and glass": [161970],
+    "under stone": [37896],
     "wood# #a#d#e": [2132],
     "wood# #f#": [1500],
     "wood# b#e": [18398],
@@ -147,7 +153,7 @@
     "erg · sand-packed keyway #": [736, 3],
     "erg · spire, rail and seal #": [11621, 17],
     "farseer": [13320, 1],
-    "flames": [24912, 12],
+    "flames": [47748, 23],
     "glass · resonator # #": [3272, 15],
     "glass · spire, rail and seal #": [7204, 4],
     "glassflats:props fulgurite": [36730, 1],
@@ -246,7 +252,7 @@
     "roost-west-hoist:props metal": [3204, 1],
     "roost-west-hoist:props wood": [1500, 1],
     "salt kite #": [9348, 6],
-    "sand": [315651, 1],
+    "sand": [315474, 1],
     "sites:props bone": [6834, 1],
     "sites:props chest": [144, 1],
     "sites:props cloth": [23408, 1],
@@ -265,6 +271,10 @@
     "south edge": [1216, 5],
     "thing": [8782, 28],
     "threadneedle": [4320, 1],
+    "undercroft mouth": [1800, 1],
+    "undercroft/undercroft beams": [2688, 1],
+    "undercroft/undercroft stone": [37896, 1],
+    "undercroft/undercroft worked": [161970, 1],
     "west edge": [2013, 4],
     "wilds · date grove #": [260906, 5],
     "wilds:props bone": [9168, 1],

@@ -28,7 +28,9 @@
     "render/firebed.ts",
     "render/sky.ts",
     "render/atmosphere.ts",
-    "render/creatures/camel.ts"
+    "render/creatures/camel.ts",
+    "dungeon/layout.ts",
+    "render/dungeonVisual.ts"
   ],
   "keep": [
     "core/",
