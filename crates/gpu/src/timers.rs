@@ -28,7 +28,7 @@ const SLOTS: usize = 8;
 const TIME_BYTES: u32 = 256; // copies out of a query start on a multiple of 256
 const MAX_LISTS: usize = 256;
 /// Rows at the end of the draws that share.wgsl uses for counts.
-pub(crate) const NOTES: usize = 2;
+pub(crate) const NOTES: usize = 3;
 
 /// One frame, measured by the graphics card, in milliseconds. All times are -1 while its clock
 /// isn't running.
@@ -54,6 +54,9 @@ pub struct GpuSample {
     /// something hides them.
     pub hidden: u32,
     pub hidden_copies: u32,
+    /// Clusters of all kinds that passed those tests and turned out hidden by their own ball, and their triangles.
+    pub hidden_in_cull: u32,
+    pub hidden_triangles: u32,
     /// Clusters that may hide others: see `cover::HIDERS`.
     pub hiders: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
@@ -322,13 +325,15 @@ impl Timers {
             of_copies: args[self.lists - NOTES].count,
             hidden: args[self.lists - NOTES].instances,
             hidden_copies: args[self.lists - NOTES].first,
+            hidden_in_cull: args[self.lists - NOTES + 2].count,
+            hidden_triangles: args[self.lists - NOTES + 2].instances,
             hiders: args[self.lists - NOTES].base as u32,
             short: args[self.lists - NOTES].first_instance,
-            copies_looked_at: args[self.lists - 1].count,
-            seen: args[self.lists - 1].instances,
-            lost: args[self.lists - 1].first,
-            looked_at: args[self.lists - 1].base as u32,
-            copies: args[self.lists - 1].first_instance,
+            copies_looked_at: args[self.lists - NOTES + 1].count,
+            seen: args[self.lists - NOTES + 1].instances,
+            lost: args[self.lists - NOTES + 1].first,
+            looked_at: args[self.lists - NOTES + 1].base as u32,
+            copies: args[self.lists - NOTES + 1].first_instance,
         })
     }
 }

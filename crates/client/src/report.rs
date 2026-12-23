@@ -167,6 +167,9 @@ pub enum Now {
     /// Clusters of ground and buildings, and copies and plants, that something hides.
     Hidden,
     HiddenCopies,
+    /// Clusters that `cull` found hidden after that, and their triangles.
+    HiddenInCull,
+    HiddenTriangles,
     /// Clusters large enough on the screen to hide others.
     Hiders,
     /// How far everything keeps its detail, of the distance it should.
@@ -722,6 +725,8 @@ pub fn results(f: &Facts) -> String {
         ("copies_looked_at", Now::CopiesLookedAt),
         ("clusters_hidden", Now::Hidden),
         ("copies_hidden", Now::HiddenCopies),
+        ("clusters_hidden_in_cull", Now::HiddenInCull),
+        ("triangles_hidden_in_cull", Now::HiddenTriangles),
         ("hiders", Now::Hiders),
         ("left_out", Now::LeftOut),
         ("crowded", Now::Crowded),

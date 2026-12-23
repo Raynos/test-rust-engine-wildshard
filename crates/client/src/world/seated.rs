@@ -850,7 +850,7 @@ const fn rows_fit() -> bool {
         && BUDGETS[FILE][needs::SPACES] / 2 * ROWS_FOR_TWO + 2 <= sizes.spaces
         && BUDGETS[MODELS][needs::MODEL_ROWS] / 2 * ROWS_FOR_TWO <= sizes.models
         && BUDGETS[MODELS][needs::PART_SHAPES] / 2 * ROWS_FOR_TWO <= sizes.part_shapes
-        && 8 + OWN_LISTS[0] + OWN_LISTS[1] + 2 <= sizes.draw_lists
+        && 8 + OWN_LISTS[0] + OWN_LISTS[1] + 3 <= sizes.draw_lists
         && FIELD_BLOCK_ROWS / ROWS_FOR_TWO * 2 >= BUDGETS[PLANTS][needs::MAP_BLOCKS]
 }
 

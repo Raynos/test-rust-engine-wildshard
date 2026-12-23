@@ -5,9 +5,9 @@ use gpu::rows::{LIST_WORDS, PoolSizes, SHEETS, SHEETS_IN_ORDER};
 use wgpu::util::DeviceExt as _;
 
 /// Words of `Lists` before the sheets, and where the counts stand in it.
-const SHEETS_AT: usize = 260 + 64;
-const COUNT_AT: usize = 258;
-const RINGS_AT: usize = 260;
+const SHEETS_AT: usize = 262 + 64;
+const COUNT_AT: usize = 260;
+const RINGS_AT: usize = 262;
 
 /// How far, the number, the draw list, triangles.
 type Sheet = (f32, u32, u32, u32);
