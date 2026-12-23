@@ -730,7 +730,7 @@ Each step has a mark to hit before the next one is trusted.
 | 6 | Ten built, crossable and online; being made lighter without a change in look |
 | 7 | Not started: needs steps 1, 2, 4 and 5 |
 | 8 | Loads and flies in Safari's engine at phone size; not smooth yet |
-| 9 | Not started: spirit, hoverboard, other players |
+| 9 | Rook walks; hoverboard started; spirit, others not |
 
 ### What comes next (approved by Jake, 2026-12-23)
 
@@ -817,10 +817,30 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 29 is online (14:20).** View first is on for everyone: what is out of view
+  gives up detail first. Rook can be switched on in the menu and walks with a camera behind. Known
+  flaw: after a fast half turn a few small things (lanterns, a rock tower's edge) get their final
+  shape 1.2 to 2.6 s later; 28 had them at once. Cure for 30: straight to the finest level that is
+  here, and more upload for half a second when the frame has room.
+- **2026-12-23, a zone's own look reaches no further than at 0.7 of the detail.** View first keeps
+  detail high, so the own look reached 184 m instead of 130, and Driftwood turned dull: its near
+  shaders lay on the zone's haze at full strength, the painted look at 0.6. Until every surface's
+  two looks agree within 8 of 255, the reach stays short. That measure becomes a zone check.
+- **2026-12-23, kinds of zones open when they come near, online with 30.** At 100 m/s all are open
+  in time at 25 and 50 Mbit/s; at 500 m/s a full line brings some up to 1.5 s late (50 Mbit/s).
+- **2026-12-23, 240 MB can't be reached by packing.** The ten zones: 697 MB online, 411 in the new
+  form, about 345 with our own picture packing, about 315 with slightly coarser numbers and copies
+  stored once. About 157 MB are the authors' own triangles, so the rest needs simpler models or
+  coarser textures. The first version goes online at about 345. Dropping values no shader reads
+  saves 0.7 MB, not 9.6: a sample from afar had missed what shaders read near by.
+- **2026-12-23, the corner by Pine Hollow decides 120 FPS.** At cell (34,35) the card needs more
+  than 8.3 ms even with the picture at 70%, with view first or without. Goal: under 7 ms at 85%.
+- **2026-12-23, the hoverboard comes before the spirit.** Rook stands on Sky Reach's own board; 40 m/s
+  on roads, 20 elsewhere, on the walker's solid shapes, and it brakes if they aren't here yet.
 - **2026-12-23, release 28 is online (12:42), and a new world (12:27).** 28: N and F wait for solid
   ground, PLAY has an upper limit, "Fly early", shared links, first step of 5 x 5. The world: Mossgate
-  and Sky Reach with their gaps closed. Known limit: with lost answers PLAY takes 30 s, not 10; the
-  rule asks whether the coarsest group is drawn, not whether there is ground. Not seen in a browser
+  and Sky Reach with their gaps closed. With lost answers PLAY opens after 10 s; the 30 s
+  seen at first were a fault of the test. Not seen in a browser
   yet: F before the ground is there, and PLAY in Safari's engine.
 - **2026-12-23, releases go out side by side.** Upload checks, film and browser tests run at the same
   time on the finished page, with a hold before anything goes online: 24 minutes from build to
