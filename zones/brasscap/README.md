@@ -23,21 +23,26 @@ clean room at the commit in `source.json`; the room's code is in `src/room`.
   so faces round a corner can share it in the file. A face keeps its own grain wherever the shader would land more than
   1 cm off. Sky, shade and lamp light are kept in whole steps finer than an eye can tell apart.
 - **The zone's edge**: `src/edge.ts` closes the cut rock with one joined wall, and the narrow hollows under ledges that run
-  out through the cut; the tunnel over the south road and the gap above it stay open. Its edges
-  lie on the rock's own points on the line, the rest of it off the line. The road
-  ring sees it and builds no cliff there.
+  out through the cut, if their floor is below 14 m: higher up the rock behind them is whole. The tunnel over the south road
+  and the gap above it stay open. Its edges lie on the rock's own points on the line, the rest of it off the line. Where a
+  hollow begins or ends, the wall lies on the rock too, or a slit opens between two strips. The road ring sees the wall and
+  builds no cliff there.
 - **Pictures**: `node tools/shoot-zone.ts brasscap <folder>`, or `brasscap.travel`.
 
 ## How it stands (2026-12-23)
 
-The newest travel pack is `out/brasscap.travel.wspack`, sha256 `e63275e4694b44e8…`; the full version hasn't been built since its points
-were made fewer. Cooked with its roads, the travel version takes 85.1 MB instead of 87.3; in the tighter file form, without roads, 59.4
-instead of 63.5. `wshard compare` finds nothing gone, new or moved, drawn or solid. From 400 m it takes
-66% of the clusters a zone may have in the grid and 71% of the triangles.
+The newest travel pack is `out/brasscap.travel.wspack`, sha256 `c5faa525422ab539…`; the full version hasn't been built since its points
+were made fewer. Cooked with its roads, the travel version takes 85.1 MB instead of 87.3. Beside the version online, `wshard compare` finds
+only the wall at the border, the fires, the smoke and the plume changed. From 400 m it takes 67% of the clusters a zone may have in the
+grid and 72% of the triangles.
 
 Open, by worth:
 
-1. The border against the roads. Close up the largest gap is east at -181 m: 0.45 m high at the step of 6 cm. South at -20 m 0.55 m are
-   open at the step of 25 cm. Both come from how the cook thins out the rock. Half a metre of the line is open in the pack itself.
-2. It has 3,523 models, and a zone's share is 1,600.
+1. The border against the roads: from about 1 km up one gap can show at one step of detail, south at 210 m, 0.8 m high and a hair wide. It comes
+   from how the cook thins out the rock. Half a metre of the line is open in the pack itself.
+   **The version online is worse, and goes into the new file form as it is** (sha256 `7213117196ae673d…`), open until b9
+   replaces it. The two sides end at different heights, by up to 0.54 m west at 227 m, 0.28 m south at 84 m and 0.11 m east
+   at -43 m at steps up to 12.5 cm, and 0.10 m south at 96 m at 50 cm, on 1 m of the line at most. At the step of 16 m,
+   seen from 24.6 km, it is 3.53 m east at -42 m, on 100 m of the line. A new cook has to pass `cook check` without this.
+2. It has 3,535 models, and a zone's share is 1,600.
 3. Four old type errors in the room's code (`blocks.ts`, `lens-logic.ts`). It builds and runs all the same.

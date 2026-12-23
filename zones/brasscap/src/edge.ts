@@ -10,20 +10,23 @@ const TUCK = .02;
 /** The gates' half width. The rock has narrow hollows under its ledges that run out through the cut; the wall closes them, but not the tunnel over the south road
  *  and the gap above it: one looks right through that from the north. */
 const GATE = 14;
+/** Only a hollow whose floor lies lower than this is closed. Further up the rock is whole behind the cut, and a wall there hangs before it like a strap, with sky between. */
+const LEDGE = 14;
 const TALL = 7, OUT = 1.1, SECTION = 125, WIDE = 6.25;
-/** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. */
+/** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. An upright one has both ends at one place along the side, and `under` says nothing. */
 export interface Cut { a: [number, number]; b: [number, number]; under: boolean }
 export type Side = 'west' | 'east' | 'north' | 'south';
 export const SIDES: readonly Side[] = ['west', 'east', 'north', 'south'];
 const AXIS = { west: [0, -1], east: [0, 1], north: [2, -1], south: [2, 1] } as const;
 
+const upright = (c: Pick<Cut, 'a' | 'b'>): boolean => Math.abs(c.a[0] - c.b[0]) < 1e-5;
 /** Finds the cuts of a clipped shape: `row` holds a place and more for each point. */
 export function cutsOf(row: readonly number[], width: number, index: readonly number[], into: Record<Side, Cut[]>): void {
   for (const side of SIDES) {
     const [axis, sign] = AXIS[side], along = 2 - axis, on = (i: number): boolean => Math.abs(row[i * width + axis] - sign * MIDDLE) < 1e-4, at = (i: number): [number, number] => [row[i * width + along], row[i * width + 1]];
     for (let t = 0; t < index.length; t += 3) for (let k = 0; k < 3; k++) {
       const p = index[t + k], q = index[t + (k + 1) % 3], r = index[t + (k + 2) % 3]; if (!on(p) || !on(q) || on(r)) continue;
-      const [a, b] = [at(p), at(q)]; if (Math.abs(a[0] - b[0]) < 1e-5) continue;
+      const [a, b] = [at(p), at(q)]; if (upright({ a, b })) { into[side].push({ a, b, under: false }); continue; }
       // The way the face looks, up or down, from the turn of its corners.
       const u = [0, 1, 2].map((c) => row[q * width + c] - row[p * width + c]), v = [0, 1, 2].map((c) => row[r * width + c] - row[p * width + c]), ny = u[2] * v[0] - u[0] * v[2];
       into[side].push({ a: a[0] < b[0] ? a : b, b: a[0] < b[0] ? b : a, under: ny > 0 });
@@ -39,7 +42,8 @@ interface Band { from: [number, number]; to: [number, number]; open: boolean }
  * The walls of one side, in lengths of 125 m. Each is one joined surface: rows at the same heights all along, and points shared
  * between neighbours, so it has no slits, and far away it can become a few large triangles.
  */
-export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
+export function walls(side: Side, found: readonly Cut[]): Wall[] {
+  const cuts = found.filter((c) => !upright(c)), rises = found.filter((c) => Math.abs(c.a[0] - c.b[0]) < 4e-3);
   const [axis, sign] = AXIS[side], out: Wall[] = [];
   // The sections' own borders always stay: a cut that ends just before one must not take its place, or a slit is left there.
   const grid = Array.from({ length: 81 }, (_, i) => i * WIDE - MIDDLE), ends = cuts.flatMap((c) => [c.a[0], c.b[0]]).map((v) => Math.round(v * 1e4) / 1e4).filter((v) => Math.abs(v - (Math.round((v + MIDDLE) / WIDE) * WIDE - MIDDLE)) > 2e-3);
@@ -48,22 +52,45 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
   const own = new Map<string, [number, number][]>(); for (const c of cuts) for (const p of [c.a, c.b]) { const k = String(Math.round(p[0] * 100)); own.set(k, [...(own.get(k) ?? []), p]); }
   const exact = (s: number, y: number): [number, number] => [-1, 0, 1].flatMap((o) => own.get(String(Math.round(s * 100) + o)) ?? []).filter((p) => Math.abs(p[0] - s) < 2.1e-3 && Math.abs(p[1] - y) < .02).sort((p, q) => Math.hypot(p[0] - s, p[1] - y) - Math.hypot(q[0] - s, q[1] - y))[0] ?? [s, y];
   const high = (c: Cut, s: number): number => c.a[1] + (c.b[1] - c.a[1]) * Math.min(1, Math.max(0, (s - c.a[0]) / (c.b[0] - c.a[0])));
+  /** The bands of wall between each two neighbouring stops, from the bottom up. */
+  const between = (mouth: boolean): { s0: number; s1: number; bands: Band[] }[] => stops.slice(0, -1).map((s0, i) => {
+    const s1 = stops[i + 1], mid = (s0 + s1) / 2, here = cuts.filter((c) => c.a[0] < mid && c.b[0] > mid).sort((p, q) => high(p, mid) - high(q, mid)), bands: Band[] = [];
+    // Rock lies below the lowest face, and air above the highest; between two faces the upper one says which.
+    for (let k = 0; k <= here.length; k++) {
+      const low = k ? here[k - 1] : null, top = here[k] ?? null, hollow = !!low && !!top && !top.under && Math.abs(mid) > GATE && high(low, mid) < LEDGE, rock = top ? top.under : false; if (mouth ? rock : !rock && !hollow) continue;
+      const under = (s: number): number => (mouth ? (low ? high(low, s) - .1 : -MIDDLE) : Math.max(low ? high(low, s) : -Infinity, -BANK - 1)), over = (s: number): number => (mouth ? Math.min(top ? high(top, s) : Infinity, -BANK) : high(top!, s));
+      const from = [under(s0), under(s1)] as [number, number], to = [over(s0), over(s1)] as [number, number]; if (to[0] - from[0] >= .02 || to[1] - from[1] >= .02) bands.push({ from, to, open: mouth ? !top || to[0] === -BANK && to[1] === -BANK : from[0] === -BANK - 1 && from[1] === -BANK - 1 });
+    }
+    return { s0, s1, bands };
+  });
+  const lengths = [false, true].map(between);
+  // The heights at which the wall lies on the rock at each stop, on either side of it. A hollow may begin at a stop: the strip before it has to bend
+  // where the strip after it does, or their one edge is two and there is a slit between them.
+  const held = new Map<number, number[]>(), hold = (s: number, y: number): void => { const l = held.get(s) ?? [], h = exact(s, y)[1]; if (h > -BANK - .99 && !l.some((v) => Math.abs(v - h) < 2e-3)) held.set(s, [...l, h].sort((a, b) => a - b)); };
+  for (const { s0, s1, bands } of lengths[0]) for (const b of bands) for (const e of [b.from, b.to]) { hold(s0, e[0]); hold(s1, e[1]); }
+  // And where only one side has wall, and the rock ends upright there, that wall's end lies on the rock too. Where the rock only comes to a point, the wall's
+  // end hangs free and stays off the border: an upright edge on it with no rock beside it parts from the road ring's when detail changes.
+  const sides = new Map<number, [number, number][][]>(), note = (s: number, l: [number, number][]): void => { sides.set(s, [...(sides.get(s) ?? []), l]); };
+  for (const { s0, s1, bands } of lengths[0]) { note(s0, bands.map((b) => [b.from[0], b.to[0]])); note(s1, bands.map((b) => [b.from[1], b.to[1]])); }
+  const rock = (s: number, y: number): boolean => rises.some((c) => Math.abs(c.a[0] - s) < 2.1e-3 && y > Math.min(c.a[1], c.b[1]) - .02 && y < Math.max(c.a[1], c.b[1]) + .02);
+  const ending = (s: number, y: number): boolean => rock(s, y) && (sides.get(s) ?? []).some((l) => !l.some(([from, to]) => y > from - .02 && y < to + .02));
   for (const mouth of [false, true]) for (let part = 0; part < (2 * MIDDLE) / SECTION; part++) {
     const w: Wall = { points: [], index: [], mouth }, known = new Map<string, number>(); out.push(w);
     // Rock faces out of the zone, a canyon's mouth into it.
     const flip = (sign > 0) === (axis === 0) !== mouth;
     // It starts at the ground above and swells a little below, so it stands before the plain cliff of the road's own bank.
-    const point = (s: number, y: number, low: number, top: number): number => {
+    const point = (s: number, y: number): number => {
       const key = `${s} ${y.toFixed(2)}`; let j = known.get(key); if (j !== undefined) return j;
-      const meets = !mouth && (y > top - 2e-3 || y < low + 2e-3), d = sign * (meets ? MIDDLE : MIDDLE - TUCK + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
+      const rests = mouth ? [] : held.get(s) ?? [], meets = rests.some((h) => Math.abs(h - y) < .02) || !mouth && ending(s, y), low = Math.max(-Infinity, ...rests.filter((h) => h < y)), top = Math.min(Infinity, ...rests.filter((h) => h > y));
+      const d = sign * (meets ? MIDDLE : MIDDLE - TUCK + (mouth ? 0 : Math.max(0, Math.min(1, (top - y) / 2.5, (y - low) / 2.5)) * (.25 + OUT * wave(s, y))));
       const [a, h] = meets ? exact(s, y) : [s, y];
       known.set(key, (j = w.points.length / 3)); w.points.push(...(axis === 0 ? [d, h, a] : [a, h, d])); return j;
     };
     const face = (a: number, b: number, c: number): void => { if (a !== b && b !== c && c !== a) w.index.push(...(flip ? [a, c, b] : [a, b, c])); };
     /** The points up one stop: its ends, and the rows between them. */
-    const column = (s: number, from: number, to: number, low: number, top: number): [number, number][] => {
-      const ys = [from]; for (let y = (Math.floor(from / TALL) + 1) * TALL; y < to - .3; y += TALL) if (y > from + .3) ys.push(y); if (to > from) ys.push(to);
-      return ys.map((y) => [y, point(s, y, low, top)]);
+    const column = (s: number, from: number, to: number): [number, number][] => {
+      const rests = mouth ? [] : held.get(s) ?? [], ys = [from, ...rests.filter((h) => h > from + .02 && h < to - .02)]; for (let y = (Math.floor(from / TALL) + 1) * TALL; y < to - .3; y += TALL) if (y > from + .3 && !rests.some((h) => Math.abs(h - y) < .3)) ys.push(y); if (to > from) ys.push(to);
+      return ys.sort((a, b) => a - b).map((y) => [y, point(s, y)]);
     };
     /** Fills between two stops, from the bottom up. */
     const strip = (l: [number, number][], r: [number, number][]): void => {
@@ -71,32 +98,23 @@ export function walls(side: Side, cuts: readonly Cut[]): Wall[] {
     };
     for (let bin = 0; bin < SECTION / WIDE; bin++) {
       const b0 = part * SECTION + bin * WIDE - MIDDLE, b1 = b0 + WIDE, at = stops.filter((v) => v > b0 - 1e-6 && v < b1 + 1e-6);
-      const strips = at.slice(0, -1).map((s0, i) => {
-        const s1 = at[i + 1], mid = (s0 + s1) / 2, here = cuts.filter((c) => c.a[0] < mid && c.b[0] > mid).sort((p, q) => high(p, mid) - high(q, mid)), bands: Band[] = [];
-        // Rock lies below the lowest face, and air above the highest; between two faces the upper one says which.
-        for (let k = 0; k <= here.length; k++) {
-          const low = k ? here[k - 1] : null, top = here[k] ?? null, hollow = !!low && !!top && !top.under && Math.abs(mid) > GATE, rock = top ? top.under : false; if (mouth ? rock : !rock && !hollow) continue;
-          const under = (s: number): number => (mouth ? (low ? high(low, s) - .1 : -MIDDLE) : Math.max(low ? high(low, s) : -Infinity, -BANK - 1)), over = (s: number): number => (mouth ? Math.min(top ? high(top, s) : Infinity, -BANK) : high(top!, s));
-          const from = [under(s0), under(s1)] as [number, number], to = [over(s0), over(s1)] as [number, number]; if (to[0] - from[0] >= .02 || to[1] - from[1] >= .02) bands.push({ from, to, open: mouth ? !top || to[0] === -BANK && to[1] === -BANK : from[0] === -BANK - 1 && from[1] === -BANK - 1 });
-        }
-        return { s0, s1, bands };
-      });
-      const fill = (s0: number, s1: number, { from, to, open }: Band, a: [number, number], b: [number, number]): void => {
-        const [l, r] = [0, 1].map((e) => (b[e] <= a[e] ? null : column(e ? s1 : s0, a[e], b[e], open && !mouth ? -Infinity : from[e], to[e])));
-        const end = (e: 0 | 1): [number, number][] => [[a[e], point(e ? s1 : s0, a[e], open && !mouth ? -Infinity : from[e], Math.max(to[e], a[e]))]];
+      const strips = lengths[mouth ? 1 : 0].filter((q) => q.s0 > b0 - 1e-6 && q.s1 < b1 + 1e-6);
+      const fill = (s0: number, s1: number, a: [number, number], b: [number, number]): void => {
+        const [l, r] = [0, 1].map((e) => (b[e] <= a[e] ? null : column(e ? s1 : s0, a[e], b[e])));
+        const end = (e: 0 | 1): [number, number][] => [[a[e], point(e ? s1 : s0, a[e])]];
         strip(l ?? end(0), r ?? end(1));
       };
       // Where the wall is one plain piece here, only the rows along the ground follow every bend of it; the rest is wide squares.
       const plain = strips.every((q) => q.bands.length === 1 && q.bands[0].open), all = strips.flatMap((q) => q.bands), lo = -BANK - 1, hi = -BANK;
-      const line = !plain ? NaN : mouth ? (Math.floor(Math.max(...all.flatMap((b) => b.from)) / TALL) + 1) * TALL : Math.floor((Math.min(...all.flatMap((b) => b.to)) - 3) / TALL) * TALL;
+      const line = !plain ? NaN : mouth ? (Math.floor(Math.max(...all.flatMap((b) => b.from)) / TALL) + 1) * TALL : Math.floor((Math.min(...at.flatMap((s) => held.get(s) ?? [])) - 3) / TALL) * TALL;
       if (plain && (mouth ? line < hi - TALL : line > lo + TALL)) {
-        const ends = strips[0].bands[0], last = strips[strips.length - 1].bands[0], seam = at.map((s, i) => { const b = i ? strips[i - 1].bands[0] : ends, e = i ? 1 : 0; return point(s, line, -Infinity, b.to[e]); });
-        const [from, to] = mouth ? [line, hi] : [lo, line], l = column(b0, from, to, -Infinity, ends.to[0]), r = column(b1, from, to, -Infinity, last.to[1]);
+        const seam = at.map((s) => point(s, line));
+        const [from, to] = mouth ? [line, hi] : [lo, line], l = column(at[0], from, to), r = column(at[at.length - 1], from, to);
         // The row at the seam meets every point of it.
         if (mouth) { strip(l.slice(1), r.slice(1)); const up = r[1][1]; for (let i = 0; i + 1 < seam.length; i++) face(seam[i], seam[i + 1], up); face(seam[0], up, l[1][1]); }
         else { const n = l.length - 2; strip(l.slice(0, n + 1), r.slice(0, n + 1)); const foot = l[n][1]; face(foot, r[n][1], seam[seam.length - 1]); for (let i = seam.length - 1; i > 0; i--) face(foot, seam[i], seam[i - 1]); }
-        for (const { s0, s1, bands: [b] } of strips) fill(s0, s1, b, mouth ? b.from : [line, line], mouth ? [line, line] : b.to);
-      } else for (const { s0, s1, bands } of strips) for (const b of bands) fill(s0, s1, b, b.from, b.to);
+        for (const { s0, s1, bands: [b] } of strips) fill(s0, s1, mouth ? b.from : [line, line], mouth ? [line, line] : b.to);
+      } else for (const { s0, s1, bands } of strips) for (const b of bands) fill(s0, s1, b.from, b.to);
     }
   }
   return out.filter((w) => w.index.length);
