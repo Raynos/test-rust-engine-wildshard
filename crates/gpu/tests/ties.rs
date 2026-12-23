@@ -2,7 +2,9 @@
 //! and in all their detail. On this machine's own card; without one the test says so and passes.
 
 use bytemuck::Zeroable;
-use gpu::rows::{CellRow, FrameRow, InstanceRow, LampRow, PlacedRow, PoolSizes, SeenRow};
+use gpu::rows::{
+    CellRow, FrameRow, InstanceRow, LIST_WORDS, LampRow, PlacedRow, PoolSizes, SeenRow,
+};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt as _;
 
@@ -80,7 +82,7 @@ fn ties(pages: &[u32], seeds: &[f32], placed: &[(u32, u32)]) -> Option<BTreeMap<
             0,
         ])),
         seen.clone(),
-        store(&[0; 258 * 4]),
+        store(&[0; LIST_WORDS as usize * 4]),
     ];
     let entries: Vec<_> = [0, 1, 3, 4, 5, 6, 7, 8, 9]
         .into_iter()

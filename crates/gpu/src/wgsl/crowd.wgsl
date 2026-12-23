@@ -81,6 +81,8 @@ fn crowd() {
   for (var i = 0u; i < 256u; i++) { atomicStore(&ws_lists.rows[i], 0u); }
   atomicStore(&ws_lists.seen, 0u);
   atomicStore(&ws_lists.lost, 0u);
+  atomicStore(&ws_lists.sheets, 0u);
+  for (var i = 0u; i < RINGS; i++) { atomicStore(&ws_lists.rings[i], 0u); }
   ws_again.pages.x = (ws_frame.counts.y + 63u) / 64u;
   ws_again.fields.x = ws_frame.counts.w;
 }

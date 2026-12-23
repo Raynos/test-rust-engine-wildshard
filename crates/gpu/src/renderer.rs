@@ -705,7 +705,7 @@ impl Renderer {
         let pass = encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref());
         pass.set_bind_group(1, Some(&self.targets.cover.seen));
         // The first five again, for the frame in which not everything fitted: `crowd` says so.
-        const ORDER: [(usize, bool); 13] = [
+        const ORDER: [(usize, bool); 14] = [
             (0, false),
             (1, false),
             (2, false),
@@ -719,6 +719,7 @@ impl Renderer {
             (4, true),
             (6, false),
             (7, false),
+            (8, false),
         ];
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
@@ -736,6 +737,7 @@ impl Renderer {
                 3 => pass.dispatch_workgroups(self.jobs),
                 4 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
                 5 | 6 => pass.dispatch_workgroups(1),
+                7 => pass.dispatch_workgroups(SHEETS / 64),
                 _ => pass.dispatch_workgroups_indirect_with_u32(&steps.fill, 0),
             }
         }

@@ -80,7 +80,6 @@ pub(crate) struct Steps {
 /// Eight numbers, and then what each rank wanted: see `Steps` in cut.wgsl.
 pub(crate) const STEP_BYTES: u32 = 32 + 128 * 4;
 /// Rows in `struct Lists` of wgsl/cut.wgsl.
-const LIST_WORDS: u32 = 258;
 
 pub(crate) fn buffer(gpu: &Gpu, label: &str, bytes: u64, usage: u32) -> Result<GpuBuffer, String> {
     let d = obj(&[
@@ -365,6 +364,7 @@ impl Pools {
                 (&steps.spots, ro),
                 (&steps.chores, ro),
             ]),
+            step(&[(&lists, rw), (&args, ro)]),
             step(&[(&lists, rw), (&seen, ro), (&indices, rw)]),
         ];
         let tile_origin = obj(&[("x", 0.into()), ("y", 0.into()), ("z", 0.into())]);

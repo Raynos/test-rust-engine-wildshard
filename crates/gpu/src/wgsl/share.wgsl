@@ -25,6 +25,13 @@ fn share() {
     atomicStore(&ws_lists.rows[i], first);
     first += count;
   }
+  // The nearest sheets get an order, whole rings of them.
+  var ring = 0u;
+  for (var sheets = 0u; ring < RINGS; ring++) {
+    sheets += atomicLoad(&ws_lists.rings[ring]);
+    if (sheets > IN_ORDER) { break; }
+  }
+  ws_lists.rings_in_order = ring;
   let seen = min(atomicLoad(&ws_lists.seen), SEEN - WARM_CLUSTERS);
   // More workgroups than fit in one row, so they come in rows of FILL_ROW.
   let groups = (seen + 3u) / 4u;

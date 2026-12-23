@@ -61,7 +61,7 @@ fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps
         counts: [1, ENTRIES, 0, BLOCKS],
         ..Zeroable::zeroed()
     };
-    let mut lists = [0u32; 258];
+    let mut lists = [0u32; gpu::rows::LIST_WORDS as usize];
     lists[3] = triangles * 3;
     lists[256] = seen;
     let buffer = |contents: &[u8], usage| {
