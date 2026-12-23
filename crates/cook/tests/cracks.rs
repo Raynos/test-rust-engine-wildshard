@@ -291,6 +291,104 @@ fn only_what_stands_in_a_space_shades_it() {
     assert_eq!(clear, [1.0, 1.0], "a roof that throws no shade");
 }
 
+/// A rock that leaves, and a plainer one inside it that stays and throws no shade: when the first goes, the second
+/// has to look the same, whether it is a copy or part of the zone's own shape. Without the mark it lies in the shade
+/// of the first.
+#[test]
+fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
+    use ::cook::wspack::Far;
+    // Light and colour of all that is drawn of the rocks, by rock: of the full ones, then of the plain ones.
+    let look = |rocks: usize, kind: Kind, shade: Option<bool>| -> [Vec<Vec<[u8; 5]>>; 2] {
+        let mut b = PackBuilder::new("rocks", [-100.0, 0.0, -100.0, 100.0, 40.0, 100.0]);
+        let quad = |l: [[f32; 3]; 4]| (l, [[0u32, 2, 1], [0, 3, 2]]);
+        let (p, t) = quad([[-100.0, 0.0, -100.0], [100.0, 0.0, -100.0], [100.0, 0.0, 100.0], [-100.0, 0.0, 100.0]]);
+        let land = b.mesh("land", &p, &t, &[]);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        // A roof over half of the rocks.
+        let (p, t) = quad([[-100.0, 30.0, -100.0], [0.0, 30.0, -100.0], [0.0, 30.0, 100.0], [-100.0, 30.0, 100.0]]);
+        let roof = b.mesh("roof", &p, &t, &[]);
+        b.place(roof, 0, Kind::Static, &[IDENTITY]);
+        let block = |b: &mut PackBuilder, name: &str, half: f32| {
+            let p: Vec<[f32; 3]> = (0..8).map(|i| std::array::from_fn(|k| if i >> k & 1 == 1 { half } else { -half })).collect();
+            let t = [[0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6]];
+            b.mesh(name, &p, &t, &[])
+        };
+        let (full, plain) = (block(&mut b, "full", 2.0), block(&mut b, "plain", 1.7));
+        let at: Vec<[f32; 12]> = (0..rocks).map(|i| {
+            let mut to = IDENTITY;
+            (to[3], to[7], to[11]) = ((i % 16) as f32 * 10.0 - 75.0, 4.0, (i / 16) as f32 * 10.0 - 40.0);
+            to
+        }).collect();
+        let i = b.place(full, 0, Kind::Rock, &at);
+        (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(200.0));
+        let i = b.place(plain, 0, kind, &at);
+        b.json.instances[i].shade = shade;
+        if kind == Kind::Rock {
+            (b.json.instances[i].far, b.json.instances[i].gone) = (Some(Far::None), Some(900.0));
+        }
+        let file = ::cook::cook(&b.finish(), &Options::default()).expect("cook").file;
+        let s = format::Shard::parse(&file).expect("shard");
+        let pages = s.decode_all_pages().expect("pages");
+        let groups: Vec<_> = s.tables.groups.iter().collect();
+        let mut out = [vec![vec![]; rocks], vec![vec![]; rocks]];
+        // Which rock a place belongs to, and which of the two: they reach 2 and 1.7 m from its middle.
+        let which = |v: [f32; 3]| at.iter().position(|to| (0..3).all(|k| (v[k] - to[k * 4 + 3]).abs() < 2.1))
+            .map(|i| (i, (0..3).all(|k| (v[k] - at[i][k * 4 + 3]).abs() < 1.8) as usize));
+        let mut own: Vec<Vec<([f32; 3], [u8; 5])>> = vec![vec![]; s.tables.models.len()];
+        // Every group in which no finer one ends: the finest shape of all.
+        let coarser: std::collections::BTreeSet<u32> = s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE))
+            .filter(|p| p.0.kind == format::types::page_kind::GEOMETRY)
+            .flat_map(|(_, page)| format::Page::parse(page).expect("page").clusters.iter().filter(|c| c.source != format::NONE).map(|c| c.group).collect::<Vec<_>>())
+            .collect();
+        let each = |f: &mut dyn FnMut(usize, [f32; 3], [u8; 5])| {
+            for (e, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::GEOMETRY) {
+                if (e.first_group..e.first_group + e.group_count as u32).any(|g| coarser.contains(&g)) {
+                    continue;
+                }
+                let p = format::Page::parse(page).expect("page");
+                for c in p.clusters {
+                    for v in &p.points[c.first_point as usize..][..c.point_count as usize] {
+                        let at = std::array::from_fn(|k| c.origin[k] + v.pos()[k] as f32 * 2f32.powi(-(c.grid_log2 as i32)));
+                        let ([r, g, b, _], [sun, sky]) = (v.color(), v.light());
+                        f(groups[c.group as usize].model as usize, at, [r, g, b, sun, sky]);
+                    }
+                }
+            }
+        };
+        each(&mut |model, v, l| match model {
+            0 => if let Some((i, k)) = which(v) { out[k][i].push(l) },
+            m => own[m].push((v, l)),
+        });
+        for (_, page) in s.tables.pages.iter().zip(pages.chunks(format::PAGE_SIZE)).filter(|p| p.0.kind == format::types::page_kind::INSTANCES) {
+            let (runs, list) = format::Page::parse_instances(page).expect("placements");
+            for r in runs {
+                for i in &list[r.first as usize..][..r.count as usize] {
+                    for (v, l) in &own[r.model as usize] {
+                        let Some((rock, k)) = which(std::array::from_fn(|k| v[k] + i.pos[k])) else { continue };
+                        let lit = |own: u8, k: usize| (own as u32 * i.light[k] as u32).div_ceil(255) as u8;
+                        out[k][rock].push([l[0], l[1], l[2], lit(l[3], 0), lit(l[4], 1)]);
+                    }
+                }
+            }
+        }
+        for (k, l) in out.iter().enumerate() {
+            assert!(l.iter().all(|l| !l.is_empty()), "{} rocks of form {k} aren't there", l.iter().filter(|l| l.is_empty()).count());
+        }
+        out
+    };
+    let apart = |[full, plain]: &[Vec<Vec<[u8; 5]>>; 2]| -> u8 {
+        let far = |a: &[[u8; 5]], b: &[[u8; 5]]| a.iter().flat_map(|a| b.iter().flat_map(move |b| (0..5).map(move |k| a[k].abs_diff(b[k])))).max();
+        full.iter().zip(plain).filter_map(|(a, b)| far(a, b)).max().unwrap_or(0)
+    };
+    for (rocks, kind) in [(64, Kind::Rock), (16, Kind::Static)] {
+        let with = look(rocks, kind, Some(false));
+        let suns: Vec<u8> = with[0].iter().map(|l| l[0][3]).collect();
+        assert!(suns.contains(&255) && suns.iter().any(|s| *s < 100), "some stand in the sun and some don't: {suns:?}");
+        assert!(apart(&with) < 6, "{} of 255 apart as {kind:?}", apart(&with));
+        assert!(apart(&look(rocks, kind, None)) > 100, "without the mark the plain one is in the shade of the full one");
+    }
+}
+
 /// A large block that ends far away and stands once is lit where it stands, by all that stands
 /// round it, and stays whole until it ends, whatever else thins out near it.
 #[test]

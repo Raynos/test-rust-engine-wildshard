@@ -3,12 +3,12 @@
 use crate::cluster::{clusterize, clusterize_leaves, width};
 use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options, Surfaces};
 use crate::ground::Ground;
-use crate::light::Shade;
+use crate::light::{Shade, Thing};
 use crate::look::Looks;
 use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
-use crate::scene::{Baker, Placement, Set, Source, THIN_FROM, sets, shade, sources};
+use crate::scene::{Baker, LightOf, Placement, Set, Source, StandIns, THIN_FROM, sets, shade, sources};
 use crate::texture::Pictures;
 use crate::wspack::{Far, Kind, Pack, Result};
 use crate::{half, records};
@@ -76,16 +76,39 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     lap("read");
 
     let all = split_crowds(all);
-    let mut baker = Baker::new(&pack_file, &src, &looks, &shadows);
+    let sun = |set: &Set| json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
+    let stand_ins = StandIns::find(&src, &all, |at, p| {
+        let set = &all[at];
+        let islands = json.meshes[set.mesh].leaves.is_some();
+        (!lit_in_place(set, islands)).then(|| copy_light(set, p, &src[set.mesh], &shadows, None, sun(set)))
+    });
+    let mut baker = Baker::new(&pack_file, &src, &looks, &shadows, &stand_ins);
     let (taken, trees) = trees(&all, &mut baker, options);
     if trees.is_empty() {
-        baker = Baker::new(&pack_file, &src, &looks, &shadows);
+        baker = Baker::new(&pack_file, &src, &looks, &shadows, &stand_ins);
     }
     let (body, models): (Vec<&Set>, Vec<&Set>) = all
         .iter()
         .enumerate()
         .filter_map(|(i, s)| (!taken[i]).then_some(s))
         .partition(|s| json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh]));
+    if options.progress && !stand_ins.is_empty() {
+        // How many have another light than their own place would give them, by more than a tenth.
+        let count = |sets: &[&Set]| {
+            let list: Vec<_> = sets.iter().flat_map(|s| s.list.iter().filter_map(|p| Some((*s, p, stand_ins.of(s, &p.to)?)))).collect();
+            let other = list.par_iter().filter(|(s, p, of)| {
+                let light = |but| copy_light(s, p, &src[s.mesh], &shadows, but, sun(s));
+                let (was, now) = (light(None), match of { LightOf::Copy(l) => *l, LightOf::Without(t) => light(Some(t)) });
+                (0..2).any(|k| (was[k] - now[k]).abs() > 0.1)
+            });
+            (list.len(), other.count())
+        };
+        let (land, copies) = (count(&body), count(&models));
+        eprintln!(
+            "cook: stand-ins with the light of what they stand in for: {} in the land, {} of them were off by over a tenth; {} copies, {} of them",
+            land.0, land.1, copies.0, copies.1
+        );
+    }
     let (min, max) = still_bounds(&all, &src);
     let grid = Grid::fit(min, max);
     let parts: Vec<(&Set, &[Placement])> = body.iter().map(|s| (*s, &s.list[..])).collect();
@@ -227,7 +250,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         let more: Vec<Placed> = set
             .list
             .par_iter()
-            .map(|p| place(m, set, p, &src[set.mesh], b, &shadows, json))
+            .map(|p| place(m, set, p, &src[set.mesh], b, &shadows, &stand_ins, json))
             .collect();
         placed.extend(more);
     }
@@ -1258,7 +1281,18 @@ struct Placed {
     /// Its model's sphere, in the zone (or its mover's frame).
     sphere: [f64; 4],
 }
+/// Sun and sky on a copy, just above its top: is this spot in the open? `but`: a thing that throws no shade on it.
+fn copy_light(set: &Set, p: &Placement, src: &Source, shadows: &Shade, but: Option<&Thing>, sun: Option<Vec3>) -> [f32; 2] {
+    let (mid, top) = ((src.min + src.max) / 2.0, src.max.y);
+    let half = (src.max - src.min) / 2.0;
+    let spots = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)].map(|(x, z)| {
+        let at = Vec3::new(mid.x + x * half.x, top, mid.z + z * half.z);
+        p.to.transform_point3(at) + Vec3::Y * 0.1
+    });
+    shadows.without(but, set.space, &spots, Vec3::Y, sun)
+}
 
+#[allow(clippy::too_many_arguments)]
 fn place(
     model: usize,
     set: &Set,
@@ -1266,6 +1300,7 @@ fn place(
     src: &Source,
     built: &Built,
     shadows: &Shade,
+    stand_ins: &StandIns,
     json: &crate::wspack::Json,
 ) -> Placed {
     let m = Mat3::from(p.to.matrix3);
@@ -1277,16 +1312,12 @@ fn place(
     let spheres: Vec<_> = built.dag.groups.iter().map(|g| g.sphere).collect();
     let ms = sphere_around(&spheres);
     let c = p.to.transform_point3(Vec3::new(ms[0] as f32, ms[1] as f32, ms[2] as f32));
-    // Light at its top: is this spot in the open?
     let light = if set.mover.is_none() && !built.prelit {
-        let (mid, top) = ((src.min + src.max) / 2.0, src.max.y);
-        let half = (src.max - src.min) / 2.0;
-        let spots = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)].map(|(x, z)| {
-            let at = Vec3::new(mid.x + x * half.x, top, mid.z + z * half.z);
-            p.to.transform_point3(at) + Vec3::Y * 0.1
-        });
         let sun = json.spaces[set.space].sun.as_ref().map(|s| Vec3::from(s.dir));
-        shadows.at(set.space, &spots, Vec3::Y, sun)
+        match stand_ins.of(set, &p.to) {
+            Some(LightOf::Copy(light)) => light,
+            of => copy_light(set, p, src, shadows, of.as_ref().and_then(LightOf::without), sun),
+        }
     } else {
         [1.0, 1.0]
     };

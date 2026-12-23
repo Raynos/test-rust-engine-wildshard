@@ -4,7 +4,7 @@
 
 use crate::bvh::Bvh;
 use crate::half;
-use crate::light::{Caster, Shade};
+use crate::light::{Caster, Shade, Thing};
 use crate::look::{Looks, Spot};
 use crate::dag::Surfaces;
 use crate::mesh::{Grid, Leaf, Mesh, Piece, Plan, Surface, UV_LOG2, Vert, grid_vec, pack_normal, pos_key};
@@ -14,7 +14,7 @@ use format::types::{NearPoint, cluster_flags};
 use format::NONE;
 use glam::{Affine3A, DVec3, Mat3, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A pack mesh, unpacked.
 pub struct Source {
@@ -166,6 +166,8 @@ struct Raw {
     tint: Vec4,
     /// Not compared: points that are otherwise equal are in one place.
     origin: Vec3,
+    /// Whose light it has, if it isn't its own.
+    light_of: Option<LightOf>,
 }
 
 impl Raw {
@@ -206,6 +208,7 @@ pub struct Baker<'a> {
     pub sources: &'a [Source],
     pub looks: &'a Looks<'a>,
     pub shade: &'a Shade,
+    pub stand_ins: &'a StandIns,
     pub surfaces: Surfaces,
     pub near: Vec<NearPoint>,
     pub crown_at: Option<Affine3A>,
@@ -223,12 +226,14 @@ impl<'a> Baker<'a> {
         sources: &'a [Source],
         looks: &'a Looks<'a>,
         shade: &'a Shade,
+        stand_ins: &'a StandIns,
     ) -> Self {
         Self {
             pack,
             sources,
             looks,
             shade,
+            stand_ins,
             surfaces: Surfaces::default(),
             near: Vec::new(),
             crown_at: None,
@@ -286,6 +291,7 @@ impl<'a> Baker<'a> {
             let surface = self.surface(set.material, set.space, src.flat, uses_uv, plan.is_some());
             for p in *list {
                 let turn = Mat3::from(p.to.matrix3).inverse().transpose();
+                let light_of = self.stand_ins.of(set, &self.crown_at.unwrap_or(p.to));
                 let ids: Vec<u32> = (0..src.pos.len())
                     .map(|i| {
                         let at = p.to.transform_point3(src.pos[i]);
@@ -304,6 +310,7 @@ impl<'a> Baker<'a> {
                             material: set.material as u32,
                             tint: p.tint,
                             origin: p.to.translation.into(),
+                            light_of,
                         };
                         *index.entry(raw.bits()).or_insert_with(|| {
                             raws.push(raw);
@@ -481,7 +488,9 @@ impl<'a> Baker<'a> {
                     uv_size = uv_size.max(uv.distance(r.uv));
                 }
                 let surface = &self.surfaces.list[r.surface as usize];
-                let light = if in_zone || self.crown_at.is_some() {
+                let light = if let Some(LightOf::Copy(light)) = r.light_of {
+                    light
+                } else if in_zone || self.crown_at.is_some() {
                     // A single static crown has one known place. Sample the world there,
                     // retaining the light of each leaf instead of the shadow at one height.
                     let mut normal = normals[i];
@@ -491,10 +500,11 @@ impl<'a> Baker<'a> {
                     }
                     let s = &self.pack.json.spaces[surface.space as usize];
                     let sun = s.sun.as_ref().map(|s| Vec3::from(s.dir));
-                    let l = self.shade.at(surface.space as usize, &spots, normal, sun);
+                    let but = r.light_of.as_ref().and_then(LightOf::without);
+                    let l = self.shade.without(but, surface.space as usize, &spots, normal, sun);
                     if surface.flags & cluster_flags::DOUBLE_SIDED != 0 {
                         // Thin things are lit from whichever side is brighter.
-                        let b = self.shade.at(surface.space as usize, &spots, -normal, sun);
+                        let b = self.shade.without(but, surface.space as usize, &spots, -normal, sun);
                         [l[0].max(b[0]), l[1].max(b[1])]
                     } else {
                         l
@@ -580,9 +590,12 @@ impl<'a> Baker<'a> {
                 let p = grid.decode(m.pos).as_vec3();
                 let s = &self.surfaces.list[m.surface as usize];
                 let (at, facing, stands) = self.stood(p, m.nrm, m.origin);
-                let light = if in_zone || self.crown_at.is_some() {
+                let light = if let Some(LightOf::Copy(light)) = m.light_of {
+                    light
+                } else if in_zone || self.crown_at.is_some() {
                     let sun = self.pack.json.spaces[s.space as usize].sun.as_ref();
-                    self.shade.at(s.space as usize, &[at], facing, sun.map(|s| Vec3::from(s.dir)))
+                    let but = m.light_of.as_ref().and_then(LightOf::without);
+                    self.shade.without(but, s.space as usize, &[at], facing, sun.map(|s| Vec3::from(s.dir)))
                 } else {
                     [1.0; 2]
                 };
@@ -700,6 +713,89 @@ fn split(
         [Some(x), Some(y), Some(z)] => {
             out.extend([[a, x, z], [x, b, y], [z, y, c], [x, y, z]]);
         }
+    }
+}
+
+/// Where a copy that stands in for another one from afar has its light from.
+#[derive(Clone, Copy, Debug)]
+pub enum LightOf {
+    /// The other one is lit as a copy: this is its light.
+    Copy([f32; 2]),
+    /// The other one is lit point by point. So is this one, as if the other weren't there.
+    Without(Thing),
+}
+
+impl LightOf {
+    pub fn without(&self) -> Option<&Thing> {
+        match self {
+            Self::Copy(_) => None,
+            Self::Without(t) => Some(t),
+        }
+    }
+}
+
+/// A shape that leaves often has a plainer one in the same place, which stays longer and throws no shade. That one
+/// lies inside the first, whose shade would make it dark, and it would show as soon as the first is gone.
+#[derive(Default)]
+pub struct StandIns(FxHashMap<(usize, usize, [u32; 12]), LightOf>);
+
+fn place_key(to: &Affine3A) -> [u32; 12] {
+    to.to_cols_array().map(f32::to_bits)
+}
+
+impl StandIns {
+    /// `light`: that of a copy of the set with this number, or None if the set is lit point by point.
+    pub fn find(sources: &[Source], sets: &[Set], light: impl Fn(usize, &Placement) -> Option<[f32; 2]> + Sync) -> Self {
+        let quiet: Vec<&Set> = sets.iter().filter(|s| !s.shade && s.mover.is_none()).collect();
+        let wanted: FxHashSet<_> = quiet.iter().flat_map(|s| s.list.iter().map(|p| (s.space, place_key(&p.to)))).collect();
+        let mut there: FxHashMap<_, Vec<(usize, usize)>> = FxHashMap::default();
+        for (i, s) in sets.iter().enumerate() {
+            if s.shade && s.mover.is_none() && (s.leave.is_some() || s.far == Far::None) {
+                for (k, p) in s.list.iter().enumerate() {
+                    let key = (s.space, place_key(&p.to));
+                    if wanted.contains(&key) {
+                        there.entry(key).or_default().push((i, k));
+                    }
+                }
+            }
+        }
+        // How far two boxes are from being the same, as a share of the larger one. Whole layers of a zone also
+        // stand in one place, and have nothing to do with each other.
+        let apart = |a: &Source, b: &Source| {
+            let size = (a.max - a.min).max(b.max - b.min).max(Vec3::splat(1e-3));
+            ((a.min - b.min).abs().max((a.max - b.max).abs()) / size).max_element()
+        };
+        let list: Vec<_> = quiet
+            .par_iter()
+            .flat_map_iter(|s| s.list.iter().map(move |p| (*s, p)))
+            .filter_map(|(s, p)| {
+                let to = place_key(&p.to);
+                let near = |i: usize| apart(&sources[s.mesh], &sources[sets[i].mesh]);
+                let (i, k) = *there.get(&(s.space, to))?.iter().min_by(|a, b| near(a.0).total_cmp(&near(b.0)).then(a.cmp(b)))?;
+                if near(i) > 0.4 {
+                    return None;
+                }
+                let other = &sets[i];
+                let light = match light(i, &other.list[k]) {
+                    Some(l) => LightOf::Copy(l),
+                    None => LightOf::Without(Thing::new(other.mesh, p.to)),
+                };
+                Some(((s.space, s.mesh, to), light))
+            })
+            .collect();
+        Self(list.into_iter().collect())
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn of(&self, set: &Set, to: &Affine3A) -> Option<LightOf> {
+        if set.shade || set.mover.is_some() || self.is_empty() {
+            return None;
+        }
+        self.0.get(&(set.space, set.mesh, place_key(to))).copied()
     }
 }
 

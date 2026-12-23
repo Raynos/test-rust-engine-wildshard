@@ -36,7 +36,8 @@ pub fn fields(
     if list.len() > MAX_FIELDS {
         return Err(format!("{} fields; at most {MAX_FIELDS} allowed", list.len()));
     }
-    let mut baker = Baker::new(pack, sources, looks, shade);
+    let none = crate::scene::StandIns::default();
+    let mut baker = Baker::new(pack, sources, looks, shade, &none);
     let mut meshes = Vec::new();
     for f in list {
         for &mesh in &f.meshes {
