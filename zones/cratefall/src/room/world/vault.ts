@@ -345,6 +345,8 @@ export function build(game: Game) {
     for (const tz of [28, -10]) {
       g.box(6.2, 1.2, 4.2, { at: [0, -0.6, tz], color: PAL.slateDeep, layer: T.CONCRETE, col: true, uvScale: 0.25 });
       g.box(5, 0.05, 0.8, { at: [0, 0.025, tz], color: PAL.slate, layer: T.PLATE, uvScale: 0.3 });
+      // Engine 2: the slot between the two walls went on sideways past this plate, and whoever stepped into it fell. A pier closes it on each side.
+      for (const sx of [-1, 1]) g.box(0.6, 5.4, 0.8, { at: [sx * 2.83, 2.7, tz], color: BASALT, layer: T.CONCRETE, col: true, uvScale: 0.25 });
     }
     for (const x of [-7.5,7.5]) combatArcade(g,x);
     g.torus(4.5, 0.1, 4, 36, { at: [0, 0.07, 9], rot: [Math.PI / 2, 0, 0], color: BRONZE, layer: T.METAL });

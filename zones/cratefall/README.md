@@ -89,6 +89,13 @@ place's name on it, goes round an open shaft, and ends in a tunnel. You can walk
   hoist. From there the room's own stairs go up the benches to the Crown. The mouth in the cliff at x 123, z 90 leads nowhere.
 - **The Titan's Test Hall**: the stairs are in the Titan yard, through its open door.
 
+- **Wet floors** mirror the lamps as streaks (`WET` in `shaders/world.ts`). Working out every lamp at every point costs too much,
+  so the build lists for each 6 m of floor the twelve lamps that show most there, and the shader reads that list
+  (`src/streaks.ts`, `src/patches.ts`).
+- **Beams of daylight** in the arena and at the Benches are the room's own shapes, drawn by `beam` in `shaders/things.ts`.
+- **The bake's floors**: the vault's light is worked out for its own floor (`floorY` in `src/build-room.ts`). Without that line
+  the shafts down to the arena, far below, count as its floor, and the halls go dark.
+
 What lies below is gone by 260 m, and the land has a hole at each shaft (`mouth` in `src/ways.ts`).
 
 ## What moves
@@ -162,6 +169,6 @@ points between the ends are in `PARK.rails` (`src/room/world/west/kitB.ts`).
 
 ## Not here
 
-People, robots, quests, weather and sound; the eye that adapts, sun shafts and shade in creases drawn
-over the finished picture; the far hills beyond the square, where the neighbours stand. The build
+People, robots, quests, weather and sound; the eye that adapts, the sun's rays round what stands
+before it, and shade in creases drawn over the finished picture; streaks of lamps on wet ground in the open; the far hills beyond the square, where the neighbours stand. The build
 prints the whole list.

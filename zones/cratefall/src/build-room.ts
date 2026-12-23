@@ -22,6 +22,7 @@ import { loadFieldstone } from './room/world/fieldstone.ts';
 import { FLORA_KEEPOUT, scatterFlora } from './room/world/flora.ts';
 import { loadPieces } from './room/world/pieces.ts';
 import { Terrain } from './room/world/terrain.ts';
+import { VAULT } from './room/world/layout.ts';
 import { buildRoads } from './room/world/roads.ts';
 import { buildTown } from './room/world/town.ts';
 import * as east from './room/world/east.ts';
@@ -57,6 +58,8 @@ const starts: [string, Part][] = [...world.filter(([n]) => !['outposts', 'strata
 
 /** How far a visitor has come in the travel version: the lock is worked and the doors to the last halls stand open. The room sets both places out by these. */
 const FAR_IN: Record<string, number> = { dl_stage: 2, dl_bilge: 3, hw_stage: 2, hw_benches: 15 };
+
+/** (The Crown's crane follows a visitor about with its load. Nobody is here, so it waits at the wall, clear of the hall's name.) */
 
 /** The one hour it always is here. */
 export const HOUR = Number(process.env.CRATEFALL_HOUR ?? 8.2);
@@ -102,11 +105,13 @@ export async function buildRoom() {
     for (const k of [[92, -11, 13], [46, 152, 11], [206, 174, 13], [166, 14, 24], [205, -126, 24], [56, -160, 17], [-148, 25, 10], [-104, -156, 7], [22, -38, 5]] as [number, number, number][]) FLORA_KEEPOUT.push(k);
     scatterFlora(chunks, terrain); chunks.flush(); const ours = chunks.parts.length; run('build the ways down', () => ways.build(game)); chunks.flush();
     if (travel.on) (chunks as any).parts = chunks.parts.filter((p: any, i: number) => i >= ours || p.name || !p.st || !ways.inWay(p.st.P[p.st.I[p.from] * 3], p.st.P[p.st.I[p.from] * 3 + 2]) || p.size > 5);     // (nothing of the yard's stands over a shaft)
+    // The bake lights the vault from one floor, the lowest thing laid there. The shafts down to the arena go far below it, and its lamps would hang 30 m high.
+    (chunks as any).floorY[1] = VAULT.y;
     chunks.build(physics); parts.scene.add(chunks.group);
     await placeEscarpments(game);
     run('start east', () => { parts.east = new east.East(game); });
     for (const [name, p] of starts) run(`start ${name}`, () => p.start?.(game));
-    for (const s of parts.systems) if (typeof s.enter === 'function') { if (s.group && !s.group.visible) s.group.userData.indoors = true; run('look indoors', () => s.enter()); if (travel.on && s.group && typeof s.update === 'function' && (s.stage === 'dockWait' || s.stage === 'bossWait')) run('set out the solved rooms', () => { parts.interior = Object.keys(looks).at(-1); const at = parts.player.pos.clone(); parts.player.pos.set(0, 0, 60); s.update(1e-3, 1e-3); parts.player.pos.copy(at); s.pontoon?.position.set(s.pontoon.position.x, -60 + s.deckY(), s.lk.pz); parts.interior = null; }); if (s.group) s.group.visible = true; }
+    for (const s of parts.systems) if (typeof s.enter === 'function') { if (s.group && !s.group.visible) s.group.userData.indoors = true; run('look indoors', () => s.enter()); if (travel.on && s.group && typeof s.update === 'function' && (s.stage === 'dockWait' || s.stage === 'bossWait')) run('set out the solved rooms', () => { parts.interior = Object.keys(looks).at(-1); const at = parts.player.pos.clone(); parts.player.pos.set(0, 0, 60); s.update(1e-3, 1e-3); parts.player.pos.copy(at); s.pontoon?.position.set(s.pontoon.position.x, -60 + s.deckY(), s.lk.pz); parts.interior = null; if (s.poseCrown) { s.cx = -12.5; s.cz = 20; s.poseCrown(); } }); if (s.group) s.group.visible = true; }
     await refinePaint(); for (let n = -1; n !== waiting.length;) { n = waiting.length; await Promise.all(waiting); }
     // the range's targets lie flat until somebody comes: here they stand, as you find them
     parts.scene.traverse((o: any) => { if (o.isMesh && o.rotation.order === 'YXZ' && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6 && o.position.z < -98 && o.position.z > -120 && o.position.x < -50) o.rotation.x = 0; });

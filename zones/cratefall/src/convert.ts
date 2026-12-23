@@ -30,7 +30,7 @@ const PAINT: Record<number, [Shader, Record<string, number>?]> = {
   [T.TILE]: [W.paving], [T.PAVER]: [W.paving], [T.PLASTER]: [W.worn], [T.PANEL]: [W.plate], [T.SAND]: [W.paving], [T.LITTER]: [W.paving], [T.BRASS]: [W.brass], [T.FREESTONE]: [W.paving], [T.YARD_CONCRETE]: [W.paving],
 };
 /** Under the yard nothing is seen from farther than across the largest hall. */
-const INDOORS = { gone: 260, thin: 180 };
+export const INDOORS = { gone: 260, thin: 180 };
 /** Points of one paint in one place, gathered from many of the room's cells. */
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
@@ -48,13 +48,16 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   };
   /** The room's lamps and glow as they are in one place. */
   const lamps = (at: Place): Record<string, any> => ({ lamp: maps.lamps[at], lamps: light[at].lamps, glow: light[at].glow, under: { outside: -12, vault: -80, locks: -80, workings: WORKINGS.y < 0 ? -80 : 100, arena: -190 }[at] });
+  /** How wet a place's floors are, as the room says for each, and the lamps they mirror. */
+  const wet = (at: Place): Record<string, any> => (at === 'outside' ? { streak: maps.white } : { ...maps.streaks[at], gloss: { vault: .1, locks: 1, workings: 1, arena: .16 }[at] });
   const DOUBLE = { side: 'double' }, CUT = { ...DOUBLE, alpha: 'mask' };
   const paint = (layer: number, at: Place, sides: 1 | 2, sways: boolean): SurfaceMaterial => {
     if (layer >= 100) return material(W.leaf, { base: maps.leafSheet }, { ...CUT, cutoff: .42 });
     if (sways) return material(W.bough, { base: maps.base(layer), detail: maps.detail(layer), glow: light[at].glow }, DOUBLE);
     if (layer >= 80) return material(W.litter, { base: maps.base(T.LITTER), glow: light[at].glow }, { ...CUT, cutoff: .5 });
     if (layer >= 64) return material(W.decal, { base: maps.decalSheet, glow: light[at].glow }, { ...CUT, cutoff: .5 });
-    const [s, more] = PAINT[layer] ?? [W.plain]; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...more }, sides === 2 ? DOUBLE : {});
+    // (in the halls even plain things may be a wet floor: planks, gratings, the bilge's water)
+    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? DOUBLE : {});
   };
   const NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])), nameOf = (l: number): string => (l >= 100 ? 'leaves' : l >= 80 ? 'fallen leaves' : l >= 64 ? 'marks' : NAMES[l] ?? `layer ${l}`);
   const setUv = (h: Heap, layer: number, u: number, v: number): void => { if (layer >= 64 && layer < 80) { const d = layer - 64; h.U.push((d % 4 + u) / 4, (Math.floor(d / 4) + 1 - v) / 4); } else { const k = layer === T.BRICK ? .52 : 1; h.U.push(u * k, v * k); } };
@@ -118,7 +121,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       }
       // A crown is loose cards. The cook drops only what is closed, so without steps of their own every card would stay as far as 16 km.
       if (stays && layer >= 100) { const cards = stays.index!.count / 6; if (cards >= 8) leaves(stays, { each: 2, last: many ? 5 : Math.max(8, Math.round(cards / 40)) }); }
-      if (stays) { mesh.geometry = stays; if (travel.on && at !== 'outside') far(mesh, 'none', INDOORS); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
+      if (stays) { mesh.geometry = stays; if (travel.on && at !== 'outside') far(mesh, 'none', s === '1' || layer >= 100 ? INDOORS : { ...INDOORS, from: 'own middle' }); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
     }
     if (process.env.CRATEFALL_TELL && found.before > 9000) console.log(`${at} ${name}: ${found.before} triangles, ${found.things} things in ${found.copies} copies, ${found.after} stored`);
   }
@@ -164,8 +167,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     let mesh: Mesh;
     if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(i, x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(i, c); many.setColorAt(i, c); } } mesh = many; }
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
-    if (travel.on && at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', LEAVES[name]);     // (herbs that are copies are firs, up to 11 m high)
-    if (travel.on && at !== 'outside') far(mesh, 'none', INDOORS);
+    if (travel.on && at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });     // (herbs that are copies are firs, up to 11 m high)
+    if (travel.on && at !== 'outside') far(mesh, 'none', { ...INDOORS, from: 'own middle' });
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
   const walk = (o: Object3D, shown: boolean): void => {
@@ -198,6 +201,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color, [], m.map), material(things.thing, { flow: +flow.toFixed(3), base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, look));
     }
     if (m.type === 'MeshBasicMaterial' && m.blending === 1 && !m.transparent) return put(o, at, 'glow', plain(g, m.color), material(things.glow, { base: picture(m.map) }, m.side === 2 ? DOUBLE : {}));
+    if (m.uniforms?.uFlip) return put(o, at, 'beams of light', plain(g, m.uniforms.uColor.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add' }));
     if (m.uniforms?.uAbsorb) return void waters.push([o, at]);
     odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] = (odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] ?? 0) + 1;
   };

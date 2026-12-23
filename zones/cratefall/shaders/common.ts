@@ -2,6 +2,7 @@
 // A zone's helpers must carry the shader's own name, so `@` becomes `<name>_`. Every surface here hands over finished light.
 // Each space's own sun, fill and mirrored sky come from its row (zone.ts puts src/light.ts there), so one shader serves the yard and the halls.
 import { wgsl, type WgslOptions } from '@engine2/sdk';
+import { LAMPS, MOST, PATCH, RISE, STEP } from '../src/patches.ts';
 
 const n = (v: number): string => { const s = String(+v.toPrecision(6)); return /[.e]/.test(s) ? s : `${s}.0`; };
 export const num = n;
@@ -9,10 +10,10 @@ export const v3 = (v: readonly number[]): string => `vec3f(${v.map(n).join(', ')
 /** An sRGB colour as linear light. */
 export const hex = (c: number): string => v3([c >> 16, c >> 8 & 255, c & 255].map((b) => { const x = b / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }));
 
-/** The engine's haze that comes nearest to the room's: an even part, and one that thins with height. The rest is put right in `end`. */
+/** The engine's haze that comes nearest to the room's: an even part, and one that thins with height. */
 export const HAZE = { even: .00125, low: .00207 * Math.exp(-.1), height: 20, most: .97, far: 200 } as const;
-/** The room's air at this hour (src/light.ts): far things turn to `deep`, the sunward side to `sunward`. */
-export const AIR = { fog: [.8393, .6383, .4168], deep: [.3679, .3786, .3827], sunward: [.9675, .6038, .32], rate: .0028 } as const;
+/** The room's air at this hour (src/light.ts): far things turn to `deep`. */
+export const AIR = { fog: [.8393, .6383, .4168], deep: [.3679, .3786, .3827], rate: .0028 } as const;
 export const HAZE_COLOUR = AIR.fog.map((v, i) => v + (AIR.deep[i] - v) * (1 - Math.exp(-HAZE.far * AIR.rate)));
 
 const PIECES = {
@@ -80,19 +81,47 @@ fn @lamps(m: MaterialRow, p: PixelIn, nn: vec3f, gain: f32, base: f32) -> vec3f 
   let L = normalize(normalize(vec3f(off.x, up, off.y)) + nn * mix(.1, .55, clamp(nn.y * 1.6 + .15, 0.0, 1.0)));
   return c.rgb * c.rgb * (8.0 * gain * at * max(dot(nn, L), 0.0));
 }`,
-  /** The engine's haze has one colour; the room's is pale close by, bluer far off and peach towards the sun. This adds the difference, undone by the engine's fade. */
+  /** The lamps a wet floor mirrors (src/streaks.ts lists them by patch): each lies on it as a streak from under the lamp towards the eye. */
+  streaks: `
+fn @streaks(m: MaterialRow, p: PixelIn, nn: vec3f) -> vec3f {
+  let patch_ = floor((p.pos.xz - $grid.xy) / ${n(PATCH)});
+  if (any(patch_ < vec2f(0.0)) || any(patch_ >= $grid.zw) || p.dist > 84.0) { return vec3f(0.0); }
+  let eye = p.pos.xz + p.view.xz * p.dist;
+  let run = p.pos.xz - eye;
+  let flat_ = max(length(run), .01);
+  let fw = run / flat_;
+  let sd = vec2f(-fw.y, fw.x);
+  let tall = max(p.view.y * p.dist, .4);
+  let r = max(flat_, .75) * exp2(-1.54 * dot(nn.xz, fw));
+  let lean = dot(nn.xz, sd) * .07;
+  let sink = tall / length(vec2f(tall, r));
+  let graze = 1.0 - sink;
+  let low = atan2(tall, r);
+  let size = vec2f(${n(1 / LAMPS)}, .5) / $grid.zw;
+  var sum = vec3f(0.0);
+  for (var i = 0; i < ${LAMPS}; i++) {
+    let at = (vec2f(patch_.x * ${n(LAMPS)} + f32(i), patch_.y * 2.0) + .5) * size;
+    let a = ws_tex(m, $streak, at, vec2f(0.0), vec2f(0.0));
+    if (a.a < .02) { break; }
+    let h = a.b * ${n(255 * RISE)} + $low - p.pos.y;
+    let to = $grid.xy + patch_ * ${n(PATCH)} + (round(a.rg * 255.0) - 127.0) * ${n(STEP)} - eye;
+    let along = dot(to, fw);
+    if (h < .3 || along < 1.5) { continue; }
+    let d = length(to);
+    let off = lean - dot(to, sd) / along;
+    let wide = (a.a * 4.0 + .03 * sink * max(d - r, 0.0)) / d;
+    let near = exp(-.5 * off * off / (wide * wide));
+    if (near < .01) { continue; }
+    let c = ws_tex(m, $streak, at + vec2f(0.0, size.y), vec2f(0.0), vec2f(0.0));
+    let tilt = (atan2(h, d - r) - low) * c.a * ${n(.5 / .085)};
+    sum += c.rgb * c.rgb * (near * pow(1.0 + tilt * tilt, -1.5) * (1.0 - smoothstep(52.0, 84.0, d)) * (1.0 - .85 * smoothstep(5.0, 8.5, h)));
+  }
+  return min(sum * (${n(MOST)} * (.06 + 1.3 * graze * graze * graze)), vec3f(4.0));
+}`,
+  /** Finished light. The air between here and the eye is the engine's (zone.fog), near and far alike. */
   end: `
 fn @end(c: vec3f, alpha: f32, nn: vec3f, p: PixelIn, z: ZoneRow) -> Surface {
-  if (z.sky_horizon.w > 1000.0) { return Surface(max(c, vec3f(0.0)), alpha, nn, .9, vec3f(0.0), 0.0, 1.0); }
-  let s = max(-dot(p.view, z.sun_dir.xyz), 0.0);
-  let s5 = s * s * s * s * s;
-  let own = mix(mix(${v3(AIR.fog)}, ${v3(AIR.deep)}, 1.0 - exp(-p.air * ${n(AIR.rate)})), ${v3(AIR.sunward)}, s5 * s5);
-  let x = p.air * ${n(HAZE.even)};
-  let a = p.pos.y / ${n(HAZE.height)};
-  let b = (p.pos.y + p.view.y * p.air) / ${n(HAZE.height)};
-  let run = select((exp(-b) - exp(-a)) / (a - b), exp(-a), abs(a - b) < 1e-3);
-  let gone = min(exp(x * x + ${n(HAZE.low)} * p.air * run) - 1.0, 6.0);
-  return Surface(max(c + (own - z.fog.rgb) * (gone * (1.0 - smoothstep(170.0, 240.0, p.dist))), vec3f(0.0)), alpha, nn, .9, vec3f(0.0), 0.0, 1.0);
+  return Surface(max(c, vec3f(0.0)), alpha, nn, .9, vec3f(0.0), 0.0, 1.0);
 }`,
   /** What stands on something, or under something, is darker there: metres to its foot and to what hangs over it. */
   corners: `
@@ -111,7 +140,7 @@ fn @wind(at: vec3f, own: vec3f, sway: f32, t: f32) -> vec3f {
 }`,
 } as const;
 export type Piece = keyof typeof PIECES;
-const NEEDS: Partial<Record<Piece, string>> = { noise: 'noise', clouds: 'noise', lamps: 'lamp' };
+const NEEDS: Partial<Record<Piece, string>> = { noise: 'noise', clouds: 'noise', lamps: 'lamp', streaks: 'streak' };
 
 /** A shader whose code may use `@` for its own prefix, and any of the shared pieces. */
 export function shader(options: WgslOptions & { uses?: Piece[] }) {

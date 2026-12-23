@@ -19,10 +19,28 @@ fn @fall(a: f32, b: f32, x: f32) -> f32 { return 1.0 - smoothstep(a, b, x); }`;
 const NZ = (at: string, scale: string, off = 'vec2f(0.0)'): string => `@n(m, ${at}, ${scale}, ${off}, dx, dy)`;
 const one = (s: number): string => `vec2f(${s})`;
 
+/**
+ * Floors in the halls are hosed down (the room: gfx/lighting.ts): darker and smoother, with puddles standing in patches, and the lamps
+ * lie on them as streaks. `gloss` is how wet a place is.
+ */
+const WET = `
+  var mirrored = vec3f(0.0);
+  let gl = $gloss * smoothstep(.6, .92, p.nrm.y);
+  if (gl > 0.0) {
+    let fx = p.ddx_pos.xz;
+    let fy = p.ddy_pos.xz;
+    let still = @n(m, p.pos.xz, vec2f(.043), vec2f(0.0), fx, fy).r * .62 + @n(m, p.pos.xz, vec2f(.131), vec2f(.31), fx, fy).g * .38;
+    let pud = smoothstep(.642, .67, still) * smoothstep(.955, .992, p.nrm.y) * step(.5, gl);
+    ta.a = mix(max(ta.a * mix(1.0, .42, gl), .08), .1, pud);
+    alb *= (1.0 - .56 * gl) * mix(1.0, .52, pud);
+    nn = normalize(mix(nn, vec3f(0.0, 1.0, 0.0), pud * .94));
+    let broken = .25 + 1.25 * smoothstep(.3, .62, @n(m, p.pos.xz, vec2f(.27), vec2f(.13), fx, fy).g);
+    mirrored = @streaks(m, p, nn) * (gl * mix(.25 + .75 * smoothstep(.55, .14, ta.a), 1.0, pud) * mix(1.0, open, .7) * mix(broken, 1.15, pud));
+  }`;
 /** `paint` may change the picture (ta: colour and roughness; tn: tilt and metal), lean the surface (tilt) or shade it. */
-const layer = (name: string, paint = '', more: { uses?: Piece[]; textures?: string[]; code?: string; params?: Record<string, number>; alpha?: string } = {}) => shader({
-  name, uses: ['noise', 'clouds', 'bump', 'lit', 'lamps', 'corners', 'end', ...(more.uses ?? [])], textures: ['base', 'detail', ...(more.textures ?? [])], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'],
-  params: { lamps: .62, glow: .95, window: .1, under: -12, ...more.params },
+const layer = (name: string, paint = '', more: { uses?: Piece[]; textures?: string[]; code?: string; params?: Record<string, any>; alpha?: string; wet?: boolean } = {}) => shader({
+  name, uses: ['noise', 'clouds', 'bump', 'lit', 'lamps', 'corners', 'end', ...(more.wet ? ['streaks' as const] : []), ...(more.uses ?? [])], textures: ['base', 'detail', ...(more.textures ?? [])], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'],
+  params: { lamps: .62, glow: .95, window: .1, under: -12, ...(more.wet ? { gloss: 0, grid: [0, 0, 1, 1], low: 0 } : {}), ...more.params },
   code: `${FALL}${more.code ?? ''}
 fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var ta = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
@@ -32,11 +50,11 @@ fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${PLACE}
 ${paint}
   let mv = @n(m, p.uv, vec2f(.037), vec2f(0.0), p.ddx_uv, p.ddy_uv).rg;
-  let alb = p.col.rgb * ta.rgb * ((.78 + .44 * mv.x) * mix(vec3f(1.05, 1.0, .94), vec3f(.95, 1.0, 1.07), mv.y));
-  let nn = normalize(@bump(p.nrm, tn.xy * 2.0 - 1.0, p, p.ddx_uv, p.ddy_uv) + tilt);
-  let open = @corners(nn, foot, eave) * shade;
+  ${more.wet ? 'var' : 'let'} alb = p.col.rgb * ta.rgb * ((.78 + .44 * mv.x) * mix(vec3f(1.05, 1.0, .94), vec3f(.95, 1.0, 1.07), mv.y));
+  ${more.wet ? 'var' : 'let'} nn = normalize(@bump(p.nrm, tn.xy * 2.0 - 1.0, p, p.ddx_uv, p.ddy_uv) + tilt);
+  let open = @corners(nn, foot, eave) * shade;${more.wet ? WET : ''}
   var c = @lit(alb, nn, ta.a, tn.b, open, p.sun * @clouds(p, m, z), p, z);
-  c += alb * (1.0 - .75 * tn.b) * @lamps(m, p, nn, $lamps, $under) * (.3183099 * mix(1.0, open, .6));
+  c += alb * (1.0 - .75 * tn.b) * @lamps(m, p, nn, $lamps, $under) * (.3183099 * mix(1.0, open, .6));${more.wet ? '\n  c += mirrored;' : ''}
   return @end(c + p.col.rgb * ta.rgb * (max(p.extra.x, 0.0) * $glow) + vec3f(1.0, .53, .2) * (max(-p.extra.x, 0.0) * $window), ${more.alpha ?? '1.0'}, nn, p, z);
 }`,
 });
@@ -203,9 +221,9 @@ fn @story(st: vec4f, a: vec4f, ruts: f32, p: PixelIn, m: MaterialRow, tilt: ptr<
   }
   return vec4f(alb, rough);
 }`;
-/** Paving and laid ground: contact shade from what stands on it, and what has happened there. */
+/** Paving and laid ground: in the open contact shade from what stands on it and what has happened there, in the halls wet. */
 export const paving = layer('paving', `
-  if (p.nrm.y > .5 && foot < .7) {
+  if ($gloss == 0.0 && p.nrm.y > .5 && foot < .7) {
     let flat_ = clamp(p.nrm.y * 2.0 - .6, 0.0, 1.0) * @fall(.2, .7, foot);
     let mu = (p.pos.xz + 250.0) * .002;
     shade = mix(1.0, ws_tex(m, $track, mu, p.ddx_pos.xz * .002, p.ddy_pos.xz * .002).a, flat_);
@@ -214,7 +232,7 @@ export const paving = layer('paving', `
       let a = @story(st, vec4f(vc * ta.rgb, ta.a), $ruts, p, m, &tilt);
       ta = vec4f(a.rgb / vc, a.a);
     }
-  }`, { textures: ['story', 'track'], params: { ruts: 0 }, code: STORY });
+  }`, { textures: ['story', 'track'], params: { ruts: 0 }, code: STORY, wet: true });
 
 /** Painted marks, cut from one sheet, and drifts of fallen leaves. */
 const marks = (name: string, picture: string) => shader({

@@ -32,7 +32,8 @@ export function lightOf(game: Record<string, any>, looks: Record<string, any>): 
     const hall = HALLS[place], seen = place === 'outside' ? .42 : hall ? .9 : .36, probe = hall ?? irradiance(sky), f = env.fog;
     const up = add(times(rgb(env.hemi.color), env.hemi.intensity), times(probe.up, seen)), down = add(times(rgb(env.hemi.groundColor), env.hemi.intensity), times(probe.down, seen));
     spaces[place] = {
-      sun: times(rgb(env.sun.color), env.sun.intensity), towards: xyz(env.lightDir), up, down,
+      // (through the arena's windows the room lets in 2.35 times the sun: gfx/lighting.ts, hallDaylight)
+      sun: times(rgb(env.sun.color), env.sun.intensity * (place === 'arena' ? 2.35 : 1)), towards: xyz(env.lightDir), up, down,
       fog: rgb(f.color), fogDensity: f.density, fogFall: FOGX[0].w, fogEven: FOGX[2].z, fogSun: [FOGX[1].x, FOGX[1].y, FOGX[1].z], deep: [FOGX[3].x, FOGX[3].y, FOGX[3].z], exposure: post.exposure,
       lift: post.floor, vibrance: post.vibrance, saturation: post.saturation, contrast: post.contrast, shadowTint: rgb(post.shadowTint), highTint: rgb(post.highTint),
       lamps: YARD[8], glow: GU.uEmitBoost.value, ...(hall ? { zenith: times(hall.up, seen / Math.PI), horizon: times(add(hall.up, hall.down), seen / 2 / Math.PI), ground: times(hall.down, seen / Math.PI) } : { zenith: times(sky.zenith, seen), horizon: times(sky.horizon, seen), ground: times(sky.haze, seen) }),

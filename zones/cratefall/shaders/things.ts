@@ -44,6 +44,17 @@ fn surface_fountain(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = @lit(p.col.rgb + .2 * edge + .12 * smoothstep(.7, .94, lace), p.nrm, .2, .34, 1.0, sun, p, z);
   return @end(c, .25 + .42 * edge + .24 * smoothstep(.18, .94, lace), p.nrm, p, z);
 }` });
+/** A lamp's light, or the day's, seen in the air of the arena: a cone, strongest where the light comes in and where it is looked into deepest. */
+export const beam = shader({
+  name: 'beam', uses: ['noise'], params: { strength: .2, flip: 0 },
+  code: `
+fn surface_beam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let deep = pow(max(abs(dot(p.nrm, p.view)), .0001), 1.6);
+  let y = clamp(mix(p.uv.y, 1.0 - p.uv.y, $flip), 0.0, 1.0);
+  let dust = @n(m, vec2f(p.uv.x, y), vec2f(2.0, .5), vec2f(0.0, -p.time * .06), p.ddx_uv, p.ddy_uv).r;
+  let a = deep * (.4 + .6 * dust) * pow(max(1.0 - y, .0001), 1.3) * $strength;
+  return Surface(p.col.rgb, clamp(a, 0.0, 1.0), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}` });
 /** What only shines: lamps, painted light, dark mouths of pipes. */
 export const glow = shader({
   name: 'glow', uses: ['end'], textures: ['base'], params: { shine: 1 },
@@ -149,16 +160,6 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c = mix(c, sky * .45 + sun * .5 + .12, foam * .85) + sun * ((spec + glint) * 3.0 * (.72 - foam * .42));
   a = max(max(a, foam * .85), clamp(glint + spec, 0.0, 1.0)) * smoothstep(0.0, .07, d);
   return @end(c, a, N, p, z);
-}` });
-/** Search beams over the skyline and light shafts: added light. */
-export const beam = shader({
-  name: 'beam', textures: ['noise'], params: { shine: 1 },
-  code: `
-fn surface_beam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let f = pow(abs(dot(p.nrm, p.view)), 1.6);
-  let n = ws_tex(m, $noise, vec2f(p.uv.x * 2.0, p.uv.y * .5 - p.time * .25), p.ddx_uv * 2.0, p.ddy_uv * .5).r;
-  let a = f * (.35 + .65 * n) * pow(max(1.0 - p.uv.y, 0.0), 1.3) * $shine * (1.0 - smoothstep(260.0, 420.0, p.dist));
-  return Surface(p.col.rgb * a, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }` });
 /** The meadow's painted tufts on cards. col.rgb is the soil's tint, col.a how ripe; extra: how far up the blade, which picture. */
 export const grass = shader({

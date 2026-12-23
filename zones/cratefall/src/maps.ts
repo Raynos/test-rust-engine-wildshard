@@ -1,6 +1,8 @@
 // The room's pictures, as plain ones: its texture arrays layer by layer, its ground maps, its lamp maps and its cloud cards.
 import { SRGBColorSpace, ClampToEdgeWrapping, type Texture } from 'three';
 import { pixels as fromTop } from '@engine2/sdk';
+import { noFiner } from './smooth.ts';
+import { streaks, type Streaks } from './streaks.ts';
 import { GU } from './room/gfx/material.ts';
 import { FOLIAGE } from './room/gfx/foliage.ts';
 import { DECALS } from './room/gfx/decals.ts';
@@ -40,18 +42,20 @@ function bleed(d: Uint8Array, w: number, h: number): Uint8Array {
   }
   return d;
 }
+const repeating = (d: Uint8Array, w: number, h: number, name: string, srgb: boolean): Texture => { const s = noFiner(d, w, h); return pixels(s.d, s.w, s.h, { name, srgb }); };
 export function plainPicture(t: Texture, name: string): Texture {
   const { data, width, height } = raw(t);
+  if (t.wrapS !== ClampToEdgeWrapping) return repeating(bleed(Uint8Array.from(data), width, height), width, height, name, t.colorSpace === SRGBColorSpace);
   return pixels(bleed(Uint8Array.from(data), width, height), width, height, { name, srgb: t.colorSpace === SRGBColorSpace, wrap: t.wrapS === ClampToEdgeWrapping ? 'clamp' : 'repeat' });
 }
 const NAMES = ['flat', 'metal', 'planks', 'crate', 'concrete', 'cobble', 'brick', 'roof', 'stripe', 'canvas', 'rock', 'grass', 'dirt', 'plate', 'grate', 'bark', 'gravel', 'tile', 'rubber', 'leaves', 'paver', 'plaster', 'crate2', 'panel', 'sand', 'litter', 'redbrick', 'timber', 'brass', 'freestone', 'straw', 'endgrain', 'yard'];
 
-export interface Maps { base(layer: number): Texture; detail(layer: number): Texture; world: Record<string, Texture>; lamps: Record<string, Texture>; leafSheet: Texture; decalSheet: Texture; white: Texture }
+export interface Maps { base(layer: number): Texture; detail(layer: number): Texture; world: Record<string, Texture>; lamps: Record<string, Texture>; streaks: Record<string, Streaks>; leafSheet: Texture; decalSheet: Texture; white: Texture }
 
 export function pictures(room: Room): Maps {
   const made = new Map<string, Texture>(), S = room.tex.size, of = (what: 'albedo' | 'normal', layer: number): Texture => {
     const key = `${what} ${layer}`; let t = made.get(key);
-    if (!t) { const d = room.tex[what].image.data as Uint8Array, n = S * S * 4; made.set(key, (t = pixels(d.slice(layer * n, (layer + 1) * n), S, S, { name: `${NAMES[layer]}${what === 'normal' ? ' relief' : ''}`, srgb: what === 'albedo' }))); }
+    if (!t) { const d = room.tex[what].image.data as Uint8Array, n = S * S * 4; made.set(key, (t = repeating(d.slice(layer * n, (layer + 1) * n), S, S, `${NAMES[layer]}${what === 'normal' ? ' relief' : ''}`, what === 'albedo'))); }
     return t;
   };
   const clamp = (r: Raw, name: string, srgb = false): Texture => pixels(Uint8Array.from(r.data), r.width, r.height, { name, srgb, wrap: 'clamp' });
@@ -69,10 +73,10 @@ export function pictures(room: Room): Maps {
     if (!L.subarray(layer * n, (layer + 1) * n).some((v) => v > 0)) throw new Error(`no lamp shines in the map 'lamps ${layer}': the room's chunks.build() bakes them, so it has to run`);
     return pixels(d, R, R * 2, { name: `lamps ${layer}`, srgb: false, wrap: 'clamp' });
   };
-  const lamps = [lamp(0), lamp(1), lamp(2)];
+  const lamps = [lamp(0), lamp(1), lamp(2)], halls = streaks(1, room.physics), pit = streaks(2, room.physics);
   return {
     base: (l) => of('albedo', l), detail: (l) => of('normal', l), leafSheet: plainPicture(FOLIAGE.uLeaf.value!, 'leaves on cards'), decalSheet: plainPicture(DECALS.uDecal.value!, 'marks'), white: pixels(new Uint8Array(64).fill(255), 4, 4, { name: 'white' }),
-    lamps: { outside: lamps[0], vault: lamps[1], locks: lamps[1], workings: lamps[1], arena: lamps[2] },
+    lamps: { outside: lamps[0], vault: lamps[1], locks: lamps[1], workings: lamps[1], arena: lamps[2] }, streaks: { vault: halls, locks: halls, workings: halls, arena: pit },
     world: {
       noise: plainPicture(GU.uNoise.value as Texture, 'noise'), story: clamp(raw(STORY_U.uStory.value), 'ground stories'), track: clamp({ data: both, width: shade.width, height: shade.height }, 'wheel lines and shade'),
       ground: clamp({ ...ground, data: painted }, 'ground colour', t.colorMap.colorSpace === SRGBColorSpace), splat: clamp(raw(t.splatMap), 'ground kinds'),
