@@ -135,6 +135,8 @@ struct Kind {
     jobs: Vec<Handle>,
     /// The draw list of each job, or `NONE`.
     lists: Vec<u32>,
+    /// The draw list of each see-through material, or `NONE`: they are drawn in the order of the zone's file.
+    through: Vec<u32>,
     lamps: Vec<LampRow>,
     spaces: Vec<ZoneRow>,
     /// The first of its tables of final colours, among those of all kinds.
@@ -492,6 +494,7 @@ impl World {
                     first_job: 0,
                     jobs: vec![Handle::NONE; facts.jobs.len()],
                     lists: vec![NONE; facts.jobs.len()],
+                    through: vec![NONE; facts.looks.len()],
                     lamps: Vec::new(),
                     spaces: Vec::new(),
                     first_grade: 0,
@@ -706,6 +709,7 @@ impl World {
             k.at = At::default();
             k.jobs.fill(Handle::NONE);
             k.lists.fill(NONE);
+            k.through.fill(NONE);
         }
         self.showed.fill(NO_PART);
         self.active.clear();
@@ -1374,6 +1378,7 @@ impl World {
             ask.set(6, rank.into());
             let _ = self.loader_of(a.content).post_message(&ask);
         }
+        self.order_lists(r);
         self.move_things(r, time);
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
