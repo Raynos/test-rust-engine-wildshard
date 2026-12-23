@@ -58,7 +58,12 @@ fn small_pool_reversals() {
         rig.host.costs = costs.clone();
         let (mut thin, mut early) = (0, 0);
         // Twice, so that each kind opens again.
-        for (k, zone) in w.shards.iter().enumerate().chain(w.shards.iter().enumerate()) {
+        for (k, zone) in w
+            .shards
+            .iter()
+            .enumerate()
+            .chain(w.shards.iter().enumerate())
+        {
             let cell = layout
                 .places
                 .iter()
@@ -79,7 +84,10 @@ fn small_pool_reversals() {
                 rig.check()
                     .unwrap_or_else(|e| panic!("zone {k} {hz} Hz frame {i}: {e}"));
                 let [drawn, bare, before] = unmarked(&rig.brain, &costs);
-                assert_eq!(bare, 0, "zone {k} {hz} Hz frame {i}: of {drawn} batches that thin");
+                assert_eq!(
+                    bare, 0,
+                    "zone {k} {hz} Hz frame {i}: of {drawn} batches that thin"
+                );
                 (thin, early) = (thin + drawn, early + before);
                 if i > 0 && i * 4 % hz < 4 {
                     pending = pending.max(rig.brain.stats.queued + rig.brain.stats.in_flight);
@@ -94,7 +102,10 @@ fn small_pool_reversals() {
             println!("{hz} Hz zone {k}, {pages} page updates, peak {pending} pending on turn");
             assert!(pages > 0 && pending > 0);
         }
-        println!("{hz} Hz: {thin} batches that thin, {early} linked before their costs, {} tables came", rig.host.tables_came);
+        println!(
+            "{hz} Hz: {thin} batches that thin, {early} linked before their costs, {} tables came",
+            rig.host.tables_came
+        );
         assert!(thin > 0 && early > 0 && rig.host.tables_came > 40);
     }
 }

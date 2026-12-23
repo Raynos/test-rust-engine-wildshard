@@ -51,7 +51,12 @@ impl Net {
     }
     /// 100 Mbit/s with 60 ms to answer.
     pub fn internet() -> Self {
-        Self { latency_s: 0.06, jitter_s: 0.04, bytes_per_s: 12.5e6, ..Self::local() }
+        Self {
+            latency_s: 0.06,
+            jitter_s: 0.04,
+            bytes_per_s: 12.5e6,
+            ..Self::local()
+        }
     }
 }
 
@@ -110,7 +115,15 @@ pub struct Gpu {
 
 /// The rung without which a tile has no place in its zone's list.
 fn hangs_on(tile: u32) -> usize {
-    if PICTURE_MIPS.iter().zip([4, 1, 1]).any(|(m, n)| (*m..m + n).contains(&tile)) { FILE } else { TABLES }
+    if PICTURE_MIPS
+        .iter()
+        .zip([4, 1, 1])
+        .any(|(m, n)| (*m..m + n).contains(&tile))
+    {
+        FILE
+    } else {
+        TABLES
+    }
 }
 
 pub struct Host {
@@ -212,12 +225,18 @@ impl Host {
             };
             let gone = self.gone.is_some_and(|g| g.0 == a.content);
             self.in_vain += u32::from(gone);
-            let sizes: [u8; 16] = std::array::from_fn(|k| 3 + ((a.what as usize * 7 + k * 5 + a.content as usize) % 14) as u8);
+            let sizes: [u8; 16] = std::array::from_fn(|k| {
+                3 + ((a.what as usize * 7 + k * 5 + a.content as usize) % 14) as u8
+            });
             // Now and then an answer is a page short.
             let there = usize::from(a.pages) - usize::from(self.short && a.ticket % 29 == 0);
             let mut give = || {
                 let record = (a.good && !gone).then_some(record);
-                if self.packed && !a.tiles { brain.arrived_sized(a.ticket, record, &self.ups, &sizes[..there]); } else { brain.arrived_with(a.ticket, record, &self.ups) }
+                if self.packed && !a.tiles {
+                    brain.arrived_sized(a.ticket, record, &self.ups, &sizes[..there]);
+                } else {
+                    brain.arrived_with(a.ticket, record, &self.ups)
+                }
             };
             match self.watch_arrivals {
                 Some(watch) => watch(&mut give),
@@ -242,7 +261,12 @@ impl Host {
                 self.gpu.seat_of.insert((s.content, s.rung), s.seat);
                 self.tables_came += 1;
             }
-            let costs = good.then(|| self.costs.get(s.content as usize).cloned().unwrap_or_default());
+            let costs = good.then(|| {
+                self.costs
+                    .get(s.content as usize)
+                    .cloned()
+                    .unwrap_or_default()
+            });
             match self.watch_arrivals {
                 Some(watch) => {
                     let mut costs = Some(costs);
@@ -278,24 +302,40 @@ impl Host {
                 self.gpu.seats[usize::from(s.rung)][usize::from(s.seat)].1 = brain.frame - 1;
                 // The ground's picture hangs on the file, all other tiles on the tables.
                 let rung = usize::from(s.rung);
-                self.gpu.tile_table.retain(|t, _| t.0 != s.content || rung != hangs_on(t.1));
+                self.gpu
+                    .tile_table
+                    .retain(|t, _| t.0 != s.content || rung != hangs_on(t.1));
             }
         }
         for s in brain.table_asks() {
             let wire = self.table_bytes[usize::from(s.rung)];
             self.wire_bytes += wire;
             self.line_free = self.line_free.max(now) + wire / self.net.bytes_per_s;
-            self.tables.push((self.line_free + self.net.latency_s + self.net.jitter_s * f64::from(self.rng.unit()), *s));
+            self.tables.push((
+                self.line_free
+                    + self.net.latency_s
+                    + self.net.jitter_s * f64::from(self.rng.unit()),
+                *s,
+            ));
         }
         for c in brain.copies().iter().filter(|c| !c.tiles) {
             let s = usize::from(c.slot);
             let g = &mut self.gpu;
             // Whatever still points here was drawn last frame.
-            let last = if g.users[s] > 0 { brain.frame - 1 } else { g.last_drawn[s] };
+            let last = if g.users[s] > 0 {
+                brain.frame - 1
+            } else {
+                g.last_drawn[s]
+            };
             g.overwrites += u32::from(last > input.gpu_done);
             let [number, content, group] = self.asked[c.ticket as usize % 1024];
             assert_eq!(number, c.ticket, "copying something nobody asked for");
-            g.slots[s] = Held { content, group, part: c.part, full: true };
+            g.slots[s] = Held {
+                content,
+                group,
+                part: c.part,
+                full: true,
+            };
         }
         for c in brain.copies().iter().filter(|c| c.tiles) {
             let [number, content, block] = self.asked[c.ticket as usize % 1024];
@@ -308,7 +348,9 @@ impl Host {
         for c in brain.tile_changes() {
             // Without its tables a zone has no list of tiles to write in. It comes whole later.
             let rung = hangs_on(c.first);
-            if !self.gpu.seats[rung].is_empty() && !self.gpu.seat_of.contains_key(&(c.content, rung as u8)) {
+            if !self.gpu.seats[rung].is_empty()
+                && !self.gpu.seat_of.contains_key(&(c.content, rung as u8))
+            {
                 continue;
             }
             for (i, &slot) in c.slots[..usize::from(c.count)].iter().enumerate() {
@@ -339,22 +381,36 @@ impl Host {
             // The file's segments that hold what was asked for.
             let mut near = Vec::new();
             if let (true, Some(file)) = (a.near, self.near_pages.get(a.content as usize)) {
-                let shape = brain.pages.table.get(key(a.content, a.what)).expect("near pages without their shapes");
+                let shape = brain
+                    .pages
+                    .table
+                    .get(key(a.content, a.what))
+                    .expect("near pages without their shapes");
                 let first = brain.pages.assets[shape as usize].first;
-                near.extend((0..16).filter(|k| a.first_page >> k & 1 == 1).map(|k| file[(first + k) as usize] / n.segment));
+                near.extend(
+                    (0..16)
+                        .filter(|k| a.first_page >> k & 1 == 1)
+                        .map(|k| file[(first + k) as usize] / n.segment),
+                );
                 near.dedup();
             }
             let segments: Vec<u32> = match () {
                 () if !near.is_empty() => near,
                 () if a.near => vec![NEAR | a.what],
                 () if a.tiles => vec![a.what],
-                () => (a.first_page / n.segment..=(a.first_page + u32::from(a.pages) - 1) / n.segment).collect(),
+                () => (a.first_page / n.segment
+                    ..=(a.first_page + u32::from(a.pages) - 1) / n.segment)
+                    .collect(),
             };
             for s in segments {
                 let place = (a.content, s, a.tiles);
                 let have = self.segments.get(&place).copied();
                 let t = have.unwrap_or_else(|| {
-                    let pages = if a.tiles { f64::from(a.pages) } else { f64::from(n.segment) };
+                    let pages = if a.tiles {
+                        f64::from(a.pages)
+                    } else {
+                        f64::from(n.segment)
+                    };
                     let raw = pages * 16_384.0;
                     let wire = raw * if a.tiles { n.tile_wire } else { n.page_wire };
                     self.segment_pages += pages as u64;
@@ -372,10 +428,22 @@ impl Host {
                 self.segments.insert(place, t);
                 ready = ready.max(t);
             }
-            self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, if a.near { NEAR | a.what } else { a.what }];
+            self.asked[a.ticket as usize % 1024] = [
+                a.ticket,
+                a.content,
+                if a.near { NEAR | a.what } else { a.what },
+            ];
             if self.rng.unit() >= n.lost {
                 let good = self.rng.unit() >= n.broken;
-                let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, near: a.near, good, pages: a.pages };
+                let answer = Answer {
+                    ticket: a.ticket,
+                    content: a.content,
+                    what: a.what,
+                    tiles: a.tiles,
+                    near: a.near,
+                    good,
+                    pages: a.pages,
+                };
                 self.answers.push(Reverse((Time(ready.max(now)), answer)));
             }
         }
@@ -388,7 +456,8 @@ impl Host {
             && let Some(w) = brain.shaders.wishes().first().copied()
         {
             brain.shaders.started(w.id, w.turn);
-            let took = self.net.shader_fetch_s + self.net.compile_s * (0.8 + 0.4 * f64::from(self.rng.unit()));
+            let took = self.net.shader_fetch_s
+                + self.net.compile_s * (0.8 + 0.4 * f64::from(self.rng.unit()));
             self.compiling.push((now + took, w.id, w.turn));
         }
     }

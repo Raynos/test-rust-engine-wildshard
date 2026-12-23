@@ -11,11 +11,31 @@ use stream::{Config, Sabotage};
 /// Flies up and down over one zone, past where its picture goes, turning back at different
 /// moments. Returns how often the last tile went, and how often a picture turned half way.
 fn up_and_down(sabotage: Sabotage) -> Result<(u32, u32), String> {
-    let zone = Zone::new(Kind { picture: true, ..LIGHT[0] }, 5, 0.0, 650);
-    let places = vec![Placement { origin: WorldPos::new(0, 0, [0.0; 3]), content: 0 }];
-    let world = World { places, zones: vec![zone], real: Vec::new() };
+    let zone = Zone::new(
+        Kind {
+            picture: true,
+            ..LIGHT[0]
+        },
+        5,
+        0.0,
+        650,
+    );
+    let places = vec![Placement {
+        origin: WorldPos::new(0, 0, [0.0; 3]),
+        content: 0,
+    }];
+    let world = World {
+        places,
+        zones: vec![zone],
+        real: Vec::new(),
+    };
     // So few that a spare tile is dropped at once.
-    let cfg = Config { tile_slots: 32, tile_limit: 32, sabotage, ..Config::laptop() };
+    let cfg = Config {
+        tile_slots: 32,
+        tile_limit: 32,
+        sabotage,
+        ..Config::laptop()
+    };
     let step = FRAME as f32 / cfg.ease_s + 1.0e-3;
     let mut rig = Rig::new(cfg, Net::local(), &world, 7);
     let (mut high, mut up, mut trips) = (10_000.0f32, true, 0);
@@ -24,14 +44,23 @@ fn up_and_down(sabotage: Sabotage) -> Result<(u32, u32), String> {
     for f in 0..14_000 {
         let speed = if up { 2000.0 } else { -2000.0 };
         high += speed * FRAME as f32;
-        rig.frame(WorldPos::new(0, 0, [0.0, high, 0.0]), [0.0, speed, 0.0], false, &mut |work| work());
+        rig.frame(
+            WorldPos::new(0, 0, [0.0, high, 0.0]),
+            [0.0, speed, 0.0],
+            false,
+            &mut |work| work(),
+        );
         if f % 16 == 0 {
             rig.check()?;
         }
         let shows = rig.brain.picture(0, PICTURE_MIPS);
-        let has = PICTURE_MIPS.iter().any(|&m| rig.brain.tile_block(0, m).is_some());
+        let has = PICTURE_MIPS
+            .iter()
+            .any(|&m| rig.brain.tile_block(0, m).is_some());
         if (shows - last).abs() > step {
-            return Err(format!("frame {f}, {high:.0} m up: from {last} to {shows} at once"));
+            return Err(format!(
+                "frame {f}, {high:.0} m up: from {last} to {shows} at once"
+            ));
         }
         gone += u32::from(had && !has);
         if shows != last {
@@ -56,7 +85,10 @@ fn up_and_down(sabotage: Sabotage) -> Result<(u32, u32), String> {
 fn a_ground_picture_comes_and_goes_slowly() {
     let (gone, turned) = up_and_down(Sabotage::None).unwrap();
     println!("the last tile went {gone} times, and {turned} pictures turned half way");
-    assert!(gone > 3 && turned > 3, "{gone} and {turned}: the flight must try both");
+    assert!(
+        gone > 3 && turned > 3,
+        "{gone} and {turned}: the flight must try both"
+    );
     let e = up_and_down(Sabotage::CutPicturesShort).expect_err("the check must notice");
     println!("without the rule: {e}");
     assert!(e.contains("at once"), "{e}");
@@ -65,11 +97,30 @@ fn a_ground_picture_comes_and_goes_slowly() {
 /// Flies past a zone with plants, over and over, with this much room for tiles. Returns in how
 /// many frames their texture was missing within their reach, and how often it went.
 fn past_plants(tiles: u32) -> (u32, u32) {
-    let zone = Zone::new(Kind { plants: true, ..LIGHT[0] }, 5, 0.0, 650);
+    let zone = Zone::new(
+        Kind {
+            plants: true,
+            ..LIGHT[0]
+        },
+        5,
+        0.0,
+        650,
+    );
     let edge = zone.info().bounds[3];
-    let places = vec![Placement { origin: WorldPos::new(0, 0, [0.0; 3]), content: 0 }];
-    let world = World { places, zones: vec![zone], real: Vec::new() };
-    let cfg = Config { tile_slots: tiles, tile_limit: tiles, ..Config::laptop() };
+    let places = vec![Placement {
+        origin: WorldPos::new(0, 0, [0.0; 3]),
+        content: 0,
+    }];
+    let world = World {
+        places,
+        zones: vec![zone],
+        real: Vec::new(),
+    };
+    let cfg = Config {
+        tile_slots: tiles,
+        tile_limit: tiles,
+        ..Config::laptop()
+    };
     let mut rig = Rig::new(cfg, Net::local(), &world, 7);
     let (mut x, mut speed) = (edge + 1500.0, -120.0f32);
     let (mut had, mut missing, mut went) = (false, 0, 0);
@@ -78,7 +129,12 @@ fn past_plants(tiles: u32) -> (u32, u32) {
         if x < edge - 100.0 || x > edge + 1500.0 {
             speed = -speed;
         }
-        rig.frame(WorldPos::new(0, 0, [x, 60.0, 0.0]), [speed, 0.0, 0.0], false, &mut |work| work());
+        rig.frame(
+            WorldPos::new(0, 0, [x, 60.0, 0.0]),
+            [speed, 0.0, 0.0],
+            false,
+            &mut |work| work(),
+        );
         let has = rig.brain.tile_block(0, PLANTS.block).is_some();
         missing += u32::from(!has && x < edge + PLANTS.reach);
         went += u32::from(had && !has);
@@ -90,7 +146,11 @@ fn past_plants(tiles: u32) -> (u32, u32) {
 /// Without their texture they'd be whole cards.
 #[test]
 fn plants_have_their_texture_wherever_they_stand() {
-    assert_eq!(past_plants(64), (0, 0), "with room, it comes in time and stays as a spare");
+    assert_eq!(
+        past_plants(64),
+        (0, 0),
+        "with room, it comes in time and stays as a spare"
+    );
     let (_, went) = past_plants(32);
     assert!(went > 0, "without room, it goes when nobody is near");
 }

@@ -1374,7 +1374,9 @@ mod tests {
         let stored = cut(front);
         for front in [front.to_vec(), mended(stored.clone())] {
             let s = Start::of(&front).unwrap();
-            assert!((s.hash, s.size, s.len()) == (whole.hash, whole.size, whole.len()));
+            assert!(
+                (s.hash, s.size, s.bytes().len()) == (whole.hash, whole.size, whole.bytes().len())
+            );
             assert!(Pieces::of(&s).unwrap() == pieces);
         }
         // Nothing lies on disk twice, and nothing is left out but the room between two packs.

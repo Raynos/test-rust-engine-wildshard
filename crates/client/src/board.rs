@@ -703,7 +703,7 @@ mod tests {
                 let give = |claim: Claim, some: &[u32]| {
                     let check: Vec<u32> = some.iter().map(|q| q ^ 0xabcd).collect();
                     let parts = [cast_slice(some), &[], cast_slice(&check)];
-                    board.give(claim, (0, some[0] % 7 == 0), share, parts)
+                    board.give(claim, (0, some[0].is_multiple_of(7)), share, parts)
                 };
                 let [
                     mut helped,

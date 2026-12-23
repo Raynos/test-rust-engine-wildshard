@@ -22,24 +22,62 @@ const BESIDE: u32 = 13;
 fn world(without: Option<u32>) -> World {
     let (mut zones, mut places) = (Vec::new(), Vec::new());
     for c in 0..25u32 {
-        let kind = if c.is_multiple_of(3) { MIDDLING[0] } else { LIGHT[0] };
-        zones.push(Zone::exact(Kind { near: true, ..kind }, mix(c.into()), COUNTS, 1 + (c % 5) as u8, 650));
+        let kind = if c.is_multiple_of(3) {
+            MIDDLING[0]
+        } else {
+            LIGHT[0]
+        };
+        zones.push(Zone::exact(
+            Kind { near: true, ..kind },
+            mix(c.into()),
+            COUNTS,
+            1 + (c % 5) as u8,
+            650,
+        ));
         if without != Some(c) {
-            places.push(Placement { origin: WorldPos::new(c as i32 % 5 - 2, c as i32 / 5 - 2, [0.0; 3]), content: c });
+            places.push(Placement {
+                origin: WorldPos::new(c as i32 % 5 - 2, c as i32 / 5 - 2, [0.0; 3]),
+                content: c,
+            });
         }
     }
-    World { places, zones, real: Vec::new() }
+    World {
+        places,
+        zones,
+        real: Vec::new(),
+    }
 }
 
 fn config(seats: bool) -> Config {
-    let seats = if seats { [30, 30, 30, 0, 0] } else { [0; RUNGS] };
-    Config { page_slots: 12_000, page_limit: 11_000, tile_slots: 6000, tile_limit: 5500, nodes: 14_000, kid_chunks: 40_000, tex_chunks: 12_000, back_px_per_s: 0.8, seats, ..Config::laptop() }
+    let seats = if seats {
+        [30, 30, 30, 0, 0]
+    } else {
+        [0; RUNGS]
+    };
+    Config {
+        page_slots: 12_000,
+        page_limit: 11_000,
+        tile_slots: 6000,
+        tile_limit: 5500,
+        nodes: 14_000,
+        kid_chunks: 40_000,
+        tex_chunks: 12_000,
+        back_px_per_s: 0.8,
+        seats,
+        ..Config::laptop()
+    }
 }
 
 const EYE: [f32; 3] = [20.0, 30.0, 20.0];
 
 fn rig(world: &World, seats: bool) -> Rig<'_> {
-    let net = Net { bytes_per_s: 30.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let net = Net {
+        bytes_per_s: 30.0e6,
+        latency_s: 0.03,
+        jitter_s: 0.01,
+        segment: 1,
+        ..Net::local()
+    };
     let mut rig = Rig::new(config(seats), net, world, 1);
     rig.brain.line_brings(net.bytes_per_s as f32, 0.04);
     rig.brain.look([1.0, 0.0, 0.0]);
@@ -54,7 +92,11 @@ fn stand(rig: &mut Rig, at: WorldPos, seconds: u32) -> (f32, u32) {
         rig.frame(at, [0.0; 3], false, &mut |work| work());
         rig.check().unwrap();
         let s = &rig.brain.stats;
-        let open = if rig.host.gone.is_some() { s.in_flight - s.lost_pages.min(s.in_flight) } else { s.queued + s.in_flight };
+        let open = if rig.host.gone.is_some() {
+            s.in_flight - s.lost_pages.min(s.in_flight)
+        } else {
+            s.queued + s.in_flight
+        };
         quiet = if open + s.easing == 0 { quiet + 1 } else { 0 };
         if done.is_some() {
             later += u32::from(quiet == 0);
@@ -88,15 +130,30 @@ fn a_lost_zone(gone: u32, seats: bool) {
     let s = lost.brain.stats;
     println!(
         "zone {gone}, seats {seats}: complete after {:.1} s without it, {:.1} s with it, {:.1} s while it is lost; wants {:.2} px; {} questions in 40 s, pages {} without it and {} now, missing again in {} frames",
-        there.0, full.0, came.0, lost.brain.wanted_px(), lost.host.in_vain, without.brain.stats.pages_needed, s.pages_needed, came.1
+        there.0,
+        full.0,
+        came.0,
+        lost.brain.wanted_px(),
+        lost.host.in_vain,
+        without.brain.stats.pages_needed,
+        s.pages_needed,
+        came.1
     );
-    assert!(there.0 < 40.0 && full.0 < 40.0, "the test itself never gets there");
+    assert!(
+        there.0 < 40.0 && full.0 < 40.0,
+        "the test itself never gets there"
+    );
     assert!(came.0 < there.0 + 3.0, "never complete, or late");
     assert_eq!(came.1, 0, "a question now and then isn't something missing");
     assert!((lost.brain.wanted_px() - without.brain.wanted_px()).abs() < 1.0e-3);
     let (a, b) = (drawn(&without), drawn(&lost));
     for c in (0..25).filter(|&c| c != gone as usize) {
-        assert!(b[c] >= a[c], "zone {c} is coarser: {} pages for {}", b[c], a[c]);
+        assert!(
+            b[c] >= a[c],
+            "zone {c} is coarser: {} pages for {}",
+            b[c],
+            a[c]
+        );
     }
     let before = lost.host.in_vain;
     stand(&mut lost, at, 60);
@@ -104,8 +161,14 @@ fn a_lost_zone(gone: u32, seats: bool) {
     println!("  {more} questions in the next minute");
     // One every eight seconds for each thing that is wanted of it: its first group, and with few seats its tables.
     assert!((1..=60).contains(&more), "{more} questions");
-    let (room, more_room) = (without.brain.stats.pages_needed, lost.brain.stats.pages_needed);
-    assert!(more_room <= room + room / 100, "it takes room: {more_room} pages for {room}");
+    let (room, more_room) = (
+        without.brain.stats.pages_needed,
+        lost.brain.stats.pages_needed,
+    );
+    assert!(
+        more_room <= room + room / 100,
+        "it takes room: {more_room} pages for {room}"
+    );
     // It is back.
     lost.host.gone = None;
     let back = stand(&mut lost, at, 60);
@@ -138,7 +201,9 @@ fn a_file_that_goes_in_the_middle_leaves_what_is_there() {
     let low = WorldPos::new(0, 0, EYE);
     let (done, later) = stand(&mut rig, low, 60);
     let now = drawn(&rig)[HERE as usize];
-    println!("{some} pages before, {now} after; complete after {done:.1} s, missing again in {later} frames");
+    println!(
+        "{some} pages before, {now} after; complete after {done:.1} s, missing again in {later} frames"
+    );
     assert!(some > 0 && now > 0 && done < 60.0 && later == 0);
     rig.host.gone = None;
     stand(&mut rig, low, 60);
@@ -159,7 +224,10 @@ fn a_dead_line_gives_nothing_up_at_once() {
         rig.frame(at, [0.0; 3], false, &mut |work| work());
     }
     let s = rig.brain.stats;
-    println!("after 5 s without a good answer: {} still waited for", s.queued + s.in_flight);
+    println!(
+        "after 5 s without a good answer: {} still waited for",
+        s.queued + s.in_flight
+    );
     assert!(s.queued + s.in_flight > 0);
     rig.host.net.broken = 0.0;
     let (done, _) = stand(&mut rig, at, 60);

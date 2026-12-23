@@ -2,6 +2,7 @@
 //! middle of a slide is no jump.
 #![cfg(not(debug_assertions))] // two minutes without optimization
 
+use stream::Config;
 use stream::costs::{Clump, Costs, GroupCost, STEPS};
 use stream::layout::mix;
 use stream::meta::Placement;
@@ -10,7 +11,6 @@ use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{FOREST, World, Zone};
 use stream::sim::parting::{all_weights, unmarked, weights};
-use stream::Config;
 
 #[test]
 fn braking_and_speeding_up_never_make_a_slide_jump() {
@@ -18,11 +18,26 @@ fn braking_and_speeding_up_never_make_a_slide_jump() {
     for z in -4..=4 {
         for x in -4..=4 {
             zones.push(Zone::new(FOREST, mix(zones.len() as u64), 0.3, 650));
-            places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: zones.len() as u32 - 1 });
+            places.push(Placement {
+                origin: WorldPos::new(x, z, [0.0; 3]),
+                content: zones.len() as u32 - 1,
+            });
         }
     }
-    let world = World { places, zones, real: Vec::new() };
-    let mut rig = Rig::new(Config::laptop(), Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
+    let world = World {
+        places,
+        zones,
+        real: Vec::new(),
+    };
+    let mut rig = Rig::new(
+        Config::laptop(),
+        Net {
+            bytes_per_s: 60.0e6,
+            ..Net::local()
+        },
+        &world,
+        7,
+    );
     rig.step = 1.0 / 60.0;
     let dt = rig.step as f32;
     let mut at = WorldPos::new(0, 0, [40.0, 20.0, 60.0]);
@@ -33,7 +48,14 @@ fn braking_and_speeding_up_never_make_a_slide_jump() {
     let (mut seen, mut across, mut fastest, mut was) = ([0u32; 3], 0, [0.0f32; 3], 0.0f32);
     for n in 0..1200 {
         // Changes every 0.35 s, which is shorter than any slide.
-        let (k, speed) = [(2, 200.0f32), (0, 0.0), (1, 50.0), (2, -200.0), (0, 0.0), (1, -50.0)][n / 21 % 6];
+        let (k, speed) = [
+            (2, 200.0f32),
+            (0, 0.0),
+            (1, 50.0),
+            (2, -200.0),
+            (0, 0.0),
+            (1, -50.0),
+        ][n / 21 % 6];
         at = at.moved([0.0, 0.0, speed * dt]);
         rig.brain.look([0.0, -0.1, 1.0]);
         rig.frame(at, [0.0, 0.0, speed], false, &mut |f| f());
@@ -41,7 +63,9 @@ fn braking_and_speeding_up_never_make_a_slide_jump() {
         let now = weights(&rig.brain);
         let long = (100.0 / speed.abs().max(1.0)).clamp(0.4, 2.0);
         for (id, w) in &now {
-            let Some(from) = before.get(id).filter(|v| *v != w) else { continue };
+            let Some(from) = before.get(id).filter(|v| *v != w) else {
+                continue;
+            };
             let step = (w - from).abs();
             assert!(step <= dt / long * 1.01, "a step of {step} at {speed} m/s");
             seen[k] += 1;
@@ -50,8 +74,13 @@ fn braking_and_speeding_up_never_make_a_slide_jump() {
         }
         (before, was) = (now, speed);
     }
-    println!("steps at 0, 50 and 200 m/s: {seen:?}, in the frame of a change {across}, fastest {fastest:?} of what is allowed");
-    assert!(seen.iter().all(|n| *n > 100) && across > 20, "{seen:?} {across}");
+    println!(
+        "steps at 0, 50 and 200 m/s: {seen:?}, in the frame of a change {across}, fastest {fastest:?} of what is allowed"
+    );
+    assert!(
+        seen.iter().all(|n| *n > 100) && across > 20,
+        "{seen:?} {across}"
+    );
     assert!(fastest.iter().all(|f| *f > 0.9), "{fastest:?}");
 }
 
@@ -59,19 +88,55 @@ fn braking_and_speeding_up_never_make_a_slide_jump() {
 /// lost its seat and gets another, everything begins again.
 #[test]
 fn the_mark_comes_with_the_seat() {
-    let zones: Vec<_> = (0..9).map(|k| Zone::new(FOREST, mix(k), 0.3, 650)).collect();
+    let zones: Vec<_> = (0..9)
+        .map(|k| Zone::new(FOREST, mix(k), 0.3, 650))
+        .collect();
     let mut places = Vec::new();
     for z in -4..=4i32 {
         for x in -4..=4i32 {
-            places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: ((x + 4) % 3 + (z + 4) % 3 * 3) as u32 });
+            places.push(Placement {
+                origin: WorldPos::new(x, z, [0.0; 3]),
+                content: ((x + 4) % 3 + (z + 4) % 3 * 3) as u32,
+            });
         }
     }
-    let world = World { places, zones, real: Vec::new() };
-    let clump = Clump { radius: 10.0, count: 9.0, thin_from: 100.0, gone_at: 200.0, ..Clump::default() };
-    let costs = Costs { groups: vec![GroupCost { clumps: 1, ..GroupCost::default() }; 200_000], clumps: vec![clump], curves: vec![[[1.0, 90.0]; STEPS]] };
+    let world = World {
+        places,
+        zones,
+        real: Vec::new(),
+    };
+    let clump = Clump {
+        radius: 10.0,
+        count: 9.0,
+        thin_from: 100.0,
+        gone_at: 200.0,
+        ..Clump::default()
+    };
+    let costs = Costs {
+        groups: vec![
+            GroupCost {
+                clumps: 1,
+                ..GroupCost::default()
+            };
+            200_000
+        ],
+        clumps: vec![clump],
+        curves: vec![[[1.0, 90.0]; STEPS]],
+    };
     let truth = vec![costs; 9];
-    let net = Net { latency_s: 0.1, ..Net::local() };
-    let mut rig = Rig::new(Config { seats: [9, 6, 4, 3, 2], ..Config::laptop() }, net, &world, 7);
+    let net = Net {
+        latency_s: 0.1,
+        ..Net::local()
+    };
+    let mut rig = Rig::new(
+        Config {
+            seats: [9, 6, 4, 3, 2],
+            ..Config::laptop()
+        },
+        net,
+        &world,
+        7,
+    );
     rig.host.costs = truth.clone();
     let mut at = WorldPos::new(-1, -1, [0.0, 20.0, 0.0]);
     let (mut drawn, mut early) = (0, 0);
@@ -85,7 +150,10 @@ fn the_mark_comes_with_the_seat() {
         assert_eq!(bare, 0, "of {thin} thinning groups in frame {n}");
         (drawn, early) = (drawn + thin, early + before);
     }
-    println!("{drawn} drawn, {early} linked before their costs, {} tables came", rig.host.tables_came);
+    println!(
+        "{drawn} drawn, {early} linked before their costs, {} tables came",
+        rig.host.tables_came
+    );
     assert!(drawn > 1000 && early > 100 && rig.host.tables_came > 60);
 }
 
@@ -96,11 +164,26 @@ fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
     for z in -4..=4 {
         for x in -4..=4 {
             zones.push(Zone::new(FOREST, mix(zones.len() as u64), 0.3, 650));
-            places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: zones.len() as u32 - 1 });
+            places.push(Placement {
+                origin: WorldPos::new(x, z, [0.0; 3]),
+                content: zones.len() as u32 - 1,
+            });
         }
     }
-    let world = World { places, zones, real: Vec::new() };
-    let mut rig = Rig::new(Config::laptop(), Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
+    let world = World {
+        places,
+        zones,
+        real: Vec::new(),
+    };
+    let mut rig = Rig::new(
+        Config::laptop(),
+        Net {
+            bytes_per_s: 60.0e6,
+            ..Net::local()
+        },
+        &world,
+        7,
+    );
     rig.step = 1.0 / 60.0;
     let dt = rig.step as f32;
     let mut at = WorldPos::new(0, 0, [40.0, 20.0, 60.0]);
@@ -130,7 +213,13 @@ fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
                 }
                 was => {
                     let was = was.map_or(0.0, |v| v.0);
-                    let which = if was == 0.0 { 0 } else if w == 0.0 { 1 } else { 2 };
+                    let which = if was == 0.0 {
+                        0
+                    } else if w == 0.0 {
+                        1
+                    } else {
+                        2
+                    };
                     came += u32::from(which == 0 && w > 0.0);
                     left += u32::from(which == 1);
                     worst[which] = worst[which].max((w - was).abs());
@@ -143,9 +232,17 @@ fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
                 worst[1] = worst[1].max(w);
             }
         }
-        assert!(worst.iter().all(|w| *w <= most), "frame {n}: first, last and between {worst:?}, allowed {most}");
+        assert!(
+            worst.iter().all(|w| *w <= most),
+            "frame {n}: first, last and between {worst:?}, allowed {most}"
+        );
         before = now;
     }
-    println!("came {came}, left {left}, back in view {back}, of those {halfway} halfway; most at the first, the last and between: {worst:?}");
-    assert!(came > 100 && left > 20 && back > 500, "{came} {left} {back}");
+    println!(
+        "came {came}, left {left}, back in view {back}, of those {halfway} halfway; most at the first, the last and between: {worst:?}"
+    );
+    assert!(
+        came > 100 && left > 20 && back > 500,
+        "{came} {left} {back}"
+    );
 }

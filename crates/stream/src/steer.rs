@@ -17,14 +17,17 @@
 //! What it can't know is what hills hide, and plants. So the graphics card's own count, a few
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
-use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key};
-use crate::pool::State;
-use crate::seats::{Needing, loads_to, tighter};
-use crate::shaders::{LIVE_AT, live_until};
+use crate::brain::{
+    BLOCK_TRIS, Brain, Config, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_CAP,
+    NO_SLOT, Node, ON, Soft, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key,
+};
 use crate::costs::{Clump, cost};
 use crate::meta::MODEL;
+use crate::pool::State;
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
-use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, planes, sees, worst};
+use crate::seats::{Needing, loads_to, tighter};
+use crate::shaders::{LIVE_AT, live_until};
+use crate::view::{EYE, PerView, VIEWS, Views, WIDE, add, add_times, axes_of, planes, sees, worst};
 use crate::wheel::NONE;
 use crate::winners::BEHIND_MOST;
 use std::cell::Cell;
@@ -140,7 +143,11 @@ impl Curves {
     }
 
     fn page_sum(&mut self, m: usize, level: usize) -> &mut f32 {
-        if level >= SEEN { &mut self.pages[m][level - SEEN] } else { &mut self.outside[m][level] }
+        if level >= SEEN {
+            &mut self.pages[m][level - SEEN]
+        } else {
+            &mut self.outside[m][level]
+        }
     }
     const EMPTY: Curves = Curves {
         lists: [[[0.0; VIEWS]; LEVELS]; 2],
@@ -239,7 +246,9 @@ fn at(curve: &Levels, halvings: f32) -> f32 {
 fn fit(curve: &Levels, goal: f32) -> f32 {
     let last = curve[LEVELS - 1];
     let goal = goal.max(last * 1.02);
-    let Some(k) = (1..LEVELS).rev().find(|&k| curve[k - 1] > goal) else { return 0.0 };
+    let Some(k) = (1..LEVELS).rev().find(|&k| curve[k - 1] > goal) else {
+        return 0.0;
+    };
     let (fine, coarse) = (curve[k - 1], curve[k]);
     (k as f32 - ((goal - coarse) / (fine - coarse).max(1.0e-9)).clamp(0.0, 1.0)) / PER_HALVING
 }
@@ -293,7 +302,8 @@ impl Sizes {
     /// them late, so if the renderer itself leaves out the farthest things, only a real flood waits.
     pub fn no_room(&self, view_tris: f32, drops: bool) -> bool {
         let most = if drops { 2.0 } else { 1.05 };
-        let full = self.drawn_all * self.seen * f64::from(self.fix[0]) > f64::from(view_tris) * most;
+        let full =
+            self.drawn_all * self.seen * f64::from(self.fix[0]) > f64::from(view_tris) * most;
         self.refused.set(self.refused.get() | full);
         full
     }
@@ -317,11 +327,16 @@ impl Sizes {
 
     /// And will it in a moment, if it goes on turning and moves by `vel` a second?
     pub fn in_view_soon(&self, c: V3, radius: f32, vel: V3) -> bool {
-        self.in_view(c, radius) || self.aims[1..].iter().zip(SOON_S).any(|(a, s)| sees(a, std::array::from_fn(|k| c[k] - vel[k] * s), radius))
+        self.in_view(c, radius)
+            || self.aims[1..]
+                .iter()
+                .zip(SOON_S)
+                .any(|(a, s)| sees(a, std::array::from_fn(|k| c[k] - vel[k] * s), radius))
     }
     /// Has it turned so far that what waits is in the wrong order?
     pub fn new_order(&mut self) -> bool {
-        let new = dot(self.dir, self.order_dir) < SAME_ORDER * len(self.dir) * len(self.order_dir) || self.order_dir == [0.0; 3];
+        let new = dot(self.dir, self.order_dir) < SAME_ORDER * len(self.dir) * len(self.order_dir)
+            || self.order_dir == [0.0; 3];
         if new {
             self.order_dir = self.dir;
         }
@@ -332,14 +347,23 @@ impl Sizes {
     pub fn look(&mut self, dir: V3, cfg: &Config, dt: f32) {
         self.turned = dir != self.dir;
         for (aim, s) in self.aims.iter_mut().zip([0.0, SOON_S[0], SOON_S[1]]) {
-            let on = if self.dir == [0.0; 3] || dt <= 0.0 { 0.0 } else { s / dt };
+            let on = if self.dir == [0.0; 3] || dt <= 0.0 {
+                0.0
+            } else {
+                s / dt
+            };
             let turn: V3 = std::array::from_fn(|k| (dir[k] - self.dir[k]) * on);
             // At most about 60 degrees. A jump of the view says nothing about what comes next.
             let most = (1.7 / len(turn).max(1.0e-6)).min(1.0);
-            *aim = planes(axes_of(std::array::from_fn(|k| dir[k] + turn[k] * most)), cfg.aspect, cfg.fov_y);
+            *aim = planes(
+                axes_of(std::array::from_fn(|k| dir[k] + turn[k] * most)),
+                cfg.aspect,
+                cfg.fov_y,
+            );
         }
         self.dir = dir;
-        self.views.look(dir, cfg.aspect, cfg.fov_y, cfg.turn_deg.to_radians());
+        self.views
+            .look(dir, cfg.aspect, cfg.fov_y, cfg.turn_deg.to_radians());
     }
 
     pub fn turned(&self) -> bool {
@@ -348,12 +372,17 @@ impl Sizes {
 
     /// What must fit, of a sum for each direction.
     fn must_fit(&self, sum: &PerView, [wide, all]: [f32; 2]) -> f32 {
-        if self.dir == [0.0; 3] { worst(sum) } else { sum[EYE].max(sum[WIDE] * wide).max(worst(sum) * all) }
+        if self.dir == [0.0; 3] {
+            worst(sum)
+        } else {
+            sum[EYE].max(sum[WIDE] * wide).max(worst(sum) * all)
+        }
     }
 
     /// Learns from what the graphics card counted.
     pub fn compare(&mut self, real: Two<f32>, short: bool, down: f32, dt: f32, settling: bool) {
-        let same = dot(self.dir, self.swept_dir) > SAME_VIEW && (down - self.expected_at).abs() < 0.04;
+        let same =
+            dot(self.dir, self.swept_dir) > SAME_VIEW && (down - self.expected_at).abs() < 0.04;
         if !same {
             return;
         }
@@ -363,8 +392,16 @@ impl Sizes {
                 continue;
             }
             let ratio = (real[k] / self.expected[k]).clamp(0.2, 2.0);
-            let ratio = if ratio > *fix { ratio } else { (ratio * CARD_MARGIN).min(*fix) };
-            let seconds = if ratio > *fix || settling { UP_S } else { DOWN_S };
+            let ratio = if ratio > *fix {
+                ratio
+            } else {
+                (ratio * CARD_MARGIN).min(*fix)
+            };
+            let seconds = if ratio > *fix || settling {
+                UP_S
+            } else {
+                DOWN_S
+            };
             if ratio > *fix || !short {
                 *fix += (ratio - *fix) * (dt / seconds).min(1.0);
             }
@@ -375,8 +412,11 @@ impl Sizes {
 /// How many halvings of their distances the land and copies of models have given, so far down
 /// the ladder.
 fn given_at(down: f32) -> [f32; 2] {
-    let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP) + (down - FLOOR).max(0.0);
-    let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP) + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP);
+    let land = down.min(FIRST_STEP)
+        + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP)
+        + (down - FLOOR).max(0.0);
+    let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP)
+        + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP);
     [land, models]
 }
 
@@ -387,7 +427,14 @@ pub(crate) fn detail_at(down: f32) -> [f32; 2] {
 
 /// How far down until the land has given more than so many halvings.
 fn land_gives(halvings: f32) -> f32 {
-    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS }
+    halvings
+        + if halvings < FIRST_STEP {
+            0.0
+        } else if halvings < BOTH_STEPS {
+            FIRST_STEP
+        } else {
+            BOTH_STEPS
+        }
 }
 
 /// The same for models, which never give more than both steps.
@@ -404,9 +451,13 @@ fn models_give(halvings: f32) -> f32 {
 impl crate::Costs {
     /// Does any copy that this group places leave with distance?
     pub(crate) fn thins(&self, group: u32) -> bool {
-        let Some(g) = self.groups.get(group as usize) else { return false };
+        let Some(g) = self.groups.get(group as usize) else {
+            return false;
+        };
         let first = g.first_clump as usize;
-        self.clumps.get(first..first + usize::from(g.clumps)).is_some_and(|c| c.iter().any(|c| c.gone_at > 0.0))
+        self.clumps
+            .get(first..first + usize::from(g.clumps))
+            .is_some_and(|c| c.iter().any(|c| c.gone_at > 0.0))
     }
 }
 
@@ -438,14 +489,27 @@ impl Brain {
         let far = self.cfg.far_first;
         let away = (reach / d.max(0.01)).log2();
         let start = self.reach * NEAR_ERROR;
-        let doublings = if reach <= start { 0.0 } else { (reach / start).log2() };
-        if away * far <= 0.5 * doublings { away } else { (away - 0.5 * doublings) / (1.0 - far).max(0.01) }
+        let doublings = if reach <= start {
+            0.0
+        } else {
+            (reach / start).log2()
+        };
+        if away * far <= 0.5 * doublings {
+            away
+        } else {
+            (away - 0.5 * doublings) / (1.0 - far).max(0.01)
+        }
     }
 
     /// The level a thing needs: when it is wanted for its shape, and for loading at the
     /// margin in use and at the least one.
     #[inline]
-    fn levels(&self, d: f32, [reach, cap, held]: [f32; 3], [have, seen]: [bool; 2]) -> [Option<usize>; 3] {
+    fn levels(
+        &self,
+        d: f32,
+        [reach, cap, held]: [f32; 3],
+        [have, seen]: [bool; 2],
+    ) -> [Option<usize>; 3] {
         // Without a seat nothing of it is drawn there, whatever the quality.
         if d > loads_to(held) {
             return [None; 3];
@@ -454,7 +518,11 @@ impl Brain {
         // As in `wanted`: what is here already is kept a little longer.
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
         // The ladder is there at any quality.
-        let ladder = if self.winners.on { self.ladder(reach) } else { 0.0 };
+        let ladder = if self.winners.on {
+            self.ladder(reach)
+        } else {
+            0.0
+        };
         let seen = seen || self.winners.by_view;
         if !seen {
             lead = lead.min(ladder);
@@ -470,7 +538,15 @@ impl Brain {
         let now = d - lead * self.stats.margin - keep;
         let least = d - lead * MARGIN_MIN - keep;
         let here = level(now, load);
-        [level(d, reach), here, if least == now { here } else { level(least, load) }]
+        [
+            level(d, reach),
+            here,
+            if least == now {
+                here
+            } else {
+                level(least, load)
+            },
+        ]
     }
 
     /// For something outside the view: how many halvings of its distance it takes until it isn't loaded any
@@ -479,8 +555,17 @@ impl Brain {
     fn outside(&self, d: f32, reach: f32, have: bool) -> [usize; 3] {
         let lead = (self.cfg.lead_s * self.top).min(reach);
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
-        [d - lead * self.stats.margin - keep, d - lead * MARGIN_MIN - keep, d].map(|d| {
-            if d <= self.ladder(reach) { LEVELS - 1 } else { (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1) }
+        [
+            d - lead * self.stats.margin - keep,
+            d - lead * MARGIN_MIN - keep,
+            d,
+        ]
+        .map(|d| {
+            if d <= self.ladder(reach) {
+                LEVELS - 1
+            } else {
+                (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1)
+            }
         })
     }
 
@@ -495,14 +580,26 @@ impl Brain {
         let n = self.nodes[id as usize];
         let at = self.swept(n.cell);
         let ball = |b: &Box3| -> (V3, f32) {
-            (std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]), 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k])))
+            (
+                std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]),
+                0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k])),
+            )
         };
         let mut work = 2;
-        let d = if n.is(FIXED) { 0.0 } else { box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, !self.sizes.here)) };
-        let own = if n.is(FIXED) { [None; 3] } else { self.levels(d, [n.reach, n.cap, self.held(&n)], [true, !n.is(UNSEEN)]) };
+        let d = if n.is(FIXED) {
+            0.0
+        } else {
+            box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, !self.sizes.here))
+        };
+        let own = if n.is(FIXED) {
+            [None; 3]
+        } else {
+            self.levels(d, [n.reach, n.cap, self.held(&n)], [true, !n.is(UNSEEN)])
+        };
         if !n.is(FIXED) {
             let on = n.is(ON);
-            let away = (self.winners.by_view && n.is(UNSEEN)).then(|| self.outside(d, n.reach, true));
+            let away =
+                (self.winners.by_view && n.is(UNSEEN)).then(|| self.outside(d, n.reach, true));
             if let Some(k) = own[0] {
                 *self.sizes.sum.entry_sum(k, away.map(|a| a[2])) += f32::from(n.pages);
             }
@@ -514,7 +611,12 @@ impl Brain {
                 if known.is_none_or(|g| g.model == 0) && n.tris > 0 {
                     let (c, r) = ball(&n.bx);
                     let view = self.sizes.views.of(c, r, 1.0);
-                    self.count(own[0], on, &view, [1.0, fill].map(|f| f * f32::from(n.tris)));
+                    self.count(
+                        own[0],
+                        on,
+                        &view,
+                        [1.0, fill].map(|f| f * f32::from(n.tris)),
+                    );
                     work += 4;
                 }
                 // It takes the place of a part of each coarser one.
@@ -549,7 +651,11 @@ impl Brain {
                 };
                 // Copies of a zone share pages: count them once, for whoever needs them most.
                 let pages = f32::from(a.n);
-                let before = if a.swept == sweep { usize::from(a.counted[m]) } else { 0 };
+                let before = if a.swept == sweep {
+                    usize::from(a.counted[m])
+                } else {
+                    0
+                };
                 if before == 0 || k + 1 > before {
                     if before > 0 {
                         *self.sizes.sum.page_sum(m, before - 1) -= pages;
@@ -571,11 +677,21 @@ impl Brain {
     }
 
     /// Counts the near pages of a group, down to the level at which its zone's own shaders end before it.
-    fn count_near(&mut self, d: f32, n: &Node, id: u32, own: [Option<usize>; 2], away: Option<[usize; 3]>) -> u32 {
+    fn count_near(
+        &mut self,
+        d: f32,
+        n: &Node,
+        id: u32,
+        own: [Option<usize>; 2],
+        away: Option<[usize; 3]>,
+    ) -> u32 {
         let d = d - self.live_lead;
         let a = &self.pages.assets[n.asset as usize];
         // One copy of a zone speaks for all of them.
-        if d > LIVE_AT * LIVE_MORE || !a.has_record || a.who != id && (n.same_next != NONE || n.same_prev != NONE) {
+        if d > LIVE_AT * LIVE_MORE
+            || !a.has_record
+            || a.who != id && (n.same_next != NONE || n.same_prev != NONE)
+        {
             return 0;
         }
         let (mut tex, tex_n) = (a.tex, usize::from(a.tex_n));
@@ -589,9 +705,15 @@ impl Brain {
             let pages = t.count() as f32;
             for m in 0..2 {
                 if let Some(away) = away {
-                    let k = if d <= 0.0 { LEVELS - 1 } else { ((LIVE_AT * LIVE_MORE / d).log2() * PER_HALVING) as usize };
+                    let k = if d <= 0.0 {
+                        LEVELS - 1
+                    } else {
+                        ((LIVE_AT * LIVE_MORE / d).log2() * PER_HALVING) as usize
+                    };
                     *self.sizes.sum.page_sum(m, k.min(away[m])) += pages;
-                } else if let Some(k) = own[m] && let Some(live) = self.sizes.live.partition_point(|&l| l >= d).checked_sub(1) {
+                } else if let Some(k) = own[m]
+                    && let Some(live) = self.sizes.live.partition_point(|&l| l >= d).checked_sub(1)
+                {
                     *self.sizes.sum.page_sum(m, k.min(live) + SEEN) += pages;
                 }
             }
@@ -614,7 +736,13 @@ impl Brain {
                     let top = self.zones[self.places[cell as usize].content as usize].top;
                     if n.kids >> bit & 1 == 0 && top.pages > 0 {
                         let seen = self.kid_seen(n, false, bit as u32, cell, &top.bounds());
-                        work += self.look_ahead(cell, &top, [n.reach, n.cap, n.tight], None, [true, seen]);
+                        work += self.look_ahead(
+                            cell,
+                            &top,
+                            [n.reach, n.cap, n.tight],
+                            None,
+                            [true, seen],
+                        );
                     }
                 }
             }
@@ -634,19 +762,36 @@ impl Brain {
                 pending &= pending - 1;
                 let k = self.kid_lists.forward(&mut kid, &mut chunk, bit);
                 let seen = self.kid_seen(n, sure, bit, n.cell, &k.bounds());
-                work += self.look_ahead(n.cell, &k, [n.reach, n.cap, n.tight], Some((&n.bx, &mut parent_view)), [speaks, seen]);
+                work += self.look_ahead(
+                    n.cell,
+                    &k,
+                    [n.reach, n.cap, n.tight],
+                    Some((&n.bx, &mut parent_view)),
+                    [speaks, seen],
+                );
             }
         }
         work
     }
 
     /// Counts a finer group that has no node yet.
-    fn look_ahead(&mut self, cell: u32, k: &crate::meta::ChildRef, [above, cap, tight]: [f32; 3], up: Option<(&Box3, &mut Option<PerView>)>, [speaks, seen]: [bool; 2]) -> u32 {
+    fn look_ahead(
+        &mut self,
+        cell: u32,
+        k: &crate::meta::ChildRef,
+        [above, cap, tight]: [f32; 3],
+        up: Option<(&Box3, &mut Option<PerView>)>,
+        [speaks, seen]: [bool; 2],
+    ) -> u32 {
         let (at, bx) = (self.swept(cell), k.bounds());
         let content = self.places[cell as usize].content;
         let (reach, cap) = self.reach_of(k, above, cap);
         let held = self.seats.held(content, Needing::of(k), tighter(tight));
-        let least = if k.tier & MODEL != 0 { self.nearest(at, cell, k.group, !self.sizes.here) } else { 0.0 };
+        let least = if k.tier & MODEL != 0 {
+            self.nearest(at, cell, k.group, !self.sizes.here)
+        } else {
+            0.0
+        };
         let d = box_dist(at, &bx).max(least);
         let need = self.levels(d, [reach, cap, held], [false, seen]);
         if need[1].is_none() || self.by_key.get(key(cell, k.group)).is_some() {
@@ -654,12 +799,18 @@ impl Brain {
         }
         // Each of its coarser groups will count its share.
         let share = 1.0 / f32::from(k.parents.max(1));
-        let held = self.pages.table.get(key(content, k.group)).is_some_and(|a| self.pages.assets[a as usize].state != State::Free);
+        let held = self
+            .pages
+            .table
+            .get(key(content, k.group))
+            .is_some_and(|a| self.pages.assets[a as usize].state != State::Free);
         let away = (self.winners.by_view && !seen).then(|| self.outside(d, reach, false));
         for m in 0..2 {
             if let Some(l) = need[m + 1] {
                 let z = &mut self.sizes.sum;
-                let (nodes, l) = away.map_or((&mut z.nodes[m], l + SEEN), |a| (&mut z.nodes_outside[m], a[m]));
+                let (nodes, l) = away.map_or((&mut z.nodes[m], l + SEEN), |a| {
+                    (&mut z.nodes_outside[m], a[m])
+                });
                 nodes[l % SEEN] += share;
                 if speaks && !held {
                     *z.page_sum(m, l) += share * f32::from(k.pages);
@@ -668,27 +819,52 @@ impl Brain {
         }
         let Some(l) = need[0] else { return 2 };
         let ball = |b: &Box3| -> (V3, f32) {
-            (std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]), 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k])))
+            (
+                std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]),
+                0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k])),
+            )
         };
         *self.sizes.sum.entry_sum(l, away.map(|a| a[2])) += share * f32::from(k.pages);
-        let known = self.costs[content as usize].groups.get(k.group as usize).copied();
+        let known = self.costs[content as usize]
+            .groups
+            .get(k.group as usize)
+            .copied();
         let fill = known.map_or(0.0, |g| f32::from(g.fill) / 96.0);
         let mut work = 10;
         if known.is_none_or(|g| g.model == 0) {
             let (c, r) = ball(&bx);
             let view = self.sizes.views.of(c, r, 1.0);
-            self.count(Some(l), false, &view, [1.0, fill].map(|f| f * share * f32::from(k.tris)));
+            self.count(
+                Some(l),
+                false,
+                &view,
+                [1.0, fill].map(|f| f * share * f32::from(k.tris)),
+            );
         }
-        if let Some((up, cached)) = up && k.coarse_tris() != 0 {
+        if let Some((up, cached)) = up
+            && k.coarse_tris() != 0
+        {
             let view = cached.get_or_insert_with(|| {
                 let (c, r) = ball(up);
                 self.sizes.views.of(c, r, 1.0)
             });
-            self.count(Some(l), false, view, [1.0, fill].map(|f| -f * share * k.coarse_tris() as f32));
+            self.count(
+                Some(l),
+                false,
+                view,
+                [1.0, fill].map(|f| -f * share * k.coarse_tris() as f32),
+            );
         }
         // Each batch is a finer group of only one other.
         if let Some(g) = known.filter(|g| g.clumps > 0) {
-            work += self.count_copies(content as usize, g.first_clump, g.clumps, at, Some(l), false);
+            work += self.count_copies(
+                content as usize,
+                g.first_clump,
+                g.clumps,
+                at,
+                Some(l),
+                false,
+            );
         }
         work
     }
@@ -707,7 +883,15 @@ impl Brain {
     }
 
     /// Counts the copies in a batch, each clump at every detail that copies can have.
-    fn count_copies(&mut self, content: usize, first: u32, clumps: u16, at: V3, level: Option<usize>, now: bool) -> u32 {
+    fn count_copies(
+        &mut self,
+        content: usize,
+        first: u32,
+        clumps: u16,
+        at: V3,
+        level: Option<usize>,
+        now: bool,
+    ) -> u32 {
         let costs = &self.costs[content];
         let start = (self.reach * NEAR_ERROR).log2();
         let whole = WHOLE_WITHIN.log2();
@@ -729,11 +913,22 @@ impl Brain {
                 let mut sum = [0.0f32; 2];
                 for (copies, d) in copies.iter().zip(logs) {
                     let own = d - all;
-                    let full = if own > start { (2.0 * own - start).min(own + far) } else { own };
+                    let full = if own > start {
+                        (2.0 * own - start).min(own + far)
+                    } else {
+                        own
+                    };
                     // Near by nothing goes: `whole_near`, the other way round.
-                    let full = full.min(if d > whole { whole + (d - whole) / NEAR_POWER } else { d });
+                    let full = full.min(if d > whole {
+                        whole + (d - whole) / NEAR_POWER
+                    } else {
+                        d
+                    });
                     let [clusters, triangles] = cost(curve, full - per_error - c.big);
-                    sum = [sum[0] + copies * clusters * 96.0, sum[1] + copies * triangles];
+                    sum = [
+                        sum[0] + copies * clusters * 96.0,
+                        sum[1] + copies * triangles,
+                    ];
                 }
                 sum
             };
@@ -748,10 +943,16 @@ impl Brain {
                     add_times(&mut self.sizes.sum.lists[i][level], &view, by);
                 }
                 // At the finer levels each copy costs more.
-                for k in (FIRST_GIVE - 1..level.min(LAST_GIVE)).rev().filter(|&k| given_at(k as f32 / PER_HALVING)[1] < given_at((k + 1) as f32 / PER_HALVING)[1]) {
+                for k in (FIRST_GIVE - 1..level.min(LAST_GIVE)).rev().filter(|&k| {
+                    given_at(k as f32 / PER_HALVING)[1] < given_at((k + 1) as f32 / PER_HALVING)[1]
+                }) {
                     let finer = at_level(k);
                     for i in 0..2 {
-                        add_times(&mut self.sizes.sum.lists[i][k], &view, finer[i] - coarser[i]);
+                        add_times(
+                            &mut self.sizes.sum.lists[i][k],
+                            &view,
+                            finer[i] - coarser[i],
+                        );
                     }
                     coarser = finer;
                 }
@@ -776,11 +977,18 @@ impl Brain {
             self.sizes.seen = 1.0;
             (self.sizes.changed_at, self.sizes.calm, self.sizes.flown_s) = (now, 0, 0.0);
             (self.sizes.here, self.sizes.ahead, self.sizes.fix) = (true, [0.0; 3], [1.0; 2]);
-            (self.sizes.drawn[1], self.sizes.entries[1], self.sizes.entries_outside[1]) = ([0.0; LEVELS], [0.0; LEVELS], [0.0; LEVELS]);
+            (
+                self.sizes.drawn[1],
+                self.sizes.entries[1],
+                self.sizes.entries_outside[1],
+            ) = ([0.0; LEVELS], [0.0; LEVELS], [0.0; LEVELS]);
             self.sizes.restart(now);
         }
         // Hurry while things are changing. That is when an old answer does harm.
-        let hurry = self.snap || self.speed > 200.0 || self.down.max(self.aims) > 0.0 || self.queued.len() + self.held.len() > 64;
+        let hurry = self.snap
+            || self.speed > 200.0
+            || self.down.max(self.aims) > 0.0
+            || self.queued.len() + self.held.len() > 64;
         let budget = self.paced(if hurry { 12_288 } else { 3072 }).min(most);
         let (cells, blocks) = (self.places.len(), self.blocks as usize);
         let first_entry = (self.supers + self.blocks) as usize;
@@ -794,10 +1002,17 @@ impl Brain {
                     let e = &self.entries[first_entry + i];
                     (e, i, ZONE_TRIS + FAR_PAGE_TRIS * f32::from(e.far_pages))
                 } else {
-                    (&self.entries[self.supers as usize + i - cells], self.members[i - cells][0] as usize, BLOCK_TRIS)
+                    (
+                        &self.entries[self.supers as usize + i - cells],
+                        self.members[i - cells][0] as usize,
+                        BLOCK_TRIS,
+                    )
                 };
                 if e.slot != NO_SLOT {
-                    let more = self.sizes.views.of(scale(self.swept(cell as u32), -1.0), 500.0, tris);
+                    let more =
+                        self.sizes
+                            .views
+                            .of(scale(self.swept(cell as u32), -1.0), 500.0, tris);
                     for i in 0..2 {
                         add(&mut self.sizes.now_sum[i], &more);
                         add(&mut self.sizes.sum.always[i], &more);
@@ -810,8 +1025,10 @@ impl Brain {
                 if rest & 1 == 0 {
                     // Empty slots still cost exactly one work unit each. Stop
                     // on the same slot even when the budget ends mid-word.
-                    let skip = (rest.trailing_zeros() as usize).min(64 - id % 64)
-                        .min(self.nodes.len() - id).min((budget - work) as usize);
+                    let skip = (rest.trailing_zeros() as usize)
+                        .min(64 - id % 64)
+                        .min(self.nodes.len() - id)
+                        .min((budget - work) as usize);
                     self.sizes.at += skip - 1;
                     work += skip as u32;
                     continue;
@@ -834,37 +1051,58 @@ impl Brain {
         // How full the two lists are, for a sum over all that is in view.
         let limits = [c.view_tris, c.seen_tris];
         let fix = z.fix;
-        let full = |sums: Two<f32>| (sums[0] * fix[0] / limits[0]).max(sums[1] * fix[1] / limits[1]);
+        let full =
+            |sums: Two<f32>| (sums[0] * fix[0] / limits[0]).max(sums[1] * fix[1] / limits[1]);
         let mut at_level = z.sum.always;
         for k in (0..LEVELS).rev() {
             add(&mut at_level[0], &z.sum.lists[0][k]);
             add(&mut at_level[1], &z.sum.lists[1][k]);
-            z.drawn[which][k] = full([z.must_fit(&at_level[0], c.turn_share), z.must_fit(&at_level[1], c.turn_share)]) * z.true_tris;
+            z.drawn[which][k] = full([
+                z.must_fit(&at_level[0], c.turn_share),
+                z.must_fit(&at_level[1], c.turn_share),
+            ]) * z.true_tris;
         }
         if z.here {
             z.view_now = worst(&z.now_sum[0]);
-            z.full_now = full(if z.dir == [0.0; 3] { [z.view_now, worst(&z.now_sum[1])] } else { [z.now_sum[0][EYE], z.now_sum[1][EYE]] });
+            z.full_now = full(if z.dir == [0.0; 3] {
+                [z.view_now, worst(&z.now_sum[1])]
+            } else {
+                [z.now_sum[0][EYE], z.now_sum[1][EYE]]
+            });
             z.expected = [z.now_sum[0][EYE], z.now_sum[1][EYE]];
             z.expected_at = self.down;
         }
         // Check the sums against the truth whenever nothing is on the move.
         let halvings = self.down;
-        let quiet = self.winners.behind == 0.0 && self.now - z.changed_at > 1.0 && self.down == self.aims && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
-        let learn = |truth: f32, said: f32, by: &mut f32| *by += ((truth / said.max(1.0e-6)).clamp(0.8, 1.25) - *by) * 0.5;
+        let quiet = self.winners.behind == 0.0
+            && self.now - z.changed_at > 1.0
+            && self.down == self.aims
+            && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
+        let learn = |truth: f32, said: f32, by: &mut f32| {
+            *by += ((truth / said.max(1.0e-6)).clamp(0.8, 1.25) - *by) * 0.5
+        };
         if quiet && z.here && z.view_now > 1.0e5 {
             // `drawn` is already corrected by the old value.
             let said = at(&z.drawn[0], halvings) / z.true_tris;
-            let truth = full([z.must_fit(&z.now_sum[0], c.turn_share), z.must_fit(&z.now_sum[1], c.turn_share)]);
+            let truth = full([
+                z.must_fit(&z.now_sum[0], c.turn_share),
+                z.must_fit(&z.now_sum[1], c.turn_share),
+            ]);
             learn(truth, said, &mut z.true_tris);
         }
-        for of in [&mut z.sum.entries, &mut z.sum.entries_outside, &mut z.sum.blind] {
+        for of in [
+            &mut z.sum.entries,
+            &mut z.sum.entries_outside,
+            &mut z.sum.blind,
+        ] {
             total(of);
         }
         let fixed = (self.supers + self.blocks) as f32;
         let always = fixed + self.places.len() as f32;
         for k in 0..LEVELS {
             z.entries[which][k] = (z.sum.entries[k] + always) * part(c.entries - c.entries / 32);
-            z.entries_outside[which][k] = z.sum.entries_outside[k] * part(c.entries - c.entries / 32);
+            z.entries_outside[which][k] =
+                z.sum.entries_outside[k] * part(c.entries - c.entries / 32);
         }
         if z.here {
             z.blind = z.sum.blind;
@@ -876,7 +1114,11 @@ impl Brain {
         let was = (self.sizes.changed_at, self.stats.margin);
         let (here, began) = (self.sizes.here, self.sizes.begun);
         self.choose();
-        if self.still() && here && began > was.0 && was == (self.sizes.changed_at, self.stats.margin) {
+        if self.still()
+            && here
+            && began > was.0
+            && was == (self.sizes.changed_at, self.stats.margin)
+        {
             self.sizes.calm += 1;
         } else if here {
             self.sizes.calm = 0;
@@ -895,11 +1137,14 @@ impl Brain {
         z.here = !z.here || len(far) < 1.0;
         z.ahead = if z.here { [0.0; 3] } else { far };
         if len(far) < 1.0 {
-            (z.drawn[1], z.entries[1], z.entries_outside[1]) = ([0.0; LEVELS], [0.0; LEVELS], [0.0; LEVELS]);
+            (z.drawn[1], z.entries[1], z.entries_outside[1]) =
+                ([0.0; LEVELS], [0.0; LEVELS], [0.0; LEVELS]);
         }
         z.restart(now);
         let reach = self.cfg.reach();
-        z.live = std::array::from_fn(|k| live_until(reach, detail_at(k as f32 / PER_HALVING)) * LIVE_MORE);
+        z.live = std::array::from_fn(|k| {
+            live_until(reach, detail_at(k as f32 / PER_HALVING)) * LIVE_MORE
+        });
     }
 
     /// How full the pools are at every quality.
@@ -910,11 +1155,14 @@ impl Brain {
         let z = &mut self.sizes;
         // Not counted one by one, but they go up and down with the pages.
         let held = (self.pages.needed + self.pages.spare).max(1) as f32;
-        let lists = ((c.kid_chunks - self.kid_lists.left() as u32) as f32 * part(c.kid_chunks - c.kid_chunks / 32))
-            .max((c.tex_chunks - self.tex_lists.left() as u32) as f32 * part(c.tex_chunks - c.tex_chunks / 32))
-            / held;
+        let lists = ((c.kid_chunks - self.kid_lists.left() as u32) as f32
+            * part(c.kid_chunks - c.kid_chunks / 32))
+        .max(
+            (c.tex_chunks - self.tex_lists.left() as u32) as f32
+                * part(c.tex_chunks - c.tex_chunks / 32),
+        ) / held;
         let each_page = lists.max(1.0 / fit);
-        
+
         for m in 0..2 {
             total(&mut z.sum.pages[m]);
             total(&mut z.sum.nodes[m]);
@@ -923,7 +1171,8 @@ impl Brain {
             for k in 0..LEVELS {
                 let nodes = (z.sum.nodes[m][k] + fixed) * part(c.nodes - c.nodes / 32);
                 z.pools[m][k] = (z.sum.pages[m][k] * each_page).max(nodes);
-                z.outside[m][k] = (z.sum.outside[m][k] * each_page).max(z.sum.nodes_outside[m][k] * part(c.nodes - c.nodes / 32));
+                z.outside[m][k] = (z.sum.outside[m][k] * each_page)
+                    .max(z.sum.nodes_outside[m][k] * part(c.nodes - c.nodes / 32));
             }
         }
     }
@@ -934,7 +1183,8 @@ impl Brain {
         let drawn: Levels = std::array::from_fn(|k| z.drawn[0][k].max(z.drawn[1][k]));
         // The picture itself gives way only when the rest has given all it may.
         let last = z.entries_outside.map(|o| at(&o, BEHIND_MOST));
-        let entries: Levels = std::array::from_fn(|k| (z.entries[0][k] + last[0]).max(z.entries[1][k] + last[1]));
+        let entries: Levels =
+            std::array::from_fn(|k| (z.entries[0][k] + last[0]).max(z.entries[1][k] + last[1]));
         // Judged by what is shown, not by a goal set some sweeps ago: a heavy moment may be over
         // before it has cost anything.
         let m = self.stats.margin;
@@ -944,17 +1194,32 @@ impl Brain {
         // What is wanted now is known exactly, once the last change has gone through. The sweep
         // then only has to say how it would change.
         // On the way down, what is still shown stays loaded, so the pools hold what that needs.
-        let outside = |m: usize, behind: f32| if self.winners.by_view { at(&z.outside[m], behind) } else { 0.0 };
+        let outside = |m: usize, behind: f32| {
+            if self.winners.by_view {
+                at(&z.outside[m], behind)
+            } else {
+                0.0
+            }
+        };
         let said = at(&z.pools[0], self.loads.min(self.down)) + outside(0, self.winners.behind);
         let steady = self.want_due.len() < 64;
         let real = self.fullest(6);
-        let scale = if steady && said > 0.01 { (real / said).clamp(0.5, 4.0) } else { 1.0 };
+        let scale = if steady && said > 0.01 {
+            (real / said).clamp(0.5, 4.0)
+        } else {
+            1.0
+        };
         let least = [outside(0, BEHIND_MOST), outside(1, BEHIND_MOST)];
-        let (pools, pools_least) = ((at(&z.pools[0], halvings) + least[0]) * scale, (at(&z.pools[1], halvings) + least[1]) * scale);
+        let (pools, pools_least) = (
+            (at(&z.pools[0], halvings) + least[0]) * scale,
+            (at(&z.pools[1], halvings) + least[1]) * scale,
+        );
         let mut share = POOLS_GOAL;
         if pools > POOLS_FULL && m > MARGIN_MIN {
             if pools_least < POOLS_GOAL {
-                new_m = MARGIN_MIN + (m - MARGIN_MIN) * (POOLS_GOAL - pools_least) / (pools - pools_least).max(1.0e-6);
+                new_m = MARGIN_MIN
+                    + (m - MARGIN_MIN) * (POOLS_GOAL - pools_least)
+                        / (pools - pools_least).max(1.0e-6);
             } else {
                 (new_m, which, share) = (MARGIN_MIN, 1, pools_least);
             }
@@ -963,17 +1228,25 @@ impl Brain {
         }
         // What can't be had without falling off the ladder isn't asked of the card's lists.
         let last = if self.cfg.lists_drop { FLOOR } else { COARSEST };
-        let own: Levels = std::array::from_fn(|k| entries[k].max((z.pools[which][k] + least[which]) * scale));
+        let own: Levels =
+            std::array::from_fn(|k| entries[k].max((z.pools[which][k] + least[which]) * scale));
         let fits = |goal: f32| fit(&drawn, goal).min(last).max(fit(&own, goal));
         // Detail comes before loading far ahead. So whether it may rise is judged by the smallest margin, or
         // a margin that once found room would keep the picture coarse for good.
-        let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
+        let tight: Levels =
+            std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
-        let (over, to) = if self.settling { (FULL, GOAL) } else { (GOAL, RAISE_TO) };
-        if at(&drawn, halvings) > over && halvings < last || at(&entries, halvings).max(share) > over {
+        let (over, to) = if self.settling {
+            (FULL, GOAL)
+        } else {
+            (GOAL, RAISE_TO)
+        };
+        if at(&drawn, halvings) > over && halvings < last
+            || at(&entries, halvings).max(share) > over
+        {
             new = fits(to).max(halvings);
             if new > halvings && self.now - self.sizes.raised_at < TAKEN_BACK {
                 self.sizes.patience = (self.sizes.patience * 2.0).clamp(2.0, 30.0);
@@ -983,26 +1256,44 @@ impl Brain {
             }
         } else if aims < halvings && fits(RAISE_TO) < halvings {
             new = fits(RAISE_TO).clamp(aims, halvings);
-        } else if halvings > 0.0 && may_rise(ROOMY) < halvings && z.begun.min(z.begun_here) >= z.changed_at + z.patience.max(0.05) {
+        } else if halvings > 0.0
+            && may_rise(ROOMY) < halvings
+            && z.begun.min(z.begun_here) >= z.changed_at + z.patience.max(0.05)
+        {
             // Wait until most of what is wanted now has told what it leads to. Where even many times as
             // much would fit, nobody has to wait for that.
             let blind = at(&z.blind, halvings);
             let more = 1.0 + BLIND_BRINGS * blind / (self.pages.needed as f32).max(1.0);
-            let most = pools.min(pools_least.max(real)).max(at(&drawn, halvings)).max(at(&entries, halvings)) * more;
-            let known = blind <= 16.0 + 0.02 * self.pages.needed as f32 || self.cfg.back_px_per_s > 0.0 && most < MUCH_ROOM[1];
+            let most = pools
+                .min(pools_least.max(real))
+                .max(at(&drawn, halvings))
+                .max(at(&entries, halvings))
+                * more;
+            let known = blind <= 16.0 + 0.02 * self.pages.needed as f32
+                || self.cfg.back_px_per_s > 0.0 && most < MUCH_ROOM[1];
             if known {
                 if may_rise(0.6) < halvings {
                     // So much room can't be the limit it ran into.
                     (self.sizes.raise, self.sizes.barred) = (RAISE, 0.0);
                 }
                 // What slides loads no further ahead than it gets in a few seconds.
-                let slow = !self.settling && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
-                let most = if slow { self.sizes.raise.min(RAISE_FLYING) } else { self.sizes.raise };
-                new = may_rise(RAISE_TO).clamp(halvings - most, halvings).max(self.sizes.barred.min(halvings));
+                let slow = !self.settling
+                    && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
+                let most = if slow {
+                    self.sizes.raise.min(RAISE_FLYING)
+                } else {
+                    self.sizes.raise
+                };
+                new = may_rise(RAISE_TO)
+                    .clamp(halvings - most, halvings)
+                    .max(self.sizes.barred.min(halvings));
                 // What it takes comes out of the margin.
-                let [wide, narrow] = [0, 1].map(|k| (at(&self.sizes.pools[k], new) + least[k]) * scale);
+                let [wide, narrow] =
+                    [0, 1].map(|k| (at(&self.sizes.pools[k], new) + least[k]) * scale);
                 if wide > POOLS_GOAL && m > MARGIN_MIN {
-                    new_m = MARGIN_MIN + (m - MARGIN_MIN) * ((POOLS_GOAL - narrow) / (wide - narrow).max(1.0e-6)).clamp(0.0, 1.0);
+                    new_m = MARGIN_MIN
+                        + (m - MARGIN_MIN)
+                            * ((POOLS_GOAL - narrow) / (wide - narrow).max(1.0e-6)).clamp(0.0, 1.0);
                 }
                 (self.sizes.raised_at, self.sizes.raised_by) = (self.now, halvings - new);
             }
@@ -1015,7 +1306,9 @@ impl Brain {
             let seen = at(&z.pools[which], new.min(self.down)) * scale;
             let drawn: Two<f32> = z.entries.map(|e| at(&e, new.min(self.down)));
             let rest: Levels = std::array::from_fn(|k| {
-                (z.outside[which][k] * scale + seen).max(drawn[0] + z.entries_outside[0][k]).max(drawn[1] + z.entries_outside[1][k])
+                (z.outside[which][k] * scale + seen)
+                    .max(drawn[0] + z.entries_outside[0][k])
+                    .max(drawn[1] + z.entries_outside[1][k])
             });
             let now = at(&rest, behind);
             // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever.
@@ -1049,8 +1342,13 @@ impl Brain {
     fn set_goal(&mut self, aims: f32, new_m: f32) {
         let m = self.stats.margin;
         // Too little to see isn't worth waking everything for.
-        let near = if aims == self.down || aims == 0.0 { 0.0 } else { 0.03 };
-        let same = (aims - self.aims).abs() <= near && ((new_m - m).abs() < 0.01 && new_m < 1.0 || new_m == m);
+        let near = if aims == self.down || aims == 0.0 {
+            0.0
+        } else {
+            0.03
+        };
+        let same = (aims - self.aims).abs() <= near
+            && ((new_m - m).abs() < 0.01 && new_m < 1.0 || new_m == m);
         if same {
             return;
         }
@@ -1066,7 +1364,12 @@ impl Brain {
 
     /// So far down the ladder, what `Softness` says.
     pub(crate) fn soft_at(&self, down: f32) -> Soft {
-        let [land, models] = given_at(down).map(|h| [(-h * (1.0 - self.cfg.far_first)).exp2(), h * self.cfg.far_first]);
+        let [land, models] = given_at(down).map(|h| {
+            [
+                (-h * (1.0 - self.cfg.far_first)).exp2(),
+                h * self.cfg.far_first,
+            ]
+        });
         Soft { land, models }
     }
 
@@ -1074,7 +1377,11 @@ impl Brain {
     /// Only when the pools are full nothing new comes in for what is about to go.
     fn load_for_goal(&mut self) {
         let pools = self.fullest(3);
-        self.loads = if pools > POOLS_FULL { self.aims } else { self.aims.min(self.down) };
+        self.loads = if pools > POOLS_FULL {
+            self.aims
+        } else {
+            self.aims.min(self.down)
+        };
         self.soft_load = self.soft_at(self.loads);
         self.soft_least = self.soft_at(self.aims.max(self.down));
     }
@@ -1133,8 +1440,16 @@ impl Brain {
         if at == to && self.cfg.rows == to * line {
             return;
         }
-        let by = if to < at { self.cfg.coarser_per_s } else { self.cfg.finer_per_s };
-        let step = if self.settling { f32::MAX } else { 1.0 + by * self.dt };
+        let by = if to < at {
+            self.cfg.coarser_per_s
+        } else {
+            self.cfg.finer_per_s
+        };
+        let step = if self.settling {
+            f32::MAX
+        } else {
+            1.0 + by * self.dt
+        };
         self.rows[0] = to.clamp(at / step, at * step);
         let want = self.rows[0] * line;
         let share = want / self.cfg.rows;
@@ -1147,7 +1462,14 @@ impl Brain {
         self.cfg.rows = want;
         self.reach = self.cfg.reach();
         for n in &mut self.nodes {
-            (n.reach, n.cap) = (n.reach * share, if n.cap == NO_CAP { NO_CAP } else { n.cap * share });
+            (n.reach, n.cap) = (
+                n.reach * share,
+                if n.cap == NO_CAP {
+                    NO_CAP
+                } else {
+                    n.cap * share
+                },
+            );
         }
         for a in &mut self.pages.assets {
             a.reach *= share;
@@ -1184,29 +1506,54 @@ impl Brain {
         let hurry = hurry(pools, POOL_BRIM).max(hurry(self.stats.full[6], LIST_BRIM));
         let urgent = coarser && hurry > 0.0;
         // With room it comes back fast, whether anybody moves or not, and ever slower towards the limit.
-        let room = ((MUCH_ROOM[1] - pools.max(self.stats.full[6])) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0);
-        let back = if coarser { 0.0 } else { room * self.cfg.back_px_per_s };
+        let room = ((MUCH_ROOM[1] - pools.max(self.stats.full[6])) / (MUCH_ROOM[1] - MUCH_ROOM[0]))
+            .clamp(0.0, 1.0);
+        let back = if coarser {
+            0.0
+        } else {
+            room * self.cfg.back_px_per_s
+        };
         if self.moved == 0.0 && !self.sizes.turned && !urgent && back == 0.0 {
             return;
         }
         // What is at its distance is wrong by so many pixels, so this share of them changes in a second.
         let [land, models] = detail_at(self.glide);
-        let q = if detail_at(self.glide + if coarser { SHOWN } else { -SHOWN })[0] == land { models } else { land };
+        let q = if detail_at(self.glide + if coarser { SHOWN } else { -SHOWN })[0] == land {
+            models
+        } else {
+            land
+        };
         let share = |px: f32| px * q / self.cfg.limit_px;
         let by = if !coarser {
             self.cfg.finer_per_s.max(share(back))
         } else {
             let by = self.cfg.coarser_per_s + (HURRIES - self.cfg.coarser_per_s) * hurry;
             // Only what is about to overflow can't wait.
-            if hurry < 0.5 && self.cfg.back_px_per_s > 0.0 { by.min(share(self.cfg.back_px_per_s)) } else { by }
+            if hurry < 0.5 && self.cfg.back_px_per_s > 0.0 {
+                by.min(share(self.cfg.back_px_per_s))
+            } else {
+                by
+            }
         };
         // Only one of the two moves at a time, so this is the share it loses or gains.
         let step = (1.0 + by).log2() * self.dt;
-        self.glide = if coarser { (self.glide + step).min(self.aims) } else { (self.glide - step).max(self.aims) };
+        self.glide = if coarser {
+            (self.glide + step).min(self.aims)
+        } else {
+            (self.glide - step).max(self.aims)
+        };
         // The card gets `glide` in every frame. The brain's own cut goes in steps and always stays on the finer
         // side of it, so that what the card slides to is there.
-        let next = if coarser { self.glide } else { (self.glide - SHOWN).max(self.aims) };
-        let due = if coarser { self.glide - self.down >= SHOWN } else { self.glide <= self.down };
+        let next = if coarser {
+            self.glide
+        } else {
+            (self.glide - SHOWN).max(self.aims)
+        };
+        let due = if coarser {
+            self.glide - self.down >= SHOWN
+        } else {
+            self.glide <= self.down
+        };
         if self.down != next && (due || self.glide == self.aims) {
             let glide = self.glide;
             self.show_quality(next);
@@ -1219,9 +1566,14 @@ impl Brain {
     fn slide_live(&mut self) {
         let reach = self.cfg.reach();
         let now = live_until(reach, detail_at(self.glide.max(self.down)));
-        let up = if self.settling { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
+        let up = if self.settling {
+            f32::MAX
+        } else {
+            self.live[0] * (1.0 + LIVE_RISES * self.dt)
+        };
         self.live[0] = now.min(up);
-        self.live[1] = live_until(reach, detail_at(self.aims.min(self.down))).max(self.live[0]) * LIVE_MORE;
+        self.live[1] =
+            live_until(reach, detail_at(self.aims.min(self.down))).max(self.live[0]) * LIVE_MORE;
     }
 
     /// Zones' own shaders draw nothing further off than this, in metres.
@@ -1232,7 +1584,12 @@ impl Brain {
     /// How full the fullest of the first so many of [`crate::Stats::full`] is, without the tiles: those
     /// never cost the land anything.
     fn fullest(&self, of: usize) -> f32 {
-        self.stats.full[..of].iter().enumerate().filter(|(i, _)| *i != TILES).map(|(_, f)| *f).fold(0.0, f32::max)
+        self.stats.full[..of]
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != TILES)
+            .map(|(_, f)| *f)
+            .fold(0.0, f32::max)
     }
 
     /// When the textures don't fit, they alone get less sharp, slowly. Half as far out they need up
@@ -1241,11 +1598,20 @@ impl Brain {
         let full = self.stats.full[TILES];
         let waited = (self.now - self.blur_at) as f32;
         let too_full = full > POOLS_FULL;
-        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || self.blur > 0.0 && full < 0.8) {
+        if waited < if self.settling { 0.1 } else { 0.5 }
+            || self.want_due.len() > 64
+            || !(too_full || self.blur > 0.0 && full < 0.8)
+        {
             return;
         }
         let step = 0.5 * (full.max(0.01) / POOLS_GOAL).log2();
-        let most = if self.settling { 1.0 } else if full > POOL_BRIM[1] { HURRIES * waited } else { self.cfg.coarser_per_s * waited };
+        let most = if self.settling {
+            1.0
+        } else if full > POOL_BRIM[1] {
+            HURRIES * waited
+        } else {
+            self.cfg.coarser_per_s * waited
+        };
         self.blur = (self.blur + step.clamp(-most, most)).clamp(0.0, COARSEST);
         self.blur_at = self.now;
         self.stats.sharp = (-self.blur).exp2();
@@ -1262,7 +1628,9 @@ impl Brain {
     /// So many pages fit, by their number or by what they take, whichever is less.
     fn pages_fit(&self) -> f32 {
         let limit = self.cfg.page_limit.max(1) as f32;
-        self.pages.slots.blocks.as_ref().map_or(limit, |b| limit.min(b.pages_fit(self.pages_loaded(), self.pages.promised)))
+        self.pages.slots.blocks.as_ref().map_or(limit, |b| {
+            limit.min(b.pages_fit(self.pages_loaded(), self.pages.promised))
+        })
     }
 
     /// Writes down how full everything is. If a pool runs short before a sweep can say so, the
@@ -1272,14 +1640,32 @@ impl Brain {
         let c = &self.cfg;
         let slots = &self.pages.slots;
         let fixed = self.far_shape_pages();
-        let blocks = slots.blocks.as_ref().map_or(0.0, |b| b.pressure(self.pages.needed - fixed, self.pages_loaded(), self.pages.promised));
+        let blocks = slots.blocks.as_ref().map_or(0.0, |b| {
+            b.pressure(
+                self.pages.needed - fixed,
+                self.pages_loaded(),
+                self.pages.promised,
+            )
+        });
         self.stats.full = [
             part(self.pages.needed, c.page_limit).max(blocks),
             part(self.tiles.needed, c.tile_limit),
-            part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32),
-            part(c.entries - self.free_entries.len() as u32, c.entries - c.entries / 32),
-            part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
-            part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
+            part(
+                c.nodes - self.free_nodes.len() as u32,
+                c.nodes - c.nodes / 32,
+            ),
+            part(
+                c.entries - self.free_entries.len() as u32,
+                c.entries - c.entries / 32,
+            ),
+            part(
+                c.kid_chunks - self.kid_lists.left() as u32,
+                c.kid_chunks - c.kid_chunks / 32,
+            ),
+            part(
+                c.tex_chunks - self.tex_lists.left() as u32,
+                c.tex_chunks - c.tex_chunks / 32,
+            ),
             self.sizes.full_now,
         ];
         let pools = self.fullest(6);
@@ -1310,7 +1696,10 @@ mod tests {
     fn land_and_models_take_turns() {
         let near = |down: f32, land: f32, models: f32| {
             let [a, b] = detail_at(down);
-            assert!((a - land).abs() < 1.0e-3 && (b - models).abs() < 1.0e-3, "{down}: {a} {b}");
+            assert!(
+                (a - land).abs() < 1.0e-3 && (b - models).abs() < 1.0e-3,
+                "{down}: {a} {b}"
+            );
         };
         near(0.0, 1.0, 1.0);
         near(FIRST_STEP, 0.85, 1.0);
@@ -1334,7 +1723,11 @@ mod tests {
             for own in (0..400).map(|k| k as f32 / 100.0 + 0.0031) {
                 assert_eq!(land > own, down > land_gives(own), "land, {own} at {down}");
                 if own < BOTH_STEPS {
-                    assert_eq!(models > own, down > models_give(own), "models, {own} at {down}");
+                    assert_eq!(
+                        models > own,
+                        down > models_give(own),
+                        "models, {own} at {down}"
+                    );
                 }
             }
         }

@@ -42,7 +42,16 @@ pub struct Grid {
 }
 
 const EMPTY: u8 = 255;
-const AROUND: [(i32, i32); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
+const AROUND: [(i32, i32); 8] = [
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-1, 0),
+    (1, 0),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+];
 
 impl Grid {
     pub fn side(&self) -> i32 {
@@ -59,7 +68,10 @@ impl Grid {
     /// and taking one of the least used kinds. `None` if this seed gets stuck.
     pub fn shuffle(spec: &GridSpec, seed: u64) -> Option<Grid> {
         let side = spec.half * 2 + 1;
-        let mut g = Grid { half: spec.half, kind: vec![EMPTY; (side * side) as usize] };
+        let mut g = Grid {
+            half: spec.half,
+            kind: vec![EMPTY; (side * side) as usize],
+        };
         let mut rng = Rng(seed);
         let mut count = [0u32; 256];
         for &(x, z, k) in spec.fixed {
@@ -83,7 +95,9 @@ impl Grid {
                 let (x, z) = left.swap_remove(best.1);
                 let options = (0..spec.kinds).filter(|k| best.2 >> k & 1 == 1);
                 let low = options.clone().map(|k| count[usize::from(k)]).min()?;
-                let pick: Vec<u8> = options.filter(|&k| count[usize::from(k)] <= low + 1).collect();
+                let pick: Vec<u8> = options
+                    .filter(|&k| count[usize::from(k)] <= low + 1)
+                    .collect();
                 let k = pick[rng.below(pick.len() as u32) as usize];
                 g.set(x, z, k);
                 count[usize::from(k)] += 1;
@@ -112,14 +126,22 @@ impl Grid {
         let h = self.half;
         (-h..=h)
             .flat_map(|z| (-h..=h).map(move |x| (x, z)))
-            .map(|(x, z)| AROUND.iter().filter(|(dx, dz)| self.at(x + dx, z + dz) == self.at(x, z)).count())
+            .map(|(x, z)| {
+                AROUND
+                    .iter()
+                    .filter(|(dx, dz)| self.at(x + dx, z + dz) == self.at(x, z))
+                    .count()
+            })
             .sum::<usize>()
             / 2
     }
 
     pub fn cells(&self) -> impl Iterator<Item = (i32, i32, u8)> + '_ {
         let (h, side) = (self.half, self.side());
-        self.kind.iter().enumerate().map(move |(i, &k)| (i as i32 % side - h, i as i32 / side - h, k))
+        self.kind
+            .iter()
+            .enumerate()
+            .map(move |(i, &k)| (i as i32 % side - h, i as i32 / side - h, k))
     }
 }
 
@@ -137,7 +159,10 @@ pub fn overlap(zones: &[(WorldPos, Box3)]) -> Option<Overlap> {
     let min_x = |i: usize| zones[i].0.metres()[0] + f64::from(zones[i].1[0]);
     let mut order: Vec<usize> = (0..zones.len()).collect();
     order.sort_by(|&a, &b| min_x(a).total_cmp(&min_x(b)));
-    let widest = zones.iter().map(|z| f64::from(z.1[3] - z.1[0])).fold(0.0, f64::max);
+    let widest = zones
+        .iter()
+        .map(|z| f64::from(z.1[3] - z.1[0]))
+        .fold(0.0, f64::max);
     for (i, &a) in order.iter().enumerate() {
         for &b in &order[i + 1..] {
             if min_x(b) > min_x(a) + widest {
@@ -151,7 +176,11 @@ pub fn overlap(zones: &[(WorldPos, Box3)]) -> Option<Overlap> {
                 })
                 .fold(f32::MAX, f32::min);
             if shared > 0.0 {
-                return Some(Overlap { a: a.min(b), b: a.max(b), metres: shared });
+                return Some(Overlap {
+                    a: a.min(b),
+                    b: a.max(b),
+                    metres: shared,
+                });
             }
         }
     }
