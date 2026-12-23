@@ -1464,7 +1464,7 @@ pub async fn start(data: &JsValue) {
     });
     LINE.set(Some(loader.line.clone()));
     if let Some(why) = get(data, "instead").as_string() {
-        loader.steps.tell("left", why.into());
+        loader.steps.tell("replaced", why.into());
     }
     let l = loader.clone();
     // The list of files may come before anybody waits for it, so it is waited for first.

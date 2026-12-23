@@ -510,11 +510,16 @@
       if (!renewedBox?.isConnected) return;
       if (renewed.size) sayRenewed(); else hide(renewedBox);
     },
-    /** A loader died or stood still, and another one takes over what it had. Nobody loses anything, so
+    /** A loader died or stood still, and another one has taken over `what` it had. Nobody loses anything, so
      *  only the report says it. */
-    left(why) {
-      note(`${why}: another one took over`);
+    left(what) {
+      note(`A loader left ${what}, and another one took it over`);
       send("left", report());
+    },
+    /** The same, and it won't come back: the other one is new. */
+    replaced(why) {
+      note(`${why}: another one took over`);
+      send("replaced", report());
     },
   };
   /** The zone and its name by the file's address: without a number, `zone` would be the one that is just being read. */
