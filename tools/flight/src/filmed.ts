@@ -36,7 +36,7 @@ export function toldHoles({ parts, shots }: Pick<Filmed, "parts" | "shots">): { 
   const thin = looked.filter((s) => (s.slits?.pixels ?? 0) >= 8), worst = thin.reduce((m, s) => (s.slits!.pixels > (m?.slits!.pixels ?? 0) ? s : m), thin[0]);
   const slits = thin.length ? `SLITS thinner than a pixel in ${thin.length} of ${looked.length} pictures, ${thin[0].t.toFixed(2)} to ${thin.at(-1)!.t.toFixed(2)} s, most at ${worst.t.toFixed(2)} s: ${worst.slits!.pixels} pixels at ${worst.slits!.box!.join(",")}` : "";
   if (bad.length) return { ok: false, text: `${slits && `${slits}; `}HOLES in ${bad.length} of ${looked.length} pictures: ${bad.slice(0, 12).map((s) => `${s.t.toFixed(2)} s ${s.holes!.pixels} pixels at ${s.holes!.box!.join(",")}`).join("; ")}` };
-  if (blind.length || looked.length < parts.reduce((n, p) => n + p.pictures, 0)) return { ok: false, text: `holes: NOT CHECKED${blind.length ? `, a hole made on purpose was not seen in ${blind.join("; ")}` : ""}` };
+  if (blind.length || parts.some((p) => Array.from({ length: p.pictures }, (_, i) => shots[p.first + i]).some((x) => !x?.holes))) return { ok: false, text: `holes: NOT CHECKED${blind.length ? `, a hole made on purpose was not seen in ${blind.join("; ")}` : ""}` };
   if (slits) return { ok: false, text: slits };
   if (looked.some((s) => !s.slits)) return { ok: true, text: `no hole in ${looked.length} pictures (a hole made on purpose was seen); slits thinner than a pixel: NOT CHECKED` };
   return { ok: true, text: `no hole and no slit in ${looked.length} pictures (a hole made on purpose was seen)` };
