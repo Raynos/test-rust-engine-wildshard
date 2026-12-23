@@ -375,7 +375,14 @@ fn a_copy_whose_zone_got_room_late_grows_in() {
             ball: 2.0,
             room,
         };
-        let since = [Some(0.0), Some(0.125), Some(0.25), Some(0.5), Some(60.0), None];
+        let since = [
+            Some(0.0),
+            Some(0.125),
+            Some(0.25),
+            Some(0.5),
+            Some(60.0),
+            None,
+        ];
         // And the clock was put back for a picture that is compared.
         let shots: Vec<Shot> = since.into_iter().chain([Some(-7.0)]).map(shot).collect();
         let Some(all) = shoot_all(&shots) else { return };

@@ -131,6 +131,22 @@ pub struct Rooms {
     list: Vec<u32>,
     parts: Free,
     poses: Free,
+    parts_order: Order,
+    poses_order: Order,
+    /// Who has to go, and what was refused: kept for their memory.
+    who: Vec<u32>,
+    refused: Vec<[u32; 2]>,
+}
+
+/// One table's rows, in order: `(rows, who has them, how far away)`. Kept while no room comes or goes,
+/// as all who find no room in one picture ask the same.
+#[derive(Default)]
+struct Order {
+    /// [`Rooms::moves`] when it was made.
+    at: Option<u32>,
+    all: Vec<(Rows, u32, i32)>,
+    /// All the distances in it, each once.
+    steps: Vec<i32>,
 }
 
 impl Rooms {
@@ -142,6 +158,10 @@ impl Rooms {
             list: Vec::with_capacity(places.min(1024)),
             parts: Free::new(parts),
             poses: Free::new(poses),
+            parts_order: Order::default(),
+            poses_order: Order::default(),
+            who: vec![],
+            refused: vec![],
         }
     }
 
@@ -214,12 +234,21 @@ impl Rooms {
         (news.later, news.sent_away) = (false, 0);
         let (mut given, mut tidy) = (0, false);
         // What a nearer zone didn't get, no farther one gets either.
-        let mut refused: Vec<[u32; 2]> = vec![];
+        self.refused.clear();
+        // The camera may have moved since.
+        (self.parts_order.at, self.poses_order.at) = (None, None);
         for w in wants.iter() {
             let place = w.place as usize;
             let new = self.held[place].is_none();
-            let soon = new && now - self.out_at[place] < AGAIN_S || given > 0 && given + w.bytes() > limit;
-            if soon || new && refused.iter().any(|r| w.parts >= r[0] && w.poses >= r[1]) {
+            let soon =
+                new && now - self.out_at[place] < AGAIN_S || given > 0 && given + w.bytes() > limit;
+            if soon
+                || new
+                    && self
+                        .refused
+                        .iter()
+                        .any(|r| w.parts >= r[0] && w.poses >= r[1])
+            {
                 news.later |= soon;
                 news.without.push(w.place);
                 continue;
@@ -249,7 +278,7 @@ impl Rooms {
                     });
                 }
                 None => {
-                    refused.push([w.parts, w.poses]);
+                    self.refused.push([w.parts, w.poses]);
                     news.without.push(w.place);
                 }
             }
@@ -259,17 +288,48 @@ impl Rooms {
     /// Sends zones away that are farther than this one: the farthest, and of those as few rows as will
     /// do. False, and nobody has to go, if that isn't enough. Two zones that are about equally far leave
     /// each other alone, or a camera on a border would have them take turns.
-    fn make_way(&mut self, w: &Want, away: impl Fn(usize) -> i32, now: f64, news: &mut News) -> bool {
-        // Its own room is only taken down to stand elsewhere, so that costs nothing.
-        let far = |i: u32| if i == w.place { i32::MAX } else { away(i as usize) };
-        let had = self.held[w.place as usize].is_some();
-        let poses = if had { 0 } else { w.poses };
-        let parts = self.stretch(&self.parts, |r| r.parts, w.parts, w.away + 2, &far);
-        let poses = self.stretch(&self.poses, |r| r.poses, poses, w.away + 2, &far);
-        let (Some(parts), Some(poses)) = (parts, poses) else {
-            return false;
+    fn make_way(
+        &mut self,
+        w: &Want,
+        away: impl Fn(usize) -> i32,
+        now: f64,
+        news: &mut News,
+    ) -> bool {
+        let poses = if self.held[w.place as usize].is_some() {
+            0
+        } else {
+            w.poses
         };
-        for i in parts.into_iter().chain(poses) {
+        self.who.clear();
+        for (order, free, of, len) in [
+            (
+                &mut self.parts_order,
+                &self.parts,
+                (|r| r.parts) as fn(&Room) -> Rows,
+                w.parts,
+            ),
+            (&mut self.poses_order, &self.poses, |r| r.poses, poses),
+        ] {
+            if len == 0 {
+                continue;
+            }
+            if order.at != Some(self.moves) {
+                order.at = Some(self.moves);
+                let held = self
+                    .list
+                    .iter()
+                    .filter_map(|&i| Some((of(self.held[i as usize].as_ref()?), i)));
+                order.sort(held, free, &away);
+            }
+            // Its own room is only taken down to stand elsewhere, so that costs nothing.
+            let Some(range) = order.stretch(len, w.away + 2, w.place) else {
+                return false;
+            };
+            let who = order.all[range].iter().map(|r| r.1);
+            self.who.extend(who.filter(|&i| i != NOBODY));
+        }
+        for n in 0..self.who.len() {
+            let i = self.who[n];
             if self.held[i as usize].is_some() {
                 self.leave(i as usize);
                 if i != w.place {
@@ -280,60 +340,6 @@ impl Rooms {
             }
         }
         true
-    }
-
-    /// Whose rooms have to go so that `len` rows in one piece are free? Nobody nearer than `least`.
-    fn stretch(
-        &self,
-        free: &Free,
-        of: impl Fn(&Room) -> Rows,
-        len: u32,
-        least: i32,
-        far: impl Fn(u32) -> i32,
-    ) -> Option<Vec<u32>> {
-        if len == 0 {
-            return Some(vec![]);
-        }
-        let held = self.all().map(|(i, room)| (of(&room), i as u32, far(i as u32)));
-        let mut all: Vec<(Rows, u32, i32)> = held.filter(|r| r.0.len > 0).collect();
-        all.extend(free.0.iter().map(|&f| (f, NOBODY, i32::MAX)));
-        all.sort_unstable_by_key(|r| r.0.first);
-        // The stretch with the fewest rows in use, if all from so far on may go.
-        let from_on = |least: i32| {
-            let cost = |r: &(Rows, u32, i32)| if r.2 == i32::MAX { 0 } else { r.0.len };
-            let (mut from, mut rows, mut lost) = (0, 0, 0);
-            let mut best: Option<(u32, std::ops::Range<usize>)> = None;
-            for (to, r) in all.iter().enumerate() {
-                if r.2 < least {
-                    (from, rows, lost) = (to + 1, 0, 0);
-                    continue;
-                }
-                (rows, lost) = (rows + r.0.len, lost + cost(r));
-                while rows - all[from].0.len >= len {
-                    (rows, lost) = (rows - all[from].0.len, lost - cost(&all[from]));
-                    from += 1;
-                }
-                if rows >= len && best.as_ref().is_none_or(|b| lost < b.0) {
-                    best = Some((lost, from..to + 1));
-                }
-            }
-            best
-        };
-        // The farther they all are, the better: found by halves, as more may go the nearer it is.
-        let mut best = from_on(least)?;
-        let mut steps: Vec<i32> = all.iter().map(|r| r.2).filter(|&a| a > least).collect();
-        steps.sort_unstable();
-        steps.dedup();
-        let mut steps = &steps[..];
-        while !steps.is_empty() {
-            let half = steps.len() / 2;
-            match from_on(steps[half]) {
-                Some(b) => (best, steps) = (b, &steps[half + 1..]),
-                None => steps = &steps[..half],
-            }
-        }
-        let who = all[best.1].iter().map(|r| r.1);
-        Some(who.filter(|&i| i != NOBODY).collect())
     }
 
     /// Keeps only the first `parts` of its parts. True if that freed any.
@@ -356,6 +362,71 @@ impl Rooms {
             self.parts.back(room.parts);
             self.poses.back(room.poses);
         }
+    }
+}
+
+impl Order {
+    fn sort(
+        &mut self,
+        held: impl Iterator<Item = (Rows, u32)>,
+        free: &Free,
+        away: impl Fn(usize) -> i32,
+    ) {
+        self.all.clear();
+        self.all.extend(
+            held.filter(|r| r.0.len > 0)
+                .map(|(rows, i)| (rows, i, away(i as usize))),
+        );
+        self.steps.clear();
+        self.steps.extend(self.all.iter().map(|r| r.2));
+        self.steps.sort_unstable();
+        self.steps.dedup();
+        self.all
+            .extend(free.0.iter().map(|&f| (f, NOBODY, i32::MAX)));
+        self.all.sort_unstable_by_key(|r| r.0.first);
+    }
+
+    /// Whose rooms have to go so that `len` rows in one piece are free? Nobody nearer than `least`, but
+    /// `own` always may.
+    fn stretch(&self, len: u32, least: i32, own: u32) -> Option<std::ops::Range<usize>> {
+        // The stretch with the fewest rows in use, if all from so far on may go.
+        let from_on = |least: i32| {
+            let cost = |r: &(Rows, u32, i32)| {
+                if r.1 == NOBODY || r.1 == own {
+                    0
+                } else {
+                    r.0.len
+                }
+            };
+            let (mut from, mut rows, mut lost) = (0, 0, 0);
+            let mut best: Option<(u32, std::ops::Range<usize>)> = None;
+            for (to, r) in self.all.iter().enumerate() {
+                if r.2 < least && r.1 != own {
+                    (from, rows, lost) = (to + 1, 0, 0);
+                    continue;
+                }
+                (rows, lost) = (rows + r.0.len, lost + cost(r));
+                while rows - self.all[from].0.len >= len {
+                    (rows, lost) = (rows - self.all[from].0.len, lost - cost(&self.all[from]));
+                    from += 1;
+                }
+                if rows >= len && best.as_ref().is_none_or(|b| lost < b.0) {
+                    best = Some((lost, from..to + 1));
+                }
+            }
+            best
+        };
+        // The farther they all are, the better: found by halves, as more may go the nearer it is.
+        let mut best = from_on(least)?;
+        let mut steps = &self.steps[self.steps.partition_point(|&a| a <= least)..];
+        while !steps.is_empty() {
+            let half = steps.len() / 2;
+            match from_on(steps[half]) {
+                Some(b) => (best, steps) = (b, &steps[half + 1..]),
+                None => steps = &steps[..half],
+            }
+        }
+        Some(best.1)
     }
 }
 
@@ -463,10 +534,16 @@ mod tests {
             let mut wants: Vec<Want> = (0..Self::ZONES)
                 .rev()
                 .filter(short)
-                .map(|i| Want { place: i as u32, away: away(i), parts: Self::len(i), poses: 2 })
+                .map(|i| Want {
+                    place: i as u32,
+                    away: away(i),
+                    parts: Self::len(i),
+                    poses: 2,
+                })
                 .collect();
             Rooms::nearest_first(&mut wants);
-            self.rooms.share(&wants, self.now, limit, away, Self::len, &mut self.news);
+            self.rooms
+                .share(&wants, self.now, limit, away, Self::len, &mut self.news);
             for t in &self.news.took {
                 let i = t.place as usize;
                 assert!(self.now - self.lost[i] >= AGAIN_S, "{i} is back too soon");
@@ -474,8 +551,15 @@ mod tests {
             for &i in &self.news.less {
                 self.lost[i as usize] = self.now;
             }
-            whole(&self.rooms.parts, self.rooms.all().map(|r| r.1.parts), self.parts);
-            (self.news.took.iter().map(|t| t.room.parts.len).sum(), self.news.less.len())
+            whole(
+                &self.rooms.parts,
+                self.rooms.all().map(|r| r.1.parts),
+                self.parts,
+            );
+            (
+                self.news.took.iter().map(|t| t.room.parts.len).sum(),
+                self.news.less.len(),
+            )
         }
     }
 
@@ -485,7 +569,10 @@ mod tests {
             let mut line = Line::new(room);
             line.eye = 30;
             (0..600).for_each(|_| _ = line.frame(u32::MAX));
-            assert!(!line.news.without.is_empty(), "{room}: all fit, so this tests nothing");
+            assert!(
+                !line.news.without.is_empty(),
+                "{room}: all fit, so this tests nothing"
+            );
             for _ in 0..600 {
                 assert_eq!(line.frame(u32::MAX), (0, 0), "{room}");
             }
@@ -499,12 +586,17 @@ mod tests {
         let mut written = 0;
         for step in 0..12_000 {
             // A zone a second, and to and fro over each border.
-            line.eye = (step / 120 + (step / 7) % 2) % 58;
+            // There and back: from one end to the other would be a jump, and those `forgive`.
+            let on = step / 120 % 114;
+            line.eye = on.min(114 - on) + (step / 7) % 2;
             let (parts, _) = line.frame(50_000);
             assert!(parts * 32 <= 50_000, "{parts} parts in one picture");
             written += parts;
             let own = line.rooms.of(line.eye as usize);
-            assert!(step < 240 || own.is_some(), "the camera's own zone has none");
+            assert!(
+                step < 240 || own.is_some(),
+                "the camera's own zone has none"
+            );
         }
         // Nearly two laps past all zones, and little more than each one's rows once a lap.
         let once: u32 = (0..Line::ZONES).map(Line::len).sum();
@@ -516,10 +608,19 @@ mod tests {
         let mut rooms = Rooms::new(4, rows(0, 100), rows(0, 0));
         let mut news = News::default();
         let mut ask = |rooms: &mut Rooms, place, away, parts| {
-            let wants = [Want { place, away, parts, poses: 0 }];
+            let wants = [Want {
+                place,
+                away,
+                parts,
+                poses: 0,
+            }];
             let far = |i: usize| [1, 5, 9, 3][i];
             rooms.share(&wants, 0.0, u32::MAX, far, |_| u32::MAX, &mut news);
-            (news.took.len(), std::mem::take(&mut news.less), news.without.len())
+            (
+                news.took.len(),
+                std::mem::take(&mut news.less),
+                news.without.len(),
+            )
         };
         assert_eq!(ask(&mut rooms, 0, 1, 40), (1, vec![], 0));
         assert_eq!(ask(&mut rooms, 1, 5, 30), (1, vec![], 0));
@@ -537,7 +638,12 @@ mod tests {
         let mut rooms = Rooms::new(3, rows(0, 100), rows(0, 0));
         let mut news = News::default();
         let mut ask = |rooms: &mut Rooms, wants: &[(u32, u32)]| {
-            let want = |&(place, parts)| Want { place, away: 1, parts, poses: 0 };
+            let want = |&(place, parts)| Want {
+                place,
+                away: 1,
+                parts,
+                poses: 0,
+            };
             let wants: Vec<_> = wants.iter().map(want).collect();
             rooms.share(&wants, 9.0, u32::MAX, |_| 1, |_| u32::MAX, &mut news);
             let took = news.took.iter().map(|t| (t.place, t.late_from));
@@ -547,7 +653,10 @@ mod tests {
         // The first grows, but not yet, and the second still waits.
         assert_eq!(ask(&mut rooms, &[(0, 110), (1, 50)]), []);
         rooms.leave(0);
-        assert_eq!(ask(&mut rooms, &[(1, 50), (2, 10)]), [(1, Some(0)), (2, None)]);
+        assert_eq!(
+            ask(&mut rooms, &[(1, 50), (2, 10)]),
+            [(1, Some(0)), (2, None)]
+        );
         assert_eq!(ask(&mut rooms, &[(1, 95)]), []);
         rooms.leave(2);
         // What it had shown all the time doesn't come in again.

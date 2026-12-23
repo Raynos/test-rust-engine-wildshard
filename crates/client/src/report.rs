@@ -195,6 +195,8 @@ pub enum Now {
     /// Since the start: zones that lost theirs to a nearer one, and zones that got one late.
     ModelRoomsSentAway,
     ModelRoomsLate,
+    ModelPartsAsked,
+    ModelPartsAskedMost,
     ModelParts,
     ModelMovers,
     /// Kinds of zone with a seat, on each rung of `stream::seats`.
@@ -664,6 +666,8 @@ pub fn results(f: &Facts) -> String {
         ("model_rooms_short", Now::ModelRoomsShort),
         ("model_rooms_sent_away_ever", Now::ModelRoomsSentAway),
         ("model_rooms_late_ever", Now::ModelRoomsLate),
+        ("model_parts_asked", Now::ModelPartsAsked),
+        ("model_parts_asked_most", Now::ModelPartsAskedMost),
         ("model_parts", Now::ModelParts),
         ("model_movers", Now::ModelMovers),
         ("seats_file", Now::SeatsFile),

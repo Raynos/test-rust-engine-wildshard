@@ -311,6 +311,9 @@ pub struct World {
     /// late, since the start. Where the camera has just jumped to nobody saw either.
     pub sent_away: u32,
     pub came_late: u32,
+    /// Parts that all zones in view want just now, whether they have the room or not; and the most since
+    /// the start.
+    pub parts_asked: [u32; 2],
     /// By place: `CellRow::late` and `CellRow::came`.
     late: Vec<(u32, f32)>,
     /// The world's clock, as shaders see it.
@@ -554,6 +557,7 @@ impl World {
             news: News::default(),
             sent_away: 0,
             came_late: 0,
+            parts_asked: [0; 2],
             late: Vec::new(),
             time: 0.0,
             warnings: Vec::new(),
@@ -1495,24 +1499,39 @@ impl World {
     fn share_rooms(&mut self, r: &Renderer) {
         let mut wants = std::mem::take(&mut self.wants);
         wants.clear();
+        let mut asked = 0;
         for &i in &self.active {
             let place = i as usize;
             let Some(parts) = self.parts_wanted(place) else {
                 continue;
             };
-            if self.rooms.of(place).is_none_or(|room| room.parts.len < parts) {
+            asked += parts;
+            if self
+                .rooms
+                .of(place)
+                .is_none_or(|room| room.parts.len < parts)
+            {
                 let poses = self.facts_of(place).movers.len() as u32;
                 let away = self.cells_away(place);
-                wants.push(Want { place: i, away, parts, poses });
+                wants.push(Want {
+                    place: i,
+                    away,
+                    parts,
+                    poses,
+                });
             }
         }
+        self.parts_asked = [asked, asked.max(self.parts_asked[1])];
         Rooms::nearest_first(&mut wants);
         // The same question gets the same answer. High up, where not all fit, that is every picture.
         if !self.news.later && self.asked.0 == self.rooms.moves && self.asked.1 == wants {
             self.wants = wants;
             return;
         }
-        let mut rooms = std::mem::replace(&mut self.rooms, Rooms::new(0, Rows::default(), Rows::default()));
+        let mut rooms = std::mem::replace(
+            &mut self.rooms,
+            Rooms::new(0, Rows::default(), Rows::default()),
+        );
         let mut news = std::mem::take(&mut self.news);
         if self.jumped {
             rooms.forgive();
@@ -1535,7 +1554,12 @@ impl World {
         for &i in &news.less {
             r.pools.write_cells(i, &[self.cell_row(i as usize)]);
         }
-        for &Took { place, room, late_from } in &news.took {
+        for &Took {
+            place,
+            room,
+            late_from,
+        } in &news.took
+        {
             let i = place as usize;
             // Late models grow in. For pictures that are compared the time stands still.
             self.late[i] = match late_from {
