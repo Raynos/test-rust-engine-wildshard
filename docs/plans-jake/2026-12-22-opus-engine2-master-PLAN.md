@@ -817,6 +817,23 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 32 is online (17:35): one walks and rides as the spirit.** The plan had the
+  smaller files as 32 and the spirit after them; the files were held, so the order changed.
+- **2026-12-23, the small zone form is held and comes in two steps.** The film, compared picture by
+  picture, showed wrong colours in Cratefall, Sky Reach and the Dunes. Two causes: the packer took
+  every picture's fourth channel for opacity (in Cratefall it is the density of the grass), and light
+  worked out ahead for far shapes (front side only, made-up values at the end of a change). The old
+  comparison believed the same things and saw nothing. First step now: other order and better
+  packing, values rounded only, about 440 MB. The other two, about 85 MB, when they are proven.
+- **2026-12-23, checks believe nothing.** Files: every corner of every triangle at both ends of a
+  change, textures without asking what a channel means. Films: every picture against the release
+  before. Browser runs: errors of the workers count too.
+- **2026-12-23, "detail" was measured blind.** The measure counted shapes drawn too coarse, not things
+  that are missing. Against the finished picture, Sky Reach on a first visit at 50 Mbit/s is 15 %
+  wrong until 19 s, and things close by are missing until 7 to 9 s. The new rule for PLAY rested on
+  the blind measure and is off main again (e8671cb). First comes the order: the closest copies first.
+- **2026-12-23, copies in shade glow from afar.** Finished light is painted for full sun and used for
+  every copy. It needs one ratio per model, kept in the tables, so no zone is downloaded again.
 - **2026-12-23, release 31 is online (16:05).** The new page on the old zone files, so that the page
   and the files change one after the other: 31 reads both forms, 32 brings the smaller files. In it:
   what comes late after a quick turn is asked for in the order of need (half turn, copies 1.8 to
