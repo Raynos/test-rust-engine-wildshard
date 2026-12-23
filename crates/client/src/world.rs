@@ -59,8 +59,8 @@ use seated::{At, PLANT_SLOTS, Tables};
 const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
-/// Parts of models that zones get rooms for in one picture. The rest waits for the next.
-const ROOM_PARTS: u32 = 32_768;
+/// Bytes for zones that get a room, in one picture. The rest waits for the next.
+const ROOM_BYTES: u32 = 1 << 20;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
@@ -1515,7 +1515,7 @@ impl World {
         rooms.share(
             &wants,
             self.last_time,
-            if self.jumped { u32::MAX } else { ROOM_PARTS },
+            if self.jumped { u32::MAX } else { ROOM_BYTES },
             |i| self.cells_away(i),
             |i| self.parts_wanted(i).unwrap_or(0),
             &mut news,

@@ -2,6 +2,8 @@
 //! parts, and the poses of its movers. From high up that's many hundreds of zones, each with its
 //! own number of parts, so every zone gets just what it needs.
 
+use gpu::rows::{InstanceRow, PartRow};
+
 /// Rows in one table on the card: the first, and how many.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rows {
@@ -91,6 +93,13 @@ pub struct Took {
     pub room: Room,
     /// It had asked before, and its models from this part on weren't shown until now.
     pub late_from: Option<u32>,
+}
+
+impl Want {
+    /// Bytes that go to the card with a room for it.
+    fn bytes(&self) -> u32 {
+        self.parts * size_of::<PartRow>() as u32 + self.poses * size_of::<InstanceRow>() as u32
+    }
 }
 
 /// What [`Rooms::share`] did, for the card.
@@ -185,7 +194,7 @@ impl Rooms {
     /// away, but only if that is enough: nobody has to leave for nothing. Each zone that leaves makes
     /// room for a nearer one, so while nobody moves this comes to an end.
     ///
-    /// `wants` come from [`Rooms::nearest_first`]. `limit`: how many parts may be handed out now,
+    /// `wants` come from [`Rooms::nearest_first`]. `limit`: how many bytes may go to the card now,
     /// though one room always may. `away` and `keep`: how far a place is, and how many parts it still
     /// needs. `news` is that of the last time: it says who is late.
     pub fn share(
@@ -207,7 +216,7 @@ impl Rooms {
         for w in wants.iter() {
             let place = w.place as usize;
             let new = self.held[place].is_none();
-            let soon = new && now - self.out_at[place] < AGAIN_S || given > 0 && given + w.parts > limit;
+            let soon = new && now - self.out_at[place] < AGAIN_S || given > 0 && given + w.bytes() > limit;
             if soon || new && refused.iter().any(|r| w.parts >= r[0] && w.poses >= r[1]) {
                 news.later |= soon;
                 news.without.push(w.place);
@@ -229,7 +238,7 @@ impl Rooms {
             }
             match room {
                 Some(room) => {
-                    given += w.parts;
+                    given += w.bytes();
                     let late = waited.contains(&w.place);
                     news.took.push(Took {
                         place: w.place,
@@ -469,8 +478,8 @@ mod tests {
         for step in 0..12_000 {
             // A zone a second, and to and fro over each border.
             line.eye = (step / 120 + (step / 7) % 2) % 58;
-            let (parts, _) = line.frame(1_500);
-            assert!(parts <= 1_500, "{parts} parts in one picture");
+            let (parts, _) = line.frame(50_000);
+            assert!(parts * 32 <= 50_000, "{parts} parts in one picture");
             written += parts;
             let own = line.rooms.of(line.eye as usize);
             assert!(step < 240 || own.is_some(), "the camera's own zone has none");
