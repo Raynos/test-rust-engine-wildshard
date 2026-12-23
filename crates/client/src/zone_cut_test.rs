@@ -7,7 +7,7 @@ use super::*;
 use bytemuck::Zeroable;
 use format::read::Split;
 use format::{Cluster, Group, Model};
-use gpu::rows::{CellRow, FrameRow, InstanceRow, TABLE_CELLS, TABLE_MODELS, TABLE_SHAPES};
+use gpu::rows::{CellRow, FrameRow, InstanceRow, PartRow, TABLE_CELLS, TABLE_MODELS, TABLE_SHAPES};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt as _;
 

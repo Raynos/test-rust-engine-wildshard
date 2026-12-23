@@ -60,7 +60,7 @@ const TICKETS: usize = 1024;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
 /// Bytes for zones that get a room, in one picture. The rest waits for the next.
-const ROOM_BYTES: u32 = 1 << 20;
+const ROOM_BYTES: u32 = 1 << 18;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;

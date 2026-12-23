@@ -2,7 +2,7 @@
 //! parts, and the poses of its movers. From high up that's many hundreds of zones, each with its
 //! own number of parts, so every zone gets just what it needs.
 
-use gpu::rows::{InstanceRow, PartRow};
+use gpu::rows::{CellRow, InstanceRow};
 
 /// Rows in one table on the card: the first, and how many.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,7 +98,7 @@ pub struct Took {
 impl Want {
     /// Bytes that go to the card with a room for it.
     fn bytes(&self) -> u32 {
-        self.parts * size_of::<PartRow>() as u32 + self.poses * size_of::<InstanceRow>() as u32
+        (size_of::<CellRow>() + self.poses as usize * size_of::<InstanceRow>()) as u32
     }
 }
 
@@ -500,8 +500,9 @@ mod tests {
         for step in 0..12_000 {
             // A zone a second, and to and fro over each border.
             line.eye = (step / 120 + (step / 7) % 2) % 58;
-            let (parts, _) = line.frame(50_000);
-            assert!(parts * 32 <= 50_000, "{parts} parts in one picture");
+            let (parts, _) = line.frame(500);
+            let rooms = line.news.took.len();
+            assert!(rooms <= 2, "{rooms} rooms in one picture");
             written += parts;
             let own = line.rooms.of(line.eye as usize);
             assert!(step < 240 || own.is_some(), "the camera's own zone has none");
