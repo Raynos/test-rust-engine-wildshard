@@ -1571,12 +1571,11 @@ mod tests {
         let mut out = Box::new([0; PAGE_WORDS]);
         let mut try_with = |places: u32| {
             let mut w = work(places);
-            let e = PageEntry { kind: page_kind::GEOMETRY, ..Default::default() };
             // The counts in its entry only have to fit in the end, so they are found first.
             let points = (1..=1023).find(|&n| {
-                let of = PageEntry { point_count: n, triangle_count: 600, ..e };
+                let owner = PageEntry { kind: page_kind::GEOMETRY, point_count: n, triangle_count: 600, ..Default::default() };
                 w = work(places);
-                lay(&mut w, 0, &e, &of, &mut out).is_ok()
+                lay(&mut w, &Order { owner, ..Default::default() }, &mut out).is_ok()
             });
             (points, w)
         };
