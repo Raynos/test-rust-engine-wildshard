@@ -28,7 +28,7 @@ fn ws_name(at: u32, seed: f32) -> u32 {
 // keeps through all its detail, and then the place in the file and the copy.
 fn ws_tie(at: u32, material: u32, seed: f32) -> u32 {
   let which = ws_name(at, seed);
-  return select((material & 15u) << 4u | (which & 15u), (which * 0x9e3779b1u) >> 24u, material == BAKED);
+  return select(((material & 15u) << 4u) | (which & 15u), (which * 0x9e3779b1u) >> 24u, material == BAKED);
 }
 
 @compute @workgroup_size(64)
