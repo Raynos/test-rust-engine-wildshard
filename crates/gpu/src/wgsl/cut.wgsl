@@ -45,11 +45,25 @@ fn ws_rank(cell: vec2i, copies: bool) -> u32 {
 }
 
 // For each draw list, the indices it needs, then where its next ones go.
-struct Lists { rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32> }
+// `sheet`: blended clusters near by, for `sheets`. `list` has the triangles in its upper half, and `name` comes
+// from the file. `rings`: how many there are at which distance. Those in the first `rings_in_order` get an
+// order, at most `IN_ORDER` of them.
+struct Sheet { far: f32, name: u32, list: u32, start: u32 }
+struct Lists {
+  rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32>, sheets: atomic<u32>, rings_in_order: u32,
+  rings: array<atomic<u32>, RINGS>,
+  sheet: array<Sheet, SHEETS>,
+}
+const RINGS = 64u;
+const SHEETS = 8192u;
+const IN_ORDER = 2048u;   // of them
+// The corner of the last neighbour is 1,600 m away. Near by the rings are narrow.
+fn ws_ring(far: f32) -> u32 { return min(u32(sqrt(far) * 1.6), RINGS - 1u); }
 
 const NO_SLOT = 0xffffu;
 const BAKED = 0xffffu;
 const DOUBLE_SIDED = 1u;
+const BLENDED = 16u;
 const SEE_THROUGH = 48u;   // blended or added
 const THREADS = 64u;
 // The second word of `ws_use`, which the loader writes into every page's header.
