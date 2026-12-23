@@ -35,9 +35,11 @@ const FINE = [[.15, .002], [.4, .004], [1, .007], [Infinity, .01]] as const;
 /** A piece keeps this much of its surface, or no point of it goes. */
 const KEPT = .96;
 
-/** Joined corners, and fewer triangles where nobody can tell. `deep`: under water and below it, where everything is seen through haze, it may be twice as rough. */
-export function lighter(g: BufferGeometry, deep = false): BufferGeometry {
-  const out = joinCorners(g), P = out.attributes.position, I = out.index!.array, up = Int32Array.from({ length: P.count }, (_, i) => i), same = new Map<string, number>();
+/** Joined corners, and fewer triangles where nobody can tell. */
+export const lighter = (g: BufferGeometry, deep = false): BufferGeometry => fewer(joinCorners(g), deep);
+/** Fewer triangles where nobody can tell. `deep`: under water and below it, where everything is seen through haze, it may be twice as rough. `hold`: points that stay (shade-edges.ts). */
+export function fewer(out: BufferGeometry, deep = false, hold?: Uint8Array): BufferGeometry {
+  const P = out.attributes.position, I = out.index!.array, up = Int32Array.from({ length: P.count }, (_, i) => i), same = new Map<string, number>();
   const root = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
   for (let i = 0; i < P.count; i++) { const k = `${Math.round(P.getX(i) * 500)} ${Math.round(P.getY(i) * 500)} ${Math.round(P.getZ(i) * 500)}`, j = same.get(k); if (j === undefined) same.set(k, i); else up[root(i)] = root(j); }
   for (let t = 0; t < I.length; t += 3) for (const k of [1, 2]) up[root(I[t + k])] = root(I[t]);
@@ -56,7 +58,7 @@ export function lighter(g: BufferGeometry, deep = false): BufferGeometry {
     return all;
   };
   lists.forEach((l, i) => {
-    if (!l.length) return; const error = FINE[i][1] * (deep ? 2 : 1), less = simplest(out, l, error, { normal: .03, color: .1, uv: 3, aTile: 10, aNose: 10, aHas: 10 }), now = measure(less), whole = new Set<number>();
+    if (!l.length) return; const error = FINE[i][1] * (deep ? 2 : 1), less = simplest(out, l, error, { normal: .03, color: .1, uv: 3, aTile: 10, aNose: 10, aHas: 10 }, hold), now = measure(less), whole = new Set<number>();
     // (a sheet with a front and a back has no rim for the simplifier, which folds it up to nothing: a piece that shrinks stays as it was)
     for (const [r, was] of measure(l)) { const m = now.get(r); if (!m || m[6] < was[6] * KEPT || [0, 1, 2].some((k) => m[k] - was[k] > error * 2 || was[k + 3] - m[k + 3] > error * 2)) whole.add(r); }
     for (let t = 0; t < less.length; t += 3) if (!whole.has(root(less[t]))) kept.push(less[t], less[t + 1], less[t + 2]);

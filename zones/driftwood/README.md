@@ -22,9 +22,9 @@ Counted by the build itself.
 
 | | Full | Travel |
 | --- | ---: | ---: |
-| Triangles stored | 1.53 M | 1.63 M |
-| Triangles placed | 5.71 M | 6.24 M |
-| Copies | 46,402 | 50,622 |
+| Triangles stored | 1.53 M | 1.65 M |
+| Triangles placed | 5.71 M | 6.26 M |
+| Copies | 46,402 | 50,623 |
 | Shaders, and groups of them | 21 in 8 | 21 in 8 |
 | Things that move | 1 | 11 |
 
@@ -92,9 +92,12 @@ by 500 m, unless it names its own distance with `gone` and `thin`.
   12 cm behind it and stays (`seamBed` in `src/convert.ts`). The hot air thins out from 300 m.
 - **Prints in the sand** fade out by 110 m, as before, and are gone by 153 m, in blocks of 16 m. Further out the
   engine draws the cook's paint and no longer runs their shader, so a fade alone would let them come
-  back. The engine measures how far off a thing is from its middle: as one thing, all prints more than
-  88 m from the zone's middle were missing.
+  back. The engine measures how far off a thing is from the point it stands at: as one thing, all prints
+  more than 88 m from the zone's middle were missing.
 - **Palms** stay longer: they thin out from 1.5 km and are gone by 4 km.
+- **The Deep, the Trench and the sheets of the sea go all at once** (`together` in `src/convert.ts`): their
+  parts stand at the middle of their space, so nobody inside loses one of them. Small parts would begin
+  to go at 87 m from there, while the Deep's corner is 363 m away. They stay until 400 m.
 - **Wide floors of the hidden places** come in tiles of 62.5 m that overlap by 1.5 m, since a model
   must fit one group at its last step. With 125 m the Deep's floor kept too much in its last steps.
 
@@ -116,6 +119,10 @@ is stored, and move no point by more than the distance given.
   on what is built 2 mm to 1 cm by the size of the piece, twice that under water. The simplifier's own
   error misses thin spikes and folds. So `slim` (`src/slim.ts`) looks for surface near points of the
   old shape and the new, locks the corners where it is too far off, and starts again.
+- **A triangle with the edge of a shadow on it stays as it is** (`src/shade-edges.ts`), on all land and on
+  what is built from 1 m up. The cook bakes light at corners. In sand with fewer of them, the same
+  shadows turned up in other places. The light is worked out at each triangle's corners, the middle of
+  its sides and its own middle, once everything stands, so the land is thinned last.
 - **Triangles with a side of 3 m or more keep the room's corners** (`BROAD` in `src/slim.ts`). The cook
   bakes light at corners and halfway between them, so a wall or a floor that is cut another way gets its
   shadows in other places. There are few such triangles.
