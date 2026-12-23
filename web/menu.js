@@ -770,6 +770,8 @@
   }
   async function start() {
     const loading = window.loadingScreen;
+    // It may have an error to tell already, and its buttons must work then.
+    if (loading?.progress?.().fault) return leave();
     if (loading) {
       // An error is the loading screen's to tell, and nothing may lie over it.
       const fail = loading.fail;
