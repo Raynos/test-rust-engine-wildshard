@@ -743,10 +743,13 @@ fn place_key(to: &Affine3A) -> [u32; 12] {
     to.to_cols_array().map(f32::to_bits)
 }
 
+const STAND_INS: bool = false;
+
 impl StandIns {
     /// `light`: that of a copy of the set with this number, or None if the set is lit point by point.
     pub fn find(sources: &[Source], sets: &[Set], light: impl Fn(usize, &Placement) -> Option<[f32; 2]> + Sync) -> Self {
-        let quiet: Vec<&Set> = sets.iter().filter(|s| !s.shade && s.mover.is_none()).collect();
+        // Off for now: of a tree's crown and trunk it may pick the trunk, which stands in the crown's shade.
+        let quiet: Vec<&Set> = sets.iter().filter(|s| STAND_INS && !s.shade && s.mover.is_none()).collect();
         let wanted: FxHashSet<_> = quiet.iter().flat_map(|s| s.list.iter().map(|p| (s.space, place_key(&p.to)))).collect();
         let mut there: FxHashMap<_, Vec<(usize, usize)>> = FxHashMap::default();
         for (i, s) in sets.iter().enumerate() {

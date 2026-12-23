@@ -295,6 +295,7 @@ fn only_what_stands_in_a_space_shades_it() {
 /// has to look the same, whether it is a copy or part of the zone's own shape. Without the mark it lies in the shade
 /// of the first.
 #[test]
+#[ignore = "the rule is off, see STAND_INS in scene.rs"]
 fn a_plain_rock_has_the_light_of_the_one_it_stands_in_for() {
     use ::cook::wspack::Far;
     // Light and colour of all that is drawn of the rocks, by rock: of the full ones, then of the plain ones.
