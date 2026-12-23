@@ -799,6 +799,15 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, 120 FPS measured in a visible window: not reached.** 82 to 97% of the refreshes had
+  a new picture over five flights (the goal is 99.9%), with land at 60 to 86% of its detail. Never
+  more than three missed in a row. The worker's own time per frame is the main cause: 3 ms on calm
+  flights, 8 ms with sharp turns, up to 15 ms on fast dives and climbs. The plan had counted the
+  card as the limit. Next: a stopwatch per part, then a worker frame under 5 ms at full detail.
+- **2026-12-23, folded shapes are not waste.** The cook drops triangles with two corners in one
+  place. Flames and smoke of Mossgate and Nalati are ribbons folded to a line until their shader
+  opens them, so none of them was ever drawn, near or far. The cook now keeps such shapes for
+  materials whose shader opens them. Keeping them alive far away comes with the live mark.
 - **2026-12-23, world 26 is online: a new zone on the engine that was there.** Only Nalati, its side
   file and the world file changed. The replay said land detail falls by 15 points at the worst
   corner; the page itself showed 2 to 4 points more than before. It had been run at more rows than
