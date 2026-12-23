@@ -12,6 +12,8 @@ const PITCH = 562.5;
 export const SKY = 2048, NO_SURFACE = 65533;
 /** Fewer pixels than this say nothing: in one picture, and in all. */
 const FEW = 400, ENOUGH = 1500;
+/** Both looks show the same thing where they are as far off, in metres. */
+const SAME = 3;
 
 /** The direction in which each pixel looks, as the engine has it: 60 degrees from top to bottom. */
 export function ray(p: Place, u: number, v: number, aspect: number): [number, number, number] {
@@ -38,14 +40,17 @@ export class Sums {
     return shards[cells[(z + half) * wide + x + half].shard].replace(".wshard", "");
   }
 
-  add(p: Place, own: Picture, painted: Picture, names: Picture, detail: number) {
+  /** `names` and `behind` tell the surface and distance of each pixel of `own` and `painted`. */
+  add(p: Place, own: Picture, painted: Picture, names: Picture, behind: Picture, detail: number) {
     const { width, height } = own;
-    if (painted.width !== width || names.width !== width || names.height !== height) throw new Error("the pictures differ in size");
+    if ([painted, names, behind].some((q) => q.width !== width || q.height !== height)) throw new Error("the pictures differ in size");
     // The own look is whole up to two thirds of its reach, and that goes with detail.
     const to = Math.min(this.to, 160 * detail), here = new Map<string, Map<number, Sum>>();
     for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
       const name = names.rgba[i] + names.rgba[i + 1] * 256, dist = names.rgba[i + 2];
       if (name === 0 || name >= NO_SURFACE || dist < this.from || dist >= to) continue;
+      // A painted bough has no holes, so it may cover what stands behind it.
+      if (behind.rgba[i] + behind.rgba[i + 1] * 256 < NO_SURFACE || Math.abs(behind.rgba[i + 2] - dist) > SAME) continue;
       const d = ray(p, (x + 0.5) / width * 2 - 1, 1 - (y + 0.5) / height * 2, width / height);
       const zone = this.#zone(p.cell[0] + Math.floor((p.x + d[0] * dist) / PITCH + 0.5), p.cell[1] + Math.floor((p.z + d[2] * dist) / PITCH + 0.5));
       if (!zone) continue;

@@ -24,7 +24,7 @@ test("each surface is summed by itself, near and far left out", () => {
   const names = [name(SKY - 1, 120), name(SKY - 2, 120), name(SKY - 1, 50), name(65535, 120)];
   const own = [[120, 100, 100], [50, 50, 50], [255, 0, 0], [255, 0, 0]], painted = [[100, 100, 100], [52, 50, 50], [0, 0, 0], [0, 0, 0]];
   const stripes = (of: number[][]) => picture(200, 40, (x) => of[Math.floor(x / 50)]);
-  sums.add(place, stripes(own), stripes(painted), stripes(names), 1);
+  sums.add(place, stripes(own), stripes(painted), stripes(names), stripes([120, 121, 50, 120].map((d) => name(65535, d))), 1);
   const of = sums.all.get("zone")!;
   assert.deepEqual([...of.keys()].sort(), [SKY - 2, SKY - 1]);
   assert.equal(apart(of.get(SKY - 1)!), 20);
@@ -35,6 +35,13 @@ test("each surface is summed by itself, near and far left out", () => {
 
 test("with less detail the own look ends nearer, so less counts", () => {
   const sums = new Sums(null, "zone", 100, 160), flat = (c: number[]) => picture(100, 40, () => c);
-  sums.add(place, flat([9, 9, 9]), flat([0, 0, 0]), flat([1, 8, 120]), 0.7);
+  sums.add(place, flat([9, 9, 9]), flat([0, 0, 0]), flat([1, 8, 120]), flat([255, 255, 120]), 0.7);
+  assert.equal(sums.all.size, 0);
+});
+
+test("a painted bough in front of a surface isn't that surface's colour", () => {
+  const sums = new Sums(null, "zone", 100, 160), flat = (c: number[]) => picture(100, 40, () => c);
+  sums.add(place, flat([90, 90, 90]), flat([0, 0, 0]), flat([1, 8, 120]), flat([255, 255, 40]), 1);
+  sums.add(place, flat([90, 90, 90]), flat([0, 0, 0]), flat([1, 8, 120]), flat([12, 40, 120]), 1);
   assert.equal(sums.all.size, 0);
 });
