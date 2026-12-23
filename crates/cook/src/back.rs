@@ -236,6 +236,78 @@ impl Read {
     }
 }
 
+/// Checks that everything beside the shapes is the same to the last bit: spaces, openings, lamps, materials, shaders,
+/// textures, movers, rides, fields and the ground's picture. Nothing here may be rounded. The solid shapes are held
+/// against each other by `renew::same_from`, since their pages may be packed anew.
+fn same_things(s: &Shard<'_>, t: &Shard<'_>) -> Result<String, String> {
+    fn b<T: bytemuck::NoUninit>(all: &[T]) -> &[u8] {
+        bytemuck::cast_slice(all)
+    }
+    // Taken apart, so that a new table can't be forgotten here.
+    let each = |s: &Shard<'_>| {
+        let format::read::Things {
+            spaces, grades, openings, materials, shader_groups, shader_functions, wgsl, textures, texture_mips, ground,
+            movers, clip_keys, lights, live, spawns, rides, routes, route_points, fields, solid,
+        } = s.things;
+        let ground = ground.map(bytemuck::bytes_of).unwrap_or_default();
+        let list: [(&str, Vec<u8>); 20] = [
+            ("spaces", b(spaces).to_vec()),
+            ("grades", b(grades).to_vec()),
+            ("openings", b(openings).to_vec()),
+            ("materials", b(materials).to_vec()),
+            ("shader groups", b(shader_groups).to_vec()),
+            ("shader functions", b(shader_functions).to_vec()),
+            ("shaders", wgsl.as_bytes().to_vec()),
+            ("textures", b(textures).to_vec()),
+            ("texture steps", b(texture_mips).to_vec()),
+            ("picture of the ground", ground.to_vec()),
+            ("movers", b(movers).to_vec()),
+            ("clips", b(clip_keys).to_vec()),
+            ("lamps", b(lights).to_vec()),
+            ("live values", b(live).to_vec()),
+            ("spawns", b(spawns).to_vec()),
+            ("rides", b(rides).to_vec()),
+            ("routes", b(routes).to_vec()),
+            ("route points", b(route_points).to_vec()),
+            ("fields", fields.to_vec()),
+            ("far record", bytemuck::bytes_of(s.far).to_vec()),
+        ];
+        (list, solid.is_empty())
+    };
+    // The head too, but for what follows from the number of pages and from how they are packed.
+    let (p, q) = (s.root.header, t.root.header);
+    let like = format::Header {
+        root_len: p.root_len,
+        file_len: p.file_len,
+        page_count: p.page_count,
+        segment_count: p.segment_count,
+        far_pages: p.far_pages,
+        far_segments: p.far_segments,
+        pinned_pages: p.pinned_pages,
+        tile_segment_count: p.tile_segment_count,
+        tier_pages: p.tier_pages,
+        root_hash: p.root_hash,
+        ..*q
+    };
+    if bytemuck::bytes_of(p) != bytemuck::bytes_of(&like) {
+        return Err(format!("another head: {p:?} and {q:?}"));
+    }
+    let ((p, no_solid), (q, none)) = (each(s), each(t));
+    if no_solid != none {
+        return Err("solid shapes only in one of them".into());
+    }
+    for ((name, p), (_, q)) in p.iter().zip(&q) {
+        if p != q {
+            let at = p.iter().zip(q).position(|(a, b)| a != b).unwrap_or(p.len().min(q.len()));
+            return Err(format!("other {name}: {} and {} bytes, apart from byte {at} on", p.len(), q.len()));
+        }
+    }
+    Ok(format!(
+        "The same to the last bit: {} spaces, {} openings, {} lamps, {} materials, {} movers and all else beside the shapes.\n",
+        s.spaces.len(), s.openings.len(), s.lights.len(), s.materials.len(), s.movers.len()
+    ))
+}
+
 /// Checks that shard `new`, made by [`back`], shows what shard `old` does: the same tables, the same triangles
 /// in the same places at both ends of every change, and looks that differ by no more than the coarser steps.
 pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
@@ -258,6 +330,7 @@ pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
     if s.tables.edges.iter().ne(t.tables.edges.iter()) || s.tables.models != t.tables.models {
         return Err("other edges or models".into());
     }
+    let things = same_things(s, t)?;
     // A page may have become several, one after another, with the same clusters in the same order.
     let whole = |s: &Shard<'_>| s.tables.pages.iter().copied().enumerate().filter(|(_, e)| e.kind != page_kind::NEAR).collect::<Vec<_>>();
     let mut new_pages = whole(t).into_iter();
@@ -342,6 +415,7 @@ pub fn same_pages(old: &[u8], new: &[u8]) -> Result<String, String> {
             );
         }
     }
+    out.push_str(&things);
     out.push_str(&crate::rounds::compare(&a, &b)?);
     Ok(out)
 }

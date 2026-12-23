@@ -1929,6 +1929,25 @@ fn the_new_form_holds_the_same() {
     for (what, byte, bits) in [("colour", 8, 0x40), ("normal", 12, 0x20), ("light", 14, 0x40), ("aim", 7, 1)] {
         println!("another {what}: {}", changed(byte, bits).expect_err(what));
     }
+    // Nothing beside the shapes may differ at all: a space, an opening or a lamp off by one bit is another zone.
+    type Change = fn(&mut ShardParts) -> Option<()>;
+    let beside: [(&str, Change); 5] = [
+        ("spaces", |p| p.spaces.last_mut().map(|s| s.sun_col[0] = f32::from_bits(s.sun_col[0].to_bits() ^ 1))),
+        ("materials", |p| p.materials.last_mut().map(|m| bytemuck::bytes_of_mut(m)[0] ^= 1)),
+        ("lamps", |p| p.lights.last_mut().map(|l| bytemuck::bytes_of_mut(l)[0] ^= 1)),
+        ("openings", |p| p.openings.last_mut().map(|o| bytemuck::bytes_of_mut(o)[0] ^= 1)),
+        ("head", |p| { p.header.seed ^= 1; Some(()) }),
+    ];
+    for (what, change) in beside {
+        let mut parts = ShardParts::of(&shard).expect("parts");
+        if change(&mut parts).is_none() {
+            println!("this zone has no {what}");
+            continue;
+        }
+        let other = parts.write().expect("a file that can be read");
+        let e = same_pages(&other, &made).expect_err(what);
+        assert!(e.contains(what), "{e}");
+    }
     let mut parts = ShardParts::of(&shard).expect("parts");
     if let Some(b) = parts.solid_pages.last_mut() {
         *b ^= 1;
