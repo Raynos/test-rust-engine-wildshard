@@ -20,7 +20,8 @@ export function edges(land: Terrain, rim: Row, below: (side: number) => Row, inn
     const flip = (sign > 0) === (axis === 0), put = (s: number, y: number, out: number): P3 => { const d = sign * (HALF - TUCK + out); return axis === 0 ? [d, y, s] : [s, y, d]; };
     const tri = (to: Row, list: P3[], turn: boolean, tone: (y: number) => number[]): void => {
       const [a, b, c] = turn ? [list[0], list[2], list[1]] : list, u = b.map((v, k) => v - a[k]), v = c.map((w, k) => w - a[k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n); if (l < 1e-9) return;
-      for (const p of [a, b, c]) { const t = tone(p[1]); to([...p, n[0] / l, n[1] / l, n[2] / l, ...t, ...t, 1]); }
+      // (the whole wall has one normal, so its corners are stored once: the shader finds each face's own plane, shaders/land.ts `stand`)
+      const m = [0, 0, 0]; m[axis] = Math.sign(n[axis]) || 1; for (const p of [a, b, c]) { const t = tone(p[1]); to([...p, ...m, ...t, ...t, 1]); }
     };
     const quad = (to: Row, a: P3, b: P3, c: P3, d: P3, turn: boolean, tone: (y: number) => number[]): void => { tri(to, [a, b, c], turn, tone); tri(to, [a, c, d], turn, tone); };
     // beds of warm stone, wet and darker below the sea, then the slate of the Deep

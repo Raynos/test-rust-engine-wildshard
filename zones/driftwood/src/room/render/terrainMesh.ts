@@ -8,6 +8,7 @@ import type { Terrain } from '../world/terrain.ts';
 import { toonMaterial } from './toon.ts';
 import { LOOK_NEW } from './look.ts';
 import { LEAF_U } from './leafCards.ts';
+import { Ledges } from '../../ledges.ts';
 import { SHADE_FRAG, SHADE_PARS, SHADE_U } from './groundShade.ts';
 
 const c = (hex: number) => new THREE.Color(hex);
@@ -378,36 +379,26 @@ export function buildTerrainMeshes(T: Terrain): TerrainMeshes {
   const LBED = 3.3;
   const ledgeS = (x: number, y: number, z: number) => (y + fbm(x / 21, z / 21, 2, 131) * 3.2) / LBED;
   const ledgeD = (x: number, z: number, k: number) => 1.8 * saturate(vnoise(x / 10 + k * 3.71, z / 10 - k * 1.93, 137) * 3.4 + 0.15);
-  const ledges = (pos: number[], cols: number[], P: number[][], nx: number, ny: number, nz: number, rock: ArrayLike<number>, minY: number) => {
+  // (zone: the pieces are gathered and laid as whole strips at the end, src/ledges.ts)
+  const strips: Record<number, Ledges> = { 0: new Ledges(), 2: new Ledges() };
+  const ledges = (kind: 0 | 1 | 2, P: number[][], ids: number[], nx: number, ny: number, nz: number, rock: ArrayLike<number>, minY: number) => {
     const hn = Math.hypot(nx, nz);
     if (hn < 1e-3) return;
     const ox = nx / hn, oz = nz / hn, run = ny / hn;
     const s = [ledgeS(P[0][0], P[0][1], P[0][2]), ledgeS(P[1][0], P[1][1], P[1][2]), ledgeS(P[2][0], P[2][1], P[2][2])];
     for (let k = Math.ceil(Math.min(s[0], s[1], s[2])); k <= Math.floor(Math.max(s[0], s[1], s[2])); k++) {
-      const pts: number[][] = [];
+      const pts: number[][] = [], ends: string[] = [];
       for (let i = 0; i < 3; i++) {
         const a = s[i], b = s[(i + 1) % 3];
         if ((a - k) * (b - k) >= 0) continue;
         const u = (k - a) / (b - a), p = P[i], q = P[(i + 1) % 3];
         pts.push([p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u]);
+        ends.push(`${Math.min(ids[i], ids[(i + 1) % 3])} ${Math.max(ids[i], ids[(i + 1) % 3])}`);
       }
       if (pts.length !== 2 || pts[0][1] < minY || pts[1][1] < minY) continue;
       const d = [ledgeD(pts[0][0], pts[0][2], k), ledgeD(pts[1][0], pts[1][2], k)];
       if (Math.max(d[0], d[1]) < 0.14) continue;
-      const A: number[][] = [], B: number[][] = [], C: number[][] = [], E: number[][] = [];
-      for (let i = 0; i < 2; i++) {
-        const p = pts[i], di = d[i], th = 0.25 + 0.42 * di, dr = th + di * 0.9;
-        A.push([p[0] - ox * 0.06, p[1], p[2] - oz * 0.06]);
-        B.push([p[0] + ox * di, p[1] - 0.05 * di, p[2] + oz * di]);
-        C.push([p[0] + ox * di * 0.92, p[1] - 0.05 * di - th, p[2] + oz * di * 0.92]);
-        E.push([p[0] + ox * (dr * run - 0.06), p[1] - dr, p[2] + oz * (dr * run - 0.06)]);
-      }
-      quad(pos, cols, A[0], A[1], B[1], B[0], 0, 1, 0, rock);
-      quad(pos, cols, B[0], B[1], C[1], C[0], ox, 0.15, oz, rock);
-      quad(pos, cols, C[0], C[1], E[1], E[0], ox * 0.5, -0.85, oz * 0.5, rock);
-      // an end that stops short of nothing is closed
-      const tx = pts[1][0] - pts[0][0], tz = pts[1][2] - pts[0][2];
-      for (let i = 0; i < 2; i++) if (d[i] > 0.14) quad(pos, cols, A[i], B[i], C[i], E[i], i ? tx : -tx, 0, i ? tz : -tz, rock);
+      strips[kind].add(k, ends as [string, string], pts as [number[], number[]], d as [number, number], ox, oz, run, rock);
     }
   };
   // Roots: where an island's foot meets the sea's ceiling the grid ended in a stair of cells (teeth, critic r1 F5).
@@ -447,17 +438,18 @@ export function buildTerrainMeshes(T: Terrain): TerrainMeshes {
       const fl = Math.hypot(fx, fy, fz) || 1;
       fx /= fl; fy /= fl; fz /= fl;
       const port = kind === 0 && isle === IS.port;
-      const st = kind === 1 ? 0 : port ? 1 - smoothstep(STEEP_PORT, STEEP_PORT + 0.1, Math.abs(fy)) : 1 - smoothstep(0.6, 0.72, Math.abs(fy));
+      // (zone: but for the port, the shader finds a steep face's own plane, shaders/land.ts `stand`, so the corners stay whole and the ground can be slimmed)
+      const st = port ? 1 - smoothstep(STEEP_PORT, STEEP_PORT + 0.1, Math.abs(fy)) : 0;
       for (const iv of [ia, ib, ic]) {
         const x = sn[iv * 3] + (fx - sn[iv * 3]) * st, y = sn[iv * 3 + 1] + (fy - sn[iv * 3 + 1]) * st, z = sn[iv * 3 + 2] + (fz - sn[iv * 3 + 2]) * st;
         const l = 127 / (Math.hypot(x, y, z) || 1);
         nrm.push(Math.round(x * l), Math.round(y * l), Math.round(z * l));
-        if (rk) rock.push(rk[iv * 4], rk[iv * 4 + 1], rk[iv * 4 + 2], rk[iv * 4 + 3]); else if (kind === 1) rock.push(255, 0, 255, 0); else rock.push(0, 0, 0, 0);
+        if (rk) rock.push(rk[iv * 4], rk[iv * 4 + 1], rk[iv * 4 + 2], Math.min(242, rk[iv * 4 + 3])); else if (kind === 1) rock.push(255, 0, 255, 0); else rock.push(0, 0, 0, 0);
         cols.push(src[iv * 3], src[iv * 3 + 1], src[iv * 3 + 2]);
       }
       if (rk && Math.abs(fy) < (port ? STEEP_PORT + 0.06 : 0.7) && !(kind === 0 && K3_ISLE(isle) && Math.abs(fy) < 0.64) && (kind === 2 ? Math.hypot(ax - THRONE.x, az - THRONE.z) > 66 && Math.hypot((ax - TRENCH.x) / TRENCH.rx, (az - TRENCH.z) / TRENCH.rz) > 1.3 && Math.min(ay, by, cy) < CEIL - 4 : Math.max(ay, by, cy) > 1.2)) { // (not the Throne's cut terraces, nor the trench's drowned walls)
         const sg = fy < 0 ? -1 : 1;
-        ledges(pos, cols, [[ax, ay, az], [bx, by, bz], [cx, cy, cz]], fx * sg, fy * sg, fz * sg, [rk[ia * 4], rk[ia * 4 + 1], rk[ia * 4 + 2], 255], kind === 2 ? -1e9 : 0.9);
+        ledges(kind, [[ax, ay, az], [bx, by, bz], [cx, cy, cz]], [ia, ib, ic], fx * sg, fy * sg, fz * sg, [rk[ia * 4], rk[ia * 4 + 1], rk[ia * 4 + 2], 255], kind === 2 ? -1e9 : 0.9);
       }
       return;
     }
@@ -510,6 +502,14 @@ export function buildTerrainMeshes(T: Terrain): TerrainMeshes {
       flush(rt, rtC, roots, false);
       flush(lo, loC, lower, true);
     }
+  }
+
+  for (const [kind, group] of [[0, upper], [2, lower]] as const) {
+    const pos: number[] = [], cols: number[] = []; strips[kind].lay(([a, b, c, d], nx, ny, nz) => {
+      const u = [0, 1, 2].map((k) => b[0][k] - a[0][k]), v = [0, 1, 2].map((k) => c[0][k] - a[0][k]), flip = (u[1] * v[2] - u[2] * v[1]) * nx + (u[2] * v[0] - u[0] * v[2]) * ny + (u[0] * v[1] - u[1] * v[0]) * nz < 0;
+      for (const [p, m, rock] of flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d]) pushV(pos, cols, [...p, rock[0] / 255, rock[1] / 255, rock[2] / 255, ...m], rock);
+    });
+    flush(pos, cols, group, true);
   }
 
   // height texture for the water shader (upper heights; CEIL where there is only sea)

@@ -4,6 +4,8 @@ import type { BufferGeometry, Mesh } from 'three';
 
 /** Metres across a cell of the search; how far out a face may lie; and how deep under it the land stays, so that nothing of it shows from close by. */
 const CELL = 4, REACH = 14, UNDER = .4;
+/** A share of stone past 1 tells the shader to keep a steep face round (shaders/land.ts `stand`): the moved land is one smooth sheet. */
+const ROUND = 1.5;
 
 /** The land's points that lie inside a stone, moved. Gives how many. `ground` is indexed, with its colour in `color` and its stone in `aRock`. */
 export function underRocks(ground: BufferGeometry, rocks: readonly Mesh[]): number {
@@ -33,21 +35,28 @@ export function underRocks(ground: BufferGeometry, rocks: readonly Mesh[]): numb
   };
 
   const P = ground.attributes.position.array as Float32Array, N = ground.attributes.normal.array as Float32Array, C = ground.attributes.color.array as Float32Array, R = ground.attributes.aRock.array as Float32Array, I = ground.index!.array;
-  // points that share a place move together, along the mean of their normals
-  const places = new Map<string, number[]>(); for (let i = 0; i < P.length / 3; i++) { const k = `${Math.round(P[i * 3] * 500)} ${Math.round(P[i * 3 + 1] * 500)} ${Math.round(P[i * 3 + 2] * 500)}`, l = places.get(k); if (l) l.push(i); else places.set(k, [i]); }
+  // points that share a place move together, along the mean of the normals the room gives the faces there: round ones, and on steep faces the face's own.
+  // (the shelves, told by their share of exactly 1, stay where they are)
+  const ways = new Map<number, Map<string, number[]>>();
+  for (let t = 0; t < I.length; t += 3) {
+    const at = [I[t] * 3, I[t + 1] * 3, I[t + 2] * 3], u = [0, 1, 2].map((k) => P[at[1] + k] - P[at[0] + k]), v = [0, 1, 2].map((k) => P[at[2] + k] - P[at[0] + k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
+    const s = Math.min(1, Math.max(0, (Math.abs(n[1] / l) - .6) / .12)), steep = 1 - s * s * (3 - 2 * s);
+    for (const i of at) { const d = [0, 1, 2].map((k) => N[i + k] + (n[k] / l - N[i + k]) * steep), m = 127 / (Math.hypot(...d) || 1), w = d.map((q) => Math.round(q * m)); let all = ways.get(i / 3); if (!all) ways.set(i / 3, (all = new Map())); all.set(w.join(' '), w); }
+  }
+  const places = new Map<string, number[]>(); for (let i = 0; i < P.length / 3; i++) { if (R[i * 4 + 3] > .99 && R[i * 4 + 3] < 1.02) continue; const k = `${Math.round(P[i * 3] * 500)} ${Math.round(P[i * 3 + 1] * 500)} ${Math.round(P[i * 3 + 2] * 500)}`, l = places.get(k); if (l) l.push(i); else places.set(k, [i]); }
   const moved = new Map<number, number[]>(), out = new Map<number[], { p: number[]; d: number[]; at: number; face: number }>(), of: number[][] = []; let count = 0;
   for (const list of places.values()) {
     for (const i of list) of[i] = list;
-    const d = [0, 1, 2].map((k) => list.reduce((a, i) => a + N[i * 3 + k], 0)), l = Math.hypot(...d) || 1, p = [0, 1, 2].map((k) => P[list[0] * 3 + k]); for (let k = 0; k < 3; k++) d[k] /= l;
+    const own = new Map(list.flatMap((i) => [...ways.get(i) ?? []])), d = [0, 1, 2].map((k) => [...own.values()].reduce((a, w) => a + w[k], 0)), l = Math.hypot(...d) || 1, p = [0, 1, 2].map((k) => P[list[0] * 3 + k]); for (let k = 0; k < 3; k++) d[k] /= l;
     // out of one stone it may still be inside the next
     let at = 0, face = -1; for (let turn = 0; turn < 6; turn++) { const hit = first(p, d, at + 1e-3); if (!hit?.out) break; at = hit.t; face = hit.tri; }
     if (face >= 0 && at > UNDER) out.set(list, { p, d, at, face });
   }
   // (one with a neighbour in the open stays, or the sheet between them would come out of the stone's side)
-  const open = new Set<number[]>(); for (let t = 0; t < I.length; t += 3) { const l = [of[I[t]], of[I[t + 1]], of[I[t + 2]]]; if (l.some((x) => !out.has(x))) for (const x of l) open.add(x); }
+  const open = new Set<number[]>(); for (let t = 0; t < I.length; t += 3) { const l = [of[I[t]], of[I[t + 1]], of[I[t + 2]]]; if (l[0] && l[1] && l[2] && l.some((x) => !out.has(x))) for (const x of l) open.add(x); }
   for (const [list, { p, d, at, face }] of out) {
     if (open.has(list)) continue; count++;
-    for (const i of list) { for (let k = 0; k < 3; k++) { P[i * 3 + k] = p[k] + d[k] * (at - UNDER); C[i * 3 + k] = R[i * 4 + k] = col[face * 3 + k]; } R[i * 4 + 3] = 1; moved.set(i, list); }
+    for (const i of list) { for (let k = 0; k < 3; k++) { P[i * 3 + k] = p[k] + d[k] * (at - UNDER); C[i * 3 + k] = R[i * 4 + k] = col[face * 3 + k]; } R[i * 4 + 3] = ROUND; moved.set(i, list); }
   }
   // the moved points face the way the new sheet does
   const sum = new Map<number[], number[]>();

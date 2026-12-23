@@ -31,6 +31,15 @@ async function tile(name: string): Promise<Texture> {
   return table(out, S, S, name, 'repeat');
 }
 
+/** Half as wide and high: for pictures that lose nothing by it. */
+function half(t: Texture, wrap: 'clamp' | 'repeat' = 'repeat'): Texture {
+  const { data, width: w, height: h } = t.image as unknown as Picture, a = w >> 1, b = h >> 1, out = new Uint8Array(a * b * 4);
+  for (let j = 0; j < b; j++) for (let i = 0; i < a; i++) for (let k = 0; k < 4; k++) { const o = (j * 2 * w + i * 2) * 4 + k; out[(j * a + i) * 4 + k] = (data[o] + data[o + 4] + data[o + w * 4] + data[o + w * 4 + 4] + 2) >> 2; }
+  return table(out, a, b, t.name, wrap);
+}
+/** Tiles whose finest strokes are so faint that half the size differs by 1% or less. */
+const SOFT = new Set<string>(['sand', 'sandwet', 'path', 'mushcap']);
+
 export interface Shore { picture: Texture; /** How steeply the beach nearest to a place falls, metres a metre. */ fall(x: number, z: number): number }
 /** What the sea's paint asks of the bed: how deep, how far out from the waterline, how near to what stands in it and on which side. */
 export function shore(room: Room): Shore {
@@ -55,7 +64,7 @@ export function shore(room: Room): Shore {
     const o = j * N + i, deep = SEA - bed[o], out = Math.hypot(px[o] - i, pz[o] - j) * cell * (deep >= 0 ? 1 : -1);
     data[o * 4] = clamp(Math.sqrt(Math.max(0, deep) / 24)); data[o * 4 + 1] = clamp((out + 4) / 14); data[o * 4 + 2] = Math.round(read(i, j, 1)); data[o * 4 + 3] = Math.round(read(i, j, 3));
   }
-  return { picture: table(data, N, N, 'shore'), fall: (x, z) => { const i = Math.min(N - 1, Math.max(0, Math.floor((x + HALF) / cell))), j = Math.min(N - 1, Math.max(0, Math.floor((z + HALF) / cell))); return Math.min(1.5, Math.max(.06, slope[j * N + i] || .06)); } };
+  return { picture: half(table(data, N, N, 'shore'), 'clamp'), fall: (x, z) => { const i = Math.min(N - 1, Math.max(0, Math.floor((x + HALF) / cell))), j = Math.min(N - 1, Math.max(0, Math.floor((z + HALF) / cell))); return Math.min(1.5, Math.max(.06, slope[j * N + i] || .06)); } };
 }
 
 /** The dark where things meet the ground: the islands on the left half, the Dry Deep on the right. */
@@ -73,7 +82,7 @@ export async function pictures(room: Room): Promise<{ T: Record<string, Texture>
   const kit = KIT_ATLAS_MAT.uniforms.uKitAtlas.value.image as unknown as Picture, S = kit.width, layers = kit.depth!, high = Math.ceil(layers / KIT_WIDE), sheet = new Uint8Array(S * KIT_WIDE * S * high * 4).fill(255);
   for (let l = 0; l < layers; l++) for (let j = 0; j < S; j++) sheet.set(kit.data.subarray((l * S + j) * S * 4, (l * S + j + 1) * S * 4), ((Math.floor(l / KIT_WIDE) * S + j) * S * KIT_WIDE + (l % KIT_WIDE) * S) * 4);
   T.kit = table(sheet, S * KIT_WIDE, S * high, 'kit');
-  for (const name of Object.keys(SPAN) as TileName[]) T[name] = await tile(name);
+  for (const name of Object.keys(SPAN) as TileName[]) { const t = await tile(name); T[name] = SOFT.has(name) ? half(t) : t; }
   const edge = shore(room); T.shore = edge.picture;
   return { T, shore: edge, kitHigh: high };
 }

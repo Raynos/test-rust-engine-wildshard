@@ -3,7 +3,7 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { Euler, Matrix4, Vector3 } from 'three';
 import { DAY } from '../shaders/common.ts';
-import { PANORAMA } from '../shaders/sky.ts';
+import { PANORAMA, heightAt, rowAt } from '../shaders/sky.ts';
 import { roomFile } from './cuts/files.ts';
 import { table } from './pictures.ts';
 import { CLOUD_CELLS } from './room/render/cloudCells.ts';
@@ -21,7 +21,9 @@ const dot = (a: readonly number[], b: readonly number[]): number => a[0] * b[0] 
 const unit = (v: readonly number[]): C => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
 const cross = (a: readonly number[], b: readonly number[]): C => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const { wide: W, high: H, low } = PANORAMA, SUN = DAY.towards, TOP = Math.PI / 2;
-const azAt = (i: number): number => ((i + .5) / W - .5) * Math.PI * 2, elAt = (j: number): number => low + (j + .5) / H * (TOP - low);
+/** Below the picture the rows run on as they do at its foot. */
+const EVEN_ROWS = H / 1024;
+const azAt = (i: number): number => ((i + .5) / W - .5) * Math.PI * 2, elAt = (j: number): number => low + heightAt((j + .5) / H) * (TOP - low), rowOf = (el: number): number => rowAt(clamp((el - low) / (TOP - low))) * H;
 const dirAt = (i: number, j: number): C => { const a = azAt(i), e = elAt(j), c = Math.cos(e); return [c * Math.cos(a), Math.sin(e), c * Math.sin(a)]; };
 
 const gradient = (y: number): C => {
@@ -42,7 +44,7 @@ export async function skyPicture(env: Env) {
   };
   /** Lays a colour over a piece of the sky; `at` returns red, green, blue and how much, or null. */
   const lay = (az0: number, az1: number, el0: number, el1: number, at: (d: C) => C | null): void => {
-    const j0 = Math.max(0, Math.floor((el0 - low) / (TOP - low) * H)), j1 = Math.min(H - 1, Math.ceil((el1 - low) / (TOP - low) * H)), i0 = Math.floor((az0 / Math.PI / 2 + .5) * W), i1 = Math.min(Math.ceil((az1 / Math.PI / 2 + .5) * W), i0 + W - 1);
+    const j0 = Math.max(0, Math.floor(rowOf(el0))), j1 = Math.min(H - 1, Math.ceil(rowOf(el1))), i0 = Math.floor((az0 / Math.PI / 2 + .5) * W), i1 = Math.min(Math.ceil((az1 / Math.PI / 2 + .5) * W), i0 + W - 1);
     for (let j = j0; j <= j1; j++) for (let q = i0; q <= i1; q++) {
       const i = ((q % W) + W) % W, o = (j * W + i) * 3, c = at(dirAt(i, j)); if (!c || c[3] <= 0) continue;
       for (let k = 0; k < 3; k++) sky[o + k] = mix(sky[o + k], c[k], Math.min(1, c[3]));
@@ -99,7 +101,7 @@ function faces(count: number, corner: (k: number) => { d: C; more: number[] }, p
   for (let t = 0; t < count; t += 3) {
     const c = [corner(t), corner(t + 1), corner(t + 2)], az = c.map(({ d }) => Math.atan2(d[2], d[0])), el = c.map(({ d }) => Math.asin(clamp(d[1], -1, 1)));
     for (let k = 1; k < 3; k++) { while (az[k] - az[0] > Math.PI) az[k] -= Math.PI * 2; while (az[k] - az[0] < -Math.PI) az[k] += Math.PI * 2; }
-    const x = az.map((a) => (a / Math.PI / 2 + .5) * W), y = el.map((e) => (e - low) / (TOP - low) * H), area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]); if (Math.abs(area) < 1e-9) continue;
+    const x = az.map((a) => (a / Math.PI / 2 + .5) * W), y = el.map((e) => (e < low ? (e - low) / (TOP - low) / EVEN_ROWS * H : rowOf(e))), area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]); if (Math.abs(area) < 1e-9) continue;
     for (let j = Math.max(0, Math.floor(Math.min(...y))); j <= Math.min(H - 1, Math.ceil(Math.max(...y))); j++) for (let q = Math.floor(Math.min(...x)); q <= Math.ceil(Math.max(...x)); q++) {
       let hit = 0; const sum = c[0].more.map(() => 0);
       for (const [sx, sy] of [[.25, .25], [.75, .25], [.25, .75], [.75, .75]]) {

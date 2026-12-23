@@ -36,8 +36,8 @@ function wallsOf(boxes: Map<number, number[]>, of: (t: number) => number, count:
   ids.forEach((id, i) => { const [area, n] = sums.get(root(i))!; if (area >= WALL && area >= n * WORTH) out.add(id); }); return out;
 }
 
-/** What stays in the shape, and its pieces that are no longer than `size` from corner to corner, in blocks. No piece is cut, so no slit opens. With `keepWalls`, loose pieces that make up a wall stay too. */
-export function apart(g: BufferGeometry, size: number, keepWalls = false): { rest: BufferGeometry; blocks: BufferGeometry[] } {
+/** What stays in the shape, and its pieces that are no longer than `size` from corner to corner, in blocks. No piece is cut, so no slit opens. With `keepWalls`, loose pieces that make up a wall stay too. `across`: metres across a block. */
+export function apart(g: BufferGeometry, size: number, keepWalls = false, across = BLOCK): { rest: BufferGeometry; blocks: BufferGeometry[] } {
   const P = g.attributes.position.array as Float32Array, I = g.index!.array, count = P.length / 3, up = Int32Array.from({ length: count }, (_, i) => i), same = new Map<string, number>();
   const root = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
   for (let i = 0; i < count; i++) { const k = `${Math.round(P[i * 3] * 500)} ${Math.round(P[i * 3 + 1] * 500)} ${Math.round(P[i * 3 + 2] * 500)}`, j = same.get(k); if (j === undefined) same.set(k, i); else up[root(i)] = root(j); }
@@ -51,7 +51,7 @@ export function apart(g: BufferGeometry, size: number, keepWalls = false): { res
   };
   const loose: number[] = [], long = (b: number[]): number => Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]), walls = !keepWalls ? new Set<number>() : wallsOf(new Map([...box].filter(([, b]) => long(b) <= size)), (r) => root(I[r]), I.length);
   for (let t = 0; t < I.length; t += 3) { const r = root(I[t]); (long(box.get(r)!) > size || walls.has(r) ? rest : loose).push(t); }
-  cut(loose, BLOCK);
+  cut(loose, across);
   return blocks.length ? { rest: part(g, rest), blocks: blocks.map((l) => part(g, l)) } : { rest: g, blocks: [] };
 }
 

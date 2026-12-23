@@ -8,6 +8,10 @@ The Deep's newer places are from the room's commit `e07dcadb`: the files in
 `sitesDeep.ts`, `scatter.ts` and `models/kit.ts`. They were copied by hand, so
 running `import-room.ts` again would undo those lines.
 
+Two changes in `src/room/render/terrainMesh.ts` are the zone's own, marked
+`zone:`: shelves are gathered for `src/ledges.ts`, and steep faces outside the port
+keep round normals.
+
 ## Files kept here (`assets/`, same paths as in the room)
 
 | Files | Origin, as the room states it |

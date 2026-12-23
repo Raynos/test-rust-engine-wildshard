@@ -2,8 +2,12 @@
 // Dry Deep, which runs on past the zone. The engine draws the zone's first sky wherever the camera is, so this one looks at how high the eye is.
 import { CEIL, DAY, DEEP, SEA, WATER, n, raw, v3 } from './common.ts';
 
-/** The picture covers all round, and from a little under the horizon to straight up. */
-export const PANORAMA = { low: -.12, wide: 4096, high: 1024 } as const;
+/** The picture covers all round, and from a little under the horizon to straight up. Its rows lie closest at the horizon, where the clouds are: as
+ *  close there as 1,024 even ones, and half as close overhead, where there is only blue. */
+export const PANORAMA = { low: -.12, wide: 4096, high: 640 } as const;
+const EVEN = PANORAMA.high / 1024, BOW = 1 - EVEN;
+/** How far up the picture an even height of 0 to 1 is, and back. */
+export const rowAt = (s: number): number => (Math.sqrt(EVEN * EVEN + 4 * BOW * s) - EVEN) / (2 * BOW), heightAt = (v: number): number => v * (EVEN + BOW * v);
 
 export const sky = raw({
   name: 'sky', textures: ['panorama', 'noise'],
@@ -15,11 +19,12 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   if (eye.y > ${n(SEA)}) {
     let u = atan2(d.z, d.x) * .15915494 + .5;
     let up = asin(clamp(d.y, -1.0, 1.0));
-    let v = clamp((up - ${n(PANORAMA.low)}) / ${n(Math.PI / 2 - PANORAMA.low)}, 0.0, 1.0);
+    let bow = sqrt(${n(EVEN * EVEN)} + ${n(4 * BOW)} * clamp((up - ${n(PANORAMA.low)}) / ${n(Math.PI / 2 - PANORAMA.low)}, 0.0, 1.0));
+    let v = (bow - ${n(EVEN)}) / ${n(2 * BOW)};
     // (the sizes across a pixel are worked out here, so the seam behind the picture's edge never shows)
     let s = length(p.ddx_pos) + length(p.ddy_pos);
     let k = vec2f(s * .15915494 / max(length(d.xz), .05), 0.0);
-    c = ws_tex(m, $panorama, vec2f(u, v), k * .5, vec2f(0.0, s * ${n(.5 / (Math.PI / 2 - PANORAMA.low))})).rgb;
+    c = ws_tex(m, $panorama, vec2f(u, v), k * .5, vec2f(0.0, s * ${n(.5 / (Math.PI / 2 - PANORAMA.low))} / bow)).rgb;
     // brightness over 1 is kept in the picture as its square root over 2
     let sd = max(dot(d, ${v3(DAY.towards)}), 0.0);
     c = c * c * 2.0 + ${v3(DAY.glow)} * (pow(sd, 420.0) * .55 + pow(sd, 36.0) * .22 + pow(sd, 6.0) * .1) * smoothstep(-.02, .02, d.y);

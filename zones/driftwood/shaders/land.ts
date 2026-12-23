@@ -44,6 +44,19 @@ fn @blocks(p: PixelIn, nn: vec3f, w: vec3f) -> f32 {
   return mix(.86, (.76 + .2 * smoothstep(.3, .36, l) + .1 * smoothstep(.62, .68, l) + .06 * step(.55, h)) * (1.0 - .2 * smoothstep(.455, .485, max(j.x, max(j.y, j.z)))), far);
 }`;
 
+/** A steep face stands in its own plane: chiselled stone, while the points keep the round form (the room: terrainMesh.ts tri). A shelf (src/ledges.ts)
+ * is told by its full share of stone, and all its sides are flat. A share past 1 is a bank made for the travel version, which stays round. The eye tells
+ * which way a side faces: at a shelf's end the round form points along the side, not out of it. A shelf's underside leans further down than its plane, as in the room. */
+const STAND = `
+fn @stand(p: PixelIn) -> vec3f {
+  let n = normalize(p.nrm);
+  let f = cross(p.ddx_pos, p.ddy_pos);
+  let own = f / max(length(f), 1e-12);
+  let face = own * select(-1.0, 1.0, dot(own, p.view) > 0.0);
+  let shelf = step(.975, p.extra.w);
+  let steep = max(1.0 - smoothstep(.6, .72, abs(face.y)), shelf) * step(p.extra.w, 1.02) * step(1e-12, length(f));
+  return normalize(mix(n, face - vec3f(0.0, .4 * shelf * step(face.y, -.4), 0.0), steep));
+}`;
 /** An island's middle, where this version has it. */
 const at2 = (id: string): string => { const o = (PLACES as readonly { id: string; x: number; z: number }[]).find((e) => e.id === id)!; return `vec2f(${n(o.x)}, ${n(o.z)})`; };
 const AIR = ['sand', 'sandwet', 'grass', 'meadow', 'path', 'rock', 'cliff', 'paving'] as const;
@@ -57,7 +70,7 @@ const QUAY = { x: QX, z: QZ, hx: 15.5, hz: 10.5, top: 3.7 };
 
 export const land = shader({
   name: 'land', place: 'air', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...AIR, 'noise', 'leaf', 'shade'],
-  code: tiles(AIR) + SHADE(false) + PLANES(DAY.towards) + VN + /* wgsl */ `
+  code: STAND + tiles(AIR) + SHADE(false) + PLANES(DAY.towards) + VN + /* wgsl */ `
 /** One course of blocks: x along it, y up it, both in blocks. */
 fn @course(q: vec2f, sz: vec2f, px: f32) -> vec3f {
   let row = floor(q.y);
@@ -100,7 +113,7 @@ fn @sand(m: MaterialRow, p: PixelIn, ny: f32, sea: f32, px: f32) -> vec3f {
   return c * (1.0 + (1.0 - smoothstep(.2, .5, px)) * (.14 * (@vn(m, p, 3.3, 11.3) - .5) - .12 * fleck));
 }
 fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let nn = normalize(p.nrm);
+  let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
   let gf = ws_tex(m, $noise, p.pos.xz * .11 + p.pos.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).r;
   let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .5 + (gf - .5) * .3);
@@ -167,9 +180,9 @@ const BED = ['sand', 'rock', 'coral'] as const;
 /** What the land is under the sea: ribbed sand, reef, stone, and the walls of the Trench. */
 export const bed = shader({
   name: 'bed', place: 'sea', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...BED, 'noise', 'shade'],
-  code: tiles(BED) + SHADE(false) + PLANES(DAY.towards) + VN + /* wgsl */ `
+  code: STAND + tiles(BED) + SHADE(false) + PLANES(DAY.towards) + VN + /* wgsl */ `
 fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let nn = normalize(p.nrm);
+  let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
   let gf = @vn(m, p, .11, 3.1);
   let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .6);
@@ -202,9 +215,9 @@ const at_ = (id: string): [number, number, number] => { const p = (PLACES as rea
 const place = { falls: at_('falls'), dunes: at_('dunes'), lanternroot: at_('lanternroot'), throne: at_('throne') };
 export const floor = shader({
   name: 'floor', place: 'deep', uses: ['hash', 'noise', 'tile', 'net'], extra: ['aRock'], textures: [...LOW, 'noise', 'shade', 'caustic', 'lamps'],
-    code: tiles(LOW) + SHADE(true) + PLANES(DEEP.towards) + VN + /* wgsl */ `
+    code: STAND + tiles(LOW) + SHADE(true) + PLANES(DEEP.towards) + VN + /* wgsl */ `
 fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let nn = normalize(p.nrm);
+  let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
   let gf = ws_tex(m, $noise, p.pos.xz * .11 + p.pos.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).r;
   let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .5 + (gf - .5) * .3);

@@ -22,16 +22,17 @@ Counted by the build itself.
 
 | | Full | Travel |
 | --- | ---: | ---: |
-| Triangles stored | 1.77 M | 1.89 M |
-| Triangles placed | 6.03 M | 6.60 M |
-| Copies | 45,075 | 49,259 |
+| Triangles stored | 1.53 M | 1.63 M |
+| Triangles placed | 5.71 M | 6.24 M |
+| Copies | 46,402 | 50,622 |
 | Shaders, and groups of them | 21 in 8 | 21 in 8 |
 | Things that move | 1 | 11 |
 
 - **The same shapes as the room.** `tools/prove.ts` builds both worlds with the same chance.
-  Against `aaaeff5` all of its land, roots, shore and cliffs and 1,141,077 of 1,141,989 triangles
-  of its buildings are the same, number for number. The Deep's newer places add 142,936 triangles
-  and replace 912, and 8,188 of 49,008 scattered copies stand elsewhere to keep clear of them.
+  Before the steps that make the file small, and against `aaaeff5`, all of its land, roots, shore and
+  cliffs and 1,141,077 of 1,141,989 triangles of its buildings are the same, number for number. The
+  Deep's newer places add 142,936 triangles and replace 912, and 8,188 of 49,008 scattered copies
+  stand elsewhere to keep clear of them.
   The conversion then changes a few of them so that the
   zone stays light far away: see "What leaves with distance".
 - **Four spaces.** The air, the sea, the Trench and the Dry Deep each have their own light and fog.
@@ -89,14 +90,59 @@ by 500 m, unless it names its own distance with `gone` and `thin`.
 - **Props made only of small pieces,** such as lantern posts and fish racks, leave whole.
 - **The molten seam and the hot air** are see-through. A plain strip in the seam's far colour lies
   12 cm behind it and stays (`seamBed` in `src/convert.ts`). The hot air thins out from 300 m.
+- **Prints in the sand** fade out by 110 m, as before, and are gone by 153 m, in blocks of 16 m. Further out the
+  engine draws the cook's paint and no longer runs their shader, so a fade alone would let them come
+  back. The engine measures how far off a thing is from its middle: as one thing, all prints more than
+  88 m from the zone's middle were missing.
 - **Palms** stay longer: they thin out from 1.5 km and are gone by 4 km.
-- **Wide floors of the hidden places** come in tiles of 125 m that overlap by 1.5 m, since a model
-  must fit one group at its last step.
+- **Wide floors of the hidden places** come in tiles of 62.5 m that overlap by 1.5 m, since a model
+  must fit one group at its last step. With 125 m the Deep's floor kept too much in its last steps.
 
 At the zone's edge: the rock walls stand 2 cm inside the line, and jetties end 1.6 m before it.
 
+## What keeps the file small
+
+The room makes its shapes for a graphics card, not for a download. These steps change how a shape
+is stored, and move no point by more than the distance given.
+
+- **Shelves on cliffs keep each piece** (`src/ledges.ts`), with one flat top and one face, and every
+  corner stored once. The room lays a shelf anew in every triangle of the ground, with both ends
+  closed. Here two pieces become one only where they run the same way within 1.2 degrees, and an end
+  is left out where the next piece covers it.
+- **The shader finds a steep face's own plane** (`stand` in `shaders/land.ts`), as the room's flat
+  normals give it. The points keep round normals, so each corner is stored once. The eye tells which way
+  a side faces: at a shelf's end the round normal points along the side, not out of it.
+- **Points go where nobody misses them:** up to 3 cm on the islands' ground, 8 cm under the sea, and
+  on what is built 2 mm to 1 cm by the size of the piece, twice that under water. The simplifier's own
+  error misses thin spikes and folds. So `slim` (`src/slim.ts`) looks for surface near points of the
+  old shape and the new, locks the corners where it is too far off, and starts again.
+- **Triangles with a side of 3 m or more keep the room's corners** (`BROAD` in `src/slim.ts`). The cook
+  bakes light at corners and halfway between them, so a wall or a floor that is cut another way gets its
+  shadows in other places. There are few such triangles.
+- **Corners of one colour are joined** (`src/corners.ts`). The room tints every triangle a little by
+  chance. That is part of its look, so only colours up to 3.5% apart become one.
+- **Loose pieces that stand in three places or more are stored once** (`src/copies.ts`), if they are
+  small or under water. Each copy wears the first one's tints. It may be off by 1.5 cm or 3% of its
+  size, since the room bends some pieces by chance.
+- **Nothing may shrink or go.** A flat sheet with a front and a back has no rim, and the simplifier
+  folds it up to nothing. So a piece that loses 4% of its surface, or whose box shrinks, keeps all its
+  triangles.
+- **Land in the plane of a floor lies 8 cm lower,** 15 cm in the Deep (`src/under-floors.ts`), and the
+  roots reach 15 cm into the Deep's ceiling. In the room they share one plane, which flickers. This one
+  isn't for size.
+- **Pictures:** the sky's rows lie closest at the horizon. Four faint tiles and the shore's map have
+  half the size.
+
 ## What differs from the room
 
+- **Copies have one light for all of them.** Where the edge of a shadow crosses one, as on the four
+  port houses, it is as bright all over as the spot above its top. Copies made for size are checked with
+  the SDK's `keepShade` and welded where it would show. The older ones, from the room's own kits, are
+  left: welding them costs too much. One light value for each corner of a copy, kept by the engine,
+  would mend it.
+- **Some walls and roofs in the sun are in shade,** as on the red port house. The room has no such
+  shade. The light is baked at corners, and these probably lie inside a beam or under a rib, where no
+  sun reaches them (not tested yet).
 - **The sea ends in a hard line** at the zone's edge in the full version's pictures from the air,
   with plain sky colour beyond. That is expected: neighbours stand there in the grid. In the travel
   version the beach closes the sea.
@@ -113,6 +159,10 @@ At the zone's edge: the rock walls stand 2 cm inside the line, and jetties end 1
 - In 3,996 places a built thing's corner under water wears no tile, because the shader there has
   no room for that picture (deep stone and mushroom cap).
 - Copies near the edge reach up to 3.3 m past the square.
+- The open sea's floor and the edge of the sea's bed share a plane 80 m down, 742 m2 in all. They may
+  flicker there. Lowering one could open a slit where they only meet.
+- The hot air over the peak is blended here and added light in the room. That would need a ninth group
+  of shaders too.
 - The check lists built things that lie within 50 cm over the ground. That is how the room lays
   its floors and paths. Nobody has looked at them from far away in the engine yet.
 
