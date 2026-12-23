@@ -100,6 +100,20 @@ impl Stands {
         };
         self.clumps[from..to].iter().map(away).fold(f32::MAX, f32::min)
     }
+
+    /// The ball round the nearest copies of a model, seen from `at`.
+    fn nearest_ball(&self, costs: &Costs, model: usize, at: V3) -> Option<(V3, f32)> {
+        let (from, to) = (self.first[model] as usize, self.first[model + 1] as usize);
+        let ball = |&i: &u32| {
+            if i & MOVES != 0 {
+                let b = &self.boxes[(i & !MOVES) as usize];
+                let r = 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k]));
+                return Some((std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]), r));
+            }
+            costs.clumps.get(i as usize).map(|c| (sub(c.at, at), c.radius))
+        };
+        self.clumps[from..to].iter().filter_map(ball).min_by(|a, b| (len(a.0) - a.1).total_cmp(&(len(b.0) - b.1)))
+    }
 }
 
 /// The last distance that was worked out for a model in a placed zone, and from where.
@@ -158,6 +172,13 @@ impl Brain {
         let away = stands.nearest(&self.costs[content], model, at);
         place.set(Known { key, at, away });
         away
+    }
+
+    /// The ball round a model's nearest copies, seen from `at`. `None` where only its box is known.
+    pub(crate) fn nearest_copies(&self, at: V3, content: u32, group: u32) -> Option<(V3, f32)> {
+        let stands = &self.stands[content as usize];
+        let model = stands.model(group);
+        if model == 0 { None } else { stands.nearest_ball(&self.costs[content as usize], model, at) }
     }
 
     /// Where the copies of a kind's models stand. They go with its costs, and count only with them.

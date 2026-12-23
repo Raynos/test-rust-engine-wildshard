@@ -391,8 +391,12 @@ canFly(): boolean                    // good enough to fly, though more detail m
                                      // false again after a pose far away, until it is so there
 ```
 
-With a real zone the player is let in as soon as nothing within 60 m is 4 pixels off and nothing
-in view 16: the drawing worker says `{ready: "yes", sharp: false}`. Then `{sharp: true}` follows
+With a real zone the player is let in as soon as the ground under the camera is there, no zone round
+it shows only its record though that is wrong by over 64 pixels, no shape in the middle of the picture
+is off by that much, and at most 2 to 4 % of the picture's shapes are off by over 16, all of that for
+half a second. Textures don't count. `results().stream` says why not yet: `not_yet` is 0 for nothing, 1
+nobody has looked, 2 no ground, 3 a zone is missing, 4 far off, 5 coarse; `coarse_percent` is that share.
+`progress().ground` says whether the ground is there. Then the drawing worker says `{ready: "yes", sharp: false}`. Then `{sharp: true}` follows
 once everything is in. `engine2.ready` and `state()` wait for that, so scripts always see the
 finished picture. `results().stream.flies_at_ms` has the first moment.
 

@@ -11,9 +11,11 @@
 //! Without [`Brain::line_brings`] nothing of this happens.
 
 use crate::brain::{Brain, FIXED, NO_CAP, ON, PAGE_BYTES, USED, key};
+use crate::load::AT_LEAST;
 use crate::meta::{BAND, MODEL, SKY};
 use crate::pool::State;
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len};
+use crate::view::{axes_of, planes, sees};
 use crate::seats::{Needing, tighter};
 
 /// So many pixels may be wrong anywhere in view when flying begins, and so many are the most that a slow
@@ -47,9 +49,69 @@ pub(crate) struct Follow {
     /// Pages and tiles that were asked for or wait for it: those for what is in view, and all that are
     /// due or will be soon.
     pub waiting: [u32; 2],
-    /// For [`Brain::judge`]: the next node, and the areas so far: rough, and all.
+    /// For [`Brain::judge`]: the next node, and what was found so far.
     at: usize,
-    areas: [f32; 2],
+    found: Found,
+    /// What the last whole round found, if there was one since the last jump.
+    fit: Option<Fit>,
+    /// Seconds since that jump, and for how long the picture has been good enough.
+    since_s: f32,
+    good_s: f32,
+    /// The four sides of the middle third of the picture, each way.
+    middle: [V3; 4],
+}
+
+/// More pixels wrong than this counts as coarse when flying begins, and up to [`COARSE_SHARE`] of the picture
+/// may be that. The share is counted high, for much of what is coarse lies behind something else: with 2% here
+/// under 1% is seen as coarse. Textures don't count.
+pub const COARSE_PX: f32 = 16.0;
+pub const COARSE_SHARE: f32 = 0.02;
+/// Seconds after a jump from which twice as much may be coarse, bit by bit: something hidden, asked for last, is
+/// no reason to wait much longer.
+const PATIENCE_S: [f32; 2] = [6.0, 10.0];
+/// Seconds that all must have been good for. What has just come shows what else is missing.
+const SURE_S: f32 = 0.5;
+/// No shape in the middle third of the picture may be wrong by more than this, nor any zone's first shape
+/// be missing by more, wherever one looks.
+pub const FAR_OFF_PX: f32 = 64.0;
+pub const OFF_SHARE: f32 = 0.0005;
+
+/// One round over all that is drawn: areas as shares of the picture.
+#[derive(Clone, Copy, Debug, Default)]
+struct Found {
+    /// What should be finer or lacks a texture.
+    rough: f32,
+    /// What of it is wrong by more than [`COARSE_PX`].
+    coarse: f32,
+    all: f32,
+    off: f32,
+    lacks: bool,
+}
+
+/// How far the picture is from good enough to fly.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fit {
+    /// The share of the picture that is wrong by more than [`COARSE_PX`] and will get better.
+    pub coarse: f32,
+    /// The same for [`FAR_OFF_PX`], in the middle of the picture.
+    pub off: f32,
+    /// Somewhere round the camera a zone shows only its record, though that is as wrong.
+    pub lacks: bool,
+}
+
+/// Why one can't fly yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotYet {
+    /// Nobody has looked round since the last jump.
+    Looking,
+    /// No ground under the camera.
+    Ground,
+    /// A zone's first shape is missing somewhere round the camera.
+    Lacks,
+    /// Something in the middle of the picture is far off.
+    Off,
+    /// Too much of the picture is coarse.
+    Coarse,
 }
 
 impl Follow {
@@ -73,10 +135,34 @@ impl Brain {
         }
     }
 
-    /// Is everything in view good enough to begin a flight?
+    /// Is the picture good enough to begin a flight?
     pub fn fit_to_fly(&self) -> bool {
+        self.not_yet().is_none()
+    }
+
+    /// What is still in the way of that, the worst first.
+    pub fn not_yet(&self) -> Option<NotYet> {
         // Something must have come at all, and what it leads to must have been looked at.
-        !self.jump && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something()
+        let Some(fit) = self.fit().filter(|_| self.want_due.len() < 64) else { return Some(NotYet::Looking) };
+        [
+            (!self.stands_on_something(), NotYet::Ground),
+            (fit.lacks, NotYet::Lacks),
+            (fit.off > OFF_SHARE, NotYet::Off),
+            (self.follow.good_s < SURE_S, NotYet::Coarse),
+        ]
+        .into_iter()
+        .find_map(|(is, why)| is.then_some(why))
+    }
+
+    /// What the last whole look round found. `None` right after a jump.
+    pub fn fit(&self) -> Option<Fit> {
+        self.follow.fit.filter(|_| !self.jump)
+    }
+
+    /// Is the ground that is drawn under the camera there? Solid or not says nothing about it. No, until
+    /// somebody has looked.
+    pub fn has_ground(&self) -> bool {
+        self.fit().is_some() && self.stands_on_something()
     }
 
     /// Is the zone here there with at least its first group? In the first frames nobody knows yet that
@@ -144,37 +230,57 @@ impl Brain {
     }
 }
 
-/// Seconds in which the whole picture is judged once.
-const JUDGE_S: f32 = 0.5;
+/// Seconds in which the whole picture is judged once, and while somebody waits to fly.
+const JUDGE_S: [f32; 2] = [0.5, 0.1];
 
 impl Brain {
     /// Judges some of what is drawn in each frame, for `Stats::rough`. Every spot of the land and of the
     /// zones' own things is shown by one group and lies under one finer group that isn't drawn there. If
-    /// that one should be, or if the shown one lacks a texture, the spot is rough. Parts of models aren't
-    /// judged, because nobody here knows where their copies stand.
+    /// that one should be, or if the shown one lacks a texture, the spot is rough. A model counts once,
+    /// where its nearest copies stand.
     pub(crate) fn judge(&mut self) {
-        let step = (self.nodes.len() as f32 * self.dt / JUDGE_S) as usize + 1;
+        if self.jump {
+            (self.follow.at, self.follow.found, self.follow.fit) = (0, Found::default(), None);
+            (self.follow.since_s, self.follow.good_s) = (0.0, 0.0);
+            return;
+        }
+        let f = &mut self.follow;
+        f.since_s += self.dt;
+        let may = COARSE_SHARE * (1.0 + ((f.since_s - PATIENCE_S[0]) / (PATIENCE_S[1] - PATIENCE_S[0])).clamp(0.0, 1.0));
+        let good = f.fit.is_some_and(|f| f.coarse <= may && f.off <= OFF_SHARE && !f.lacks);
+        f.good_s = if good { f.good_s + self.dt } else { 0.0 };
+        if self.follow.at == 0 {
+            let third = 2.0 * ((self.cfg.fov_y * 0.5).tan() / 3.0).atan();
+            self.follow.middle = planes(axes_of(self.sizes.dir()), self.cfg.aspect, third);
+        }
+        let step = (self.nodes.len() as f32 * self.dt / JUDGE_S[usize::from(self.follow.good_s < SURE_S)]) as usize + 1;
         let end = (self.follow.at + step).min(self.nodes.len());
         for id in self.follow.at..end {
             let n = self.nodes[id];
             if n.is(ON) && n.is(USED) {
-                let [rough, all] = if n.is(FIXED) { self.judge_zones(id as u32) } else { self.judge_group(id as u32) };
-                self.follow.areas[0] += rough;
-                self.follow.areas[1] += all;
+                let mut found = std::mem::take(&mut self.follow.found);
+                if n.is(FIXED) { self.judge_zones(id as u32, &mut found) } else { self.judge_group(id as u32, &mut found) };
+                self.follow.found = found;
             }
         }
         self.follow.at = end;
         if end == self.nodes.len() {
-            let [rough, all] = std::mem::take(&mut self.follow.areas);
-            self.stats.rough = if all > 0.0 { rough / all } else { 0.0 };
+            let f = std::mem::take(&mut self.follow.found);
+            let share = |of: f32| if f.all > 0.0 { of / f.all } else { 0.0 };
+            self.stats.rough = share(f.rough);
+            self.follow.fit = Some(Fit { coarse: share(f.coarse), off: share(f.off), lacks: f.lacks });
             self.follow.at = 0;
         }
     }
 
     /// The share of the picture that something's ball covers.
     fn area(&self, at: V3, bx: &Box3) -> f32 {
-        let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
-        let r = 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k]));
+        let (c, r) = ball(at, bx);
+        self.area_of(c, r)
+    }
+
+    /// The same for a ball at `c`, seen from the camera.
+    fn area_of(&self, c: V3, r: f32) -> f32 {
         if !self.sizes.in_view(c, r) {
             return 0.0;
         }
@@ -183,57 +289,99 @@ impl Brain {
         (std::f32::consts::PI * r * r / (away * 4.0 * up * up * self.cfg.aspect)).min(1.0)
     }
 
+    /// How many pixels wrong something is as long as what reaches so far isn't there. As loading counts it.
+    fn off(&self, reach: f32, away: f32) -> f32 {
+        self.cfg.limit_px * self.whole(reach) / away.max(AT_LEAST)
+    }
+
+    /// The part of a ball, `away` from the camera, that is near enough to be wrong by more than `px`. The nearest corner
+    /// alone would say that all the ground is wrong as soon as one stands on it.
+    fn part_off(&self, reach: f32, away: f32, r: f32, px: f32) -> f32 {
+        let until = self.cfg.limit_px * self.whole(reach) / px;
+        ((until - away.max(AT_LEAST)) / (2.0 * r).max(0.1)).clamp(0.0, 1.0)
+    }
+
     /// Zones that show only their record.
-    fn judge_zones(&self, id: u32) -> [f32; 2] {
-        let mut sum = [0.0; 2];
+    fn judge_zones(&self, id: u32, found: &mut Found) {
         if id < self.supers {
-            return sum;
+            return;
         }
         let n = &self.nodes[id as usize];
         for (_, &cell) in self.members[(id - self.supers) as usize].iter().enumerate().filter(|(bit, _)| n.kids_on >> bit & 1 == 0) {
             let top = self.zones[self.places[cell as usize].content as usize].top;
             let (at, bx) = (self.local(cell), top.bounds());
             let area = self.area(at, &bx);
-            let due = top.pages > 0 && box_dist(at, &bx) < self.soften(&self.soft, self.whole(top.error * self.reach), NO_CAP);
-            sum = [sum[0] + if due { area } else { 0.0 }, sum[1] + area];
+            let (away, reach) = (box_dist(at, &bx), top.error * self.reach);
+            let due = top.pages > 0 && away < self.soften(&self.soft, self.whole(reach), NO_CAP);
+            found.add(area, due, f32::from(u8::from(due && self.off(reach, away) > COARSE_PX)));
+            found.lacks |= due && self.off(reach, away) > FAR_OFF_PX;
         }
-        sum
     }
 
-    fn judge_group(&self, id: u32) -> [f32; 2] {
+    fn judge_group(&self, id: u32, found: &mut Found) {
         let n = &self.nodes[id as usize];
         let a = &self.pages.assets[n.asset as usize];
         let content = self.places[n.cell as usize].content;
-        if self.costs[content as usize].is_model(n.group) || !self.looked_at(n) {
-            return [0.0; 2];
+        if !self.looked_at(n) {
+            return;
         }
         let at = self.local(n.cell);
+        // A model's box holds all its copies. The nearest ones say how large it is in the picture.
+        let model = self.costs[content as usize].is_model(n.group);
+        let copies = if model { self.nearest_copies(at, content, n.group) } else { None };
+        if model && copies.is_none() {
+            return;
+        }
+        let far_off = |bx: &Box3| copies.map_or_else(|| box_dist(at, bx), |(c, r)| (len(c) - r).max(0.0));
+        let area_of = |bx: &Box3| copies.map_or_else(|| self.area(at, bx), |(c, r)| self.area_of(c, r));
         let sure = self.sure(n);
-        let away = box_dist(at, &n.bx);
+        let away = far_off(&n.bx);
         let mut tex = a.tex;
-        let blurred = (0..usize::from(a.tex_n)).any(|i| {
+        let mut blurred = false;
+        for i in 0..usize::from(a.tex_n) {
             let t = self.tex_lists.step(&mut tex, i);
             let due = !t.is_near() && t.tiles & SKY == 0 && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
-            due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
-        });
+            if due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live) {
+                blurred = true;
+            }
+        }
         let (mut kid, count) = (a.kids, usize::from(a.kids_n));
         if count == 0 {
-            let area = self.area(at, &n.bx);
-            return [if blurred { area } else { 0.0 }, area];
+            found.add(area_of(&n.bx), blurred, 0.0);
+            return;
         }
-        let mut sum = [0.0; 2];
         for bit in 0..count {
             let k = self.kid_lists.step(&mut kid, bit);
-            if n.kids_on >> bit & 1 == 1 || k.tier & MODEL != 0 {
+            if n.kids_on >> bit & 1 == 1 || k.tier & MODEL != 0 && !model {
                 continue;
             }
             let bx = k.bounds();
-            let area = self.area(at, &bx) / f32::from(k.parents.max(1));
+            let area = area_of(&bx) / f32::from(k.parents.max(1)) / if model { count as f32 } else { 1.0 };
             let (reach, cap) = self.reach_of(&k, n.reach, n.cap);
             let far = self.soften(&self.soft, self.whole(reach), cap).min(self.seats.held(content, Needing::of(&k), tighter(n.tight)));
-            let rough = blurred || box_dist(at, &bx) < far && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
-            sum = [sum[0] + if rough { area } else { 0.0 }, sum[1] + area];
+            let away = far_off(&bx);
+            let due = away < far && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
+            // While the line is slow, detail is held back and less is due. But what one sees is as wrong as it is.
+            let held = away < self.seats.held(content, Needing::of(&k), tighter(n.tight));
+            let shape = if held { k.error * self.reach } else { 0.0 };
+            let (c, r) = copies.unwrap_or_else(|| ball(at, &bx));
+            found.add(area, blurred || due, self.part_off(shape, away, r, COARSE_PX));
+            if area > 0.0 && sees(&self.follow.middle, c, r) {
+                found.off += area * self.part_off(shape, away, r, FAR_OFF_PX);
+            }
         }
-        sum
     }
+}
+
+impl Found {
+    fn add(&mut self, area: f32, rough: bool, coarse: f32) {
+        self.all += area;
+        self.rough += if rough { area } else { 0.0 };
+        self.coarse += area * coarse;
+    }
+}
+
+/// The ball round a box, seen from `at`.
+fn ball(at: V3, bx: &Box3) -> (V3, f32) {
+    (std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])))
 }

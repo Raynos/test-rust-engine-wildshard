@@ -874,6 +874,7 @@ fn publish(page: &Rc<Page>) {
             ("held", n(Now::WalkHeld)),
             ("rescued", n(Now::WalkRescued)),
             ("stands", n(Now::Stands)),
+            ("ground", (p.shared.get(Now::Ground) == 1.0).into()),
             ("rides", n(Now::Rides)),
             ("solidWaits", n(Now::SolidWaits)),
             (

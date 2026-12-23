@@ -183,6 +183,12 @@ pub enum Now {
     FliesAt,
     /// Whether the picture is good enough to fly where the camera was last put.
     CanFly,
+    /// Whether the ground that is drawn under the camera is there. 0 until somebody has looked there once.
+    Ground,
+    /// What is still in the way of flying: 0 for nothing, else 1 + `stream::follow::NotYet`. And how much of
+    /// the picture is coarse, in percent.
+    NotYet,
+    Coarse,
     /// Frames the browser gave the drawing worker, and how often it was asked for one in vain,
     /// see `page::watch_frames`.
     Beat,
@@ -746,6 +752,8 @@ pub fn results(f: &Facts) -> String {
         ("bytes_written", Now::Written),
         ("longest_wait_ms", Now::LongestWait),
         ("flies_at_ms", Now::FliesAt),
+        ("not_yet", Now::NotYet),
+        ("coarse_percent", Now::Coarse),
         ("near_px", Now::NearPx),
         ("seen_px", Now::SeenPx),
         ("rows", Now::StreamRows),

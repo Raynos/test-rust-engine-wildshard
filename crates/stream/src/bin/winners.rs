@@ -333,7 +333,7 @@ fn main() {
             stream::check::near_lacks(&rig.brain),
             stream::check::near_held(&rig.brain),
             rig.brain.wanted_px(),
-            if rig.brain.fit_to_fly() { ", fit" } else { "" },
+            rig.brain.not_yet().map_or(", fit".into(), |why| format!(", not yet: {why:?} {:.1} %", rig.brain.fit().map_or(100.0, |f| f.coarse * 100.0))),
             s.rough * 100.0,
             s.near_px,
             s.seen_px,

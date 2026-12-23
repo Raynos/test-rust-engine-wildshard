@@ -11,6 +11,7 @@ use stream::pos::WorldPos;
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
+use stream::follow::NotYet;
 use stream::{Config, RUNGS, check};
 
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
@@ -165,4 +166,30 @@ fn a_dead_line_gives_nothing_up_at_once() {
     let (done, _) = stand(&mut rig, at, 60);
     println!("complete {done:.1} s after the line was back");
     assert!(done < 40.0);
+}
+
+/// Loads for some seconds, and says what is still in the way of flying at the end.
+fn waits_for(gone: Option<u32>, at: WorldPos, looks: [f32; 3]) -> (Option<NotYet>, bool) {
+    let world = world(None);
+    let mut rig = rig(&world, false);
+    rig.host.gone = gone.map(|c| (c, false));
+    let mut early = false;
+    for f in 0..15 * 120 {
+        rig.brain.look(looks);
+        rig.frame(at, [0.0; 3], false, &mut |work| work());
+        early |= rig.brain.has_ground() && f < 2;
+    }
+    assert!(!early, "nobody can know yet");
+    (rig.brain.not_yet(), rig.brain.has_ground())
+}
+
+/// One may fly once there is ground under the camera and no zone is missing close by, wherever one looks. What is
+/// lost further off doesn't keep anybody waiting.
+#[test]
+fn a_flight_begins_with_ground_and_all_neighbours() {
+    let (middle, edge) = (WorldPos::new(0, 0, EYE), WorldPos::new(0, 0, [275.0, 30.0, 20.0]));
+    assert_eq!(waits_for(None, middle, [1.0, 0.0, 0.0]), (None, true));
+    assert_eq!(waits_for(Some(HERE), middle, [1.0, 0.0, 0.0]), (Some(NotYet::Ground), false));
+    assert_eq!(waits_for(Some(BESIDE), edge, [1.0, 0.0, 0.0]), (Some(NotYet::Lacks), true));
+    assert_eq!(waits_for(Some(BESIDE), edge, [-1.0, 0.0, 0.0]), (Some(NotYet::Lacks), true), "it is behind the camera");
 }
