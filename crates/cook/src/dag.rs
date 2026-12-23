@@ -165,8 +165,16 @@ pub struct Surfaces {
     /// How each crown of loose leaves gets simpler.
     pub plans: Vec<Plan>,
     index: FxHashMap<Surface, u32>,
+    puffs: Vec<bool>,
 }
 impl Surfaces {
+    /// `puffs` by material, see `marks::puffs`.
+    pub fn new(puffs: Vec<bool>) -> Self {
+        Self { puffs, ..Self::default() }
+    }
+    pub fn is_puff(&self, surface: u32) -> bool {
+        self.puffs.get(self.list[surface as usize].material as usize).is_some_and(|p| *p)
+    }
     pub fn add(&mut self, s: Surface) -> u32 {
         if let Some(&i) = self.index.get(&s) {
             return i;
@@ -293,7 +301,9 @@ impl Builder<'_> {
         last_step: u8,
         far_record: bool,
     ) -> Result<Dag, String> {
+        // Nobody sees a puff from where the far record stands for the zone.
         let mut source = if far_record { pending.clone() } else { vec![] };
+        source.retain(|c| !self.surfaces.is_puff(c.surface));
         let mut pending = pending;
         let mut step = 0;
         let mut open = Open::default();
@@ -2002,6 +2012,38 @@ impl Builder<'_> {
     /// Groups that got simpler, and the clusters of those that didn't.
     #[allow(clippy::type_complexity)]
     fn simplify_all(
+        &self,
+        pending: Vec<Cluster>,
+        step: &Step,
+        spread: &Spread,
+    ) -> (Vec<(Vec<Cluster>, [f64; 4], Result_)>, Vec<Cluster>) {
+        let (puffs, pending): (Vec<_>, Vec<_>) = pending.into_iter().partition(|c| self.surfaces.is_puff(c.surface));
+        let (mut done, mut rest) = self.simplify_solid(pending, step, spread);
+        // Their size at rest says nothing about what is seen, so they stay as they are until no shader runs. Paint
+        // would show the line that they are folded to, so there they end.
+        if !step.baked || puffs.is_empty() {
+            rest.extend(puffs);
+            return (done, rest);
+        }
+        let mut sets = gather(&puffs, group_room(step.tier), step.tier, self.wide(step.error));
+        spread.settle(&puffs, &mut sets);
+        for set in sets.into_iter().filter(|s| !s.is_empty()) {
+            let members: Vec<Cluster> = set.iter().map(|&c| puffs[c as usize].clone()).collect();
+            let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
+            let limit = if step.error.is_finite() { step.error } else { 0.0 };
+            let r = Result_ {
+                targets: members.iter().map(|c| c.verts.clone()).collect(),
+                coarse: vec![],
+                error: limit.max(2.0002 * before).max(step.least),
+                own_error: members.iter().map(|c| c.own_error).fold(0.0, f32::max),
+            };
+            done.push((members.clone(), self.sphere(&members.iter().collect::<Vec<_>>()), r));
+        }
+        (done, rest)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn simplify_solid(
         &self,
         pending: Vec<Cluster>,
         step: &Step,

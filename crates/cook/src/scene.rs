@@ -72,8 +72,9 @@ pub fn sources(pack: &Pack) -> Result<Vec<Source>> {
                 let p = t.map(|v| pos[v as usize]);
                 (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero()
             };
+            let closed = tris.iter().all(|t| face(t) == Vec3::ZERO);
             let flat = nrm.is_empty()
-                || tris.iter().all(|t| {
+                || !closed && tris.iter().all(|t| {
                     let f = face(t);
                     f == Vec3::ZERO
                         || t.iter().all(|&v| nrm[v as usize].normalize_or_zero().dot(f) > 0.9995)
@@ -211,6 +212,8 @@ pub struct Baker<'a> {
     pub shade: &'a Shade,
     pub stand_ins: &'a StandIns,
     pub surfaces: Surfaces,
+    /// Triangles of puffs that no shader can open, by material: two of their corners agree in everything.
+    pub stuck: std::collections::BTreeMap<u16, usize>,
     pub near: Vec<NearPoint>,
     pub crown_at: Option<Affine3A>,
     near_index: FxHashMap<NearKey, u32>,
@@ -235,7 +238,8 @@ impl<'a> Baker<'a> {
             looks,
             shade,
             stand_ins,
-            surfaces: Surfaces::default(),
+            surfaces: Surfaces::new(crate::marks::puffs(pack, sources)),
+            stuck: Default::default(),
             near: Vec::new(),
             crown_at: None,
             near_index: FxHashMap::default(),
@@ -322,7 +326,8 @@ impl<'a> Baker<'a> {
                 for (k, t) in src.tris.iter().enumerate() {
                     let t = t.map(|v| ids[v as usize]);
                     let p = t.map(|v| raws[v as usize].pos);
-                    if p[0] != p[1] && p[1] != p[2] && p[2] != p[0] {
+                    let puff = self.surfaces.is_puff(surface);
+                    if puff || p[0] != p[1] && p[1] != p[2] && p[2] != p[0] {
                         match (plan, src.leaf) {
                             (Some(plan), Some(each)) => {
                                 loose.push(t);
@@ -406,7 +411,13 @@ impl<'a> Baker<'a> {
             p.tris.push(ids);
             (p.leaf.verts, p.leaf.tris) = (p.verts.len() as u8, p.tris.len() as u8);
         }
-        Ok((Mesh::build(tris.iter().map(|t| t.map(|v| verts[v as usize]))), pieces))
+        for t in &tris {
+            let t = t.map(|v| &verts[v as usize]);
+            if self.surfaces.is_puff(t[0].surface) && (t[0] == t[1] || t[1] == t[2] || t[2] == t[0]) {
+                *self.stuck.entry(self.surfaces.list[t[0].surface as usize].material).or_default() += 1;
+            }
+        }
+        Ok((Mesh::build_with(tris.iter().map(|t| t.map(|v| verts[v as usize])), |s| self.surfaces.is_puff(s)), pieces))
     }
 
     /// The plan of a crown of loose leaves.
@@ -572,7 +583,8 @@ impl<'a> Baker<'a> {
             (a.min(b), a.max(b))
         };
         let mut list: Vec<(Edge, u32, u32)> = Vec::new();
-        for t in tris.iter() {
+        let puff = |raws: &[Raw<'_>], t: &[u32; 3]| self.surfaces.is_puff(raws[t[0] as usize].surface);
+        for t in tris.iter().filter(|t| !puff(raws, t)) {
             for k in 0..3 {
                 let (a, b) = (t[k], t[(k + 1) % 3]);
                 let d = grid_vec(raws[a as usize].pos) - grid_vec(raws[b as usize].pos);
@@ -664,6 +676,10 @@ impl<'a> Baker<'a> {
         let mut middles: FxHashMap<(u32, u32), u32> = FxHashMap::default();
         let mut out = Vec::with_capacity(tris.len() + cut.len() * 2);
         for t in tris.iter() {
+            if puff(raws, t) {
+                out.push(*t);
+                continue;
+            }
             let m = [0, 1, 2].map(|k| {
                 let (a, b) = (t[k], t[(k + 1) % 3]);
                 is_cut(raws, a, b).then(|| {
@@ -681,7 +697,7 @@ impl<'a> Baker<'a> {
         }
         out.retain(|t| {
             let p = t.map(|v| raws[v as usize].pos);
-            p[0] != p[1] && p[1] != p[2] && p[2] != p[0]
+            puff(raws, t) || p[0] != p[1] && p[1] != p[2] && p[2] != p[0]
         });
         *tris = out;
         Ok(true)

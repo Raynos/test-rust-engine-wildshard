@@ -287,6 +287,11 @@ It belongs to a group with the `BATCH` flag.
 - A shape that throws no shade and stands exactly where others leave, which together have much the same size, has
   their light, each counted by how much of it is seen from around. Else it would lie in their shade. The cook warns
   if the mean light of any such kind changes by over 6 of 255 when it takes over.
+- **Puffs.** Smoke, flames and mist are often squares folded to a line, which only their shader opens. The cook drops
+  triangles without area, but not those of a puff: a material that blends or adds, whose shader moves points, and whose
+  triangles are all closed at rest (area under 1/10,000 of the square of `max_offset`). They stay as they are, with their
+  near data, up to the first painted step, and end there. Two corners in one place must differ in `uv` or `extra` that the
+  shader reads; if they don't, the report names the material.
 - `Instance::light` is how much sun and sky reach that spot. It multiplies the points'
   own, which know only the model's shade on itself.
 - `PageHeader::mover` names the mover that carries them. Those batches never merge.

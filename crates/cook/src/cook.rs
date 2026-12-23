@@ -158,7 +158,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         let list: Vec<(&Set, &[Placement])> = parts.iter().map(|s| (*s, &s.list[..])).collect();
         shapes.push((grid, baker.shape(&list, grid, false)?));
     }
-    let Baker { surfaces, near, .. } = baker;
+    let Baker { surfaces, near, stuck, .. } = baker;
     lap("light and look");
     if std::env::var_os("COOK_LOOK_ONLY").is_some() {
         return Err("stopped after light and look, as asked".into());
@@ -393,6 +393,10 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     lap("write and check");
     report.warn(warnings);
     report.warn(jumps);
+    report.warn(stuck.iter().map(|(&m, n)| format!(
+        "material '{}': {n} of its folded triangles have two corners that agree in everything, so its shader can't open them, and they are left out. Give the corners different numbers in `uv` or `extra` that the shader reads",
+        json.materials[m as usize].name
+    )).collect());
     report.warn(crate::tables::over_share(&file)?);
     report.warn(crown_notes);
     report.warn(seen);
