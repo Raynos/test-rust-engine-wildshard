@@ -10,6 +10,6 @@ cd tools/leaving
 cargo run --release -- ../../out/play/mossgate.wshard      # one or more files
 ```
 
-The cure is in the zone's source: give the thing an origin in the middle of its own shape, or let it leave farther
-out. `ownMiddle` in a zone's `src/middle.ts` does the first. `wshard check` is stricter: it asks for a thing's
-farthest point, not its middle, so a zone passes both.
+The cure is in the zone's source: `far(o, 'none', { gone, from: 'own middle' })`, or let it leave farther out (see
+the SDK's README). `wshard check` is stricter: it asks for a thing's farthest point, not its middle, so a zone
+passes both.
