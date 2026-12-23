@@ -364,7 +364,20 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
     and again from disk if many kinds are asked about. With the disk refused, a front may be
     downloaded twice. WebGPU can only let go of a pipeline.
 
-**Decided on 2026-12-22, not built yet: a kind opens when it comes near and closes when it's far.**
+**Which kinds open, and when** (`openings.rs`; it needs `name.kinds` beside the world file):
+
+- *At the start:* the kinds in the 5 x 5 cells round the player, whole and at full line speed. PLAY waits
+  for these only.
+- *In flight:* also those that will stand in the 5 x 5 one cell further. They get the line first, for at
+  most 10 s.
+- *When the line is idle:* the others, the nearest first, two at a time, up to 300 MB of openings
+  together, and 80 MB without a disk. An opening is a kind's front, its tables and its coarse look. No
+  detail comes for a kind that hasn't been in the 5 x 5, unless the files of the whole world fit on the
+  disk. When the disk is full, these openings go before anything of the 5 x 5, the farthest first.
+- *Until then* the kind's far record from the world file stands there, and `Brain::shut` keeps the
+  streamer from asking for anything.
+
+**Decided on 2026-12-22, only the opening is built: a kind opens when it comes near and closes when it's far.**
 It fills in points 1, 7 and 8 for main memory, and is about memory only: everything within 5 x 5 is
 still downloaded ahead at full speed, seen or not.
 
