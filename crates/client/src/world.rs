@@ -1160,17 +1160,6 @@ impl World {
         now_ms() - since > PATIENCE[!self.brain.stands_on_something() as usize]
     }
 
-    /// For the page: whether there is ground under the camera, what is still in the way of flying, and how
-    /// much of the picture is coarse, in percent.
-    pub fn first_look(&self) -> [f64; 3] {
-        let b = &self.brain;
-        [
-            b.has_ground() as u8 as f64,
-            b.not_yet().map_or(0.0, |n| n as u8 as f64 + 1.0),
-            b.fit().map_or(100.0, |f| f.coarse as f64 * 100.0),
-        ]
-    }
-
     /// Whoever has a seat has all of it, down to the shaders.
     fn has_shaders(&self, r: &Renderer) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);

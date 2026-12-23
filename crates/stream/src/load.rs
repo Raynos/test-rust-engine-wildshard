@@ -24,7 +24,7 @@ const LONG: f32 = 4096.0;
 /// A finer group so many metres further off than it could matter isn't looked at more closely.
 const FAR_OFF: f32 = 30.0;
 /// Nothing counts as nearer to the eye than this, in metres.
-pub(crate) const AT_LEAST: f32 = 1.5;
+const AT_LEAST: f32 = 1.5;
 /// So many pixels wrong all round is what a sudden turn may show for a moment. What is needed for
 /// that, the ladder, comes before all else, wherever the camera looks.
 pub(crate) const LADDER_PX: f32 = 27.0;

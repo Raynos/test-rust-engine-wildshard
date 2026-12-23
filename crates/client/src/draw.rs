@@ -682,10 +682,6 @@ impl App {
             _ => all_ready,
         };
         self.put(Now::CanFly, fit as u8 as f64);
-        let [ground, not_yet, coarse] = self.world.as_ref().map_or([0.0; 3], World::first_look);
-        self.put(Now::Ground, ground);
-        self.put(Now::NotYet, not_yet);
-        self.put(Now::Coarse, coarse);
         self.loaded |= all_ready;
         if let Some(r) = &self.renderer {
             r.run_clock(self.taken.clock && self.loaded);

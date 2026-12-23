@@ -405,10 +405,6 @@ impl Sizes {
         self.turned
     }
 
-    pub fn dir(&self) -> V3 {
-        self.dir
-    }
-
     /// What must fit, of a sum for each direction.
     fn must_fit(&self, sum: &PerView, [wide, all]: [f32; 2]) -> f32 {
         if self.dir == [0.0; 3] { worst(sum) } else { sum[EYE].max(sum[WIDE] * wide).max(worst(sum) * all) }
