@@ -183,6 +183,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
 }
 
 @fragment fn fs(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  if ((ws_frame.cam_cell.w & 8) != 0) { return vec4f(v.baked.rgb, 1.0); }
   let p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];

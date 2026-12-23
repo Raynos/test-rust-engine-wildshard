@@ -146,7 +146,24 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
     } else {
         ""
     };
-    let entry = ENTRY
+    let layers = match alpha {
+        Alpha::Solid => "vec4f(0.03125, 0.0, 0.0, 0.0)",
+        Alpha::Mask => "vec4f(0.0, 0.03125, 0.0, 0.0)",
+        _ => "vec4f(0.0, 0.0, 0.03125, 0.0)",
+    };
+    let own = ENTRY.replace(
+        "return vec4f(light * z.sun_col.w, alpha);",
+        &format!("return {layers};"),
+    );
+    let entry = if option_env!("LAYERS").is_some() {
+        own.replace(
+            "if (ws_frame.cam_cell.z != 0) { return vec4f(v.baked.rgb, 1.0); }",
+            "",
+        )
+    } else {
+        ENTRY.to_string()
+    };
+    let entry = entry
         .replace("//@SCREEN\n", screen)
         .replace("//@MOVES\n", &moves)
         .replace("//@SURFACES\n", &surfaces)

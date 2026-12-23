@@ -77,6 +77,7 @@ impl WorldDescriptor {
             .into()
         };
         match variant.alpha {
+            _ if option_env!("LAYERS").is_some() => target.push(("blend", add("one", "one"))),
             Alpha::Solid | Alpha::Mask => {}
             Alpha::Blend => target.push(("blend", add("src-alpha", "one-minus-src-alpha"))),
             Alpha::Add => target.push(("blend", add("src-alpha", "one"))),

@@ -763,7 +763,11 @@ impl Renderer {
             *to = Some(ready.unwrap_or(&self.engine.sky).clone());
         }
         // Each covers so much of those before it that in the end all have their share.
+        let skip = view.crowns;
         let draw_skies = || {
+            if skip & 16 != 0 {
+                return;
+            }
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
             if let Some(hero) = self.hero.as_ref().filter(|_| !view.names) {
                 hero.draw(&main, &self.pools);
@@ -793,7 +797,7 @@ impl Renderer {
                 draw_skies();
                 sky_done = true;
             }
-            if l.idle {
+            if l.idle || skip >> l.variant.alpha as u32 & 1 != 0 {
                 continue;
             }
             let ready = match l.group {

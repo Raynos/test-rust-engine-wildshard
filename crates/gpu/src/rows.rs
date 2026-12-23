@@ -634,7 +634,8 @@ impl View {
                 self.names as i32,
                 self.holes.is_some() as i32
                     | (self.show_missing as i32) << 1
-                    | (self.lose_near as i32) << 2,
+                    | (self.lose_near as i32) << 2
+                    | ((self.crowns >> 5 & 1) as i32) << 3,
             ],
             screen: [
                 width as f32,
@@ -655,7 +656,7 @@ impl View {
             ],
             soft: [self.soft[0], self.soft[1], self.soft[2], 0.0],
             counts: [0; 4],
-            detail: self.detail_from.extend(self.crowns as f32).into(),
+            detail: self.detail_from.extend(0.0).into(),
             skies: self
                 .skies
                 .map(|s| [s.space as f32, s.material as f32, s.from[0], s.from[1]]),
