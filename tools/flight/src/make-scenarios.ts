@@ -250,6 +250,45 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "nalati.json"), JSON.stringify(legs));
 }
 
+// From where people begin to Mossgate (cell 1, -1), and then at a walk through the halls under it: from the barrow's
+// crossroads into the King's Hall, and from the Root Halls' shaft past the arch to the pool. Eyes 1.7 m above the floor.
+{
+  const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], [x0, z0] = [-74, 88], d = Math.hypot(CELL - x0, CELL + z0), yaw = Math.atan2(x0 - CELL, z0 + CELL);
+  const points: Point[] = [[0, x0, 2.4, z0, yaw, 0]];
+  let gone = 0, y = 2.4, pitch = 0;
+  for (const [name, seconds, speed, up, down] of [["wait", 4, 0, 2.4, 0], ["start, still", 2, 0, 2.4, 0], ["village, 10 m/s", 8, 10, 12, 0], ["to Mossgate, 40 m/s", 16, 40, 110, -0.25], ["on", 0.5, 40, 110, -0.25]] as const) {
+    const from = points.at(-1)![0];
+    for (let i = 1; i <= seconds * 10; i++) {
+      const k = i / (seconds * 10), s = k * k * (3 - 2 * k), m = gone + speed * i / 10;
+      points.push([+(from + i / 10).toFixed(4), x0 + (CELL - x0) * m / d, y + (up - y) * s, z0 - (CELL + z0) * m / d, yaw, pitch + (down - pitch) * s]);
+    }
+    gone += speed * seconds; y = up; pitch = down;
+    legs.push({ name, from, to: +(from + seconds).toFixed(4), ...(name === "wait" ? { rest: true } : name === "on" ? {} : { look: true }) });
+  }
+  const walk = 4, halls: [string, [x: number, floor: number, z: number][]][] = [
+    ["King's Hall", [[-198, 12, 108], [-188, 12, 110], [-162, 9, 118], [-128, 8, 121]]],
+    ["Root Halls", [[-168, -100, -30], [-178, -100, -4], [-190, -101, 14], [-190, -102, 32], [-176, -102, 40], [-150, -104, 48], [-142, -104.5, 50]]],
+  ];
+  for (const [name, way] of halls) {
+    const far = [0]; for (let i = 1; i < way.length; i++) far.push(far[i - 1] + Math.hypot(way[i][0] - way[i - 1][0], way[i][2] - way[i - 1][2]));
+    const at = (m: number) => { let i = 1; while (i < way.length - 1 && far[i] < m) i++; const k = Math.min(1, Math.max(0, (m - far[i - 1]) / (far[i] - far[i - 1]))); return way[i].map((v, j) => way[i - 1][j] + (v - way[i - 1][j]) * k); };
+    // Corners are walked round: the place is the middle of 4 m of the way, and the eyes look 6 m on.
+    const soft = (m: number) => { const n = 9, sum = [0, 0, 0]; for (let j = 0; j < n; j++) at(m + (j / (n - 1) - 0.5) * 4).forEach((v, q) => { sum[q] += v / n; }); return sum; };
+    const last = far.at(-1)! - 6, start = +(points.at(-1)![0] + 0.1).toFixed(4), rest = 4, seconds = Math.floor((last - 2) / walk * 10) / 10;
+    let turned = NaN;
+    const stand = (t: number, m: number) => {
+      const [x, floor, z] = soft(m), on = soft(m + 6); let to = Math.atan2(x - on[0], z - on[2]);
+      if (!Number.isNaN(turned)) to = turned + Math.atan2(Math.sin(to - turned), Math.cos(to - turned));
+      turned = to; points.push([+t.toFixed(4), CELL + x, floor + 1.7, -CELL + z, to, 0]);
+    };
+    stand(start, 2); stand(start + rest, 2);
+    for (let i = 1; i <= (seconds + 0.5) * 10; i++) stand(start + rest + i / 10, 2 + walk * i / 10);
+    legs.push({ name: `${name}, wait`, from: start, to: +(start + rest).toFixed(4), rest: true }, { name: `${name}, ${walk} m/s`, from: +(start + rest).toFixed(4), to: +(start + rest + seconds).toFixed(4), look: true }, { name: `${name}, on`, from: +(start + rest + seconds).toFixed(4), to: +(start + rest + seconds + 0.5).toFixed(4) });
+  }
+  lines("mossgate", "From the start in the village to Mossgate, then at a walk through the King's Hall and the Root Halls under it.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "mossgate.json"), JSON.stringify(legs));
+}
+
 // Trees that leave with distance, seen while flying backwards away from them: Pine Hollow's (cell 0, -1; the cook lets
 // them go at 1,100 to 1,200 m) and Driftwood's palms (cell 1, 1; at 4,000 m). For a small screen, `--size 1476x830`.
 {
