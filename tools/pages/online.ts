@@ -4,10 +4,23 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const START = '<script type="module">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
+const START = '<script type="module">', CHARSET = '<meta charset="utf-8">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
 const once = (text: string, what: string, name: string) => { if (text.split(what).length !== 2) throw new Error(`${name} should have exactly one ${what}`); };
 /** What the page needs at once, in that order. The menu's pictures can wait. */
 const FIRST = ['page.html', 'phone.js', 'menu.css', 'menu.js', 'loading.js', 'client.js', 'worker.js', 'client_bg.wasm', 'loading.webp'];
+
+/** Which zones the world has and which one stands in each cell, for the menu, so it needn't look at the world
+ *  file for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
+function zonesOf(file: Buffer): { names: string[]; cells: string } | null {
+  if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return null;
+  const tables: Record<string, { stride: number; from: number; rows: number }> = {};
+  for (let at = 128; at < file.readUInt32LE(12); at += 32) tables[file.toString('latin1', at, at + 4)] = { stride: file.readUInt32LE(at + 4), from: file.readUInt32LE(at + 8), rows: file.readUInt32LE(at + 12) };
+  const { SHRD: zones, CELL: places } = tables;
+  if (!zones || !places || zones.rows > 36) return null;
+  const names = [...Array(zones.rows)].map((_, i) => file.toString('utf8', zones.from + i * zones.stride + 40, zones.from + i * zones.stride + 80).replace(/\0.*$/s, ''));
+  const cells = [...Array(places.rows)].map((_, i) => file.readUInt32LE(places.from + i * places.stride)).map((kind) => (kind < zones.rows ? kind.toString(36) : '.')).join('');
+  return { names, cells };
+}
 
 /** The files that stand online in place of the built index.html, by name. */
 export function online(dist: string, data: string): Record<string, string> {
@@ -15,11 +28,17 @@ export function online(dist: string, data: string): Record<string, string> {
   once(html, START, 'index.html');
   once(js, none, 'isolate.js');
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
+  if (begin.length > 1) throw new Error(`${data} has ${begin.length} begin files, and only one can be the right one: ${begin.join(' ')}`);
+  // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
+  const named = begin.length ? `${CHARSET}\n<meta name="begin" content="${begin[0]}">` : CHARSET;
+  once(html, CHARSET, 'index.html');
+  const world = join(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world)) : null;
+  const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
   const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))), ...(begin.length ? begin : ['data/world.wsworld'])];
   return {
     'index.html': read('first.html'),
     // Without shared memory the engine can't run, and the loading screen says so.
-    'page.html': html.replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
+    'page.html': html.replace(CHARSET, () => named + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
     'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`),
   };
 }

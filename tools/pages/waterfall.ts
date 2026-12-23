@@ -10,7 +10,7 @@
 //   --delay 100               milliseconds until an answer begins, and so much more on a new connection
 //   --slow 1                  page and graphics process so many times slower (tools/flight/native/slow.c)
 //   --visits 2                the second one finds what the first one left on disk
-//   --size computer           computer or phone; Safari's engine takes phone by itself
+//   --size computer           computer or phone (all 1206 x 2622 pixels of an iPhone 17 Pro); Safari's engine takes phone by itself
 //   --limit 240               seconds for one visit
 //   --until ready             fly: ends as soon as one can fly
 //   --judge                   fails when a goal isn't met
@@ -58,7 +58,7 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
   const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = mkdtempSync(join(tmpdir(), 'waterfall-')), before = new Set(webkits());
   const context = await pw[browser === 'safari' ? 'webkit' : 'chromium'].launchPersistentContext(profile, {
     headless: true, ...(browser === 'chrome' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust, ...(o['no-card'] ? ['--disable-gpu'] : [])] } : { ignoreHTTPSErrors: true }),
-    ...(phone ? { viewport: { width: 402, height: 714 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
+    ...(phone ? { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
   });
   const slowed = new Map<number, ChildProcess>(), visits: Visit[] = [];
   let watch: NodeJS.Timeout | undefined;
