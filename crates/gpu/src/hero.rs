@@ -110,9 +110,9 @@ pub use card::{HeroPainter, Tools};
 mod card {
     use super::*;
     use crate::device::Gpu;
-    use crate::gently::{Order, compile};
+    use crate::gently::Order;
     use crate::js::{FrameQueue, get, list, message, obj, set};
-    use crate::pipelines::{blend_add, depth_state};
+    use crate::pipelines::{blend_add, compile_messages, depth_state};
     use crate::pools::{COPY_DST, Pools, UNIFORM, buffer};
     use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
     use wasm_bindgen::prelude::*;
@@ -351,10 +351,20 @@ mod card {
                     t.start(&d, m)
                 }),
             ];
-            let mut done = compile(orders, 0, 4).await?.into_iter();
-            let mut next = || -> GpuRenderPipeline {
-                done.next().expect_throw("four pipelines").unchecked_into()
-            };
+            // One after another, and without a word to the loading screen, which is long gone.
+            let mut done = Vec::with_capacity(4);
+            for order in orders {
+                let (promise, module) = (order.start)();
+                match JsFuture::from(promise).await {
+                    Ok(p) => done.push(p.unchecked_into::<GpuRenderPipeline>()),
+                    Err(e) => {
+                        let detail = compile_messages(&module).await;
+                        return Err(format!("{}: {}\n{detail}", order.name, message(&e)));
+                    }
+                }
+            }
+            let mut done = done.into_iter();
+            let mut next = || done.next().expect_throw("four pipelines");
             let (sun, body, ground, halve) = (next(), next(), next(), next());
 
             let smooth = t.sampler(&[

@@ -54,6 +54,8 @@ pub struct Params {
     pub noclip: bool,
     /// Starts on foot. Key F.
     pub walk: bool,
+    /// On foot one sees somebody from behind, instead of through their eyes.
+    pub hero: bool,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -115,6 +117,7 @@ impl Default for Params {
             loading: true,
             noclip: true,
             walk: false,
+            hero: false,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -234,6 +237,7 @@ impl Params {
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
+            "hero" => self.hero = on()?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 2.0)?,

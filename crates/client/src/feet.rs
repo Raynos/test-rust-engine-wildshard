@@ -4,7 +4,7 @@
 use format::GROUND_CELL;
 use format::solid::SLOT;
 use glam::Vec3;
-use touch::{Ask, Body, Near, Stats, Touch, Walker, Wish};
+use touch::{Ask, Body, Hit, Near, Stats, Touch, Walker, Wish};
 
 use crate::camera::WorldPos;
 use crate::layout::Place;
@@ -318,6 +318,18 @@ impl Feet {
         let to = WorldPos::new(self.cell.unwrap_or(at.cell), w.eyes());
         self.left_at = Some(to);
         to
+    }
+
+    /// Whose middle `sweep` counts from.
+    pub fn middle(&self) -> WorldPos {
+        WorldPos::new(self.cell.unwrap_or_default(), Vec3::ZERO)
+    }
+    /// What a ball meets first on its way, of what is here.
+    pub fn sweep(&self, radius: f32, from: Vec3, way: Vec3) -> Option<Hit> {
+        let near = &self.near[..self.count];
+        self.touch
+            .as_ref()?
+            .sweep(near, &Body::ball(radius), from, way)
     }
 
     /// Metres a second, on foot.

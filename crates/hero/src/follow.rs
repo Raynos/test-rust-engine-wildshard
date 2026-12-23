@@ -76,6 +76,11 @@ impl Follow {
         Self::default()
     }
 
+    /// 1 under a roof, 0 in the open, and between on the way.
+    pub fn roof(&self) -> f32 {
+        self.roof
+    }
+
     /// Goes on for `dt` seconds. `free` says which part of a way, 0 to 1, a ball of radius `LENS` gets from
     /// a place. It is asked up to five times. The places may count from another point each time, but
     /// not in height.

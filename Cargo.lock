@@ -142,6 +142,7 @@ dependencies = [
  "format",
  "glam 0.34.4",
  "gpu",
+ "hero",
  "js-sys",
  "naga",
  "physics",
@@ -469,7 +470,7 @@ dependencies = [
  "bytemuck",
  "format",
  "glam 0.34.4",
- "touch",
+ "physics",
 ]
 
 [[package]]

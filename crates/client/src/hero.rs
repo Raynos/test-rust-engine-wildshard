@@ -1,0 +1,231 @@
+//! Somebody seen from behind while on foot, with `?hero=1`: loads the hero once the player is let in, plays
+//! it by how the walker moves, and says from where to look. Without it nothing here does anything.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use glam::{Quat, Vec3};
+use gpu::hero::{HeroPainter, Stand, Tools};
+use gpu::js::{message, obj};
+use gpu::renderer::Renderer;
+use hero::{Follow, Hero, LENS, Look, Motion, Player};
+use js_sys::Uint8Array;
+use touch::EYES;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{DedicatedWorkerGlobalScope, Response};
+
+use crate::camera::WorldPos;
+use crate::feet::Feet;
+
+const URL: &str = "./data/rook.wshero";
+/// The ground under it is looked for so many metres down.
+const DOWN: f32 = 7.0;
+/// Something this many metres off, on the way to the sun, still lays its shadow on it.
+const SUN: f32 = 80.0;
+/// Seconds in which light and the way the ground faces follow.
+const EASE: f32 = 0.12;
+/// How much of the sky gets under a roof.
+const UNDER_ROOF: f32 = 0.55;
+
+#[derive(Default)]
+enum State {
+    /// Nobody has asked for it.
+    #[default]
+    Off,
+    /// A request or the card is at work.
+    Busy,
+    /// Here, but not on this card.
+    Here,
+    Ready,
+    /// It can't be had. On foot one sees with one's own eyes, as ever.
+    Failed,
+}
+
+enum News {
+    File(Vec<u8>),
+    Painter(Box<HeroPainter>),
+    Failed(String),
+}
+type Inbox = Rc<RefCell<Option<News>>>;
+
+/// Where to look from, in place of the eyes.
+#[derive(Clone, Copy, Debug)]
+pub struct Seat {
+    pub at: WorldPos,
+    pub fov: f32,
+}
+
+/// How somebody is on foot in this frame.
+pub struct OnFoot<'a> {
+    pub feet: &'a Feet,
+    pub eyes: WorldPos,
+    pub yaw: f32,
+    pub turn: Quat,
+    /// The picture's width by its height.
+    pub aspect: f32,
+    /// The space of the zone they are in, and the way to its sun.
+    pub light: (u32, Vec3),
+}
+
+#[derive(Default)]
+pub struct Walks {
+    state: State,
+    inbox: Inbox,
+    file: Rc<Vec<u8>>,
+    /// Goes on from frame to frame while on foot.
+    now: Option<Now>,
+}
+struct Now {
+    player: Player,
+    follow: Follow,
+    sun: f32,
+    slope: Vec3,
+}
+
+impl Walks {
+    /// Every frame once the player is let in: takes the next step towards having it. Returns what went
+    /// wrong, once.
+    pub fn load(&mut self, r: &mut Renderer) -> Option<String> {
+        let news = self.inbox.borrow_mut().take();
+        match news {
+            Some(News::File(file)) => (self.file, self.state) = (Rc::new(file), State::Here),
+            Some(News::Painter(p)) => (r.hero, self.state) = (Some(*p), State::Ready),
+            Some(News::Failed(why)) => {
+                self.state = State::Failed;
+                return Some(format!("no hero: {why}"));
+            }
+            None => {}
+        }
+        match self.state {
+            State::Off => {
+                self.state = State::Busy;
+                let inbox = self.inbox.clone();
+                spawn_local(async move {
+                    let news = fetch().await.map_or_else(News::Failed, News::File);
+                    *inbox.borrow_mut() = Some(news);
+                });
+            }
+            State::Here => {
+                self.state = State::Busy;
+                let made = Hero::read(&self.file)
+                    .map_err(|e| e.to_string())
+                    .and_then(|h| Ok((Tools::new(&r.gpu, &r.pools, &h, &self.file)?, h)));
+                let (inbox, file) = (self.inbox.clone(), self.file.clone());
+                spawn_local(async move {
+                    let made = match made {
+                        Ok((tools, hero)) => HeroPainter::new(tools, hero, &file).await,
+                        Err(e) => Err(e),
+                    };
+                    let painter = |p| News::Painter(Box::new(p));
+                    *inbox.borrow_mut() = Some(made.map_or_else(News::Failed, painter));
+                });
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// The card was lost, and with it all that was on it. Answers from the old one go nowhere.
+    pub fn new_card(&mut self) {
+        self.inbox = Inbox::default();
+        self.state = match self.state {
+            State::Failed => State::Failed,
+            _ if self.file.is_empty() => State::Off,
+            _ => State::Here,
+        };
+    }
+
+    /// Goes on for `dt` seconds. None: nobody is on foot, or the hero isn't here, so look from the eyes.
+    pub fn go(&mut self, r: &mut Renderer, on_foot: Option<OnFoot>, dt: f32) -> Option<Seat> {
+        let painter = r.hero.as_mut()?;
+        let Some(o) = on_foot else {
+            self.now = None;
+            painter.stand(&r.pools, None, |_, _| {});
+            return None;
+        };
+        // The body faces +z without a turn, the camera -z.
+        let ahead = o.yaw + std::f32::consts::PI;
+        let now = self.now.get_or_insert_with(|| Now {
+            player: Player::new(painter.hero(), ahead),
+            follow: Follow::new(),
+            sun: 1.0,
+            slope: Vec3::Y,
+        });
+        let motion = Motion {
+            velocity: o.feet.velocity(),
+            on_ground: o.feet.stands(),
+        };
+        now.player.go(painter.hero(), motion, dt);
+
+        // Solid things count from the middle of the cell that the feet keep, until they look round again.
+        let base = o.feet.middle();
+        let feet = o.eyes.moved(Vec3::NEG_Y * EYES);
+        let at = feet.from(base);
+        let look = Look {
+            feet: at,
+            velocity: motion.velocity,
+            turn: o.turn,
+            aspect: o.aspect,
+        };
+        let shot = now.follow.go(look, dt, |from, way| {
+            o.feet.sweep(LENS, from, way).map_or(1.0, |h| h.part)
+        });
+        let eye = base.moved(shot.eye);
+
+        let ease = 1.0 - (-dt / EASE).exp();
+        let (space, to_sun) = o.light;
+        let chest = at + Vec3::Y * 1.2;
+        let lit = o.feet.sweep(0.05, chest, to_sun * SUN).is_none();
+        now.sun += (lit as u8 as f32 - now.sun) * ease;
+        let from = at + Vec3::Y * 0.6;
+        let ground = o.feet.sweep(0.1, from, Vec3::NEG_Y * (DOWN + 0.5));
+        let ground = ground.map(|hit| {
+            let face = if hit.normal.y > 0.5 {
+                hit.normal
+            } else {
+                Vec3::Y
+            };
+            now.slope = (now.slope + (face - now.slope) * ease).normalize();
+            // Where the plane that it touched is, right under the feet.
+            let down = hit.part * (DOWN + 0.5) + 0.1 / face.y - 0.6;
+            (down.max(0.0), now.slope)
+        });
+        let sky = 1.0 + (UNDER_ROOF - 1.0) * now.follow.roof();
+        let stand = Stand {
+            feet: feet.pos,
+            from_camera: feet.from(eye),
+            yaw: now.player.yaw(),
+            space,
+            light: [now.sun, sky],
+            ground,
+            lamps: [0; 3],
+            shows: shot.shows,
+        };
+        let player = &now.player;
+        painter.stand(&r.pools, Some(stand), |hero, bones| {
+            player.matrices(hero, bones)
+        });
+        Some(Seat {
+            at: eye,
+            fov: shot.fov,
+        })
+    }
+}
+
+/// After everything that the world still wants.
+async fn fetch() -> Result<Vec<u8>, String> {
+    let text = |e: JsValue| message(&e);
+    let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+    let ask = obj(&[("priority", "low".into())]);
+    let response = JsFuture::from(scope.fetch_with_str_and_init(URL, ask.unchecked_ref()))
+        .await
+        .map_err(text)?;
+    let response: Response = response.unchecked_into();
+    if !response.ok() {
+        return Err(format!("{URL}: status {}", response.status()));
+    }
+    let bytes = response.array_buffer().map_err(text)?;
+    let bytes = JsFuture::from(bytes).await.map_err(text)?;
+    Ok(Uint8Array::new(&bytes).to_vec())
+}

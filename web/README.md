@@ -49,6 +49,8 @@ repeats what they say.
 |                 |          | all around together                            |
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
+| `hero`          | 0        | 1: on foot one sees Rook from behind. Needs    |
+|                 |          | `data/rook.wshero`, loaded after PLAY is open  |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
 | `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
 | `bloom`         | 0        | 1 adds the glow round bright things            |

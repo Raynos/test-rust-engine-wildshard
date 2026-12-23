@@ -16,6 +16,7 @@ use web_sys::{
 use crate::cover::{self, Cover};
 use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
+use crate::hero::HeroPainter;
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
@@ -122,6 +123,8 @@ pub struct Renderer {
     pub gpu: Gpu,
     pub pools: Pools,
     pub pipelines: PipelineManager,
+    /// Somebody on foot. Gone with the device.
+    pub hero: Option<HeroPainter>,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -289,6 +292,7 @@ impl Renderer {
             gpu,
             pools,
             pipelines,
+            hero: None,
             canvas,
             context,
             engine,
@@ -642,6 +646,9 @@ impl Renderer {
 
         let encoder = self.gpu.device.create_command_encoder();
         self.cut(&encoder, hiding);
+        if let Some(hero) = &self.hero {
+            hero.draw_sun(&encoder, &self.pools);
+        }
         self.draw_world(&encoder, view, frame, &mut report);
         self.draw_glow(&encoder);
         self.draw_tone(&encoder);
@@ -754,6 +761,10 @@ impl Renderer {
         }
         // Each covers so much of those before it that in the end all have their share.
         let draw_skies = || {
+            // After everything solid. A picture of names has numbers for colours, so nobody is in it.
+            if let Some(hero) = self.hero.as_ref().filter(|_| !view.names) {
+                hero.draw(&main, &self.pools);
+            }
             let mut sum = 0.0;
             for (i, (sky, s)) in skies.iter().zip(&view.skies).enumerate() {
                 let Some(sky) = sky else { break };

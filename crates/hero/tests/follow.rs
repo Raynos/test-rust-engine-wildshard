@@ -1,12 +1,12 @@
 //! The camera behind somebody who walks through small made-up zones, with the walker's own physics.
 
-#[path = "../../touch/tests/made/mod.rs"]
+#[path = "../../physics/tests/made/mod.rs"]
 mod made;
 
 use glam::{Quat, Vec3};
 use hero::{Follow, LENS, Look, Shot};
 use made::{HERE, Rng, Tri, block, floor, land};
-use touch::{Body, EYES, Touch, Walker, Wish};
+use physics::{Body, EYES, Touch, Walker, Wish};
 
 const DT: f32 = 1.0 / 60.0;
 
