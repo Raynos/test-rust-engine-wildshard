@@ -579,7 +579,10 @@
     hide(renewedBox);
     const box = renewedBox = notice("renewed"), keys = make("div", "keys"), names = [...renewed], it = names.length > 1 ? "them" : "it";
     keys.append(key(button("Reload", () => location.reload()), "R"), key(button("Close", () => hide(renewedBox)), "X"));
-    box.append(make("p", "", `The server no longer gives this version of ${both(names)}, so the rest of ${it} is missing. The page asks for ${it} again now and then, and everything else goes on. Reload the page to load ${it} afresh.`), keys);
+    // Most of the zones at once: that is an update, and ten names wouldn't say so.
+    box.append(make("p", "", names.length > 3
+      ? "A new version of the world is here. What has loaded stays, but the rest of this version is no longer there. Reload the page to get the new one."
+      : `The server no longer gives this version of ${both(names)}, so the rest of ${it} is missing. The page asks for ${it} again now and then, and everything else goes on. Reload the page to load ${it} afresh.`), keys);
     show(box);
   }
   /** Lies over the menu, the loading screen and the flight: it has to be read wherever the player is. They can
