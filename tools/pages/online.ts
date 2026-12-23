@@ -1,7 +1,7 @@
 // How a built page goes online, for `prepare.ts`, `like.ts` and `line.ts`: GitHub Pages can't send the two
 // headers that shared memory needs, so index.html becomes `first.html`, which starts the service worker
 // `isolate.js`, and that one answers with the real page, now page.html.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const START = '<script type="module">', CHARSET = '<meta charset="utf-8">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
@@ -9,9 +9,9 @@ const once = (text: string, what: string, name: string) => { if (text.split(what
 /** What the page needs at once, in that order. The menu's pictures can wait. */
 const FIRST = ['page.html', 'phone.js', 'menu.css', 'menu.js', 'loading.js', 'client.js', 'worker.js', 'client_bg.wasm', 'loading.webp'];
 
-/** Which zones the world has and which one stands in each cell, for the menu, so it needn't look at the world
- *  file for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
-function zonesOf(file: Buffer): { names: string[]; cells: string } | null {
+/** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
+ *  menu nor the loading screen has to ask for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
+function zonesOf(file: Buffer, data: string): { names: string[]; sizes: number[]; cells: string } | null {
   if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return null;
   const tables: Record<string, { stride: number; from: number; rows: number }> = {};
   for (let at = 128; at < file.readUInt32LE(12); at += 32) tables[file.toString('latin1', at, at + 4)] = { stride: file.readUInt32LE(at + 4), from: file.readUInt32LE(at + 8), rows: file.readUInt32LE(at + 12) };
@@ -19,7 +19,8 @@ function zonesOf(file: Buffer): { names: string[]; cells: string } | null {
   if (!zones || !places || zones.rows > 36) return null;
   const names = [...Array(zones.rows)].map((_, i) => file.toString('utf8', zones.from + i * zones.stride + 40, zones.from + i * zones.stride + 80).replace(/\0.*$/s, ''));
   const cells = [...Array(places.rows)].map((_, i) => file.readUInt32LE(places.from + i * places.stride)).map((kind) => (kind < zones.rows ? kind.toString(36) : '.')).join('');
-  return { names, cells };
+  const sizes = names.map((n) => join(data, `${n}.wshard`)).map((f) => (existsSync(f) ? statSync(f).size : 0));
+  return { names, sizes, cells };
 }
 
 /** The files that stand online in place of the built index.html, by name. */
@@ -32,7 +33,7 @@ export function online(dist: string, data: string): Record<string, string> {
   // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
   const named = begin.length ? `${CHARSET}\n<meta name="begin" content="${begin[0]}">` : CHARSET;
   once(html, CHARSET, 'index.html');
-  const world = join(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world)) : null;
+  const world = join(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
   const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))), ...(begin.length ? begin : ['data/world.wsworld'])];
   return {
