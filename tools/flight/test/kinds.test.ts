@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { along, COUNT, type Drew, type Flown, judgeKinds, madeFor } from "../src/kinds.ts";
+import { ahead, along, COUNT, type Drew, type Flown, judgeKinds, madeFor, type Part, passed, sorted } from "../src/kinds.ts";
 import { mayKeep, openLine } from "../src/line.ts";
 import { loadScenario } from "../src/scenario.ts";
 import { type Look, storedIn } from "../src/stored.ts";
@@ -17,17 +17,18 @@ const MB = 1e6, bytes = (mb: number) => ({ gpu: mb * 6e5, page: mb * 3e5, rest: 
 const drew = (o: Partial<Drew> = {}): Drew => ({ detail: 1, copies: 0.9, triangles: 4e6, leftOut: 0, waiting: 0, spare: 5000, rows: 1870, seats: { seats_file: 9, seats_tables: 9, seats_plants: 4, seats_models: 9, seats_shaders: 9 }, ...o });
 /** A store that fills up at `most` MB while the flight goes on downloading 2 MB a second; `speed` is what it keeps. */
 const kept = (most: number, speed = 10): Look[] => Array.from({ length: 50 }, (_, i) => ({ at: i * 2, disk: Math.min(most, i * speed) * MB, told: Math.min(most, i * speed) * MB * 0.9, came: i * 4 * MB }));
+const NONE: Part = { zones: 0, bytes: 0, most: 0 };
 /** What a good page does: 9 kinds fit on the disk, from 32 on it keeps 240 MB, and the way decides the download. */
 const flown = (kinds: number, mb: number, o: Partial<Flown> = {}): Flown => {
   const zones = Math.min(kinds, 30);
   return { kinds, zones: kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
-    start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
+    start: { zones: 9, bytes: 150 * MB }, route: { zones, bytes: zones * 16 * MB }, first: { twice: NONE, ahead: NONE, others: NONE }, whole: { twice: NONE, ahead: NONE, others: NONE }, kept: kinds > 9 ? kept(240) : kept(100).map((l) => ({ ...l, came: Math.min(l.came, 100 * MB) })), drew: [drew(), drew(), drew()], errors: 0, refused: 0, load: 3, build: "a", ...o };
 };
 const WORLDS = [9, 32, 100, 1000];
 /** All worlds as a good page flies them, but for what is said here. */
 const all = (change: Record<number, Partial<Flown>> = {}, twin: Partial<Flown> = {}) => judgeKinds([...WORLDS.map((k) => flown(k, 1000, change[k])), flown(9, 1010, { again: true, ...twin })], WORLDS);
 /** One for the twin, five for the first world, thirteen for each of the others. */
-const LINES = 1 + 5 + 3 * 13;
+const LINES = 1 + 6 + 3 * 14;
 const failed = (marks: { name: string; ok: boolean }[]) => { assert.ok(marks.length > 0); return marks.filter((m) => !m.ok).map((m) => m.name); };
 
 test("a page that takes the same for any number of kinds passes, with a line for each rule and world", () => {
@@ -145,13 +146,13 @@ test("download: it may depend on the way, never on the number of kinds in the wo
 });
 test("a world that never got ready, wasn't made or wasn't flown fails every line, with its reason and what had come", () => {
   const marks = all({ 1000: { failed: "never got ready: 42 shaders queued", started: false, rest: null, flying: null, drew: [], came: 16_000 * MB, kept: kept(300, 20) } }), bad = marks.filter((m) => !m.ok);
-  assert.equal(bad.length, 13);
+  assert.equal(bad.length, 14);
   assert.ok(bad.every((m) => m.name.startsWith("1000 kinds") && m.detail.includes("never got ready: 42 shaders queued")));
   assert.match(bad.find((m) => m.name.endsWith("in all"))!.detail, /16000 MB had come by then/);
   assert.match(bad.find((m) => m.name.endsWith("disk"))!.detail, /300 MB kept until then/);
-  assert.equal(failed(judgeKinds([9, 32, 100].map((k) => flown(k, 1000)).concat(flown(9, 1000, { again: true })), WORLDS)).length, 13);
+  assert.equal(failed(judgeKinds([9, 32, 100].map((k) => flown(k, 1000)).concat(flown(9, 1000, { again: true })), WORLDS)).length, 14);
   assert.equal(failed(judgeKinds([], WORLDS)).length, LINES);
-  assert.ok(failed(all({ 1000: { drew: [] } })).length === 12);
+  assert.ok(failed(all({ 1000: { drew: [] } })).length === 13);
   // The world to compare the download with failed: the larger ones can't pass there.
   assert.ok(failed(all({ 32: { failed: "x" } })).includes("1000 kinds: download in all"));
 });
@@ -184,6 +185,7 @@ test("a site that lets the browser keep files: only the head of an answer change
   try {
     for (let i = 0; i < 3; i++) { const r = await fetch(line.url); assert.equal(r.headers.get("cache-control"), "max-age=600"); assert.ok(Buffer.from(await r.arrayBuffer()).equals(body)); }
     assert.ok(line.bytes() > 3 * body.length);
+    assert.deepEqual([...line.files()], [["/x", line.bytes()]]);
     assert.ok(mayKeep(body, 600).equals(body));
   } finally { line.close(); site.close(); }
 });
@@ -193,7 +195,34 @@ test("the zones of the way: from 100 kinds on it meets equally many, so 1,000 ca
   assert.equal(met(100), met(1000));
   assert.equal(met(1000), way.length);
   assert.ok(met(32) <= 32 && met(1000) > 35, `${met(32)} ${met(1000)}`);
-  assert.equal(along(33, [], true).length, 9);
+  assert.equal(along(33, [], true).length, 25);
+  assert.equal(way.length, 80);
+  // Straight north in column 1: the row beyond the last 5 x 5, and nothing at the sides or behind.
+  assert.deepEqual(ahead(33, loadScenario("kinds").poses).map((i) => [i % 33 - 16, Math.floor(i / 33) - 16]), [-1, 0, 1, 2, 3].map((x) => [x, -8]));
+});
+test("a flight that is faster than its poses skips no cell", () => {
+  const cells = (poses: number[][]) => [...new Set(passed(poses).map(([x, z]) => `${x},${z}`))];
+  // The usual flight has a pose every 7 m. Here two poses lie three cells apart.
+  assert.deepEqual(cells([[0, 0, 0, 0, 60, 0, 0, 0], [1, 0, -3, 0, 60, 0, 0, 0]]), ["0,0", "0,-1", "0,-2", "0,-3"]);
+  assert.deepEqual(cells([[0, 0, 0, 0, 60, 100, 0, 0], [1, 2, 1, 0, 60, 100, 0, 0]]), ["0,0", "1,0", "1,1", "2,1"]);
+  assert.deepEqual(cells([[0, 0, 0, 200, 60, 0, 0, 0], [1, 1, 0, -200, 60, 0, 0, 0]]), ["0,0", "1,0"]);
+  assert.deepEqual(passed([[0, 0, 0, 0, 60, 0, 0, 0], [1, 1, -1, 0, 60, 0, 0, 0]])[0], [0, 0, 1, -1]);
+});
+test("what came is sorted by zone: needed, ahead of the flight, or neither, and no needed one twice", () => {
+  const files = new Map([["/data/a.wshard", 10 * MB], ["/data/a.tables", 1 * MB], ["/data/b.wshard", 21 * MB], ["/data/c.wshard", 4 * MB], ["/data/c.tables", 1 * MB], ["/data/d.wshard", 3 * MB], ["/client_bg.wasm", 9 * MB]]);
+  assert.deepEqual(sorted(files, new Map([["a", 11 * MB], ["b", 11 * MB]]), new Set(["c"])), { twice: { zones: 1, bytes: 21 * MB, most: 21 * MB }, ahead: { zones: 1, bytes: 5 * MB, most: 5 * MB }, others: { zones: 1, bytes: 3 * MB, most: 3 * MB } });
+});
+test("zones opened ahead of the flight have a line of their own, and don't count as the way's", () => {
+  const part = (zones: number, each: number): Part => ({ zones, bytes: zones * each * MB, most: each * MB }), of = (o: object) => ({ twice: NONE, ahead: NONE, others: NONE, ...o });
+  const opened = all({ 1000: { came: 221 * MB, whole: of({ ahead: part(5, 4.2) }) } });
+  assert.deepEqual(failed(opened), []);
+  assert.match(opened.find((m) => m.name === "1000 kinds: opened ahead")!.detail, /21 MB from 5 zones just outside, up to 4.2 MB each/);
+  assert.deepEqual(failed(all({ 1000: { came: 240 * MB, whole: of({ ahead: part(5, 8) }) } })), ["1000 kinds: opened ahead"]);
+  // Before one can fly nothing may be opened ahead, and a zone that nobody needs never comes.
+  assert.deepEqual(failed(all({ 1000: { first: of({ ahead: part(1, 1) }) } })), ["1000 kinds: download until you fly"]);
+  assert.deepEqual(failed(all({ 1000: { whole: of({ others: part(1, 1) }) } })), ["1000 kinds: download in all"]);
+  assert.deepEqual(failed(all({ 1000: { whole: of({ twice: part(1, 33) }) } })), ["1000 kinds: download in all"]);
+  assert.deepEqual(failed(all({ 1000: { whole: null } })), ["1000 kinds: download in all", "1000 kinds: opened ahead"]);
 });
 test("the worlds hold every kind, and each cell comes from the same source in all of them", () => {
   const size = 33, worlds = [9, 32, 100, 1000].map((k) => ({ k, cells: cellsOf(k, size) }));

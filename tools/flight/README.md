@@ -516,10 +516,20 @@ a line of its own for every world:
 |                    | left out, or errors of the card                         |
 | disk               | over 1 GB is kept; below that it may differ from world  |
 |                    | to world                                                |
-| download until you | more came than the whole files of the zones round the   |
-| fly                | start, or over 5% more than in a smaller world          |
-| download in all    | the same for the zones along the way                    |
+| download until you | more came than the whole files, with their .tables, of  |
+| fly                | the zones that the start needs; anything of a zone it   |
+|                    | doesn't need; one that came twice; or over 5% more than |
+|                    | in a smaller world                                      |
+| download in all    | the same for the zones that the start and the way need, |
+|                    | without what was opened ahead                           |
+| opened ahead       | over 6.5 MB of a zone just outside, on the side that    |
+|                    | the flight heads for                                    |
 
+- **What is needed.** Every cell at most 2 from the player's in x and at most 2 in z, corners included: 5 x 5
+  round the start, which is cell (0, 0), and round every cell that the flight passes through. A kind is needed
+  if one such cell has it, and then its whole file may come, once. The usual way needs 80 cells.
+- **Opened ahead.** The front, coarse look and tables of the zones that one more cell in the direction of
+  flight would need. They have a line of their own, so that they don't hide in the 5% of the others.
 - **Larger worlds.** `--cells 33,81 --only 32` flies the same 32 zones in 33 x 33 and in 81 x 81 cells, under the
   same rules. The world comes from `kinds.ts --kinds 32 --size 81`, and the way meets the same zones in both.
 - **Two sets of zones.** The usual ones are 16 MB each. `--set heavy` flies 9 and 32 zones made from
