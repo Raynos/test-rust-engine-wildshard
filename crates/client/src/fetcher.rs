@@ -15,7 +15,7 @@ use web_sys::{
 };
 
 use crate::kept::{FRONT, Keeper};
-use crate::openings::Openings;
+use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
 use crate::steps::{Steps, Watch, let_go, part_in};
 use crate::tally::{Limit, Tally, Why};
@@ -51,7 +51,7 @@ pub mod tells {
     /// Kind, pieces, their places on disk or -1, their lengths, and the bytes of those without a
     /// place, one after another.
     pub const CAME: u32 = 0;
-    /// Kind and piece. It came damaged too often.
+    /// Kind and piece. It came damaged too often, or it is detail of a zone that is too far away.
     pub const BROKEN: u32 = 1;
     /// Kind, and as with `CAME` everything of it that is on disk. Who can't read the disk gets only
     /// the front and the tables, as bytes.
@@ -294,6 +294,7 @@ impl Fetcher {
         if lacks || due {
             self.pump();
         }
+        self.open_far();
     }
 
     fn hear(self: &Rc<Self>, said: &Array) {
@@ -336,6 +337,9 @@ impl Fetcher {
                         self.tell_broken(kind, piece);
                     } else if line.is_here(kind, piece) {
                         there.push(piece as u32);
+                    } else if !line.is_first(kind, piece) && !self.openings.borrow().is_near(kind) {
+                        // Too far away for detail. The streamer asks again now and then.
+                        self.tell_broken(kind, piece);
                     } else {
                         line.want(kind, piece, n(2) as f32);
                     }
@@ -465,9 +469,30 @@ impl Fetcher {
         line.open_first(now + OPENING);
         for kind in kinds {
             line.opens(kind as usize, true);
-            let open = Array::of2(&tells::OPEN.into(), &kind.into());
-            let _ = self.worker_of(kind as usize).post_message(&open);
+            self.tell_open(kind);
         }
+    }
+
+    /// Has zones further out opened while the line has nothing else to do.
+    fn open_far(&self) {
+        let near = self.begun.get() && self.heard.get() && self.openings.borrow().coming() == 0;
+        if !near || !self.line.borrow().is_idle() {
+            return;
+        }
+        let mut line = self.line.borrow_mut();
+        let most = FAR_MOST[self.keeper.borrow().is_none() as usize];
+        let now = now_ms() / 1000.0;
+        let (eye, _) = self.eye.get();
+        let far = &mut *self.openings.borrow_mut();
+        for kind in far.far(eye, now, most, |k| line.opening(k)) {
+            line.opens(kind as usize, true);
+            self.tell_open(kind);
+        }
+    }
+
+    fn tell_open(&self, kind: u32) {
+        let open = Array::of2(&tells::OPEN.into(), &kind.into());
+        let _ = self.worker_of(kind as usize).post_message(&open);
     }
 
     /// Tells a worker where pieces lie that are on disk. One that isn't any more is fetched.
@@ -632,6 +657,7 @@ impl Fetcher {
             self.tell_limit(&mut line, Limit::Careful);
         }
         drop(line);
+        self.open_far();
         // Something was given up, or doesn't come twice any more, and no request will say so.
         if self.running.get() == 0 && self.missing() != self.told.get() {
             self.tell_rest(0.0);
@@ -929,7 +955,7 @@ impl Fetcher {
             let quickest = answers.iter().map(|a| a[1]).fold(1.0, f64::min);
             let openings = self.openings.borrow();
             let whole = openings.is_all() && self.line.borrow().is_whole();
-            // Of one that is just being opened nobody knows yet how much it is.
+            // Of one that is just being opened nobody knows yet how much it is. PLAY waits for these only.
             let opens = openings.coming() as f64;
             let news = [
                 rate,

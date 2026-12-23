@@ -1,12 +1,20 @@
 //! Which kinds of zone are open, and which ones to open next: those that stand in the 5 x 5 cells round
-//! the player, and those that will once the flight has gone one cell further. Until a kind is open its
-//! far shape from the world file stands there.
+//! the player, and those that will once the flight has gone one cell further. When nothing of these is
+//! missing, the others follow, the nearest first: of them comes only the opening, their front, their
+//! tables and their coarse look. Until a kind is open its far shape from the world file stands there.
 
 use crate::order::{AROUND, cell_of};
 use gpu::rows::CELL_METRES;
 
 /// After an opening that failed, in seconds.
 const PAUSE: f64 = 10.0;
+/// Of kinds outside the 5 x 5 the nearest are opened until their openings have so many bytes together. The
+/// second is for a visit that keeps nothing on disk.
+pub const FAR_MOST: [u64; 2] = [300 << 20, 80 << 20];
+/// What an opening is taken for before it's known. The heaviest of ours has 6.5 MB.
+const GUESS: u64 = 6_500_000;
+/// So many of those open at once.
+const TOGETHER: usize = 2;
 /// Slower than this, in metres a second, nobody can say where the flight goes.
 const FLIES: f32 = 5.0;
 
@@ -20,6 +28,8 @@ enum Is {
 
 pub struct Openings {
     is: Vec<Is>,
+    /// By kind: it has been in the 5 x 5 on this visit, so all of it may come.
+    near: Vec<bool>,
     /// By kind: the cells it stands in.
     cells: Vec<Vec<[i32; 2]>>,
 }
@@ -28,21 +38,28 @@ impl Openings {
     /// `places`: by kind, where it stands in metres. The kinds in `first` are being opened already.
     pub fn new(places: &[Vec<[f32; 3]>], first: &[u32]) -> Openings {
         let mut is = vec![Is::Shut(0.0); places.len()];
-        first.iter().for_each(|&k| is[k as usize] = Is::Coming);
+        let mut near = vec![false; places.len()];
+        for &k in first {
+            (is[k as usize], near[k as usize]) = (Is::Coming, true);
+        }
         let cells = places.iter().map(|p| p.iter().map(cell_of).collect());
         Openings {
             is,
+            near,
             cells: cells.collect(),
         }
     }
 
-    /// Kinds that are being opened.
+    /// Kinds of the 5 x 5 that are being opened.
     pub fn coming(&self) -> usize {
-        self.is.iter().filter(|s| **s == Is::Coming).count()
+        let both = self.is.iter().zip(&self.near);
+        both.filter(|(is, near)| **is == Is::Coming && **near)
+            .count()
     }
 
-    pub fn is_coming(&self, kind: usize) -> bool {
-        self.is[kind] == Is::Coming
+    /// May its detail come? Only its coarse look does before it has been in the 5 x 5.
+    pub fn is_near(&self, kind: usize) -> bool {
+        self.near[kind]
     }
 
     /// Whatever stands somewhere is open.
@@ -62,8 +79,7 @@ impl Openings {
     /// The kinds to open now, the nearest first; from here on they count as coming. `way`: metres a
     /// second, east and south.
     pub fn look(&mut self, eye: [f32; 3], way: [f32; 2], now: f64) -> Vec<u32> {
-        let may = |is: &Is| matches!(is, Is::Shut(from) if *from <= now);
-        if !self.is.iter().any(may) {
+        if self.near.iter().all(|&n| n) {
             return Vec::new();
         }
         let speed = way[0].hypot(way[1]);
@@ -80,19 +96,56 @@ impl Openings {
         };
         let mut found = Vec::new();
         for (kind, cells) in self.cells.iter().enumerate() {
-            if !may(&self.is[kind]) {
+            let may = matches!(self.is[kind], Is::Shut(from) if from <= now);
+            if self.near[kind] && !may {
                 continue;
             }
             // All that is needed here comes before what is needed next.
             let near = |i: usize| cells.iter().filter_map(|c| away(c, from[i])).min();
             let rank = near(0).map(|d| (0, d)).or_else(|| near(1).map(|d| (1, d)));
-            found.extend(rank.map(|rank| (rank, kind as u32)));
+            self.near[kind] |= rank.is_some_and(|r| r.0 == 0);
+            found.extend(rank.filter(|_| may).map(|rank| (rank, kind as u32)));
         }
         found.sort_unstable();
         for (_, kind) in &found {
             self.is[*kind as usize] = Is::Coming;
         }
         found.into_iter().map(|(_, kind)| kind).collect()
+    }
+
+    /// The next kinds to open outside the 5 x 5, for a line that has nothing else to bring. `bytes` says how
+    /// many a kind's opening had, once it is open. Those that nobody comes near stay open, but only the
+    /// nearest count against `most`: of the others the disk lets go first.
+    pub fn far(
+        &mut self,
+        eye: [f32; 3],
+        now: f64,
+        most: u64,
+        bytes: impl Fn(usize) -> Option<u64>,
+    ) -> Vec<u32> {
+        let coming = self.is.iter().filter(|s| **s == Is::Coming).count();
+        if coming >= TOGETHER || self.is_all() {
+            return Vec::new();
+        }
+        let from = [eye[0], eye[2]].map(|m| m / CELL_METRES);
+        let away = |c: &[i32; 2]| (c[0] as f32 - from[0]).hypot(c[1] as f32 - from[1]);
+        let mut all: Vec<(f32, usize)> = (0..self.cells.len())
+            .filter(|&k| !self.near[k])
+            .filter_map(|k| Some((self.cells[k].iter().map(away).min_by(f32::total_cmp)?, k)))
+            .collect();
+        all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let (mut sum, mut found) = (0, Vec::new());
+        for (_, k) in all {
+            sum += bytes(k).unwrap_or(GUESS);
+            if sum > most || coming + found.len() >= TOGETHER {
+                break;
+            }
+            if matches!(self.is[k], Is::Shut(from) if from <= now) {
+                self.is[k] = Is::Coming;
+                found.push(k as u32);
+            }
+        }
+        found
     }
 }
 
@@ -166,7 +219,45 @@ mod tests {
         o.failed(kind(1, 1) as usize, 5.0);
         assert_eq!(o.look([0.0; 3], [0.0; 2], 6.0), []);
         assert_eq!(o.look([0.0; 3], [0.0; 2], 15.0), [kind(1, 1)]);
-        assert!(o.is_coming(kind(1, 1) as usize));
+        assert_eq!(o.coming(), 1);
+    }
+
+    #[test]
+    fn those_further_out_follow_by_nearness_and_never_without_end() {
+        let mut o = Openings::new(&all_new(), &round(0, 0));
+        round(0, 0).iter().for_each(|&k| o.opened(k as usize));
+        let eye = [40.0, 50.0, 0.0];
+        let mut order = Vec::new();
+        let opened = std::cell::RefCell::new(vec![None; 441]);
+        loop {
+            let next = o.far(eye, 0.0, 200 << 20, |k| opened.borrow()[k]);
+            assert!(next.len() <= TOGETHER);
+            if next.is_empty() {
+                break;
+            }
+            for k in next {
+                o.opened(k as usize);
+                opened.borrow_mut()[k as usize] = Some(4 << 20);
+                order.push(k);
+            }
+        }
+        assert_eq!(order[0], kind(3, 0), "the nearest first");
+        assert!(
+            (47..=50).contains(&order.len()),
+            "{} times 4 MB",
+            order.len()
+        );
+        assert_eq!(o.coming(), 0, "PLAY waits for none of them");
+        let k = kind(3, 0) as usize;
+        assert!(!o.is_near(k), "only its coarse look comes");
+        // The flight goes there: what is open needn't open again, and now all of it may come.
+        let ahead = o.look([900.0, 50.0, 0.0], [0.0; 2], 0.0);
+        assert!(o.is_near(k) && !ahead.contains(&kind(3, 0)));
+        // The camera is put elsewhere. The nearest there are opened, though as many are open here.
+        let far = o.far([-3000.0, 50.0, 3000.0], 0.0, 200 << 20, |k| {
+            opened.borrow()[k]
+        });
+        assert_eq!(far.len(), TOGETHER);
     }
 
     /// As in the world of today: whatever comes near is open already.
