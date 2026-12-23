@@ -182,6 +182,16 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
                  ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
 }
 
+// For test tools: red and green are 2048 + the material's number, counted from that of its space's sky, which
+// a zone's file knows too; blue is how many metres off it is. 65535 is the engine's own look, 65534 a shader
+// without its near page, 65533 one that can't be told.
+fn ws_surface_name(material: u32, bare: bool, dist: f32, z: ZoneRow) -> vec4f {
+  let sky = ws_own(z).y;
+  var name = select(2049u + material - sky, 65533u, sky == 0u);
+  if (material == BAKED) { name = 65535u; } else if (bare) { name = 65534u; }
+  return vec4f(vec3f(f32(name & 255u), f32(name >> 8u), min(floor(dist), 255.0)) / 255.0, 1.0);
+}
+
 @fragment fn fs(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
@@ -197,7 +207,8 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   var alpha = 1.0;
 //@SURFACES
 //@ALPHA
-  if (ws_frame.cam_cell.z != 0) { return vec4f(v.baked.rgb, 1.0); }
+  if (ws_frame.cam_cell.z == 1) { return vec4f(v.baked.rgb, 1.0); }
+  if (ws_frame.cam_cell.z != 0) { return ws_surface_name(v.ids.y, bare, p.dist, z); }
   // For test tools: the tone pass turns this into cyan.
   if (bare && live > 0.0 && (ws_frame.cam_cell.w & 2) != 0) { return vec4f(0.0, 60000.0, 60000.0, 1.0); }
   if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
