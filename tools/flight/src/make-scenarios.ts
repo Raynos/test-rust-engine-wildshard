@@ -209,6 +209,11 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   go("low 2", 8, 50, 1.7, 0); go("up to 60 m", 4, 10, 60, -0.12); go("60 m, 10 m/s", 10, 10, 60, -0.12);
   lines("return-line", "The stop at eye height of `return`, and 10 m/s at 60 m: short, for files that come slowly.", ...points);
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "return-line.json"), JSON.stringify(legs));
+  // Backwards past the pines that `return` flies towards at 26 to 36 s, with the same view: here forms leave, not come.
+  legs = []; points = [[0, edge, 1.7, 180, 0, 0]]; t = 0;
+  go("wait", 6, 0, 1.7, 0); go("away, 10 m/s", 14, -10, 1.7, 0);
+  lines("away", "Backwards at 10 m/s from the pines of `return`, at eye height: things must not leave all at once either.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "away.json"), JSON.stringify(legs));
 }
 
 // The standing list of jumps: past every zone of the ten-zone world (seed 81), two at a time, one on each side of the
