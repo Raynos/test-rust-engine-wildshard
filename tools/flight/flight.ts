@@ -106,7 +106,7 @@ const { values: v, positionals } = parseArgs({
     headed: { type: "boolean" }, "jake-agreed": { type: "boolean" }, fullscreen: { type: "boolean" }, holes: { type: "boolean" }, overlay: { type: "boolean" },
     "trace-only": { type: "boolean" }, trace: { type: "boolean" }, "no-control": { type: "boolean" }, anyway: { type: "boolean" }, help: { type: "boolean" },
     seconds: { type: "string" }, scenario: { type: "string" }, laps: { type: "string" }, checks: { type: "string" },
-    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
+    size: { type: "string" }, at: { type: "string" }, from: { type: "string" }, worst: { type: "string" }, "per-second": { type: "string" }, fault: { type: "string", multiple: true }, moving: { type: "boolean" }, edges: { type: "boolean" }, movie: { type: "boolean" }, whole: { type: "boolean" }, parts: { type: "string" }, frames: { type: "string" }, bare: { type: "boolean" }, leaves: { type: "boolean" }, mode: { type: "string" }, times: { type: "string" }, small: { type: "boolean" }, poor: { type: "boolean" }, first: { type: "string" }, busy: { type: "string" }, line: { type: "string" }, slower: { type: "string" }, flight: { type: "string" }, wait: { type: "boolean" }, data: { type: "string" }, server: { type: "string" }, delivery: { type: "string" }, unpack: { type: "string" }, only: { type: "string" }, set: { type: "string" }, most: { type: "string" }, cells: { type: "string" },
   },
 });
 const [command, ...rest] = positionals;
@@ -245,7 +245,7 @@ async function main(): Promise<number> {
     const speed = number("delivery", v.delivery), delivery = speed ? { wire: speed * 1e6, unpack: (number("unpack", v.unpack) ?? 300) * 1e6 } : null;
     for (const i of rest.keys()) {
       const page = await Page.open(await address(i), v.size ?? "3024x1964", steps);
-      const r = await flyFilm(page, { scenario: s, legs, perSecond: number("per-second", v["per-second"]) ?? 30, seconds: number("seconds", v.seconds), folder: join(folder, String(i + 1)), steps, delivery, whole: v.whole }).finally(() => page.close());
+      const r = await flyFilm(page, { scenario: s, legs, perSecond: number("per-second", v["per-second"]) ?? 30, seconds: number("seconds", v.seconds), folder: join(folder, String(i + 1)), steps, delivery, frames: number("frames", v.frames) ?? undefined, from: number("from", v.from) ?? undefined, whole: v.whole, only: v.parts?.split(";").map((p) => p.trim()) }).finally(() => page.close());
       console.log(`${r.url}, build ${r.build}: ${r.said}`);
     }
     return 0;

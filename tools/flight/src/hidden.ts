@@ -14,6 +14,8 @@ import { between, PATCH, type Ready } from "./pops.ts";
 /** So many pictures before a change, and as many from it on, are looked at. */
 export const BEFORE = 4;
 const LAYERS = 3, EVERY = 2;
+/** Patches in each direction whose distances are tried first. */
+const CLOSE = 5;
 /** A pixel further off than this is simply wrong; how wrong doesn't matter to the search. */
 const WRONG = 60;
 /** Under this a pixel counts as found. */
@@ -21,8 +23,11 @@ const FOUND = 10;
 
 /** How much of each patch of `b` is in none of `sources`: mean difference, 0 to 255, or -1 where most
  *  of it was outside them. `sources` start with the one next to b. `same` are the pictures on b's own side
- *  of the change: they show how far off a thing is, and so whether it only left the picture, or came into it. */
-export function unexplained(b: Ready, sources: Ready[], patches: ArrayLike<number>, same: Ready[] = []): Float32Array {
+ *  of the change: they show how far off a thing is, and so whether it only left the picture, or came into it.
+ *  `at` is how far off the search for movement found each patch (`Row.at`). A post and what is behind it are mostly
+ *  among the distances found close by, so those are tried first, and all the others only for a patch that they leave
+ *  more than `enough` of. */
+export function unexplained(b: Ready, sources: Ready[], patches: ArrayLike<number>, same: Ready[] = [], at?: Float32Array, enough = 5): Float32Array {
   const { width: W, height: H } = b, nx = Math.floor(W / PATCH), look = (a: Ready) => ({ a, ...between(a, b) });
   type View = ReturnType<typeof look>;
   const views = sources.map(look), beside = same.map(look), { ux, uy, u0, slopes } = between(b, b);
@@ -65,16 +70,28 @@ export function unexplained(b: Ready, sources: Ready[], patches: ArrayLike<numbe
     return sum;
   };
 
-  return Float32Array.from(patches, (patch) => {
+  /** The different distances found close by: 1/metres, as walls and as floors. */
+  const close = (patch: number): [number[], number[]] => {
+    const x = patch % nx, y = Math.floor(patch / nx), found: [number[], number[]] = [[0], []], seen = new Set<number>();
+    for (let v = Math.max(0, y - CLOSE); v <= y + CLOSE; v++) for (let u = Math.max(0, x - CLOSE); u <= Math.min(nx - 1, x + CLOSE); u++) {
+      const q = at![v * nx + u];
+      if (!q) continue;                                     // very far, or below the picture
+      const key = Math.sign(q) * Math.round(1000 - Math.log(Math.abs(q)) * 40);
+      if (!seen.has(key)) { seen.add(key); found[q < 0 ? 1 : 0].push(Math.abs(q)); }
+    }
+    return found;
+  };
+
+  const rest = (patch: number, known: [number[], number[]] | null): number => {
     const px = (patch % nx) * PATCH, py = Math.floor(patch / nx) * PATCH, mx = px + (PATCH - 1) / 2, my = py + (PATCH - 1) / 2;
     left.fill(255); gone.fill(0);
     /** The best layer for what is left. Its differences are in `now` then. */
     const add = (from: View[]): { w: number; level: number } | null => {
-      const far = from.at(-1)!, tries = far.still ? [0] : [0, ...far.tries(mx, my, 500, 2)], levels = !far.still && slopes(mx, my) ? 2 : 1;
+      const far = from.at(-1)!, all = known ? null : far.still ? [0] : [0, ...far.tries(mx, my, 500, 2)], levels = known || !far.still && slopes(mx, my) ? 2 : 1;
       let best = Infinity, w = -1, level = 0, step = 0;
-      for (let l = 0; l < levels; l++) for (let j = 0; j < tries.length; j++) {
+      for (let l = 0; l < levels; l++) for (let j = 0, tries = all ?? known![l]; j < tries.length; j++) {
         const sum = layer(from, px, py, tries[j], l);
-        if (sum < best) { best = sum; w = tries[j]; level = l; step = tries[j] - (tries[j - 1] ?? 0); }
+        if (sum < best) { best = sum; w = tries[j]; level = l; step = all ? tries[j] - (tries[j - 1] ?? 0) : tries[j] * 0.03; }
       }
       if (w < 0) return null;
       for (let i = 0; i < 4 && step > 0; i++) {
@@ -97,8 +114,8 @@ export function unexplained(b: Ready, sources: Ready[], patches: ArrayLike<numbe
     }
     // What is still wrong: how far off is it, and was it in the picture at all on the other side?
     if (beside.length && left.some((v) => v >= FOUND)) {
-      const rest = left.slice();
-      left.set(rest.map((v) => (v < FOUND ? 0 : 255)));
+      const kept = left.slice();
+      left.set(kept.map((v) => (v < FOUND ? 0 : 255)));
       for (let round = 0; round < 2; round++) {
         const at = add(beside);
         if (!at) break;
@@ -106,19 +123,23 @@ export function unexplained(b: Ready, sources: Ready[], patches: ArrayLike<numbe
         layer(views.slice(0, 1), px, py, at.w, at.level);
         for (let i = 0; i < n; i++) if (mine[i]) { left[i] = 0; if (now[i] < 0) gone[i] = 1; }
       }
-      left.set(rest);
+      left.set(kept);
     }
     // A pixel that the camera's movement brings in from outside, or takes out, can't be judged.
     let sum = 0, seen = 0;
     for (let i = 0; i < n; i++) if (!gone[i] || left[i] < FOUND) { sum += left[i]; seen++; }
     return seen * 2 > n ? sum / seen : -1;
+  };
+  return Float32Array.from(patches, (patch) => {
+    if (at) { const v = rest(patch, close(patch)); if (v >= 0 && v < enough) return v; }
+    return rest(patch, null);
   });
 }
 
-/** What is new in frame `j`, or gone since the one before, patch by patch. */
-export function jumpAt(frames: Ready[], j: number, patches: number[]): Float32Array {
+/** What is new in frame `j`, or gone since the one before, patch by patch. `at`: `Row.at` of the frame before, and of `j`. */
+export function jumpAt(frames: Ready[], j: number, patches: number[], at: (Float32Array | undefined)[] = []): Float32Array {
   if (!patches.length) return new Float32Array(0);
   const before = frames.slice(Math.max(0, j - BEFORE), j).reverse(), after = frames.slice(j, j + BEFORE);
-  const come = unexplained(frames[j], before, patches, after.slice(1)), went = unexplained(frames[j - 1], after, patches, before.slice(1));
+  const come = unexplained(frames[j], before, patches, after.slice(1), at[1]), went = unexplained(frames[j - 1], after, patches, before.slice(1), at[0]);
   return come.map((v, i) => Math.max(v, went[i]));
 }

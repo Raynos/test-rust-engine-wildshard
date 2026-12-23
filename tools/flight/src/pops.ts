@@ -59,6 +59,8 @@ export interface Row {
   left: Float32Array;
   /** How far the patch has moved since then, in pixels: x and y of each. */
   moved: Float32Array;
+  /** How far off that makes it: 1/metres, below zero for a floor; 0 for very far, or not known. */
+  at: Float32Array;
 }
 
 /** How a pixel of b, for a thing at 1/w metres along the view, is found in a. */
@@ -99,7 +101,7 @@ export function between(a: Ready, b: Ready) {
 
 export function residual(a: Ready, b: Ready, only?: ArrayLike<number>, hints?: Hints): Row {
   const { width: W, height: H } = b, { f, t, M, ux, uy, u0, still, spot, tries: distances, slopes } = between(a, b);
-  const nx = Math.floor(W / PATCH), ny = Math.floor(H / PATCH), out = new Float32Array(nx * ny).fill(-1), moved = new Float32Array(nx * ny * 2);
+  const nx = Math.floor(W / PATCH), ny = Math.floor(H / PATCH), out = new Float32Array(nx * ny).fill(-1), moved = new Float32Array(nx * ny * 2), off = new Float32Array(nx * ny);
 
   /** Mean difference over a patch, for a wall (level 0) or a floor (1) at 1/w metres at its middle. */
   const cost = (px: number, py: number, w: number, level: number, every: number): number => {
@@ -148,14 +150,14 @@ export function residual(a: Ready, b: Ready, only?: ArrayLike<number>, hints?: H
   const patch = (i: number) => {
     const px = (i % nx) * PATCH, py = Math.floor(i / nx) * PATCH;
     let best = cost(px, py, 0, 0, 1);
-    const at = (w: number) => { const [x, y] = spot(px + (PATCH - 1) / 2, py + (PATCH - 1) / 2, w); moved[i * 2] = px + (PATCH - W) / 2 - x; moved[i * 2 + 1] = py + (PATCH - H) / 2 - y; };
+    const at = (w: number, level = 0) => { off[i] = level ? -w : w; const [x, y] = spot(px + (PATCH - 1) / 2, py + (PATCH - 1) / 2, w); moved[i * 2] = px + (PATCH - W) / 2 - x; moved[i * 2 + 1] = py + (PATCH - H) / 2 - y; };
     at(0);
     if (still || best < 0.5) return best;
     if (hints?.w[i]) {
       const same = cost(px, py, hints.w[i], hints.level[i], 1);
-      if (same < 1.5) { at(hints.w[i]); return same; }
+      if (same < 1.5) { at(hints.w[i], hints.level[i]); return same; }
       const [c, w] = refine(px, py, hints.w[i], hints.level[i], hints.w[i] * 0.03);
-      if (c < 1.5) { hints.w[i] = w; at(w); return c; }
+      if (c < 1.5) { hints.w[i] = w; at(w, hints.level[i]); return c; }
     }
     const mx = px + (PATCH - 1) / 2, my = py + (PATCH - 1) / 2;
     const tries = distances(mx, my, 160), level = slopes(mx, my) ? 1 : 0;
@@ -169,13 +171,13 @@ export function residual(a: Ready, b: Ready, only?: ArrayLike<number>, hints?: H
     }
     for (const [, from, k, step] of good) {
       const [c, w] = refine(px, py, from, k, step);
-      if (c < best) { best = c; at(w); if (hints) { hints.w[i] = w; hints.level[i] = k; } }
+      if (c < best) { best = c; at(w, k); if (hints) { hints.w[i] = w; hints.level[i] = k; } }
     }
     return best;
   };
   if (only) for (let j = 0; j < only.length; j++) out[only[j]] = finite(patch(only[j]));
   else for (let i = 0; i < out.length; i++) out[i] = finite(patch(i));
-  return { left: out, moved };
+  return { left: out, moved, at: off };
 }
 const finite = (x: number) => (Number.isFinite(x) ? x : -1);
 
@@ -190,6 +192,8 @@ export interface Marks {
 export const MARKS: Marks = { least: 4, unexplained: 6, times: 2.5 };
 /** Frames before and after that a change is held against, leaving out the ones beside it. */
 export const AROUND = 5;
+/** A share of the picture. To look at more than that takes minutes for one frame. */
+const WIDE = 0.1;
 
 export interface Pop {
   /** The frame that shows it first. */
@@ -197,6 +201,8 @@ export interface Pop {
   /** left, top, right, bottom in pixels */
   box: [number, number, number, number];
   patches: number[];
+  /** How far each of them has moved since the picture before, in pixels: x, y of the first, x, y of the next. */
+  moved: number[];
   /** The greatest change of a patch beyond what is usual there, 0 to 255. */
   most: number;
   /** The sum over its patches: size and strength together. This is what ranks pops. */
@@ -247,7 +253,7 @@ export function popsAt(rows: (Row | undefined)[], k: number, nx: number, marks =
     }
     pops.push({
       kind: patches.reduce((n, p) => n + shaky[p], 0) * 2 >= patches.length ? "unsteady" : "step",
-      frame: k, patches, most: Math.max(...patches.map((p) => extra[p])), score: patches.reduce((s, p) => s + extra[p], 0),
+      frame: k, patches, moved: patches.flatMap((p) => [row.moved[p * 2], row.moved[p * 2 + 1]]), most: Math.max(...patches.map((p) => extra[p])), score: patches.reduce((s, p) => s + extra[p], 0),
       ...outline(patches, nx, ny),
     });
   }
@@ -262,18 +268,53 @@ function outline(patches: number[], nx: number, ny: number): Pick<Pop, "box" | "
   };
 }
 
+/** The longer side, in pixels, of the largest piece of a pop in which every pixel changed by over `least` of 255.
+ *  The camera's movement is taken out first, and a pixel either way doesn't count, or every edge would. */
+export function sizeOf(p: Pop, a: Picture, b: Picture, least: number): number {
+  const { width: W, height: H } = b, nx = Math.floor(W / PATCH), on = new Set<number>();
+  p.patches.forEach((patch, n) => {
+    const px = (patch % nx) * PATCH, py = Math.floor(patch / nx) * PATCH, mx = Math.round(p.moved[n * 2]), my = Math.round(p.moved[n * 2 + 1]);
+    for (let y = py; y < py + PATCH; y++) for (let x = px; x < px + PATCH; x++) {
+      const to = (y * W + x) * 4;
+      let d = 255;
+      for (let v = -1; v <= 1 && d > least; v++) for (let u = -1; u <= 1; u++) {
+        const from = (Math.min(H - 1, Math.max(0, y - my + v)) * W + Math.min(W - 1, Math.max(0, x - mx + u))) * 4;
+        d = Math.min(d, Math.max(Math.abs(a.rgba[from] - b.rgba[to]), Math.abs(a.rgba[from + 1] - b.rgba[to + 1]), Math.abs(a.rgba[from + 2] - b.rgba[to + 2])));
+      }
+      if (d > least) on.add(y * W + x);
+    }
+  });
+  let most = 0;
+  for (const first of on) {
+    const piece = [first];
+    let [x0, x1, y0, y1] = [W, 0, H, 0];
+    on.delete(first);
+    for (let n = 0; n < piece.length; n++) {
+      const x = piece[n] % W, y = Math.floor(piece[n] / W);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (on.delete((y + v) * W + x + u)) piece.push((y + v) * W + x + u);
+    }
+    most = Math.max(most, x1 - x0 + 1, y1 - y0 + 1);
+  }
+  return most;
+}
+
 /** The two jobs of the finder that take long. */
 export interface Work {
   compare(a: Ready, b: Ready): Promise<Row>;
-  jump(frames: Ready[], j: number, patches: number[]): Promise<Float32Array>;
+  jump(frames: Ready[], j: number, patches: number[], at?: (Float32Array | undefined)[]): Promise<Float32Array>;
 }
-const here: Work = { compare: async (a, b) => residual(a, b), jump: async (f, j, p) => jumpAt(f, j, p) };
+const here: Work = { compare: async (a, b) => residual(a, b), jump: async (f, j, p, at) => jumpAt(f, j, p, at) };
 /** Pairs of pictures compared at the same time, each on a thread of its own. */
-const THREADS = Math.min(3, availableParallelism());
+const THREADS = Math.min(8, availableParallelism() >> 1 || 1);
+
+/** Pairs in a row that one thread compares: what it learnt from one is right for the next, not for one eight pictures on. */
+const RUN = 6;
 
 /** Compares on other threads. Close it at the end, or the program never does. */
 export class Comparers implements Work {
-  #workers = Array.from({ length: THREADS }, () => new Worker(new URL("./popthread.ts", import.meta.url)));
+  // The first half compares; the other half looks for things that only hid something, and never waits for the first.
+  #workers = Array.from({ length: 2 * THREADS }, () => new Worker(new URL("./popthread.ts", import.meta.url)));
   #next = 0;
   #waiting = new Map<number, { done: (r: any) => void; fail: (e: Error) => void }>();
   constructor() {
@@ -284,17 +325,20 @@ export class Comparers implements Work {
   }
   #ask<T>(thread: number, job: object): Promise<T> {
     const id = this.#next++;
-    return new Promise((done, fail) => { this.#waiting.set(id, { done, fail }); this.#workers[thread % THREADS].postMessage({ id, ...job }); });
+    return new Promise((done, fail) => { this.#waiting.set(id, { done, fail }); this.#workers[thread].postMessage({ id, ...job }); });
   }
-  compare(a: Ready, b: Ready) { return this.#ask<Row>(this.#turn++, { a, b }); }
+  compare(a: Ready, b: Ready) { return this.#ask<Row>(Math.floor(this.#turn++ / RUN) % THREADS, { a, b }); }
   /** Shares the patches out among the threads. */
-  async jump(frames: Ready[], j: number, patches: number[]) {
-    const parts = await Promise.all(this.#workers.map((_, n) => this.#ask<Float32Array>(n, { frames, j, patches: patches.filter((_, i) => i % THREADS === n) })));
+  async jump(frames: Ready[], j: number, patches: number[], at?: (Float32Array | undefined)[]) {
+    const parts = await Promise.all(Array.from({ length: THREADS }, (_, n) => this.#ask<Float32Array>(THREADS + n, { frames, j, at, patches: patches.filter((_, i) => i % THREADS === n) })));
     return Float32Array.from(patches, (_, i) => parts[i % THREADS][Math.floor(i / THREADS)]);
   }
   #turn = 0;
   close() { for (const w of this.#workers) void w.terminate(); }
 }
+
+/** Pictures that may wait for their comparison. */
+const AHEAD = THREADS * RUN;
 
 /** Takes frames one by one and says which pops it found, but for the first four and the last three. A pop is known some frames later. */
 export class Finder {
@@ -311,7 +355,14 @@ export class Finder {
   unseen = 0;
   /** Changes that were only things hiding and showing each other. */
   hidden = 0;
-  constructor(work: Work = here, marks = MARKS) { this.#work = work; this.#marks = marks; }
+  /** Pops that aren't worth the long look: too small to be asked about. */
+  small = 0;
+  /** Frames of which over WIDE changed at once, when `worth` is given: mostly a post right in front of the camera.
+   *  Nobody judged them, so say so. */
+  wide: number[] = [];
+  #worth: ((p: Pop, before: Look, after: Look) => boolean) | undefined;
+  /** `worth` is asked before the look for things that only hid something, which takes by far the longest. */
+  constructor(work: Work = here, marks = MARKS, worth?: (p: Pop, before: Look, after: Look) => boolean) { this.#work = work; this.#marks = marks; this.#worth = worth; }
 
   /** `found` gets each pop with the frame before it and the first frame that has it. */
   async add(look: Look, found: (p: Pop, before: Look, after: Look) => void) {
@@ -323,13 +374,13 @@ export class Finder {
       for (const v of row.left) if (v >= 0) { sum += v; n++; } else this.unseen++;
       this.noise[k] = n ? sum / n : 0;
     });
-    await this.#coming[k - THREADS];
-    await this.#judge(k - THREADS - AROUND, found);
+    await this.#coming[k - AHEAD];
+    await this.#judge(k - AHEAD - AROUND, found);
   }
 
   async end(found: (p: Pop, before: Look, after: Look) => void) {
     await Promise.all(this.#coming);
-    for (let k = Math.max(1, this.#count - THREADS - AROUND); k < this.#count; k++) await this.#judge(k, found);
+    for (let k = Math.max(1, this.#count - AHEAD - AROUND); k < this.#count; k++) await this.#judge(k, found);
   }
 
   async #judge(k: number, found: (p: Pop, before: Look, after: Look) => void) {
@@ -338,12 +389,15 @@ export class Finder {
     if (k < BEFORE || k > this.#count - BEFORE) { delete this.#looks[k - 1]; return; }
     const { width, height } = this.#looks[k].picture, nx = Math.floor(width / PATCH), ny = Math.floor(height / PATCH);
     const first = Math.max(0, k - BEFORE), frames = this.#ready.slice(first, Math.min(this.#count, k + BEFORE)) as Ready[];
-    const pops = popsAt(this.#rows, k, nx, this.#marks), left = await this.#work.jump(frames, k - first, pops.flatMap((p) => p.patches));
+    const all = popsAt(this.#rows, k, nx, this.#marks), pops = this.#worth ? all.filter((p) => this.#worth!(p, this.#looks[k - 1], this.#looks[k])) : all;
+    this.small += all.length - pops.length;
+    if (this.#worth && pops.reduce((n, p) => n + p.patches.length, 0) > WIDE * nx * ny) { this.wide.push(k); pops.length = 0; }
+    const left = await this.#work.jump(frames, k - first, pops.flatMap((p) => p.patches), [this.#rows[k - 1]?.at, this.#rows[k]?.at]);
     let from = 0;
     for (const p of pops) {
       const mine = left.subarray(from, from += p.patches.length), real = p.patches.filter((_, i) => mine[i] >= this.#marks.unexplained);
       if (!real.length) { this.hidden++; continue; }
-      Object.assign(p, outline(real, nx, ny), { patches: real, most: Math.max(...mine), score: mine.reduce((s, v) => s + (v >= this.#marks.unexplained ? v : 0), 0) });
+      Object.assign(p, outline(real, nx, ny), { patches: real, moved: p.patches.flatMap((_, i) => (mine[i] >= this.#marks.unexplained ? [p.moved[i * 2], p.moved[i * 2 + 1]] : [])), most: Math.max(...mine), score: mine.reduce((s, v) => s + (v >= this.#marks.unexplained ? v : 0), 0) });
       const next = this.#ready[k + 1];
       if (next && p.kind === "step") {
         const back = residual(this.#ready[k - 1]!, next, p.patches).left;

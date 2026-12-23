@@ -138,6 +138,11 @@ export class Stepper {
     await run(this.#chrome, this.#worker, `void self.onmessage(new MessageEvent("message", { data: { id: 4e9, poses: new Float64Array(${JSON.stringify(pose)}) } }))`);
   }
 
+  /** A frame at each of these poses, in one message. */
+  async along(poses: number[][], ms: number) {
+    await run(this.#chrome, this.#worker, `(async () => { for (const p of ${JSON.stringify(poses)}) { self.onmessage(new MessageEvent("message", { data: { id: 4e9, poses: new Float64Array(p) } })); await self.__steps.step(${ms}, false); } return ""; })()`);
+  }
+
   /** One step of the clock and one frame. */
   /** `part` 2: the picture at half its width and height, for a quarter of the copying. */
   async step(ms: number, picture: true, part?: number): Promise<Picture>;

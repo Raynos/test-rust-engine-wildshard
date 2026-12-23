@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { openFilm } from "./film.ts";
 import { decodePng, encodePng, type Picture } from "./picture.ts";
 import { closeUp, counted, type Page, poseAt } from "./popfly.ts";
-import { Comparers, Finder, type Look, type Pop, type Work } from "./pops.ts";
+import { Comparers, Finder, type Look, type Pop, type Work, sizeOf } from "./pops.ts";
 import type { Leg } from "./ride.ts";
 import type { Pose, Scenario } from "./scenario.ts";
 import type { Steps } from "./steps.ts";
@@ -16,7 +16,7 @@ import type { Delivery } from "./stepper.ts";
 const ROUND = 6;
 interface Shot { t: number; pose: Pose; stream: Record<string, unknown> }
 interface Part { name: string; first: number; pictures: number; file: string; width: number; height: number }
-export interface Filmed { url: string; build: string; scenario: string; size: string; perSecond: number; delivery: Delivery | null; seconds: number; load: [number, number]; said: string; shots: Shot[]; parts: Part[] }
+export interface Filmed { url: string; build: string; scenario: string; size: string; perSecond: number; /** Frames a second that the engine drew; missing in films where it was perSecond. */ frames?: number; delivery: Delivery | null; seconds: number; load: [number, number]; said: string; shots: Shot[]; parts: Part[] }
 
 /** Half as wide and high, each pixel the mean of four, without the fourth byte. */
 export function half({ width, height, rgba }: Picture): Uint8Array {
@@ -46,11 +46,13 @@ export function whole(rgb: Uint8Array, width: number, height: number): Picture {
   return { width, height, rgba };
 }
 
-export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; perSecond: number; seconds: number | null; folder: string; steps: Steps; delivery: Delivery | null; /** Copy and film every pixel: it takes some four times as long. */ whole?: boolean }): Promise<Filmed> {
-  const { steps, scenario: s } = o, load0 = loadavg()[0], [width, height] = page.size.split("x").map(Number), length = Math.min(o.seconds ?? Infinity, s.lapSeconds), pictures = Math.round(length * o.perSecond) + 1;
+export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; perSecond: number; seconds: number | null; folder: string; steps: Steps; delivery: Delivery | null; /** Seconds into the flight at which it starts, with everything loaded. */ from?: number; /** Frames a second that the engine draws; one in some of them is filmed. What it may do is reckoned by the frame: at 30 a second detail got far worse than in a real flight. */ frames?: number; /** Film only the parts with these names; the flight ends after the last. */ only?: string[]; /** Copy and film every pixel: it takes some four times as long. */ whole?: boolean }): Promise<Filmed> {
+  const { steps, scenario: s } = o, load0 = loadavg()[0], [width, height] = page.size.split("x").map(Number), looks = o.legs.filter((l) => l.look && (!o.only || o.only.includes(l.name)));
+  if (!looks.length) throw new Error(`no part to film; there are: ${o.legs.filter((l) => l.look).map((l) => l.name).join("; ")}`);
+  const length = Math.min(o.seconds ?? Infinity, s.lapSeconds, o.only ? Math.max(...looks.map((l) => l.to)) + ROUND / o.perSecond : Infinity), pictures = Math.round(length * o.perSecond) + 1, start = Math.round((o.from ?? 0) * o.perSecond), every = Math.max(1, Math.round((o.frames ?? 120) / o.perSecond));
   page.scenario = s; page.moving = false;
   mkdirSync(o.folder, { recursive: true });
-  const parts: Part[] = o.legs.filter((l) => l.look && l.from < length).map((l, i) => {
+  const parts: Part[] = looks.filter((l) => l.from < length).map((l, i) => {
     const first = Math.max(0, Math.round(l.from * o.perSecond) - ROUND), last = Math.min(pictures - 1, Math.round(l.to * o.perSecond) + ROUND);
     return { name: l.name, first, pictures: last - first + 1, file: `part-${i + 1}.rgb`, width: width >> 1, height: height >> 1 };
   });
@@ -58,24 +60,25 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
   try {
     await page.steps.release();
     await page.mode("{}");
-    await steps.within("loading the first view", 125, () => page.settle(0));
+    await steps.within("loading the first view", 125, () => page.settle(start / o.perSecond));
     await page.steps.delivery(o.delivery);
-    steps.say(`filming ${s.name}: ${pictures} pictures of ${page.size}`);
+    steps.say(`filming ${s.name}: ${pictures - start} pictures of ${page.size}, ${every} frames of the engine to each`);
     let told = Date.now();
     const began = told;
-    for (let i = 0; i < pictures; i++) {
+    for (let i = start; i < pictures; i++) {
       // Between the parts it only flies: copying a whole screen takes most of the time.
       const pose = poseAt(s, i / o.perSecond), mine = parts.flatMap((p, k) => (i >= p.first && i < p.first + p.pictures ? [files[k]] : []));
+      if (i > start && every > 1) await page.steps.along(Array.from({ length: every - 1 }, (_, k) => poseAt(s, (i - 1 + (k + 1) / every) / o.perSecond)), 1000 / o.perSecond / every);
       await page.steps.pose(pose);
       if (mine.length) {
-        const picture = await page.steps.step(1000 / o.perSecond, true, part), small = part === 1 ? half(picture) : bare(picture);
+        const picture = await page.steps.step(1000 / o.perSecond / every, true, part), small = part === 1 ? half(picture) : bare(picture);
         await film.add(picture);
         for (const f of mine) writeSync(f, small);
-      } else await page.steps.step(1000 / o.perSecond, false);
+      } else await page.steps.step(1000 / o.perSecond / every, false);
       shots[i] = { t: i / o.perSecond, pose, stream: await page.stream() };
-      if (Date.now() - told > 30_000) { told = Date.now(); steps.say(`picture ${i + 1} of ${pictures}, ${((told - began) / 1000 / (i + 1)).toFixed(2)} s each, load ${loadavg()[0].toFixed(0)}`); }
+      if (Date.now() - told > 30_000) { told = Date.now(); steps.say(`picture ${i + 1} of ${pictures}, ${((told - began) / 1000 / (i - start + 1)).toFixed(2)} s each, load ${loadavg()[0].toFixed(0)}`); }
     }
-    const report: Filmed = { url: page.url, build: page.build, scenario: s.name, size: page.size, perSecond: o.perSecond, delivery: o.delivery, seconds: length, load: [load0, loadavg()[0]], said: await film.end(), shots, parts };
+    const report: Filmed = { url: page.url, build: page.build, scenario: s.name, size: page.size, perSecond: o.perSecond, frames: every * o.perSecond, delivery: o.delivery, seconds: length, load: [load0, loadavg()[0]], said: await film.end(), shots, parts };
     writeFileSync(join(o.folder, "film.json"), JSON.stringify(report));
     // What stands where: the last view of each part with a layer of it left out.
     for (const [i, p] of parts.entries()) {
@@ -94,17 +97,23 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
   } finally { film.stop(); for (const f of files) closeSync(f); }
 }
 
-export interface Looked { folder: string; film: Omit<Filmed, "shots">; full: number; leftOut: number; legs: { name: string; pops: number; flashes: number; unsteady: number; hidden: number; noise: number; detail: [number, number]; copies: [number, number]; worst: { t: number; kind: string; strength: number; patches: number; box: Pop["box"]; picture: string; /** Land or copies; missing in films without those pictures. */ layer?: string }[] }[] }
+export interface Looked { folder: string; film: Omit<Filmed, "shots">; full: number; leftOut: number; legs: { name: string; pops: number; flashes: number; unsteady: number; hidden: number; noise: number; detail: [number, number]; copies: [number, number]; /** Seconds at which too much of the picture changed for anybody to judge it. */ unjudged: number[]; /** Every pop that somebody would see: larger than JUMP.pixels of the screen, and by more than JUMP.change. */ jumps: Jump[]; seconds: number; worst: { t: number; kind: string; strength: number; patches: number; box: Pop["box"]; picture: string; /** Land or copies; missing in films without those pictures. */ layer?: string }[] }[] }
+export interface Jump { t: number; kind: Pop["kind"]; /** Longer side, in pixels of the screen. */ size: number; strength: number; box: Pop["box"]; layer?: string }
+export const JUMP = { pixels: 24, change: 40 };
 /** Searches the kept parts of a film, and deletes them when all went well. */
 export async function lookAt(folder: string, say: (what: string) => void, work?: Work, keep = false): Promise<Looked> {
-  const { shots, ...film }: Filmed = JSON.parse(readFileSync(join(folder, "film.json"), "utf8")), threads = work ? null : new Comparers(), room = counted(shots.map((s) => s.stream));
+  const { shots, ...film }: Filmed = JSON.parse(readFileSync(join(folder, "film.json"), "utf8")), threads = work ? null : new Comparers(), room = counted(shots.filter(Boolean).map((s) => s.stream));
   const out: Looked = { folder, film, full: room.full, leftOut: room.leftOut, legs: [] };
   try {
     for (const [n, p] of film.parts.entries()) {
-      const bytes = p.width * p.height * 3, f = openSync(join(folder, p.file), "r"), finder = new Finder(work ?? threads!), found: { p: Pop; a: Look; b: Look }[] = [], kinds = { step: 0, flash: 0, unsteady: 0 };
+      const bytes = p.width * p.height * 3, f = openSync(join(folder, p.file), "r"), finder = new Finder(work ?? threads!, undefined, (q, a, b) => sizeOf(q, a.picture, b.picture, JUMP.change) * 2 > JUMP.pixels), found: { p: Pop; a: Look; b: Look }[] = [], jumps: Jump[] = [], kinds = { step: 0, flash: 0, unsteady: 0 };
       try {
         if (fstatSync(f).size !== bytes * p.pictures) throw new Error(`${p.file} doesn't have its ${p.pictures} pictures`);
-        const keepOne = (q: Pop, a: Look, b: Look) => { kinds[q.kind]++; found.push({ p: q, a, b }); if (found.length > 24) { found.sort((x, y) => y.p.score - x.p.score); found.length = 6; } };
+        const keepOne = (q: Pop, a: Look, b: Look) => {
+          kinds[q.kind]++;
+          const size = sizeOf(q, a.picture, b.picture, JUMP.change) * 2;
+          if (size > JUMP.pixels) jumps.push({ t: shots[p.first + q.frame].t, kind: q.kind, size, strength: q.most, box: q.box });
+          found.push({ p: q, a, b }); if (found.length > 24) { found.sort((x, y) => y.p.score - x.p.score); found.length = 6; } };
         for (let i = 0; i < p.pictures; i++) {
           const rgb = new Uint8Array(bytes);
           for (let at = 0; at < bytes;) at += readSync(f, rgb, at, bytes - at, i * bytes + at);
@@ -120,7 +129,7 @@ export async function lookAt(folder: string, say: (what: string) => void, work?:
         writeFileSync(join(folder, picture), encodePng(closeUp(a.picture, b.picture, q.box)));
         return { t: shots[p.first + q.frame].t, kind: q.kind, strength: q.most, patches: q.patches.length, box: q.box, picture, ...(layers ? { layer: layerOf(q.box, ...layers) } : {}) };
       });
-      out.legs.push({ name: p.name, pops: kinds.step, flashes: kinds.flash, unsteady: kinds.unsteady, hidden: finder.hidden, noise: finder.noise.reduce((x, y) => x + (y ?? 0), 0) / p.pictures, detail: span("detail"), copies: span("copy_detail"), worst });
+      out.legs.push({ name: p.name, pops: kinds.step, flashes: kinds.flash, unsteady: kinds.unsteady, hidden: finder.hidden, noise: finder.noise.reduce((x, y) => x + (y ?? 0), 0) / p.pictures, detail: span("detail"), copies: span("copy_detail"), unjudged: finder.wide.map((k) => shots[p.first + k].t), jumps: layers ? jumps.map((q) => ({ ...q, layer: layerOf(q.box, ...layers) })) : jumps, seconds: p.pictures / film.perSecond, worst });
     }
   } finally { threads?.close(); }
   writeFileSync(join(folder, "look.json"), JSON.stringify(out));
@@ -135,5 +144,7 @@ export function toldLook(r: Looked): string {
     r.full ? `**Lists were full in ${r.full} pictures, up to ${r.leftOut} things left out.**` : "Nothing was left out for want of room.", "",
     row("Part", "Land", "Copies", "Stay", "Flicker", "Unsteady"), `|${"-".repeat(15)}|${Array(5).fill("-".repeat(13)).join("|")}|`,
     ...r.legs.map((l) => row(l.name, two(l.detail), two(l.copies), l.pops, l.flashes, l.unsteady)), "",
+    `Jumps that show, over ${JUMP.pixels} pixels of the screen and over ${JUMP.change} of 255:`,
+    ...r.legs.map((l) => `- ${l.name}: ${l.jumps.length} in ${l.seconds.toFixed(1)} s, ${(l.jumps.length / l.seconds).toFixed(2)} a second${l.jumps.length ? `; largest ${Math.max(...l.jumps.map((q) => q.size))} pixels` : ""}${l.unjudged.length ? `; NOT judged, as over a tenth of the picture changed: ${l.unjudged.map((t) => t.toFixed(2)).join(", ")} s` : ""}`), "", "The strongest of all:",
     ...r.legs.flatMap((l) => l.worst.map((w) => `- ${l.name}: ${w.kind} at ${w.t.toFixed(2)} s, strength ${w.strength.toFixed(0)} of 255, ${w.patches} patches at ${w.box.join(",")} of the half picture${w.layer ? `, in ${w.layer}` : ""}: ${w.picture}`))].join("\n") + "\n";
 }

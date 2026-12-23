@@ -87,7 +87,7 @@ test("one wrong frame is a flash, not a change that stays", async () => {
 });
 
 test("a patch that never matches is no pop, and one that suddenly doesn't is", () => {
-  const nx = 4, row = (v: number) => ({ left: new Float32Array(nx * 3).fill(1).fill(v, 5, 6), moved: new Float32Array(nx * 6) });
+  const nx = 4, row = (v: number) => ({ left: new Float32Array(nx * 3).fill(1).fill(v, 5, 6), moved: new Float32Array(nx * 6), at: new Float32Array(0) });
   const noisy = Array.from({ length: 2 * AROUND + 1 }, () => row(12));
   assert.deepEqual(popsAt(noisy, AROUND, nx), []);
   const calm = Array.from({ length: 2 * AROUND + 1 }, (_, k) => row(k === AROUND ? 12 : 1));
@@ -101,7 +101,7 @@ test("what changes again and again is unsteady, wherever it has moved to", () =>
     const left = new Float32Array(nx * 3).fill(1), moved = new Float32Array(nx * 6).fill(0);
     for (let i = 0; i < moved.length; i += 2) moved[i] = PATCH;           // everything goes one patch right each frame
     if (on.includes(k)) left[nx + k] = 12;
-    return { left, moved };
+    return { left, moved, at: new Float32Array(0) };
   });
   assert.deepEqual(popsAt(rows, AROUND, nx).map((p) => [p.kind, p.patches]), [["unsteady", [nx + 5]]]);
   rows[2].left.fill(1);
@@ -112,7 +112,7 @@ test("only what stays inside a strip along the edge is put down to a lamp outsid
   const nx = 20, rows = (on: number[]) => Array.from({ length: 2 * AROUND + 1 }, (_, k) => {
     const left = new Float32Array(nx * 20).fill(1);
     if (k === AROUND) for (const i of on) left[i] = 30;
-    return { left, moved: new Float32Array(nx * 40) };
+    return { left, moved: new Float32Array(nx * 40), at: new Float32Array(0) };
   });
   const edge = (on: number[]) => popsAt(rows(on), AROUND, nx).map((p) => p.edge);
   assert.deepEqual(edge([200, 201, 202]), [true]);
