@@ -116,6 +116,13 @@ const number = (name: string, text: string | undefined) => {
   return +text;
 };
 const need = (what: string, x: string | undefined) => { if (!x) throw new Error(`${what} is missing; try: flight help`); return x; };
+/** Throws unless a build's folder comes with a folder of worlds, and names one that is in it. */
+function checkBuild(url: string, named: boolean, data: string | undefined) {
+  const folder = need("--data <folder with the worlds>", data);
+  if (!named) return;
+  const world = need("the world, as in <folder>?world=world,", new URLSearchParams(url.split("?")[1]).get("world") ?? undefined);
+  if (!existsSync(join(folder, `${world}.wsworld`))) throw new Error(`${join(folder, `${world}.wsworld`)} isn't there`);
+}
 /** The address given, a build's folder on a server of our own, or our own pretend engine. `worlds`: those that will
  *  be opened, if not the one in the address. */
 async function address(i = 0, worlds?: string[]): Promise<string> {
@@ -144,6 +151,9 @@ async function main(): Promise<number> {
   if (v["jake-agreed"]) allowWindows();
   if (v.headed) needWindows();
   if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "film", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh", "kinds", "tours"].includes(command)) {
+    // What is missing is told now, and not after an hour in the line.
+    for (const r of rest) if (existsSync(join(r.split("?")[0], "client_bg.wasm"))) checkBuild(r, !["kinds", "tours"].includes(command), v.data);
+    if (v.scenario) for (const name of v.scenario.split(",")) loadScenario(name);
     let busy = takeTurn(join(OUT, "running"));
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
     while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(join(OUT, "running")); }
