@@ -26,6 +26,7 @@ use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
 
 use crate::links::{Links, WANTED, kid_from};
+use crate::packed::{self, Source};
 use crate::plants::{self, Tile};
 use crate::ups::Ups;
 
@@ -216,12 +217,11 @@ pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
 }
 
 impl Facts {
-    /// Each part as its length in bytes and then its bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+    /// Hands over each part as its length in bytes and then its bytes.
+    pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
-            out.extend((bytes.len() as u32).to_le_bytes());
-            out.extend(bytes);
+            out(&(bytes.len() as u32).to_le_bytes());
+            out(bytes);
         };
         put(bytemuck::bytes_of(&self.head));
         put(cast_slice(&self.spaces));
@@ -247,20 +247,15 @@ impl Facts {
         put(cast_slice(&self.field_tiles));
         put(cast_slice(&self.field_blocks));
         put(cast_slice(&self.costs));
-        out
     }
 
-    /// Reads what `to_bytes` wrote, or nothing if it is something else.
-    pub fn from_bytes(mut bytes: &[u8]) -> Option<Facts> {
-        fn take<T: Pod>(from: &mut &[u8]) -> Option<Vec<T>> {
-            let (len, rest) = from.split_first_chunk::<4>()?;
-            let (part, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
-            *from = rest;
-            part.len()
-                .is_multiple_of(size_of::<T>())
-                .then(|| words(part))
+    /// Reads what `pack` handed over, or nothing if it is something else.
+    pub fn from_packed(from: &mut impl Source) -> Option<Facts> {
+        fn take<T: Pod>(from: &mut impl Source) -> Option<Vec<T>> {
+            let bytes = packed::number(from)? as usize;
+            packed::list(from, bytes)
         }
-        let b = &mut bytes;
+        let b = from;
         Some(Facts {
             head: *take::<Head>(b)?.first()?,
             spaces: take(b)?,
@@ -579,6 +574,9 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
     }
     facts.plant_shapes = fields.shapes.to_vec();
     facts.plant_pages = words(&fields.unpack_pages(materials, spaces).map_err(odd)?);
+    // A list that grows stands in memory twice.
+    let samples: usize = fields.rows.iter().map(FieldRow::samples).sum();
+    facts.field_maps.reserve_exact(samples * 2);
     for (i, row) in fields.rows.iter().enumerate() {
         let map = fields.unpack_map(i).map_err(odd)?;
         let first = facts.field_maps.len() as u32;
@@ -1109,6 +1107,12 @@ mod tests {
         }
     }
 
+    fn all_bytes(facts: &Facts) -> Vec<u8> {
+        let mut out = Vec::new();
+        facts.pack(&mut |bytes| out.extend(bytes));
+        out
+    }
+
     #[test]
     fn facts_survive_the_trip() {
         let facts = Facts {
@@ -1127,9 +1131,10 @@ mod tests {
             record: vec![9; 4096],
             ..Default::default()
         };
-        let bytes = facts.to_bytes();
-        assert_eq!(Facts::from_bytes(&bytes), Some(facts));
-        assert_eq!(Facts::from_bytes(&bytes[..bytes.len() - 1]), None);
+        let bytes = all_bytes(&facts);
+        assert_eq!(Facts::from_packed(&mut &bytes[..]), Some(facts));
+        let short = &mut &bytes[..bytes.len() - 1];
+        assert_eq!(Facts::from_packed(short), None);
     }
 
     pub fn page_with(clusters: &[Cluster]) -> Vec<u32> {
@@ -1194,7 +1199,7 @@ mod tests {
         let tables = zone.links.to_bytes(&root);
         let (again, same, _) =
             Zone::open(Box::new(file.clone()), Some(&tables), Rc::default()).unwrap();
-        assert!(again.links == zone.links && same.to_bytes() == facts.to_bytes());
+        assert!(again.links == zone.links && all_bytes(&same) == all_bytes(&facts));
         let n = zone.shard.tables.groups.len() as u32;
         assert!(Links::from_bytes(&tables, &root, n).is_some());
         assert!(Links::from_bytes(&tables, &[7; 32], n).is_none());
