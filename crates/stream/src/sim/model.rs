@@ -319,7 +319,9 @@ impl Zone {
             _ => &[],
         };
         if self.kind.near && t <= 3 {
-            out.tex_push(TexRef::near(group, 1, 0.0));
+            // Its finer groups stand in for all of it.
+            let bare = out.kids[..out.kids_n].iter().map(|k| k.error).reduce(f32::min).unwrap_or(0.0);
+            out.tex_push(TexRef::near(group, 1, bare));
         }
         for &(step, tiles) in steps {
             for x in used {

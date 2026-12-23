@@ -22,7 +22,7 @@ struct SkyVarying {
   let z = ws_zones[u32(own.x)];
   ws_first_live = ws_own(z).x;
   // Looking for holes: no sky where the ground should have been.
-  if (ws_frame.cam_cell.w != 0 && d.y < 0.0 && ws_frame.cam_pos.y > 0.0) {
+  if ((ws_frame.cam_cell.w & 1) != 0 && d.y < 0.0 && ws_frame.cam_pos.y > 0.0) {
     let hit = d.xz * (ws_frame.cam_pos.y / -d.y);
     if (all(hit > ws_frame.world.xy) && all(hit < ws_frame.world.zw)) { return HOLE; }
   }

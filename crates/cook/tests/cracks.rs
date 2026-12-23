@@ -1723,6 +1723,29 @@ fn dim_corners_beside_a_flame_keep_their_light() {
     assert!(line.contains("; 1 of "), "{line}");
 }
 
+/// The renderer adds up eight lamps on a cluster and no more. Where many stand close together, a colour worked back
+/// from finished light has to count the same eight, or the ground gets brighter just before its coarser form comes.
+/// Two clusters that show other lamps can't share an end either.
+#[test]
+fn light_doesnt_jump_among_many_lamps() {
+    use ::cook::wspack::Light;
+    let mut b = PackBuilder::new("lanterns", [-60.0, -30.0, -60.0, 60.0, 90.0, 60.0]);
+    let (pos, tris, col) = ground(60);
+    let mesh = b.mesh("land", &pos, &tris, &col);
+    b.place(mesh, 0, Kind::Static, &[IDENTITY]);
+    for i in 0..100 {
+        let at = [(i % 10) as f32 * 10.0 - 45.0, 6.0, (i / 10) as f32 * 10.0 - 45.0];
+        b.json.lights.push(Light { space: 0, pos: at, color: [30.0, 20.0, 8.0], range: 12.0, cone: None, pulse: None, mover: None, live: None });
+    }
+    let file = cook_pack(&b.finish(), &Options { rounded: true, ..Default::default() }).expect("cook").file;
+    let (new, _) = ::cook::renew::renew(&file).expect("new form");
+    let made = ::cook::back::back(&new).expect("pages");
+    println!("{}", ::cook::back::same_pages(&file, &made).expect("the same"));
+    let [was, is] = [&file, &made].map(|f| ::cook::back::ends_meet(f).expect("light"));
+    println!("before: {was}after: {is}");
+    assert_eq!(is.over[1], 0, "light jumps where a group gives way to its coarser form");
+}
+
 /// The boat of a ride that has one at each gate is in the file once. A boat with another deck is another model.
 #[test]
 fn movers_that_carry_the_same_share_a_model() {

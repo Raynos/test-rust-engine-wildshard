@@ -416,7 +416,7 @@ pub fn ends_meet(file: &[u8]) -> Result<Meet, String> {
     let list = |all: &[&Old<'_>], ends: bool| {
         let mut l: Vec<[Corner; 3]> = Vec::new();
         for o in all {
-            let lamps = s.lamps(o);
+            let lamps = s.lamps_shown(o);
             let zero = o.c.origin.map(|v| (v as f64 * 2f64.powi(o.c.grid_log2 as i32)).round() as i64);
             let corner = |v: u8| -> Corner {
                 let i = if ends { o.target(v as usize) } else { o.c.first_point as usize + v as usize };
@@ -474,6 +474,11 @@ pub fn ends_meet(file: &[u8]) -> Result<Meet, String> {
     Ok(m)
 }
 
+/// How far two finished lights are apart, in 255ths of the screen.
+fn between(l: [u8; 4], r: [u8; 4]) -> f32 {
+    (0..3).map(|k| (l[k] as f32 - r[k] as f32).abs() * 255.0 / 63.0).fold(0.0, f32::max)
+}
+
 fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart) -> Result<(), String> {
     type Corner = ([u32; 3], [u32; 3], usize);
     let list = |o: &Old<'_>| {
@@ -526,7 +531,7 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
         }
     }
     sum.triangles += y.len();
-    let (la, lb) = (a.lamps(p), b.lamps(q));
+    let (la, shown, lb) = (a.lamps(p), a.lamps_shown(p), b.lamps_shown(q));
     // How far a corner's looks are apart: the five kinds, those that say nothing here as None.
     // In fine steps the baked colour only shows where the zone's own shader can't. A file may leave it out, and
     // then it is made up from the author's.
@@ -541,11 +546,14 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>, sum: &mut Apart
             // only the light that it gives counts.
             if finished || end == 1 {
                 let (l, r) = (a.finished(p, u, &la), b.finished(q, v, &lb));
-                let by = |l: [u8; 4]| (0..3).map(|k| (l[k] as f32 - r[k] as f32).abs() * 255.0 / 63.0).fold(0.0, f32::max);
+                let by = |l: [u8; 4]| between(l, r);
                 // The coarser form may be in the baked look, which knows no metal. The old end showed the metal to the
                 // last and then jumped; the new one arrives at what comes next. A few old ends also have a look that no
                 // coarser point has, most of them the other side of a thin thing: there the new one arrives too.
                 let by = if end == 1 { by(l).min(by(a.finished_as(p, BAKED, u, &la))) } else { by(l) };
+                // With many lamps about the old page showed only some of them, and so does a new one that has a
+                // colour of its own. One with finished light shows them all.
+                let by = by.min(between(a.finished(p, u, &shown), r));
                 let extra = (author && a.until(c.group) < crate::renew::LIVE_REACH && p.near(u) != [0.0; 8]).then(|| (4..8).map(|k| off(p.near(u)[k], q.near(v)[k])).fold(0.0, f32::max));
                 return if known { [None, None, None, Some(by), None, None, extra] } else { [None, None, None, None, None, Some(by), extra] };
             }

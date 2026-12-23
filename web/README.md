@@ -348,6 +348,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `testMode` also takes `hide` and `within`, as in the address, `bare`: no plants, and
 // `still`: wind, water, light and the steering of detail stand still, for comparing pictures.
 // `showHidden` draws also what near ground and buildings hide; the picture must stay the same.
+// `backs` paints cyan what a zone's own shader would draw without its colours, and `gaps` takes
+// them from one page of twenty, to see that the test finds it.
 // `names` gives every pixel a colour that names its cluster and copy instead of its light, the
 // same in every frame; black is sky. Use it with `aa=1&bloom=0`, or edges mix two names.
 // `size: 0.7` draws the picture at that part of the screen's width and height, whatever it takes;

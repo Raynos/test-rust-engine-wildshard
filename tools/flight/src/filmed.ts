@@ -72,7 +72,7 @@ export function whole(rgb: Uint8Array, width: number, height: number): Picture {
   return { width, height, rgba };
 }
 
-export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; perSecond: number; seconds: number | null; folder: string; steps: Steps; delivery: Delivery | null; /** Seconds into the flight at which it starts, with everything loaded. */ from?: number; /** Frames a second that the engine draws; one in some of them is filmed. What it may do is reckoned by the frame: at 30 a second detail got far worse than in a real flight. */ frames?: number; /** Film only the parts with these names; the flight ends after the last. */ only?: string[]; /** Copy and film every pixel: it takes some four times as long. */ whole?: boolean }): Promise<Filmed> {
+export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; perSecond: number; seconds: number | null; folder: string; steps: Steps; delivery: Delivery | null; /** Seconds into the flight at which it starts, with everything loaded. */ from?: number; /** Frames a second that the engine draws; one in some of them is filmed. What it may do is reckoned by the frame: at 30 a second detail got far worse than in a real flight. */ frames?: number; /** Leave surfaces without their near colours as anybody sees them, and don't count them. */ unmarked?: boolean; /** Film only the parts with these names; the flight ends after the last. */ only?: string[]; /** Copy and film every pixel: it takes some four times as long. */ whole?: boolean }): Promise<Filmed> {
   const { steps, scenario: s } = o, load0 = loadavg()[0], [width, height] = page.size.split("x").map(Number), looks = o.legs.filter((l) => l.look && (!o.only || o.only.includes(l.name)));
   if (!looks.length) throw new Error(`no part to film; there are: ${o.legs.filter((l) => l.look).map((l) => l.name).join("; ")}`);
   const length = Math.min(o.seconds ?? Infinity, s.lapSeconds, o.only ? Math.max(...looks.map((l) => l.to)) + ROUND / o.perSecond : Infinity), pictures = Math.round(length * o.perSecond) + 1, start = Math.round((o.from ?? 0) * o.perSecond), every = Math.max(1, Math.round((o.frames ?? 120) / o.perSecond));
@@ -85,7 +85,7 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
   const files = parts.map((p) => openSync(join(o.folder, p.file), "w")), shots: Shot[] = [], part = o.whole ? 1 : 2, film = openFilm(join(o.folder, `${s.name}.mp4`), Math.floor(width / part), Math.floor(height / part), o.perSecond);
   try {
     await page.steps.release();
-    await page.mode("{ holes: true, backs: true }");
+    await page.mode(o.unmarked ? "{ holes: true }" : "{ holes: true, backs: true }");
     await steps.within("loading the first view", 125, () => page.settle(start / o.perSecond));
     await page.steps.delivery(o.delivery);
     steps.say(`filming ${s.name}: ${pictures - start} pictures of ${page.size}, ${every} frames of the engine to each`);
@@ -99,13 +99,13 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
       let holes: Holes | undefined, slits: Holes | undefined, backs: Holes | undefined;
       if (mine.length) {
         const picture = await page.steps.step(1000 / o.perSecond / every, true, part), small = part === 1 ? half(picture) : bare(picture);
-        holes = findHoles(picture); slits = findSlits(picture); backs = findHoles(picture, isBack);
-        if (backs.pixels && !shots.some((s) => s?.backs?.pixels)) writeFileSync(join(o.folder, "first-without-colours.png"), encodePng(picture));
+        holes = findHoles(picture); slits = findSlits(picture); backs = o.unmarked ? undefined : findHoles(picture, isBack);
+        if (backs?.pixels && !shots.some((s) => s?.backs?.pixels)) writeFileSync(join(o.folder, "first-without-colours.png"), encodePng(picture));
         if (holes.pixels && !shots.some((s) => s?.holes?.pixels)) writeFileSync(join(o.folder, "first-hole.png"), encodePng(picture));
         await film.add(picture);
         for (const f of mine) writeSync(f, small);
       } else await page.steps.step(1000 / o.perSecond / every, false);
-      shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes, slits, backs } : {}) };
+      shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes, slits, ...(backs ? { backs } : {}) } : {}) };
       // Each part can be looked at as soon as it is there.
       if (parts.some((p) => i === p.first + p.pictures - 1)) writeFileSync(join(o.folder, "so-far.json"), JSON.stringify({ size: page.size, scenario: s.name, parts, shots }));
       if (Date.now() - told > 30_000) { told = Date.now(); steps.say(`picture ${i + 1} of ${pictures}, ${((told - began) / 1000 / (i - start + 1)).toFixed(2)} s each, load ${loadavg()[0].toFixed(0)}`); }

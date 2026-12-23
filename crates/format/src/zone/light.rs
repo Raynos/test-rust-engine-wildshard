@@ -24,6 +24,18 @@ pub fn lamps_near(lights: &[Light], space: u8, ball: [f32; 4]) -> impl Iterator<
     })
 }
 
+/// How many lamps the renderer adds up on one cluster: see `cull.wgsl`.
+pub const SHOWN: usize = 8;
+/// The lamps that the renderer adds up on a cluster with this ball, and their numbers: the first few of the file
+/// that reach it, of whatever space. What a colour is worked back from must count these and no others.
+pub fn lamps_shown(lights: &[Light], ball: [f32; 4]) -> impl Iterator<Item = (usize, &Light)> {
+    let reach = move |l: &Light| {
+        let d = each(|k| l.pos[k] - ball[k]);
+        dot(d, d).sqrt() < l.range + ball[3]
+    };
+    lights.iter().enumerate().filter(move |(_, l)| l.mover < 0 && reach(l)).take(SHOWN)
+}
+
 /// `ws_lamp` without its highlight. One that pulses counts with its mean.
 fn lamp(l: &Light, at: V3, n: V3, live: &[LiveValue]) -> V3 {
     let away = each(|k| l.pos[k] - at[k]);

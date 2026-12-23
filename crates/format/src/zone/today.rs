@@ -11,7 +11,7 @@
 
 use crate::batch::Batch;
 use crate::group::{self, Group, NO_AIM, NO_SOURCE, OWN, aim_parts, parts};
-use super::light::{falling, lamps_near, unfinish};
+use super::light::{SHOWN, falling, lamps_shown, unfinish};
 use crate::point::{TARGET_MAX, decode_channel, encode_channel, encode_glow};
 use crate::read::{Bundle, Error, Result, Things};
 use crate::types::*;
@@ -330,6 +330,8 @@ struct Work {
     ghosts: Vec<u32>,
     /// Which point of which group, for a cluster of which look, is which of `ends`.
     seen: Vec<(u64, u32)>,
+    /// The lamps of clusters that so many reach that the renderer may leave some out.
+    crowds: Vec<[u16; SHOWN]>,
     table: Vec<u16>,
 }
 /// Ends in one place become one on a full page only if nobody can tell them apart: this many steps of a normal,
@@ -412,6 +414,9 @@ impl Today {
         let page = front.find(part::PAGE, 0).ok_or(Error::MissingChunk(part::PAGE))?;
         let rows = open(part::PAGE, 0)?;
         let (tables, more, fields) = (open(part::TABL, 0)?, open(part::MORE, 0)?, open(part::FELD, 0)?);
+        // Each is as large as the largest part. An opened zone lives as long as the visit, so it keeps no room
+        // that it doesn't need.
+        drop((unpacker, stored));
         let (near, more) = (Bundle::parse(cast_slice(&tables))?, Bundle::parse(cast_slice(&more))?);
         let things = Things::of(near, more, fields_of(&fields))?;
         things.check(front.head.tiles)?;
@@ -432,10 +437,16 @@ impl Today {
             })
         };
         let tints: &[[u16; 4]] = cast_slice(&rest[..sizes[2]]);
-        let made = tables_of(front.head, &groups, cast_slice(rows), &ball, near)?;
+        let mut made = tables_of(front.head, &groups, cast_slice(rows), &ball, near)?;
         let solid_len = pieces[first_solid as usize..].iter().filter(|p| matches!(p.of, Of::Solid(_)));
         let solid_len: u64 = solid_len.map(|p| p.entry.len as u64).sum();
         let front_words = made.front(front.head, far, &things, more, solid_len)?;
+        pieces.shrink_to_fit();
+        of_group.shrink_to_fit();
+        groups.records.shrink_to_fit();
+        groups.parents.shrink_to_fit();
+        made.pages.shrink_to_fit();
+        made.first_cluster.shrink_to_fit();
         let today = Self {
             head: *front.head,
             pieces,
@@ -453,7 +464,7 @@ impl Today {
                 lights: things.lights.to_vec(),
                 live: things.live.to_vec(),
             },
-            maker: Maker { unpacker, ..Maker::default() },
+            maker: Maker::default(),
             stored: Vec::new(),
         };
         Ok((front_words, today))
@@ -737,6 +748,7 @@ impl Sheet<'_> {
         w.tris.clear();
         w.frames.clear();
         w.seen.clear();
+        w.crowds.clear();
         w.seen.resize(1 << HASH_BITS, (0, NONE));
         w.frames.push(Frame {
             material: BAKED,
@@ -815,10 +827,31 @@ impl Sheet<'_> {
         } as u16;
         let metal = row.filter(|m| m.kind == 0).map_or(0.0, |m| m.metal);
         let unlit = flags & cluster_flags::UNLIT != 0;
-        // Only a colour that has to be worked out from finished light asks for lamps. That may be the colour a
-        // point ends with alone: the coarser form can lack one where this one has it.
-        let mut lamps: [&Light; 16] = [&NO_LIGHT; 16];
-        let mut lit = None;
+        // The lamps that a colour is worked back from, where all there is is finished light. That may be the
+        // colour a point ends with alone: the coarser form can lack one where this one has it.
+        let mut lamps: [&Light; SHOWN] = [&NO_LIGHT; SHOWN];
+        let mut numbers = [u16::MAX; SHOWN];
+        let mut lit = 0;
+        if !unlit {
+            for (i, l) in lamps_shown(&self.kit.lights, ball) {
+                (lamps[lit], numbers[lit]) = (l, i as u16);
+                lit += 1;
+            }
+        }
+        // With fewer than the renderer's most, every lamp that reaches a point is there, whatever the cluster.
+        // With as many, some may be left out, and then an end is only for clusters that leave out the same.
+        let look = match (finished, unlit, lit == SHOWN) {
+            (true, ..) => 2,
+            (_, true, _) => 1,
+            (.., false) => 0,
+            _ => {
+                let known = w.crowds.iter().position(|c| *c == numbers).unwrap_or_else(|| {
+                    w.crowds.push(numbers);
+                    w.crowds.len() - 1
+                });
+                u8::try_from(3 + known).map_err(|_| Error::Bad("too many clusters on a page"))?
+            }
+        };
         let tint = self.kit.tints.get(c.material as usize).copied().unwrap_or([1.0; 4]);
         let unit = 2f64.powi(model.grid_log2);
         let start = model.origin.map(|v| v as f64 * unit);
@@ -846,10 +879,6 @@ impl Sheet<'_> {
                 let falls = match unlit {
                     true => [0.0; 3],
                     false => {
-                        let lit = *lit.get_or_insert_with(|| {
-                            let near = lamps_near(&self.kit.lights, c.space, ball).take(lamps.len());
-                            near.zip(&mut lamps).map(|(l, to)| *to = l).count()
-                        });
                         let step = 1.0 / unit as f32;
                         let at = std::array::from_fn(|k| model.origin[k] + pos[k] as f32 * step);
                         falling(space, lamps[..lit].iter().copied(), &self.kit.live, at, normal, light)
@@ -910,8 +939,7 @@ impl Sheet<'_> {
                 | (point as u64) << 32
                 | (material as u64) << 16
                 | (c.space as u64) << 8
-                | ((flags & cluster_flags::UNLIT) as u64) << 1
-                | finished as u64;
+                | look as u64;
             let mut place = (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - HASH_BITS)) as usize;
             let known = loop {
                 match w.seen[place] {

@@ -1,7 +1,7 @@
 //! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
 //! notes, so a mistake in the brain can't hide itself.
 
-use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
+use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NEAR_LACKS, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
 use crate::layout::mix;
 use crate::meta::NEAR;
 use crate::seats::{Needing, RUNGS};
@@ -56,19 +56,21 @@ impl Checker {
                 return Err(format!("tile {tile:?} should be in slot {slot}, which holds {holds:?}"));
             }
         }
-        // Every loaded near page is tied to the right shape, and nothing else is.
+        // Every page of a shape knows its near page, or that it lacks one, and nothing else does.
         let mut tied = 0;
-        for a in brain.pages.assets.iter().filter(|a| a.state == State::Live && a.key as u32 & NEAR != 0) {
-            let shape = brain.pages.table.get(a.key ^ u64::from(NEAR)).map(|i| &brain.pages.assets[i as usize]);
-            let Some(shape) = shape.filter(|s| s.state == State::Live) else { continue };
-            let parts = (0..shape.n).filter(|i| a.first >> i & 1 == 1);
-            for (part, i) in parts.enumerate() {
+        for (id, shape) in brain.pages.assets.iter().enumerate().filter(|(_, a)| a.state == State::Live && a.key as u32 & NEAR == 0) {
+            let Some((_, t)) = brain.near_ref(id as u32) else { continue };
+            let near = brain.pages.table.get(shape.key ^ u64::from(NEAR)).map(|i| &brain.pages.assets[i as usize]);
+            let near = near.filter(|a| a.state == State::Live);
+            for (part, i) in (0..shape.n).filter(|i| t.tiles >> (16 + i) & 1 == 1).enumerate() {
                 let slot = shape.slots[usize::from(i)];
-                let near = gpu.near[usize::from(slot)];
-                let holds = gpu.slots[usize::from(a.slots[part])];
-                let want = Held { content: (a.key >> 32) as u32, group: a.key as u32, part: part as u8, full: true };
-                if near != a.slots[part] || holds != want {
-                    return Err(format!("slot {slot} has near page {near}, not {}, which holds {holds:?} and not {want:?}", a.slots[part]));
+                let (has, should) = (gpu.near[usize::from(slot)], near.map_or(NEAR_LACKS, |a| a.slots[part]));
+                if has != should {
+                    return Err(format!("slot {slot} has near page {has}, not {should}"));
+                }
+                let want = Held { content: (shape.key >> 32) as u32, group: shape.key as u32 | NEAR, part: part as u8, full: true };
+                if should != NEAR_LACKS && gpu.slots[usize::from(should)] != want {
+                    return Err(format!("near page {should} holds {:?} and not {want:?}", gpu.slots[usize::from(should)]));
                 }
                 tied += 1;
             }
@@ -682,6 +684,20 @@ impl Pace {
         }
         (self.was, self.hidden) = (now, hidden);
     }
+}
+
+/// Pages that zones' own shaders would draw if their near pages were there: in view, and outside. What finer groups
+/// have replaced doesn't count.
+pub fn near_lacks(b: &Brain) -> [u32; 2] {
+    let mut out = [0; 2];
+    for (i, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+        let at = b.local(n.cell);
+        if b.lacks_near(n, box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false))) {
+            let bare = finer(b, i).next().is_none() || finer(b, i).any(|(bit, k, _)| n.kids_on >> bit & 1 == 0 && b.sees(n.cell, &k.bounds()));
+            out[usize::from(!(bare && b.sees(n.cell, &n.bx)))] += u32::from(n.pages);
+        }
+    }
+    out
 }
 
 /// Near pages that are needed.
