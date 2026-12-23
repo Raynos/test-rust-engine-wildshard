@@ -52,40 +52,11 @@ fn nothing_is_allocated_after_the_start() {
     let world = World::nine_kinds(6, 3, false, 650);
     for (name, cfg) in [
         ("roomy", Config::laptop()),
-        (
-            "few seats",
-            Config {
-                seats: [12, 6, 3, 4, 2],
-                ..Config::laptop()
-            },
-        ),
-        (
-            "winners",
-            Config {
-                winners: true,
-                ..Config::laptop()
-            },
-        ),
-        (
-            "starved",
-            Config {
-                page_slots: 3000,
-                page_limit: 2500,
-                nodes: 3500,
-                kid_chunks: 5000,
-                tex_chunks: 2000,
-                tile_slots: 800,
-                tile_limit: 700,
-                ..Config::laptop()
-            },
-        ),
+        ("few seats", Config { seats: [12, 6, 3, 4, 2], ..Config::laptop() }),
+        ("winners", Config { winners: true, ..Config::laptop() }),
+        ("starved", Config { page_slots: 3000, page_limit: 2500, nodes: 3500, kid_chunks: 5000, tex_chunks: 2000, tile_slots: 800, tile_limit: 700, ..Config::laptop() }),
     ] {
-        let net = Net {
-            lost: 0.02,
-            broken: 0.02,
-            jitter_s: 0.2,
-            ..Net::local()
-        };
+        let net = Net { lost: 0.02, broken: 0.02, jitter_s: 0.2, ..Net::local() };
         let mut rig = Rig::new(cfg, net, &world, 1);
         let mut cam = Camera::new(&jumpy(2, 50, 6));
         for _ in 0..3000 {
@@ -99,10 +70,6 @@ fn nothing_is_allocated_after_the_start() {
             rig.frame(cam.pos, cam.vel, false, &mut watched);
         }
         assert_eq!(SEEN.replace(0), 0, "{name}: the brain allocated");
-        assert!(
-            rig.brain.stats.copied_pages > 1000,
-            "{name}: {:?}",
-            rig.brain.stats
-        );
+        assert!(rig.brain.stats.copied_pages > 1000, "{name}: {:?}", rig.brain.stats);
     }
 }

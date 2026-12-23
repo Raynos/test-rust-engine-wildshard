@@ -103,21 +103,10 @@ pub struct ShaderInput<'a> {
 
 impl Shaders {
     pub fn new(places: usize) -> Self {
-        let empty = Group {
-            content: NONE,
-            group: 0,
-            stage: Stage::Empty,
-            turn: 0,
-            deadline: 0.0,
-            wanted: 0,
-        };
+        let empty = Group { content: NONE, group: 0, stage: Stage::Empty, turn: 0, deadline: 0.0, wanted: 0 };
         Self {
             groups: [empty; KEPT],
-            live: [Live {
-                cell: NONE,
-                ready: 0,
-                ids: [0; GROUPS],
-            }; OWNERS],
+            live: [Live { cell: NONE, ready: 0, ids: [0; GROUPS] }; OWNERS],
             near: Vec::with_capacity(places),
             near_from: None,
             wishes: Vec::with_capacity(KEPT),
@@ -158,15 +147,11 @@ impl Shaders {
                 l.cell = NONE;
             }
         }
-        if self
-            .near_from
-            .is_none_or(|p| len(i.cam.rel(&p)) > LIST_STEP)
-        {
+        if self.near_from.is_none_or(|p| len(i.cam.rel(&p)) > LIST_STEP) {
             self.near_from = Some(i.cam);
             self.near.clear();
             self.near.extend((0..i.places.len() as u32).filter(|&c| {
-                i.zones[i.places[c as usize].content as usize].shader_groups > 0
-                    && dist(c).0 < LIST_RADIUS
+                i.zones[i.places[c as usize].content as usize].shader_groups > 0 && dist(c).0 < LIST_RADIUS
             }));
         }
         for g in &mut self.groups {
@@ -182,9 +167,7 @@ impl Shaders {
             let mut due = f64::from((d - LIVE_AT) / i.top_speed);
             if dp < LIVE_AT {
                 let back = (LIVE_AT * LIVE_AT - dp * dp).sqrt();
-                due = due.min(f64::from(
-                    ((along * length - back) / i.speed.max(1.0)).max(0.0),
-                ));
+                due = due.min(f64::from(((along * length - back) / i.speed.max(1.0)).max(0.0)));
             }
             let content = i.places[cell as usize].content;
             let groups = i.zones[content as usize].shader_groups.min(GROUPS as u8);
@@ -205,28 +188,19 @@ impl Shaders {
             if g.stage == Stage::Wanted {
                 if g.wanted == i.frame {
                     let due_in = (g.deadline - i.now) as f32;
-                    self.wishes.push(Wish {
-                        id: id as u32,
-                        turn: g.turn,
-                        content: g.content,
-                        group: g.group,
-                        due_in,
-                    });
+                    self.wishes.push(Wish { id: id as u32, turn: g.turn, content: g.content, group: g.group, due_in });
                 } else {
                     g.stage = Stage::Empty; // no longer coming up, and never started
                 }
             }
         }
-        self.wishes
-            .sort_unstable_by(|a, b| a.due_in.total_cmp(&b.due_in));
+        self.wishes.sort_unstable_by(|a, b| a.due_in.total_cmp(&b.due_in));
         self.stats.peak_kept = self.stats.peak_kept.max(kept);
         self.stats.peak_waiting = self.stats.peak_waiting.max(self.wishes.len() as u32);
     }
 
     fn find(&self, content: u32, group: u8) -> Option<usize> {
-        self.groups
-            .iter()
-            .position(|g| g.stage != Stage::Empty && g.content == content && g.group == group)
+        self.groups.iter().position(|g| g.stage != Stage::Empty && g.content == content && g.group == group)
     }
 
     fn keep(&mut self, content: u32, group: u8, frame: u32) -> Option<usize> {
@@ -242,35 +216,19 @@ impl Shaders {
                 let done = matches!(g.stage, Stage::Ready | Stage::Failed);
                 g.stage == Stage::Empty || (done && g.wanted + 1 < frame && !self.drawing(k))
             })
-            .min_by_key(|&k| {
-                if self.groups[k].stage == Stage::Empty {
-                    0
-                } else {
-                    self.groups[k].wanted.max(1)
-                }
-            });
+            .min_by_key(|&k| if self.groups[k].stage == Stage::Empty { 0 } else { self.groups[k].wanted.max(1) });
         let Some(id) = id else {
             self.stats.full += 1;
             return None;
         };
         let g = &mut self.groups[id];
         self.stats.evicted += u32::from(g.stage != Stage::Empty);
-        *g = Group {
-            content,
-            group,
-            stage: Stage::Wanted,
-            turn: g.turn + 1,
-            deadline: f64::MAX,
-            wanted: frame,
-        };
+        *g = Group { content, group, stage: Stage::Wanted, turn: g.turn + 1, deadline: f64::MAX, wanted: frame };
         Some(id)
     }
 
     fn drawing(&self, id: usize) -> bool {
-        self.live.iter().any(|l| {
-            l.cell != NONE
-                && (0..GROUPS).any(|g| l.ready >> g & 1 == 1 && usize::from(l.ids[g]) == id)
-        })
+        self.live.iter().any(|l| l.cell != NONE && (0..GROUPS).any(|g| l.ready >> g & 1 == 1 && usize::from(l.ids[g]) == id))
     }
 
     /// Decided once, on the way in. Whatever isn't ready stays baked until the camera
@@ -283,11 +241,7 @@ impl Shaders {
             self.stats.refused += 1;
             return;
         };
-        let mut l = Live {
-            cell,
-            ready: 0,
-            ids: [0; GROUPS],
-        };
+        let mut l = Live { cell, ready: 0, ids: [0; GROUPS] };
         for g in 0..groups {
             match self.find(content, g) {
                 Some(id) if self.groups[id].stage == Stage::Ready => {
@@ -298,12 +252,7 @@ impl Shaders {
             }
         }
         self.live[row] = l;
-        let live = self
-            .live
-            .iter()
-            .filter(|l| l.cell != NONE)
-            .map(|l| l.ready.count_ones())
-            .sum();
+        let live = self.live.iter().filter(|l| l.cell != NONE).map(|l| l.ready.count_ones()).sum();
         self.stats.peak_live = self.stats.peak_live.max(live);
     }
 }

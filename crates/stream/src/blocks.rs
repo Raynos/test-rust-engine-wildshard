@@ -36,8 +36,7 @@ impl Blocks {
     /// their actual charge. Use the active mix to price the unsent queue.
     pub(crate) fn pressure(&self, wanted: u32, loaded: u32, promised: u32) -> f32 {
         let queued = wanted - loaded - promised;
-        (self.paid() as f32 + queued as f32 * self.mean(loaded, promised))
-            / (self.capacity - GROUP).max(1) as f32
+        (self.paid() as f32 + queued as f32 * self.mean(loaded, promised)) / (self.capacity - GROUP).max(1) as f32
     }
     fn paid(&self) -> u32 {
         self.capacity - self.free - self.waiting - self.spare
@@ -326,30 +325,14 @@ mod hard {
     /// Jumps, losses, damage and a budget far below the slots; then a rest in which all must come in.
     fn storm(seed: u64, full_pages: u32, slots: u32, view_first: bool, lost: f32) -> bool {
         let world = World::nine_kinds(5, seed, true, 650);
-        let cfg = Config {
-            page_slots: slots,
-            page_limit: slots * 85 / 100,
-            view_first,
-            ..Config::laptop()
-        };
-        let net = Net {
-            lost,
-            broken: lost,
-            latency_s: 0.03,
-            jitter_s: 0.05,
-            bytes_per_s: 60.0e6,
-            ..Net::local()
-        };
+        let cfg = Config { page_slots: slots, page_limit: slots * 85 / 100, view_first, ..Config::laptop() };
+        let net = Net { lost, broken: lost, latency_s: 0.03, jitter_s: 0.05, bytes_per_s: 60.0e6, ..Net::local() };
         let mut rig = Rig::new(cfg, net, &world, seed);
         rig.host.packed = true;
         rig.host.short = lost > 0.0;
         let s = &rig.brain.pages.slots;
         let fixed = (s.all() - s.free()) as u32;
-        if full_pages > 0 {
-            rig.brain
-                .limit_page_blocks((fixed + full_pages) * FULL)
-                .unwrap();
-        }
+        if full_pages > 0 { rig.brain.limit_page_blocks((fixed + full_pages) * FULL).unwrap(); }
         let flight = jumpy(seed, 12, 4);
         let mut cam = Camera::new(&flight);
         let (mut refused, mut fullest, mut least, mut n) = (0, 0.0f32, 1.0f32, 0);
@@ -357,20 +340,12 @@ mod hard {
             cam.step(world.surface(&cam.pos));
             let (pos, vel, jump) = (cam.pos, cam.vel, cam.jumped);
             rig.frame(pos, vel, jump, &mut |f| f());
-            if let Err(e) = check::books(&rig.brain) {
-                panic!("seed {seed}, frame {n}: {e}")
-            }
+            if let Err(e) = check::books(&rig.brain) { panic!("seed {seed}, frame {n}: {e}") }
             if n % 16 == 0 {
                 check::books(&rig.brain).unwrap();
                 rig.check().unwrap();
             }
-            refused += rig
-                .brain
-                .pages
-                .slots
-                .blocks
-                .as_ref()
-                .map_or(0, |l| u32::from(l.free < GROUP));
+            refused += rig.brain.pages.slots.blocks.as_ref().map_or(0, |l| u32::from(l.free < GROUP));
             fullest = fullest.max(rig.brain.stats.full[0]);
             least = least.min(rig.brain.stats.quality);
             n += 1;
@@ -385,33 +360,10 @@ mod hard {
             for f in 0..600 {
                 rig.frame(pos, [0.0; 3], false, &mut |f| f());
                 let b = &rig.brain;
-                let now = [
-                    b.stats.quality,
-                    b.stats.margin,
-                    b.winners.behind,
-                    b.stats.full[0],
-                ];
+                let now = [b.stats.quality, b.stats.margin, b.winners.behind, b.stats.full[0]];
                 if now != was || f % 60 == 0 {
                     let s = &b.stats;
-                    println!(
-                        "  {f}: detail {:.4} aims {:.4} down {:.4} margin {:.3} behind {:.3} full {:.3} {:.3} {:.3} {:.3} needed {} queued {} sent {} easing {} due {} {} asked {}",
-                        s.quality,
-                        b.aims,
-                        b.down,
-                        s.margin,
-                        b.winners.behind,
-                        s.full[0],
-                        s.full[2],
-                        s.full[3],
-                        s.full[6],
-                        s.pages_needed,
-                        s.queued,
-                        s.in_flight,
-                        s.easing,
-                        s.cut_left,
-                        s.want_left,
-                        s.asked
-                    );
+                    println!("  {f}: detail {:.4} aims {:.4} down {:.4} margin {:.3} behind {:.3} full {:.3} {:.3} {:.3} {:.3} needed {} queued {} sent {} easing {} due {} {} asked {}", s.quality, b.aims, b.down, s.margin, b.winners.behind, s.full[0], s.full[2], s.full[3], s.full[6], s.pages_needed, s.queued, s.in_flight, s.easing, s.cut_left, s.want_left, s.asked);
                 }
                 was = now;
             }
@@ -419,24 +371,10 @@ mod hard {
         let took = rig.settle(pos, 120.0);
         check::books(&rig.brain).unwrap();
         let s = &rig.brain.stats;
-        let (free, spare) = rig
-            .brain
-            .pages
-            .slots
-            .blocks
-            .as_ref()
-            .map_or((0, 0), |l| (l.free, l.spare));
+        let (free, spare) = rig.brain.pages.slots.blocks.as_ref().map_or((0, 0), |l| (l.free, l.spare));
         println!(
             "seed {seed} pages {full_pages} view {view_first} lost {lost}: {n} frames, {refused} without room for a group, fullest {fullest:.3}, detail least {least:.2}; at rest {took:.1} s, queued {} in flight {} detail {:.2} free {} spare {} slots needed {} of {slots}, easing {} due {} {}",
-            s.queued,
-            s.in_flight,
-            s.quality,
-            free,
-            spare,
-            rig.brain.pages.needed,
-            s.easing,
-            s.cut_left,
-            s.want_left
+            s.queued, s.in_flight, s.quality, free, spare, rig.brain.pages.needed, s.easing, s.cut_left, s.want_left
         );
         took < 60.0 && s.queued == 0 && s.in_flight == 0
     }
@@ -451,27 +389,13 @@ mod hard {
                 }
             }
         }
-        assert!(
-            busy.is_empty(),
-            "never at rest, by seed and pages: {busy:?}"
-        );
+        assert!(busy.is_empty(), "never at rest, by seed and pages: {busy:?}");
     }
     #[test]
     #[ignore = "for looking"]
     fn looking() {
-        let n = |k: &str| {
-            std::env::var(k)
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0)
-        };
-        let rests = storm(
-            n("SEED").into(),
-            n("PAGES"),
-            n("SLOTS"),
-            n("VIEW") == 1,
-            0.04,
-        );
+        let n = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let rests = storm(n("SEED").into(), n("PAGES"), n("SLOTS"), n("VIEW") == 1, 0.04);
         assert!(rests);
     }
     #[test]

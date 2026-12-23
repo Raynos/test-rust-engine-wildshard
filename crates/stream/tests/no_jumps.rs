@@ -73,7 +73,11 @@ fn norm(a: [f32; 3]) -> f32 {
     a.into_iter().map(|x| x * x).sum::<f32>().sqrt()
 }
 
-fn scan(name: &str, s: &Shard<'_>, peaks: &mut Peaks) -> usize {
+fn scan(
+    name: &str,
+    s: &Shard<'_>,
+    peaks: &mut Peaks,
+) -> usize {
     let t = &s.tables;
     let gs: Vec<_> = t.groups.iter().collect();
     let mut spans = vec![Span::default(); gs.len()];
@@ -334,10 +338,7 @@ fn scan(name: &str, s: &Shard<'_>, peaks: &mut Peaks) -> usize {
         fields.rows.len(),
         s.shader_groups.len()
     );
-    println!(
-        "{name} kinds={kinds:?} thins={thins:?} high things={}",
-        feet.len()
-    );
+    println!("{name} kinds={kinds:?} thins={thins:?} high things={}", feet.len());
     assert!(size.iter().all(|v| *v > 0.));
     assert_eq!(copies.len(), s.root.header.instance_count as usize);
     copies.len()

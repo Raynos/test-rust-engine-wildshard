@@ -8,15 +8,13 @@
 
 use crate::brain::{Brain, FIXED, NO_SLOT, ON, Softness, USED, whole_near};
 use crate::costs::{Rows, STILL, carry, chain, stands, turned};
+use crate::pos::{V3, WorldPos, dot, len};
 use crate::meta::NEAR;
 use crate::pool::State;
-use crate::pos::{V3, WorldPos, dot, len};
 use crate::real::half_to_f32;
 use crate::shaders::LIVE_AT;
 use format::field::{FieldRow, Fields, Sample, ShapeRow, TILE};
-use format::{
-    BAKED, NEVER, NONE, PAGE_SIZE, Page, Shard, cluster_flags as cf, group_flags, page_kind,
-};
+use format::{BAKED, NEVER, NONE, PAGE_SIZE, Page, Shard, cluster_flags as cf, group_flags, page_kind};
 
 /// `PoolSizes::LAPTOP`: clusters looked at, clusters seen, and copies with plants.
 /// What we plan for. The renderer's lists have room for more.
@@ -124,11 +122,7 @@ pub struct Eye {
 
 impl Eye {
     pub fn dir(&self) -> V3 {
-        [
-            -self.yaw.sin() * self.pitch.cos(),
-            self.pitch.sin(),
-            -self.yaw.cos() * self.pitch.cos(),
-        ]
+        [-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos()]
     }
 }
 
@@ -167,29 +161,18 @@ impl Drawn {
             ((self.copies + self.plants) as f32 / INSTANCES, "copies"),
             (self.triangles as f32 / triangles, "triangles"),
         ];
-        lists
-            .into_iter()
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .expect("four lists")
+        lists.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).expect("four lists")
     }
 }
 
 fn cross(a: V3, b: V3) -> V3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 impl PageFile {
     /// Where all the copies of models stand, in zone metres.
     pub fn stands(&self) -> Vec<V3> {
-        self.groups
-            .iter()
-            .flat_map(|g| &g.copies)
-            .map(|c| std::array::from_fn(|k| c.rows[k][3]))
-            .collect()
+        self.groups.iter().flat_map(|g| &g.copies).map(|c| std::array::from_fn(|k| c.rows[k][3])).collect()
     }
     /// Of a group's pages: how many draw nothing while these finer groups stand in for their clusters. Only
     /// the land can have such pages: another copy of a model may still want the coarser shape.
@@ -198,12 +181,7 @@ impl PageFile {
         if g.model > 0 || g.batch || g.clusters.is_empty() {
             return 0;
         }
-        let busy: std::collections::HashSet<u32> = g
-            .clusters
-            .iter()
-            .filter(|c| !finer.contains(&c.source))
-            .map(|c| c.page)
-            .collect();
+        let busy: std::collections::HashSet<u32> = g.clusters.iter().filter(|c| !finer.contains(&c.source)).map(|c| c.page).collect();
         let all: std::collections::HashSet<u32> = g.clusters.iter().map(|c| c.page).collect();
         (all.len() - busy.len()) as u32
     }
@@ -216,49 +194,21 @@ impl PageFile {
     /// counted, instead of one box round them all: how well inside its distance that ball is.
     pub fn best_clump(&self, group: u32, from: V3, reach: f32) -> Option<f32> {
         let g = self.groups.get(group as usize).filter(|g| g.model > 0)?;
-        let clumps = self
-            .groups
-            .iter()
-            .filter(|b| b.batch && b.copies.iter().any(|i| i.model == g.model));
-        let near = clumps
-            .map(|b| (len(std::array::from_fn(|k| b.ball[k] - from[k])) - b.ball[3]).max(0.01))
-            .fold(f32::MAX, f32::min);
-        let big = self
-            .groups
-            .iter()
-            .flat_map(|b| &b.copies)
-            .filter(|i| i.model == g.model)
-            .fold(0.0f32, |a, i| a.max(i.big));
+        let clumps = self.groups.iter().filter(|b| b.batch && b.copies.iter().any(|i| i.model == g.model));
+        let near = clumps.map(|b| (len(std::array::from_fn(|k| b.ball[k] - from[k])) - b.ball[3]).max(0.01)).fold(f32::MAX, f32::min);
+        let big = self.groups.iter().flat_map(|b| &b.copies).filter(|i| i.model == g.model).fold(0.0f32, |a, i| a.max(i.big));
         Some(g.error * big * reach / near)
     }
-    pub fn best_copy(
-        &self,
-        group: u32,
-        from: V3,
-        reach: f32,
-        sees: &dyn Fn(V3, f32) -> bool,
-    ) -> Option<[f32; 2]> {
+    pub fn best_copy(&self, group: u32, from: V3, reach: f32, sees: &dyn Fn(V3, f32) -> bool) -> Option<[f32; 2]> {
         let g = &self.groups[group as usize];
         let (ball, _) = self.models.get(g.model as usize).filter(|_| g.model > 0)?;
         let mut best = [0.0f32; 2];
-        for i in self
-            .groups
-            .iter()
-            .flat_map(|b| &b.copies)
-            .filter(|i| i.model == g.model)
-        {
+        for i in self.groups.iter().flat_map(|b| &b.copies).filter(|i| i.model == g.model) {
             let c = carry(&i.rows, [ball[0], ball[1], ball[2]]);
             let (c, r) = (std::array::from_fn(|k| c[k] - from[k]), ball[3] * i.big);
             let inside = g.error * i.big * reach / (len(c) - r).max(0.01);
             if i.gone_at <= 0.0 || len(c) < i.gone_at {
-                best = [
-                    best[0].max(inside),
-                    if sees(c, r) {
-                        best[1].max(inside)
-                    } else {
-                        best[1]
-                    },
-                ];
+                best = [best[0].max(inside), if sees(c, r) { best[1].max(inside) } else { best[1] }];
             }
         }
         Some(best)
@@ -272,18 +222,12 @@ impl PageFile {
         let bad = |e: format::Error| format!("{e:?}");
         let mut words = vec![0u32; file.len().div_ceil(4)];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
-        let shard =
-            Shard::parse(&bytemuck::cast_slice::<u32, u8>(&words)[..file.len()]).map_err(bad)?;
+        let shard = Shard::parse(&bytemuck::cast_slice::<u32, u8>(&words)[..file.len()]).map_err(bad)?;
         let t = &shard.tables;
         let moves: Vec<bool> = shard
             .materials
             .iter()
-            .map(|m| {
-                shard
-                    .shader_functions
-                    .get(m.shader as usize)
-                    .is_some_and(|f| f.flags & 1 != 0)
-            })
+            .map(|m| shard.shader_functions.get(m.shader as usize).is_some_and(|f| f.flags & 1 != 0))
             .collect();
         let mut groups: Vec<Group> = t
             .groups
@@ -301,16 +245,10 @@ impl PageFile {
         for (i, g) in groups.iter().enumerate().filter(|(_, g)| g.model > 0) {
             models[g.model as usize].1.push(i as u32);
         }
-        let (mut part_groups, mut first_part, mut model_part) =
-            (Vec::new(), vec![NONE; groups.len()], Vec::new());
+        let (mut part_groups, mut first_part, mut model_part) = (Vec::new(), vec![NONE; groups.len()], Vec::new());
         for m in 0..models.len() {
             model_part.push(part_groups.len() as u32);
-            for (i, g) in t
-                .groups
-                .iter()
-                .enumerate()
-                .filter(|(_, g)| m > 0 && usize::from(g.model) == m)
-            {
+            for (i, g) in t.groups.iter().enumerate().filter(|(_, g)| m > 0 && usize::from(g.model) == m) {
                 first_part[i] = part_groups.len() as u32;
                 part_groups.extend((0..g.page_count).map(|_| i as u32));
             }
@@ -325,38 +263,18 @@ impl PageFile {
         let mut words = vec![0u32; raw.len() / 4];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
         let has_near = t.pages.iter().map(|e| e.near_page != NONE).collect();
-        for (number, (page, e)) in (0..).zip(
-            bytemuck::cast_slice::<u32, u8>(&words)
-                .as_chunks::<PAGE_SIZE>()
-                .0
-                .iter()
-                .zip(t.pages.iter()),
-        ) {
+        for (number, (page, e)) in (0..).zip(bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0.iter().zip(t.pages.iter())) {
             if e.kind == page_kind::GEOMETRY {
                 let own = Page::parse(page).map_err(bad)?;
                 for c in own.clusters {
                     let mesh = [points.len() as u32, corners.len() as u32];
                     if drawn {
                         let grid = 2f32.powi(-i32::from(c.grid_log2));
-                        points.extend(
-                            own.points[usize::from(c.first_point)..][..usize::from(c.point_count)]
-                                .iter()
-                                .map(|p| {
-                                    let q = p.pos();
-                                    std::array::from_fn(|k| {
-                                        ((c.origin[k] + q[k] as f32 * grid - c.center[k])
-                                            / c.radius.max(1e-6)
-                                            * 32_000.0)
-                                            as i16
-                                    })
-                                }),
-                        );
-                        corners.extend(
-                            own.triangles[usize::from(c.first_triangle)..]
-                                [..usize::from(c.triangle_count)]
-                                .iter()
-                                .map(|t| [0, 1, 2].map(|k| t[k])),
-                        );
+                        points.extend(own.points[usize::from(c.first_point)..][..usize::from(c.point_count)].iter().map(|p| {
+                            let q = p.pos();
+                            std::array::from_fn(|k| ((c.origin[k] + q[k] as f32 * grid - c.center[k]) / c.radius.max(1e-6) * 32_000.0) as i16)
+                        }));
+                        corners.extend(own.triangles[usize::from(c.first_triangle)..][..usize::from(c.triangle_count)].iter().map(|t| [0, 1, 2].map(|k| t[k])));
                     }
                     let cone = c.cone.map(|v| (f32::from(v) / 127.0).max(-1.0));
                     let open = c.flags & cf::DOUBLE_SIDED != 0;
@@ -375,10 +293,7 @@ impl PageFile {
                     });
                 }
             } else if e.kind == page_kind::INSTANCES {
-                let on = usize::try_from(Page::header(page).map_err(bad)?.mover)
-                    .ok()
-                    .and_then(|m| stands.get(m))
-                    .copied();
+                let on = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| stands.get(m)).copied();
                 let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
                 for r in runs {
                     for i in &placed[usize::from(r.first)..][..usize::from(r.count)] {
@@ -409,25 +324,15 @@ impl PageFile {
                 })
                 .collect();
             let middle: V3 = std::array::from_fn(|k| {
-                let ends = balls.iter().fold((f32::MAX, f32::MIN), |a, b| {
-                    (a.0.min(b.0[k]), a.1.max(b.0[k]))
-                });
+                let ends = balls.iter().fold((f32::MAX, f32::MIN), |a, b| (a.0.min(b.0[k]), a.1.max(b.0[k])));
                 0.5 * (ends.0 + ends.1)
             });
             let away = |p: V3| len(std::array::from_fn(|k| p[k] - middle[k]));
             // Their places too, which thinning goes by.
             let own = |c: &Copy| away(std::array::from_fn(|k| c.rows[k][3]));
-            let r = balls
-                .iter()
-                .map(|b| away(b.0) + b.1)
-                .chain(g.copies.iter().map(own))
-                .fold(0.0, f32::max);
+            let r = balls.iter().map(|b| away(b.0) + b.1).chain(g.copies.iter().map(own)).fold(0.0, f32::max);
             g.ball = [middle[0], middle[1], middle[2], r];
-            g.gone_at = g
-                .copies
-                .iter()
-                .map(|c| if c.gone_at > 0.0 { c.gone_at } else { f32::MAX })
-                .fold(0.0, f32::max);
+            g.gone_at = g.copies.iter().map(|c| if c.gone_at > 0.0 { c.gone_at } else { f32::MAX }).fold(0.0, f32::max);
         }
 
         let (materials, spaces) = (shard.materials.len() as u32, shard.spaces.len() as u32);
@@ -437,42 +342,19 @@ impl PageFile {
             let raw = fields.unpack_pages(materials, spaces).map_err(bad)?;
             let mut words = vec![0u32; raw.len() / 4];
             bytemuck::cast_slice_mut::<u32, u8>(&mut words).copy_from_slice(&raw);
-            let pages = bytemuck::cast_slice::<u32, u8>(&words)
-                .as_chunks::<PAGE_SIZE>()
-                .0;
+            let pages = bytemuck::cast_slice::<u32, u8>(&words).as_chunks::<PAGE_SIZE>().0;
             for (i, &row) in fields.rows.iter().enumerate() {
-                let own =
-                    &fields.shapes[row.first_shape as usize..][..(row.shapes * row.steps) as usize];
+                let own = &fields.shapes[row.first_shape as usize..][..(row.shapes * row.steps) as usize];
                 let mut shapes = Vec::new();
                 for &s in own {
                     let clusters = Page::parse(&pages[s.page as usize]).map_err(bad)?.clusters;
                     let own = &clusters[usize::from(s.first_cluster)..][..usize::from(s.clusters)];
-                    shapes.push(Shape {
-                        row: s,
-                        triangles: own.iter().map(|c| u32::from(c.triangle_count)).collect(),
-                    });
+                    shapes.push(Shape { row: s, triangles: own.iter().map(|c| u32::from(c.triangle_count)).collect() });
                 }
-                meadows.push(Meadow {
-                    row,
-                    map: fields.unpack_map(i).map_err(bad)?,
-                    shapes,
-                });
+                meadows.push(Meadow { row, map: fields.unpack_map(i).map_err(bad)?, shapes });
             }
         }
-        Ok(Self {
-            has_near,
-            groups,
-            models,
-            record: far_clusters(shard.far),
-            meadows,
-            parts,
-            part_groups,
-            first_part,
-            model_part,
-            first_page,
-            points,
-            corners,
-        })
+        Ok(Self { has_near, groups, models, record: far_clusters(shard.far), meadows, parts, part_groups, first_part, model_part, first_page, points, corners })
     }
 }
 
@@ -484,9 +366,7 @@ fn far_clusters(far: &format::world::FarRecord) -> Vec<Cluster> {
         let key = (space, t >> 30);
         let fits = |o: &((u32, u32), Vec<u32>, u32)| {
             let new = points.iter().filter(|p| !o.1.contains(p)).count();
-            o.0 == key
-                && o.1.len() + new <= format::MAX_CLUSTER_POINTS
-                && (o.2 as usize) < format::MAX_CLUSTER_TRIANGLES
+            o.0 == key && o.1.len() + new <= format::MAX_CLUSTER_POINTS && (o.2 as usize) < format::MAX_CLUSTER_TRIANGLES
         };
         let at = open.iter().position(fits).unwrap_or_else(|| {
             open.push((key, Vec::new(), 0));
@@ -500,32 +380,11 @@ fn far_clusters(far: &format::world::FarRecord) -> Vec<Cluster> {
         open[at].2 += 1;
     }
     let ball = |(_, used, triangles): ((u32, u32), Vec<u32>, u32)| {
-        let at: Vec<V3> = used
-            .iter()
-            .map(|&p| far.position(&far.points()[p as usize]))
-            .collect();
-        let edge =
-            |k: usize, f: fn(f32, f32) -> f32, from: f32| at.iter().map(|p| p[k]).fold(from, f);
-        let centre: V3 = std::array::from_fn(|k| {
-            0.5 * (edge(k, f32::min, f32::MAX) + edge(k, f32::max, f32::MIN))
-        });
-        let radius = at
-            .iter()
-            .map(|p| len(std::array::from_fn(|k| p[k] - centre[k])))
-            .fold(0.0, f32::max);
-        Cluster {
-            centre,
-            radius,
-            cone: [0.0, 0.0, 0.0, 1.0],
-            source: NONE,
-            triangles,
-            moves: false,
-            page: NONE,
-            mesh: [0; 2],
-            count: [0; 2],
-            soft: false,
-            open: true,
-        }
+        let at: Vec<V3> = used.iter().map(|&p| far.position(&far.points()[p as usize])).collect();
+        let edge = |k: usize, f: fn(f32, f32) -> f32, from: f32| at.iter().map(|p| p[k]).fold(from, f);
+        let centre: V3 = std::array::from_fn(|k| 0.5 * (edge(k, f32::min, f32::MAX) + edge(k, f32::max, f32::MIN)));
+        let radius = at.iter().map(|p| len(std::array::from_fn(|k| p[k] - centre[k]))).fold(0.0, f32::max);
+        Cluster { centre, radius, cone: [0.0, 0.0, 0.0, 1.0], source: NONE, triangles, moves: false, page: NONE, mesh: [0; 2], count: [0; 2], soft: false, open: true }
     };
     open.into_iter().map(ball).collect()
 }
@@ -549,13 +408,7 @@ pub(super) fn planes(eye: &Eye) -> [V3; 5] {
         let l = len(p);
         p.map(|x| x / l)
     };
-    [
-        side(right, f / eye.aspect),
-        side(right, -f / eye.aspect),
-        side(up, f),
-        side(up, -f),
-        ahead,
-    ]
+    [side(right, f / eye.aspect), side(right, -f / eye.aspect), side(up, f), side(up, -f), ahead]
 }
 
 pub(super) fn in_view(planes: &[V3; 5], from_eye: V3, radius: f32) -> bool {
@@ -588,11 +441,7 @@ fn seen(c: &Cluster, rows: &Rows, stands: V3, planes: &[V3; 5]) -> bool {
     if c.cone[3] < 1.0 && !c.moves {
         let axis = [c.cone[0], c.cone[1], c.cone[2]];
         let row = |k: usize| -> V3 { [rows[k][0], rows[k][1], rows[k][2]] };
-        let a = [
-            dot(cross(row(1), row(2)), axis),
-            dot(cross(row(2), row(0)), axis),
-            dot(cross(row(0), row(1)), axis),
-        ];
+        let a = [dot(cross(row(1), row(2)), axis), dot(cross(row(2), row(0)), axis), dot(cross(row(0), row(1)), axis)];
         let l = len(a).max(1e-12);
         if dot(at, a) / l >= c.cone[3] * len(at) + radius {
             return false;
@@ -665,29 +514,14 @@ fn note(to: &mut Option<Pages>, [file, group, page]: [u32; 3], away: f32) {
 impl Counter {
     /// Lists all clusters in view.
     pub(super) fn showing(file_of: Vec<u32>) -> Self {
-        Self {
-            file_of,
-            shown: Some(Vec::new()),
-            ..Self::default()
-        }
+        Self { file_of, shown: Some(Vec::new()), ..Self::default() }
     }
     /// Counts one frame. `each` is told of everything on the list.
-    pub fn count(
-        &mut self,
-        b: &Brain,
-        files: &[PageFile],
-        eye: &Eye,
-        each: &mut dyn FnMut(Item),
-    ) -> Drawn {
+    pub fn count(&mut self, b: &Brain, files: &[PageFile], eye: &Eye, each: &mut dyn FnMut(Item)) -> Drawn {
         let mut d = Drawn::default();
         let file_of = std::mem::take(&mut self.file_of);
-        let of =
-            |content: u32| &files[file_of.get(content as usize).map_or(content, |f| *f) as usize];
-        let planes = if self.all_round {
-            [[0.0; 3]; 5]
-        } else {
-            planes(eye)
-        };
+        let of = |content: u32| &files[file_of.get(content as usize).map_or(content, |f| *f) as usize];
+        let planes = if self.all_round { [[0.0; 3]; 5] } else { planes(eye) };
         let reach = b.cfg.reach();
         let soft = b.softness_of_models();
         if self.first.len() != b.places.len() {
@@ -731,12 +565,7 @@ impl Counter {
             }
             let stands = stand(n.cell);
             let (mut own, before) = (0, d.triangles);
-            for (k, c) in g
-                .clusters
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.source == NONE || !on(n.cell, c.source))
-            {
+            for (k, c) in g.clusters.iter().enumerate().filter(|(_, c)| c.source == NONE || !on(n.cell, c.source)) {
                 let at = std::array::from_fn(|k| c.centre[k] + stands[k]);
                 if in_view(&planes, at, c.radius + MOVE) {
                     own += 1;
@@ -744,38 +573,17 @@ impl Counter {
                         d.seen += 1;
                         d.triangles += c.triangles;
                         if let Some(all) = &mut self.shown {
-                            all.push(Shown {
-                                away: len(at) - c.radius,
-                                cell: n.cell,
-                                group: n.group,
-                                cluster: k as u32,
-                                copy: None,
-                            });
+                            all.push(Shown { away: len(at) - c.radius, cell: n.cell, group: n.group, cluster: k as u32, copy: None });
                         }
-                        note(
-                            &mut self.seen_of,
-                            [file, n.group, c.page],
-                            len(at) - c.radius,
-                        );
+                        note(&mut self.seen_of, [file, n.group, c.page], len(at) - c.radius);
                     }
                 }
             }
             d.land += own;
-            each(Item {
-                file,
-                step: usize::from(g.tier.min(11)),
-                away: len(stands),
-                clusters: own,
-                triangles: d.triangles - before,
-            });
+            each(Item { file, step: usize::from(g.tier.min(11)), away: len(stands), clusters: own, triangles: d.triangles - before });
         }
         let first_entry = (b.supers + b.blocks) as usize;
-        for (cell, p) in b
-            .places
-            .iter()
-            .enumerate()
-            .filter(|(c, _)| b.entries[first_entry + c].slot != NO_SLOT)
-        {
+        for (cell, p) in b.places.iter().enumerate().filter(|(c, _)| b.entries[first_entry + c].slot != NO_SLOT) {
             let stands = stand(cell as u32);
             let (mut own, before) = (0, d.triangles);
             for c in &of(p.content).record {
@@ -789,20 +597,12 @@ impl Counter {
                 }
             }
             d.land += own;
-            each(Item {
-                file: p.content,
-                step: Item::RECORD,
-                away: len(stands),
-                clusters: own,
-                triangles: d.triangles - before,
-            });
+            each(Item { file: p.content, step: Item::RECORD, away: len(stands), clusters: own, triangles: d.triangles - before });
         }
         // Zones get room for their models by distance, until there is none left.
         let cells_away = |c: usize| {
             let p = &b.places[c].origin.cell;
-            (p[0] - eye.at.cell[0])
-                .abs()
-                .max((p[1] - eye.at.cell[1]).abs())
+            (p[0] - eye.at.cell[0]).abs().max((p[1] - eye.at.cell[1]).abs())
         };
         let mut wants: Vec<usize> = (0..b.places.len()).filter(|&c| self.room[c]).collect();
         wants.sort_by_key(|&c| cells_away(c));
@@ -842,34 +642,16 @@ impl Counter {
                 }
                 let (ball, parts) = &file.models[i.model as usize];
                 let c = carry(&i.rows, [ball[0], ball[1], ball[2]]);
-                if !in_view(
-                    &planes,
-                    std::array::from_fn(|k| c[k] + stands[k]),
-                    ball[3] * i.big + MOVE,
-                ) {
+                if !in_view(&planes, std::array::from_fn(|k| c[k] + stands[k]), ball[3] * i.big + MOVE) {
                     continue;
                 }
                 d.copies += 1;
-                let small: Rows = i
-                    .rows
-                    .map(|r| [r[0] * grow, r[1] * grow, r[2] * grow, r[3]]);
-                let wants = |g: u32| {
-                    on(cell, g)
-                        && wanted(
-                            &file.groups[g as usize],
-                            &i.rows,
-                            stands,
-                            i.big,
-                            reach,
-                            &soft,
-                        )
-                };
+                let small: Rows = i.rows.map(|r| [r[0] * grow, r[1] * grow, r[2] * grow, r[3]]);
+                let wants = |g: u32| on(cell, g) && wanted(&file.groups[g as usize], &i.rows, stands, i.big, reach, &soft);
                 for &g in parts.iter().filter(|&&g| wants(g)) {
                     for (k, c) in file.groups[g as usize].clusters.iter().enumerate() {
                         if self.old_index && c.source != NONE && on(cell, c.source) {
-                            let wrong = (file.model_part[i.model as usize]
-                                + file.first_part[c.source as usize])
-                                as usize;
+                            let wrong = (file.model_part[i.model as usize] + file.first_part[c.source as usize]) as usize;
                             self.strayed[1] += 1;
                             self.strayed[0] += u32::from(wrong >= file.parts);
                             // Past the end are the parts of whichever zone has the next room.
@@ -883,16 +665,9 @@ impl Counter {
                         all += 1;
                         if seen(c, &small, stands, &planes) {
                             let at = carry(&i.rows, c.centre);
-                            let away =
-                                len(std::array::from_fn(|k| at[k] + stands[k])) - c.radius * i.big;
+                            let away = len(std::array::from_fn(|k| at[k] + stands[k])) - c.radius * i.big;
                             if let Some(all) = &mut self.shown {
-                                all.push(Shown {
-                                    away,
-                                    cell,
-                                    group: g,
-                                    cluster: k as u32,
-                                    copy: Some((group, which as u32)),
-                                });
+                                all.push(Shown { away, cell, group: g, cluster: k as u32, copy: Some((group, which as u32)) });
                             }
                             note(&mut self.seen_of, [content, g, c.page], away);
                             note(&mut self.seen_of, [content, group, i.page], away);
@@ -903,21 +678,10 @@ impl Counter {
                 }
             }
             d.of_copies += all;
-            each(Item {
-                file: content,
-                step: Item::COPIES,
-                away: len(stands),
-                clusters: all,
-                triangles: d.triangles - before,
-            });
+            each(Item { file: content, step: Item::COPIES, away: len(stands), clusters: all, triangles: d.triangles - before });
         }
         // No field reaches further than a zone.
-        for (cell, p) in b
-            .places
-            .iter()
-            .enumerate()
-            .filter(|(c, _)| cells_away(*c) <= 1)
-        {
+        for (cell, p) in b.places.iter().enumerate().filter(|(c, _)| cells_away(*c) <= 1) {
             let stands = stand(cell as u32);
             for m in &of(p.content).meadows {
                 m.grow(stands, &planes, reach / PLANT_ERROR, &mut d);
@@ -957,41 +721,20 @@ impl Counter {
     /// Counts one picture and every way one could turn, and sorts the pages held by that.
     pub fn holds(b: &Brain, files: &[PageFile], eye: &Eye) -> (Holds, Drawn) {
         let count = |all_round: bool| {
-            let mut c = Self {
-                all_round,
-                seen_of: Some(Pages::new()),
-                ..Self::default()
-            };
+            let mut c = Self { all_round, seen_of: Some(Pages::new()), ..Self::default() };
             let d = c.count(b, files, eye, &mut |_| ());
             (c.seen_of.unwrap_or_default(), d)
         };
         let ((seen, drawn), (around, _)) = (count(false), count(true));
         let mut on = vec![false; b.pages.assets.len()];
-        for n in b
-            .nodes
-            .iter()
-            .filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED))
-        {
+        for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
             on[n.asset as usize] = true;
         }
         let mut held = std::collections::HashSet::new();
-        let mut h = Holds {
-            fixed: b.far_shape_pages(),
-            ..Holds::default()
-        };
-        for (i, a) in b
-            .pages
-            .assets
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| a.state != State::Free)
-        {
+        let mut h = Holds { fixed: b.far_shape_pages(), ..Holds::default() };
+        for (i, a) in b.pages.assets.iter().enumerate().filter(|(_, a)| a.state != State::Free) {
             let near = a.key as u32 & NEAR != 0;
-            let shape = b
-                .pages
-                .table
-                .get(a.key & !u64::from(NEAR))
-                .map_or(i, |s| s as usize);
+            let shape = b.pages.table.get(a.key & !u64::from(NEAR)).map_or(i, |s| s as usize);
             if a.refs == 0 {
                 h.spare += u32::from(a.n);
                 continue;
@@ -999,29 +742,16 @@ impl Counter {
             let (file, group) = ((a.key >> 32) as u32, a.key as u32 & !NEAR);
             // A group's near pages come in the order of its pages.
             let first = b.pages.assets[shape].first;
-            let own = (0..u32::from(b.pages.assets[shape].n))
-                .filter(|k| !near || files[file as usize].has_near[(first + k) as usize]);
-            let at = |of: &Pages, k: u32| {
-                of.get(&(file, group, first + k))
-                    .copied()
-                    .filter(|&far| on[shape] && (!near || far < LIVE_AT))
-            };
+            let own = (0..u32::from(b.pages.assets[shape].n)).filter(|k| !near || files[file as usize].has_near[(first + k) as usize]);
+            let at = |of: &Pages, k: u32| of.get(&(file, group, first + k)).copied().filter(|&far| on[shape] && (!near || far < LIVE_AT));
             for k in own {
                 h.again += u32::from(!held.insert((file, near, first + k)));
                 if near {
                     let covered = on[shape] && !around.contains_key(&(file, group, first + k));
-                    h.near[if at(&around, k).is_some() {
-                        0
-                    } else if covered {
-                        1
-                    } else {
-                        2
-                    }] += 1;
+                    h.near[if at(&around, k).is_some() { 0 } else if covered { 1 } else { 2 }] += 1;
                 }
                 match (at(&seen, k), at(&around, k)) {
-                    (Some(far), _) => {
-                        h.seen[usize::from(far >= 250.0) + usize::from(far >= 1000.0)] += 1
-                    }
+                    (Some(far), _) => h.seen[usize::from(far >= 250.0) + usize::from(far >= 1000.0)] += 1,
                     (_, Some(_)) => h.around += 1,
                     _ if on[shape] && !near => h.covered += 1,
                     _ => h.ahead += 1,
@@ -1029,16 +759,11 @@ impl Counter {
             }
         }
         let there = |file: u32, group: u32| {
-            let a = b
-                .pages
-                .table
-                .get(u64::from(file) << 32 | u64::from(group | NEAR));
+            let a = b.pages.table.get(u64::from(file) << 32 | u64::from(group | NEAR));
             a.is_some_and(|a| b.pages.assets[a as usize].state == State::Live)
         };
         for (i, of) in [&seen, &around].into_iter().enumerate() {
-            let counts = of
-                .iter()
-                .filter(|(k, far)| **far < LIVE_AT && files[k.0 as usize].has_near[k.2 as usize]);
+            let counts = of.iter().filter(|(k, far)| **far < LIVE_AT && files[k.0 as usize].has_near[k.2 as usize]);
             h.missed[i] = counts.filter(|(k, _)| !there(k.0, k.1)).count() as u32;
         }
         (h, drawn)
@@ -1057,20 +782,13 @@ impl Meadow {
             let at = |side: f32| ((eye[i] + side * f.reach) / TILE).floor() as i32;
             at(-1.0).max(first)..(at(1.0) + 1).min(last)
         };
-        let widest =
-            format::field::WIDEST * self.shapes.iter().map(|s| s.row.radius).fold(1.0, f32::max);
+        let widest = format::field::WIDEST * self.shapes.iter().map(|s| s.row.radius).fold(1.0, f32::max);
         for z in range(1, f.h) {
             for x in range(0, f.w) {
                 // The whole tile, whatever the height of its ground.
-                let middle = [
-                    (x as f32 + 0.5) * TILE + stands[0],
-                    f.height[0] + 0.5 * f.height[1] + stands[1],
-                    (z as f32 + 0.5) * TILE + stands[2],
-                ];
+                let middle = [(x as f32 + 0.5) * TILE + stands[0], f.height[0] + 0.5 * f.height[1] + stands[1], (z as f32 + 0.5) * TILE + stands[2]];
                 let around = 0.75 * TILE + 0.5 * f.height[1].abs() + 2.0 * f.size[1] * widest + 1.0;
-                let side = (middle[0].abs() - 0.5 * TILE)
-                    .max(0.0)
-                    .hypot((middle[2].abs() - 0.5 * TILE).max(0.0));
+                let side = (middle[0].abs() - 0.5 * TILE).max(0.0).hypot((middle[2].abs() - 0.5 * TILE).max(0.0));
                 let standing = ((f.thin(side).keep * 1.1 * n as f32).ceil() as u32 + 1).min(n);
                 if side >= f.reach || !in_view(planes, middle, around) {
                     continue;
@@ -1078,60 +796,33 @@ impl Meadow {
                 let start = f.start([x, z]);
                 for i in 0..standing {
                     let p = f.plant(start, i, n);
-                    let flat = [(x, p.at[0]), (z, p.at[1])]
-                        .map(|(t, at)| t as f32 * TILE + at as f32 * (TILE / 4_294_967_296.0));
+                    let flat = [(x, p.at[0]), (z, p.at[1])].map(|(t, at)| t as f32 * TILE + at as f32 * (TILE / 4_294_967_296.0));
                     let on: [f32; 2] = std::array::from_fn(|k| (flat[k] - f.origin[k]) / f.step);
-                    if on[0] < 0.0
-                        || on[1] < 0.0
-                        || on[0] >= (f.w - 1) as f32
-                        || on[1] >= (f.h - 1) as f32
-                    {
+                    if on[0] < 0.0 || on[1] < 0.0 || on[0] >= (f.w - 1) as f32 || on[1] >= (f.h - 1) as f32 {
                         continue;
                     }
                     let (col, row) = (on[0] as usize, on[1] as usize);
                     let part = [on[0] - col as f32, on[1] - row as f32];
                     let first = row * f.w as usize + col;
-                    let near = [
-                        first,
-                        first + 1,
-                        first + f.w as usize,
-                        first + f.w as usize + 1,
-                    ]
-                    .map(|i| self.map[i]);
+                    let near = [first, first + 1, first + f.w as usize, first + f.w as usize + 1].map(|i| self.map[i]);
                     let (a, b) = (1.0 - part[0], 1.0 - part[1]);
-                    let mix = |v: [f32; 4]| {
-                        v[0] * a * b
-                            + v[1] * part[0] * b
-                            + v[2] * a * part[1]
-                            + v[3] * part[0] * part[1]
-                    };
+                    let mix = |v: [f32; 4]| v[0] * a * b + v[1] * part[0] * b + v[2] * a * part[1] + v[3] * part[0] * part[1];
                     if p.chance >= mix(near.map(|s| f32::from(s.density))) / 255.0 {
                         continue;
                     }
-                    let high =
-                        mix(near
-                            .map(|s| f.height[0] + f.height[1] / 65_535.0 * f32::from(s.height)));
+                    let high = mix(near.map(|s| f.height[0] + f.height[1] / 65_535.0 * f32::from(s.height)));
                     let from_eye = [flat[0] + stands[0], high + stands[1], flat[1] + stands[2]];
                     let far = len(from_eye);
                     let thin = f.thin(far);
                     if thin.grown(p.rank) <= 0.0 {
                         continue;
                     }
-                    let tall = if f.flags & format::field::TALL != 0 {
-                        mix(near.map(|s| f32::from(s.tall))) / 255.0
-                    } else {
-                        p.tall
-                    };
+                    let tall = if f.flags & format::field::TALL != 0 { mix(near.map(|s| f32::from(s.tall))) / 255.0 } else { p.tall };
                     let size = f.size[0] + (f.size[1] - f.size[0]) * tall;
                     let steps = &self.shapes[(p.shape * f.steps) as usize..][..f.steps as usize];
-                    let far_enough =
-                        |s: &&Shape| s.row.error * size * reach * (0.8 + 0.4 * p.tall) < far;
+                    let far_enough = |s: &&Shape| s.row.error * size * reach * (0.8 + 0.4 * p.tall) < far;
                     let chosen = steps[1..].iter().rfind(far_enough).unwrap_or(&steps[0]);
-                    if in_view(
-                        planes,
-                        from_eye,
-                        chosen.row.radius * size * p.width().max(1.0) + 0.5,
-                    ) {
+                    if in_view(planes, from_eye, chosen.row.radius * size * p.width().max(1.0) + 0.5) {
                         d.plants += 1;
                         d.of_plants += chosen.triangles.len() as u32;
                         // All of a plant is about as near the edge of the picture.
@@ -1163,11 +854,7 @@ impl Loop {
             self.asked = None;
             // The page hears about every frame.
             for _ in 0..every {
-                b.drawn(
-                    self.last.looked_at() as f32,
-                    self.last.triangles as f32,
-                    false,
-                );
+                b.drawn(self.last.looked_at() as f32, self.last.triangles as f32, false);
             }
         }
         if number.is_multiple_of(every) && self.asked.is_none() {
@@ -1178,23 +865,11 @@ impl Loop {
 
     /// The direction, of 45, in which most is drawn.
     pub fn worst(&mut self, b: &Brain, files: &[PageFile], at: WorldPos, aspect: f32) -> Eye {
-        let mut best = (
-            0.0,
-            Eye {
-                at,
-                yaw: 0.0,
-                pitch: 0.0,
-                aspect,
-            },
-        );
+        let mut best = (0.0, Eye { at, yaw: 0.0, pitch: 0.0, aspect });
         for (pitch, count) in [(-90.0f32, 1), (-55.0, 8), (-25.0, 12), (0.0, 16), (30.0, 8)] {
             for k in 0..count {
                 let yaw = k as f32 / count as f32 * std::f32::consts::TAU;
-                let eye = Eye {
-                    yaw,
-                    pitch: pitch.to_radians(),
-                    ..best.1
-                };
+                let eye = Eye { yaw, pitch: pitch.to_radians(), ..best.1 };
                 let full = self.counter.count(b, files, &eye, &mut |_| ()).full().0;
                 if full > best.0 {
                     best = (full, eye);
@@ -1204,6 +879,7 @@ impl Loop {
         best.1
     }
 }
+
 
 /// What one whole zone costs from one distance, whichever way the camera looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1226,66 +902,27 @@ impl PageFile {
     pub fn cost(&self, metres: f32) -> Cost {
         use format::lod::K_OVER_LIMIT;
         let stands = [0.0, -metres, 0.0];
-        let soft = Softness {
-            all: 1.0,
-            far: 0.0,
-            start: 1.0,
-        };
+        let soft = Softness { all: 1.0, far: 0.0, start: 1.0 };
         let on: Vec<bool> = self
             .groups
             .iter()
-            .map(|g| {
-                g.model > 0
-                    || g.error >= NEVER
-                    || format::lod::distance(g.sphere, [0.0, metres, 0.0]) < g.error * K_OVER_LIMIT
-            })
+            .map(|g| g.model > 0 || g.error >= NEVER || format::lod::distance(g.sphere, [0.0, metres, 0.0]) < g.error * K_OVER_LIMIT)
             .collect();
         let mut c = Cost::default();
-        for g in self
-            .groups
-            .iter()
-            .zip(&on)
-            .filter(|(g, on)| **on && g.model == 0)
-            .map(|(g, _)| g)
-        {
-            for k in g
-                .clusters
-                .iter()
-                .filter(|k| k.source == NONE || !on[k.source as usize])
-            {
+        for g in self.groups.iter().zip(&on).filter(|(g, on)| **on && g.model == 0).map(|(g, _)| g) {
+            for k in g.clusters.iter().filter(|k| k.source == NONE || !on[k.source as usize]) {
                 c.land += 1.0;
                 c.triangles += k.triangles as f32;
             }
             for i in &g.copies {
                 let far = len(std::array::from_fn(|k| i.rows[k][3] + stands[k]));
-                let share = if i.gone_at > 0.0 {
-                    ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0)
-                } else {
-                    1.0
-                };
+                let share = if i.gone_at > 0.0 { ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0) } else { 1.0 };
                 if i.gone_at > 0.0 && share * 1.1 <= i.rank {
                     continue;
                 }
-                let wants = |g: u32| {
-                    wanted(
-                        &self.groups[g as usize],
-                        &i.rows,
-                        stands,
-                        i.big,
-                        K_OVER_LIMIT,
-                        &soft,
-                    )
-                };
-                for &g in self.models[i.model as usize]
-                    .1
-                    .iter()
-                    .filter(|&&g| wants(g))
-                {
-                    for k in self.groups[g as usize]
-                        .clusters
-                        .iter()
-                        .filter(|k| k.source == NONE || !wants(k.source))
-                    {
+                let wants = |g: u32| wanted(&self.groups[g as usize], &i.rows, stands, i.big, K_OVER_LIMIT, &soft);
+                for &g in self.models[i.model as usize].1.iter().filter(|&&g| wants(g)) {
+                    for k in self.groups[g as usize].clusters.iter().filter(|k| k.source == NONE || !wants(k.source)) {
                         c.copies += 1.0;
                         c.triangles += k.triangles as f32;
                     }
@@ -1302,65 +939,20 @@ impl PageFile {
 
 impl PageFile {
     /// Which groups of the zone's own shape are on from there, and clusters and triangles of standing copies by model.
-    pub fn drawn_from(
-        &self,
-        metres: f32,
-    ) -> (Vec<bool>, std::collections::HashMap<u32, (u32, u32)>) {
+    pub fn drawn_from(&self, metres: f32) -> (Vec<bool>, std::collections::HashMap<u32, (u32, u32)>) {
         use format::lod::K_OVER_LIMIT;
         let stands = [0.0, -metres, 0.0];
-        let soft = Softness {
-            all: 1.0,
-            far: 0.0,
-            start: 1.0,
-        };
-        let on: Vec<bool> = self
-            .groups
-            .iter()
-            .map(|g| {
-                g.model == 0
-                    && (g.error >= NEVER
-                        || format::lod::distance(g.sphere, [0.0, metres, 0.0])
-                            < g.error * K_OVER_LIMIT)
-            })
-            .collect();
+        let soft = Softness { all: 1.0, far: 0.0, start: 1.0 };
+        let on: Vec<bool> = self.groups.iter().map(|g| g.model == 0 && (g.error >= NEVER || format::lod::distance(g.sphere, [0.0, metres, 0.0]) < g.error * K_OVER_LIMIT)).collect();
         let mut out = std::collections::HashMap::<u32, (u32, u32)>::new();
-        for g in self
-            .groups
-            .iter()
-            .zip(&on)
-            .filter(|(_, on)| **on)
-            .map(|(g, _)| g)
-        {
+        for g in self.groups.iter().zip(&on).filter(|(_, on)| **on).map(|(g, _)| g) {
             for i in &g.copies {
                 let far = len(std::array::from_fn(|k| i.rows[k][3] + stands[k]));
-                let share = if i.gone_at > 0.0 {
-                    ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0)
-                } else {
-                    1.0
-                };
-                if i.gone_at > 0.0 && share * 1.1 <= i.rank {
-                    continue;
-                }
-                let wants = |g: u32| {
-                    wanted(
-                        &self.groups[g as usize],
-                        &i.rows,
-                        stands,
-                        i.big,
-                        K_OVER_LIMIT,
-                        &soft,
-                    )
-                };
-                for &g in self.models[i.model as usize]
-                    .1
-                    .iter()
-                    .filter(|&&g| wants(g))
-                {
-                    for k in self.groups[g as usize]
-                        .clusters
-                        .iter()
-                        .filter(|k| k.source == NONE || !wants(k.source))
-                    {
+                let share = if i.gone_at > 0.0 { ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0) } else { 1.0 };
+                if i.gone_at > 0.0 && share * 1.1 <= i.rank { continue; }
+                let wants = |g: u32| wanted(&self.groups[g as usize], &i.rows, stands, i.big, K_OVER_LIMIT, &soft);
+                for &g in self.models[i.model as usize].1.iter().filter(|&&g| wants(g)) {
+                    for k in self.groups[g as usize].clusters.iter().filter(|k| k.source == NONE || !wants(k.source)) {
                         let s = out.entry(i.model).or_default();
                         *s = (s.0 + 1, s.1 + k.triangles);
                     }
@@ -1405,16 +997,12 @@ impl Costs {
             [c.clusters(), c.triangles]
         };
         // Each distance is 1.41 times the last, up to 16 km.
-        Self {
-            near: std::array::from_fn(|i| at(Self::FIRST * (i as f32 * 0.5).exp2())),
-            record: at(30_000.0),
-        }
+        Self { near: std::array::from_fn(|i| at(Self::FIRST * (i as f32 * 0.5).exp2())), record: at(30_000.0) }
     }
 
     /// The average of several kinds.
     pub fn mean(all: &[Self]) -> Self {
-        let mean =
-            |of: &dyn Fn(&Self) -> f32| all.iter().map(of).sum::<f32>() / all.len().max(1) as f32;
+        let mean = |of: &dyn Fn(&Self) -> f32| all.iter().map(of).sum::<f32>() / all.len().max(1) as f32;
         Self {
             near: std::array::from_fn(|i| std::array::from_fn(|k| mean(&|c| c.near[i][k]))),
             record: std::array::from_fn(|k| mean(&|c| c.record[k])),
@@ -1428,8 +1016,7 @@ impl Costs {
         }
         let at = ((metres / Self::FIRST).max(1.0).log2() * 2.0).min(13.999);
         let (i, part) = (at as usize, at.fract());
-        (self.near[i][k].max(0.1).ln() * (1.0 - part) + self.near[i + 1][k].max(0.1).ln() * part)
-            .exp()
+        (self.near[i][k].max(0.1).ln() * (1.0 - part) + self.near[i + 1][k].max(0.1).ln() * part).exp()
     }
 
     /// What an 81 x 81 grid of these asks of the page, looking the worst way from `high` metres
@@ -1437,32 +1024,20 @@ impl Costs {
     pub fn grid(&self, high: f32, quality: f32) -> [f32; 2] {
         let plants = if high < 20.0 { PLANTS } else { [0.0; 2] };
         let room = [PLACED, AFFORDABLE];
-        std::array::from_fn(|k| {
-            (over_grid(high, 3456.0 / 2234.0, &|d| self.at(d / quality, k)) + plants[k]) / room[k]
-        })
+        std::array::from_fn(|k| (over_grid(high, 3456.0 / 2234.0, &|d| self.at(d / quality, k)) + plants[k]) / room[k])
     }
 }
 
 /// A sphere cuts the vertical camera path in one interval. Find its *actual* first
 /// and last active f32, including grazing hits and cameras below a high deck.
 fn interval((lo, hi): (u32, u32), y: f32, active: impl Fn(f32) -> bool) -> (u32, u32) {
-    if lo >= hi {
-        return (lo, lo);
-    }
-    let mid = y
-        .clamp(f32::from_bits(lo), f32::from_bits(hi - 1))
-        .to_bits();
-    if !active(f32::from_bits(mid)) {
-        return (lo, lo);
-    }
+    if lo >= hi { return (lo, lo); }
+    let mid = y.clamp(f32::from_bits(lo), f32::from_bits(hi - 1)).to_bits();
+    if !active(f32::from_bits(mid)) { return (lo, lo); }
     let edge = |mut a: u32, mut b: u32, left| {
         while a < b {
             let m = a + (b - a) / 2;
-            if active(f32::from_bits(m)) == left {
-                b = m;
-            } else {
-                a = m + 1;
-            }
+            if active(f32::from_bits(m)) == left { b = m; } else { a = m + 1; }
         }
         a
     };
@@ -1478,17 +1053,12 @@ impl PageFile {
         let low = LIMITS[0].0;
         let high = LIMITS[LIMITS.len() - 1].0;
         let span = (low.to_bits(), high.to_bits() + 1);
-        let soft = Softness {
-            all: 1.0,
-            far: 0.0,
-            start: 1.0,
-        };
+        let soft = Softness { all: 1.0, far: 0.0, start: 1.0 };
         let mut spans = vec![span; self.groups.len()];
         for (g, s) in self.groups.iter().zip(&mut spans) {
             if g.model == 0 && g.error < NEVER {
-                *s = interval(span, g.sphere[1], |d| {
-                    format::lod::distance(g.sphere, [0.0, d, 0.0]) < g.error * K_OVER_LIMIT
-                });
+                *s = interval(span, g.sphere[1], |d|
+                    format::lod::distance(g.sphere, [0.0, d, 0.0]) < g.error * K_OVER_LIMIT);
             }
         }
         let mut events = std::collections::BTreeMap::<u32, [i64; 3]>::new();
@@ -1498,13 +1068,9 @@ impl PageFile {
         let mut add = |id: usize, spans: &[(u32, u32)]| {
             let g = &self.groups[id];
             let (a, b) = spans[id];
-            if a >= b {
-                return;
-            }
+            if a >= b { return; }
             let mut change = |start: u32, end: u32, n: i64, tris: u32| {
-                if start >= end {
-                    return;
-                }
+                if start >= end { return; }
                 for (d, sign) in [(start, n), (end, -n)] {
                     let delta = events.entry(d).or_default();
                     delta[usize::from(g.model != 0)] += sign;
@@ -1526,53 +1092,35 @@ impl PageFile {
                 if i.gone_at > 0.0 {
                     span = interval(span, i.rows[1][3], |d| {
                         let far = len([i.rows[0][3], i.rows[1][3] - d, i.rows[2][3]]);
-                        ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0) * 1.1
-                            > i.rank
+                        ((i.gone_at - far) / (i.gone_at - i.thin_from).max(1e-3)).min(1.0) * 1.1 > i.rank
                     });
                 }
-                if span.0 >= span.1 {
-                    continue;
-                }
+                if span.0 >= span.1 { continue; }
                 let parts = &self.models[i.model as usize].1;
                 for &q in parts {
                     let g = &self.groups[q as usize];
                     let y = carry(&i.rows, [g.sphere[0], g.sphere[1], g.sphere[2]])[1];
-                    spans[q as usize] = interval(span, y, |d| {
-                        wanted(g, &i.rows, [0.0, -d, 0.0], i.big, K_OVER_LIMIT, &soft)
-                    });
+                    spans[q as usize] = interval(span, y, |d|
+                        wanted(g, &i.rows, [0.0, -d, 0.0], i.big, K_OVER_LIMIT, &soft));
                 }
-                for &q in parts {
-                    add(q as usize, &spans);
-                }
+                for &q in parts { add(q as usize, &spans); }
             }
         }
         let record = self.record.iter().map(|k| k.triangles as f32).sum::<f32>();
         let mut at = |d, [land, copies, tris]: [i64; 3]| {
-            let mut c = Cost {
-                land: land as f32,
-                copies: copies as f32,
-                triangles: tris as f32,
-            };
-            if land == 0 {
-                c.land = self.record.len() as f32;
-                c.triangles += record;
-            }
+            let mut c = Cost { land: land as f32, copies: copies as f32, triangles: tris as f32 };
+            if land == 0 { c.land = self.record.len() as f32; c.triangles += record; }
             sample(f32::from_bits(d), c);
         };
         let mut total = [0; 3];
         for (d, delta) in events {
-            if d > span.0 {
-                at(d - 1, total);
-            }
-            for k in 0..3 {
-                total[k] += delta[k];
-            }
-            if d < span.1 {
-                at(d, total);
-            }
+            if d > span.0 { at(d - 1, total); }
+            for k in 0..3 { total[k] += delta[k]; }
+            if d < span.1 { at(d, total); }
         }
     }
 }
+
 
 /// What a file costs, for `cook check`: lines to print, the first of them the sentence an
 /// author needs, and whether a grid of 81 x 81 zones
@@ -1581,44 +1129,27 @@ pub fn against_limits(file: &[u8]) -> Result<(Vec<String>, bool), String> {
     let zone = PageFile::read(file)?;
     let (mut lines, mut good) = (Vec::new(), true);
     let costs = Costs::of(&zone);
-    for (name, high, quality) in [
-        ("400 m up, at full detail", 400.0, 1.0),
-        ("the ground, at 0.8 of it", 2.0, 0.8),
-    ] {
+    for (name, high, quality) in [("400 m up, at full detail", 400.0, 1.0), ("the ground, at 0.8 of it", 2.0, 0.8)] {
         let [clusters, triangles] = costs.grid(high, quality);
         let share = clusters.max(triangles) / GOAL;
         good &= share <= 1.0;
-        let verdict = if share <= 1.0 {
-            "fits".to_owned()
-        } else {
-            format!("{share:.2} times too heavy")
-        };
+        let verdict = if share <= 1.0 { "fits".to_owned() } else { format!("{share:.2} times too heavy") };
         lines.push(format!("a grid of zones like this from {name}: {:.0}% of the clusters, {:.0}% of the triangles, 85% is the goal: {verdict}", clusters * 100.0, triangles * 100.0));
     }
     // The guide falls by a constant factor per doubling within each band.
     // Between switches cost is constant, so the largest ratio is at an end.
-    let mut peaks = [(0.0f32, 0.0f32, ""); LIMITS.len() - 1];
+    let mut peaks = [(0.0f32, 0.0f32, ""); LIMITS.len()-1];
     zone.sweep(|d, c| {
         for (peak, band) in peaks.iter_mut().zip(LIMITS.windows(2)) {
             let (a, ca, ta) = band[0];
             let (b, cb, tb) = band[1];
-            if !(a..=b).contains(&d) {
-                continue;
-            }
-            let t = (d / a).log2() / (b / a).log2();
-            let guide = |x: f32, y: f32| x * (y / x).powf(t);
-            let clusters = c.clusters() / guide(ca, cb);
-            let triangles = c.triangles / guide(ta, tb);
+            if !(a..=b).contains(&d) { continue; }
+            let t = (d/a).log2()/(b/a).log2();
+            let guide = |x: f32, y: f32| x * (y/x).powf(t);
+            let clusters = c.clusters()/guide(ca, cb);
+            let triangles = c.triangles/guide(ta, tb);
             if clusters.max(triangles) > peak.0 {
-                *peak = (
-                    clusters.max(triangles),
-                    d,
-                    if clusters > triangles {
-                        "clusters"
-                    } else {
-                        "triangles"
-                    },
-                );
+                *peak = (clusters.max(triangles), d, if clusters > triangles { "clusters" } else { "triangles" });
             }
         }
     });
@@ -1636,16 +1167,11 @@ pub fn against_limits(file: &[u8]) -> Result<(Vec<String>, bool), String> {
             over
         ));
         if let Some(&(ratio, d, what)) = peaks.get(index) {
-            let end = LIMITS[index + 1].0;
-            lines.push(format!(
-                "  {metres} to {end} m: worst {ratio:.2} times the guide in {what} at {d} m"
-            ));
+            let end = LIMITS[index+1].0;
+            lines.push(format!("  {metres} to {end} m: worst {ratio:.2} times the guide in {what} at {d} m"));
         }
     }
-    let (over, metres, what) = peaks
-        .into_iter()
-        .max_by(|a, b| a.0.total_cmp(&b.0))
-        .unwrap();
+    let (over, metres, what) = peaks.into_iter().max_by(|a,b| a.0.total_cmp(&b.0)).unwrap();
     lines.insert(0, if good {
         format!("light enough for a full grid; it weighs most at {metres} m, {over:.2} times the guide in {what}")
     } else {
@@ -1662,11 +1188,7 @@ pub fn over_grid(high: f32, aspect: f32, cost: &dyn Fn(f32) -> f32) -> f32 {
     let mut spots = Vec::new();
     for x in -40 * PARTS - 2..=40 * PARTS + 2 {
         for z in -40 * PARTS - 2..=40 * PARTS + 2 {
-            let at = [
-                x as f32 * pitch / PARTS as f32,
-                -high,
-                z as f32 * pitch / PARTS as f32,
-            ];
+            let at = [x as f32 * pitch / PARTS as f32, -high, z as f32 * pitch / PARTS as f32];
             // A zone's cost goes by the distance to its middle.
             let middle = |v: i32| (v as f32 / PARTS as f32).round() * pitch;
             let away = len([middle(x), high, middle(z)]);
@@ -1677,21 +1199,10 @@ pub fn over_grid(high: f32, aspect: f32, cost: &dyn Fn(f32) -> f32) -> f32 {
     for (down, count) in [(-90.0f32, 1), (-55.0, 8), (-25.0, 12), (0.0, 16), (30.0, 8)] {
         for k in 0..count {
             let yaw = k as f32 / count as f32 * std::f32::consts::TAU;
-            let eye = Eye {
-                at: WorldPos::new(0, 0, [0.0; 3]),
-                yaw,
-                pitch: down.to_radians(),
-                aspect,
-            };
+            let eye = Eye { at: WorldPos::new(0, 0, [0.0; 3]), yaw, pitch: down.to_radians(), aspect };
             let planes = planes(&eye);
             // A part is a ball that reaches a little past its square: clusters do too.
-            most = most.max(
-                spots
-                    .iter()
-                    .filter(|s| in_view(&planes, s.0, pitch / PARTS as f32 * 0.7))
-                    .map(|s| s.1)
-                    .sum(),
-            );
+            most = most.max(spots.iter().filter(|s| in_view(&planes, s.0, pitch / PARTS as f32 * 0.7)).map(|s| s.1).sum());
         }
     }
     most
@@ -1702,29 +1213,12 @@ mod tests {
     use super::*;
     use crate::view;
 
-    #[test]
+#[test]
     fn range_counts_both_sides_of_each_switch() {
         let cluster = |source, triangles| Cluster {
-            centre: [0.0; 3],
-            radius: 0.0,
-            cone: [0.0; 4],
-            source,
-            triangles,
-            moves: false,
-            page: 0,
-            mesh: [0; 2],
-            count: [0; 2],
-            soft: false,
-            open: false,
-        };
+            centre: [0.0; 3], radius: 0.0, cone: [0.0; 4], source, triangles, moves: false, page: 0, mesh: [0; 2], count: [0; 2], soft: false, open: false };
         let copy = |rank| Copy {
-            model: 1,
-            rows: STILL,
-            big: 1.0,
-            rank,
-            thin_from: 1200.0,
-            gone_at: 1700.0,
-            page: 0,
+            model: 1, rows: STILL, big: 1.0, rank, thin_from: 1200.0, gone_at: 1700.0, page: 0,
         };
         let file = PageFile {
             first_page: Vec::new(),
@@ -1732,38 +1226,16 @@ mod tests {
             corners: Vec::new(),
             has_near: vec![false],
             groups: vec![
-                Group {
-                    error: 2.0,
-                    copies: vec![copy(0.0), copy(0.7)],
-                    ..Group::default()
-                },
-                Group {
-                    error: 8.0,
-                    sphere: [40.0, 64.0, 0.0, 220.0],
-                    clusters: vec![cluster(0, 17)],
-                    ..Group::default()
-                },
-                Group {
-                    model: 1,
-                    error: 0.19,
-                    sphere: [0.0, 870.0, 0.0, 0.0],
-                    clusters: vec![cluster(NONE, 23)],
-                    ..Group::default()
-                },
-                Group {
-                    model: 1,
-                    error: NEVER,
-                    clusters: vec![cluster(2, 9)],
-                    ..Group::default()
-                },
+                Group { error: 2.0, copies: vec![copy(0.0), copy(0.7)], ..Group::default() },
+                Group { error: 8.0, sphere: [40.0, 64.0, 0.0, 220.0],
+                    clusters: vec![cluster(0, 17)], ..Group::default() },
+                Group { model: 1, error: 0.19, sphere: [0.0, 870.0, 0.0, 0.0],
+                    clusters: vec![cluster(NONE, 23)], ..Group::default() },
+                Group { model: 1, error: NEVER, clusters: vec![cluster(2, 9)], ..Group::default() },
             ],
             models: vec![([0.0; 4], vec![0, 1]), ([0.0; 4], vec![2, 3])],
-            record: vec![cluster(NONE, 3)],
-            meadows: vec![],
-            parts: 0,
-            part_groups: vec![],
-            first_part: vec![],
-            model_part: vec![],
+            record: vec![cluster(NONE, 3)], meadows: vec![], parts: 0, part_groups: vec![],
+            first_part: vec![], model_part: vec![],
         };
         let mut sampled = vec![];
         file.sweep(|d, c| {
@@ -1771,22 +1243,14 @@ mod tests {
             sampled.push(d);
         });
         for d in [679.905, 1060.095, 1381.82, 1700.0, 2001.0, 8287.9] {
-            assert!(
-                sampled.windows(2).any(|w| (w[0] - d).abs() < 0.02
-                    && w[1] == w[0].next_up()
-                    && file.cost(w[0]) != file.cost(w[1])),
-                "missing {d}"
-            );
+            assert!(sampled.windows(2).any(|w| (w[0]-d).abs() < 0.02
+                && w[1] == w[0].next_up() && file.cost(w[0]) != file.cost(w[1])), "missing {d}");
         }
     }
 
+
     fn eye(yaw: f32, pitch: f32) -> Eye {
-        Eye {
-            at: WorldPos::new(0, 0, [0.0; 3]),
-            yaw,
-            pitch,
-            aspect: 1.547,
-        }
+        Eye { at: WorldPos::new(0, 0, [0.0; 3]), yaw, pitch, aspect: 1.547 }
     }
 
     /// The page's planes and the streamer's say the same of any point, but for their names of
@@ -1795,20 +1259,12 @@ mod tests {
     fn both_kinds_of_planes_agree() {
         for (yaw, pitch) in [(0.0, 0.0), (0.7, -0.4), (2.9, 0.5), (5.4978, -1.2)] {
             let ours = planes(&eye(yaw, pitch));
-            let theirs = view::planes(
-                view::axes(yaw + std::f32::consts::PI, pitch),
-                1.547,
-                60f32.to_radians(),
-            );
+            let theirs = view::planes(view::axes(yaw + std::f32::consts::PI, pitch), 1.547, 60f32.to_radians());
             for i in 0..4000u32 {
-                let of =
-                    |k: u32| (format::field::unit(format::field::pcg(i * 3 + k)) - 0.5) * 200.0;
+                let of = |k: u32| (format::field::unit(format::field::pcg(i * 3 + k)) - 0.5) * 200.0;
                 let p = [of(0), of(1), of(2)];
                 let near_edge = theirs.iter().any(|t| dot(*t, p).abs() < 0.01);
-                assert!(
-                    near_edge || in_view(&ours, p, 0.0) == view::sees(&theirs, p, 0.0),
-                    "{p:?} at {yaw}, {pitch}"
-                );
+                assert!(near_edge || in_view(&ours, p, 0.0) == view::sees(&theirs, p, 0.0), "{p:?} at {yaw}, {pitch}");
             }
         }
     }
@@ -1832,29 +1288,16 @@ mod tests {
             if metres > 16_000.0 {
                 return 0.0;
             }
-            let i = LIMITS
-                .iter()
-                .rposition(|l| l.0 <= metres)
-                .unwrap_or(0)
-                .min(LIMITS.len() - 2);
+            let i = LIMITS.iter().rposition(|l| l.0 <= metres).unwrap_or(0).min(LIMITS.len() - 2);
             let (a, b) = (&LIMITS[i], &LIMITS[i + 1]);
             let part = (metres / a.0).log2() / (b.0 / a.0).log2();
             (of(a).ln() * (1.0 - part) + of(b).ln() * part).exp()
         };
         let mut most = [0.0f32; 2];
         // Metres up, the share of detail to keep, and what plants take near the ground.
-        for (high, quality, plants) in [
-            (2.0, 0.8, PLANTS),
-            (400.0, 1.0, [0.0; 2]),
-            (1000.0, 1.0, [0.0; 2]),
-            (2000.0, 1.0, [0.0; 2]),
-            (8000.0, 1.0, [0.0; 2]),
-        ] {
-            let clusters =
-                (over_grid(high, 1.547, &|d| between(d / quality, |l| l.1)) + plants[0]) / PLACED;
-            let triangles = (over_grid(high, 1.547, &|d| between(d / quality, |l| l.2))
-                + plants[1])
-                / AFFORDABLE;
+        for (high, quality, plants) in [(2.0, 0.8, PLANTS), (400.0, 1.0, [0.0; 2]), (1000.0, 1.0, [0.0; 2]), (2000.0, 1.0, [0.0; 2]), (8000.0, 1.0, [0.0; 2])] {
+            let clusters = (over_grid(high, 1.547, &|d| between(d / quality, |l| l.1)) + plants[0]) / PLACED;
+            let triangles = (over_grid(high, 1.547, &|d| between(d / quality, |l| l.2)) + plants[1]) / AFFORDABLE;
             println!("{high} m: {clusters:.3} and {triangles:.3}");
             most = [most[0].max(clusters), most[1].max(triangles)];
         }

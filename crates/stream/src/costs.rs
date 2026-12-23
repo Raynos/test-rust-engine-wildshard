@@ -54,11 +54,7 @@ pub struct Costs {
 }
 
 pub(crate) type Rows = [[f32; 4]; 3];
-pub(crate) const STILL: Rows = [
-    [1.0, 0.0, 0.0, 0.0],
-    [0.0, 1.0, 0.0, 0.0],
-    [0.0, 0.0, 1.0, 0.0],
-];
+pub(crate) const STILL: Rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
 pub(crate) fn carry(r: &Rows, p: V3) -> V3 {
     std::array::from_fn(|k| r[k][0] * p[0] + r[k][1] * p[1] + r[k][2] * p[2] + r[k][3])
@@ -67,58 +63,29 @@ pub(crate) fn carry(r: &Rows, p: V3) -> V3 {
 /// `a` after `b`.
 pub(crate) fn chain(a: &Rows, b: &Rows) -> Rows {
     std::array::from_fn(|k| {
-        std::array::from_fn(|c| {
-            (0..3).map(|i| a[k][i] * b[i][c]).sum::<f32>() + if c == 3 { a[k][3] } else { 0.0 }
-        })
+        std::array::from_fn(|c| (0..3).map(|i| a[k][i] * b[i][c]).sum::<f32>() + if c == 3 { a[k][3] } else { 0.0 })
     })
 }
 
 pub(crate) fn turned(q: [f32; 4], size: V3, pos: V3) -> Rows {
     let [x, y, z, w] = q;
     let columns = [
-        [
-            1.0 - 2.0 * (y * y + z * z),
-            2.0 * (x * y + w * z),
-            2.0 * (x * z - w * y),
-        ],
-        [
-            2.0 * (x * y - w * z),
-            1.0 - 2.0 * (x * x + z * z),
-            2.0 * (y * z + w * x),
-        ],
-        [
-            2.0 * (x * z + w * y),
-            2.0 * (y * z - w * x),
-            1.0 - 2.0 * (x * x + y * y),
-        ],
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)],
+        [2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)],
+        [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)],
     ];
-    std::array::from_fn(|k| {
-        [
-            columns[0][k] * size[0],
-            columns[1][k] * size[1],
-            columns[2][k] * size[2],
-            pos[k],
-        ]
-    })
+    std::array::from_fn(|k| [columns[0][k] * size[0], columns[1][k] * size[1], columns[2][k] * size[2], pos[k]])
 }
 
 /// Where each mover stands at the start of its path.
 pub(crate) fn stands(shard: &Shard<'_>) -> Vec<Rows> {
     let mut all: Vec<Rows> = Vec::new();
     for m in shard.movers {
-        let own = match shard
-            .clip_keys
-            .get(m.first_key as usize)
-            .filter(|_| m.key_count > 0)
-        {
+        let own = match shard.clip_keys.get(m.first_key as usize).filter(|_| m.key_count > 0) {
             Some(k) => turned(k.rot, [1.0; 3], k.pos),
             None => STILL,
         };
-        let on = usize::try_from(m.parent)
-            .ok()
-            .and_then(|p| all.get(p))
-            .copied()
-            .unwrap_or(STILL);
+        let on = usize::try_from(m.parent).ok().and_then(|p| all.get(p)).copied().unwrap_or(STILL);
         all.push(chain(&on, &own));
     }
     all
@@ -142,11 +109,7 @@ impl Clump {
     #[inline]
     pub fn spread(&self, away: f32) -> [f32; 3] {
         let r = self.radius;
-        [
-            (away - 0.6 * r).max(0.41 * r),
-            away.max(0.71 * r),
-            (away + 0.6 * r).max(0.91 * r),
-        ]
+        [(away - 0.6 * r).max(0.41 * r), away.max(0.71 * r), (away + 0.6 * r).max(0.91 * r)]
     }
     /// The share of its copies that still stand at a distance.
     #[inline]
@@ -176,27 +139,14 @@ pub struct Making {
 impl Making {
     pub fn new(shard: &Shard<'_>) -> Self {
         let t = &shard.tables;
-        let errors: Vec<f32> = t
-            .groups
-            .iter()
-            .map(|g| {
-                if g.error >= NEVER {
-                    f32::MAX
-                } else {
-                    g.error + g.sphere[3] / K_OVER_LIMIT
-                }
-            })
-            .collect();
+        let errors: Vec<f32> = t.groups.iter().map(|g| if g.error >= NEVER { f32::MAX } else { g.error + g.sphere[3] / K_OVER_LIMIT }).collect();
         let balls: Vec<[f32; 4]> = t.models.iter().map(|m| m.sphere).collect();
         Self {
             models: t.groups.iter().map(|g| usize::from(g.model)).collect(),
             found: vec![[0; 2]; errors.len()],
             curves: vec![[[0.0; 2]; STEPS]; balls.len()],
             on: stands(shard),
-            out: Costs {
-                groups: vec![GroupCost::default(); errors.len()],
-                ..Costs::default()
-            },
+            out: Costs { groups: vec![GroupCost::default(); errors.len()], ..Costs::default() },
             open: (NONE, Vec::new()),
             errors,
             balls,
@@ -206,22 +156,14 @@ impl Making {
     pub fn add(&mut self, shard: &Shard<'_>, s: &Segment, raw: &[u8]) -> Result<(), String> {
         let bad = |e: format::Error| format!("{e:?}");
         for (page, number) in raw.as_chunks::<PAGE_SIZE>().0.iter().zip(s.first_page..) {
-            let e = shard
-                .tables
-                .pages
-                .get(number)
-                .ok_or("a page that isn't there")?;
+            let e = shard.tables.pages.get(number).ok_or("a page that isn't there")?;
             if e.kind == page_kind::GEOMETRY {
                 for c in Page::parse(page).map_err(bad)?.clusters {
                     let g = c.group as usize;
                     let triangles = u32::from(c.triangle_count);
                     self.found[g] = [self.found[g][0] + 1, self.found[g][1] + triangles];
                     let ends = step(self.errors[g]).ceil() as usize;
-                    let starts = if c.source == NONE {
-                        0
-                    } else {
-                        (step(self.errors[c.source as usize]).ceil() as usize).min(ends)
-                    };
+                    let starts = if c.source == NONE { 0 } else { (step(self.errors[c.source as usize]).ceil() as usize).min(ends) };
                     for (k, by) in [(starts, 1.0), (ends, -1.0)] {
                         if let Some(s) = self.curves[self.models[g]].get_mut(k) {
                             *s = [s[0] + by, s[1] + by * triangles as f32];
@@ -233,28 +175,17 @@ impl Making {
                     self.out.close(&mut self.open);
                     self.open.0 = e.first_group;
                 }
-                let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover)
-                    .ok()
-                    .and_then(|m| self.on.get(m))
-                    .copied()
-                    .unwrap_or(STILL);
+                let carrier = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().and_then(|m| self.on.get(m)).copied().unwrap_or(STILL);
                 let (runs, placed) = Page::parse_instances(page).map_err(bad)?;
                 for r in runs {
-                    let ball = self
-                        .balls
-                        .get(usize::from(r.model))
-                        .ok_or("copies of a model that isn't there")?;
+                    let ball = self.balls.get(usize::from(r.model)).ok_or("copies of a model that isn't there")?;
                     for i in &placed[usize::from(r.first)..][..usize::from(r.count)] {
                         let [x, y, z] = i.rot.map(|v| f32::from(v) / 32_767.0);
                         let w = (1.0 - x * x - y * y - z * z).max(0.0).sqrt();
                         let size = i.scale.map(half_to_f32);
                         let rows = chain(&carrier, &turned([x, y, z, w], size, i.pos));
                         let big = size.into_iter().fold(0.0, f32::max).max(1.0e-3);
-                        let like = Like {
-                            model: u32::from(r.model),
-                            octave: (big.log2() * 2.0).round() as i32,
-                            thins: [r.thin_from.to_bits(), r.gone_at.to_bits()],
-                        };
+                        let like = Like { model: u32::from(r.model), octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()] };
                         let at = carry(&rows, [ball[0], ball[1], ball[2]]);
                         gather(&mut self.open.1, like, at, ball[3] * big, big.log2());
                     }
@@ -273,11 +204,7 @@ impl Making {
             }
         }
         out.curves = curves;
-        for (g, (&[clusters, triangles], &model)) in out
-            .groups
-            .iter_mut()
-            .zip(self.found.iter().zip(&self.models))
-        {
+        for (g, (&[clusters, triangles], &model)) in out.groups.iter_mut().zip(self.found.iter().zip(&self.models)) {
             g.model = u8::from(model > 0);
             g.fill = triangles.checked_div(clusters).unwrap_or(0) as u8;
         }
@@ -290,8 +217,7 @@ impl Costs {
     pub fn read(file: &[u8]) -> Result<Self, String> {
         let mut words = vec![0u32; file.len().div_ceil(4)];
         bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
-        let shard = Shard::parse(&bytemuck::cast_slice::<u32, u8>(&words)[..file.len()])
-            .map_err(|e| format!("{e:?}"))?;
+        let shard = Shard::parse(&bytemuck::cast_slice::<u32, u8>(&words)[..file.len()]).map_err(|e| format!("{e:?}"))?;
         Self::of(&shard)
     }
 
@@ -310,11 +236,7 @@ impl Costs {
         for g in open.1.drain(..) {
             let middle: V3 = std::array::from_fn(|k| 0.5 * (g.low[k] + g.high[k]));
             let n = g.balls.len() as f32;
-            let radius = g
-                .balls
-                .iter()
-                .map(|b| len(std::array::from_fn(|k| b.0[k] - middle[k])) + b.1)
-                .fold(0.0, f32::max);
+            let radius = g.balls.iter().map(|b| len(std::array::from_fn(|k| b.0[k] - middle[k])) + b.1).fold(0.0, f32::max);
             self.clumps.push(Clump {
                 at: middle,
                 radius,
@@ -330,18 +252,12 @@ impl Costs {
     /// Is it a part of a model that is drawn in copies?
     #[inline]
     pub fn is_model(&self, group: u32) -> bool {
-        self.groups
-            .get(group as usize)
-            .is_some_and(|g| g.model != 0)
+        self.groups.get(group as usize).is_some_and(|g| g.model != 0)
     }
 
     /// As words, to pass on from a worker. [`Costs::from_words`] reads them.
     pub fn to_words(&self) -> Vec<u32> {
-        let mut out = vec![
-            self.groups.len() as u32,
-            self.clumps.len() as u32,
-            self.curves.len() as u32,
-        ];
+        let mut out = vec![self.groups.len() as u32, self.clumps.len() as u32, self.curves.len() as u32];
         out.extend_from_slice(bytemuck::cast_slice(&self.groups));
         out.extend_from_slice(bytemuck::cast_slice(&self.clumps));
         out.extend_from_slice(bytemuck::cast_slice(&self.curves));
@@ -349,29 +265,18 @@ impl Costs {
     }
 
     pub fn from_words(words: &[u32]) -> Option<Self> {
-        let [groups, clumps, curves, rest @ ..] = words else {
-            return None;
-        };
+        let [groups, clumps, curves, rest @ ..] = words else { return None };
         let (a, rest) = rest.split_at_checked(*groups as usize * size_of::<GroupCost>() / 4)?;
         let (b, rest) = rest.split_at_checked(*clumps as usize * size_of::<Clump>() / 4)?;
         let (c, rest) = rest.split_at_checked(*curves as usize * size_of::<Curve>() / 4)?;
-        let out = Self {
-            groups: bytemuck::cast_slice(a).to_vec(),
-            clumps: bytemuck::cast_slice(b).to_vec(),
-            curves: bytemuck::cast_slice(c).to_vec(),
-        };
+        let out = Self { groups: bytemuck::cast_slice(a).to_vec(), clumps: bytemuck::cast_slice(b).to_vec(), curves: bytemuck::cast_slice(c).to_vec() };
         rest.is_empty().then_some(out).filter(Self::holds)
     }
 
     /// Does everything point at something that is there?
     fn holds(&self) -> bool {
-        self.groups
-            .iter()
-            .all(|g| g.first_clump as usize + usize::from(g.clumps) <= self.clumps.len())
-            && self
-                .clumps
-                .iter()
-                .all(|c| (c.curve as usize) < self.curves.len())
+        self.groups.iter().all(|g| g.first_clump as usize + usize::from(g.clumps) <= self.clumps.len())
+            && self.clumps.iter().all(|c| (c.curve as usize) < self.curves.len())
     }
 }
 
@@ -392,13 +297,7 @@ struct Gathered {
 
 fn gather(all: &mut Vec<Gathered>, like: Like, at: V3, radius: f32, big: f32) {
     let k = all.iter().position(|g| g.like == like).unwrap_or_else(|| {
-        all.push(Gathered {
-            like,
-            low: at,
-            high: at,
-            big: 0.0,
-            balls: Vec::new(),
-        });
+        all.push(Gathered { like, low: at, high: at, big: 0.0, balls: Vec::new() });
         all.len() - 1
     });
     let g = &mut all[k];
@@ -415,23 +314,8 @@ mod tests {
     #[test]
     fn words_there_and_back() {
         let mut c = Costs {
-            groups: vec![
-                GroupCost {
-                    first_clump: 0,
-                    clumps: 1,
-                    model: 0,
-                    fill: 90,
-                },
-                GroupCost {
-                    model: 1,
-                    ..GroupCost::default()
-                },
-            ],
-            clumps: vec![Clump {
-                count: 4.0,
-                curve: 0,
-                ..Clump::default()
-            }],
+            groups: vec![GroupCost { first_clump: 0, clumps: 1, model: 0, fill: 90 }, GroupCost { model: 1, ..GroupCost::default() }],
+            clumps: vec![Clump { count: 4.0, curve: 0, ..Clump::default() }],
             curves: vec![[[1.0, 2.0]; STEPS]],
         };
         assert_eq!(Costs::from_words(&c.to_words()).as_ref(), Some(&c));
@@ -439,22 +323,12 @@ mod tests {
         let words = c.to_words();
         assert_eq!(Costs::from_words(&words[..words.len() - 1]), None);
         c.clumps[0].curve = 7;
-        assert_eq!(
-            Costs::from_words(&c.to_words()),
-            None,
-            "a curve that isn't there"
-        );
+        assert_eq!(Costs::from_words(&c.to_words()), None, "a curve that isn't there");
     }
 
     #[test]
     fn copies_thin_out_and_curves_read_between_steps() {
-        let c = Clump {
-            radius: 10.0,
-            count: 9.0,
-            thin_from: 100.0,
-            gone_at: 200.0,
-            ..Clump::default()
-        };
+        let c = Clump { radius: 10.0, count: 9.0, thin_from: 100.0, gone_at: 200.0, ..Clump::default() };
         assert_eq!((c.stand(50.0), c.stand(200.0)), (1.0, 0.0));
         assert!((c.stand(150.0) - 0.55).abs() < 1e-6);
         assert_eq!(Clump::default().stand(1.0e6), 1.0);

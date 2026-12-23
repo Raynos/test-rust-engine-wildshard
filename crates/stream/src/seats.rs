@@ -12,8 +12,8 @@
 
 use crate::brain::{Brain, COPIES, FINE, FIXED, MOST_PACE, Node, Sabotage, TILE_MARK, USED};
 use crate::costs::Costs;
-use crate::meta::{self, ChildRef};
 use crate::nearest::Stands;
+use crate::meta::{self, ChildRef};
 use crate::pool::{Slots, State};
 use crate::pos::{PITCH, path_dist, scale};
 
@@ -193,17 +193,7 @@ fn most_of(n: u32) -> u32 {
 impl Seats {
     pub fn new(seats: [u32; RUNGS], budgets: Needs, needs: Vec<Needs>) -> Self {
         let kinds = needs.len();
-        let out = Sitter {
-            is: Is::Out,
-            chosen: false,
-            tries: 0,
-            seat: 0,
-            turn: 0,
-            on: 0,
-            held: f32::MAX,
-            not_before: 0.0,
-            since: f64::MAX,
-        };
+        let out = Sitter { is: Is::Out, chosen: false, tries: 0, seat: 0, turn: 0, on: 0, held: f32::MAX, not_before: 0.0, since: f64::MAX };
         let rungs = std::array::from_fn(|k| {
             let n = seats[k];
             (n > 0).then(|| Rung {
@@ -217,11 +207,7 @@ impl Seats {
                 edge: f32::MAX,
             })
         });
-        let kinds = if rungs.iter().any(Option::is_some) {
-            kinds
-        } else {
-            0
-        };
+        let kinds = if rungs.iter().any(Option::is_some) { kinds } else { 0 };
         let most = seats.iter().sum::<u32>() as usize;
         Self {
             unlimited: true,
@@ -247,49 +233,29 @@ impl Seats {
     /// Is all there that this needs?
     #[inline]
     pub fn ready(&self, content: u32, what: Needing) -> bool {
-        what.rungs()
-            .iter()
-            .all(|&rung| self.sitter(rung, content).is_none_or(|s| s.is == Is::In))
+        what.rungs().iter().all(|&rung| self.sitter(rung, content).is_none_or(|s| s.is == Is::In))
     }
 
     /// Metres within which something of this kind may be drawn.
     #[inline]
     pub fn held(&self, content: u32, what: Needing, tight: f32) -> f32 {
-        if self.unlimited {
-            return f32::MAX;
-        }
-        let held = what
-            .rungs()
-            .iter()
-            .map(|&rung| self.sitter(rung, content).map_or(f32::MAX, |s| s.held))
-            .fold(f32::MAX, f32::min);
+        if self.unlimited { return f32::MAX; }
+        let held = what.rungs().iter().map(|&rung| self.sitter(rung, content).map_or(f32::MAX, |s| s.held)).fold(f32::MAX, f32::min);
         if held == f32::MAX { held } else { held * tight }
     }
 
     /// The longest that something may sleep, in metres.
     #[inline]
     pub fn nap(&self, what: Needing) -> f32 {
-        if self.unlimited {
-            return f32::MAX;
-        }
-        let edge = what
-            .rungs()
-            .iter()
-            .map(|&rung| self.rungs[rung].as_ref().map_or(f32::MAX, |r| r.edge))
-            .fold(f32::MAX, f32::min);
-        if edge == f32::MAX {
-            edge
-        } else {
-            (edge * LOOK_AGAIN).max(1.0)
-        }
+        if self.unlimited { return f32::MAX; }
+        let edge = what.rungs().iter().map(|&rung| self.rungs[rung].as_ref().map_or(f32::MAX, |r| r.edge)).fold(f32::MAX, f32::min);
+        if edge == f32::MAX { edge } else { (edge * LOOK_AGAIN).max(1.0) }
     }
 
     /// Something that needs tables was turned on, or off.
     pub fn count(&mut self, content: u32, what: Needing, on: bool) {
         for &rung in what.rungs() {
-            let Some(r) = &mut self.rungs[rung] else {
-                continue;
-            };
+            let Some(r) = &mut self.rungs[rung] else { continue };
             let s = &mut r.of[content as usize];
             s.on = if on { s.on + 1 } else { s.on - 1 };
         }
@@ -298,11 +264,7 @@ impl Seats {
     /// Which kinds should sit, and how far out each may still be drawn. They stand in line by how
     /// near they are. The first that breaks a budget gets no seat, nor does anyone behind it.
     fn choose(&mut self, now: f64, speed: f32, jump: bool) {
-        let nearer = if jump {
-            f32::MAX
-        } else {
-            (speed * EDGE_COMES).max(EDGE_LEAST) * (now - self.chose) as f32
-        };
+        let nearer = if jump { f32::MAX } else { (speed * EDGE_COMES).max(EDGE_LEAST) * (now - self.chose) as f32 };
         self.chose = now;
         for (rung, r) in self.rungs.iter_mut().enumerate() {
             let Some(r) = r else { continue };
@@ -316,11 +278,7 @@ impl Seats {
                     }
                     SHADERS => {
                         s.since = s.since.min(now);
-                        if s.is != Is::Out || speed < STAY_SPEED || now - s.since >= STAY_S {
-                            away
-                        } else {
-                            f32::MAX
-                        }
+                        if s.is != Is::Out || speed < STAY_SPEED || now - s.since >= STAY_S { away } else { f32::MAX }
                     }
                     _ => away,
                 };
@@ -329,8 +287,7 @@ impl Seats {
                 }
             }
             let key = &self.key;
-            let by_key =
-                |&a: &u32, &b: &u32| key[a as usize].total_cmp(&key[b as usize]).then(a.cmp(&b));
+            let by_key = |&a: &u32, &b: &u32| key[a as usize].total_cmp(&key[b as usize]).then(a.cmp(&b));
             let most = (most_of(r.slots.all() as u32) as usize).min(self.order.len());
             if most < self.order.len() {
                 self.order.select_nth_unstable_by(most, by_key);
@@ -340,22 +297,14 @@ impl Seats {
             let end = self.order[..most].iter().position(|&c| {
                 let needs = &self.needs[c as usize][rung];
                 (0..8).for_each(|k| sum[k] += needs[k]);
-                key[c as usize] == f32::MAX
-                    || (0..8).any(|k| r.budget[k] > 0 && sum[k] > most_of(r.budget[k]))
+                key[c as usize] == f32::MAX || (0..8).any(|k| r.budget[k] > 0 && sum[k] > most_of(r.budget[k]))
             });
             let end = end.unwrap_or(most);
-            let refused = self.order[end..]
-                .iter()
-                .map(|&c| c as usize)
-                .filter(|&c| key[c] < f32::MAX);
+            let refused = self.order[end..].iter().map(|&c| c as usize).filter(|&c| key[c] < f32::MAX);
             let edge = refused.map(|c| self.near[c][0]).fold(f32::MAX, f32::min);
             // A sharp turn swings the way ahead round, and with it who is refused. Nobody's tables go while they
             // are drawn, so what is drawn may take its time to thin out.
-            let least = if r.edge < f32::MAX {
-                r.edge - nearer
-            } else {
-                0.0
-            };
+            let least = if r.edge < f32::MAX { r.edge - nearer } else { 0.0 };
             r.edge = edge.max(least);
             r.missing = 0;
             for (i, &c) in self.order.iter().enumerate() {
@@ -364,22 +313,14 @@ impl Seats {
                 s.held = match self.near[c as usize][0] / r.edge {
                     _ if r.edge == f32::MAX => f32::MAX,
                     // More kinds than seats, right here.
-                    _ if r.edge <= 0.0 => {
-                        if s.chosen {
-                            f32::MAX
-                        } else {
-                            0.0
-                        }
-                    }
+                    _ if r.edge <= 0.0 => if s.chosen { f32::MAX } else { 0.0 },
                     share if share <= FREE_TO => f32::MAX,
                     share => GONE_AT * r.edge * (GONE_AT - FREE_TO) / (share - FREE_TO),
                 };
                 r.missing += u32::from(s.chosen && s.is == Is::Out);
             }
         }
-        self.unlimited = [FILE, TABLES, MODELS]
-            .into_iter()
-            .all(|k| self.rungs[k].as_ref().is_none_or(|r| r.edge == f32::MAX));
+        self.unlimited = [FILE, TABLES, MODELS].into_iter().all(|k| self.rungs[k].as_ref().is_none_or(|r| r.edge == f32::MAX));
     }
 
     /// Gives seats to kinds that should have one, the nearest first.
@@ -395,47 +336,26 @@ impl Seats {
                         // Nothing was ever drawn from it.
                         r.slots.give_now(s.seat);
                         r.free(&self.needs[content][rung]);
-                        self.gone.push(Seat {
-                            content: content as u32,
-                            rung: rung as u8,
-                            seat: s.seat,
-                            turn: s.turn,
-                        });
+                        self.gone.push(Seat { content: content as u32, rung: rung as u8, seat: s.seat, turn: s.turn });
                     }
                 }
             }
             let near = &self.near;
             while r.missing > 0 && r.coming < COMING[rung] {
-                let waits =
-                    r.of.iter()
-                        .enumerate()
-                        .filter(|(_, s)| s.chosen && s.is == Is::Out && s.not_before <= now);
-                let Some((content, _)) = waits.min_by(|a, b| near[a.0][0].total_cmp(&near[b.0][0]))
-                else {
-                    break;
-                };
+                let waits = r.of.iter().enumerate().filter(|(_, s)| s.chosen && s.is == Is::Out && s.not_before <= now);
+                let Some((content, _)) = waits.min_by(|a, b| near[a.0][0].total_cmp(&near[b.0][0])) else { break };
                 let needs = &self.needs[content][rung];
                 let Some(seat) = r.fits(needs).then(|| r.slots.take()).flatten() else {
-                    let idle =
-                        r.of.iter().enumerate().filter(|(_, s)| {
-                            s.is == Is::In && !s.chosen && (s.on == 0 || careless)
-                        });
+                    let idle = r.of.iter().enumerate().filter(|(_, s)| s.is == Is::In && !s.chosen && (s.on == 0 || careless));
                     let idle = idle.max_by(|a, b| near[a.0][0].total_cmp(&near[b.0][0]));
-                    if let Some((content, _)) =
-                        idle.filter(|_| r.slots.waiting() < COMING[rung] as usize)
-                    {
+                    if let Some((content, _)) = idle.filter(|_| r.slots.waiting() < COMING[rung] as usize) {
                         let s = &mut r.of[content];
                         s.is = Is::Out;
                         let s = *s;
                         // What stands in the zone was drawn until the last frame.
                         r.slots.give(s.seat, frame - 1);
                         r.leaving.push((frame - 1, content as u32));
-                        self.gone.push(Seat {
-                            content: content as u32,
-                            rung: rung as u8,
-                            seat: s.seat,
-                            turn: s.turn,
-                        });
+                        self.gone.push(Seat { content: content as u32, rung: rung as u8, seat: s.seat, turn: s.turn });
                     }
                     break;
                 };
@@ -444,12 +364,7 @@ impl Seats {
                 let s = &mut r.of[content];
                 (s.is, s.seat, s.turn) = (Is::Coming, seat, self.turn);
                 (r.coming, r.missing) = (r.coming + 1, r.missing - 1);
-                self.asks.push(Seat {
-                    content: content as u32,
-                    rung: rung as u8,
-                    seat,
-                    turn: self.turn,
-                });
+                self.asks.push(Seat { content: content as u32, rung: rung as u8, seat, turn: self.turn });
             }
         }
     }
@@ -466,12 +381,7 @@ impl Seats {
     }
 
     pub fn bytes(&self) -> usize {
-        let of: usize = self
-            .rungs
-            .iter()
-            .flatten()
-            .map(|r| r.of.len() * size_of::<Sitter>() + r.slots.all() * 18)
-            .sum();
+        let of: usize = self.rungs.iter().flatten().map(|r| r.of.len() * size_of::<Sitter>() + r.slots.all() * 18).sum();
         of + self.near.len() * (2 * size_of::<[f32; 2]>() + 8 + size_of::<Needs>())
     }
 
@@ -479,18 +389,9 @@ impl Seats {
     /// budget as a share.
     pub fn state(&self) -> [(u32, f32, f32); RUNGS] {
         std::array::from_fn(|k| {
-            let Some(r) = &self.rungs[k] else {
-                return (0, f32::MAX, 0.0);
-            };
-            let full = (0..8)
-                .filter(|&b| r.budget[b] > 0)
-                .map(|b| r.used[b] as f32 / r.budget[b] as f32)
-                .fold(0.0, f32::max);
-            (
-                r.of.iter().filter(|s| s.is == Is::In).count() as u32,
-                r.edge,
-                full,
-            )
+            let Some(r) = &self.rungs[k] else { return (0, f32::MAX, 0.0) };
+            let full = (0..8).filter(|&b| r.budget[b] > 0).map(|b| r.used[b] as f32 / r.budget[b] as f32).fold(0.0, f32::max);
+            (r.of.iter().filter(|s| s.is == Is::In).count() as u32, r.edge, full)
         })
     }
 
@@ -506,15 +407,10 @@ impl Seats {
             for (c, s) in r.of.iter().enumerate() {
                 let drawn = drawn[c][rung];
                 if s.on != drawn {
-                    return Err(format!(
-                        "kind {c}, rung {rung}: counts {} groups on, has {drawn}",
-                        s.on
-                    ));
+                    return Err(format!("kind {c}, rung {rung}: counts {} groups on, has {drawn}", s.on));
                 }
                 if s.on > 0 && s.is != Is::In {
-                    return Err(format!(
-                        "kind {c} is drawn without its tables of rung {rung}"
-                    ));
+                    return Err(format!("kind {c} is drawn without its tables of rung {rung}"));
                 }
                 if s.is != Is::Out {
                     take(c);
@@ -524,18 +420,11 @@ impl Seats {
                 }
             }
             if used != r.used || (0..8).any(|k| r.budget[k] > 0 && used[k] > r.budget[k]) {
-                return Err(format!(
-                    "rung {rung} takes {used:?}, counts {:?}, may take {:?}",
-                    r.used, r.budget
-                ));
+                return Err(format!("rung {rung} takes {used:?}, counts {:?}, may take {:?}", r.used, r.budget));
             }
             let held = taken.iter().filter(|t| **t).count();
             if held + r.slots.free() + r.slots.waiting() != r.slots.all() {
-                return Err(format!(
-                    "seats of rung {rung} leaked: {held} used, {} free, {} waiting",
-                    r.slots.free(),
-                    r.slots.waiting()
-                ));
+                return Err(format!("seats of rung {rung} leaked: {held} used, {} free, {} waiting", r.slots.free(), r.slots.waiting()));
             }
         }
         Ok(())
@@ -549,11 +438,7 @@ pub(crate) fn tighter(tight: f32) -> f32 {
 
 /// Within how many metres something loads that may be drawn within `held`.
 pub(crate) fn loads_to(held: f32) -> f32 {
-    if held == f32::MAX {
-        held
-    } else {
-        held * LOADS_TO
-    }
+    if held == f32::MAX { held } else { held * LOADS_TO }
 }
 
 impl Brain {
@@ -579,18 +464,8 @@ impl Brain {
     /// a pause. `costs` counts only for [`MODELS`], and may be empty. With [`Brain::set_stands`] before
     /// this, its models are as detailed as the nearest copy asks for.
     pub fn tables(&mut self, what: Seat, costs: Option<Costs>) {
-        let Some(r) = self
-            .seats
-            .rungs
-            .get_mut(usize::from(what.rung))
-            .and_then(Option::as_mut)
-        else {
-            return;
-        };
-        let Some(s) =
-            r.of.get_mut(what.content as usize)
-                .filter(|s| s.is == Is::Coming && s.seat == what.seat && s.turn == what.turn)
-        else {
+        let Some(r) = self.seats.rungs.get_mut(usize::from(what.rung)).and_then(Option::as_mut) else { return };
+        let Some(s) = r.of.get_mut(what.content as usize).filter(|s| s.is == Is::Coming && s.seat == what.seat && s.turn == what.turn) else {
             return; // nobody waits for it any more
         };
         r.coming -= 1;
@@ -634,26 +509,14 @@ impl Brain {
     /// Metres within which a node may be drawn, for want of seats.
     #[inline]
     pub(crate) fn held(&self, n: &Node) -> f32 {
-        if n.is(FIXED) {
-            f32::MAX
-        } else {
-            self.seats
-                .held(self.places[n.cell as usize].content, n.needing(), n.tight)
-        }
+        if n.is(FIXED) { f32::MAX } else { self.seats.held(self.places[n.cell as usize].content, n.needing(), n.tight) }
     }
 
     /// The same for what it wears: textures, near pages, and the ground's picture.
     #[inline]
     pub(crate) fn held_worn(&self, n: &Node, picture: bool) -> f32 {
-        let what = if picture {
-            Needing::File
-        } else {
-            Needing::Tables
-        };
-        self.held(n).min(
-            self.seats
-                .held(self.places[n.cell as usize].content, what, n.tight),
-        )
+        let what = if picture { Needing::File } else { Needing::Tables };
+        self.held(n).min(self.seats.held(self.places[n.cell as usize].content, what, n.tight))
     }
 
     /// Once a frame, before anything is drawn or loaded.
@@ -670,15 +533,8 @@ impl Brain {
             self.seats.next.fill(AWAY);
         }
         let pace = (self.dt * 120.0).clamp(1.0, MOST_PACE) as usize;
-        let end = if self.jump {
-            places
-        } else {
-            (self.seats.at + (places / SWEEP + 1) * pace).min(places)
-        };
-        let way = scale(
-            self.far_path,
-            self.cfg.seats_ahead_s / self.cfg.ahead_s.max(0.1),
-        );
+        let end = if self.jump { places } else { (self.seats.at + (places / SWEEP + 1) * pace).min(places) };
+        let way = scale(self.far_path, self.cfg.seats_ahead_s / self.cfg.ahead_s.max(0.1));
         for cell in self.seats.at..end {
             let c = self.places[cell].content as usize;
             if self.closed[c] > 0 {
@@ -700,11 +556,7 @@ impl Brain {
             s.at = 0;
             s.choose(self.now, self.speed, self.jump);
         }
-        self.seats.give(
-            self.now,
-            self.frame,
-            self.cfg.sabotage == Sabotage::TakeSeatsInUse,
-        );
+        self.seats.give(self.now, self.frame, self.cfg.sabotage == Sabotage::TakeSeatsInUse);
         for k in 0..self.seats.gone.len() {
             let s = self.seats.gone[k];
             if usize::from(s.rung) == MODELS {
@@ -738,10 +590,7 @@ impl Brain {
                 // The list of its tiles starts out empty.
                 for a in 0..self.tiles.assets.len() as u32 {
                     let x = &self.tiles.assets[a as usize];
-                    if x.state == State::Live
-                        && (x.key >> 32) as u32 == content
-                        && x.picture == (rung == FILE)
-                    {
+                    if x.state == State::Live && (x.key >> 32) as u32 == content && x.picture == (rung == FILE) {
                         self.tile_change(a | TILE_MARK, true);
                     }
                 }

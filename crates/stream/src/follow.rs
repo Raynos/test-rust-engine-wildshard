@@ -90,19 +90,12 @@ impl Brain {
             // From high above it isn't wanted at all.
             let near = self.soften(&self.soft, top.error * self.reach, NO_CAP) * BAND;
             // Nobody knows yet what stands in a closed one.
-            self.closed[content] == 0
-                && (top.pages == 0
-                    || box_dist(self.local(c), &top.bounds()) >= near
-                    || self.by_key.get(key(c, top.group)).is_some_and(there))
+            self.closed[content] == 0 && (top.pages == 0 || box_dist(self.local(c), &top.bounds()) >= near || self.by_key.get(key(c, top.group)).is_some_and(there))
         })
     }
 
     fn good_enough(&self) -> bool {
-        self.stats
-            .near_px
-            .iter()
-            .chain(&self.stats.seen_px)
-            .all(|&px| px < FLY_PX * 1.02)
+        self.stats.near_px.iter().chain(&self.stats.seen_px).all(|&px| px < FLY_PX * 1.02)
     }
 
     /// The error in pixels that is wanted now. `Config::limit_px` at best.
@@ -135,18 +128,10 @@ impl Brain {
             // What was asked for just now hasn't told yet what it leads to.
             let known = self.want_due.len() < 256 && (self.good_enough() || f.waiting[0] == 0);
             let fast = FINER[usize::from(self.moved > 0.0)];
-            if known {
-                -fast * (1.0 - view / FEW_S).max(0.0)
-            } else {
-                0.0
-            }
+            if known { -fast * (1.0 - view / FEW_S).max(0.0) } else { 0.0 }
         } else if self.moved == 0.0 {
             // Nobody flies on, so all of it will come.
-            if view < FEW_S {
-                -(1.0 + self.cfg.finer_per_s).log2()
-            } else {
-                0.0
-            }
+            if view < FEW_S { -(1.0 + self.cfg.finer_per_s).log2() } else { 0.0 }
         } else if late > 1.0 {
             (1.0 + self.cfg.coarser_per_s).log2() * (late - 1.0).min(1.0)
         } else if late < 0.6 {
@@ -173,11 +158,7 @@ impl Brain {
         for id in self.follow.at..end {
             let n = self.nodes[id];
             if n.is(ON) && n.is(USED) {
-                let [rough, all] = if n.is(FIXED) {
-                    self.judge_zones(id as u32)
-                } else {
-                    self.judge_group(id as u32)
-                };
+                let [rough, all] = if n.is(FIXED) { self.judge_zones(id as u32) } else { self.judge_group(id as u32) };
                 self.follow.areas[0] += rough;
                 self.follow.areas[1] += all;
             }
@@ -209,17 +190,11 @@ impl Brain {
             return sum;
         }
         let n = &self.nodes[id as usize];
-        for (_, &cell) in self.members[(id - self.supers) as usize]
-            .iter()
-            .enumerate()
-            .filter(|(bit, _)| n.kids_on >> bit & 1 == 0)
-        {
+        for (_, &cell) in self.members[(id - self.supers) as usize].iter().enumerate().filter(|(bit, _)| n.kids_on >> bit & 1 == 0) {
             let top = self.zones[self.places[cell as usize].content as usize].top;
             let (at, bx) = (self.local(cell), top.bounds());
             let area = self.area(at, &bx);
-            let due = top.pages > 0
-                && box_dist(at, &bx)
-                    < self.soften(&self.soft, self.whole(top.error * self.reach), NO_CAP);
+            let due = top.pages > 0 && box_dist(at, &bx) < self.soften(&self.soft, self.whole(top.error * self.reach), NO_CAP);
             sum = [sum[0] + if due { area } else { 0.0 }, sum[1] + area];
         }
         sum
@@ -238,14 +213,8 @@ impl Brain {
         let mut tex = a.tex;
         let blurred = (0..usize::from(a.tex_n)).any(|i| {
             let t = self.tex_lists.step(&mut tex, i);
-            let due = !t.is_near()
-                && t.tiles & SKY == 0
-                && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
-            due && self
-                .tiles
-                .table
-                .get(key(content, t.block))
-                .is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
+            let due = !t.is_near() && t.tiles & SKY == 0 && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
+            due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
         });
         let (mut kid, count) = (a.kids, usize::from(a.kids_n));
         if count == 0 {
@@ -261,11 +230,8 @@ impl Brain {
             let bx = k.bounds();
             let area = self.area(at, &bx) / f32::from(k.parents.max(1));
             let (reach, cap) = self.reach_of(&k, n.reach, n.cap);
-            let far = self
-                .soften(&self.soft, self.whole(reach), cap)
-                .min(self.seats.held(content, Needing::of(&k), tighter(n.tight)));
-            let rough = blurred
-                || box_dist(at, &bx) < far && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
+            let far = self.soften(&self.soft, self.whole(reach), cap).min(self.seats.held(content, Needing::of(&k), tighter(n.tight)));
+            let rough = blurred || box_dist(at, &bx) < far && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
             sum = [sum[0] + if rough { area } else { 0.0 }, sum[1] + area];
         }
         sum

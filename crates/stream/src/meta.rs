@@ -94,11 +94,7 @@ impl TexRef {
     /// least error, in metres, of the finer groups that stand in for all of it: nearer than the
     /// reach of that, nothing of the group is drawn. 0 if some of it always is.
     pub fn near(group: u32, which: u16, bare: f32) -> Self {
-        Self {
-            block: NEAR | group,
-            reach: bare,
-            tiles: u32::from(which) << 16 | which.count_ones(),
-        }
+        Self { block: NEAR | group, reach: bare, tiles: u32::from(which) << 16 | which.count_ones() }
     }
     pub fn is_near(&self) -> bool {
         self.block & NEAR != 0

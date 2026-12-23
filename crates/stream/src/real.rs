@@ -15,18 +15,12 @@
 //!   top group too, as far as the field's last plant stands. So do **the textures of skies**.
 //! - **Batches** of placements wait for the top group of every model they place.
 
-use crate::meta::{
-    BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, SKY,
-    TexRef, ZoneInfo,
-};
-use crate::pos::{Box3, PITCH};
-use format::codec::Decoder;
-use format::field::{Fields, WIDEST};
-use format::{
-    BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Segment, Shard, cluster_flags,
-    group_flags, lod, page_kind,
-};
+use crate::meta::{BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, SKY, TexRef, ZoneInfo};
 use std::collections::BTreeMap;
+use crate::pos::{Box3, PITCH};
+use format::field::{Fields, WIDEST};
+use format::codec::Decoder;
+use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Segment, Shard, cluster_flags, group_flags, lod, page_kind};
 
 type Sphere = [f32; 4];
 
@@ -70,11 +64,7 @@ fn join(a: &mut Box3, b: &Box3) {
 
 pub fn half_to_f32(h: u16) -> f32 {
     let (e, m) = (i32::from(h >> 10 & 31), f32::from(h & 1023));
-    let v = if e == 0 {
-        m / 1024.0 * 2f32.powi(-14)
-    } else {
-        (1.0 + m / 1024.0) * 2f32.powi(e - 15)
-    };
+    let v = if e == 0 { m / 1024.0 * 2f32.powi(-14) } else { (1.0 + m / 1024.0) * 2f32.powi(e - 15) };
     if h >> 15 == 1 { -v } else { v }
 }
 
@@ -108,12 +98,8 @@ const LEAST_REACH: f32 = 63.0;
 
 /// How far each side of `b` lies outside `a`, and the distance from `a` to the farthest corner of `b`.
 fn over(a: &Box3, b: &Box3) -> ([f32; 6], f32) {
-    let o: [f32; 6] =
-        std::array::from_fn(|k| if k < 3 { a[k] - b[k] } else { b[k] - a[k] }.max(0.0));
-    let far = (0..3)
-        .map(|k| o[k].max(o[k + 3]).powi(2))
-        .sum::<f32>()
-        .sqrt();
+    let o: [f32; 6] = std::array::from_fn(|k| if k < 3 { a[k] - b[k] } else { b[k] - a[k] }.max(0.0));
+    let far = (0..3).map(|k| o[k].max(o[k + 3]).powi(2)).sum::<f32>().sqrt();
     (o, far)
 }
 
@@ -124,13 +110,7 @@ fn over(a: &Box3, b: &Box3) -> ([f32; 6], f32) {
 /// and the zone's last group.
 fn needed(p: &mut [Piece], kids: &[Vec<u32>], own: &[Box3]) {
     for (g, own) in p.iter_mut().zip(own).filter(|(_, own)| own[0] <= own[3]) {
-        g.bx = std::array::from_fn(|k| {
-            if k < 3 {
-                own[k].max(g.bx[k])
-            } else {
-                own[k].min(g.bx[k])
-            }
-        });
+        g.bx = std::array::from_fn(|k| if k < 3 { own[k].max(g.bx[k]) } else { own[k].min(g.bx[k]) });
     }
     let mut order: Vec<usize> = (0..p.len()).collect();
     order.sort_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
@@ -142,13 +122,7 @@ fn needed(p: &mut [Piece], kids: &[Vec<u32>], own: &[Box3]) {
             let (out, far) = over(&bx, &k.bx);
             if far > may {
                 let part = 1.0 - may / far;
-                bx = std::array::from_fn(|k| {
-                    if k < 3 {
-                        bx[k] - out[k] * part
-                    } else {
-                        bx[k] + out[k] * part
-                    }
-                });
+                bx = std::array::from_fn(|k| if k < 3 { bx[k] - out[k] * part } else { bx[k] + out[k] * part });
             }
         }
         p[i].bx = bx;
@@ -165,29 +139,19 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
     let mut reach = vec![0.0f32; uses.len()];
     for g in p.iter().filter(|g| g.model > 0) {
         let Some(u) = uses[g.model] else { continue };
-        let own = if g.error == NEVER {
-            0.0
-        } else {
-            g.error * u.scale
-        };
+        let own = if g.error == NEVER { 0.0 } else { g.error * u.scale };
         reach[g.model] = reach[g.model].max(own).max(u.error);
     }
     for g in p.iter_mut().filter(|g| g.model > 0) {
         let Some(u) = uses[g.model] else { continue };
         // Any part of the model can be as near as the nearest placement.
         g.bx = u.bx;
-        g.error = if g.error == NEVER {
-            reach[g.model] * 1.01 / BAND
-        } else {
-            g.error * u.scale
-        };
+        g.error = if g.error == NEVER { reach[g.model] * 1.01 / BAND } else { g.error * u.scale };
     }
     let mut kids: Vec<Vec<u32>> = vec![Vec::new(); n];
     for (i, g) in p.iter().enumerate() {
         for &q in &g.parents {
-            kids.get_mut(q as usize)
-                .ok_or("a coarser group that isn't there")?
-                .push(i as u32);
+            kids.get_mut(q as usize).ok_or("a coarser group that isn't there")?.push(i as u32);
         }
     }
     // Homes are found by the boxes round all that is finer: a home must cover what hangs there.
@@ -206,30 +170,20 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
             continue;
         }
         let fits = |q: usize| {
-            q != i
-                && p[q].model == 0
-                && !p[q].batch
-                && kids[q].len() < MAX_KIDS
-                && p[i].error <= p[q].error * BAND
-                && inside(&hull[i], &hull[q])
+            q != i && p[q].model == 0 && !p[q].batch && kids[q].len() < MAX_KIDS
+                && p[i].error <= p[q].error * BAND && inside(&hull[i], &hull[q])
         };
         // The smallest error that will do: it then isn't looked at until it's close.
-        let home = (0..n)
-            .filter(|&q| fits(q))
-            .min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
-        let home = home.ok_or_else(|| {
-            format!("group {i} vanishes at a distance, and no coarser group has room for it")
-        })?;
+        let home = (0..n).filter(|&q| fits(q)).min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
+        let home = home.ok_or_else(|| format!("group {i} vanishes at a distance, and no coarser group has room for it"))?;
         p[i].parents.push(home as u32);
         kids[home].push(i as u32);
         hung += 1;
     }
     for (i, g) in p.iter().enumerate() {
-        for (what, have, most) in [
-            ("finer groups", kids[i].len(), MAX_KIDS),
-            ("coarser groups", g.parents.len(), MAX_PARENTS),
-            ("pages", g.pages, MAX_PAGES),
-        ] {
+        for (what, have, most) in
+            [("finer groups", kids[i].len(), MAX_KIDS), ("coarser groups", g.parents.len(), MAX_PARENTS), ("pages", g.pages, MAX_PAGES)]
+        {
             if have > most {
                 return Err(format!("group {i} has {have} {what}; {most} is the most"));
             }
@@ -237,10 +191,7 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
         for &k in &kids[i] {
             let k = &p[k as usize];
             if k.error > g.error * BAND {
-                return Err(format!(
-                    "a group with error {} is finer than group {i}, with error {}",
-                    k.error, g.error
-                ));
+                return Err(format!("a group with error {} is finer than group {i}, with error {}", k.error, g.error));
             }
         }
     }
@@ -275,19 +226,14 @@ struct Inside {
 }
 
 /// Unpacks a whole file's pages, one segment after another.
-pub(crate) fn each_segment(
-    shard: &Shard<'_>,
-    mut take: impl FnMut(&Segment, &[u8]) -> Result<(), String>,
-) -> Result<(), String> {
+pub(crate) fn each_segment(shard: &Shard<'_>, mut take: impl FnMut(&Segment, &[u8]) -> Result<(), String>) -> Result<(), String> {
     let odd = |e: format::Error| format!("{e:?}");
     let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
     for s in shard.tables.segments.iter() {
         let len = s.raw as usize;
         room.resize(room.len().max(len.div_ceil(4)), 0);
         let raw = &mut bytemuck::cast_slice_mut::<u32, u8>(&mut room)[..len];
-        decoder
-            .decode(s, shard.segment_bytes(s).map_err(odd)?, raw)
-            .map_err(odd)?;
+        decoder.decode(s, shard.segment_bytes(s).map_err(odd)?, raw).map_err(odd)?;
         take(s, raw)?;
     }
     Ok(())
@@ -331,19 +277,10 @@ impl Making {
             return Err("a segment that isn't whole pages".into());
         }
         for (page, number) in pages.iter().zip(s.first_page..) {
-            let e = shard
-                .tables
-                .pages
-                .get(number)
-                .ok_or("a page that isn't there")?;
+            let e = shard.tables.pages.get(number).ok_or("a page that isn't there")?;
             match e.kind {
-                page_kind::GEOMETRY => self
-                    .inside
-                    .geometry(shard, &Page::parse(page).map_err(odd)?)?,
-                page_kind::INSTANCES => {
-                    self.inside
-                        .batch(shard, page, e.first_group as usize, &mut self.pieces)?
-                }
+                page_kind::GEOMETRY => self.inside.geometry(shard, &Page::parse(page).map_err(odd)?)?,
+                page_kind::INSTANCES => self.inside.batch(shard, page, e.first_group as usize, &mut self.pieces)?,
                 _ => {}
             }
         }
@@ -357,41 +294,16 @@ impl Making {
 }
 
 impl Inside {
-    fn batch(
-        &mut self,
-        shard: &Shard<'_>,
-        page: &[u8],
-        batch: usize,
-        pieces: &mut [Piece],
-    ) -> Result<(), String> {
+    fn batch(&mut self, shard: &Shard<'_>, page: &[u8], batch: usize, pieces: &mut [Piece]) -> Result<(), String> {
         let (runs, placed) = Page::parse_instances(page).map_err(|e| format!("{e:?}"))?;
         for r in runs {
             let m = usize::from(r.model);
-            let model = shard
-                .tables
-                .models
-                .get(m)
-                .filter(|_| m > 0)
-                .ok_or("a batch places a model that isn't there")?;
-            let run = placed
-                .get(usize::from(r.first)..usize::from(r.first) + usize::from(r.count))
-                .ok_or("placements out of range")?;
-            let sizes = run.iter().map(|i| {
-                i.scale
-                    .map(|s| half_to_f32(s).abs())
-                    .into_iter()
-                    .fold(0.0, f32::max)
-            });
-            let (big, small) = sizes.fold((0.0f32, f32::MAX), |(big, small), s| {
-                (big.max(s), small.min(s))
-            });
+            let model = shard.tables.models.get(m).filter(|_| m > 0).ok_or("a batch places a model that isn't there")?;
+            let run = placed.get(usize::from(r.first)..usize::from(r.first) + usize::from(r.count)).ok_or("placements out of range")?;
+            let sizes = run.iter().map(|i| i.scale.map(|s| half_to_f32(s).abs()).into_iter().fold(0.0, f32::max));
+            let (big, small) = sizes.fold((0.0f32, f32::MAX), |(big, small), s| (big.max(s), small.min(s)));
             let at = pieces.get_mut(batch).ok_or("a batch without a group")?;
-            let u = self.uses[m].get_or_insert(Use {
-                bx: at.bx,
-                scale: 0.0,
-                least: f32::MAX,
-                error: 0.0,
-            });
+            let u = self.uses[m].get_or_insert(Use { bx: at.bx, scale: 0.0, least: f32::MAX, error: 0.0 });
             join(&mut u.bx, &at.bx);
             u.scale = u.scale.max(big);
             u.least = u.least.min(small);
@@ -406,44 +318,27 @@ impl Inside {
 
     fn geometry(&mut self, shard: &Shard<'_>, p: &Page<'_>) -> Result<(), String> {
         for c in p.clusters {
-            let finer = self
-                .finer
-                .get_mut(c.group as usize)
-                .ok_or("a cluster of a group that isn't there")?;
+            let finer = self.finer.get_mut(c.group as usize).ok_or("a cluster of a group that isn't there")?;
             if !finer.contains(&c.source) {
                 finer.push(c.source);
             }
             // The ball round a cluster holds at every weight.
-            join(
-                &mut self.own[c.group as usize],
-                &sphere_box([c.center[0], c.center[1], c.center[2], c.radius]),
-            );
+            join(&mut self.own[c.group as usize], &sphere_box([c.center[0], c.center[1], c.center[2], c.radius]));
             if c.source != NONE {
-                *self
-                    .coarser
-                    .get_mut(c.source as usize)
-                    .ok_or("a cluster made from a group that isn't there")? += 1;
+                *self.coarser.get_mut(c.source as usize).ok_or("a cluster made from a group that isn't there")? += 1;
             }
             if c.material == BAKED {
                 continue;
             }
-            let Some(m) = shard.materials.get(usize::from(c.material)) else {
-                continue;
-            };
-            let worn = self
-                .wears
-                .get_mut(c.group as usize)
-                .ok_or("a cluster of a group that isn't there")?;
+            let Some(m) = shard.materials.get(usize::from(c.material)) else { continue };
+            let worn = self.wears.get_mut(c.group as usize).ok_or("a cluster of a group that isn't there")?;
             let [metres, units] = wrapping(p, c);
             let wrapped = c.flags & cluster_flags::HAS_UV != 0 && units > 0.0 && metres > 0.0;
             for &t in m.textures.iter().filter(|&&t| t != NONE) {
-                let Some(t) = shard.textures.get(t as usize) else {
-                    continue;
-                };
+                let Some(t) = shard.textures.get(t as usize) else { continue };
                 let size = f32::from(t.width.max(t.height));
                 let texels = if wrapped {
-                    (units / metres * f64::from(t.width) * f64::from(t.height)).sqrt() as f32
-                        / STRETCH
+                    (units / metres * f64::from(t.width) * f64::from(t.height)).sqrt() as f32 / STRETCH
                 } else if t.flags & 2 != 0 {
                     PLAIN_TEXELS
                 } else {
@@ -479,38 +374,17 @@ impl RealZone {
         if top == NONE {
             return Err("the zone has no top group".into());
         }
-        let Inside {
-            uses,
-            coarser,
-            finer,
-            wears,
-            mut own,
-        } = inside;
+        let Inside { uses, coarser, finer, wears, mut own } = inside;
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
         // The top group holds the ground picture, plants and skies of the whole zone.
-        own.iter_mut()
-            .enumerate()
-            .filter(|(i, _)| *i == top as usize || pieces[*i].model > 0)
-            .for_each(|(_, b)| *b = NOTHING);
+        own.iter_mut().enumerate().filter(|(i, _)| *i == top as usize || pieces[*i].model > 0).for_each(|(_, b)| *b = NOTHING);
         needed(&mut pieces, &kids, &own);
         let (mut tex, mut unlisted) = spread(&pieces, wears);
         let mut picture = None;
         if let Some(g) = shard.ground {
-            let first = shard
-                .textures
-                .get(g.texture as usize)
-                .ok_or("a ground picture without its texture")?
-                .first_mip as usize;
-            let mips = shard
-                .texture_mips
-                .get(first..first + GROUND_MIPS.len())
-                .ok_or("a ground picture without its mips")?;
-            let blocks = std::array::from_fn(|i| {
-                (
-                    mips[i].first_tile,
-                    u32::from(mips[i].tiles_x) * u32::from(mips[i].tiles_y),
-                )
-            });
+            let first = shard.textures.get(g.texture as usize).ok_or("a ground picture without its texture")?.first_mip as usize;
+            let mips = shard.texture_mips.get(first..first + GROUND_MIPS.len()).ok_or("a ground picture without its mips")?;
+            let blocks = std::array::from_fn(|i| (mips[i].first_tile, u32::from(mips[i].tiles_x) * u32::from(mips[i].tiles_y)));
             unlisted += hang_picture(&mut tex[top as usize], blocks);
             picture = Some(blocks.map(|b| b.0));
         }
@@ -521,22 +395,14 @@ impl RealZone {
         // copies the smallest counts, whose finer parts come in nearest.
         let bare = |i: usize| {
             let errors = finer[i].iter().map(|&k| {
-                let Some(k) = pieces.get(k as usize) else {
-                    return 0.0;
-                };
+                let Some(k) = pieces.get(k as usize) else { return 0.0 };
                 k.error * uses[k.model].map_or(1.0, |u| u.least / u.scale.max(1.0e-6))
             });
             errors.reduce(f32::min).unwrap_or(0.0)
         };
         for (i, (list, g)) in tex.iter_mut().zip(&groups).enumerate() {
-            let has = |k: &u32| {
-                t.pages
-                    .get(g.first_page + k)
-                    .is_some_and(|p| p.near_page != NONE)
-            };
-            let which = (0..u32::from(g.page_count).min(16))
-                .filter(has)
-                .fold(0u16, |all, k| all | 1 << k);
+            let has = |k: &u32| t.pages.get(g.first_page + k).is_some_and(|p| p.near_page != NONE);
+            let which = (0..u32::from(g.page_count).min(16)).filter(has).fold(0u16, |all, k| all | 1 << k);
             if which != 0 {
                 list.push(TexRef::near(i as u32, which, bare(i)));
             }
@@ -544,9 +410,7 @@ impl RealZone {
         let describe = |i: u32| {
             let g = groups[i as usize];
             // The list holds clusters, however full they are, so count each as a full one.
-            let coarse = (coarser[i as usize] * 255)
-                .div_ceil(u32::from(g.cluster_count).max(1))
-                .min(255) as u8;
+            let coarse = (coarser[i as usize] * 255).div_ceil(u32::from(g.cluster_count).max(1)).min(255) as u8;
             ChildRef {
                 bounds: ChildRef::pack_bounds(&pieces[i as usize].bx),
                 group: i,
@@ -554,40 +418,17 @@ impl RealZone {
                 error: pieces[i as usize].error,
                 tris: (u32::from(g.cluster_count) * CLUSTER_TRIS).min(65_535) as u16,
                 pages: g.page_count as u8,
-                parents: if i == top {
-                    1
-                } else {
-                    pieces[i as usize].parents.len() as u8
-                },
+                parents: if i == top { 1 } else { pieces[i as usize].parents.len() as u8 },
                 coarse,
                 space: 0,
                 shader: 255,
-                tier: g.tier
-                    | if g.model > 0 {
-                        MODEL | COPIES
-                    } else if g.flags & group_flags::BATCH != 0 {
-                        COPIES
-                    } else {
-                        0
-                    },
+                tier: g.tier | if g.model > 0 { MODEL | COPIES } else if g.flags & group_flags::BATCH != 0 { COPIES } else { 0 },
             }
         };
-        let lists = kids
-            .iter()
-            .map(|l| l.iter().map(|&k| describe(k)).collect())
-            .collect();
-        let ups = pieces
-            .iter()
-            .map(|p| p.parents.iter().map(|&u| describe(u)).collect())
-            .collect();
+        let lists = kids.iter().map(|l| l.iter().map(|&k| describe(k)).collect()).collect();
+        let ups = pieces.iter().map(|p| p.parents.iter().map(|&u| describe(u)).collect()).collect();
         let info = ZoneInfo {
-            bounds: std::array::from_fn(|k| {
-                if k < 3 {
-                    h.bounds_min[k]
-                } else {
-                    h.bounds_max[k - 3]
-                }
-            }),
+            bounds: std::array::from_fn(|k| if k < 3 { h.bounds_min[k] } else { h.bounds_max[k - 3] }),
             top: describe(top),
             far_pages: 0,
             shader_groups: shard.shader_groups.len() as u8,
@@ -621,12 +462,7 @@ impl RealZone {
         for k in self.kids.iter().flatten() {
             if !std::mem::replace(&mut seen[k.group as usize], true) {
                 let s = &mut out[usize::from((k.tier & !(MODEL | COPIES)).min(11))];
-                *s = (
-                    s.0 + 1,
-                    s.1 + u32::from(k.tris),
-                    s.2.min(k.error),
-                    s.3.max(k.error),
-                );
+                *s = (s.0 + 1, s.1 + u32::from(k.tris), s.2.min(k.error), s.3.max(k.error));
             }
         }
         out
@@ -639,10 +475,7 @@ impl RealZone {
         &self.ups[group as usize]
     }
     pub fn record(&self, group: u32) -> Record<'_> {
-        Record {
-            kids: self.kids(group),
-            tex: self.tex(group),
-        }
+        Record { kids: self.kids(group), tex: self.tex(group) }
     }
 }
 
@@ -660,32 +493,17 @@ type Blocks = BTreeMap<u32, (u32, f32)>;
 fn wrapping(p: &Page<'_>, c: &format::Cluster) -> [f64; 2] {
     let (mut metres, mut units) = (0.0f64, 0.0f64);
     let points = p.points.get(usize::from(c.first_point)..).unwrap_or(&[]);
-    let tris = p
-        .triangles
-        .get(usize::from(c.first_triangle)..)
-        .unwrap_or(&[]);
+    let tris = p.triangles.get(usize::from(c.first_triangle)..).unwrap_or(&[]);
     for t in tris.iter().take(usize::from(c.triangle_count)) {
-        let Some([a, b, d]) = corners(points, t) else {
-            continue;
-        };
+        let Some([a, b, d]) = corners(points, t) else { continue };
         let grid = 2f64.powi(-i32::from(c.grid_log2));
-        let side = |q: &format::Point| {
-            std::array::from_fn::<f64, 3, _>(|k| {
-                (f64::from(q.pos()[k]) - f64::from(a.pos()[k])) * grid
-            })
-        };
+        let side = |q: &format::Point| std::array::from_fn::<f64, 3, _>(|k| (f64::from(q.pos()[k]) - f64::from(a.pos()[k])) * grid);
         let (u, v) = (side(b), side(d));
-        let cross = [
-            u[1] * v[2] - u[2] * v[1],
-            u[2] * v[0] - u[0] * v[2],
-            u[0] * v[1] - u[1] * v[0],
-        ];
+        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         metres += cross.iter().map(|x| x * x).sum::<f64>().sqrt();
-        let flat = |q: &format::Point| {
-            std::array::from_fn::<f64, 2, _>(|k| {
-                (f64::from(q.uv()[k]) - f64::from(a.uv()[k])) * 2f64.powi(-i32::from(c.uv_log2[k]))
-            })
-        };
+        let flat = |q: &format::Point| std::array::from_fn::<f64, 2, _>(|k| {
+            (f64::from(q.uv()[k]) - f64::from(a.uv()[k])) * 2f64.powi(-i32::from(c.uv_log2[k]))
+        });
         let (u, v) = (flat(b), flat(d));
         units += (u[0] * v[1] - u[1] * v[0]).abs();
     }
@@ -705,26 +523,14 @@ const SKY_REACH: [f32; 2] = [1.5 * PITCH, 0.5 * PITCH + 300.0];
 /// The texture blocks that the zone's skies wear.
 fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {
     let mut list = Vec::new();
-    let skies = shard
-        .spaces
-        .iter()
-        .filter_map(|s| shard.materials.get(s.sky_material as usize));
-    for t in skies
-        .flat_map(|m| m.textures)
-        .filter_map(|t| shard.textures.get(t as usize))
-    {
+    let skies = shard.spaces.iter().filter_map(|s| shard.materials.get(s.sky_material as usize));
+    for t in skies.flat_map(|m| m.textures).filter_map(|t| shard.textures.get(t as usize)) {
         for k in 0..u32::from(t.mips) {
-            let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else {
-                continue;
-            };
+            let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else { continue };
             let reach = SKY_REACH[usize::from(m.width.max(m.height) > SKY_TEXELS)];
             let n = u32::from(m.tiles_x) * u32::from(m.tiles_y);
             for first in (0..n).step_by(MAX_PAGES) {
-                list.push(TexRef {
-                    block: m.first_tile + first,
-                    reach,
-                    tiles: (n - first).min(MAX_PAGES as u32) | SKY,
-                });
+                list.push(TexRef { block: m.first_tile + first, reach, tiles: (n - first).min(MAX_PAGES as u32) | SKY });
             }
         }
     }
@@ -744,43 +550,20 @@ fn plants_wear(shard: &Shard<'_>) -> Result<(Vec<TexRef>, Vec<[u32; 2]>), String
     }
     let bytes = fields.unpack_pages(materials, spaces).map_err(odd)?;
     let mut copy = Vec::new();
-    let pages = aligned(&bytes, &mut copy)
-        .as_chunks::<{ format::PAGE_SIZE }>()
-        .0;
+    let pages = aligned(&bytes, &mut copy).as_chunks::<{ format::PAGE_SIZE }>().0;
     for (i, f) in fields.rows.iter().enumerate() {
         // All its shapes at their finest step.
         let mut worn = [0.0f64; 2];
         for shape in 0..f.shapes {
-            let s = fields
-                .shapes
-                .get((f.first_shape + shape * f.steps) as usize)
-                .ok_or("a field without its shapes")?;
-            let page = Page::parse(
-                pages
-                    .get(s.page as usize)
-                    .ok_or("a plant without its page")?,
-            )
-            .map_err(odd)?;
-            for c in page
-                .clusters
-                .iter()
-                .skip(s.first_cluster.into())
-                .take(s.clusters.into())
-            {
+            let s = fields.shapes.get((f.first_shape + shape * f.steps) as usize).ok_or("a field without its shapes")?;
+            let page = Page::parse(pages.get(s.page as usize).ok_or("a plant without its page")?).map_err(odd)?;
+            for c in page.clusters.iter().skip(s.first_cluster.into()).take(s.clusters.into()) {
                 let [metres, units] = wrapping(&page, c);
                 worn = [worn[0] + metres, worn[1] + units];
             }
         }
-        let worn_by = shard
-            .materials
-            .get(f.material as usize)
-            .ok_or("a field without its material")?;
-        for t in worn_by
-            .textures
-            .iter()
-            .filter(|&&t| t != NONE)
-            .filter_map(|&t| shard.textures.get(t as usize))
-        {
+        let worn_by = shard.materials.get(f.material as usize).ok_or("a field without its material")?;
+        for t in worn_by.textures.iter().filter(|&&t| t != NONE).filter_map(|&t| shard.textures.get(t as usize)) {
             // The biggest plants, at their widest, show a level from furthest off.
             let across = f64::from(f.size[1]) * f64::from(WIDEST).sqrt();
             let texels = if worn[0] > 0.0 && worn[1] > 0.0 {
@@ -791,14 +574,11 @@ fn plants_wear(shard: &Shard<'_>) -> Result<(Vec<TexRef>, Vec<[u32; 2]>), String
             let mut worn = Blocks::new();
             add_mips(&mut worn, shard, t, (texels as f32 / STRETCH).max(1.0e-3));
             for k in 0..u32::from(t.mips) {
-                let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else {
-                    continue;
-                };
+                let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else { continue };
                 if m.width.max(m.height) > PLANT_TEXELS {
                     continue;
                 }
-                let first =
-                    m.first_tile..m.first_tile + u32::from(m.tiles_x) * u32::from(m.tiles_y);
+                let first = m.first_tile..m.first_tile + u32::from(m.tiles_x) * u32::from(m.tiles_y);
                 for (&block, seen) in worn.range_mut(first) {
                     seen.1 = f32::MAX; // as long as there are plants
                     needed.push([i as u32, block]);
@@ -810,40 +590,23 @@ fn plants_wear(shard: &Shard<'_>) -> Result<(Vec<TexRef>, Vec<[u32; 2]>), String
             }
         }
     }
-    let mut list: Vec<_> = blocks
-        .into_iter()
-        .map(|(block, (tiles, reach))| TexRef {
-            block,
-            reach,
-            tiles,
-        })
-        .collect();
+    let mut list: Vec<_> = blocks.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach, tiles }).collect();
     list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
     needed.dedup();
     Ok((list, needed))
 }
 
 fn corners<'p>(points: &'p [format::Point], t: &[u8; 4]) -> Option<[&'p format::Point; 3]> {
-    Some([
-        points.get(usize::from(t[0]))?,
-        points.get(usize::from(t[1]))?,
-        points.get(usize::from(t[2]))?,
-    ])
+    Some([points.get(usize::from(t[0]))?, points.get(usize::from(t[1]))?, points.get(usize::from(t[2]))?])
 }
 
 fn add_mips(to: &mut Blocks, shard: &Shard<'_>, t: &format::Texture, texels: f32) {
     let mips = u32::from(t.mips);
     for i in 0..u32::from(t.layers) * mips {
-        let Some(m) = shard.texture_mips.get((t.first_mip + i) as usize) else {
-            continue;
-        };
+        let Some(m) = shard.texture_mips.get((t.first_mip + i) as usize) else { continue };
         let mip = i % mips;
         // Mip k is blended in until a pixel covers two of its texels. The last never ends.
-        let seen = if mip + 1 == mips {
-            f32::MAX
-        } else {
-            2.0 * PIXELS * (1u32 << mip.min(16)) as f32 / texels
-        };
+        let seen = if mip + 1 == mips { f32::MAX } else { 2.0 * PIXELS * (1u32 << mip.min(16)) as f32 / texels };
         let n = u32::from(m.tiles_x) * u32::from(m.tiles_y);
         for first in (0..n).step_by(MAX_PAGES) {
             let b = to.entry(m.first_tile + first).or_insert((0, 0.0));
@@ -868,13 +631,7 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
         let own = p[i].error * lod::K_OVER_LIMIT;
         // Nothing is worn beyond the group's own reach.
         wears[i].values_mut().for_each(|b| b.1 = b.1.min(own));
-        let Some(&up) = p[i]
-            .parents
-            .iter()
-            .min_by(|&&a, &&b| p[a as usize].error.total_cmp(&p[b as usize].error))
-        else {
-            continue;
-        };
+        let Some(&up) = p[i].parents.iter().min_by(|&&a, &&b| p[a as usize].error.total_cmp(&p[b as usize].error)) else { continue };
         let above = p[up as usize].error * lod::K_OVER_LIMIT;
         // Those seen from furthest go first: they suit a coarser group best.
         let mut list: Vec<_> = std::mem::take(&mut wears[i]).into_iter().collect();
@@ -883,31 +640,16 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
             let full = list.len() - at + wears[i].len() > MOST_BLOCKS;
             let to = &wears[up as usize];
             let suits = above <= 4.0 * seen && to.len() < MOST_BLOCKS;
-            let home = if full || suits || to.contains_key(&block) {
-                up as usize
-            } else {
-                i
-            };
+            let home = if full || suits || to.contains_key(&block) { up as usize } else { i };
             // The coarser one may be that much further away.
-            let seen = if home == i {
-                seen
-            } else {
-                seen + over(&p[home].bx, &p[i].bx).1
-            };
+            let seen = if home == i { seen } else { seen + over(&p[home].bx, &p[i].bx).1 };
             let b = wears[home].entry(block).or_insert((0, 0.0));
             *b = (b.0.max(n), b.1.max(seen));
         }
     }
     let mut unlisted = 0;
     let lists = wears.into_iter().map(|w| {
-        let mut list: Vec<TexRef> = w
-            .into_iter()
-            .map(|(block, (tiles, reach))| TexRef {
-                block,
-                reach,
-                tiles,
-            })
-            .collect();
+        let mut list: Vec<TexRef> = w.into_iter().map(|(block, (tiles, reach))| TexRef { block, reach, tiles }).collect();
         // The ones seen from furthest matter most: the rest only sharpen them.
         list.sort_by(|a, b| b.reach.total_cmp(&a.reach));
         unlisted += list.len().saturating_sub(MOST_BLOCKS) as u32;
@@ -923,11 +665,7 @@ fn hang_picture(list: &mut Vec<TexRef>, mips: [(u32, u32); 3]) -> u32 {
     let refs = mips.iter().enumerate().map(|(i, &(block, tiles))| {
         // A mip is seen until the next one has taken over from it. The last never ends.
         let reach = GROUND_BANDS.get(i + 1).map_or(f32::MAX, |band| band[1]);
-        TexRef {
-            block,
-            reach,
-            tiles: tiles | PICTURE,
-        }
+        TexRef { block, reach, tiles: tiles | PICTURE }
     });
     list.splice(0..0, refs);
     let lost = list.len().saturating_sub(MOST_BLOCKS);
@@ -973,22 +711,11 @@ mod tests {
 
     #[test]
     fn a_ground_picture_is_there_for_its_bands() {
-        let old = |n: usize| {
-            (0..n as u32)
-                .map(|i| TexRef {
-                    block: 100 + i,
-                    reach: 50.0,
-                    tiles: 1,
-                })
-                .collect::<Vec<_>>()
-        };
+        let old = |n: usize| (0..n as u32).map(|i| TexRef { block: 100 + i, reach: 50.0, tiles: 1 }).collect::<Vec<_>>();
         let mut list = old(2);
         assert_eq!(hang_picture(&mut list, [(7, 4), (11, 1), (12, 1)]), 0);
         let seen: Vec<_> = list.iter().map(|t| (t.block, t.reach, t.count())).collect();
-        assert_eq!(
-            seen[..3],
-            [(7, 12_000.0, 4), (11, 23_000.0, 1), (12, f32::MAX, 1)]
-        );
+        assert_eq!(seen[..3], [(7, 12_000.0, 4), (11, 23_000.0, 1), (12, f32::MAX, 1)]);
         assert_eq!(list.len(), 5);
         // A full list keeps the picture, and says what it lost.
         let mut list = old(MOST_BLOCKS);
@@ -998,41 +725,21 @@ mod tests {
 
     #[test]
     fn plants_get_their_textures_from_the_top_group() {
-        let t = |block, reach| TexRef {
-            block,
-            reach,
-            tiles: 1,
-        };
+        let t = |block, reach| TexRef { block, reach, tiles: 1 };
         let mut list = vec![t(100, 50.0), t(101, 40.0)];
         hang_picture(&mut list, [(7, 4), (11, 1), (12, 1)]);
-        assert_eq!(
-            hang(&mut list, vec![t(200, 130.0), t(101, 130.0), t(201, 20.0)]),
-            0
-        );
+        assert_eq!(hang(&mut list, vec![t(200, 130.0), t(101, 130.0), t(201, 20.0)]), 0);
         let blocks: Vec<_> = list.iter().map(|t| (t.block, t.reach)).collect();
-        assert_eq!(
-            blocks[3..],
-            [(200, 130.0), (201, 20.0), (100, 50.0), (101, 130.0)]
-        );
+        assert_eq!(blocks[3..], [(200, 130.0), (201, 20.0), (100, 50.0), (101, 130.0)]);
         // A full list keeps the plants', and says what it lost.
         let mut list: Vec<_> = (0..MOST_BLOCKS as u32).map(|i| t(100 + i, 50.0)).collect();
         assert_eq!(hang(&mut list, vec![t(7, 130.0), t(8, 130.0)]), 2);
-        assert_eq!(
-            (list.len(), list[0].block, list[1].block),
-            (MOST_BLOCKS, 7, 8)
-        );
+        assert_eq!((list.len(), list[0].block, list[1].block), (MOST_BLOCKS, 7, 8));
     }
 
     fn piece(half: f32, error: f32, parents: &[u32], model: usize, batch: bool) -> Piece {
         let bx = [-half, -half, -half, half, half, half];
-        Piece {
-            bx,
-            error,
-            parents: parents.to_vec(),
-            model,
-            batch,
-            pages: 1,
-        }
+        Piece { bx, error, parents: parents.to_vec(), model, batch, pages: 1 }
     }
 
     #[test]
@@ -1047,18 +754,8 @@ mod tests {
             let half = [60.0, 25.0, 10.0, 4.0][step];
             let c: [f32; 3] = std::array::from_fn(|_| (rng.unit() - 0.5) * 300.0);
             *own = std::array::from_fn(|k| c[k % 3] + if k < 3 { -half } else { half });
-            let up = if step == 0 {
-                vec![0]
-            } else {
-                vec![
-                    (i - 16) as u32,
-                    ((i - 1) % 16 + 1) as u32 / 2 + 16 * (step as u32 - 1) + 1,
-                ]
-            };
-            let mut up: Vec<u32> = up
-                .into_iter()
-                .filter(|&u| u == 0 || (u as usize - 1) / 16 + 1 == step)
-                .collect();
+            let up = if step == 0 { vec![0] } else { vec![(i - 16) as u32, ((i - 1) % 16 + 1) as u32 / 2 + 16 * (step as u32 - 1) + 1] };
+            let mut up: Vec<u32> = up.into_iter().filter(|&u| u == 0 || (u as usize - 1) / 16 + 1 == step).collect();
             up.dedup();
             up.iter().for_each(|&u| kids[u as usize].push(i as u32));
             let mut g = piece(400.0, [12.0, 3.0, 1.0, 0.2][step], &up, 0, false);
@@ -1066,29 +763,17 @@ mod tests {
             p.push(g);
         }
         needed(&mut p, &kids, &own);
-        let ungrown = own[1..]
-            .iter()
-            .zip(&p[1..])
-            .filter(|(o, g)| **o == g.bx)
-            .count();
+        let ungrown = own[1..].iter().zip(&p[1..]).filter(|(o, g)| **o == g.bx).count();
         assert!(ungrown >= 16, "every box grew");
         let mut used = 0;
         for _ in 0..200_000 {
             let at: [f32; 3] = std::array::from_fn(|_| (rng.unit() - 0.5) * 900.0);
             let reach = LEAST_REACH * 2f32.powf(rng.unit() * 5.0);
             for (g, kids) in p.iter().zip(&kids) {
-                for k in kids
-                    .iter()
-                    .map(|&k| &p[k as usize])
-                    .filter(|k| crate::pos::box_dist(at, &k.bx) <= k.error * reach)
-                {
+                for k in kids.iter().map(|&k| &p[k as usize]).filter(|k| crate::pos::box_dist(at, &k.bx) <= k.error * reach) {
                     used += usize::from(!inside(&k.bx, &g.bx));
                     let d = crate::pos::box_dist(at, &g.bx);
-                    assert!(
-                        d <= g.error * BAND * reach,
-                        "a coarser group {d} m away reaches {}",
-                        g.error * BAND * reach
-                    );
+                    assert!(d <= g.error * BAND * reach, "a coarser group {d} m away reaches {}", g.error * BAND * reach);
                 }
             }
         }
@@ -1107,18 +792,7 @@ mod tests {
             piece(1.0, 0.25, &[5], 1, false),
         ];
         let bx = p[4].bx;
-        (
-            p,
-            vec![
-                None,
-                Some(Use {
-                    bx,
-                    scale: 2.0,
-                    least: 2.0,
-                    error: 2.0,
-                }),
-            ],
-        )
+        (p, vec![None, Some(Use { bx, scale: 2.0, least: 2.0, error: 2.0 })])
     }
 
     #[test]
@@ -1127,11 +801,7 @@ mod tests {
         let (kids, hung) = link(&mut p, 0, &uses).unwrap();
         assert_eq!(hung, 2, "the vanishing piece and the model");
         assert_eq!(p[3].parents, [2], "the smallest that encloses it");
-        assert_eq!(
-            (p[6].error, p[6].bx),
-            (0.5, uses[1].unwrap().bx),
-            "scaled, and wherever it stands"
-        );
+        assert_eq!((p[6].error, p[6].bx), (0.5, uses[1].unwrap().bx), "scaled, and wherever it stands");
         let mut seen = vec![false; p.len()];
         let mut next = vec![0u32];
         while let Some(i) = next.pop() {
@@ -1156,19 +826,10 @@ mod tests {
             change(&mut p);
             link(&mut p, 0, &uses).expect_err("must be refused")
         };
-        assert!(
-            refuse(&|p| p[2].error = 13.0).contains("is finer than"),
-            "too little error between steps"
-        );
+        assert!(refuse(&|p| p[2].error = 13.0).contains("is finer than"), "too little error between steps");
         assert!(refuse(&|p| p[1].pages = 17).contains("17 pages"));
-        assert!(
-            refuse(&|p| p[3].bx[3] = 400.0).contains("vanishes"),
-            "nothing encloses it"
-        );
-        assert!(
-            refuse(&|p| p.extend(vec![piece(9.0, 0.1, &[2], 0, false); 32]))
-                .contains("finer groups")
-        );
+        assert!(refuse(&|p| p[3].bx[3] = 400.0).contains("vanishes"), "nothing encloses it");
+        assert!(refuse(&|p| p.extend(vec![piece(9.0, 0.1, &[2], 0, false); 32])).contains("finer groups"));
         assert!(refuse(&|p| p[2].parents = vec![1; 9]).contains("9 coarser"));
         assert!(refuse(&|p| p[2].parents = vec![99]).contains("isn't there"));
     }
@@ -1182,10 +843,7 @@ mod tests {
         wears[6].insert(80, (1, f32::MAX));
         wears[2].extend((1000..1100).map(|b| (b, (16, 8000.0))));
         let (lists, unlisted) = spread(&p, wears.clone());
-        assert_eq!(
-            unlisted, 0,
-            "what one group can't list, the next one up does"
-        );
+        assert_eq!(unlisted, 0, "what one group can't list, the next one up does");
         assert!(lists.iter().all(|l| l.len() <= MAX_TEX));
         // From every wearer, some group at or above it must hold the block at least as far.
         let reach = |i: usize| p[i].error * lod::K_OVER_LIMIT;
@@ -1195,16 +853,9 @@ mod tests {
                 while let Some(g) = at {
                     let here = lists[g].iter().find(|t| t.block == block);
                     held = held.max(here.map_or(0.0, |t| t.reach));
-                    at = p[g]
-                        .parents
-                        .iter()
-                        .map(|&g| g as usize)
-                        .min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
+                    at = p[g].parents.iter().map(|&g| g as usize).min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
                 }
-                assert!(
-                    held >= seen.min(reach(i)),
-                    "group {i}, block {block}: {held}"
-                );
+                assert!(held >= seen.min(reach(i)), "group {i}, block {block}: {held}");
             }
         }
     }

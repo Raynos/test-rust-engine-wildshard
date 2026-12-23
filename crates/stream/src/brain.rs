@@ -2,17 +2,15 @@
 //! See the crate notes for the rule that keeps the cut whole.
 
 use crate::costs::Costs;
-use crate::meta::{
-    BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo,
-};
 use crate::nearest::{Nearest, Stands};
+use crate::winners::Winners;
+use crate::seats::{Needing, Needs, RUNGS, Seats};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
-use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
 use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
-use crate::winners::Winners;
 use std::collections::BTreeMap;
 
 pub const PAGE_BYTES: u32 = 16_384;
@@ -249,17 +247,8 @@ pub struct DrawEntry {
 
 const _: () = assert!(size_of::<DrawEntry>() == 16);
 
-pub(crate) const NOTHING: DrawEntry = DrawEntry {
-    slot: NO_SLOT,
-    morph: 0,
-    cell: 0,
-    space: 0,
-    shader: 255,
-    hidden: 0,
-    kind: PAGE,
-    far_pages: 0,
-    spare: 0,
-};
+pub(crate) const NOTHING: DrawEntry =
+    DrawEntry { slot: NO_SLOT, morph: 0, cell: 0, space: 0, shader: 255, hidden: 0, kind: PAGE, far_pages: 0, spare: 0 };
 
 /// Please fetch and unpack this. Answer with [`Brain::arrived`].
 #[derive(Clone, Copy, Debug, Default)]
@@ -322,10 +311,7 @@ pub(crate) struct Soft {
 }
 
 impl Soft {
-    pub const NONE: Soft = Soft {
-        land: [1.0, 0.0],
-        models: [1.0, 0.0],
-    };
+    pub const NONE: Soft = Soft { land: [1.0, 0.0], models: [1.0, 0.0] };
 }
 
 /// A geometry page got its near page, or lost it. Write these before drawing the frame, in
@@ -454,13 +440,7 @@ impl Node {
     /// What it hangs on besides its pages.
     #[inline]
     pub fn needing(&self) -> Needing {
-        if self.is(COPIES) {
-            Needing::Models
-        } else if self.is(FINE) {
-            Needing::Tables
-        } else {
-            Needing::File
-        }
+        if self.is(COPIES) { Needing::Models } else if self.is(FINE) { Needing::Tables } else { Needing::File }
     }
     pub fn parents(&self) -> &[u32] {
         &self.parents[..usize::from(self.linked)]
@@ -574,16 +554,10 @@ impl std::fmt::Display for Stall {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Uploads { waiting, seconds } => {
-                write!(
-                    f,
-                    "loading stands still: {waiting} things are in memory, and none was copied to the graphics card for {seconds:.0} s"
-                )
+                write!(f, "loading stands still: {waiting} things are in memory, and none was copied to the graphics card for {seconds:.0} s")
             }
             Self::Downloads { waiting, seconds } => {
-                write!(
-                    f,
-                    "loading stands still: {waiting} things are wanted, and none arrived for {seconds:.0} s"
-                )
+                write!(f, "loading stands still: {waiting} things are wanted, and none arrived for {seconds:.0} s")
             }
         }
     }
@@ -756,11 +730,7 @@ pub struct Brain {
 
 /// What a node adds to the triangles drawn all round, over what it takes the place of.
 fn added(n: &Node) -> f64 {
-    if n.is(FIXED) {
-        0.0
-    } else {
-        f64::from(f32::from(n.tris) - n.coarse)
-    }
+    if n.is(FIXED) { 0.0 } else { f64::from(f32::from(n.tris) - n.coarse) }
 }
 
 pub(crate) fn key(a: u32, b: u32) -> u64 {
@@ -778,11 +748,7 @@ pub const NEAR_POWER: f32 = 0.415;
 /// The least that is left of a copy's reach. The renderer's shader has the same.
 #[inline]
 pub(crate) fn whole_near(reach: f32) -> f32 {
-    if reach <= WHOLE_WITHIN {
-        reach
-    } else {
-        WHOLE_WITHIN * (reach / WHOLE_WITHIN).powf(NEAR_POWER)
-    }
+    if reach <= WHOLE_WITHIN { reach } else { WHOLE_WITHIN * (reach / WHOLE_WITHIN).powf(NEAR_POWER) }
 }
 
 /// Metres of error that far detail starts from, seen about 500 m away.
@@ -808,21 +774,10 @@ impl Brain {
         }
         // Blocks of 3 x 3 and 9 x 9 cells, in a fixed order.
         let low = [0, 1].map(|k| places.iter().map(|p| p.origin.cell[k]).min().unwrap_or(0));
-        let wide = |k: usize| {
-            places
-                .iter()
-                .map(|p| p.origin.cell[k] - low[k])
-                .max()
-                .unwrap_or(0)
-                + 1
-        };
+        let wide = |k: usize| places.iter().map(|p| p.origin.cell[k] - low[k]).max().unwrap_or(0) + 1;
         let small = wide(0).max(wide(1)) <= SMALL_WORLD;
         // A small world never shows its blocks from near, so they may take over further out.
-        let most = if small {
-            SUPER_ERROR * BAND
-        } else {
-            BLOCK_ERROR
-        } * BAND;
+        let most = if small { SUPER_ERROR * BAND } else { BLOCK_ERROR } * BAND;
         let mut block_error = BLOCK_ERROR;
         let mut warnings = Vec::new();
         for (c, z) in zones.iter().enumerate() {
@@ -831,15 +786,10 @@ impl Brain {
                 continue;
             }
             if usize::from(t.pages) > MAX_PAGES || t.parents != 1 {
-                return Err(format!(
-                    "zone {c}: the top group needs 1 parent and at most {MAX_PAGES} pages"
-                ));
+                return Err(format!("zone {c}: the top group needs 1 parent and at most {MAX_PAGES} pages"));
             }
             if t.error > most {
-                return Err(format!(
-                    "zone {c}: the top group is {:.0} m wrong; {most:.0} m is the most in a world this size",
-                    t.error
-                ));
+                return Err(format!("zone {c}: the top group is {:.0} m wrong; {most:.0} m is the most in a world this size", t.error));
             }
             if t.error > BLOCK_ERROR * BAND {
                 block_error = block_error.max(t.error / BAND);
@@ -854,17 +804,8 @@ impl Brain {
         type Blocks = BTreeMap<(i32, i32), Vec<u32>>;
         let mut tree: BTreeMap<(i32, i32), Blocks> = BTreeMap::new();
         for (i, p) in places.iter().enumerate() {
-            let at = |size: i32| {
-                (
-                    (p.origin.cell[1] - low[1]) / size,
-                    (p.origin.cell[0] - low[0]) / size,
-                )
-            };
-            tree.entry(at(9))
-                .or_default()
-                .entry(at(3))
-                .or_default()
-                .push(i as u32);
+            let at = |size: i32| ((p.origin.cell[1] - low[1]) / size, (p.origin.cell[0] - low[0]) / size);
+            tree.entry(at(9)).or_default().entry(at(3)).or_default().push(i as u32);
         }
         let supers = tree.len() as u32;
         let blocks: u32 = tree.values().map(|m| m.len() as u32).sum();
@@ -874,9 +815,7 @@ impl Brain {
             let mut origin = None;
             for c in cells {
                 let p = &places[c as usize];
-                let shift = p
-                    .origin
-                    .rel(&places[*origin.get_or_insert(c) as usize].origin);
+                let shift = p.origin.rel(&places[*origin.get_or_insert(c) as usize].origin);
                 let z = &zones[p.content as usize];
                 for b in [z.bounds, z.top.bounds()] {
                     for k in 0..3 {
@@ -903,108 +842,45 @@ impl Brain {
                 let mut parents = [NONE; MAX_PARENTS];
                 parents[0] = (s << 5 | bit) as u32;
                 let reach = block_error * cfg.reach();
-                nodes[id] = Node {
-                    cell,
-                    bx,
-                    reach,
-                    parents,
-                    flags: FIXED | USED,
-                    need: 1,
-                    linked: 1,
-                    tier: 10,
-                    ..Node::EMPTY
-                };
-                entries[id] = DrawEntry {
-                    cell: members.len() as u16,
-                    kind: BLOCK_RECORD,
-                    ..NOTHING
-                };
+                nodes[id] = Node { cell, bx, reach, parents, flags: FIXED | USED, need: 1, linked: 1, tier: 10, ..Node::EMPTY };
+                entries[id] = DrawEntry { cell: members.len() as u16, kind: BLOCK_RECORD, ..NOTHING };
                 list.push(id as u32);
                 members.push(cells.clone());
             }
             let kids = (1u32 << list.len()) - 1;
-            nodes[s] = Node {
-                cell,
-                bx,
-                kids,
-                reach: SUPER_ERROR * cfg.reach(),
-                flags: FIXED | USED,
-                tier: 11,
-                ..Node::EMPTY
-            };
-            entries[s] = DrawEntry {
-                slot: 0,
-                cell: s as u16,
-                kind: SUPER_RECORD,
-                ..NOTHING
-            };
+            nodes[s] = Node { cell, bx, kids, reach: SUPER_ERROR * cfg.reach(), flags: FIXED | USED, tier: 11, ..Node::EMPTY };
+            entries[s] = DrawEntry { slot: 0, cell: s as u16, kind: SUPER_RECORD, ..NOTHING };
             super_blocks.push(list);
         }
         for (c, p) in places.iter().enumerate() {
             let far_pages = zones[p.content as usize].far_pages;
-            entries[fixed + c] = DrawEntry {
-                cell: c as u16,
-                kind: ZONE_RECORD,
-                far_pages,
-                ..NOTHING
-            };
+            entries[fixed + c] = DrawEntry { cell: c as u16, kind: ZONE_RECORD, far_pages, ..NOTHING };
         }
         // Better far shapes take their slots now and keep them.
         let mut pages = Pool::new(cfg.page_slots);
         let mut far_slot = vec![0u16; zones.len()];
         for (z, at) in zones.iter().zip(&mut far_slot) {
             for k in 0..z.far_pages {
-                let slot = pages
-                    .slots
-                    .take()
-                    .ok_or("better far shapes alone fill the page pool")?;
+                let slot = pages.slots.take().ok_or("better far shapes alone fill the page pool")?;
                 *at = if k == 0 { slot } else { *at };
                 pages.needed += 1;
             }
         }
         let count = nodes.len();
         let costs = vec![Costs::default(); zones.len()];
-        let seats = Seats::new(
-            cfg.seats,
-            cfg.budgets,
-            (0..world.contents()).map(|c| world.needs(c)).collect(),
-        );
+        let seats = Seats::new(cfg.seats, cfg.budgets, (0..world.contents()).map(|c| world.needs(c)).collect());
         // A zone's tiles are all named again when its tables come.
-        let tiles_named = if cfg.seats[0].max(cfg.seats[1]) > 0 {
-            cfg.tile_slots as usize
-        } else {
-            0
-        };
+        let tiles_named = if cfg.seats[0].max(cfg.seats[1]) > 0 { cfg.tile_slots as usize } else { 0 };
         let mut block_of = vec![0; places.len()];
         for (b, cells) in members.iter().enumerate() {
-            cells
-                .iter()
-                .for_each(|&c: &u32| block_of[c as usize] = b as u32);
+            cells.iter().for_each(|&c: &u32| block_of[c as usize] = b as u32);
         }
         let mut b = Self {
             cfg,
             frame: 0,
-            stats: Stats {
-                slack_min: f32::MAX,
-                sharp: 1.0,
-                sharp_min: 1.0,
-                quality: 1.0,
-                models: 1.0,
-                goal: 1.0,
-                quality_min: 1.0,
-                margin: 1.0,
-                margin_min: 1.0,
-                ..Stats::default()
-            },
+            stats: Stats { slack_min: f32::MAX, sharp: 1.0, sharp_min: 1.0, quality: 1.0, models: 1.0, goal: 1.0, quality_min: 1.0, margin: 1.0, margin_min: 1.0, ..Stats::default() },
             shaders: Shaders::new(places.len()),
-            occupied: nodes
-                .chunks(64)
-                .map(|word| {
-                    word.iter()
-                        .enumerate()
-                        .fold(0, |v, (i, n)| v | (u64::from(n.is(USED)) << i))
-                })
-                .collect(),
+            occupied: nodes.chunks(64).map(|word| word.iter().enumerate().fold(0, |v, (i,n)| v | (u64::from(n.is(USED)) << i))).collect(),
             nodes,
             free_nodes: (fixed as u32..count as u32).rev().collect(),
             near_power: vec![std::cell::Cell::new((0, 0.0)); 1024],
@@ -1015,9 +891,7 @@ impl Brain {
             kid_lists: Chunks::new(cfg.kid_chunks as usize),
             tex_lists: Chunks::new(cfg.tex_chunks as usize),
             entry_next: vec![NONE; entries_n],
-            free_entries: ((fixed + places.len()) as u32..entries_n as u32)
-                .rev()
-                .collect(),
+            free_entries: ((fixed + places.len()) as u32..entries_n as u32).rev().collect(),
             changed: Vec::with_capacity(entries_n),
             changed_in: vec![0; entries_n],
             winners: Winners::new(cfg.winners, cfg.view_first, entries_n),
@@ -1048,10 +922,7 @@ impl Brain {
             far_slot,
             sizes: Sizes::new(&cfg),
             asks: Vec::with_capacity(TICKETS),
-            copies: Vec::with_capacity(
-                (cfg.open_bytes.max(cfg.frame_bytes * MOST_PACE as u32) / PAGE_BYTES) as usize
-                    + MAX_PAGES,
-            ),
+            copies: Vec::with_capacity((cfg.open_bytes.max(cfg.frame_bytes * MOST_PACE as u32) / PAGE_BYTES) as usize + MAX_PAGES),
             tile_changes: Vec::with_capacity(1024 + tiles_named),
             near_changes: Vec::with_capacity(16_384),
             drops: Vec::with_capacity(TICKETS * 2),
@@ -1108,25 +979,17 @@ impl Brain {
     /// and its permanent pages. Count our own fixed far slots at full size.
     pub fn limit_page_blocks(&mut self, payload: u32) -> Result<(), String> {
         use crate::blocks::{Blocks, FULL};
-        if self.frame != 0 || self.pages.slots.blocks.is_some() {
-            return Err("page budget already active".into());
-        }
+        if self.frame != 0 || self.pages.slots.blocks.is_some() { return Err("page budget already active".into()); }
         let s = &mut self.pages.slots;
         let fixed = (s.all() - s.free()) as u32 * FULL;
-        if payload <= fixed + MAX_PAGES as u32 * FULL {
-            return Err("no room for a group behind fixed pages".into());
-        }
+        if payload <= fixed + MAX_PAGES as u32 * FULL { return Err("no room for a group behind fixed pages".into()); }
         s.blocks = Some(Blocks::new(s.all(), payload - fixed));
         Ok(())
     }
 
     /// Consume before uploading any copies of the current frame.
     pub fn released_pages(&self) -> &[u16] {
-        self.pages
-            .slots
-            .blocks
-            .as_ref()
-            .map_or(&[], |b| b.released.as_slice())
+        self.pages.slots.blocks.as_ref().map_or(&[], |b| b.released.as_slice())
     }
 
     /// Every entry. Copy them all once at the start, then only [`Brain::changed`].
@@ -1149,11 +1012,7 @@ impl Brain {
         self.softness_from(self.soft_at(self.glide).models)
     }
     fn softness_from(&self, [all, far]: [f32; 2]) -> Softness {
-        Softness {
-            all,
-            far,
-            start: self.reach * NEAR_ERROR,
-        }
+        Softness { all, far, start: self.reach * NEAR_ERROR }
     }
     /// The detail of models at the present quality.
     pub fn quality_of_models(&self) -> f32 {
@@ -1187,13 +1046,7 @@ impl Brain {
     /// What the graphics card really had on its lists, a few frames ago. `short`: something
     /// was left out, so there would have been more.
     pub fn drawn(&mut self, clusters: f32, triangles: f32, short: bool) {
-        self.sizes.compare(
-            [clusters * 96.0, triangles],
-            short,
-            self.down,
-            self.dt,
-            self.settling,
-        );
+        self.sizes.compare([clusters * 96.0, triangles], short, self.down, self.dt, self.settling);
     }
     /// Near pages that came or went this frame.
     pub fn near_changes(&self) -> &[NearChange] {
@@ -1211,11 +1064,7 @@ impl Brain {
     }
     /// Pages of better far shapes, to copy before the first frame: content, first slot, count.
     pub fn far_shapes(&self) -> impl Iterator<Item = (u32, u16, u8)> + '_ {
-        self.zones
-            .iter()
-            .enumerate()
-            .filter(|(_, z)| z.far_pages > 0)
-            .map(|(c, z)| (c as u32, self.far_slot[c], z.far_pages))
+        self.zones.iter().enumerate().filter(|(_, z)| z.far_pages > 0).map(|(c, z)| (c as u32, self.far_slot[c], z.far_pages))
     }
     pub fn far_shape_pages(&self) -> u32 {
         self.fixed_pages
@@ -1224,12 +1073,7 @@ impl Brain {
     pub fn tile_block(&self, content: u32, block: u32) -> Option<(&[u16], f32)> {
         let a = &self.tiles.assets[self.tiles.table.get(key(content, block))? as usize];
         let sharp = ((self.now - a.sharp_from) as f32 / self.cfg.ease_s).clamp(0.0, 1.0);
-        (a.state == State::Live).then(|| {
-            (
-                &a.slots[..usize::from(a.n)],
-                if a.late { sharp } else { 1.0 },
-            )
-        })
+        (a.state == State::Live).then(|| (&a.slots[..usize::from(a.n)], if a.late { sharp } else { 1.0 }))
     }
     /// How much of a zone's ground picture shows, 0 to 1: `eased` in docs/format.md section 6.
     /// `mips` are its first tiles, from [`crate::real::RealZone::picture`]. It comes in when the
@@ -1244,54 +1088,17 @@ impl Brain {
     /// Set when nothing has come in for seconds although something is waiting. It should never
     /// happen, and nobody would notice at once: the picture stays whole, only coarse. So show it.
     pub fn stalled(&self) -> Option<Stall> {
-        let (held, wanted) = (
-            self.held.len() as u32,
-            self.queued.len() as u32 + self.stats.in_flight,
-        );
+        let (held, wanted) = (self.held.len() as u32, self.queued.len() as u32 + self.stats.in_flight);
         let seconds = self.still_s;
         if held > 0 {
-            (seconds > STALL_S).then_some(Stall::Uploads {
-                waiting: held,
-                seconds,
-            })
+            (seconds > STALL_S).then_some(Stall::Uploads { waiting: held, seconds })
         } else {
-            (wanted > 0 && seconds > STALL_S.max(2.0 * self.cfg.timeout_s as f32)).then_some(
-                Stall::Downloads {
-                    waiting: wanted,
-                    seconds,
-                },
-            )
+            (wanted > 0 && seconds > STALL_S.max(2.0 * self.cfg.timeout_s as f32)).then_some(Stall::Downloads { waiting: wanted, seconds })
         }
     }
     pub fn forget_history(&mut self) {
-        let Stats {
-            quality,
-            models,
-            goal,
-            margin,
-            near_px,
-            seen_px,
-            sharp,
-            rough,
-            behind,
-            ..
-        } = self.stats;
-        self.stats = Stats {
-            near_px,
-            seen_px,
-            rough,
-            behind,
-            sharp,
-            sharp_min: sharp,
-            slack_min: f32::MAX,
-            quality,
-            models,
-            goal,
-            quality_min: quality,
-            margin,
-            margin_min: margin,
-            ..Stats::default()
-        };
+        let Stats { quality, models, goal, margin, near_px, seen_px, sharp, rough, behind, .. } = self.stats;
+        self.stats = Stats { near_px, seen_px, rough, behind, sharp, sharp_min: sharp, slack_min: f32::MAX, quality, models, goal, quality_min: quality, margin, margin_min: margin, ..Stats::default() };
         self.shaders.stats = Default::default();
     }
     /// What `new` let in although a full world wouldn't, in plain words for the console.
@@ -1329,15 +1136,9 @@ impl Brain {
         self.drops.clear();
         self.seats.asks.clear();
         self.seats.gone.clear();
-        if let Some(b) = &mut self.pages.slots.blocks {
-            b.released.clear();
-        }
+        if let Some(b) = &mut self.pages.slots.blocks { b.released.clear(); }
         self.begin(i);
-        let done = if self.cfg.sabotage == Sabotage::IgnoreGpu {
-            u32::MAX
-        } else {
-            i.gpu_done
-        };
+        let done = if self.cfg.sabotage == Sabotage::IgnoreGpu { u32::MAX } else { i.gpu_done };
         self.pages.slots.reclaim(done);
         self.tiles.slots.reclaim(done);
         self.sit(done);
@@ -1349,11 +1150,8 @@ impl Brain {
         left_ns = left_ns.saturating_sub(self.stats.work[2] * LOOK_NS);
         self.steer();
         self.make_room();
-        let wants_ns =
-            (slice / 100 * WANTS_PART).min((self.want_due.len() as u32).saturating_mul(WANT_NS));
-        let cuts_ns = left_ns
-            .saturating_sub(sweep + wants_ns)
-            .max(slice / 100 * CUTS_PART);
+        let wants_ns = (slice / 100 * WANTS_PART).min((self.want_due.len() as u32).saturating_mul(WANT_NS));
+        let cuts_ns = left_ns.saturating_sub(sweep + wants_ns).max(slice / 100 * CUTS_PART);
         // A slide goes by the clock, so it may be looked at every few frames.
         let slides = (cuts_ns / 10 * 7 / SLIDE_NS).max(self.easing.len() as u32 / SLIDE_EVERY + 1);
         for _ in 0..slides.min(self.easing.len() as u32) {
@@ -1363,26 +1161,13 @@ impl Brain {
         let mut cuts = 0;
         // The list of what is drawn may take three quarters of what is sent in a frame. One
         // step of the cut changes at most itself and its parents.
-        let (frame_bytes, cut_budget, want_budget) = (
-            self.paced(self.cfg.frame_bytes),
-            self.paced(self.cfg.cut_budget),
-            self.paced(self.cfg.want_budget),
-        );
-        let least = if self.cfg.sabotage == Sabotage::NoShareForPages {
-            0
-        } else {
-            frame_bytes / PICTURE_SHARE
-        };
+        let (frame_bytes, cut_budget, want_budget) = (self.paced(self.cfg.frame_bytes), self.paced(self.cfg.cut_budget), self.paced(self.cfg.want_budget));
+        let least = if self.cfg.sabotage == Sabotage::NoShareForPages { 0 } else { frame_bytes / PICTURE_SHARE };
         let left = frame_bytes.saturating_sub(i.pose_bytes).max(least);
         let most = (left / 4 * 3 / 20) as usize;
         let most = most.saturating_sub(MAX_PAGES * (MAX_PARENTS + 1));
-        while cuts < cut_budget
-            && self.changed.len() < most
-            && cuts * CUT_NS + self.changed.len() as u32 * CHANGED_NS < cuts_ns
-        {
-            let Some(n) = self.cut_due.pop().or_else(|| self.next_shifted()) else {
-                break;
-            };
+        while cuts < cut_budget && self.changed.len() < most && cuts * CUT_NS + self.changed.len() as u32 * CHANGED_NS < cuts_ns {
+            let Some(n) = self.cut_due.pop().or_else(|| self.next_shifted()) else { break };
             self.check_cut(n);
             cuts += 1;
         }
@@ -1397,14 +1182,8 @@ impl Brain {
         }
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
         let left = left.saturating_sub(self.changed.len() as u32 * 20);
-        self.copy_in(if self.opening() {
-            left.max(self.cfg.open_bytes)
-        } else {
-            left
-        });
-        if !self.copies.is_empty()
-            || (self.held.is_empty() && self.queued.is_empty() && self.stats.in_flight == 0)
-        {
+        self.copy_in(if self.opening() { left.max(self.cfg.open_bytes) } else { left });
+        if !self.copies.is_empty() || (self.held.is_empty() && self.queued.is_empty() && self.stats.in_flight == 0) {
             self.still_s = 0.0;
         }
         self.ask();
@@ -1437,11 +1216,7 @@ impl Brain {
     /// What a frame may do of something. A long one has further to catch up, and the limits are
     /// meant for 120 a second.
     pub(crate) fn paced(&self, n: u32) -> u32 {
-        let pace = if self.cfg.sabotage == Sabotage::SamePace {
-            1.0
-        } else {
-            (self.dt * 120.0).clamp(1.0, MOST_PACE)
-        };
+        let pace = if self.cfg.sabotage == Sabotage::SamePace { 1.0 } else { (self.dt * 120.0).clamp(1.0, MOST_PACE) };
         (n as f32 * pace) as u32
     }
 
@@ -1464,11 +1239,7 @@ impl Brain {
         let step = self.last_cam.map_or([0.0; 3], |l| i.cam.rel(&l));
         self.moved = len(step);
         let first = self.last_cam.is_none();
-        let dt = if first {
-            0.0
-        } else {
-            (i.now - self.now) as f32
-        };
+        let dt = if first { 0.0 } else { (i.now - self.now) as f32 };
         // A page that was asleep in the background hasn't waited.
         self.still_s += dt.min(0.1);
         self.dt = dt.clamp(0.0, 0.1);
@@ -1505,35 +1276,24 @@ impl Brain {
                 path[k] += (i.vel[k] * by - path[k]) * swing;
             }
         }
-        let end = len(std::array::from_fn(|k| {
-            self.path[k] - old_path[k] + step[k]
-        }));
+        let end = len(std::array::from_fn(|k| self.path[k] - old_path[k] + step[k]));
         // It grows at once with the speed, and goes slowly.
         let old_lead = self.live_lead;
-        self.live_lead = (self.speed * self.cfg.near_lead_s)
-            .min(LIVE_AT)
-            .max(old_lead - LEAD_GOES * self.dt);
-        let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s))
-            .max((self.live_lead - old_lead).abs());
-        self.cut_wheel
-            .advance(f64::from(self.moved), &mut self.cut_due);
-        self.want_wheel
-            .advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
+        self.live_lead = (self.speed * self.cfg.near_lead_s).min(LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
+        let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
+        self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
+        self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
     }
 
     // ---- The cut ----
 
     #[inline]
     pub(crate) fn near_floor(&self, reach: f32) -> f32 {
-        if reach <= WHOLE_WITHIN {
-            return reach;
-        }
+        if reach <= WHOLE_WITHIN { return reach; }
         let key = reach.to_bits();
         let slot = &self.near_power[(key.wrapping_mul(0x9e37_79b9) >> 22) as usize];
         let (old, value) = slot.get();
-        if old == key {
-            return value;
-        }
+        if old == key { return value; }
         let value = whole_near(reach);
         slot.set((key, value));
         value
@@ -1547,9 +1307,7 @@ impl Brain {
         if cap == NO_CAP {
             return self.by(soft.land, reach);
         }
-        self.by(soft.models, reach)
-            .min(self.by(soft.land, cap))
-            .max(self.near_floor(reach))
+        self.by(soft.models, reach).min(self.by(soft.land, cap)).max(self.near_floor(reach))
     }
     #[inline]
     fn by(&self, soft: [f32; 2], reach: f32) -> f32 {
@@ -1575,35 +1333,20 @@ impl Brain {
         if !n.is(USED) {
             return;
         }
-        let (free, held) = (
-            self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)),
-            self.held(n),
-        );
+        let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(n));
         let reach = free.min(held);
         let at = self.local(n.cell);
-        let d = box_dist(at, &n.bx).max(if n.is(FIXED) {
-            0.0
-        } else {
-            self.nearest(at, n.cell, n.group, false)
-        });
+        let d = box_dist(at, &n.bx).max(if n.is(FIXED) { 0.0 } else { self.nearest(at, n.cell, n.group, false) });
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
         // What nothing coarser stands for is there or not, and gets there slowly. How much of each copy
         // stands at which distance is the card's to say: this weight goes in steps, and each would show.
-        let (t, whole) = if self.grows(n) {
-            (f32::from(t > 0.0), reach)
-        } else {
-            (t, reach * BAND)
-        };
+        let (t, whole) = if self.grows(n) { (f32::from(t > 0.0), reach) } else { (t, reach * BAND) };
         // What honest movement could have changed since the last look, or a small shift of quality.
         let shifted = if self.shifted == NONE { 0.0 } else { SHIFT };
         // The distance a zone is held to moves faster than the camera, and a few frames at a time.
-        let moved = if held < free {
-            16.0 * self.moved
-        } else {
-            1.5 * self.moved
-        };
+        let moved = if held < free { 16.0 * self.moved } else { 1.5 * self.moved };
         let follow = self.cfg.morph_step * 1.5 + moved / band + shifted;
         if n.is(ON) {
             // A settled, unchanged weight has no effects in slide. Zero
@@ -1627,16 +1370,9 @@ impl Brain {
         } else if t == 1.0 {
             whole - d
         } else {
-            (reach - d)
-                .min(d - reach * BAND)
-                .min(band * self.cfg.morph_step)
-                .max(0.0)
+            (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
         };
-        let nap = if n.is(FIXED) {
-            f32::MAX
-        } else {
-            self.seats.nap(n.needing())
-        };
+        let nap = if n.is(FIXED) { f32::MAX } else { self.seats.nap(n.needing()) };
         self.cut_wheel.sleep(id, edge.min(nap));
     }
 
@@ -1658,28 +1394,18 @@ impl Brain {
     pub(crate) fn change_px(&self, n: &Node, reach: f32, d: f32) -> f32 {
         let at = self.local(n.cell);
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
-        self.cfg.limit_px * self.whole(reach.max(self.joined(n)))
-            / d.max(0.5 * len(middle)).max(0.05)
+        self.cfg.limit_px * self.whole(reach.max(self.joined(n))) / d.max(0.5 * len(middle)).max(0.05)
     }
 
     /// Places copies of models, whose coarsest forms it hangs from.
     pub(crate) fn is_batch(&self, n: &Node) -> bool {
-        n.is(COPIES)
-            && !n.thins
-            && n.cap == NO_CAP
-            && n.parents()
-                .iter()
-                .any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
+        n.is(COPIES) && !n.thins && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
     }
 
     /// Places copies that nothing coarser stands for. They grow out of nothing, so their error says far too
     /// little about how much a picture changes when they come late or go early.
     pub(crate) fn grows(&self, n: &Node) -> bool {
-        n.is(COPIES)
-            && n.cap == NO_CAP
-            && n.asset != NONE
-            && self.pages.assets[n.asset as usize].kids_n == 0
-            && !self.is_batch(n)
+        n.is(COPIES) && n.cap == NO_CAP && n.asset != NONE && self.pages.assets[n.asset as usize].kids_n == 0 && !self.is_batch(n)
     }
 
     /// After a batch came or went: did it do so with a slide? `was`: its weight before.
@@ -1687,8 +1413,7 @@ impl Brain {
         let n = self.nodes[id as usize];
         let by = (n.w - was).abs();
         // A slide's own steps are smaller than this.
-        let shows =
-            self.grows(&n) || self.is_batch(&n) && by * self.change_px(&n, n.reach, d) > EASY_PX;
+        let shows = self.grows(&n) || self.is_batch(&n) && by * self.change_px(&n, n.reach, d) > EASY_PX;
         if by <= 0.15 || self.snap || !shows || !self.sees(n.cell, &n.bx) {
             return;
         }
@@ -1739,17 +1464,14 @@ impl Brain {
 
     /// Is it out of the picture, so that nobody sees it change?
     fn unseen(&self, n: &Node) -> bool {
-        (self.winners.by_view || self.cfg.late_px_per_s > 0.0)
-            && !n.is(FIXED)
-            && !self.sees(n.cell, &n.bx)
+        (self.winners.by_view || self.cfg.late_px_per_s > 0.0) && !n.is(FIXED) && !self.sees(n.cell, &n.bx)
     }
 
     /// Is any of a box in the picture?
     pub(crate) fn sees(&self, cell: u32, bx: &Box3) -> bool {
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
-        self.sizes
-            .in_view(c, 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])))
+        self.sizes.in_view(c, 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])))
     }
 
     fn try_on(&mut self, id: u32, t: f32, reach: f32, d: f32, follow: f32) {
@@ -1760,10 +1482,7 @@ impl Brain {
             return; // copying it wakes this node
         }
         let content = self.places[n.cell as usize].content;
-        if !n.is(FIXED)
-            && !self.seats.ready(content, n.needing())
-            && self.cfg.sabotage != Sabotage::DrawWithoutTables
-        {
+        if !n.is(FIXED) && !self.seats.ready(content, n.needing()) && self.cfg.sabotage != Sabotage::DrawWithoutTables {
             self.nodes[id as usize].flags |= WAITED;
             return; // its tables wake it
         }
@@ -1787,9 +1506,7 @@ impl Brain {
         // Nobody sees it change there.
         let outside = self.unseen(&n);
         // The shapes that copies are joined into go in this frame, so the copies have to look like them.
-        let easy = self.cfg.late_px_per_s <= 0.0
-            || n.is(FIXED)
-            || !self.grows(&n) && t * self.change_px(&n, n.reach, d) <= EASY_PX;
+        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || !self.grows(&n) && t * self.change_px(&n, n.reach, d) <= EASY_PX;
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
@@ -1811,11 +1528,7 @@ impl Brain {
             }
         }
         self.count_parted(id, 0.0, d);
-        let tell = if self.cfg.sabotage == Sabotage::TellOneParent {
-            1
-        } else {
-            MAX_PARENTS
-        };
+        let tell = if self.cfg.sabotage == Sabotage::TellOneParent { 1 } else { MAX_PARENTS };
         for &p in n.parents().iter().take(tell) {
             let q = &mut self.nodes[(p >> 5) as usize];
             q.kids_on |= 1 << (p & 31);
@@ -1836,25 +1549,13 @@ impl Brain {
         if n.is(EASING) {
             // What is far too coarse must not wait for a smooth change at every step on the way. For copies
             // that part from the land nothing waits.
-            let hurry = if self.winners.on && !(self.is_batch(&n) || self.grows(&n)) {
-                (reach / d.max(0.01)).clamp(1.0, 4.0)
-            } else {
-                1.0
-            };
+            let hurry = if self.winners.on && !(self.is_batch(&n) || self.grows(&n)) { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
             let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
                 // By its true reach: what is softened is wrong by more pixels, not by fewer.
                 let most = self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))];
                 // Each step goes on from where the slide is, so another speed only changes how fast it goes.
-                let most = if self.grows(&n) {
-                    most.min(GROW_WAY / self.speed.max(1.0))
-                } else {
-                    most
-                };
-                let px = if self.grows(&n) {
-                    f32::MAX
-                } else {
-                    self.change_px(&n, n.reach, d)
-                };
+                let most = if self.grows(&n) { most.min(GROW_WAY / self.speed.max(1.0)) } else { most };
+                let px = if self.grows(&n) { f32::MAX } else { self.change_px(&n, n.reach, d) };
                 (px / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
             } else {
                 self.cfg.ease_s
@@ -1903,8 +1604,7 @@ impl Brain {
         }
         self.show(id);
         if !n.is(FIXED) {
-            self.seats
-                .count(self.places[n.cell as usize].content, n.needing(), false);
+            self.seats.count(self.places[n.cell as usize].content, n.needing(), false);
             let a = &mut self.pages.assets[n.asset as usize];
             a.drawn = a.drawn.max(self.frame - 1);
             let mut e = n.entry;
@@ -1925,22 +1625,11 @@ impl Brain {
         }
         let mut first = NONE;
         for k in (0..usize::from(n.pages)).rev() {
-            let Some(e) = self.free_entries.pop() else {
-                return false;
-            };
+            let Some(e) = self.free_entries.pop() else { return false };
             let slot = self.pages.assets[n.asset as usize].slots[k];
-            self.entries[e as usize] = DrawEntry {
-                slot,
-                cell: n.cell as u16,
-                space: n.space,
-                shader: n.shader,
-                ..NOTHING
-            };
+            self.entries[e as usize] = DrawEntry { slot, cell: n.cell as u16, space: n.space, shader: n.shader, ..NOTHING };
             self.entry_next[e as usize] = first;
-            (
-                self.winners.node_of[e as usize],
-                self.winners.given[e as usize],
-            ) = (id, self.frame);
+            (self.winners.node_of[e as usize], self.winners.given[e as usize]) = (id, self.frame);
             first = e;
         }
         self.nodes[id as usize].entry = first;
@@ -1974,24 +1663,14 @@ impl Brain {
             // on and not replaced.
             self.show_record(id, !on, 0, 0);
             for bit in 0..self.super_blocks[id as usize].len() {
-                self.show_record(
-                    self.super_blocks[id as usize][bit],
-                    on && kids_on >> bit & 1 == 0,
-                    0,
-                    morph,
-                );
+                self.show_record(self.super_blocks[id as usize][bit], on && kids_on >> bit & 1 == 0, 0, morph);
             }
         } else {
             let b = (id - self.supers) as usize;
             for bit in 0..self.members[b].len() {
                 let c = self.members[b][bit];
                 let far = self.far_slot[self.places[c as usize].content as usize];
-                self.show_record(
-                    self.supers + self.blocks + c,
-                    on && kids_on >> bit & 1 == 0,
-                    far,
-                    morph,
-                );
+                self.show_record(self.supers + self.blocks + c, on && kids_on >> bit & 1 == 0, far, morph);
             }
         }
     }
@@ -2018,12 +1697,8 @@ impl Brain {
         } else if n.is(FIXED) {
             for bit in 0..self.members[(id - self.supers) as usize].len() {
                 let cell = self.members[(id - self.supers) as usize][bit];
-                let top = self.zones[self.places[cell as usize].content as usize]
-                    .top
-                    .group;
-                if n.kids >> bit & 1 == 1
-                    && let Some(k) = self.by_key.get(key(cell, top))
-                {
+                let top = self.zones[self.places[cell as usize].content as usize].top.group;
+                if n.kids >> bit & 1 == 1 && let Some(k) = self.by_key.get(key(cell, top)) {
                     self.cut_due.push(k);
                 }
             }
@@ -2032,9 +1707,7 @@ impl Brain {
             let (mut at, count) = (a.kids, usize::from(a.kids_n));
             for bit in 0..count {
                 let kid = self.kid_lists.step(&mut at, bit);
-                if n.kids >> bit & 1 == 1
-                    && let Some(k) = self.by_key.get(key(n.cell, kid.group))
-                {
+                if n.kids >> bit & 1 == 1 && let Some(k) = self.by_key.get(key(n.cell, kid.group)) {
                     self.cut_due.push(k);
                 }
             }
@@ -2069,10 +1742,7 @@ impl Brain {
         s.tiles_needed = self.tiles.needed;
         s.tiles_spare = self.tiles.spare;
         s.nodes = self.cfg.nodes - self.free_nodes.len() as u32;
-        s.entries = (self.entries.len() - self.free_entries.len()) as u32
-            - self.supers
-            - self.blocks
-            - self.places.len() as u32;
+        s.entries = (self.entries.len() - self.free_entries.len()) as u32 - self.supers - self.blocks - self.places.len() as u32;
         s.easing = self.easing.len() as u32;
         s.queued = self.queued.len() as u32;
         s.in_flight = self.ring_used;
