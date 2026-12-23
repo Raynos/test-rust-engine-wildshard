@@ -166,7 +166,9 @@ window.benchmark = (() => {
     const s = r.series, shown = s.raf_ms.map((_, i) => i).filter((i) => s.number[i] > 0), times = shown.map((i) => s.raf_ms[i]), card = shown.map((i) => s.gpu_ms[i]);
     const legs = LEGS.filter(([, a, b]) => a < m.lasted - 3 && (b <= m.lasted + 0.5 || m.stopped)).map(([name, a, b], i) => {
       const to = Math.min(b - EDGE, m.lasted - EDGE), stream = seen[Math.min(i, seen.length - 1)].stream ?? {};
-      return { name, seconds: round(to - a - EDGE, 1), ...judge(times, card, m.from + (a + EDGE) * 1000, m.from + to * 1000, m.period), detail: stream.detail ?? null, copies: stream.copy_detail ?? null, picture: stream.picture ?? null };
+      // The worker was called, but drew nothing, because the card was behind.
+      const skipped = s.raf_ms.filter((t, k) => !(s.number[k] > 0) && t >= m.from + (a + EDGE) * 1000 && t <= m.from + to * 1000).length;
+      return { name, seconds: round(to - a - EDGE, 1), ...judge(times, card, m.from + (a + EDGE) * 1000, m.from + to * 1000, m.period), skipped, detail: stream.detail ?? null, copies: stream.copy_detail ?? null, picture: stream.picture ?? null };
     });
     const pictures = legs.reduce((n, l) => n + l.pictures, 0), missed = legs.reduce((n, l) => n + l.missed, 0), onTime = pictures ? pictures / (pictures + missed) : 0;
     const hz = Math.round(1000 / m.period), share = (x) => `${(100 * x).toFixed(x > 0.99 ? 2 : 1)}%`, ms = (x) => (x === null ? "not known" : `${x.toFixed(1)} ms`);
@@ -174,7 +176,7 @@ window.benchmark = (() => {
     const row = (name, value, more = {}) => own.push({ name, value, ...more });
     row("On time", `${share(onTime)} of the pictures, at ${hz} a second`, onTime >= 0.999 ? {} : { bad: true });
     for (const l of legs) {
-      row(`At ${l.name}`, `${l.fps.toFixed(0)} pictures a second, ${share(l.onTime)} on time, ${l.late} late`, l.onTime >= 0.999 ? {} : { bad: true });
+      row(`At ${l.name}`, `${l.fps.toFixed(0)} pictures a second drawn, ${share(l.onTime)} on time, ${l.late} late, ${l.skipped} skipped because the card was behind`, l.onTime >= 0.999 ? {} : { bad: true });
       row("  from one picture to the next", `half within ${ms(l.gap.p50)}, 99 of 100 within ${ms(l.gap.p99)}, longest ${ms(l.gap.max)}`);
       row("  work of the card", l.card.n ? `half within ${ms(l.card.p50)}, 99 of 100 within ${ms(l.card.p99)}` : "not measured");
       row("  detail held", `land ${l.detail ?? "?"}, models ${l.copies ?? "?"}, picture ${l.picture ?? "?"}`, { note: "1 is all of it" });

@@ -346,7 +346,7 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
     f.drew = last?.rows ?? [];
     f.errors = last?.errors ?? 0;
     f.refused = last?.refused ?? 0;
-    f.cpu = await look<number>(`(() => { const s = engine2.results().series, end = s.start_ms.at(-1), a = s.cpu_ms.filter((_, i) => s.start_ms[i] > end - ${END * 1000}).sort((x, y) => x - y); return a.length > 100 ? a[a.length >> 1] : null; })()`);
+    f.cpu = await look<number>(`(() => { const s = engine2.results().series, end = s.start_ms.at(-1), a = s.cpu_ms.filter((_, i) => !(s.flags?.[i] & 16) && s.start_ms[i] > end - ${END * 1000}).sort((x, y) => x - y); return a.length > 100 ? a[a.length >> 1] : null; })()`);
     // Only the drawing worker has drawn anything.
     f.draws = Math.max(0, ...(await inside<number>(`globalThis.__drawn?.(${END * 1000}) ?? 0`)).map((n) => n ?? 0)) || null;
     if (said !== "done" || !last || last.lost || last.error) f.failed ||= `the flight didn't end well: ${chrome.crashed || last?.error || (last?.lost ? "it lost the card" : said || "it never ended")}`;

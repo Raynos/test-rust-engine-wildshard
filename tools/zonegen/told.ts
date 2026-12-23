@@ -6,7 +6,7 @@ import { join } from 'node:path';
 type Peak = Record<string, { low: number; high: number; first: number; last: number }>;
 interface Flight {
   scenario: string; load: number[]; peak: Peak; memory: Record<string, number>; processes: Record<string, number | null>; errors: number; lost: number; error: string;
-  frames: { fps: number; gpu_ms: { p50: number; p95: number }; cpu_ms: { p95: number } };
+  frames: { fps: number; count?: number; skipped?: number; gpu_ms: { p50: number; p95: number }; cpu_ms: { p95: number } };
 }
 const part = (x: number | undefined): string => (x === undefined ? '-' : `${(x * 100).toFixed(0)}%`);
 const num = (x: number | null | undefined, d = 0): string => (x === null || x === undefined ? '-' : x.toFixed(d));
@@ -37,7 +37,9 @@ for (const folder of process.argv.slice(2)) {
   row('wasm MB', (f) => num(f.peak.wasm.high / 1e6));
   row('pools MB', (f) => num(f.memory.pool_bytes / 1e6));
   row('macOS: graphics, page MB', (f) => `${num(f.processes.gpu)}, ${num(f.processes.page)}`);
-  row('frames a second', (f) => num(f.frames.fps));
+  // `fps` counts every turn of the drawing worker, also those that drew nothing because the card was behind.
+  row('drawn a second', (f) => (f.frames.count && f.frames.skipped !== undefined ? num(f.frames.fps * (1 - f.frames.skipped / f.frames.count)) : '-'));
+  row('  skipped of all', (f) => (f.frames.count && f.frames.skipped !== undefined ? `${f.frames.skipped} of ${f.frames.count}` : '-'));
   row('graphics ms: middle, p95', (f) => `${num(f.frames.gpu_ms.p50, 1)}, ${num(f.frames.gpu_ms.p95, 1)}`);
   row('processor ms, p95', (f) => num(f.frames.cpu_ms.p95, 1));
   row('load of the Mac', (f) => num(f.load[0]));

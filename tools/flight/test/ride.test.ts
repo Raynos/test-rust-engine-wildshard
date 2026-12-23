@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { became, collapses, fallen, fastest, sharpens, swings, judgeDrawing, judgeRide, lastBeats, moves, type PageSays } from "../src/ride.ts";
+import { drawnIn, became, collapses, fallen, fastest, sharpens, swings, judgeDrawing, judgeRide, lastBeats, moves, type PageSays } from "../src/ride.ts";
 
 test("how detail moves: how far, how often, and how often it turns back", () => {
   const still = moves([1, 1, 1], 1);
@@ -75,4 +75,12 @@ test("a fall after coming back is a swing, unless it comes late or elsewhere", (
   assert.deepEqual(swings(stays(15)), []);
   assert.deepEqual(swings([[0, 0.8], [1, 0.6], [2, 0.5]].map(([t, v]) => ({ t, v }))), []);   // it never came back
   assert.ok(Math.abs(sharpens([{ t: 0, v: 0.5 }, { t: 1, v: 1 }, { t: 1.5, v: 1 }]).px - 1.7) < 1e-9);
+});
+
+test("a picture that the page skipped is not one that was drawn", () => {
+  const frames = Array.from({ length: 60 }, (_, i) => ({ t: i / 60, gpu: i % 20 ? -1 : 5, triangles: null, skipped: i % 20 > 0 }));
+  assert.deepEqual(drawnIn(frames, 0, 1), { drawn: 3, skipped: 57 });
+  assert.deepEqual(drawnIn(frames, 0, 0.5), { drawn: 2, skipped: 28 });
+  const says = { state: "running", error: "", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "visible", crashed: null, console: [] };
+  assert.deepEqual(judgeDrawing(frames.filter((f) => !f.skipped).map((f) => f.t * 4), frames.map((f) => f.t * 4), 4, says).map((m) => m.ok), [false, true]);
 });

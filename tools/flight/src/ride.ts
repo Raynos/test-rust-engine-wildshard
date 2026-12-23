@@ -17,9 +17,17 @@ const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", 
   "full.pages", "full.nodes", "full.entries", "full.finer", "full.textures", "clusters_looked_at", "brain.view_tris_most", "brain.pages_needed", "brain.pages_spare", "brain.margin", "full.view", "brain.view_tris", "brain.queued", "brain.easing", "brain.want_left"] as const;
 type Row = { t: number } & Record<(typeof NOTED)[number], number | null>;
 export interface Moves { lowest: number; mean: number; highest: number; /** Frames a second in which it changed. */ changes: number; /** How often a second it turned from finer to coarser or back. */ turns: number; /** Halvings and doublings it went through in a second. */ doublings: number }
-export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; /** The picture's size as a part of the screen's; null if the page doesn't say. */ picture: Moves | null; /** What held detail down. */ held: Held; gpu: { p50: number; p95: number } | null; fps: number; late: number | null; after: number | null; px: number | null; leftOut: number }
+export interface LegReport { name: string; seconds: number; detail: Moves; copies: Moves; /** The picture's size as a part of the screen's; null if the page doesn't say. */ picture: Moves | null; /** What held detail down. */ held: Held; gpu: { p50: number; p95: number } | null; /** Pictures drawn in a second. */ fps: number; /** Pictures skipped, because the card was behind. */ skipped: number; late: number | null; after: number | null; px: number | null; leftOut: number }
 export interface RideReport { url: string; build: string; scenario: string; size: string; legs: LegReport[]; all: LegReport; verdict: Mark[]; page: PageSays; load: LoadSample[]; rows: Row[]; frames: Frame[] }
-interface Frame { t: number; gpu: number; triangles: number | null }
+/** One turn of the drawing worker. `skipped`: it drew nothing, because the card was too far behind. */
+export interface Frame { t: number; gpu: number; triangles: number | null; skipped?: boolean }
+/** The bit in the page's `flags` of a picture that was skipped. */
+export const SKIPPED = 16;
+/** What was drawn and what was skipped between two moments. */
+export function drawnIn(frames: Frame[], from: number, to: number): { drawn: number; skipped: number } {
+  const inside = frames.filter((f) => f.t >= from && f.t < to), skipped = inside.filter((f) => f.skipped).length;
+  return { drawn: inside.length - skipped, skipped };
+}
 
 /** What the page says about itself at the end, so that a ride that stops drawing can be explained. */
 export interface PageSays { state: string; error: string; device_lost: string; device_losses: number; gpu_errors: number; times_hidden: number; visible: string; crashed: string | null; /** What became of Chrome's graphics process during the ride; empty if it is still the same one. */ graphics?: string; /** The last answers of a page that went away, twice a second. */ before?: string; console: string[] }
@@ -176,16 +184,16 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; mo
     const start = await chrome.evaluate<number>(`(() => { window.__rideDone = null; const t = performance.now(); engine2.play(${JSON.stringify(o.scenario)}).then(() => { window.__rideDone = "done"; }, (e) => { window.__rideDone = String(e); }); return t; })()`);
     const graphics = async () => (await chrome.processes().catch(() => [])).find((p) => p.type === "GPU")?.id ?? 0, had = await graphics();
     // A page that loads itself again has forgotten the ride, so its last answers are kept here.
-    const seen: Beat[] = [], watch = setInterval(() => void chrome.evaluate<Beat | null>(`window.__ride ? (() => { const f = engine2.results(true).frames; return [performance.now() / 1000, __ride.length, f.first + f.count]; })() : null`, 5000).then((b) => { if (b) seen.push(b); }, () => {}), 500);
+    const seen: Beat[] = [], watch = setInterval(() => void chrome.evaluate<Beat | null>(`window.__ride ? (() => { const f = engine2.results(true).frames; return [performance.now() / 1000, __ride.length, f.first + f.count - f.skipped]; })() : null`, 5000).then((b) => { if (b) seen.push(b); }, () => {}), 500);
     const done = await steps.within("riding", o.scenario.lapSeconds + 60, () => chrome.waitFor<string>(`window.__rideDone === undefined ? "the page loaded itself again" : window.__rideDone`, (o.scenario.lapSeconds + 40) * 1000, 500)).finally(() => clearInterval(watch));
     const says: PageSays = { state: "?", error: "the page doesn't answer", device_lost: "", device_losses: 0, gpu_errors: 0, times_hidden: 0, visible: "?", ...await chrome.evaluate<Partial<PageSays>>(SAYS, 15_000).catch(() => ({})), crashed: chrome.crashed, graphics: became(had, await graphics()), ...(done === "done" ? {} : { before: lastBeats(seen) }), console: chrome.console.map((l) => `${l.level}: ${l.text}`) };
     writeFileSync(join(o.folder, "page.json"), JSON.stringify(says, null, 1));
     if (done !== "done") throw new Error(`the ride broke off: ${done}; the page said ${JSON.stringify(says).slice(0, 600)}`);
     if (o.movie) await chrome.send("Page.stopScreencast");
     load.push(await meter.sample((Date.now() / 1000 - wall)));
-    const got = await chrome.evaluate<{ rows: (number | null)[][]; raf: number[]; gpu: number[]; triangles: number[]; width: number; height: number }>(`(() => { __rideStop(); const r = engine2.results(); return { rows: __ride, raf: r.series?.raf_ms ?? [], gpu: r.series?.gpu_ms ?? [], triangles: r.series?.triangles ?? [], width: r.width, height: r.height }; })()`, 60_000);
+    const got = await chrome.evaluate<{ rows: (number | null)[][]; raf: number[]; gpu: number[]; triangles: number[]; flags: number[]; width: number; height: number }>(`(() => { __rideStop(); const r = engine2.results(); return { rows: __ride, raf: r.series?.raf_ms ?? [], gpu: r.series?.gpu_ms ?? [], triangles: r.series?.triangles ?? [], flags: r.series?.flags ?? [], width: r.width, height: r.height }; })()`, 60_000);
     const rows = got.rows.map(([t, ...v]) => ({ t: (t! - start) / 1000, ...Object.fromEntries(NOTED.map((n, i) => [n, v[i]])) }) as Row).filter((r) => r.t >= 0 && r.t <= o.scenario.lapSeconds);
-    const frames = got.raf.map((t, i) => ({ t: (t - start) / 1000, gpu: got.gpu[i], triangles: got.triangles[i] ?? null })).filter((f) => f.t >= 0 && f.t <= o.scenario.lapSeconds);
+    const frames = got.raf.map((t, i) => ({ t: (t - start) / 1000, gpu: got.gpu[i], triangles: got.triangles[i] ?? null, skipped: !!((got.flags[i] ?? 0) & SKIPPED) })).filter((f) => f.t >= 0 && f.t <= o.scenario.lapSeconds);
     const fill = fills(rows, frames);
     let last: Held["by"] = null;
     const parts = [...o.legs.filter((l) => rows.some((r) => r.t >= l.from && r.t < l.to)), { name: "whole ride", from: 0, to: o.scenario.lapSeconds }].map((l, i, all) => {
@@ -193,7 +201,7 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; mo
       last = held.last;
       return leg(l, rows, frames, held);
     });
-    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, page: says, verdict: [...judgeDrawing(frames.map((f) => f.t), rows.map((r) => r.t), o.scenario.lapSeconds, says), ...judgeRide(rows, o.legs, (t) => { const p = poseAt(o.scenario, t); return [p[1] * CELL + p[3], p[4], p[2] * CELL + p[5]]; })], rows, frames, legs: parts.slice(0, -1), all: parts.at(-1)! };
+    const report: RideReport = { url: o.url, build, scenario: o.scenario.name, size: `${got.width}x${got.height}`, load, page: says, verdict: [...judgeDrawing(frames.filter((f) => !f.skipped).map((f) => f.t), rows.map((r) => r.t), o.scenario.lapSeconds, says), ...judgeRide(rows, o.legs, (t) => { const p = poseAt(o.scenario, t); return [p[1] * CELL + p[3], p[4], p[2] * CELL + p[5]]; })], rows, frames, legs: parts.slice(0, -1), all: parts.at(-1)! };
     writeFileSync(join(o.folder, "ride.json"), JSON.stringify(report));
     writeFileSync(join(o.folder, "ride.md"), told(report));
     writeFileSync(join(o.folder, "detail.svg"), graph(report, o.legs));
@@ -225,10 +233,10 @@ function leg(l: Leg, rows: Row[], frames: Frame[], held: Held): LegReport {
   const inside = rows.filter((r) => r.t >= l.from && r.t < l.to), seconds = l.to - l.from, gpu = frames.filter((f) => f.t >= l.from && f.t < l.to && f.gpu > 0).map((f) => f.gpu).sort((a, b) => a - b);
   if (!inside.length) throw new Error(`no frames in ${l.name}`);
   const up = (n: "late" | "late_after" | "lists_full") => (inside[0][n] === null ? null : inside.at(-1)![n]! - inside[0][n]!);
-  const px = inside.map((r) => r.late_px).filter((x) => x !== null);
+  const drew = drawnIn(frames, l.from, l.to), px = inside.map((r) => r.late_px).filter((x) => x !== null);
   return {
     name: l.name, seconds, held, detail: moves(inside.map((r) => r.detail ?? 1), seconds), copies: moves(inside.map((r) => r.copy_detail ?? 1), seconds), picture: inside[0].picture === null || inside[0].picture === undefined ? null : moves(inside.map((r) => r.picture ?? 1), seconds),
-    gpu: gpu.length ? { p50: gpu[gpu.length >> 1], p95: gpu[Math.floor(gpu.length * 0.95)] } : null, fps: frames.filter((f) => f.t >= l.from && f.t < l.to).length / seconds,
+    gpu: gpu.length ? { p50: gpu[gpu.length >> 1], p95: gpu[Math.floor(gpu.length * 0.95)] } : null, fps: drew.drawn / seconds, skipped: drew.skipped,
     late: up("late"), after: up("late_after"), px: px.length ? Math.max(...px) : null, leftOut: Math.max(up("lists_full") ?? 0, ...inside.map((r) => r.left_out ?? 0)),
   };
 }
@@ -248,8 +256,9 @@ export function told(r: RideReport): string {
     ...all.map(({ name, held: h }) => { const p = (x?: number) => (x === undefined ? "-" : (100 * x).toFixed(0)); return `| ${name.padEnd(14)} | ${(h.by ? `${h.share ? "" : "was "}${NAMES[h.by]}` : "none").padEnd(14)} | ${p(h.share).padStart(4)} | ${p(h.after).padStart(5)} | ${p(h.most.pages).padStart(4)} | ${p(Math.max(...(Object.keys(POOLS) as (keyof typeof POOLS)[]).filter((k) => k !== "pages").map((k) => h.most[k] ?? 0))).padStart(4)} | ${p(h.most.clusters === undefined && h.most.triangles === undefined ? undefined : Math.max(h.most.clusters ?? 0, h.most.triangles ?? 0)).padStart(4)} | ${p(h.most.view).padStart(4)} |`; }), "",
     "Card: the fuller of clusters and triangles, as the card counted them. List: the same as the streamer reckons it, and that is what it steers by.",
     `Node stands for the fullest of ${Object.entries(POOLS).filter(([k]) => k !== "pages").map(([, n]) => n).join(", ")}.`, "",
-    "| Leg              | Card p50 | p95   | FPS   | Late  | After | Px    | Out |", "|------------------|----------|-------|-------|-------|-------|-------|-----|",
-    ...all.map((l) => `| ${l.name.padEnd(16)} | ${f(l.gpu?.p50, 1).padStart(8)} | ${f(l.gpu?.p95, 1).padStart(5)} | ${f(l.fps, 0).padStart(5)} | ${f(l.late, 0).padStart(5)} | ${f(l.after, 0).padStart(5)} | ${f(l.px, 1).padStart(5)} | ${f(l.leftOut, 0).padStart(3)} |`), ""].join("\n");
+    "FPS: pictures drawn in a second. Skip: those the page skipped, because the card was too far behind.", "",
+    "| Leg              | Card p50 | p95   | FPS   | Skip  | Late  | After | Px    | Out |", "|------------------|----------|-------|-------|-------|-------|-------|-------|-----|",
+    ...all.map((l) => `| ${l.name.padEnd(16)} | ${f(l.gpu?.p50, 1).padStart(8)} | ${f(l.gpu?.p95, 1).padStart(5)} | ${f(l.fps, 0).padStart(5)} | ${f(l.skipped, 0).padStart(5)} | ${f(l.late, 0).padStart(5)} | ${f(l.after, 0).padStart(5)} | ${f(l.px, 1).padStart(5)} | ${f(l.leftOut, 0).padStart(3)} |`), ""].join("\n");
 }
 
 /** Both details over time, on a scale of halvings, with the legs marked. */
