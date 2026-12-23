@@ -38,7 +38,7 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::links::kid_from;
 use crate::lives::Lives;
-use crate::loader::{ALIVE, SOLID};
+use crate::loader::{ALIVE, MAP, SOLID};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
@@ -61,6 +61,8 @@ use seated::{At, PLANT_SLOTS, Tables};
 
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
+/// Maps of fields that may come between two frames without a longer list for them.
+const MOST_MAPS: usize = SEATS[PLANTS] as usize * format::field::MAX_FIELDS;
 /// Entries this close together are sent in one go.
 const GAP: u32 = 16;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
@@ -293,6 +295,8 @@ pub struct World {
     inbox: Inbox,
     /// The same for solid shapes: see `feet`.
     solid_inbox: Inbox,
+    /// The same for maps of fields: see `maps::Waits`.
+    map_inbox: Inbox,
     /// Goes up when the device is lost, so that old answers can't be taken for new ones.
     turn: u32,
     held: Vec<Option<(u32, Uint8Array)>>,
@@ -362,8 +366,6 @@ pub struct World {
     active: Vec<u32>,
     /// Rows of all lists that this frame has looked at.
     visited: u32,
-    /// Room for cutting one block out of a field's map.
-    map_block: Vec<u32>,
     /// The light of blocks of 3 x 3 and of 9 x 9 zones.
     shared: [ZoneRow; 2],
     first_shared: u32,
@@ -491,6 +493,8 @@ impl World {
         let to = inbox.clone();
         let solid_inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(TICKETS)));
         let to_solid = solid_inbox.clone();
+        let map_inbox: Inbox = Rc::new(RefCell::new(VecDeque::with_capacity(MOST_MAPS)));
+        let to_maps = map_inbox.clone();
         let line_at = Rc::new(Cell::new(f64::NEG_INFINITY));
         let line = line_at.clone();
         // Until the fetcher has said so. Without a world file there is none.
@@ -516,7 +520,9 @@ impl World {
                 return;
             };
             let n = |i| a.get(i).as_f64().unwrap_or(0.0) as u32;
-            let to = if n(1) & feet::TICKET != 0 {
+            let to = if a.get(3).is_truthy() {
+                &to_maps
+            } else if n(1) & feet::TICKET != 0 {
                 &to_solid
             } else {
                 &to
@@ -579,7 +585,6 @@ impl World {
                 .collect(),
             active: Vec::with_capacity(layout.places.len()),
             visited: 0,
-            map_block: vec![0; FIELD_BLOCK_WORDS as usize],
             shared: Default::default(),
             first_shared: r.pools.sizes.spaces - 2,
             skies: Skies::default(),
@@ -626,6 +631,7 @@ impl World {
             lives,
             inbox,
             solid_inbox,
+            map_inbox,
             turn: 0,
             held: vec![None; TICKETS],
             changed: Vec::with_capacity(entries),
@@ -659,6 +665,7 @@ impl World {
         self.held.fill(None);
         self.inbox.borrow_mut().clear();
         self.solid_inbox.borrow_mut().clear();
+        self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
         self.most_rows = r.pools.sizes.rows();
@@ -959,6 +966,18 @@ impl World {
             &SOLID.into(),
         );
         let _ = self.loader_of(zone).post_message(&ask);
+    }
+
+    /// Asks the loader for the map of a field.
+    fn ask_map(&self, ticket: u32, kind: u32, field: u32) {
+        let ask = Array::of5(
+            &self.turn.into(),
+            &ticket.into(),
+            &kind.into(),
+            &field.into(),
+            &MAP.into(),
+        );
+        let _ = self.loader_of(kind).post_message(&ask);
     }
 
     fn loader_of(&self, kind: u32) -> &Worker {

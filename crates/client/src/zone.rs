@@ -26,6 +26,7 @@ use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
 
 use crate::links::{Links, WANTED, kid_from};
+use crate::maps::CutMap;
 use crate::packed::{self, Source};
 use crate::plants::{self, Tile};
 use crate::ups::Ups;
@@ -162,12 +163,11 @@ pub struct Facts {
     pub mips: Vec<[u32; 4]>,
     /// The far record as an ordinary page.
     pub record: Vec<u32>,
-    /// Fields of plants. `map` counts from the first word of `field_maps`.
+    /// Fields of plants. Their maps stay with the loader until they are asked for: `Zone::map`.
     pub fields: Vec<FieldRow>,
     pub plant_shapes: Vec<ShapeRow>,
     /// Whole pages, each followed by its near page.
     pub plant_pages: Vec<u32>,
-    pub field_maps: Vec<u32>,
     /// The tiles of each field, one field after another: see `plants::grid`.
     pub field_tiles: Vec<Tile>,
     /// A field and a texture block that its plants can't show without: `RealZone::field_blocks`.
@@ -243,7 +243,6 @@ impl Facts {
         put(cast_slice(&self.fields));
         put(cast_slice(&self.plant_shapes));
         put(cast_slice(&self.plant_pages));
-        put(cast_slice(&self.field_maps));
         put(cast_slice(&self.field_tiles));
         put(cast_slice(&self.field_blocks));
         put(cast_slice(&self.costs));
@@ -277,7 +276,6 @@ impl Facts {
             fields: take(b)?,
             plant_shapes: take(b)?,
             plant_pages: take(b)?,
-            field_maps: take(b)?,
             field_tiles: take(b)?,
             field_blocks: take(b)?,
             costs: take(b)?,
@@ -409,6 +407,17 @@ impl Zone {
             first_part,
         };
         Ok((zone, facts, codes))
+    }
+
+    /// The map of one of its fields.
+    pub fn map(&self, field: u32) -> Result<CutMap, String> {
+        let s = &self.shard;
+        let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);
+        let odd = |e: format::Error| format!("field {field}: {e}");
+        let fields = Fields::parse(s.fields, materials, spaces).map_err(odd)?;
+        let row = fields.rows.get(field as usize).ok_or("no such field")?;
+        let samples = fields.unpack_map(field as usize).map_err(odd)?;
+        Ok(CutMap::new([row.w, row.h], samples))
     }
 
     /// The file without its pages.
@@ -574,15 +583,10 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
     }
     facts.plant_shapes = fields.shapes.to_vec();
     facts.plant_pages = words(&fields.unpack_pages(materials, spaces).map_err(odd)?);
-    // A list that grows stands in memory twice.
-    let samples: usize = fields.rows.iter().map(FieldRow::samples).sum();
-    facts.field_maps.reserve_exact(samples * 2);
     for (i, row) in fields.rows.iter().enumerate() {
         let map = fields.unpack_map(i).map_err(odd)?;
-        let first = facts.field_maps.len() as u32;
-        facts.fields.push(FieldRow { map: first, ..*row });
+        facts.fields.push(*row);
         facts.field_tiles.extend(plants::tiles(row, &map));
-        facts.field_maps.extend_from_slice(cast_slice(&map));
     }
     Ok(())
 }
