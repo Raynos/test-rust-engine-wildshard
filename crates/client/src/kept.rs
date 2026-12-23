@@ -20,7 +20,8 @@ use crate::steps::sleep;
 use crate::store::{self, Disk, Hash, open_in};
 use crate::zone::Body;
 
-/// The store holds the whole files of all zones of the world, but never more than this.
+/// The store holds the whole files of all zones of the world, but never more than this. Once ten zones
+/// together are under 240 MB, this becomes 250 MB (docs/architecture.md, seats).
 pub const MOST: u64 = 1_000_000_000;
 /// What is emptied at once. Moving on what stays of it takes a few milliseconds.
 const BLOCK: u32 = 4 << 20;

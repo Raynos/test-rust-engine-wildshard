@@ -412,6 +412,17 @@ impl Line {
         }
     }
 
+    /// What a zone's front and tables on disk are worth. Nothing of the zone can be used without them, so
+    /// they go after its last piece: never while any of it is needed, and else by when it was left.
+    pub fn worth_open(&self, zone: usize, now: f64) -> f32 {
+        let f = &self.files[zone];
+        if f.pieces.is_empty() || f.fits.contains(&true) {
+            return 2.0;
+        }
+        let all = (0..f.pieces.len()).map(|i| self.worth(zone, i, now));
+        all.fold(0.0, f32::max) * 1.01 + 1e-6
+    }
+
     pub fn is_asked(&self, zone: usize, piece: usize) -> bool {
         self.files[zone].states[piece] == State::Asked
     }
@@ -1214,6 +1225,26 @@ mod tests {
         finish(&mut l, &f);
         l.want(0, 5, 1.0);
         assert!(l.next(190.0).unwrap().pieces.contains(&5));
+    }
+
+    #[test]
+    fn a_front_goes_after_its_zone_and_the_zone_left_longest_ago_goes_first() {
+        let mut l = Line::new(3);
+        for zone in 0..3 {
+            l.add(zone, file(4), &[], vec![[zone as f32 * 50_000.0, 0.0, 0.0]]);
+        }
+        // For the coarse look of one zone.
+        l.set_room(200 * KB as u64);
+        l.aim([0.0; 3], 0.0);
+        l.used(1, 2, 100.0);
+        l.used(2, 3, 400.0);
+        let now = 500.0;
+        let open = [0, 1, 2].map(|z| l.worth_open(z, now));
+        assert!(open[0] > 1.0, "it is needed here: {open:?}");
+        assert!(open[1] < open[2] && open[2] < 1.0, "{open:?}");
+        for (zone, open) in open.iter().enumerate() {
+            assert!((0..4).all(|i| l.worth(zone, i, now) < *open));
+        }
     }
 
     #[test]

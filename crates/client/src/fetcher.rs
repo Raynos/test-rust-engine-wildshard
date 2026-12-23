@@ -479,7 +479,7 @@ impl Fetcher {
         while let Some(k) = keeper.as_mut().filter(|_| self.unknown.get() == 0) {
             let worth = |id: (u32, u32)| match id.1 < FRONT {
                 true => line.worth(id.0 as usize, id.1 as usize, now),
-                false => 2.0, // fronts and tables go last of all
+                false => line.worth_open(id.0 as usize, now),
             };
             let Some(leaving) = k.make_room(worth) else {
                 break;
