@@ -72,16 +72,18 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   // are all it can want.
   var nearest = length(at - ws_frame.detail.xyz) - ball.w * big;
   // The land shows its copies in their coarsest form. Where they part from it, or go back, they
-  // pass through all forms in between: as if they stood further off, down to where they are.
-  var away = 1.0;
+  // pass through all forms in between: no part of them looks nearer than `away`, and that sinks to
+  // nothing. A form's error is in proportion to the distance from which it is wanted, so the picture
+  // changes by the same number of pixels in every moment, however near the eye is.
+  var away = 0.0;
   if (gone_at <= 0.0 && batch < 1.0) {
     var top = 0u;
     while (top < parts && ws_parts[first_part + top].error > 1e30) { top++; }
     if (top < parts) {
-      nearest = max(nearest, NEAREST);
       let coarsest = ws_reach(ws_parts[first_part + top].error, big);
-      away = clamp(mix(coarsest / nearest, 1.0, batch), 1.0, 60000.0);
-      nearest *= away;
+      // As `choose` will read it, or the two would not agree on which parts it can want.
+      away = unpack2x16float(pack2x16float(vec2f(min(coarsest * (1.0 - batch), 60000.0), 0.0))).x;
+      nearest = max(nearest, away);
     }
   }
   var few = 0u;
@@ -102,8 +104,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   if (start + chores > end) { atomicAdd(&ws_chores_next.lost, min(start + chores - end, chores)); }
   if (end <= start) { return; }
   atomicMax(&ws_chores_next.x, (end - 1u) / THREADS + 1u);
-  let shrunk = row | (select(u32(round(grow * 65535.0)), pack2x16float(vec2f(away, 0.0)), away > 1.0) << 16u);
-  let leaves = select(0u, AWAY, away > 1.0);
+  let shrunk = row | (select(u32(round(grow * 65535.0)), pack2x16float(vec2f(away, 0.0)), away > 0.0) << 16u);
+  let leaves = select(0u, AWAY, away > 0.0);
   for (var i = start; i < end; i++) {
     let past = (i - start) * CHORE;
     ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u) | leaves, shrunk, big);

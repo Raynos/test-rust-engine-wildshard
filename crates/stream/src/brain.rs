@@ -1203,6 +1203,9 @@ impl Brain {
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
+        // What nothing coarser stands for is there or not, and gets there slowly. How much of each copy
+        // stands at which distance is the card's to say: this weight goes in steps, and each would show.
+        let (t, whole) = if self.grows(&n) { (f32::from(t > 0.0), reach) } else { (t, reach * BAND) };
         // What honest movement could have changed since the last look, or a small shift of quality.
         let shifted = if self.shifted == NONE { 0.0 } else { SHIFT };
         // The distance a zone is held to moves faster than the camera, and a few frames at a time.
@@ -1223,7 +1226,7 @@ impl Brain {
         } else if !n.is(ON) {
             reach - d // blocked; whatever blocks it wakes it
         } else if t == 1.0 {
-            reach * BAND - d
+            whole - d
         } else {
             (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
         };
@@ -1281,6 +1284,9 @@ impl Brain {
     fn may_step(&self, n: &Node, by: f32, follow: f32, reach: f32, d: f32) -> bool {
         if by == 0.0 {
             return true;
+        }
+        if self.cfg.late_px_per_s > 0.0 && self.grows(n) {
+            return false;
         }
         // With a batch its copies change by several steps at once, so nothing but the pixels counts.
         if self.cfg.late_px_per_s > 0.0 && self.is_batch(n) {
@@ -1353,7 +1359,7 @@ impl Brain {
         // Nobody sees it change there.
         let outside = self.winners.by_view && !n.is(FIXED) && !self.sees(n.cell, &n.bx);
         // The shapes that copies are joined into go in this frame, so the copies have to look like them.
-        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || t * self.change_px(&n, n.reach, d) <= EASY_PX;
+        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || !self.grows(&n) && t * self.change_px(&n, n.reach, d) <= EASY_PX;
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);

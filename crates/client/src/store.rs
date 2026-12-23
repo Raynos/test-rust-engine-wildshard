@@ -18,7 +18,7 @@ use web_sys::{
 };
 
 use crate::loader::Sink;
-use crate::steps::within;
+use crate::steps::{let_go, within};
 use crate::zone::{Body, check_all, front_len};
 
 const FOLDER: &str = "zones";
@@ -307,11 +307,13 @@ impl Sink for Filling {
         Ok(())
     }
     fn add(&mut self, bytes: &Uint8Array) -> Result<(), String> {
+        let len = bytes.length();
         if let Some(disk) = self.disk.take() {
             let at = Disk::at(self.len);
             let wrote = disk.handle.write_with_js_u8_array_and_options(bytes, &at);
-            if wrote.is_ok_and(|n| n as u32 == bytes.length()) {
+            if wrote.is_ok_and(|n| n as u32 == len) {
                 self.disk = Some(disk);
+                let_go(bytes);
             } else {
                 self.leave_disk(disk)?;
                 self.keep(bytes)?;
@@ -319,7 +321,7 @@ impl Sink for Filling {
         } else {
             self.keep(bytes)?;
         }
-        self.len += bytes.length() as u64;
+        self.len += len as u64;
         Ok(())
     }
 }

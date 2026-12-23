@@ -12,12 +12,11 @@ struct PartRow { sphere: vec4f, error: f32, slot_morph: u32, hidden: u32, frame:
 struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }
 // Up to `CHORE` parts of one copy in view: the first of them with their number - 1 << 24, its
 // zone's row in the cells table with how far it has shrunk away << 16, and its size. If `AWAY` is
-// set in `parts`, it is on its way out of the land instead, and those 16 bits say by how much
-// further away than it is it still looks.
+// set in `parts`, it is on its way out of the land instead, and those 16 bits say from how far away
+// it still looks, in metres.
 struct Chore { instance: u32, parts: u32, cell_grow: u32, big: f32 }
 const CHORE = 16u;
 const AWAY = 0x80000000u;
-const NEAREST = 0.1;
 
 const WHOLE_WITHIN = 15.0;
 const NEAR_POWER = 0.415;

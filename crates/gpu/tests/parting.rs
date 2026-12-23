@@ -351,3 +351,49 @@ fn copies_that_nothing_replaces_still_leave_one_by_one() {
     let sizes: Vec<f32> = all.iter().map(|a| a.1.map_or(0.0, |s| s[0])).collect();
     assert_eq!(sizes, [1.0, 1.0, 0.0, 0.0]);
 }
+
+/// The eye is on the model's 2 m ball, still 1 m from its parts. A gentle
+/// two-second retreat must not take a whole form away between two pictures.
+/// Six pixels of travel per form is the fixture's test envelope, so a third
+/// of a form is two pixels. This measures the cut, not rasterised colour.
+#[test]
+fn joining_near_a_model_does_not_skip_its_smaller_parts() {
+    let mut failures = Vec::new();
+    for hz in [30, 120] {
+        let steps = 2 * hz;
+        let shots: Vec<_> = (0..=steps)
+            .map(|i| Shot {
+                weight: (steps - i) as f32 / steps as f32,
+                far: 2.0,
+                came: ALL,
+                leaves: [0.0; 2],
+                rank: 0.0,
+            })
+            .collect();
+        let all = shoot(&shots).expect("native GPU required to verify the reverse cut");
+        let fine: Vec<_> = all.iter().map(fineness).collect();
+        assert_eq!(fine.len(), steps + 1);
+        assert!((fine[0] - 3.0).abs() < 0.01 && fine[steps] < 0.01);
+        let mut worst = (0, 0.0f32);
+        for (i, pair) in fine.windows(2).enumerate() {
+            let drop = pair[0] - pair[1];
+            assert!(drop >= -0.001, "{hz} Hz frame {i} reversed: {pair:?}");
+            if drop > worst.1 {
+                worst = (i, drop);
+            }
+        }
+        let (i, drop) = worst;
+        println!(
+            "{hz} Hz, frames {i}→{}: batch {:.6}→{:.6}, form {:.6}→{:.6}, step {drop:.6}",
+            i + 1,
+            shots[i].weight,
+            shots[i + 1].weight,
+            fine[i],
+            fine[i + 1]
+        );
+        if drop > 1.0 / 3.0 {
+            failures.push((hz, i, drop));
+        }
+    }
+    assert!(failures.is_empty(), "over a third of a form: {failures:?}");
+}
