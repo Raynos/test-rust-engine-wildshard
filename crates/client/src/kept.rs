@@ -21,7 +21,7 @@ use crate::store::{self, Disk, Hash, open_in};
 use crate::zone::Body;
 
 /// The store holds the whole files of all zones of the world, but never more than this.
-const MOST: u64 = 1_000_000_000;
+pub const MOST: u64 = 1_000_000_000;
 /// What is emptied at once. Moving on what stays of it takes a few milliseconds.
 const BLOCK: u32 = 4 << 20;
 /// Fewer blocks aren't worth it, and so much of what the browser allows is left free.
@@ -86,8 +86,13 @@ pub struct Keeper {
 
 impl Keeper {
     /// Also says how many bytes it has, if that is less than it wanted.
-    /// `files`: bytes of all zones' files.
-    pub async fn open(zones: &[Hash], files: u64) -> Result<(Keeper, Option<u64>), String> {
+    /// `files`: bytes of all zones' files. `moving`: old files come first (`moved.rs`), and until
+    /// they are gone the store is only as long as what is in it. Then call `is_moved`.
+    pub async fn open(
+        zones: &[Hash],
+        files: u64,
+        moving: bool,
+    ) -> Result<(Keeper, Option<u64>), String> {
         // Tables, what stays empty at the ends of the blocks, and the blocks that are always free.
         let most = (files / 100 * 108 + 8 * BLOCK as u64).min(MOST);
         let room = store::room().await.unwrap_or(most + LEAVE_FREE);
@@ -107,7 +112,8 @@ impl Keeper {
         let disk = open_in(FOLDER, FILE, "readwrite-unsafe").await;
         let disk = disk.map_err(|e| message(&e))?;
         let mut shelf = Shelf::new(bytes, BLOCK, zones);
-        if disk.size() != shelf.size() && !disk.cut(shelf.size()) {
+        let grows = moving && disk.size() < shelf.size();
+        if disk.size() != shelf.size() && !grows && !disk.cut(shelf.size()) {
             return Err("the disk is full".into());
         }
         for b in 0..shelf.blocks() {
@@ -143,6 +149,18 @@ impl Keeper {
             .filter_map(|(id, _)| Some(self.shelf.find(id)?.1 as u64))
             .sum();
         self.shelf.size().saturating_sub(2 * BLOCK as u64 + stays) / 100 * 96
+    }
+    /// Its full length, before anybody else opens it.
+    pub fn is_moved(&mut self) {
+        self.full |= self.disk.size() < self.shelf.size() && !self.disk.cut(self.shelf.size());
+    }
+    /// Bytes the file has now.
+    pub fn length(&self) -> u64 {
+        self.disk.size()
+    }
+    /// More can be put without anything having to go.
+    pub fn has_free(&self) -> bool {
+        !self.full && !self.shelf.is_short()
     }
     pub fn find(&self, id: Id) -> Option<u64> {
         self.shelf.find(id).map(|f| f.0)

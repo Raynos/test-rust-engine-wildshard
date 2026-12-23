@@ -174,7 +174,9 @@ impl Shelf {
 
     /// After all `take`s: goes on in the newest block.
     pub fn go_on(&mut self) {
-        let newest = (0..self.blocks.len()).max_by_key(|&i| self.blocks[i].turn);
+        // The first one if all are empty, so that a new file grows from its start.
+        let all = (0..self.blocks.len()).rev();
+        let newest = all.max_by_key(|&i| self.blocks[i].turn);
         self.open = newest.unwrap_or(0);
         if self.blocks[self.open].turn == 0 {
             self.begin(self.open);
@@ -426,6 +428,14 @@ mod tests {
             shelf.go_on();
             self.shelf = shelf;
         }
+    }
+
+    #[test]
+    fn a_new_one_fills_from_its_start() {
+        let mut t = Test::new(5);
+        let at: Vec<u64> = (0..4).filter_map(|i| t.shelf.put((0, i), 6_000)).collect();
+        let head = HEAD as u64;
+        assert_eq!(at, [head, 10_000 + head, 20_000 + head, 30_000 + head]);
     }
 
     #[test]

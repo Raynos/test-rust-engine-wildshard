@@ -29,6 +29,7 @@ use crate::fetcher::{Fetcher, eye_in, pieces_out, says, tells};
 use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
 use crate::layout::{self, KindFile, Layout};
 use crate::links::Making;
+use crate::moved;
 use crate::order::Cutter;
 use crate::pieces::{Ask, Pieces, unpacked};
 use crate::steps::{self, Steps, Watch, let_go, part_in, within};
@@ -1077,8 +1078,13 @@ fn places(kinds: usize, layout: &Layout) -> Vec<Vec<[f32; 3]>> {
 /// Opens the disk for writing, and tells the loading screen if there is none or little of it.
 async fn keeper(files: &[KindFile], steps: &Steps) -> Option<Keeper> {
     let hashes: Vec<Hash> = files.iter().map(|f| f.hash.unwrap_or_default()).collect();
-    match Keeper::open(&hashes, files.iter().map(|f| f.size).sum()).await {
-        Ok((keeper, short)) => {
+    // For release 26 only, with the two lines below: see there.
+    let old = moved::old_files(&hashes).await;
+    let bytes = files.iter().map(|f| f.size).sum();
+    match Keeper::open(&hashes, bytes, !old.is_empty()).await {
+        Ok((mut keeper, short)) => {
+            moved::take_over(&mut keeper, old, &hashes, steps).await;
+            keeper.is_moved();
             if let Some(bytes) = short {
                 steps.tell("short", (bytes as f64).into());
             }
@@ -1332,6 +1338,6 @@ pub async fn start(data: &JsValue) {
     on_message.forget(); // lives as long as the worker
     let _ = scope.post_message(&answer);
     if get(data, "share").as_f64() == Some(0.0) {
-        store::tidy().await; // nobody waits for that
+        store::tidy(&[]).await; // nobody waits for that
     }
 }

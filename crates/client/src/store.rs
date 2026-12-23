@@ -211,10 +211,11 @@ pub async fn remove(name: &str) -> Result<(), JsValue> {
     Ok(())
 }
 
-/// Takes whole files away: a world's pieces lie elsewhere now. One that a page has open stays.
-pub async fn tidy() {
+/// Takes whole files away: a world's pieces lie elsewhere now. One that a page has open stays, and
+/// those in `but`, which are returned as far as they are here (for `moved.rs`).
+pub async fn tidy(but: &[String]) -> Vec<String> {
     let Ok(folder) = folder(FOLDER).await else {
-        return;
+        return Vec::new();
     };
     let names: AsyncIterator = folder.keys().unchecked_into();
     let mut old = Vec::new();
@@ -227,9 +228,11 @@ pub async fn tidy() {
             None => break,
         }
     }
-    for name in old {
+    let (stay, go): (Vec<_>, Vec<_>) = old.into_iter().partition(|name| but.contains(name));
+    for name in go {
         let _ = remove(&name).await;
     }
+    stay
 }
 
 /// A file that is being downloaded.
