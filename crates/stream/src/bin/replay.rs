@@ -150,6 +150,7 @@ fn main() {
     cfg.rows = args.num("--rows", cfg.rows);
     cfg.back_px_per_s = args.num("--back", cfg.back_px_per_s);
     cfg.aspect = args.num("--aspect", cfg.aspect);
+    cfg.view_first = args.has("--view-first");
     cfg.morph_step = args.num("--morph-step", cfg.morph_step);
     if args.has("--measure-only") {
         // See the true need, with nothing pushing back.
@@ -305,7 +306,7 @@ fn stand(world: &World, net: Net, cfg: Config, args: &Args) {
 fn stand_fit(rig: &mut Rig, cam: WorldPos, args: &Args) {
     let files = page_files(args);
     let aspect = args.num("--picture", 3456.0 / 2234.0);
-    {
+    if !args.has("--only-fit") {
         // What it would take with nothing in the way.
         let mut cfg = rig.brain.cfg;
         (cfg.page_slots, cfg.page_limit, cfg.nodes) = (65_000, 65_000, 200_000);
@@ -320,10 +321,15 @@ fn stand_fit(rig: &mut Rig, cam: WorldPos, args: &Args) {
         by_kind(&mut page.counter, &free.brain, &files, &eye);
         println!("AS THE PAGE FITS IT");
     }
+    if rig.brain.cfg.view_first {
+        rig.brain.look([1.0, 0.0, 0.0]);
+    }
     rig.settle(cam, 60.0);
     let mut page = Loop::default();
     let mut eye = page.worst(&rig.brain, &files, cam, aspect);
     let (mut history, seconds) = (Vec::new(), args.num("--seconds", 60.0));
+    // How often it aims for something else, though nobody moves.
+    let (mut aims, mut changes) = ((0.0, 0.0), Vec::new());
     for n in 0..(seconds / FRAME) as u64 {
         // What is worst can change as detail goes.
         if n % 600 == 300 {
@@ -332,15 +338,19 @@ fn stand_fit(rig: &mut Rig, cam: WorldPos, args: &Args) {
         page.frame(&mut rig.brain, &files, &eye, n, 4);
         rig.frame(cam, [0.0; 3], false, &mut |f| f());
         history.push((rig.brain.stats.quality, rig.brain.quality_of_models(), page.last.full().0));
+        let s = &rig.brain.stats;
+        let was = std::mem::replace(&mut aims, (s.goal, s.behind));
+        changes.push(u32::from(was != aims));
     }
     let last = &history[history.len() * 3 / 4..];
     let range = |f: fn(&(f32, f32, f32)) -> f32| last.iter().map(f).fold((f32::MAX, 0.0f32), |a, v| (a.0.min(v), a.1.max(v)));
     let (land, copies, full) = (range(|h| h.0), range(|h| h.1), range(|h| h.2));
     let d = page.last;
     println!(
-        "{} m up: land {:.3} to {:.3}, copies {:.3} to {:.3}; fullest list {:.2} to {:.2}, {}; looking {:.0} by {:.0} degrees; {}",
+        "{} m up: land {:.3} to {:.3}, copies {:.3} to {:.3}; fullest list {:.2} to {:.2}, {}; looking {:.0} by {:.0} degrees; {}; {} new goals in the last quarter",
         cam.m[1], land.0, land.1, copies.0, copies.1, full.0, full.1, d.full().1, eye.yaw.to_degrees(), eye.pitch.to_degrees(),
-        if rig.check().is_ok() { "picture good" } else { "BAD PICTURE" }
+        if rig.check().is_ok() { "picture good" } else { "BAD PICTURE" },
+        changes[changes.len() * 3 / 4..].iter().sum::<u32>()
     );
     println!("  {d:?}; streamer full {:.2?}; pages {}", rig.brain.stats.full, rig.brain.stats.pages_needed);
     by_kind(&mut page.counter, &rig.brain, &files, &eye);

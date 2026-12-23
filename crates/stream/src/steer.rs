@@ -936,6 +936,11 @@ impl Brain {
 
     /// Picks the margin and the quality from the last sweep.
     fn choose(&mut self) {
+        // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that
+        // looks like room for more.
+        if self.loads > self.down && self.holds() {
+            return;
+        }
         let z = &self.sizes;
         let drawn: Levels = std::array::from_fn(|k| z.drawn[0][k].max(z.drawn[1][k]));
         // The picture itself gives way only when the rest has given all it may.
@@ -1028,6 +1033,10 @@ impl Brain {
             if now > POOLS_FULL || now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
                 behind = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(BEHIND_MOST);
             }
+        }
+        // Such a goal would only throw out what comes next, and with that room load it again, for ever.
+        if new > halvings && self.holds() {
+            new = halvings;
         }
         self.set_goal(new.min(COARSEST), new_m);
         self.set_behind(behind);
@@ -1171,6 +1180,18 @@ impl Brain {
         }
     }
 
+    /// From 0 to 1: how near something is to overflowing.
+    fn brims(&self) -> f32 {
+        let part = |full: f32, [from, to]: [f32; 2]| ((full - from) / (to - from)).clamp(0.0, 1.0);
+        part(self.fullest(6), POOL_BRIM).max(part(self.stats.full[6], LIST_BRIM))
+    }
+
+    /// Does what is shown stay, though less would be better? Nothing gets coarser before the eyes of somebody who
+    /// stands still, unless it is about to overflow.
+    fn holds(&self) -> bool {
+        self.moved == 0.0 && !self.sizes.turned && !self.settling && self.brims() == 0.0
+    }
+
     /// Goes a little further down or up the ladder, towards what fits: only in flight, and too
     /// slowly to see. It hurries when a list is too full.
     fn slide_quality(&mut self) {
@@ -1185,9 +1206,8 @@ impl Brain {
             return;
         }
         let coarser = self.aims > self.glide;
-        let hurry = |full: f32, [from, to]: [f32; 2]| ((full - from) / (to - from)).clamp(0.0, 1.0);
         let pools = self.fullest(6);
-        let hurry = hurry(pools, POOL_BRIM).max(hurry(self.stats.full[6], LIST_BRIM));
+        let hurry = self.brims();
         let urgent = coarser && hurry > 0.0;
         // With room it comes back fast, whether anybody moves or not, and ever slower towards the limit.
         let room = ((MUCH_ROOM[1] - pools.max(self.stats.full[6])) / (MUCH_ROOM[1] - MUCH_ROOM[0])).clamp(0.0, 1.0);

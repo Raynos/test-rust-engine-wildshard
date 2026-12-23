@@ -1,0 +1,97 @@
+//! Somebody who stands still sees nothing change, so nothing may go on working behind it: groups that leave to make
+//! room and come back into it, for ever.
+
+use stream::layout::mix;
+use stream::meta::Placement;
+use stream::pos::WorldPos;
+use stream::sim::flight::Rig;
+use stream::sim::host::Net;
+use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
+use stream::{Config, check};
+
+const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
+
+fn world() -> World {
+    let (mut zones, mut places) = (Vec::new(), Vec::new());
+    for c in 0..25u32 {
+        let kind = if c.is_multiple_of(3) { MIDDLING[0] } else { LIGHT[0] };
+        zones.push(Zone::exact(Kind { near: true, ..kind }, mix(c.into()), COUNTS, 1 + (c % 5) as u8, 650));
+        places.push(Placement { origin: WorldPos::new(c as i32 % 5 - 2, c as i32 / 5 - 2, [0.0; 3]), content: c });
+    }
+    World { places, zones, real: Vec::new() }
+}
+
+/// The pool gets a little too full for what is shown, or much too full. Over 97 % nothing is loaded any more that a
+/// coarser picture wouldn't need, but up to 98 % nobody who stands still gets that picture. What leaves for it makes
+/// room, and that room mustn't bring back what has just left.
+#[test]
+fn whoever_stands_still_lets_it_rest() {
+    let world = world();
+    let (mut all, mut there, mut restless) = (0, 0, Vec::new());
+    for (view_first, to) in [(false, 0.975), (true, 0.975), (false, 1.0), (true, 1.0)] {
+        for limit in (0..8).map(|k| 1500 + 300 * k) {
+            let cfg = Config {
+                page_slots: 2 * limit,
+                page_limit: limit,
+                tile_slots: 6000,
+                tile_limit: 5500,
+                back_px_per_s: 0.8,
+                view_first,
+                ..Config::laptop()
+            };
+            let net = Net { bytes_per_s: 60.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
+            let mut rig = Rig::new(cfg, net, &world, 1);
+            rig.brain.line_brings(net.bytes_per_s as f32, 0.04);
+            let (mut was, way) = (None, std::cell::Cell::new(1.0));
+            let mut frame = |rig: &mut Rig| {
+                rig.brain.look([way.get(), 0.0, 0.0]);
+                rig.frame(WorldPos::new(0, 0, [20.0, 30.0, 20.0]), [0.0; 3], false, &mut |work| work());
+                let s = &rig.brain.stats;
+                let now = (s.goal, s.behind, s.margin);
+                was.replace(now).is_some_and(|w| w != now)
+            };
+            for _ in 0..120 * 25 {
+                frame(&mut rig);
+            }
+            // It first loads less far ahead, and that makes room. So the pool shrinks until nothing is left to give
+            // but detail.
+            let mut tight = 0;
+            for f in 0..120 * 40 {
+                frame(&mut rig);
+                let full = rig.brain.stats.full[0];
+                tight = if (full - to).abs() < 0.005 { tight + 1 } else { 0 };
+                if tight > 60 {
+                    break;
+                }
+                if f % 60 == 0 && full < to - 0.005 {
+                    rig.brain.cfg.page_limit = (rig.brain.cfg.page_limit as f32 * full / to) as u32;
+                }
+            }
+            // Detail may still go down to where it fits. After that nothing changes any more.
+            let (mut changes, mut fullest) = (0, 0.0f32);
+            // Then it looks the other way, and that has to come to rest as well.
+            for look in [1.0, -1.0] {
+                way.set(look);
+                for f in 0..120 * 30 {
+                    let changed = frame(&mut rig);
+                    changes += u32::from(changed && f >= 120 * 10);
+                    fullest = fullest.max(rig.brain.stats.full[0]);
+                }
+            }
+            let s = &rig.brain.stats;
+            all += 1;
+            there += u32::from(fullest >= 0.97);
+            if std::env::var_os("TRACE").is_some() {
+                println!("{view_first} {to} {limit}: tight {tight}, most {fullest:.3}, goal {:.3}, shown {:.3}, full {:.3}, margin {:.2}, {changes} changes", s.goal, s.quality, s.full[0], s.margin);
+            }
+            if changes > 0 {
+                restless.push((view_first, to, limit, changes, s.full[0], s.quality));
+            }
+            rig.check().unwrap();
+            check::books(&rig.brain).unwrap();
+        }
+    }
+    println!("{there} of {all} pools were at least 97 % full; restless: {} {restless:?}", restless.len());
+    assert!(4 * there >= 3 * all, "only {there} of {all} pools were ever 97 % full: the test says nothing");
+    assert!(restless.is_empty(), "it never rests: {restless:?}");
+}
