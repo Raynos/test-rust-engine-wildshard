@@ -8,6 +8,15 @@ export interface Place { name: string; cell: [number, number]; x: number; y: num
 interface Sum { n: number; own: number[]; painted: number[]; worst: number; where: string }
 
 const PITCH = 562.5;
+
+/** Where the game goes over from a zone's own look to the painted one, in metres, for a picture of so many rows: `live_until`
+ * in crates/stream/src/shaders.rs, and `blend` in crates/client/src/draw.rs. The same for every model. More detail than
+ * 0.7 takes it no further out. */
+export function change_over(rows: number, detail: number): [number, number] {
+  const reach = rows / (2 * Math.tan(Math.PI / 6)) / 1.7;
+  const until = Math.min(240, Math.max(40, 0.24 * reach * Math.min(detail, 0.7)));
+  return [until * 2 / 3, until];
+}
 /** What `ws_surface_name` in crates/gpu/src/wgsl/entry.wgsl writes: a material's number counted from the sky's, and what has none. */
 export const SKY = 2048, NO_SURFACE = 65533;
 /** Further from the sky's than this is no number, but light that something added on top. */
@@ -106,22 +115,30 @@ function materials(pack: string): { names: string[]; sky: number } {
   return { names: json.materials.map((m: any) => m.name), sky: json.spaces[0]?.sky?.material ?? 0 };
 }
 
-export function report(sums: Sums, most: number, packOf: (zone: string) => string | null): { text: string; over: number } {
-  const lines = [`${sums.from} to ${sums.to} m: own look less painted, in red, green and blue of 255; more than ${most} is too much`];
+/** `bands`: the same pictures, summed over the distances where pictures of different sizes change over. Each surface counts where it is worst. */
+export function report(bands: { title: string; sums: Sums }[], most: number, packOf: (zone: string) => string | null): { text: string; over: number } {
+  const lines = [`own look less painted, in red, green and blue of 255; more than ${most} is too much. Where the game changes over:`,
+    ...bands.map(({ title, sums }) => `  ${title}: ${sums.from.toFixed(0)} to ${sums.to.toFixed(0)} m`)];
   let over = 0;
-  for (const [zone, of] of [...sums.all].sort(([a], [b]) => a < b ? -1 : 1)) {
-    const rows = [...of].filter(([, s]) => s.n >= ENOUGH).sort(([, a], [, b]) => apart(b) - apart(a));
+  for (const zone of [...new Set(bands.flatMap(({ sums }) => [...sums.all.keys()]))].sort()) {
+    const worst = new Map<number, Sum & { title: string }>();
+    for (const { title, sums } of bands) for (const [name, s] of sums.all.get(zone) ?? []) {
+      const known = worst.get(name);
+      if (s.n >= ENOUGH && (!known || apart(s) > apart(known))) worst.set(name, { ...s, title });
+    }
+    const rows = [...worst].sort(([, a], [, b]) => apart(b) - apart(a));
     const pixels = rows.reduce((n, [, s]) => n + s.n, 0), bad = rows.filter(([, s]) => apart(s) > most);
     const file = packOf(zone), known = file ? materials(file) : null;
     over += bad.length;
     const share = pixels ? Math.round(100 * bad.reduce((n, [, s]) => n + s.n, 0) / pixels) : 0;
     lines.push("", `${zone}: ${bad.length} of ${rows.length} surfaces over ${most}, on ${share}% of the pixels`);
-    const slab = sums.slabs.get(zone);
+    const share_of = (s?: { n: number; covers: number }) => s && s.covers >= FEW ? s.covers / s.n : 0;
+    const slab = bands.map(({ sums }) => sums.slabs.get(zone)).sort((a, b) => share_of(b) - share_of(a))[0];
     if (slab && slab.covers >= FEW) lines.push(`       painted, ${(100 * slab.covers / slab.n).toFixed(1)}% of it covers what one sees past its own look; most in ${slab.where}`);
     for (const [name, s] of rows) {
       const number = known ? name - SKY + known.sky : name, title = known?.names[number] ?? `number ${number}`;
       const part = `${Math.max(1, Math.round(100 * s.n / pixels))}%`.padStart(4), c = change(s).map((d) => `${d < 0 ? "-" : "+"}${Math.abs(d).toFixed(0)}`.padStart(4)).join(" ");
-      lines.push(`  ${apart(s) > most ? "over" : "  ok"} ${title.slice(0, 36).padEnd(36)} ${part} ${c}   most ${s.worst.toFixed(0)} in ${s.where}`);
+      lines.push(`  ${apart(s) > most ? "over" : "  ok"} ${title.slice(0, 36).padEnd(36)} ${part} ${c}   at ${s.title}, most ${s.worst.toFixed(0)} in ${s.where}`);
     }
   }
   return { text: lines.join("\n"), over };

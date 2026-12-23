@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SKY, Sums, apart, ray, report, type Place } from "./sums.ts";
+import { SKY, Sums, apart, change_over, ray, report, type Place } from "./sums.ts";
 
 const place: Place = { name: "a", cell: [0, 0], x: 0, y: 50, z: 0, turn: 0, tilt: 0 };
 const picture = (width: number, height: number, at: (x: number) => number[]) => {
@@ -28,9 +28,27 @@ test("each surface is summed by itself, near and far left out", () => {
   const of = sums.all.get("zone")!;
   assert.deepEqual([...of.keys()].sort(), [SKY - 2, SKY - 1]);
   assert.equal(apart(of.get(SKY - 1)!), 20);
-  const { text, over } = report(sums, 8, () => null);
+  const { text, over } = report([{ title: "a size", sums }], 8, () => null);
   assert.equal(over, 1, text);
   assert.match(text, /1 of 2 surfaces over 8, on 50% of the pixels/);
+});
+
+test("the looks change over where the engine does it", () => {
+  // The same number as in crates/stream/tests/basics.rs, `more_detail_takes_zones_own_look_no_further_out`.
+  const [from, to] = change_over(1504, 1);
+  assert.ok(Math.abs(to - 128.7) < 0.1 && Math.abs(from - to * 2 / 3) < 1e-9, `${from} ${to}`);
+  assert.deepEqual(change_over(1504, 0.7), change_over(1504, 1));
+  assert.ok(change_over(1504, 0.5)[1] < to);
+  assert.equal(change_over(360, 0.7)[1], 40);
+  assert.equal(change_over(4000, 1)[1], 240);
+});
+
+test("a surface counts at the size of picture where it is worst", () => {
+  const flat = (c: number[]) => picture(100, 40, () => c), bands = [[60, 90], [100, 160]].map(([from, to]) => ({ title: `${to}`, sums: new Sums(null, "zone", from, to) }));
+  for (const [dist, off] of [[70, 20], [120, 2]]) for (const { sums } of bands) sums.add(place, flat([off, 0, 0]), flat([0, 0, 0]), flat([1, 8, dist]), flat([255, 255, dist]), 1);
+  const { text, over } = report(bands, 8, () => null);
+  assert.equal(over, 1, text);
+  assert.match(text, /at 90, most 20/);
 });
 
 test("with less detail the own look ends nearer, so less counts", () => {

@@ -7,12 +7,12 @@ import { Chrome, SHARP, sleep } from "../flight/src/chrome.ts";
 import { ownServer } from "../flight/src/own.ts";
 import { decodePng, type Picture } from "../flight/src/picture.ts";
 import { takeTurn } from "../flight/src/steps.ts";
-import { Sums, type Place, type World, report } from "./sums.ts";
+import { Sums, type Place, type World, change_over, report } from "./sums.ts";
 
-const USAGE = "node looks.ts <page's folder> --data <folder with the zones> (--zone <name> | --world <name>) [--packs <folder>] [--most 8] [--from 100] [--to 160] [--server <program>] [--out <folder>]";
+const USAGE = "node looks.ts <page's folder> --data <folder with the zones> (--zone <name> | --world <name>) [--packs <folder>] [--most 8] [--rows 1080,1504,1964] [--detail 1] [--server <program>] [--out <folder>]";
 const { values: v, positionals } = parseArgs({ allowPositionals: true, options: {
   data: { type: "string" }, zone: { type: "string" }, world: { type: "string" }, packs: { type: "string" }, server: { type: "string" }, out: { type: "string" },
-  most: { type: "string", default: "8" }, from: { type: "string", default: "100" }, to: { type: "string", default: "160" },
+  most: { type: "string", default: "8" }, rows: { type: "string", default: "1080,1504,1964" }, detail: { type: "string", default: "1" },
 } });
 const build = positionals[0];
 if (!build || !v.data || !v.zone === !v.world) { console.error(USAGE); process.exit(2); }
@@ -49,7 +49,7 @@ for (let said = false, busy = takeTurn(running); busy; busy = takeTurn(running))
 }
 mkdirSync(out, { recursive: true });
 const chrome = await Chrome.start({ headed: false, width: WIDTH / 2, height: HEIGHT / 2, flags: [SHARP, "--force-color-profile=srgb"] });
-const sums = new Sums(world, v.zone ?? null, Number(v.from), Number(v.to));
+const bands = v.rows.split(",").map(Number).map((rows) => ({ title: `${rows} rows`, sums: new Sums(world, v.zone ?? null, ...change_over(rows, Number(v.detail))) }));
 try {
   await chrome.exactSize(WIDTH, HEIGHT);
   // `own=1`: as far as the shapes allow, further than in the game. Without glow and soft edges a pixel is one surface.
@@ -79,11 +79,11 @@ try {
     const names = await take(`${p.name}-names`, { live: 240, surfaces: true });
     const behind = await take(`${p.name}-behind`, { live: 1, surfaces: true });
     const { detail, copy_detail } = await stream();
-    sums.add(p, near, painted, names, behind, Math.min(1, detail, copy_detail));
+    for (const { sums } of bands) sums.add(p, near, painted, names, behind, Math.min(1, detail, copy_detail));
   }
 } finally { await chrome.close(); own.close(); }
 const packs = v.packs ?? join(ROOT, "out");
-const { text, over } = report(sums, Number(v.most), (zone) => [`${zone}.travel.wspack`, `${zone}.wspack`].map((f) => join(packs, f)).find((f) => existsSync(f)) ?? null);
+const { text, over } = report(bands, Number(v.most), (zone) => [`${zone}.travel.wspack`, `${zone}.wspack`].map((f) => join(packs, f)).find((f) => existsSync(f)) ?? null);
 writeFileSync(join(out, "looks.txt"), text);
 console.log(`${text}\npictures in ${out}; load ${loadavg()[0].toFixed(0)}`);
 process.exitCode = over ? 1 : 0;

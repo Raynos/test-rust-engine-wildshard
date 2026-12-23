@@ -17,7 +17,10 @@ worst. The pictures lie in `out/looks` (`--out`): `-own`, `-painted`, and `-name
 surface and the distance of each of their pixels (`ws_surface_name` in `crates/gpu/src/wgsl/entry.wgsl`).
 
 - **What it does:** it stands at six places of each zone and takes both looks of the same moment from the same
-  spot. It counts pixels 100 to 160 m off (`--from`, `--to`), since there the change happens in the game.
+  spot. It counts only pixels as far off as the game
+  changes over, from two thirds of `live_until` (`crates/stream/src/shaders.rs`) up to it. That goes with the rows of
+  the picture: 87 to 129 m at 1504. `--rows` takes several sizes, and a surface counts where it is worst.
+  `--detail 0.5` asks for a card that can't show everything: there the change comes nearer.
 - **What it leaves out:** pixels where the two looks don't show the same thing. A painted bough has no holes, so it
   covers what one sees through its needles. The list says how much of a zone does that, and where most.
 - **What it can't tell:** surfaces that only add light, like glow and falling water. Their light changes the numbers in
