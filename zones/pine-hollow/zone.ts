@@ -6,6 +6,7 @@ import source from './source.json' with { type: 'json' };
 import { groundMaterial } from './shaders/ground.ts';
 import { grade, HAZE, sky } from './shaders/sky.ts';
 import { SUN_COLOR, SUN_DIR, texPair, pending } from './src/cuts/gfx.ts';
+import { bareGround } from './src/bare.ts';
 import { cover } from './src/cover.ts';
 import { crown } from './src/crown.ts';
 import { forest } from './src/forest.ts';
@@ -17,7 +18,7 @@ import { sites } from './src/sites.ts';
 import { town } from './src/town.ts';
 import { furnish, roads } from './src/travel.ts';
 import { water } from './src/water.ts';
-import { cutHoles, LAND_HOLES } from './src/ways.ts';
+import { cutHoles, cutRoots, inHole, LAND_HOLES } from './src/ways.ts';
 // The treetop town clears its own gaps in the crowns when it loads.
 import './src/room/world/canopy.ts';
 import { Terrain } from './src/room/world/terrain.ts';
@@ -58,20 +59,21 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   const giant = await heart(zone) + await crown(zone);
   await sites(zone);
   const elves = await town(zone), dwarves = await mines(zone), wood = await hollow(zone);
-  const told = await forest(zone, clear, foot), floor = await cover(zone, clear, lift);
+  const told = await forest(zone, clear, foot); cutRoots(zone.scene);
+  const bare = bareGround(zone.scene, (name) => /^(sites|town|hollow) (?!granite|rock_mossy)/.test(name), (x, z) => zone.heightAt(x, z), (x, z) => inHole(x, z, zone.heightAt(x, z))), floor = await cover(zone, clear, lift, bare);
   if (zone.travel) await furnish(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
   console.log(`town: ${elves.triangles.toLocaleString('en')} triangles in ${elves.pieces} pieces, ${elves.lamps} lamps, ${elves.solids} solid shapes`);
   console.log(`mines: ${dwarves.rock.toLocaleString('en')} triangles of rock and ${dwarves.props.toLocaleString('en')} of what stands in them, in ${dwarves.pieces} pieces`);
   console.log(`hollow: ${wood.triangles.toLocaleString('en')} triangles in ${wood.pieces} pieces`);
-  console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge`);
+  console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge; nothing grows on ${Math.round(bare.spots / 4)} m2 that are built on or open`);
 
   for (const text of [
     'haze: one colour in all directions; in the room it warms towards the sun',
     'light shafts, vignette, grain and lens fringes: they depend on the place on screen',
     'bloom: here only light brighter than white glows; in the room it starts below that',
     'the soft second sun from behind became part of the light from above',
-    'the motes that drift in the hollow and the smoke over the fires',
+    'the motes: bright specks that float round whoever walks here, out of doors and in the hollow',
     'the lamps on the crown floor light the wood round them, but not what walks or flies past',
     'trees past the edge: the room plants on to 330 m so that the forest never ends; the zone stops at 250 m',
     ...(zone.travel ? ['travel only: half the haze, so that the next lantern and the giant tree always show', 'travel only: the elk stand still', 'travel only: trees, plants and rocks on the wide roads are left out, among them one of the giants, at the west gate'] : []),

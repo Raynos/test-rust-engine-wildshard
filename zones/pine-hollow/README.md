@@ -7,11 +7,14 @@ The clean-room Pine Hollow as an Engine 2 zone, world only. `source.json` names 
 
 - Colours match the room at the floor, ferns, river bank and roof. Missing: the room's sun flecks,
   warm haze and light shafts.
-- **With town, mines and hollow:** 91.6 MB as a file (83.5 in the new form, 50 of them pictures).
-  Proof clean with cook 433e7a7: no crack, no gap on the border. All 192 walks get to the end.
-- **Still too heavy:** by `cost --limits` a grid of such zones takes 107% of the triangles from 400 m
-  and 115% from the ground; 85% is the goal. Forest and land weigh most.
+- **With town, mines and hollow:** 76.0 MB as a file (65.8 in the new form, 32 of them pictures).
+  Checked clean with the cook as of 68ef469: no crack, no gap on the border. All 192 walks get to the end.
+- **Still too heavy:** by `cost --limits` a grid of such zones takes 105% of the triangles from 400 m
+  and 114% from the ground; 85% is the goal. Forest and land weigh most.
 - The new far trees haven't been looked at in the engine since they were moved inside the full ones.
+- **Pictures** have one size each, in `src/pictures.ts`; none is stored twice.
+- **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
+  every 2 m and would spread there.
 - 400 walks met one place on the west road ring (-218, 9, -95) that nobody gets out of.
 
 ## What stands for a tree far away (travel version; `src/forest.ts`, `src/middle.ts`)
@@ -48,7 +51,7 @@ the stair to the Crown Gate. No people, no ziplines to ride.
 - **Leaves:** rails, ropes and beads by 120 m, posts and beams by 215 m. What is under 1 m
   wide goes by 850 m, under 2 m by 1.7 km, at 2 pixels (`SLIM` in `src/split.ts`); so do the great
   tree's branches and the camps' small things. Decks, roofs, limbs and roots stay.
-- **Weight:** 9.8 MB more: 7.4 of shapes, 1.1 of pictures (posts, iron and planks at half size). From
+- **Weight:** 9.8 MB more: 7.4 of shapes, 1.1 of pictures (posts, iron and planks at 480 texels a side). From
   400 m 106% of the triangles against 108% without the town, and as many clusters.
 - What is drawn is solid. The ropes that hold the decks are not, or they catch whoever walks the rim.
 
@@ -63,7 +66,7 @@ The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No p
 - **Places:** market (64, -58, -22), forge (-24, -84, 52), foundry (18, -86, 116), crystal cave
   (-84, -104, -58), bat roost (-156, -78, -18), tarn (-128, -92, 96), deepest hall (0, -222, 0).
 - **Light:** the room gives the hunter a lantern. Nobody has one here, so the dark is lighter.
-- **Fires** are copies of six triangles (`src/flames.ts`). The deep lift and an ore cart move.
+- **Fires** are copies of six triangles (`src/flames.ts`); their shader works out the puffs, sparks and smoke. The deep lift and an ore cart move.
 - **Leaves:** rock at 170 m, what stands in it at 40 to 150 m. Nothing of it is in the far shapes.
 - **A dark shell** lies behind the rock. The engine draws the land's sky wherever nothing stands, and
   it showed white through hair cracks and where far rock had left.
@@ -85,4 +88,6 @@ The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No p
 1. **Its weight at 1 km.** Giants' boughs and trunks, the forest floor and far crowns weigh most.
 2. **8 km:** the forest floor barely gets simpler there.
 3. Some giants look denser and darker than before from 500 to 1,000 m.
-4. Smoke, motes and the hoist at Maw's mouth are missing.
+4. Smoke from the chimneys, the motes in the air and the hoist at Maw's mouth are missing.
+5. **The lamps' colours** are the raw ones; the room takes part of the colour out as it runs. So the
+   elven cloth looks teal here and grey-green there, and firelight is a little redder.

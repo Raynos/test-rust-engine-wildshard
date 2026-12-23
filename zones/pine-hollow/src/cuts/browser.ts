@@ -3,6 +3,7 @@
 import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { atOurSize } from '../pictures.ts';
 import room from '../../room.json' with { type: 'json' };
 
 /** The room's public folder, which is only ever read. */
@@ -14,7 +15,7 @@ const known = new Map<string, Promise<Pixels>>();
 export function pixelsOf(path: string): Promise<Pixels> {
   const file = path.replace(/^\.?\//, '');
   let p = known.get(file);
-  if (!p) known.set(file, (p = decode(readFileSync(PUBLIC + file))));
+  if (!p) known.set(file, (p = decode(readFileSync(PUBLIC + file)).then((all) => atOurSize(file, all))));
   return p;
 }
 export async function decode(bytes: Uint8Array): Promise<Pixels> {

@@ -7,9 +7,8 @@ import { moonwellMaterial } from '../shaders/town.ts';
 import type { Pixels } from './cuts/browser.ts';
 import { askedOf, texPair } from './cuts/gfx.ts';
 
-/** Pictures only for posts, planks, iron and flags: half as many pixels a side do for these, at a quarter of the bytes. */
-const HALF = /^(wood_old|wood_planks|metal_plate|metal_rust|stone_floor|stone_wall|pebbles|wood_rough)_/, halves = new Map<Texture, Texture>();
-export const sized = (t: Texture): Texture => (HALF.test(t.name) ? halved(t) : t);
+/** A small twin of a picture, for what is small itself. */
+const halves = new Map<Texture, Texture>();
 export function halved(t: Texture): Texture {
   let small = halves.get(t); if (small) return small;
   const { data, width, height } = t.image as Pixels, w = width >> 1, h = height >> 1, out = new Uint8ClampedArray(w * h * 4);
@@ -36,7 +35,8 @@ function to(m: MeshStandardMaterial): Material | SurfaceMaterial {
     const said = /^rock(?:[a-z]*)([\d.]+?)(0\.\d+)$/i.exec(key); if (!said) throw new Error(`can't read the granite's settings from '${key}'`);
     const rock = texPair('rock_mossy'); return rockMaterial(rock.map, rock.nra, texPair('ground_moss').map, Number(said[1]), Number(said[2]));
   }
-  if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: sized(m.map!), nra: sized(m.normalMap!), tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 });
+  // The camps' few pale benches: the town's planks are the same picture, bleached, so this one would be stored whole for them alone.
+  if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: m.map!.name === 'wood_pale_a' ? halved(halved(m.map!)) : m.map!, nra: m.normalMap!, tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 });
   if (key === 'kitmoonwater2') return moonwellMaterial();
   // A plain colour, lit or shining, needs no shader of ours, and neither do the kit's rope, cloth and signs.
   if ((!m.map || /^kit(rope|cloth|sign)/.test(key)) && !asked?.fragmentPars && !asked?.fragmentColor && !asked?.fragmentEnd && !Object.hasOwn(m, 'onBeforeCompile')) return m;

@@ -1,7 +1,8 @@
 // The ways down into the mines. In the room a door faded the picture out and the mines lay somewhere else; here one walks in.
 // Behind Brakkenhold Gate a stair goes down under the crag to a round shaft, and a ledge winds down that to the Gate Hall.
 // The Maw is open to the sky, all the way to the Crawl Nest.
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix4, Mesh, type InstancedMesh, type Object3D } from 'three';
+import { solid } from '@engine2/sdk';
 import { groundHeight, poi } from './room/world/layout.ts';
 import type { SdfScene, V3 } from './room/world/sdf.ts';
 import type { CaveChunk } from './room/world/cavemesh.ts';
@@ -58,9 +59,26 @@ export const LAND_HOLES: Side[][] = [
 ];
 /** Where the stair runs through the crag over the gate: past the door, between its walls, from under its steps to over its vault. */
 export const CRAG_HOLES: Side[][] = [
-  ([([x]) => 4.4 - x, ([x]) => 4.4 + x, ([, , z]) => -2.6 - z, ([, , z]) => 24 + z, ([, y, z]) => y - stairAt(z) + 0.5, ([, y, z]) => stairAt(z) + 6 - y] as ((q: P3) => number)[])
+  ([([x]) => 4.4 - x, ([x]) => 4.4 + x, ([, , z]) => -2.6 - z, ([, , z]) => 24 + z, ([, y, z]) => y - stairAt(z) + 0.5, ([, y, z]) => stairAt(z) + 7.6 - y] as ((q: P3) => number)[])
     .map((side): Side => (x, z, y) => side([(x - G.x) * C - (z - G.z) * S, y, (x - G.x) * S + (z - G.z) * C])),
 ];
+/** Whether a place on the land lies in one of these. */
+export const inHole = (x: number, z: number, y: number): boolean => [...LAND_HOLES, ...CRAG_HOLES].some((sides) => sides.every((s) => s(x, z, y) > 0));
+/** One of the room's giants stands beside the stair, and its roots reached through the vault: its trunk becomes a shape of its own, open where the stair runs. */
+export function cutRoots(scene: Object3D): number {
+  let cut = 0;
+  for (const o of scene.getObjectsByProperty('name', 'giant wood') as InstancedMesh[]) {
+    if (!o.isInstancedMesh) continue;
+    const e = o.instanceMatrix.array; let left = 0;
+    for (let i = 0; i < o.count; i++) {
+      if (Math.hypot(e[i * 16 + 12] - G.x, e[i * 16 + 14] - G.z) > 30) { e.copyWithin(left++ * 16, i * 16, i * 16 + 16); continue; }
+      const m = new Matrix4(); o.getMatrixAt(i, m);
+      const g = o.geometry.clone().applyMatrix4(m); g.name = 'giant wood by the gate'; cutHoles(g, CRAG_HOLES); const one = new Mesh(g, o.material); one.name = g.name; o.parent!.add(solid(one, { surface: 'wood' })); cut++;
+    }
+    o.count = left;
+  }
+  return cut;
+}
 const stairAt = (z: number): number => SILL * (1 + (z + 2.8) / (-FOOT - 2.8));
 /** Cuts such holes out of a shape in the zone's own metres, to the line. Points on an edge that two triangles share come out alike in both. */
 export function cutHoles(g: BufferGeometry, holes: readonly Side[][]): void {

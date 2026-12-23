@@ -4,7 +4,7 @@ import { BufferAttribute, Color, Group, Mesh, BufferGeometry, type Material, typ
 import { far, solid, throwsShade, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import { behindMaterial, caveMaterial, crystalMaterial, lamplitMaterial, moltenMaterial, tarnMaterial, webMaterial } from '../shaders/mines.ts';
 import { grade } from '../shaders/sky.ts';
-import { convert, halved, sized } from './convert.ts';
+import { convert, halved } from './convert.ts';
 import { askedOf, pending, texPair } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
 import { flames, type Fire } from './flames.ts';
@@ -24,14 +24,14 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   under.sun(null); under.sky({ zenith: '#000000', horizon: '#000000', ground: '#000000' });
   // The room gives its hunter a lantern to carry. Nobody has one here, so the dark is lighter: the shape of every hall can be read.
   under.ambient(light(0.36, 0.44, 0.58), light(0.26, 0.19, 0.12), 1.5);
-  under.fog({ colour: light(0.026, 0.036, 0.052), density: 0.006 });
+  under.fog({ colour: light(0.018, 0.026, 0.038), density: 0.006 });
 
   const fires: Fire[] = [], made = await buildMines(new Physics() as never, { add: (_l: unknown, f: Fire[] = []) => fires.push(...f) } as never); await Promise.all(pending);
   const all = meshesIn(made), rocks = all.filter((m) => m.name.startsWith('mines:chunk:')), rest = all.filter((m) => !rocks.includes(m) && !(m.material as ShaderMaterial).isShaderMaterial);
   const count = (list: Mesh[]): number => list.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3, 0), told = { rock: count(rocks), props: count(rest) };
   const group = new Group(); group.name = 'brakkenhold';
   const pair = (n: string): { map: Texture; nra: Texture } => texPair(n), [r, b, f, p] = ['rock_cave', 'stone_blocks', 'stone_floor', 'pebbles'].map(pair); await Promise.all(pending);
-  const stone = caveMaterial({ rockA: r.map, rockN: halved(r.nra), blockA: b.map, blockN: halved(b.nra), flagA: sized(f.map), flagN: sized(f.nra), pebbleA: sized(p.map), pebbleN: sized(p.nra) }) as unknown as Material;
+  const stone = caveMaterial({ rockA: r.map, rockN: r.nra, blockA: b.map, blockN: b.nra, flagA: f.map, flagN: f.nra, pebbleA: p.map, pebbleN: p.nra }) as unknown as Material;
   let left = 0;
   for (const m of rocks) { const g = rockShape(m.geometry); if (g) { slim(g, 0.09, { normal: 0.05, color: 0.2, aCave: 0.08 }); left += g.index!.count / 3; const one = new Mesh(g, stone); one.name = m.name; const at = g.boundingBox!.getCenter(one.position); g.translate(-at.x, -at.y, -at.z); group.add(far(one, 'none', { gone: ROCK })); } }
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }));

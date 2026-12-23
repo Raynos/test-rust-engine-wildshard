@@ -27,9 +27,10 @@ try {
     if (only !== 'all' && !only.split(',').includes(name)) continue;
     const d = c.at.map((v, i) => v - c.eye[i]), yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
     await chrome.evaluate(`(() => { window.__clear = ${!!c.clear}; window.__free = ${JSON.stringify([...c.eye, yaw, pitch, c.fov])}; const a = __ph.avatar; a.group.visible = false; __ph.creatures.group.visible = false; __ph.actors.group.visible = false; })()`);
-    // Under the ground the room only shows the realm its hunter is in.
-    if (c.eye[1] < -15) {
-      await chrome.evaluate(`__ph.world.ensureRealm('mines')`);
+    // Under the ground, and in the giant tree, the room only shows the realm its hunter is in.
+    const realm = c.eye[1] < -15 ? 'mines' : /^hollow-(?!door)/.test(name) ? 'heartwood' : '';
+    if (realm) {
+      await chrome.evaluate(`__ph.world.ensureRealm('${realm}')`, 120_000);
       await chrome.evaluate(`(() => { clearInterval(window.__hold); window.__hold = setInterval(() => __ph.player.teleport(${c.eye[0]}, ${c.eye[1] - 1.6}, ${c.eye[2]}), 100); })()`);
       await sleep(4000);
     } else await chrome.evaluate(`clearInterval(window.__hold)`);
