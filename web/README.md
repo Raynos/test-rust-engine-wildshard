@@ -374,6 +374,9 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // them from one page of twenty, to see that the test finds it.
 // `names` gives every pixel a colour that names its cluster and copy instead of its light, the
 // same in every frame; black is sky. Use it with `aa=1&bloom=0`, or edges mix two names.
+// `surfaces` does so with the number of its material and its distance (`ws_surface_name` in entry.wgsl),
+// and `live: metres` is the address's `live`: with both, a tool can sum up over each surface how far
+// a zone's own look is from the painted one.
 // `size: 0.7` draws the picture at that part of the screen's width and height, whatever it takes;
 // `still` alone always draws it whole.
 // `grow: 0..1` gives every tree that nothing coarser replaces this much of its width, at any
