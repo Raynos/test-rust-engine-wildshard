@@ -205,10 +205,13 @@ tiles) and the 4 ms of latency are those of `crates/stream`'s simulation. The re
 pieces that came in just before each pop. Without `--delivery` files are there at once. Today's page
 loads whole files before it starts, so a delivery is stricter than what it does now.
 
-**A film.** `--movie` keeps every picture of the flight in `<scenario>.mp4`, at the flight's own speed however long
-the Mac took. `return` is made for it: low and fast until detail has to give way, then still, at 10 m/s
-and at 60 m/s. Take a whole screen for it (`--size 3024x1964`), as a small picture needs fewer pages and nothing
-gives way.
+**A film of detail coming back.** `flight film <url> --scenario return` flies low and fast until detail has to give
+way, and then stands still, or goes on at 10 m/s and at 60 m/s. The parts where people look (`look` in
+`scenarios/legs/return.json`) come one after the other in `return.mp4`, at the flight's own speed however long the Mac
+took, and at a whole screen of 3024 x 1964: a small picture needs fewer pages, and nothing gives way. They are also kept
+at half size, some 4.5 MB a picture. Then the card is free. `flight film-look <folder>` searches those parts for pops without a browser and
+deletes the pictures. It can take an hour. It doesn't fly anything again, so it can't tell the cause of a pop; compare with a
+film of the build before, over the same path.
 
 **What it can't see:** changes smaller than a patch can show at 1152 x 745 (`--size` makes it
 larger); detail that comes late for want of processor time, or because
@@ -250,7 +253,7 @@ list. Only these make shapes coarser. Frames that take too long make the picture
 The largest share that changes in a second is told and not judged. The ride can't see how
 long one group slides. By the streamer's code that follows distance, over the last quarter of the group's reach: at least
 0.8 s when detail comes back at 0.8 px a second. Only a group that arrives late slides in 0.4 s (`Config::ease_s`), so make
-the film twice: `pops --scenario return --movie`, and the same with `--delivery 40`, where groups do come late.
+the film twice: `film --scenario return`, and the same with `--delivery 40`, where groups do come late.
 
 `ride.md` has the verdict and a table for each leg, `detail.svg` the graph, `--movie` a film. Load on
 the Mac makes `ms` give way sooner, so compare builds at a like load, or add `&ms=0`.

@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { half, lookAt, toldLook, whole } from "../src/filmed.ts";
+
+const W = 256, H = 192, N = 40;
+/** A still view: a pattern, on which something may change. */
+const view = (change: (x: number, y: number) => number) => {
+  const rgba = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = 100 + ((x >> 3) * 7 + (y >> 3) * 13) % 60 + change(x, y); rgba.set([v, v, v, 255], (y * W + x) * 4); }
+  return { width: W, height: H, rgba };
+};
+const inBox = (x: number, y: number) => x >= 96 && x < 160 && y >= 64 && y < 128;
+/** Writes a film of a still camera whose picture is `at(i)`, and searches it. */
+async function look(at: (i: number) => { width: number; height: number; rgba: Uint8Array }) {
+  const folder = mkdtempSync(join(tmpdir(), "filmed-"));
+  try {
+    const raw = join(folder, "part-1.rgb");
+    for (let i = 0; i < N; i++) appendFileSync(raw, half(at(i)));
+    const shots = Array.from({ length: N }, (_, i) => ({ t: i / 30, pose: [i / 30, 0, 0, 0, 2, 0, 0, 0], stream: { detail: 0.5 + i / 100, copy_detail: 0.6, lists_full: 0, left_out: 0, late: 0 } }));
+    writeFileSync(join(folder, "film.json"), JSON.stringify({ url: "u", build: "b", scenario: "return", size: `${W}x${H}`, perSecond: 30, delivery: null, seconds: 1, load: [1, 1], said: "", shots, parts: [{ name: "eye, still", first: 0, pictures: N, file: "part-1.rgb", width: W / 2, height: H / 2 }] }));
+    const r = await lookAt(folder, () => {});
+    assert.equal(existsSync(raw), false);
+    assert.ok(r.legs[0].worst.every((w) => existsSync(join(folder, w.picture))));
+    return r;
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}
+
+test("half a picture has the means of its pixels, and comes back as a picture", () => {
+  const p = { width: 2, height: 2, rgba: new Uint8Array([0, 10, 20, 255, 4, 10, 20, 255, 8, 10, 20, 255, 12, 10, 24, 255]) };
+  assert.deepEqual([...half(p)], [6, 10, 21]);
+  assert.deepEqual([...whole(half(p), 1, 1).rgba], [6, 10, 21, 255]);
+});
+test("a step in a film is found at its time, and a slide over a second isn't one", async () => {
+  const step = await look((i) => view((x, y) => (i >= 20 && inBox(x, y) ? 40 : 0)));
+  assert.equal(step.legs[0].pops, 1);
+  assert.ok(Math.abs(step.legs[0].worst[0].t - 20 / 30) < 1e-9);
+  assert.match(toldLook(step), /eye, still: step at 0\.67 s/);
+  const slide = await look((i) => view((x, y) => (inBox(x, y) ? 40 * Math.min(1, Math.max(0, (i - 5) / 30)) : 0)));
+  assert.deepEqual([slide.legs[0].pops, slide.legs[0].flashes, slide.legs[0].unsteady], [0, 0, 0]);
+});

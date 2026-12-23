@@ -9,7 +9,6 @@ import { Comparers, Finder, PATCH, ready, type Ready, type Look, type Pop } from
 import { BEFORE } from "./hidden.ts";
 import { CELL, type Pose, type Scenario } from "./scenario.ts";
 import type { Steps } from "./steps.ts";
-import { type Film, openFilm } from "./film.ts";
 import { Stepper, type Delivery, type Piece } from "./stepper.ts";
 
 /** Something done on purpose at a moment of the flight, to prove that the finder sees it. */
@@ -21,7 +20,6 @@ export interface PopOptions {
   delivery?: Delivery | null;
   seconds?: number | null; from?: number | null; worst: number; faults?: Fault[];
   /** Look at what changes along the edge of the picture, and at nothing else. */ edges?: boolean;
-  /** Make a film of all its pictures, at the speed of the flight. */ movie?: boolean;
 }
 type Stream = Record<string, unknown>;
 /** `came` lists what a delivery brought for this frame; `coming` is what was still on its way, in bytes. */
@@ -160,7 +158,6 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
   const { steps, scenario: s } = o, { chrome } = page, load0 = loadavg()[0], ms = 1000 / o.perSecond, threads = new Comparers();
   page.scenario = s; page.moving = !!o.moving;
   const delivery = o.delivery ?? null;
-  let film: Film | null = null;
   try {
     await page.steps.release();
     await page.mode("{}");
@@ -178,22 +175,17 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
       if (!p.edge === !o.edges) found.push({ ...p, a, b });
       if (found.length > 8 * o.worst) found = worst(found, 4 * o.worst);
     };
-    const [w, h] = page.size.split("x").map(Number);
-    if (o.movie) { mkdirSync(o.folder, { recursive: true }); film = openFilm(join(o.folder, `${s.name}.mp4`), w, h, o.perSecond); }
     const faults = [...(o.faults ?? [])].sort((a, b) => a.at - b.at);
     steps.say(`flying ${s.name}: ${frames} pictures, ${o.perSecond} for each second of ${length.toFixed(1)} s`);
     await page.fly(Array.from({ length: frames }, (_, i) => from + i / o.perSecond), async (look, i) => {
       const { came, coming } = await page.steps.pieces();
       series[i] = { t: from + i / o.perSecond, noise: 0, stream: await page.stream(), came, coming };
-      if (film) await film.add(look.picture);
       await finder.add(look, keep);
       if (Date.now() - said > 30_000) { said = Date.now(); steps.say(`picture ${i + 1} of ${frames}, ${all.filter((p) => p.kind === "step").length} pops so far, load ${loadavg()[0].toFixed(0)}`); }
     }, async (i) => {
       while (faults.length && faults[0].at <= from + i / o.perSecond) await loose(page, faults.shift()!.mode);
     });
     await finder.end(keep);
-    if (film) steps.say(await film.end());
-    film = null;
     const drawn = await sent(chrome) - drawn0;
     if (drawn !== frames) throw new Error(`the engine drew ${drawn} pictures in ${frames} steps`);
     for (const [i, f] of series.entries()) f.noise = finder.noise[i] ?? 0;
@@ -230,7 +222,7 @@ export async function flyPops(page: Page, o: PopOptions): Promise<PopReport> {
       writePops(o.folder, report);
     }
     return report;
-  } finally { film?.stop(); threads.close(); }
+  } finally { threads.close(); }
 }
 
 const shown = (p: Found) => !p.cause || p.cause.real || p.kind === "unsteady";

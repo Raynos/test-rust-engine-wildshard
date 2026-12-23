@@ -38,7 +38,10 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
   flight shoot <url> --scenario <name> --at <s,s,...>
                                     pictures at those times of the scenario
       --holes                       in holes mode, and count the magenta
-  flight pops <url> --scenario <name> [--movie]
+  flight film <url> --scenario return [--size 3024x1964] [--per-second 30] [--delivery 40]
+                                    film it in fixed steps, and keep the parts where people look
+  flight film-look <folder> ...     search those parts for things that pop in; needs no browser
+  flight pops <url> --scenario <name>
                                     fly it in fixed steps and list what pops in
       --per-second <n>              pictures for each second of the flight (60)
       --size <w>x<h>                of a picture (1152x745)
@@ -140,7 +143,7 @@ async function main(): Promise<number> {
   if (!command || command === "help" || v.help) { console.log(HELP); return 0; }
   if (v["jake-agreed"]) allowWindows();
   if (v.headed) needWindows();
-  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh", "kinds", "tours"].includes(command)) {
+  if (["run", "series", "prove", "shoot", "phone", "pops", "pops-prove", "film", "twin", "light", "ride", "swaps", "load", "load-prove", "weigh", "kinds", "tours"].includes(command)) {
     let busy = takeTurn(join(OUT, "running"));
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
     while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(join(OUT, "running")); }
@@ -217,7 +220,7 @@ async function main(): Promise<number> {
     const page = await Page.open(await address(), v.size ?? "1152x745", steps);
     const r = await flyPops(page, {
       scenario: scenario(), perSecond: number("per-second", v["per-second"]) ?? 60, folder, steps,
-      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving, edges: v.edges, delivery, movie: v.movie,
+      seconds: number("seconds", v.seconds), from: number("from", v.from), worst: number("worst", v.worst) ?? 10, faults, moving: v.moving, edges: v.edges, delivery,
     }).finally(() => page.close());
     console.log(`\n${r.pops} pops that stay, ${r.flashes} flickers, ${r.unsteady} changes at unsteady things (${r.edges} of all these at the edge) in ${r.frames} pictures`);
     for (const p of r.found) if (!p.cause || p.cause.real || p.kind === "unsteady") console.log(`  ${p.t.toFixed(3)} s ${p.kind.padEnd(8)}  strength ${p.most.toFixed(0).padStart(3)}, ${String(p.patches.length).padStart(4)} patches at ${p.box.join(",")}  ${p.cause?.words ?? ""}`);
@@ -225,6 +228,23 @@ async function main(): Promise<number> {
     const c = r.counted;
     console.log(`${c.full ? `FAILED: lists were full in ${c.full} pictures, up to ${c.leftOut} things left out` : "nothing left out for want of room"}; ${c.late} late groups${c.after === null ? "" : ` and ${c.after} after others`}, worst ${c.px === null ? "unknown" : `${c.px.toFixed(1)} pixels`}`);
     return r.pops || c.full ? 1 : 0;
+  }
+  if (command === "film") {
+    const { Page } = await import("./src/popfly.ts"), { flyFilm } = await import("./src/filmed.ts"), steps = new Steps(), s = scenario();
+    const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8"));
+    const speed = number("delivery", v.delivery), delivery = speed ? { wire: speed * 1e6, unpack: (number("unpack", v.unpack) ?? 300) * 1e6 } : null;
+    for (const i of rest.keys()) {
+      const page = await Page.open(await address(i), v.size ?? "3024x1964", steps);
+      const r = await flyFilm(page, { scenario: s, legs, perSecond: number("per-second", v["per-second"]) ?? 30, seconds: number("seconds", v.seconds), folder: join(folder, String(i + 1)), steps, delivery }).finally(() => page.close());
+      console.log(`${r.url}, build ${r.build}: ${r.said}`);
+    }
+    return 0;
+  }
+  if (command === "film-look") {
+    const { lookAt, toldLook } = await import("./src/filmed.ts");
+    let bad = 0;
+    for (const f of rest) { const r = await lookAt(f, (what) => console.log(what)); console.log(`\n${toldLook(r)}`); if (r.legs.some((l) => l.pops)) bad = 1; }
+    return bad;
   }
   if (command === "twin") {
     const { Page } = await import("./src/popfly.ts"), { flyTwins, told } = await import("./src/twin.ts"), steps = new Steps();

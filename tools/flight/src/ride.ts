@@ -11,7 +11,7 @@ import { poseAt } from "./popfly.ts";
 import type { Steps } from "./steps.ts";
 import { type Fill, type Held, heldBy, NAMES, POOLS } from "./limits.ts";
 
-export interface Leg { name: string; from: number; to: number; /** The camera stands still. */ rest?: boolean }
+export interface Leg { name: string; from: number; to: number; /** The camera stands still. */ rest?: boolean; /** A film of it is searched for pops. */ look?: boolean }
 /** Numbers of results(true).stream that are noted; null where the build has no such count. */
 const NOTED = ["detail", "copy_detail", "triangles_most", "late", "late_after", "late_px", "left_out", "lists_full", "crowded", "crowded_from", "loosened_frames", "clusters_seen", "copies_seen", "waiting", "picture",
   "full.pages", "full.nodes", "full.entries", "full.finer", "full.textures", "clusters_looked_at", "brain.view_tris_most", "brain.pages_needed", "brain.pages_spare", "brain.margin", "full.view", "brain.view_tris", "brain.queued", "brain.easing", "brain.want_left"] as const;
