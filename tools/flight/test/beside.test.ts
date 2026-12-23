@@ -20,12 +20,14 @@ test("a colour that comes on slowly is found, with its place and time", () => tw
   const r = beside(film(a, (k) => k), film(b, () => 0)), [o, ...more] = r.parts[0]!.offs;
   assert.equal(more.length, 0);
   assert.deepEqual(o!.box, [2 * TILE, TILE, 3 * TILE, 2 * TILE]);
-  assert.deepEqual([o!.from, o!.to, o!.at, o!.most, o!.tiles], [0.8, 2.8, 2.8, 28, 1]);
-  assert.match(toldBeside(r), /OFF, eye: 1 places, 15 pictures compared/);
+  assert.deepEqual([o!.is, o!.was, o!.pictures], [[100, 100, 129], [100, 100, 100], 22]);
+  assert.deepEqual([o!.from, o!.to, o!.at, o!.most, o!.tiles], [0.8, 2.9, 2.9, 29, 1]);
+  assert.match(toldBeside(r), /OFF, eye: 1 places, 30 pictures compared/);
 }));
-test("less than 8 of 255 isn't, nor what is over within half a second", () => two((a, b) => {
+test("less than 8 of 255 isn't, nor what only one picture shows; two in a row are enough", () => two((a, b) => {
   assert.equal(beside(film(a, () => 7), film(b, () => 0)).parts[0]!.offs.length, 0);
-  assert.equal(beside(film(a, (k) => (k > 9 && k < 14 ? 90 : 0)), film(b, () => 0)).parts[0]!.offs.length, 0);
+  assert.equal(beside(film(a, (k) => (k === 11 ? 90 : 0)), film(b, () => 0)).parts[0]!.offs.length, 0);
+  assert.equal(beside(film(a, (k) => (k === 11 || k === 12 ? 90 : 0)), film(b, () => 0)).parts[0]!.offs.length, 1);
 }));
 test("finer detail of the same colour is no other colour", () => {
   const fine = new Uint8Array(W * H * 3); for (let i = 0; i < W * H; i++) fine.fill(i % 2 ? 150 : 50, i * 3, i * 3 + 3);
