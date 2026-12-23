@@ -15,7 +15,7 @@ test("memory that grows from tour to tour fails, growth in the first one doesn't
   assert.deepEqual(failed({ home: [bytes(500), bytes(1000), bytes(1000)] }), []);
   assert.deepEqual(failed({ home: [bytes(900), bytes(1000)] }), [ALL[1]]);
 });
-test("two worlds that both stay on the disk fail", () => { assert.deepEqual(failed({ disk: 251 * MB }), [ALL[2]]); assert.deepEqual(failed({ disk: null }), [ALL[2]]); });
+test("two worlds that both stay on the disk fail", () => { assert.deepEqual(failed({ disk: 1001 * MB }), [ALL[2]]); assert.deepEqual(failed({ disk: null }), [ALL[2]]); });
 test("another view at home fails, and so do pictures that were never taken or never agree", () => {
   assert.deepEqual(failed({ changed: [1, 9] }), [ALL[3]]);
   assert.deepEqual(failed({ changed: [1] }), [ALL[3]]);

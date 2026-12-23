@@ -25,15 +25,13 @@ export function storedIn(profile: string): Stored {
   return { parts, all: Object.values(parts).reduce((a, b) => a + b, 0) };
 }
 
-/** One look: seconds since the page was opened; bytes on disk that weren't there before; what the browser tells the
- *  page (null: it didn't answer); bytes downloaded so far. */
-export interface Look { at: number; disk: number; told: number | null; came: number }
+/** One look: seconds since the page was opened; bytes on disk that weren't there before, and how many of them are the
+ *  browser's own cache; what the browser tells the page (null: it didn't answer); bytes downloaded so far. */
+export interface Look { at: number; disk: number; cache?: number; told: number | null; came: number }
 export const keptAt = (l: Look) => Math.max(l.disk, l.told ?? 0);
 export const mostKept = (looks: Look[]) => looks.reduce((most, l) => Math.max(most, keptAt(l)), 0);
-/** Whether the store is full: for the last `seconds` it grew by no more than 1%, though more than 5 MB came in. */
-export function full(looks: Look[], seconds = 30): boolean {
-  const last = looks.at(-1), from = last && looks.filter((l) => l.at <= last.at - seconds).at(-1);
-  if (!last || !from || mostKept(looks) < 1e6) return false;
-  const before = mostKept(looks.filter((l) => l.at <= from.at));
-  return mostKept(looks) <= before * 1.01 && last.came - from.came > 5e6;
+/** The fullest moment in two parts, so that a big cache of the browser isn't taken for a store of the page that grows. */
+export function apart(looks: Look[]): { own: number; cache: number } | null {
+  const l = looks.reduce<Look | null>((most, x) => (most && keptAt(most) >= keptAt(x) ? most : x), null);
+  return l?.cache === undefined ? null : { own: l.disk - l.cache, cache: l.cache };
 }

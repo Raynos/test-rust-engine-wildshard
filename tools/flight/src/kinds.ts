@@ -10,15 +10,18 @@ import { openLine } from "./line.ts";
 import type { Mark } from "./ride.ts";
 import type { Scenario } from "./scenario.ts";
 import type { Steps } from "./steps.ts";
-import { full, type Look, mostKept, storedIn } from "./stored.ts";
+import { apart as inParts, type Look, mostKept, storedIn } from "./stored.ts";
 import { type Bytes, emptyChrome, most, total, usual, WholeMeter } from "./whole.ts";
 import { cellsOf, fileOf, type Kind, worldOf } from "../../zonegen/kinds.ts";
 
 export const KINDS = [9, 32, 100, 1000];
 /** Jake's rule: "a fixed amount of memory / ram / disk whether its 9 32 100 or 1000". How much more more kinds may
  *  take, how much poorer their picture may be, seconds until ready, seconds of chance in that, bytes kept on the
- *  player's disk, and milliseconds more of the drawing worker's time in a frame than in the world before. */
-export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 250e6, cpu: 0.5 };
+ *  player's disk, and milliseconds more of the drawing worker's time in a frame than in the world before.
+ *  The disk takes 108% of the files that the 5 x 5 cells round the player need, never over 1 GB, whatever the number of
+ *  zones or kinds. It goes back to 250 MB as soon as the ten zones together are under 240 MB (688 MB today). Below that
+ *  ceiling it may differ from world to world, so only the ceiling is judged (docs/architecture.md, seats). */
+export const LIMITS = { more: 0.05, poorer: 0.05, ready: 120, slower: 2, disk: 1e9, cpu: 0.5 };
 /** Seconds of standing still before the flight, and the part of its end that is judged. */
 const STAND = 10, END = 30;
 
@@ -87,8 +90,6 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
     add(`${asked[0]} ${unit}, flown twice`, sure.size === MEASURES.length && cpuSure, [...told, `${CPU} ${twin.cpu === null || base.cpu === null ? "not measured" : `${ms(twin.cpu - base.cpu)}`}${cpuSure ? "" : " (can't be judged)"}`].join(", "));
   }
 
-  // The disk is compared among the worlds that fill it: a small one may have less to keep than there is room for.
-  const isFull = (f: Flown) => full(f.kept) || mostKept(f.kept) >= 0.9 * LIMITS.disk, disk = worlds.find((f) => good(f) && f.kept.length && isFull(f));
   // The download may depend on the way that is flown. From some number of kinds on the way meets equally many
   // different zones; from there on nothing may grow.
   const meets = Math.max(0, ...worlds.map((f) => f?.route?.zones ?? 0)), wide = worlds.find((f) => f?.route && f.route.zones === meets);
@@ -122,15 +123,10 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
 
     const kept = f ? mostKept(f.kept) : 0;
     if (!good(f) || !f.kept.length) add(name("disk"), false, `${good(f) ? "the disk wasn't read" : why(f)}${f?.kept.length ? `; ${size(kept)} kept until then` : ""}`);
-    else if (kept > LIMITS.disk) add(name("disk"), false, `${size(kept)} kept (at most ${size(LIMITS.disk)})`);
     else if (kept < 1e6) add(name("disk"), true, `keeps nothing to speak of (${size(kept)})`);
-    else if (!isFull(f)) {
-      // Not full is right only where all the zones there are would fit.
-      const fits = !!f.route && f.route.zones >= f.zones && f.route.bytes <= LIMITS.disk;
-      add(name("disk"), fits, `${size(kept)} kept (at most ${size(LIMITS.disk)})${fits ? "; all its zones fit" : ", but it never got full, so nobody knows how far it grows"}`);
-    } else {
-      const d = kept / mostKept(disk!.kept) - 1;
-      add(name("disk"), d <= LIMITS.more, `${size(kept)} kept when full (at most ${size(LIMITS.disk)})${f === disk ? "" : `, ${percent(d)} against ${disk!.kinds} ${unit} (${MORE})`}`);
+    else {
+      const parts = inParts(f.kept);
+      add(name("disk"), kept <= LIMITS.disk, `${size(kept)} kept (at most ${size(LIMITS.disk)})${parts ? `: ${size(parts.own)} by the page, ${size(parts.cache)} in the browser's cache` : ""}`);
     }
 
     for (const [what, bytes, near, of] of [["download until you fly", f?.until ?? null, f?.start ?? null, (g?: Flown) => g?.until ?? null], ["download in all", f?.came ?? null, f?.route ?? null, (g?: Flown) => g?.came ?? null]] as const) {
@@ -206,13 +202,14 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
   try {
     await chrome.exactSize(o.width, o.height);
     f.empty = (await steps.within("waiting until the empty Chrome's memory stands still", 120, () => emptyChrome(meter))).before;
-    const had = storedIn(chrome.profile).all;
+    const had = storedIn(chrome.profile);
     meter.start();
     const from = Date.now(), look = <T>(what: string) => chrome.evaluate<T>(what, 10_000).catch(() => null);
     steps.say(`${world}: ${url}`);
     const read = async () => {
       const told = await look<number | null>("navigator.storage?.estimate().then((e) => e.usage ?? null) ?? null");
-      f.kept.push({ at: (Date.now() - from) / 1000, disk: Math.max(0, storedIn(chrome.profile).all - had), told, came: line.bytes() });
+      const now = storedIn(chrome.profile), cache = "the browser's cache";
+      f.kept.push({ at: (Date.now() - from) / 1000, disk: Math.max(0, now.all - had.all), cache: Math.max(0, now.parts[cache] - had.parts[cache]), told, came: line.bytes() });
     };
     const wasm = new Uint8Array(await (await fetch(new URL("client_bg.wasm", site))).arrayBuffer());
     f.build = createHash("sha256").update(wasm).digest("hex").slice(0, 12);

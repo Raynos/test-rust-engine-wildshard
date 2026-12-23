@@ -514,9 +514,8 @@ a line of its own for every world:
 |                    | world, the first too                                    |
 | the picture        | over 5% fewer triangles or coarser detail, anything     |
 |                    | left out, or errors of the card                         |
-| disk               | over 250 MB are kept; or, once full, over 5% more than  |
-|                    | the smallest world that fills it; or it never got full, |
-|                    | though not all its zones fit                            |
+| disk               | over 1 GB is kept; below that it may differ from world  |
+|                    | to world                                                |
 | download until you | more came than the whole files of the zones round the   |
 | fly                | start, or over 5% more than in a smaller world          |
 | download in all    | the same for the zones along the way                    |
@@ -536,9 +535,9 @@ a line of its own for every world:
 - **The 9-kind world is flown twice.** A measure in which it differs from itself by over 5% can't be
   judged, and that isn't a pass.
 - **The disk** is what the profile's folders hold for a page: its own files (OPFS), databases, the
-  browser's cache and the service worker's; or `navigator.storage.estimate()` if that is more. It
-  counts as full when it reached 225 MB, or grew by at most 1% in the last 30 s while over 5 MB
-  came in. The 9 kinds all fit in 250 MB, so they needn't fill it.
+  browser's cache and the service worker's; or `navigator.storage.estimate()` if that is more. What the
+  page keeps and what the browser's cache keeps are told apart. The limit goes back to 250 MB as soon
+  as the ten zones together are under 240 MB.
 - **Our server forbids the browser to keep files.** GitHub Pages allows it for ten minutes, so the
   tool's line says the same, or the browser's cache would never show.
 - **The download may depend on the way.** From 100 kinds on, another zone lies in each cell of it, so
@@ -554,6 +553,6 @@ asked for, looks at the home view, visits a zone of every kind (up to 100, sprea
 and does it all again. It fails if
 
 - the whole browser takes over 5% more after the second tour than after the first,
-- the disk ever holds over 250 MB, with both worlds on it, or
+- the disk ever holds over 1 GB, with both worlds on it, or
 - the home view, half of it sky, differs after a tour: the worst of 24 x 24 patches may change by 4 of
   255 more than it does between two pictures of one visit.

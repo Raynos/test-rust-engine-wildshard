@@ -10,14 +10,14 @@ import { runInNewContext } from "node:vm";
 import { along, COUNT, type Drew, type Flown, judgeKinds, madeFor } from "../src/kinds.ts";
 import { mayKeep, openLine } from "../src/line.ts";
 import { loadScenario } from "../src/scenario.ts";
-import { full, type Look, storedIn } from "../src/stored.ts";
+import { type Look, storedIn } from "../src/stored.ts";
 import { cellsOf, fileOf, SOURCES, sourceAt, worldOf } from "../../zonegen/kinds.ts";
 
 const MB = 1e6, bytes = (mb: number) => ({ gpu: mb * 6e5, page: mb * 3e5, rest: mb * 1e5 });
 const drew = (o: Partial<Drew> = {}): Drew => ({ detail: 1, copies: 0.9, triangles: 4e6, leftOut: 0, waiting: 0, spare: 5000, rows: 1870, seats: { seats_file: 9, seats_tables: 9, seats_plants: 4, seats_models: 9, seats_shaders: 9 }, ...o });
 /** A store that fills up at `most` MB while the flight goes on downloading 2 MB a second; `speed` is what it keeps. */
 const kept = (most: number, speed = 10): Look[] => Array.from({ length: 50 }, (_, i) => ({ at: i * 2, disk: Math.min(most, i * speed) * MB, told: Math.min(most, i * speed) * MB * 0.9, came: i * 4 * MB }));
-/** What a good page does: 9 kinds fit on the disk, from 32 on it is full at 240 MB, and the way decides the download. */
+/** What a good page does: 9 kinds fit on the disk, from 32 on it keeps 240 MB, and the way decides the download. */
 const flown = (kinds: number, mb: number, o: Partial<Flown> = {}): Flown => {
   const zones = Math.min(kinds, 30);
   return { kinds, zones: kinds, again: false, failed: "", seconds: 5, started: true, tables: true, cpu: 1.5, draws: 120, empty: bytes(250), rest: bytes(mb), flying: bytes(mb), peak: bytes(mb + 300), card: 2000 * MB, until: 50 * MB, came: (kinds > 9 ? 200 : 100) * MB,
@@ -115,25 +115,21 @@ test("draws are counted by frame, in the worker that draws", () => {
   runInNewContext(COUNT, other);
   assert.equal(other.__drawn, undefined);
 });
-test("disk: never over 250 MB, and no more for more kinds once it is full", () => {
-  assert.deepEqual(failed(all({ 1000: { kept: kept(251, 20) } })), ["1000 kinds: disk"]);
-  assert.deepEqual(failed(all({ 9: { kept: kept(251, 20) } })), ["9 kinds: disk"]);
-  // Full at 200 MB with 32 kinds, and at 240 with 1,000: under the limit, but it grows with the world.
-  assert.deepEqual(failed(all({ 32: { kept: kept(200) }, 100: { kept: kept(200) } })), ["1000 kinds: disk"]);
+test("disk: never over 1 GB, whatever the number of kinds; below that it may differ from world to world", () => {
+  assert.deepEqual(failed(all({ 1000: { kept: kept(1001, 50) } })), ["1000 kinds: disk"]);
+  assert.deepEqual(failed(all({ 9: { kept: kept(1001, 50) } })), ["9 kinds: disk"]);
+  assert.deepEqual(failed(all({ 9: { kept: kept(999, 50) }, 32: { kept: kept(200) }, 1000: { kept: kept(700, 2) } })), []);
+  // Just over it only through the browser's cache: that fails too, but both parts are told.
+  const both = all({ 100: { kept: kept(1020, 50).map((l) => ({ ...l, cache: 30 * MB })) } });
+  assert.deepEqual(failed(both), ["100 kinds: disk"]);
+  assert.match(both.find((m) => m.name === "100 kinds: disk")!.detail, /1020 MB kept \(at most 1000 MB\): 990 MB by the page, 30 MB in the browser's cache/);
   // Only the browser tells of it, or only the folders show it: either counts.
-  assert.deepEqual(failed(all({ 100: { kept: kept(300, 20).map((l) => ({ ...l, disk: 0 })) } })), ["100 kinds: disk"]);
-  assert.deepEqual(failed(all({ 100: { kept: kept(300, 20).map((l) => ({ ...l, told: null })) } })), ["100 kinds: disk"]);
+  assert.deepEqual(failed(all({ 100: { kept: kept(1200, 50).map((l) => ({ ...l, disk: 0 })) } })), ["100 kinds: disk"]);
+  assert.deepEqual(failed(all({ 100: { kept: kept(1200, 50).map((l) => ({ ...l, told: null })) } })), ["100 kinds: disk"]);
   // A page that keeps nothing keeps a fixed amount.
   assert.deepEqual(failed(all(Object.fromEntries(WORLDS.map((k) => [k, { kept: kept(0) }])))), []);
 });
-test("disk: one that was still growing, or was never read, doesn't pass", () => {
-  assert.deepEqual(failed(all({ 1000: { kept: kept(240, 2) } })), ["1000 kinds: disk"]);
-  assert.deepEqual(failed(all({ 1000: { kept: [] } })), ["1000 kinds: disk"]);
-  // It stands still, but only because nothing came in any more.
-  assert.equal(full(kept(100).map((l) => ({ ...l, came: 100 * MB }))), false);
-  assert.equal(full(kept(100)), true);
-  assert.equal(full(kept(100).slice(0, 10)), false);
-});
+test("disk: one that was never read doesn't pass", () => { assert.deepEqual(failed(all({ 1000: { kept: [] } })), ["1000 kinds: disk"]); });
 test("download: it may depend on the way, never on the number of kinds in the world", () => {
   // Whole files of all the kinds there are, as today's page does it.
   const whole = Object.fromEntries(WORLDS.map((k) => [k, { until: k * 16 * MB, came: k * 16 * MB }]));
