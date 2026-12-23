@@ -26,10 +26,12 @@ use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
+use crate::live::Live;
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
+use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
@@ -219,6 +221,7 @@ struct App {
     hero: Walks,
     company: Company,
     made_up: MadeUp,
+    live: Live,
     /// When somebody wanted to walk where nothing is solid.
     refused_at: f64,
     solid_ms: [f64; 2],
@@ -631,6 +634,22 @@ impl App {
         self.solid_ms = [ms, self.solid_ms[1].max(ms)];
     }
 
+    /// As others see one: on foot, or not at all.
+    fn me(&self, choice: Choice) -> Me {
+        let walks = self.feet.way == Way::Walking && !self.autopilot;
+        let down = if walks { touch::EYES } else { 0.0 };
+        Me {
+            watches: !walks,
+            at: self.camera.at.moved(Vec3::NEG_Y * down),
+            velocity: self.feet.velocity(),
+            // The body faces +z without a turn, the camera -z.
+            looks: self.camera.yaw + std::f32::consts::PI,
+            on_ground: self.feet.stands(),
+            ride: self.feet.riding().map(|r| [r.yaw, r.bank, r.low]),
+            choice,
+        }
+    }
+
     /// Metres to the nearest surface, near enough for the camera's speed.
     fn height_above(&self, at: WorldPos) -> f32 {
         match &self.world {
@@ -851,6 +870,13 @@ impl App {
         self.fly(raf, dt);
         let first_use = self.shaders(start);
         let choice = self.choice();
+        let lets_in = self.flies || self.settled_at.is_some();
+        let me = self.me(choice);
+        let mut others: &[Other] = &[];
+        if lets_in && self.world.is_some() {
+            others = self.live.go(raf, &me);
+            self.shared.put(Now::Others, others.len() as f64);
+        }
 
         let Some(r) = &mut self.renderer else {
             return true;
@@ -859,18 +885,15 @@ impl App {
             return false;
         }
         r.look_at_card();
-        let lets_in = self.flies || self.settled_at.is_some();
-        let others: &[Other] = if lets_in && self.params.crowd > 0 {
+        if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
             let ground = |at: WorldPos, far: f32| {
                 let hit = solid.sweep(0.05, at.from(base), Vec3::NEG_Y * far)?;
                 Some(hit.part * far + 0.05)
             };
-            self.made_up.go(self.params.crowd, feet, dt, ground)
-        } else {
-            &[]
-        };
+            others = self.made_up.go(self.params.crowd, feet, dt, ground);
+        }
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();
@@ -1633,6 +1656,7 @@ async fn run(
         hero: Walks::default(),
         company: Company::default(),
         made_up: MadeUp::default(),
+        live: Live::default(),
         refused_at: f64::NEG_INFINITY,
         solid_ms: [0.0; 2],
         resets: 0,

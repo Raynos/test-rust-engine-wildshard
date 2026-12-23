@@ -952,6 +952,7 @@ fn publish(page: &Rc<Page>) {
             ("rescued", n(Now::WalkRescued)),
             ("stands", n(Now::Stands)),
             ("rides", n(Now::Rides)),
+            ("others", n(Now::Others)),
             ("solidWaits", n(Now::SolidWaits)),
             (
                 "cell",
