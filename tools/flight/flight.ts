@@ -42,6 +42,7 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
                                     film it in fixed steps, and keep the parts where people look
   flight film-look <folder> ...     search those parts for things that pop in; needs no browser
       --keep                        keep the raw pictures, some GB
+  flight film-floats <new> <old>    pieces that float in one searched film and not in the other
   flight film-list <folder>         hold the jumps found against those of the last release
       --against <file>              against another list
       --save                        make them the list for later releases
@@ -261,6 +262,19 @@ async function main(): Promise<number> {
     const { lookAt, toldLook } = await import("./src/filmed.ts");
     let bad = 0;
     for (const f of rest) { const r = await lookAt(f, (what) => console.log(what), undefined, v.keep); console.log(`\n${toldLook(r)}`); if (r.legs.some((l) => l.pops) || !v["jumps-ok"] && r.page && Object.values(r.page).some((n) => n > 0)) bad = 1; }
+    return bad;
+  }
+  if (command === "film-floats") {
+    // Floating pieces that an older film of the same flight doesn't show; both must have been searched.
+    const { fresh } = await import("./src/floats.ts"), [now, old] = [0, 1].map((i) => JSON.parse(readFileSync(join(need("the folders of a new and an old film, both searched", rest[i]), "look.json"), "utf8")));
+    if (now.film.scenario !== old.film.scenario || now.film.size !== old.film.size) throw new Error("these are films of different flights or sizes");
+    let bad = 0;
+    for (const l of now.legs) {
+      const o = old.legs.find((x: { name: string }) => x.name === l.name), sure = [l, o].every((x) => x?.floats?.every((f: { path?: unknown }) => f.path) && x.sky >= 0.05);
+      const more = sure ? fresh(l.floats, o.floats) : [];
+      if (!sure || more.length) bad = 1;
+      console.log(`${l.name}: ${sure ? `${l.floats.length} floating pieces, ${o.floats.length} in the old film, ${more.length} new` : "NOT CHECKED"}${more.map((f) => `\n  ${f.from.toFixed(2)}-${f.to.toFixed(2)} s, ${f.area} pixels at ${f.at.toFixed(2)} s, ${f.box.join(",")}`).join("")}`);
+    }
     return bad;
   }
   if (command === "film-list") {

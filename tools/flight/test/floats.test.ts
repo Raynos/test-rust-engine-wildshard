@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Floats, floorOf, islands, skyShare } from "../src/floats.ts";
+import { Floats, fresh, floorOf, islands, skyShare } from "../src/floats.ts";
 import type { Picture } from "../src/picture.ts";
 
 const W = 200, H = 160;
@@ -42,4 +42,13 @@ test("the horizon is in the middle when the camera looks level, and lower when i
   assert.equal(floorOf([0, 0, 0, 0, 0, 0, 0, 0], 100), 50);
   assert.ok(floorOf([0, 0, 0, 0, 0, 0, 0, 0.3], 100) > 70 && floorOf([0, 0, 0, 0, 0, 0, 0, -0.3], 100) < 30);
   assert.ok(skyShare(scene()) > 0.99 && skyShare(scene([0, 0, W, H])) === 0);
+});
+test("a piece is new only if the older film doesn't show it on the same path", () => {
+  const film = (...from: [number, number][]) => { const f = new Floats(); for (let i = 0; i < 15; i++) f.add(i / 30, islands(scene(...from.map(([x, y]): Box => [x + 4 * i, y, 4, 4])))); return f.end(); };
+  const old = film([20, 40]);
+  assert.equal(fresh(film([20, 40]), old).length, 0);
+  assert.equal(fresh(film([22, 42]), old).length, 0);
+  const more = fresh(film([20, 40], [20, 90]), old);
+  assert.deepEqual([more.length, more[0].path[0][2] > 80], [1, true]);
+  assert.equal(fresh(old, []).length, 1);
 });

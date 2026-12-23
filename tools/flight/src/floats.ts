@@ -93,7 +93,7 @@ export function islands({ width: W, height: H, rgba }: Picture, floor = H): Isla
 /** The row of the horizon in a picture that high: the lowest that it reaches from side to side, as nobody rolls. */
 export const floorOf = (pose: Pose, height: number) => Math.min(height, Math.max(0, height / 2 * (1 + Math.tan(pose[7]) / Math.tan(Math.PI / 6))));
 
-export interface Floating { from: number; to: number; /** Pictures in which it was seen. */ pictures: number; /** Its largest area, in pixels of the searched picture. */ area: number; /** Where it was when it was largest. */ box: Island["box"]; at: number }
+export interface Floating { from: number; to: number; /** Pictures in which it was seen. */ pictures: number; /** Its largest area, in pixels of the searched picture. */ area: number; /** Where it was when it was largest. */ box: Island["box"]; at: number; /** Its middle in every picture that shows it: time, x, y. */ path: [number, number, number][] }
 
 interface Followed extends Floating { x: number; y: number; dx: number; dy: number; missed: number }
 
@@ -116,17 +116,26 @@ export class Floats {
       if (!best) { if (o.missed++ < 1) { o.x += o.dx; o.y += o.dy; next.push(o); } else this.#close(o); continue; }
       free.delete(best);
       Object.assign(o, { dx: (best.x - o.x + o.dx) / 2, dy: (best.y - o.y + o.dy) / 2, x: best.x, y: best.y, to: t, missed: 0, pictures: o.pictures + 1 });
+      o.path.push([t, Math.round(best.x), Math.round(best.y)]);
       if (best.area > o.area) Object.assign(o, { area: best.area, box: best.box, at: t });
       next.push(o);
     }
-    for (const i of free) next.push({ from: t, to: t, at: t, pictures: 1, area: i.area, box: i.box, x: i.x, y: i.y, dx: 0, dy: 0, missed: 0 });
+    for (const i of free) next.push({ from: t, to: t, at: t, pictures: 1, area: i.area, box: i.box, path: [[t, Math.round(i.x), Math.round(i.y)]], x: i.x, y: i.y, dx: 0, dy: 0, missed: 0 });
     this.#open = next;
   }
-  #close({ from, to, at, pictures, area, box }: Floating) { this.#done.push({ from, to, at, pictures, area, box }); }
+  #close({ from, to, at, pictures, area, box, path }: Floating) { this.#done.push({ from, to, at, pictures, area, box, path }); }
   /** Those that stayed longer than LASTS seconds, the longest first. */
   end(): Floating[] {
     for (const o of this.#open) this.#close(o);
     this.#open = [];
     return this.#done.filter((o) => o.to - o.from > LASTS + 1e-6).sort((a, b) => b.to - b.from - (a.to - a.from));
   }
+}
+
+/** The pieces that an older film of the same flight doesn't show at the same place at the same time. */
+export function fresh(now: Floating[], before: Floating[]): Floating[] {
+  const NEAR = 12, key = (t: number) => Math.round(t * 1000), old = new Map<number, [number, number][]>();
+  for (const f of before) for (const [t, x, y] of f.path) old.set(key(t), [...(old.get(key(t)) ?? []), [x, y]]);
+  // One moment isn't enough: two pieces may pass each other.
+  return now.filter((f) => f.path.filter(([t, x, y]) => old.get(key(t))?.some(([u, v]) => Math.hypot(u - x, v - y) <= NEAR)).length * 4 < f.path.length);
 }
