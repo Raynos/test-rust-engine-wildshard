@@ -1,5 +1,8 @@
 //! Flies the brain over a whole world and prints what it needed.
 //!
+//! On macOS use `--ride scenario.json --counters` for per-update instructions and user CPU.
+//! See tools/flight/native/counters.md for the paired comparison.
+//!
 //! `replay [--world nine|copies|different|files] [--files a,b] [--shared] [--swap kind=file] [--net local|internet] [--flight text]
 //!   [--tris n] [--check n] [--lead-mul x] [--lead s] [--tile-lead s] [--ahead s] [--shader-ahead s] [--seed n]
 //!   [--half cells] [--far-first share] [--poses bytes] [--segment pages] [--morph-step x] [--frame-kb n] [--timeline]`
@@ -18,6 +21,10 @@ use stream::sim::host::Net;
 use stream::sim::model::World;
 use stream::sim::page::{Counter, Eye, Item, Loop, PageFile};
 use stream::{Config, WorldPos, check};
+
+#[cfg(target_os = "macos")]
+#[path = "replay/counters.rs"]
+mod counters;
 
 /// Processor time of this thread, so other work on a shared Mac doesn't count.
 fn cpu_ns() -> u64 {
@@ -779,6 +786,17 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
     let (mut holes, mut lists) = (0, std::collections::BTreeMap::new());
     // Two seconds at the start, as the page has.
     let mut most = [0u32; 3];
+    #[cfg(not(target_os = "macos"))]
+    assert!(!args.has("--counters"), "--counters requires macOS");
+    #[cfg(target_os = "macos")]
+    let meter = args.has("--counters").then(counters::Meter::new);
+    #[cfg(target_os = "macos")]
+    let mut counts = Vec::new();
+    #[cfg(target_os = "macos")]
+    if let Some(m) = &meter {
+        m.calibration();
+        counts.reserve(((end - from + 2.0) / step) as usize);
+    }
     for n in 0..((end - from + 2.0) / step) as u64 {
         let t = from + (n as f64 * step - 2.0).max(0.0);
         let (pos, yaw, pitch) = at(t);
@@ -787,8 +805,17 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         let vel = pos.rel(&before).map(|v| v / step as f32);
         before = pos;
         let mut ns = 0;
+        #[cfg(target_os = "macos")]
+        let mut sample = counters::Sample::default();
         rig.frame(pos, vel, false, &mut |work| {
             let t = cpu_ns();
+            #[cfg(target_os = "macos")]
+            if let Some(m) = &meter {
+                sample = m.measure(work);
+            } else {
+                work();
+            }
+            #[cfg(not(target_os = "macos"))]
             work();
             ns = cpu_ns() - t;
         });
@@ -801,6 +828,10 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
         needed = needed.max(s.pages_needed);
         if n as f64 * step < 2.0 {
             continue;
+        }
+        #[cfg(target_os = "macos")]
+        if meter.is_some() {
+            counts.push((t, sample, s.cut_checks, s.want_checks, rig.brain.changed().len(), rig.brain.asks().len()));
         }
         // The limits are nine tenths of the lists.
         let (full, list) = page.last.full_of([rig.brain.cfg.view_tris / 96.0 / 0.9, rig.brain.cfg.seen_tris / 0.9]);
@@ -817,6 +848,16 @@ fn ride(world: &World, net: Net, cfg: Config, args: &Args) {
             most = [0; 3];
             rig.brain.stats.late_px = 0.0;
         }
+    }
+    #[cfg(target_os = "macos")]
+    if meter.is_some() {
+        let ride = std::path::Path::new(args.text("--ride").unwrap()).file_stem().unwrap().to_string_lossy();
+        assert!(!ride.contains(char::is_whitespace), "use a scenario name without spaces");
+        assert!(counts.iter().any(|(_, s, ..)| s.instructions != 0), "no retired instructions reported");
+        for (time, s, cuts, wants, changed, asks) in counts {
+            println!("COUNT {ride} {time:.6} {} {} {} {cuts} {wants} {changed} {asks}", s.instructions, s.user_ns, s.cycles);
+        }
+        println!("COUNTERS_END {ride} {} {holes}", all.len());
     }
     let second = (1.0 / step) as usize;
     let change = |k: usize| all.windows(second + 1).map(|w| 1.0 - (w[0][k] / w[second][k]).min(w[second][k] / w[0][k])).fold(0.0f32, f32::max);
