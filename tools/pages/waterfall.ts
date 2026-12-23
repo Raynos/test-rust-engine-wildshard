@@ -15,6 +15,7 @@
 //   --until ready             fly: ends as soon as one can fly
 //   --judge                   fails when a goal isn't met
 //   --hold                    fails when a goal isn't met that was met before (HELD); publish.sh asks for that
+//   --memory                  what each process is made of whenever it holds more than before (`footprint`, slow)
 //   --no-card                 without a graphics card and out of turn: the engine stops soon, the download is judged
 //
 // It needs the real graphics card, so it stands in the shared line (out/flight/running). The page is served
@@ -35,7 +36,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   browser: { type: 'string', default: 'safari,chrome' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, slow: { type: 'string', default: '1' },
-  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, 'no-card': { type: 'boolean', default: false },
+  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, memory: { type: 'boolean', default: false }, 'no-card': { type: 'boolean', default: false },
 } });
 const pages = positionals.flatMap((p, i) => (i % 2 ? [] : [[p, positionals[i + 1]!] as const]));
 if (!pages.length || positionals.length % 2) throw new Error('Usage: waterfall.ts <built page> <shard files> ... [options], see the top of the file');
@@ -46,7 +47,9 @@ const HELD: Record<string, (now: string) => boolean> = { 'World starts to come':
 const mbit = Number(o.mbit) || null, delay = Number(o.delay), slower = Number(o.slow), limit = Number(o.limit) * 1000;
 
 type Event = [kind: string, name: string, from: number, to: number | null, more: any];
-interface Visit { browser: string; visit: number; began: number; events: { thread: string; load: number; e: Event }[]; asked: Asked[]; site: Site; ended: number; why: string; load: number; most: { page: number; card: number } }
+interface Visit { browser: string; visit: number; began: number; events: { thread: string; load: number; e: Event }[]; asked: Asked[]; site: Site; ended: number; why: string; load: number; most: { page: number; card: number }; weights: [at: number, page: number, card: number][]; made: Made[] }
+/** What the system says a process is made of, in MB. */
+interface Made { what: string; at: number; bytes: number; parts: [name: string, mb: number][] }
 interface Row { name: string; from: number; to: number; note: string }
 
 // ---- one visit -----------------------------------------------------------------------------------
@@ -67,7 +70,7 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
     ...(phone ? { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
   });
   const slowed = new Map<number, ChildProcess>(), visits: Visit[] = [];
-  let watch: NodeJS.Timeout | undefined, weigh: NodeJS.Timeout | undefined, most = { page: 0, card: 0 };
+  let watch: NodeJS.Timeout | undefined, weigh: NodeJS.Timeout | undefined, most = { page: 0, card: 0 }, weights: [at: number, page: number, card: number][] = [], made: Made[] = [];
   try {
     // Like a person's browser, or there is no menu.
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });`);
@@ -75,8 +78,16 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
     const processes = () => (browser === 'chrome' ? chromes(profile) : webkits().filter((p) => !before.has(p.pid)));
     // What Activity Monitor shows, read from outside twice a second, so it costs the page nothing.
     weigh = setInterval(() => {
-      const all = processes(), said = all.length ? execFileSync(helper('ru'), all.map((p) => String(p.pid)), { encoding: 'utf8' }) : '';
-      for (const l of said.split('\n').filter(Boolean)) { const [pid, now] = l.split(' ').map(Number), what = all.find((p) => p.pid === pid)!.card ? 'card' : 'page'; most[what] = Math.max(most[what], now!); }
+      const held: Record<string, number> = {}, large: Record<string, [pid: number, bytes: number]> = {}, all = processes(), said = all.length ? execFileSync(helper('ru'), all.map((p) => String(p.pid)), { encoding: 'utf8' }) : '';
+      for (const l of said.split('\n').filter(Boolean)) { const [pid, now] = l.split(' ').map(Number), what = all.find((p) => p.pid === pid)!.card ? 'card' : 'page'; most[what] = Math.max(most[what], now!); held[what] = (held[what] ?? 0) + now!; if (now! > (large[what]?.[1] ?? 0)) large[what] = [pid!, now!]; }
+      if (said) weights.push([Date.now(), held.page ?? 0, held.card ?? 0]);
+      // Reading a whole process takes a second, so only when it has grown by a twentieth, and once a little later.
+      if (o.memory) for (const [what, [pid, now]] of Object.entries(large)) {
+        const last = made.findLast((m) => m.what === what);
+        if (now < 100e6 || (last && now < last.bytes * 1.05 && Date.now() - last.at < 15_000)) continue;
+        const text = execFileSync('footprint', ['-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        made.push({ what, at: Date.now(), bytes: now, parts: text.split('\n').flatMap((l) => { const m = l.match(/^\s*([\d.]+) (KB|MB|GB)\s.*?\s\d+\s{2,}(\S.*)$/); return m ? [[m[3]!, Number(m[1]) * { KB: 1e-3, MB: 1, GB: 1000 }[m[2] as 'KB']!] as [string, number]] : []; }).filter(([name, mb]) => mb >= 5 && name !== 'TOTAL') });
+      }
     }, 500);
     if (slower > 1) {
       const slow = () => {
@@ -88,6 +99,8 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
       const p = await context.newPage(), asked = site.asked.length, heard = site.heard.length, began = Date.now();
       let ended = 0, why = '', crashed = '';
       most = { page: 0, card: 0 };
+      weights = [];
+      made = [];
       p.on('crash', () => { crashed = 'the page crashed'; });
       void p.goto(`${site.url}${o.query}`, { waitUntil: 'commit' }).catch(() => {});
       const of = (name: string) => site.heard.slice(heard).flatMap((h) => h.heard).filter(([k, n]) => k === 'screen' && n === name).at(-1)?.[4]?.value;
@@ -103,7 +116,7 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
       await p.screenshot({ path: join(out, `${picture}${browser}-${visit}.png`), timeout: 5000 }).catch(() => {});
       await p.close();
       await sleep(500);
-      visits.push({ browser, visit, began, site, ended, why: why.replace(/\s+/g, ' ').slice(0, 300), load: loadavg()[0]!, most: { ...most }, asked: site.asked.slice(asked), events: site.heard.slice(heard).flatMap((h) => h.heard.map((e) => ({ thread: h.thread, load: h.load, e }))) });
+      visits.push({ browser, visit, began, site, ended, why: why.replace(/\s+/g, ' ').slice(0, 300), load: loadavg()[0]!, most: { ...most }, weights, made, asked: site.asked.slice(asked), events: site.heard.slice(heard).flatMap((h) => h.heard.map((e) => ({ thread: h.thread, load: h.load, e }))) });
     }
   } finally {
     clearInterval(watch);
@@ -192,6 +205,7 @@ function understand(v: Visit): Facts {
   const s = (at: number | undefined) => (at ? `${t(at).toFixed(1)} s` : 'never');
   // The menu looks at the start of the world file and drops the rest: that isn't the download.
   const firstZone = Math.min(...zones.map((z) => z.from!)), firstWorld = Math.min(...world.filter((z) => ZONE.test(z.name) || !z.cut).map((z) => z.from!));
+  const own = sent.filter((a) => !a.name.startsWith('data/')).reduce((x, a) => x + a.sent, 0);
   // A phone ends a page that takes too much; nobody knows its limit, so there is no goal.
   const memory: Facts['marks'] = [['Most memory, page and workers', '', mb(v.most.page), null], ['Most memory, graphics process', '', mb(v.most.card), null]];
   const marks: Facts['marks'] = v.visit === 1 ? [
@@ -207,6 +221,8 @@ function understand(v: Visit): Facts {
     ...memory,
     ['Downloaded twice', '0', mb(twice), twice < 1000],
   ] : [
+    // The page itself has to come, or nobody would ever get the next release.
+    ['Downloads of page and engine', '0.03', mb(own), own < 30_000],
     ['Downloads of the world', '0', mb(world.reduce((x, a) => x + a.sent, 0)), !world.length],
     ['One can fly', '3 s', s(early ?? fly), !!(early ?? fly) && (early ?? fly)! - v.began <= 3000],
     ['All is there', '', s(ready ?? whole), null],
@@ -221,7 +237,16 @@ function understand(v: Visit): Facts {
     const long = v.events.filter((x) => x.thread === thread && x.e[0] === 'busy' && x.e[2] < waits).reduce((s, x) => s + x.e[3]! - x.e[2], 0);
     return `${thread}: read ${mb(Object.values(each).reduce((s, b) => s + b, 0))}, last at ${t(Math.max(...list!.map((x) => x.e[3]!))).toFixed(1)} s, busy ${(long / 1000).toFixed(1)} s (${Object.entries(each).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([f, b]) => `${ZONES.get(f.slice(0, 32)) ?? f.slice(0, 12)} ${(b / 1e6).toFixed(0)}`).join(', ')})`;
   });
-  const notes = [chart && `Line, one sign for ${each / 1000} s: |${chart}|`, again.length ? `Twice: ${again.join(', ')}` : '', worst ? `Longest task at ${t(worst.from).toFixed(1)} s ${worst.name}` : '', still > 1000 ? `Nothing changes from ${t(stillAt).toFixed(1)} s on` : '', v.why ? `STOPPED: ${v.why}` : '', ...ends('error').slice(0, 5).map((e) => `error in ${e.thread}: ${e.more?.why}`), ...loaders];
+  // Memory each few seconds: when it grows says what takes it.
+  const every = Math.max(1, Math.ceil(v.weights.length / 16)), memories = v.weights.filter((_, i) => i % every === 0).map(([at, p, c]) => `${t(at).toFixed(0)} s ${(p / 1e6).toFixed(0)}+${(c / 1e6).toFixed(0)}`);
+  // The page's own books: its heaps and what it has on the card, and beside that what the system finds.
+  const cards = v.events.filter((x) => x.e[0] === 'card memory'), top = cards.reduce<typeof cards[number] | undefined>((a, x) => (!a || x.e[4].bytes > a.e[4].bytes ? x : a), undefined);
+  const heaps = Object.entries(Object.groupBy(v.events.filter((x) => x.e[0] === 'heap'), (x) => x.thread)).map(([thread, list]) => `${thread} ${mb(Math.max(...list!.map((x) => x.e[4].bytes)))}`);
+  const books = (x: typeof cards[number]) => `${mb(x.e[4].bytes)} at ${t(x.e[2]).toFixed(1)} s: ${Object.entries(x.e[4].by as Record<string, number>).slice(0, 14).map(([n, b]) => `${n} ${(b / 1e6).toFixed(0)}`).join(', ')}`;
+  const written = cards.map((x) => [x.e[2], x.e[4].written] as const).sort((a, b) => b[1] - a[1])[0];
+  const ledger = [heaps.length ? `Heaps at most: ${heaps.join(', ')}` : '', top ? `On the card at most ${books(top)}` : '', top && cards.at(-1) !== top ? `On the card at the end ${books(cards.at(-1)!)}` : '', written ? `Most written to the card in a fifth of a second: ${mb(written[1])} at ${t(written[0]).toFixed(1)} s` : '',
+    ...v.made.map((m) => `${m.what === 'card' ? 'graphics' : 'page'} ${t(m.at).toFixed(1)} s, ${(m.bytes / 1e6).toFixed(0)} MB: ${m.parts.slice(0, 9).map(([n, x]) => `${n} ${x.toFixed(0)}`).join(', ')}`)];
+  const notes = [chart && `Line, one sign for ${each / 1000} s: |${chart}|`, again.length ? `Twice: ${again.join(', ')}` : '', worst ? `Longest task at ${t(worst.from).toFixed(1)} s ${worst.name}` : '', still > 1000 ? `Nothing changes from ${t(stillAt).toFixed(1)} s on` : '', v.why ? `STOPPED: ${v.why}` : '', ...ends('error').slice(0, 5).map((e) => `error in ${e.thread}: ${e.more?.why}`), ...loaders, memories.length ? `Memory in MB, page + graphics: ${memories.join(', ')}` : '', ...ledger];
   return { rows: rows.sort((a, b) => a.from - b.from || a.to - b.to), marks, line: notes.filter(Boolean).join('\n'), end: Math.max(...rows.map((r) => r.to)) };
 }
 

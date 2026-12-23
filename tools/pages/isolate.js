@@ -1,4 +1,4 @@
-// The service worker of the online page. It does two things.
+// The service worker of the online page. It does three things.
 //
 // It answers the page's address with the real page, page.html, and gives that and its workers the two headers
 // for shared memory, which GitHub Pages can't send. On the first visit the page loads once more for that
@@ -6,15 +6,70 @@
 //
 // And on that first visit it begins the download before the second load, so that the line never waits for
 // it: it asks for everything in BEGIN at once, and gives each answer, as far as it has come, to the first
-// one who asks for the same address. Then it forgets it. Nothing is fetched twice, and nothing is kept.
+// one who asks for the same address. Then it forgets it. Nothing is fetched twice.
+//
+// And it keeps the page's own files, each under its name and its content's hash. The page says in its first
+// lines which ones it goes with (`online.ts`). So a later visit asks the network for the page alone, 10 KB,
+// and never gets a file of another release: without this, each file stays in the browser for its own 10 minutes.
 const BEGIN = []; // `online.ts` puts the addresses here
 /** Bytes that wait here for somebody to take them. Beyond that the browser holds the line back. */
 const MOST = 16 << 20;
 /** Milliseconds after which nobody will come any more, and the memory is given back. */
 const PATIENCE = 20_000;
 
-/** By address: what was asked for and nobody has taken yet. */
-const begun = new Map();
+const KEPT = "page-files", OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+/** Where a file is kept, and where the list of the page that was opened last is. */
+const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"];
+/** Hashes by name, of the page that was opened last. */
+let goesWith = null;
+const lastList = () => caches.open(KEPT).then((c) => c.match(place(...LIST))).then((r) => r?.json()).catch(() => null);
+
+/** Reads the list out of the page while that is on its way. What an older page went with is thrown away. */
+async function learn(page) {
+  const said = /id="files">([^<]*)</.exec(await page.text())?.[1], list = said ? JSON.parse(said) : null;
+  const store = async () => {
+    const c = await caches.open(KEPT), wanted = new Set(Object.entries(list).map(([name, hash]) => place(name, hash)));
+    await c.put(place(...LIST), new Response(said));
+    for (const old of await c.keys()) if (!wanted.has(old.url) && old.url !== place(...LIST)) await c.delete(old);
+  };
+  return { list, stored: list ? store().catch(() => {}) : null };
+}
+
+/** Keeps a file, if it is the one that the page goes with. */
+async function keep(name, hash, copy) {
+  const bytes = await copy.arrayBuffer(), is = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes), 0, 8);
+  if ([...is].map((b) => b.toString(16).padStart(2, "0")).join("") !== hash) return;
+  const c = await caches.open(KEPT);
+  await c.put(place(name, hash), new Response(bytes, { headers: { "content-type": copy.headers.get("content-type") ?? "" } }));
+}
+
+/** The browser has to come here each time, and not take what a page before this one was given. */
+function ours(r) {
+  const answer = isolated(r, r.body);
+  answer.headers.set("Cache-Control", "no-cache");
+  return answer;
+}
+
+/** Files on their way into the cache, by name. */
+const coming = new Map();
+
+/** One of the page's own files: what has begun already, or what is kept here, or from the network. */
+async function own(name, request, taken) {
+  const hash = (await (goesWith ??= lastList()))?.[name];
+  // Two may ask for the same picture, and the second one waits until the first one has it.
+  if (hash && !taken) await coming.get(name);
+  const kept = hash && !taken && await caches.open(KEPT).then((c) => c.match(place(name, hash))).catch(() => null);
+  if (kept) return { answer: ours(kept) };
+  // What the browser itself remembers may be from the last release: with `no-cache` it asks if that still holds.
+  const r = await (taken ?? get(request.url, hash ? "no-cache" : request.cache));
+  if (!hash || !r.ok) return { answer: ours(r) };
+  const stored = keep(name, hash, r.clone()).catch(() => {}).finally(() => { if (coming.get(name) === stored) coming.delete(name); });
+  coming.set(name, stored);
+  return { answer: ours(r), stored };
+}
+
+/** By address, without what stands behind a question mark: what was asked for and nobody has taken yet. */
+const begun = new Map(), bare = (url) => url.replace(/\?.*/, "");
 let waiting = 0;
 
 /** The same answer with the headers for shared memory. */
@@ -49,7 +104,7 @@ function begin(url) {
       while (waiting > MOST) await new Promise((go) => { room = go; });
     }
   }).catch((e) => { wrong = e; }).finally(() => { over = true; wake(); });
-  begun.set(url, async () => {
+  begun.set(bare(url), async () => {
     taken = true;
     const r = await answer;
     if (!r.ok) return fetch(url);
@@ -67,7 +122,7 @@ function begin(url) {
   });
   setTimeout(() => {
     if (taken) return;
-    begun.delete(url);
+    begun.delete(bare(url));
     forget();
   }, PATIENCE);
   return all;
@@ -82,22 +137,37 @@ self.addEventListener("install", () => {
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("message", (e) => { if (e.data === "begin") e.waitUntil(all); });
 
+/** Asked anew by address. When a page is loaded again, Safari asks for the worker's script with a condition of
+ *  its own ("only if it changed"), and the answer to that, 304 without a body, can't be passed on: the worker
+ *  then never starts, and its error has no words. This way the browser's own cache sees to it. */
+const get = (url, cache) => fetch(url, { cache: cache === "only-if-cached" ? "default" : cache });
+
 self.addEventListener("fetch", (e) => {
-  const { request } = e, page = request.mode === "navigate";
-  const url = page ? new URL("page.html", self.registration.scope).href : request.url;
+  const { request } = e, page = request.mode === "navigate", scope = self.registration.scope;
+  const url = page ? new URL("page.html", scope).href : request.url;
   // `no-store` is how the menu looks at the start of a file that somebody else needs whole.
-  const take = request.method === "GET" && !request.headers.has("range") && (page || request.cache !== "no-store") && begun.get(url);
-  if (take) {
-    begun.delete(url);
-    return e.respondWith(take().catch(() => fetch(url)));
+  const plain = request.method === "GET" && !request.headers.has("range") && (page || request.cache !== "no-store");
+  const take = plain && begun.get(bare(url));
+  if (take) begun.delete(bare(url));
+  const taken = take ? take().catch(() => fetch(url)) : null;
+  if (page) {
+    // An online page from before, or after, may have no page.html: then the address itself is the page.
+    const answer = taken ?? get(url, request.cache).then((r) => (r.ok ? r : get(request.url, request.cache)));
+    const both = answer.then((r) => ({ copy: r.ok ? r.clone() : null, answer: r.status === 0 ? r : isolated(r, r.body) }));
+    const learned = both.then(({ copy }) => copy && learn(copy)).catch(() => null);
+    goesWith = learned.then((l) => l?.list ?? null);
+    e.waitUntil(learned.then((l) => l?.stored));
+    return e.respondWith(both.then((b) => b.answer));
   }
+  // The page's addresses end in ?v= and the hash, but others ask for a file by its bare name.
+  const name = url.startsWith(scope) ? bare(url).slice(scope.length) : "";
+  if (plain && OWN.test(name)) {
+    const file = own(name, request, taken);
+    e.waitUntil(file.then((f) => f.stored).catch(() => {}));
+    return e.respondWith(file.then((f) => f.answer));
+  }
+  if (taken) return e.respondWith(taken);
   // Only the page and its workers need the headers. Everything else goes straight to the network.
-  if (!page && !["worker", "sharedworker"].includes(request.destination)) return;
-  // Asked anew by address. When a page is loaded again, Safari asks for the worker's script with a condition
-  // of its own ("only if it changed"), and the answer to that, 304 without a body, can't be passed on: the
-  // worker then never starts, and its error has no words. This way the browser's own cache sees to it.
-  const get = (from) => fetch(from, { cache: request.cache === "only-if-cached" ? "default" : request.cache });
-  // An online page from before, or after, may have no page.html: then the address itself is the page.
-  const answer = get(url).then((r) => (page && !r.ok ? get(request.url) : r));
-  e.respondWith(answer.then((r) => (r.status === 0 ? r : isolated(r, r.body))));
+  if (!["worker", "sharedworker"].includes(request.destination)) return;
+  e.respondWith(get(url, request.cache).then((r) => (r.status === 0 ? r : isolated(r, r.body))));
 });

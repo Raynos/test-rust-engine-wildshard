@@ -24,7 +24,7 @@
       const from = now(), name = nameOf(given);
       say("begin", `${kind} ${name}`, from);
       const p = was.apply(this, given);
-      p.then(() => say(kind, name, from, now()), (e) => say(kind, name, from, now(), { failed: String(e?.message ?? e).slice(0, 200) }));
+      p.then((r) => { if (kind === "wasm") holds(r?.instance ?? r); say(kind, name, from, now()); }, (e) => say(kind, name, from, now(), { failed: String(e?.message ?? e).slice(0, 200) }));
       return p;
     };
   };
@@ -43,7 +43,7 @@
   for (const key of ["compile", "compileStreaming", "instantiate", "instantiateStreaming"]) promised(self.WebAssembly, key, "wasm", () => key);
   for (const key of ["Module", "Instance"]) {
     const Was = WebAssembly[key];
-    WebAssembly[key] = new Proxy(Was, { construct(of, given) { const from = now(), made = Reflect.construct(of, given); say("wasm", `new ${key}`, from, now(), { holds: true }); return made; } });
+    WebAssembly[key] = new Proxy(Was, { construct(of, given) { const from = now(), made = holds(Reflect.construct(of, given)); say("wasm", `new ${key}`, from, now(), { holds: true }); return made; } });
   }
   promised(self.GPU?.prototype, "requestAdapter", "card", () => "adapter");
   promised(self.GPUAdapter?.prototype, "requestDevice", "card", () => "device");
@@ -51,6 +51,43 @@
   for (const key of ["createRenderPipeline", "createComputePipeline", "createShaderModule", "createBuffer", "createTexture"]) called(self.GPUDevice?.prototype, key, "card call", () => key, 2);
   promised(self.StorageManager?.prototype, "getDirectory", "disk", () => "getDirectory");
   promised(self.FileSystemFileHandle?.prototype, "createSyncAccessHandle", "disk", () => "open");
+  // What this thread holds: the engine's own memory, and on the card each buffer and texture until it is given back.
+  const heaps = new Set(), card = new Map(), PIXEL = { r8unorm: 1, rg8unorm: 2, r16float: 2, depth16unorm: 2, rgba16float: 8, rg32float: 8, rgba16uint: 8, rgba32float: 16, rgba32uint: 16, "depth32float-stencil8": 5 };
+  const holds = (made) => { for (const m of Object.values(made?.exports ?? {})) if (m instanceof WebAssembly.Memory) heaps.add(m); return made; };
+  const PlainMemory = WebAssembly.Memory;
+  WebAssembly.Memory = new Proxy(PlainMemory, { construct(of, given) { const m = Reflect.construct(of, given); heaps.add(m); return m; } });
+  /** 4 x 4 pixels at once in 8 or 16 bytes, or each by itself. */
+  const texture = ({ format, size, sampleCount = 1, mipLevelCount = 1, dimension }) => {
+    const [w, h = 1, d = 1] = Array.isArray(size) ? size : [size.width, size.height, size.depthOrArrayLayers], block = /^(bc|etc|eac|astc)/.test(format) ? (/^(bc1|bc4|etc2-rgb8|eac-r11)/.test(format) ? 0.5 : 1) : PIXEL[format] ?? 4;
+    return w * h * d * block * sampleCount * (mipLevelCount > 1 ? 4 / 3 : 1);
+  };
+  let cardBytes = 0, cardMost = 0, cardTold = 0;
+  const taken = (thing, name, bytes) => { card.set(thing, [name, bytes]); cardBytes += bytes; cardMost = Math.max(cardMost, cardBytes); };
+  for (const [key, bytesOf] of [["createBuffer", (d) => d.size], ["createTexture", texture]]) {
+    const of = self.GPUDevice?.prototype, was = of?.[key];
+    if (was) of[key] = function (d) { const thing = was.call(this, d); taken(thing, `${key === "createBuffer" ? "buffer" : "texture"} ${d.label || "without a name"}`, bytesOf(d)); return thing; };
+  }
+  for (const Kind of [self.GPUBuffer, self.GPUTexture]) {
+    const was = Kind?.prototype.destroy;
+    if (was) Kind.prototype.destroy = function () { cardBytes -= card.get(this)?.[1] ?? 0; card.delete(this); return was.call(this); };
+  }
+  // Each write to the card goes through a copy in the graphics process.
+  let written = 0;
+  for (const key of ["writeBuffer", "writeTexture"]) {
+    const of = self.GPUQueue?.prototype, was = of?.[key];
+    if (was) of[key] = function (...given) { const data = given[key === "writeBuffer" ? 2 : 1]; written += (key === "writeBuffer" && given[4] !== undefined ? given[4] * (data.BYTES_PER_ELEMENT ?? 1) : data?.byteLength) || 0; return was.apply(this, given); };
+  }
+  let heapTold = 0;
+  const memory = () => {
+    const heap = [...heaps].reduce((s, m) => s + m.buffer.byteLength, 0);
+    if (heap !== heapTold) say("heap", "", now(), undefined, { bytes: (heapTold = heap) });
+    if (Math.abs(cardBytes - cardTold) > 1e6 || written) {
+      const by = {};
+      for (const [name, bytes] of card.values()) by[name] = (by[name] ?? 0) + bytes;
+      say("card memory", "", now(), undefined, { bytes: (cardTold = cardBytes), most: cardMost, written, by: Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 30)) });
+      written = 0;
+    }
+  };
   // Every read and write alone would be too much to tell.
   const disk = {}, files = new WeakMap(), open = self.FileSystemFileHandle?.prototype?.createSyncAccessHandle;
   if (open) FileSystemFileHandle.prototype.createSyncAccessHandle = async function (...given) { const h = await open.apply(this, given); files.set(h, this.name); return h; };
@@ -84,6 +121,7 @@
     last = t;
   }, 10);
   setInterval(() => {
+    memory();
     for (const key of Object.keys(disk)) { const { from, ...d } = disk[key]; say("disk", key, from, now(), d); delete disk[key]; }
     send();
   }, 200);

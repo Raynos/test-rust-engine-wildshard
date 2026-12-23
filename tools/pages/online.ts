@@ -2,12 +2,27 @@
 // headers that shared memory needs, so index.html becomes `first.html`, which starts the service worker
 // `isolate.js`, and that one answers with the real page, now page.html.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 const START = '<script type="module">', CHARSET = '<meta charset="utf-8">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
 const once = (text: string, what: string, name: string) => { if (text.split(what).length !== 2) throw new Error(`${name} should have exactly one ${what}`); };
 /** What the page needs at once, in that order. The menu's pictures can wait. */
 const FIRST = ['page.html', 'phone.js', 'menu.css', 'menu.js', 'loading.js', 'client.js', 'worker.js', 'client_bg.wasm', 'loading.webp'];
+
+/** As `isolate.js` reckons it. */
+export const hashOf = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+/** page.html or isolate.js for a file that goes out with other content than it was built with. `page` is the page.html
+ *  that says what it was. */
+export function renamed(text: string, page: string, name: string, bytes: Buffer): string {
+  const was = JSON.parse(/id="files">([^<]*)</.exec(page)?.[1] ?? '{}')[name];
+  return was ? text.replaceAll(was, hashOf(bytes)) : text;
+}
+/** The page's own files with their hashes: the service worker keeps them from one visit to the next. */
+function filesOf(dist: string): Record<string, string> {
+  const names = ['', 'menu/'].flatMap((folder) => (existsSync(join(dist, folder)) ? readdirSync(join(dist, folder)).map((n) => folder + n) : []));
+  return Object.fromEntries(names.filter((n) => /\.(js|css|wasm|webp)$/.test(n) && n !== 'isolate.js').sort().map((n) => [n, hashOf(readFileSync(join(dist, n)))]));
+}
 
 /** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
  *  menu nor the loading screen has to ask for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
@@ -34,12 +49,16 @@ export function online(dist: string, data: string): Record<string, string> {
   const named = begin.length ? `${CHARSET}\n<meta name="begin" content="${begin[0]}">` : CHARSET;
   once(html, CHARSET, 'index.html');
   const world = join(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
+  // Each address in the page names the file's content too: Safari takes what it has in memory without asking anybody,
+  // for ten minutes, and that may be of the last release.
+  const own = filesOf(dist), files = `\n<script type="application/json" id="files">${JSON.stringify(own)}</script>`;
+  const address = (name: string) => (own[name] ? `${name}?v=${own[name]}` : name);
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
-  const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))), ...(begin.length ? begin : ['data/world.wsworld'])];
+  const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : ['data/world.wsworld'])];
   return {
     'index.html': read('first.html'),
     // Without shared memory the engine can't run, and the loading screen says so.
-    'page.html': html.replace(CHARSET, () => named + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
+    'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => named + files + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
     'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`),
   };
 }
