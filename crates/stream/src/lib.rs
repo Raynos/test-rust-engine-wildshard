@@ -7,6 +7,7 @@
 //! point, at any frame, and the picture still covers everything exactly once.
 
 pub mod brain;
+mod blocks;
 pub mod check;
 pub mod layout;
 pub mod costs;

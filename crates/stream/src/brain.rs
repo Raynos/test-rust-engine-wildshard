@@ -971,6 +971,23 @@ impl Brain {
 
     // ---- What the host reads after `update` ----
 
+    /// Before opening a world. The renderer has already charged the block table
+    /// and its permanent pages. Count our own fixed far slots at full size.
+    pub fn limit_page_blocks(&mut self, payload: u32) -> Result<(), String> {
+        use crate::blocks::{Blocks, FULL};
+        if self.frame != 0 || self.pages.slots.blocks.is_some() { return Err("page budget already active".into()); }
+        let s = &mut self.pages.slots;
+        let fixed = (s.all() - s.free()) as u32 * FULL;
+        if payload <= fixed + MAX_PAGES as u32 * FULL { return Err("no room for a group behind fixed pages".into()); }
+        s.blocks = Some(Blocks::new(s.all(), payload - fixed));
+        Ok(())
+    }
+
+    /// Consume before uploading any copies of the current frame.
+    pub fn released_pages(&self) -> &[u16] {
+        self.pages.slots.blocks.as_ref().map_or(&[], |b| b.released.as_slice())
+    }
+
     /// Every entry. Copy them all once at the start, then only [`Brain::changed`].
     pub fn entries(&self) -> &[DrawEntry] {
         &self.entries
@@ -1115,6 +1132,7 @@ impl Brain {
         self.drops.clear();
         self.seats.asks.clear();
         self.seats.gone.clear();
+        if let Some(b) = &mut self.pages.slots.blocks { b.released.clear(); }
         self.begin(i);
         let done = if self.cfg.sabotage == Sabotage::IgnoreGpu { u32::MAX } else { i.gpu_done };
         self.pages.slots.reclaim(done);

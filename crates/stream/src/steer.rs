@@ -905,6 +905,7 @@ impl Brain {
     /// How full the pools are at every quality.
     fn fill_pools(&mut self, fixed: f32) {
         let part = |limit: u32| 1.0 / limit.max(1) as f32;
+        let fit = self.pages_fit();
         let c = self.cfg;
         let z = &mut self.sizes;
         // Not counted one by one, but they go up and down with the pages.
@@ -912,7 +913,7 @@ impl Brain {
         let lists = ((c.kid_chunks - self.kid_lists.left() as u32) as f32 * part(c.kid_chunks - c.kid_chunks / 32))
             .max((c.tex_chunks - self.tex_lists.left() as u32) as f32 * part(c.tex_chunks - c.tex_chunks / 32))
             / held;
-        let each_page = lists.max(part(c.page_limit));
+        let each_page = lists.max(1.0 / fit);
         
         for m in 0..2 {
             total(&mut z.sum.pages[m]);
@@ -1017,7 +1018,8 @@ impl Brain {
                 (z.outside[which][k] * scale + seen).max(drawn[0] + z.entries_outside[0][k]).max(drawn[1] + z.entries_outside[1][k])
             });
             let now = at(&rest, behind);
-            if now > POOLS_FULL || now < ROOMY && behind > 0.0 {
+            // While a pool is full, `steer` lets go of more. Asking for it back here would go on for ever.
+            if now > POOLS_FULL || now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
                 behind = fit(&rest, POOLS_GOAL.min(RAISE_TO)).min(BEHIND_MOST);
             }
         }
@@ -1251,13 +1253,28 @@ impl Brain {
         self.wake(false, true);
     }
 
+    /// Pages in the pool that something needs, without the far shapes.
+    fn pages_loaded(&self) -> u32 {
+        let s = &self.pages.slots;
+        (s.all() - s.free() - s.waiting()) as u32 - self.far_shape_pages() - self.pages.spare
+    }
+
+    /// So many pages fit, by their number or by what they take, whichever is less.
+    fn pages_fit(&self) -> f32 {
+        let limit = self.cfg.page_limit.max(1) as f32;
+        self.pages.slots.blocks.as_ref().map_or(limit, |b| limit.min(b.pages_fit(self.pages_loaded(), self.pages.promised)))
+    }
+
     /// Writes down how full everything is. If a pool runs short before a sweep can say so, the
     /// margin gives way at once.
     pub(crate) fn steer(&mut self) {
         let part = |used: u32, limit: u32| used as f32 / limit.max(1) as f32;
         let c = &self.cfg;
+        let slots = &self.pages.slots;
+        let fixed = self.far_shape_pages();
+        let blocks = slots.blocks.as_ref().map_or(0.0, |b| b.pressure(self.pages.needed - fixed, self.pages_loaded(), self.pages.promised));
         self.stats.full = [
-            part(self.pages.needed, c.page_limit),
+            part(self.pages.needed, c.page_limit).max(blocks),
             part(self.tiles.needed, c.tile_limit),
             part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32),
             part(c.entries - self.free_entries.len() as u32, c.entries - c.entries / 32),

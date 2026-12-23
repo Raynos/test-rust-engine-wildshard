@@ -7,6 +7,7 @@ use crate::wheel::NONE;
 /// Slots of one size. A freed slot can be reused only once the GPU has finished the last
 /// frame that drew from it.
 pub struct Slots {
+    pub(crate) blocks: Option<crate::blocks::Blocks>,
     free: Vec<u16>,
     waiting: Vec<(u16, u32)>,
     first: usize,
@@ -16,25 +17,29 @@ pub struct Slots {
 impl Slots {
     pub fn new(n: u32) -> Self {
         assert!(n <= 65_535, "slot numbers are 16 bits");
-        Self { free: (0..n as u16).rev().collect(), waiting: vec![(0, 0); n as usize], first: 0, len: 0 }
+        Self { blocks: None, free: (0..n as u16).rev().collect(), waiting: vec![(0, 0); n as usize], first: 0, len: 0 }
     }
     pub fn take(&mut self) -> Option<u16> {
         self.free.pop()
     }
     /// `drawn` is the last frame that may have used the slot.
     pub fn give(&mut self, slot: u16, drawn: u32) {
+        if let Some(b) = &mut self.blocks { b.wait(slot); }
         let i = (self.first + self.len) % self.waiting.len();
         self.waiting[i] = (slot, drawn);
         self.len += 1;
     }
     pub fn give_now(&mut self, slot: u16) {
+        if let Some(b) = &mut self.blocks { b.release(slot, false); }
         self.free.push(slot);
     }
     /// The queue is in order of freeing, so an old entry behind a new one waits a little
     /// longer than it must, never less.
     pub fn reclaim(&mut self, gpu_done: u32) {
         while self.len > 0 && self.waiting[self.first].1 <= gpu_done {
-            self.free.push(self.waiting[self.first].0);
+            let slot = self.waiting[self.first].0;
+            if let Some(b) = &mut self.blocks { b.release(slot, true); }
+            self.free.push(slot);
             self.first = (self.first + 1) % self.waiting.len();
             self.len -= 1;
         }
@@ -352,6 +357,7 @@ impl Pool {
         a.older = last;
         a.newer = NONE;
         self.spare += u32::from(a.n);
+        if let Some(b) = &mut self.slots.blocks { b.park(&a.slots[..usize::from(a.n)], true); }
         if last == NONE {
             self.oldest = id;
         } else {
@@ -362,6 +368,7 @@ impl Pool {
     pub fn unpark(&mut self, id: u32) {
         let a = self.assets[id as usize];
         self.spare -= u32::from(a.n);
+        if let Some(b) = &mut self.slots.blocks { b.park(&a.slots[..usize::from(a.n)], false); }
         if a.older == NONE {
             self.oldest = a.newer;
         } else {
@@ -386,5 +393,6 @@ impl Pool {
     }
     pub fn bytes(&self) -> usize {
         self.assets.len() * (size_of::<Asset>() + 4) + self.table.keys.len() * 12 + self.slots.waiting.len() * 10
+            + self.slots.blocks.as_ref().map_or(0, |b| b.bytes())
     }
 }

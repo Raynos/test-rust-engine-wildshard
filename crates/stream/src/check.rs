@@ -293,6 +293,7 @@ pub fn books(b: &Brain) -> Result<(), String> {
             return Err(format!("{what} slots leaked: {slots} used, {} free, {} waiting", pool.slots.free(), pool.slots.waiting()));
         }
     }
+    blocks(b)?;
     let mut drawn = vec![[0u32; RUNGS]; b.zones.len()];
     for n in b.nodes.iter().filter(|n| n.is(ON) && !n.is(FIXED)) {
         let d = &mut drawn[b.places[n.cell as usize].content as usize];
@@ -301,6 +302,35 @@ pub fn books(b: &Brain) -> Result<(), String> {
     b.seats.check(&drawn)?;
     if tile_refs != 0 {
         return Err(format!("texture users don't add up: {tile_refs} over"));
+    }
+    Ok(())
+}
+
+/// With packed pages: every block counted again from the tickets, the assets and the slots.
+fn blocks(b: &Brain) -> Result<(), String> {
+    let Some(l) = &b.pages.slots.blocks else { return Ok(()) };
+    let sum = |s: &[u8]| s.iter().map(|&n| u32::from(n)).sum::<u32>();
+    let (tickets, slots) = (l.ticket.iter().map(|t| sum(t)).sum::<u32>(), sum(&l.slot));
+    if l.resident != slots { return Err(format!("{} resident blocks, counted {slots}", l.resident)); }
+    if l.free + tickets + slots != l.capacity {
+        return Err(format!("blocks leaked: {} free, {tickets} promised, {slots} in slots, of {}", l.free, l.capacity));
+    }
+    // A ticket owes a block to each page that isn't copied yet, and to nothing else.
+    for (i, t) in b.tickets.iter().enumerate() {
+        let pages = t.open && t.asset & crate::load::TILE == 0;
+        let left = if pages { b.asset(t.asset).copied..b.asset(t.asset).n } else { 0..0 };
+        if l.ticket[i].iter().enumerate().any(|(k, &n)| (n > 0) != left.contains(&(k as u8))) {
+            return Err(format!("ticket {i} holds blocks {:?}, but waits for pages {left:?}", l.ticket[i]));
+        }
+    }
+    let (mut held, mut spare) = (0, 0);
+    for a in b.pages.assets.iter().filter(|a| a.state != State::Free) {
+        let mine = a.slots[..usize::from(a.copied)].iter().map(|&s| u32::from(l.slot[s as usize])).sum::<u32>();
+        held += mine;
+        spare += if a.refs == 0 { mine } else { 0 };
+    }
+    if (l.spare, l.waiting) != (spare, slots - held) {
+        return Err(format!("{} blocks spare and {} waiting, but counted {spare} and {}", l.spare, l.waiting, slots - held));
     }
     Ok(())
 }

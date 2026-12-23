@@ -77,6 +77,7 @@ struct Answer {
     tiles: bool,
     near: bool,
     good: bool,
+    pages: u8,
 }
 
 /// What a page slot on the imitation GPU holds.
@@ -148,6 +149,9 @@ pub struct Host {
     pub gone: Option<(u32, bool)>,
     /// Answers that it owed.
     pub in_vain: u32,
+    /// Pages arrive packed, 3 to 16 KiB each.
+    pub packed: bool,
+    pub short: bool,
 }
 
 impl Host {
@@ -188,6 +192,8 @@ impl Host {
             watch_arrivals: None,
             gone: None,
             in_vain: 0,
+            packed: false,
+            short: false,
         }
     }
 
@@ -206,7 +212,13 @@ impl Host {
             };
             let gone = self.gone.is_some_and(|g| g.0 == a.content);
             self.in_vain += u32::from(gone);
-            let mut give = || brain.arrived_with(a.ticket, (a.good && !gone).then_some(record), &self.ups);
+            let sizes: [u8; 16] = std::array::from_fn(|k| 3 + ((a.what as usize * 7 + k * 5 + a.content as usize) % 14) as u8);
+            // Now and then an answer is a page short.
+            let there = usize::from(a.pages) - usize::from(self.short && a.ticket % 29 == 0);
+            let mut give = || {
+                let record = (a.good && !gone).then_some(record);
+                if self.packed && !a.tiles { brain.arrived_sized(a.ticket, record, &self.ups, &sizes[..there]); } else { brain.arrived_with(a.ticket, record, &self.ups) }
+            };
             match self.watch_arrivals {
                 Some(watch) => watch(&mut give),
                 None => give(),
@@ -363,7 +375,7 @@ impl Host {
             self.asked[a.ticket as usize % 1024] = [a.ticket, a.content, if a.near { NEAR | a.what } else { a.what }];
             if self.rng.unit() >= n.lost {
                 let good = self.rng.unit() >= n.broken;
-                let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, near: a.near, good };
+                let answer = Answer { ticket: a.ticket, content: a.content, what: a.what, tiles: a.tiles, near: a.near, good, pages: a.pages };
                 self.answers.push(Reverse((Time(ready.max(now)), answer)));
             }
         }

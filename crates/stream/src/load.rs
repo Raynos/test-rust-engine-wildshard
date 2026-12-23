@@ -7,6 +7,14 @@ use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len, path_dist, sub};
 use crate::wheel::NONE;
 
+/// A damaged loader reply must never be mistaken for a complete group.
+/// Simulations can also answer without supplying any backing bytes.
+enum Payload<'a> {
+    Unmeasured,
+    Pages(&'a [u8]),
+    Tiles(usize),
+}
+
 /// Marks a texture block among page groups.
 pub(crate) const TILE: u32 = 1 << 31;
 /// Shapes come before sharpness when both are due at once.
@@ -149,18 +157,42 @@ impl Brain {
     /// The same, with the group's coarser groups. With `Config::winners` they are needed: a group that
     /// is seen may lack one that nobody sees.
     pub fn arrived_with(&mut self, ticket: u32, record: Option<Record>, ups: &[ChildRef]) {
+        self.receive(ticket, record, ups, Payload::Unmeasured);
+    }
+
+    /// One rounded KiB count per page. Only keep the answer bytes on success.
+    pub fn arrived_sized(&mut self, ticket: u32, record: Option<Record>, ups: &[ChildRef], sizes: &[u8]) -> bool {
+        self.receive(ticket, record, ups, Payload::Pages(sizes))
+    }
+
+    pub fn arrived_tiles(&mut self, ticket: u32, count: usize) -> bool {
+        self.receive(ticket, Some(Record::default()), &[], Payload::Tiles(count))
+    }
+
+    fn receive(&mut self, ticket: u32, record: Option<Record>, ups: &[ChildRef], data: Payload<'_>) -> bool {
         let i = ticket % TICKETS as u32;
         let t = self.tickets[i as usize];
         if !t.open || self.number(i) != ticket || self.asset(t.asset).state != State::Sent {
-            return;
+            return false;
         }
         let h = t.asset;
+        let expected = usize::from(self.asset(h).n);
+        // Check the entire answer before storing child lists or refunding blocks.
+        let record = record.filter(|_| match data {
+            Payload::Unmeasured => true,
+            Payload::Tiles(n) => h & TILE != 0 && n == expected,
+            Payload::Pages(s) => h & TILE == 0 && s.len() == expected
+                && s.iter().all(|&n| (1..=crate::blocks::FULL as u8).contains(&n)),
+        });
         let Some((kids, tex, ups, [kids_n, tex_n, ups_n])) = record.and_then(|r| self.store_record(&r, if self.winners.on { ups } else { &[] })) else {
             self.stats.retries += 1;
             self.ask_again(h);
             self.asset_mut(h).lost = true;
-            return;
+            return false;
         };
+        if let Payload::Pages(sizes) = data && let Some(b) = &mut self.pages.slots.blocks {
+            b.sizes(i as usize, sizes);
+        }
         let at = self.held.len() as u32;
         let a = self.asset_mut(h);
         a.lost = false;
@@ -176,6 +208,7 @@ impl Brain {
             self.want_due.push(user);
             user = self.nodes[user as usize].same_next;
         }
+        true
     }
 
     fn store_record(&mut self, r: &Record, ups: &[ChildRef]) -> Option<(u32, u32, u32, [u8; 3])> {
@@ -217,6 +250,9 @@ impl Brain {
 
     fn close_ticket(&mut self, h: u32) {
         let a = *self.asset(h);
+        if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks {
+            b.close(a.ticket as usize);
+        }
         self.pool_mut(h).promised -= u32::from(a.n - a.copied);
         self.ring_used -= u32::from(a.n);
         self.tickets[a.ticket as usize].open = false;
@@ -621,7 +657,8 @@ impl Brain {
             for _ in 0..256 {
                 let p = self.pool(h);
                 let ready = (p.slots.free() + p.slots.waiting()) as u32;
-                let short = p.needed + p.spare > limit || ready < p.promised + low || (h == 0 && self.lists_short());
+                let short = p.needed + p.spare > limit || ready < p.promised + low || (h == 0 && self.lists_short())
+                    || p.slots.blocks.as_ref().is_some_and(|b| b.short());
                 if !short {
                     break;
                 }
@@ -761,6 +798,11 @@ impl Brain {
                 a.copied += 1;
                 last = a.copied == a.n;
                 let ticket = a.ticket;
+                // The entire group was funded before send. The reservation now
+                // belongs to this slot until cancellation or its GPU fence.
+                if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks {
+                    b.copied(ticket as usize, part as usize, slot);
+                }
                 self.copies.push(CopyIn { ticket: self.number(ticket), tiles: h & TILE != 0, part, slot, last });
                 room -= 1;
             }
@@ -915,6 +957,12 @@ impl Brain {
             return false;
         }
         let Some(ticket) = self.free_tickets.pop() else { return false };
+        // Reserve atomically *before* the first copy, even before the fetch.
+        // On shortage this asset stays queued and its parent stays on screen.
+        if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks && !b.reserve(ticket as usize, n as usize) {
+            self.free_tickets.push(ticket);
+            return false;
+        }
         let t = &mut self.tickets[ticket as usize];
         // Serials wrap long after any answer could still be on its way.
         *t = Ticket { asset: h, serial: (t.serial + 1) % (u32::MAX / TICKETS as u32), open: true };
