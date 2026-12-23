@@ -92,7 +92,7 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string,
     void every(500, async () => {
       const held: Record<string, number> = {}, large: Record<string, [pid: number, bytes: number]> = {}, all = await processes(), said = all.length ? await ask(helper('ru'), all.map((p) => String(p.pid))) : '';
       for (const l of said.split('\n').filter(Boolean)) { const [pid, now] = l.split(' ').map(Number), what = all.find((p) => p.pid === pid)!.card ? 'card' : 'page'; most[what] = Math.max(most[what], now!); held[what] = (held[what] ?? 0) + now!; if (now! > (large[what]?.[1] ?? 0)) large[what] = [pid!, now!]; }
-      if (said) weights.push([Date.now(), held.page ?? 0, held.card ?? 0]);
+      if (said) weights.push([Date.now(), held.page ?? 0, large.card?.[1] ?? 0]); // one process for graphics: a second is somebody else's browser
       // Reading a whole process takes a second, so only when it has grown by a twentieth, and once a little later.
       if (o.memory) for (const [what, [pid, now]] of Object.entries(large)) {
         const last = made.findLast((m) => m.what === what);
