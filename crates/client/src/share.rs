@@ -36,7 +36,7 @@ const MUCH_MEMORY: f64 = 32.0;
 
 /// Pools, pictures and all else on the card together stay under this with the huge size. That fits the
 /// whole screen of a 16 inch MacBook Pro, 3456 x 2234. A larger screen gets the large size.
-const MOST_WITH_HUGE: f64 = 2_450.0 * 1024.0 * 1024.0;
+const MOST_WITH_HUGE: f64 = 2_560.0 * 1024.0 * 1024.0;
 
 /// Goes up by one with every release that needs clearly less memory. What a page remembers from
 /// before that no longer counts, so every machine gets one fresh try.

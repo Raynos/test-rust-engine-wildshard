@@ -1877,6 +1877,8 @@ fn new_brain(
         timeout_s: f64::INFINITY,
         // The rest is for the zones' records and what comes and goes.
         entries: sizes.entries / 8 * 7,
+        // Two for every page or so: 73,728 for the large size.
+        nodes: usual.nodes.max(sizes.pages / 2 * 3),
         // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.
         tex_chunks: 131_072,
         seats: SEATS,

@@ -449,6 +449,11 @@ impl PoolSizes {
     /// For computers with much memory. The number of a slot has 16 bits, so there can't be many more pages.
     pub const HUGE: PoolSizes = PoolSizes {
         pages: 65_024,
+        // With the pages of the large size alone, full detail fills the pool first. With these it would
+        // be the clusters and triangles in view.
+        placed: 524_288,
+        seen: 524_288,
+        indices: 58 * 1024 * 1024,
         ..Self::LAPTOP
     };
     /// The numbers in architecture.md section 7.
@@ -831,7 +836,7 @@ mod tests {
         let p = PoolSizes::HUGE;
         assert!(p.pages < 65_535, "a slot's number has 16 bits");
         assert_eq!(p.pages as u64 * PAGE_BYTES as u64, 1_016 << 20);
-        assert!(p.bytes() <= 1_830 << 20, "{} bytes", p.bytes());
+        assert!(p.bytes() <= 1_915 << 20, "{} bytes", p.bytes());
         for size in [[2992.0, 1504.0], [3456.0, 1964.0], [3456.0, 2234.0]] {
             let mb = |p: PoolSizes| p.bytes_with_picture(size[0] * size[1], 4) / 1e6;
             println!(
