@@ -323,7 +323,8 @@ out at once; use `bloom=1` with `lamps-out` and `moon-out`.
 `scenarios/*.json`, written by `node src/make-scenarios.ts`: `long-flight` (469 s a lap),
 `corner-dive` (65 s), `diagonal` (197 s), `reversals` (155 s), `dive-16km` and `skim-dive`. They
 keep to the contract's camera speed. The pop finder has short ones: `approach`, `road`, `fly-by`,
-`high-dive`, `climb` and `turn`. Any other file of the same shape works: `--scenario my.json`.
+`high-dive`, `climb` and `turn`. Any other file of the same shape works: `--scenario my.json`;
+`film` and `ride` then read its parts from `my.legs.json` beside it.
 
 ## The hook: what the page gives us
 

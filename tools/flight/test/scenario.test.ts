@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { loadScenario, problems, scenarioNames, worldX, worldZ, type Scenario } from "../src/scenario.ts";
+import { loadLegs, loadScenario, problems, scenarioNames, worldX, worldZ, type Scenario } from "../src/scenario.ts";
 
 // These leap or go faster on purpose.
 const WILD = ["jumps", "sky-jump", "sky-200", "road-200", "by-hand", "bench", "ten-zones", "trees-leave", "mossgate", "look-around", "half-turn"];
@@ -33,4 +36,14 @@ test("broken scenarios are refused", () => {
   assert.match(poses((p) => { p[1][3] = 300; }), /inside the cell/);
   assert.match(poses((p) => { p[1][4] = NaN; }), /finite/);
   assert.match(poses((p) => { p.length = 1; }), /two poses/);
+});
+
+test("the parts of a flight given by its path lie beside it, and a missing list says where it should be", () => {
+  const folder = mkdtempSync(join(tmpdir(), "legs-")), file = join(folder, "mine.json"), s = loadScenario("half-turn");
+  try {
+    assert.throws(() => loadLegs(file, s), /mine\.legs\.json/);
+    writeFileSync(join(folder, "mine.legs.json"), JSON.stringify([{ name: "a", from: 0, to: 1, look: true }]));
+    assert.deepEqual(loadLegs(file, s), [{ name: "a", from: 0, to: 1, look: true }]);
+    assert.equal(loadLegs<{ name: string }>("half-turn", s)[1]!.name, "34,35, half turn");
+  } finally { rmSync(folder, { recursive: true }); }
 });

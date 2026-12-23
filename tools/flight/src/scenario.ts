@@ -55,3 +55,10 @@ export function loadScenario(name: string): Scenario {
   if (bad.length) throw new Error(`scenario ${name}: ${bad.join("; ")}`);
   return s;
 }
+
+/** The named parts of a flight: of ours from `scenarios/legs`, of a file given by its path from `<file>.legs.json` beside it. */
+export function loadLegs<T>(name: string, scenario: Scenario): T[] {
+  const file = name.endsWith(".json") ? name.replace(/\.json$/, ".legs.json") : join(FOLDER, "legs", `${scenario.name}.json`);
+  try { return JSON.parse(readFileSync(file, "utf8")) as T[]; }
+  catch (e) { throw new Error(`scenario ${name} has no readable list of parts at ${file}: ${(e as Error).message}`); }
+}

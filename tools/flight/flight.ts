@@ -6,8 +6,9 @@ import { allowWindows, needWindows } from "./src/chrome.ts";
 import { EXIT, type Group } from "./src/judge.ts";
 import { OUT } from "./src/native.ts";
 import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
-import { loadScenario, scenarioNames } from "./src/scenario.ts";
+import { loadLegs, loadScenario, scenarioNames } from "./src/scenario.ts";
 import { worldIn } from "./src/own.ts";
+import type { Leg } from "./src/ride.ts";
 import { Steps, heldByParent, takeTurn } from "./src/steps.ts";
 
 const HELP = `flight: does Engine 2 really hold 120 FPS?
@@ -270,7 +271,7 @@ async function main(): Promise<number> {
   }
   if (command === "film") {
     const { Page } = await import("./src/popfly.ts"), { flyFilm, toldHoles } = await import("./src/filmed.ts"), steps = new Steps(), s = scenario();
-    const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8")), delivery = filmDelivery();
+    const legs = loadLegs<Leg>(v.scenario ?? s.name, s), delivery = filmDelivery();
     for (const i of rest.keys()) {
       const page = await Page.open(await address(i), v.size ?? "3024x1964", steps);
       const r = await flyFilm(page, { scenario: s, legs, perSecond: number("per-second", v["per-second"]) ?? 30, seconds: number("seconds", v.seconds), folder: join(folder, String(i + 1)), steps, delivery, frames: number("frames", v.frames) ?? undefined, from: number("from", v.from) ?? undefined, whole: v.whole, unmarked: v.unmarked, only: v.parts?.split(";").map((p) => p.trim()) }).finally(() => page.close());
@@ -339,7 +340,7 @@ async function main(): Promise<number> {
   }
   if (command === "ride") {
     const { ride, told } = await import("./src/ride.ts"), steps = new Steps(), s = loadScenario(v.scenario ?? "by-hand");
-    const legs = JSON.parse(readFileSync(join(import.meta.dirname, "scenarios", "legs", `${s.name}.json`), "utf8"));
+    const legs = loadLegs<Leg>(v.scenario ?? s.name, s);
     const [width, height] = (v.size ?? "2992x1504").split("x").map(Number);
     let bad = 0;
     for (const i of rest.keys()) {
