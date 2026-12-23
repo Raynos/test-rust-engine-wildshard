@@ -13,7 +13,8 @@
 // `Lists` of cut.wgsl, once it is done.
 struct SeenLists { rows: array<u32, 256>, seen: u32, lost: u32 }
 // The least of each is the first ground below a point. `light`: how far down, sun << 8, sky.
-// `cluster`: how far down, then its place in `ws_seen`, for the lamps. `water`: how far up, in millimetres.
+// `cluster`: how far down, 0 if its lamps are the body's already, then its place in `ws_seen`, which is another in
+// every frame: where two clusters meet, the lamps would take turns. `water`: how far up, in millimetres.
 struct Found { light: array<atomic<u32>, POINTS>, cluster: atomic<u32>, water: atomic<u32> }
 // The triangles that the shadow may fall on, as an indirect draw and then its corners, as in `fill`.
 struct FallsOn { corners: atomic<u32>, copies: u32, first: u32, first_copy: u32, list: array<u32> }
@@ -23,6 +24,7 @@ const AROUND = 0.7;      // metres from the feet to the outer points
 const ABOVE = 0.6;       // the ground may be this far above the feet, and
 const DEEP = 8.0;        // is looked for so many metres down from there
 const SEEN_BITS = 19u;
+const OTHER = 1u << SEEN_BITS;
 const NOT_SOLID = 60u;   // unlit, cut out, blended or added: ws_cluster's flags
 const DOUBLE_SIDED = 1u;
 // Water is a mirror, or blended. As deep as this the second may be water; more, and it is mist or a roof.
@@ -36,6 +38,8 @@ fn hero_point(i: u32) -> vec2f {
   let turn = f32(i) * PI * 0.25;
   return vec2f(cos(turn), sin(turn)) * AROUND * select(1.0, 0.5, (i & 1u) == 0u);
 }
+// The same for a cluster of a copy in every frame, for as long as its page stays.
+fn hero_name(seen: SeenRow) -> u32 { return seen.cluster ^ (seen.instance * 0x9e3779b9u); }
 fn hero_across(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
 
 // As many workgroups as `fill` has, which also takes four clusters at a time.
@@ -116,7 +120,8 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
       let both = vec2u(light * 255.0 + 0.5);
       atomicMin(&hero_found.light[i], (u32(down / DEEP * 65535.0) << 16u) | (both.x << 8u) | both.y);
       if (i == 0u) {
-        atomicMin(&hero_found.cluster, (u32(down / DEEP * 8191.0) << SEEN_BITS) | id);
+        let other = select(OTHER, 0u, hero_name(seen) == hero_light.lamps.w);
+        atomicMin(&hero_found.cluster, (u32(down / DEEP * 4095.0) << (SEEN_BITS + 1u)) | other | id);
       }
     }
   }
@@ -152,7 +157,7 @@ fn keep() {
   var now = vec4f(mix(had.xy, light, follow), 1.0, 1.0);
   // Something solid keeps the sun from the feet alone. That says nothing about the rest.
   if (hero.sky.z < 0.5) { now = vec4f(had.x, now.y, had.z, 1.0); }
-  let seen = ws_seen[cluster & ((1u << SEEN_BITS) - 1u)];
+  let seen = ws_seen[cluster & (OTHER - 1u)];
   hero_light.light = now;
-  hero_light.lamps = vec4u(seen.lamps, seen.lamp_base, 0u);
+  hero_light.lamps = vec4u(seen.lamps, seen.lamp_base, hero_name(seen));
 }

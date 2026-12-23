@@ -489,7 +489,7 @@ fn zone(device: &wgpu::Device, levels: &[(f32, u8)], water: Option<f32>) -> [wgp
     let parts: [(&[u8], _); 5] = [
         (bytemuck::cast_slice(&page), wgpu::BufferUsages::empty()),
         (bytemuck::cast_slice(&lists), wgpu::BufferUsages::empty()),
-        (bytemuck::cast_slice(&seen), wgpu::BufferUsages::empty()),
+        (bytemuck::cast_slice(&seen), wgpu::BufferUsages::COPY_DST),
         (bytemuck::bytes_of(&copy), wgpu::BufferUsages::empty()),
         (
             bytemuck::cast_slice(&falls_on),
@@ -515,7 +515,7 @@ fn light_steps(
         source: wgpu::ShaderSource::Wgsl(light_code().into()),
     });
     [
-        ("find", &[0, 1, 3, 4, 5, 6, 8, 9][..]),
+        ("find", &[0, 1, 3, 4, 5, 6, 7, 8, 9][..]),
         ("keep", &[4, 6, 7, 8, 9]),
     ]
     .map(|(name, uses)| {
@@ -546,7 +546,8 @@ fn light_steps(
 
 /// Light, lamps, and the height of the water.
 type Known = ([f32; 4], [u32; 4], f32);
-/// What is known of the light after somebody has stood at each of these, one frame after the other.
+/// What is known of the light after somebody has stood at each of these, one frame after the other. The clusters come
+/// in another order each time, as on the card.
 fn ground_light(levels: &[(f32, u8)], water: Option<f32>, stands: &[Stand]) -> Option<Vec<Known>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -568,7 +569,7 @@ fn ground_light(levels: &[(f32, u8)], water: Option<f32>, stands: &[Stand]) -> O
         (0, buffer(bytemuck::bytes_of(&frame), B::UNIFORM)),
         (1, page),
         (3, lists),
-        (4, seen),
+        (4, seen.clone()),
         (5, copy),
         (9, falls_on),
         (6, buffer(&[255; FOUND], B::STORAGE)),
@@ -582,7 +583,10 @@ fn ground_light(levels: &[(f32, u8)], water: Option<f32>, stands: &[Stand]) -> O
         usage: B::MAP_READ | B::COPY_DST,
         mapped_at_creation: false,
     });
+    let mut order = squares(levels, water).1;
     for (i, stand) in stands.iter().enumerate() {
+        queue.write_buffer(&seen, 0, bytemuck::cast_slice(&order));
+        order[8..].reverse();
         row.stand(stand);
         queue.write_buffer(&rows, 0, bytemuck::bytes_of(&row));
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -645,7 +649,7 @@ fn the_light_of_the_ground_under_the_feet_is_what_counts() {
             off.fold(0.0, f32::max) < 0.01,
             "{i}: {light:?}, not {want:?}"
         );
-        assert_eq!(l, lamps, "{i}");
+        assert_eq!(l[..3], lamps[..3], "{i}");
     };
     let ground = [2, 0, 71, 0];
     close(0, [0.25, 0.2, 1.0, 1.0], ground);
@@ -660,6 +664,21 @@ fn the_light_of_the_ground_under_the_feet_is_what_counts() {
     // Come to where nothing is known, and then to where the sky is, but not the sun.
     close(5, [1.0, 1.0, 0.0, 0.0], [0; 4]);
     close(6, [1.0, 0.2, 0.0, 1.0], ground);
+}
+
+#[test]
+fn where_two_clusters_meet_the_lamps_stay() {
+    let here = Stand {
+        from_camera: Vec3::new(-5.0, -1.9, 0.0),
+        ..stand(0.0, 1.0).0
+    };
+    let levels = [(-2.0, 51), (-2.0, 51)];
+    let Some(kept) = ground_light(&levels, None, &[here; 4]) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    for (_, lamps, _) in kept {
+        assert_eq!(lamps[..3], [1, 0, 70]);
+    }
 }
 
 #[test]
