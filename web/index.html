@@ -133,7 +133,12 @@
         linear-gradient(180deg, rgba(3, 8, 15, .1) 8%, rgba(4, 8, 14, .74) 32%, rgba(4, 8, 14, .86) 55%, rgba(4, 8, 14, .96) 100%);
     }
   }
-  @media (max-width: 1150px) { #loading .cols { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 1260px) { #loading .cols { grid-template-columns: 1fr 1fr; } }
+  /* Three narrow boxes: the times need the room of the little bars. */
+  @media (min-width: 1261px) and (max-width: 1420px) {
+    #loading .row { grid-template-columns: 10px minmax(76px, 1fr) 114px 66px 58px; gap: 0 6px; }
+    #loading .row .bar { display: none; }
+  }
   /* A phone upright, or a narrow window. */
   @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px) {
     #loading .page { padding: max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(26px, calc(env(safe-area-inset-bottom) + 6px)) max(14px, env(safe-area-inset-left)); }
