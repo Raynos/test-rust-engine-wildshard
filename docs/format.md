@@ -760,6 +760,22 @@ it; slot 15 is the group itself. Aims lead into parents or into the own group an
 Clusters **without triangles** at the end of a group hold places that no other point has: what
 the zone's top group becomes (the far shape), and where pieces that vanish shrink to.
 
+### Tried and left out
+
+Measured in December 2026 on the ten zones, which had about 250 MB of shapes in this form, so that nobody has to
+try them again. Dropping values that no shader uses looked like 9.6 MB as long as only the zones' shaders were
+sampled, but sampling misses real readers: Sky Reach's metal reads its uv only within 54 m, and the search for the
+ground under the hero reads the sun and sky of the points. What neither a shader's text nor sampling finds a
+reader for is 0.7 MB. Coarser numbers looked like 9.8 MB. Normals must stay, since one step of theirs is up to
+about 5 degrees, and places in steps of 1 mm could open cracks between zones and against things stored apart. The
+author's colours and the uv alone save 3.7 MB of 409, less than 1%. The extra values in 256 steps would save about
+3.8 MB, but only each zone's shader knows what they mean, so every zone would need its pictures judged again. Baked
+and finished light off by 1 of 63 would save about 5.9 MB and makes the light jump more where a group gives way to
+its coarser form. Storing repeated loose pieces once would save 5 to 8 MB by estimate: about a third of the
+triangles in Sky Reach and Brasscap are such repeats, but a piece has only 17 to 19 triangles on average, so it is
+a lot of code for little. The first two totals and those for extra values and light come from every fifth or
+seventh group; only the 3.7 MB were measured on whole files.
+
 ### Line form
 
 One group, before packing. All numbers are written as columns, since those pack best.
