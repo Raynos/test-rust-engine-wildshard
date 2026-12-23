@@ -424,7 +424,9 @@ fn joining_near_a_model_does_not_skip_its_smaller_parts() {
 }
 
 /// By distance alone, too: a small tree may stand up within a tenth of the way, but a giant fills the
-/// picture. At 40 m/s and 30 pictures a second none may change by more than 8 of 1,504 rows at once.
+/// picture. At 40 m/s and 30 pictures a second none may change by more than 8 of 1,504 rows at once,
+/// seen from the side. Close above a giant's tip it can be 15, which this doesn't test: the rule goes
+/// by the distance to the foot.
 #[test]
 fn giants_get_wider_gently_as_one_flies_towards_them() {
     // Sky Reach's tower and a giant of Pine Hollow: the ball, how far it reaches to the side in rows at

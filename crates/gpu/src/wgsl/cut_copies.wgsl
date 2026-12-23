@@ -38,8 +38,9 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
     let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz);
     let share = (gone_at - far) / max(gone_at - thin_from, 1e-3);
     // Each does so on a part of the way, so that a wood thins out tree by tree. The part is an
-    // eleventh for small things, and up to all of it for a giant: at 40 m/s none may change by more
-    // than 8 of 1,504 rows in a thirtieth of a second.
+    // eleventh for small things, and up to all of it for a giant: at 40 m/s and 30 pictures a second,
+    // seen from the side, none changes by more than 8 of 1,504 rows at once. `far` goes to its foot,
+    // so from above, close to a giant's tip, it can be 15.
     let steep = clamp((gone_at - thin_from) * (gone_at + thin_from) / (450.0 * big * ball.w), 1.0, 11.0);
     grow = min(clamp(share * steep - rank * (steep - 1.0), 0.0, 1.0), batch);
     grow = round(grow * 255.0) / 255.0;
