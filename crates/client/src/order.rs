@@ -38,6 +38,9 @@ const SPEED: f32 = 100.0;
 const AROUND: i32 = 2;
 /// Pieces ahead go into one request if they are needed within so many seconds of each other.
 const TOGETHER: f32 = 4.0;
+/// While somebody waits for the first view, the line counts as full once so many times the bytes are under
+/// way that it brings until an answer begins.
+const FULL: f64 = 2.0;
 /// Before trying again after a request that failed, in seconds.
 const PAUSES: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 15.0];
 /// So often may a server say that it has another file or none. Answers within so many seconds of
@@ -205,6 +208,8 @@ pub struct Line {
     full: bool,
     /// Something that was loaded ahead isn't here any more, and is in no line.
     lacks: bool,
+    /// Until then somebody waits for the first view.
+    view_until: f64,
 }
 
 /// The cell that a place lies in, east and south from the middle one. On the border between two it's the
@@ -307,6 +312,12 @@ impl Line {
     /// broken off.
     pub fn set_left(&mut self, bytes: u64) {
         self.left = bytes;
+    }
+
+    /// Until then, in seconds, somebody waits for the first view. What it shows gets the whole line, and
+    /// something is loaded ahead only where the line would run empty.
+    pub fn view_first(&mut self, until: f64) {
+        self.view_until = until;
     }
 
     /// Nothing is under way, and all that could be asked for would bring more than may come.
@@ -479,6 +490,10 @@ impl Line {
         });
         if let Some(&(z, i)) = soonest {
             return self.ask(z, i, true);
+        }
+        let enough = (self.rate * self.first_byte * FULL).max(LEAST as f64);
+        if now < self.view_until && self.running[0] > 0 && self.on_way as f64 >= enough {
+            return None;
         }
         // One that is only asked for stays: if its request fails, it has to come again by itself.
         let over = |&(z, i): &(usize, usize)| {
@@ -1480,6 +1495,41 @@ mod tests {
             None,
             "a wanted piece waits, so nothing is loaded ahead"
         );
+    }
+
+    #[test]
+    fn the_first_view_gets_the_line_and_what_lies_ahead_only_fills_it() {
+        // 6 MB/s and 0.1 s until an answer begins: full with 1.2 MB under way.
+        let line = |wanted: usize| {
+            let mut l = line_of(200);
+            l.measured(6e6, 0.1);
+            l.aim([0.0; 3], 100.0);
+            let first = l.next(0.0).unwrap();
+            finish(&mut l, &first);
+            (0..wanted).for_each(|i| l.want(0, 20 + 5 * i, 1.0));
+            l.view_first(30.0);
+            l
+        };
+        let kinds = |l: &mut Line, now: f64| {
+            let all: Vec<_> = std::iter::from_fn(|| l.next(now))
+                .map(|f| f.wanted)
+                .collect();
+            let wanted = all.iter().filter(|&&w| w).count();
+            (wanted, all.len() - wanted)
+        };
+        assert_eq!(kinds(&mut line(14), 1.0), (14, 0), "1.4 MB under way");
+        let (wanted, ahead) = kinds(&mut line(4), 1.0);
+        assert!(
+            wanted == 4 && (1..REQUESTS[1]).contains(&ahead),
+            "{ahead} fill it"
+        );
+        assert_eq!(kinds(&mut line(0), 1.0), (0, REQUESTS[1]), "nobody asks");
+        let mut l = line(14);
+        assert_eq!(kinds(&mut l, 1.0).1, 0);
+        assert_eq!(kinds(&mut l, 30.0).1, REQUESTS[1], "never for longer");
+        let mut l = line(14);
+        l.view_first(0.0);
+        assert_eq!(kinds(&mut l, 1.0), (14, REQUESTS[1]), "one can fly");
     }
 
     #[test]
