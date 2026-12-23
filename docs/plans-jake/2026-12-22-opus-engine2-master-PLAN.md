@@ -730,7 +730,7 @@ Each step has a mark to hit before the next one is trusted.
 | 6 | Ten built, crossable and online; being made lighter without a change in look |
 | 7 | Not started: needs steps 1, 2, 4 and 5 |
 | 8 | Loads and flies in Safari's engine at phone size; not smooth yet |
-| 9 | Rook walks; hoverboard started; spirit, others not |
+| 9 | Rook walks and rides; spirit, others not |
 
 ### What comes next (approved by Jake, 2026-12-23)
 
@@ -817,6 +817,19 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 30 is online (15:05).** The hoverboard: 40 m/s on roads, 20 elsewhere, over
+  water too; it stops at the world's edge. Kinds of zones open when they come near, the nearest
+  first. A picture at rest stays as it is. The late lanterns moved to 31, so 30 didn't wait.
+- **2026-12-23, the smaller zone files are not online yet.** They halve the first wait (116 to 58 s
+  at 50 Mbit/s), but at phone size in Safari's engine a second visit never gets sharp and PLAY opens
+  only at its 10 s limit. The files are proven right piece by piece. Cause:
+  loaders without a disk of their own pushed out each other's pieces and asked again without end.
+  Cure: what an open question needs stays, and a loader takes on only what fits. In testing.
+- **2026-12-23, the slow corner (34,35) draws hidden things.** 5.5 of 6.8 million triangles there are
+  in clusters without one visible pixel (counted, not timed). So the hiding test comes before any
+  coarser shapes.
+- **2026-12-23, picture tiles below 28 dB keep their old bytes.** Packing them harder changed the
+  pattern of rough rock up close. It costs about 5 MB: some 351 MB for all ten instead of 346.
 - **2026-12-23, release 29 is online (14:20).** View first is on for everyone: what is out of view
   gives up detail first. Rook can be switched on in the menu and walks with a camera behind. Known
   flaw: after a fast half turn a few small things (lanterns, a rock tower's edge) get their final
