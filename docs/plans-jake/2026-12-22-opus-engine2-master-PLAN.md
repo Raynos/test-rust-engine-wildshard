@@ -799,6 +799,18 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, why a still picture isn't still: found.** The lists the card fills come out in another
+  order in every frame. See-through clusters behind each other then swap: whole stretches of
+  Driftwood's light columns flip by up to 20 of 255. Next: the card sorts the see-through clusters of
+  the nearest nine cells from far to near, at most 0.2 ms, with the cluster's number as tie-break.
+  The rest are single pixels (0.01 to 0.5% of the picture, at most 0.04% by more than 8 of 255).
+- **2026-12-23, moving islands moves their neighbours' rules.** Driftwood's travel version stands
+  closer together, so rules like "cliff rocks within reach of the island's middle" dressed the wrong
+  island: 46 rocks. The ground's paint had the same kind of fault. A zone that moves its parts must
+  place things as on its full map, then move them; every build checks the paint now.
+- **2026-12-23, thin sheets sink under each other.** When the cook makes shapes coarser, paving can
+  sink under the ground it lies on, seen as dark slabs from high up. Counted in all ten zones,
+  worst in Cratefall (3,900 m2 at the 0.6 m step). Cure in the cook, after the light commit.
 - **2026-12-23, the disk, two rules that met.** The plan said a cache of 250 MB. Later came: all of
   the 5x5 cells around the player comes ahead, no download walls. Those cells hold 688 MB today, so
   250 MB would mean fetching zones again and again. Now: at most 1 GB, about 750 MB used, whatever
