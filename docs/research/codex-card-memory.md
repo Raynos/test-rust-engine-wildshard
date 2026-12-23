@@ -1,6 +1,8 @@
 # What the phone-sized world costs on the card
 
-Tests on the shared M5 Max, 22 December 2026. The memory runs used headless WebKit with a touch viewport of 402 × 874 CSS pixels at 3×, an iPhone user agent and the small pools. The engine capped the picture at 830 × 1805, one sample, 960 rows of geometry detail. The ten files were the same in all runs (`play3-20`, engine `9f51efa`). The Mac was also rendering video. Compare adjacent measurements within each test. This is a proxy for the phone. Only a flight on the device can establish its memory limit, thermal behaviour and presentation at 120 Hz.
+**Keep trimmed pages and packed NEAR.** In the pages-only WebKit pair this saved 95.42 MB of allocation and 90 MB at the graphics process peak. The fixed-buffer follow-up moves packing to a loader and holds the coarser picture if a whole group cannot fit. Omit the CPU draw filter and full point decoder. The measured peak of 1,862 MB still exceeds 900 MB.
+
+Tests on the shared M5 Max, 22–23 December 2026. The memory runs used headless WebKit with a touch viewport of 402 × 874 CSS pixels at 3×, an iPhone user agent and the small pools. The engine capped the picture at 830 × 1805, one sample, 960 rows of geometry detail. The initial gates and ten-zone tests used `play3-20`, engine `9f51efa`. Later trials identify their worlds below. The Mac was also rendering video. Compare adjacent measurements within each test. Only a flight on the device can establish its memory limit, thermal behaviour and presentation at 120 Hz.
 
 ## Account for the rise before trying to fix it
 
@@ -118,3 +120,140 @@ The loader also synthesizes far and block pages and patches model parts, stamps 
 The separate experimental patch adds `tools/pages/card-arena.js`. Prepend it to a copy of a built worker, select small pools and set `self.cardColumns` to `"all"` before the probe for geometry plus NEAR. The default packs NEAR only. The test intercepts page uploads and rewrites the generated WGSL. It needs no additional storage binding. It leaves the on-disk format and the shared engine untouched. It deliberately throws on exhaustion. Moving the allocator into the engine, budgeting before admission, and moving packing off the drawing worker are prerequisites for shipping. Source substitution is specific to this build.
 
 The CPU mirror tested 1,219 actual pages through 71 repeatedly reused slots and reread every final occupant. It compared 3,182,996 point and NEAR words and 368,157 triangle words including those rereads. The simpler variant compared 1,134,436 NEAR words and retained literal geometry. There were zero mismatches. Naga validated the modified draw and hider entry points for both. An independent test of the fetch arithmetic alone checked 3,010,956 words on 1,189 geometry and NEAR pages. None of these CPU tests checks motion or WebKit's generated machine code.
+
+## Combined engine trial, superseded by pages alone
+
+The experimental Rust and WGSL build exposed two independent options, `compact_pages` and `filter_draws`. The earlier upload interception served only as an experiment. The pages-only patch removes the second option. Neither experiment changes cooked data, browser storage or zone files.
+
+### When it is safe to omit a draw
+
+The question is whether **this frame's cut can write any indices into this list**. The GPU still chooses parts, occlusion, rank, density and finer links. A conservative extra draw costs memory. A single mistaken omission can remove real geometry.
+
+* On each page write, before packing, record a ball enclosing each live material's nonempty clusters. For a model also record the maximum distance from the origin to those balls. For a static copy page bound all placement origins and take the maximum absolute half-float scale with an allowance for the decoded quaternion. Keep movers regardless of distance.
+* Mirror cut entries, cell rows, field jobs, material bits and baked list IDs. Read the same active prefixes, eye and blend distance as the cut about to run. Use the current far record even for a missing slot on a far entry. The GPU's second pass may restore it after a budget overflow. Ignore hidden bits, frustum, cone and occlusion tests on the CPU. These can remove candidates.
+* Always allow the eight baked lists. For ordinary geometry, `cull.wgsl` replaces the live list with a baked one when the sphere's near edge is past `blend.y`. Expand by the shader's 2 m movement allowance plus 1 m for rounding. Include every resident model material in a cell if **any** placement bound can reach that distance with the cell's largest model. This follows from the triangle inequality. Field jobs admit the whole cell's material span. Unknown summaries, unsupported diagnostics and invalid bounds keep all lists.
+* Preserve readiness checks, scheduler touches, warm draws and sky order. Skip both the pipeline bind and indirect call for excluded lists. An upload, reassignment, cut transition or camera jump affects the same frame. The diagnostic readback checks that assertion after submission and never controls a draw.
+
+This argument assumes unturned cell instances and unconditional conversion of distant table materials to baked lists. When materials marked `LIVE` bypass that conversion, include their lists at every distance in the same change. Different movement, placement or cut rules may require wider bounds.
+
+### Bounded page storage and its limit
+
+The small-pool trial starts at 284 MiB (297.796 MB) including the table. It saves **95.420 MB of allocation** against 393.216 MB. It keeps 24,000 logical slots, so it does not itself solve 106% demand. A single table of KiB block addresses serves every consumer. The shader keeps the same virtual offsets and seeds. Only NEAR data takes the four-lane decoder. Each lane has a two-word descriptor after the original 64-byte header. A high bit in the translation marks a coded page. The loader returns ordinary validated pages. The draw worker copies a temporary page and builds the summaries and packed lanes at upload. It retains no extra expanded cache.
+
+The allocator checks capacity before changing ownership. Writes to payload, then table, then the cut are ordered on one queue. An incompressible page can still occupy 16 blocks. If the mix exceeds the reservation, the trial preserves pending pages and promotes **once**, before the next cut, to 394.752 MB including the table. It copies the old buffer, rebinds both cut and draw paths including hiders and flushes pending writes. This may temporarily require **692.548 MB for pages alone** and needs a device able to bind the larger buffer. This fallback is unsuitable as a hard phone memory cap. Before enforcing that cap, reserve each incoming group's actual blocks while keeping its parent visible and account for eviction explicitly in the streamer.
+
+The Wasm client check, release build and 37 GPU library tests passed on the trial tree based on `213338c`. Tests cover constant, palette and full-width lanes, cross-word and cross-block reads, reused slots, literal ends, an unpublishable allocation, camera and cell jumps, list remapping, scaled and moving copies, field jobs, the second cut, nonfinite bounds and diagnostic growth. Naga also accepted standalone assemblies for eight cut steps, two hider stages, baked and sky.
+
+### Warmed pipelines change the answer
+
+With the release's direct warm draws enabled, the first-use cost was already largely paid. In a WebKit pair on the same 830 × 1805 route, the masked/control processes started the main pass test at 1,676/1,671 MB with 614 MiB unmapped apiece. The route held over Pine Hollow at 60 m for six seconds, crossed east into Mossgate and came back. At 1, 5, 15, 22 and 30 seconds, cumulative peaks were 1,847/1,883, 1,848/1,883, 1,852/1,883, 1,852/1,883 and 1,956/1,931 MB. Both ended at 615 MiB unmapped. In the filtered run 60,475 of 139,130 commands were skipped, with zero omissions among 17,779 nonempty lists in 1,855 checks. The main pass used 50 distinct identities versus 90. Reusing a single omitted identity, rotating identities, restoring all calls, filtering again and then stopping for 5.5 seconds moved the peak reading from 1,956 to 1,955 MB and left unmapped memory flat. The observations fit retained high-water storage. They give no evidence of recovery each encoder or each frame. They do not distinguish driver retention from WebKit caches.
+
+In the Rust trial on `play3-25`, control first, both options together reduced peak from 1,937 to 1,852 MB but increased the median of four worker medians from 2.51 to 3.38 ms. The most commands fell from 84 to 44. Unmapped graphics changed only from 543 to 542 MiB. No nonempty list was missed in 23,018 opportunities. An earlier JavaScript filter walked 179,403 entries for about 2.48 ms per frame. Release 25 has no such walk. **Reject the filter.**
+
+### Pages alone in the reverse order
+
+One WebKit pair on `play3-25`, small pools, with ordinary warming. Compact ran first, then control, using the same binary with filtering disabled. Each peak includes earlier phases. CPU is the drawing worker median in that phase.
+
+| Phase | Control peak MB | Compact peak MB | Control CPU ms | Compact CPU ms |
+|---|---:|---:|---:|---:|
+| Spawn | 1,729 | 1,638 | 2.62 | 2.42 |
+| Pine Hollow eye | 1,837 | 1,744 | 2.68 | 2.62 |
+| Pine Hollow 60 m | 1,940 | 1,853 | 2.72 | 2.58 |
+| Across the border | 1,952 | 1,862 | 2.78 | 2.76 |
+
+Pool bytes fell from 736.719 to 641.299 MB. Wasm grew from 132.448 to 133.956 MB. The two Pine cuts matched at 739,366 and 1,558,141 triangles. Spawn and border cuts differed. There were zero device losses or GPU errors, and no missing nonempty lists in 35,039 observations over 3,559 readbacks. There was no promotion. The 2.70 versus 2.60 ms median result is consistent with no sustained penalty in these holds. It cannot establish a speedup or price bursts during flight.
+
+The separate pages-only commit `fc66034` keeps tails and NEAR compression, with the feature off by default for integration. It passed 32 GPU library tests and the Wasm client check. The next change below is needed before relying on the memory ceiling.
+
+### Reservation and loader follow-up
+
+The follow-up on the frozen second streamer review removes promotion, the second buffer, its copy and rebinding. A single 284 MiB buffer contains 290,816 KiB. With 1,500 KiB for the table, 289,316 KiB remain. At 24,000 slots this averages only 12.05 KiB. A mix of 13.6 KiB land and 2.6 KiB NEAR needs about **14% NEAR** to fill every slot, before charging permanent pages separately. A previous camera's average is unsafe as an admission rule.
+
+* Reserve fixed shapes and fixed far slots at 16 KiB each. Before sending a fetch, reserve 16 KiB for **every** page of the group together. A failed reservation leaves the group queued. The parent stays visible.
+* The loader validates and patches first, then writes the packed prefix in place. Sixteen length/encoding words in the internal answer keep page positions fixed. The streamer's accepted ticket refunds the difference to actual rounded lengths. No new file format or persistent expanded cache is required.
+* Transfer each prepaid charge to its slot as the frame budget permits. Only the last copy completes a group. Cancellation refunds outstanding charges and unpublished slots. Spares remain charged while cached. Released visible slots and their blocks wait for the same GPU completion fence. Return their mappings before the next upload. Steering discounts reclaimable spares and waiting pages, while admission spends only free blocks.
+* Estimate the cost of unsent pages from the average size of active, loaded pages. Use this only for quality pressure. The hard limit always uses the actual charges for occupied slots, waiting slots and promises. The accounting test independently reconstructs the total from slots, open tickets and assets. Wrong reply kinds, short or long replies and lengths outside 1–16 KiB retry without publishing anything.
+* In the fixed-buffer test full permanent pages and worst-case streamed pages exhaust one arena. The next write is refused before any callback. Reclaim and refill stay inside the original buffer. The shortage simulation checks picture coverage, slot accounting, partial tickets and completed multi-page groups over 120 frames with just 19 full pages available. All 33 GPU and 27 stream library tests passed on the second revision, as did the Wasm client check. This follow-up has no browser timing yet.
+
+For world 27 the native packer measured **8.48 KiB per page** across 150,607 pages. That average hides a possible 384,000 KiB for the densest 24,000. The table gives physical KiB after rounding across whole files. The mix resident at any camera can differ.
+
+| Zone | Land | NEAR | Copies |
+|---|---:|---:|---:|
+| Brasscap | 13.60 | 3.88 | 3.10 |
+| Cratefall | 13.83 | 2.73 | 1.03 |
+| Driftwood | 13.41 | 3.18 | 2.31 |
+| Glowfen | 14.33 | 1.00 | 3.57 |
+| Mossgate | 12.73 | 2.69 | 1.86 |
+| Nalati | 12.53 | 1.87 | 2.80 |
+| Pine Hollow | 13.85 | 2.04 | 4.06 |
+| Signal Dunes | 13.50 | 2.83 | 1.00 |
+| Sky Reach | 13.59 | 2.19 | 6.09 |
+| Village | 13.02 | 2.12 | 5.57 |
+
+## Twenty phone-sized pictures
+
+Chrome GPU timestamps on the Mac, `play3-20`, 830 × 1805, small pools, one sample, still camera. Positions straddle five borders at local x = ±279 m and z = 30 m, yaw ±1.22, pitch 0 at 1.7 m and −0.28 at 60 m. Each row has 60 baseline frames and 54 matched worker samples after omitting periodic diagnostics. Times are milliseconds, with median pass times. The timestamp intervals overlap, so use the outer span for elapsed GPU time. The instrumented worker and these stationary views cannot certify presentation deadlines.
+
+| Zone / height | k triangles | CPU p50 | CPU p95 | Cut | Main | Bloom | Tone | GPU span p50 | GPU span p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| brasscap / eye | 232 | 1.98 | 2.60 | 0.71 | 1.31 | 1.32 | 1.22 | 2.63 | 5.79 |
+| brasscap / 60 m | 592 | 1.91 | 2.40 | 0.70 | 1.36 | 1.44 | 1.13 | 2.59 | 5.10 |
+| cratefall / eye | 14 | 1.83 | 2.63 | 0.77 | 1.26 | 1.45 | 1.11 | 2.40 | 3.86 |
+| cratefall / 60 m | 618 | 1.87 | 2.51 | 0.67 | 1.44 | 1.25 | 1.23 | 2.41 | 3.81 |
+| driftwood / eye | 123 | 1.56 | 1.84 | 0.98 | 1.13 | 1.27 | 1.17 | 2.66 | 6.38 |
+| driftwood / 60 m | 133 | 1.54 | 1.89 | 0.73 | 0.55 | 0.64 | 0.60 | 1.56 | 3.85 |
+| glowfen / eye | 189 | 2.01 | 2.50 | 0.54 | 0.84 | 0.98 | 0.89 | 1.82 | 4.68 |
+| glowfen / 60 m | 406 | 1.91 | 2.59 | 0.71 | 0.69 | 0.69 | 0.62 | 1.92 | 4.65 |
+| mossgate / eye | 206 | 1.89 | 2.23 | 0.56 | 0.51 | 0.55 | 0.52 | 1.35 | 3.61 |
+| mossgate / 60 m | 798 | 1.83 | 2.23 | 0.85 | 0.83 | 0.61 | 0.56 | 2.14 | 5.08 |
+| nalati / eye | 209 | 1.81 | 2.23 | 0.90 | 0.81 | 0.83 | 0.68 | 2.29 | 5.11 |
+| nalati / 60 m | 504 | 1.90 | 2.33 | 0.79 | 0.79 | 0.62 | 0.63 | 2.04 | 4.38 |
+| pine-hollow / eye | 725 | 2.05 | 2.50 | 0.77 | 1.79 | 1.32 | 1.27 | 2.95 | 5.50 |
+| pine-hollow / 60 m | 1262 | 2.05 | 2.65 | 0.62 | 1.53 | 1.01 | 1.01 | 2.38 | 4.96 |
+| signal-dunes / eye | 357 | 1.87 | 3.25 | 0.58 | 1.05 | 1.02 | 0.73 | 1.81 | 5.51 |
+| signal-dunes / 60 m | 518 | 1.87 | 2.36 | 0.80 | 0.89 | 0.75 | 0.64 | 2.00 | 4.54 |
+| sky-reach / eye | 233 | 1.58 | 2.15 | 0.83 | 0.86 | 0.82 | 0.72 | 2.09 | 4.10 |
+| sky-reach / 60 m | 251 | 1.57 | 2.05 | 0.86 | 0.67 | 0.63 | 0.64 | 1.88 | 5.96 |
+| village / eye | 522 | 1.82 | 2.37 | 1.08 | 1.31 | 1.12 | 1.01 | 2.89 | 6.32 |
+| village / 60 m | 539 | 1.81 | 2.25 | 0.87 | 0.71 | 0.55 | 0.53 | 2.02 | 4.92 |
+
+For each variant I used six groups of four frames per pose, stock, variant, variant, stock. All 120 groups per variant matched triangle counts. Divide the difference of the two means by three times submitted triangles for time per corner. Hardware vertex reuse means this is a rate per submitted index. This experiment held a second representation for timing and excluded block translation. The engine trial above includes translation.
+
+| Variant | Median main change | Median relative change | ns per corner | Median GPU span change |
+|---|---:|---:|---:|---:|
+| Packed points and NEAR | +0.303 ms | +39.12% | +0.2761 | +0.392 ms |
+| Packed NEAR | +0.015 ms | +1.66% | +0.0148 | +0.024 ms |
+| One-pixel scissor | −0.669 ms | −70.93% | −0.6076 | −0.789 ms |
+| Skip geometry draws | −0.076 ms | −7.14% | −0.0778 | −0.653 ms |
+| Skip sky draw | −0.300 ms | −31.62% | −0.2752 | −0.276 ms |
+
+Full point packing lost in 91.7% of pairs. NEAR lost in 55%, with a 0.153 ms median absolute difference between the two control frames. NEAR saves 30.77 MB median after the table across the twenty held mixes, range 26.45–49.64 MB. At 402 × 874 the earlier penalties were 59.68% and 3.13%. Three screenshot comparisons had worst mean absolute RGB difference 0.000095 on a 0–255 scale, versus 0.000068 comparing two raw shots. These are close, not identical. In 120 audits all 1,188 nonempty lists were covered.
+
+The last three rows are diagnostic upper bounds on different work and cannot be added. In order of elapsed span, test fewer shaded samples at the same output resolution, earlier rejection of hidden geometry, then a cheaper sky calculation. Scissoring and omitting draws change the picture. None is a release patch. The demonstrated saving here is page memory.
+
+## Fast flight, separate from the stationary pairs
+
+The release 25 streamer was replayed at 120 steps per second on `corner-dive`, after two seconds of lead-in. The simulator used a local network, renderer feedback every four steps and ordinary limits. The laptop replay used world 25 with 1,964 detail rows. The phone-sized replay used world 27 and 960 rows, aspect 0.459834, 23,052 available logical page slots and a 19,594-page limit. This approximation leaves about 64 more page slots than the later 1,012-fixed-slot example. Neither simulation passed the full quality target. The minimum land factors were 0.600 and 0.312 respectively. The simulator reported no broken pictures, but 6,979 and 1,298 late groups in view.
+
+### Uploads and the price of packing
+
+I sorted the actual changed IDs after each update, applied the renderer's gap limit of 16 and counted the 16-byte rows including bridged gaps. These are entry writes alone. Counts exclude room, cell, page and texture updates.
+
+| 7,320 frames per flight | Morph only, share of changes | Entries changed p50 / p99 | Entry writes p50 / p99 | Actual bytes p50 / p99 | Native sort p50 / p99 ms |
+|---|---:|---:|---:|---:|---:|
+| Laptop | 93.7% | 3,758 / 18,620 | 1,060 / 2,497 | 123,248 / 893,792 | 0.070 / 0.432 |
+| Phone-sized | 93.1% | 890 / 12,837 | 244 / 1,154 | 25,952 / 483,072 | 0.017 / 0.262 |
+
+In the first twelve seconds on the laptop, 94.2% of changed entries differed only in morph. The 649 median writes grew to 1,389 at p99. Bridging gaps of 64 instead would give 333 and 509, raising p99 traffic from 468 to 928 kB. The scheduler prices 20 bytes per changed ID, so sending unchanged intermediate rows can exceed its charge. Call counts alone do not establish the main cost. The engine lane's browser profile subsequently attributed about 1.3 ms to 2,033 writes and 18.6 ms to replacing model rooms during the climb, with 19.8 MB rewritten per frame. Fix repeated room eviction first.
+
+In the engine lane's quiet browser profile of release 25, model rooms took 11.0 ms of the worker's 16.9 ms mean during seconds 28–40 of corner-dive. At rest they took 10.3 of 11.4 ms. The streamer took 4.3 and 0.6 ms respectively. During the descent, choosing groups accounted for 1.80 ms, updating the cut 1.31 ms and measuring demand 0.83 ms. The profile sampled Wasm in V8 with the profiler on. Use those shares to rank work. Native replay and the unprofiled page have different absolute times.
+
+For the phone-sized replay I joined the slot, group and part of each arrival to world 27's actual page data. There were 23,564 distinct payloads. Of the 7,320 measured frames, 2,388 received pages and 1,091 received NEAR pages. At p99 there were 30 pages, including 26 NEAR at its own p99, with a maximum of 30 NEAR. The following is optimized Rust compiled to Wasm, called by Node on the Mac. The measurements use thread CPU and opposite orders on the same trace. Empty frames contribute zero. JS callbacks count write ranges without invoking WebGPU.
+
+| Work per frame | p99, two runs, ms | p99 on frames with pages, ms |
+|---|---:|---:|
+| Original copy to Wasm, pack and place | 0.797 / 0.819 | 0.898 / 0.926 |
+| Proposed draw worker placement from descriptors | 0.008 / 0.008 | 0.012 / 0.012 |
+| Loader preparation at the same batching | 0.803 / 0.811 | 0.890 / 0.916 |
+
+The comparison removes packing from the frame path. It still costs CPU on loaders. The highest individual placement frame took 1.150 ms in one repeat, so the percentile is no maximum guarantee. The simulator retained stale mappings until slot reuse for this comparison. Both versions wrote 105 ranges at p99 and 160 at maximum including the table. The last byte touched reached 251.8 MB including the translation table, before fixed shapes. The test permitted a larger address range to observe any overflow. No second GPU buffer was allocated in this CPU test. These timings exclude browser message delivery, actual queue writes and drawing. They establish neither Safari cost nor latency to obtain a complete group.
