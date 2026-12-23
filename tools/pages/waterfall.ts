@@ -47,8 +47,9 @@ const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
 /** With more than five threads waiting for each core, seconds say something about the Mac and nothing about the page. */
 const swamped = (v: Visit) => v.load > 5 * cpus().length;
-/** By how many seconds the world was asked for before the page loaded for the second time. That order holds at any speed. */
-const ahead = (v: Visit) => ([...new Set(v.events.filter((x) => x.thread === 'page').map((x) => x.load))].sort((a, b) => a - b)[1]! - Math.min(...v.asked.filter((a) => a.name.startsWith('data/')).map((a) => a.at))) / 1000;
+/** By how many seconds the world was asked for after the page itself. Together with it is the right order, and that
+ *  holds at any speed: the page's code can't have asked by then. */
+const after = (v: Visit) => { const first = (is: (name: string) => boolean) => Math.min(...v.asked.filter((a) => is(a.name)).map((a) => a.at)); return (first((n) => n.startsWith('data/')) - first((n) => n === 'page.html')) / 1000; };
 /** Goals that have been reached, and that no release may lose again. A busy Mac gets a quarter of a second. */
 const HELD: Record<string, (now: string) => boolean> = { 'World starts to come': (now) => parseFloat(now) <= 0.75, 'Downloaded twice': (now) => parseFloat(now) < 0.01 };
 const mbit = Number(o.mbit) || null, delay = Number(o.delay), slower = Number(o.slow), limit = Number(o.limit) * 1000;
@@ -299,7 +300,7 @@ try {
       const facts = understand(visit), { site: _, ...all } = visit;
       results.push({ page: i, visit, facts });
       for (const [goal, , now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) {
-        if (goal === 'World starts to come' && visit.visit === 1 && now !== 'never' && swamped(visit) && ahead(visit) > 0) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come after ${now}. In the right order: asked for ${ahead(visit).toFixed(2)} s before the second load.\n`); continue; }
+        if (goal === 'World starts to come' && visit.visit === 1 && now !== 'never' && swamped(visit) && after(visit) < 0.1) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come after ${now}. In the right order: asked for ${after(visit).toFixed(2)} s after the page itself.\n`); continue; }
         lost++; say(`LOST in ${browser}: "${goal}" was met before, and is ${now} now.\n`);
       }
       bad += facts.marks.filter((m) => m[3] === false).length + (visit.why ? 1 : 0);

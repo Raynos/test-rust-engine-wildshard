@@ -90,6 +90,7 @@ for run in 1 2 3; do
   grep LOST "$work/start.txt" || true
   sleep 10
 done
+grep "NOT JUDGED" "$work/start.txt" || true
 if [ -z "$good" ]; then
   cat "$work/start.txt"
   echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
