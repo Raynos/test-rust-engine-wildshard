@@ -46,6 +46,8 @@ Only 435 of 15.46 million tested finest triangles had a longest edge below one p
 
 The [corner ledger](codex-240-geometry.md) tests the Dry Deep result and edge collapses across all zones. The [visibility survey](codex-240-hidden.md) ranks the largest remaining candidates by model and material.
 
+The [Cratefall parent test](codex-240-parents.md) measures the cost of decoding dependencies. The [picture inventory](codex-240-pictures.md) ranks all 242 pictures by finest-level bytes and checks what detail that level adds.
+
 [Open the sheet at native size](codex-240-cratefall.png)
 
 ![Cratefall sky at twenty directions. The trial turns transparent cloud tiles black.](codex-240-cratefall.png)
