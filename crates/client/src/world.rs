@@ -151,6 +151,8 @@ struct Kind {
     jobs: Vec<Handle>,
     /// The draw list of each job, or `NONE`.
     lists: Vec<u32>,
+    /// The draw list of each see-through material, or `NONE`: they are drawn in the order of the zone's file.
+    through: Vec<u32>,
     lamps: Vec<LampRow>,
     spaces: Vec<ZoneRow>,
     /// The first of its tables of final colours, among those of all kinds.
@@ -641,6 +643,7 @@ impl World {
             k.at = At::default();
             k.jobs.fill(Handle::NONE);
             k.lists.fill(NONE);
+            k.through.fill(NONE);
         }
         self.showed.fill(NO_PART);
         self.active.clear();
@@ -1351,6 +1354,7 @@ impl World {
             ask.set(6, rank.into());
             self.loaders.ask(a.content, ask);
         }
+        self.order_lists(r);
         parts.was(part::LIST, now_ms());
         self.move_things(r, time);
         let known = !self.still && self.skies.shown[0].share > 0.0;
@@ -1855,6 +1859,7 @@ impl Kind {
             first_job: 0,
             jobs: Vec::new(),
             lists: Vec::new(),
+            through: Vec::new(),
             lamps: Vec::new(),
             spaces: Vec::new(),
             first_grade: 0,
@@ -1870,6 +1875,7 @@ impl Kind {
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
         self.jobs = vec![Handle::NONE; facts.jobs.len()];
         self.lists = vec![NONE; facts.jobs.len()];
+        self.through = vec![NONE; facts.looks.len()];
         self.poses = vec![Pose::NONE; facts.movers.len()];
         (self.facts, self.codes, self.is_open) = (facts, o.codes, true);
     }

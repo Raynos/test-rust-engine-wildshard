@@ -41,8 +41,9 @@ struct PlacedRow { cluster: u32, instance: u32, material: u32, bits: u32 }
 const FROM_TABLE = 0xffffffffu;
 const STANDARD = 0x8000000u;
 // A cluster that is drawn. `lamps`: up to eight lamps that reach it, a byte each, counted from 1
-// after `lamp_base`.
-struct SeenRow { cluster: u32, instance: u32, material: u32, bits: u32, lamps: vec2u, lamp_base: u32, spare: u32 }
+// after `lamp_base`. `tie`: see `ws_tie`; from bit 8 on its place among
+// the sheets, counted from 1.
+struct SeenRow { cluster: u32, instance: u32, material: u32, bits: u32, lamps: vec2u, lamp_base: u32, tie: u32 }
 
 const CELL = 562.5;
 const NO_FOG = 0x4000u;

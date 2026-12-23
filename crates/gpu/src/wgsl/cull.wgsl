@@ -16,6 +16,21 @@ fn ws_baked_list(flags: u32) -> u32 {
   return ws_tables[variant + select(0u, 4u, (flags & DOUBLE_SIDED) != 0u)];
 }
 
+// The number of a cluster in its file, and of the copy.
+fn ws_name(at: u32, seed: f32) -> u32 {
+  let page = at & ~(PAGE_WORDS - 1u);
+  return ws_pages[page + 1u] * 261u + (at - page) / 16u + u32(fract(seed) * 65536.0) * 4099u;
+}
+
+// Where two surfaces lie in the same place, the one with the larger number wins: 0 to 255. The card fills
+// the lists in a different order in every frame, so the order can't settle it. Nor may the place of the
+// page, or another sheet would win when the page comes back. So the material comes first, which a sheet
+// keeps through all its detail, and then the place in the file and the copy.
+fn ws_tie(at: u32, material: u32, seed: f32) -> u32 {
+  let which = ws_name(at, seed);
+  return select(((material & 15u) << 4u) | (which & 15u), (which * 0x9e3779b1u) >> 24u, material == BAKED);
+}
+
 @compute @workgroup_size(64)
 fn cull(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= min(ws_clusters_done[3], arrayLength(&ws_placed))) { return; }
@@ -64,8 +79,12 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
                                dot(cross(inst.r0.xyz, inst.r1.xyz), c.cone.xyz)));
     if (dot(at, axis) >= c.cone.w * length(at) + radius) { return; }
   }
-  // Past the blend its own shader would do nothing, so the cheap baked one draws it.
-  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y) {
+  // Past the blend its own shader would do nothing, so the cheap baked one draws it. But what one sees
+  // through is drawn in the order of the lists, and a sheet must not be on one with half of its clusters
+  // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
+  let beside = all(abs(inst.cell - ws_frame.cam_cell.xy) <= vec2i(1));
+  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y
+      && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
 
@@ -84,6 +103,18 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
 
   let mine = WARM_CLUSTERS + atomicAdd(&ws_lists.seen, 1u);
   if (mine >= arrayLength(&ws_seen)) { atomicAdd(&ws_lists.lost, 1u); return; }
-  atomicAdd(&ws_lists.rows[(bits >> 4u) & 0x3ffu], triangles * 3u);
-  ws_seen[mine] = SeenRow(placed.cluster, placed.instance, material | (placed.material & 0xffff0000u), bits, near, lamps_at, 0u);
+  let list = (bits >> 4u) & 0x3ffu;
+  atomicAdd(&ws_lists.rows[list], triangles * 3u);
+  var tie = ws_tie(placed.cluster, c.material, inst.seed);
+  // Light that is added comes out the same in any order.
+  if (beside && (c.flags & BLENDED) != 0u) {
+    let sheet = atomicAdd(&ws_lists.sheets, 1u);
+    if (sheet < SHEETS) {
+      let far = length(at);
+      atomicAdd(&ws_lists.rings[ws_ring(far)], 1u);
+      ws_lists.sheet[sheet] = Sheet(far, ws_name(placed.cluster, inst.seed), list | (triangles << 16u), NONE);
+      tie |= (sheet + 1u) << 8u;
+    }
+  }
+  ws_seen[mine] = SeenRow(placed.cluster, placed.instance, material | (placed.material & 0xffff0000u), bits, near, lamps_at, tie);
 }
