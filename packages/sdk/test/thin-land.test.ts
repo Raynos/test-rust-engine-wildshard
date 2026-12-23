@@ -63,3 +63,34 @@ test('a path keeps its edge on flat land', () => {
 test('what can\'t be thinned says why', () => {
   assert.throws(() => thinLand(land(48, 32)), /no grid/); assert.throws(() => thinLand(thinLand(land(48, 48), limits)), /no grid|half a square/); assert.throws(() => thinLand(land(16, 16), { height: 0 }), /above zero/);
 });
+
+/** The largest height between two lands over the same square, surface against surface: at every point of both, and at every crossing of their edges. */
+function apart(a: THREE.BufferGeometry, b: THREE.BufferGeometry): number {
+  type T = number[]; const C = 4, key = (x: number, z: number): number => (Math.floor(x / C) + 500) * 2000 + Math.floor(z / C) + 500;
+  const read = (g: THREE.BufferGeometry): { all: T[]; near: (x: number, z: number) => number[] } => {
+    const P = g.getAttribute('position'), I = g.index!.array, all: T[] = [], grid = new Map<number, number[]>();
+    for (let t = 0; t < I.length; t += 3) { const q = [0, 1, 2].flatMap((k) => [P.getX(I[t + k]), P.getY(I[t + k]), P.getZ(I[t + k])]), id = all.push(q) - 1; for (let x = Math.floor(Math.min(q[0], q[3], q[6]) / C); x <= Math.max(q[0], q[3], q[6]) / C; x++) for (let z = Math.floor(Math.min(q[2], q[5], q[8]) / C); z <= Math.max(q[2], q[5], q[8]) / C; z++) { const k = key(x * C, z * C), l = grid.get(k); if (l) l.push(id); else grid.set(k, [id]); } }
+    return { all, near: (x, z) => grid.get(key(x, z)) ?? [] };
+  };
+  const A = read(a), B = read(b); let most = 0;
+  const height = (l: typeof A, x: number, z: number): number => { for (const i of l.near(x, z)) { const t = l.all[i], d = (t[5] - t[8]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[2] - t[8]), u = ((t[5] - t[8]) * (x - t[6]) + (t[6] - t[3]) * (z - t[8])) / d, v = ((t[8] - t[2]) * (x - t[6]) + (t[0] - t[6]) * (z - t[8])) / d; if (u > -1e-6 && v > -1e-6 && u + v < 1 + 1e-6) return u * t[1] + v * t[4] + (1 - u - v) * t[7]; } return NaN; };
+  const look = (x: number, z: number): void => { const d = Math.abs(height(A, x, z) - height(B, x, z)); assert.ok(!Number.isNaN(d), `no land at ${x}, ${z}`); most = Math.max(most, d); };
+  for (const l of [A, B]) for (const t of l.all) for (let k = 0; k < 9; k += 3) look(t[k], t[k + 2]);
+  for (const t of B.all) for (let k = 0; k < 9; k += 3) {
+    const x = t[k], z = t[k + 2], dx = t[(k + 3) % 9] - x, dz = t[(k + 3) % 9 + 2] - z, seen = new Set<number>(); for (let m = 0; m <= 1; m += 1 / 32) for (const i of A.near(x + dx * m, z + dz * m)) seen.add(i);
+    for (const i of seen) { const q = A.all[i]; for (let h = 0; h < 9; h += 3) { const ex = q[(h + 3) % 9] - q[h], ez = q[(h + 3) % 9 + 2] - q[h + 2], d = dx * ez - dz * ex; if (Math.abs(d) < 1e-9) continue; const m = ((q[h] - x) * ez - (q[h + 2] - z) * ex) / d, s = ((q[h] - x) * dz - (q[h + 2] - z) * dx) / d; if (m >= 0 && m <= 1 && s >= 0 && s <= 1) look(x + dx * m, z + dz * m); } }
+  }
+  return most;
+}
+
+test('a steep ridge across the grid stays within the limit over all of its surface, whichever way the squares are cut', () => {
+  const W = 65;
+  for (const way of [0, 1, 2]) {
+    const g = new THREE.PlaneGeometry(128, 128, W - 1, W - 1).rotateX(-Math.PI / 2), P = g.getAttribute('position'), index: number[] = [];
+    // A ridge 40 m high that runs aslant, with steps like cliffs beside it, and gentle land all round.
+    for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i), off = x * .8 + z * .6; P.setY(i, 40 * Math.max(0, 1 - Math.abs(off) / 9) + (off > 25 ? 15 : 0) + .3 * Math.sin(x * .2)); }
+    for (let y = 0; y < W - 1; y++) for (let x = 0; x < W - 1; x++) { const a = y * W + x, b = a + 1, c = a + W, d = c + 1; index.push(...(way === 0 || (way === 2 && (x + y) % 2) ? [a, d, b, a, c, d] : [a, c, b, b, c, d])); }
+    g.setIndex(index); g.computeVertexNormals();
+    for (const height of [.02, .1]) { const thin = thinLand(g, { height, facing: Infinity }), off = apart(g, thin); assert.ok(thin.index!.count < g.index!.count * .9, `${thin.index!.count} of ${g.index!.count}`); assert.ok(off <= height * 1.0001, `cut ${way}: the land moved by ${off} m where ${height} is allowed`); }
+  }
+});
