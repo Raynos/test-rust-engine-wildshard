@@ -16,6 +16,10 @@ test("the card's lists never push the land below 0.6, so a pool did", () => {
   assert.equal(atWork(fill(0.43, { pages: 0.9, triangles: 1.05 })), "pages");
   assert.equal(atWork(fill(0.43, { pages: 0.5, triangles: 1.05 })), null);
 });
+test("the streamer's own count of the card's lists is a limit of its own", () => {
+  assert.equal(atWork(fill(0.8, { pages: 0.75, triangles: 0.7, view: 1.36 })), "view");
+  assert.equal(atWork(fill(0.43, { pages: 0.7, view: 1.36 })), null);
+});
 test("a part of the ride names what held it longest, or what did before it", () => {
   const h = heldBy([fill(0.7, { pages: 0.95 }), fill(0.7, { pages: 0.96 }), fill(0.7, { triangles: 0.95 }), fill(0.7, { pages: 0.5 })]);
   assert.deepEqual([h.by, h.share, h.after, h.last, h.most.pages], ["pages", 0.5, 0.25, "triangles", 0.96]);

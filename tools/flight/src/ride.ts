@@ -91,7 +91,8 @@ export function swings(rows: Curve, place: (t: number) => readonly number[] = ()
   const out: { at: number; fell: number }[] = [];
   let low = Infinity, top: Curve[number] | null = null;
   for (const r of rows) {
-    if (top && r.v >= top.v) top = r;
+    if (top && r.v > top.v) top = r;   // when it got there, not when it left
+    else if (top && r.v === top.v) continue;
     else if (top && top.v - r.v > MARKS.swing) {
       const [a, b] = [place(top.t), place(r.t)];
       if (r.t - top.t <= MARKS.within && Math.hypot(...a.map((x, i) => x - b[i])) < MARKS.elsewhere) out.push({ at: r.t, fell: top.v - r.v });
@@ -216,7 +217,7 @@ export function fills(rows: Row[], frames: Pick<Frame, "t" | "triangles">[]): Fi
     return { t: r.t, detail: r.detail ?? 1, copies: r.copy_detail ?? 1, full: {
       pages: r["full.pages"], nodes: r["full.nodes"], entries: r["full.entries"], finer: r["full.finer"], textures: r["full.textures"],
       // The streamer wants a tenth of both lists free. A cluster counts as 96 triangles.
-      clusters: most && r.clusters_looked_at !== null ? r.clusters_looked_at * 96 / most : null, triangles: room && drawn ? drawn / (0.9 * room) : null } };
+      clusters: most && r.clusters_looked_at !== null ? r.clusters_looked_at * 96 / most : null, triangles: room && drawn ? drawn / (0.9 * room) : null, view: r["full.view"] ?? null } };
   });
 }
 
@@ -242,9 +243,10 @@ export function told(r: RideReport): string {
     ...r.verdict.map((m) => `- ${m.info ? "told" : m.ok ? "right" : "**WRONG**"}: ${m.name}: ${m.detail}`), "",
     "Moves: frames a second in which it changed. Turn: changes of direction a second. Dbl: halvings and doublings it went through in a second.", "",
     ...table("Detail of the copies of models (copy_detail)", (l) => l.copies), ...table("Detail of the land (detail)", (l) => l.detail), ...(r.all.picture ? table("Size of the picture, as a part of the screen's (picture)", (l) => l.picture!) : []),
-    "**What holds detail down.** At work: the share of the frames in which a limit was over 84% full. After: detail was low, but nothing was full any more, so it was on its way back: a few percent a second, and only while the camera moves (\"was\" names the limit before). The columns are the highest of each, in percent. Time makes the picture smaller, never the shapes coarser.", "",
-    "| Leg            | Limit          | Work | After | Page | Node | Clus | Tri  |", "|----------------|----------------|-----:|------:|-----:|-----:|-----:|-----:|",
-    ...all.map(({ name, held: h }) => { const p = (x?: number) => (x === undefined ? "-" : (100 * x).toFixed(0)); return `| ${name.padEnd(14)} | ${(h.by ? `${h.share ? "" : "was "}${NAMES[h.by]}` : "none").padEnd(14)} | ${p(h.share).padStart(4)} | ${p(h.after).padStart(5)} | ${p(h.most.pages).padStart(4)} | ${p(Math.max(...(Object.keys(POOLS) as (keyof typeof POOLS)[]).filter((k) => k !== "pages").map((k) => h.most[k] ?? 0))).padStart(4)} | ${p(h.most.clusters).padStart(4)} | ${p(h.most.triangles).padStart(4)} |`; }), "",
+    "**What holds detail down.** At work: the share of the frames in which a limit was over 84% full. After: detail was low, but nothing was full any more, so it was on its way back (\"was\" names the limit before). The columns are the highest of each, in percent. Time makes the picture smaller, never the shapes coarser.", "",
+    "| Leg            | Limit          | Work | After | Page | Node | Card | List |", "|----------------|----------------|-----:|------:|-----:|-----:|-----:|-----:|",
+    ...all.map(({ name, held: h }) => { const p = (x?: number) => (x === undefined ? "-" : (100 * x).toFixed(0)); return `| ${name.padEnd(14)} | ${(h.by ? `${h.share ? "" : "was "}${NAMES[h.by]}` : "none").padEnd(14)} | ${p(h.share).padStart(4)} | ${p(h.after).padStart(5)} | ${p(h.most.pages).padStart(4)} | ${p(Math.max(...(Object.keys(POOLS) as (keyof typeof POOLS)[]).filter((k) => k !== "pages").map((k) => h.most[k] ?? 0))).padStart(4)} | ${p(h.most.clusters === undefined && h.most.triangles === undefined ? undefined : Math.max(h.most.clusters ?? 0, h.most.triangles ?? 0)).padStart(4)} | ${p(h.most.view).padStart(4)} |`; }), "",
+    "Card: the fuller of clusters and triangles, as the card counted them. List: the same as the streamer reckons it, and that is what it steers by.",
     `Node stands for the fullest of ${Object.entries(POOLS).filter(([k]) => k !== "pages").map(([, n]) => n).join(", ")}.`, "",
     "| Leg              | Card p50 | p95   | FPS   | Late  | After | Px    | Out |", "|------------------|----------|-------|-------|-------|-------|-------|-----|",
     ...all.map((l) => `| ${l.name.padEnd(16)} | ${f(l.gpu?.p50, 1).padStart(8)} | ${f(l.gpu?.p95, 1).padStart(5)} | ${f(l.fps, 0).padStart(5)} | ${f(l.late, 0).padStart(5)} | ${f(l.after, 0).padStart(5)} | ${f(l.px, 1).padStart(5)} | ${f(l.leftOut, 0).padStart(3)} |`), ""].join("\n");

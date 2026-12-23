@@ -4,7 +4,7 @@
 
 /** Pools hold what is loaded. The two lists hold what the card may look at and draw in one picture. */
 export const POOLS = { pages: "page slots", nodes: "nodes", entries: "entries", finer: "finer lists", textures: "textures" } as const;
-export const LISTS = { clusters: "clusters", triangles: "triangles" } as const;
+export const LISTS = { clusters: "clusters", triangles: "triangles", /** The fuller of the two as the streamer reckons it, which is what it steers by. The card counts less: see `fills`. */ view: "card lists" } as const;
 export type Limit = keyof typeof POOLS | keyof typeof LISTS;
 export const NAMES: Record<Limit, string> = { ...POOLS, ...LISTS };
 /** One frame: shares of each limit, 1 is full; null where the page doesn't say. */

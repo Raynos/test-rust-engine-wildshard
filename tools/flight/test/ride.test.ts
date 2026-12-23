@@ -69,6 +69,10 @@ test("a fall after coming back is a swing, unless it comes late or elsewhere", (
   assert.deepEqual(swings(up(15)), []);
   assert.deepEqual(swings(up(9), (t) => [50 * t, 0, 0]), []);
   assert.equal(swings(up(9), (t) => [10 * t, 0, 0]).length, 1);
+  // Seconds count from when it was back, however long it then stayed there: the fall at 15 s comes 11 s after that.
+  const stays = (fall: number) => Array.from({ length: 200 }, (_, i) => i / 10).map((t) => ({ t, v: t < 4 ? 0.5 + t * 0.1 : t < fall ? 0.9 : 0.8 }));
+  assert.equal(swings(stays(12)).length, 1);
+  assert.deepEqual(swings(stays(15)), []);
   assert.deepEqual(swings([[0, 0.8], [1, 0.6], [2, 0.5]].map(([t, v]) => ({ t, v }))), []);   // it never came back
   assert.ok(Math.abs(sharpens([{ t: 0, v: 0.5 }, { t: 1, v: 1 }, { t: 1.5, v: 1 }]).px - 1.7) < 1e-9);
 });
