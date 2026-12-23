@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
@@ -199,7 +199,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], wide: number[] = [], index: number[] = [];
       for (let j = 0; j <= ROWS; j++) { const t = j / ROWS; for (const u of [-1, 1]) { pos.push(r.x + r.lean[0] * t ** 1.4, r.y + r.tall * t, r.z + r.lean[1] * t ** 1.4); nrm.push(0, 1, 0); uv.push(u, t); col.push(...r.colour); wide.push(r.wide[0] + (r.wide[1] - r.wide[0]) * t ** .7, (k * .618034 + .13) % 1); } if (j) { const o = j * 2 - 2; index.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } }
       const g = new BufferGeometry(), put = (n: string, v: number[], s: number): void => void g.setAttribute(n, new BufferAttribute(Float32Array.from(v), s)); put('position', pos, 3); put('normal', nrm, 3); put('uv', uv, 2); put('color', col, 3); put('aWide', wide, 2); g.setIndex(index);
-      leave(add(name, g, material(air.vapour, set, { alpha: 'blend', side: 'double' })));
+      leave(fadesOut(add(name, g, material(air.vapour, set, { alpha: 'blend', side: 'double' }))), { gone: 250, thin: 200 });      // (240 m is as far as the engine runs a shader)
     });
     const flames = (w.flames.list as { x: number; y: number; z: number; size: number }[]);
     ribbons('flames', flames.map((f) => ({ x: f.x, y: f.y - .05, z: f.z, tall: 1.6 * f.size, lean: [.1 * f.size, 0], wide: [.47 * f.size, .47 * f.size], colour: [1, 1, 1] })), { rise: .9, tall: .3, flame: 1 });
