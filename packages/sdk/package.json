@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./canvas": "./src/canvas.ts",
+    "./compare": "./src/compare.ts",
     "./pack": "./src/pack.ts",
     "./picture": "./src/picture.ts",
     "./read": "./src/read.ts",

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { comparePacks, type Look, type Move, type Spot } from './compare.ts';
+import { comparePacks, touching, type Look, type Move, type Spot } from './compare.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
@@ -135,7 +135,7 @@ function inspect(): number {
 function compare(): number {
   if (!positionals[2]) throw new Error('compare needs two packs.\n  Fix: wshard compare <old pack> <new pack>');
   const within = Number(flags.within ?? .1), spot = Number(flags.spot ?? .5), start = now(); if (!(within > 0) || !(spot >= 0)) throw new Error('--within and --spot take a number.\n  Fix: --within .1 --spot .5');
-  const { drawn, solid, plants } = comparePacks(readPack(resolve(target)), readPack(resolve(positionals[2])), { within, ...(flags.only ? { only: new RegExp(flags.only) } : {}) }), at = (v: readonly number[]): string => v.map((n) => n.toFixed(1)).join(', ');
+  const only = flags.only ? { only: new RegExp(flags.only) } : {}, next = readPack(resolve(positionals[2])), { drawn, solid, plants } = comparePacks(readPack(resolve(target)), next, { within, ...only }), at = (v: readonly number[]): string => v.map((n) => n.toFixed(1)).join(', ');
   const line = (s: Spot | Move): string => `${s.area.toFixed(2)} m2, ${s.size.map((n) => n.toFixed(1)).join(' x ')} m at ${at(s.at)}${'to' in s ? `, now at ${at(s.to)}` : ''} (${s.space}): ${s.mesh.length > 70 ? `${s.mesh.slice(0, 67)}...` : s.mesh}, ${s.material}`;
   let large = 0;
   for (const [what, l] of [['Drawn', drawn], ['Solid', solid]] as [string, Look][]) {
@@ -145,6 +145,8 @@ function compare(): number {
       if (list.length) print(`  ${how}: ${list.reduce((s, o) => s + o.area, 0).toFixed(1)} m2 in ${thousands(list.length)} spots, ${thousands(over)} of them over ${spot} m2${list.length > 10 ? '; the ten largest:' : ''}`, list.slice(0, 10).map(line)); else console.log(`  ${how}: nothing`);
     }
   }
+  const flat = touching(next, only);
+  if (flat.length) print(`Two materials within 5 mm of each other, facing the same way, in the new pack: ${flat.reduce((s, o) => s + o.area, 0).toFixed(1)} m2 in ${thousands(flat.length)} spots. They may flicker; this doesn't fail the run${flat.length > 10 ? '. The ten largest:' : ''}`, flat.slice(0, 10).map((s) => `${line(s)} on ${s.other}`));
   if (plants[0] || plants[1]) console.log(`Plants and leaves aren't compared: ${thousands(plants[0])} triangles before, ${thousands(plants[1])} now`);
   const how = `${within} m, ${((now() - start) / 1000).toFixed(0)} s`;
   console.log(large ? `NOT CLEAN: ${thousands(large)} spots over ${spot} m2 (${how})` : `Clean: nothing over ${spot} m2 is gone, new or moved (${how})`);

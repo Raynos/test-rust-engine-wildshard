@@ -323,6 +323,14 @@ gone, new or moved, for what is drawn and for what is solid.
 - "Moved" is a guess: something went here, and something of its size and material is new there.
 - Plants and `leaves()` aren't compared, since their leaves are dealt out anew. Look at pictures.
 - Colours, pictures and light aren't compared either.
+- For the new pack it also lists where two solid surfaces of different materials lie within 5 mm of
+  each other and face the same way. The depth can't tell them apart, so they flicker: lift one, or cut
+  the other away below it. This doesn't fail the run. See-through surfaces aren't in the list; they
+  flicker for another reason, the order they are drawn in.
+
+A zone's own simplifying can ask the same while it builds: `nearSurface(positions, index, metres)` from
+`@engine2/sdk/compare` tells for any point whether the shape has surface that close. Points of what is
+too far off can be locked, and the simplifier run again (`slim` in zones/driftwood/src/slim.ts).
 
 Two faults it was made for, neither seen in the counts: meshoptimizer's simplifier with 'Permissive'
 folds a sheet with a front and a back up to nothing, as such a sheet has no rim; and a repeated

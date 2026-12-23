@@ -7,6 +7,8 @@ export type Vec = [number, number, number];
 /** One place where surface is missing. `size`: its box. */
 export interface Spot { area: number; mesh: string; material: string; space: string; at: Vec; size: Vec }
 export interface Move extends Spot { to: Vec }
+/** A spot where two materials lie in one plane, and the other mesh and material there. */
+export interface Touch extends Spot { other: string }
 export interface Look { /** Surface compared, in square metres. */ old: number; now: number; /** Square metres that went or came where nobody can look. */ hidden: [number, number]; gone: Spot[]; fresh: Spot[]; moved: Move[] }
 export interface Comparison { drawn: Look; solid: Look; /** Triangles of plants and leaves in both packs, which aren't compared. */ plants: [number, number] }
 export interface CompareOptions { /** Metres a surface may be off. */ within?: number; /** Looks only for surfaces whose "mesh, material" fits. */ only?: RegExp }
@@ -16,11 +18,35 @@ const CELL = 2, EACH = .25, MOST = 400, APART = 1.5;
 /** A spot is hidden if none of so many rays from it gets so many metres away. */
 const RAYS = 32, OPEN = 4;
 /** Triangles in the zone's own metres, nine numbers each; whose they are; and whether they are seen from both sides (0) or from their front (1). */
-interface Soup { at: Float64Array; of: Int32Array; front: Uint8Array; n: number; owners: { mesh: string; material: string; space: string }[]; plants: number }
+interface Soup { at: Float64Array; of: Int32Array; front: Uint8Array; n: number; owners: { mesh: string; material: string; space: string; /** Blended, so it hides nothing. */ clear?: boolean }[]; plants: number }
 
 export function comparePacks(old: OpenPack, now: OpenPack, { within = .1, only }: CompareOptions = {}): Comparison {
   const a = soup(old, false), b = soup(now, false);
   return { drawn: look(a, b, within, only), solid: look(soup(old, true), soup(now, true), within, only), plants: [a.plants, b.plants] };
+}
+
+/** One shape's surface: is there any of it within so many metres of a point? For a simplifier's work, which its own error can't judge: a thin spike
+ *  or a fold has two faces that nearly lie in one plane, and taking it away counts as no change at all. */
+export function nearSurface(position: ArrayLike<number>, index: ArrayLike<number>, within: number): (p: Vec) => boolean {
+  const n = index.length / 3, at = new Float64Array(n * 9); for (let i = 0; i < index.length; i++) for (let k = 0; k < 3; k++) at[i * 3 + k] = position[index[i] * 3 + k];
+  const { near } = finder({ at, of: new Int32Array(n), front: new Uint8Array(n), n, owners: [{ mesh: '', material: '', space: '' }], plants: 0 }, within);
+  return (p) => near('', p, null);
+}
+
+/** Where two solid surfaces of different materials lie within so many metres of each other and face the same way, out in the open. The depth can't
+ *  tell them apart, so they flicker. See-through surfaces, plants and leaves don't count. */
+export function touching(open: OpenPack, { within = .005, only }: CompareOptions = {}): Touch[] {
+  const a = soup(open, false), f = finder(a, within), lost: Lost[] = [], others = new Map<Lost, number>(), n: Vec = [0, 0, 0];
+  points(a, (p, area, t) => {
+    const of = a.of[t], me = a.owners[of]; if (me.clear) return; normal(a.at.subarray(t * 9, t * 9 + 9), n);
+    const other = f.beside(p, n, t); if (other < 0) return; const o = a.owners[other];
+    if (only && !only.test(`${me.mesh}, ${me.material}`) && !only.test(`${o.mesh}, ${o.material}`)) return;
+    // Both of a pair come by here. The one whose name comes first tells it.
+    if (`${me.material} ${me.mesh}` > `${o.material} ${o.mesh}` || f.buried(me.space, p, a.front[t] ? n : null)) return;
+    const l = { p: [...p] as Vec, area, of }; lost.push(l); others.set(l, other);
+  });
+  const by = new Map<number, Lost[]>(); for (const l of lost) { const k = others.get(l)!, m = by.get(k); if (m) m.push(l); else by.set(k, [l]); }
+  return [...by].flatMap(([k, l]) => gathered(l, a).map((s) => ({ ...s, other: `${a.owners[k].mesh}, ${a.owners[k].material}` }))).sort((x, y) => y.area - x.area);
 }
 
 function look(a: Soup, b: Soup, within: number, only?: RegExp): Look {
@@ -51,7 +77,7 @@ function soup(open: OpenPack, solid: boolean): Soup {
   }
   const out: Soup = { at: new Float64Array(n * 9), of: new Int32Array(n), front: new Uint8Array(n), n, owners: [], plants }; let t = 0;
   for (const { mesh, xf, space, material } of jobs) {
-    const pos = open.f32(mesh.pos, 3), idx = open.u32(mesh.idx), who = out.owners.push({ mesh: mesh.name, material: material?.name ?? 'solid', space }) - 1, one = material?.side === 'front' ? 1 : 0;
+    const pos = open.f32(mesh.pos, 3), idx = open.u32(mesh.idx), who = out.owners.push({ mesh: mesh.name, material: material?.name ?? 'solid', space, clear: material?.alpha === 'blend' || material?.alpha === 'add' }) - 1, one = material?.side === 'front' ? 1 : 0;
     for (let i = 0; i < (xf ? xf.length / 12 : 1); i++) {
       const m = xf ? xf.subarray(i * 12, i * 12 + 12) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
       // (a mirrored copy is drawn with its triangles turned round)
@@ -65,25 +91,33 @@ function soup(open: OpenPack, solid: boolean): Soup {
   return out;
 }
 
-/** Puts points on every triangle of `a` and looks for a surface of the other pack near each. What is buried in its own pack is only added up. */
-function missing(a: Soup, own: Finder, other: Finder, only?: RegExp): { area: number; hidden: number; spots: Spot[] } {
-  const lost: { p: Vec; area: number; of: number }[] = [], meant = a.owners.map((o) => !only || only.test(`${o.mesh}, ${o.material}`)); let area = 0, hidden = 0;
+interface Lost { p: Vec; area: number; of: number }
+/** Puts points on every triangle, and tells for each how much surface it stands for. The same `p` is used again. */
+function points(a: Soup, use: (p: Vec, area: number, triangle: number) => void, meant?: readonly boolean[]): void {
   const p: Vec = [0, 0, 0], n: Vec = [0, 0, 0];
   for (let t = 0; t < a.n; t++) {
-    if (!meant[a.of[t]]) continue; const T = a.at.subarray(t * 9, t * 9 + 9), size = normal(T, n) / 2; if (!(size > 0)) continue; area += size;
-    const many = Math.min(MOST, Math.ceil(size / EACH)), who = a.owners[a.of[t]];
+    if (meant && !meant[a.of[t]]) continue; const T = a.at.subarray(t * 9, t * 9 + 9), size = normal(T, n) / 2; if (!(size > 0)) continue;
+    const many = Math.min(MOST, Math.ceil(size / EACH));
     for (let i = 0; i < many; i++) {
       let u = 1 / 3, v = 1 / 3; if (many > 1) { u = (i + .5) / many; v = (i * .618033988749895) % 1; if (u + v > 1) { u = 1 - u; v = 1 - v; } }
       for (let r = 0; r < 3; r++) p[r] = T[r] + (T[3 + r] - T[r]) * u + (T[6 + r] - T[r]) * v;
-      const facing = a.front[t] ? n : null; if (other.near(who.space, p, facing)) continue;
-      if (own.buried(who.space, p, facing)) hidden += size / many; else lost.push({ p: [...p], area: size / many, of: a.of[t] });
+      use(p, size / many, t);
     }
   }
+}
+
+/** Looks for a surface of the other pack near each point of `a`. What is buried in its own pack is only added up. */
+function missing(a: Soup, own: Finder, other: Finder, only?: RegExp): { area: number; hidden: number; spots: Spot[] } {
+  const lost: Lost[] = [], n: Vec = [0, 0, 0]; let area = 0, hidden = 0;
+  points(a, (p, size, t) => {
+    area += size; const { space } = a.owners[a.of[t]]; normal(a.at.subarray(t * 9, t * 9 + 9), n); const facing = a.front[t] ? n : null; if (other.near(space, p, facing)) return;
+    if (own.buried(space, p, facing)) hidden += size; else lost.push({ p: [...p], area: size, of: a.of[t] });
+  }, a.owners.map((o) => !only || only.test(`${o.mesh}, ${o.material}`)));
   return { area, hidden, spots: gathered(lost, a) };
 }
 
 /** Lost points close to each other, in one space and of one material, are one spot. */
-function gathered(lost: { p: Vec; area: number; of: number }[], a: Soup): Spot[] {
+function gathered(lost: Lost[], a: Soup): Spot[] {
   const up = lost.map((_, i) => i), cells = new Map<string, number>(), root = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
   const cell = (i: number, x = 0, y = 0, z = 0): string => { const { p, of } = lost[i], o = a.owners[of]; return `${o.space} ${o.material} ${Math.floor(p[0] / APART) + x} ${Math.floor(p[1] / APART) + y} ${Math.floor(p[2] / APART) + z}`; };
   for (let i = 0; i < lost.length; i++) { const k = cell(i), j = cells.get(k); if (j === undefined) cells.set(k, i); else up[root(i)] = root(j); }
@@ -93,18 +127,22 @@ function gathered(lost: { p: Vec; area: number; of: number }[], a: Soup): Spot[]
     const r = root(i); let s = all.get(r); if (!s) all.set(r, (s = { area: 0, lo: [...p], hi: [...p], by: new Map() }));
     s.area += area; s.by.set(of, (s.by.get(of) ?? 0) + area); for (let k = 0; k < 3; k++) { s.lo[k] = Math.min(s.lo[k], p[k]); s.hi[k] = Math.max(s.hi[k], p[k]); }
   });
-  return [...all.values()].sort((x, y) => y.area - x.area).map(({ area, lo, hi, by }) => ({ area, ...a.owners[[...by].sort((x, y) => y[1] - x[1])[0][0]], at: lo.map((v, k) => (v + hi[k]) / 2) as Vec, size: lo.map((v, k) => hi[k] - v) as Vec }));
+  return [...all.values()].sort((x, y) => y.area - x.area).map(({ area, lo, hi, by }) => ({ area, ...named(a, [...by].sort((x, y) => y[1] - x[1])[0][0]), at: lo.map((v, k) => (v + hi[k]) / 2) as Vec, size: lo.map((v, k) => hi[k] - v) as Vec }));
 }
+
+function named(a: Soup, i: number): { mesh: string; material: string; space: string } { const { mesh, material, space } = a.owners[i]; return { mesh, material, space }; }
 
 interface Finder {
   /** Is there a surface within reach of a point, in the same space? With `facing`, one that is seen from the same side. */
   near(space: string, p: Vec, facing: Vec | null): boolean;
   /** Does every way out of this point end at a surface close by? With `facing`, only the ways on that side count. */
   buried(space: string, p: Vec, facing: Vec | null): boolean;
+  /** Whose is a solid surface of another material within reach that lies in the same plane as this point's triangle and is seen from the same side? -1 if there is none. */
+  beside(p: Vec, facing: Vec, triangle: number): number;
 }
 function finder(b: Soup, within: number): Finder {
   const names = new Map<string, number>(), space = b.owners.map((o) => { let i = names.get(o.space); if (i === undefined) names.set(o.space, (i = names.size)); return i; });
-  const SLOTS = 1 << 22, slot = (s: number, x: number, y: number, z: number): number => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791) ^ Math.imul(s + 1, 49979687)) & (SLOTS - 1);
+  const SLOTS = 1 << Math.min(22, Math.max(10, Math.ceil(Math.log2(b.n * 4 + 1)))), slot = (s: number, x: number, y: number, z: number): number => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791) ^ Math.imul(s + 1, 49979687)) & (SLOTS - 1);
   const n: Vec = [0, 0, 0], halfway = CELL * Math.sqrt(3) / 2 + within;
   /** Every cell a triangle may matter to. */
   const each = (t: number, use: (slot: number) => void): void => {
@@ -143,7 +181,20 @@ function finder(b: Soup, within: number): Finder {
     };
     return !rays.some((d) => (!facing || d[0] * facing[0] + d[1] * facing[1] + d[2] * facing[2] > .05) && free(d));
   };
-  return { near, buried };
+  let faces: Float32Array | null = null;
+  const beside = (p: Vec, facing: Vec, mine: number): number => {
+    // (worked out once, as most of a cell's triangles lie another way)
+    if (!faces) { faces = new Float32Array(b.n * 3); for (let t = 0; t < b.n; t++) if (normal(b.at.subarray(t * 9, t * 9 + 9), m) > 0) faces.set(m, t * 3); }
+    const s = space[b.of[mine]], me = b.owners[b.of[mine]], k = slot(s, Math.floor(p[0] / CELL), Math.floor(p[1] / CELL), Math.floor(p[2] / CELL));
+    for (let i = from[k]; i < from[k + 1]; i++) {
+      const t = list[i], x = faces[t * 3], y = faces[t * 3 + 1], z = faces[t * 3 + 2], same = x * facing[0] + y * facing[1] + z * facing[2]; if (Math.abs(same) < .999 || same < 0 && b.front[t] && b.front[mine]) continue;
+      if (Math.abs((p[0] - b.at[t * 9]) * x + (p[1] - b.at[t * 9 + 1]) * y + (p[2] - b.at[t * 9 + 2]) * z) > within) continue;
+      const o = b.owners[b.of[t]]; if (o.clear || o.material === me.material || space[b.of[t]] !== s) continue;
+      if (away(b.at.subarray(t * 9, t * 9 + 9), p) <= reach) return b.of[t];
+    }
+    return -1;
+  };
+  return { near, buried, beside };
 }
 
 /** Does a ray meet a triangle, from 1 cm away up to `OPEN`? */

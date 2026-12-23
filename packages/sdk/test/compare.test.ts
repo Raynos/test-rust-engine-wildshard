@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BufferAttribute, BufferGeometry, FrontSide, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { comparePacks } from '../src/compare.ts';
+import { comparePacks, touching } from '../src/compare.ts';
 import { solid, type Zone } from '../src/index.ts';
 import { box, build } from './helpers.ts';
 
@@ -56,4 +56,13 @@ test('a wall inside a closed box may go: nobody can look at it', async () => {
   const { drawn } = comparePacks(old, now); assert.equal(drawn.gone.length, 0); near(drawn.hidden[0], 13.5);
   assert.equal(comparePacks(old, await build(inside), { only: /beam/ }).drawn.gone.length, 0);
   near(area(comparePacks(old, await build(inside), { only: /hut/ }).drawn.gone), 37.5);
+});
+
+test('two materials in one plane are named once, unless one is see-through, under the other or facing away', async () => {
+  const flat = (name: string, high: number, more: object = {}, turn = -1): Mesh => { const m = new Mesh(new PlaneGeometry(2, 2).rotateX(turn * Math.PI / 2), new MeshStandardMaterial({ name, side: FrontSide, color: name === 'lava' ? 0xff4400 : 0x444444, ...more })); m.name = `${name} sheet`; m.position.set(3, high, 3); return m; };
+  const spots = async (...all: Mesh[]) => touching(await build((z) => { for (const m of all) z.scene.add(m); }));
+  const [one, ...rest] = await spots(flat('rock', 1), flat('lava', 1.003)); assert.equal(rest.length, 0); near(one.area, 4); assert.equal(one.material, 'lava'); assert.match(one.other, /, rock$/);
+  assert.equal((await spots(flat('rock', 1), flat('lava', 1.02))).length, 0);
+  assert.equal((await spots(flat('rock', 1), flat('lava', 1, { transparent: true }))).length, 0);
+  assert.equal((await spots(flat('rock', 1), flat('lava', 1, {}, 1))).length, 0);
 });
