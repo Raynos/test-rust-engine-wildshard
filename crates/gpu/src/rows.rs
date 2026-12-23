@@ -595,6 +595,9 @@ pub struct View {
     pub names: bool,
     /// The same with the number of its material and how far off it is, for sums over each surface.
     pub surfaces: bool,
+    /// Trial: how much sun and sky a copy has, and the strength of the shade on finished light: 1 + 20 x it.
+    pub suns: bool,
+    pub shade: u32,
     /// For test tools: cyan where a zone's own shader would draw without its near page.
     pub show_missing: bool,
     /// The same with a fault on purpose: one near page of twenty counts as missing.
@@ -640,10 +643,11 @@ impl View {
             cam_cell: [
                 self.cell[0],
                 self.cell[1],
-                self.names as i32 | (self.surfaces as i32) << 1,
+                self.names as i32 | (self.surfaces as i32) << 1 | (self.suns as i32) << 2,
                 self.holes.is_some() as i32
                     | (self.show_missing as i32) << 1
-                    | (self.lose_near as i32) << 2,
+                    | (self.lose_near as i32) << 2
+                    | (self.shade as i32) << 3,
             ],
             screen: [
                 width as f32,
@@ -695,6 +699,8 @@ mod tests {
             crowns: 0,
             names: false,
             surfaces: false,
+            suns: false,
+            shade: 0,
             show_missing: false,
             lose_near: false,
             detail_from: Vec3::ZERO,
