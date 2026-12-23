@@ -817,6 +817,23 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, release 28 is online (12:42), and a new world (12:27).** 28: N and F wait for solid
+  ground, PLAY has an upper limit, "Fly early", shared links, first step of 5 x 5. The world: Mossgate
+  and Sky Reach with their gaps closed. Known limit: with lost answers PLAY takes 30 s, not 10; the
+  rule asks whether the coarsest group is drawn, not whether there is ground. Not seen in a browser
+  yet: F before the ground is there, and PLAY in Safari's engine.
+- **2026-12-23, releases go out side by side.** Upload checks, film and browser tests run at the same
+  time on the finished page, with a hold before anything goes online: 24 minutes from build to
+  online, 58 before. A world that is ready goes alone, without waiting for an engine.
+- **2026-12-23, view first is off in 28.** After a fast half turn rock went nearly black: pages with
+  a zone's own colours gave way outside the view too. Cure for 29: these pages stay all round, a
+  finer piece shows only once its colours are there, and until then the painted look stands in.
+- **2026-12-23, the first hero before the spirit.** Rook's body (1.7 MB), moves, camera and drawing
+  are on main, behind `?hero=1`. Gaps: the zone's baked shade, a shadow on rough ground, lamps.
+- **2026-12-23, no ten new cooks for the new zone form.** `cook renew` makes it from finished files,
+  so every zone keeps exactly the file it was passed with.
+- **2026-12-23, Pine Hollow's giants.** They stayed coarse because a second crown of 111 huge
+  triangles is hidden only by the zone's shader, which stops at 240 m. It is taken out.
 - **2026-12-23, view first instead of more memory.** The plan was a bigger pool. At the five weakest
   corners, giving way first outside the view lifts land from 0.40-0.57 to 0.81-0.98 in the same
   pool. Open: how long things are coarse after a quick turn (bar: 0.3 s), and 3 to 5 ms more on the
