@@ -24,6 +24,7 @@ fn ws_oct(e: vec2f) -> vec3f {
 }
 
 const BAKED = 0xffffu;   // the material number of the engine's own look
+const BARE = 32u;        // in `ids.z`: its near page isn't here yet, so it wears the painted look
 const HAS_UV = 64u;      // a cluster whose points keep a texture's u and v
 
 // One point's numbers, as stored. Positions are in grid steps.
@@ -85,9 +86,13 @@ fn ws_point(at: u32) -> Stored {
   v.uv = c.uv_offset + own.uv * c.uv_step;
   let baked = vec4f(own.col.rgb * inst.tint.rgb, own.col.a);
   v.col = vec4f(baked.rgb, inst.tint.a);
-  let near = ws_near_page[placed.cluster / PAGE_WORDS];
+  var near = ws_near_page[placed.cluster / PAGE_WORDS];
+  // For test tools: a fault on purpose, in one page of twenty.
+  if ((ws_frame.cam_cell.w & 4) != 0 && near != NONE && ws_pcg(placed.cluster / PAGE_WORDS) % 20u == 0u) { near = MISSING; }
+  // Without its near page a zone's own shader would get zeros for colours. The painted look needs none.
+  let bare = near == MISSING && c.material != BAKED;
   // A near page has only zeros for clusters in the painted look, and would take their opacity.
-  if (near != NONE && c.material != BAKED) {
+  if (near < MISSING && c.material != BAKED) {
     let e = near * PAGE_WORDS + 16u + (c.first_point + (index & 63u)) * 4u;
     v.col = vec4f(unpack2x16float(ws_pages[e]), unpack2x16float(ws_pages[e + 1u])) * inst.tint;
     v.extra = vec4f(unpack2x16float(ws_pages[e + 2u]), unpack2x16float(ws_pages[e + 3u]));
@@ -105,7 +110,7 @@ fn ws_point(at: u32) -> Stored {
 //@MOVES
       default: {}
     }
-    let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base));
+    let keep = select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 0.0, bare);
     let far = length(offset);
     v.pos += offset * keep * min(1.0, 2.0 / max(far, 1e-4));   // never more than 2 m
   }
@@ -143,7 +148,7 @@ fn ws_point(at: u32) -> Stored {
     o.uv = local.xz / CELL + 0.5;
   }
   // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
-  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u);
+  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u) | select(0u, BARE, bare);
   o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
   o.lamps = vec3u(placed.lamps, placed.lamp_base);
   if (ws_frame.cam_cell.z != 0) {
@@ -182,7 +187,9 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];
   ws_first_live = ws_own(z).x;
-  let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
+  let bare = (v.ids.z & BARE) != 0u;
+  let live = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
+  let keep = select(live, 0.0, bare);
   ws_lamps_here = v.lamps;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
 //@SCREEN
@@ -191,6 +198,8 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
 //@SURFACES
 //@ALPHA
   if (ws_frame.cam_cell.z != 0) { return vec4f(v.baked.rgb, 1.0); }
+  // For test tools: the tone pass turns this into cyan.
+  if (bare && live > 0.0 && (ws_frame.cam_cell.w & 2) != 0) { return vec4f(0.0, 60000.0, 60000.0, 1.0); }
   if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
   return vec4f(light * z.sun_col.w, alpha);
 }

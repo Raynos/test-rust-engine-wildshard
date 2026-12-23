@@ -12,6 +12,8 @@ pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
 /// Marks an unused texture, tile or extra-data reference.
 pub const NONE: u32 = u32::MAX;
+/// In the table of near pages: this page has one, which isn't on the card.
+pub const MISSING: u32 = u32::MAX - 1;
 /// The first placed clusters are kept for hidden first draws: one for each of the eight
 /// functions in a group.
 pub const WARM_CLUSTERS: u32 = 8;
@@ -584,6 +586,10 @@ pub struct View {
     pub crowns: u32,
     /// For test tools: every pixel gets a colour that names its shape, instead of its light.
     pub names: bool,
+    /// For test tools: cyan where a zone's own shader would draw without its near page.
+    pub show_missing: bool,
+    /// The same with a fault on purpose: one near page of twenty counts as missing.
+    pub lose_near: bool,
     /// For test tools: how far from the camera detail is judged from, in metres.
     pub detail_from: Vec3,
     /// Leave out what near ground and buildings hide. The picture is the same without.
@@ -626,7 +632,9 @@ impl View {
                 self.cell[0],
                 self.cell[1],
                 self.names as i32,
-                self.holes.is_some() as i32,
+                self.holes.is_some() as i32
+                    | (self.show_missing as i32) << 1
+                    | (self.lose_near as i32) << 2,
             ],
             screen: [
                 width as f32,
@@ -677,6 +685,8 @@ mod tests {
             test: (0, 0),
             crowns: 0,
             names: false,
+            show_missing: false,
+            lose_near: false,
             detail_from: Vec3::ZERO,
             hiding: true,
         }

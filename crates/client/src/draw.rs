@@ -258,6 +258,9 @@ struct App {
     /// Draw also what is hidden.
     show_hidden: bool,
     names: bool,
+    /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
+    show_missing: bool,
+    lose_near: bool,
     /// Size of the picture for tests, whatever the frames take.
     part: Option<f32>,
     /// Judge detail from here and not from the camera.
@@ -335,6 +338,8 @@ impl App {
             self.still = mode >> 12 & 1 != 0;
             self.show_hidden = mode >> 13 & 1 != 0;
             self.names = mode >> 14 & 1 != 0;
+            self.show_missing = mode >> 23 & 1 != 0;
+            self.lose_near = mode >> 24 & 1 != 0;
             let from: Float64Array = get(data, "detailFrom").unchecked_into();
             let from = from.to_vec();
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
@@ -853,6 +858,8 @@ impl App {
             test: self.test,
             crowns: self.crowns,
             names: self.names,
+            show_missing: self.show_missing,
+            lose_near: self.lose_near,
             detail_from,
             hiding,
             plants: (
@@ -1082,6 +1089,9 @@ impl App {
             (Now::Making, w.compiling(r)),
             (Now::PagesLate, s.late_pages as f64),
             (Now::LateAfter, s.late_after as f64),
+            (Now::NearLacks, s.near_lacks as f64),
+            (Now::NearFlips, s.near_flips as f64),
+            (Now::NearLate, s.late_near as f64),
             (Now::LatePx, s.late_px as f64),
             (Now::PagesWaiting, (s.queued + s.in_flight) as f64),
             (Now::Margin, s.margin as f64),
@@ -1499,6 +1509,8 @@ async fn run(
         still: false,
         show_hidden: false,
         names: false,
+        show_missing: false,
+        lose_near: false,
         part: None,
         detail_from: None,
         hiding: Hiding::default(),
