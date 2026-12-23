@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { splitFlat } from '../src/index.ts';
+import { far, kind, splitFlat } from '../src/index.ts';
 import { build } from './helpers.ts';
 
 /** 20 boxes in a row, 240 flat triangles. */
@@ -37,4 +37,9 @@ test('land with a few level faces in it stays whole', () => {
   const g = new THREE.PlaneGeometry(40, 40, 40, 40).rotateX(-Math.PI / 2), P = g.getAttribute('position'), root = new THREE.Group();
   for (let i = 0; i < P.count; i++) P.setY(i, Math.max(0, Math.sin(P.getX(i) * .3) + Math.cos(P.getZ(i) * .4))); g.computeVertexNormals(); root.add(new THREE.Mesh(g, plain));
   assert.equal(splitFlat(root).meshes, 0); assert.equal(g.groups.length, 0);
+});
+
+test('what leaves or is a plant stays in one piece, also when only its group is marked', () => {
+  const root = new THREE.Group(), leaving = far(new THREE.Group(), 'none'), both = (): THREE.Mesh => new THREE.Mesh(mergeGeometries([ball(), box()])!, plain); leaving.add(both()); root.add(leaving, kind(both(), 'plant'));
+  assert.equal(splitFlat(root).meshes, 0); root.add(both(), far(both(), 'keep')); assert.equal(splitFlat(root).meshes, 2);
 });

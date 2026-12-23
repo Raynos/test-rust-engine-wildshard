@@ -1,6 +1,7 @@
 // A shape whose faces are all flat is stored with one point for each corner, and the engine makes its edges sharp. One rounded face among
 // them, and every corner is stored once for each face that meets there. So the flat faces of a mesh and its rounded ones are kept apart.
 import { BufferAttribute, Vector3, type BufferGeometry, type Material, type Mesh, type Object3D } from 'three';
+import { marksOf, type Marks } from './author.ts';
 import { leavesOf } from './leaves.ts';
 
 /** What the cook asks of a flat face: its normals within 1.8 degrees of the face's own, as a cosine (crates/cook/src/scene.rs). */
@@ -12,15 +13,19 @@ export interface FlatReport { /** Meshes that had both kinds. */ meshes: number;
 /**
  * Sorts the triangles of each mesh that stands once into flat ones and rounded ones, as two groups with the same material. Nothing else changes: no
  * point moves, and no normal does. A shape stays whole where that would save less than 15% of its corners. Call it on finished scenery. Copies stay as they are, since two shapes for each would cost more than they save.
+ * So does what leaves, moves or is a plant: the cook makes a thing of its own of each, and two halves would get simpler each in its own way and part.
  */
 export function splitFlat(root: Object3D): FlatReport {
   const report: FlatReport = { meshes: 0, triangles: 0, flat: 0 }, done = new Map<BufferGeometry, boolean>();
-  root.traverse((o) => {
-    const mesh = o as Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean };
+  const visit = (o: Object3D, above: Marks): void => {
+    const marks = { ...above, ...marksOf(o) }, mesh = o as Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean };
+    if (marks.motion || marks.kind === 'plant' || marks.far === 'none') return;
+    for (const c of o.children) visit(c, marks);
     if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || Array.isArray(mesh.material)) return;
     let split = done.get(mesh.geometry); if (split === undefined) done.set(mesh.geometry, (split = sort(mesh.geometry, report)));
     if (split) mesh.material = [mesh.material as Material, mesh.material as Material];
-  });
+  };
+  visit(root, {});
   return report;
 }
 

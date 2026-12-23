@@ -225,7 +225,8 @@ edges sharp. One rounded face in it, and each corner is stored once for every fa
 const report = splitFlat(zone.scene);   // on finished scenery
 ```
 
-No point moves and no normal changes. It leaves copies alone, and shapes that already have groups. A
+No point moves and no normal changes. It leaves copies alone, shapes that already have groups, and what
+moves, leaves or is a plant: the halves of such a thing would get simpler apart and could part. A
 split is one more thing to draw, so a shape stays whole unless it saves 15% of its corners: land with
 a few level faces in it does not.
 
