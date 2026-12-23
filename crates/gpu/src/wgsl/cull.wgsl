@@ -45,7 +45,9 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   }
   let moves = (bits & 8u) != 0u;
 
-  let centre = vec4f(c.center, 1.0);
+  // Leaves that still grow hang where they will be: see entry.wgsl.
+  let small = select(1.0, ws_copy_grown(inst), (c.flags & LOOSE) != 0u);
+  let centre = vec4f(c.center / small, 1.0);
   let stands = vec3f(dot(inst.r0, centre), dot(inst.r1, centre), dot(inst.r2, centre));
   let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
   let at = stands + vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
@@ -53,7 +55,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   let sy = vec3f(inst.r0.y, inst.r1.y, inst.r2.y);
   let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
   let grow = sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
-  let radius = c.radius * grow + select(0.0, 2.0, moves);
+  let radius = c.radius * grow / small + select(0.0, 2.0, moves);
   for (var i = 0; i < 5; i++) {
     if (dot(ws_frame.planes[i], vec4f(at, 1.0)) <= -radius) { return; }
   }

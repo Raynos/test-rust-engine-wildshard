@@ -28,7 +28,8 @@ struct ZoneRow {
   box_min: vec4f, box_max: vec4f,
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
-// `space` is the first space of its zone, then baked sun and sky << 16 and << 24.
+// `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in
+// `seed` say how much of a copy hasn't grown yet, and its rows are that much smaller: `ws_copy_grown`.
 struct InstanceRow { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, cell: vec2i, space: u32, seed: f32 }
 // A cluster in one place that may be drawn. `cluster` is the word in the page pool where its
 // record starts. `material` has the weight of its detail << 16, 65535 being its own shape.
@@ -61,8 +62,10 @@ struct Cluster {
 const PAGE_WORDS = 4096u;
 const WARM_CLUSTERS = 8u;   // the first placed clusters, for hidden first draws only
 const FLAT = 2u;
+const LOOSE = 128u;   // leaves that share no edge: each can shrink to its own middle
 const UNLIT = 4u;
 
+fn ws_copy_grown(inst: InstanceRow) -> f32 { return 1.0 - floor(inst.seed) / 255.0; }
 fn ws_f32(at: u32) -> f32 { return bitcast<f32>(ws_pages[at]); }
 fn ws_step(log2_byte: u32) -> f32 { return exp2(-f32(extractBits(i32(log2_byte), 0u, 8u))); }
 fn ws_cluster(at: u32) -> Cluster {

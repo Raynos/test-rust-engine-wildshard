@@ -11,9 +11,26 @@ struct PartRow { sphere: vec4f, error: f32, slot_morph: u32, hidden: u32, frame:
 // in the cells table with the weight of the batch << 16.
 struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }
 // Up to `CHORE` parts of one copy in view: the first of them with their number - 1 << 24, its
-// zone's row in the cells table with how far it has shrunk away << 16, and its size.
+// zone's row in the cells table with how far it has shrunk away << 16, and its size. If `AWAY` is
+// set in `parts`, it is on its way out of the land instead, and those 16 bits say by how much
+// further away than it is it still looks.
 struct Chore { instance: u32, parts: u32, cell_grow: u32, big: f32 }
 const CHORE = 16u;
+const AWAY = 0x80000000u;
+const NEAREST = 0.1;
+
+const WHOLE_WITHIN = 15.0;
+const NEAR_POWER = 0.415;
+// From how near a copy of size `big` wants what has this error: the streamer's own rule.
+fn ws_reach(error: f32, big: f32) -> f32 {
+  let full = error * big * ws_frame.cut.x;
+  // `stream::Softness`: what is seen from far away gives way more.
+  let soft = ws_frame.soft;
+  let soft_reach = full * soft.x * exp2(-min(soft.y, 0.5 * log2(max(full / soft.z, 1.0))));
+  // Close to the eye they stay whole, whatever the card holds: `stream::WHOLE_WITHIN`. The power
+  // keeps one step's change from starting before the last one's has ended.
+  return max(soft_reach, min(full, WHOLE_WITHIN * pow(max(full, 1e-3) / WHOLE_WITHIN, NEAR_POWER)));
+}
 // How many workgroups the next step needs, and how many items it has.
 struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32>, wanted: array<atomic<u32>, 128> }
 

@@ -29,14 +29,16 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let big = max(size.x, max(size.y, size.z)) * length(vec3f(carrier.r0.x, carrier.r1.x, carrier.r2.x));
   let ball = vec4f(ws_f32_of(model + 4u), ws_f32_of(model + 5u), ws_f32_of(model + 6u), ws_f32_of(model + 7u));
 
-  // Copies with nothing to replace them shrink away one by one, in a fixed order.
+  // Copies with nothing to replace them shrink away one by one, in a fixed order. When their batch
+  // comes or goes, each takes all of its time for that: a tenth of it would be a single picture.
   var grow = 1.0;
   let gone_at = ws_f32(spot.run + 3u);
   if (gone_at > 0.0) {
     let thin_from = ws_f32(spot.run + 2u);
     let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz);
-    let share = min((gone_at - far) / max(gone_at - thin_from, 1e-3), batch);
-    grow = clamp((share * 1.1 - rank) * 10.0, 0.0, 1.0);
+    let share = (gone_at - far) / max(gone_at - thin_from, 1e-3);
+    grow = min(clamp((share * 1.1 - rank) * 10.0, 0.0, 1.0), batch);
+    grow = round(grow * 255.0) / 255.0;
     if (grow <= 0.0) { return; }
   }
   let q = vec4f(xyz, sqrt(max(1.0 - dot(xyz, xyz), 0.0)));
@@ -51,7 +53,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let root = unpack4x8unorm(ws_pages[r + 7u]);
   inst.tint = vec4f(root.rgb * root.rgb, root.a) * carrier.tint;
   inst.space = (carrier.space & 0xffffu) + ((ws_pages[spot.run + 1u] >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
-  inst.seed = ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u));
+  // 16 bits of it, always the same ones, so that `ws_copy_grown` has room.
+  inst.seed = round((1.0 - grow) * 255.0) + floor(65536.0 * ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;
 
   let at = ws_from_eye(inst, ball.xyz);
   if (!ws_ball_in_view(at, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m
@@ -67,7 +70,20 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   ws_instances[mine] = small;
   // Parts come with the largest error first, and no part of it is nearer than this: the first few
   // are all it can want.
-  let nearest = length(at - ws_frame.detail.xyz) - ball.w * big;
+  var nearest = length(at - ws_frame.detail.xyz) - ball.w * big;
+  // The land shows its copies in their coarsest form. Where they part from it, or go back, they
+  // pass through all forms in between: as if they stood further off, down to where they are.
+  var away = 1.0;
+  if (gone_at <= 0.0 && batch < 1.0) {
+    var top = 0u;
+    while (top < parts && ws_parts[first_part + top].error > 1e30) { top++; }
+    if (top < parts) {
+      nearest = max(nearest, NEAREST);
+      let coarsest = ws_reach(ws_parts[first_part + top].error, big);
+      away = clamp(mix(coarsest / nearest, 1.0, batch), 1.0, 60000.0);
+      nearest *= away;
+    }
+  }
   var few = 0u;
   var most = parts;
   while (few < most) {
@@ -86,10 +102,11 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   if (start + chores > end) { atomicAdd(&ws_chores_next.lost, min(start + chores - end, chores)); }
   if (end <= start) { return; }
   atomicMax(&ws_chores_next.x, (end - 1u) / THREADS + 1u);
-  let shrunk = row | (u32(round(grow * 65535.0)) << 16u);
+  let shrunk = row | (select(u32(round(grow * 65535.0)), pack2x16float(vec2f(away, 0.0)), away > 1.0) << 16u);
+  let leaves = select(0u, AWAY, away > 1.0);
   for (var i = start; i < end; i++) {
     let past = (i - start) * CHORE;
-    ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u), shrunk, big);
+    ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u) | leaves, shrunk, big);
   }
 }
 fn ws_f32_of(at: u32) -> f32 { return bitcast<f32>(ws_tables[at]); }
