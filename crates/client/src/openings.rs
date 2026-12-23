@@ -282,6 +282,7 @@ mod tests {
         // The flight goes there: what is open needn't open again, and now all of it may come.
         let ahead = o.look([900.0, 50.0, 0.0], [0.0; 2], 0.0);
         assert!(o.is_near(k) && !ahead.contains(&kind(3, 0)));
+        ahead.iter().for_each(|&k| o.opened(k as usize));
         // The camera is put elsewhere. The nearest there are opened, though as many are open here.
         let far = o.far([-3000.0, 50.0, 3000.0], 0.0, 200 << 20, |k| {
             opened.borrow()[k]
