@@ -73,9 +73,15 @@
   }
   // Each write to the card goes through a copy in the graphics process.
   let written = 0;
+  const wrote = (key, given) => {
+    const [to, second, third, , fifth] = given;
+    // Of a large piece of memory only the part that is meant goes over.
+    if (key === "writeTexture") return texture({ format: to.texture.format, size: given[3] });
+    return fifth !== undefined ? fifth * (third.BYTES_PER_ELEMENT ?? 1) : third.byteLength;
+  };
   for (const key of ["writeBuffer", "writeTexture"]) {
     const of = self.GPUQueue?.prototype, was = of?.[key];
-    if (was) of[key] = function (...given) { const data = given[key === "writeBuffer" ? 2 : 1]; written += (key === "writeBuffer" && given[4] !== undefined ? given[4] * (data.BYTES_PER_ELEMENT ?? 1) : data?.byteLength) || 0; return was.apply(this, given); };
+    if (was) of[key] = function (...given) { written += wrote(key, given); return was.apply(this, given); };
   }
   let heapTold = 0;
   const memory = () => {

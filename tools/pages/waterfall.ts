@@ -70,6 +70,12 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string)
     ...(phone ? { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
   });
   const slowed = new Map<number, ChildProcess>(), visits: Visit[] = [];
+  // Playwright's recorder keeps a copy of every answer in the page, up to 200 MB. A person's browser has none.
+  if (browser === 'safari') {
+    const first = context.pages()[0] as any, session = first?._connection?.toImpl?.(first)?.delegate?._session, kind = session && Object.getPrototypeOf(session), send = kind?.send;
+    if (!send) console.log("Playwright's recorder can't be kept off: the page's memory is up to 200 MB too high.\n");
+    else kind.send = function (what: string, ...more: unknown[]) { return what === 'Network.enable' ? Promise.resolve({}) : send.call(this, what, ...more); };
+  }
   let watch: NodeJS.Timeout | undefined, weigh: NodeJS.Timeout | undefined, most = { page: 0, card: 0 }, weights: [at: number, page: number, card: number][] = [], made: Made[] = [];
   try {
     // Like a person's browser, or there is no menu.
