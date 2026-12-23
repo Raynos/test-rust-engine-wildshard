@@ -104,7 +104,7 @@ fn a_lost_zone_holds_up_no_other() {
     let mut rig = Rig::new(small(), net, &world, 1);
     rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
     rig.brain.look([1.0, 0.0, 0.0]);
-    rig.host.gone = Some(victim);
+    rig.host.gone = Some((victim, false));
     let mut calm = 0;
     for f in 0..60 * 60 {
         rig.frame(here, [0.0; 3], false, &mut |work| work());

@@ -144,8 +144,10 @@ pub struct Host {
     pub compiled: u32,
     /// Wraps each hand-over to the brain, so a test can watch it.
     pub watch_arrivals: Option<fn(&mut dyn FnMut())>,
-    /// The file of this zone can't be had: every question about it is refused.
-    pub gone: Option<u32>,
+    /// Nothing comes of this zone's file: no pages and tiles, and no tables either if the second says so.
+    pub gone: Option<(u32, bool)>,
+    /// Answers that it owed.
+    pub in_vain: u32,
 }
 
 impl Host {
@@ -185,6 +187,7 @@ impl Host {
             compiled: 0,
             watch_arrivals: None,
             gone: None,
+            in_vain: 0,
         }
     }
 
@@ -201,8 +204,9 @@ impl Host {
                 world.ups(a.content, a.what, &mut self.ups);
                 world.record(a.content, a.what, &mut self.lists)
             };
-            let good = a.good && self.gone != Some(a.content);
-            let mut give = || brain.arrived_with(a.ticket, good.then_some(record), &self.ups);
+            let gone = self.gone.is_some_and(|g| g.0 == a.content);
+            self.in_vain += u32::from(gone);
+            let mut give = || brain.arrived_with(a.ticket, (a.good && !gone).then_some(record), &self.ups);
             match self.watch_arrivals {
                 Some(watch) => watch(&mut give),
                 None => give(),
@@ -215,7 +219,9 @@ impl Host {
                 continue;
             }
             let (_, s) = self.tables.swap_remove(k);
-            let good = self.rng.unit() >= self.net.lost + self.net.broken;
+            let gone = self.gone == Some((s.content, true));
+            self.in_vain += u32::from(gone);
+            let good = self.rng.unit() >= self.net.lost + self.net.broken && !gone;
             if good {
                 let done = self.gpu_done(brain.frame + 1);
                 let seat = &mut self.gpu.seats[usize::from(s.rung)][usize::from(s.seat)];
