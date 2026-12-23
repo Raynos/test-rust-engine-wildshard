@@ -48,6 +48,15 @@ for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   if (!file.includes(hash.toString('latin1'))) throw new Error(`${name} is of another ${zone} than the one in ${names[0]}`);
   names.push(name);
 }
+// What the page has to know of each kind of zone before it opens it. Without it every zone is opened at the start.
+const list = `${world}.kinds`;
+if (!existsSync(join(data, list))) console.log(`no ${list}: the page opens all zones at the start`);
+else {
+  const kinds = readFileSync(join(data, list));
+  if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
+  for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
+  names.push(list);
+}
 if (names.length < 2) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
 for (const name of names) {
