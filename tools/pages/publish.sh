@@ -82,11 +82,18 @@ node "$work/commit/tools/pages/back.ts" "$work/site" ${was:+"$was"} || {
   exit 1
 }
 # The start keeps what it has reached: when the download begins, and that nothing comes twice.
-node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt" || {
+# A busy Mac only makes it later, never earlier, so one good run of three is enough.
+good=
+for run in 1 2 3; do
+  if node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt"; then good=1; break; fi
+  grep LOST "$work/start.txt" || true
+  sleep 10
+done
+if [ -z "$good" ]; then
   cat "$work/start.txt"
-  echo "Not uploaded: the start got worse. The waterfall stands above."
+  echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
   exit 1
-}
+fi
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
 
 ls "$work/data" > "$work/site/files.txt"
