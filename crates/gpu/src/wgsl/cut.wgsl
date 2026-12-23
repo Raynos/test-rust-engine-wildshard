@@ -69,7 +69,7 @@ fn ws_ball_in_view(from_eye: vec3f, radius: f32) -> bool {
 }
 fn ws_from_eye(inst: InstanceRow, local: vec3f) -> vec3f {
   let l = vec4f(local, 1.0);
-  let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
+  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
   return vec3f(dot(inst.r0, l), dot(inst.r1, l), dot(inst.r2, l))
        + vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
 }

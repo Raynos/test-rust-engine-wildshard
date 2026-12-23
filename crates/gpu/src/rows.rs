@@ -80,6 +80,7 @@ pub struct InstanceRow {
     /// 3 x 4, row major.
     pub transform: [f32; 12],
     pub tint: [f32; 4],
+    /// See [`InstanceRow::cell`].
     pub cell: [i32; 2],
     /// See [`InstanceRow::space`].
     pub space: u32,
@@ -91,6 +92,10 @@ impl InstanceRow {
     pub fn space(first: u32, light: [u8; 2]) -> u32 {
         debug_assert!(first < 1 << 16);
         first | (light[0] as u32) << 16 | (light[1] as u32) << 24
+    }
+    /// Its cell, for something that no shade darkens: `ws_dark` in world.wgsl reads the upper halves.
+    pub fn cell(cell: [i32; 2]) -> [i32; 2] {
+        cell.map(|c| c & 0xffff)
     }
 }
 
@@ -282,7 +287,9 @@ pub struct ModelRow {
     pub parts: u32,
     /// Not 0 for a tree: a copy that grows in gets wider, and is as high as it will be from the start.
     pub tree: u32,
-    pub spare: u32,
+    /// What finished light loses without any sun: a byte each for red, green and blue on a face
+    /// that looks at the sun, then the part of that which one turned away from it loses too. See `ws_dark` in world.wgsl.
+    pub dark: u32,
     pub sphere: [f32; 4],
 }
 

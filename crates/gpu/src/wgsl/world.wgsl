@@ -31,6 +31,7 @@ struct ZoneRow {
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in
 // `seed` say that a tree hasn't its full width yet: its rows are narrower, but not lower. `ws_copy_wide`.
+// The upper halves of `cell` say how much darker its place makes finished light: `ws_home`, `ws_dark`.
 struct InstanceRow { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, cell: vec2i, space: u32, seed: f32 }
 // A cluster in one place that may be drawn. `cluster` is the word in the page pool where its
 // record starts. `material` has the weight of its detail << 16, 65535 being its own shape.
@@ -67,6 +68,19 @@ const FLAT = 2u;
 const LOOSE = 128u;   // leaves that share no edge
 const UNLIT = 4u;
 
+fn ws_home(inst: InstanceRow) -> vec2i { return extractBits(inst.cell, 0u, 16u); }
+// The part of red, green and blue that a painted surface with finished light lacks here. It was painted for full
+// sun. `dark`, from the tables of its kind, has what goes when no sun comes at all, a byte for each: that is for a
+// face that looks at the sun. One turned away had none to lose. The highest byte is the part it loses all the same.
+fn ws_dark(inst: InstanceRow, nrm: vec3f, to_sun: vec3f) -> vec3f {
+  let up = bitcast<vec2u>(inst.cell) >> vec2u(16u);
+  let lost = vec4f(vec4u(up.x & 255u, up.x >> 8u, up.y & 255u, up.y >> 8u)) / 255.0;
+  return lost.rgb * mix(lost.a, 1.0, sqrt(saturate(dot(nrm, to_sun))));
+}
+fn ws_with_dark(cell: vec2i, dark: u32, sun: f32) -> vec2i {
+  let d = vec3u(unpack4x8unorm(dark).rgb * (1.0 - sun) * 255.0 + 0.5);
+  return (cell & vec2i(0xffff)) | bitcast<vec2i>(vec2u(d.x | (d.y << 8u), d.z | ((dark >> 24u) << 8u)) << vec2u(16u));
+}
 fn ws_copy_wide(inst: InstanceRow) -> f32 { return 1.0 - floor(inst.seed) / 255.0; }
 fn ws_f32(at: u32) -> f32 { return bitcast<f32>(ws_pages[at]); }
 fn ws_step(log2_byte: u32) -> f32 { return exp2(-f32(extractBits(i32(log2_byte), 0u, 8u))); }

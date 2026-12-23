@@ -350,9 +350,17 @@ impl Zone {
         facts.keys = shard.clip_keys.to_vec();
         facts.live = shard.live.iter().map(|l| l.value).collect();
         (facts.models, facts.parts) = (models, parts);
+        let dark = |i: usize| links.dark.get(i).copied().unwrap_or(0);
+        let count = facts.models.len();
+        for (i, m) in facts.models.iter_mut().enumerate() {
+            m.dark = dark(i);
+        }
         (facts.textures, facts.mips) = textures(&shard);
         facts.record = record_page(shard.far)?;
         add_fields(&shard, &mut facts)?;
+        for (i, f) in facts.fields.iter_mut().enumerate() {
+            f.reserved[0] = dark(count + i);
+        }
         facts.field_blocks = links.field_blocks.clone();
         facts.costs = links.costs.clone();
         let limits = PageLimits {

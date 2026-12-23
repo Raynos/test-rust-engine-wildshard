@@ -84,7 +84,9 @@ fn ws_point(at: u32) -> Stored {
                           dot(cross(inst.r2.xyz, inst.r0.xyz), n),
                           dot(cross(inst.r0.xyz, inst.r1.xyz), n)));
   v.uv = c.uv_offset + own.uv * c.uv_step;
-  let baked = vec4f(own.col.rgb * inst.tint.rgb, own.col.a);
+  var baked = vec4f(own.col.rgb * inst.tint.rgb, own.col.a);
+  // Finished light was painted for full sun. A copy in the shade of something else gets less.
+  if ((c.flags & UNLIT) != 0u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
   v.col = vec4f(baked.rgb, inst.tint.a);
   var near = ws_near_page[placed.cluster / PAGE_WORDS];
   // For test tools: a fault on purpose, in one page of twenty.
@@ -100,7 +102,7 @@ fn ws_point(at: u32) -> Stored {
   v.origin = vec3f(inst.r0.w, inst.r1.w, inst.r2.w);
   v.seed = fract(inst.seed);
   v.time = ws_frame.cam_pos.w;
-  let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
+  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
   let base = vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
   v.eye = -base;
 
@@ -156,7 +158,7 @@ fn ws_point(at: u32) -> Stored {
     let page = placed.cluster & ~(PAGE_WORDS - 1u);
     let shape = ws_pcg(ws_pages[page + 1u] * 1024u + (placed.cluster - page) / 16u + (space << 25u));
     let name = ws_pcg(shape ^ ws_pcg(bitcast<u32>(inst.r0.w) ^ ws_pcg(bitcast<u32>(inst.r2.w)))
-                      ^ (u32(inst.cell.x * 4096 + inst.cell.y) * 0x9e3779b1u));
+                      ^ (u32(ws_home(inst).x * 4096 + ws_home(inst).y) * 0x9e3779b1u));
     o.baked = vec4f(vec3f((vec3u(name) >> vec3u(0u, 8u, 16u)) & vec3u(255u)) / 255.0, 1.0);
   }
   return o;
