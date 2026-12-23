@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, MeshBa
 import { far, kind as sort, leaves, solid, throwsShade, type Zone } from '@engine2/sdk';
 import { barkMaterial, birchMaterial, boughMaterial } from '../shaders/tree.ts';
 import { askedOf, tex, texPair, pending } from './cuts/gfx.ts';
+import { boughs as cut, SPRAY, tips } from './fronds.ts';
 import { Forest } from './room/world/forest.ts';
 import { Species, type TreeInst } from './room/world/layout.ts';
 import { CELL, type TreeModel } from './room/world/treegen.ts';
@@ -79,20 +80,18 @@ const FULL = { thin: 120, gone: 340 }, SHOWN = 105;
 /** From 240 m on the engine draws baked points, which no shader can hide: what shows later than that has to lie inside what it stands for. */
 /** Then a middle crown and the plain trunk leave in turn, and a far crown stands alone: no trunk shows under the canopy from there. */
 const MIDDLE = { thin: 330, gone: 490 }, FAR_SHOWN = 230;
-const FAR = [{ rings: 6, round: 8, blunt: 0.4, wide: 0.95 }, { rings: 8, round: 6, blunt: 0.7, wide: 0.95 }, { rings: 6, round: 8, blunt: 0.4, wide: 0.95 }], GIANT_FAR = { rings: 16, round: 6, blunt: 0.7, wide: 0.85 };
-/** The same for a giant's full crown and for its middle one. */
-const GIANT = { thin: 175, gone: 500 }, GIANT_SHOWN = 155, GIANT_MIDDLE = { thin: 600, gone: 1000 };
+const FAR = [{ rings: 6, round: 8, blunt: 0.4, wide: 0.95 }, { rings: 8, round: 6, blunt: 0.7, wide: 0.95 }, { rings: 6, round: 8, blunt: 0.4, wide: 0.95 }];
+/** The same for a giant's full crown and for its middle one. The last one stays: its triangles lie along the crown's own sprays, or it would show through the others from where no shader hides it. */
+const GIANT = { thin: 175, gone: 500 }, GIANT_SHOWN = 155, GIANT_MIDDLE = { thin: 600, gone: 1000 }, LAST_SPRAYS = 60;
 /** After this the distant forest stands for all but the giants (src/middle.ts), whose bare trunks show: their far crowns stay. */
 const LAST = { thin: 700, gone: 1100 }, YOUNG = { thin: 250, gone: 600 }, LIMBS = { thin: 300, gone: 800 };
-/** The share of a giant's sprays that its middle crown keeps, and how much bigger they get: less than would cover the same, or the gaps between its whorls close. */
-const GIANT_SHARE = 0.4, GIANT_GROW = 1.3;
 
 /**
  * A crown in two builds. The full one leaves between 120 and 340 m. The middle one is there all the time, inside the full
  * one, but its shader hides it up close. Without this a pine keeps every spray up to 800 m, since its sprays are wide.
  */
-function crowns(near: BufferGeometry, middle: BufferGeometry, reach: number, material: Material, late: Material, boughs = false): Mesh[] {
-  const full = new Mesh(leaves(outline(near, reach), { each: 4, last: 8 }), material), rest = new Mesh(leaves(outline(middle, reach), boughs ? { islands: true } : { each: 4, last: 6 }), late);
+function crowns(near: BufferGeometry, middle: BufferGeometry, reach: number, material: Material, late: Material, boughs = false, each = 4): Mesh[] {
+  const full = new Mesh(leaves(outline(near, reach), { each, last: 8 }), material), rest = new Mesh(leaves(outline(middle, reach), boughs ? { islands: true } : { each, last: 6 }), late);
   full.name = near.name; rest.name = middle.name;
   return [far(full, 'none', FULL), throwsShade(rest, false)];
 }
@@ -173,7 +172,7 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
     const n = o.isInstancedMesh ? o.count : 1;
     if (key.endsWith('far')) continue;
     told.before += n * count(o.geometry); told.after += n * count(o.geometry); if (!crown) told.left += n;
-    if (crown && !done.has(o.geometry)) { o.geometry.name = `giant ${done.size} boughs`; const middle = thin(o.geometry, GIANT_SHARE, 4, GIANT_GROW), last = boughRings(o.geometry, CELL.spruce, GIANT_FAR); middle.name = `giant ${done.size} middle`; last.name = `giant ${done.size} far`; done.set(o.geometry, [...crowns(o.geometry, middle, 1.23, giantLeaf, giantLate), crowns(o.geometry, last, 1.23, giantLeaf, giantFar, true)[1]]); }
+    if (crown && !done.has(o.geometry)) { o.geometry.name = `giant ${done.size} boughs`; const whole = cut(o.geometry), middle = cut(o.geometry, true, 0.06), last = tips(o.geometry, LAST_SPRAYS, 0.12); middle.name = `giant ${done.size} middle`; last.name = `giant ${done.size} far`; done.set(o.geometry, [...crowns(whole, middle, 1.23, giantLeaf, giantLate, false, SPRAY), crowns(whole, last, 1.23, giantLeaf, giantFar, true)[1]]); }
     const parts = crown ? done.get(o.geometry)! : [];
     o.material = crown ? giantLeaf : giantBark; o.geometry.name ||= 'giant wood'; o.userData = {}; o.name = crown ? 'giant boughs' : 'giant wood';
     if (o.isInstancedMesh) { const e = o.instanceMatrix.array; let left = 0; for (let i = 0; i < n; i++) if (!clear(e[i * 16 + 12], e[i * 16 + 14], FLARE)) e.copyWithin(left++ * 16, i * 16, i * 16 + 16); o.count = left; for (let i = 0; i < left; i++) e[i * 16 + 13] += lift(e[i * 16 + 12], e[i * 16 + 14], 7); } else if (clear(o.position.x, o.position.z, FLARE)) continue; else o.position.y += lift(o.position.x, o.position.z, 7);

@@ -81,7 +81,12 @@ The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No p
 - **Leaves** at 130 m, its small things at 40 to 120 m.
 - **The great tree's boughs** (`src/fronds.ts`) are cut along the outline in their picture. Far away the
   engine draws no pictures, and there whole cards stood as pale sheets. Costs 0.8 MB and 5% of the
-  triangles from 400 m. The other giants still have whole cards, which shows in small windows.
+  triangles from 400 m.
+- **The other giants' sprays** are cut along the needles too, with as many triangles as their cards had: the
+  outline is off by 3 to 9% of the room's instead of 15 to 29%. Near by the shader opens each up until all
+  its twigs are in. The middle crown is some of these sprays, a little bigger. The last one is about 100 triangles
+  along the same sprays, tied into one piece: a plain shape there showed through the finer crowns, and the
+  cook gives a tall crown of 100 loose pieces a shell of its own.
 
 ## Open, in order of worth
 
