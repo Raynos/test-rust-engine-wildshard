@@ -29,9 +29,9 @@ pub mod shadergen;
 pub mod share;
 pub mod skies;
 pub mod steps;
-pub mod ups;
 #[cfg(target_arch = "wasm32")]
 pub mod store;
+pub mod ups;
 pub mod zone;
 
 #[cfg(target_arch = "wasm32")]
