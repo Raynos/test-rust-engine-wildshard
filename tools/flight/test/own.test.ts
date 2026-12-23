@@ -1,4 +1,4 @@
-import { worldIn } from "../src/own.ts";
+import { openedIn, worldIn } from "../src/own.ts";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,4 +59,10 @@ test("the world is read from an address that ends in a scenario too", () => {
   assert.equal(worldIn("/x/dist?world=kinds-9&menu=0"), "kinds-9");
   assert.equal(worldIn("/x/dist?menu=0#world=no"), undefined);
   assert.equal(worldIn("/x/dist"), undefined);
+});
+
+test("an address opens a world, or zones alone", () => {
+  assert.deepEqual(openedIn("/x/dist?world=world&zone=village"), ["world.wsworld"]);
+  assert.deepEqual(openedIn("/x/dist?zone=village,nalati#corner-dive"), ["village.wshard", "nalati.wshard"]);
+  assert.equal(openedIn("/x/dist?menu=0"), undefined);
 });

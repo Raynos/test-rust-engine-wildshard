@@ -11,7 +11,7 @@ export interface Own {
   build: string;
   /** The folder with the worlds. */
   data: string;
-  /** The worlds that will be opened, by name: "world" for world.wsworld. */
+  /** What will be opened, by name: "world" for world.wsworld, "village.wshard" for one zone alone. */
   worlds: string[];
   /** The server's program, if not the one in target/release. */
   server?: string;
@@ -55,7 +55,7 @@ export async function ownServer({ build, data, worlds, server = SERVER }: Own): 
   child.unref();
   (child.stdout as unknown as { unref(): void }).unref();
   const page: [string, string][] = ["client_bg.wasm", "client.js"].map((f) => [f, join(build, f)]);
-  const files: [string, string][] = worlds.map((w) => [`data/${w}.wsworld`, join(data, `${w}.wsworld`)]);
+  const files: [string, string][] = worlds.map((w) => /\.(wshard|wsworld)$/.test(w) ? w : `${w}.wsworld`).map((f) => [`data/${f}`, join(data, f)]);
   try {
     const check = proof(url, [...page, ...files]);
     check();
@@ -67,4 +67,10 @@ export async function ownServer({ build, data, worlds, server = SERVER }: Own): 
 /** The world an address names, or undefined. In a series a scenario may follow it: `?world=world#corner-dive`. */
 export function worldIn(address: string): string | undefined {
   return new URLSearchParams(address.split("#")[0].split("?")[1] ?? "").get("world") || undefined;
+}
+
+/** The files an address opens, for `Own.worlds`: its world, or the zones it asks for alone (`?zone=village`), or undefined. */
+export function openedIn(address: string): string[] | undefined {
+  const world = worldIn(address), zones = new URLSearchParams(address.split("#")[0].split("?")[1] ?? "").get("zone");
+  return world ? [`${world}.wsworld`] : zones ? zones.split(",").map((z) => `${z}.wshard`) : undefined;
 }

@@ -7,7 +7,7 @@ import { EXIT, type Group } from "./src/judge.ts";
 import { OUT } from "./src/native.ts";
 import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
 import { loadLegs, loadScenario, scenarioNames } from "./src/scenario.ts";
-import { worldIn } from "./src/own.ts";
+import { openedIn } from "./src/own.ts";
 import type { Leg } from "./src/ride.ts";
 import { Steps, heldByParent, takeTurn } from "./src/steps.ts";
 
@@ -130,12 +130,17 @@ const number = (name: string, text: string | undefined) => {
   return +text;
 };
 const need = (what: string, x: string | undefined) => { if (!x) throw new Error(`${what} is missing; try: flight help`); return x; };
+/** The files that an address opens. */
+function filesOf(url: string): string[] {
+  const files = openedIn(url);
+  if (!files) throw new Error("the world, as in <folder>?world=world, or ?zone=village, is missing; try: flight help");
+  return files;
+}
 /** Throws unless a build's folder comes with a folder of worlds, and names one that is in it. */
 function checkBuild(url: string, named: boolean, data: string | undefined) {
   const folder = need("--data <folder with the worlds>", data);
   if (!named) return;
-  const world = need("the world, as in <folder>?world=world,", worldIn(url));
-  if (!existsSync(join(folder, `${world}.wsworld`))) throw new Error(`${join(folder, `${world}.wsworld`)} isn't there`);
+  for (const f of filesOf(url)) if (!existsSync(join(folder, f))) throw new Error(`${join(folder, f)} isn't there`);
 }
 /** The address given, a build's folder on a server of our own, or our own pretend engine. `worlds`: those that will
  *  be opened, if not the one in the address. */
@@ -146,7 +151,7 @@ async function address(i = 0, worlds?: string[]): Promise<string> {
   const [build, query = ""] = url.split("?");
   if (existsSync(join(build, "client_bg.wasm"))) {
     const { ownServer } = await import("./src/own.ts");
-    worlds ??= [need("the world, as in <folder>?world=world,", worldIn(url))];
+    worlds ??= filesOf(url);
     const own = await ownServer({ build, data: dataFor(i), worlds, server: v.server });
     return `${own.url}?${query}`;
   }

@@ -24,7 +24,8 @@ Each says how sharp the page drew while it flew (land, copies, size of the pictu
 A script with a page of its own: `const { url } = await ownServer({ build, data, worlds: ["world"] })` from
 `src/own.ts`, then `takeTurn` as ever. It gets a free port, and throws if build or world aren't ours, before the
 line and again at your turn. Never take a fixed port: another agent's server may hold it. An address given
-by hand isn't checked, so give flight the build's folder instead: `flight help`.
+by hand isn't checked, so give flight the build's folder instead: `flight help`. With `?zone=village` it opens
+that zone alone, and the `--data` folder needs no world.
 
 ## Several pages in one quiet moment
 
