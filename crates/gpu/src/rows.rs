@@ -268,7 +268,8 @@ pub struct CellRow {
     /// world's seconds, and grow in from then on. 0: there are none.
     pub late: u32,
     pub came: f32,
-    pub spare: u32,
+    /// The first of its kind's `PartShape`s.
+    pub shapes: u32,
 }
 
 /// A model: which of its zone's parts it is made of, coarsest first, and a ball round it.
@@ -283,12 +284,20 @@ pub struct ModelRow {
     pub sphere: [f32; 4],
 }
 
-/// One page of one group of a model. The GPU keeps this frame's news in the last three.
+/// One page of one group of a model: what is the same in every zone of the kind. It stands in the
+/// cut's tables, once for each kind.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct PartShape {
+    pub sphere: [f32; 4],
+    pub error: f32,
+}
+
+/// The same page in one placed zone. Only the card writes these, anew in every frame, and a row
+/// counts only while `frame` is this frame. So whoever gets them needn't clear them.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct PartRow {
-    pub sphere: [f32; 4],
-    pub error: f32,
     pub slot_morph: u32,
     pub hidden: u32,
     pub frame: u32,
@@ -370,6 +379,8 @@ pub struct PoolSizes {
     pub chores: u32,
     pub parts: u32,
     pub models: u32,
+    /// `PartShape`s of all kinds with a seat for their models.
+    pub part_shapes: u32,
     pub lamps: u32,
     pub instances: u32,
     pub spaces: u32,
@@ -428,10 +439,11 @@ pub const TABLE_CELLS: u32 = TABLE_MATERIALS + PoolSizes::LAPTOP.materials;
 /// 81 x 81 zones, and their blocks of 3 x 3 and 9 x 9.
 pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
+pub const TABLE_SHAPES: u32 = TABLE_MODELS + PoolSizes::LAPTOP.models * 8;
 
 impl PoolSizes {
     pub fn table_words(&self) -> u32 {
-        TABLE_MODELS + self.models * 8
+        TABLE_SHAPES + self.part_shapes * (size_of::<PartShape>() / 4) as u32
     }
 
     /// The numbers in architecture.md section 7.
@@ -444,11 +456,12 @@ impl PoolSizes {
         entries: 196_608,
         spots: 262_144,
         chores: 131_072,
-        // Of 900 zones at once, high up. The village has 1,617.
-        parts: 1_310_720,
+        // All 1,713 zones that show models from 6 km up ask for 1,540,000 together at most.
+        parts: 2_000_000,
         // From here on each counts once, however many zones of its kind there are, and there are half
         // as many rows again as the kinds with a seat may take: `client::needs::BUDGETS`.
         models: 98_304,
+        part_shapes: 147_456,
         lamps: 12_288,
         instances: 262_144,
         // Every kind whose file is open has its spaces here, and the picture of its ground in the table.

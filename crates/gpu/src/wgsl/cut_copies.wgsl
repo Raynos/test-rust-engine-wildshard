@@ -1,10 +1,9 @@
 @group(0) @binding(3) var<storage, read> ws_spots: array<Spot>;
 @group(0) @binding(4) var<storage, read> ws_tables: array<u32>;
-@group(0) @binding(5) var<storage, read> ws_parts: array<PartRow>;
-@group(0) @binding(6) var<storage, read_write> ws_chores: array<Chore>;
-@group(0) @binding(7) var<storage, read_write> ws_instances: array<InstanceRow>;
-@group(0) @binding(8) var<storage, read_write> ws_chores_next: Steps;
-@group(0) @binding(9) var<storage, read> ws_spots_done: array<u32, 8>;
+@group(0) @binding(5) var<storage, read_write> ws_chores: array<Chore>;
+@group(0) @binding(6) var<storage, read_write> ws_instances: array<InstanceRow>;
+@group(0) @binding(7) var<storage, read_write> ws_chores_next: Steps;
+@group(0) @binding(8) var<storage, read> ws_spots_done: array<u32, 8>;
 
 // About as long as a slide between two shapes takes.
 const LATE_S = 0.5;
@@ -18,9 +17,9 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let cell = ws_cell_row(row);
   let carrier = ws_instances[spot.carrier];
   let model = MODELS_AT + (cell.models + (ws_pages[spot.run] & 0xffffu)) * 8u;
-  let first_part = cell.parts + ws_tables[model];
+  let first_part = ws_tables[model];   // of its kind
   let parts = ws_tables[model + 1u];
-  if (ws_tables[model] + parts > cell.part_count) { return; }
+  if (first_part + parts > cell.part_count) { return; }
   let r = spot.record;
   let pos = vec3f(ws_f32(r), ws_f32(r + 1u), ws_f32(r + 2u));
   let turn_rank = vec2u(ws_pages[r + 4u], ws_pages[r + 3u]);
@@ -54,7 +53,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   }
   // Their zone had no room for them until just now. They grow in, or all would stand there at once.
   var here = 1.0;
-  if (cell.late != 0u && ws_tables[model] + parts >= cell.late) {
+  if (cell.late != 0u && first_part + parts >= cell.late) {
     let since = ws_frame.cam_pos.w - cell.came;   // less than 0 if the clock was put back for a still
     here = select(round(min(since / LATE_S, 1.0) * 255.0) / 255.0, 1.0, since < 0.0);
     grow = min(grow, here);
@@ -101,9 +100,9 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   var away = 0.0;
   if (gone_at <= 0.0 && batch < 1.0 && here >= 1.0) {
     var top = 0u;
-    while (top < parts && ws_parts[first_part + top].error > 1e30) { top++; }
+    while (top < parts && ws_part_error(cell, first_part + top) > 1e30) { top++; }
     if (top < parts) {
-      let coarsest = ws_reach(ws_parts[first_part + top].error, big);
+      let coarsest = ws_reach(ws_part_error(cell, first_part + top), big);
       // As `choose` will read it, or the two would not agree on which parts it can want.
       away = unpack2x16float(pack2x16float(vec2f(min(coarsest * (1.0 - batch), 60000.0), 0.0))).x;
       nearest = max(nearest, away);
@@ -113,7 +112,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   var most = parts;
   while (few < most) {
     let mid = (few + most) / 2u;
-    if (min(ws_parts[first_part + mid].error, 1e30) * big * ws_frame.cut.x >= nearest) {
+    if (min(ws_part_error(cell, first_part + mid), 1e30) * big * ws_frame.cut.x >= nearest) {
       few = mid + 1u;
     } else {
       most = mid;
@@ -131,7 +130,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let leaves = select(0u, AWAY, away > 0.0);
   for (var i = start; i < end; i++) {
     let past = (i - start) * CHORE;
-    ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u) | leaves, shrunk, big);
+    ws_chores[i] = Chore(mine, (cell.parts + first_part + past) | ((min(few - past, CHORE) - 1u) << 24u) | leaves, shrunk, big);
   }
 }
 fn ws_f32_of(at: u32) -> f32 { return bitcast<f32>(ws_tables[at]); }

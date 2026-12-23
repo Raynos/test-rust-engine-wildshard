@@ -20,7 +20,7 @@ use format::{
     MAX_CLUSTER_TRIANGLES, Model, Mover, NONE, PAGE_SIZE, PageHeader, PageLimits, Point, Root,
     Segment, Shard, Space, Tables, U64, cluster_flags, material_flags, page_kind, tag,
 };
-use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartRow, PlacedRow, SKIP};
+use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
@@ -154,7 +154,7 @@ pub struct Facts {
     pub keys: Vec<ClipKey>,
     pub live: Vec<f32>,
     pub models: Vec<ModelRow>,
-    pub parts: Vec<PartRow>,
+    pub parts: Vec<PartShape>,
     /// As `shade.wgsl` lays them out, except that mips and tiles are numbered from the
     /// zone's own first one.
     pub textures: Vec<[u32; 4]>,
@@ -706,7 +706,7 @@ fn is_tree(m: &format::Model) -> bool {
 fn models(
     t: &Tables,
     errors: &[f32],
-) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>, [u32; PART_STEPS]) {
+) -> (Vec<ModelRow>, Vec<PartShape>, Vec<u32>, [u32; PART_STEPS]) {
     // How far off a model is still seen, as the error that its coarsest groups have.
     let mut far = vec![0f32; t.models.len()];
     for (g, &error) in t.groups.iter().zip(errors) {
@@ -736,10 +736,9 @@ fn models(
         own.sort_by(|a, b| b.1.error.total_cmp(&a.1.error));
         for (i, g) in own {
             first_part[i] = parts.len() as u32;
-            parts.extend((0..g.page_count).map(|_| PartRow {
+            parts.extend((0..g.page_count).map(|_| PartShape {
                 sphere: g.sphere,
                 error: g.error,
-                ..Default::default()
             }));
         }
         rows[m] = ModelRow {
