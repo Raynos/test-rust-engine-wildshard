@@ -23,6 +23,8 @@ fn share() {
     }
     ws_args[i] = DrawArgs(count, 1u, first, 0u, 0u);
     atomicStore(&ws_lists.rows[i], first);
+    var next = first;
+    for (var k = i * STEPS; k < (i + 1u) * STEPS; k++) { next += atomicExchange(&ws_lists.steps[k], next); }
     first += count;
   }
   // The nearest sheets get an order, whole rings of them.

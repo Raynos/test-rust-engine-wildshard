@@ -147,8 +147,10 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
 
   let mine = WARM_CLUSTERS + atomicAdd(&ws_lists.seen, 1u);
   if (mine >= arrayLength(&ws_seen)) { atomicAdd(&ws_lists.lost, 1u); return; }
-  let list = (bits >> 4u) & 0x3ffu;
+  if ((c.flags & SEE_THROUGH) == 0u) { bits |= ws_list_step(length(at) - radius) << 12u; }
+  let list = (bits >> 4u) & 0xffu;
   atomicAdd(&ws_lists.rows[list], triangles * 3u);
+  atomicAdd(&ws_lists.steps[ws_step_of(bits)], triangles * 3u);
   var tie = ws_tie(placed.cluster, c.material, inst.seed);
   // Light that is added comes out the same in any order.
   if (beside && (c.flags & BLENDED) != 0u) {
