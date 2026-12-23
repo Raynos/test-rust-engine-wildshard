@@ -121,7 +121,7 @@ mod tests {
     fn a_zone_is_warm_before_it_shows_and_does_not_flicker() {
         let mut n = Near::new();
         let mut at = |metres: f32, speed: f32| {
-            let near = Some((7, metres)).filter(|_| metres <= Near::sight(240.0, speed));
+            let near = (metres <= Near::sight(240.0, speed)).then_some((7, metres));
             let different = n.update(240.0, speed, near.into_iter());
             (
                 n.shows(7),
