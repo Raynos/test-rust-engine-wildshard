@@ -4,7 +4,7 @@ use stream::layout::{Grid, GridSpec, Rng, overlap};
 use stream::meta::{ChildRef, Placement, ZoneInfo};
 use stream::pool::{Chunks, Slots, Table};
 use stream::pos::{PITCH, WorldPos, box_dist, top_speed, travel};
-use stream::shaders::{KEPT, ShaderInput, Shaders};
+use stream::shaders::{KEPT, OWN_LOOK, ShaderInput, Shaders, live_until};
 use stream::wheel::{Due, NONE, Wheel};
 
 const MIDDLE: [(i32, i32, u8); 9] =
@@ -183,6 +183,16 @@ impl Test {
             self.s.ready(w.id, w.turn);
         }
     }
+}
+
+#[test]
+fn more_detail_takes_zones_own_look_no_further_out() {
+    // A picture of 1504 rows.
+    let at = |land, copies| live_until(766.0, [land, copies]);
+    assert!((at(1.0, 1.0) - 128.7).abs() < 0.1, "{}", at(1.0, 1.0));
+    assert_eq!((at(1.0, 1.0), at(0.85, 1.0)), (at(OWN_LOOK, OWN_LOOK), at(OWN_LOOK, 0.85)));
+    // Less takes it nearer, for coarser shapes know only the painted look.
+    assert!(at(0.6, 1.0) < at(OWN_LOOK, 1.0) && at(0.6, 1.0) == at(1.0, 0.6));
 }
 
 #[test]
