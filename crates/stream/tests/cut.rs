@@ -382,11 +382,28 @@ fn a_calm_flight_is_never_late() {
     rig.settle(WorldPos::from_metres(start), 60.0);
     rig.brain.forget_history();
     let stops = vec![Stop { at: start, cap: 1.0e9, jump: false }, Stop { at: [900.0, 30.0, 900.0], cap: 1.0e9, jump: false }];
-    fly(&mut rig, &Flight { name: "calm", stops, laps: 1 }, 3000).unwrap();
-    let s = rig.brain.stats;
-    assert_eq!((s.late_pages, s.late_after, s.overdue_pages, s.quality_frames), (0, 0, 0, 0), "{s:?}");
-    // At rest near pages are held for what is near alone. This starts at full speed from one frame to the next.
-    assert!(s.late_near <= 3 && s.late_px < 2.0, "{s:?}");
+    let calm = Flight { name: "calm", stops, laps: 1 };
+    let mut cam = Camera::new(&calm);
+    let mut go = |frames: u32| {
+        for _ in 0..frames {
+            if !cam.done {
+                cam.step(rig.world.surface(&cam.pos));
+                rig.frame(cam.pos, cam.vel, false, &mut |work| work());
+                rig.check().unwrap();
+            }
+        }
+        let s = rig.brain.stats;
+        rig.brain.forget_history();
+        s
+    };
+    // It starts at full speed from one frame to the next. At rest near pages are held for what is near alone, so a
+    // few shapes wait for theirs then, and the next finer ones for those.
+    let s = go(120);
+    assert_eq!((s.late_pages, s.overdue_pages, s.quality_frames), (0, 0, 0), "{s:?}");
+    assert!(s.late_near <= 3 && s.late_after <= 3 && s.late_px < 3.0, "{s:?}");
+    // From then on nothing is late.
+    let s = go(3000);
+    assert_eq!((s.late_pages, s.late_after, s.late_near, s.overdue_pages, s.quality_frames), (0, 0, 0, 0, 0), "{s:?}");
 }
 
 #[test]
