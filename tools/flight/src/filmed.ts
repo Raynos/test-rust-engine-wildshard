@@ -124,7 +124,7 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
         await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call("{ holes: true, hide: 1 }")}`));
         await page.steps.step(1000 / 60, false);
         p.control = findHoles(await page.steps.step(1000 / 60, true, 2)).pixels;
-        await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call("{ holes: true, backs: true, bare: 1 }")}`));
+        await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call("{ holes: true, backs: true, gaps: 1 }")}`));
         await page.steps.step(1000 / 60, false);
         p.bared = findHoles(await page.steps.step(1000 / 60, true, 2), isBack).pixels;
         await page.steps.deliver(() => page.chrome.evaluate(`void ${page.call("{}")}`));
