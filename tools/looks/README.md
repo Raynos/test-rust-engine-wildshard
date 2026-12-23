@@ -19,7 +19,9 @@ surface and the distance of each of their pixels (`ws_surface_name` in `crates/g
 - **What it does:** it stands at six places of each zone and takes both looks of the same moment from the same
   spot. It counts pixels 100 to 160 m off (`--from`, `--to`), since there the change happens in the game.
 - **What it leaves out:** pixels where the two looks don't show the same thing. A painted bough has no holes, so it
-  covers what one sees through its needles. Look at the pictures for that; the numbers don't tell it.
+  covers what one sees through its needles. The list says how much of a zone does that, and where most.
+- **What it can't tell:** surfaces that only add light, like glow and falling water. Their light changes the numbers in
+  `-names`, so those pixels are left out too. Compare them by eye.
 - **Names** come from the zone's pack in `out` (`--packs`). Without one the list has numbers.
 - **It takes the card's turn**, like `tools/flight`, and runs headless.
 

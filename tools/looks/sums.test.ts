@@ -44,4 +44,8 @@ test("a painted bough in front of a surface isn't that surface's colour", () => 
   sums.add(place, flat([90, 90, 90]), flat([0, 0, 0]), flat([1, 8, 120]), flat([255, 255, 40]), 1);
   sums.add(place, flat([90, 90, 90]), flat([0, 0, 0]), flat([1, 8, 120]), flat([12, 40, 120]), 1);
   assert.equal(sums.all.size, 0);
+  // The first bough was too near to count, this one isn't.
+  sums.add(place, flat([90, 90, 90]), flat([0, 0, 0]), flat([1, 8, 150]), flat([255, 255, 120]), 1);
+  assert.equal(sums.all.size, 0);
+  assert.deepEqual(sums.slabs.get("zone"), { n: 4000, covers: 4000, most: 4000, where: "a" });
 });
