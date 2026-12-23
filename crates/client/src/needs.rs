@@ -26,12 +26,15 @@ pub const PLANT_SHAPES: usize = 1;
 pub const PLANT_PAGES: usize = 2;
 pub const MAP_BLOCKS: usize = 3;
 pub const SKIES: usize = 4;
+/// On `MODELS`.
+pub const MODEL_ROWS: usize = 0;
+pub const PART_SHAPES: usize = 1;
 
 pub const BUDGETS: Needs = [
     [4_096, 0, 0, 0, 0, 0, 0, 0],
     [8_192, 8_192, 680, 131_072, 32 << 20, 0, 0, 0],
     [128, 2_048, 128, 767, 12, 0, 0, 0],
-    [65_536, 0, 0, 0, 0, 0, 0, 0],
+    [65_536, 65_536, 0, 0, 0, 0, 0, 0],
     [80, 0, 0, 0, 0, 0, 0, 0],
 ];
 
@@ -53,7 +56,8 @@ pub fn of(f: &Facts, code: usize) -> Needs {
     p[PLANT_PAGES] = n(f.plant_pages.len() / PAGE_WORDS);
     p[MAP_BLOCKS] = f.fields.iter().map(blocks).sum();
     p[SKIES] = n(f.jobs.iter().filter(|j| j.kind == SKY).count());
-    needs[MODELS][0] = n(f.models.len());
+    needs[MODELS][MODEL_ROWS] = n(f.models.len());
+    needs[MODELS][PART_SHAPES] = n(f.parts.len());
     needs[SHADERS][0] = n(f.jobs.iter().filter(|j| j.kind != SKY).count());
     needs
 }
@@ -127,7 +131,7 @@ const NAMES: [[&str; 8]; RUNGS] = [
         "",
         "",
     ],
-    ["models", "", "", "", "", "", "", ""],
+    ["models", "parts of models", "", "", "", "", "", ""],
     ["shaders", "", "", "", "", "", "", ""],
 ];
 

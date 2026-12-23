@@ -15,7 +15,7 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
     FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, ModelRow, NONE,
-    PAGE_BYTES, PageUse, PartRow, PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
+    PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SKIES, SkyView, TILE_BYTES, ZoneRow,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -1542,10 +1542,8 @@ impl World {
                 Some(from) if !self.still => (from + 1, self.time),
                 _ => (0, 0.0),
             };
+            // Nobody has to write its parts: `PartRow`.
             r.pools.write_cells(place, &[self.cell_row(i)]);
-            let rows: &[PartRow] = &self.facts_of(i).parts;
-            let rows = &rows[..room.parts.len as usize];
-            r.pools.write_parts(room.parts.first, rows);
             self.pose_movers(r, i, room);
         }
         self.news = news;

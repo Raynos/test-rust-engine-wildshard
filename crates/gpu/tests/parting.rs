@@ -2,7 +2,7 @@
 //! without a jump, checked on this machine's own card. Without one the tests say so and pass.
 
 use bytemuck::Zeroable;
-use gpu::rows::{CellRow, FrameRow, InstanceRow, PartRow, PlacedRow, PoolSizes};
+use gpu::rows::{CellRow, FrameRow, InstanceRow, PartRow, PartShape, PlacedRow, PoolSizes};
 use wgpu::util::DeviceExt as _;
 
 const PAGE: usize = 4096;
@@ -10,6 +10,7 @@ const FRAME: u32 = 7;
 /// From cells.wgsl.
 const CELLS_AT: usize = 12_296;
 const MODELS_AT: usize = 135_176;
+const SHAPES_FROM: usize = 921_608;
 /// Metres from which each form is wanted: the coarsest always, the next from 160 m on.
 const REACH: [f32; 4] = [f32::INFINITY, 160.0, 80.0, 40.0];
 const PARTS: usize = REACH.len();
@@ -91,7 +92,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         })
         .create_view(&Default::default());
 
-    let mut tables = vec![0u32; MODELS_AT + 64];
+    let mut tables = vec![0u32; SHAPES_FROM + PARTS * 5];
     let mut cell = CellRow {
         part_count: PARTS as u32,
         ..Zeroable::zeroed()
@@ -121,9 +122,13 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
             page[16 + 12] = 1 << 8;
             page[16 + 13] = k as u32 + 1;
             page[16 + 14] = if finer { 0 } else { u32::MAX };
-            parts[k] = PartRow {
+            let shape = PartShape {
                 sphere: [0., 0., 0., 1.],
                 error: REACH[k],
+            };
+            tables[SHAPES_FROM + k * 5..][..5]
+                .copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&shape)));
+            parts[k] = PartRow {
                 slot_morph: (k as u32 + 1) | ((shot.came[k] * 65_535.0) as u32) << 16,
                 hidden: finer as u32,
                 frame: FRAME,
@@ -157,11 +162,10 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
                 (1, &pages),
                 (3, &spots),
                 (4, &tables),
-                (5, &parts),
-                (6, &chores),
-                (7, &instances),
-                (8, &chores_next),
-                (9, &done),
+                (5, &chores),
+                (6, &instances),
+                (7, &chores_next),
+                (8, &done),
             ],
             &[
                 (0, &frame),

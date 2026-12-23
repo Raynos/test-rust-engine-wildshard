@@ -10,10 +10,11 @@
 // The weight this copy wants from a group by its own distance, with the group's ball carried to
 // where the copy stands. `grow` undoes its shrinking away. A copy that has just left the land looks
 // as if no part of it were nearer than `away`, so it starts as the land showed it and gets finer.
-fn ws_wanted(part: u32, inst: InstanceRow, big: f32, grow: f32, away: f32) -> f32 {
-  let sphere = ws_parts[part].sphere;
-  if (ws_parts[part].error > 1e30) { return 4.0; }   // nothing coarser replaces it
-  let reach = ws_reach(ws_parts[part].error, big);
+fn ws_wanted(cell: Cell, part: u32, inst: InstanceRow, big: f32, grow: f32, away: f32) -> f32 {
+  let sphere = ws_part_sphere(cell, part);
+  let error = ws_part_error(cell, part);
+  if (error > 1e30) { return 4.0; }   // nothing coarser replaces it
+  let reach = ws_reach(error, big);
   let own = sphere.xyz / vec3f(grow, select(grow, 1.0, inst.seed >= 1.0), grow);
   let far = length(ws_from_eye(inst, own) - ws_frame.detail.xyz) - sphere.w * big;
   return (reach - max(far, away)) / max(reach, 1e-6);
@@ -33,13 +34,12 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
   let first = chore.parts & 0xffffffu;
   let inst = ws_instances[chore.instance];
   let cell = ws_cell_row(row);
-  let zone_parts = cell.parts;
   var offered = 0u;
   var triangles = 0u;
   for (var i = first; i <= first + ((chore.parts >> 24u) & 15u); i++) {
     if (ws_parts[i].frame != ws_frame.counts.x) { continue; }
     let news = ws_parts[i].slot_morph;
-    let weight = ws_wanted(i, inst, chore.big, grow, away);
+    let weight = ws_wanted(cell, i - cell.parts, inst, chore.big, grow, away);
     // Its own weight may be 0 in its first picture. It still has to be drawn, in its coarser shape:
     // the coarser group has already made room for it.
     if (weight <= 0.0) { continue; }
@@ -51,8 +51,8 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
       let finer = ws_pages[c + 14u];
       if (finer == SKIP) { continue; }
       if (finer < 32u && ((ws_parts[i].hidden >> finer) & 1u) == 1u) {
-        let by = zone_parts + ws_pages[c + 13u];   // counted over all models of its zone
-        if (ws_wanted(by, inst, chore.big, grow, away) > 0.0) { continue; }
+        let by = ws_pages[c + 13u];   // counted over all models of its kind
+        if (ws_wanted(cell, by, inst, chore.big, grow, away) > 0.0) { continue; }
       }
       // Leaf children have at most half the reach. Leave room for the
       // change in that ratio when distant detail softens. The cut itself
