@@ -26,6 +26,7 @@ struct ZoneRow {
   // The engine's own; zones don't know of them. The `w`s are for the picture of the ground:
   // 1 + where its row starts in the texture table, or 0, and how much of it shows.
   box_min: vec4f, box_max: vec4f,
+  sun_fog: vec4f,            // what the fog's colour turns to towards the sun; w = power, 0 = it doesn't
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in
@@ -35,10 +36,11 @@ struct InstanceRow { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, cell: vec2i, 
 // record starts. `material` has the weight of its detail << 16, 65535 being its own shape.
 struct PlacedRow { cluster: u32, instance: u32, material: u32, bits: u32 }
 // bits: 0-2 function in the group, 3 moves, 4-13 draw list, 14 no fog, 15 mirror, 16-23 cut-out level,
-//   27 has the numbers of a standard material. FROM_TABLE: `material` is a zone's row in the cells
+//   27 has the numbers of a standard material, 28 its own shader at every distance. FROM_TABLE: `material` is a zone's row in the cells
 //   table instead, and the cluster's own record names its material.
 const FROM_TABLE = 0xffffffffu;
 const STANDARD = 0x8000000u;
+const LIVE_LOOK = 0x10000000u;
 // A cluster that is drawn. `lamps`: up to eight lamps that reach it, a byte each, counted from 1
 // after `lamp_base`.
 struct SeenRow { cluster: u32, instance: u32, material: u32, bits: u32, lamps: vec2u, lamp_base: u32, spare: u32 }

@@ -69,6 +69,9 @@ pub mod group_flags {
     /// Only leaves: loose ones, or joined into one mesh far away. A group without this holds
     /// no leaves, but for the last two of a model and the zone's last.
     pub const LEAVES: u8 = 8;
+    /// Only shapes whose material is `material_flags::LIVE`. One single step, and its near pages
+    /// belong to it at every distance.
+    pub const LIVE: u8 = 16;
 }
 pub mod cluster_flags {
     /// Seen from both sides; the cone must not be used.
@@ -97,6 +100,8 @@ pub mod material_flags {
     pub const VERTEX_COLOR: u32 = 1;
     /// Its shader does its own fog: the engine adds none.
     pub const NO_FOG: u32 = 2;
+    /// Keeps its own shader at every distance: no painted colours, and no blend towards them.
+    pub const LIVE: u32 = 4;
 }
 pub mod alpha {
     pub const OPAQUE: u8 = 0;
@@ -374,7 +379,9 @@ records! {
         sky_material: u32,
         /// Its table of final colours in GRAD, counted from 1. 0 for the engine's own curve.
         grade: u32,
-        reserved: [f32; 19],
+        /// What the fog's colour turns to towards the sun, and how fast: the power. 0 for one colour all round.
+        sun_fog: [f32; 4],
+        reserved: [f32; 15],
     }
 
     Opening = 64 {

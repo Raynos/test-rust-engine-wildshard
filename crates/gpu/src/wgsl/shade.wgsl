@@ -147,10 +147,16 @@ fn ws_air(pos: vec3f, view: vec3f, dist: f32, low: vec3f, high: vec3f) -> f32 {
   if (leaves < max(into.x, max(into.y, into.z))) { return 0.0; }   // it misses the box
   return clamp(leaves, 0.0, dist);
 }
+// Haze in front of the sun has a colour of its own. With power 0 the zone's one colour stays, to the bit.
+fn ws_fog_color(view: vec3f, z: ZoneRow) -> vec3f {
+  let toward = -dot(view, z.sun_dir.xyz);
+  if (z.sun_fog.w <= 0.0 || toward <= 0.0) { return z.fog.rgb; }
+  return mix(z.fog.rgb, z.sun_fog.rgb, min(pow(toward, z.sun_fog.w), 1.0));
+}
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);
   let low = ws_low_fog(p.pos.y + p.view.y * p.air, p.pos.y, p.air, z.sky_zenith.w, z.sky_horizon.w);
-  return mix(z.fog.rgb, color, max(exp(-depth * depth - low), z.amb_up.w));
+  return mix(ws_fog_color(p.view, z), color, max(exp(-depth * depth - low), z.amb_up.w));
 }
 // three.js light: diffuse is albedo / PI, highlights are GGX. `strength` arrives from `to`.
 fn ws_light_from(to: vec3f, strength: vec3f, s: Surface, view: vec3f) -> vec3f {

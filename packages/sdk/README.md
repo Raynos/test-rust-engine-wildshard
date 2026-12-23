@@ -115,6 +115,10 @@ get fewer and bigger ones further away. It puts the leaves in a new order.
 that thick at y 0 and thins by e with every `height` metres up. It has no clear start. `most: 0.9` keeps all the haze together
 from hiding more than nine tenths, so far lights still show.
 
+**Haze towards the sun:** `zone.fog({ colour, density, sun: { colour: '#ffb070', power: 8 } })`.
+Looking at the sun, the haze has the second colour; further away it goes over into the first.
+The higher the power, the closer round the sun it stays. It needs a sun in the same space.
+
 **Movers.** The motion sets the object's position and rotation, inside its own group. A mover
 inside a mover rides on it.
 

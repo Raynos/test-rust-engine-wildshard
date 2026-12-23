@@ -65,7 +65,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     if (dot(at, axis) >= c.cone.w * length(at) + radius) { return; }
   }
   // Past the blend its own shader would do nothing, so the cheap baked one draws it.
-  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y) {
+  if (placed.bits == FROM_TABLE && !baked && (bits & LIVE_LOOK) == 0u && length(at) - radius > ws_frame.blend.y) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
   }
 

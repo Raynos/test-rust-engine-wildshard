@@ -72,6 +72,21 @@ test('low haze is stored, and is thicker low down', async () => {
   assert.ok(grey(0) > grey(80) + 60, `${grey(0)} low, ${grey(80)} high`);
 });
 
+test('haze has a second colour towards the sun, and only there', async () => {
+  const walls = (sun?: { colour: string; power: number }) => build((zone) => {
+    zone.fog({ colour: '#0000ff', density: 1, ...(sun ? { sun } : {}) }); zone.sun({ towards: [0, 0, -1], colour: '#ffffff', intensity: 1 });
+    for (const z of [-50, 50]) { const m = new THREE.Mesh(new THREE.BoxGeometry(30, 30, 1), new THREE.MeshStandardMaterial({ color: '#000000' })); m.position.z = z; zone.add(m); }
+  });
+  const warm = await walls({ colour: '#ff0000', power: 8 }), plain = await walls();
+  assert.deepEqual(warm.pack.spaces[0].fog.sun, { color: [1, 0, 0], power: 8 }); assert.deepEqual(checkPack(warm), []);
+  assert.equal('sun' in plain.pack.spaces[0].fog, false, 'nothing is written unless asked');
+  const { decodePng } = await import('../src/png.ts'), look = (o: typeof warm, z: number): number[] => { const { data, width, height } = decodePng(drawPicture(o, { from: [0, 0, 0], to: [0, 0, z], width: 32, height: 18, shadows: false })), at = ((height / 2) * width + width / 2) * 4; return [data[at], data[at + 2]]; };
+  const [red, blue] = look(warm, -50); assert.ok(red > blue + 100, `${red} red and ${blue} blue towards the sun`);
+  assert.deepEqual(look(warm, 50), look(plain, 50), 'the same as ever away from it');
+  warm.pack.spaces[0].fog.sun!.power = 0; assert.match(checkPack(warm).join('\n'), /needs a power over 0/);
+  warm.pack.spaces[0].fog.sun!.power = 8; warm.pack.spaces[0].sun = null; assert.match(checkPack(warm).join('\n'), /needs a sun/);
+});
+
 test('fog can stop short of hiding things, and each space has its own glow', async () => {
   const wall = (most?: number) => build((zone) => {
     zone.fog({ colour: '#ffffff', density: 1, ...(most === undefined ? {} : { most }) }); zone.sun(null); zone.glow(0.8);

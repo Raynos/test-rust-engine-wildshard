@@ -30,7 +30,7 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 | Tag | Record | Bytes | Holds |
 | --- | --- | ---: | --- |
 | `WRLD` | `FarRecord` | 4096 | the zone's far shape |
-| `SPAC` | `Space` | 256 | sun, sky, fog; starts with `ZoneRow` |
+| `SPAC` | `Space` | 256 | sun, sky, fog and its colour to the sun; starts with `ZoneRow` |
 | `MODL` | `Model` | 64 | model 0 is the zone itself |
 | `GRUP` | `Group` | 64 | detail groups, in two parts |
 | `EDGE` | u32 | 4 | group numbers, in two parts |

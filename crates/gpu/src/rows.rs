@@ -61,6 +61,8 @@ pub struct ZoneRow {
     pub box_min: [f32; 4],
     /// `w` is ours: how much of that picture shows, 0 to 1.
     pub box_max: [f32; 4],
+    /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round.
+    pub sun_fog: [f32; 4],
 }
 
 #[repr(C)]
@@ -208,6 +210,8 @@ impl PlacedRow {
     /// Add this for a standard material: `params[0].w` is how rough it is and `params[1].w`
     /// how metallic.
     pub const STANDARD: u32 = 1 << 27;
+    /// Add this for a material that keeps its own shader at every distance.
+    pub const LIVE: u32 = 1 << 28;
 
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
         debug_assert!(function < 8 && list < 1024);

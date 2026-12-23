@@ -241,11 +241,12 @@ export function drawPicture(open: OpenPack, options: ViewOptions = {}): Buffer {
     if (p.m.fog === false) fog = 0;
     if (air.low && p.m.fog !== false) { const a = P.y / air.low.height, e = eye[1] / air.low.height, k = a - e; fog = 1 - (1 - fog) * Math.exp(-air.low.density * dist * (Math.abs(k) < 1e-4 ? Math.exp(-a) : (Math.exp(-e) - Math.exp(-a)) / k)); }
     fog = Math.min(fog, air.most ?? 1);
+    const warm = air.sun && sun ? Math.max(0, -(P.vx * sun.dir[0] + P.vy * sun.dir[1] + P.vz * sun.dir[2])) ** air.sun.power : 0;
     const colour = [P.r, P.g, P.b], glow = [P.glowR, P.glowG, P.glowB];
     for (let k = 0; k < 3; k++) {
       let e = (sun?.color[k] ?? 0) * dot + (space.ambient.down[k] + (space.ambient.up[k] - space.ambient.down[k]) * up) * P.sky;
       for (const l of lamps) { const lx = l.p.x - P.x, ly = l.p.y - P.y, lz = l.p.z - P.z, d = Math.hypot(lx, ly, lz); if (d < l.r) e += (l.c[k] / Math.max(0.01, d * d)) * (1 - (d / l.r) ** 4) ** 2 * Math.max(0, (lx * P.nx + ly * P.ny + lz * P.nz) / d); }
-      lit[k] = ((colour[k] * e) / Math.PI + glow[k]) * (1 - fog) + air.color[k] * fog;
+      lit[k] = ((colour[k] * e) / Math.PI + glow[k]) * (1 - fog) + (air.sun ? air.color[k] + (air.sun.color[k] - air.color[k]) * warm : air.color[k]) * fog;
     }
   };
   const S3 = space.sky, plain = (_x: number, y: number): Vec3 => { const up = 1 - (1 - Math.min(1, Math.max(0, y))) ** 3, down = 1 - (1 - Math.min(1, Math.max(0, -y))) ** 6; return S3.horizon.map((v, k) => (v + (S3.zenith[k] - v) * up) * (1 - down) + S3.ground[k] * down) as Vec3; }, skyAt = options.sky ?? plain;

@@ -97,6 +97,7 @@ json! {
     }
     Leaves { each: u32, steps: Vec<(u32, f64)>, }
     LowFog { density: f32, height: f32, }
+    SunFog { color: V3, power: f32, }
     Extra { name: String, size: u32, data: Ref, }
     Instances {
         mesh: usize,
@@ -204,6 +205,8 @@ json! {
         low: Option<LowFog>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         most: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sun: Option<SunFog>,
     }
     Opening { from: usize, to: usize, quad: Vec<V3>, }
     Mover {
@@ -487,6 +490,12 @@ impl Pack {
                     return Err(format!("spaces[{i}].grade has {n} entries, not 32 x 32 x 32"));
                 }
             }
+            if let Some(f) = &s.fog.sun {
+                finite(&f.color, format!("spaces[{i}].fog.sun"))?;
+                if !(f.power.is_finite() && f.power > 0.0) || s.sun.is_none() {
+                    return Err(format!("spaces[{i}].fog.sun needs a power over 0, and a sun"));
+                }
+            }
             for (what, v) in [("fog.most", s.fog.most), ("glow", s.glow)] {
                 if v.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
                     return Err(format!("spaces[{i}].{what} must be 0 to 1"));
@@ -657,7 +666,7 @@ impl PackBuilder {
                     material: None,
                 },
                 ambient: Ambient { up: [0.6, 0.7, 0.9], down: [0.2; 3] },
-                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None },
+                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None, sun: None },
                 halo: [0.5, 0.6, 0.8],
                 exposure: 1.0,
                 glow: None,

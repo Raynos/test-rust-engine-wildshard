@@ -112,7 +112,8 @@ interface Texture { name: string; w: number; h: number; layers: number; srgb: bo
 interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3 } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
-         most?: number /*fog never hides more than this share, 0 to 1; default 1*/ };
+         most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
+         sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
   mist?: [number, number] /*what the zone's own mist hides: metres, share; only quiets the cook's warning*/;
@@ -194,6 +195,9 @@ the same ones:
   to that. `low` adds haze that lies in the valleys: density `low.density * exp(-y / low.height)`
   summed along the line of sight, with y in zone metres, multiplied onto the same result.
   `most` limits the total, so a bright city still shows from the next zone.
+  With `sun` the fog's colour is `mix(color, sun.color, max(0, dot(look, sun.dir))^power)`, where
+  `look` goes from the eye to the surface. How much fog there is stays the same. A zone's shaders
+  don't get these four numbers: `ZoneRow` below is unchanged.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get

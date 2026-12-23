@@ -64,6 +64,7 @@ export interface SkyOptions { zenith: ColorRepresentation; horizon: ColorReprese
 export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ density?: number; /** Metres of clear air first. */ start?: number; /** Instead of density: where it is almost solid. */ end?: number;
   /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
   /** The haze never hides more than this share, 0 to 1, so far lights still show. */ most?: number;
+  /** Its colour towards the sun. The higher the power, the closer round the sun: at 8 half of it is left 24 degrees away. */ sun?: { colour: ColorRepresentation; power: number };
 }
 export interface LightOptions {
   at: Point; colour?: ColorRepresentation; /** Candela, as in three.js. */ intensity?: number; /** Metres it reaches. */ range: number;

@@ -818,6 +818,9 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         if m.flags & material_flags::NO_FOG != 0 {
             bits |= PlacedRow::NO_FOG;
         }
+        if m.flags & material_flags::LIVE != 0 && m.shader != NONE {
+            bits |= PlacedRow::LIVE;
+        }
         if m.screen == 2 {
             bits |= PlacedRow::MIRROR;
         }

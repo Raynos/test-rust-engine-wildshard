@@ -471,6 +471,30 @@ mod tests {
         }
     }
 
+    /// A material that keeps its own shader keeps it in all three places that ask how far away it is.
+    #[test]
+    fn a_live_material_has_no_distance() {
+        use crate::rows::PlacedRow;
+        let code = group(&[shader("smoke", true)], Alpha::Blend);
+        assert!(code.contains(&format!("LIVE_LOOK = {:#x}u;", PlacedRow::LIVE)));
+        assert_eq!(
+            code.matches("ws_frame.blend.x").count(),
+            1,
+            "only ws_keep asks"
+        );
+        assert_eq!(code.matches("= ws_keep(").count(), 2);
+        assert!(
+            CULL.contains("(bits & LIVE_LOOK) == 0u && length(at) - radius > ws_frame.blend.y")
+        );
+        // No other use of the bit, nor of the one that `vs` hands to `fs`.
+        let all = PlacedRow::bits(7, true, 1023, 255)
+            | PlacedRow::MIRROR
+            | PlacedRow::NO_FOG
+            | PlacedRow::STANDARD;
+        assert_eq!(all & PlacedRow::LIVE, 0);
+        assert_eq!(0xffc00f & 32, 0);
+    }
+
     /// `ws_cluster` in world.wgsl reads these by number.
     #[test]
     fn page_records_are_where_the_shader_looks() {

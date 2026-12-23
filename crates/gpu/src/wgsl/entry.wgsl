@@ -26,6 +26,11 @@ fn ws_oct(e: vec2f) -> vec3f {
 const BAKED = 0xffffu;   // the material number of the engine's own look
 const HAS_UV = 64u;      // a cluster whose points keep a texture's u and v
 
+// How much of a thing's own shader is left at a distance: none past the blend, unless it is marked to keep it.
+fn ws_keep(dist: f32, live: bool) -> f32 {
+  return select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, dist), 1.0, live);
+}
+
 // One point's numbers, as stored. Positions are in grid steps.
 struct Stored { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, light: vec2f }
 fn ws_point(at: u32) -> Stored {
@@ -105,7 +110,7 @@ fn ws_point(at: u32) -> Stored {
 //@MOVES
       default: {}
     }
-    let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base));
+    let keep = ws_keep(length(v.pos + base), (placed.bits & LIVE_LOOK) != 0u);
     let far = length(offset);
     v.pos += offset * keep * min(1.0, 2.0 / max(far, 1e-4));   // never more than 2 m
   }
@@ -142,8 +147,10 @@ fn ws_point(at: u32) -> Stored {
     if (c.uv_step.x < 2e-5) { o.extra.x *= f32(weight) / 65535.0; }
     o.uv = local.xz / CELL + 0.5;
   }
-  // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
-  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u);
+  // The draw list isn't needed any more; bit 4 now says the material has standard numbers, and
+  // bit 5 that it keeps its own shader at every distance.
+  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u)
+           | select(0u, 32u, (placed.bits & LIVE_LOOK) != 0u);
   o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
   o.lamps = vec3u(placed.lamps, placed.lamp_base);
   if (ws_frame.cam_cell.z != 0) {
@@ -182,7 +189,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];
   ws_first_live = ws_own(z).x;
-  let keep = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
+  let keep = ws_keep(p.dist, (v.ids.z & 32u) != 0u);
   ws_lamps_here = v.lamps;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
 //@SCREEN
