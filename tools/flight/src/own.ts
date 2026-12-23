@@ -63,3 +63,8 @@ export async function ownServer({ build, data, worlds, server = SERVER }: Own): 
     return { url, close: () => { forget(); process.off("exit", kill); kill(); } };
   } catch (e) { kill(); throw e; }
 }
+
+/** The world an address names, or undefined. In a series a scenario may follow it: `?world=world#corner-dive`. */
+export function worldIn(address: string): string | undefined {
+  return new URLSearchParams(address.split("#")[0].split("?")[1] ?? "").get("world") || undefined;
+}

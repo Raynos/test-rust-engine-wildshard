@@ -1,3 +1,4 @@
+import { worldIn } from "../src/own.ts";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,4 +52,11 @@ test("a server that has gone meanwhile is refused", async () => {
 });
 test("a server that ends at once is told", async () => {
   await assert.rejects(ownServer({ ...made(), server: "/usr/bin/false" }), /ended at once \(1\)/);
+});
+
+test("the world is read from an address that ends in a scenario too", () => {
+  assert.equal(worldIn("/x/dist?menu=0&world=world#corner-dive"), "world");
+  assert.equal(worldIn("/x/dist?world=kinds-9&menu=0"), "kinds-9");
+  assert.equal(worldIn("/x/dist?menu=0#world=no"), undefined);
+  assert.equal(worldIn("/x/dist"), undefined);
 });

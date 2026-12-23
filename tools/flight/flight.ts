@@ -7,6 +7,7 @@ import { EXIT, type Group } from "./src/judge.ts";
 import { OUT } from "./src/native.ts";
 import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
 import { loadScenario, scenarioNames } from "./src/scenario.ts";
+import { worldIn } from "./src/own.ts";
 import { Steps, heldByParent, takeTurn } from "./src/steps.ts";
 
 const HELP = `flight: does Engine 2 really hold 120 FPS?
@@ -125,7 +126,7 @@ const need = (what: string, x: string | undefined) => { if (!x) throw new Error(
 function checkBuild(url: string, named: boolean, data: string | undefined) {
   const folder = need("--data <folder with the worlds>", data);
   if (!named) return;
-  const world = need("the world, as in <folder>?world=world,", new URLSearchParams(url.split("?")[1]).get("world") ?? undefined);
+  const world = need("the world, as in <folder>?world=world,", worldIn(url));
   if (!existsSync(join(folder, `${world}.wsworld`))) throw new Error(`${join(folder, `${world}.wsworld`)} isn't there`);
 }
 /** The address given, a build's folder on a server of our own, or our own pretend engine. `worlds`: those that will
@@ -137,7 +138,7 @@ async function address(i = 0, worlds?: string[]): Promise<string> {
   const [build, query = ""] = url.split("?");
   if (existsSync(join(build, "client_bg.wasm"))) {
     const { ownServer } = await import("./src/own.ts");
-    worlds ??= [need("the world, as in <folder>?world=world,", new URLSearchParams(query).get("world") ?? undefined)];
+    worlds ??= [need("the world, as in <folder>?world=world,", worldIn(url))];
     const own = await ownServer({ build, data: dataFor(i), worlds, server: v.server });
     return `${own.url}?${query}`;
   }
