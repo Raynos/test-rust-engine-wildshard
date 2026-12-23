@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
-import { compare, decodePng, encodePng, findHoles, flatness, type Picture } from "../src/picture.ts";
+import { compare, decodePng, encodePng, findHoles, findSlits, flatness, type Picture } from "../src/picture.ts";
 
 const picture = (w: number, h: number, at: (x: number, y: number) => [number, number, number]): Picture => {
   const rgba = new Uint8Array(w * h * 4);
@@ -40,6 +40,13 @@ test("one magenta pixel is a hole; pink and purple are not", () => {
   const p = picture(50, 50, (x, y) => (x === 20 && y === 30 ? [255, 0, 255] : x === 5 ? [255, 60, 255] : [200, 0, 255]));
   assert.deepEqual(findHoles(p), { pixels: 1, box: [20, 30, 20, 30] });
   assert.equal(findHoles(wavy).pixels, 0);
+});
+test("a slit thinner than a pixel is seen by its tint; broad pink things aren't slits", () => {
+  const tinted = [151, 33, 164] as const, ground = (x: number) => [60 + x, 70, 50] as const;
+  const p = picture(50, 50, (x, y) => (x === 20 && y >= 10 && y < 30 ? [...tinted] : [...ground(x)]));
+  assert.deepEqual([findHoles(p).pixels, findSlits(p)], [0, { pixels: 20, box: [20, 10, 20, 29] }]);
+  assert.equal(findSlits(picture(50, 50, (x, y) => (x > 10 && x < 30 && y > 10 && y < 30 ? [...tinted] : [...ground(x)]))).pixels, 0, "a pink field");
+  assert.equal(findSlits(picture(50, 50, (x) => (x === 20 ? [200, 130, 190] : [...ground(x)]))).pixels, 0, "a pale pink stalk");
 });
 test("flat pictures are known, whatever the frame counter does", () => {
   const p = picture(100, 100, (x, y) => (y < 16 ? [x * 2, 0, 0] : [9, 9, 9]));

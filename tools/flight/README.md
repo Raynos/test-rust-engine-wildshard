@@ -219,6 +219,7 @@ taken without the zones' own shapes and without copies, to tell which of them a 
 files that come slowly. `return` only flies forwards; `away` flies backwards from the same pines, with the same view; `forest` looks down on Pine Hollow from 60 m, at 10 and at 50 m/s. `nalati` goes from the start in the village over the
 border to Nalati. `trees-leave` (`--size 1476x830`) flies backwards from Pine Hollow's trees, 250 to 1,250 m, and from
 Driftwood's palms, 900 to 3,000 m, to show at what distance trees go. A film also looks for holes, and says "no hole" only if one made on purpose showed up.
+It also names slits and pinholes thinner than a pixel, which only tint the picture; the page shows them as fine lines or dots.
 `film-look` also counts pieces that float: small dark islands in front of the sky that touch nothing and stay longer
 than a tenth of a second. It looks only above the horizon and only before a bright, bluish or white sky; with less than
 5% of that in the picture it says that nobody checked. `flight film-floats <new> <old>` lists

@@ -4,7 +4,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, re
 import { loadavg } from "node:os";
 import { join } from "node:path";
 import { openFilm } from "./film.ts";
-import { decodePng, encodePng, findHoles, type Holes, type Picture } from "./picture.ts";
+import { decodePng, encodePng, findHoles, findSlits, type Holes, type Picture } from "./picture.ts";
 import { closeUp, counted, jumped, type Jumped, leapt, type Leapt, type Page, poseAt, toldJumped } from "./popfly.ts";
 import { Comparers, Finder, type Look, type Pop, type Work, sizeOf } from "./pops.ts";
 import { type Floating, Floats, floorOf, islands, LASTS, skyShare } from "./floats.ts";
@@ -15,7 +15,7 @@ import type { Delivery } from "./stepper.ts";
 
 /** Pictures kept before and after each part, because the finder can't judge the first and last few. */
 const ROUND = 6;
-interface Shot { t: number; pose: Pose; stream: Record<string, unknown>; /** Magenta in the picture as it was copied; missing where nobody looked. */ holes?: Holes }
+interface Shot { t: number; pose: Pose; stream: Record<string, unknown>; /** Magenta in the picture as it was copied; missing where nobody looked. */ holes?: Holes; /** Slits thinner than a pixel; missing in older films. */ slits?: Holes }
 interface Part { name: string; first: number; pictures: number; file: string; width: number; height: number; /** Magenta pixels in its last view with the land left out on purpose. None: then holes can't be seen in this film. */ control?: number }
 export interface Filmed { url: string; build: string; scenario: string; size: string; perSecond: number; /** Frames a second that the engine drew; missing in films where it was perSecond. */ frames?: number; delivery: Delivery | null; seconds: number; load: [number, number]; said: string; shots: Shot[]; parts: Part[] }
 
@@ -32,9 +32,14 @@ export function half({ width, height, rgba }: Picture): Uint8Array {
  *  a pixel is the mean of four, so a hole must be three pixels of the screen wide and high to be seen for sure. */
 export function toldHoles({ parts, shots }: Pick<Filmed, "parts" | "shots">): { ok: boolean; text: string } {
   const blind = parts.filter((p) => !p.control).map((p) => p.name), looked = shots.filter((s) => s?.holes), bad = looked.filter((s) => s.holes!.pixels);
-  if (bad.length) return { ok: false, text: `HOLES in ${bad.length} of ${looked.length} pictures: ${bad.slice(0, 12).map((s) => `${s.t.toFixed(2)} s ${s.holes!.pixels} pixels at ${s.holes!.box!.join(",")}`).join("; ")}` };
+  // A few tinted pixels may be a flower; a slit has more of them.
+  const thin = looked.filter((s) => (s.slits?.pixels ?? 0) >= 8), worst = thin.reduce((m, s) => (s.slits!.pixels > (m?.slits!.pixels ?? 0) ? s : m), thin[0]);
+  const slits = thin.length ? `SLITS thinner than a pixel in ${thin.length} of ${looked.length} pictures, ${thin[0].t.toFixed(2)} to ${thin.at(-1)!.t.toFixed(2)} s, most at ${worst.t.toFixed(2)} s: ${worst.slits!.pixels} pixels at ${worst.slits!.box!.join(",")}` : "";
+  if (bad.length) return { ok: false, text: `${slits && `${slits}; `}HOLES in ${bad.length} of ${looked.length} pictures: ${bad.slice(0, 12).map((s) => `${s.t.toFixed(2)} s ${s.holes!.pixels} pixels at ${s.holes!.box!.join(",")}`).join("; ")}` };
   if (blind.length || looked.length < parts.reduce((n, p) => n + p.pictures, 0)) return { ok: false, text: `holes: NOT CHECKED${blind.length ? `, a hole made on purpose was not seen in ${blind.join("; ")}` : ""}` };
-  return { ok: true, text: `no hole in ${looked.length} pictures (a hole made on purpose was seen)` };
+  if (slits) return { ok: false, text: slits };
+  if (looked.some((s) => !s.slits)) return { ok: true, text: `no hole in ${looked.length} pictures (a hole made on purpose was seen); slits thinner than a pixel: NOT CHECKED` };
+  return { ok: true, text: `no hole and no slit in ${looked.length} pictures (a hole made on purpose was seen)` };
 }
 /** The picture without its fourth byte. */
 const bare = ({ width, height, rgba }: Picture): Uint8Array => { const out = new Uint8Array(width * height * 3); for (let i = 0, j = 0; i < out.length; i += 3, j += 4) { out[i] = rgba[j]; out[i + 1] = rgba[j + 1]; out[i + 2] = rgba[j + 2]; } return out; };
@@ -79,15 +84,15 @@ export async function flyFilm(page: Page, o: { scenario: Scenario; legs: Leg[]; 
       const pose = poseAt(s, i / o.perSecond), mine = parts.flatMap((p, k) => (i >= p.first && i < p.first + p.pictures ? [files[k]] : []));
       if (i > start && every > 1) await page.steps.along(Array.from({ length: every - 1 }, (_, k) => poseAt(s, (i - 1 + (k + 1) / every) / o.perSecond)), 1000 / o.perSecond / every);
       await page.steps.pose(pose);
-      let holes: Holes | undefined;
+      let holes: Holes | undefined, slits: Holes | undefined;
       if (mine.length) {
         const picture = await page.steps.step(1000 / o.perSecond / every, true, part), small = part === 1 ? half(picture) : bare(picture);
-        holes = findHoles(picture);
+        holes = findHoles(picture); slits = findSlits(picture);
         if (holes.pixels && !shots.some((s) => s?.holes?.pixels)) writeFileSync(join(o.folder, "first-hole.png"), encodePng(picture));
         await film.add(picture);
         for (const f of mine) writeSync(f, small);
       } else await page.steps.step(1000 / o.perSecond / every, false);
-      shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes } : {}) };
+      shots[i] = { t: i / o.perSecond, pose, stream: await page.stream(), ...(holes ? { holes, slits } : {}) };
       if (Date.now() - told > 30_000) { told = Date.now(); steps.say(`picture ${i + 1} of ${pictures}, ${((told - began) / 1000 / (i - start + 1)).toFixed(2)} s each, load ${loadavg()[0].toFixed(0)}`); }
     }
     const report: Filmed = { url: page.url, build: page.build, scenario: s.name, size: page.size, perSecond: o.perSecond, frames: every * o.perSecond, delivery: o.delivery, seconds: length, load: [load0, loadavg()[0]], said: await film.end(), shots, parts };

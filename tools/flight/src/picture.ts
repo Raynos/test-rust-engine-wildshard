@@ -96,6 +96,20 @@ export function findHoles(p: Picture): Holes {
   }
   return { pixels, box: pixels ? [x0, y0, x1, y1] : null };
 }
+/** Slits and pinholes thinner than a pixel, which `findHoles` can't see: at half size their magenta is mixed with what is
+ *  beside it. Counts pixels that are clearly tinted with it while the picture two pixels away on both sides isn't. */
+export function findSlits(p: Picture): Holes {
+  const { width, height, rgba } = p, tint = (i: number) => Math.min(rgba[i * 4], rgba[i * 4 + 2]) - rgba[i * 4 + 1];
+  let pixels = 0, x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 2; y < height - 2; y++) for (let x = 2; x < width - 2; x++) {
+    const i = y * width + x;
+    if (tint(i) <= 90 || Math.abs(rgba[i * 4] - rgba[i * 4 + 2]) >= 60) continue;
+    if (!(tint(i - 2) < 45 && tint(i + 2) < 45) && !(tint(i - 2 * width) < 45 && tint(i + 2 * width) < 45)) continue;
+    pixels++;
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  return { pixels, box: pixels ? [x0, y0, x1, y1] : null };
+}
 
 /** The share of the picture taken by its commonest colour (in steps of 8), leaving out
  *  the frame counter's strip. Near 1 means there is nothing in it. */

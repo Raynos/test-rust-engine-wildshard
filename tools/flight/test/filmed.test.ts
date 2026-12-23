@@ -70,6 +70,11 @@ test("a film without holes is only called so when a hole made on purpose was see
   assert.match(toldHoles(film(undefined, none, none)).text, /NOT CHECKED/);
   assert.match(toldHoles(film(900, none, undefined)).text, /NOT CHECKED/);
   const bad = toldHoles(film(900, none, { pixels: 4, box: [1, 2, 3, 4] }));
+  const slit = film(900, none, none); for (const s of slit.shots) s!.slits = { pixels: 0, box: null };
+  assert.match(toldHoles(slit).text, /^no hole and no slit/);
+  assert.match(toldHoles(film(900, none, none)).text, /slits thinner than a pixel: NOT CHECKED/);
+  slit.shots[1]!.slits = { pixels: 20, box: [5, 6, 5, 25] };
+  assert.deepEqual([toldHoles(slit).ok, /^SLITS thinner than a pixel in 1 of 2 .* 20 pixels at 5,6,5,25/.test(toldHoles(slit).text)], [false, true]);
   assert.deepEqual([bad.ok, /HOLES in 1 of 2 pictures: 1\.00 s 4 pixels at 1,2,3,4/.test(bad.text)], [false, true]);
 });
 test("floating pieces are told, and too little sky is never told as none", () => {
