@@ -16,6 +16,7 @@ a zone that depends on the SDK. `<zone>` is a folder or a slug.
 | `wshard check <zone>` | Builds twice in fresh processes, compares |
 | `wshard inspect <pack>` | Lists what a pack holds |
 | `wshard compare <old> <new>` | Finds surface that is gone, new or moved |
+| `wshard places <old> <new> <list>` | Finds named places that moved or were covered |
 
 - `--variant travel` builds the easy-to-cross version into `out/<slug>.travel.wspack`. With
   `check` it also tests the travel rules. It then lists everything drawn on a
@@ -420,6 +421,26 @@ too far off can be locked, and the simplifier run again (`slim` in zones/driftwo
 Two faults it was made for, neither seen in the counts: meshoptimizer's simplifier with 'Permissive'
 folds a sheet with a front and a back up to nothing, as such a sheet has no rim; and a repeated
 piece cut out of a block needs the block's place in its matrix.
+
+## After changing land, or anything large
+
+`wshard places old.wspack new.wspack places.json` looks at every named place in both packs, at each metre
+of its circle, drawn and solid. It once found a mountain over an arena and half a lake, when the skyline,
+the roads and some places picked by hand had all looked right.
+
+```json
+[{ "name": "the ford", "x": 0, "z": 226, "r": 8 }, { "name": "the mine", "x": 0, "z": 226, "r": 20, "hi": -5 }]
+```
+
+- **List all of the zone's places,** from its own tables, not only those near the change. `lo` and `hi`
+  keep to some heights, `space` to one space.
+- It tells how the land moved apart from what stands on it. `--ground 'verge|valley'` names the zone's land
+  when its meshes aren't called ground, land, valley, terrain or floor.
+- It first lists all things that differ, plants too, and which squares of 10 m they left. **Every line
+  needs a reason.** Half a ring of banners is only a slightly smaller number in the fingerprint.
+- It fails when a place differs, also on purpose. Read the lines, and say why in the commit.
+- A place where neither pack has a surface is named as not checked, and fails too.
+- Movers, grass fields, colours and light aren't compared, nor is the cooked file.
 
 ## Tests
 

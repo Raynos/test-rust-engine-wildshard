@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { comparePacks, touching, type Look, type Move, type Spot } from './compare.ts';
 import { compareWithLast } from './fingerprint.ts';
+import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
@@ -21,15 +22,17 @@ wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it i
 wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
 wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
+wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
 
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
                --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
-compare        --within .1        metres a surface may be off
+compare        --within .1        metres a surface may be off (places: .2)
                --spot .5          square metres a spot may have before the run fails
-               --only <words>     only surfaces whose "mesh, material" fits this pattern`;
+               --only <words>     only surfaces whose "mesh, material" fits this pattern
+places         --ground <words>   the meshes that are the land, if they aren't called ground, land, valley, terrain or floor`;
 // In `--from -40,8,10` the value starts with a dash, which parseArgs would take for another flag, so join the two.
 const given: string[] = [];
 for (const word of process.argv.slice(2)) {
@@ -41,7 +44,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -165,6 +168,26 @@ function compare(): number {
   return large ? 1 : 0;
 }
 
+/** Fails if anything solid or drawn is new, gone or moved at a named place. What changed elsewhere is listed first: each line needs a reason. */
+function places(): number {
+  if (!positionals[3]) throw new Error('places needs two packs and a list of places.\n  Fix: wshard places <old pack> <new pack> <places.json>, with [{ "name": "the ford", "x": 0, "z": 226, "r": 8 }]');
+  const within = Number(flags.within ?? .2), list = JSON.parse(readFileSync(resolve(positionals[3]), 'utf8')) as Place[], only = flags.only ? { only: new RegExp(flags.only) } : {}; if (!(within > 0)) throw new Error('--within takes a number.\n  Fix: --within .2');
+  for (const [i, p] of list.entries()) if (typeof p?.name !== 'string' || ![p.x, p.z, p.r].every(Number.isFinite) || !(p.r > 0)) throw new Error(`Place ${i + 1} in the list isn't whole: ${JSON.stringify(p)}\n  Fix: give it a name, x, z and a radius r`);
+  if (!list.length) throw new Error('The list has no places.\n  Fix: name at least one');
+  const old = readPack(resolve(target)), next = readPack(resolve(positionals[2])), squares = (l: [number, number][]): string => `${l.slice(0, 4).map((q) => q.join(' ')).join(', ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}`;
+  print('Things that differ, plants too. Each needs a reason:', compareThings(old, next, only).map((t) => `${t.name} (${t.space}): ${thousands(t.triangles[0])} triangles before, ${thousands(t.triangles[1])} now; ${thousands(t.copies[0])} copies before, ${thousands(t.copies[1])} now; ${t.squares} squares of 10 m differ${t.empty.length ? `; gone from ${squares(t.empty)}` : ''}${t.fresh.length ? `; new at ${squares(t.fresh)}` : ''}`));
+  const ground = flags.ground ? new RegExp(flags.ground) : GROUND, move = (m: Most): string => `${m.by.toFixed(2)} m at ${m.x} ${m.z}, ${thousands(m.columns)} columns over ${within} m`; if (!next.pack.meshes.some((m) => ground.test(m.name))) throw new Error(`No mesh of the new pack is the land by ${ground}.\n  Fix: --ground 'words in its name'`);
+  const what = (l: Change[]): string => l.slice(0, 4).map((c) => `${c.mesh} in ${thousands(c.columns)} (${c.at.map((v) => v.toFixed(1)).join(', ')})`).join('; '), empty: string[] = []; let bad = 0;
+  for (const { place, drawn, solid, most, ground: land } of comparePlaces(old, next, list, { within, ground, ...only })) {
+    if (!drawn.columns && !solid.columns) { empty.push(place.name); continue; }
+    const lines = ([['drawn', drawn], ['solid', solid]] as const).flatMap(([how, l]) => [...(l.fresh.length ? [`${how}, new: ${what(l.fresh)}`] : []), ...(l.gone.length ? [`${how}, gone: ${what(l.gone)}`] : [])]); if (!lines.length) continue;
+    bad++; print(`${place.name}: higher in ${thousands(solid.higher)} of ${thousands(solid.columns)} solid columns`, [...(Number.isNaN(land.old) && Number.isNaN(land.now) ? [] : [`ground in the middle ${land.old.toFixed(2)} -> ${land.now.toFixed(2)}; it moves by at most ${move(land.most)}`]), `highest solid thing moves by at most ${move(most)}`, ...lines]);
+  }
+  if (empty.length) print('NOT CHECKED, no surface there in either pack. Look at their x, z, lo and hi:', empty);
+  const fine = list.length - bad - empty.length; console.log(bad || empty.length ? `NOT CLEAN: ${bad} of ${list.length} places differ, ${empty.length} not checked, ${fine} are as they were (${within} m)` : `Clean: all ${list.length} places are as they were (${within} m)`);
+  return bad || empty.length ? 1 : 0;
+}
+
 function create(): number {
   if (!/^[a-z][a-z0-9-]*$/.test(target)) throw new Error(`'${target}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
   const root = repoRoot(process.cwd()), folder = join(root, 'zones', target), template = fileURLToPath(new URL('../template/', import.meta.url));
@@ -176,7 +199,7 @@ function create(): number {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }
