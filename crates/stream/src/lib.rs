@@ -12,6 +12,7 @@ pub mod layout;
 pub mod costs;
 pub mod follow;
 mod load;
+pub mod nearest;
 pub mod meta;
 pub mod pool;
 pub mod pos;

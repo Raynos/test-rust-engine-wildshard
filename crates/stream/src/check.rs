@@ -1,7 +1,7 @@
 //! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
 //! notes, so a mistake in the brain can't hide itself.
 
-use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, DrawEntry, EASING, FIXED, NO_SLOT, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
+use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS};
 use crate::layout::mix;
 use crate::meta::NEAR;
 use crate::seats::{Needing, RUNGS};
@@ -528,6 +528,59 @@ pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     .collect()
 }
 
+/// A batch of copies: which it is, and how it came to be drawn.
+pub struct Batch {
+    pub which: (u32, u32),
+    pub away: f32,
+    /// From here on it takes over from the shapes that its copies are joined into far away.
+    pub due_at: f32,
+    pub loaded: bool,
+    pub on: bool,
+    pub seen: bool,
+    /// Drawn from this frame on. Then: by how many pixels its copies' shapes differ from the joined ones.
+    pub step_px: Option<f32>,
+}
+
+/// All batches that the brain knows, for telling how each came.
+pub fn batches(b: &Brain) -> Vec<Batch> {
+    let model = |n: &Node| n.cap != NO_CAP;
+    let mut finer: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, n) in b.nodes.iter().enumerate() {
+        if n.is(USED) && n.is(ON) && !n.is(FIXED) && model(n) {
+            n.parents().iter().for_each(|p| finer.entry(p >> 5).or_default().push(i));
+        }
+    }
+    let far = |n: &Node| b.far(&b.soft, [n.reach, n.cap], true);
+    let mut out = Vec::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.is(COPIES) && !model(n)) {
+        let away = box_dist(b.local(n.cell), &n.bx);
+        // The coarsest step of its models that is drawn already, for others' sake.
+        let mut reach = 0.0f32;
+        for p in n.parents().iter().filter(|p| model(&b.nodes[(**p >> 5) as usize])) {
+            for &i in finer.get(&(p >> 5)).into_iter().flatten() {
+                if away < far(&b.nodes[i]) {
+                    reach = reach.max(b.nodes[i].reach);
+                }
+            }
+        }
+        let step = b.cfg.limit_px * b.whole(reach) / away.max(1.0);
+        out.push(Batch {
+            which: (n.cell, n.group),
+            away,
+            due_at: far(n),
+            loaded: b.pages.assets[n.asset as usize].state == State::Live,
+            on: n.is(ON),
+            seen: b.sees(n.cell, &n.bx),
+            step_px: (n.is(ON) && n.on_at == b.frame).then_some(step),
+        });
+    }
+    out
+}
+
+/// A batch that came or went with a step: zone and group, metres away, pixels that the whole change is worth, weight
+/// before and after.
+pub type Step = ((u32, u32), f32, f32, [f32; 2]);
+
 /// Watches how fast shapes change on the screen, from one frame to the next.
 #[derive(Default)]
 pub struct Pace {
@@ -537,17 +590,47 @@ pub struct Pace {
     pub most: [f32; 2],
     /// Batches that came on or went off with a step, against all that did.
     pub steps: [u32; 2],
+    /// Those with a step.
+    pub which: Vec<Step>,
+    /// The most that what grows out of nothing grew or shrank in a frame, against what is allowed.
+    pub growth: f32,
+    /// The most by which the detail of copies changed in a frame, in halvings: on the card, and in the brain's
+    /// own cut.
+    pub shift: [f32; 2],
+    soft: Option<[[f32; 2]; 2]>,
+    /// Slides that came into view half way, begun where nobody saw them.
+    pub half: u32,
+    hidden: std::collections::HashSet<(u32, u32)>,
 }
 
 impl Pace {
     /// After a frame of the brain. `dt`: what it took. After a jump of the camera use a new one.
     pub fn look(&mut self, b: &Brain, dt: f32) {
-        let mut now = HashMap::new();
+        let s = b.softness_of_models();
+        let soft = [[s.all, s.far], b.soft.models].map(|[all, far]| [all.log2(), far]);
+        // Right after a jump detail goes where it fits at once.
+        if let Some(was) = self.soft.replace(soft).filter(|_| !b.settling) {
+            self.shift = [0, 1].map(|k| self.shift[k].max((soft[k][0] - was[k][0]).abs() + (soft[k][1] - was[k][1]).abs()));
+        }
+        let (mut now, mut hidden) = (HashMap::new(), std::collections::HashSet::new());
         for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
             let w = if n.is(ON) { n.w } else { 0.0 };
             now.insert((n.cell, n.group), w);
+            if n.is(EASING) {
+                let sees = b.sees(n.cell, &n.bx);
+                self.half += u32::from(sees && self.hidden.contains(&(n.cell, n.group)));
+                if !sees {
+                    hidden.insert((n.cell, n.group));
+                }
+            }
             let Some(&was) = self.was.get(&(n.cell, n.group)) else { continue };
             let (batch, d) = (b.is_batch(n), box_dist(b.local(n.cell), &n.bx));
+            if w != was && b.grows(n) && b.sees(n.cell, &n.bx) {
+                // Flying fast it may take less, see `GROW_WAY`.
+                let takes = b.cfg.late_most_s[1].min(GROW_WAY / b.speed.max(1.0));
+                self.growth = self.growth.max((w - was).abs() * takes / dt);
+                continue;
+            }
             if w == was || !b.sees(n.cell, &n.bx) || !(batch || n.is(EASING)) {
                 continue;
             }
@@ -555,11 +638,14 @@ impl Pace {
             let k = usize::from(batch);
             self.most[k] = self.most[k].max(px / dt);
             if batch && (w == 0.0 || was == 0.0) {
-                self.steps[0] += u32::from(px > 0.5);
+                if px > 0.5 {
+                    self.steps[0] += 1;
+                    self.which.push(((n.cell, n.group), d, px / (w - was).abs(), [was, w]));
+                }
                 self.steps[1] += 1;
             }
         }
-        self.was = now;
+        (self.was, self.hidden) = (now, hidden);
     }
 }
 

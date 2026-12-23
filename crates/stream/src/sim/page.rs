@@ -28,7 +28,7 @@ const PARTS: usize = 1_310_720;
 /// `PLANT_ERROR` in draw.rs.
 const PLANT_ERROR: f32 = 6.0;
 /// A shader may move a point this far.
-const MOVE: f32 = 2.0;
+pub(super) const MOVE: f32 = 2.0;
 
 pub(super) struct Cluster {
     pub(super) centre: V3,
@@ -93,7 +93,7 @@ pub struct PageFile {
     has_near: Vec<bool>,
     pub(super) groups: Vec<Group>,
     /// Ball and groups of each model.
-    models: Vec<([f32; 4], Vec<u32>)>,
+    pub(super) models: Vec<([f32; 4], Vec<u32>)>,
     record: Vec<Cluster>,
     meadows: Vec<Meadow>,
     /// Rows it needs for the parts of its models.
@@ -411,7 +411,7 @@ pub(super) fn planes(eye: &Eye) -> [V3; 5] {
     [side(right, f / eye.aspect), side(right, -f / eye.aspect), side(up, f), side(up, -f), ahead]
 }
 
-fn in_view(planes: &[V3; 5], from_eye: V3, radius: f32) -> bool {
+pub(super) fn in_view(planes: &[V3; 5], from_eye: V3, radius: f32) -> bool {
     planes.iter().all(|p| dot(*p, from_eye) > -radius)
 }
 

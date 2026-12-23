@@ -1064,6 +1064,7 @@ impl App {
             (Now::PagesSpare, s.pages_spare as f64),
             (Now::StreamQueued, s.queued as f64),
             (Now::InFlight, s.in_flight as f64),
+            (Now::UnderWayMost, s.under_way_most as f64),
             (Now::StreamNodes, s.nodes as f64),
             (Now::StreamEntries, s.entries as f64),
             (Now::Easing, s.easing as f64),

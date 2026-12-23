@@ -2,6 +2,7 @@
 //! See the crate notes for the rule that keeps the cut whole.
 
 use crate::costs::Costs;
+use crate::nearest::{Nearest, Stands};
 use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
@@ -380,6 +381,9 @@ pub(crate) struct Node {
     pub space: u8,
     pub shader: u8,
     pub pages: u8,
+    /// Places copies that leave one by one with distance. Nothing coarser stands for those, even if it hangs
+    /// from a model: that is only so that it waits for the model's pages.
+    pub thins: bool,
     pub tex_on: u64,
     /// Finer groups that the card named, in the epoch `epoch` and in the one before.
     pub won: u32,
@@ -420,6 +424,7 @@ impl Node {
         space: 0,
         shader: 255,
         pages: 0,
+        thins: false,
         tex_on: 0,
         won: 0,
         was: 0,
@@ -462,6 +467,8 @@ pub struct Stats {
     pub easing: u32,
     pub queued: u32,
     pub in_flight: u32,
+    /// So many pages may be asked for and not yet there: see `Line`.
+    pub under_way_most: u32,
     /// Batches of copies in view that took over from their joined shapes, or gave way to them, with no slide:
     /// by more than a quarter of a pixel in one frame, and not because the camera jumped. Since the start.
     pub parted_at_once: u32,
@@ -565,6 +572,10 @@ const PICTURE_SHARE: u32 = 4;
 pub const NEAR_BY: f32 = 60.0;
 /// The part of a slide that one small shift of quality moves, with a little to spare.
 const SHIFT: f32 = 0.06;
+/// What grows out of nothing takes so many metres of flight at most. In two seconds at 200 m/s one would stand
+/// among trees that have only begun. The known price at that speed: the tip of a crown moves up to 251 px
+/// across, by 4.9 px a frame at 120 Hz and by 16.7 at 30 Hz. Up to 50 m/s it is 2.0 and 4.9 at most.
+pub(crate) const GROW_WAY: f32 = 100.0;
 /// A change of so few pixels may come in one frame.
 const EASY_PX: f32 = 0.25;
 /// The most that a long frame does at once, in frames of a 120th of a second.
@@ -605,6 +616,8 @@ pub struct Brain {
     pub(crate) tex_lists: Chunks<TexRef>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
+    pub(crate) stands: Vec<Stands>,
+    pub(crate) nearest: Nearest,
     pub(crate) seats: Seats,
     pub(crate) entries: Vec<DrawEntry>,
     pub(crate) entry_next: Vec<u32>,
@@ -923,6 +936,8 @@ impl Brain {
             soft: Soft::NONE,
             soft_load: Soft::NONE,
             soft_least: Soft::NONE,
+            stands: vec![Stands::default(); costs.len()],
+            nearest: Nearest::new(),
             costs,
             seats,
             shifted: NONE,
@@ -962,8 +977,9 @@ impl Brain {
         self.softness_from(self.soft.land)
     }
     /// The same for copies of models, which keep their detail longer.
+    /// It glides a little in every frame: a copy that stands large in the picture would show each step.
     pub fn softness_of_models(&self) -> Softness {
-        self.softness_from(self.soft.models)
+        self.softness_from(self.soft_at(self.glide).models)
     }
     fn softness_from(&self, [all, far]: [f32; 2]) -> Softness {
         Softness { all, far, start: self.reach * NEAR_ERROR }
@@ -981,6 +997,7 @@ impl Brain {
     /// Tells what a zone file costs to draw. Best before the first frame.
     pub fn set_costs(&mut self, content: u32, costs: Costs) {
         self.costs[content as usize] = costs;
+        self.nearest.forget();
     }
 
     /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.
@@ -1071,6 +1088,7 @@ impl Brain {
             + self.places.len() * size_of::<Placement>()
             + self.zones.len() * (size_of::<ZoneInfo>() + size_of::<Costs>() + 2)
             + self.seats.bytes()
+            + self.nearest.bytes()
     }
 
     // ---- The frame ----
@@ -1264,10 +1282,14 @@ impl Brain {
         }
         let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(&n));
         let reach = free.min(held);
-        let d = box_dist(self.local(n.cell), &n.bx);
+        let at = self.local(n.cell);
+        let d = box_dist(at, &n.bx).max(if n.is(FIXED) { 0.0 } else { self.nearest(at, n.cell, n.group, false) });
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be.
         let t = ((reach - d) / band).clamp(0.0, 1.0);
+        // What nothing coarser stands for is there or not, and gets there slowly. How much of each copy
+        // stands at which distance is the card's to say: this weight goes in steps, and each would show.
+        let (t, whole) = if self.grows(&n) { (f32::from(t > 0.0), reach) } else { (t, reach * BAND) };
         // What honest movement could have changed since the last look, or a small shift of quality.
         let shifted = if self.shifted == NONE { 0.0 } else { SHIFT };
         // The distance a zone is held to moves faster than the camera, and a few frames at a time.
@@ -1288,7 +1310,7 @@ impl Brain {
         } else if !n.is(ON) {
             reach - d // blocked; whatever blocks it wakes it
         } else if t == 1.0 {
-            reach * BAND - d
+            whole - d
         } else {
             (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
         };
@@ -1319,7 +1341,13 @@ impl Brain {
 
     /// Places copies of models, whose coarsest forms it hangs from.
     pub(crate) fn is_batch(&self, n: &Node) -> bool {
-        n.is(COPIES) && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
+        n.is(COPIES) && !n.thins && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
+    }
+
+    /// Places copies that nothing coarser stands for. They grow out of nothing, so their error says far too
+    /// little about how much a picture changes when they come late or go early.
+    pub(crate) fn grows(&self, n: &Node) -> bool {
+        n.is(COPIES) && n.cap == NO_CAP && n.asset != NONE && self.pages.assets[n.asset as usize].kids_n == 0 && !self.is_batch(n)
     }
 
     /// After a batch came or went: did it do so with a slide? `was`: its weight before.
@@ -1327,7 +1355,8 @@ impl Brain {
         let n = self.nodes[id as usize];
         let by = (n.w - was).abs();
         // A slide's own steps are smaller than this.
-        if by <= 0.15 || self.snap || !self.is_batch(&n) || by * self.change_px(&n, n.reach, d) <= EASY_PX || !self.sees(n.cell, &n.bx) {
+        let shows = self.grows(&n) || self.is_batch(&n) && by * self.change_px(&n, n.reach, d) > EASY_PX;
+        if by <= 0.15 || self.snap || !shows || !self.sees(n.cell, &n.bx) {
             return;
         }
         let k = self.stats.parted_at_once as usize % self.stats.parted_last.len();
@@ -1343,6 +1372,9 @@ impl Brain {
         // With a batch its copies change by several steps at once, so nothing but the pixels counts.
         if self.cfg.late_px_per_s > 0.0 && self.is_batch(n) {
             return by.abs() * self.change_px(n, n.reach, d) <= EASY_PX;
+        }
+        if self.cfg.late_px_per_s > 0.0 && self.grows(n) {
+            return false;
         }
         // The last case: the whole slide is under a quarter of a pixel.
         by.abs() <= follow || (by < 0.0 && reach < 0.15 * d)
@@ -1370,6 +1402,11 @@ impl Brain {
             }
         }
         far
+    }
+
+    /// Is it out of the picture, so that nobody sees it change?
+    fn unseen(&self, n: &Node) -> bool {
+        (self.winners.by_view || self.cfg.late_px_per_s > 0.0) && !n.is(FIXED) && !self.sees(n.cell, &n.bx)
     }
 
     /// Is any of a box in the picture?
@@ -1409,9 +1446,9 @@ impl Brain {
             return;
         }
         // Nobody sees it change there.
-        let outside = self.winners.by_view && !n.is(FIXED) && !self.sees(n.cell, &n.bx);
+        let outside = self.unseen(&n);
         // The shapes that copies are joined into go in this frame, so the copies have to look like them.
-        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || t * self.change_px(&n, n.reach, d) <= EASY_PX;
+        let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || !self.grows(&n) && t * self.change_px(&n, n.reach, d) <= EASY_PX;
         let node = &mut self.nodes[id as usize];
         node.flags = node.flags & !WAITED | ON;
         node.net = f32::from(n.tris);
@@ -1425,8 +1462,10 @@ impl Brain {
         } else {
             node.w = 0.0;
             self.start_easing(id);
+            // What grows starts at its full weight, so only the distance says whether it comes late.
+            let due = ((reach - d) / (reach * (1.0 - BAND)).max(1.0e-6)).min(t);
             // Right after a jump detail may change in one step, and what that asks for isn't late.
-            if t > follow && !(self.settling && self.sizes.just_changed(self.now)) {
+            if due > follow && !(self.settling && self.sizes.just_changed(self.now)) {
                 self.count_late(&n, reach, d);
             }
         }
@@ -1450,18 +1489,23 @@ impl Brain {
         let goal = if hold { 1.0 } else { t };
         let mut w = n.w;
         if n.is(EASING) {
-            // What is far too coarse must not wait for a smooth change at every step on the way.
-            let hurry = if self.winners.on { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
+            // What is far too coarse must not wait for a smooth change at every step on the way. For copies
+            // that part from the land nothing waits.
+            let hurry = if self.winners.on && !(self.is_batch(&n) || self.grows(&n)) { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
             let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
                 // By its true reach: what is softened is wrong by more pixels, not by fewer.
-                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n))];
-                (self.change_px(&n, n.reach, d) / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
+                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))];
+                // Each step goes on from where the slide is, so another speed only changes how fast it goes.
+                let most = if self.grows(&n) { most.min(GROW_WAY / self.speed.max(1.0)) } else { most };
+                let px = if self.grows(&n) { f32::MAX } else { self.change_px(&n, n.reach, d) };
+                (px / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
             } else {
                 self.cfg.ease_s
             };
             let step = ((self.now - n.eased) as f32 * hurry / long).min(0.1 * hurry);
             self.nodes[id as usize].eased = self.now;
-            if (goal - w).abs() <= step || self.snap {
+            // A slide that nobody sees is over at once, or a quick turn would show the rest of it.
+            if (goal - w).abs() <= step || self.snap || self.unseen(&n) {
                 w = goal;
                 self.stop_easing(id);
             } else {

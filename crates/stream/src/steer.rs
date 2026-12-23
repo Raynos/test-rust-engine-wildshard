@@ -22,6 +22,7 @@ use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
 use crate::shaders::{LIVE_AT, live_until};
 use crate::costs::{Clump, cost};
+use crate::meta::MODEL;
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
 use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, planes, sees, worst};
 use crate::wheel::NONE;
@@ -60,7 +61,12 @@ const FIRST_GIVE: usize = (FIRST_STEP * PER_HALVING) as usize + 1;
 const LAST_GIVE: usize = (FLOOR * PER_HALVING) as usize + 1;
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
 const UP_S: f32 = 0.5;
-const DOWN_S: f32 = 8.0;
+const DOWN_S: f32 = 1.5;
+/// How much higher than its last count it may be a moment later. While pages are on their way the sweep
+/// counts copies as if they were there, so it can say twice what the card draws.
+const CARD_MARGIN: f32 = 1.2;
+/// A page that nobody has read yet may lead to so many more.
+const BLIND_BRINGS: f32 = 3.0;
 /// What waits is put in order again when the camera has turned by more than 10 degrees, as a cosine.
 const SAME_ORDER: f32 = 0.985;
 /// What will be in view so many seconds from now loads like what is in view.
@@ -73,8 +79,9 @@ const RAISE_FLYING: f32 = 0.25;
 /// Each time it had to go again, the next try is half as big, down to this, and stays under the
 /// level that failed. So a world right at its limit comes to rest, and doesn't pulse.
 const RAISE_LEAST: f32 = 1.0 / 16.0;
-/// The share by which the reach of zones' own shaders grows in a second.
-const LIVE_RISES: f32 = 0.1;
+/// The share by which the reach of zones' own shaders grows in a second. From the shortest to the longest it
+/// takes two seconds: nobody should stand before plain bark for longer, and the look still fades in.
+const LIVE_RISES: f32 = 0.9;
 /// Near pages are loaded this much further off than that.
 const LIVE_MORE: f32 = 1.15;
 
@@ -356,6 +363,7 @@ impl Sizes {
                 continue;
             }
             let ratio = (real[k] / self.expected[k]).clamp(0.2, 2.0);
+            let ratio = if ratio > *fix { ratio } else { (ratio * CARD_MARGIN).min(*fix) };
             let seconds = if ratio > *fix || settling { UP_S } else { DOWN_S };
             if ratio > *fix || !short {
                 *fix += (ratio - *fix) * (dt / seconds).min(1.0);
@@ -393,6 +401,15 @@ fn models_give(halvings: f32) -> f32 {
     }
 }
 
+impl crate::Costs {
+    /// Does any copy that this group places leave with distance?
+    pub(crate) fn thins(&self, group: u32) -> bool {
+        let Some(g) = self.groups.get(group as usize) else { return false };
+        let first = g.first_clump as usize;
+        self.clumps.get(first..first + usize::from(g.clumps)).is_some_and(|c| c.iter().any(|c| c.gone_at > 0.0))
+    }
+}
+
 impl Brain {
     /// How far down the ladder something is no longer wanted. A part of a model has a `cap`.
     #[inline]
@@ -427,8 +444,7 @@ impl Brain {
     /// The level a thing needs: when it is wanted for its shape, and for loading at the
     /// margin in use and at the least one.
     #[inline]
-    fn levels(&self, at: V3, bx: &Box3, [reach, cap, held]: [f32; 3], [have, seen]: [bool; 2]) -> [Option<usize>; 3] {
-        let d = box_dist(at, bx);
+    fn levels(&self, d: f32, [reach, cap, held]: [f32; 3], [have, seen]: [bool; 2]) -> [Option<usize>; 3] {
         // Without a seat nothing of it is drawn there, whatever the quality.
         if d > loads_to(held) {
             return [None; 3];
@@ -455,10 +471,9 @@ impl Brain {
     /// For something outside the view: how many halvings of its distance it takes until it isn't loaded any
     /// more, as a level, at the margin in use and at the least one. Last, until it isn't drawn any more.
     #[inline]
-    fn outside(&self, at: V3, bx: &Box3, reach: f32, have: bool) -> [usize; 3] {
+    fn outside(&self, d: f32, reach: f32, have: bool) -> [usize; 3] {
         let lead = (self.cfg.lead_s * self.top).min(reach);
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
-        let d = box_dist(at, bx);
         [d - lead * self.stats.margin - keep, d - lead * MARGIN_MIN - keep, d].map(|d| {
             if d <= self.ladder(reach) { LEVELS - 1 } else { (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1) }
         })
@@ -478,10 +493,11 @@ impl Brain {
             (std::array::from_fn(|k| (b[k] + b[k + 3]) * 0.5 - at[k]), 0.5 * len(std::array::from_fn(|k| b[k + 3] - b[k])))
         };
         let mut work = 2;
-        let own = if n.is(FIXED) { [None; 3] } else { self.levels(at, &n.bx, [n.reach, n.cap, self.held(&n)], [true, !n.is(UNSEEN)]) };
+        let d = if n.is(FIXED) { 0.0 } else { box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, !self.sizes.here)) };
+        let own = if n.is(FIXED) { [None; 3] } else { self.levels(d, [n.reach, n.cap, self.held(&n)], [true, !n.is(UNSEEN)]) };
         if !n.is(FIXED) {
             let on = n.is(ON);
-            let away = (self.winners.by_view && n.is(UNSEEN)).then(|| self.outside(at, &n.bx, n.reach, true));
+            let away = (self.winners.by_view && n.is(UNSEEN)).then(|| self.outside(d, n.reach, true));
             if let Some(k) = own[0] {
                 *self.sizes.sum.entry_sum(k, away.map(|a| a[2])) += f32::from(n.pages);
             }
@@ -544,14 +560,14 @@ impl Brain {
             if let Some(k) = own[1].filter(|_| !a.has_record) {
                 self.sizes.sum.blind[k] += f32::from(a.n);
             }
-            work += self.count_near(at, &n, id, [own[1], own[2]], away);
+            work += self.count_near(d, &n, id, [own[1], own[2]], away);
         }
         work + self.kids_ahead(id, &n)
     }
 
     /// Counts the near pages of a group, down to the level at which its zone's own shaders end before it.
-    fn count_near(&mut self, at: V3, n: &Node, id: u32, own: [Option<usize>; 2], away: Option<[usize; 3]>) -> u32 {
-        let d = box_dist(at, &n.bx) - self.live_lead;
+    fn count_near(&mut self, d: f32, n: &Node, id: u32, own: [Option<usize>; 2], away: Option<[usize; 3]>) -> u32 {
+        let d = d - self.live_lead;
         let a = &self.pages.assets[n.asset as usize];
         // One copy of a zone speaks for all of them.
         if d > LIVE_AT * LIVE_MORE || !a.has_record || a.who != id && (n.same_next != NONE || n.same_prev != NONE) {
@@ -621,14 +637,16 @@ impl Brain {
         let content = self.places[cell as usize].content;
         let (reach, cap) = self.reach_of(k, above, cap);
         let held = self.seats.held(content, Needing::of(k), tighter(tight));
-        let need = self.levels(at, &bx, [reach, cap, held], [false, seen]);
+        let least = if k.tier & MODEL != 0 { self.nearest(at, cell, k.group, !self.sizes.here) } else { 0.0 };
+        let d = box_dist(at, &bx).max(least);
+        let need = self.levels(d, [reach, cap, held], [false, seen]);
         if need[1].is_none() || self.by_key.get(key(cell, k.group)).is_some() {
             return 1;
         }
         // Each of its coarser groups will count its share.
         let share = 1.0 / f32::from(k.parents.max(1));
         let held = self.pages.table.get(key(content, k.group)).is_some_and(|a| self.pages.assets[a as usize].state != State::Free);
-        let away = (self.winners.by_view && !seen).then(|| self.outside(at, &bx, reach, false));
+        let away = (self.winners.by_view && !seen).then(|| self.outside(d, reach, false));
         for m in 0..2 {
             if let Some(l) = need[m + 1] {
                 let z = &mut self.sizes.sum;
@@ -926,6 +944,10 @@ impl Brain {
         let last = if self.cfg.lists_drop { FLOOR } else { COARSEST };
         let own: Levels = std::array::from_fn(|k| entries[k].max((z.pools[which][k] + least[which]) * scale));
         let fits = |goal: f32| fit(&drawn, goal).min(last).max(fit(&own, goal));
+        // Detail comes before loading far ahead. So whether it may rise is judged by the smallest margin, or
+        // a margin that once found room would keep the picture coarse for good.
+        let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
+        let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
         let mut new = halvings;
         // A slide takes its time, so it begins before a list is full. Where all may change at
         // once, it's soon enough when it is.
@@ -940,18 +962,27 @@ impl Brain {
             }
         } else if aims < halvings && fits(RAISE_TO) < halvings {
             new = fits(RAISE_TO).clamp(aims, halvings);
-        } else if halvings > 0.0 && fits(ROOMY) < halvings && z.begun.min(z.begun_here) >= z.changed_at + z.patience.max(0.05) {
-            // Wait until most of what is wanted now has told what it leads to.
-            let known = at(&z.blind, halvings) <= 16.0 + 0.02 * self.pages.needed as f32;
+        } else if halvings > 0.0 && may_rise(ROOMY) < halvings && z.begun.min(z.begun_here) >= z.changed_at + z.patience.max(0.05) {
+            // Wait until most of what is wanted now has told what it leads to. Where even many times as
+            // much would fit, nobody has to wait for that.
+            let blind = at(&z.blind, halvings);
+            let more = 1.0 + BLIND_BRINGS * blind / (self.pages.needed as f32).max(1.0);
+            let most = pools.min(pools_least.max(real)).max(at(&drawn, halvings)).max(at(&entries, halvings)) * more;
+            let known = blind <= 16.0 + 0.02 * self.pages.needed as f32 || self.cfg.back_px_per_s > 0.0 && most < MUCH_ROOM[1];
             if known {
-                if fits(0.6) < halvings {
+                if may_rise(0.6) < halvings {
                     // So much room can't be the limit it ran into.
                     (self.sizes.raise, self.sizes.barred) = (RAISE, 0.0);
                 }
                 // What slides loads no further ahead than it gets in a few seconds.
-                let slow = !self.settling && (self.cfg.back_px_per_s == 0.0 || fits(MUCH_ROOM[0]) >= halvings);
+                let slow = !self.settling && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
                 let most = if slow { self.sizes.raise.min(RAISE_FLYING) } else { self.sizes.raise };
-                new = fits(RAISE_TO).clamp(halvings - most, halvings).max(self.sizes.barred.min(halvings));
+                new = may_rise(RAISE_TO).clamp(halvings - most, halvings).max(self.sizes.barred.min(halvings));
+                // What it takes comes out of the margin.
+                let [wide, narrow] = [0, 1].map(|k| (at(&self.sizes.pools[k], new) + least[k]) * scale);
+                if wide > POOLS_GOAL && m > MARGIN_MIN {
+                    new_m = MARGIN_MIN + (m - MARGIN_MIN) * ((POOLS_GOAL - narrow) / (wide - narrow).max(1.0e-6)).clamp(0.0, 1.0);
+                }
                 (self.sizes.raised_at, self.sizes.raised_by) = (self.now, halvings - new);
             }
         } else if pools < 0.85 && m < 1.0 && halvings == 0.0 && self.now - z.changed_at > 0.25 {
@@ -1012,7 +1043,7 @@ impl Brain {
     }
 
     /// So far down the ladder, what `Softness` says.
-    fn soft_at(&self, down: f32) -> Soft {
+    pub(crate) fn soft_at(&self, down: f32) -> Soft {
         let [land, models] = given_at(down).map(|h| [(-h * (1.0 - self.cfg.far_first)).exp2(), h * self.cfg.far_first]);
         Soft { land, models }
     }
@@ -1027,7 +1058,7 @@ impl Brain {
     }
 
     /// Thresholds moved, so any sleeper may be wrong. Wake them; the budget spreads it.
-    fn wake(&mut self, cut: bool, want: bool) {
+    pub(crate) fn wake(&mut self, cut: bool, want: bool) {
         for n in 0..self.nodes.len() as u32 {
             if self.nodes[n as usize].is(USED) {
                 if want {
@@ -1119,10 +1150,10 @@ impl Brain {
                 self.settling = false;
             }
         }
-        if self.down == self.aims {
+        if self.down == self.aims && self.glide == self.aims {
             return;
         }
-        let coarser = self.aims > self.down;
+        let coarser = self.aims > self.glide;
         let hurry = |full: f32, [from, to]: [f32; 2]| ((full - from) / (to - from)).clamp(0.0, 1.0);
         let pools = self.fullest(6);
         let hurry = hurry(pools, POOL_BRIM).max(hurry(self.stats.full[6], LIST_BRIM));
@@ -1134,8 +1165,8 @@ impl Brain {
             return;
         }
         // What is at its distance is wrong by so many pixels, so this share of them changes in a second.
-        let [land, models] = detail_at(self.down);
-        let q = if detail_at(self.down + if coarser { SHOWN } else { -SHOWN })[0] == land { models } else { land };
+        let [land, models] = detail_at(self.glide);
+        let q = if detail_at(self.glide + if coarser { SHOWN } else { -SHOWN })[0] == land { models } else { land };
         let share = |px: f32| px * q / self.cfg.limit_px;
         let by = if !coarser {
             self.cfg.finer_per_s.max(share(back))
@@ -1147,16 +1178,22 @@ impl Brain {
         // Only one of the two moves at a time, so this is the share it loses or gains.
         let step = (1.0 + by).log2() * self.dt;
         self.glide = if coarser { (self.glide + step).min(self.aims) } else { (self.glide - step).max(self.aims) };
-        if self.glide == self.aims || (self.glide - self.down).abs() >= SHOWN {
-            self.show_quality(self.glide);
+        // The card gets `glide` in every frame. The brain's own cut goes in steps and always stays on the finer
+        // side of it, so that what the card slides to is there.
+        let next = if coarser { self.glide } else { (self.glide - SHOWN).max(self.aims) };
+        let due = if coarser { self.glide - self.down >= SHOWN } else { self.glide <= self.down };
+        if self.down != next && (due || self.glide == self.aims) {
+            let glide = self.glide;
+            self.show_quality(next);
+            self.glide = glide;
         }
     }
 
     /// How far off zones' own shaders draw. It goes down with detail at once, for coarser shapes only know
-    /// the painted look, and comes back slowly. Near pages are loaded for the detail that is aimed for.
+    /// the painted look, and comes back within two seconds. Near pages are loaded for the detail that is aimed for.
     fn slide_live(&mut self) {
         let reach = self.cfg.reach();
-        let now = live_until(reach, detail_at(self.down));
+        let now = live_until(reach, detail_at(self.glide.max(self.down)));
         let up = if self.settling { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
         self.live[0] = now.min(up);
         self.live[1] = live_until(reach, detail_at(self.aims.min(self.down))).max(self.live[0]) * LIVE_MORE;

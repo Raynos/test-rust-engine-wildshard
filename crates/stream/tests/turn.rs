@@ -51,14 +51,17 @@ fn frames(v: &[(f32, usize)]) -> [usize; 3] {
     [until(&|x| x.0 <= 4.0), until(&|x| x.0 <= 2.0), until(&|x| x.1 == 0)]
 }
 
+/// It turns while a thousand things wait. Later it would show nothing: what is wrong by more than 4 pixels comes first
+/// all round, so by the time that thousands wait it's there behind the camera too, whatever the order.
 #[test]
 fn a_sudden_turn_loads_what_is_seen_now() {
     let world = world();
+    let mut all = [0; 2];
     for high in [2.0, 30.0, 100.0] {
-        let new = frames(&turn(&world, high, 5000, Sabotage::None));
-        let old = frames(&turn(&world, high, 5000, Sabotage::KeepOldOrder));
+        let [new, old] = [Sabotage::None, Sabotage::KeepOldOrder].map(|s| frames(&turn(&world, high, 1000, s)));
         println!("  frames to 4 px, to 2 px, and to all in view: {new:?}, in the order of the old view {old:?}");
-        // Coarse first: the worst goes quickly, and the last fine bits may come a little later.
-        assert!(new[0] * 2 < old[0], "{high} m up: the order of the old view must do worse");
+        assert!(new[0] < old[0] && new[1] < old[1], "{high} m up: the order of the old view must do worse");
+        all = [all[0] + new[1], all[1] + old[1]];
     }
+    assert!(all[0] * 10 < all[1] * 9, "{all:?} frames to 2 px");
 }

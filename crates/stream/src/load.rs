@@ -39,6 +39,10 @@ const REFUSED_S: f64 = 1.0;
 /// The first picture is there once nothing in view is this many pixels off.
 const OPEN_PX: f32 = 4.0;
 
+/// Seconds within which only this machine itself answers, and seconds of work that may then wait.
+const NEAR_LINE_S: f32 = 0.02;
+const NEAR_QUEUE_S: f32 = 0.2;
+
 /// How much to have on its way at once. More than the line needs to stay busy only makes a queue,
 /// and what turns out to be urgent then waits behind all of it. So this measures how much comes in
 /// and how long the quickest answers take, and leaves room for that and a little more.
@@ -72,7 +76,8 @@ impl Line {
     /// `queue_s`: seconds of work that may wait in the line.
     /// `line`: what the page says must be under way to keep the line busy, in pages. It still counts when
     /// the quickest answers come from the disk.
-    fn room(&mut self, now: f64, queue_s: f32, line: f32) -> u32 {
+    /// `frame_s`: an answer is only seen at the next frame.
+    fn room(&mut self, now: f64, queue_s: f32, line: f32, frame_s: f32) -> u32 {
         let over = (now - self.since) as f32;
         if over >= 0.1 {
             let rate = self.came as f32 / over;
@@ -83,7 +88,11 @@ impl Line {
             (self.quickest, self.turned_at) = ([f32::MAX, self.quickest[0]], now);
         }
         let quickest = self.quickest[0].min(self.quickest[1]).min(1.0);
-        (self.rate * (quickest + queue_s) * 1.5).max(Self::LEAST).max(line) as u32
+        // This machine's own disk answers so soon that the work itself is most of the wait, and the quickest
+        // answer says little of that. With too little asked for, the loaders stand idle between frames, and
+        // the rate follows down to what was asked for.
+        let queue_s = if quickest < NEAR_LINE_S + 2.0 * frame_s { queue_s.max(NEAR_QUEUE_S) } else { queue_s };
+        (self.rate * (quickest + frame_s + queue_s) * 1.5).max(Self::LEAST).max(line) as u32
     }
 }
 
@@ -219,8 +228,8 @@ impl Brain {
 
     /// Is something with this box and reach worth having, and how far can the camera (or
     /// the end of its path) move before the answer could change?
-    /// `held` is as far as it may be drawn for want of seats.
-    fn wanted(&self, at: V3, bx: &Box3, [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
+    /// `held` is as far as it may be drawn for want of seats. It is no nearer than `least`.
+    fn wanted(&self, at: V3, bx: &Box3, least: f32, [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let held = loads_to(held);
         let mut lead = lead_s * self.stats.margin * self.top;
         let reach = self.far(&self.soft_load, [reach, cap], seen).min(held);
@@ -228,8 +237,8 @@ impl Brain {
             lead = lead.min(reach);
         }
         let keep = if have { reach * 0.02 + 4.0 } else { 0.0 };
-        let all_round = box_dist(at, bx) - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
-        let on_path = path_dist(at, self.path, bx).0 - (reach + keep);
+        let all_round = box_dist(at, bx).max(least) - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
+        let on_path = path_dist(at, self.path, bx).0.max(least - len(self.path)) - (reach + keep);
         let gap = all_round.min(on_path);
         (gap <= 0.0, gap.abs())
     }
@@ -244,7 +253,7 @@ impl Brain {
         let seen = !n.is(UNSEEN) || !self.winners.by_view;
         let own = self.far(&self.soft_load, [n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false)));
         let live = self.live[1] * if seen { 1.0 } else { (-self.winners.behind).exp2() };
-        let (gap, lead) = (box_dist(at, &n.bx), self.live_lead);
+        let (gap, lead) = (box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false)), self.live_lead);
         let gap = gap - live.min(own) - lead - if have { 4.0 } else { 0.0 };
         let (want, slack) = (gap <= 0.0, gap.abs());
         if bare <= 0.0 {
@@ -287,7 +296,8 @@ impl Brain {
             self.nodes[id as usize].flags ^= UNSEEN;
             self.cut_due.push(id);
         }
-        let (want, s) = self.wanted(at, &n.bx, [n.reach, n.cap, held], self.cfg.lead_s, [true, seen]);
+        let least = self.nearest(at, n.cell, n.group, false);
+        let (want, s) = self.wanted(at, &n.bx, least, [n.reach, n.cap, held], self.cfg.lead_s, [true, seen]);
         if want {
             slack = slack.min(s);
         } else if n.kids == 0 && !n.is(ON) {
@@ -324,7 +334,7 @@ impl Brain {
                     let due = have || t.reach > PITCH || self.wanted_px() < SKY_PX[1];
                     if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
                 } else {
-                    self.wanted(at, &n.bx, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
+                    self.wanted(at, &n.bx, least, [(t.reach * sharp).min(n.reach), n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen])
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -358,6 +368,7 @@ impl Brain {
         if gap > FAR_OFF {
             return gap;
         }
+        let least = if k.tier & meta::MODEL != 0 { self.nearest(at, cell, k.group, false) } else { 0.0 };
         // Never let a file's mistake put a finer group ahead of its coarser one.
         let up = &self.nodes[parent as usize];
         let tight = tighter(up.tight);
@@ -365,7 +376,7 @@ impl Brain {
         let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
         let there = self.by_key.get(key(cell, k.group));
         let seen = self.kid_seen(up, sure, bit, cell, &bx) || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
-        let (want, slack) = self.wanted(at, &bx, [reach, cap, held], self.cfg.lead_s, [false, seen]);
+        let (want, slack) = self.wanted(at, &bx, least, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             return slack;
         }
@@ -419,6 +430,7 @@ impl Brain {
             space: k.space,
             shader: k.shader,
             pages: k.pages,
+            thins: k.tier & meta::COPIES != 0 && self.costs[content as usize].thins(k.group),
             ..Node::EMPTY
         };
         self.by_key.insert(key(cell, k.group), id);
@@ -618,13 +630,15 @@ impl Brain {
         let n = &self.nodes[who as usize];
         let at = self.local(n.cell);
         let reach = self.far(&self.soft_load, [reach, n.cap], !n.is(UNSEEN)).min(self.held(n));
-        let mut t = (box_dist(at, &n.bx) - reach) / self.top;
+        let least = self.nearest(at, n.cell, n.group, false);
+        let mut t = (box_dist(at, &n.bx).max(least) - reach) / self.top;
         if t > 0.0 {
             let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);
             let ahead = dot(to, self.path) / (len(to) * len(self.path)).max(1.0);
             let soonest = t;
             t *= 1.25 - 0.25 * ahead;
             let (dp, along) = path_dist(at, self.path, &n.bx);
+            let dp = dp.max(least - len(self.path));
             if dp < reach {
                 let back = (reach * reach - dp * dp).sqrt();
                 t = t.min(((along * len(self.path) - back) / self.speed.max(1.0)).max(soonest));
@@ -645,7 +659,7 @@ impl Brain {
             return if to > 0.0 { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from((-reach).log2()), -reach) };
         }
         let need_at = self.need_at(who, reach);
-        let away = box_dist(at, &n.bx);
+        let away = box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false));
         let px = self.cfg.limit_px * self.whole(reach) / away.max(AT_LEAST) * if tile { BLUR_COUNTS } else { 1.0 };
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
@@ -691,6 +705,17 @@ impl Brain {
         let a = self.asset(h);
         // Finish what was started.
         if a.copied > 0 { f64::MIN } else { a.rank + if self.is_shape(h) { 0.0 } else { TILE_WAITS } }
+    }
+
+    /// The order to ask in. A loader unpacks a dozen pages at a time, so of what matters about as much, to half
+    /// a doubling of its error, what lies side by side in a file comes in one go.
+    fn by_file(&self, h: u32) -> f64 {
+        let (a, rank) = (self.asset(h), self.rank(h));
+        if rank == f64::MIN {
+            return rank;
+        }
+        let at = u64::from(h & TILE != 0) << 44 | (a.key >> 32 & 0xF_FFFF) << 24 | u64::from(a.first & 0xFF_FFFF);
+        ((rank * 2.0).floor() + at as f64 / (1u64 << 45) as f64) * 0.5
     }
 
     /// Is it still the first picture, or the first after a jump? Then nothing moves smoothly yet
@@ -823,7 +848,7 @@ impl Brain {
             let h = self.queued[i];
             self.miss(h);
             self.wait_for(h);
-            let at = self.rank(h);
+            let at = self.by_file(h);
             if at < best[n - 1].0 && self.asset(h).not_before <= self.now {
                 let mut i = n - 1;
                 while i > 0 && best[i - 1].0 > at {
@@ -833,7 +858,8 @@ impl Brain {
                 best[i] = (at, h);
             }
         }
-        let room = self.line.room(self.now, self.cfg.queue_s, self.follow.under_way()).min(self.cfg.ring_pages);
+        let room = self.line.room(self.now, self.cfg.queue_s, self.follow.under_way(), self.dt).min(self.cfg.ring_pages);
+        self.stats.under_way_most = room;
         // Without room for one, smaller ones that matter less must not take what comes free. But a
         // full pool of tiles keeps no page waiting, nor the other way round.
         let mut shut = [false; 2];
