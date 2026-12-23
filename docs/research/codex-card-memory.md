@@ -257,3 +257,32 @@ For the phone-sized replay I joined the slot, group and part of each arrival to 
 | Loader preparation at the same batching | 0.803 / 0.811 | 0.890 / 0.916 |
 
 The comparison removes packing from the frame path. It still costs CPU on loaders. The highest individual placement frame took 1.150 ms in one repeat, so the percentile is no maximum guarantee. The simulator retained stale mappings until slot reuse for this comparison. Both versions wrote 105 ranges at p99 and 160 at maximum including the table. The last byte touched reached 251.8 MB including the translation table, before fixed shapes. The test permitted a larger address range to observe any overflow. No second GPU buffer was allocated in this CPU test. These timings exclude browser message delivery, actual queue writes and drawing. They establish neither Safari cost nor latency to obtain a complete group.
+
+## Reducing streamer work without delaying requests
+
+I tested this independently of the page patch, directly on the frozen second streamer review. Work limits, request order, detail policy and wake distances are unchanged. Time slicing is off. The camera and the host advance by the supplied step even when the machine takes much longer to run the simulation.
+
+* **Choosing loads.** Compute the distance to the eye and the lead path once for a group and the textures it wears. Walk the bits of the still unlinked children in increasing order. Keep the original charge for every child. A visible child needs a hash lookup only if it will be linked. Keep nearest-model queries in their original order because the cached distances depend on history.
+* **Updating the cut.** Read a node by reference where possible and skip a slide only when the pinned target equals a nonzero, settled weight. Cache the exact near-distance power by its floating-point input bits. Store both links of a sleeping node together. Each wheel bucket has a sentinel, keeping insertion and wake order unchanged.
+* **Estimating demand.** A bit per occupied node lets the sweep jump over empty runs. Charge each empty slot as before, even when the budget ends partway through a word. Siblings share the same parent view test only within a single visit. Compute the four plane comparisons together while preserving the order of the dot product and additions.
+
+### Check the decisions before measuring time
+
+World 27, 2,234 rows, aspect 1.547, 49,152 slots and 41,779 page limit. Both builds settled first and then ran a two-second lead-in. An instrumented native replay recorded the reference draw feedback every fourth frame and delivered it to the other build with the original three-frame delay. It compared the initial full cut, every changed entry and ID in order, ordered page and table requests, copies, cancellations, tile and NEAR changes, quality and work counters. Floating fields were compared as bytes. The replay checked coverage and accounting every 120 frames. No such checks failed.
+
+| Flight | Steps after lead-in | Bytes compared including lead-in | Differences |
+|---|---:|---:|---:|
+| Corner dive, 120 Hz | 7,776 | 611,802,401 | 0 |
+| Skim dive, 120 Hz | 5,400 | 432,695,807 | 0 |
+| Reversals, 120 Hz | 18,636 | 1,492,807,391 | 0 |
+| Corner dive, observed update intervals | 3,525 | 536,868,810 | 0 |
+
+The last row uses the start intervals from the engine lane’s quiet browser profile. From 28 to 40 seconds the browser made 565 updates for 1,440 display intervals. A larger step can advance more work. Replaying these intervals isolates that effect while retaining the simulated host. It does not reproduce browser scheduling or network timing.
+
+The candidate reduced the streamer's reported storage by 272,448 bytes. The direct build passed 24 unit tests and the Wasm client check. The owner separately matched decision checksums on seven flights with jumps, lost or damaged replies, few seats, view-first loading and steps up to 250 ms. The nine seat tests passed too. The combined build with packing and reservations also passed the 12,000-frame no-allocation test.
+
+### A limit discovered below normal phone capacity
+
+The reservation stress test used 9,000 slots, a 7,650-page quality target and only 900 full pages of physical storage. At the modeled 9.5 KiB mean, one 256 KiB group held in reserve leaves space for about 1,489 average pages. The existing steering correction would need a multiplier of 5.14, above its cap of four. Four stalled runs had only 7–15 KiB free, no spare blocks and no replies in flight. Even one new worst-case page needs 16 KiB. The measured pressure already exceeded one.
+
+The streamer owner therefore tested using the smaller of the logical limit and the estimated physical page capacity for both the sweep and the budget for long-lived copies. The latter had been allowed 42% of 7,650 pages, more than twice the available physical capacity. Admission still reserves the whole group at worst-case size. One view-first case continued to oscillate because two steering rules moved detail behind the camera in opposite directions. After the owner reconciled those rules, **all 48 stress runs settled in 1.9–6.9 seconds**. These covered 3,000 and 9,000 slots, view-first loading off and on, storage for 900, 2,000 or 3,500 full pages, and four seeds. The previously oscillating case took 5.8 seconds. The owner tested this fix separately from the streamer speed comparison.
