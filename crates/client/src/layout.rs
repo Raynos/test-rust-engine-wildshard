@@ -88,6 +88,7 @@ fn block_order(places: &[Place], half: i32, wide: i32) -> [Vec<usize>; 2] {
 }
 
 /// The file of one kind of zone.
+#[derive(Clone)]
 pub struct KindFile {
     pub name: String,
     /// What the file's hash was when the world was made, if there is a world file.
@@ -148,6 +149,15 @@ pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
 }
 
 impl Layout {
+    /// The kinds of the 3 x 3 cells round this one.
+    pub fn kinds_near(&self, [x, z]: [i32; 2]) -> Vec<u32> {
+        let by = |p: &&Place| (p.cell[0] - x).abs().max((p.cell[1] - z).abs()) <= 1;
+        let mut kinds: Vec<u32> = self.places.iter().filter(by).map(|p| p.kind).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    }
+
     /// Hands over how many places there are, the places, and then the cell and the page of each block.
     pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         out(&(self.places.len() as u32).to_le_bytes());

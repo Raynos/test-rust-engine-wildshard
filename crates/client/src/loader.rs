@@ -13,13 +13,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use format::{Root, Shard};
 use gpu::js::{get, message, now_ms, obj};
 use js_sys::{Array, Float64Array, Function, Promise, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{JsFuture, future_to_promise};
+use wasm_bindgen_futures::{JsFuture, future_to_promise, spawn_local};
 use web_sys::{
     DedicatedWorkerGlobalScope, MessageChannel, MessageEvent, MessagePort,
     ReadableStreamDefaultReader, Response,
@@ -30,6 +30,7 @@ use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
 use crate::layout::{self, KindFile, Layout};
 use crate::links::Making;
 use crate::order::Cutter;
+use crate::openings::{Openings, ROOM};
 use crate::packed::{message_of, to_message};
 use crate::pieces::{Ask, Pieces, unpacked, unpacked_words};
 use crate::steps::{self, Steps, Watch, let_go, part_in, within};
@@ -627,6 +628,19 @@ impl Sink for Tables {
     }
 }
 
+/// How many bytes of zones one worker may keep open, and the kinds that it never closes.
+pub fn near_out(room: u32, kinds: &[u32]) -> JsValue {
+    let all: Vec<u32> = std::iter::once(room).chain(kinds.iter().copied()).collect();
+    Uint32Array::from(&all[..]).into()
+}
+
+/// None if the message is something else.
+fn near_in(data: &JsValue) -> Option<(u64, Vec<u32>)> {
+    let mut all = data.dyn_ref::<Uint32Array>()?.to_vec();
+    let room = all.first().copied()?;
+    Some((room as u64, all.split_off(1)))
+}
+
 /// Begins to load what the `tables` program wrote for a zone. Null if there is no such file.
 fn ask_for_tables(scope: &DedicatedWorkerGlobalScope, steps: &Steps, name: &str) -> Promise {
     let (scope, steps) = (scope.clone(), steps.clone());
@@ -650,6 +664,8 @@ struct Held {
     zone: Zone,
     /// None: the whole file is here.
     kept: Option<Rc<Kept>>,
+    /// What it takes of this worker's memory, about.
+    bytes: u64,
 }
 
 struct Opened {
@@ -743,8 +759,10 @@ async fn open_front(
         }
     };
     let kept = Rc::new(kept);
+    let links = Cell::new(0);
     let open = |tables: &[u8]| {
         let tables = unpacked(tables.to_vec())?;
+        links.set(tables.len() as u64);
         Zone::open(
             Box::new(kept.clone()),
             Some(&tables),
@@ -780,6 +798,7 @@ async fn open_front(
     Ok(Opened {
         size: kept.size(),
         held: Held {
+            bytes: zone.shard().root.front_len() + links.get(),
             zone,
             kept: Some(kept),
         },
@@ -797,13 +816,13 @@ fn changed(url: &str) -> String {
 
 /// Opens a zone from its whole file.
 async fn open_whole(
-    scope: &DedicatedWorkerGlobalScope,
-    unpacker: Rc<RefCell<Unpacker>>,
+    loader: &Loader,
     steps: &Steps,
     name: &str,
     hash: Option<&Hash>,
 ) -> Result<Opened, String> {
     let url = format!("./data/{name}.wshard");
+    let (scope, unpacker) = (&loader.scope, loader.unpacker.clone());
     steps.at(&format!("looking for {name} on the disk"));
     let (body, cached) = match store::find(hash).await {
         Some(body) => (body, true),
@@ -829,7 +848,11 @@ async fn open_whole(
     let zone = Zone::open(body, tables.as_deref(), unpacker);
     let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
-        held: Held { zone, kept: None },
+        held: Held {
+            bytes: zone.shard().root.front_len() + tables.map_or(0, |t| t.len() as u64),
+            zone,
+            kept: None,
+        },
         size: bytes,
         facts,
         codes,
@@ -851,8 +874,19 @@ type Places = HashMap<u32, (u64, u32)>;
 
 /// One loading worker.
 struct Loader {
+    me: Weak<Loader>,
     scope: DedicatedWorkerGlobalScope,
-    zones: RefCell<Vec<Option<Held>>>,
+    steps: Steps,
+    /// All files of the world.
+    kinds: RefCell<Vec<KindFile>>,
+    /// A world file vouches for them, so they come in pieces.
+    in_pieces: Cell<bool>,
+    /// Those that are open. `openings` says which.
+    zones: RefCell<HashMap<usize, Held>>,
+    openings: RefCell<Openings>,
+    /// Questions about zones that aren't open, and whether one is being opened.
+    shut: RefCell<Vec<Array>>,
+    is_opening: Cell<bool>,
     waiting: RefCell<Vec<Waiting>>,
     reader: Rc<Reader>,
     unpacker: Rc<RefCell<Unpacker>>,
@@ -910,7 +944,7 @@ impl Loader {
         let zones = self.zones.borrow();
         for (kind, piece) in gone {
             let (kind, piece) = (kind as usize, piece as usize);
-            let zone = zones.get(kind).and_then(Option::as_ref);
+            let zone = zones.get(&kind);
             let kept = zone.and_then(|z| z.kept.as_ref());
             if kept.is_some_and(|k| !k.has(piece)) {
                 self.tell_line(says::GONE, kind, None, &[piece]);
@@ -931,7 +965,7 @@ impl Loader {
         let place = |p: f64| (p >= 0.0).then_some(p as u64);
         let kept = |kind: usize| {
             let zones = self.zones.borrow();
-            let zone = zones.get(kind).and_then(Option::as_ref);
+            let zone = zones.get(&kind);
             zone.and_then(|z| z.kept.clone())
         };
         match n(0) as u32 {
@@ -1027,9 +1061,10 @@ impl Loader {
             (tiles, _) => Ask::Tiles(what, tiles),
         };
         let mut zones = self.zones.borrow_mut();
-        let Some(Held { zone, kept }) = zones.get_mut(kind).and_then(Option::as_mut) else {
-            return self.answer(ask, Err("no such zone".into()));
+        let Some(Held { zone, kept, .. }) = zones.get_mut(&kind) else {
+            return self.open_for(ask);
         };
+        self.openings.borrow_mut().used(kind as u32);
         if n(4) == MAP {
             // It lies in the front, so it is always here.
             let map = zone.map(what);
@@ -1074,6 +1109,73 @@ impl Loader {
             return wait(vec![piece]);
         }
         self.answer(ask, bytes);
+    }
+
+    /// Closes what was unused longest until there is room for a zone. One that somebody waits for
+    /// stays.
+    fn make_room(&self, coming: usize) {
+        let waits = |kind: u32| {
+            let waiting = self.waiting.borrow();
+            waiting.iter().any(|w| w.kind == kind as usize)
+        };
+        let next = || self.openings.borrow_mut().to_close(coming as u32, waits);
+        while let Some(kind) = next() {
+            self.zones.borrow_mut().remove(&(kind as usize));
+        }
+    }
+
+    fn is_open(&self, kind: usize, zone: Held, began: f64) {
+        // Without a hash it can't be found on disk again, so it stays.
+        if self.kinds.borrow()[kind].hash.is_some() {
+            let mut openings = self.openings.borrow_mut();
+            openings.opened(kind as u32, zone.bytes, began, now_ms());
+        }
+        self.zones.borrow_mut().insert(kind, zone);
+    }
+
+    /// Opens the zone that this question is about, and answers it then.
+    fn open_for(&self, ask: &Array) {
+        let kind = ask.get(2).as_f64().unwrap_or(-1.0);
+        if !(0.0..self.kinds.borrow().len() as f64).contains(&kind) {
+            return self.answer(ask, Err("no such zone".into()));
+        }
+        self.shut.borrow_mut().push(ask.clone());
+        if let (false, Some(me)) = (self.is_opening.replace(true), self.me.upgrade()) {
+            spawn_local(async move {
+                while let Some(kind) = me.next_shut() {
+                    me.open_again(kind).await;
+                }
+                me.is_opening.set(false);
+            });
+        }
+    }
+
+    /// Zones close to the camera first, and then what is needed soonest.
+    fn next_shut(&self) -> Option<usize> {
+        let (shut, openings) = (self.shut.borrow(), self.openings.borrow());
+        let of = |ask: &Array| {
+            let n = |i| ask.get(i).as_f64().unwrap_or(0.0);
+            (!openings.is_near(n(2) as u32), n(6), n(2) as usize)
+        };
+        let first = shut.iter().map(of);
+        let first = first.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        first.map(|f| f.2)
+    }
+
+    async fn open_again(&self, kind: usize) {
+        let began = now_ms();
+        self.make_room(kind);
+        let file = self.kinds.borrow()[kind].clone();
+        let opened = open_kind(self, kind, &file).await;
+        let is_its = |a: &mut Array| a.get(2).as_f64() == Some(kind as f64);
+        let asks: Vec<Array> = self.shut.borrow_mut().extract_if(.., is_its).collect();
+        match opened {
+            Ok(opened) => {
+                self.is_open(kind, opened.held, began);
+                asks.iter().for_each(|ask| self.hear_ask(ask));
+            }
+            Err(e) => asks.iter().for_each(|ask| self.answer(ask, Err(e.clone()))),
+        }
     }
 
     fn answer(&self, ask: &Array, bytes: Result<Vec<u8>, String>) {
@@ -1148,13 +1250,15 @@ async fn keeper(files: &[KindFile], steps: &Steps) -> Option<Keeper> {
     }
 }
 
-/// The files of the world for the other workers, and whether pieces are kept on disk.
-fn files_out(files: &[KindFile], disk: bool) -> JsValue {
+/// The files of the world for the other workers, whether pieces are kept on disk, and the kinds round
+/// the place where the flight begins.
+fn files_out(files: &[KindFile], disk: bool, near: &[u32]) -> JsValue {
     let names: Array = files.iter().map(|f| JsValue::from_str(&f.name)).collect();
     let hashes = files.iter().flat_map(|f| f.hash.unwrap_or_default());
     let hashes = Uint8Array::from(&hashes.collect::<Vec<u8>>()[..]);
     let hashes = ("hashes", hashes.into());
-    obj(&[("names", names.into()), hashes, ("disk", disk.into())]).into()
+    let near = ("near", Uint32Array::from(near).into());
+    obj(&[("names", names.into()), hashes, ("disk", disk.into()), near]).into()
 }
 
 fn files_in(said: &JsValue) -> Vec<KindFile> {
@@ -1175,6 +1279,20 @@ fn hear(port: &MessagePort, mut take: impl FnMut(&JsValue) + 'static) {
     hear.forget(); // lives as long as the worker
 }
 
+/// Opens one zone.
+async fn open_kind(loader: &Loader, kind: usize, file: &KindFile) -> Result<Opened, String> {
+    let (steps, name) = (&loader.steps, &file.name);
+    steps.about(kind);
+    let opened = match file.hash.as_ref().filter(|_| loader.in_pieces.get()) {
+        Some(hash) => open_front(loader, steps, kind, name, hash).await?,
+        None => open_whole(loader, steps, name, file.hash.as_ref()).await?,
+    };
+    if file.hash.is_some_and(|h| h != opened.held.zone.hash()) {
+        return Err(changed(&format!("./data/{name}.wshard")));
+    }
+    Ok(opened)
+}
+
 /// Opens this worker's zones. Returns the first answer, what of it goes to the drawing worker and
 /// doesn't stay here too, and the fetcher if it is here.
 async fn open(
@@ -1186,9 +1304,11 @@ async fn open(
     let scope = &loader.scope;
     let n = |name| get(data, name).as_f64().unwrap_or(0.0) as usize;
     let (share, shares) = (n("share"), n("shares").max(1));
-    let steps = Steps::new(get(data, "steps"), share);
+    let steps = loader.steps.clone();
     let mut fetcher = None;
     let world = get(data, "world").as_string();
+    // The page only says where the camera is once all have opened.
+    let mut near = Vec::new();
     let (files, layout) = match &world {
         Some(url) if share == 0 => {
             steps.at("loading the world file");
@@ -1204,8 +1324,10 @@ async fn open(
             let places = places(files.len(), &layout);
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
+            near = layout.kinds_near([0, 0]);
+            let said = files_out(&files, keeper.is_some(), &near);
             for port in &lines[1..] {
-                let _ = port.post_message(&files_out(&files, keeper.is_some()));
+                let _ = port.post_message(&said);
             }
             if keeper.is_some() {
                 loader.reader.open().await;
@@ -1224,6 +1346,7 @@ async fn open(
                 steps.at("opening the disk");
                 loader.reader.open().await;
             }
+            near = get(&said, "near").unchecked_into::<Uint32Array>().to_vec();
             (files_in(&said), None)
         }
         None => {
@@ -1248,29 +1371,27 @@ async fn open(
         }
         steps.tell("kinds", names.into());
     }
-    loader.zones.borrow_mut().resize_with(files.len(), || None);
-    for (kind, KindFile { name, hash, .. }) in files.iter().enumerate() {
+    let room = ROOM[0] as u64 / shares as u64;
+    let mut openings = Openings::new(files.len(), room);
+    openings.look_from(room, near);
+    loader.openings.replace(openings);
+    loader.in_pieces.set(world.is_some());
+    loader.kinds.replace(files.clone());
+    for (kind, file) in files.iter().enumerate() {
         if kind % shares != share {
             continue;
         }
-        steps.about(kind);
+        let began = now_ms();
+        loader.make_room(kind);
+        let name = &file.name;
         let url = format!("./data/{name}.wshard");
-        let opened = match hash.as_ref().filter(|_| world.is_some()) {
-            Some(hash) => open_front(loader, &steps, kind, name, hash).await?,
-            None => {
-                let unpacker = loader.unpacker.clone();
-                open_whole(scope, unpacker, &steps, name, hash.as_ref()).await?
-            }
-        };
+        let opened = open_kind(loader, kind, file).await?;
         let fetched = [
             ("bytes", (opened.bytes as f64).into()),
             ("size", (opened.size as f64).into()),
             ("cached", opened.cached.into()),
         ];
         steps.tell("fetched", obj(&fetched).into());
-        if hash.is_some_and(|h| h != opened.held.zone.hash()) {
-            return Err(changed(&url));
-        }
         let groups = opened.codes.iter();
         let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
         let shaders = groups.collect::<Array>().into();
@@ -1299,7 +1420,7 @@ async fn open(
             &pieces_out(pieces),
         );
         add.push(&Uint8Array::from(&here[..]));
-        loader.zones.borrow_mut()[kind] = Some(opened.held);
+        loader.is_open(kind, opened.held, began);
         if world.is_some() {
             let _ = loader.line.post_message(&add);
         }
@@ -1324,6 +1445,8 @@ async fn open(
 /// is 0, and otherwise the first of so many texture tiles. If `near` isn't 0, it is the near pages
 /// of that group which are wanted, with a bit for each page that has one. With `SOLID` for
 /// `tiles`, `what` is what `Zone::solid` takes, and with `MAP` it is a field.
+///
+/// What `near_out` makes says which zones stay open whatever happens.
 ///
 /// The first worker also takes what `eye_out` makes, and sends four numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
@@ -1351,8 +1474,16 @@ pub async fn start(data: &JsValue) {
     if let Ok(more) = get(data, "lines").dyn_into::<Array>() {
         lines.extend(more.iter().map(|p| p.unchecked_into::<MessagePort>()));
     }
-    let loader = Rc::new(Loader {
+    let share = get(data, "share").as_f64().unwrap_or(0.0) as usize;
+    let loader = Rc::new_cyclic(|me| Loader {
+        me: me.clone(),
         scope: scope.clone(),
+        steps: Steps::new(get(data, "steps"), share),
+        kinds: RefCell::default(),
+        in_pieces: Cell::default(),
+        openings: RefCell::new(Openings::new(0, 0)),
+        shut: RefCell::default(),
+        is_opening: Cell::new(false),
         zones: RefCell::default(),
         waiting: RefCell::default(),
         reader: Rc::default(),
@@ -1384,6 +1515,9 @@ pub async fn start(data: &JsValue) {
         if e.data() == ALIVE {
             let _ = own.post_message(&ALIVE.into());
             return;
+        }
+        if let Some((room, near)) = near_in(&e.data()) {
+            return loader.openings.borrow_mut().look_from(room, near);
         }
         match (eye_in(&e.data()), &fetcher) {
             (Some((eye, speed)), Some(fetcher)) => fetcher.look_from(eye, speed),

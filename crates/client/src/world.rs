@@ -38,10 +38,11 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::links::kid_from;
 use crate::lives::Lives;
-use crate::loader::{ALIVE, MAP, SOLID};
+use crate::loader::{ALIVE, MAP, SOLID, near_out};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
+use crate::openings::ROOM;
 use crate::packed::Message;
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
@@ -337,6 +338,9 @@ pub struct World {
     line_brings: Rc<Cell<Option<[f32; 2]>>>,
     told_at: f64,
     told_from: Option<WorldPos>,
+    /// The cell whose neighbours the loaders keep open, and how many bytes in all.
+    told_near: Option<([i32; 2], u32)>,
+    keep_open: u32,
     /// Seconds since something was last on its way or was copied.
     idle_for: f32,
     /// What each page slot holds: the part it is of a model, `COPIES` or `NO_PART`.
@@ -611,6 +615,8 @@ impl World {
             line_brings,
             told_at: 0.0,
             told_from: None,
+            told_near: None,
+            keep_open: keep_open(r),
             idle_for: 0.0,
             detail: p.detail,
             back: p.back,
@@ -669,6 +675,7 @@ impl World {
         let shapes = shape_slots(&self.layout, self.kinds.len());
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
         self.most_rows = r.pools.sizes.rows();
+        self.keep_open = keep_open(r);
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
         for k in &mut self.kinds {
             k.at = At::default();
@@ -1373,6 +1380,24 @@ impl World {
             .map_or(0.0, |old| (eye - from(old)).length() / time as f32);
         (self.told_at, self.told_from) = (now, Some(at));
         let _ = self.workers[0].post_message(&eye_out(eye.into(), speed.min(1_000.0)));
+        if self.told_near.replace((at.cell, self.keep_open)) != Some((at.cell, self.keep_open)) {
+            self.tell_near(at.cell);
+        }
+    }
+
+    /// Tells every loader which kinds stand in the 3 x 3 cells round the camera.
+    fn tell_near(&self, [x, z]: [i32; 2]) {
+        let cells = (0..9).map(|i| [x + i % 3 - 1, z + i / 3 - 1]);
+        let places = cells.filter_map(|cell| self.place_at.get(&cell));
+        let mut kinds: Vec<u32> = places
+            .map(|&place| self.layout.places[place as usize].kind)
+            .collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let near = near_out(self.keep_open / self.workers.len() as u32, &kinds);
+        for w in &self.workers {
+            let _ = w.post_message(&near);
+        }
     }
 
     /// Names the plants near the camera for the next frame. `planes` as in `FrameRow`.
@@ -1731,6 +1756,12 @@ impl Kind {
 /// Whether ticket `a` was given out after `b`. Their numbers go round.
 fn newer(a: u32, b: u32) -> bool {
     a != b && a.wrapping_sub(b) < 1 << 31
+}
+
+/// How many bytes of zones all loaders together keep open. The smaller sizes are for phones.
+fn keep_open(r: &Renderer) -> u32 {
+    let is_computer = r.pools.sizes.pages >= gpu::rows::PoolSizes::MIDDLE.pages;
+    ROOM[is_computer as usize]
 }
 
 /// The scheduler's name for a shader group.
