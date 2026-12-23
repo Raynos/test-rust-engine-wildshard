@@ -1341,7 +1341,9 @@ pub async fn start(data: &JsValue) {
             return;
         }
         match (eye_in(&e.data()), &fetcher) {
-            (Some((eye, speed)), Some(fetcher)) => fetcher.look_from(eye, speed),
+            (Some((eye, speed, flies)), Some(fetcher)) => {
+                fetcher.look_from(eye, speed, flies);
+            }
             _ => loader.hear_ask(&e.data().unchecked_into()),
         }
     });

@@ -1422,7 +1422,8 @@ impl World {
             .told_from
             .map_or(0.0, |old| (eye - from(old)).length() / time as f32);
         (self.told_at, self.told_from) = (now, Some(at));
-        let _ = self.workers[0].post_message(&eye_out(eye.into(), speed.min(1_000.0)));
+        let news = eye_out(eye.into(), speed.min(1_000.0), self.fit_here);
+        let _ = self.workers[0].post_message(&news);
     }
 
     /// Names the plants near the camera for the next frame. `planes` as in `FrameRow`.

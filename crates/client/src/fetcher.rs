@@ -59,6 +59,8 @@ pub mod tells {
     pub const STOPPED: u32 = 4;
 }
 
+/// For so many seconds at most the first view goes before everything that is loaded ahead.
+const FIRST_VIEW: f64 = 30.0;
 /// Metres the camera has to move before what lies ahead is sorted anew.
 const MOVED: f32 = 50.0;
 /// Without a byte for so long a request is given up and made again.
@@ -168,6 +170,8 @@ pub struct Fetcher {
     unknown: Cell<usize>,
     /// The camera and its speed, and where it was when `order` was last told.
     eye: Cell<([f32; 3], f32)>,
+    /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
+    view_until: Cell<Option<f64>>,
     aimed: Cell<Option<[f32; 3]>>,
     /// Bytes since the last look at the clock, and when that was. Only while something comes.
     came: Cell<f64>,
@@ -212,6 +216,7 @@ impl Fetcher {
             workers,
             unknown: Cell::new(kinds),
             eye: Cell::new(([0.0; 3], 0.0)),
+            view_until: Cell::new(None),
             aimed: Cell::new(None),
             came: Cell::new(0.0),
             since: Cell::new(0.0),
@@ -524,9 +529,17 @@ impl Fetcher {
         let _ = self.worker_of(kind).post_message(&lost);
     }
 
-    /// The camera: metres from the middle of the world, and metres a second.
-    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32) {
+    /// The camera: metres from the middle of the world, and metres a second. `flies`: one can fly there.
+    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, flies: bool) {
         self.eye.set((eye, speed));
+        // Only the first time: later nobody waits for a whole view.
+        let until = match self.view_until.get() {
+            _ if flies => 0.0,
+            None => now_ms() / 1000.0 + FIRST_VIEW,
+            Some(until) => until,
+        };
+        self.view_until.set(Some(until));
+        self.line.borrow_mut().view_first(until);
         self.pump();
         if !self.heard.replace(true) {
             self.tell_rest(0.0);
@@ -862,16 +875,17 @@ impl Fetcher {
     }
 }
 
-/// The message that tells the first loading worker where the camera is.
-pub fn eye_out(eye: [f32; 3], speed: f32) -> JsValue {
-    Float32Array::from(&[eye[0], eye[1], eye[2], speed][..]).into()
+/// The message that tells the first loading worker where the camera is, and whether one can fly there.
+pub fn eye_out(eye: [f32; 3], speed: f32, flies: bool) -> JsValue {
+    let numbers = [eye[0], eye[1], eye[2], speed, flies as u8 as f32];
+    Float32Array::from(&numbers[..]).into()
 }
 
 /// None if the message is something else.
-pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32)> {
+pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, bool)> {
     let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
-    let &[x, y, z, speed] = &numbers[..] else {
+    let &[x, y, z, speed, flies] = &numbers[..] else {
         return None;
     };
-    Some(([x, y, z], speed))
+    Some(([x, y, z], speed, flies > 0.0))
 }
