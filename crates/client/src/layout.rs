@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use bytemuck::{Pod, Zeroable};
-use format::world::World;
+use format::world::{FarRecord, World};
 
+use crate::order::AROUND;
 use crate::shadergen::Rng;
 use crate::zone::block_page;
 
@@ -31,6 +32,8 @@ pub struct Layout {
     /// The 3 x 3 blocks and then the 9 x 9 ones, in the streamer's order. Empty if nobody
     /// cooked any, which is fine for a world too small to need them.
     pub blocks: Vec<Block>,
+    /// The far shape of each kind, from the world file. Empty without one.
+    pub far: Vec<FarRecord>,
 }
 
 /// `side` x `side` cells round the middle, with no two neighbours alike where that can be.
@@ -64,7 +67,7 @@ pub fn shuffled(side: i32, kinds: u32) -> Layout {
     }
     Layout {
         places,
-        blocks: Vec::new(),
+        ..Layout::default()
     }
 }
 
@@ -86,6 +89,7 @@ fn block_order(places: &[Place], half: i32, wide: i32) -> [Vec<usize>; 2] {
 }
 
 /// The file of one kind of zone.
+#[derive(Clone)]
 pub struct KindFile {
     pub name: String,
     /// What the file's hash was when the world was made, if there is a world file.
@@ -111,6 +115,8 @@ pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
     let side = w.header.side as i32;
     let half = side / 2;
     let mut places = Vec::new();
+    // One that stands nowhere keeps an empty shape.
+    let mut far = vec![FarRecord::zeroed(); w.shards.len()];
     for (i, c) in w.cells.iter().enumerate() {
         if c.shard == format::NONE {
             continue;
@@ -118,6 +124,7 @@ pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
         if c.turn != 0 || c.height != 0.0 {
             return Err("this world turns or lifts a zone, which the page can't draw yet".into());
         }
+        far[c.shard as usize] = w.far[c.far_record as usize];
         let i = i as i32;
         places.push(Place {
             cell: [i % side - half, i / side - half],
@@ -145,13 +152,30 @@ pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
             });
         }
     }
-    Ok((names.collect(), Layout { places, blocks }))
+    Ok((
+        names.collect(),
+        Layout {
+            places,
+            blocks,
+            far,
+        },
+    ))
 }
 
 impl Layout {
+    /// The kinds that stand in the 5 x 5 cells round this one.
+    pub fn kinds_round(&self, cell: [i32; 2]) -> Vec<u32> {
+        let near = |p: &&Place| (0..2).all(|k| (p.cell[k] - cell[k]).abs() <= AROUND);
+        let mut kinds: Vec<u32> = self.places.iter().filter(near).map(|p| p.kind).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    }
+
     pub fn to_words(&self) -> Vec<u32> {
-        let mut out = vec![self.places.len() as u32];
+        let mut out = vec![self.places.len() as u32, self.far.len() as u32];
         out.extend(bytemuck::cast_slice::<_, u32>(&self.places));
+        out.extend(bytemuck::cast_slice::<_, u32>(&self.far));
         for b in &self.blocks {
             out.extend(b.cell.map(|v| v as u32));
             out.extend(&b.page);
@@ -160,8 +184,9 @@ impl Layout {
     }
 
     pub fn from_words(words: &[u32]) -> Option<Layout> {
-        let (&count, rest) = words.split_first()?;
+        let (&[count, kinds], rest) = words.split_first_chunk()?;
         let (places, rest) = rest.split_at_checked(count as usize * 3)?;
+        let (far, rest) = rest.split_at_checked(kinds as usize * size_of::<FarRecord>() / 4)?;
         let blocks = rest.chunks(2 + format::PAGE_SIZE / 4).map(|b| {
             Some(Block {
                 cell: [*b.first()? as i32, *b.get(1)? as i32],
@@ -171,6 +196,7 @@ impl Layout {
         Some(Layout {
             places: bytemuck::cast_slice(places).to_vec(),
             blocks: blocks.collect::<Option<_>>()?,
+            far: bytemuck::cast_slice(far).to_vec(),
         })
     }
 }
@@ -203,6 +229,8 @@ mod tests {
             cell: [-4, 5],
             page: vec![7; format::PAGE_SIZE / 4],
         });
+        l.far = vec![FarRecord::zeroed(); 2];
+        l.far[1].header.error = 9.0;
         let words = l.to_words();
         assert_eq!(Layout::from_words(&words), Some(l));
         assert_eq!(Layout::from_words(&words[..words.len() - 1]), None);

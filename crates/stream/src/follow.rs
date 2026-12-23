@@ -84,11 +84,13 @@ impl Brain {
     pub fn stands_on_something(&self) -> bool {
         let here = |c: &u32| self.local(*c)[0].abs().max(self.local(*c)[2].abs()) <= PITCH * 0.5;
         (0..self.places.len() as u32).filter(here).all(|c| {
-            let top = self.zones[self.places[c as usize].content as usize].top;
+            let content = self.places[c as usize].content as usize;
+            let top = self.zones[content].top;
             let there = |id: u32| self.nodes[id as usize].is(ON);
             // From high above it isn't wanted at all.
             let near = self.soften(&self.soft, top.error * self.reach, NO_CAP) * BAND;
-            top.pages == 0 || box_dist(self.local(c), &top.bounds()) >= near || self.by_key.get(key(c, top.group)).is_some_and(there)
+            // Nobody knows yet what stands in a closed one.
+            self.closed[content] == 0 && (top.pages == 0 || box_dist(self.local(c), &top.bounds()) >= near || self.by_key.get(key(c, top.group)).is_some_and(there))
         })
     }
 

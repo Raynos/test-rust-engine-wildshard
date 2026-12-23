@@ -192,6 +192,36 @@ fn fixture() -> crate::sim::model::World {
 
 #[cfg(test)]
 #[test]
+fn refused_pages_are_asked_for_at_once_when_they_may_come() {
+    use crate::{
+        Config, WorldPos,
+        sim::{flight::Rig, host::Net},
+    };
+    let world = fixture();
+    let mut rig = Rig::new(Config::laptop(), Net::local(), &world, 1);
+    let eye = WorldPos::new(0, 0, [10.0, 2.0, 10.0]);
+    for _ in 0..120 {
+        rig.frame(eye, [0.0; 3], false, &mut |work| work());
+        let b = &mut rig.brain;
+        let Some(a) = b.asks().iter().find(|a| !a.tiles).copied() else {
+            continue;
+        };
+        let h = b.tickets[a.ticket as usize % TICKETS].asset;
+        b.asset_mut(h).tries = 5;
+        b.arrived(a.ticket, None);
+        let pause = b.asset(h).not_before - b.now;
+        assert!(pause > 7.0, "{pause}");
+        b.may_come(a.content + 1);
+        assert!(b.asset(h).not_before > b.now);
+        b.may_come(a.content);
+        assert!(b.asset(h).not_before <= b.now && b.asset(h).tries == 0);
+        return;
+    }
+    panic!("nothing was asked for");
+}
+
+#[cfg(test)]
+#[test]
 fn wrong_payload_is_retried_before_any_copy() {
     use crate::{
         Config, Record, WorldPos, check,

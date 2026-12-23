@@ -616,7 +616,10 @@ pub struct Brain {
     pub stats: Stats,
     pub shaders: Shaders,
     pub(crate) places: Vec<Placement>,
+    /// The top group of a closed kind has no pages here, so that nobody asks for it.
     pub(crate) zones: Vec<ZoneInfo>,
+    /// By kind: how many pages its top group has once it is open, or 0 if it is.
+    pub(crate) closed: Vec<u8>,
     pub(crate) nodes: Vec<Node>,
     /// Same IDs as USED, for ascending scans without touching every Node.
     pub(crate) occupied: Vec<u64>,
@@ -939,6 +942,7 @@ impl Brain {
             near_refused: 0,
             drops: Vec::with_capacity(TICKETS * 2),
             places,
+            closed: vec![0; zones.len()],
             zones,
             warnings,
             cam: WorldPos::default(),

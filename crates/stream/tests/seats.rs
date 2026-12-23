@@ -73,6 +73,42 @@ fn enough_seats_change_nothing() {
     assert_eq!(drawn([0; RUNGS]), drawn([16; RUNGS]));
 }
 
+/// Of a kind that isn't open nobody asks for anything, though there are seats for all. Once it is, the
+/// picture is that of a world where it always was.
+#[test]
+fn a_closed_kind_is_left_alone_until_it_opens() {
+    let world = world_of(9, 4);
+    let here = WorldPos::new(0, 0, [20.0, 60.0, 20.0]);
+    let below = world.places.iter().find(|p| p.origin.cell == [0, 0]).unwrap().content;
+    for seats in [[16; RUNGS], [0; RUNGS]] {
+        let cfg = config(seats);
+        let mut usual = Rig::new(cfg, Net::local(), &world, 1);
+        usual.settle(here, 60.0);
+        for shut in [below, (below + 4) % 9] {
+            let mut rig = Rig::new(cfg, Net::local(), &world, 1);
+            rig.brain.shut(shut);
+            for _ in 0..400 {
+                rig.frame(here, [0.0; 3], false, &mut |work| work());
+                assert!(rig.brain.asks().iter().all(|a| a.content != shut), "pages or tiles");
+                assert!(rig.brain.table_asks().iter().all(|s| s.content != shut), "a seat");
+            }
+            rig.check().unwrap();
+            assert_eq!(rig.brain.stands_on_something(), shut != below);
+            rig.brain.opened(shut);
+            let mut asked = false;
+            for _ in 0..30 {
+                rig.frame(here, [0.0; 3], false, &mut |work| work());
+                asked |= rig.brain.asks().iter().any(|a| a.content == shut);
+            }
+            assert!(asked, "{seats:?}: nobody asked for its top group");
+            rig.settle(here, 60.0);
+            rig.check().unwrap();
+            assert!(rig.brain.stands_on_something());
+            assert_eq!(check::by_step(&rig.brain), check::by_step(&usual.brain), "{seats:?}");
+        }
+    }
+}
+
 /// The nearest zones have all their detail, the rest is coarser, and nothing goes at one stroke.
 #[test]
 fn too_few_seats_take_from_the_farthest() {

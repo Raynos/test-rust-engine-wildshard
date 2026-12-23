@@ -116,7 +116,7 @@ impl Brain {
     pub(crate) fn asset(&self, h: u32) -> &Asset {
         &self.pool(h).assets[(h & !TILE) as usize]
     }
-    fn asset_mut(&mut self, h: u32) -> &mut Asset {
+    pub(crate) fn asset_mut(&mut self, h: u32) -> &mut Asset {
         &mut self.pool_mut(h).assets[(h & !TILE) as usize]
     }
     /// Near pages live in the page pool but load like texture tiles.
@@ -344,6 +344,16 @@ impl Brain {
         a.state = State::Queued;
         a.list_at = at;
         self.queued.push(h);
+    }
+
+    /// What was refused for this kind may come now: it is asked for again without a pause.
+    pub fn may_come(&mut self, content: u32) {
+        for i in 0..self.queued.len() {
+            let a = self.asset_mut(self.queued[i]);
+            if (a.key >> 32) as u32 == content {
+                (a.tries, a.not_before) = (0, 0.0);
+            }
+        }
     }
 
     fn close_ticket(&mut self, h: u32) {

@@ -953,7 +953,7 @@ fn group_text<'a>(shard: &Shard<'a>, g: &format::ShaderGroup) -> Result<&'a str,
 }
 
 /// The far record as a page of ordinary clusters, so one shader draws near and far.
-fn record_page(far: &FarRecord) -> Result<Vec<u32>, String> {
+pub fn record_page(far: &FarRecord) -> Result<Vec<u32>, String> {
     let triangles = far.triangles().iter().map(|&t| {
         let (corners, space) = unpack_far_triangle(t);
         (corners, space, t)

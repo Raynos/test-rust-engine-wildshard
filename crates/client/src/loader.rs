@@ -12,19 +12,20 @@
 //! meant: then its whole file is fetched at once (`store.rs`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::Rc;
+use std::collections::{HashMap, VecDeque};
+use std::rc::{Rc, Weak};
 
 use format::{Root, Shard};
 use gpu::js::{get, message, now_ms, obj};
 use js_sys::{Array, Float64Array, Function, Promise, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{JsFuture, future_to_promise};
+use wasm_bindgen_futures::{JsFuture, future_to_promise, spawn_local};
 use web_sys::{
     DedicatedWorkerGlobalScope, MessageChannel, MessageEvent, MessagePort,
     ReadableStreamDefaultReader, Response,
 };
 
+use crate::brief;
 use crate::fetcher::{Fetcher, eye_in, pieces_out, says, tells};
 use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
 use crate::layout::{self, KindFile, Layout};
@@ -595,8 +596,12 @@ impl Sink for Tables {
 
 /// Begins to load what the `tables` program wrote for a zone. Null if there is no such file.
 fn ask_for_tables(scope: &DedicatedWorkerGlobalScope, steps: &Steps, name: &str) -> Promise {
+    ask_for_help(scope, steps, format!("./data/{name}.tables"))
+}
+
+/// The same for any file that one can do without.
+fn ask_for_help(scope: &DedicatedWorkerGlobalScope, steps: &Steps, url: String) -> Promise {
     let (scope, steps) = (scope.clone(), steps.clone());
-    let url = format!("./data/{name}.tables");
     future_to_promise(async move {
         let mut file = Tables::default();
         match fetch(&scope, &url, &steps, &mut file).await {
@@ -817,8 +822,20 @@ type Places = HashMap<u32, (u64, u32)>;
 
 /// One loading worker.
 struct Loader {
+    me: Weak<Loader>,
     scope: DedicatedWorkerGlobalScope,
+    steps: Steps,
+    /// All files of the world, and whether a world file vouches for them, so that they come in pieces.
+    all: RefCell<Vec<KindFile>>,
+    in_pieces: Cell<bool>,
     zones: RefCell<Vec<Option<Held>>>,
+    /// The zones to open, one after another, and the one that is being opened.
+    to_open: RefCell<VecDeque<usize>>,
+    opening: Cell<Option<usize>>,
+    /// Pieces of that one that found another place on disk meanwhile, or none.
+    moved: RefCell<Vec<(u32, Option<u64>)>>,
+    /// Questions about zones that aren't open yet.
+    shut: RefCell<Vec<Array>>,
     waiting: RefCell<Vec<Waiting>>,
     reader: Rc<Reader>,
     unpacker: Rc<RefCell<Unpacker>>,
@@ -935,6 +952,7 @@ impl Loader {
                 lost.iter().for_each(|ask| self.refuse(ask));
             }
             tells::STOPPED => set_stopped(n(1) == 1),
+            tells::OPEN => self.open_later(n(1)),
             tells::PLACES => {
                 // One that comes too late is about a zone that nobody asks for any more.
                 let asked = self.asked.borrow_mut().take_if(|a| a.0 == n(1));
@@ -946,6 +964,8 @@ impl Loader {
                 for ((kind, piece), at) in list(2).into_iter().zip(list(3)).zip(places(4)) {
                     if let Some(kept) = kept(kind as usize) {
                         kept.place(piece, place(at));
+                    } else if self.opening.get() == Some(kind as usize) {
+                        self.moved.borrow_mut().push((piece, place(at)));
                     }
                 }
                 let block = (n(1) as u32).into();
@@ -993,6 +1013,11 @@ impl Loader {
             (tiles, _) => Ask::Tiles(what, tiles),
         };
         let mut zones = self.zones.borrow_mut();
+        if zones.get(kind).is_some_and(Option::is_none) {
+            drop(zones);
+            self.shut.borrow_mut().push(ask.clone());
+            return self.open_later(kind);
+        }
         let Some(Held { zone, kept }) = zones.get_mut(kind).and_then(Option::as_mut) else {
             return self.answer(ask, Err("no such zone".into()));
         };
@@ -1034,6 +1059,117 @@ impl Loader {
             return wait(vec![piece]);
         }
         self.answer(ask, bytes);
+    }
+
+    /// Opens a zone that nobody needed at the start, once it is its turn.
+    fn open_later(&self, kind: usize) {
+        let is_open = self.zones.borrow().get(kind).is_none_or(Option::is_some);
+        if is_open || self.opening.get() == Some(kind) || self.to_open.borrow().contains(&kind) {
+            return;
+        }
+        let is_first = self.opening.get().is_none() && self.to_open.borrow().is_empty();
+        self.to_open.borrow_mut().push_back(kind);
+        let Some(me) = self.me.upgrade().filter(|_| is_first) else {
+            return;
+        };
+        spawn_local(async move {
+            loop {
+                let next = me.to_open.borrow().front().copied();
+                let Some(kind) = next else {
+                    return;
+                };
+                me.open_one(kind).await;
+            }
+        });
+    }
+
+    /// Opens the zone whose turn it is, and answers who asked about it.
+    async fn open_one(&self, kind: usize) {
+        let opened = self.open_kind(kind).await;
+        self.to_open.borrow_mut().pop_front();
+        let is_its = |a: &mut Array| a.get(2).as_f64() == Some(kind as f64);
+        let asks: Vec<Array> = self.shut.borrow_mut().extract_if(.., is_its).collect();
+        match opened {
+            Ok(opened) => {
+                let kinds = ("kinds", Array::of1(&opened).into());
+                let _ = self.scope.post_message(&obj(&[kinds]));
+                asks.iter().for_each(|ask| self.hear_ask(ask));
+            }
+            Err(e) => {
+                web_sys::console::warn_1(&e.into());
+                self.tell_line(says::FAILED, kind, None, &[]);
+                asks.iter().for_each(|ask| self.refuse(ask));
+            }
+        }
+    }
+
+    async fn open_kind(&self, kind: usize) -> Result<JsValue, String> {
+        self.moved.borrow_mut().clear();
+        self.opening.set(Some(kind));
+        let opened = self.open_now(kind).await;
+        self.opening.set(None);
+        opened
+    }
+
+    /// Opens a zone and tells the fetcher of its pieces. Returns what the drawing worker has to know.
+    async fn open_now(&self, kind: usize) -> Result<JsValue, String> {
+        let (steps, in_pieces) = (&self.steps, self.in_pieces.get());
+        let KindFile { name, hash, .. } = self.all.borrow()[kind].clone();
+        steps.about(kind);
+        let url = format!("./data/{name}.wshard");
+        let opened = match hash.as_ref().filter(|_| in_pieces) {
+            Some(hash) => open_front(self, steps, kind, &name, hash).await?,
+            None => {
+                let unpacker = self.unpacker.clone();
+                open_whole(&self.scope, unpacker, steps, &name, hash.as_ref()).await?
+            }
+        };
+        let fetched = [
+            ("bytes", (opened.bytes as f64).into()),
+            ("size", (opened.size as f64).into()),
+            ("cached", opened.cached.into()),
+        ];
+        steps.tell("fetched", obj(&fetched).into());
+        if hash.is_some_and(|h| h != opened.held.zone.hash()) {
+            return Err(changed(&url));
+        }
+        let groups = opened.codes.iter();
+        let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
+        let shaders = groups.collect::<Array>().into();
+        let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
+        let facts = Uint8Array::from(&opened.facts.to_bytes()[..]);
+        let fields = [
+            ("kind", (kind as u32).into()),
+            ("name", name.as_str().into()),
+            ("facts", facts.into()),
+            ("codes", codes.into()),
+        ];
+        if let Some(kept) = &opened.held.kept {
+            for (piece, place) in self.moved.take() {
+                kept.place(piece, place);
+            }
+        }
+        // What `keep` was given may not be on disk yet, but it is in memory.
+        let pieces = match &opened.held.kept {
+            Some(k) => &k.pieces.list[..],
+            None => &[],
+        };
+        let has = |i| opened.held.kept.as_ref().is_some_and(|k| k.has(i));
+        let here: Vec<u8> = (0..pieces.len()).map(|i| has(i) as u8).collect();
+        let add = Array::of5(
+            &says::ADD.into(),
+            &(kind as u32).into(),
+            &url.as_str().into(),
+            &opened.version.into(),
+            &pieces_out(pieces),
+        );
+        add.push(&Uint8Array::from(&here[..]));
+        self.zones.borrow_mut()[kind] = Some(opened.held);
+        if in_pieces {
+            let _ = self.line.post_message(&add);
+        }
+        steps.tell("opened", obj(&[("shaders", shaders)]).into());
+        Ok(obj(&fields).into())
     }
 
     fn answer(&self, ask: &Array, bytes: Result<Vec<u8>, String>) {
@@ -1108,13 +1244,15 @@ async fn keeper(files: &[KindFile], steps: &Steps) -> Option<Keeper> {
     }
 }
 
-/// The files of the world for the other workers, and whether pieces are kept on disk.
-fn files_out(files: &[KindFile], disk: bool) -> JsValue {
+/// The files of the world for the other workers, whether pieces are kept on disk, and which kinds to open
+/// at the start.
+fn files_out(files: &[KindFile], disk: bool, now: &[u32]) -> JsValue {
     let names: Array = files.iter().map(|f| JsValue::from_str(&f.name)).collect();
     let hashes = files.iter().flat_map(|f| f.hash.unwrap_or_default());
     let hashes = Uint8Array::from(&hashes.collect::<Vec<u8>>()[..]);
     let hashes = ("hashes", hashes.into());
-    obj(&[("names", names.into()), hashes, ("disk", disk.into())]).into()
+    let now = ("now", Uint32Array::from(now).into());
+    obj(&[("names", names.into()), hashes, ("disk", disk.into()), now]).into()
 }
 
 fn files_in(said: &JsValue) -> Vec<KindFile> {
@@ -1145,12 +1283,16 @@ async fn open(
     let scope = &loader.scope;
     let n = |name| get(data, name).as_f64().unwrap_or(0.0) as usize;
     let (share, shares) = (n("share"), n("shares").max(1));
-    let steps = Steps::new(get(data, "steps"), share);
+    let steps = loader.steps.clone();
     let mut fetcher = None;
+    // The kinds that have to be open before the picture can begin.
+    let now: Vec<u32>;
+    let mut briefs = None;
     let world = get(data, "world").as_string();
     let (files, layout) = match &world {
         Some(url) if share == 0 => {
             steps.at("loading the world file");
+            let list = ask_for_help(scope, &steps, url.replace(".wsworld", ".kinds"));
             let mut file = Vec::new();
             fetch(scope, url, &steps, &mut file).await?;
             let world_size = file.len() as u64;
@@ -1158,10 +1300,27 @@ async fn open(
             let file = unpacked(file).map_err(|e| format!("{url}: {e}"))?;
             let (files, layout) = layout::from_world(&file).map_err(|e| format!("{url}: {e}"))?;
             let places = places(files.len(), &layout);
+            // Without the list, every kind has to be open before the world can be laid out.
+            let hashes: Option<Vec<Hash>> = files.iter().map(|f| f.hash).collect();
+            let list = tables(list).await.ok().flatten();
+            let list = list.and_then(|l| unpacked(l).ok());
+            briefs = list.filter(|l| {
+                let all = brief::read(l).zip(hashes);
+                all.is_some_and(|(all, h)| brief::is_about(&all, h.iter()))
+            });
+            if briefs.is_none() {
+                let text =
+                    "no list of the world's kinds that fits: all of them are opened at the start";
+                web_sys::console::warn_1(&text.into());
+            }
+            now = match briefs {
+                Some(_) => layout.kinds_round([0, 0]),
+                None => (0..files.len() as u32).collect(),
+            };
             steps.at("opening the disk");
             let keeper = keeper(&files, &steps).await;
             for port in &lines[1..] {
-                let _ = port.post_message(&files_out(&files, keeper.is_some()));
+                let _ = port.post_message(&files_out(&files, keeper.is_some(), &now));
             }
             if keeper.is_some() {
                 loader.reader.open().await;
@@ -1170,7 +1329,9 @@ async fn open(
             let mut names: Vec<_> = files.iter().map(|f| (f.name.clone(), f.size)).collect();
             names.push(("the world file".into(), world_size));
             let tally = Tally::new(names.into_iter());
-            fetcher = Some(Fetcher::start(scope, steps, places, lines, keeper, tally));
+            fetcher = Some(Fetcher::start(
+                scope, steps, places, lines, keeper, tally, &now,
+            ));
             (files, Some(layout))
         }
         Some(_) => {
@@ -1180,6 +1341,7 @@ async fn open(
                 steps.at("opening the disk");
                 loader.reader.open().await;
             }
+            now = get(&said, "now").unchecked_into::<Uint32Array>().to_vec();
             (files_in(&said), None)
         }
         None => {
@@ -1193,6 +1355,7 @@ async fn open(
             let files: Vec<_> = names.map(file).collect();
             let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;
             let layout = layout::shuffled(side, files.len() as u32);
+            now = (0..files.len() as u32).collect();
             (files, (share == 0).then_some(layout))
         }
     };
@@ -1202,77 +1365,38 @@ async fn open(
         if world.is_some() {
             steps.tell("parts", true.into());
         }
-        steps.tell("kinds", names.into());
+        steps.tell("kinds", names.clone().into());
+        steps.tell("first", Uint32Array::from(&now[..]).into());
     }
     loader.zones.borrow_mut().resize_with(files.len(), || None);
-    for (kind, KindFile { name, hash, .. }) in files.iter().enumerate() {
-        if kind % shares != share {
-            continue;
+    loader.in_pieces.set(world.is_some());
+    loader.all.replace(files);
+    for kind in now.into_iter().map(|k| k as usize) {
+        if kind % shares == share {
+            kinds.push(&loader.open_kind(kind).await?);
         }
-        steps.about(kind);
-        let url = format!("./data/{name}.wshard");
-        let opened = match hash.as_ref().filter(|_| world.is_some()) {
-            Some(hash) => open_front(loader, &steps, kind, name, hash).await?,
-            None => {
-                let unpacker = loader.unpacker.clone();
-                open_whole(scope, unpacker, &steps, name, hash.as_ref()).await?
-            }
-        };
-        let fetched = [
-            ("bytes", (opened.bytes as f64).into()),
-            ("size", (opened.size as f64).into()),
-            ("cached", opened.cached.into()),
-        ];
-        steps.tell("fetched", obj(&fetched).into());
-        if hash.is_some_and(|h| h != opened.held.zone.hash()) {
-            return Err(changed(&url));
-        }
-        let groups = opened.codes.iter();
-        let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
-        let shaders = groups.collect::<Array>().into();
-        let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
-        let facts = Uint8Array::from(&opened.facts.to_bytes()[..]);
-        let fields = [
-            ("kind", (kind as u32).into()),
-            ("name", name.as_str().into()),
-            ("facts", facts.into()),
-            ("codes", codes.into()),
-        ];
-        kinds.push(&obj(&fields));
-        // What `keep` was given may not be on disk yet, but it is in memory.
-        let pieces = match &opened.held.kept {
-            Some(k) => &k.pieces.list[..],
-            None => &[],
-        };
-        let has = |i| opened.held.kept.as_ref().is_some_and(|k| k.has(i));
-        let here: Vec<u8> = (0..pieces.len()).map(|i| has(i) as u8).collect();
-        let add = Array::of5(
-            &says::ADD.into(),
-            &(kind as u32).into(),
-            &url.as_str().into(),
-            &opened.version.into(),
-            &pieces_out(pieces),
-        );
-        add.push(&Uint8Array::from(&here[..]));
-        loader.zones.borrow_mut()[kind] = Some(opened.held);
-        if world.is_some() {
-            let _ = loader.line.post_message(&add);
-        }
-        steps.tell("opened", obj(&[("shaders", shaders)]).into());
     }
     steps.at("ready");
     // Empty from all but the first worker.
     let layout = layout.map_or(Vec::new(), |l| l.to_words());
     let layout = Uint32Array::from(&layout[..]);
-    let answer = obj(&[("kinds", kinds.into()), ("layout", layout.into())]);
+    let briefs = briefs.map(|b| Uint8Array::from(&b[..]));
+    let answer = obj(&[
+        ("kinds", kinds.into()),
+        ("layout", layout.into()),
+        ("briefs", briefs.into()),
+        ("names", names.into()),
+    ]);
     Ok((answer.into(), fetcher))
 }
 
 /// `share` of `shares` says which of the zones are this worker's. `line` is its way to the first
 /// worker; the first one has the other ends of all of them, in `lines`.
 ///
-/// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout}` or
-/// `{error}`; the layout is empty from all but the first worker. After that each message
+/// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout, briefs}` or
+/// `{error}`; the layout is empty from all but the first worker. `kinds` are those round the start if
+/// there are `briefs`, the bytes of `name.kinds`, and else all. The others come one by one as `{kinds}`
+/// when the player comes near them. After that each message
 /// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes]`, or
 /// without `bytes` if the file is broken there. That can take as long as the download of a piece,
 /// and answers come in any order; the least `rank` is fetched first. `what` is a group if `tiles`
@@ -1306,8 +1430,17 @@ pub async fn start(data: &JsValue) {
     if let Ok(more) = get(data, "lines").dyn_into::<Array>() {
         lines.extend(more.iter().map(|p| p.unchecked_into::<MessagePort>()));
     }
-    let loader = Rc::new(Loader {
+    let share = get(data, "share").as_f64().unwrap_or(0.0) as usize;
+    let loader = Rc::new_cyclic(|me| Loader {
+        me: me.clone(),
         scope: scope.clone(),
+        steps: Steps::new(get(data, "steps"), share),
+        all: RefCell::default(),
+        in_pieces: Cell::default(),
+        to_open: RefCell::default(),
+        opening: Cell::default(),
+        moved: RefCell::default(),
+        shut: RefCell::default(),
         zones: RefCell::default(),
         waiting: RefCell::default(),
         reader: Rc::default(),

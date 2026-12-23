@@ -18,6 +18,7 @@ use std::ops::Range;
 
 use gpu::rows::CELL_METRES;
 
+use crate::openings::FAR_MOST;
 use crate::tally::{Limit, Why};
 
 /// Requests at once: for what is wanted, and for what is loaded ahead. Wanted pieces are small and
@@ -35,7 +36,7 @@ const REACH: f32 = 1_000.0;
 const SPEED: f32 = 100.0;
 /// Zones that stand at most so many cells away, to each side, are loaded ahead and no others: the
 /// 5 x 5 cells around the player.
-const AROUND: i32 = 2;
+pub const AROUND: i32 = 2;
 /// Pieces ahead go into one request if they are needed within so many seconds of each other.
 const TOGETHER: f32 = 4.0;
 /// While somebody waits for the first view, the line counts as full once so many times the bytes are under
@@ -112,6 +113,11 @@ struct File {
     all_short: u8,
     /// It was given up, and this is how it is tried again.
     trial: Option<Trial>,
+    /// The zone is just being opened, so what is on disk of it is about to be read.
+    opens: bool,
+    /// It stands in the 5 x 5 cells round the camera, or how many cells away the nearest one is.
+    is_around: bool,
+    away: f32,
 }
 
 #[derive(Default)]
@@ -210,6 +216,8 @@ pub struct Line {
     lacks: bool,
     /// Until then somebody waits for the first view.
     view_until: f64,
+    /// Until then zones are being opened, and nothing is loaded ahead beside that.
+    open_until: f64,
 }
 
 /// The cell that a place lies in, east and south from the middle one. On the border between two it's the
@@ -255,12 +263,22 @@ impl Line {
         };
     }
 
+    /// The zone is being opened, or that failed. [`Line::add`] ends it too.
+    pub fn opens(&mut self, zone: usize, opens: bool) {
+        self.files[zone].opens = opens;
+    }
+
     pub fn pieces(&self, zone: usize) -> &[Piece] {
         &self.files[zone].pieces
     }
 
     pub fn is_here(&self, zone: usize, piece: usize) -> bool {
         self.files[zone].states[piece] == State::Here
+    }
+
+    /// Is this a piece of the zone's coarse look?
+    pub fn is_first(&self, zone: usize, piece: usize) -> bool {
+        self.files[zone].pieces[piece].first
     }
 
     pub fn is_broken(&self, zone: usize, piece: usize) -> bool {
@@ -320,6 +338,12 @@ impl Line {
         self.view_until = until;
     }
 
+    /// Zones are being opened. Until that time, in seconds, they get the line, together with what is wanted:
+    /// a zone that isn't open shows only its far shape.
+    pub fn open_first(&mut self, until: f64) {
+        self.open_until = until;
+    }
+
     /// Nothing is under way, and all that could be asked for would bring more than may come.
     pub fn is_full(&self) -> bool {
         self.full && self.running == [0, 0]
@@ -345,6 +369,9 @@ impl Line {
                 let cell = cell_of(p);
                 (0..2).all(|k| (cell[k] - here[k]).abs() <= AROUND)
             });
+            let flat = |p: &[f32; 3]| (p[0] - eye[0]).hypot(p[2] - eye[2]) / CELL_METRES;
+            let nearest = f.places.iter().map(flat).fold(f32::INFINITY, f32::min);
+            (f.is_around, f.away) = (is_around, nearest);
             // A kind of zone may stand in hundreds of places.
             let apart = |p: &[f32; 3]| (0..3).map(|k| (p[k] - eye[k]).powi(2)).sum::<f32>();
             let mut places = f.places.clone();
@@ -364,11 +391,19 @@ impl Line {
                     d.sqrt() - p.ball[3]
                 };
                 let near = places.iter().map(away).fold(f32::INFINITY, f32::min);
-                f.ahead[i] = match p.first {
-                    true => -p.error,
-                    false => (near - REACH * p.error).max(0.0) / speed,
+                // The coarse looks of the zones around, then the rest of them, and then the coarse looks of
+                // the others, the nearest first.
+                let turn = match (is_around, p.first) {
+                    (true, true) => 0,
+                    (true, false) => 1,
+                    _ => 2,
                 };
-                all.push((!p.first, f.ahead[i], p.error, z, i));
+                f.ahead[i] = match turn {
+                    0 => -p.error,
+                    1 => (near - REACH * p.error).max(0.0) / speed,
+                    _ => nearest,
+                };
+                all.push((turn, f.ahead[i], p.error, z, i));
             }
         }
         // Of two that are needed at the same time, the coarser one comes first: without it the
@@ -379,7 +414,11 @@ impl Line {
         });
         let mut left = self.room;
         self.order.clear();
-        for (.., z, i) in all {
+        let mut is_far = false;
+        for (turn, _, _, z, i) in all {
+            if turn == 2 && !std::mem::replace(&mut is_far, true) {
+                left = left.min(FAR_MOST[0]);
+            }
             let f = &mut self.files[z];
             left = left.saturating_sub(f.pieces[i].len as u64);
             f.fits[i] = left > 0;
@@ -393,12 +432,26 @@ impl Line {
         self.order.reverse();
     }
 
-    /// Bytes of each zone that are still to come by themselves: of its coarse look, and of
+    /// How many bytes it takes to open a zone, without its tables. None: it isn't open.
+    pub fn opening(&self, zone: usize) -> Option<u64> {
+        let pieces = &self.files[zone].pieces;
+        let first = pieces.iter().filter(|p| p.first).map(|p| p.len as u64);
+        Some(pieces.first()?.at + first.sum::<u64>())
+    }
+
+    /// Nothing is on its way or waits for its turn.
+    pub fn is_idle(&self) -> bool {
+        let asks = |&(z, i): &(usize, usize)| self.files[z].states[i] == State::Missing;
+        self.running == [0, 0] && !self.waiting.iter().any(asks) && self.rest().all(|r| r[1] == 0)
+    }
+
+    /// Bytes of each zone in the 5 x 5 that are still to come by themselves: of its coarse look, and of
     /// everything that has room on disk. The third is how much that is in all.
     pub fn rest(&self) -> impl Iterator<Item = [u64; 3]> {
         self.files.iter().map(|f| {
             let mut sums = [0; 3];
-            for (i, ((p, s), &fits)) in f.pieces.iter().zip(&f.states).zip(&f.fits).enumerate() {
+            let near = if f.is_around { &f.fits[..] } else { &[] };
+            for (i, ((p, s), &fits)) in f.pieces.iter().zip(&f.states).zip(near).enumerate() {
                 let again = self.limit != Limit::None && f.came[i];
                 let missing = fits && !again && !matches!(s, State::Here | State::Broken);
                 for (sum, counts) in sums.iter_mut().zip([missing && p.first, missing, fits]) {
@@ -427,9 +480,12 @@ impl Line {
     pub fn worth(&self, zone: usize, piece: usize, now: f64) -> f32 {
         let f = &self.files[zone];
         if f.pieces.is_empty() {
-            return 0.5; // The zone isn't open yet, or was opened from its whole file.
+            // From an earlier visit. Nobody has come near the zone on this one.
+            return if f.opens { 1.0 } else { 0.5 };
         }
         match (f.fits.get(piece), f.used.get(piece)) {
+            // What only looks better from afar goes first, and of that the farthest.
+            (Some(true), _) if !f.is_around => 0.5 + 0.4 / (1.0 + f.away),
             (Some(true), _) => 1.0,
             (_, Some(&at)) if at >= 0.0 => 0.5 / (1.0 + (now as f32 - at).max(0.0) / 60.0),
             _ => 0.0,
@@ -440,10 +496,10 @@ impl Line {
     /// they go after its last piece: never while any of it is needed, and else by when it was left.
     pub fn worth_open(&self, zone: usize, now: f64) -> f32 {
         let f = &self.files[zone];
-        if f.pieces.is_empty() || f.fits.contains(&true) {
+        if f.opens || f.is_around && f.fits.contains(&true) {
             return 2.0;
         }
-        let all = (0..f.pieces.len()).map(|i| self.worth(zone, i, now));
+        let all = (0..f.pieces.len().max(1)).map(|i| self.worth(zone, i, now));
         all.fold(0.0, f32::max) * 1.01 + 1e-6
     }
 
@@ -490,6 +546,9 @@ impl Line {
         });
         if let Some(&(z, i)) = soonest {
             return self.ask(z, i, true);
+        }
+        if now < self.open_until {
+            return None;
         }
         let enough = (self.rate * self.first_byte * FULL).max(LEAST as f64);
         if now < self.view_until && self.running[0] > 0 && self.on_way as f64 >= enough {
@@ -1704,11 +1763,13 @@ mod tests {
         l.set_room(u64::MAX);
         l.aim([0.0; 3], 0.0);
         l.want(2, 2, -50.0);
+        assert!(!l.is_idle());
         let mut order = all_of(&mut l);
-        order[..2].sort_unstable();
-        assert_eq!(order[..3], [(0, 0), (1, 0), (2, 2)], "coarse, then wanted");
-        order[3..].sort_unstable();
-        assert_eq!(order[3..], [(1, 1), (1, 2), (2, 1)]);
+        assert_eq!(order[..2], [(1, 0), (2, 2)], "coarse, then wanted");
+        assert_eq!(order.pop(), Some((0, 0)), "coarse, but out there");
+        order[2..].sort_unstable();
+        assert_eq!(order[2..], [(1, 1), (1, 2), (2, 1)]);
+        assert!(l.is_idle());
         assert!(l.rest().all(|[_, missing, _]| missing == 0));
         assert!(!l.is_whole());
         // Seen from afar it still comes, but nothing beside it.
@@ -1718,6 +1779,33 @@ mod tests {
         l.aim([CELL_METRES, 0.0, 0.0], 0.0);
         assert_eq!(all_of(&mut l), [(0, 2)]);
         assert!(l.is_whole());
+    }
+
+    #[test]
+    fn of_what_is_only_seen_from_afar_the_farthest_goes_first() {
+        let mut l = Line::new(4);
+        for (z, away) in [0.0, 3.0, 9.0, 40.0].into_iter().enumerate() {
+            let place = vec![[away * CELL_METRES, 0.0, 0.0]];
+            l.add(z, three_pieces(), &[true; 3], place);
+        }
+        l.set_room(u64::MAX);
+        l.aim([0.0; 3], 0.0);
+        let now = 100.0;
+        l.used(3, 0, now);
+        let coarse = [0, 1, 2, 3].map(|z| l.worth(z, 0, now));
+        assert!(coarse.is_sorted_by(|a, b| a > b), "{coarse:?}");
+        let open = [0, 1, 2, 3].map(|z| l.worth_open(z, now));
+        assert!(open.is_sorted_by(|a, b| a > b), "{open:?}");
+        assert!((0..4).all(|z| open[z] > coarse[z]), "a front goes last");
+        assert!(
+            l.worth(1, 1, now) < coarse[3],
+            "detail out there goes before"
+        );
+        assert_eq!(
+            l.opening(0),
+            Some(l.pieces(0)[0].at + l.pieces(0)[0].len as u64)
+        );
+        assert_eq!(Line::new(1).opening(0), None);
     }
 
     #[test]

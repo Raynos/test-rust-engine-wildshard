@@ -31,6 +31,7 @@ use stream::meta::{
 use stream::seats::{FILE, Needs, PLANTS, SHADERS};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
+use crate::brief::{self, Brief, GRADE_WORDS};
 use crate::camera::{Camera, WorldPos};
 use crate::feet;
 use crate::fetcher::eye_out;
@@ -42,20 +43,21 @@ use crate::loader::{ALIVE, SOLID};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, BUDGETS, SEATS};
+use crate::order::AROUND;
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
 use crate::spawn_worker;
 use crate::steps::group_name;
-use crate::zone::{COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT};
+use crate::zone::{
+    COARSER_AT, Facts, Job, MOST_KIDS, PAGES_AT, PART_STEPS, SKY, TEXTURES_AT, record_page,
+};
 
 /// Where a page's header says what it is for.
 /// Its use, and then for a model's page its part.
 const PAGE_USE_AT: u32 = std::mem::offset_of!(format::PageHeader, stamp) as u32;
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
-/// Words in a table of final colours.
-const GRADE_WORDS: usize = gpu::rows::GRADE_SIDE.pow(3) as usize;
 use seated::{At, PLANT_SLOTS, Tables};
 
 /// Tickets the streamer has: an answer's place is its number, modulo this.
@@ -127,6 +129,11 @@ impl WorldSource for Source {
 struct Kind {
     /// Its file's name.
     name: String,
+    /// What is known of it from the start.
+    brief: Brief,
+    /// Its file is open. Until then `facts` has only the head, there are no shaders, and its far shape
+    /// stands wherever it is.
+    is_open: bool,
     facts: Facts,
     codes: Vec<JsString>,
     /// What it has on the card.
@@ -297,6 +304,8 @@ pub struct World {
     workers: Vec<Worker>,
     lives: Rc<RefCell<Lives>>,
     inbox: Inbox,
+    /// Kinds that have been opened just now.
+    just_open: Rc<RefCell<VecDeque<Opened>>>,
     /// The same for solid shapes: see `feet`.
     solid_inbox: Inbox,
     /// Goes up when the device is lost, so that old answers can't be taken for new ones.
@@ -392,6 +401,8 @@ pub struct World {
     /// The places of each kind of zone.
     zones_of: Vec<Vec<u32>>,
     place_at: HashMap<[i32; 2], u32>,
+    /// By kind: it has been in the 5 x 5. Before that its detail may be refused, see `Openings::is_near`.
+    was_near: Vec<bool>,
     /// The places that show more than their far shape, or did until just now. Frames look at these, and
     /// never at all there are.
     active: Vec<u32>,
@@ -478,6 +489,8 @@ impl World {
         own_shaders: bool,
     ) -> Result<World, String> {
         let mut layout = None;
+        let mut briefs = None;
+        let mut names = Vec::new();
         let mut found = Vec::new();
         let odd = "a loader sent something odd";
         // All at once: one that fails must not wait for one that is still loading.
@@ -486,38 +499,32 @@ impl World {
         for first in all.iter() {
             let words = get(&first, "layout").dyn_into::<Uint32Array>().ok();
             layout = layout.or(words.and_then(|w| Layout::from_words(&w.to_vec())));
+            if let Ok(list) = get(&first, "briefs").dyn_into::<Uint8Array>() {
+                briefs = brief::read(&list.to_vec());
+                let list: Array = get(&first, "names").unchecked_into();
+                names = list.iter().filter_map(|n| n.as_string()).collect();
+            }
             for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
-                let number = get(&k, "kind").as_f64().ok_or(odd)? as u32;
-                let bytes = get(&k, "facts").unchecked_into::<Uint8Array>().to_vec();
-                let facts = Facts::from_bytes(&bytes).ok_or(odd)?;
-                let codes: Array = get(&k, "codes").unchecked_into();
-                let kind = Kind {
-                    name: get(&k, "name").as_string().unwrap_or_default(),
-                    codes: codes.iter().map(|c| c.unchecked_into()).collect(),
-                    at: At::default(),
-                    moved_at: f64::NAN,
-                    first_job: 0,
-                    jobs: vec![Handle::NONE; facts.jobs.len()],
-                    lists: vec![NONE; facts.jobs.len()],
-                    lamps: Vec::new(),
-                    spaces: Vec::new(),
-                    first_grade: 0,
-                    poses: vec![Pose::NONE; facts.movers.len()],
-                    spread: (0..facts.fields.len() as u32)
-                        .map(|n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32)
-                        .collect(),
-                    facts,
-                };
-                found.push((number, kind));
+                found.push(Opened::from(&k).ok_or(odd)?);
             }
         }
         let layout = layout.ok_or(odd)?;
-        found.sort_by_key(|(number, _)| *number);
-        let mut kinds: Vec<Kind> = found.into_iter().map(|(_, k)| k).collect();
+        found.sort_by_key(|o| o.kind);
+        // Without a list all kinds are open by now, and say themselves what it would.
+        let mut kinds: Vec<Kind> = match briefs {
+            Some(all) => names.into_iter().zip(all).map(Kind::shut).collect(),
+            None => found
+                .iter()
+                .map(|o| Kind::shut((o.name.clone(), o.brief())))
+                .collect(),
+        };
         let mut jobs = 0;
         for k in &mut kinds {
             k.first_job = jobs;
-            jobs += k.jobs.len() as u32;
+            jobs += k.brief.jobs;
+        }
+        for o in found {
+            kinds.get_mut(o.kind).ok_or(odd)?.open(o);
         }
         let workers = l.workers;
 
@@ -534,9 +541,17 @@ impl World {
         let all_here = all_here_at.clone();
         let line_brings = Rc::new(Cell::new(None));
         let brings = line_brings.clone();
+        let late: Rc<RefCell<VecDeque<Opened>>> = Rc::default();
+        let come = late.clone();
         let hear = Rc::new(move |data: JsValue| {
             if data == ALIVE {
                 return;
+            }
+            let late = get(&data, "kinds");
+            if let Some(kinds) = late.dyn_ref::<Array>() {
+                return come
+                    .borrow_mut()
+                    .extend(kinds.iter().filter_map(|k| Opened::from(&k)));
             }
             let Some(a) = data.dyn_ref::<Array>() else {
                 // Bytes come, though no page is whole yet.
@@ -597,21 +612,23 @@ impl World {
         };
         let source = Source {
             places: layout.places.iter().map(place).collect(),
-            infos: kinds.iter().map(|k| k.facts.head.info()).collect(),
-            needs: kinds.iter().map(Kind::needs).collect(),
+            infos: kinds.iter().map(|k| k.brief.head.info()).collect(),
+            needs: kinds.iter().map(|k| k.brief.needs).collect(),
         };
         let mut zones_of = vec![Vec::new(); kinds.len()];
         for (i, p) in layout.places.iter().enumerate() {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
+        shut_out(&mut brain, &kinds);
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
             own_shaders,
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
+            was_near: vec![false; zones_of.len()],
             zones_of,
             place_at: layout
                 .places
@@ -681,6 +698,7 @@ impl World {
             workers,
             lives,
             inbox,
+            just_open: late,
             solid_inbox,
             turn: 0,
             held: vec![None; TICKETS],
@@ -709,6 +727,34 @@ impl World {
         set_picture(&mut self.brain, size, self.most_rows);
     }
 
+    /// Takes over a zone that a loader has opened since the last frame. One in each frame: its facts can be a
+    /// few megabytes.
+    fn take_opened(&mut self, at: WorldPos) {
+        let next = self.just_open.borrow_mut().pop_front();
+        let Some(o) = next.filter(|o| o.kind < self.kinds.len()) else {
+            return;
+        };
+        let kind = o.kind;
+        self.kinds[kind].open(o);
+        self.brain.opened(kind as u32);
+        self.measure_grades(at.cell);
+    }
+
+    /// A kind that comes into the 5 x 5 for the first time may bring its detail from now on.
+    fn look_who_is_near(&mut self, [x, z]: [i32; 2]) {
+        for cell in
+            (x - AROUND..=x + AROUND).flat_map(|x| (z - AROUND..=z + AROUND).map(move |z| [x, z]))
+        {
+            let Some(&place) = self.place_at.get(&cell) else {
+                continue;
+            };
+            let kind = self.layout.places[place as usize].kind;
+            if !std::mem::replace(&mut self.was_near[kind as usize], true) {
+                self.brain.may_come(kind);
+            }
+        }
+    }
+
     /// Starts again on a new device, with nothing loaded.
     pub async fn refill(&mut self, r: &mut Renderer) -> Result<(), String> {
         self.turn += 1;
@@ -717,6 +763,7 @@ impl World {
         self.solid_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
+        shut_out(&mut self.brain, &self.kinds);
         self.most_rows = r.pools.sizes.rows();
         self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
         for k in &mut self.kinds {
@@ -752,10 +799,11 @@ impl World {
         let first_shape = self.brain.cfg.page_slots;
         let of = self.kinds.len() + 1;
         for (i, k) in self.kinds.iter().enumerate() {
-            pools.write_page(
-                first_shape + i as u32,
-                bytemuck::cast_slice(&k.facts.record),
-            );
+            // The same shape either way.
+            let far = self.layout.far.get(i).filter(|_| !k.is_open);
+            let page = far.map(record_page).transpose()?;
+            let page = page.as_ref().unwrap_or(&k.facts.record);
+            pools.write_page(first_shape + i as u32, bytemuck::cast_slice(page));
             r.lot(&k.name, i + 1, of, i + 2 == of).await?;
         }
         self.shared = [self.mean_space(3.0), self.mean_space(9.0)];
@@ -791,7 +839,7 @@ impl World {
         let mut tables = 0;
         for k in &mut self.kinds {
             k.first_grade = tables;
-            tables += (k.facts.grades.len() / GRADE_WORDS) as u32;
+            tables += k.brief.grades;
         }
         self.grades = Grades::new(tables as usize, gpu::rows::GRADES as usize);
         self.grades_far = vec![0; tables as usize];
@@ -809,13 +857,16 @@ impl World {
         self.grades_far.fill(u32::MAX);
         for p in &self.layout.places {
             let k = &self.kinds[p.kind as usize];
+            if !k.is_open {
+                continue;
+            }
             let away = [0, 1].map(|i| p.cell[i].abs_diff(from[i]));
             let far = away[0]
                 .saturating_pow(2)
                 .saturating_add(away[1].saturating_pow(2));
             let far = far.min(u32::MAX - 1);
             let first = k.first_grade as usize;
-            for t in &mut self.grades_far[first..][..k.facts.grades.len() / GRADE_WORDS] {
+            for t in &mut self.grades_far[first..][..k.brief.grades as usize] {
                 *t = far.min(*t);
             }
         }
@@ -830,7 +881,7 @@ impl World {
         };
         let of = |k: &Kind, t: u32| {
             let i = t.checked_sub(k.first_grade)? as usize;
-            (i < k.facts.grades.len() / GRADE_WORDS).then_some(i)
+            (i < k.brief.grades as usize).then_some(i)
         };
         for k in &mut self.kinds {
             if let Some(i) = of(k, swap.table) {
@@ -870,14 +921,14 @@ impl World {
     /// Makes room for the poses of movers, and says what doesn't fit.
     fn check_room(&mut self, r: &Renderer) -> Result<(), String> {
         let sizes = r.pools.sizes;
-        let facts = || self.kinds.iter().map(|k| &k.facts);
-        let parts = facts().map(|f| f.parts.len() as u32).max().unwrap_or(0);
-        let movers = facts().map(|f| f.movers.len() as u32).max().unwrap_or(0);
+        let briefs = || self.kinds.iter().map(|k| &k.brief);
+        let parts = briefs().map(|b| b.parts).max().unwrap_or(0);
+        let movers = briefs().map(|b| b.movers).max().unwrap_or(0);
         let (places, _, blocks) = self.block_counts;
         let stills = places + blocks;
         // What every zone in the world would need, but at most what copies leave.
         let all = self.layout.places.iter();
-        let all = all.map(|p| self.kinds[p.kind as usize].facts.movers.len() as u32);
+        let all = all.map(|p| self.kinds[p.kind as usize].brief.movers);
         self.poses = Rows {
             first: stills,
             len: all
@@ -920,8 +971,8 @@ impl World {
 
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
     fn mean_space(&self, side: f32) -> ZoneRow {
-        let facts = self.kinds.iter().map(|k| &k.facts);
-        let rows = facts.filter_map(|f| Some(space_row(f.spaces.first()?, &f.head.bounds)));
+        let lit = self.kinds.iter().map(|k| &k.brief).filter(|b| b.spaces > 0);
+        let rows = lit.map(|b| space_row(&b.space, &b.head.bounds));
         let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
         let mut warm = 0.0;
         for mut row in rows {
@@ -1182,9 +1233,12 @@ impl World {
 
     /// Which shader group has this text, counted through all kinds of zone, or -1.
     pub fn which(&self, content: u64) -> f64 {
-        let mut jobs = self.kinds.iter().flat_map(|k| &k.facts.jobs);
         let hash = [content as u32, (content >> 32) as u32];
-        jobs.position(|j| j.hash == hash).map_or(-1.0, |i| i as f64)
+        let of = |k: &Kind| {
+            let i = k.facts.jobs.iter().position(|j| j.hash == hash)?;
+            Some((k.first_job + i as u32) as f64)
+        };
+        self.kinds.iter().find_map(of).unwrap_or(-1.0)
     }
 
     /// The first group that is compiling now, counted the same way.
@@ -1251,6 +1305,7 @@ impl World {
     /// `eye` is where detail is judged from: the camera, but for tests.
     pub fn update(&mut self, r: &mut Renderer, at: WorldPos, eye: WorldPos, now: f64, time: f64) {
         self.take_answers();
+        self.take_opened(at);
         if let Some([rate, answer]) = self.line_brings.take() {
             self.brain.line_brings(rate, answer);
         }
@@ -1273,6 +1328,7 @@ impl World {
         if self.last_at.is_none_or(|l| l.cell != at.cell) {
             let place = self.place_at.get(&at.cell);
             self.here = place.map_or(self.here, |&i| i as usize);
+            self.look_who_is_near(at.cell);
             self.measure_grades(at.cell);
         }
         if self.grades_wait {
@@ -1854,13 +1910,67 @@ fn plant_slots(r: &Renderer) -> u32 {
     r.pools.sizes.pages.saturating_sub(PLANT_SLOTS)
 }
 
+/// What a loader sends of a zone that it has opened.
+struct Opened {
+    kind: usize,
+    name: String,
+    facts: Facts,
+    codes: Vec<JsString>,
+}
+
+impl Opened {
+    /// None if it is something odd.
+    fn from(k: &JsValue) -> Option<Opened> {
+        let bytes = get(k, "facts").dyn_into::<Uint8Array>().ok()?.to_vec();
+        let codes: Array = get(k, "codes").dyn_into().ok()?;
+        Some(Opened {
+            kind: get(k, "kind").as_f64()? as usize,
+            name: get(k, "name").as_string().unwrap_or_default(),
+            facts: Facts::from_bytes(&bytes)?,
+            codes: codes.iter().map(|c| c.unchecked_into()).collect(),
+        })
+    }
+
+    fn brief(&self) -> Brief {
+        let code = self.codes.iter().map(|c| c.length() as usize).sum();
+        Brief::of([0; 32], &self.facts, code)
+    }
+}
+
 impl Kind {
-    /// What it takes of every budget.
-    fn needs(&self) -> Needs {
-        needs::of(
-            &self.facts,
-            self.codes.iter().map(|c| c.length() as usize).sum(),
-        )
+    /// One whose file isn't open yet.
+    fn shut((name, brief): (String, Brief)) -> Kind {
+        Kind {
+            name,
+            brief,
+            is_open: false,
+            facts: Facts {
+                head: brief.head,
+                ..Facts::default()
+            },
+            codes: Vec::new(),
+            at: At::default(),
+            moved_at: f64::NAN,
+            first_job: 0,
+            jobs: Vec::new(),
+            lists: Vec::new(),
+            lamps: Vec::new(),
+            spaces: Vec::new(),
+            first_grade: 0,
+            poses: Vec::new(),
+            spread: Vec::new(),
+        }
+    }
+
+    /// Its file is open now.
+    fn open(&mut self, o: Opened) {
+        let facts = o.facts;
+        let bare = |n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
+        self.spread = (0..facts.fields.len() as u32).map(bare).collect();
+        self.jobs = vec![Handle::NONE; facts.jobs.len()];
+        self.lists = vec![NONE; facts.jobs.len()];
+        self.poses = vec![Pose::NONE; facts.movers.len()];
+        (self.facts, self.codes, self.is_open) = (facts, o.codes, true);
     }
 }
 
@@ -1931,6 +2041,13 @@ fn new_brain(
         return Err("more pages in the cut than the pools have room for".into());
     }
     Ok(brain)
+}
+
+/// The streamer leaves those alone whose files aren't open yet.
+fn shut_out(brain: &mut Brain, kinds: &[Kind]) {
+    for (kind, _) in (0..).zip(kinds).filter(|k| !k.1.is_open) {
+        brain.shut(kind);
+    }
 }
 
 /// Something in its zone's own metres, lit by that zone, whose first space is row `space`.

@@ -1,5 +1,5 @@
-//! A fingerprint of the code that works out a zone's tables, so that tables made by other code are
-//! never taken for ours. See `src/links.rs`.
+//! Fingerprints of the code that works out a zone's tables, and what a page knows of all kinds, so that
+//! files made by other code are never taken for ours. See `src/links.rs` and `src/brief.rs`.
 
 /// Whatever decides what stands in the tables, and nothing else: each change here makes every
 /// player fetch all tables again. The `tables` program stops when they come out different although
@@ -20,13 +20,28 @@ const MADE_BY: [&str; 13] = [
     "../format/src/types.rs",
 ];
 
+/// The same for `name.kinds`, together with all of the above.
+const KINDS_BY: [&str; 5] = [
+    "src/brief.rs",
+    "src/maps.rs",
+    "src/needs.rs",
+    "src/zone.rs",
+    "../stream/src/seats.rs",
+];
+
 fn main() {
-    let mut print = 0xcbf2_9ce4_8422_2325u64; // FNV-1a
-    for file in MADE_BY {
+    let tables = print(0xcbf2_9ce4_8422_2325, &MADE_BY);
+    println!("cargo:rustc-env=TABLES_MADE_BY={tables}");
+    println!("cargo:rustc-env=KINDS_MADE_BY={}", print(tables, &KINDS_BY));
+}
+
+/// FNV-1a.
+fn print(mut print: u64, files: &[&str]) -> u64 {
+    for file in files {
         println!("cargo:rerun-if-changed={file}");
         for b in std::fs::read(file).expect("a source file") {
             print = (print ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
         }
     }
-    println!("cargo:rustc-env=TABLES_MADE_BY={print}");
+    print
 }
