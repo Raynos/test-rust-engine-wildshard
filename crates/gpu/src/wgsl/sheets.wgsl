@@ -16,7 +16,9 @@ fn sheets(@builtin(global_invocation_id) id: vec3u) {
   var after = mine.list >> 16u;
   for (var i = 0u; i < count; i++) {
     let other = ws_lists.sheet[i];
-    let nearer = other.far < mine.far || (other.far == mine.far && other.name < mine.name);
+    // The place in this list only settles it between two that are alike in all things.
+    let alike = other.far == mine.far && other.name == mine.name && i < id.x;
+    let nearer = other.far < mine.far || (other.far == mine.far && other.name < mine.name) || alike;
     if (nearer && (other.list & 0xffffu) == list) { after += other.list >> 16u; }
   }
   let args = ws_args[list];
