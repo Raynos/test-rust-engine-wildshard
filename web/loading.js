@@ -216,6 +216,8 @@
     pools: new Phase("Card memory", "the card", "memory", "bytes"),
     own: new Phase("Engine shaders", "memory", "own-shaders"),
     world: new Phase("World file", "", "world", "bytes"),
+    /** Only where an earlier release left whole files. It has no line before that. */
+    moves: new Phase("Moving zones", "", "moving", "bytes"),
     lay: new Phase("World laid out", "zones", "layout"),
     fill: new Phase("Tables to card", "zones", "unpack", "bytes"),
     frame: new Phase("First frame", "world", "frame"),
@@ -228,7 +230,7 @@
   const last = real ? [p.lay, p.fill, p.frame, p.shaders, p.shapes, p.tiles, p.calm] : [p.frame, p.shaders, p.calm];
 
   /** All of them. Those that run do so side by side. */
-  const every = () => [...first, ...(real ? [p.world] : []), ...zones, ...last];
+  const every = () => [...first, ...(real ? [p.world] : []), ...(p.moves.state === "wait" ? [] : [p.moves]), ...zones, ...last];
 
   let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", numbers = null;
   let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
@@ -399,8 +401,19 @@
       p.world.at(0.5).amount(bytes, bytes);
       note(`World file read, ${mb(bytes)}`);
     },
+    /** Zones that an earlier release saved go to their new place, before any zone opens. */
+    moving({ done, total }) {
+      news = clock();
+      if (p.moves.state === "wait") {
+        p.world.done();
+        p.world.node.after(p.moves.node);
+        note(`Moving the saved zones, ${mb(total)}`);
+      }
+      p.moves.start().amount(done, total);
+    },
     kinds(names) {
       p.world.done();
+      if (p.moves.state === "on") p.moves.done();
       note(`The world has ${names.length} kinds of zone`);
       zones = names.map((n) => zones.find((z) => z.file === n) ?? new Zone(n));
       kindsKnown = true;
@@ -1145,7 +1158,7 @@
   hear.progress = () => {
     whole ||= gone && !rest?.missing;
     const wait = whole ? 0 : left(clock());
-    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() && !allHere() ? nearSays() : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : restBroke ? "The download broke off" : ""), ready: whole, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {
