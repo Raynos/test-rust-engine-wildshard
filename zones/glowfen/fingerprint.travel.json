@@ -1,0 +1,95 @@
+{
+  "light": {
+    "outside": [0.298, 0.211, 1.03]
+  },
+  "lamps": {
+    "outside": [13, 2346]
+  },
+  "ways": {
+    "ride board-east": [1],
+    "ride board-middle": [1],
+    "ride board-north": [1],
+    "ride board-south": [1],
+    "ride board-west": [1],
+    "road north-south": [532],
+    "road west-east": [500],
+    "spawns": [1]
+  },
+  "solids": {
+    "bridge/deck, wood": [1, 874],
+    "bridge/pile, wood": [6, 69],
+    "gate-lanterns/globe, stone": [8, 665],
+    "gate-lanterns/stem, stone": [8, 1323],
+    "ground road, mud": [1, 13939],
+    "ground verge, mud": [1, 5040],
+    "ground, mud": [1, 232647],
+    "jetty/Mesh# (solid), wood": [1, 26],
+    "mangroves/mangrove-#-post (solid), wood": [55, 2140],
+    "raft/Mesh# (solid), wood": [1, 16.1],
+    "shrine/Mesh# (solid), stone": [7, 90.5],
+    "shrine/platform, stone": [1, 370]
+  },
+  "movers": {
+    "board-east": [1],
+    "board-middle": [1],
+    "board-north": [1],
+    "board-south": [1],
+    "board-west": [1],
+    "raft": [1]
+  },
+  "water": {
+    "water": [96]
+  },
+  "textures": {},
+  "plants": {},
+  "materials": {
+    "bark": [25080],
+    "cap-cyan": [24692],
+    "cap-pink": [5992],
+    "fen-floor": [121474],
+    "fen-floor road": [8857],
+    "fen-floor verge": [4791],
+    "fireflies": [7200],
+    "lantern": [4928],
+    "leaf": [22000],
+    "lotus": [150],
+    "pad": [2200],
+    "plank": [2664],
+    "reed": [774],
+    "rune": [1536],
+    "spores": [2400],
+    "stone": [610],
+    "water": [96]
+  },
+  "meshes": {
+    "board-north/board": [60, 5],
+    "board-north/glow": [60, 5],
+    "bridge/deck": [12, 1],
+    "bridge/pile": [240, 6],
+    "caps-cyan/Mesh#": [18816, 336],
+    "fireflies/Mesh#": [9600, 1200],
+    "gate-lanterns/globe": [2816, 8],
+    "gate-lanterns/stem": [256, 8],
+    "ground": [121474, 1],
+    "ground road": [8857, 1],
+    "ground verge": [4791, 1],
+    "jetty/pile": [96, 4],
+    "jetty/plank": [144, 12],
+    "lanterns/lantern-#/cage": [1920, 6],
+    "lanterns/lantern-#/globe": [2112, 6],
+    "lily-pads/Mesh#": [2200, 220],
+    "lotus/Mesh#": [150, 25],
+    "mangroves/mangrove-#/bark": [25080, 55],
+    "mangroves/mangrove-#/crown": [22000, 55],
+    "raft/log": [192, 6],
+    "reeds/Mesh#": [774, 258],
+    "road-lights/Mesh#": [11808, 164],
+    "shrine/bowl": [154, 1],
+    "shrine/bowl-rune": [384, 1],
+    "shrine/platform": [96, 1],
+    "shrine/post": [72, 6],
+    "shrine/post-rune": [1152, 6],
+    "shrine/rune-stone": [32, 1],
+    "water/water": [96, 1]
+  }
+}
