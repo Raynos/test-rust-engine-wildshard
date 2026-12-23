@@ -799,6 +799,18 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-22, in the big world the zones' own shaders reach much less far than in a zone alone.**
+  From one place in Pine Hollow, both at full detail, the bark of a near trunk is there in the zone
+  alone and plain in the world. The cause isn't known yet. Side by side with the original, the mist
+  is also far too thin and the trees too green and too full. Both are being worked on, since they
+  are a large part of "we lost all the detail".
+- **2026-12-22, crowns grow out of their trunk, by a mark and not by a guess.** Release 24 had no
+  jumping pine, but twigs floated beside the trunk, because each clump grew at its final place. A
+  crown now grows in width only, about its trunk. Astra read the code before the build and found
+  that the rule missed all of Pine Hollow's giants. The mark now comes from the copy's own fade,
+  and a count over all ten zones (406,203 copies) has to show that the rule finds them.
+- **2026-12-22, a film also counts floating pieces.** A new version may show none that the online
+  version doesn't show at the same place and time.
 - **2026-12-22, a release is judged by counting jumps in films.** Jake: "The trees jump and some
   of the pop in or transition is super fucking whack". `flight film` flies the same path with two
   builds over the same zone files and finds every change in one picture; `ten-zones` does it past
@@ -818,9 +830,15 @@ Newest first. Each line says what the plan said, what happened, and what replace
   whole form could still leave in one picture (Astra's test, 30 pictures a second). Release 25: crowns
   grow out of the trunk, the weight no longer follows the distance, the way back is bounded, and
   downloads no longer stay in the page's memory. A film now counts jumps, holes and floating pieces.
+- **2026-12-22, open: late land and late single models still change fast.** What comes late slides in
+  over 0.4 s, however large the change; only batches of copies take up to 2 s. A longer slide is no
+  cure, because finer pieces wait for it and the picture stays coarse. Measured in the replay (16 s
+  by hand, large size, 13 MB/s, card simulated), the part of the picture that is wrong by more than
+  2 px was 34% with 0.4 s, 42% with 0.8 s, 49% with 1.2 s and 50% with 2 s. The small size isn't
+  measured yet; Astra expects it to be worst there. What helps is that less comes late.
 - **2026-12-22, a zone can't hide shapes by its shader beyond the live distance.** Pine Hollow hid its
   own far forest up to 230 m, but the engine goes over to baked colours between about 110 and 160 m,
-  so smooth green cones stood between the trees. The cook makes its own far shapes, so a zone should
+  so smooth green cones stood between the trees. The cook makes its own far shapes, so a zone should probably
   leave its own out. The SDK's check will refuse a material that hides by distance beyond that.
 - **2026-12-22, a stand-in was lit as if it stood in the shade of what it stands in for.** So dark
   cliffs show in Nalati when the full shape leaves. The first cure (4384c23) is wrong for trees made
