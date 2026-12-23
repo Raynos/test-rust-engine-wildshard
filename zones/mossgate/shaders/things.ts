@@ -145,7 +145,7 @@ fn surface_pool(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var c = mix(body, vec3f(.065, .104, .13) + p.col.rgb * vec3f(.23, .39, .4), fres * .68) + lace * (.1 + light * .62) * mix(.54, .17, deep);
   let foam = 1.0 - smoothstep(.03, .1, p.col.a + (a.r - .5) * .08);
   c = mix(c, vec3f(.15, .285, .255) + light * .3, foam * .7);
-  return Surface(mix(c, vec3f(.016, .034, .052), 1.0 - exp(-p.dist * .01)), max(mix(.5, .93, deep), max(foam, fres * .8)) * smoothstep(0.0, .02, p.col.a), n, .3, vec3f(0.0), 0.0, 1.0);
+  return Surface(mix(c, vec3f(.016, .034, .052), 1.0 - exp(-min(p.dist, 60.0) * .01)), max(mix(.5, .93, deep), max(foam, fres * .8)) * smoothstep(0.0, .02, p.col.a), n, .3, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 

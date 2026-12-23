@@ -32,3 +32,11 @@ fn surface_vapour(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return @end(@paint(p.col.rgb, n, mix(p.sun, 1.0, .45), p, z), soft * $thick, n, p, z);
 }`,
 });
+
+/** A flame far away: a small solid shape. While its shader runs it is folded to a line, so it opens just where the ribbon above fades out. aIn: metres back to its middle line. */
+export const ember = shader({
+  name: 'ember', extra: ['aIn'], maxOffset: 2,
+  code: /* wgsl */ `
+fn move_ember(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(v.extra.x, 0.0, v.extra.y); }
+fn surface_ember(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(p.col.rgb, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }`,
+});

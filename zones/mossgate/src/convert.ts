@@ -21,9 +21,10 @@ type Room = ReturnType<typeof buildRoom>;
 const HALF = 250;
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
-/** Lets a thing leave with distance, which the engine measures to its origin. The room builds in its own coordinates, 250 m above the zone's: left there, a pot was gone wherever one stood. */
+/** Lets a thing leave with distance, which the engine measures to its origin. The room builds in its own coordinates, 250 m above the zone's: left there, a pot was gone wherever one stood.
+ *  To a quarter of a metre, so that points shared by two blocks of a cave's floor stay the same number in both: else single pixels between them see through. */
 function leave(mesh: Mesh, when?: Leaving): Mesh {
-  const g = mesh.geometry, c = new Vector3(); g.computeBoundingBox(); g.boundingBox!.getCenter(c); g.translate(-c.x, -c.y, -c.z); mesh.position.add(c);
+  const g = mesh.geometry, c = new Vector3(); g.computeBoundingBox(); g.boundingBox!.getCenter(c).multiplyScalar(4).round().divideScalar(4); g.translate(-c.x, -c.y, -c.z); mesh.position.add(c);
   return far(mesh, 'none', when);
 }
 
@@ -203,7 +204,20 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     });
     const flames = (w.flames.list as { x: number; y: number; z: number; size: number }[]);
     ribbons('flames', flames.map((f) => ({ x: f.x, y: f.y - .05, z: f.z, tall: 1.6 * f.size, lean: [.1 * f.size, 0], wide: [.47 * f.size, .47 * f.size], colour: [1, 1, 1] })), { rise: .9, tall: .3, flame: 1 });
+    // Where a ribbon fades out, a small solid flame opens in its place. Fires of one size share it.
+    const outside = flames.filter((f) => f.y > w.H.h(f.x, f.z) - 1);     // (those in the caves are never far away)
+    for (const size of new Set(outside.map((f) => f.size))) {
+      const all = outside.filter((f) => f.size === size), g = farFlame(1.6 * size, .33 * size, .1 * size), m = new InstancedMesh(g, material(air.ember, {}, { fog: false }), all.length), at = new Matrix4();
+      all.forEach((f, i) => m.setMatrixAt(i, at.makeTranslation(f.x, f.y - .05, f.z))); m.name = 'far flames'; world.add(far(throwsShade(m, false), 'none', { gone: 1000 * size, thin: 700 * size })); tell('far flames', 8, all.length);
+    }
     ribbons('smoke', (w.smokeSpots as { x: number; y: number; z: number }[]).map((s) => ({ ...s, tall: 7.5, lean: [2.6, 1.9], wide: [.22, 1.4], colour: [.62, .59, .54] })), { rise: .055, thick: .2, tall: .32 });
+  }
+
+  /** Two four-sided points foot to foot: white hot below, orange at the tip. */
+  function farFlame(tall: number, wide: number, lean: number): BufferGeometry {
+    const waist = .28, P = [0, 0, 0, ...[0, 1, 2, 3].flatMap((k) => [Math.cos(k * Math.PI / 2) * wide + lean * waist ** 1.4, tall * waist, Math.sin(k * Math.PI / 2) * wide]), lean, tall, 0], g = new BufferGeometry(), put = (n: string, v: number[], size: number): void => void g.setAttribute(n, new BufferAttribute(Float32Array.from(v), size));
+    put('position', P, 3); put('normal', Array.from({ length: 6 }, () => [0, 1, 0]).flat(), 3); put('aIn', [0, 0, ...[0, 1, 2, 3].flatMap((k) => [-Math.cos(k * Math.PI / 2) * wide, -Math.sin(k * Math.PI / 2) * wide]), 0, 0], 2);
+    put('color', [3, 2.6, 1.5, ...[0, 1, 2, 3].flatMap(() => [2, 1.15, .2]), 1.6, .5, .06], 3); g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1, 5, 2, 1, 5, 3, 2, 5, 4, 3, 5, 1, 4]); return g;
   }
 
   /** Everything under the hills: the caves' floors, roofs and shafts, what stands in them, still water, the glowworms and the mill wheel. Its light is worked out here. */

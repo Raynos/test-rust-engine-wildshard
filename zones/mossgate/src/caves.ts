@@ -47,10 +47,20 @@ export function caveLight(room: ReturnType<typeof buildRoom>): { bake: (g: Buffe
     }
     return got;
   };
+  /** Is the sun above the land from here? A shaft at the foot of a hill lies in the hill's shade. Counted from where the line is out of the ground. */
+  const over = (x: number, y: number, z: number): number => {
+    const d = DAY.towards; let least = 1, free = false;
+    for (let far = .5; far < 500; far += Math.max(.5, far * .02)) {
+      const px = x + d[0] * far, py = y + d[1] * far, pz = z + d[2] * far; if (Math.abs(px) > HALF || Math.abs(pz) > HALF) break;
+      const gap = py - H.h(px, pz); if (!free) { free = gap > 0; continue; }
+      least = Math.min(least, gap / (far * .03) + .5); if (least <= 0) return 0;
+    }
+    return least;
+  };
   const F = (up: number): V3 => { const f = [0, 1, 2].map((e) => mix(DAY.ground[e], DAY.sky[e], .35 + up * .65)) as unknown as V3, l = luma(f); return [mix(.8 * l, f[0], .43), mix(.95 * l, f[1], .43), mix(1.12 * l, f[2], .43)]; };
 
   const bake = (g: BufferGeometry, shell = false, turns = false): BufferGeometry => {
-    const self = [0, 0, 0], all = [0, 0, 0], P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, col = new Float32Array(P.count * 4), seen = new Map<string, readonly [number, V3, number]>();
+    const self = [0, 0, 0], all = [0, 0, 0], P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, col = new Float32Array(P.count * 4), seen = new Map<string, readonly [number, V3, number, number]>();
     for (let i = 0; i < P.count; i++) {
       const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nl = Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1, nx = N.getX(i) / nl, ny = N.getY(i) / nl, nz = N.getZ(i) / nl, c: V3 = [C.getX(i), C.getY(i), C.getZ(i)];
       const key = `${x.toFixed(1)} ${y.toFixed(1)} ${z.toFixed(1)}`; let q = seen.get(key);
@@ -59,15 +69,15 @@ export function caveLight(room: ReturnType<typeof buildRoom>): { bake: (g: Buffe
         let under = shell || (roof - floor > .6 && y >= floor - 1.5 && y < top && y <= (hole ? top : Math.min(roof, top)) + 1.5) ? 1 : 0, sky = 0;      // (a metre and a half to spare: a root's end inside the rock is still in the dark)
         if (!shell && y < top - 6) under = 1;
         if (under && hole) { under = y >= top ? 0 : 1 - out(x, y, z, DAY.towards); if (y < top) sky = out(x, y, z, [.36, .86, .36]); }
-        seen.set(key, (q = [under, at(x, y, z), sky]));
+        seen.set(key, (q = [under, at(x, y, z), sky, under < 1 ? over(x, y, z) : 0]));
       }
-      const [under, glow, sky] = q, hot = Math.max(c[0], c[1], c[2]), own = Math.max(0, hot - 1.2) * SELF; if (hot > 1) for (let e = 0; e < 3; e++) (c as unknown as number[])[e] /= hot;
+      const [under, glow, sky, open] = q, hot = Math.max(c[0], c[1], c[2]), own = Math.max(0, hot - 1.2) * SELF; if (hot > 1) for (let e = 0; e < 3; e++) (c as unknown as number[])[e] /= hot;
       const l = luma(c), a = c.map((v) => v) as [number, number, number], green = smooth(.025, .16, c[1] - Math.max(c[0], c[2]));
       if (green) { a[0] = mix(c[0], mix(l, c[0], .78) * .89, green); a[1] = mix(c[1], mix(l, c[1], .78) * .79, green); a[2] = mix(c[2], mix(l, c[2], .78) * .83, green); }
       const lamp = [0, 0, 0];
       for (const f of fires) { const dx = f.x - x, dy = f.y - y, dz = f.z - z, d = Math.hypot(dx, dy, dz); if (d >= f.r) continue; const t = (1 - d / f.r) ** 2 * (turns ? .7 : smooth(0, .5, (nx * dx + ny * dy + nz * dz) / Math.max(d, .001) * .6 + .4)) * (1 + .38 * under); lamp[0] += t; lamp[1] += .5 * t; lamp[2] += .17 * t; }
       const light = glow.map((v, e) => v + DAY.sky[e] * sky * .72) as unknown as V3, gl = luma(light), raw = light.map((v) => Math.max(0, v * 1.36 - gl * .36)) as unknown as V3, rl = luma(raw), face = nx * -.612 + ny * .662 + nz * .431, side = turns ? .4 : smooth(-.18, .18, face) * mix(.52, 1, smooth(.22, .84, face));
-      const ndl = nx * DAY.towards[0] + ny * DAY.towards[1] + nz * DAY.towards[2], up = ny * .5 + .5, fill = F(up), sun = smooth(-.045, .21, ndl), day = mix(.69, 1, smooth(.35, .79, ndl));
+      const ndl = nx * DAY.towards[0] + ny * DAY.towards[1] + nz * DAY.towards[2], up = ny * .5 + .5, fill = F(up), sun = smooth(-.045, .21, ndl) * open, day = mix(.69, 1, smooth(.35, .79, ndl));
       for (let e = 0; e < 3; e++) {
         const dark = AMB[e] * [.72, .88, 1.35][e] + mix(raw[e], rl, .22) / (1 + 1.45 * rl) * (.13 + side * 1.32);
         const shade = fill[e] * .77 + DAY.sun[e] * ([.035, .042, .063][e] + [.12, .12, .095][e] * up * up), lit = fill[e] * .74 + DAY.sun[e] * [.78, .76, .69][e] * day;
