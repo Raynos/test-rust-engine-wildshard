@@ -231,6 +231,9 @@ A server that has another file now, or none, or sends no parts, gets asked twice
 gives up what is missing of that file and says `{step: "changed", value: <address>}`. What is here
 stays, and all other files go on. A piece in which five answers in a row end as if all were well
 is given up too, and so is the file after ten without anything of it in between.
+A file that was given up is tried again with one piece: after 30 s, then after 1, 2 and every 5
+minutes, and at once when the browser says that it is online again. If the piece comes, the page
+hears `{step: "back", value: <address>}` and the rest of the file loads as usual.
 A file that comes from its start three times and is never whole
 ends the page with a word. When the line breaks, it is asked again for as long as it takes, at most
 every 10 to 15 seconds.

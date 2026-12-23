@@ -244,6 +244,15 @@ impl Fetcher {
             f.pump();
         });
         let f = fetcher.clone();
+        let online = Closure::<dyn FnMut()>::new(move || {
+            f.line.borrow_mut().try_now();
+            f.pump();
+        });
+        let _ = fetcher
+            .scope
+            .add_event_listener_with_callback("online", online.as_ref().unchecked_ref());
+        online.forget(); // lives as long as the worker
+        let f = fetcher.clone();
         let save = Closure::<dyn FnMut()>::new(move || f.save()).into_js_value();
         let _ = fetcher
             .scope
@@ -257,8 +266,11 @@ impl Fetcher {
         }
         // What had to go or came damaged after it was loaded ahead, though nobody has moved.
         let lacks = self.line.borrow_mut().lacks();
+        let due = self.line.borrow().may_try(now_ms() / 1000.0);
         if lacks {
             self.aimed.set(None);
+        }
+        if lacks || due {
             self.pump();
         }
     }
@@ -318,7 +330,7 @@ impl Fetcher {
                         k.forget(id);
                     }
                     if line.damaged(kind, piece) {
-                        self.tell_broken(kind, piece);
+                        self.give_up_one(kind, piece);
                     }
                 }
             }
@@ -555,8 +567,15 @@ impl Fetcher {
     }
 
     async fn run(self: Rc<Self>, fetch: Fetch, cutter: Cutter) {
+        let trial = self.line.borrow().is_trial(&fetch);
         let result = self.fetch(&fetch, cutter).await;
         let now = now_ms() / 1000.0;
+        if trial && !self.line.borrow().is_trial(&fetch) {
+            let url = self.sources.borrow()[fetch.zone].url.clone();
+            web_sys::console::info_1(&format!("{url} can be had again").into());
+            self.steps.about(fetch.zone);
+            self.steps.tell("back", url.into());
+        }
         self.running.set(self.running.get() - 1);
         // A request that was lost without a word is made again at once, and nobody is told.
         let lost = matches!(result, Err(Ended::Lost));
@@ -578,7 +597,12 @@ impl Fetcher {
             }
             line.over(&fetch, failed, now)
         };
-        broken.iter().for_each(|&p| self.tell_broken(fetch.zone, p));
+        broken.iter().for_each(|&p| self.give_up_one(fetch.zone, p));
+        let tried = fetch.pieces.start;
+        if trial && self.line.borrow().is_broken(fetch.zone, tried) {
+            // Somebody may have asked for just this piece meanwhile.
+            self.tell_broken(fetch.zone, tried);
+        }
         // The others go on while this one waits.
         self.pump();
         if self.running.get() == 0 {
@@ -589,7 +613,8 @@ impl Fetcher {
             Err(Ended::Short) => Some("the answer ends too early".into()),
             _ => None,
         };
-        if let Some(why) = why {
+        // That a trial fails is no news.
+        if let Some(why) = why.filter(|_| !trial) {
             let url = self.sources.borrow()[fetch.zone].url.clone();
             let why = format!("{url}: {why}");
             web_sys::console::warn_1(&why.as_str().into());
@@ -604,6 +629,13 @@ impl Fetcher {
             }
             self.pump();
         }
+    }
+
+    /// One piece can't be had, and the rest of its file can.
+    fn give_up_one(&self, kind: usize, piece: usize) {
+        let url = &self.sources.borrow()[kind].url;
+        web_sys::console::error_1(&format!("{url}: piece {piece} stays broken").into());
+        self.tell_broken(kind, piece);
     }
 
     /// Nothing more comes of this file: the server has another one now, or can't send this one.

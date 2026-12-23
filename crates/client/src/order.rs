@@ -49,6 +49,10 @@ const SHORT: u8 = 5;
 /// And so often may that happen to a file of which nothing at all comes in between. Twice as often:
 /// one bad piece alone isn't a bad file.
 const ALL_SHORT: u8 = 2 * SHORT;
+/// A file that was given up may come back: a release was just being uploaded, or the server had a
+/// bad hour. So long after giving up, one piece of it is asked for, and then again and again, in
+/// seconds. If it comes, the whole file loads as before.
+const TRIES: [f64; 4] = [30.0, 60.0, 120.0, 300.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Piece {
@@ -101,12 +105,27 @@ struct File {
     /// Of answers that end together the file counts one.
     short: Vec<u8>,
     all_short: u8,
+    /// It was given up, and this is how it is tried again.
+    trial: Option<Trial>,
+}
+
+#[derive(Default)]
+struct Trial {
+    times: usize,
+    /// When the next one is due.
+    at: f64,
+    /// The number of the request that is under way for it, or 0.
+    number: u32,
 }
 
 impl File {
     /// Nothing more comes of this file. Returns the pieces that somebody waits for.
-    fn give_up(&mut self) -> Vec<usize> {
+    fn give_up(&mut self, now: f64) -> Vec<usize> {
         self.others.0 = OTHERS;
+        self.trial = Some(Trial {
+            at: now + TRIES[0],
+            ..Trial::default()
+        });
         let missing = (0..self.pieces.len()).filter(|&i| self.states[i] != State::Here);
         self.give_up_these(missing.collect())
     }
@@ -117,6 +136,24 @@ impl File {
         }
         pieces.retain(|&i| std::mem::replace(&mut self.wanted[i], f32::INFINITY) < f32::INFINITY);
         pieces
+    }
+
+    /// The smallest piece that a trial can ask for: of the coarse look, if that isn't whole.
+    fn to_try(&self) -> Option<usize> {
+        let lacks = |&i: &usize| self.states[i] == State::Broken && self.damaged[i] < DAMAGED;
+        let worth = |&i: &usize| (!self.pieces[i].first, self.pieces[i].len);
+        (0..self.pieces.len()).filter(lacks).min_by_key(worth)
+    }
+
+    /// It can be had again. What came damaged too often stays given up.
+    fn is_back(&mut self) {
+        (self.trial, self.others, self.all_short) = (None, (0, 0.0), 0);
+        self.short.fill(0);
+        for (state, &damaged) in self.states.iter_mut().zip(&self.damaged) {
+            if *state == State::Broken && damaged < DAMAGED {
+                *state = State::Missing;
+            }
+        }
     }
 
     /// What a piece is that isn't here any more. Of a file that was given up nothing can come.
@@ -385,6 +422,9 @@ impl Line {
         if self.limit == Limit::Stop {
             return None;
         }
+        if let Some(fetch) = self.try_again(now) {
+            return Some(fetch);
+        }
         let files = &self.files;
         self.waiting
             .retain(|&(z, i)| files[z].states[i] == State::Missing);
@@ -428,6 +468,60 @@ impl Line {
         self.full = next.is_none() && too_much.get();
         let (z, i) = next?;
         self.ask(z, i, false)
+    }
+
+    /// Is this request only to see whether a file that was given up is back?
+    pub fn is_trial(&self, fetch: &Fetch) -> bool {
+        let trial = self.files[fetch.zone].trial.as_ref();
+        trial.is_some_and(|t| t.number == fetch.number)
+    }
+
+    /// Is a file that was given up due to be tried again?
+    pub fn may_try(&self, now: f64) -> bool {
+        let due = |t: &Trial| t.number == 0 && t.at <= now;
+        self.limit != Limit::Stop && self.files.iter().filter_map(|f| f.trial.as_ref()).any(due)
+    }
+
+    /// The browser is online again, so all that was given up is worth a try now.
+    pub fn try_now(&mut self) {
+        for t in self.files.iter_mut().filter_map(|f| f.trial.as_mut()) {
+            (t.times, t.at) = (0, 0.0);
+        }
+    }
+
+    /// One piece of a file that was given up, if its time has come.
+    fn try_again(&mut self, now: f64) -> Option<Fetch> {
+        if self.running[1] >= REQUESTS[1] || !self.may_try(now) {
+            return None;
+        }
+        let left = self.left.saturating_sub(self.on_way);
+        for (zone, f) in self.files.iter_mut().enumerate() {
+            let Some(piece) = f.to_try() else { continue };
+            let bytes = f.pieces[piece].at..f.pieces[piece].at + f.pieces[piece].len as u64;
+            let len = bytes.end - bytes.start;
+            let due = |t: &&mut Trial| t.number == 0 && t.at <= now && len <= left;
+            let Some(trial) = f.trial.as_mut().filter(due) else {
+                continue;
+            };
+            self.asked += 1;
+            trial.number = self.asked;
+            f.states[piece] = State::Asked;
+            f.asked_by[piece] = self.asked;
+            self.on_way += len;
+            self.running[1] += 1;
+            return Some(Fetch {
+                zone,
+                number: self.asked,
+                pieces: piece..piece + 1,
+                bytes,
+                wanted: false,
+                why: match f.came[piece] {
+                    true => Why::AheadAgain,
+                    false => Why::Ahead,
+                },
+            });
+        }
+        None
     }
 
     /// Fills a request with the neighbours of a piece that are needed about as soon. None if there is
@@ -527,6 +621,10 @@ impl Line {
         f.failed = 0;
         f.short[piece] = 0;
         f.all_short = 0;
+        if f.trial.is_some() {
+            f.is_back();
+            self.lacks = true;
+        }
         std::mem::replace(&mut f.wanted[piece], f32::INFINITY) < f32::INFINITY
     }
 
@@ -569,7 +667,7 @@ impl Line {
         if f.others.0 < OTHERS {
             return None;
         }
-        Some(f.give_up())
+        Some(f.give_up(now))
     }
 
     /// An answer ended as if all were well, and not all of its pieces came. If that goes on without
@@ -580,6 +678,9 @@ impl Line {
     /// Call it before [`Line::over`]. A connection that breaks isn't meant here.
     pub fn is_short(&mut self, fetch: &Fetch, now: f64) -> (Vec<usize>, bool) {
         let f = &mut self.files[fetch.zone];
+        if f.trial.is_some() {
+            return (Vec::new(), false); // It is given up already.
+        }
         let mut left: Vec<usize> = fetch.pieces.clone().collect();
         left.retain(|&i| f.states[i] == State::Asked && f.asked_by[i] == fetch.number);
         if left.len() < fetch.pieces.len() {
@@ -592,7 +693,7 @@ impl Line {
         left.truncate(1);
         left.iter().for_each(|&i| f.short[i] += 1);
         if f.all_short >= ALL_SHORT {
-            return (f.give_up(), true);
+            return (f.give_up(now), true);
         }
         left.retain(|&i| f.short[i] >= SHORT);
         (f.give_up_these(left), false)
@@ -614,6 +715,15 @@ impl Line {
         self.running[!fetch.wanted as usize] -= 1;
         self.on_way -= fetch.bytes.end - fetch.bytes.start;
         let f = &mut self.files[fetch.zone];
+        if let Some(t) = f.trial.as_mut().filter(|t| t.number == fetch.number) {
+            // It didn't come, or the trial would be over.
+            let wait = TRIES[(t.times + 1).min(TRIES.len() - 1)];
+            (t.times, t.at, t.number) = (t.times + 1, now + wait, 0);
+            // Whoever asked for it meanwhile is told, and asks anew.
+            f.states[fetch.pieces.start] = State::Broken;
+            f.wanted[fetch.pieces.start] = f32::INFINITY;
+            return wait;
+        }
         let mut pause = 0.0;
         if failed {
             // When the line breaks, all requests fail together, and that counts once.
@@ -1018,9 +1128,117 @@ mod tests {
         assert_eq!(l.is_another(0, 9.0), None, "told once");
         l.want(0, 3, 0.0);
         l.aim([50.0, 0.0, 0.0], 0.0);
-        assert_eq!(l.next(100.0), None);
+        assert_eq!(l.next(32.9), None);
         assert!(l.is_here(0, 0) && l.is_broken(0, 3));
         assert_eq!(l.rest().next().unwrap()[1], 0);
+    }
+
+    /// Gives up a file of 30 pieces of which the first one is here, at 100 s.
+    fn given_up() -> Line {
+        let mut l = line_of(30);
+        l.aim([0.0; 3], 0.0);
+        l.came(0, 0);
+        l.want(0, 5, 1.0);
+        l.is_another(0, 90.0);
+        assert_eq!(l.is_another(0, 100.0), Some(vec![5]));
+        l
+    }
+
+    #[test]
+    fn a_file_that_was_given_up_is_tried_again_ever_more_seldom() {
+        let mut l = given_up();
+        let (mut now, mut asked, mut bytes) = (100.0, Vec::new(), 0);
+        while now < 100.0 + 3_600.0 {
+            l.want(0, 5, 1.0);
+            while let Some(f) = l.next(now) {
+                assert_eq!(f.pieces, 1..2, "one piece, of the coarse look");
+                assert_eq!(l.next(now), None, "one request at a time");
+                asked.push(now - 100.0);
+                bytes += f.bytes.end - f.bytes.start;
+                assert_eq!(l.is_another(0, now), None, "said once");
+                l.over(&f, false, now);
+                assert!(l.is_broken(0, 1) && l.is_broken(0, 5));
+            }
+            assert_eq!(l.rest().next().unwrap()[1], 0, "nobody waits for it");
+            now += 3.0;
+        }
+        assert_eq!(asked[..5], [30.0, 90.0, 210.0, 510.0, 810.0]);
+        assert_eq!(asked.len(), 14);
+        assert_eq!(bytes, 14 * 100 * KB as u64);
+        assert_eq!((l.running, l.on_way), ([0, 0], 0));
+    }
+
+    #[test]
+    fn a_file_that_comes_back_loads_whole_and_once() {
+        let mut l = given_up();
+        assert_eq!(l.next(120.0), None);
+        // Trials that end short or break count like any other, and are no news.
+        for (now, failed) in [(130.0, false), (190.0, true)] {
+            let f = l.next(now).unwrap();
+            if !failed {
+                assert_eq!(l.is_short(&f, now), (Vec::new(), false));
+            }
+            l.over(&f, failed, now);
+        }
+        assert!(!l.may_try(309.0) && l.may_try(310.0));
+        let f = l.next(310.0).unwrap();
+        finish(&mut l, &f);
+        assert!(l.is_here(0, 1) && !l.is_broken(0, 5));
+        assert!(l.lacks(), "it has to be planned anew");
+        l.aim([0.0; 3], 0.0);
+        let mut came = vec![1, 0];
+        while let Some(f) = l.next(311.0) {
+            came.extend(f.pieces.clone());
+            finish(&mut l, &f);
+        }
+        came.sort_unstable();
+        assert_eq!(came, (0..30).collect::<Vec<_>>());
+        // If it goes once more, all of it starts anew, with the first pause.
+        l.gone(0, 7);
+        l.is_another(0, 400.0);
+        assert!(l.is_another(0, 401.0).is_some());
+        assert!(!l.may_try(430.0) && l.may_try(431.0));
+    }
+
+    #[test]
+    fn who_asks_for_the_piece_of_a_trial_does_not_wait_when_it_fails() {
+        let mut l = given_up();
+        let f = l.next(130.0).unwrap();
+        l.want(0, 1, 1.0);
+        assert!(l.rest().next().unwrap()[1] > 0, "it may come");
+        l.over(&f, false, 130.0);
+        assert!(l.is_broken(0, 1));
+        assert_eq!(l.rest().next().unwrap()[1], 0, "nobody waits for it");
+        // Wanted again after the file is back, it comes before the rest.
+        let f = l.next(190.0).unwrap();
+        finish(&mut l, &f);
+        l.want(0, 5, 1.0);
+        assert!(l.next(190.0).unwrap().pieces.contains(&5));
+    }
+
+    #[test]
+    fn online_again_means_at_once_but_never_past_the_limit() {
+        let mut l = given_up();
+        for now in [130.0, 190.0, 310.0] {
+            let f = l.next(now).unwrap();
+            l.over(&f, false, now);
+        }
+        assert_eq!(l.next(400.0), None);
+        l.try_now();
+        l.set_limit(Limit::Stop);
+        assert!(!l.may_try(400.0));
+        assert_eq!(l.next(400.0), None);
+        l.set_limit(Limit::Careful);
+        l.set_left(10);
+        assert_eq!(l.next(400.0), None, "it wouldn't fit");
+        assert!(!l.is_full(), "and that is no reason to stop the visit");
+        l.set_left(u64::MAX);
+        let f = l.next(400.0).unwrap();
+        // The browser says it again while that is under way.
+        l.try_now();
+        assert_eq!(l.next(400.0), None);
+        l.over(&f, false, 400.0);
+        assert!(!l.may_try(459.0) && l.may_try(460.0));
     }
 
     #[test]
@@ -1045,7 +1263,7 @@ mod tests {
         }
         assert_eq!((lost, given_up), (vec![399], 1), "told once");
         l.aim([0.0; 3], 0.0);
-        assert_eq!(l.next(1e6), None);
+        assert_eq!(l.next(209.0), None);
         assert_eq!(l.rest().next().unwrap()[1], 0);
     }
 

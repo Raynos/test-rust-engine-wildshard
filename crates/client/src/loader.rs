@@ -919,9 +919,8 @@ impl Loader {
                     }
                     stays
                 });
-                for ask in lost {
-                    self.answer(&ask, Err(format!("piece {piece} of a zone stays broken")));
-                }
+                // The fetcher has said so in the console, once. The streamer asks again and again.
+                lost.iter().for_each(|ask| self.refuse(ask));
             }
             tells::STOPPED => set_stopped(n(1) == 1),
             tells::PLACES => {
@@ -1035,11 +1034,15 @@ impl Loader {
             }
             Err(e) => {
                 web_sys::console::error_1(&e.into());
-                let _ = self
-                    .scope
-                    .post_message(&Array::of2(&ask.get(0), &ask.get(1)));
+                self.refuse(ask);
             }
         }
+    }
+
+    /// An answer with nothing in it.
+    fn refuse(&self, ask: &Array) {
+        let answer = Array::of2(&ask.get(0), &ask.get(1));
+        let _ = self.scope.post_message(&answer);
     }
 
     /// Tells the fetcher every now and then what was used, so that it stays on disk.
