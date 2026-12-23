@@ -315,6 +315,8 @@ pub struct World {
     /// late, since the start. Where the camera has just jumped to nobody saw either.
     pub sent_away: u32,
     pub came_late: u32,
+    /// Rooms given out since the start, how many of them were only made larger, and the bytes for all of them.
+    pub given: [u64; 3],
     /// Those of `sent_away` that stood in the picture with a model that may be larger than `SEEN_PX`
     /// there: somebody can have seen it go. 0 in a good run.
     pub sent_away_seen: u32,
@@ -568,6 +570,7 @@ impl World {
             news: News::default(),
             sent_away: 0,
             came_late: 0,
+            given: [0; 3],
             sent_away_seen: 0,
             planes: [[0.0; 4]; 5],
             px: 0.0,
@@ -1530,11 +1533,15 @@ impl World {
             {
                 let poses = self.facts_of(place).movers.len() as u32;
                 let away = self.cells_away(place);
+                // As in cut_copies.wgsl.
+                let (late, came) = self.late[place];
+                let slides = late > 0 && (0.0..0.5).contains(&(self.time - came));
                 wants.push(Want {
                     place: i,
                     away,
                     parts,
                     poses,
+                    slides,
                 });
             }
         }
@@ -1580,6 +1587,7 @@ impl World {
             place,
             room,
             late_from,
+            grew,
         } in &news.took
         {
             let i = place as usize;
@@ -1592,8 +1600,13 @@ impl World {
             let rows: &[PartRow] = &self.facts_of(i).parts;
             let rows = &rows[..room.parts.len as usize];
             r.pools.write_parts(room.parts.first, rows);
-            self.pose_movers(r, i, room);
+            if !grew {
+                self.pose_movers(r, i, room);
+            }
         }
+        self.given[0] += news.took.len() as u64;
+        self.given[1] += news.took.iter().filter(|t| t.grew).count() as u64;
+        self.given[2] += news.bytes as u64;
         self.news = news;
         self.wants = std::mem::replace(&mut self.asked.1, wants);
         self.asked.0 = self.rooms.moves;

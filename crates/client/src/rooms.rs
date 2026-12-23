@@ -85,6 +85,8 @@ pub struct Want {
     pub away: i32,
     pub parts: u32,
     pub poses: u32,
+    /// What came late there still slides in. A larger room now would cut that short, so it waits.
+    pub slides: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,12 +95,15 @@ pub struct Took {
     pub room: Room,
     /// It had asked before, and its models from this part on weren't shown until now.
     pub late_from: Option<u32>,
+    /// It had a smaller one, and its movers stay where they are.
+    pub grew: bool,
 }
 
 impl Want {
-    /// Bytes that go to the card with a room for it.
-    fn bytes(&self) -> u32 {
-        self.parts * size_of::<PartRow>() as u32 + self.poses * size_of::<InstanceRow>() as u32
+    /// Bytes that go to the card with a room for it. `grew`: see [`Took`].
+    fn bytes(&self, grew: bool) -> u32 {
+        let poses = if grew { 0 } else { self.poses };
+        self.parts * size_of::<PartRow>() as u32 + poses * size_of::<InstanceRow>() as u32
     }
 }
 
@@ -113,6 +118,8 @@ pub struct News {
     pub gone: Vec<u32>,
     /// Places that asked and got nothing, or less than they asked for.
     pub without: Vec<u32>,
+    /// How many bytes that is.
+    pub bytes: u32,
     /// Somebody only has to wait a little, so asking again is worth it even if nothing changes.
     pub later: bool,
 }
@@ -136,6 +143,8 @@ pub struct Rooms {
     /// Who has to go, and what was refused: kept for their memory.
     who: Vec<u32>,
     refused: Vec<[u32; 2]>,
+    /// Who got nothing the last time.
+    waited: Vec<u32>,
 }
 
 /// One table's rows, in order: `(rows, who has them, how far away)`. Kept while no room comes or goes,
@@ -162,6 +171,7 @@ impl Rooms {
             poses_order: Order::default(),
             who: vec![],
             refused: vec![],
+            waited: vec![],
         }
     }
 
@@ -230,7 +240,8 @@ impl Rooms {
     ) {
         news.took.clear();
         news.less.clear();
-        let waited = std::mem::take(&mut news.without);
+        std::mem::swap(&mut self.waited, &mut news.without);
+        news.without.clear();
         news.gone.clear();
         news.later = false;
         let (mut given, mut tidy) = (0, false);
@@ -241,8 +252,10 @@ impl Rooms {
         for w in wants.iter() {
             let place = w.place as usize;
             let new = self.held[place].is_none();
-            let soon =
-                new && now - self.out_at[place] < AGAIN_S || given > 0 && given + w.bytes() > limit;
+            let bytes = w.bytes(!new);
+            let soon = w.slides
+                || new && now - self.out_at[place] < AGAIN_S
+                || given > 0 && given + bytes > limit;
             if soon
                 || new
                     && self
@@ -270,12 +283,13 @@ impl Rooms {
             }
             match room {
                 Some(room) => {
-                    given += w.bytes();
-                    let late = waited.contains(&w.place);
+                    given += bytes;
+                    let late = self.waited.contains(&w.place);
                     news.took.push(Took {
                         place: w.place,
                         room,
                         late_from: late.then_some(had),
+                        grew: !new,
                     });
                 }
                 None => {
@@ -284,6 +298,7 @@ impl Rooms {
                 }
             }
         }
+        news.bytes = given;
     }
 
     /// Sends zones away that are farther than this one: the farthest, and of those as few rows as will
@@ -540,6 +555,7 @@ mod tests {
                     away: away(i),
                     parts: Self::len(i),
                     poses: 2,
+                    slides: false,
                 })
                 .collect();
             Rooms::nearest_first(&mut wants);
@@ -614,6 +630,7 @@ mod tests {
                 away,
                 parts,
                 poses: 0,
+                slides: false,
             }];
             let far = |i: usize| [1, 5, 9, 3][i];
             rooms.share(&wants, 0.0, u32::MAX, far, |_| u32::MAX, &mut news);
@@ -644,6 +661,7 @@ mod tests {
                 away: 1,
                 parts,
                 poses: 0,
+                slides: false,
             };
             let wants: Vec<_> = wants.iter().map(want).collect();
             rooms.share(&wants, 9.0, u32::MAX, |_| 1, |_| u32::MAX, &mut news);
@@ -662,5 +680,33 @@ mod tests {
         rooms.leave(2);
         // What it had shown all the time doesn't come in again.
         assert_eq!(ask(&mut rooms, &[(1, 95)]), [(1, Some(50))]);
+    }
+
+    #[test]
+    fn nothing_grows_while_it_still_slides_in() {
+        let mut rooms = Rooms::new(1, rows(0, 100), rows(0, 10));
+        let mut news = News::default();
+        let mut ask = |parts, slides| {
+            let want = Want {
+                place: 0,
+                away: 0,
+                parts,
+                poses: 3,
+                slides,
+            };
+            rooms.share(&[want], 9.0, u32::MAX, |_| 0, |_| u32::MAX, &mut news);
+            let took = news
+                .took
+                .first()
+                .map(|t| (t.late_from, t.grew, t.room.parts.len));
+            (took, news.later, news.bytes)
+        };
+        let (first, later, whole) = ask(10, false);
+        assert_eq!((first, later), (Some((None, false, 10)), false));
+        assert_eq!(ask(20, true), (None, true, 0));
+        // What it had to wait with comes in late, and its movers needn't be written again.
+        let (grown, later, less) = ask(20, false);
+        assert_eq!((grown, later), (Some((Some(10), true, 20)), false));
+        assert!(less < whole + 10 * 32);
     }
 }
