@@ -20,6 +20,7 @@
 use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key, whole_near};
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
+use crate::shaders::{LIVE_AT, live_until};
 use crate::costs::{Clump, cost};
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
 use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, planes, sees, worst};
@@ -72,6 +73,10 @@ const RAISE_FLYING: f32 = 0.25;
 /// Each time it had to go again, the next try is half as big, down to this, and stays under the
 /// level that failed. So a world right at its limit comes to rest, and doesn't pulse.
 const RAISE_LEAST: f32 = 1.0 / 16.0;
+/// The share by which the reach of zones' own shaders grows in a second.
+const LIVE_RISES: f32 = 0.1;
+/// Near pages are loaded this much further off than that.
+const LIVE_MORE: f32 = 1.15;
 
 /// Detail that must go again within this many seconds came back too soon.
 const TAKEN_BACK: f64 = 6.0;
@@ -146,6 +151,8 @@ impl Curves {
 pub(crate) struct Sizes {
     views: Views,
     sum: Box<Curves>,
+    /// How far off near pages count, at every quality.
+    live: Levels,
     at: usize,
     sweep: u32,
     begun: f64,
@@ -235,6 +242,7 @@ impl Sizes {
         Self {
             views: Views::new(cfg.aspect, cfg.fov_y),
             sum: Box::new(Curves::EMPTY),
+            live: [0.0; LEVELS],
             at: 0,
             sweep: 1,
             begun: 0.0,
@@ -536,8 +544,38 @@ impl Brain {
             if let Some(k) = own[1].filter(|_| !a.has_record) {
                 self.sizes.sum.blind[k] += f32::from(a.n);
             }
+            work += self.count_near(at, &n, id, [own[1], own[2]], away);
         }
         work + self.kids_ahead(id, &n)
+    }
+
+    /// Counts the near pages of a group, down to the level at which its zone's own shaders end before it.
+    fn count_near(&mut self, at: V3, n: &Node, id: u32, own: [Option<usize>; 2], away: Option<[usize; 3]>) -> u32 {
+        let d = box_dist(at, &n.bx) - self.live_lead;
+        let a = &self.pages.assets[n.asset as usize];
+        // One copy of a zone speaks for all of them.
+        if d > LIVE_AT * LIVE_MORE || !a.has_record || a.who != id && (n.same_next != NONE || n.same_prev != NONE) {
+            return 0;
+        }
+        let (mut tex, tex_n) = (a.tex, usize::from(a.tex_n));
+        for i in 0..tex_n {
+            let t = self.tex_lists.step(&mut tex, i);
+            let on = n.tex_on >> i & 1 == 1;
+            // Near enough and still not wanted: finer groups stand in for all of it.
+            if !t.is_near() || !on && d <= self.live[1] {
+                continue;
+            }
+            let pages = t.count() as f32;
+            for m in 0..2 {
+                if let Some(away) = away {
+                    let k = if d <= 0.0 { LEVELS - 1 } else { ((LIVE_AT * LIVE_MORE / d).log2() * PER_HALVING) as usize };
+                    *self.sizes.sum.page_sum(m, k.min(away[m])) += pages;
+                } else if let Some(k) = own[m] && let Some(live) = self.sizes.live.partition_point(|&l| l >= d).checked_sub(1) {
+                    *self.sizes.sum.page_sum(m, k.min(live) + SEEN) += pages;
+                }
+            }
+        }
+        tex_n as u32
     }
 
     /// Counts the finer groups of a node that have no node yet.
@@ -699,7 +737,7 @@ impl Brain {
     }
 
     /// Carries the sweep on a little. Ends with the sizes at every quality.
-    pub(crate) fn measure(&mut self) {
+    pub(crate) fn measure(&mut self, most: u32) {
         if self.jump || len(self.cam.rel(&self.sizes.taken_at)) > ELSEWHERE {
             (self.sizes.patience, self.sizes.raise, self.sizes.barred) = (0.0, RAISE, 0.0);
         }
@@ -714,7 +752,7 @@ impl Brain {
         }
         // Hurry while things are changing. That is when an old answer does harm.
         let hurry = self.snap || self.speed > 200.0 || self.down.max(self.aims) > 0.0 || self.queued.len() + self.held.len() > 64;
-        let budget = self.paced(if hurry { 12_288 } else { 3072 });
+        let budget = self.paced(if hurry { 12_288 } else { 3072 }).min(most);
         let (cells, blocks) = (self.places.len(), self.blocks as usize);
         let first_entry = (self.supers + self.blocks) as usize;
         let mut work = 0;
@@ -822,6 +860,8 @@ impl Brain {
             (z.drawn[1], z.entries[1], z.entries_outside[1]) = ([0.0; LEVELS], [0.0; LEVELS], [0.0; LEVELS]);
         }
         z.restart(now);
+        let reach = self.cfg.reach();
+        z.live = std::array::from_fn(|k| live_until(reach, detail_at(k as f32 / PER_HALVING)) * LIVE_MORE);
     }
 
     /// How full the pools are at every quality.
@@ -1112,6 +1152,21 @@ impl Brain {
         }
     }
 
+    /// How far off zones' own shaders draw. It goes down with detail at once, for coarser shapes only know
+    /// the painted look, and comes back slowly. Near pages are loaded for the detail that is aimed for.
+    fn slide_live(&mut self) {
+        let reach = self.cfg.reach();
+        let now = live_until(reach, detail_at(self.down));
+        let up = if self.settling { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
+        self.live[0] = now.min(up);
+        self.live[1] = live_until(reach, detail_at(self.aims.min(self.down))).max(self.live[0]) * LIVE_MORE;
+    }
+
+    /// Zones' own shaders draw nothing further off than this, in metres.
+    pub fn live_reach(&self) -> f32 {
+        self.live[0]
+    }
+
     /// How full the fullest of the first so many of [`crate::Stats::full`] is, without the tiles: those
     /// never cost the land anything.
     fn fullest(&self, of: usize) -> f32 {
@@ -1162,6 +1217,7 @@ impl Brain {
         self.slide_rows();
         self.slide_quality();
         self.slide_blur();
+        self.slide_live();
         let s = &mut self.stats;
         s.quality_frames += u32::from(self.down > 0.0);
         s.quality_min = s.quality_min.min(s.quality);

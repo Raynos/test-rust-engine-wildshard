@@ -1,6 +1,5 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::shaders::LIVE_AT;
 use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NO_SLOT, Sabotage, NearChange, ON, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, key};
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
@@ -14,6 +13,8 @@ pub(crate) const TILE: u32 = 1 << 31;
 const TILE_WAITS: f64 = 0.1;
 /// How long to ignore something that nothing but a wake-up can change.
 const LONG: f32 = 4096.0;
+/// A finer group so many metres further off than it could matter isn't looked at more closely.
+const FAR_OFF: f32 = 30.0;
 /// Nothing counts as nearer to the eye than this, in metres.
 const AT_LEAST: f32 = 1.5;
 /// So many pixels wrong all round is what a sudden turn may show for a moment. What is needed for
@@ -229,26 +230,31 @@ impl Brain {
         (gap <= 0.0, gap.abs())
     }
 
-    /// The same for the near pages of a group. They count where some of it is drawn within
-    /// [`LIVE_AT`]: further off than the reach of the finer groups that stand in for it. `bare`
-    /// comes from [`TexRef::near`].
+    /// The same for the near pages of a group. They count where some of it is drawn by its zone's own
+    /// shaders: further off than the reach of the finer groups that stand in for it. `bare` comes from
+    /// [`TexRef::near`]. They stay all round, because without them a surface looks wrong, not coarse.
     fn near_wanted(&self, at: V3, n: &Node, bare: f32, have: bool) -> (bool, f32) {
         if !self.looked_at(n) {
             return (false, LONG); // winning a pixel wakes it
         }
-        let (want, slack) = self.wanted(at, &n.bx, [LIVE_AT.min(n.reach), n.cap, self.held_worn(n, false)], self.cfg.near_lead_s, [have, true]);
+        let seen = !n.is(UNSEEN) || !self.winners.by_view;
+        let own = self.far(&self.soft_load, [n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false)));
+        let live = self.live[1] * if seen { 1.0 } else { (-self.winners.behind).exp2() };
+        let (gap, lead) = (box_dist(at, &n.bx), self.live_lead);
+        let gap = gap - live.min(own) - lead - if have { 4.0 } else { 0.0 };
+        let (want, slack) = (gap <= 0.0, gap.abs());
         if bare <= 0.0 {
             return (want, slack);
         }
         let cap = if n.cap == NO_CAP { NO_CAP } else { n.cap * 0.98 };
         let finer = self.soften(&self.soft_least, (bare * self.reach).min(n.reach * BAND), cap);
-        if finer > LIVE_AT {
+        if finer > live + lead {
             return (false, LONG); // a change of detail wakes it
         }
         // Its furthest corner, and how much nearer than those reaches it is.
         let far = len(std::array::from_fn(|k| (at[k] - n.bx[k]).abs().max((at[k] - n.bx[k + 3]).abs())));
         let keep = if have { 4.0 } else { 0.0 };
-        let inside = finer - far - self.cfg.near_lead_s * self.stats.margin * self.top - keep;
+        let inside = finer - far - lead - keep;
         if inside > 0.0 { (false, inside) } else { (want, slack.min(-inside)) }
     }
 
@@ -294,6 +300,7 @@ impl Brain {
         let a = &self.pages.assets[n.asset as usize];
         if a.has_record {
             let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));
+            self.kids_looked += (kids_n + tex_n) as u32;
             for bit in 0..kids_n {
                 let k = self.kid_lists.step(&mut kid, bit);
                 if n.kids >> bit & 1 == 0 {
@@ -340,6 +347,13 @@ impl Brain {
     /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
     fn consider(&mut self, parent: u32, bit: u32, cell: u32, k: &ChildRef, sure: bool) -> f32 {
         let bx = k.bounds();
+        let at = self.local(cell);
+        // Most are far off, whoever sees them.
+        let far = k.error * self.reach;
+        let gap = box_dist(at, &bx) - (far * self.cfg.lead_mul.max(1.0) + (self.cfg.lead_s * self.stats.margin * self.top).max(len(self.path)));
+        if gap > FAR_OFF {
+            return gap;
+        }
         // Never let a file's mistake put a finer group ahead of its coarser one.
         let up = &self.nodes[parent as usize];
         let tight = tighter(up.tight);
@@ -347,7 +361,7 @@ impl Brain {
         let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
         let there = self.by_key.get(key(cell, k.group));
         let seen = self.kid_seen(up, sure, bit, cell, &bx) || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
-        let (want, slack) = self.wanted(self.local(cell), &bx, [reach, cap, held], self.cfg.lead_s, [false, seen]);
+        let (want, slack) = self.wanted(at, &bx, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             return slack;
         }
@@ -452,7 +466,7 @@ impl Brain {
             pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
             self.nodes[id as usize].tex_on |= 1 << i;
             let reach = if t.is_near() {
-                LIVE_AT * self.line_share
+                self.live[1] * self.line_share
             } else if t.tiles & SKY != 0 {
                 -SKY_PX[usize::from(t.reach < PITCH)]
             } else {

@@ -187,6 +187,18 @@ impl PageFile {
     }
     /// How well inside its distance the best placed copy of a group's model is, at full detail: 1 is just at
     /// it. First of all copies, then of those that `sees` lets through. Nothing for the land.
+    pub fn error_of(&self, group: u32) -> f32 {
+        self.groups[group as usize].error
+    }
+    /// Pages of a group's kind that would be needed at some quality if the nearest ball round a clump of copies
+    /// counted, instead of one box round them all: how well inside its distance that ball is.
+    pub fn best_clump(&self, group: u32, from: V3, reach: f32) -> Option<f32> {
+        let g = self.groups.get(group as usize).filter(|g| g.model > 0)?;
+        let clumps = self.groups.iter().filter(|b| b.batch && b.copies.iter().any(|i| i.model == g.model));
+        let near = clumps.map(|b| (len(std::array::from_fn(|k| b.ball[k] - from[k])) - b.ball[3]).max(0.01)).fold(f32::MAX, f32::min);
+        let big = self.groups.iter().flat_map(|b| &b.copies).filter(|i| i.model == g.model).fold(0.0f32, |a, i| a.max(i.big));
+        Some(g.error * big * reach / near)
+    }
     pub fn best_copy(&self, group: u32, from: V3, reach: f32, sees: &dyn Fn(V3, f32) -> bool) -> Option<[f32; 2]> {
         let g = &self.groups[group as usize];
         let (ball, _) = self.models.get(g.model as usize).filter(|_| g.model > 0)?;

@@ -528,12 +528,17 @@ pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     .collect()
 }
 
+/// Near pages that are needed.
+pub fn near_held(b: &Brain) -> u32 {
+    b.pages.assets.iter().filter(|a| a.refs > 0 && a.key as u32 & NEAR != 0).map(|a| u32::from(a.n)).sum()
+}
+
 /// Pages of shapes held, by group: whether it is a copy's part, whether it counts as seen, whether it is on,
-/// then zone, group and pages. A page that several zones share counts for the first.
-pub fn held_by(b: &Brain) -> Vec<([bool; 3], [u32; 3])> {
+/// then zone, group and pages, and its box. A page that several zones share counts for the first.
+pub fn held_by(b: &Brain) -> Vec<([bool; 3], [u32; 3], Box3)> {
     let mut done = std::collections::HashSet::new();
     let nodes = b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && b.pages.assets[n.asset as usize].state == State::Live);
-    nodes.filter(|n| done.insert(n.asset)).map(|n| ([n.tier & crate::meta::MODEL != 0, !n.is(crate::brain::UNSEEN), n.is(ON)], [n.cell, n.group, u32::from(b.pages.assets[n.asset as usize].n)])).collect()
+    nodes.filter(|n| done.insert(n.asset)).map(|n| ([n.tier & crate::meta::MODEL != 0, !n.is(crate::brain::UNSEEN), n.is(ON)], [n.cell, n.group, u32::from(b.pages.assets[n.asset as usize].n)], n.bx)).collect()
 }
 
 /// For looking into a slow start: why a group isn't drawn, and all the coarser ones it waits for.

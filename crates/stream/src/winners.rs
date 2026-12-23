@@ -213,7 +213,7 @@ impl Brain {
 
     /// Did a cluster of its own win a pixel lately? Only then are its near pages worth anything.
     pub(crate) fn looked_at(&self, n: &Node) -> bool {
-        !self.winners.on || self.winners.by_view && !n.is(UNSEEN) || self.winners.fresh(n.looked) || (self.unanswered(n) && self.named(n))
+        !self.winners.on || self.winners.by_view || self.winners.fresh(n.looked) || (self.unanswered(n) && self.named(n))
     }
 
     /// The distance within which something is loaded and drawn that nobody sees.
@@ -282,17 +282,22 @@ impl Brain {
     }
 
     /// The same without a card. A turn shows in the same frame.
-    fn look_round(&mut self) {
+    fn look_round(&mut self, most: u32) {
         let count = self.nodes.len();
         let share = if self.sizes.turned() { 1.0 } else { (self.dt / ROUND_S).min(1.0) };
         self.stats.work[2] = (count as f32 * share) as u32 + 1;
+        let mut work = 0;
         for _ in 0..self.stats.work[2] {
+            if work == most {
+                break;
+            }
             self.winners.at = (self.winners.at + 1) % count;
             let id = self.winners.at as u32;
             let n = &self.nodes[id as usize];
             if !n.is(USED) || n.is(FIXED) {
                 continue;
             }
+            work += 1;
             let on = n.is(ON);
             let seen = self.is_seen(id);
             self.see(id, seen);
@@ -300,6 +305,7 @@ impl Brain {
                 self.call(id);
             }
         }
+        self.stats.work[2] = work;
         if self.now - self.winners.from >= f64::from(EPOCH_S[0]) {
             self.winners.epoch += 1;
             self.winners.from = self.now;
@@ -307,12 +313,12 @@ impl Brain {
     }
 
     /// Looks at some nodes again each frame: is this still seen?
-    pub(crate) fn look_again(&mut self) {
+    pub(crate) fn look_again(&mut self, most: u32) {
         if !self.winners.on {
             return;
         }
         if self.winners.by_view {
-            self.look_round();
+            self.look_round(most);
             return;
         }
         let full = self.pages.needed as f32 / self.cfg.page_limit as f32;

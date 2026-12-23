@@ -11,6 +11,19 @@ pub const OWNERS: usize = 4;
 pub const GROUPS: usize = 8;
 pub const FETCH_AT: f32 = 1000.0;
 pub const LIVE_AT: f32 = 240.0;
+/// Error in metres of the first shapes that know only the painted look: `BAKED_STEP` in crates/cook, and
+/// a little less.
+const PAINTED: f32 = 0.24;
+/// The painted look never comes nearer than this, in metres. It has no holes, so grass and ferns
+/// on cards would stand there as dark boards. A change of look that shows is the lesser evil.
+const PAINTED_FROM: f32 = 40.0;
+
+/// How far off zones' own shaders draw anything, when a metre of error may show from `reach` metres and
+/// land and copies keep these shares of their distances. Coarser shapes than these have no near pages.
+pub fn live_until(reach: f32, [land, copies]: [f32; 2]) -> f32 {
+    (PAINTED * reach * land.min(copies)).clamp(PAINTED_FROM, LIVE_AT)
+}
+
 /// A zone lets go a little further out than it takes hold, so it can't flicker.
 const LEAVE_AT: f32 = 250.0;
 const LIST_RADIUS: f32 = 2900.0;

@@ -33,12 +33,6 @@ use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
 
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
-/// Error in metres of the first shapes without a live look: `BAKED_STEP` in crates/cook, and a
-/// little less.
-const PAINTED: f32 = 0.24;
-/// The painted look never comes nearer than this, in metres. It has no holes, so grass and ferns
-/// on cards would stand there as dark boards. A change of look that shows is the lesser evil.
-const PAINTED_FROM: f32 = 40.0;
 const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
 /// so nobody sees the shape of one.
@@ -820,7 +814,7 @@ impl App {
         // and the live look has to be gone by then, or the change would show.
         let mut far = self.params.live.unwrap_or(1e9);
         if let Some(w) = world.as_deref().filter(|_| self.params.live.is_some()) {
-            far = far.min((PAINTED * w.reach() * land.min(copies)).max(PAINTED_FROM));
+            far = far.min(w.live_reach());
         }
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;

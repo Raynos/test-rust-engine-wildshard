@@ -984,6 +984,11 @@ impl World {
         [self.brain.stats.quality, self.brain.quality_of_models()]
     }
 
+    /// How far off zones' own shaders draw, in metres. There are no near pages beyond it.
+    pub fn live_reach(&self) -> f32 {
+        self.brain.live_reach()
+    }
+
     /// Before each `update`: where the camera looks.
     pub fn look(&mut self, dir: glam::Vec3) {
         self.brain.look(dir.into());

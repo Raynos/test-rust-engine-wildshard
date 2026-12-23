@@ -7,7 +7,7 @@ use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
-use crate::shaders::{ShaderInput, Shaders};
+use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
 use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
 use std::collections::BTreeMap;
@@ -75,8 +75,8 @@ pub struct Config {
     pub lead_s: f32,
     /// The same margin for texture tiles.
     pub tile_lead_s: f32,
-    /// And for near pages. All round, within a few hundred metres, they fill more of the pool than
-    /// anything else at eye height, and a late one costs only a moment of the plainer look.
+    /// And for near pages, at the speed flown and not at top speed: they fill more of the pool than
+    /// anything else at eye height.
     pub near_lead_s: f32,
     /// How far ahead along the flight path to look for shaders, which are slow to compile.
     pub ahead_s: f32,
@@ -90,6 +90,10 @@ pub struct Config {
     /// How much of a loss of quality far detail takes before near detail does, 0 to 1.
     pub far_first: f32,
     pub want_budget: u32,
+    /// What a frame of 1/120 s may take of the processor, in nanoseconds of a laptop's fast core. A longer
+    /// frame may take up to twice that. What is left over goes on in the next one. It is reckoned from
+    /// how much there is to do, not timed. 0: only the budgets above hold.
+    pub slice_ns: u32,
     /// The most that `quality` loses and gains in a second of flight, as a share of itself.
     /// Nobody should see detail change by itself.
     pub coarser_per_s: f32,
@@ -154,7 +158,7 @@ impl Config {
             lead_mul: 1.0,
             lead_s: 1.0,
             tile_lead_s: 1.0,
-            near_lead_s: 0.4,
+            near_lead_s: 1.0,
             // The queue (56 groups at 11 a second) plus the last compile's own 1.6 s.
             ahead_s: 6.5,
             page_ahead_s: 0.0,
@@ -163,6 +167,7 @@ impl Config {
             cut_budget: 12_288,
             far_first: 0.75,
             want_budget: 3072,
+            slice_ns: 0,
             coarser_per_s: 0.04,
             finer_per_s: 0.03,
             back_px_per_s: 0.0,
@@ -449,8 +454,8 @@ pub struct Stats {
     pub in_flight: u32,
     pub cut_checks: u32,
     /// What this frame did: groups checked for drawing and for loading, looked at for being in view, and
-    /// steps of the count of what everything needs.
-    pub work: [u32; 4],
+    /// steps of the count of what everything needs, and finer groups and textures looked at.
+    pub work: [u32; 5],
     pub want_checks: u32,
     pub cut_left: u32,
     pub want_left: u32,
@@ -547,6 +552,25 @@ pub const NEAR_BY: f32 = 60.0;
 const SHIFT: f32 = 0.06;
 /// The most that a long frame does at once, in frames of a 120th of a second.
 pub(crate) const MOST_PACE: f32 = 4.0;
+/// What each step takes, in nanoseconds: measured over a tour of the online world with many quick turns,
+/// on a busy laptop. For [`Config::slice_ns`].
+const LOOK_NS: u32 = 45;
+const CUT_NS: u32 = 50;
+const CHANGED_NS: u32 = 110;
+const SLIDE_NS: u32 = CUT_NS + 2 * CHANGED_NS;
+const WANT_NS: u32 = 150;
+const KID_NS: u32 = 35;
+const COUNT_NS: u32 = 40;
+const QUEUED_NS: u32 = 15;
+/// Of a frame's work, in percent, what each part gets when all have more than enough to do.
+const LOOK_PART: u32 = 20;
+const CUTS_PART: u32 = 35;
+const WANTS_PART: u32 = 30;
+const SWEEP_PART: u32 = 15;
+/// Metres a second by which the lead of near pages shrinks when the camera slows down.
+const LEAD_GOES: f32 = 20.0;
+/// A slide is looked at once in so many frames at least.
+const SLIDE_EVERY: u32 = 6;
 
 pub struct Brain {
     pub cfg: Config,
@@ -585,6 +609,14 @@ pub struct Brain {
     pub(crate) timeout_at: usize,
     pub(crate) ring_used: u32,
     pub(crate) easing: Vec<u32>,
+    /// The last of them that was looked at.
+    ease_at: usize,
+    /// How far off zones' own shaders draw now, how far off near pages are loaded for them, and the
+    /// metres of flight on top of that.
+    pub(crate) live: [f32; 2],
+    pub(crate) live_lead: f32,
+    /// Finer groups and textures that this frame looked at.
+    pub(crate) kids_looked: u32,
     pub(crate) cut_wheel: Wheel,
     pub(crate) want_wheel: Wheel,
     pub(crate) cut_due: Due,
@@ -832,6 +864,10 @@ impl Brain {
             timeout_at: 0,
             ring_used: 0,
             easing: Vec::with_capacity(count),
+            ease_at: 0,
+            live: [0.0; 2],
+            live_lead: 0.0,
+            kids_looked: 0,
             cut_wheel: Wheel::new(count),
             want_wheel: Wheel::new(count),
             cut_due: Due::new(count),
@@ -1037,11 +1073,21 @@ impl Brain {
         self.pages.slots.reclaim(done);
         self.tiles.slots.reclaim(done);
         self.sit(done);
-        self.look_again();
+        // Each part leaves the later ones their share, if they have that much to do.
+        let slice = self.slice();
+        let sweep = slice / 100 * SWEEP_PART;
+        let mut left_ns = slice.saturating_sub(self.queued.len() as u32 * QUEUED_NS);
+        self.look_again(slice / 100 * LOOK_PART / LOOK_NS);
+        left_ns = left_ns.saturating_sub(self.stats.work[2] * LOOK_NS);
         self.steer();
         self.make_room();
-        for k in 0..self.easing.len() {
-            self.cut_due.push(self.easing[k]);
+        let wants_ns = (slice / 100 * WANTS_PART).min((self.want_due.len() as u32).saturating_mul(WANT_NS));
+        let cuts_ns = left_ns.saturating_sub(sweep + wants_ns).max(slice / 100 * CUTS_PART);
+        // A slide goes by the clock, so it may be looked at every few frames.
+        let slides = (cuts_ns / 10 * 7 / SLIDE_NS).max(self.easing.len() as u32 / SLIDE_EVERY + 1);
+        for _ in 0..slides.min(self.easing.len() as u32) {
+            self.ease_at = (self.ease_at + 1) % self.easing.len();
+            self.cut_due.push(self.easing[self.ease_at]);
         }
         let mut cuts = 0;
         // The list of what is drawn may take three quarters of what is sent in a frame. One
@@ -1051,13 +1097,16 @@ impl Brain {
         let left = frame_bytes.saturating_sub(i.pose_bytes).max(least);
         let most = (left / 4 * 3 / 20) as usize;
         let most = most.saturating_sub(MAX_PAGES * (MAX_PARENTS + 1));
-        while cuts < cut_budget && self.changed.len() < most {
+        while cuts < cut_budget && self.changed.len() < most && cuts * CUT_NS + self.changed.len() as u32 * CHANGED_NS < cuts_ns {
             let Some(n) = self.cut_due.pop().or_else(|| self.next_shifted()) else { break };
             self.check_cut(n);
             cuts += 1;
         }
+        left_ns = left_ns.saturating_sub(cuts * CUT_NS + self.changed.len() as u32 * CHANGED_NS);
+        let wants_ns = left_ns.saturating_sub(sweep).max(slice / 100 * WANTS_PART);
         let mut wants = 0;
-        while wants < want_budget {
+        self.kids_looked = 0;
+        while wants < want_budget && wants * WANT_NS + self.kids_looked * KID_NS < wants_ns {
             let Some(n) = self.want_due.pop() else { break };
             self.check_want(n);
             wants += 1;
@@ -1069,7 +1118,8 @@ impl Brain {
             self.still_s = 0.0;
         }
         self.ask();
-        self.measure();
+        left_ns = left_ns.saturating_sub(wants * WANT_NS + self.kids_looked * KID_NS);
+        self.measure(left_ns.max(sweep) / COUNT_NS);
         self.shaders.update(&ShaderInput {
             frame: self.frame,
             now: self.now,
@@ -1082,6 +1132,16 @@ impl Brain {
         });
         self.judge();
         self.report(cuts, wants);
+    }
+
+    /// What this frame may take, in nanoseconds. Right after a jump nothing is there yet, and a longer
+    /// frame shows less than a coarse picture.
+    fn slice(&self) -> u32 {
+        if self.cfg.slice_ns == 0 {
+            return u32::MAX;
+        }
+        let pace = (self.dt * 120.0).clamp(1.0, 2.0) * if self.snap { 4.0 } else { 1.0 };
+        (self.cfg.slice_ns as f32 * pace) as u32
     }
 
     /// What a frame may do of something. A long one has further to catch up, and the limits are
@@ -1145,7 +1205,10 @@ impl Brain {
             }
         }
         let end = len(std::array::from_fn(|k| self.path[k] - old_path[k] + step[k]));
-        let grew = (self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s);
+        // It grows at once with the speed, and goes slowly.
+        let old_lead = self.live_lead;
+        self.live_lead = (self.speed * self.cfg.near_lead_s).min(LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
+        let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
     }
@@ -1496,7 +1559,7 @@ impl Brain {
         s.queued = self.queued.len() as u32;
         s.in_flight = self.ring_used;
         s.cut_checks = cuts;
-        (s.work[0], s.work[1]) = (cuts, wants);
+        (s.work[0], s.work[1], s.work[4]) = (cuts, wants, self.kids_looked);
         s.want_checks = wants;
         s.cut_left = self.cut_due.len() as u32;
         s.want_left = self.want_due.len() as u32;
