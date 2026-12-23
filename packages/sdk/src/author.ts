@@ -36,11 +36,14 @@ export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object,
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
   if (leaving) {
-    const { gone, thin, indoors } = leaving, who = object.name || object.type;
+    const { gone, thin, indoors, shares, from } = leaving, who = object.name || object.type;
     if (how !== 'none') throw new ZoneError(who, `far is '${how}', but it is told where to leave`, "use far(object, 'none', { gone: ... })");
-    if (!(gone > 0 && Number.isFinite(gone))) throw new ZoneError(who, `gone is ${gone}`, 'give the metres by which it is gone');
-    if (thin !== undefined && !(thin >= 0 && thin <= gone * 0.8)) throw new ZoneError(who, `thin is ${thin} with gone at ${gone}`, 'let it start to thin at 0.8 of gone or nearer, or its leaving shows');
+    if (gone === undefined && thin !== undefined) throw new ZoneError(who, 'thin is given without gone', 'give both');
+    if (gone !== undefined && !(gone > 0 && Number.isFinite(gone))) throw new ZoneError(who, `gone is ${gone}`, 'give the metres by which it is gone');
+    if (thin !== undefined && !(thin >= 0 && thin <= gone! * 0.8)) throw new ZoneError(who, `thin is ${thin} with gone at ${gone}`, 'let it start to thin at 0.8 of gone or nearer, or its leaving shows');
     if (indoors !== undefined && !indoors.trim()) throw new ZoneError(who, 'indoors is empty', 'say why nobody can miss it');
+    if (shares !== undefined && !shares.trim()) throw new ZoneError(who, 'shares is empty', 'say what goes all at once');
+    if (shares !== undefined && from) throw new ZoneError(who, 'it shares its origin and is also given one of its own', 'leave one of the two out');
   }
   return mark(object, { far: how, leaving });
 }
@@ -52,8 +55,10 @@ export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T
 // ---- Options ----
 
 /** Where something that is only drawn near by leaves. Without `thin` it starts to thin out at 0.35 of `gone`. */
-export interface Leaving { /** Metres by which it is gone. */ gone: number; /** Metres where it starts to thin out: 0.8 of `gone` at most. */ thin?: number;
-  /** Why it may go while someone could still stand at it, as in 'one room, seen only from inside'. Without this `wshard check` calls it a fault. */ indoors?: string }
+export interface Leaving { /** Metres by which it is gone. Without it, 80 to 500 m by its size. */ gone?: number; /** Metres where it starts to thin out: 0.8 of `gone` at most. */ thin?: number;
+  /** Why it may go while someone could still stand at it, as in 'one room, seen only from inside'. Without this `wshard check` calls it a fault. */ indoors?: string;
+  /** The engine measures from its origin. This moves the origin into the middle of its shape; the shape stays where it is. Not for what has a stand-in or a partner at the same place, such as a trunk and its crown: those have to share one. */ from?: 'own middle';
+  /** What goes all at once, because its parts share one origin on purpose, as in 'the tiles of the Deep'. The check then measures all of them as one: none may go while someone is inside any other. */ shares?: string }
 
 export interface SunOptions {
   /** Degrees clockwise from north (-z), and up from the horizon. */

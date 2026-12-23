@@ -15,7 +15,8 @@ import { leavesOf, type LeafSteps } from './leaves.ts';
 import { brightest, MaterialTable } from './materials.ts';
 import { compileMotion, moverMatrix, type RunningMover } from './movers.ts';
 import { PackData, type Box, type Collider, type Far, type Field, type Kind, type Light, type Mesh, type Pack, type Space as PackSpace, type Vec3 } from './pack.ts';
-import { excuse } from './reach.ts';
+import { excuse, ownMiddle, sharing, twins, type Stand } from './reach.ts';
+import type { SurfaceMaterial } from './shader.ts';
 
 const MIRROR = new Matrix4().makeScale(-1, 1, 1);
 const PLAIN: Need = { flat: false, back: false, mirror: false, uv: null, extra: [], group: null };
@@ -38,6 +39,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   const moverOf = new Map<Object3D, number>(), lights: Light[] = [];
   const meshCache = new WeakMap<BufferGeometry, Map<string, number>>(), meshByHash = new Map<string, number>();
   let hidden = 0, flattened = 0;
+  const stands: Stand[] = [];
 
   // ---- shapes ----
   const addRaw = (raw: RawMesh, name: string, leaves?: LeafSteps): number => {
@@ -104,17 +106,21 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
       if (!material.visible) { hidden++; continue; }
       const row = table.add(material, who), surface = place.solid?.shape === 'mesh' ? place.solid.surface : null;
       const tinted = tintOf || copies?.instanceColor || row.opacity !== 1;
+      const own = place.leaving?.from ? ownMiddle(geometry) : null;
+      if (own && /\.origin\b/.test((material as Partial<SurfaceMaterial>).shader?.module.wgsl ?? '')) throw new ZoneError(who, `it is given an origin of its own, but its material '${material.name}' reads the origin`, "leave out from: 'own middle'");
       for (const i of list) {
         let matrix = at(i);
+        if (place.far !== undefined && place.mover < 0) stands.push({ who, space: place.space, matrix, geometry, own: own !== null });
+        if (own) matrix = matrix.clone().multiply(own.back);
         const size = matrix.determinant();
         if (!Number.isFinite(size)) throw new ZoneError(who, `${copies ? `copy ${i}` : 'its place'} is not made of ordinary numbers`, 'check its position, rotation and scale for NaN');
         // A copy scaled to nothing is the usual three.js way to hide it.
         if (Math.abs(size) < 1e-12) { flattened++; continue; }
         if (size < 0) matrix = matrix.clone().multiply(MIRROR);
-        const mesh = meshFor(geometry, { ...row.need, mirror: size < 0, group: number }, who);
+        const mesh = meshFor(own?.geometry ?? geometry, { ...row.need, mirror: size < 0, group: number }, who);
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
         if (place.leaving && (place.mover >= 0 || place.kind === 'plant')) throw new ZoneError(who, `it is a ${place.mover >= 0 ? 'mover' : 'plant'} and is told where to leave`, "use far(object, 'none') without a distance");
-        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.indoors, place.shade, surface, Boolean(tinted)].join();
+        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.indoors, place.leaving?.shares, place.shade, surface, Boolean(tinted)].join();
         let group = groups.get(key);
         if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, leaving: place.leaving, shade: place.shade, surface, xf: [], tint: tinted ? [] : null });
         const e = matrix.elements;
@@ -220,7 +226,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface });
     return {
       mesh: g.mesh, material: g.material, space: g.space, xf: data.add(Float32Array.from(g.xf), 12), ...(g.tint ? { tint: data.add(Float32Array.from(g.tint), 4) } : {}),
-      kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.leaving ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}) } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.mover >= 0 ? { mover: g.mover } : {}),
+      kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}) } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.mover >= 0 ? { mover: g.mover } : {}),
     };
   });
 
@@ -330,6 +336,8 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
 
   const losses = [...zone.losses, ...[...lost].map(([reason, { first, count }]) => `${first}${count > 1 ? ` and ${count - 1} more` : ''}${first ? ': ' : ''}${reason}`)];
   for (const g of groups.values()) if (g.leaving?.indoors) losses.push(excuse(meshes[g.mesh].name, g.leaving.indoors));
+  for (const g of groups.values()) if (g.leaving?.shares) losses.push(sharing(meshes[g.mesh].name, g.leaving.shares));
+  notes.push(...twins(stands));
   if (hidden) notes.push(`${hidden} hidden objects are not drawn, as in three.js`);
   if (flattened) notes.push(`${flattened} copies scaled to nothing are left out`);
   const extent = boxOf(whole);

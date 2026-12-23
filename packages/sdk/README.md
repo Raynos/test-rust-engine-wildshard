@@ -301,6 +301,13 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
+- **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`
+  puts it into the middle; the shape stays where it is. Only for what stands alone. A shape and
+  its stand-in, or a trunk and its crown, have to share one origin: the cook knows a pair by its
+  equal place. The build warns if something much like it stands there too.
+- **One origin on purpose:** if many things go all at once, say what they are:
+  `far(tile, 'none', { shares: 'the tiles of the Deep' })`. The check then measures all of them as
+  one: none may go while someone is inside any other.
 - **On purpose:** if nobody can miss it, say why, and it passes:
   `far(floor, 'none', { gone: 120, indoors: 'one room, seen only from inside' })`. The reason is
   listed among the losses.
