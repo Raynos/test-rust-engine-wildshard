@@ -225,7 +225,7 @@ tell the cause of a pop; compare with a film of the build before, over the same 
 **The list of jumps.** `ten-zones` passes every zone of the ten-zone world (seed 81), two at a time, at 10 m/s at eye
 height and at 60 m/s at 60 m, each time after 8 s low and fast. Film it with `--size 2992x1504`, search it, and
 `flight film-list <folder>` holds its jumps against `lists/ten-zones.json` and fails for each new one. `--save` makes
-them the list for later releases. A jump is over 24 pixels of the screen and over 40 of 255.
+them the list for later releases. A jump is over 24 pixels of the screen and over 25 of 255.
 
 - Lamp posts that pass count as jumps too, but in both lists alike.
 - Pictures of which over a tenth changed at once aren't judged, and that fails.

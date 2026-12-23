@@ -1,1 +1,1 @@
-[{"name":"wait","from":0,"to":6,"rest":true},{"name":"away, 10 m/s","from":6,"to":20,"look":true}]
+[{"name":"wait","from":0,"to":6,"rest":true},{"name":"away, 10 m/s","from":6,"to":20,"look":true},{"name":"on","from":20,"to":20.5}]

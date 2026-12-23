@@ -211,7 +211,7 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "return-line.json"), JSON.stringify(legs));
   // Backwards past the pines that `return` flies towards at 26 to 36 s, with the same view: here forms leave, not come.
   legs = []; points = [[0, edge, 1.7, 180, 0, 0]]; t = 0;
-  go("wait", 6, 0, 1.7, 0); go("away, 10 m/s", 14, -10, 1.7, 0);
+  go("wait", 6, 0, 1.7, 0); go("away, 10 m/s", 14, -10, 1.7, 0); go("on", 0.5, -10, 1.7, 0);   // or the last pictures can't be judged
   lines("away", "Backwards at 10 m/s from the pines of `return`, at eye height: things must not leave all at once either.", ...points);
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "away.json"), JSON.stringify(legs));
 }
@@ -220,10 +220,10 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
 // seed 81), from 120 m south of its middle, at 60 m, looking down a little; the fast part ends beyond its north edge.
 {
   const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], points: Point[] = [[0, 0, 60, -CELL + 120, 0, -0.35]];
-  for (const [name, speed, seconds] of [["wait", 0, 1], ["forest, 10 m/s", 10, 8], ["forest, 50 m/s", 50, 8]] as const) {
+  for (const [name, speed, seconds] of [["wait", 0, 1], ["forest, 10 m/s", 10, 8], ["forest, 50 m/s", 50, 8], ["on", 50, 0.5]] as const) {
     const [from, , , south] = points.at(-1)!;
     for (let i = 1; i <= seconds * 10; i++) points.push([+(from + i / 10).toFixed(4), 0, 60, south - speed * i / 10, 0, -0.35]);
-    legs.push({ name, from, to: +(from + seconds).toFixed(4), ...(speed ? { look: true } : { rest: true }) });
+    legs.push({ name, from, to: +(from + seconds).toFixed(4), ...(name.startsWith("forest") ? { look: true } : speed ? {} : { rest: true }) });
   }
   lines("forest", "60 m above Pine Hollow, forwards at 10 and then at 50 m/s, looking down on the trees.", ...points);
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "forest.json"), JSON.stringify(legs));
@@ -245,8 +245,8 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
       legs.push({ name: `${zones}, ${name}`, from: t, to: +(t + seconds).toFixed(4), ...(look ? { look } : {}) });
       t = +(t + seconds).toFixed(4); south -= speed * seconds; y = up; pitch = down;
     };
-    go("low", 8, 50, 1.7, 0); go("eye", 5, 10, 1.7, 0, true); go("up", 3, 30, 60, -0.12); go("60 m", 5, 60, 60, -0.12, true);
-    if (last) { go("up again", 5, 50, 400, -0.3); go("400 m", 5, 100, 400, -0.3, true); }
+    go("low", 8, 50, 1.7, 0); go("eye", 5, 10, 1.7, 0, true); go("up", 3, 30, 60, -0.12); go("60 m", 5, 60, 60, -0.12, true); go("on", 0.5, 60, 60, -0.12);
+    if (last) { go("up again", 5, 50, 400, -0.3); go("400 m", 5, 100, 400, -0.3, true); go("on again", 0.5, 100, 400, -0.3); }
     t = +(t + 0.1).toFixed(4);                                  // and the next stretch, somewhere else, at once
   }
   lines("ten-zones", "Past every zone of the ten-zone world, low and fast, then 10 m/s at eye height and 60 m/s at 60 m: for the list of jumps.", ...points);

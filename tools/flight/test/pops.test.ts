@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+import { JUMP } from "../src/filmed.ts";
+import { decodePng } from "../src/picture.ts";
 import type { Picture } from "../src/picture.ts";
 import { AROUND, Comparers, Finder, PATCH, popsAt, ready, residual, sizeOf, type Look, type Pop } from "../src/pops.ts";
 import type { Pose } from "../src/scenario.ts";
@@ -147,4 +151,12 @@ test("a tree whose twigs come in as many small bits is as large as the tree, and
   // Two bits at the two ends of neighbouring lines lie far apart, though their numbers follow each other.
   const c = blank(); dab(c, 0, 50); dab(c, W - 6, 50);
   assert.ok(sizeOf(pop, a, c, 40) <= 6);
+});
+
+test("twigs that a pine loses at once are a jump, as in online's film at 19.80 s", () => {
+  const read = (name: string) => decodePng(readFileSync(join(import.meta.dirname, "data", name))), a = read("pine-before.png"), b = read("pine-after.png");
+  const patches = Array.from({ length: Math.floor(a.width / PATCH) * Math.floor(a.height / PATCH) }, (_, i) => i), pop = { patches, moved: patches.flatMap(() => [0, 0]) } as unknown as Pop;
+  const size = sizeOf(pop, a, b, JUMP.change) * 2;           // the film is kept at half size
+  assert.ok(size > JUMP.pixels, `${size} pixels of the screen`);
+  assert.equal(sizeOf(pop, a, a, JUMP.change), 0);
 });

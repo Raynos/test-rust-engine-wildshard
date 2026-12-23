@@ -42,8 +42,8 @@ test("a step in a film is found at its time, and a slide over a second isn't one
   const large = step.legs[0].jumps;
   assert.equal(large.length, 1);
   assert.ok(large[0].size >= 60 && large[0].size <= 64, `${large[0].size} pixels`);
-  // By just the 40 that don't count yet, and then too small.
-  assert.deepEqual((await look((i) => view((x, y) => (i >= 20 && inBox(x, y) ? 40 : 0)))).legs[0].jumps, []);
+  // By just the 25 that don't count yet, and then too small.
+  assert.deepEqual((await look((i) => view((x, y) => (i >= 20 && inBox(x, y) ? 25 : 0)))).legs[0].jumps, []);
   assert.deepEqual((await look((i) => view((x, y) => (i >= 20 && x >= 100 && x < 120 && y >= 70 && y < 90 ? 90 : 0)))).legs[0].jumps, []);
   const slide = await look((i) => view((x, y) => (inBox(x, y) ? 40 * Math.min(1, Math.max(0, (i - 5) / 30)) : 0)));
   assert.deepEqual([slide.legs[0].pops, slide.legs[0].flashes, slide.legs[0].unsteady], [0, 0, 0]);
