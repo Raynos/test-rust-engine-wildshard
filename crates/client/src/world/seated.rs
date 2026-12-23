@@ -604,6 +604,8 @@ impl World {
             lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),
             record: self.brain.cfg.page_slots + kind,
             cell: self.layout.places[place].cell,
+            late: self.late.get(place).map_or(0, |l| l.0),
+            came: self.late.get(place).map_or(0.0, |l| l.1),
             ..Default::default()
         }
     }

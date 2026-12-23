@@ -192,6 +192,15 @@ pub enum Now {
     /// Zones that show models, and those that should but found no room for them.
     ModelRooms,
     ModelRoomsShort,
+    /// Since the start: zones that lost theirs to a nearer one, and zones that got one late.
+    ModelRoomsSentAway,
+    ModelRoomsSentAwaySeen,
+    ModelRoomsGiven,
+    ModelRoomsGrown,
+    ModelRoomsBytes,
+    ModelRoomsLate,
+    ModelPartsAsked,
+    ModelPartsAskedMost,
     ModelParts,
     ModelMovers,
     /// Kinds of zone with a seat, on each rung of `stream::seats`.
@@ -659,6 +668,17 @@ pub fn results(f: &Facts) -> String {
         ("plant_blocks_lost", Now::PlantBlocksLost),
         ("model_rooms", Now::ModelRooms),
         ("model_rooms_short", Now::ModelRoomsShort),
+        ("model_rooms_sent_away_ever", Now::ModelRoomsSentAway),
+        (
+            "model_rooms_sent_away_seen_ever",
+            Now::ModelRoomsSentAwaySeen,
+        ),
+        ("model_rooms_given_ever", Now::ModelRoomsGiven),
+        ("model_rooms_grown_ever", Now::ModelRoomsGrown),
+        ("model_rooms_bytes_ever", Now::ModelRoomsBytes),
+        ("model_rooms_late_ever", Now::ModelRoomsLate),
+        ("model_parts_asked", Now::ModelPartsAsked),
+        ("model_parts_asked_most", Now::ModelPartsAskedMost),
         ("model_parts", Now::ModelParts),
         ("model_movers", Now::ModelMovers),
         ("seats_file", Now::SeatsFile),
