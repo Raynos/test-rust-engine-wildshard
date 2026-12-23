@@ -65,3 +65,41 @@ fn a_sudden_turn_loads_what_is_seen_now() {
     }
     assert!(all[0] * 10 < all[1] * 9, "{all:?} frames to 2 px");
 }
+
+/// Turns half round in so many seconds, at rest in a pool that is too small to hold all round. Returns the seconds from
+/// the end of the turn until nothing in view is off by more than 3 pixels, and the most things that changed at once in a
+/// frame: in the first `new` ones, and after them.
+fn half_round(world: &World, secs: f32, new: usize, sabotage: Sabotage) -> (f32, [u32; 2]) {
+    let cfg = Config { view_first: true, page_slots: 9_000, page_limit: 7_650, sabotage, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, world, 7);
+    rig.step = 1.0 / 60.0;
+    let (rest, turn) = (1500, ((secs * 60.0) as usize).max(1));
+    let (mut pace, mut last, mut jumps) = (check::Pace::default(), 0, [0; 2]);
+    for f in 0..rest + turn + 300 {
+        let yaw = 0.7 + std::f32::consts::PI * (f.saturating_sub(rest - 1) as f32 / turn as f32).min(1.0);
+        rig.brain.look([-yaw.sin(), 0.0, -yaw.cos()]);
+        rig.frame(WorldPos::new(0, 0, [270.0, 2.0, 270.0]), [0.0; 3], false, &mut |f| f());
+        rig.check().unwrap();
+        pace.look(&rig.brain, rig.step as f32);
+        // The turn's last frame is the first of the new view.
+        if let Some(since) = (f + 2).checked_sub(rest + turn).filter(|&s| s > 0) {
+            last = if check::off(&rig.brain, 3.0).0 > 0 { since } else { last };
+            let part = &mut jumps[usize::from(since > new)];
+            *part = pace.jumps.max(*part);
+        }
+    }
+    (last as f32 / 60.0, jumps)
+}
+
+/// What a quick turn shows is there soon. And nothing jumps in front of somebody who has stopped turning.
+#[test]
+fn after_a_quick_turn_things_hurry_and_none_jumps() {
+    let world = world();
+    for (secs, new, less) in [(0.0, 4, 0.8), (0.4, 1, 1.0)] {
+        let [slow, now] = [Sabotage::TurnSlowly, Sabotage::None].map(|s| half_round(&world, secs, new, s));
+        println!("half round in {secs} s: nothing is off after {:.2} s, {:?} jump; as slowly as ever {:.2} s, {:?}", now.0, now.1, slow.0, slow.1);
+        assert!(now.0 <= less * slow.0, "{now:?} against {slow:?}");
+        assert!(now.1[1] <= 11, "{now:?}");
+        assert!(secs > 0.0 || now.1[0] > 11, "what is new in view is there at once: {now:?}");
+    }
+}

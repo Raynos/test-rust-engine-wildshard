@@ -10,7 +10,7 @@ use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{FOREST, World, Zone};
 use stream::sim::parting::{all_weights, unmarked, weights};
-use stream::Config;
+use stream::{Config, Sabotage};
 
 #[test]
 fn braking_and_speeding_up_never_make_a_slide_jump() {
@@ -92,6 +92,11 @@ fn the_mark_comes_with_the_seat() {
 /// The first picture that has a batch, the last one, and those in which it comes back into view after a turn.
 #[test]
 fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
+    comes_and_leaves(Sabotage::TurnSlowly);
+    comes_and_leaves(Sabotage::None);
+}
+
+fn comes_and_leaves(sabotage: Sabotage) {
     let (mut zones, mut places) = (Vec::new(), Vec::new());
     for z in -4..=4 {
         for x in -4..=4 {
@@ -100,7 +105,7 @@ fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
         }
     }
     let world = World { places, zones, real: Vec::new() };
-    let mut rig = Rig::new(Config::laptop(), Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
+    let mut rig = Rig::new(Config { sabotage, ..Config::laptop() }, Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
     rig.step = 1.0 / 60.0;
     let dt = rig.step as f32;
     let mut at = WorldPos::new(0, 0, [40.0, 20.0, 60.0]);
@@ -109,11 +114,14 @@ fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
     let mut before = all_weights(&rig.brain);
     // How many came in view, left in view, came back into view, and of those in the middle of a slide.
     let (mut came, mut left, mut back, mut halfway) = (0u32, 0u32, 0u32, 0u32);
-    let mut worst = [0.0f32; 3];
-    for n in 0..1800 {
-        // Out and home again, and every two seconds a turn of half a circle in a third of a second.
+    let mut all = [[0.0f32; 3]; 3];
+    // Long enough that what hurries after a turn is over.
+    let every = if sabotage == Sabotage::TurnSlowly { 120 } else { 180 };
+    for n in 0..15 * every {
+        // Out and home again, and every two or three seconds a turn of half a circle in a third of a second.
         let speed = if n / 300 % 2 == 0 { 100.0f32 } else { -100.0 };
-        let turn = (n / 120) as f32 + ((n % 120) as f32 / 20.0).min(1.0);
+        let part = n % every;
+        let turn = (n / every) as f32 + (part as f32 / 20.0).min(1.0);
         let (sin, cos) = (turn * std::f32::consts::PI).sin_cos();
         at = at.moved([0.0, 0.0, speed * dt]);
         rig.brain.look([sin, -0.1, cos]);
@@ -121,7 +129,16 @@ fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
         rig.check().unwrap();
         let now = all_weights(&rig.brain);
         // Growing takes at least 0.4 s, at this speed a second.
-        let most = dt * 1.01;
+        let calm = dt * 1.01;
+        // Only after the quick turn may what is late hurry: a tenth of a second at least. In the turn itself, and for the
+        // first three pictures of what it shows, nobody can tell.
+        let most = match part {
+            _ if sabotage == Sabotage::TurnSlowly => calm,
+            0..=23 => 1.0,
+            24..=134 => dt * 10.0 * 1.01,
+            _ => calm,
+        };
+        let mut worst = [0.0f32; 3];
         for (id, &(w, _)) in now.iter().filter(|(_, v)| v.1) {
             match before.get(id) {
                 Some(&(_, false)) => {
@@ -138,14 +155,18 @@ fn a_batch_comes_with_nothing_and_leaves_with_nothing() {
             }
         }
         // What isn't even linked any more must have been out of the picture, or gone. In a turn nobody can say.
-        if n % 120 > 20 {
+        if part > 20 {
             for (_, &(w, _)) in before.iter().filter(|(id, v)| v.1 && !now.contains_key(id)) {
                 worst[1] = worst[1].max(w);
             }
         }
         assert!(worst.iter().all(|w| *w <= most), "frame {n}: first, last and between {worst:?}, allowed {most}");
+        for (all, now) in all.iter_mut().zip(worst) {
+            let part = usize::from(part > 23) + usize::from(part > 134);
+            all[part] = all[part].max(now);
+        }
         before = now;
     }
-    println!("came {came}, left {left}, back in view {back}, of those {halfway} halfway; most at the first, the last and between: {worst:?}");
+    println!("{sabotage:?}: came {came}, left {left}, back in view {back}, of those {halfway} halfway; most at the first, the last and between, each in the turn, soon after and later: {all:?}");
     assert!(came > 100 && left > 20 && back > 500, "{came} {left} {back}");
 }

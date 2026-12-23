@@ -45,6 +45,8 @@ pub enum Sabotage {
     KeepOldOrder,
     /// Don't ask for the coarser groups that nobody sees.
     DontCallParents,
+    /// After a quick turn, let things slide in as slowly as ever, one level after another.
+    TurnSlowly,
     /// What several copies of a zone share is as urgent as for the first of them that asked.
     FirstUserCounts,
     /// Ask for a shape's near pages by how far its zone's own shader reaches, though the shape waits for them.
@@ -1440,7 +1442,7 @@ impl Brain {
         let by = (n.w - was).abs();
         // A slide's own steps are smaller than this.
         let shows = self.grows(&n) || self.is_batch(&n) && by * self.change_px(&n, n.reach, d) > EASY_PX;
-        if by <= 0.15 || self.snap || !shows || !self.sees(n.cell, &n.bx) {
+        if by <= 0.15 || self.snap || self.unnoticed(&n) || !shows || !self.sees(n.cell, &n.bx) {
             return;
         }
         let k = self.stats.parted_at_once as usize % self.stats.parted_last.len();
@@ -1500,6 +1502,16 @@ impl Brain {
         self.sizes.in_view(c, 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])))
     }
 
+    /// May it change at once, because nobody could tell?
+    fn unnoticed(&self, n: &Node) -> bool {
+        if n.is(FIXED) || self.cfg.sabotage == Sabotage::TurnSlowly {
+            return false;
+        }
+        let at = self.local(n.cell);
+        let c: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
+        self.sizes.unnoticed(c, 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k])))
+    }
+
     fn try_on(&mut self, id: u32, t: f32, reach: f32, d: f32, follow: f32) {
         let n = self.nodes[id as usize];
         let loaded = n.is(FIXED) || self.pages.assets[n.asset as usize].state == State::Live;
@@ -1537,7 +1549,7 @@ impl Brain {
             return;
         }
         // Nobody sees it change there.
-        let outside = self.unseen(&n);
+        let outside = self.unseen(&n) || self.unnoticed(&n);
         // The shapes that copies are joined into go in this frame, so the copies have to look like them.
         let easy = self.cfg.late_px_per_s <= 0.0 || n.is(FIXED) || !self.grows(&n) && t * self.change_px(&n, n.reach, d) <= EASY_PX;
         let node = &mut self.nodes[id as usize];
@@ -1583,10 +1595,20 @@ impl Brain {
         if n.is(EASING) {
             // What is far too coarse must not wait for a smooth change at every step on the way. For copies
             // that part from the land nothing waits.
-            let hurry = if self.winners.on && !(self.is_batch(&n) || self.grows(&n)) { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
+            // After a quick turn all of it comes late, copies too. Then the steps on the way are short, and only the last
+            // one takes its time.
+            let late = goal > w && self.sizes.hurries() && self.cfg.sabotage != Sabotage::TurnSlowly;
+            let coarse = reach / d.max(0.01);
+            let hurry = if late {
+                (coarse * coarse).clamp(1.0, 4.0)
+            } else if self.winners.on && !(self.is_batch(&n) || self.grows(&n)) {
+                coarse.clamp(1.0, 4.0)
+            } else {
+                1.0
+            };
             let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
                 // By its true reach: what is softened is wrong by more pixels, not by fewer.
-                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))];
+                let most = if late { self.cfg.ease_s } else { self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))] };
                 // Each step goes on from where the slide is, so another speed only changes how fast it goes.
                 let most = if self.grows(&n) { most.min(GROW_WAY / self.speed.max(1.0)) } else { most };
                 let px = if self.grows(&n) { f32::MAX } else { self.change_px(&n, n.reach, d) };
@@ -1597,13 +1619,13 @@ impl Brain {
             let step = ((self.now - n.eased) as f32 * hurry / long).min(0.1 * hurry);
             self.nodes[id as usize].eased = self.now;
             // A slide that nobody sees is over at once, or a quick turn would show the rest of it.
-            if (goal - w).abs() <= step || self.snap || self.unseen(&n) {
+            if (goal - w).abs() <= step || self.snap || self.unseen(&n) || self.unnoticed(&n) {
                 w = goal;
                 self.stop_easing(id);
             } else {
                 w += step.copysign(goal - w);
             }
-        } else if self.snap || self.may_step(&n, goal - w, follow, reach, d) {
+        } else if self.snap || self.unnoticed(&n) || self.may_step(&n, goal - w, follow, reach, d) {
             w = goal;
         } else {
             self.start_easing(id);

@@ -6,14 +6,18 @@ use stream::pos::WorldPos;
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{FOREST, Kind, World, Zone};
-use stream::{Config, check};
+use stream::{Config, Sabotage, check};
 
 /// Metres and bytes a second at which much comes late.
 const FAST: [f32; 2] = [300.0, 6.0e6];
 
 /// Flies low over woods on a slow line, there and back, so that things come late and turn round in the middle
 /// of a slide. With `turns` the camera also turns right round in 0.3 s every second, as a hand does.
-fn fly(late_px_per_s: f32, view_first: bool, turns: bool, [fast, line]: [f32; 2]) -> check::Pace {
+fn fly(late_px_per_s: f32, view_first: bool, turns: bool, way: [f32; 2]) -> check::Pace {
+    fly_with(Sabotage::None, late_px_per_s, view_first, turns, way)
+}
+
+fn fly_with(sabotage: Sabotage, late_px_per_s: f32, view_first: bool, turns: bool, [fast, line]: [f32; 2]) -> check::Pace {
     let (mut zones, mut places) = (Vec::new(), Vec::new());
     for z in -4..=4 {
         for x in -4..=4 {
@@ -22,7 +26,7 @@ fn fly(late_px_per_s: f32, view_first: bool, turns: bool, [fast, line]: [f32; 2]
         }
     }
     let world = World { places, zones, real: Vec::new() };
-    let cfg = Config { late_px_per_s, view_first, late_most_s: [60.0; 2], ..Config::laptop() };
+    let cfg = Config { late_px_per_s, view_first, late_most_s: [60.0; 2], sabotage, ..Config::laptop() };
     let mut rig = Rig::new(cfg, Net { bytes_per_s: line.into(), ..Net::local() }, &world, 7);
     rig.step = 1.0 / 60.0;
     let mut at = WorldPos::new(0, 0, [40.0, 20.0, 60.0]);
@@ -52,12 +56,13 @@ fn nothing_late_changes_faster_than_allowed() {
 
 #[test]
 fn a_quick_turn_shows_no_slide_that_began_out_of_sight() {
-    let before = fly(0.0, false, true, FAST).half;
+    let before = fly_with(Sabotage::TurnSlowly, 0.0, false, true, FAST).half;
     assert!(before > 0, "nothing slid out of sight, so this shows nothing");
-    for view_first in [false, true] {
-        let half = fly(8.0, view_first, true, FAST).half;
-        println!("{half} slides came into view half way, {before} without the rule");
-        assert_eq!(half, 0, "view first: {view_first}");
+    // Two rules see to it, and each is enough: a slide out of sight is over at once, and so is one that comes into view.
+    for (sabotage, px, view_first) in [(Sabotage::TurnSlowly, 8.0, false), (Sabotage::TurnSlowly, 8.0, true), (Sabotage::None, 0.0, true), (Sabotage::None, 8.0, false), (Sabotage::None, 8.0, true)] {
+        let half = fly_with(sabotage, px, view_first, true, FAST).half;
+        println!("{half} slides came into view half way, {before} without the rules");
+        assert_eq!(half, 0, "{sabotage:?}, {px} px a second, view first: {view_first}");
     }
 }
 

@@ -637,6 +637,8 @@ pub struct Pace {
     soft: Option<[[f32; 2]; 2]>,
     /// Slides that came into view half way, begun where nobody saw them.
     pub half: u32,
+    /// What changed by over 2 pixels at once in the last frame, in view.
+    pub jumps: u32,
     hidden: std::collections::HashSet<(u32, u32)>,
 }
 
@@ -649,6 +651,7 @@ impl Pace {
         if let Some(was) = self.soft.replace(soft).filter(|_| !b.settling) {
             self.shift = [0, 1].map(|k| self.shift[k].max((soft[k][0] - was[k][0]).abs() + (soft[k][1] - was[k][1]).abs()));
         }
+        self.jumps = 0;
         let (mut now, mut hidden) = (HashMap::new(), std::collections::HashSet::new());
         for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
             let w = if n.is(ON) { n.w } else { 0.0 };
@@ -660,7 +663,12 @@ impl Pace {
                     hidden.insert((n.cell, n.group));
                 }
             }
-            let Some(&was) = self.was.get(&(n.cell, n.group)) else { continue };
+            let before = self.was.get(&(n.cell, n.group)).copied();
+            let step = (w - before.unwrap_or(0.0)).abs();
+            if step > 0.0 && b.sees(n.cell, &n.bx) && step * b.change_px(n, n.reach, box_dist(b.local(n.cell), &n.bx)) > 2.0 {
+                self.jumps += 1;
+            }
+            let Some(was) = before else { continue };
             let (batch, d) = (b.is_batch(n), box_dist(b.local(n.cell), &n.bx));
             if w != was && b.grows(n) && b.sees(n.cell, &n.bx) {
                 // Flying fast it may take less, see `GROW_WAY`.

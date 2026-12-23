@@ -69,6 +69,16 @@ const CARD_MARGIN: f32 = 1.2;
 const BLIND_BRINGS: f32 = 3.0;
 /// What waits is put in order again when the camera has turned by more than 10 degrees, as a cosine.
 const SAME_ORDER: f32 = 0.985;
+/// The picture moves fast from so many radians a second on: no eye can follow a thing in it then.
+const FAST: f32 = 3.0;
+/// For so many seconds a thing is new in view, looked at in so many steps.
+const NEW_S: f32 = 0.05;
+const NEW_STEPS: usize = 3;
+/// A quick turn goes further than this, as a cosine, from where it looked lately. For so many seconds after it, what
+/// comes late hurries.
+const QUICK_TURN: f32 = 0.7;
+const LATELY_S: f32 = 0.3;
+const HURRY_S: f32 = 1.5;
 /// What will be in view so many seconds from now loads like what is in view.
 const SOON_S: [f32; 2] = [0.1, 0.25];
 /// The view may have turned by this much since the sweep, as a cosine.
@@ -206,6 +216,15 @@ pub(crate) struct Sizes {
     turned: bool,
     /// The sides of what it sees now, and will see [`SOON_S`] from now if it goes on turning.
     aims: [[V3; 4]; 3],
+    /// Whether the picture moves fast now.
+    fast: bool,
+    /// The sides of what it saw in the last moments, the oldest at `past_at`, and the seconds since the last one.
+    past: [[V3; 4]; NEW_STEPS],
+    past_at: usize,
+    past_s: f32,
+    /// Where it looked lately, and the seconds that are left to hurry after a quick turn.
+    lately: V3,
+    hurry_s: f32,
     /// Where it looked when the queue was last put in order.
     pub order_dir: V3,
     /// Sweeps since a jump that found nothing left to load and nothing to change, and seconds
@@ -280,6 +299,12 @@ impl Sizes {
             changed_at: 0.0,
             turned: false,
             aims: [[[0.0; 3]; 4]; 3],
+            fast: false,
+            past: [[[0.0; 3]; 4]; NEW_STEPS],
+            past_at: 0,
+            past_s: 0.0,
+            lately: [0.0; 3],
+            hurry_s: 0.0,
             order_dir: [0.0; 3],
             calm: 0,
             flown_s: 0.0,
@@ -322,6 +347,18 @@ impl Sizes {
     pub fn in_view_soon(&self, c: V3, radius: f32, vel: V3) -> bool {
         self.in_view(c, radius) || self.aims[1..].iter().zip(SOON_S).any(|(a, s)| sees(a, std::array::from_fn(|k| c[k] - vel[k] * s), radius))
     }
+    /// May a thing change at once? While the picture moves so fast that no eye can follow it, and in the first moment
+    /// that it is in view: nobody knows then what it looked like before.
+    pub fn unnoticed(&self, c: V3, radius: f32) -> bool {
+        let past = &self.past[self.past_at];
+        self.fast || *past != [[0.0; 3]; 4] && !sees(past, c, radius)
+    }
+
+    /// Was there a quick turn just now?
+    pub fn hurries(&self) -> bool {
+        self.hurry_s > 0.0
+    }
+
     /// Has it turned so far that what waits is in the wrong order?
     pub fn new_order(&mut self) -> bool {
         let new = dot(self.dir, self.order_dir) < SAME_ORDER * len(self.dir) * len(self.order_dir) || self.order_dir == [0.0; 3];
@@ -331,9 +368,28 @@ impl Sizes {
         new
     }
 
+    fn watch_turns(&mut self, dir: V3, dt: f32) {
+        let cos = |a: V3, b: V3| dot(a, b) / (len(a) * len(b)).max(1.0e-9);
+        if self.dir == [0.0; 3] {
+            self.lately = dir;
+            return;
+        }
+        self.fast = cos(dir, self.dir).clamp(-1.0, 1.0).acos() > FAST * dt;
+        self.past_s += dt;
+        if self.past_s >= NEW_S / NEW_STEPS as f32 {
+            self.past_s = 0.0;
+            self.past[self.past_at] = self.aims[0];
+            self.past_at = (self.past_at + 1) % NEW_STEPS;
+        }
+        let part = (dt / LATELY_S).min(1.0);
+        self.lately = std::array::from_fn(|k| self.lately[k] + (dir[k] - self.lately[k]) * part);
+        self.hurry_s = if cos(dir, self.lately) < QUICK_TURN { HURRY_S } else { (self.hurry_s - dt).max(0.0) };
+    }
+
     /// `dt`: the seconds that the last frame took.
     pub fn look(&mut self, dir: V3, cfg: &Config, dt: f32) {
         self.turned = dir != self.dir;
+        self.watch_turns(dir, dt);
         for (aim, s) in self.aims.iter_mut().zip([0.0, SOON_S[0], SOON_S[1]]) {
             let on = if self.dir == [0.0; 3] || dt <= 0.0 { 0.0 } else { s / dt };
             let turn: V3 = std::array::from_fn(|k| (dir[k] - self.dir[k]) * on);
