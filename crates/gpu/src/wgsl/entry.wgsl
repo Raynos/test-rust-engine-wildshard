@@ -58,7 +58,7 @@ fn ws_point(at: u32) -> Stored {
     let k = 1.0 - f32(weight) / 65535.0;
     var slide = k;
     let stride = (c.flags >> 8u) & 255u;
-    if ((c.flags & 128u) != 0u && stride >= 3u) {
+    if ((c.flags & LOOSE) != 0u && stride >= 3u) {
       // Dropped leaves send every corner to one point. Kept ones scale
       // about their centre. Interpolate area, then recover the width.
       let first = c.points_at + ((index & 63u) / stride) * stride * 5u;
@@ -75,7 +75,21 @@ fn ws_point(at: u32) -> Stored {
   }
 
   var v: VertexIn;
-  let local = vec4f(c.origin + own.pos * c.step, 1.0);
+  var local = vec4f(c.origin + own.pos * c.step, 1.0);
+  // The rows of a copy that hasn't grown yet make it smaller from its foot up. Leaves would come out
+  // of the ground that way, so each of them grows where it hangs.
+  let grown = ws_copy_grown(inst);
+  if (grown < 1.0 && (c.flags & LOOSE) != 0u) {
+    var middle = c.center;
+    let each = (c.flags >> 8u) & 255u;
+    if (each >= 3u) {
+      let first = c.points_at + ((index & 63u) / each) * each * 5u;
+      var sum = vec3f(0.0);
+      for (var i = 0u; i < each; i++) { sum += ws_point(first + i * 5u).pos; }
+      middle = c.origin + sum / f32(each) * c.step;
+    }
+    local = vec4f(local.xyz + middle * (1.0 / grown - 1.0), 1.0);
+  }
   v.pos = vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local));
   let n = own.nrm;
   v.nrm = normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), n),
@@ -92,7 +106,7 @@ fn ws_point(at: u32) -> Stored {
     v.extra = vec4f(unpack2x16float(ws_pages[e + 2u]), unpack2x16float(ws_pages[e + 3u]));
   }
   v.origin = vec3f(inst.r0.w, inst.r1.w, inst.r2.w);
-  v.seed = inst.seed;
+  v.seed = fract(inst.seed);
   v.time = ws_frame.cam_pos.w;
   let cell = vec2f(inst.cell - ws_frame.cam_cell.xy) * CELL;
   let base = vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
@@ -172,7 +186,7 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let r2 = ws_instances[v.ids.w].r2.w;
   let air = ws_air(v.pos, view, dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
   return PixelIn(v.pos, nrm, v.uv, v.col, v.extra, view, dist,
-                 v.light.x, v.light.y, ws_frame.cam_pos.w, ws_instances[v.ids.w].seed,
+                 v.light.x, v.light.y, ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
                  ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
 }
 

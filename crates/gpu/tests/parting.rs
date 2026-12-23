@@ -13,6 +13,8 @@ const MODELS_AT: usize = 135_176;
 /// Metres from which each form is wanted: the coarsest always, the next from 160 m on.
 const REACH: [f32; 4] = [f32::INFINITY, 160.0, 80.0, 40.0];
 const PARTS: usize = REACH.len();
+/// Bytes read back of the counts and of three copies.
+const COPY: u64 = 32 + 3 * size_of::<InstanceRow>() as u64;
 
 /// One picture: how much of the batch's weight is there, how far its only copy stands, and how
 /// much each form has come in by itself.
@@ -21,12 +23,21 @@ struct Shot {
     weight: f32,
     far: f32,
     came: [f32; PARTS],
+    /// From where to where it leaves, if nothing replaces it, and its place in that order.
+    leaves: [f32; 2],
+    rank: f32,
 }
 
 /// What is drawn of the copy: forms, each with how far it has slid from its coarser shape.
 type Drawn = Vec<(usize, f32)>;
+/// And how it stands: its size, and how much of it the leaves are told is there.
+type Stands = Option<[f32; 2]>;
 
 fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
+    Some(shoot_all(shots)?.into_iter().map(|s| s.0).collect())
+}
+
+fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -87,6 +98,9 @@ fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
         pages[64] = shot.far.to_bits();
         pages[64 + 5] = 0x3c00_3c00; // its size: 1, 1, 1
         pages[64 + 6] = 0x3c00;
+        pages[64 + 4] = ((shot.rank * 65_535.0) as u32) << 16;
+        pages[16 + 2] = shot.leaves[0].to_bits();
+        pages[16 + 3] = shot.leaves[1].to_bits();
         let mut parts = [PartRow::zeroed(); PARTS];
         for k in 0..PARTS {
             // Then a page for each form, with one cluster that the next form replaces.
@@ -152,7 +166,7 @@ fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
         ];
         let back = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: 32 + 256,
+            size: 32 + 256 + COPY,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -185,6 +199,8 @@ fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
         }
         encoder.copy_buffer_to_buffer(&clusters_next, 0, &back, 0, 32);
         encoder.copy_buffer_to_buffer(&placed, 0, &back, 32, 256);
+        encoder.copy_buffer_to_buffer(&chores_next, 0, &back, 288, 32);
+        encoder.copy_buffer_to_buffer(&instances, 0, &back, 320, COPY - 32);
         queue.submit([encoder.finish()]);
         back.slice(..)
             .map_async(wgpu::MapMode::Read, |r| r.expect("map"));
@@ -193,14 +209,21 @@ fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
             .expect("poll");
         let view = back.slice(..).get_mapped_range().expect("mapped");
         let words: Vec<u32> = bytemuck::pod_collect_to_vec(&view[..]);
-        let placed: &[PlacedRow] = bytemuck::cast_slice(&words[8..]);
+        let placed: &[PlacedRow] = bytemuck::cast_slice(&words[8..72]);
+        let rows: &[InstanceRow] = bytemuck::cast_slice(&words[80..]);
+        let there = words[72 + 4] > 0; // `Steps::instances`
+        let stands = there.then(|| {
+            let row = &rows[1];
+            [row.transform[0], 1.0 - row.seed.floor() / 255.0]
+        });
         let form = |p: &PlacedRow| {
             (
                 p.cluster as usize / PAGE - 1,
                 (p.material >> 16) as f32 / 65_535.0,
             )
         };
-        all.push(placed[..words[3] as usize].iter().map(form).collect());
+        let drawn = placed[..words[3] as usize].iter().map(form).collect();
+        all.push((drawn, stands));
     }
     Some(all)
 }
@@ -227,6 +250,8 @@ fn a_copy_leaves_the_land_in_the_lands_own_form_and_never_jumps() {
             weight: i as f32 / STEPS as f32,
             far,
             came: ALL,
+            leaves: [0.0; 2],
+            rank: 0.0,
         };
         let shots: Vec<Shot> = (0..=STEPS).map(shot).collect();
         let Some(all) = shoot(&shots) else {
@@ -260,6 +285,8 @@ fn a_form_that_has_only_just_come_is_drawn_in_its_coarser_shape() {
         weight: 1.0,
         far: 30.0,
         came: [1.0, 1.0, came, 0.0],
+        leaves: [0.0; 2],
+        rank: 0.0,
     };
     let mut shots = [late(0.0), late(0.5), late(1.0)];
     shots.iter_mut().for_each(|s| s.far = 50.0);
@@ -267,4 +294,60 @@ fn a_form_that_has_only_just_come_is_drawn_in_its_coarser_shape() {
     assert_eq!(all[0], [(2, 0.0)]);
     assert!((fineness(&all[1]) - 1.5).abs() < 0.01);
     assert_eq!(all[2], [(2, 1.0)]);
+}
+
+/// The pines' full crowns: nothing coarser replaces them, and they once stood there in one picture.
+#[test]
+fn a_copy_that_nothing_replaces_grows_over_the_whole_slide() {
+    const STEPS: usize = 240; // two seconds
+    for (far, rank) in [(20.0, 0.0), (75.0, 0.5), (110.0, 0.98)] {
+        let shot = |i: usize| Shot {
+            weight: i as f32 / STEPS as f32,
+            far,
+            came: ALL,
+            leaves: [120.0, 340.0],
+            rank,
+        };
+        let shots: Vec<Shot> = (0..=STEPS).map(shot).collect();
+        let Some(all) = shoot_all(&shots) else {
+            return eprintln!("no graphics card, so nothing was tested");
+        };
+        let sizes = all.iter().map(|a| a.1.map_or(0.0, |s| s[0]));
+        let sizes: Vec<f32> = sizes.collect();
+        assert_eq!((sizes[0], sizes[STEPS]), (0.0, 1.0), "{far} m, {rank}");
+        let steps = sizes.windows(2).map(|w| w[1] - w[0]);
+        let (least, most) = steps.fold((0f32, 0f32), |(a, b), s| (a.min(s), b.max(s)));
+        println!("{far} m, rank {rank}: at most {most} in a picture");
+        assert!(
+            least >= 0.0 && most < 0.01,
+            "{far} m, {rank}: {least} to {most}"
+        );
+        for [size, told] in all.iter().filter_map(|a| a.1) {
+            assert!(
+                (size - told).abs() < 1e-3,
+                "leaves are told {told}, not {size}"
+            );
+        }
+    }
+}
+
+/// By distance alone they still leave one by one, and are gone where the zone says.
+#[test]
+fn copies_that_nothing_replaces_still_leave_one_by_one() {
+    let shot = |far, rank| Shot {
+        weight: 1.0,
+        far,
+        came: ALL,
+        leaves: [100.0, 200.0],
+        rank,
+    };
+    let shots = [
+        shot(100.0, 0.9),
+        shot(150.0, 0.1),
+        shot(150.0, 0.9),
+        shot(200.0, 0.0),
+    ];
+    let Some(all) = shoot_all(&shots) else { return };
+    let sizes: Vec<f32> = all.iter().map(|a| a.1.map_or(0.0, |s| s[0])).collect();
+    assert_eq!(sizes, [1.0, 1.0, 0.0, 0.0]);
 }

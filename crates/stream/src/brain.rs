@@ -1257,12 +1257,19 @@ impl Brain {
         n.is(COPIES) && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
     }
 
+    /// Places copies that nothing coarser stands for. They grow out of nothing, so their error says far too
+    /// little about how much a picture changes when they come late or go early.
+    pub(crate) fn grows(&self, n: &Node) -> bool {
+        n.is(COPIES) && n.cap == NO_CAP && n.asset != NONE && self.pages.assets[n.asset as usize].kids_n == 0 && !self.is_batch(n)
+    }
+
     /// After a batch came or went: did it do so with a slide? `was`: its weight before.
     fn count_parted(&mut self, id: u32, was: f32, d: f32) {
         let n = self.nodes[id as usize];
         let by = (n.w - was).abs();
         // A slide's own steps are smaller than this.
-        if by <= 0.15 || self.snap || !self.is_batch(&n) || by * self.change_px(&n, n.reach, d) <= EASY_PX || !self.sees(n.cell, &n.bx) {
+        let shows = self.grows(&n) || self.is_batch(&n) && by * self.change_px(&n, n.reach, d) > EASY_PX;
+        if by <= 0.15 || self.snap || !shows || !self.sees(n.cell, &n.bx) {
             return;
         }
         let k = self.stats.parted_at_once as usize % self.stats.parted_last.len();
@@ -1389,8 +1396,9 @@ impl Brain {
             let hurry = if self.winners.on { (reach / d.max(0.01)).clamp(1.0, 4.0) } else { 1.0 };
             let long = if self.cfg.late_px_per_s > 0.0 && !n.is(FIXED) {
                 // By its true reach: what is softened is wrong by more pixels, not by fewer.
-                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n))];
-                (self.change_px(&n, n.reach, d) / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
+                let most = self.cfg.late_most_s[usize::from(self.is_batch(&n) || self.grows(&n))];
+                let px = if self.grows(&n) { f32::MAX } else { self.change_px(&n, n.reach, d) };
+                (px / self.cfg.late_px_per_s).min(most).max(self.cfg.ease_s)
             } else {
                 self.cfg.ease_s
             };
