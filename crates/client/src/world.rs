@@ -48,6 +48,7 @@ use crate::order::AROUND;
 use crate::packed::Message;
 use crate::params::Params;
 use crate::plants::{self, Eye, Tile};
+use crate::report::{Parts, part};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Skies, shares_of_light};
 use crate::steps::group_name;
@@ -1181,7 +1182,13 @@ impl World {
     /// `now` is the real clock and `time` the world's, both in seconds.
     ///
     /// `eye` is where detail is judged from: the camera, but for tests.
-    pub fn update(&mut self, r: &mut Renderer, at: WorldPos, eye: WorldPos, now: f64, time: f64) {
+    pub fn update(
+        &mut self,
+        r: &mut Renderer,
+        [at, eye]: [WorldPos; 2],
+        [now, time]: [f64; 2],
+        parts: &mut Parts,
+    ) {
         self.take_answers();
         self.take_opened(at);
         if let Some([rate, answer]) = self.line_brings.take() {
@@ -1223,6 +1230,7 @@ impl World {
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
         });
+        parts.was(part::STREAM, now_ms());
         let s = &self.brain.stats;
         let under_way = s.in_flight.saturating_sub(s.lost_pages);
         let idle = under_way == 0 && self.brain.copies().is_empty();
@@ -1287,6 +1295,7 @@ impl World {
                 *place = None;
             }
         }
+        parts.was(part::PAGES, now_ms());
         let seats = [FILE, PLANTS].map(|rung| self.tables.sits(rung).len() as u32);
         self.visited = seats[0] + seats[1];
         if self.seat(r) {
@@ -1323,6 +1332,7 @@ impl World {
             r.pools
                 .write_near_pages(n.slot as u32, &[near_page(n.near)]);
         }
+        parts.was(part::TABLES, now_ms());
         self.send_entries(r);
         self.tell_line(at);
         for a in self.brain.asks() {
@@ -1341,6 +1351,7 @@ impl World {
             ask.set(6, rank.into());
             self.loaders.ask(a.content, ask);
         }
+        parts.was(part::LIST, now_ms());
         self.move_things(r, time);
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));

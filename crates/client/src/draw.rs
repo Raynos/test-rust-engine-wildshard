@@ -26,7 +26,7 @@ use crate::hero::{LOADS, OnFoot, Walks};
 use crate::hiding::Hiding;
 use crate::loss;
 use crate::params::{Mode, Params, Who};
-use crate::report::{Now, flag, frame, job};
+use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::source::Recipe;
@@ -218,6 +218,8 @@ struct App {
     time: f64,
     route_time: f64,
     last_raf: f64,
+    /// Where the time of this frame went.
+    parts: Parts,
     rows: usize,
     job_rows: usize,
     /// Frame numbers of the renderer start again with a new device; these don't.
@@ -795,6 +797,7 @@ impl App {
         let allocations = alloc::count();
         let dt = ((raf - self.last_raf) / 1000.0).clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
+        self.parts.begin(start);
         self.time = if self.still {
             STILL_AT
         } else {
@@ -847,7 +850,8 @@ impl App {
             w.still = self.still;
             w.look(self.camera.rotation() * Vec3::NEG_Z);
             let eye = self.detail_from.unwrap_or(here);
-            w.update(r, here, eye, raf / 1000.0, self.time);
+            self.parts.was(part::MOVE, now_ms());
+            w.update(r, [here, eye], [raf / 1000.0, self.time], &mut self.parts);
         }
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
@@ -921,7 +925,9 @@ impl App {
             w.grow(r, here, detail_from, planes, px, view.plants.1);
         }
         let world = self.world.as_ref();
+        self.parts.was(part::THINGS, now_ms());
         let report = r.draw(&view, self.sent + 1);
+        self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
         let ready = r.pipelines.scheduler().counts().ready;
@@ -1054,7 +1060,10 @@ impl App {
         row[frame::SUBMIT] = report.submitted;
         row[frame::IN_FLIGHT] = report.in_flight as f64;
         row[frame::ALLOCS] = (alloc::count() - allocations) as f64;
-        row[frame::CPU] = now_ms() - start;
+        let end = now_ms();
+        self.parts.was(part::REST, end);
+        row[frame::PART..].copy_from_slice(&self.parts.ms);
+        row[frame::CPU] = end - start;
         Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
         self.rows += 1;
         self.put(Now::Frames, self.rows as f64);
@@ -1530,6 +1539,7 @@ async fn run(
         time: 0.0,
         route_time: 0.0,
         last_raf: now_ms(),
+        parts: Parts::default(),
         rows: 0,
         job_rows: 0,
         row_of_frame: [(0, 0); 64],

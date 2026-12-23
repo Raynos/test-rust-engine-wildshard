@@ -427,14 +427,21 @@ interface Results1 {
     missed: number;              // refreshes lost in those gaps
     worst_missed_in_a_row: number;
     skipped: number;             // not drawn: the graphics card was 4 frames behind
+    drawn: number;               // the others. `count` and `fps` count both
     most_allocations: number;    // Rust memory allocations in the worst frame
     gap_ms: Spread; cpu_ms: Spread; gpu_ms: Spread;
+    // Where cpu_ms went, for the frames that were drawn. move: the camera and who walks. stream: what to
+    // load and draw. pages: copying to the card. tables: zones that get a room, pictures, plants. list: what
+    // is drawn, and asking the loaders. things: what moves, skies, grass. draw: commands for the card.
+    cpu_parts_ms: { move: Spread; stream: Spread; pages: Spread; tables: Spread;
+                    list: Spread; things: Spread; draw: Spread; rest: Spread };
     // The card overlaps these, so they add up to more than gpu_ms.
     gpu_cull_ms: Spread; gpu_main_ms: Spread; gpu_bloom_ms: Spread; gpu_tone_ms: Spread;
     triangles: Spread;
   };
   gaps: { frame: number; at_ms: number; gap_ms: number; missed: number;
           start_gap_ms: number; cpu_before_ms: number; gpu_before_ms: number;
+          longest_part_before: string; longest_part_before_ms: number;  // as in cpu_parts_ms
           flags_before: number; flags: number }[];
   compile: {
     finished: number; per_second: number;
