@@ -308,7 +308,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         ...(sky?.shader ? { material: skyMaterial(sky.shader, space.name) } : {}),
       },
       ambient: { up: add(ambient[i].up, extra.up), down: add(ambient[i].down, extra.down) }, fog,
-      halo: space.options.halo !== undefined ? linear(space.options.halo) : fog.color, exposure: space.options.exposure ?? 1, ...(space.options.glow !== undefined ? { glow: share(space.name, 'glow', space.options.glow) } : {}), ...(space.options.grade ? { grade: data.add(gradeTable(space.options.grade, space.name), 4) } : {}), ...(space.options.mist ? { mist: [...space.options.mist] as [number, number] } : {}), box: space.options.box ?? boxOf(spaceBox[i]),
+      halo: space.options.halo !== undefined ? linear(space.options.halo) : fog.color, exposure: space.options.exposure ?? 1, ...(space.options.glow !== undefined ? { glow: share(space.name, 'glow', space.options.glow) } : {}), ...(space.options.grade ? { grade: data.add(gradeTable(space.options.grade, space.name), 4) } : {}), ...(space.options.mist ? { mist: [...space.options.mist] as [number, number] } : {}), ...(space.options.faceLight ? { faceLight: true as const } : {}), box: space.options.box ?? boxOf(spaceBox[i]),
     };
   });
   function skyMaterial(material: NonNullable<NonNullable<Space['skyOptions']>['shader']>, name: string): number {

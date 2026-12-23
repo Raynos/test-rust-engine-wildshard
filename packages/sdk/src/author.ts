@@ -107,7 +107,7 @@ export interface GroundOptions {
 }
 export interface Placement { position: Vector3; rotation: Euler; quaternion: Quaternion; scale: Vector3; /** Multiplies its colour. */ tint: Color; /** Free for a shader, or opacity. */ alpha: number }
 export interface ScatterOptions { kind?: Kind; far?: Far; solid?: SolidOptions }
-export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number; /** The last colour step. */ grade?: Grade; /** See `Space.mist`. */ mist?: readonly [metres: number, share: number] }
+export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number; /** The last colour step. */ grade?: Grade; /** See `Space.mist`. */ mist?: readonly [metres: number, share: number]; /** See `Space.faceLight`. */ faceLight?: boolean }
 export type OpeningOptions = { from: string; to: string } & ({ quad: readonly Point[] } | { at: Point; size: readonly [number, number]; /** Radians, as rotation.y. */ facing?: number });
 export interface RideOptions {
   kind: Ride['kind']; at: Point; facing?: number; cruise?: number; boost?: number;
@@ -293,6 +293,9 @@ export class Space {
     if (!(metres > 0 && Number.isFinite(metres))) throw new ZoneError(this.name, `mist is at ${metres} m`, 'give a distance above 0');
     this.options.mist = [metres, share(this.name, 'mist', hides)];
   }
+  /** For a zone of large faces whose corners lie in posts, walls or under ribs, where no light comes: a dark corner no longer
+   *  darkens its whole face. Edges of shadows on large open ground blur a little more, so look at both before you keep it. */
+  faceLight(on = true): void { this.options.faceLight = on; }
   /** The last colour step: linear light after exposure and glow in, finished sRGB out. Without this call it is ACES. */
   grade(step: Grade): void { this.options.grade = step; }
   /** The glow round the zone when seen from far away. */

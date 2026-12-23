@@ -44,7 +44,7 @@ export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3; /** Where the test for its shade starts, in metres: out along the surface's normal, and on towards the sun. */ offset?: SunOffset } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number }; most?: number; /** Its colour towards the sun: mix(color, sun.color, max(0, cos of the angle to the sun) ^ power). */ sun?: { color: Vec3; power: number } };
-  halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; /** What the zone's own mist hides at a distance: metres, and a share. */ mist?: [number, number]; box: Box;
+  halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; /** What the zone's own mist hides at a distance: metres, and a share. */ mist?: [number, number]; /** The cook gives corners the light that suits the faces around them. */ faceLight?: true; box: Box;
 }
 export interface Opening { from: number; to: number; quad: Vec3[] }
 export interface Mover {

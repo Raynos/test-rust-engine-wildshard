@@ -93,6 +93,12 @@ stands nearer than that shades nothing: a batten on its roof, a shutter on its w
 `along` is `-shadow.bias * (shadow.camera.far - shadow.camera.near)`. A `DirectionalLight` in the scene
 that casts shadow brings its own. Without them, or with both under a centimetre, nothing changes.
 
+**Dark corners.** Light is kept at corners. A corner that lies in a post or under a rib gets none, and
+darkens its whole face: a wall of two triangles between posts turns black in full sun. `zone.faceLight()`
+asks the cook for corners that suit the faces around them. The file gets no larger. It is off unless you ask,
+since edges of shadows on large open ground blur a little more: compare both files with `cook light`, and with
+the room, before you keep it.
+
 **Roads.** Lay them before `zone.ground`, which then bends the land to meet them. With `from`
 and `to` a road is a route between gates too.
 

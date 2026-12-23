@@ -232,13 +232,13 @@ test('a near-only thing can say where it leaves, a part keeps its own word, and 
     const block = far(new THREE.Group(), 'none', { gone: 3000, thin: 2000 });
     block.add(at('house', 0), far(at('pot', 3), 'none', { gone: 200 }), far(at('chair', 6), 'none'), far(at('tower', 9), 'keep'));
     zone.scene.add(block, at('plain', 12));
-    zone.mist(240, 0.96);
+    zone.mist(240, 0.96); zone.faceLight();
   });
   const told = pack.instances.map((i) => [i.far ?? '-', i.gone ?? '-', i.thin ?? '-'].join(' ')).sort();
   assert.deepEqual(told, ['- - -', 'keep - -', 'none - -', 'none 200 -', 'none 3000 2000']);
-  assert.deepEqual(pack.spaces[0].mist, [240, 0.96]);
+  assert.deepEqual(pack.spaces[0].mist, [240, 0.96]); assert.equal(pack.spaces[0].faceLight, true);
   const { pack: before } = await build((zone) => { zone.scene.add(far(at('chair', 0), 'none')); });
-  assert.ok(!('gone' in before.instances[0]) && !('thin' in before.instances[0]) && !('mist' in before.spaces[0]));
+  assert.ok(!('gone' in before.instances[0]) && !('thin' in before.instances[0]) && !('mist' in before.spaces[0]) && !('faceLight' in before.spaces[0]));
   assert.throws(() => far(at('a', 0), 'auto', { gone: 300 }), /far is 'auto'/);
   assert.throws(() => far(at('a', 0), 'none', { gone: 0 }), /gone is 0/);
   assert.throws(() => far(at('a', 0), 'none', { gone: 100, thin: 90 }), /thin is 90/);
