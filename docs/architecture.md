@@ -102,6 +102,7 @@ interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "
   cutoff?: number;
   screen?: "refract" | "mirror";           // reads the picture behind it, or a flat mirror
   fog?: false;                             // the shader does its own fog, so the engine adds none
+  takesShade?: false;                      // gets the whole sun, whatever stands before it (*)
   standard?: { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean };
   surface?: { shader: number; params: number[] /* up to 32 */; textures: number[] } }
 interface ShaderModule { name: string; wgsl: string;          // the functions of section 5
@@ -109,7 +110,9 @@ interface ShaderModule { name: string; wgsl: string;          // the functions o
   usesExtra: string[]; animated: boolean }
 interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean;
   wrap: "repeat" | "clamp"; rgba: Ref /*u8x4*/ }
-interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3 } | null;
+interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3;
+         offset?: { normal: number; along: number } /*metres off a surface, 0 to 5 each, where the test for its shade
+           starts: out along the normal, at least 0.02, and on towards the sun; default 0.02 and 0 (*)*/ } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
@@ -142,6 +145,11 @@ interface Route { name: string; pts: Ref /*f32x3, centre line*/; width: number;
 ```
 
 `Vec3` is `[number, number, number]`.
+
+(*) The SDK writes `takesShade` and `sun.offset`, but the cook doesn't read them yet and refuses a pack
+that has one. No zone may use them before the cook's part is on main. The offset changes only the sun's
+rays, not the sky's. The author's words are `takesShade(object, false)` and `zone.sun({ ..., offset })`,
+with the numbers of a three.js light: `normalBias`, and `-bias * (far - near)`.
 
 ### Loose leaves
 
