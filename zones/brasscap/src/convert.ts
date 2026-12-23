@@ -156,7 +156,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(new BufferAttribute(Uint32Array.from(w.index), 1)); g.computeVertexNormals();
     g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('aOpen', fill(1, () => 1)); g.setAttribute('aEarth', fill(1, () => 0));
     g.setAttribute('aSky', fill(1, (i) => (w.mouth ? sky(P(i, 0), P(i, 1), P(i, 2)) : .62))); g.setAttribute('aShade', fill(1, (i) => (w.mouth ? shade(P(i, 0), P(i, 1), P(i, 2)) : 0)));
-    const m = add(w.mouth ? 'canyon mouth' : 'edge', g, stuff[0][1]); if (m) rock.push(m);
+    // The road ring takes a wall of the zone's for a reason to end its own bank there. It passes over what is called a leaf (tools/world/src/solid.ts).
+    const m = add(w.leaf ? 'rock leaf' : w.mouth ? 'canyon mouth' : 'edge', g, stuff[0][1]); if (m) rock.push(m);
   }
 
   // ---- what stands once: every face its own points, so its normal is its own ----

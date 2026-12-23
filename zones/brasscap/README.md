@@ -31,18 +31,18 @@ clean room at the commit in `source.json`; the room's code is in `src/room`.
 
 ## How it stands (2026-12-23)
 
-The newest travel pack is `out/brasscap.travel.wspack`, sha256 `c5faa525422ab539…`; the full version hasn't been built since its points
-were made fewer. Cooked with its roads, the travel version takes 85.1 MB instead of 87.3. Beside the version online, `wshard compare` finds
+The newest travel pack is `out/brasscap.travel.wspack`, sha256 `b4a9c7090d67c9ba…`; the full version hasn't been built since its points
+were made fewer. Cooked with its roads, the travel version takes 84.7 MB instead of 87.3. Beside the version online, `wshard compare` finds
 only the wall at the border, the fires, the smoke and the plume changed. From 400 m it takes 67% of the clusters a zone may have in the
 grid and 72% of the triangles.
 
 Open, by worth:
 
-1. The border against the roads: from about 1 km up one gap can show at one step of detail, south at 210 m, 0.8 m high and a hair wide. It comes
-   from how the cook thins out the rock. Half a metre of the line is open in the pack itself.
-   **The version online is worse, and goes into the new file form as it is** (sha256 `7213117196ae673d…`), open until b9
-   replaces it. The two sides end at different heights, by up to 0.54 m west at 227 m, 0.28 m south at 84 m and 0.11 m east
-   at -43 m at steps up to 12.5 cm, and 0.10 m south at 96 m at 50 cm, on 1 m of the line at most. At the step of 16 m,
-   seen from 24.6 km, it is 3.53 m east at -42 m, on 100 m of the line. A new cook has to pass `cook check` without this.
+1. **The version online has open spots at the border, and goes into the new file form as it is** (sha256 `7213117196ae673d…`), until this
+   one replaces it. From above, the two sides end at different heights on 1 m of the line at most: by up to 0.54 m west at 227 m, 0.28 m
+   south at 84 m, 0.11 m east at -43 m and 0.10 m south at 96 m, and by 3.53 m east at -42 m at the step seen from 24.6 km. And whoever
+   stands in a canyon sees the sky under the road in ten places, 47 m2 together. In this version all of it is closed: `cook border` passes
+   without an exception. The plates that close it stand in `src/edge.ts` (`UNDER_ROAD`, `IN_ROCK`). A small change to the rock can open
+   another hair at one far step, so run `cook border` after every build. If it finds one, end the plates a little deeper (`LOW`) and cook again.
 2. It has 3,535 models, and a zone's share is 1,600.
 3. Four old type errors in the room's code (`blocks.ts`, `lens-logic.ts`). It builds and runs all the same.

@@ -13,6 +13,28 @@ const GATE = 14;
 /** Only a hollow whose floor lies lower than this is closed. Further up the rock is whole behind the cut, and a wall there hangs before it like a strap, with sky between. */
 const LEDGE = 14;
 const TALL = 7, OUT = 1.1, SECTION = 125, WIDE = 6.25;
+/** Where the plates under the road end, below the bank's own end at -12. */
+const LOW = -12.4;
+/** Beside a canyon the road's bank ends a little before the rock begins, and from inside one saw the sky under the road there. These plates close that:
+ *  how deep each one goes, and its upper edge as places along the side and heights. That edge stays under the road, or inside the rock. */
+const UNDER_ROAD: Partial<Record<Side, [number, [number, number][]][]>> = {
+  west: [
+    [-5.88, [[-243.24, -2.73], [-242, -1.33], [-241.5, -1.13], [-241, -1.13]]],
+    [-6.48, [[-238.74, .17], [-237.34, .17]]],
+    [-11.08, [[-186.64, -9.43], [-186.5, -8.53], [-186, -4.03], [-185.5, -2.93], [-185, -2.93], [-184.5, -8.23], [-183.14, -9.33]]],
+    [LOW, [[78.66, -7.83], [79, -7.03], [79.5, -6.43], [80, -6.43], [80.5, -5.43], [81, -5.66], [81.36, -7.16]]],
+    [LOW, [[226.46, -7.17], [227, -6.91], [228, -6.43], [228.5, -10.23], [229, -8.63], [229.5, -8.63], [230, -8.83], [233.36, -11.23]]],
+  ],
+  east: [
+    [LOW, [[-196.44, -11.43], [-196, -11.13], [-195.5, -9.93], [-195, -6.93], [-194.5, -5.73], [-193.5, -5.73], [-193, -6.13], [-192.5, -6.63], [-192.14, -7.93]]],
+    [LOW, [[-168.24, -6.23], [-168, -5.63], [-167.5, -5.23], [-167, -5.23], [-166.5, -8.23], [-166.04, -11.43]]],
+    [LOW, [[-42.94, -5.53], [-42, -5.53], [-41.84, -5.83]]],
+    [LOW, [[242.46, -10.63], [243, -10.63], [243.5, -10.87], [244.5, -11.61]]],
+  ],
+  south: [[LOW, [[243.36, -10.93], [244, -10.93], [244.5, -11.09], [245, -11.3], [245.5, -11.44], [246.26, -11.64]]]],
+};
+/** A plate inside the rock, seen from the road. The rock's upright edge there steps back 0.25 m from far away, and one looked past it. */
+const IN_ROCK: typeof UNDER_ROAD = { south: [[74.4, [[209.8, 76.7], [211.5, 76.7]]]] };
 /** One edge of a rock triangle that lies in the cut: along the side, up, and whether the rock is under it. An upright one has both ends at one place along the side, and `under` says nothing. */
 export interface Cut { a: [number, number]; b: [number, number]; under: boolean }
 export type Side = 'west' | 'east' | 'north' | 'south';
@@ -34,7 +56,8 @@ export function cutsOf(row: readonly number[], width: number, index: readonly nu
   }
 }
 
-export interface Wall { points: number[]; index: number[]; mouth: boolean }
+/** `leaf`: a thin piece that the road ring must not see (convert.ts gives it its name). */
+export interface Wall { points: number[]; index: number[]; mouth: boolean; leaf?: true }
 const wave = (s: number, y: number): number => .5 + .25 * Math.sin(s * .41 + y * .17 + 1.3) + .15 * Math.sin(s * .13 - y * .31) + .1 * Math.sin(s * 1.1 + y * .73);
 interface Band { from: [number, number]; to: [number, number]; open: boolean }
 
@@ -116,6 +139,11 @@ export function walls(side: Side, found: readonly Cut[]): Wall[] {
         for (const { s0, s1, bands: [b] } of strips) fill(s0, s1, mouth ? b.from : [line, line], mouth ? [line, line] : b.to);
       } else for (const { s0, s1, bands } of strips) for (const b of bands) fill(s0, s1, b.from, b.to);
     }
+  }
+  for (const [plates, mouth, tuck] of [[UNDER_ROAD[side], true, .015], [IN_ROCK[side], false, .2]] as const) for (const [low, top] of plates ?? []) {
+    const w: Wall = { points: [], index: [], mouth, leaf: true }, d = sign * (MIDDLE - tuck), flip = (sign > 0) === (axis === 0) !== mouth; out.push(w);
+    for (const [s, h] of top) for (const y of [low, h]) w.points.push(...(axis === 0 ? [d, y, s] : [s, y, d]));
+    for (let i = 0; i + 1 < top.length; i++) { const [a, b, c, e] = [0, 1, 2, 3].map((k) => i * 2 + k); w.index.push(...(flip ? [a, e, c, a, b, e] : [a, c, e, a, e, b])); }
   }
   return out.filter((w) => w.index.length);
 }
