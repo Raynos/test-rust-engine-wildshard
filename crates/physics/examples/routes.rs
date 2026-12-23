@@ -106,7 +106,7 @@ fn main() {
                 let side = Vec3::new(ahead.z, 0.0, -ahead.x);
                 let turn = ((since - 1.0) / 1.5).max(0.0);
                 let way = if since > 1.0 && turn.fract() < 0.53 {
-                    let sign = if turn as u32 % 2 == 0 { 1.0 } else { -1.0 };
+                    let sign = if (turn as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
                     (side * sign + ahead * 0.3).normalize()
                 } else {
                     ahead
