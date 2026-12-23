@@ -466,6 +466,9 @@ impl Brain {
         if self.winners.on && want && seen {
             self.call(id);
         }
+        if want {
+            self.claim(n.asset, id, n.reach);
+        }
         let sure = self.sure(&n);
         // What hangs on a zone's top group, plants and skies, can't do without.
         let top = self.zones[self.places[n.cell as usize].content as usize].top.group;
@@ -499,6 +502,8 @@ impl Brain {
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
+                } else if want {
+                    self.claim_tex(id, &t);
                 }
                 slack = slack.min(if want != have { 1.0 } else { s });
             }
@@ -655,22 +660,51 @@ impl Brain {
             };
             pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
             self.nodes[id as usize].tex_on |= 1 << i;
-            let reach = if t.is_near() {
-                self.live[1] * self.line_share
-            } else if t.tiles & SKY != 0 {
-                -SKY_PX[usize::from(t.reach < PITCH)]
-            } else {
-                t.reach * self.line_share
-            };
-            self.acquire(a | flag, have.is_none(), id, reach.min(self.nodes[id as usize].reach));
+            let reach = self.tex_reach(id, t);
+            self.acquire(a | flag, have.is_none(), id, reach);
         } else if let Some(a) = have {
             self.nodes[id as usize].tex_on &= !(1 << i);
             self.release(a | flag);
         }
     }
 
+    /// How far off a group's texture or near pages count, for the order of loading.
+    fn tex_reach(&self, id: u32, t: &TexRef) -> f32 {
+        let reach = if t.is_near() {
+            self.live[1] * self.line_share
+        } else if t.tiles & SKY != 0 {
+            -SKY_PX[usize::from(t.reach < PITCH)]
+        } else {
+            t.reach * self.line_share
+        };
+        reach.min(self.nodes[id as usize].reach)
+    }
+
+    fn claim_tex(&mut self, id: u32, t: &TexRef) {
+        let flag = if t.block & NEAR == 0 { TILE } else { 0 };
+        let content = self.places[self.nodes[id as usize].cell as usize].content;
+        if let Some(a) = self.pool_mut(flag).table.get(key(content, t.block)) {
+            self.claim(a | flag, id, self.tex_reach(id, t));
+        }
+    }
+
+    /// What several copies of a zone share is as urgent as for the one that needs it most. That changes: one comes
+    /// into view, another goes out of it. So whoever is looked at says what it's worth to them, until it is there.
+    fn claim(&mut self, h: u32, who: u32, reach: f32) {
+        let a = self.asset(h);
+        if a.who == who || a.refs < 2 || a.state == State::Live || self.cfg.sabotage == Sabotage::FirstUserCounts {
+            return;
+        }
+        self.rescore(h);
+        let (need_at, rank, off) = self.score_of(h, who, reach);
+        let a = self.asset_mut(h);
+        if rank < a.rank {
+            (a.who, a.reach, a.need_at, a.rank, a.off) = (who, reach, need_at, rank, off);
+        }
+    }
+
     fn acquire(&mut self, h: u32, new: bool, who: u32, reach: f32) {
-        let (need_at, rank, off) = self.score(who, reach, [self.is_shape(h), h & TILE != 0]);
+        let (need_at, rank, off) = self.score_of(h, who, reach);
         let a = self.asset_mut(h);
         a.refs += 1;
         let first = a.refs == 1;
@@ -867,19 +901,37 @@ impl Brain {
         self.sizes.in_view_soon(c, radius, self.vel)
     }
 
+    /// Near pages without which a loaded shape doesn't come on. So they are worth all that it would change. Once it is
+    /// drawn, they only change its look.
+    fn holds_up(&self, h: u32, who: u32) -> bool {
+        self.cfg.sabotage != Sabotage::NearLast && self.is_near(h) && !self.nodes[who as usize].is(ON)
+    }
+
+    fn score_of(&self, h: u32, who: u32, reach: f32) -> (f64, f64, f32) {
+        let holds_up = self.holds_up(h, who);
+        self.score(who, if holds_up { self.nodes[who as usize].reach } else { reach }, [self.is_shape(h), h & TILE != 0])
+    }
+
     fn rescore(&mut self, h: u32) {
         let (who, reach) = (self.asset(h).who, self.asset(h).reach);
         if self.nodes[who as usize].is(USED) {
-            let (need_at, rank, off) = self.score(who, reach, [self.is_shape(h), h & TILE != 0]);
+            let (need_at, rank, off) = self.score_of(h, who, reach);
             let a = self.asset_mut(h);
             (a.need_at, a.rank, a.off) = (need_at, rank, off);
         }
     }
 
+    /// Where something stands in the order of loading if it is looked at now.
+    pub(crate) fn rank_now(&self, a: &Asset, shape: bool) -> f64 {
+        let waited_for = !shape && self.cfg.sabotage != Sabotage::NearLast && !self.nodes[a.who as usize].is(ON);
+        let reach = if waited_for { self.nodes[a.who as usize].reach } else { a.reach };
+        self.score(a.who, reach, [shape, false]).1
+    }
+
     fn rank(&self, h: u32) -> f64 {
         let a = self.asset(h);
         // Finish what was started.
-        if a.copied > 0 { f64::MIN } else { a.rank + if self.is_shape(h) { 0.0 } else { TILE_WAITS } }
+        if a.copied > 0 { f64::MIN } else { a.rank + if self.is_shape(h) || self.holds_up(h, a.who) { 0.0 } else { TILE_WAITS } }
     }
 
     /// The order to ask in. A loader unpacks a dozen pages at a time, so of what matters about as much, to half

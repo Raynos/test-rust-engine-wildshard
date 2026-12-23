@@ -45,6 +45,10 @@ pub enum Sabotage {
     KeepOldOrder,
     /// Don't ask for the coarser groups that nobody sees.
     DontCallParents,
+    /// What several copies of a zone share is as urgent as for the first of them that asked.
+    FirstUserCounts,
+    /// Ask for a shape's near pages by how far its zone's own shader reaches, though the shape waits for them.
+    NearLast,
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -7,14 +7,21 @@ use stream::pos::WorldPos;
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{FOREST, Kind, World, Zone};
-use stream::{Config, check};
+use stream::{Config, Sabotage, check};
 
 fn world() -> World {
+    world_of(81)
+}
+
+/// Nine by nine zones of so many kinds.
+fn world_of(kinds: u32) -> World {
     let (mut zones, mut places) = (Vec::new(), Vec::new());
     for z in -4..=4 {
         for x in -4..=4 {
-            zones.push(Zone::new(Kind { near: true, ..FOREST }, mix(zones.len() as u64), 0.3, 650));
-            places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: zones.len() as u32 - 1 });
+            if zones.len() < kinds as usize {
+                zones.push(Zone::new(Kind { near: true, ..FOREST }, mix(zones.len() as u64), 0.3, 650));
+            }
+            places.push(Placement { origin: WorldPos::new(x, z, [0.0; 3]), content: places.len() as u32 % kinds });
         }
     }
     World { places, zones, real: Vec::new() }
@@ -106,4 +113,42 @@ fn what_comes_on_holds_on_to_its_near_pages() {
         println!("{slots} slots, {budget} looks a frame: {lacks:?}; outside -{:.2}", rig.brain.stats.behind);
     }
     assert_eq!(all, 0, "nothing lacks them, and nothing changes its look");
+}
+
+/// Looks the other way every two and a half seconds, on a slow line. Returns for how many groups in view their shape, or
+/// the near pages it waits for, stood behind what is only half as wrong, summed over the frames.
+fn stood_behind(world: &World, slots: u32, sabotage: Sabotage) -> [u32; 2] {
+    let cfg = Config { view_first: true, page_slots: slots, page_limit: slots * 85 / 100, sabotage, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, Net { bytes_per_s: 5.0e6, ..Net::local() }, world, 7);
+    rig.step = 1.0 / 60.0;
+    let mut sum = [0; 2];
+    for f in 0..1800 {
+        let yaw = 0.7 + std::f32::consts::PI * (f / 150) as f32;
+        rig.brain.look([-yaw.sin(), 0.0, -yaw.cos()]);
+        rig.frame(WorldPos::new(0, 0, [270.0, 2.0, 270.0]), [0.0; 3], false, &mut |work| work());
+        // Not all are looked at again in the frame of the turn.
+        if f % 150 > 5 {
+            let now = check::stand_behind(&rig.brain);
+            sum = [sum[0] + now[0], sum[1] + now[1]];
+        }
+    }
+    println!("{sabotage:?}: {sum:?}");
+    sum
+}
+
+/// A shape that waits for its near pages is as wrong as before. So they must not wait longer than a shape would.
+#[test]
+fn near_pages_are_as_urgent_as_the_shape_that_waits_for_them() {
+    let world = world();
+    let [was, is] = [Sabotage::NearLast, Sabotage::None].map(|s| stood_behind(&world, 7_500, s)[1]);
+    assert!(is == 0 && was > 30);
+}
+
+/// Zones of one kind share their pages. What the one in view lacks must not wait because the first that asked is far off.
+#[test]
+fn shared_pages_are_as_urgent_as_for_whoever_needs_them_most() {
+    let world = world_of(8);
+    let [was, is] = [Sabotage::FirstUserCounts, Sabotage::None].map(|s| stood_behind(&world, 3_500, s)[0]);
+    // A few are left: who spoke for them has turned away, and they haven't been looked at since.
+    assert!(is * 10 < was && was > 100);
 }

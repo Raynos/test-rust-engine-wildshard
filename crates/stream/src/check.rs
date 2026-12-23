@@ -744,3 +744,38 @@ pub fn why_not(b: &Brain, cell: u32, group: u32) -> Vec<String> {
     }
     all
 }
+
+/// What in view is off by more than `px` pixels, because it isn't there yet or still slides: how many groups, and the most
+/// pixels of any.
+pub fn off(b: &Brain, px: f32) -> (u32, f32) {
+    let (mut count, mut most) = (0, 0.0f32);
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let at = b.local(n.cell);
+        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+        if b.sees(n.cell, &n.bx) && d < b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9 {
+            let by = if n.is(ON) { 1.0 - n.w } else { 1.0 } * b.change_px(n, n.reach, d);
+            count += u32::from(by > px);
+            most = most.max(by);
+        }
+    }
+    (count, most)
+}
+
+/// Groups in view for which something is loaded too late: it stands behind what is only half as wrong. First their shape,
+/// because another copy of their zone that needs it less speaks for it; then the near pages that a loaded shape waits for.
+pub fn stand_behind(b: &Brain) -> [u32; 2] {
+    let mut out = [0; 2];
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && !n.is(FIXED) && !n.is(ON) && b.sees(n.cell, &n.bx)) {
+        let a = &b.pages.assets[n.asset as usize];
+        let shape = a.state != State::Live;
+        let own = b.score(id as u32, n.reach, [shape, false]).1;
+        let a = if shape { a } else {
+            let Some(m) = b.pages.table.get(a.key ^ u64::from(NEAR)) else { continue };
+            &b.pages.assets[m as usize]
+        };
+        if a.refs > 0 && a.state != State::Live && b.rank_now(a, shape) > own + 1.0 {
+            out[usize::from(!shape)] += 1;
+        }
+    }
+    out
+}
