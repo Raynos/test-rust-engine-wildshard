@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { loadScenario, problems, scenarioNames, worldX, worldZ, type Scenario } from "../src/scenario.ts";
 
 // These leap or go faster on purpose.
-const WILD = ["jumps", "sky-jump", "sky-200", "road-200", "by-hand", "bench", "ten-zones", "trees-leave", "mossgate"];
+const WILD = ["jumps", "sky-jump", "sky-200", "road-200", "by-hand", "bench", "ten-zones", "trees-leave", "mossgate", "look-around"];
 for (const name of scenarioNames().filter((n) => !WILD.includes(n))) test(`${name} can be flown`, () => {
   const s = loadScenario(name);                 // throws on any problem
   for (let i = 1; i < s.poses.length; i++) {

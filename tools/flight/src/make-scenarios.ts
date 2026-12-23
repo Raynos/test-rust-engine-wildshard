@@ -311,6 +311,25 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
   writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "trees-leave.json"), JSON.stringify(legs));
 }
 
+// Looking round on the spot where four heavy zones meet and the room for pages is full: a slow circle and back, then to
+// and fro as a hand does with a mouse. For what comes and goes outside the view. Only in the ten-zone world (seed 81).
+{
+  const legs: { name: string; from: number; to: number; rest?: boolean; look?: boolean }[] = [], points: Point[] = [], start = Math.PI / 4, degree = Math.PI / 180;
+  let t = 0;
+  for (const [name, x, z, mouse] of [["first corner", 20, -25, 6], ["second corner", -11, -8, 0]] as const) {
+    const go = (what: string, seconds: number, yaw: (at: number) => number, kind: { rest?: boolean; look?: boolean } = {}) => {
+      for (let i = points.length && points.at(-1)![0] === t ? 1 : 0; i <= seconds * 20; i++) points.push([+(t + i / 20).toFixed(4), cell(x) + 281, 2, cell(z) + 281, start + yaw(i / 20) * degree, 0]);
+      legs.push({ name: `${name}, ${what}`, from: t, to: +(t + seconds).toFixed(4), ...kind }); t = +(t + seconds).toFixed(4);
+    };
+    go("wait", 10, () => 0, { rest: true }); go("circle", 12, (s) => 30 * s, { look: true }); go("back", 12, (s) => 360 - 30 * s, { look: true });
+    if (mouse) { go("rest", 2, () => 0); go("to and fro", mouse, (s) => 10 * (1 - Math.cos(2 * Math.PI * s)), { look: true }); }
+    go("on", 0.5, () => 0);
+    t = +(t + 0.1).toFixed(4);
+  }
+  lines("look-around", "On the spot at two corners of heavy zones: a circle at 30 degrees a second and back, then 20 degrees to and fro within a second.", ...points);
+  writeFileSync(join(import.meta.dirname, "..", "scenarios", "legs", "look-around.json"), JSON.stringify(legs));
+}
+
 // The standing list of jumps: past every zone of the ten-zone world (seed 81), two at a time, one on each side of the
 // road. Each stretch begins low and fast, so that detail has just given way and comes back while it is filmed.
 {
