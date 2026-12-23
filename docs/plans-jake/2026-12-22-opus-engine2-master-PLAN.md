@@ -799,11 +799,12 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
-- **2026-12-23, the card is the limit now.** Corner dive again with the card's clock on, 3456x2234,
-  headless at 60 frames a second: card median 6.0 ms, slowest 5% from 10.8, slowest 1% from 11.9,
-  10% of frames over 8.3 ms. Worker in the same ride: 0.9% over. The card may have been clocked
-  down at that pace, and release 25 hasn't flown with this clock yet. Next: where the slow frames
-  are, which pass grows there, and cuts to bloom and tone that keep the picture the same.
+- **2026-12-23, the card's time in flight.** Corner dive again with the card's clock on, 3456x2234,
+  headless at 60 frames a second: card median 6.0 ms, slowest 5% from 10.8, 10% of frames over 8.3.
+  Read per frame, most of that isn't heavier drawing: the same still picture takes 5 ms and a second
+  later 11. The card was probably clocked down at that pace; not proven. To settle it: the same still
+  view with and without Chrome's frame limit. Then releases 25 and 27 on the same ride with the
+  engine's own picture shrinking off. The glow in one compute pass follows only if it is worth 0.8 ms.
 - **2026-12-23, sharp sooner on a second visit.** While the view rests the loaders are less than half
   busy; the streamer's 512 KB per frame sets the pace (8.1 s from flyable to sharp). New: more per
   frame while the camera rests and behind the loading screen, as far as the frame time allows.
