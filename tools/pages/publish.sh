@@ -14,7 +14,8 @@
 # Before anything goes up, the page has to pass in Chrome, Safari's engine and Firefox, on a computer and in
 # phone sizes. That needs no graphics card, but Playwright: set PLAYWRIGHT to the folder of playwright-core
 # (tools/pages/browsers.ts says more). `twice.ts` lets each browser repeat once, stops at what goes wrong both
-# times, and knows the known faults. `loads.ts` counts how often the page loads itself, and `back.ts` comes back
+# times, and knows the known faults. `loads.ts` counts how often the page loads itself. A page that has passed
+# these two isn't put through them again; delete out/browsers/passed.txt to have them run. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
 # the start doesn't get worse.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
@@ -62,11 +63,30 @@ git merge-base --is-ancestor "$engine" HEAD 2>/dev/null || engine="$engine (file
 sed -i '' -E "s/(<meta name=\"build\" content=\")[^,]*,/\1$commit,/; s/(<meta name=\"engine\" content=\")[^\"]*/\1$engine/" "$work/page/index.html"
 echo "page and tools: commit $commit; engine: $engine"
 
-(cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/twice.ts "$work/page") || {
-  mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
-  echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
-  exit 1
+# Exactly this page, but for the names of its builds, may have passed these two before, with the same tools and
+# browsers. Then they aren't run again.
+sums() { (cd "$1" && find . -type f ! -path ./index.html | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256); }
+browsers() {
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version || true
+  cat "${PLAYWRIGHT:-/nowhere}/package.json" "${PLAYWRIGHT:-/nowhere}/browsers.json" || true
 }
+sums "$work/page" > "$work/sums"
+sums "$work/commit/tools/pages" >> "$work/sums"
+(cd "$work/commit/tools/flight/src" && shasum -a 256 chrome.ts steps.ts) >> "$work/sums"
+shasum -a 256 < "$work/index-page" >> "$work/sums"
+browsers >> "$work/sums" 2>/dev/null
+sum=$(shasum -a 256 < "$work/sums" | cut -d' ' -f1)
+passed=$root/out/browsers/passed.txt
+if [ -n "${PLAYWRIGHT:-}" ] && grep -qx "$sum" "$passed" 2>/dev/null; then
+  echo "This page has passed loads.ts and twice.ts before, with the same tools and browsers."
+else
+  (cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/twice.ts "$work/page") || {
+    mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
+    echo "Not uploaded: the page doesn't pass. What is wrong stands above, the pictures are in out/browsers."
+    exit 1
+  }
+  mkdir -p out/browsers && echo "$sum" >> "$passed"
+fi
 
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$data" "$world" "$work"
 
