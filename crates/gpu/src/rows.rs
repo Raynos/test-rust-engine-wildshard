@@ -271,7 +271,9 @@ pub struct CellRow {
 pub struct ModelRow {
     pub first_part: u32,
     pub parts: u32,
-    pub spare: [u32; 2],
+    /// Not 0 for a tree: a copy that grows in gets wider, and is as high as it will be from the start.
+    pub tree: u32,
+    pub spare: u32,
     pub sphere: [f32; 4],
 }
 
@@ -558,6 +560,9 @@ pub struct View {
     /// To find out what costs what: 1 hides the zones' own shapes, 2 the copies of models, 3 both.
     /// Then how many zones away anything may be, 0 for all.
     pub test: (u32, u32),
+    /// For tests, how trees stand that nothing replaces: 0 is as always. Else 1 + how much of their width
+    /// is there, in hundredths, and + 128 to paint them red.
+    pub crowns: u32,
     /// For test tools: every pixel gets a colour that names its shape, instead of its light.
     pub names: bool,
     /// For test tools: how far from the camera detail is judged from, in metres.
@@ -623,7 +628,7 @@ impl View {
             ],
             soft: [self.soft[0], self.soft[1], self.soft[2], 0.0],
             counts: [0; 4],
-            detail: self.detail_from.extend(0.0).into(),
+            detail: self.detail_from.extend(self.crowns as f32).into(),
             skies: self
                 .skies
                 .map(|s| [s.space as f32, s.material as f32, s.from[0], s.from[1]]),
@@ -651,6 +656,7 @@ mod tests {
             soft: [1.0, 0.0, 1.0],
             plants: (1000.0, 1.0),
             test: (0, 0),
+            crowns: 0,
             names: false,
             detail_from: Vec3::ZERO,
             hiding: true,

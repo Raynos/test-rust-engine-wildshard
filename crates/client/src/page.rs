@@ -771,6 +771,8 @@ fn publish(page: &Rc<Page>) {
         let on = |name| get(&mode, name).is_truthy() as u32;
         let block = 16.0 * p.window.device_pixel_ratio() * on("counter") as f64;
         let n = |name| get(&mode, name).as_f64().unwrap_or(0.0) as u32;
+        let grow = get(&mode, "grow").as_f64();
+        let grow = grow.map_or(0, |g| 1 + (g.clamp(0.0, 1.0) * 100.0).round() as u32);
         let bits = on("counter")
             | on("holes") << 1
             | (n("hide") & 3) << 2
@@ -778,7 +780,9 @@ fn publish(page: &Rc<Page>) {
             | n("within").min(80) << 5
             | on("still") << 12
             | on("showHidden") << 13
-            | on("names") << 14;
+            | on("names") << 14
+            | grow << 15
+            | ((get(&mode, "paint") == "crowns") as u32) << 22;
         let from = get(&mode, "detailFrom");
         let from = if from.is_object() {
             Array::from(&from)

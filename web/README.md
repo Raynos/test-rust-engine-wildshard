@@ -263,6 +263,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // same in every frame; black is sky. Use it with `aa=1&bloom=0`, or edges mix two names.
 // `size: 0.7` draws the picture at that part of the screen's width and height, whatever it takes;
 // `still` alone always draws it whole.
+// `grow: 0..1` gives every tree that nothing coarser replaces this much of its width, at any
+// distance, and `paint: "crowns"` paints them red. 0 is without them.
 // `detailFrom: pose` picks all detail as seen from there, while the camera is elsewhere.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again

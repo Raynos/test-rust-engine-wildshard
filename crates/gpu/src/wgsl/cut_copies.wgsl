@@ -31,13 +31,21 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
 
   // Copies with nothing to replace them shrink away one by one, in a fixed order. When their batch
   // comes or goes, each takes all of its time for that: a tenth of it would be a single picture.
+  let tree = ws_tables[model + 2u] != 0u;
+  let test = u32(ws_frame.detail.w);   // `View::crowns`
   var grow = 1.0;
   let gone_at = ws_f32(spot.run + 3u);
   if (gone_at > 0.0) {
     let thin_from = ws_f32(spot.run + 2u);
     let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz);
     let share = (gone_at - far) / max(gone_at - thin_from, 1e-3);
-    grow = min(clamp((share * 1.1 - rank) * 10.0, 0.0, 1.0), batch);
+    // Each does so on a part of the way, so that a wood thins out tree by tree. The part is an
+    // eleventh for small things, and up to all of it for a giant: at 40 m/s and 30 pictures a second,
+    // seen from the side, none changes by more than 8 of 1,504 rows at once. `far` goes to its foot,
+    // so from above, close to a giant's tip, it can be 15.
+    let steep = clamp((gone_at - thin_from) * (gone_at + thin_from) / (450.0 * big * ball.w), 1.0, 11.0);
+    grow = min(clamp(share * steep - rank * (steep - 1.0), 0.0, 1.0), batch);
+    if (tree && (test & 127u) != 0u) { grow = f32((test & 127u) - 1u) / 100.0; }
     grow = round(grow * 255.0) / 255.0;
     if (grow <= 0.0) { return; }
   }
@@ -52,9 +60,13 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   inst.r2 = ws_row(carrier.r2, x, y, z, pos);
   let root = unpack4x8unorm(ws_pages[r + 7u]);
   inst.tint = vec4f(root.rgb * root.rgb, root.a) * carrier.tint;
+  if (tree && gone_at > 0.0 && (test & 128u) != 0u) { inst.tint = vec4f(6.0, 0.05, 0.05, inst.tint.a); }
   inst.space = (carrier.space & 0xffffu) + ((ws_pages[spot.run + 1u] >> 16u) & 0xffu) + ((w6 >> 16u) << 16u);
-  // 16 bits of it, always the same ones, so that `ws_copy_grown` has room.
-  inst.seed = round((1.0 - grow) * 255.0) + floor(65536.0 * ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;
+  // What a tree grows by is its width: it comes out of its trunk, so whatever it stands inside hides
+  // it until it reaches through, and no leaf is ever without its branch. All else grows from its foot.
+  let high = select(grow, 1.0, tree);
+  // 16 bits of it, always the same ones, so that `ws_copy_wide` has room.
+  inst.seed = select(0.0, round((1.0 - grow) * 255.0), tree) + floor(65536.0 * ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;
 
   let at = ws_from_eye(inst, ball.xyz);
   if (!ws_ball_in_view(at, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m
@@ -62,9 +74,9 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
 
   // Shrinking away doesn't change which detail it asks for: that goes by its full size.
   var small = inst;
-  small.r0 = vec4f(inst.r0.xyz * grow, inst.r0.w);
-  small.r1 = vec4f(inst.r1.xyz * grow, inst.r1.w);
-  small.r2 = vec4f(inst.r2.xyz * grow, inst.r2.w);
+  small.r0 = vec4f(inst.r0.xyz * vec3f(grow, high, grow), inst.r0.w);
+  small.r1 = vec4f(inst.r1.xyz * vec3f(grow, high, grow), inst.r1.w);
+  small.r2 = vec4f(inst.r2.xyz * vec3f(grow, high, grow), inst.r2.w);
   let mine = ws_frame.counts.z + atomicAdd(&ws_chores_next.instances, 1u);
   if (mine >= arrayLength(&ws_instances)) { atomicAdd(&ws_chores_next.lost, 1u); return; }
   ws_instances[mine] = small;
@@ -72,16 +84,18 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   // are all it can want.
   var nearest = length(at - ws_frame.detail.xyz) - ball.w * big;
   // The land shows its copies in their coarsest form. Where they part from it, or go back, they
-  // pass through all forms in between: as if they stood further off, down to where they are.
-  var away = 1.0;
+  // pass through all forms in between: no part of them looks nearer than `away`, and that sinks to
+  // nothing. A form's error is in proportion to the distance from which it is wanted, so the picture
+  // changes by the same number of pixels in every moment, however near the eye is.
+  var away = 0.0;
   if (gone_at <= 0.0 && batch < 1.0) {
     var top = 0u;
     while (top < parts && ws_parts[first_part + top].error > 1e30) { top++; }
     if (top < parts) {
-      nearest = max(nearest, NEAREST);
       let coarsest = ws_reach(ws_parts[first_part + top].error, big);
-      away = clamp(mix(coarsest / nearest, 1.0, batch), 1.0, 60000.0);
-      nearest *= away;
+      // As `choose` will read it, or the two would not agree on which parts it can want.
+      away = unpack2x16float(pack2x16float(vec2f(min(coarsest * (1.0 - batch), 60000.0), 0.0))).x;
+      nearest = max(nearest, away);
     }
   }
   var few = 0u;
@@ -102,8 +116,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   if (start + chores > end) { atomicAdd(&ws_chores_next.lost, min(start + chores - end, chores)); }
   if (end <= start) { return; }
   atomicMax(&ws_chores_next.x, (end - 1u) / THREADS + 1u);
-  let shrunk = row | (select(u32(round(grow * 65535.0)), pack2x16float(vec2f(away, 0.0)), away > 1.0) << 16u);
-  let leaves = select(0u, AWAY, away > 1.0);
+  let shrunk = row | (select(u32(round(grow * 65535.0)), pack2x16float(vec2f(away, 0.0)), away > 0.0) << 16u);
+  let leaves = select(0u, AWAY, away > 0.0);
   for (var i = start; i < end; i++) {
     let past = (i - start) * CHORE;
     ws_chores[i] = Chore(mine, (first_part + past) | ((min(few - past, CHORE) - 1u) << 24u) | leaves, shrunk, big);

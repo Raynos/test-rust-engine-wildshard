@@ -248,6 +248,7 @@ struct App {
     most_pixels: f64,
     /// `View::test`, and whether fields go without plants.
     test: (u32, u32),
+    crowns: u32,
     bare: bool,
     /// The time stands at `STILL_AT`, so that two pictures can be compared.
     still: bool,
@@ -326,6 +327,7 @@ impl App {
             }
             self.show_holes = mode & 2 != 0;
             self.test = (mode >> 2 & 3, mode >> 5 & 127);
+            self.crowns = mode >> 15 & 255;
             self.bare = mode & 16 != 0;
             self.still = mode >> 12 & 1 != 0;
             self.show_hidden = mode >> 13 & 1 != 0;
@@ -826,6 +828,7 @@ impl App {
             reach: world.as_deref().map_or(1.0, World::reach),
             soft: world.as_deref().map_or([1.0, 0.0, 1.0], World::soft),
             test: self.test,
+            crowns: self.crowns,
             names: self.names,
             detail_from,
             hiding,
@@ -1452,6 +1455,7 @@ async fn run(
         pace: Pace::new(params.ms),
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),
+        crowns: 0,
         bare: false,
         still: false,
         show_hidden: false,

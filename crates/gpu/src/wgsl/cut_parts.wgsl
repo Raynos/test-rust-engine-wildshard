@@ -9,14 +9,14 @@
 
 // The weight this copy wants from a group by its own distance, with the group's ball carried to
 // where the copy stands. `grow` undoes its shrinking away. A copy that has just left the land looks
-// as if it stood `away` times as far, so it starts as the land showed it and gets finer from there.
+// as if no part of it were nearer than `away`, so it starts as the land showed it and gets finer.
 fn ws_wanted(part: u32, inst: InstanceRow, big: f32, grow: f32, away: f32) -> f32 {
   let sphere = ws_parts[part].sphere;
   if (ws_parts[part].error > 1e30) { return 4.0; }   // nothing coarser replaces it
   let reach = ws_reach(ws_parts[part].error, big);
-  let least = select(0.0, NEAREST, away > 1.0);
-  let far = max(length(ws_from_eye(inst, sphere.xyz / grow) - ws_frame.detail.xyz) - sphere.w * big, least);
-  return (reach - far * away) / max(reach, 1e-6);
+  let own = sphere.xyz / vec3f(grow, select(grow, 1.0, inst.seed >= 1.0), grow);
+  let far = length(ws_from_eye(inst, own) - ws_frame.detail.xyz) - sphere.w * big;
+  return (reach - max(far, away)) / max(reach, 1e-6);
 }
 
 @compute @workgroup_size(64)
@@ -25,7 +25,7 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
   let chore = ws_chores[id.x];
   let row = chore.cell_grow & 0xffffu;
   var grow = f32(chore.cell_grow >> 16u) / 65535.0;
-  var away = 1.0;
+  var away = 0.0;
   if ((chore.parts & AWAY) != 0u) {
     away = unpack2x16float(chore.cell_grow >> 16u).x;
     grow = 1.0;
