@@ -2,10 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use bytemuck::{Pod, Zeroable};
+use bytemuck::{Pod, Zeroable, cast_slice};
+use format::PAGE_SIZE;
 use format::world::{FarRecord, World};
 
 use crate::order::AROUND;
+use crate::packed::{self, Source};
 use crate::shadergen::Rng;
 use crate::zone::block_page;
 
@@ -98,12 +100,9 @@ pub struct KindFile {
     pub size: u64,
 }
 
-/// Reads a world file.
+/// Reads a world file. It has to start on a 4-byte boundary.
 pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
-    let mut words = vec![0u32; file.len().div_ceil(4)];
-    bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..file.len()].copy_from_slice(file);
-    let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
-    let w = World::parse(bytes).map_err(|e| e.to_string())?;
+    let w = World::parse(file).map_err(|e| e.to_string())?;
     let names = w.shards.iter().map(|s| {
         let name = String::from_utf8_lossy(&s.name);
         KindFile {
@@ -172,31 +171,34 @@ impl Layout {
         kinds
     }
 
-    pub fn to_words(&self) -> Vec<u32> {
-        let mut out = vec![self.places.len() as u32, self.far.len() as u32];
-        out.extend(bytemuck::cast_slice::<_, u32>(&self.places));
-        out.extend(bytemuck::cast_slice::<_, u32>(&self.far));
+    /// Hands over how many places there are, the places, the same for the far shapes, and then the cell and the page of each block.
+    pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
+        out(&(self.places.len() as u32).to_le_bytes());
+        out(cast_slice(&self.places));
+        out(&(self.far.len() as u32).to_le_bytes());
+        out(cast_slice(&self.far));
         for b in &self.blocks {
-            out.extend(b.cell.map(|v| v as u32));
-            out.extend(&b.page);
+            out(cast_slice(&b.cell));
+            out(cast_slice(&b.page));
         }
-        out
     }
 
-    pub fn from_words(words: &[u32]) -> Option<Layout> {
-        let (&[count, kinds], rest) = words.split_first_chunk()?;
-        let (places, rest) = rest.split_at_checked(count as usize * 3)?;
-        let (far, rest) = rest.split_at_checked(kinds as usize * size_of::<FarRecord>() / 4)?;
-        let blocks = rest.chunks(2 + format::PAGE_SIZE / 4).map(|b| {
-            Some(Block {
-                cell: [*b.first()? as i32, *b.get(1)? as i32],
-                page: (b.len() == 2 + format::PAGE_SIZE / 4).then(|| b[2..].to_vec())?,
-            })
-        });
+    /// Reads what `pack` handed over, or nothing if it is something else.
+    pub fn from_packed(from: &mut impl Source) -> Option<Layout> {
+        let count = packed::number(from)? as usize;
+        let places = packed::list(from, count.checked_mul(size_of::<Place>())?)?;
+        let count = packed::number(from)? as usize;
+        let far = packed::list(from, count.checked_mul(size_of::<FarRecord>())?)?;
+        let mut blocks = Vec::new();
+        while from.left() > 0 {
+            let cell = [packed::number(from)?, packed::number(from)?].map(|v| v as i32);
+            let page = packed::list(from, PAGE_SIZE)?;
+            blocks.push(Block { cell, page });
+        }
         Some(Layout {
-            places: bytemuck::cast_slice(places).to_vec(),
-            blocks: blocks.collect::<Option<_>>()?,
-            far: bytemuck::cast_slice(far).to_vec(),
+            places,
+            blocks,
+            far,
         })
     }
 }
@@ -231,9 +233,11 @@ mod tests {
         });
         l.far = vec![FarRecord::zeroed(); 2];
         l.far[1].header.error = 9.0;
-        let words = l.to_words();
-        assert_eq!(Layout::from_words(&words), Some(l));
-        assert_eq!(Layout::from_words(&words[..words.len() - 1]), None);
+        let mut bytes = Vec::new();
+        l.pack(&mut |b| bytes.extend(b));
+        assert_eq!(Layout::from_packed(&mut &bytes[..]), Some(l));
+        let short = &mut &bytes[..bytes.len() - 1];
+        assert_eq!(Layout::from_packed(short), None);
     }
 
     #[test]

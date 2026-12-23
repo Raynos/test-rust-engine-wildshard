@@ -530,10 +530,14 @@ impl Pools {
             &at.collect::<Vec<_>>(),
         );
     }
-    /// One block of a field's map.
-    pub fn write_field_map(&self, block: u32, words: &[u32]) {
-        assert!(words.len() == FIELD_BLOCK_WORDS as usize);
-        self.write(&self.fields, FIELD_MAPS + block * FIELD_BLOCK_WORDS, words);
+    /// One block of a field's map, straight from a loader's message. `at` is where it starts there.
+    pub fn write_field_map_from(&self, block: u32, from: &js_sys::Uint8Array, at: u32) {
+        let size = FIELD_BLOCK_WORDS * 4;
+        self.count(size as usize);
+        let to = (FIELD_MAPS + block * FIELD_BLOCK_WORDS) as f64 * 4.0;
+        self.queue
+            .unchecked_ref::<crate::js::FrameQueue>()
+            .write_part(&self.fields, to, from, at, size);
     }
     /// A kind's parts, once for all of its zones.
     pub fn write_part_shapes(&self, first: u32, rows: &[PartShape]) {

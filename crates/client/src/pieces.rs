@@ -1,16 +1,23 @@
 //! The pieces a zone's file comes in.
 //!
-//! After the file's front, which holds all its tables, come segments of pages, segments of texture
-//! tiles and solid pages. Each of those is a piece: it has its own checksum, so it can come alone
+//! In a shard segments of pages, segments of texture tiles and solid pages come after the front, which
+//! holds all its tables. Each of those is a piece: it has its own checksum, so it can come alone
 //! and in any order. They are numbered in that order.
+//!
+//! In a zone file every group, near part, tile and solid page is a pack with a checksum of its own. That
+//! would be a hundred thousand pieces for ten zones, so neighbours are one piece together.
 
 use format::solid::Solid;
-use format::{NONE, PageEntry, Segment, Shard, page_kind, tag};
+use format::zone::today::{Of, Today};
+use format::{FAR_TIER, NONE, PageEntry, Segment, Shard, page_kind, tag};
 
+use crate::front::Start;
 use crate::order::Piece;
 
 /// Pages of this step and coarser are a zone's first look: an error of some 4 m and more.
 pub const FIRST_LOOK: u8 = 8;
+/// Bytes of packs that become one piece. A longer pack is one by itself.
+const PACKS: u32 = 64 << 10;
 /// A first look is fetched together with the front, unless it is larger than this.
 const WITH_FRONT: u64 = 4 << 20;
 
@@ -27,6 +34,7 @@ pub enum Ask {
     Solid(u32),
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pieces {
     pub list: Vec<Piece>,
     /// How many of them are segments of pages, and of pages or tiles.
@@ -49,18 +57,75 @@ fn around(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t, r]
 }
 
+/// A ball round the whole zone.
+fn round_all(shard: &Shard) -> [f32; 4] {
+    let head = &shard.root.header;
+    let (low, high) = (head.bounds_min, head.bounds_max);
+    let half = [0, 1, 2].map(|k| (high[k] - low[k]) / 2.0);
+    [
+        low[0] + half[0],
+        low[1] + half[1],
+        low[2] + half[2],
+        half.iter().map(|v| v * v).sum::<f32>().sqrt(),
+    ]
+}
+
+/// The pieces of a zone file. What is in one piece is of one step and one sort, and lies close together
+/// as far as the file has it so.
+fn packs(shard: &Shard, today: &Today) -> Vec<Piece> {
+    let whole = round_all(shard);
+    let mut list: Vec<Piece> = Vec::new();
+    let mut last = None;
+    for p in today.pieces() {
+        let e = &p.entry;
+        let group = match p.of {
+            Of::Group(g) | Of::Near(g) => shard.tables.groups.get(g),
+            _ => None,
+        };
+        // A model's own shape can stand anywhere in the zone.
+        let ball = group.filter(|g| g.model == 0).map_or(whole, |g| g.sphere);
+        let one = Piece {
+            at: e.offset,
+            len: e.len,
+            ball,
+            error: group.map_or(0.0, |g| g.error),
+            first: group.is_some_and(|g| g.tier > FAR_TIER),
+        };
+        let sort = (
+            std::mem::discriminant(&p.of),
+            group.map(|g| (g.tier, g.model == 0)),
+        );
+        match list.last_mut() {
+            Some(l)
+                if last == Some(sort)
+                    && l.at + l.len as u64 == one.at
+                    && l.len + one.len <= PACKS =>
+            {
+                l.len += one.len;
+                l.ball = around(l.ball, one.ball);
+                l.error = l.error.max(one.error);
+            }
+            _ => list.push(one),
+        }
+        last = Some(sort);
+    }
+    list
+}
+
 impl Pieces {
-    pub fn of(shard: &Shard) -> Result<Pieces, String> {
+    pub fn of(start: &Start) -> Result<Pieces, String> {
+        let shard = &start.shard()?;
+        if let Some(today) = &start.today {
+            let list = packs(shard, today);
+            return Pieces {
+                list,
+                pages: 0,
+                segments: 0,
+            }
+            .in_order();
+        }
         let t = &shard.tables;
-        let head = &shard.root.header;
-        let (low, high) = (head.bounds_min, head.bounds_max);
-        let half = [0, 1, 2].map(|k| (high[k] - low[k]) / 2.0);
-        let whole = [
-            low[0] + half[0],
-            low[1] + half[1],
-            low[2] + half[2],
-            half.iter().map(|v| v * v).sum::<f32>().sqrt(),
-        ];
+        let whole = round_all(shard);
         // Whether a page's metres are the zone's. A model's own shape can stand anywhere in it.
         let placed = |p: &PageEntry| {
             let owner = match p.kind {
@@ -106,14 +171,20 @@ impl Pieces {
                 });
             }
         }
-        if !list.is_sorted_by(|a, b| a.at + a.len as u64 <= b.at) {
-            return Err("the parts of the file aren't in order".into());
-        }
-        Ok(Pieces {
+        Pieces {
             list,
             pages,
             segments,
-        })
+        }
+        .in_order()
+    }
+
+    fn in_order(self) -> Result<Pieces, String> {
+        let end = |p: &Piece| p.at + p.len as u64;
+        match self.list.is_sorted_by(|a, b| end(a) <= b.at) {
+            true => Ok(self),
+            false => Err("the parts of the file aren't in order".into()),
+        }
     }
 
     /// How many of the first ones are segments of pages.
@@ -124,17 +195,28 @@ impl Pieces {
     /// Up to here the file is worth fetching in one go before anything else.
     pub fn first_end(&self, front: u64) -> u64 {
         let first = self.list.iter().take_while(|p| p.first).last();
-        let end = first.map_or(front, |p| p.at + p.len as u64);
+        // A zone file has it inside its front.
+        let end = first.map_or(front, |p| p.at + p.len as u64).max(front);
         if end - front > WITH_FRONT { front } else { end }
     }
 
-    /// The piece that begins at this byte of the file.
-    pub fn at(&self, at: u64) -> Option<usize> {
-        self.list.binary_search_by_key(&at, |p| p.at).ok()
+    /// The piece that holds these bytes of the file, and how far into it they begin.
+    pub fn at(&self, at: u64, len: usize) -> Option<(usize, u64)> {
+        let i = self.list.partition_point(|p| p.at <= at).checked_sub(1)?;
+        let (p, inside) = (&self.list[i], at - self.list[i].at);
+        (inside + len as u64 <= p.len as u64).then_some((i, inside))
     }
 
     /// The pieces that must be there before a question can be answered.
-    pub fn needs(&self, shard: &Shard, ask: &Ask) -> Result<Vec<usize>, String> {
+    pub fn needs(
+        &self,
+        shard: &Shard,
+        today: Option<&Today>,
+        ask: &Ask,
+    ) -> Result<Vec<usize>, String> {
+        if let Some(today) = today {
+            return self.needs_packs(shard, today, ask);
+        }
         let t = &shard.tables;
         let mut out: Vec<usize> = Vec::new();
         let mut add = |piece: usize| {
@@ -179,9 +261,96 @@ impl Pieces {
     }
 }
 
+const ZSTD: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// More than this no packed file may say it holds: a damaged one could ask for any amount.
+const MOST_UNPACKED: u64 = 1 << 28;
+
+/// `unpacked` for a file of `size` bytes in whole words. What comes out starts on a word too. A packed
+/// file has to say how long it gets, as `zstd` writes it for a file.
+pub fn unpacked_words(words: Vec<u32>, size: usize) -> Result<(Vec<u32>, usize), String> {
+    use std::io::Read;
+    let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..size];
+    if !bytes.starts_with(&ZSTD) {
+        return Ok((words, size));
+    }
+    let bad = |e: &dyn std::fmt::Display| format!("packed badly: {e}");
+    let mut from = ruzstd::decoding::StreamingDecoder::new(bytes).map_err(|e| bad(&e))?;
+    let size = from.decoder.content_size();
+    if !(1..=MOST_UNPACKED).contains(&size) {
+        return Err(bad(&format!("it says that it holds {size} bytes")));
+    }
+    let size = size as usize;
+    let mut out = vec![0u32; size.div_ceil(4)];
+    let to = &mut bytemuck::cast_slice_mut(&mut out)[..size];
+    from.read_exact(to).map_err(|e| bad(&e))?;
+    match from.read(&mut [0]) {
+        Ok(0) => Ok((out, size)),
+        Ok(_) => Err(bad(&"it is longer than it says")),
+        Err(e) => Err(bad(&e)),
+    }
+}
+
+impl Pieces {
+    /// `needs` for a zone file.
+    fn needs_packs(&self, shard: &Shard, today: &Today, ask: &Ask) -> Result<Vec<usize>, String> {
+        let bad = |e: format::Error| e.to_string();
+        let mut packs: Vec<u32> = Vec::new();
+        for page in pages_of(shard, ask)? {
+            today.needs(page, &mut packs).map_err(bad)?;
+        }
+        match *ask {
+            Ask::Tiles(first, count) => {
+                let tiles = first..first.saturating_add(count);
+                let tiles = tiles.map(|t| today.tile_piece(t).ok_or("no such texture tile"));
+                packs = tiles.collect::<Result<_, _>>()?;
+            }
+            Ask::Solid(page) if page > 0 => {
+                packs.push(today.solid_piece(page - 1).ok_or("no such solid page")?);
+            }
+            _ => {}
+        }
+        let mut out: Vec<usize> = Vec::with_capacity(packs.len());
+        for p in packs {
+            let e = &today.pieces()[p as usize].entry;
+            let (piece, _) = self
+                .at(e.offset, e.len as usize)
+                .ok_or("no such part of the file")?;
+            if !out.contains(&piece) {
+                out.push(piece);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The numbers of the pages that answer a question.
+pub fn pages_of(shard: &Shard, ask: &Ask) -> Result<Vec<u32>, String> {
+    let t = &shard.tables;
+    let (group, which) = match *ask {
+        Ask::Group(group) => (group, None),
+        Ask::Near(group, which) => (group, Some(which)),
+        _ => return Ok(Vec::new()),
+    };
+    let g = t.groups.get(group).ok_or("no such group")?;
+    let own = g.first_page..g.first_page + g.page_count as u32;
+    let Some(which) = which else {
+        return Ok(own.collect());
+    };
+    let near = |i: u32| {
+        let owner = (i < g.page_count as u32).then(|| t.pages.get(g.first_page + i));
+        let near = owner.flatten().ok_or("no such page")?.near_page;
+        match near {
+            NONE => Err("no such near page".to_string()),
+            near => Ok(near),
+        }
+    };
+    (0..32).filter(|i| which >> i & 1 == 1).map(near).collect()
+}
+
 /// Small files may come packed with zstd. Those that aren't stay as they are.
 pub fn unpacked(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
-    if !bytes.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+    if !bytes.starts_with(&ZSTD) {
         return Ok(bytes);
     }
     let bad = |e: &dyn std::fmt::Display| format!("packed badly: {e}");
@@ -204,6 +373,21 @@ mod tests {
         assert_eq!(around(a, small), a);
         assert_eq!(around(small, a), a);
         assert_eq!(around(a, a), a);
+    }
+
+    #[test]
+    fn a_packed_file_fills_whole_words() {
+        // One block of five plain bytes, after the size of the whole.
+        let file = |size: u8| {
+            let head = [0x28, 0xb5, 0x2f, 0xfd, 0x20, size, 5 << 3 | 1, 0, 0];
+            let bytes = [&head[..], &[1, 2, 3, 4, 5]].concat();
+            let mut words = vec![0u32; bytes.len().div_ceil(4)];
+            bytemuck::cast_slice_mut(&mut words)[..bytes.len()].copy_from_slice(&bytes);
+            unpacked_words(words, bytes.len())
+        };
+        assert_eq!(file(5), Ok((vec![0x0403_0201, 5], 5)));
+        assert!([0, 4, 6].iter().all(|&n| file(n).is_err()));
+        assert_eq!(unpacked_words(vec![7, 8], 6), Ok((vec![7, 8], 6)));
     }
 
     /// With a real file: `PACKED="a.zst a" cargo test -p client pieces`.
@@ -234,7 +418,7 @@ mod tests {
             let bytes = &bytemuck::cast_slice::<u32, u8>(&words)[..file.len()];
             let front = format::Root::parse(bytes).unwrap().front_len();
             let shard = Shard::parse_front(&bytes[..front as usize]).unwrap();
-            let all = Pieces::of(&shard).unwrap();
+            let all = Pieces::of(&Start::of(&bytes[..front as usize]).unwrap()).unwrap();
             let end = |p: &Piece| p.at + p.len as u64;
             let sum: u64 = all.list.iter().map(|p| p.len as u64).sum();
             let first = all.list.iter().filter(|p| p.first);
@@ -249,8 +433,8 @@ mod tests {
             );
             assert!(all.list[0].at >= front && end(all.list.last().unwrap()) <= file.len() as u64);
             for (i, p) in all.list.iter().enumerate() {
-                assert_eq!(all.at(p.at), Some(i));
-                assert_eq!(all.at(p.at + 1), None);
+                assert_eq!(all.at(p.at, p.len as usize), Some((i, 0)));
+                assert_eq!(all.at(p.at + 1, p.len as usize), None);
                 assert!(
                     p.ball.iter().chain([&p.error]).all(|v| v.is_finite()),
                     "{p:?}"
@@ -258,12 +442,15 @@ mod tests {
             }
             // Every question the streamer can ask names pieces.
             for g in 0..shard.tables.groups.len() as u32 {
-                assert!(!all.needs(&shard, &Ask::Group(g)).unwrap().is_empty());
+                assert!(!all.needs(&shard, None, &Ask::Group(g)).unwrap().is_empty());
             }
             let tiles = shard.root.header.tile_count;
             assert!(
                 tiles == 0
-                    || all.needs(&shard, &Ask::Tiles(0, tiles)).unwrap().len()
+                    || all
+                        .needs(&shard, None, &Ask::Tiles(0, tiles))
+                        .unwrap()
+                        .len()
                         == all.segments - all.pages
             );
         }

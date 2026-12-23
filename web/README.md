@@ -70,6 +70,7 @@ repeats what they say.
 | `scale`         | 1        | Picture size as a part of the window's         |
 | `pools`         | fits     | `large`, `middle`, `small` or `tiny`, below    |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
+| `loaders`       | 4        | Workers that load, 1 to 4                      |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |
@@ -281,10 +282,23 @@ send `"again"` by itself: that would end every download under way.
 **A file that changed on the server** comes as `{step: "changed", value: address, zone}`, also in flight.
 The loader gives up what is missing of it, goes on with the rest and asks again now and then. A panel names
 all such zones, with **Reload** (or R) and **Close** (or X), and the zone's row says "in part". When the
-server gives the file again, `{step: "back", value: address, zone}` takes the zone off the panel.
+server gives the file again, `{step: "back", value: address, zone}` takes the zone off the panel. If a zone is
+missing from the start, the world opens without it: its far shape stands there. That takes `name.kinds`.
 
-**A loader that dies or stands still** leaves its work to another one, which says `{step: "left", value: "a job"}`
-or `"a slot"`. Nothing on the screen changes; the page sends one report in each visit.
+**What was wrong with downloads** goes into one report in each visit, when the page is left: how often, by the file's
+name and the kind of trouble, such as `2 x village.wshard: the server said 503`. Nothing in it is about who or where.
+
+**A loader that stands still** leaves its work to another one, which says `{step: "left", value: "a job"}` or `"a
+slot"`. If it died, a new one takes its place and says `{step: "replaced", value: why}`: all but the first can be
+replaced (`AGAIN` in `loaders.rs`, 0 for now: then a dead one ends the flight with a word). Nothing on the screen
+changes; the page sends one report of each kind in each visit.
+
+**A zone that nobody asks about** is closed by its loader when another one needs the memory (`closing.rs`). The
+next question opens it again from the disk: `{step: "reopened", value: milliseconds}`. Only the report says so.
+
+A question to the loaders that is open for 3 s while nothing comes over the line is stuck: there is nothing to wait
+for but the loaders themselves. `{step: "stuck", value: [how many so far, seconds of the longest]}` counts them, and the
+page sends one report in each visit.
 
 **The saved world.** Settings says how much of the world this browser keeps and removes it. While the world is
 loaded the number is the loader's (`rest`); before that it says "up to" and the files' length, because the file has
@@ -458,6 +472,8 @@ interface Results1 {
             // how full each of the streamer's own limits is; over 1 lowers `detail`
             full: { pages; tiles; nodes; entries; finer; textures; view: number };
             copy_detail: number; copy_detail_lowest: number;
+            // how long each loader has worked on answers since the start, in milliseconds
+            loader_ms_ever: [number, number, number, number];
             // 64 plants of a field each; `lost` found no room and must be 0
             plant_blocks: number; plant_blocks_lost: number;
             triangles_most: number;   // what a frame may draw

@@ -477,6 +477,7 @@
     },
     /** The download broke. The loader goes on by itself after `wait` ms, or when asked if that is 0. */
     broken({ why, wait }, zone) {
+      trouble(why, SORTS.find(([sign]) => sign.test(why))?.[1](why) ?? "the line broke");
       // Open already, so this is about the rest of it, which sends no `bytes`.
       if (zone?.opened || zone?.state === "done") {
         note(`${zone.name} broke off: ${why}`);
@@ -494,9 +495,18 @@
      *  answers. The loader gives up what is missing of it, and asks again now and then. */
     changed(address, zone) {
       const [its, name] = zoneOf(address, zone);
+      trouble(address, "the server doesn't give this version");
       note(`The server no longer gives this version of ${name}`);
       // The loader doesn't count what it gave up, so by the numbers alone the zone would look complete.
       if (its) its.partly = true;
+      // The world opens without a zone that isn't there: its far shape stands in its place.
+      if (its && !its.opened) {
+        [its.unpacks, its.opened, its.trouble] = [false, true, ""];
+        mended(its.file);
+        its.done();
+        const next = reading();
+        if (next) next.start(); else p.lay.start();
+      }
       renewed.add(name);
       sayRenewed();
     },
@@ -515,6 +525,11 @@
     left(what) {
       note(`A loader left ${what}, and another one took it over`);
       send("left", report());
+    },
+    /** The same, and it won't come back: the other one is new. */
+    replaced(why) {
+      note(`${why}: another one took over`);
+      send("replaced", report());
     },
   };
   /** The zone and its name by the file's address: without a number, `zone` would be the one that is just being read. */
@@ -600,14 +615,22 @@
   };
   addEventListener("keydown", hear.pausedKey, true);
   const muchSaid = () => [`loaded   ${mb(much.came)}, ${times(much)} the ${mb(much.needed)} the world needs${much.stopped ? ", so downloading is paused" : ""}`, ...String(much.text ?? "").trim().split("\n").map((l) => `         ${l}`)].join("\n");
-  const channel = new MessageChannel();
+  const channel = new MessageChannel(), reopened = { times: 0, ms: 0 };
+  let unanswered = null;
   channel.port1.onmessage = ({ data }) => {
+    if (data.step === "reopened") return void (reopened.times++, reopened.ms += data.value);
+    if (data.step === "stuck") {
+      const first = !unanswered;
+      unanswered = data.value;
+      if (first && !faulty) send("stuck", report());
+      return;
+    }
     // Before this message: a file that the server gives again makes something missing once more.
     whole ||= gone && !rest?.missing;
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
-    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back", "left"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
+    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back", "left", "replaced"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   function goOn() {
@@ -635,6 +658,7 @@
     if (!gone && !faulty && !much?.stopped && !document.hidden && (waits || (news && asked))) goOn();
   };
   document.addEventListener("visibilitychange", () => lineBack(true));
+  document.addEventListener("visibilitychange", () => tellTroubles());
   for (const name of ["online", "pageshow"]) addEventListener(name, () => lineBack(true));
   const asking = setInterval(() => (gone || faulty ? clearInterval(asking) : lineBack(false)), AGAIN_MS);
 
@@ -939,7 +963,7 @@
   }
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead overlay loading menu noclip walk hero aa plants detail back view hiding clock ms hide within bloom lose lose_at lose_why";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero aa plants detail back view hiding clock ms hide within bloom lose lose_at lose_why";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
@@ -958,6 +982,8 @@
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
+      ...(reopened.times ? [`reopened ${reopened.times} zones, in ${took(reopened.ms)} altogether`] : []),
+      ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`] : []),
       ...(error ? [`error    ${plain(error)}`] : []),
       "latest first:", ...latest.map(line), ...(start.length ? ["how it began:", ...start.map(line)] : []),
       ...(machine ? [machine.trim()] : [])].join("\n");
@@ -967,14 +993,29 @@
   const REPORTS = "https://wildshard-engine2-reports.wildshard.workers.dev/";
   const sent = new Set();
   /** Sends a report once for each kind, and gives its number, or "" if it didn't get there. On this
-   *  computer nothing is sent, or our tests would fill it. */
-  async function send(kind, text) {
+   *  computer nothing is sent, or our tests would fill it. `last`: the page may be gone before the answer. */
+  async function send(kind, text, last = false) {
     if (sent.has(kind) || ["127.0.0.1", "localhost"].includes(location.hostname)) return "";
     sent.add(kind);
     try {
-      const answer = await fetch(`${REPORTS}?kind=${kind}`, { method: "POST", body: text.slice(0, 60_000), headers: { "content-type": "text/plain" } });
+      const answer = await fetch(`${REPORTS}?kind=${kind}`, { method: "POST", body: text.slice(0, 60_000), headers: { "content-type": "text/plain" }, keepalive: last });
       return answer.ok ? await answer.text() : "";
     } catch { return ""; }
+  }
+
+  /** What was wrong with downloads in this visit, and how often: `the file's name: the kind of trouble`. One
+   *  report has it, when the page is left. Nothing in it is about who or where. */
+  const troubles = new Map();
+  /** Kinds of trouble by what the loader says. Whatever else it is, the line broke. */
+  const SORTS = [[/\bstatus \d+/, (why) => `the server said ${/\bstatus (\d+)/.exec(why)[1]}`], [/too early/, () => "the answer ended too early"],
+    [/another part|more of it here/, () => "another part than asked for"], [/ for [\d.]+ s|within [\d.]+ s|took too long/, () => "nothing came for too long"]];
+  function trouble(text, sort) {
+    const file = /([\w-]+\.[a-z]+)(?=[?:\s]|$)/.exec(String(text).split(/[?#]/)[0])?.[1] ?? "a file", key = `${file}: ${sort}`;
+    if (troubles.has(key) || troubles.size < 60) troubles.set(key, (troubles.get(key) ?? 0) + 1);
+  }
+  function tellTroubles() {
+    if (!document.hidden || !troubles.size) return;
+    send("downloads", `build ${build}, engine ${engine}\n${[...troubles].map(([what, n]) => `${n} x ${what}`).join("\n")}`, true);
   }
 
   /** Kept while it loads, so that the next visit knows of a tab or a browser that died. */

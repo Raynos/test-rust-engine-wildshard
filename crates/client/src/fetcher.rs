@@ -3,7 +3,7 @@
 //! writes them to disk, and tells the worker that has the zone where they lie. What can't go to
 //! disk goes to that worker as it is.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
 
 use gpu::js::{get, message, now_ms, obj, set};
@@ -166,15 +166,17 @@ pub struct Fetcher {
     tally: RefCell<Tally>,
     /// None: the disk can't be used.
     keeper: RefCell<Option<Keeper>>,
-    /// Blocks that are to be empty, and how many workers may still read there.
-    resting: RefCell<Vec<(usize, usize)>>,
+    /// Blocks that are to be empty, and a bit for each worker that may still read there.
+    resting: RefCell<Vec<(usize, u32)>>,
     /// By worker: it can't read the disk, though this one can.
     blind: RefCell<Vec<bool>>,
     sources: RefCell<Vec<Source>>,
     /// By kind of zone: where it stands, in metres from the middle of the world.
     places: Vec<Vec<[f32; 3]>>,
     /// The ways to the workers. Each has every so-many-th zone.
-    workers: Vec<MessagePort>,
+    workers: Vec<RefCell<MessagePort>>,
+    /// What a worker has to know of the world's files, for one that takes over from another.
+    files: JsValue,
     openings: RefCell<Openings>,
     /// The zones round the start are open. Nothing is loaded ahead before that.
     begun: Cell<bool>,
@@ -202,6 +204,8 @@ pub struct Fetcher {
     heard: Cell<bool>,
     /// Bytes that were still to come when the loading screen was last told.
     told: Cell<u64>,
+    /// Nobody may load anything just now.
+    is_stopped: Cell<bool>,
 }
 
 impl Fetcher {
@@ -212,7 +216,7 @@ impl Fetcher {
         workers: Vec<MessagePort>,
         keeper: Option<Keeper>,
         tally: Tally,
-        first: &[u32],
+        (first, files): (&[u32], JsValue),
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
@@ -232,7 +236,8 @@ impl Fetcher {
             blind: RefCell::new(vec![false; workers.len()]),
             sources: RefCell::new(vec![Source::default(); kinds]),
             places,
-            workers,
+            workers: workers.into_iter().map(RefCell::new).collect(),
+            files,
             begun: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
@@ -248,14 +253,10 @@ impl Fetcher {
             lost: Cell::default(),
             heard: Cell::new(false),
             told: Cell::new(0),
+            is_stopped: Cell::default(),
         });
-        for port in &fetcher.workers {
-            let f = fetcher.clone();
-            let hear = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-                f.hear(&e.data().unchecked_into());
-            });
-            port.set_onmessage(Some(hear.as_ref().unchecked_ref()));
-            hear.forget(); // lives as long as the worker
+        for (w, port) in fetcher.workers.iter().enumerate() {
+            fetcher.listen(w, &port.borrow());
         }
         let f = fetcher.clone();
         fetcher.steps.when_more(move || {
@@ -286,6 +287,68 @@ impl Fetcher {
         fetcher
     }
 
+    fn listen(self: &Rc<Self>, w: usize, port: &MessagePort) {
+        let f = self.clone();
+        let hear = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+            f.hear(w, &e.data().unchecked_into());
+        });
+        port.set_onmessage(Some(hear.as_ref().unchecked_ref()));
+        hear.forget(); // lives as long as the worker
+    }
+
+    /// Worker `w` has died, and `port` leads to the one that takes over. `open`: the kinds of all workers
+    /// that the drawing worker knows to be open.
+    pub fn replaced(self: &Rc<Self>, w: usize, port: MessagePort, open: &[u32]) {
+        let Some(place) = self.workers.get(w) else {
+            return;
+        };
+        place.borrow().set_onmessage(None);
+        self.listen(w, &port);
+        let _ = port.post_message(&self.files);
+        if self.is_stopped.get() {
+            let _ = port.post_message(&Array::of2(&tells::STOPPED.into(), &1.into()));
+        }
+        place.replace(port);
+        self.blind.borrow_mut()[w] = false;
+        self.rest(w, None);
+        let kinds = || (w..self.places.len()).step_by(self.workers.len());
+        {
+            // What only the dead one had in memory is gone.
+            let (mut line, keeper) = (self.line.borrow_mut(), self.keeper.borrow());
+            for kind in kinds() {
+                for i in 0..line.pieces(kind).len() {
+                    let id = (kind as u32, i as u32);
+                    if keeper.as_ref().and_then(|k| k.find(id)).is_none() {
+                        line.gone(kind, i);
+                    }
+                }
+            }
+        }
+        // The others open when somebody asks about them.
+        for kind in kinds().map(|k| k as u32) {
+            if self.openings.borrow().is_told(kind as usize) && !open.contains(&kind) {
+                self.tell_open(kind);
+            }
+        }
+        self.pump();
+    }
+
+    /// Worker `w` doesn't read in a block any more, or in none of those that are to be empty.
+    fn rest(&self, w: usize, block: Option<usize>) {
+        let mut resting = self.resting.borrow_mut();
+        let its = |r: &&mut (usize, u32)| block.is_none_or(|b| b == r.0);
+        resting
+            .iter_mut()
+            .filter(its)
+            .for_each(|r| r.1 &= !(1 << w));
+        let mut keeper = self.keeper.borrow_mut();
+        for (block, _) in resting.extract_if(.., |r| r.1 == 0) {
+            if let Some(k) = &mut *keeper {
+                k.rested(block);
+            }
+        }
+    }
+
     fn save(self: &Rc<Self>) {
         if let Some(keeper) = &mut *self.keeper.borrow_mut() {
             keeper.save();
@@ -302,7 +365,7 @@ impl Fetcher {
         self.open_far();
     }
 
-    fn hear(self: &Rc<Self>, said: &Array) {
+    fn hear(self: &Rc<Self>, w: usize, said: &Array) {
         let n = |i| said.get(i).as_f64().unwrap_or(0.0);
         let kind = n(1) as usize;
         let mut line = self.line.borrow_mut();
@@ -322,7 +385,11 @@ impl Fetcher {
                     };
                     let here = (0..).zip(&here).map(|(i, &h)| h != 0 || on_disk(i));
                     let here: Vec<bool> = here.collect();
-                    line.add(kind, pieces, &here, self.places[kind].clone());
+                    if line.pieces(kind).is_empty() {
+                        line.add(kind, pieces, &here, self.places[kind].clone());
+                    } else {
+                        line.found(kind, &here); // by a worker that took over
+                    }
                 }
                 line.opens(kind, false);
                 self.openings.borrow_mut().opened(kind);
@@ -390,7 +457,7 @@ impl Fetcher {
                     &mut parcel,
                 );
                 if piece < FRONT && parcel.places.first().is_some_and(|&p| p >= 0.0) {
-                    parcel.send(self.worker_of(kind), tells::CAME, kind);
+                    parcel.send(&self.worker_of(kind), tells::CAME, kind);
                 }
                 self.make_room(&mut line);
             }
@@ -411,19 +478,9 @@ impl Fetcher {
                         }
                     }
                 }
-                all.send(self.worker_of(kind), tells::PLACES, kind);
+                all.send(&self.worker_of(kind), tells::PLACES, kind);
             }
-            says::RESTED => {
-                let mut resting = self.resting.borrow_mut();
-                resting
-                    .iter_mut()
-                    .filter(|r| r.0 == kind)
-                    .for_each(|r| r.1 -= 1);
-                let done = resting.iter().position(|r| r.1 == 0);
-                if let (Some(i), Some(k)) = (done, &mut *self.keeper.borrow_mut()) {
-                    k.rested(resting.swap_remove(i).0);
-                }
-            }
+            says::RESTED => self.rest(w, Some(kind)),
             says::LOADED => {
                 let why = if n(2) == 1.0 {
                     Why::Tables
@@ -533,7 +590,7 @@ impl Fetcher {
             }
         }
         if !parcel.pieces.is_empty() {
-            parcel.send(self.worker_of(kind), tells::CAME, kind);
+            parcel.send(&self.worker_of(kind), tells::CAME, kind);
         }
     }
 
@@ -593,7 +650,7 @@ impl Fetcher {
                 let kinds: Vec<u32> = mine().map(|(id, _)| id.0).collect();
                 let pieces: Vec<u32> = mine().map(|(id, _)| id.1).collect();
                 let places: Vec<f64> = mine().map(|&(_, at)| at).collect();
-                let _ = port.post_message(&Array::of5(
+                let _ = port.borrow().post_message(&Array::of5(
                     &tells::LEFT.into(),
                     &(leaving.block as u32).into(),
                     &Uint32Array::from(&kinds[..]),
@@ -602,12 +659,12 @@ impl Fetcher {
                 ));
             }
             let mut resting = self.resting.borrow_mut();
-            resting.push((leaving.block, self.workers.len()));
+            resting.push((leaving.block, (1 << self.workers.len()) - 1));
         }
     }
 
-    fn worker_of(&self, kind: usize) -> &MessagePort {
-        &self.workers[kind % self.workers.len()]
+    fn worker_of(&self, kind: usize) -> Ref<'_, MessagePort> {
+        self.workers[kind % self.workers.len()].borrow()
     }
 
     fn tell_broken(&self, kind: usize, piece: usize) {
@@ -876,7 +933,7 @@ impl Fetcher {
                 let mut parcel = Parcel::default();
                 self.keep(&mut line, kind, came, &mut parcel);
                 if !parcel.pieces.is_empty() {
-                    parcel.send(self.worker_of(kind), tells::CAME, kind);
+                    parcel.send(&self.worker_of(kind), tells::CAME, kind);
                 }
                 self.make_room(&mut line);
             }
@@ -886,9 +943,10 @@ impl Fetcher {
     }
 
     fn tell_stopped(&self, stopped: bool) {
+        self.is_stopped.set(stopped);
         let say = Array::of2(&tells::STOPPED.into(), &(stopped as u32).into());
         for port in &self.workers {
-            let _ = port.post_message(&say);
+            let _ = port.borrow().post_message(&say);
         }
     }
 

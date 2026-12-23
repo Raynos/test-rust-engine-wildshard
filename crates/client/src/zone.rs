@@ -4,28 +4,30 @@
 //! group, or a row of texture tiles, at a time, as the streamer asks for them. Pages are changed a little on the way, so
 //! that the graphics card can use each one without looking anything else up. `patch` says how.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
-use format::codec::Decoder;
 use format::field::{FieldRow, Fields, ShapeRow};
 use format::solid::{SLOT, Solid};
 use format::world::{
     FAR_TRI_FLAT, FAR_TRI_UNLIT, FarBlock, FarHeader, FarRecord, unpack_far_triangle,
     unpack_triangle,
 };
+use format::zone::today::Today;
 use format::{
     BAKED, ClipKey, Cluster, GROUND_MIPS, Instance, InstanceRun, MAX_CLUSTER_POINTS,
-    MAX_CLUSTER_TRIANGLES, Model, Mover, NONE, PAGE_SIZE, PageHeader, PageLimits, Point, Root,
-    Segment, Shard, Space, Tables, U64, cluster_flags, material_flags, page_kind, tag,
+    MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, Point, Shard,
+    Space, Tables, U64, cluster_flags, material_flags, page_kind, tag,
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::ZoneInfo;
 use stream::meta::{MAX_PARENTS, MAX_TEX};
 
-use crate::links::{Links, WANTED, kid_from};
+use crate::front::Start;
+use crate::links::{Links, kid_from};
+use crate::maps::CutMap;
+use crate::packed::{self, Source};
+use crate::pieces::{Ask, pages_of};
+use crate::plan::{Around, Kit, Lying, OF_TILES, Plan, Sheet, TileFrom};
 use crate::plants::{self, Tile};
 use crate::ups::Ups;
 
@@ -37,10 +39,6 @@ pub const MOST_KIDS: usize = 32;
 pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
 pub const COARSER_AT: usize = TEXTURES_AT + MAX_TEX * 12;
 pub const PAGES_AT: usize = COARSER_AT + MAX_PARENTS * 32;
-const TILE: usize = gpu::rows::TILE_BYTES as usize;
-/// Unpacked segments kept in case a neighbour is asked for next: up to 4 MiB. Segments of a
-/// single page or tile have no neighbours, and aren't kept.
-const KEPT_SEGMENTS: usize = 16;
 
 /// Where a zone's file is. It's never in memory as a whole.
 pub trait Body {
@@ -50,10 +48,6 @@ pub trait Body {
     fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String>;
     /// What was read isn't what the file should hold: don't keep it for another visit.
     fn is_broken(&self) {}
-    /// All of it is here and may be read in one go.
-    fn is_whole(&self) -> bool {
-        true
-    }
 }
 
 /// For the tools and the tests.
@@ -71,12 +65,21 @@ impl Body for Vec<u8> {
 /// Checks every byte that a page, a tile or a solid page is made of. For a file that came in
 /// parts; reading it all takes a moment.
 pub fn check_all(body: &dyn Body) -> Result<(), String> {
-    let (words, len) = front(body)?;
-    let shard = Shard::parse_front(&cast_slice(&words)[..len]).map_err(|e| e.to_string())?;
-    if shard.root.header.file_len.get() != body.size() {
+    let start = Start::read(body)?;
+    if start.size != body.size() {
         return Err("the file has the wrong length".into());
     }
     let mut stored = Vec::new();
+    if let Some(today) = &start.today {
+        for (i, p) in today.pieces().iter().enumerate() {
+            stored.resize(p.entry.len as usize, 0);
+            body.read(p.entry.offset, &mut stored)?;
+            let checked = today.check(i as u32, &stored);
+            checked.map_err(|e| format!("pack {i}: {e}"))?;
+        }
+        return Ok(());
+    }
+    let shard = start.shard()?;
     for s in shard.tables.segments.iter().chain(shard.tile_segments) {
         stored.resize(s.stored as usize, 0);
         body.read(s.offset.get(), &mut stored)?;
@@ -95,24 +98,6 @@ pub fn check_all(body: &dyn Body) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Everything of a file but its pages, and how many bytes of the words that is.
-pub(crate) fn front(body: &dyn Body) -> Result<(Vec<u32>, usize), String> {
-    let len = front_len(body)?;
-    let mut words = vec![0u32; len.div_ceil(4)];
-    body.read(0, &mut cast_slice_mut(&mut words)[..len])?;
-    Ok((words, len))
-}
-
-/// Reads and checks the start of a file. Returns how many bytes hold everything but its pages.
-pub fn front_len(body: &dyn Body) -> Result<usize, String> {
-    let bad = |e: format::Error| e.to_string();
-    let mut start = vec![0; (body.size() as usize).min(16)];
-    body.read(0, &mut start)?;
-    let mut root = vec![0u32; Root::len_from_prefix(&start).map_err(bad)?.div_ceil(4)];
-    body.read(0, cast_slice_mut(&mut root))?;
-    Ok(Root::parse(cast_slice(&root)).map_err(bad)?.front_len() as usize)
 }
 
 /// One pipeline the zone needs.
@@ -161,12 +146,11 @@ pub struct Facts {
     pub mips: Vec<[u32; 4]>,
     /// The far record as an ordinary page.
     pub record: Vec<u32>,
-    /// Fields of plants. `map` counts from the first word of `field_maps`.
+    /// Fields of plants. Their maps stay with the loader until they are asked for: `Zone::map`.
     pub fields: Vec<FieldRow>,
     pub plant_shapes: Vec<ShapeRow>,
     /// Whole pages, each followed by its near page.
     pub plant_pages: Vec<u32>,
-    pub field_maps: Vec<u32>,
     /// The tiles of each field, one field after another: see `plants::grid`.
     pub field_tiles: Vec<Tile>,
     /// A field and a texture block that its plants can't show without: `RealZone::field_blocks`.
@@ -216,12 +200,11 @@ pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
 }
 
 impl Facts {
-    /// Each part as its length in bytes and then its bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+    /// Hands over each part as its length in bytes and then its bytes.
+    pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
-            out.extend((bytes.len() as u32).to_le_bytes());
-            out.extend(bytes);
+            out(&(bytes.len() as u32).to_le_bytes());
+            out(bytes);
         };
         put(bytemuck::bytes_of(&self.head));
         put(cast_slice(&self.spaces));
@@ -243,24 +226,18 @@ impl Facts {
         put(cast_slice(&self.fields));
         put(cast_slice(&self.plant_shapes));
         put(cast_slice(&self.plant_pages));
-        put(cast_slice(&self.field_maps));
         put(cast_slice(&self.field_tiles));
         put(cast_slice(&self.field_blocks));
         put(cast_slice(&self.costs));
-        out
     }
 
-    /// Reads what `to_bytes` wrote, or nothing if it is something else.
-    pub fn from_bytes(mut bytes: &[u8]) -> Option<Facts> {
-        fn take<T: Pod>(from: &mut &[u8]) -> Option<Vec<T>> {
-            let (len, rest) = from.split_first_chunk::<4>()?;
-            let (part, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
-            *from = rest;
-            part.len()
-                .is_multiple_of(size_of::<T>())
-                .then(|| words(part))
+    /// Reads what `pack` handed over, or nothing if it is something else.
+    pub fn from_packed(from: &mut impl Source) -> Option<Facts> {
+        fn take<T: Pod>(from: &mut impl Source) -> Option<Vec<T>> {
+            let bytes = packed::number(from)? as usize;
+            packed::list(from, bytes)
         }
-        let b = &mut bytes;
+        let b = from;
         Some(Facts {
             head: *take::<Head>(b)?.first()?,
             spaces: take(b)?,
@@ -282,7 +259,6 @@ impl Facts {
             fields: take(b)?,
             plant_shapes: take(b)?,
             plant_pages: take(b)?,
-            field_maps: take(b)?,
             field_tiles: take(b)?,
             field_blocks: take(b)?,
             costs: take(b)?,
@@ -290,68 +266,57 @@ impl Facts {
     }
 }
 
-/// Unpacks segments, for all zones of a worker.
-#[derive(Default)]
-pub struct Unpacker {
-    decoder: Decoder,
-    /// A segment as the file has it.
-    stored: Vec<u8>,
-    /// The zone, the segment's number and its pages, last used first. Texture segments have
-    /// `TILES` added.
-    kept: Vec<([u32; 2], Vec<u32>)>,
-    zones: u32,
-}
-
 pub struct Zone {
     /// Without its pages: they stay in `body`. Borrows from `_front`, so it must be dropped first.
     shard: Shard<'static>,
     _front: Vec<u32>,
+    /// Finds the packs, if the file has any: see `front`.
+    today: Option<Box<Today>>,
+    hash: [u8; 32],
     body: Box<dyn Body>,
-    unpacker: Rc<RefCell<Unpacker>>,
-    /// This zone's number for the unpacker.
-    number: u32,
     links: Links,
     ups: Ups,
-    limits: PageLimits,
+    kit: Kit,
+    /// The same for other workers: every job has it.
+    kit_words: Vec<u32>,
     /// By group number: the first of its parts, or `NONE` for the zone's own shape.
     first_part: Vec<u32>,
 }
 
-const TILES: u32 = 1 << 31;
-
 impl Zone {
-    /// Opens a file. `tables` is what the `tables` program wrote for it, if there is such a file;
-    /// without that the whole file has to be read once, and one that isn't here whole is refused. Also returns the facts, and the shader
-    /// code of each job in them.
+    /// Opens a file that is here as a whole. `tables` is what the `tables` program wrote for it; without
+    /// that all of the file is read once. Also returns the facts, and the shader code of each job in them.
     pub fn open(
         body: Box<dyn Body>,
         tables: Option<&[u8]>,
-        unpacker: Rc<RefCell<Unpacker>>,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
-        let (words, front) = front(&*body)?;
+        let mut start = Start::read(&*body)?;
+        if start.size != body.size() {
+            return Err("only a part of the file".into());
+        }
+        let links = match tables.and_then(|t| Links::for_start(t, &start).ok()) {
+            Some(links) => links,
+            None => Links::of(&mut start, &*body)?,
+        };
+        Zone::from_start(start, body, links)
+    }
+
+    /// Opens a file of which the start and the tables are here.
+    pub fn from_start(
+        start: Start,
+        body: Box<dyn Body>,
+        links: Links,
+    ) -> Result<(Zone, Facts, Vec<String>), String> {
+        let hash = start.hash;
+        let (words, front, today) = start.into_parts();
         // SAFETY: the words live on the heap, are never changed, and the zone drops them after
         // `shard`. Nothing with this lifetime is given away: `shard()` shortens it.
         let kept = unsafe { std::slice::from_raw_parts(words.as_ptr(), words.len()) };
         let bytes = &cast_slice::<u32, u8>(kept)[..front];
         let shard = Shard::parse_front(bytes).map_err(|e| e.to_string())?;
-        if shard.root.header.file_len.get() != body.size() {
-            return Err("only a part of the file".into());
-        }
         let (mut facts, codes) = looks(&shard)?;
         let header = &shard.root.header;
         let groups = shard.tables.groups.len() as u32;
-        let ready = tables.and_then(|t| Links::from_bytes(t, &header.root_hash, groups));
-        let links = match ready {
-            Some(l) => l,
-            None if !body.is_whole() => return Err(WANTED.into()),
-            None => {
-                let len = body.size() as usize;
-                let mut file = vec![0u32; len.div_ceil(4)];
-                let file = &mut cast_slice_mut::<u32, u8>(&mut file)[..len];
-                body.read(0, file)?;
-                Links::of(&Shard::parse(file).map_err(|e| e.to_string())?)?
-            }
-        };
         let ups = Ups::of(&links, groups);
         let mut errors = vec![f32::INFINITY; groups as usize];
         let top = kid_from(&links.top);
@@ -397,23 +362,31 @@ impl Zone {
             models: shard.tables.models.len() as u32,
             movers: shard.movers.len() as u32,
         };
-        let number = {
-            let mut all = unpacker.borrow_mut();
-            all.zones += 1;
-            all.zones
-        };
+        let kit = Kit::new(limits, shard.tables.models, today.as_ref().map(|t| t.kit()));
         let zone = Zone {
             shard,
             _front: words,
+            today,
+            hash,
             body,
-            unpacker,
-            number,
             links,
             ups,
-            limits,
+            kit_words: kit.to_words(),
+            kit,
             first_part,
         };
         Ok((zone, facts, codes))
+    }
+
+    /// The map of one of its fields.
+    pub fn map(&self, field: u32) -> Result<CutMap, String> {
+        let s = &self.shard;
+        let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);
+        let odd = |e: format::Error| format!("field {field}: {e}");
+        let fields = Fields::parse(s.fields, materials, spaces).map_err(odd)?;
+        let row = fields.rows.get(field as usize).ok_or("no such field")?;
+        let samples = fields.unpack_map(field as usize).map_err(odd)?;
+        Ok(CutMap::new([row.w, row.h], samples))
     }
 
     /// The file without its pages.
@@ -421,65 +394,118 @@ impl Zone {
         &self.shard
     }
 
+    /// Bytes of its front in this worker's memory.
+    pub fn front_bytes(&self) -> u64 {
+        (self._front.len() + self.kit_words.len()) as u64 * 4
+    }
+
     /// Leads to every other checksum in the file.
     pub fn hash(&self) -> [u8; 32] {
-        self.shard.root.header.root_hash
+        self.hash
     }
 
-    /// Everything the streamer wants when it asks for a group: see `PAGES_AT`.
-    pub fn answer(&mut self, group: u32) -> Result<Vec<u8>, String> {
-        let g = *self.shard.tables.groups.get(group).ok_or("no such group")?;
+    /// What finds the packs of a zone file.
+    pub fn today(&self) -> Option<&Today> {
+        self.today.as_deref()
+    }
+
+    /// What all its answers take.
+    pub fn kit(&self) -> &Kit {
+        &self.kit
+    }
+
+    /// `Kit::from_words` reads it.
+    pub fn kit_words(&self) -> &[u32] {
+        &self.kit_words
+    }
+
+    /// Everything that an answer with pages or tiles takes, but for the bytes of the file.
+    pub fn plan(&self, ask: &Ask) -> Result<Plan, String> {
+        let (tiles, around) = match *ask {
+            Ask::Tiles(first, count) => (Some((first, count)), None),
+            Ask::Group(group) => (None, Some(self.around(group))),
+            Ask::Near(..) => (None, None),
+            Ask::Solid(_) => return Err("solid pages come as they are".into()),
+        };
+        if let Some((first, count)) = tiles {
+            return self.tiles(first, count).map(Plan::Tiles);
+        }
+        let pages = pages_of(&self.shard, ask)?;
+        let pages = pages.into_iter().map(|p| self.sheet(p));
+        let pages = pages.collect::<Result<_, _>>()?;
+        Ok(Plan::Pages { around, pages })
+    }
+
+    fn around(&self, group: u32) -> Around {
         let kids = self.links.kids(group);
-        let mut out = vec![0u32; (PAGES_AT + g.page_count as usize * PAGE_SIZE) / 4];
-        out[0] = kids.len() as u32;
-        for (i, k) in kids.iter().enumerate() {
-            out[4 + i * 8..12 + i * 8].copy_from_slice(k);
+        let part = |k: &[u32; 8]| self.first_part[kid_from(k).group as usize];
+        Around {
+            group,
+            first_part: self.first_part[group as usize],
+            kids: kids.to_vec(),
+            kid_parts: kids.iter().map(part).collect(),
+            textures: self.links.tex(group).to_vec(),
+            coarser: self.ups.of_group(&self.links, group).copied().collect(),
         }
-        let tex = self.links.tex(group);
-        out[1] = tex.len() as u32;
-        for (i, t) in tex.iter().enumerate() {
-            let at = TEXTURES_AT / 4 + i * 3;
-            out[at..at + 3].copy_from_slice(t);
-        }
-        for (i, up) in self.ups.of_group(&self.links, group).enumerate() {
-            let at = COARSER_AT / 4 + i * 8;
-            out[at..at + 8].copy_from_slice(up);
-            out[2] = i as u32 + 1;
-        }
-        for part in 0..g.page_count as u32 {
-            let number = g.first_page + part;
-            let entry = *self.shard.tables.pages.get(number).ok_or("no such page")?;
-            let at = (PAGES_AT + part as usize * PAGE_SIZE) / 4;
-            let to = &mut out[at..at + PAGE_SIZE / 4];
-            self.page(number, entry.segment, to)?;
-            format::check_page(cast_slice(to), number, &entry, &self.limits)
-                .map_err(|e| format!("page {number}: {e}"))?;
-            let first = self.first_part[group as usize];
-            let part = if first == NONE { NONE } else { first + part };
-            patch(to, group, part, self.links.kids(group), &self.first_part)
-                .map_err(|e| format!("page {number}: {e}"))?;
-            note_ball(to, self.shard.tables.models);
-        }
-        Ok(cast_slice(&out).to_vec())
     }
 
-    /// The near pages of a group's pages that have a bit in `which`, laid out like an answer
-    /// without finer groups or textures.
-    pub fn near_pages(&mut self, group: u32, which: u32) -> Result<Vec<u8>, String> {
-        let g = *self.shard.tables.groups.get(group).ok_or("no such group")?;
-        let mut out = vec![0u32; PAGES_AT / 4];
-        for part in (0..32).filter(|p| which >> p & 1 == 1) {
-            let pages = self.shard.tables.pages;
-            let owner = (part < g.page_count as u32).then(|| pages.get(g.first_page + part));
-            let number = owner.flatten().ok_or("no such page")?.near_page;
-            let entry = *pages.get(number).ok_or("no such near page")?;
-            let mut page = vec![0u32; PAGE_SIZE / 4];
-            self.page(number, entry.segment, &mut page)?;
-            format::check_page(cast_slice(&page), number, &entry, &self.limits)
-                .map_err(|e| format!("near page {number}: {e}"))?;
-            out.extend(page);
-        }
-        Ok(cast_slice(&out).to_vec())
+    fn sheet(&self, number: u32) -> Result<(PageEntry, Sheet), String> {
+        let t = &self.shard.tables;
+        let entry = *t.pages.get(number).ok_or("no such page")?;
+        let sheet = match &self.today {
+            Some(today) => Sheet::Made(today.order(number).map_err(|e| e.to_string())?),
+            None => {
+                let segment = *t.segments.get(entry.segment).ok_or("no such segment")?;
+                let segment = Lying {
+                    segment,
+                    number: entry.segment,
+                };
+                Sheet::Lies { number, segment }
+            }
+        };
+        Ok((entry, sheet))
+    }
+
+    fn tiles(&self, first: u32, count: u32) -> Result<Vec<TileFrom>, String> {
+        let end = first.checked_add(count);
+        let end = end.filter(|end| *end <= self.shard.root.header.tile_count);
+        let tile = |tile| {
+            if let Some(today) = &self.today {
+                return today.tile_pack(tile).map(TileFrom::Pack);
+            }
+            let segments = self.shard.tile_segments;
+            let i = segments.partition_point(|s| s.first_page <= tile);
+            let i = i.checked_sub(1)?;
+            let segment = Lying {
+                segment: segments[i],
+                number: OF_TILES | i as u32,
+            };
+            Some(TileFrom::Lies {
+                number: tile,
+                segment,
+            })
+        };
+        let all = end.and_then(|end| (first..end).map(tile).collect());
+        all.ok_or("no such texture tile".into())
+    }
+
+    /// Fills `out` as the file has it from byte `at` on.
+    pub fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
+        self.body.read(at, out)
+    }
+
+    /// The file's bytes there aren't what they should be.
+    pub fn is_broken(&self) {
+        self.body.is_broken();
+    }
+
+    /// Answers a question right here.
+    #[cfg(test)]
+    fn answer(&self, bench: &mut crate::plan::Bench, ask: &Ask) -> Result<Vec<u8>, String> {
+        let plan = self.plan(ask)?;
+        let read = &mut |at: u64, out: &mut [u8]| self.read(at, out);
+        let made = bench.make(1, &self.kit, &plan, read).map_err(|e| e.why)?;
+        Ok(cast_slice(&made).to_vec())
     }
 
     /// What is solid: the tables if `what` is 0, empty if the zone has none, and otherwise
@@ -491,81 +517,25 @@ impl Zone {
         };
         let bad = |e: format::Error| format!("solid page {page}: {e}");
         let solid = Solid::trusted(tables).map_err(bad)?;
-        let p = solid.pages.get(page as usize).ok_or("no such solid page")?;
-        let pages = self.shard.root.find(tag::SOLD, 0);
-        let pages = pages.ok_or("no such solid page")?.offset.get();
-        let mut stored = vec![0; p.stored as usize];
-        self.body.read(pages + p.offset as u64, &mut stored)?;
+        let mut stored = Vec::new();
+        if let Some(today) = &self.today {
+            let pack = today.solid_piece(page).ok_or("no such solid page")?;
+            let e = &today.pieces()[pack as usize].entry;
+            stored.resize(e.len as usize, 0);
+            self.body.read(e.offset, &mut stored)?;
+            today.check(pack, &stored).map_err(bad)?;
+        } else {
+            let p = solid.pages.get(page as usize).ok_or("no such solid page")?;
+            let pages = self.shard.root.find(tag::SOLD, 0);
+            let pages = pages.ok_or("no such solid page")?.offset.get();
+            stored.resize(p.stored as usize, 0);
+            self.body.read(pages + p.offset as u64, &mut stored)?;
+        }
         let mut out = Box::new([0; SLOT]);
         solid
             .unpack(page as usize, &stored, &mut out)
             .map_err(bad)?;
         Ok(cast_slice(&out[..]).to_vec())
-    }
-
-    /// `count` texture tiles in a row, one after another.
-    pub fn tiles(&mut self, first: u32, count: u32) -> Result<Vec<u8>, String> {
-        let end = first.checked_add(count);
-        if end.is_none_or(|end| end > self.shard.root.header.tile_count) {
-            return Err("no such texture tile".into());
-        }
-        let mut out = vec![0u32; count as usize * TILE / 4];
-        for (tile, to) in (first..end.unwrap_or(first)).zip(out.chunks_mut(TILE / 4)) {
-            let segments = self.shard.tile_segments;
-            let i = segments.partition_point(|s| s.first_page <= tile);
-            let i = i.checked_sub(1).ok_or("no such texture tile")?;
-            let s = segments[i];
-            self.unpack(TILES | i as u32, &s, tile, to)?;
-        }
-        Ok(cast_slice(&out).to_vec())
-    }
-
-    /// One page as the file has it.
-    fn page(&self, number: u32, segment: u32, to: &mut [u32]) -> Result<(), String> {
-        let s = self.shard.tables.segments.get(segment);
-        let s = *s.ok_or("no such segment")?;
-        self.unpack(segment, &s, number, to)
-    }
-
-    /// One page or tile of a segment; `segment` is its number among those kept.
-    fn unpack(&self, segment: u32, s: &Segment, number: u32, to: &mut [u32]) -> Result<(), String> {
-        let unpacker = &mut *self.unpacker.borrow_mut();
-        let Unpacker {
-            decoder,
-            stored,
-            kept,
-            ..
-        } = unpacker;
-        let name = [self.number, segment];
-        let place = kept.iter().position(|k| k.0 == name);
-        if let Some(i) = place {
-            kept[..=i].rotate_right(1);
-        } else {
-            stored.resize(s.stored as usize, 0);
-            self.body.read(s.offset.get(), stored)?;
-            let mut decode = |out: &mut [u32]| {
-                let done = decoder.decode(s, stored, cast_slice_mut(out));
-                done.map_err(|e| {
-                    self.body.is_broken();
-                    e.to_string()
-                })
-            };
-            if s.page_count == 1 && s.first_page == number {
-                return decode(to);
-            }
-            let mut pages = if kept.len() == KEPT_SEGMENTS {
-                kept.pop().map(|k| k.1).unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            pages.resize(s.raw as usize / 4, 0);
-            decode(&mut pages)?;
-            kept.insert(0, (name, pages));
-        }
-        let at = (number - s.first_page) as usize * PAGE_SIZE / 4;
-        let page = kept[0].1.get(at..at + PAGE_SIZE / 4);
-        to.copy_from_slice(page.ok_or("a page outside its segment")?);
-        Ok(())
     }
 }
 
@@ -581,10 +551,8 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
     facts.plant_pages = words(&fields.unpack_pages(materials, spaces).map_err(odd)?);
     for (i, row) in fields.rows.iter().enumerate() {
         let map = fields.unpack_map(i).map_err(odd)?;
-        let first = facts.field_maps.len() as u32;
-        facts.fields.push(FieldRow { map: first, ..*row });
+        facts.fields.push(*row);
         facts.field_tiles.extend(plants::tiles(row, &map));
-        facts.field_maps.extend_from_slice(cast_slice(&map));
     }
     Ok(())
 }
@@ -595,13 +563,8 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
 ///   number of its bit in `DrawEntry::hidden`;
 /// - its `group`, which we know, becomes the part that `source` was, for models;
 /// - clusters of other groups that share the page are marked with `SKIP`.
-fn patch(
-    page: &mut [u32],
-    group: u32,
-    part: u32,
-    kids: &[[u32; 8]],
-    first_part: &[u32],
-) -> Result<(), String> {
+pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32) -> Result<(), String> {
+    let (group, kids) = (around.group, &around.kids);
     let (head, _) = page.split_at_mut(size_of::<PageHeader>() / 4);
     let head: &mut PageHeader = &mut cast_slice_mut(head)[0];
     let what = match head.kind {
@@ -631,7 +594,7 @@ fn patch(
             let bit = kids.iter().position(|k| kid_from(k).group == finer);
             c.source =
                 bit.ok_or_else(|| format!("group {finer} isn't among its finer ones"))? as u32;
-            c.group = first_part[finer as usize];
+            c.group = around.kid_parts[c.source as usize];
         }
     }
     Ok(())
@@ -648,7 +611,7 @@ fn unpack_half(h: u16) -> f32 {
 
 /// Writes into a page of copies the ball that holds them all, whichever way each is turned, so that
 /// `cut_pages.wgsl` can leave out the whole page.
-fn note_ball(page: &mut [u32], models: &[Model]) {
+pub(crate) fn note_ball(page: &mut [u32], models: &[[f32; 4]]) {
     let head: PageHeader = cast_slice(&page[..size_of::<PageHeader>() / 4])[0];
     if head.kind != page_kind::INSTANCES {
         return;
@@ -660,7 +623,7 @@ fn note_ball(page: &mut [u32], models: &[Model]) {
     let copies: &[Instance] = cast_slice(copies);
     let mut all = Vec::with_capacity(copies.len());
     for run in cast_slice::<u32, InstanceRun>(runs) {
-        let [x, y, z, r] = models[run.model as usize].sphere;
+        let [x, y, z, r] = models[run.model as usize];
         let reach = glam::Vec3::new(x, y, z).length() + r;
         for c in &copies[run.first as usize..][..run.count as usize] {
             let size = c.scale.map(|s| unpack_half(s).abs());
@@ -1076,7 +1039,11 @@ mod cut_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::front::{cut, front_len, mended};
     use crate::links::kid_words;
+    use crate::pieces::Pieces;
+    use crate::plan::{self, Bench};
+    use format::Model;
     use stream::ChildRef;
 
     #[test]
@@ -1132,6 +1099,12 @@ mod tests {
         }
     }
 
+    fn all_bytes(facts: &Facts) -> Vec<u8> {
+        let mut out = Vec::new();
+        facts.pack(&mut |bytes| out.extend(bytes));
+        out
+    }
+
     #[test]
     fn facts_survive_the_trip() {
         let facts = Facts {
@@ -1150,9 +1123,10 @@ mod tests {
             record: vec![9; 4096],
             ..Default::default()
         };
-        let bytes = facts.to_bytes();
-        assert_eq!(Facts::from_bytes(&bytes), Some(facts));
-        assert_eq!(Facts::from_bytes(&bytes[..bytes.len() - 1]), None);
+        let bytes = all_bytes(&facts);
+        assert_eq!(Facts::from_packed(&mut &bytes[..]), Some(facts));
+        let short = &mut &bytes[..bytes.len() - 1];
+        assert_eq!(Facts::from_packed(short), None);
     }
 
     pub fn page_with(clusters: &[Cluster]) -> Vec<u32> {
@@ -1179,12 +1153,15 @@ mod tests {
         };
         let clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
         let kids = [kid(8), kid(9)];
-        let mut first_part = vec![NONE; 10];
-        first_part[9] = 21;
 
         let mut page = page_with(&clusters);
-        let kids = kids.map(|k| kid_words(&k));
-        patch(&mut page, 4, 20, &kids, &first_part).unwrap();
+        let around = Around {
+            group: 4,
+            kids: kids.iter().map(kid_words).collect(),
+            kid_parts: vec![NONE, 21],
+            ..Default::default()
+        };
+        patch(&mut page, &around, 20).unwrap();
         let head: &PageHeader = &cast_slice(&page[..16])[0];
         assert_eq!(head.stamp.0, [PageUse::Model as u32, 20]);
         let c: &[Cluster] = cast_slice(&page[16..64]);
@@ -1193,7 +1170,11 @@ mod tests {
         assert_eq!((c[2].source, c[2].triangle_count), (SKIP, 0));
 
         // A finer group nobody listed would never be hidden, so the page is refused.
-        assert!(patch(&mut page_with(&clusters), 4, NONE, &kids[..1], &first_part).is_err());
+        let fewer = Around {
+            kids: around.kids[..1].to_vec(),
+            ..around
+        };
+        assert!(patch(&mut page_with(&clusters), &fewer, NONE).is_err());
     }
 
     /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one.
@@ -1210,14 +1191,12 @@ mod tests {
             assert!(check_all(&broken).is_err(), "byte {at}");
         }
         assert!(check_all(&file[..file.len() - 1].to_vec()).is_err());
-        let (mut zone, facts, codes) =
-            Zone::open(Box::new(file.clone()), None, Rc::default()).unwrap();
+        let (zone, facts, codes) = Zone::open(Box::new(file.clone()), None).unwrap();
         // Tables from a file of their own say the same, and those of another shard are refused.
         let root = zone.hash();
         let tables = zone.links.to_bytes(&root);
-        let (again, same, _) =
-            Zone::open(Box::new(file.clone()), Some(&tables), Rc::default()).unwrap();
-        assert!(again.links == zone.links && same.to_bytes() == facts.to_bytes());
+        let (again, same, _) = Zone::open(Box::new(file.clone()), Some(&tables)).unwrap();
+        assert!(again.links == zone.links && all_bytes(&same) == all_bytes(&facts));
         let n = zone.shard.tables.groups.len() as u32;
         assert!(Links::from_bytes(&tables, &root, n).is_some());
         assert!(Links::from_bytes(&tables, &[7; 32], n).is_none());
@@ -1229,10 +1208,12 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("job {}: {}", job.kind, e.emit_to_string(code)));
         }
+        let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
         let real = stream::real::RealZone::read(&file).unwrap();
         for g in 0..groups {
-            let answer = zone.answer(g).unwrap_or_else(|e| panic!("group {g}: {e}"));
+            let answer = zone.answer(bench, &Ask::Group(g));
+            let answer = answer.unwrap_or_else(|e| panic!("group {g}: {e}"));
             assert!(answer.len() > PAGES_AT);
             let head: Vec<u32> = self::words(&answer[..PAGES_AT]);
             let coarser = &head[COARSER_AT / 4..].as_chunks::<8>().0[..head[2] as usize];
@@ -1248,7 +1229,7 @@ mod tests {
                 .fold(0, |w, p| w | 1 << p);
             if which != 0 {
                 let answer = zone
-                    .near_pages(g, which)
+                    .answer(bench, &Ask::Near(g, which))
                     .unwrap_or_else(|e| panic!("{g}: {e}"));
                 assert_eq!(
                     answer.len(),
@@ -1264,6 +1245,169 @@ mod tests {
             codes.len(),
             facts.fields.len()
         );
+    }
+
+    /// `BOTH_FORMS=/path/x.new,/path/x.wshard cargo test -p client` compares a zone file with the shard
+    /// that `cook back` made of it: every answer is the same, byte for byte, also by way of another worker.
+    #[test]
+    fn a_zone_file_answers_as_its_shard_does() {
+        let Ok(paths) = std::env::var("BOTH_FORMS") else {
+            return;
+        };
+        let (new, old) = paths.split_once(',').unwrap();
+        let [new, old] = [new, old].map(|p| std::fs::read(p).unwrap());
+        check_all(&new).unwrap();
+        let from_pieces = [&new, &old].map(|file| opens_from_its_front(file));
+        let (new, facts, codes) = Zone::open(Box::new(new), None).unwrap();
+        let (old, old_facts, old_codes) = Zone::open(Box::new(old), None).unwrap();
+        assert!(new.today().is_some() && old.today().is_none());
+        assert_ne!(new.hash(), old.hash());
+        assert!(all_bytes(&facts) == all_bytes(&old_facts) && codes == old_codes);
+        assert_eq!(new.links.differs_from(&old.links), None);
+        let kit = Kit::from_words(new.kit_words()).unwrap();
+        assert!(&kit == new.kit());
+        let [mut here, mut there, mut olds] = [0; 3].map(|_| Bench::default());
+        let (mut asks, t) = (Vec::new(), &old.shard.tables);
+        for g in 0..t.groups.len() as u32 {
+            asks.push(Ask::Group(g));
+            let group = t.groups.get(g).unwrap();
+            let near = |p: &u32| t.pages.get(group.first_page + p).unwrap().near_page != NONE;
+            let pages = 0..group.page_count as u32;
+            match pages.filter(near).fold(0, |w, p| w | 1 << p) {
+                0 => {}
+                which => asks.push(Ask::Near(g, which)),
+            }
+        }
+        let tiles = old.shard.root.header.tile_count;
+        asks.extend(
+            (0..tiles)
+                .step_by(20)
+                .map(|t| Ask::Tiles(t, 20.min(tiles - t))),
+        );
+        for (zone, pieces) in [&new, &old].into_iter().zip(&from_pieces) {
+            for a in &asks {
+                let needs = pieces.needs(zone.shard(), zone.today(), a).unwrap();
+                zone.plan(a).unwrap().reads(|from, len| {
+                    let (piece, _) = pieces.at(from, len as usize).unwrap();
+                    assert!(needs.contains(&piece), "{a:?} doesn't name piece {piece}");
+                });
+            }
+        }
+        // As they come in a flight: a few at a time from all over the file. Then in its order.
+        let n = asks.len();
+        let mut mixed: Vec<&Ask> = (0..n).map(|i| &asks[(i * 7_919) % n]).collect();
+        mixed.extend(&asks);
+        for some in mixed.chunks(3) {
+            let plans = some.iter().zip(0..);
+            let plans = plans.map(|(a, i)| ([5, i], new.plan(a).unwrap()));
+            let read = &mut |at: u64, out: &mut [u8]| new.read(at, out);
+            let job = plan::Job::new(9, plans.collect(), read).unwrap();
+            let job = plan::Job::from_words(&job.to_words(), job.bytes.clone()).unwrap();
+            let mut made = Vec::new();
+            job.make(&mut there, &kit, |_, m| made.push(m.unwrap()));
+            for (ask, made) in some.iter().zip(&made) {
+                let wanted = old.answer(&mut olds, ask).unwrap();
+                assert!(cast_slice::<u32, u8>(made) == wanted, "{ask:?}");
+            }
+        }
+        // Whatever a wrong number does to a job, no loader dies of it.
+        let mut luck = 0x9e37_79b9u32;
+        let mut dice = |n: usize| {
+            luck ^= luck << 13;
+            luck ^= luck >> 17;
+            luck ^= luck << 5;
+            luck as usize % n
+        };
+        let mut refused = 0;
+        for _ in 0..3_000 {
+            let plans = vec![([5, 0], new.plan(mixed[dice(n)]).unwrap())];
+            let read = &mut |at: u64, out: &mut [u8]| new.read(at, out);
+            let job = plan::Job::new(9, plans, read).unwrap();
+            let (mut words, mut kit_words) = (job.to_words(), new.kit_words().to_vec());
+            let list = match dice(4) {
+                0 => &mut kit_words,
+                _ => &mut words,
+            };
+            let at = dice(list.len());
+            list[at] = match dice(4) {
+                0 => list[at].wrapping_add(1),
+                1 => list[at] ^ 1 << dice(32),
+                2 => u32::MAX,
+                _ => dice(1 << 31) as u32,
+            };
+            let (job, kit) = (
+                plan::Job::from_words(&words, job.bytes),
+                Kit::from_words(&kit_words),
+            );
+            match job.zip(kit) {
+                Some((job, kit)) => {
+                    let bench = &mut Bench::default();
+                    job.make(bench, &kit, |_, m| refused += m.is_err() as u32);
+                }
+                None => refused += 1,
+            }
+        }
+        println!("{refused} of 3000 changed jobs were refused");
+        for a in asks.iter().step_by(17) {
+            let [made, wanted] = [new.answer(&mut here, a), old.answer(&mut olds, a)];
+            assert!(made == wanted, "{a:?}");
+        }
+        let solids = match old.shard.root.find(tag::SOLD, 0) {
+            Some(_) => Solid::trusted(old.shard.solid).unwrap().pages.len() as u32,
+            None => 0,
+        };
+        for page in 0..=solids {
+            assert!(new.solid(page) == old.solid(page), "solid page {page}");
+        }
+        println!("{n} questions, {tiles} tiles, {solids} solid pages");
+    }
+
+    /// Opens a file as a loader does, that has only its front: also as it lies on disk later.
+    fn opens_from_its_front(file: &[u8]) -> Pieces {
+        let start = |n: usize| front_len(&file[..n]).unwrap();
+        let len = start(20_000).unwrap();
+        assert!(start(12).is_none() && len < file.len());
+        let front = &file[..len];
+        assert!(Start::of(&front[..len - 1]).is_err());
+        let whole = Start::read(&file.to_vec()).unwrap();
+        let pieces = Pieces::of(&whole).unwrap();
+        let stored = cut(front);
+        for front in [front.to_vec(), mended(stored.clone())] {
+            let s = Start::of(&front).unwrap();
+            assert!(
+                (s.hash, s.size, s.bytes().len()) == (whole.hash, whole.size, whole.bytes().len())
+            );
+            assert!(Pieces::of(&s).unwrap() == pieces);
+        }
+        // Nothing lies on disk twice, and nothing is left out but the room between two packs.
+        let place = |p: &crate::order::Piece| (p.at, p.at + p.len as u64);
+        let mut places: Vec<(u64, u64)> = pieces.list.iter().map(place).collect();
+        places.sort_unstable();
+        let ends = places.iter().map(|p| p.1);
+        // A shard's chunks begin at whole blocks of 4 KB.
+        let room = if whole.today.is_some() { 16 } else { 4_096 };
+        for (end, next) in ends.zip(places[1..].iter().map(|p| p.0).chain([file.len() as u64])) {
+            // The coarse packs lie in the middle of the front, and the rest of it comes behind them.
+            let end = if end < len as u64 && next >= len as u64 {
+                len as u64
+            } else {
+                end
+            };
+            assert!(
+                (end..end + room).contains(&next),
+                "between {end} and {next}"
+            );
+        }
+        let of_pieces: u64 = pieces.list.iter().map(|p| p.len as u64).sum();
+        assert!(stored.len() as u64 + of_pieces <= file.len() as u64);
+        let longest = pieces.list.iter().map(|p| p.len).max();
+        let first = pieces.list.iter().filter(|p| p.first).count();
+        println!(
+            "front {len}, on disk {}, {} pieces, {first} first, longest {longest:?}",
+            stored.len(),
+            pieces.list.len()
+        );
+        pieces
     }
 
     #[test]
@@ -1297,7 +1441,7 @@ mod tests {
         };
         cast_slice_mut::<u32, Instance>(&mut page[20..36])
             .copy_from_slice(&[copy(-20.0, 0x3c00), copy(20.0, 0x4000)]);
-        note_ball(&mut page, &[Zeroable::zeroed(), model]);
+        note_ball(&mut page, &[[0.0; 4], model.sphere]);
         // Turned any way, the first reaches 5 m from where it stands, the second 10 m.
         let ball = [10, 11, 12, 13].map(|i| f32::from_bits(page[i]));
         assert_eq!(ball, [2.5, 10.0, 0.0, 27.5]);

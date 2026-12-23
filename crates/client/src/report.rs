@@ -221,6 +221,11 @@ pub enum Now {
     SeatsFilled,
     /// Rows of lists of zones and kinds that a frame goes through.
     RowsVisited,
+    /// Milliseconds that each loader has worked on answers: see `world::LOADERS`.
+    LoaderMs,
+    LoaderMs2,
+    LoaderMs3,
+    LoaderMs4,
     /// Pages in graphics memory.
     Pages,
     PagesCopied,
@@ -708,6 +713,11 @@ pub fn results(f: &Facts) -> String {
     ] {
         j.key(k).number(now(n));
     }
+    j.key("loader_ms_ever").open('[');
+    for i in 0..4 {
+        j.number(f.now[Now::LoaderMs as usize + i]);
+    }
+    j.close(']');
     j.key("full").open('{');
     for (i, k) in STREAM_LIMITS.iter().enumerate() {
         j.key(k).number(f.now[Now::LimitPages as usize + i]);

@@ -8,12 +8,14 @@
 //! Where the disk can't be used, or while another page uses it, the last few pieces stay in memory.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpu::js::message;
+use js_sys::Array;
 use wasm_bindgen_futures::JsFuture;
 
+use crate::desk::Desk;
 use crate::pieces::Pieces;
 use crate::shelf::{HEAD, Id, Leaving, Shelf};
 use crate::steps::sleep;
@@ -28,8 +30,11 @@ const BLOCK: u32 = 4 << 20;
 /// Fewer blocks aren't worth it, and so much of what the browser allows is left free.
 const LEAST: u64 = 10;
 const LEAVE_FREE: u64 = 50 << 20;
-/// Bytes of packed pieces that a worker keeps in memory where they aren't on disk.
+/// Bytes of packed pieces that a worker keeps in memory where it can't read the disk. In Safari's engine only
+/// one worker can. See `desk`.
 const IN_MEMORY: usize = 16 << 20;
+/// So many of them may be for open questions. The rest is for what comes back soon.
+const FOR_OPEN: usize = 12 << 20;
 
 const FOLDER: &str = "shelf";
 const FILE: &str = "pieces";
@@ -242,11 +247,22 @@ impl Keeper {
 }
 
 /// Reads for all zones of one worker.
-#[derive(Default)]
 pub struct Reader {
     disk: RefCell<Option<Disk>>,
-    /// Pieces that aren't on disk, the oldest first.
-    memory: RefCell<VecDeque<(Id, Vec<u8>)>>,
+    /// Pieces that aren't on disk, and the questions that they are for.
+    pub desk: RefCell<Desk<Array>>,
+    /// Pieces came as bytes although this worker can read the disk: it is full.
+    by_hand: Cell<bool>,
+}
+
+impl Default for Reader {
+    fn default() -> Reader {
+        Reader {
+            disk: RefCell::default(),
+            desk: RefCell::new(Desk::new(FOR_OPEN)),
+            by_hand: Cell::default(),
+        }
+    }
 }
 
 impl Reader {
@@ -264,6 +280,13 @@ impl Reader {
     pub fn has_disk(&self) -> bool {
         self.disk.borrow().is_some()
     }
+    /// What questions take has to lie in memory.
+    pub fn needs_memory(&self) -> bool {
+        !self.has_disk() || self.by_hand.get()
+    }
+    pub fn comes_by_hand(&self) {
+        self.by_hand.set(true);
+    }
     /// So many bytes of the disk.
     pub fn part(&self, at: u64, len: u32) -> Option<Vec<u8>> {
         let mut bytes = vec![0; len as usize];
@@ -272,26 +295,20 @@ impl Reader {
 
     /// Keeps a piece in memory. Returns those that had to go.
     pub fn remember(&self, id: Id, bytes: Vec<u8>) -> Vec<Id> {
-        let mut memory = self.memory.borrow_mut();
-        memory.push_back((id, bytes));
-        let mut held: usize = memory.iter().map(|m| m.1.len()).sum();
-        let mut gone = Vec::new();
-        while held > IN_MEMORY && memory.len() > 1 {
-            if let Some((id, bytes)) = memory.pop_front() {
-                held -= bytes.len();
-                gone.push(id);
-            }
-        }
-        gone
+        let memory = &mut self.desk.borrow_mut().memory;
+        memory.put(id, bytes);
+        memory.trim(IN_MEMORY)
     }
 
-    fn recall(&self, id: Id, out: &mut [u8]) -> bool {
-        let memory = self.memory.borrow();
-        let found = memory.iter().find(|m| m.0 == id && m.1.len() == out.len());
-        if let Some((_, bytes)) = found {
+    /// Fills `out` from a piece in memory, from its byte `inside` on.
+    fn recall(&self, id: Id, inside: u64, out: &mut [u8]) -> bool {
+        let desk = self.desk.borrow();
+        let found = desk.memory.get(id);
+        let bytes = found.and_then(|m| m.get(inside as usize..)?.get(..out.len()));
+        if let Some(bytes) = bytes {
             out.copy_from_slice(bytes);
         }
-        found.is_some()
+        bytes.is_some()
     }
 }
 
@@ -301,8 +318,6 @@ pub struct Kept {
     reader: Rc<Reader>,
     pub pieces: Pieces,
     size: u64,
-    /// Everything before the pieces, while the zone is being opened.
-    front: RefCell<Vec<u8>>,
     /// By piece: its place on disk.
     places: RefCell<HashMap<u32, u64>>,
     /// The piece that was read last.
@@ -310,31 +325,20 @@ pub struct Kept {
 }
 
 impl Kept {
-    pub fn new(zone: usize, reader: Rc<Reader>, pieces: Pieces, size: u64, front: &[u8]) -> Kept {
+    pub fn new(zone: usize, reader: Rc<Reader>, pieces: Pieces, size: u64) -> Kept {
         Kept {
             zone: zone as u32,
             reader,
             pieces,
             size,
-            front: RefCell::new(front.to_vec()),
             places: RefCell::default(),
             last: Cell::new(None),
         }
     }
 
-    /// The zone is open and has its own copy of the front.
-    pub fn is_open(&self) {
-        *self.front.borrow_mut() = Vec::new();
-    }
-
-    /// The file up to its pieces. Empty once the zone is open.
-    pub fn front(&self) -> Vec<u8> {
-        self.front.borrow().clone()
-    }
-
     pub fn has(&self, piece: usize) -> bool {
         let id = (self.zone, piece as u32);
-        let memory = || self.reader.memory.borrow().iter().any(|m| m.0 == id);
+        let memory = || self.reader.desk.borrow().memory.get(id).is_some();
         self.places.borrow().contains_key(&(piece as u32)) || memory()
     }
 
@@ -352,35 +356,31 @@ impl Kept {
         self.last.set(None);
     }
 
-    /// What was read last is wrong. Returns the piece, and where it should have been on disk.
-    pub fn was_wrong(&self) -> Option<(usize, Option<u64>)> {
-        let piece = self.last.take()?;
+    /// The piece that was read last.
+    pub fn last_read(&self) -> Option<usize> {
+        self.last.take()
+    }
+
+    /// A piece is wrong. Returns where it should have been on disk.
+    pub fn forget(&self, piece: usize) -> Option<u64> {
         let id = (self.zone, piece as u32);
-        self.reader.memory.borrow_mut().retain(|m| m.0 != id);
-        Some((piece, self.places.borrow_mut().remove(&(piece as u32))))
+        self.reader.desk.borrow_mut().memory.remove(id);
+        self.places.borrow_mut().remove(&(piece as u32))
     }
 }
 
 impl Body for Rc<Kept> {
-    fn is_whole(&self) -> bool {
-        false
-    }
     fn size(&self) -> u64 {
         self.size
     }
     fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
-        let front = self.front.borrow();
-        if let Some(part) = front.get(at as usize..at as usize + out.len()) {
-            out.copy_from_slice(part);
-            return Ok(());
-        }
-        let piece = self.pieces.at(at).ok_or("no piece begins there")?;
+        let (piece, inside) = self.pieces.at(at, out.len()).ok_or("no piece holds that")?;
         self.last.set(Some(piece));
-        if self.reader.recall((self.zone, piece as u32), out) {
+        if self.reader.recall((self.zone, piece as u32), inside, out) {
             return Ok(());
         }
         let place = self.places.borrow().get(&(piece as u32)).copied();
         let place = place.ok_or("a piece of the file isn't here")?;
-        self.reader.read(place, out)
+        self.reader.read(place + inside, out)
     }
 }

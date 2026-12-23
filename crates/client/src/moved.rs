@@ -4,17 +4,16 @@
 //! TAKE IT OUT WHEN THE ZONES ARE ONLINE IN THEIR NEW FORM: every file is new then anyway. That is this file,
 //! and the places in `loader.rs`, `kept.rs` and `store.rs` that name it.
 
-use bytemuck::{cast_slice, cast_slice_mut};
-use format::Shard;
 use gpu::js::obj;
 use js_sys::Date;
 use wasm_bindgen_futures::JsFuture;
 
+use crate::front::Start;
 use crate::kept::{FRONT, Keeper, MOST, sealed};
 use crate::pieces::Pieces;
 use crate::steps::{Steps, sleep};
 use crate::store::{self, Disk, Hash, file_name};
-use crate::zone::{Body, front_len};
+use crate::zone::Body;
 
 /// So often the worker says how far it is and hears messages, in milliseconds. By time and not by bytes: a
 /// slow phone needs much longer for the same.
@@ -120,15 +119,9 @@ async fn take(
     put: &mut Vec<(u32, u32)>,
     progress: &mut Progress<'_>,
 ) -> Result<(), String> {
-    let len = front_len(file)?;
-    if len as u64 > file.size() {
-        return Err("only a part of its front is here".into());
-    }
-    let mut words = vec![0u32; len.div_ceil(4)];
-    file.read(0, &mut cast_slice_mut(&mut words)[..len])?;
-    let front = &cast_slice(&words)[..len];
-    let shard = Shard::parse_front(front).map_err(|e| e.to_string())?;
-    if shard.root.header.root_hash != *hash {
+    // Those releases knew no other files than shards.
+    let start = Start::read(file)?;
+    if start.hash != *hash || start.today.is_some() {
         return Err("another version".into());
     }
     let mut keep = |keeper: &mut Keeper, number: u32, bytes: &[u8]| {
@@ -142,11 +135,11 @@ async fn take(
         }
         Ok(())
     };
-    for (number, part) in sealed(FRONT, front) {
+    for (number, part) in sealed(FRONT, start.bytes()) {
         keep(keeper, number, &part)?;
     }
     let mut bytes = Vec::new();
-    for (i, p) in (0..).zip(&Pieces::of(&shard)?.list) {
+    for (i, p) in (0..).zip(&Pieces::of(&start)?.list) {
         if p.at + p.len as u64 > file.size() {
             break;
         }

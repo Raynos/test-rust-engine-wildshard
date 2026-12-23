@@ -9,11 +9,15 @@
 //!
 //! The modules above those have no browser in them and are tested natively.
 
+pub mod board;
 pub mod brief;
 pub mod camera;
+pub mod closing;
+pub mod desk;
 pub mod feet;
 pub mod fit;
 pub mod flight;
+pub mod front;
 pub mod grade;
 pub mod held;
 pub mod hiding;
@@ -26,8 +30,10 @@ pub mod mover;
 pub mod needs;
 pub mod openings;
 pub mod order;
+pub mod packed;
 pub mod params;
 pub mod pieces;
+pub mod plan;
 pub mod plants;
 pub mod report;
 pub mod rooms;
@@ -52,9 +58,13 @@ mod fetcher;
 #[cfg(target_arch = "wasm32")]
 mod hero;
 #[cfg(target_arch = "wasm32")]
+mod jobs;
+#[cfg(target_arch = "wasm32")]
 mod kept;
 #[cfg(target_arch = "wasm32")]
 mod loader;
+#[cfg(target_arch = "wasm32")]
+mod loaders;
 #[cfg(target_arch = "wasm32")]
 mod moved;
 #[cfg(target_arch = "wasm32")]

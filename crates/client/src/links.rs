@@ -8,11 +8,13 @@
 
 use bytemuck::{Pod, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
-use format::{NONE, Shard};
+use format::zone::today::Today;
+use format::{NONE, PAGE_SIZE, Shard};
 use stream::meta::MAX_TEX;
 use stream::{ChildRef, TexRef, costs, real};
 
-use crate::zone::{MOST_KIDS, words};
+use crate::front::Start;
+use crate::zone::{Body, MOST_KIDS, words};
 
 /// `WSTABLE1`, and then the fingerprint of the code that works these tables out: see `build.rs`.
 /// Whoever steers the streamer doesn't change it.
@@ -79,6 +81,28 @@ impl Making {
         self.costs.add(shard, s, raw)
     }
 
+    /// The same for the pages of a zone file, which has no segments: they are made from its packs.
+    fn add_made(
+        &mut self,
+        shard: &Shard,
+        number: usize,
+        today: &mut Today,
+        body: &dyn Body,
+    ) -> Result<(), String> {
+        let s = shard.tables.segments.get(number as u32);
+        let mut s = *s.ok_or("no such segment")?;
+        s.raw = s.page_count as u32 * PAGE_SIZE as u32;
+        self.room.resize(s.raw as usize / 4, 0);
+        let pages = self.room.as_chunks_mut::<{ PAGE_SIZE / 4 }>().0;
+        for (page, to) in (s.first_page..).zip(pages) {
+            let made = today.page(page, &mut |at, out| body.read(at, out), to);
+            made.map_err(|e| format!("page {page}: {e}"))?;
+        }
+        let raw = cast_slice(&self.room);
+        self.real.add(shard, &s, raw)?;
+        self.costs.add(shard, &s, raw)
+    }
+
     /// Once it has all segments of pages.
     pub fn end(self, shard: &Shard) -> Result<Links, String> {
         let real = self.real.end(shard)?;
@@ -105,14 +129,60 @@ impl Making {
 }
 
 impl Links {
-    /// Works it all out for a shard that is here as a whole.
-    pub fn of(shard: &Shard) -> Result<Links, String> {
-        let mut making = Making::new(shard);
+    /// Works it all out for a file that is here as a whole.
+    pub fn of(start: &mut Start, body: &dyn Body) -> Result<Links, String> {
+        let mut today = start.today.take();
+        let shard = start.shard()?;
+        let mut making = Making::new(&shard);
+        let mut stored = Vec::new();
         for (i, s) in shard.tables.segments.iter().enumerate() {
-            let stored = shard.segment_bytes(s).map_err(|e| e.to_string())?;
-            making.add(shard, i, stored)?;
+            if let Some(today) = &mut today {
+                making.add_made(&shard, i, today, body)?;
+                continue;
+            }
+            stored.resize(s.stored as usize, 0);
+            body.read(s.offset.get(), &mut stored)?;
+            making.add(&shard, i, &stored)?;
         }
-        making.end(shard)
+        let links = making.end(&shard);
+        start.today = today;
+        links
+    }
+
+    /// The first thing that isn't the same in both, for tests.
+    #[cfg(test)]
+    pub fn differs_from(&self, other: &Links) -> Option<String> {
+        fn first<T: PartialEq + std::fmt::Debug>(what: &str, a: &[T], b: &[T]) -> Option<String> {
+            let at = a.iter().zip(b).position(|(a, b)| a != b);
+            let at = at.or((a.len() != b.len()).then_some(a.len().min(b.len())))?;
+            let all = a.iter().zip(b).filter(|(a, b)| a != b).count();
+            let (na, nb) = (a.len(), b.len());
+            Some(format!(
+                "{what}: {all} of {na} and {nb}, first {at}: {:?} {:?}",
+                a.get(at),
+                b.get(at)
+            ))
+        }
+        let (a, b) = (self, other);
+        let parts = [
+            first("top", &a.top, &b.top),
+            first("far pages", &[a.far_pages], &[b.far_pages]),
+            first("picture", &a.picture, &b.picture),
+            first("first_kid", &a.first_kid, &b.first_kid),
+            first("kids", &a.kids, &b.kids),
+            first("first_tex", &a.first_tex, &b.first_tex),
+            first("tex", &a.tex, &b.tex),
+            first("field_blocks", &a.field_blocks, &b.field_blocks),
+            first("costs", &a.costs, &b.costs),
+        ];
+        let parts: Vec<String> = parts.into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join("; "))
+    }
+
+    /// The tables of a file, if they are its own and made for this program.
+    pub fn for_start(tables: &[u8], start: &Start) -> Result<Links, String> {
+        let groups = start.shard()?.tables.groups.len() as u32;
+        Links::from_bytes(tables, &start.hash, groups).ok_or(WANTED.into())
     }
 
     /// Finer groups, in the order of the bits in `DrawEntry::hidden`.

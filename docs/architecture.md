@@ -377,7 +377,7 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 - *Until then* the kind's far record from the world file stands there, and `Brain::shut` keeps the
   streamer from asking for anything.
 
-**Decided on 2026-12-22, only the opening is built: a kind opens when it comes near and closes when it's far.**
+**Decided on 2026-12-22: a kind opens when it comes near and closes when it's far.**
 It fills in points 1, 7 and 8 for main memory, and is about memory only: everything within 5 x 5 is
 still downloaded ahead at full speed, seen or not.
 
@@ -386,9 +386,12 @@ still downloaded ahead at full speed, seen or not.
 - *What a loader drops* is its own affair, and the page isn't told. The one unused longest goes first,
   even if it has a seat: up to 640 kinds have one on rung 0. What the seat has on the card stays. A
   question or an `open` for a dropped kind opens it again.
-- *How much stays open* in all loaders is fixed by the page's size: 48 MB on phones, 96 MB on
-  computers. None of the 3 x 3 round the camera is dropped, even over the limit; the report says when
-  that happens and by how much.
+- *How much stays open* in all loaders is fixed by the page's size: 64 MB on phones, 96 MB on
+  computers. All loaders share that room and see on the board what the others have. None of the 3 x 3
+  round the camera is dropped, even over the limit, and none that was asked about in the last 2 s
+  until half as much again is open. Our ten zones have 56 MB in the new form. With 48 MB in four
+  fixed shares, three zones of one loader kept dropping each other, and a phone's picture never got
+  sharp (2026-12-23).
 - *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
   (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
   Without a disk, front and tables are downloaded again, and the loading screen says so.
@@ -425,7 +428,7 @@ still downloaded ahead at full speed, seen or not.
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 767 | **256, too many** (191 a zone) |
 | *4:* own pipelines with a draw list; *2:* skies | 80; 12 | 20; 1 |
-| *0 and 1:* fronts and links, four loaders | 48 MB, 96 on computers | 5.4 MB |
+| *0 and 1:* fronts and links, four loaders | 64 MB, 96 on computers | 5.4 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is
 between 9 and 1,000 kinds, or between 33 x 33 and 81 x 81 cells.
