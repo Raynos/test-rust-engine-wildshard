@@ -10,7 +10,9 @@
 <script>
   // Whatever can begin before the engine's code is here begins now, side by side: that code itself, and the
   // drawing worker, which asks for the graphics card. `spawn_worker` in start.rs takes them from here.
-  if (crossOriginIsolated) {
+  // After "Remove the saved world" nothing begins that would hold it open, or bring it back: see `menu.js`.
+  try { window.held = sessionStorage.getItem("remove-world"); } catch { /* no storage */ }
+  if (crossOriginIsolated && !window.held) {
     /** A worker that has said it is there. If its script doesn't come, Safari only sends an error without words. */
     const start = (name, tries = 3) => new Promise((there, gone) => {
       const worker = new Worker("./worker.js", { type: "module", name });
@@ -283,6 +285,7 @@
 <script src="./touch.js" defer></script>
 <script type="module">
   const screen = window.loadingScreen;
+  if (window.held) await new Promise(() => {});              // PLAY loads the page again
   try {
     const { default: init, page_main } = await import("./client.js");
     const { begun } = window;

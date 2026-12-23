@@ -267,6 +267,17 @@ The loader gives up what is missing of it, goes on with the rest and asks again 
 all such zones, with **Reload** (or R) and **Close** (or X), and the zone's row says "in part". When the
 server gives the file again, `{step: "back", value: address, zone}` takes the zone off the panel.
 
+**A loader that dies or stands still** leaves its work to another one, which says `{step: "left", value: "a job"}`
+or `"a slot"`. Nothing on the screen changes; the page sends one report in each visit.
+
+**The saved world.** Settings says how much of the world this browser keeps and removes it. While the world is
+loaded the number is the loader's (`rest`); before that it says "up to" and the files' length, because the file has
+its full length from the start. The loader holds the file
+open, and the browser removes no open file. So the button leaves a mark in `sessionStorage` (`remove-world`) and
+loads the page again. With that mark (`window.held`) nothing starts: no worker, no engine, no download. The menu
+removes the folders `shelf` and `zones`, and PLAY loads the page once more, as always. If another tab has the world
+open, it stays, and the menu says so.
+
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu:
 then the download goes on at full speed, and a line in the corner says how much is still to come. On

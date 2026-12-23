@@ -24,6 +24,8 @@
     document.getElementById("loading").remove();
     return;
   }
+  // Nothing loads now: the menu removes the saved world, and PLAY loads the page again.
+  if (window.held) return;
   const query = new URLSearchParams(location.search);
   const root = document.getElementById("loading");
   const el = (name) => root.querySelector(`[data-el=${name}]`);
@@ -480,6 +482,12 @@
       if (!renewedBox?.isConnected) return;
       if (renewed.size) sayRenewed(); else hide(renewedBox);
     },
+    /** A loader died or stood still, and another one has taken over `what` it had. Nobody loses anything, so
+     *  only the report says it. */
+    left(what) {
+      note(`A loader left ${what}, and another one took it over`);
+      send("left", report());
+    },
   };
   /** The zone and its name by the file's address: without a number, `zone` would be the one that is just being read. */
   function zoneOf(address, zone) {
@@ -571,7 +579,7 @@
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
-    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
+    if (gone && !faulty && ["rest", "part", "too_much", "changed", "back", "left"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   function goOn() {
@@ -1116,6 +1124,9 @@
     p.card.start();
     note(`Engine code here${size ? `, ${mb(size)}` : ""}`);
   };
+
+  /** Bytes of the world that lie on this computer's disk by now, as the loader counts them, or null. */
+  hear.saved = () => (rest?.total ? rest.total - rest.missing : null);
 
   /** For test tools: when each part of the start began and ended, in ms since the page was opened. */
   hear.phases = () => {

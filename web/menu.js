@@ -29,6 +29,8 @@
   /** So many cards at most, however many kinds of zone the world has. */
   const CARDS = 12;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
+  /** The world lies in two folders of the browser's own file store. The second one is from older versions. */
+  const SHELVES = ["shelf", "zones"], REMOVE = "remove-world", REMOVE_MOST_MS = 3000;
 
   const flag = new URLSearchParams(location.search).get("menu");
   // Test tools drive the page without a person, and must not meet a menu.
@@ -327,7 +329,7 @@
   }
 
   /** What PLAY does, under its name. */
-  const startFact = () => (allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
+  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
   function choose(kind) {
     const other = kind !== chosen;
     chosen = kind;
@@ -386,6 +388,11 @@
   /** From the title into the world, or first to the loading screen until all of it is here. `now`: early,
    *  as soon as there is something to fly in. */
   function go(now = false) {
+    // The saved world was removed, and nothing has begun since: from here it all comes anew.
+    if (window.held) {
+      try { sessionStorage.setItem(PLAYED, chosen); } catch { /* no storage */ }
+      return location.reload();
+    }
     // Online, the first visit loads the page twice. Who has played already doesn't do it again.
     if (!crossOriginIsolated) try { sessionStorage.setItem(PLAYED, chosen); } catch { /* no storage */ }
     if (!canFly() && !(now && early() && window.loadingScreen.begin())) return setMode("waiting");
@@ -676,7 +683,68 @@
       });
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
-    return rows;
+    return [...rows, ...savedRow()];
+  }
+
+  // ---- the saved world -----------------------------------------------------------------------
+
+  /** How many bytes of the world this browser keeps. Not `storage.estimate()`: that says a third more while the
+   *  file is open, and in Safari it stays the same after the file is gone. */
+  async function savedBytes() {
+    const top = await navigator.storage.getDirectory();
+    let bytes = 0;
+    for (const name of SHELVES) {
+      const folder = await top.getDirectoryHandle(name).catch(() => null);
+      if (folder) for await (const file of folder.values()) if (file.kind === "file") bytes += (await file.getFile()).size;
+    }
+    return bytes;
+  }
+  /** What is saved, and the button that removes it. A second click means it: what is removed has to come again. */
+  function savedRow() {
+    const now = make("output", "", "…"), help = make("p", "", refused ? "Another tab has the world open, so the browser didn't remove it. Close that tab and try again." : "With it, the world opens without downloading again. If you remove it, this page loads again and waits for PLAY.");
+    let sure = false;
+    const remove = button("choice", () => {
+      if (!sure) return void set(remove, (sure = true) && "Remove and reload");
+      try { sessionStorage.setItem(REMOVE, "1"); } catch { return void set(help, "This browser lets the page keep nothing, so it can't remove anything either."); }
+      location.reload();
+    }, "Remove"), keys = make("div", "choices", remove);
+    keys.hidden = true;
+    const mb = (bytes) => `${bytes < 1e8 ? (bytes / 1e6).toFixed(1) : count(bytes / 1e6)} MB`;
+    const look = () => savedBytes().then((bytes) => {
+      // The file has its full length from the start, so what has come of it only the loader knows.
+      const come = window.loadingScreen?.saved?.() ?? null;
+      set(now, !bytes ? "nothing" : come === null ? `up to ${mb(bytes)}` : mb(Math.min(come, bytes)));
+      help.hidden = keys.hidden = !bytes;
+    }, () => {
+      set(now, "nothing: this browser gives no room");
+      help.hidden = true;
+    });
+    void (async () => { do await look(), await sleep(1000); while (now.isConnected); })();
+    return [make("div", "setting saved", make("span", "", "Saved world"), make("div", "slide", now, keys)), help];
+  }
+  /** After the reload, while nothing holds the world open. The mark goes first: whoever loads the page again by hand
+   *  gets it as always. */
+  let refused = false;
+  async function removeSaved() {
+    play.disabled = true;
+    set(comeText, "Removing the saved world");
+    try { sessionStorage.removeItem(REMOVE); } catch { /* no storage */ }
+    let why = null;
+    // The page before this one may take a moment to let go of it.
+    for (const since = performance.now(); performance.now() - since < REMOVE_MOST_MS; await sleep(100)) {
+      why = null;
+      try {
+        const top = await navigator.storage.getDirectory();
+        for (const name of SHELVES) await top.removeEntry(name, { recursive: true }).catch((e) => { if (e.name !== "NotFoundError") throw e; });
+        break;
+      } catch (e) { why = e; }
+    }
+    if (why) console.warn(`The saved world can't be removed: ${why.message}`);
+    set(comeText, why ? "Another tab has the saved world open" : "The saved world is removed");
+    refused = !!why;
+    set(playFact, startFact());
+    play.disabled = false;
+    if (!sheet) play.focus({ preventScroll: true });
   }
 
   // ---- keys ----------------------------------------------------------------------------------
@@ -795,11 +863,12 @@
       };
       document.getElementById("loading")?.toggleAttribute("inert", mode === "title");
     }
-    items.Benchmark.button.hidden = !window.benchmark;
+    items.Benchmark.button.hidden = !window.benchmark || !!window.held;
     // Test tools name a world or a single zone in the address. Nothing in the page writes there.
     if (!option("zone") && !onPage) {
       zonesInFile(named).then((found) => { if (found) useZones(found, named); }).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
     }
+    if (window.held) return void removeSaved();
     items["Fly by itself"].button.hidden = !tour();
     while (!allHere()) {
       if (mode === "gone") return;
