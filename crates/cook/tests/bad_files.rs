@@ -564,3 +564,67 @@ fn damaged_zone_files_make_no_bad_page() {
         read_today(&bad.file(), 3)
     });
 }
+
+/// A worker that never opened the zones makes their pages from orders and kits that came as words: the same bytes, also
+/// when it makes pages of two zones in turn.
+#[test]
+fn any_worker_makes_the_same_page() {
+    use ::cook::renew::{Form, renew_as};
+    use format::zone::today::{Kit, Maker, Order, PAGE_WORDS, Today};
+    fn part_of(file: &[u8]) -> impl FnMut(u64, &mut [u8]) -> Result<(), String> + '_ {
+        |at, out| {
+            out.copy_from_slice(file.get(at as usize..).and_then(|b| b.get(..out.len())).ok_or("past the end")?);
+            Ok(())
+        }
+    }
+    let files = [true, false].map(|rounded| {
+        let old = zone_by(&Options { rounded, ..Default::default() });
+        renew_as(&old, Form::default(), None).expect("new form").0
+    });
+    let mut zones: Vec<Today> =
+        files.iter().map(|f| Today::open(&mut part_of(f), f.len() as u64).expect("opens").1).collect();
+    let kits: Vec<Kit> = zones
+        .iter()
+        .map(|z| {
+            let words = z.kit().to_words();
+            for n in 0..words.len() {
+                assert!(Kit::from_words(&words[..n]).is_none(), "a kit cut off after {n} words");
+            }
+            Kit::from_words(&words).expect("a kit")
+        })
+        .collect();
+    assert!(zones.iter().zip(&kits).all(|(z, k)| z.kit() == k));
+
+    // So little room that groups have to go and come again.
+    let mut other = Maker::default();
+    other.room = 100_000;
+    let (mut here, mut there) = (Box::new([0; PAGE_WORDS]), Box::new([0; PAGE_WORDS]));
+    let most = zones.iter().map(|z| z.pages().len()).max().expect("two zones") as u32;
+    let mut made = 0;
+    for page in 0..most {
+        for (i, zone) in zones.iter_mut().enumerate().filter(|(_, z)| (page as usize) < z.pages().len()) {
+            let mut words = vec![];
+            zone.order(page).expect("an order").put(&mut words);
+            for n in 0..words.len() {
+                assert!(Order::take(&mut &words[..n]).is_none(), "an order cut off after {n} words");
+            }
+            words.push(7);
+            let mut rest = &words[..];
+            let order = Order::take(&mut rest).expect("an order");
+            assert!(rest == [7] && order.page() == page, "it takes its own words and no more");
+            zone.page(page, &mut part_of(&files[i]), &mut here).expect("a page");
+            other.page(i as u32, &kits[i], &order, &mut part_of(&files[i]), &mut there).expect("a page");
+            assert!(here == there, "page {page} of zone {i}");
+            made += 1;
+        }
+    }
+    assert!(made > 20, "{made} pages say little");
+    let (mut here, mut there) = (vec![0; PAGE_SIZE], vec![0; PAGE_SIZE]);
+    for (zone, file) in zones.iter_mut().zip(&files) {
+        for t in 0..zone.head.tiles {
+            zone.tile(t, &mut part_of(file), &mut here).expect("a tile");
+            other.tile(&zone.tile_pack(t).expect("a tile"), &mut part_of(file), &mut there).expect("a tile");
+            assert!(here == there, "tile {t}");
+        }
+    }
+}
