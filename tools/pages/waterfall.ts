@@ -15,6 +15,8 @@
 //   --until ready             fly: ends as soon as one can fly
 //   --judge                   fails when a goal isn't met
 //   --hold                    fails when a goal isn't met that was met before (HELD); publish.sh asks for that
+//   --hang data/x.wshard      the first request for that file never gets an answer; with :5000 at its end
+//                             it stops after so many bytes, with @8000 it comes so many milliseconds late
 //   --memory                  what each process is made of whenever it holds more than before (`footprint`, slow)
 //   --no-card                 without a graphics card and out of turn: the engine stops soon, the download is judged
 //
@@ -36,7 +38,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   browser: { type: 'string', default: 'safari,chrome' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, slow: { type: 'string', default: '1' },
-  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, memory: { type: 'boolean', default: false }, 'no-card': { type: 'boolean', default: false },
+  visits: { type: 'string', default: '2' }, size: { type: 'string' }, limit: { type: 'string', default: '240' }, until: { type: 'string', default: 'ready' }, judge: { type: 'boolean', default: false }, hold: { type: 'boolean', default: false }, query: { type: 'string', default: '' }, memory: { type: 'boolean', default: false }, hang: { type: 'string', default: '' }, 'no-card': { type: 'boolean', default: false },
 } });
 /** Built page, shard files, and what comes after the page's address: `dist?shaders=1`. */
 const pages = positionals.flatMap((p, i) => (i % 2 ? [] : [[p.split('?')[0]!, positionals[i + 1]!, p.includes('?') ? p.slice(p.indexOf('?')) : ''] as const]));
@@ -287,7 +289,7 @@ try {
     await sleep(2000);
   }
   for (const browser of o.browser.split(',') as ('safari' | 'chrome')[]) for (const [i, site] of sites.entries()) {
-    site.line(mbit, delay);
+    site.line(mbit, delay, o.hang);
     const name = sites.length > 1 ? `${i + 1}-` : '';
     for (const visit of await browse(browser, site, name, pages[i]![2])) {
       const facts = understand(visit), { site: _, ...all } = visit;

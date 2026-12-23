@@ -20,11 +20,11 @@ const AS_THEY_ARE = ['.webp', '.png', '.jpg'], TICK_MS = 4, PART = 64 << 10;
 
 export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean }
 export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
-export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number): void; close(): void }
+export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; close(): void }
 export const BIN = 50;
 
 interface File { path?: string; text?: Buffer; packed?: string; size: number; packedSize: number; tag: string; changed: string }
-interface Sending { asked: Asked; answer: Http2ServerResponse; fd: number | null; text: Buffer | null; at: number; end: number; packed: boolean; size: number; free: boolean; done: () => void }
+interface Sending { /** Nothing more goes out from this byte on, and nobody says so. */ stops: number; asked: Asked; answer: Http2ServerResponse; fd: number | null; text: Buffer | null; at: number; end: number; packed: boolean; size: number; free: boolean; done: () => void }
 
 /** `card: false`: the page and its workers find no graphics card. */
 export async function serve(dist: string, data: string, work: string, card = true): Promise<Site> {
@@ -67,7 +67,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
 
   files.set('', files.get('index.html')!);
 
-  let bytesPerMs: number | null = null, delay = 0;
+  let bytesPerMs: number | null = null, delay = 0, lost = '';
   const asked: Asked[] = [], heard: Heard[] = [], sending = new Set<Sending>(), filled = new Map<number, number>(), held = new Map<number, number>();
   const count = (map: Map<number, number>, at: number, bytes: number) => { const bin = Math.floor(at / BIN) * BIN; map.set(bin, (map.get(bin) ?? 0) + bytes); };
   let last = 0, timer: NodeJS.Timeout | null = null, turn = 0;
@@ -92,7 +92,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
       count(filled, now, n);
       s.free = s.answer.write(part);
       if (!s.free) s.answer.once('drain', () => { s.free = true; wake(); });
-      if (s.at >= s.end) { s.answer.end(); finish(s); }
+      if (s.at >= s.end) { s.answer.end(); finish(s); } else if (s.at >= s.stops) finish(s);
     }
     if (budget > 0 && budget < Infinity) count(held, now, budget);
     if (sending.size) wake();
@@ -113,6 +113,9 @@ export async function serve(dist: string, data: string, work: string, card = tru
     met.add(ask.stream.session!);
     const row: Asked = { name: name || 'index.html', at, from: null, to: null, sent: 0, start: 0, end: 0, size: f?.size ?? 0, status: 404, cut: false };
     asked.push(row);
+    const [, whose, how, much] = /^(.*?)(?:([:@])(\d+))?$/.exec(lost)!, hangs = whose === name && !!lost && ask.method === 'GET', stops = hangs && how !== '@' ? Number(much ?? 0) : Infinity;
+    if (hangs) lost = '';
+    if (!stops) return;
     setTimeout(() => {
       if (answer.stream.destroyed) { row.cut = true; return; }
       if (!f) return void answer.writeHead(404, { 'content-type': 'text/html' }).end('no such file');
@@ -127,10 +130,10 @@ export async function serve(dist: string, data: string, work: string, card = tru
       answer.writeHead(row.status, { ...head, etag: tag, 'content-length': end - start, ...(pack ? { 'content-encoding': 'gzip' } : {}), ...(range ? { 'content-range': `bytes ${start}-${end - 1}/${size}` } : {}) });
       if (ask.method === 'HEAD') return void answer.end();
       const fd = pack || f.path ? openSync(pack ? f.packed! : f.path!, 'r') : null;
-      const s: Sending = { asked: row, answer, fd, text: fd === null ? f.text! : null, at: start, end, packed: pack, size, free: true, done: () => { if (fd !== null) closeSync(fd); } };
+      const s: Sending = { stops: start + stops, asked: row, answer, fd, text: fd === null ? f.text! : null, at: start, end, packed: pack, size, free: true, done: () => { if (fd !== null) closeSync(fd); } };
       answer.stream.on('close', () => { if (sending.has(s)) { row.cut = true; finish(s); } });
       send(s);
-    }, wait);
+    }, wait + (hangs && how === '@' ? Number(much) : 0));
   });
   // A line that stands still because this program does would look like a browser that takes nothing.
   const hung: [at: number, ms: number][] = [];
@@ -144,7 +147,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
   return {
     trust: `--ignore-certificate-errors-spki-list=${spki}`,
     url: `https://localhost:${(server.address() as AddressInfo).port}/`, asked, heard, hung, filled, held,
-    line(mbit, ms) { bytesPerMs = mbit === null ? null : mbit * 125; delay = ms; },
+    line(mbit, ms, hang = '') { bytesPerMs = mbit === null ? null : mbit * 125; delay = ms; lost = hang; },
     close() { clearInterval(pulse); server.close(); if (timer) clearTimeout(timer); for (const s of sessions) s.destroy(); },
   };
 }
