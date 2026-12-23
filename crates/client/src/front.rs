@@ -174,11 +174,6 @@ impl Start {
         Shard::parse_front(self.bytes()).map_err(|e| e.to_string())
     }
 
-    /// What the front takes of this worker's memory.
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
     /// The words of the front, how many bytes of them count, and what finds the packs.
     pub fn into_parts(self) -> (Vec<u32>, usize, Option<Box<Today>>) {
         (self.words, self.len, self.today)

@@ -320,7 +320,7 @@ impl Bench {
                 if let Some(a) = around {
                     write_head(head, a)?;
                 }
-                let rooms = room.chunks_exact_mut(PAGE_SIZE / 4);
+                let rooms = room.as_chunks_mut::<{ PAGE_SIZE / 4 }>().0;
                 for (i, ((entry, sheet), to)) in pages.iter().zip(rooms).enumerate() {
                     let number = self.page(zone, kit, sheet, read, to)?;
                     let bad = |e: &dyn std::fmt::Display| format!("page {number}: {e}");
@@ -339,7 +339,7 @@ impl Bench {
             }
             Plan::Tiles(tiles) => {
                 let mut out = vec![0u32; tiles.len() * PAGE_SIZE / 4];
-                for (t, to) in tiles.iter().zip(out.chunks_exact_mut(PAGE_SIZE / 4)) {
+                for (t, to) in tiles.iter().zip(out.as_chunks_mut::<{ PAGE_SIZE / 4 }>().0) {
                     match t {
                         TileFrom::Lies { number, segment } => {
                             self.unpack(zone, segment, *number, read, to)?;
