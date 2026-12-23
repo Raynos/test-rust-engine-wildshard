@@ -21,6 +21,8 @@ use crate::spawn_worker;
 /// How often the page looks whether the worker still gets frames, and how many such looks without
 /// one mean that it doesn't.
 const LOOK_MS: i32 = 250;
+/// How often it is looked whether the player still waits for solid shapes.
+const WAITS_MS: i32 = 100;
 const ASLEEP_LOOKS: u32 = 10;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
@@ -284,6 +286,7 @@ impl Page {
             _ if now(Now::WalkRefused) == 1.0 => {
                 "no walking here: this zone has no solid shapes yet"
             }
+            _ if now(Now::SolidWaits) == 1.0 => "waits for solid shapes",
             0 if way != 0 => "solid shapes are loading",
             1 if way != 0 => "this zone has no solid shapes yet",
             _ => "",
@@ -464,13 +467,40 @@ fn say_why(window: &Window, shared: &Shared) {
                 "This zone has no solid shapes yet. You can't walk here."
             }
             (1, 1) => "This zone has no solid shapes yet. You still fly through everything.",
-            (1 | 2, 0) => "The solid shapes of this zone are still loading.",
             _ => return,
         };
         note(&w, text);
     };
     // By then the drawing worker has taken the key, and has said what came of it.
     later(window, 150, look);
+}
+
+/// What the player waits for, on the screen for as long as they do.
+fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
+    let (w, shared, line) = (window.clone(), shared.clone(), RefCell::new(None));
+    let line: RefCell<Option<(&str, web_sys::Element)>> = line;
+    let look = Closure::<dyn FnMut()>::new(move || {
+        let waits = shared.get(Now::SolidWaits) == 1.0;
+        let text = waits.then(|| match shared.get(Now::Way) as u32 {
+            0 => "Noclip goes off as soon as the solid shapes are here.",
+            1 => "The solid shapes ahead are still loading. N flies on through them.",
+            _ => "There is no solid ground here yet. F flies on.",
+        });
+        let line = &mut *line.borrow_mut();
+        if line.as_ref().map(|(said, _)| *said) == text {
+            return;
+        }
+        if let Some((_, old)) = line.take() {
+            old.remove();
+        }
+        *line = text.and_then(|t| Some((t, line_on_screen(&w, "waits", t)?)));
+    });
+    window.set_interval_with_callback_and_timeout_and_arguments_0(
+        look.as_ref().unchecked_ref(),
+        WAITS_MS,
+    )?;
+    look.forget(); // lives as long as the page
+    Ok(())
 }
 
 fn later(window: &Window, ms: i32, f: impl FnOnce() + 'static) {
@@ -480,17 +510,19 @@ fn later(window: &Window, ms: i32, f: impl FnOnce() + 'static) {
 
 /// A line on the screen for a few seconds.
 fn note(window: &Window, text: &str) {
-    const ID: &str = "note";
-    let Some(document) = window.document() else {
-        return;
-    };
-    if let Some(old) = document.get_element_by_id(ID) {
+    if let Some(line) = line_on_screen(window, "note", text) {
+        later(window, 5000, move || line.remove());
+    }
+}
+
+/// In place of the last one with the same `id`.
+fn line_on_screen(window: &Window, id: &str, text: &str) -> Option<web_sys::Element> {
+    let document = window.document()?;
+    if let Some(old) = document.get_element_by_id(id) {
         old.remove();
     }
-    let Ok(line) = document.create_element("div") else {
-        return;
-    };
-    line.set_id(ID);
+    let line = document.create_element("div").ok()?;
+    line.set_id(id);
     line.set_text_content(Some(text));
     let _ = line.set_attribute("role", "status");
     let _ = line.set_attribute(
@@ -499,10 +531,8 @@ fn note(window: &Window, text: &str) {
          font:15px/1.4 ui-monospace,Menlo,monospace;color:#fff;background:#000c;\
          border-radius:4px;pointer-events:none;z-index:15",
     );
-    if let Some(body) = document.body() {
-        let _ = body.append_child(&line);
-    }
-    later(window, 5000, move || line.remove());
+    document.body()?.append_child(&line).ok()?;
+    Some(line)
 }
 
 fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) {
@@ -819,6 +849,7 @@ fn publish(page: &Rc<Page>) {
             ("held", n(Now::WalkHeld)),
             ("rescued", n(Now::WalkRescued)),
             ("stands", n(Now::Stands)),
+            ("solidWaits", n(Now::SolidWaits)),
             (
                 "cell",
                 js_sys::Array::of2(&n(Now::CellX), &n(Now::CellZ)).into(),
@@ -1064,6 +1095,7 @@ pub fn start() -> Result<(), JsValue> {
     });
 
     watch_frames(&window, &document, &page)?;
+    say_waits(&window, &page.shared)?;
     let show = Params::parse(&query).map_or(true, |p| p.overlay);
     if show {
         let panel = Panel::new(&window)?;

@@ -244,6 +244,8 @@ pub enum Now {
     WalkHeld,
     WalkRescued,
     Stands,
+    /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held.
+    SolidWaits,
     /// Somebody wanted to walk where nothing is solid, a moment ago.
     WalkRefused,
     /// Milliseconds that solid shapes took in the last frame, and the most ever.

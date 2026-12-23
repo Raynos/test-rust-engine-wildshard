@@ -465,7 +465,7 @@ impl App {
             self.choose(raf);
             let at = self.camera.at;
             let height = self.height_above(at);
-            if self.feet.way == Way::Noclip || self.world.is_none() {
+            if self.feet.idle() || self.world.is_none() {
                 self.camera.step(input, dt, height);
             } else {
                 self.among_solids(input, raf, dt, height);
@@ -516,7 +516,7 @@ impl App {
             });
         });
         let (at, calm) = (self.camera.at, w.unsettled() == 0);
-        feet.load(w.places(), at, self.camera.velocity(), calm, &mut |a| {
+        feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a| {
             w.ask_solid(a)
         });
         if self.walking && feet.known() == Known::Nothing {
@@ -1030,6 +1030,10 @@ impl App {
             (Now::WalkHeld, self.feet.counts()[0] as f64),
             (Now::WalkRescued, self.feet.counts()[1] as f64),
             (Now::Stands, self.feet.stands() as u8 as f64),
+            (
+                Now::SolidWaits,
+                (self.feet.waits() && !self.autopilot) as u8 as f64,
+            ),
             (
                 Now::WalkRefused,
                 (self.last_raf - self.refused_at < 5000.0) as u8 as f64,
