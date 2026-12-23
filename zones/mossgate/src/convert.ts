@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
+import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
@@ -20,6 +20,12 @@ import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y } from './room/world/layout.
 type Room = ReturnType<typeof buildRoom>;
 const HALF = 250;
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
+
+/** Lets a thing leave with distance, which the engine measures to its origin. The room builds in its own coordinates, 250 m above the zone's: left there, a pot was gone wherever one stood. */
+function leave(mesh: Mesh, when?: Leaving): Mesh {
+  const g = mesh.geometry, c = new Vector3(); g.computeBoundingBox(); g.boundingBox!.getCenter(c); g.translate(-c.x, -c.y, -c.z); mesh.position.add(c);
+  return far(mesh, 'none', when);
+}
 
 /** A plain copy of a geometry with only the attributes named (and how many numbers each has), as ordinary numbers. A missing one is filled with nothing, a missing colour with white. */
 function plain(g: BufferGeometry, tint: Color | null, keep: Record<string, number> = {}): BufferGeometry {
@@ -141,7 +147,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     if (seen.length * 3 < I.count) m.geometry = part(m.geometry, seen);
     const { rest, blocks } = apart(m.geometry, SMALL); if (!blocks.length) continue;
     m.removeFromParent(); if (rest.index!.count) { const r = new Mesh(rest, m.material); r.name = m.name; own.add(r); }
-    for (const b of blocks) { const s = new Mesh(b, m.material); s.name = `${m.name} small`; own.add(far(s, 'none')); }
+    for (const b of blocks) { const s = new Mesh(b, m.material); s.name = `${m.name} small`; own.add(leave(s)); }
   }
 
   water(); fires(); meadow(); under();
@@ -188,12 +194,13 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   /** The braziers and beacons, all lit as they are when the land is awake, and the smoke of the village's chimneys. */
   function fires(): void {
     const ROWS = 7; interface Ribbon { x: number; y: number; z: number; tall: number; lean: [number, number]; wide: [number, number]; colour: readonly number[] }
-    const ribbons = (name: string, list: readonly Ribbon[], set: object): void => {
+    // Each fire is a thing of its own, or it would leave by the distance to the middle of them all.
+    const ribbons = (name: string, list: readonly Ribbon[], set: object): void => list.forEach((r, k) => {
       const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], wide: number[] = [], index: number[] = [];
-      list.forEach((r, k) => { const first = pos.length / 3; for (let j = 0; j <= ROWS; j++) { const t = j / ROWS; for (const u of [-1, 1]) { pos.push(r.x + r.lean[0] * t ** 1.4, r.y + r.tall * t, r.z + r.lean[1] * t ** 1.4); nrm.push(0, 1, 0); uv.push(u, t); col.push(...r.colour); wide.push(r.wide[0] + (r.wide[1] - r.wide[0]) * t ** .7, (k * .618034 + .13) % 1); } if (j) { const o = first + j * 2 - 2; index.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } } });
+      for (let j = 0; j <= ROWS; j++) { const t = j / ROWS; for (const u of [-1, 1]) { pos.push(r.x + r.lean[0] * t ** 1.4, r.y + r.tall * t, r.z + r.lean[1] * t ** 1.4); nrm.push(0, 1, 0); uv.push(u, t); col.push(...r.colour); wide.push(r.wide[0] + (r.wide[1] - r.wide[0]) * t ** .7, (k * .618034 + .13) % 1); } if (j) { const o = j * 2 - 2; index.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } }
       const g = new BufferGeometry(), put = (n: string, v: number[], s: number): void => void g.setAttribute(n, new BufferAttribute(Float32Array.from(v), s)); put('position', pos, 3); put('normal', nrm, 3); put('uv', uv, 2); put('color', col, 3); put('aWide', wide, 2); g.setIndex(index);
-      far(add(name, g, material(air.vapour, set, { alpha: 'blend', side: 'double' })), 'none');
-    };
+      leave(add(name, g, material(air.vapour, set, { alpha: 'blend', side: 'double' })));
+    });
     const flames = (w.flames.list as { x: number; y: number; z: number; size: number }[]);
     ribbons('flames', flames.map((f) => ({ x: f.x, y: f.y - .05, z: f.z, tall: 1.6 * f.size, lean: [.1 * f.size, 0], wide: [.47 * f.size, .47 * f.size], colour: [1, 1, 1] })), { rise: .9, tall: .3, flame: 1 });
     ribbons('smoke', (w.smokeSpots as { x: number; y: number; z: number }[]).map((s) => ({ ...s, tall: 7.5, lean: [2.6, 1.9], wide: [.22, 1.4], colour: [.62, .59, .54] })), { rise: .055, thick: .2, tall: .32 });
@@ -216,7 +223,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const bank = 'APERTURE_BANK' in (s.material as ShaderMaterial).defines, made = plain(g, new Color(1, 1, 1), { aPaving: 1 }), shell = bake(bank ? faceted(made) : made, !bank);
       const mesh = add(bank ? 'shaft' : 'cave', shell, material(things.rock, {}, bank ? { ...DARK, side: 'double' } : DARK)); solid(mesh, { surface: 'stone' });
       // (from the air one sees only what lies under an opening)
-      shell.computeBoundingBox(); const b = shell.boundingBox!; if (!bank && !open.some(([x, z]) => x > b.min.x - 14 && x < b.max.x + 14 && z > b.min.z - 14 && z < b.max.z + 14)) far(mesh, 'none', { gone: 300, thin: 200 });
+      shell.computeBoundingBox(); const b = shell.boundingBox!; if (!bank && !open.some(([x, z]) => x > b.min.x - 14 && x < b.max.x + 14 && z > b.min.z - 14 && z < b.max.z + 14)) leave(mesh, { gone: 300, thin: 200 });
     }
     for (const set of scene.children as any[]) {
       if (!/^under(:|fires)/.test(set.name)) continue;
@@ -235,7 +242,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     /** What stands in the caves: gone by 220 m: no cave is that long. Copies are lit where the brightest of them stands, and each is dimmed to its own place. */
     function cave(name: string, o: Mesh): void {
       const m = o.material as ShaderMaterial, paint = paintOf(m, 1), lit = 'uMottle' in m.uniforms, g = shapeOf(o.geometry as BufferGeometry, paint), list = o as unknown as InstancedMesh;
-      if (!list.isInstancedMesh) { for (const b of apart(lit ? bake(g.applyMatrix4(o.matrixWorld)) : g.applyMatrix4(o.matrixWorld), Infinity).blocks) far(add(name, b, paint.m), 'none', { gone: 220, thin: 150 }); return; }
+      if (!list.isInstancedMesh) { for (const b of apart(lit ? bake(g.applyMatrix4(o.matrixWorld)) : g.applyMatrix4(o.matrixWorld), Infinity).blocks) leave(add(name, b, paint.m), { gone: 220, thin: 150 }); return; }
       g.computeBoundingSphere();
       const mid = g.boundingSphere!.center, spots = new BufferGeometry(), P = new Float32Array(list.count * 3), at = Array.from({ length: list.count }, (_, i) => { const q = new Matrix4(); list.getMatrixAt(i, q); q.premultiply(o.matrixWorld); mid.clone().applyMatrix4(q).toArray(P, i * 3); return q; });
       spots.setAttribute('position', new BufferAttribute(P, 3)); spots.setAttribute('normal', new BufferAttribute(Float32Array.from(P, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); spots.setAttribute('color', new BufferAttribute(new Float32Array(P.length).fill(1), 3));

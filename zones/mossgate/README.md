@@ -58,6 +58,8 @@ and at the Updraft Hall.
 - **Copies:** mushrooms, toadstools, crystals, dripstones and roots are a few shapes of each kind, placed
   thousands of times (`PropSet.like` in `src/room/art/kit.ts`). Each is dimmed to the light of its place.
 - **Distance:** everything in the caves is gone by 140 to 300 m, except the rock under an opening.
+  Whatever leaves goes through `leave()`, which puts its origin into its middle: the engine measures to the
+  origin, and the room's lies 250 m under the land.
 - **Not there:** fires that go in and out, the glowworms wheeling round the flame, the water's glints.
 
 ## The pen lines
