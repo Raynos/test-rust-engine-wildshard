@@ -26,12 +26,16 @@ struct Shot {
     /// From where to where it leaves, if nothing replaces it, and its place in that order.
     leaves: [f32; 2],
     rank: f32,
+    /// Whether its zone calls it a tree.
+    tree: bool,
+    /// The radius of the ball round its model.
+    ball: f32,
 }
 
 /// What is drawn of the copy: forms, each with how far it has slid from its coarser shape.
 type Drawn = Vec<(usize, f32)>;
-/// And how it stands: its size, and how much of it the leaves are told is there.
-type Stands = Option<[f32; 2]>;
+/// And how it stands: its width, its height, and how wide the shader is told it is.
+type Stands = Option<[f32; 3]>;
 
 fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
     Some(shoot_all(shots)?.into_iter().map(|s| s.0).collect())
@@ -90,12 +94,13 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
     };
     tables[CELLS_AT..][..16].copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&cell)));
     tables[MODELS_AT + 1] = PARTS as u32;
-    tables[MODELS_AT + 7] = 2f32.to_bits(); // a ball of 2 m
     let mut all = Vec::new();
     for shot in shots {
         // The first page holds the batch: one run at 16, its only placement at 64.
         let mut pages = vec![0u32; PAGE * (PARTS + 1)];
         pages[64] = shot.far.to_bits();
+        tables[MODELS_AT + 2] = u32::from(shot.tree);
+        tables[MODELS_AT + 7] = shot.ball.to_bits();
         pages[64 + 5] = 0x3c00_3c00; // its size: 1, 1, 1
         pages[64 + 6] = 0x3c00;
         pages[64 + 4] = ((shot.rank * 65_535.0) as u32) << 16;
@@ -214,7 +219,12 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         let there = words[72 + 4] > 0; // `Steps::instances`
         let stands = there.then(|| {
             let row = &rows[1];
-            [row.transform[0], 1.0 - row.seed.floor() / 255.0]
+            assert_eq!(row.transform[0], row.transform[10], "as deep as wide");
+            [
+                row.transform[0],
+                row.transform[5],
+                1.0 - row.seed.floor() / 255.0,
+            ]
         });
         let form = |p: &PlacedRow| {
             (
@@ -252,6 +262,8 @@ fn a_copy_leaves_the_land_in_the_lands_own_form_and_never_jumps() {
             came: ALL,
             leaves: [0.0; 2],
             rank: 0.0,
+            tree: false,
+            ball: 2.0,
         };
         let shots: Vec<Shot> = (0..=STEPS).map(shot).collect();
         let Some(all) = shoot(&shots) else {
@@ -287,6 +299,8 @@ fn a_form_that_has_only_just_come_is_drawn_in_its_coarser_shape() {
         came: [1.0, 1.0, came, 0.0],
         leaves: [0.0; 2],
         rank: 0.0,
+        tree: false,
+        ball: 2.0,
     };
     let mut shots = [late(0.0), late(0.5), late(1.0)];
     shots.iter_mut().for_each(|s| s.far = 50.0);
@@ -300,13 +314,17 @@ fn a_form_that_has_only_just_come_is_drawn_in_its_coarser_shape() {
 #[test]
 fn a_copy_that_nothing_replaces_grows_over_the_whole_slide() {
     const STEPS: usize = 240; // two seconds
-    for (far, rank) in [(20.0, 0.0), (75.0, 0.5), (110.0, 0.98)] {
+    let cases = [(20.0, 0.0), (75.0, 0.5), (110.0, 0.98)];
+    let kinds = [false, true];
+    for ((far, rank), tree) in cases.into_iter().flat_map(|c| kinds.map(|k| (c, k))) {
         let shot = |i: usize| Shot {
             weight: i as f32 / STEPS as f32,
             far,
             came: ALL,
             leaves: [120.0, 340.0],
             rank,
+            tree,
+            ball: 2.0,
         };
         let shots: Vec<Shot> = (0..=STEPS).map(shot).collect();
         let Some(all) = shoot_all(&shots) else {
@@ -322,10 +340,13 @@ fn a_copy_that_nothing_replaces_grows_over_the_whole_slide() {
             least >= 0.0 && most < 0.01,
             "{far} m, {rank}: {least} to {most}"
         );
-        for [size, told] in all.iter().filter_map(|a| a.1) {
+        // A tree comes out of its trunk. Everything else comes up from its foot, and needs no word of it.
+        for [wide, high, told] in all.iter().filter_map(|a| a.1) {
+            let want = if tree { [1.0, wide] } else { [wide, 1.0] };
+            let off = (high - want[0]).abs().max((told - want[1]).abs());
             assert!(
-                (size - told).abs() < 1e-3,
-                "leaves are told {told}, not {size}"
+                off < 1e-3,
+                "tree {tree}: {wide} wide, {high} high, told {told}"
             );
         }
     }
@@ -340,6 +361,8 @@ fn copies_that_nothing_replaces_still_leave_one_by_one() {
         came: ALL,
         leaves: [100.0, 200.0],
         rank,
+        tree: false,
+        ball: 2.0,
     };
     let shots = [
         shot(100.0, 0.9),
@@ -368,6 +391,8 @@ fn joining_near_a_model_does_not_skip_its_smaller_parts() {
                 came: ALL,
                 leaves: [0.0; 2],
                 rank: 0.0,
+                tree: false,
+                ball: 2.0,
             })
             .collect();
         let all = shoot(&shots).expect("native GPU required to verify the reverse cut");
@@ -396,4 +421,49 @@ fn joining_near_a_model_does_not_skip_its_smaller_parts() {
         }
     }
     assert!(failures.is_empty(), "over a third of a form: {failures:?}");
+}
+
+/// By distance alone, too: a small tree may stand up within a tenth of the way, but a giant fills the
+/// picture. At 40 m/s and 30 pictures a second none may change by more than 8 of 1,504 rows at once.
+#[test]
+fn giants_get_wider_gently_as_one_flies_towards_them() {
+    // Sky Reach's tower and a giant of Pine Hollow: the ball, how far it reaches to the side in rows at
+    // a distance, and from where to where it leaves.
+    let giants = [
+        (215.0, 297.0 * 338.0, [320.0, 400.0]),
+        (80.0, 251.0 * 193.0, [175.0, 500.0]),
+    ];
+    for ((ball, rows, leaves), rank) in giants
+        .into_iter()
+        .flat_map(|g| [0.0, 0.5, 1.0].map(|r| (g, r)))
+    {
+        let far = |i: usize| leaves[1] + 5.0 - i as f32 * 40.0 / 30.0;
+        let count = ((leaves[1] - leaves[0] + 10.0) * 0.75) as usize;
+        let shot = |i: usize| Shot {
+            weight: 1.0,
+            far: far(i),
+            came: ALL,
+            leaves,
+            rank,
+            tree: true,
+            ball,
+        };
+        let shots: Vec<Shot> = (0..=count).map(shot).collect();
+        let Some(all) = shoot_all(&shots) else {
+            return eprintln!("no graphics card, so nothing was tested");
+        };
+        let wide: Vec<f32> = all.iter().map(|a| a.1.map_or(0.0, |s| s[0])).collect();
+        assert_eq!(
+            (wide[0], wide[count]),
+            (0.0, 1.0),
+            "ball {ball}, rank {rank}"
+        );
+        let steps = (1..=count).map(|i| (wide[i] - wide[i - 1]) * rows / far(i));
+        let (least, most) = steps.fold((0f32, 0f32), |(a, b), s| (a.min(s), b.max(s)));
+        println!("ball {ball} m, rank {rank}: at most {most} rows in a picture");
+        assert!(
+            least >= 0.0 && most <= 8.0,
+            "ball {ball}, rank {rank}: {least} to {most}"
+        );
+    }
 }

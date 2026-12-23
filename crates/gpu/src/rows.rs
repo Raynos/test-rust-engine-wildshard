@@ -271,7 +271,9 @@ pub struct CellRow {
 pub struct ModelRow {
     pub first_part: u32,
     pub parts: u32,
-    pub spare: [u32; 2],
+    /// Not 0 for a tree: a copy that grows in gets wider, and is as high as it will be from the start.
+    pub tree: u32,
+    pub spare: u32,
     pub sphere: [f32; 4],
 }
 

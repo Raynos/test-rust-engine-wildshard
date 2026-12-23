@@ -75,23 +75,10 @@ fn ws_point(at: u32) -> Stored {
   }
 
   var v: VertexIn;
-  var local = vec4f(c.origin + own.pos * c.step, 1.0);
-  // The rows of a copy that hasn't grown yet make it smaller from its foot up. Leaves would come out
-  // of the ground that way, so each of them grows where it hangs.
-  let grown = ws_copy_grown(inst);
-  if (grown < 1.0 && (c.flags & LOOSE) != 0u) {
-    var middle = c.center;
-    let each = (c.flags >> 8u) & 255u;
-    if (each >= 3u) {
-      let first = c.points_at + ((index & 63u) / each) * each * 5u;
-      var sum = vec3f(0.0);
-      for (var i = 0u; i < each; i++) { sum += ws_point(first + i * 5u).pos; }
-      middle = c.origin + sum / f32(each) * c.step;
-    }
-    local = vec4f(local.xyz + middle * (1.0 / grown - 1.0), 1.0);
-  }
+  let local = vec4f(c.origin + own.pos * c.step, 1.0);
   v.pos = vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local));
-  let n = own.nrm;
+  // A narrow tree keeps the light of its full width.
+  let n = own.nrm * vec3f(1.0, 1.0 / ws_copy_wide(inst), 1.0);
   v.nrm = normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), n),
                           dot(cross(inst.r2.xyz, inst.r0.xyz), n),
                           dot(cross(inst.r0.xyz, inst.r1.xyz), n)));

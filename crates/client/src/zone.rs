@@ -664,6 +664,14 @@ fn note_ball(page: &mut [u32], models: &[Model]) {
 /// room from afar.
 const STEPS: [f32; 3] = [1.8, 0.9, 0.45];
 
+/// What the zone calls a tree, and what else stands as high as one on its own foot: the crowns and
+/// limbs of Pine Hollow's giants are only `static` in its file.
+fn is_tree(m: &format::Model) -> bool {
+    let [x, y, z, r] = m.sphere;
+    let high = r > 10.0 && y > 0.8 * r && x.hypot(z) < 0.35 * r;
+    m.kind == format::types::model_kind::TREE || high && m.kind == format::types::model_kind::STATIC
+}
+
 /// Every model's parts, and the first part of each group, both counted from the zone's first.
 /// Then how many parts the models up to each of `STEPS` have, and all. `errors` are the
 /// streamer's.
@@ -707,6 +715,7 @@ fn models(t: &Tables, errors: &[f32]) -> (Vec<ModelRow>, Vec<PartRow>, Vec<u32>,
         rows[m] = ModelRow {
             first_part: first as u32,
             parts: (parts.len() - first) as u32,
+            tree: u32::from(is_tree(&t.models[m])),
             sphere: t.models[m].sphere,
             ..Default::default()
         };

@@ -133,6 +133,7 @@ mod browser {
         looks: Cell<i32>,
         most: Cell<i32>,
         over: Cell<bool>,
+        quiet: Cell<bool>,
         why: RefCell<Option<String>>,
     }
 
@@ -145,6 +146,7 @@ mod browser {
                 looks: Cell::new(0),
                 most: Cell::new(ms / TICK_MS),
                 over: Cell::new(false),
+                quiet: Cell::new(false),
                 why: RefCell::default(),
             });
             let (s, times) = (seen.clone(), steps.times.clone());
@@ -159,6 +161,7 @@ mod browser {
                     let why = if times.get() != asked {
                         "asked again".into()
                     } else if s.looks.get() >= s.most.get() {
+                        s.quiet.set(true);
                         format!("nothing came for {} s", s.most.get() * TICK_MS / 1000)
                     } else {
                         continue;
@@ -183,6 +186,11 @@ mod browser {
 
         pub fn heard(&self) {
             self.seen.looks.set(0);
+        }
+
+        /// It ended the request because nothing came, and not because the player asked.
+        pub fn is_quiet(&self) -> bool {
+            self.seen.quiet.get()
         }
 
         /// Why this ended the request, or None if it didn't. An answer that it ended may look like

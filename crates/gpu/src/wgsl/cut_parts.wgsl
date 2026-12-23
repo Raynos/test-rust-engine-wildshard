@@ -14,7 +14,8 @@ fn ws_wanted(part: u32, inst: InstanceRow, big: f32, grow: f32, away: f32) -> f3
   let sphere = ws_parts[part].sphere;
   if (ws_parts[part].error > 1e30) { return 4.0; }   // nothing coarser replaces it
   let reach = ws_reach(ws_parts[part].error, big);
-  let far = length(ws_from_eye(inst, sphere.xyz / grow) - ws_frame.detail.xyz) - sphere.w * big;
+  let own = sphere.xyz / vec3f(grow, select(grow, 1.0, inst.seed >= 1.0), grow);
+  let far = length(ws_from_eye(inst, own) - ws_frame.detail.xyz) - sphere.w * big;
   return (reach - max(far, away)) / max(reach, 1e-6);
 }
 

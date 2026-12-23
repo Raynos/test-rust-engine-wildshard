@@ -11,12 +11,11 @@ use js_sys::{Array, Promise, Uint8Array, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    DedicatedWorkerGlobalScope, MessageEvent, MessagePort,
-    ReadableStreamDefaultReader, Response,
+    DedicatedWorkerGlobalScope, MessageEvent, MessagePort, ReadableStreamDefaultReader, Response,
 };
 
 use crate::layout::{self, KindFile};
-use crate::steps::{self, Steps, Watch, let_go, within};
+use crate::steps::{self, Steps, Watch, let_go};
 use crate::store;
 use crate::zone::Zone;
 
@@ -29,10 +28,16 @@ const TELL_MS: f64 = 50.0;
 const PAUSES: [i32; 3] = [1_000, 2_000, 4_000];
 /// A download that brings nothing for this long has broken off, whatever the browser says.
 const QUIET_MS: i32 = 15_000;
+/// The first tries give up much sooner: a phone may lose a request without a word, and the next one
+/// goes on where it stopped. How long the answer may take to begin, and then a piece of it. These
+/// tries don't count, so a slow line gets as long as before until the player is told.
+const EARLY_MS: [[i32; 2]; 3] = [[5_000, 5_000], [10_000, 10_000], [20_000, QUIET_MS]];
 
 enum Broken {
     /// Trying again may help.
     Now(String),
+    /// The same, but nobody has said anything is wrong: it only took too long.
+    Quiet(String),
     ForGood(String),
 }
 
@@ -72,17 +77,29 @@ async fn fetch(
     steps: &Steps,
     file: &mut dyn Sink,
 ) -> Result<(), String> {
-    let (mut version, mut tries) = (None, 0);
+    let (mut version, mut tries, mut early) = (None, 0, 0);
+    let mut again = false;
     loop {
         let before = file.size();
-        let why = match fetch_on(scope, url, steps, file, &mut version).await {
+        let limits = EARLY_MS
+            .get(early)
+            .copied()
+            .unwrap_or([2 * QUIET_MS, QUIET_MS]);
+        let done = fetch_on(scope, url, steps, file, &mut version, limits, again).await;
+        again = true;
+        if file.size() > before {
+            (tries, early) = (0, 0);
+        }
+        let why = match done {
             Ok(()) => return Ok(()),
             Err(Broken::ForGood(e)) => return Err(e),
-            Err(Broken::Now(e)) => format!("{url}: {e}"),
+            Err(Broken::Quiet(e)) if early < EARLY_MS.len() => {
+                early += 1;
+                steps.at(&format!("asking again for {url}: {e}"));
+                continue;
+            }
+            Err(Broken::Now(e) | Broken::Quiet(e)) => format!("{url}: {e}"),
         };
-        if file.size() > before {
-            tries = 0;
-        }
         let pause = PAUSES.get(tries).copied().unwrap_or(0);
         if pause == 0 && !steps.watched() {
             return Err(why);
@@ -101,10 +118,19 @@ async fn fetch_on(
     steps: &Steps,
     file: &mut dyn Sink,
     version: &mut Option<String>,
+    [first, quiet]: [i32; 2],
+    again: bool,
 ) -> Result<(), Broken> {
     // Ends the request when it goes, also where only the start of a file was wanted.
-    let watch = Watch::new(steps, 2 * QUIET_MS).map_err(|e| Broken::ForGood(message(&e)))?;
-    let failed = |e: JsValue| Broken::Now(watch.why().unwrap_or_else(|| message(&e)));
+    let watch = Watch::new(steps, first).map_err(|e| Broken::ForGood(message(&e)))?;
+    let ended = || {
+        watch.why().map(if watch.is_quiet() {
+            Broken::Quiet
+        } else {
+            Broken::Now
+        })
+    };
+    let failed = |e: JsValue| ended().unwrap_or_else(|| Broken::Now(message(&e)));
     let ask = match &*version {
         _ if file.size() == 0 => obj(&[]),
         // Without a version, what is there came with an earlier visit: `Filling::done` checks
@@ -118,6 +144,10 @@ async fn fetch_on(
         }
     };
     gpu::js::set(&ask, "signal", &watch.signal());
+    if again {
+        // Otherwise the browser or the service worker may let it wait for the one that was lost.
+        gpu::js::set(&ask, "cache", &"no-store".into());
+    }
     let response = JsFuture::from(scope.fetch_with_str_and_init(url, ask.unchecked_ref())).await;
     let response = response.map_err(failed)?;
     let response: Response = response.unchecked_into();
@@ -148,12 +178,12 @@ async fn fetch_on(
         return Ok(());
     };
     let reader: ReadableStreamDefaultReader = body.get_reader().unchecked_into();
-    watch.reads(&reader, QUIET_MS);
+    watch.reads(&reader, quiet);
     let mut told = 0.0;
     loop {
         let part = JsFuture::from(reader.read()).await.map_err(failed)?;
-        if let Some(why) = watch.why() {
-            return Err(Broken::Now(why));
+        if let Some(why) = ended() {
+            return Err(why);
         }
         watch.heard();
         let Ok(bytes) = get(&part, "value").dyn_into::<Uint8Array>() else {
@@ -176,15 +206,14 @@ fn response_url(scope: &DedicatedWorkerGlobalScope, url: &str) -> String {
 
 /// What the `tables` program wrote for a zone. Without it the page works that out itself.
 async fn tables(scope: &DedicatedWorkerGlobalScope, name: &str) -> Option<Vec<u8>> {
-    let asked = scope.fetch_with_str(&format!("./data/{name}.tables"));
-    let response = within(&asked, 2 * QUIET_MS).await.ok()??;
-    let response: Response = response.dyn_into().ok()?;
-    if !response.ok() {
-        return None;
-    }
-    let body = within(&response.array_buffer().ok()?, 2 * QUIET_MS).await;
-    let body = body.ok()??;
-    Some(Uint8Array::new(&body).to_vec())
+    // The loading screen shows the zone's file meanwhile, and isn't told of this one.
+    let (url, steps) = (
+        format!("./data/{name}.tables"),
+        Steps::new(JsValue::NULL, 0),
+    );
+    let mut file = Vec::new();
+    fetch(scope, &url, &steps, &mut file).await.ok()?;
+    Some(file)
 }
 
 /// The first loader tells the others which files there are, so that only one of them has to load
