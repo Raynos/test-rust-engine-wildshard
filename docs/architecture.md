@@ -375,10 +375,11 @@ still downloaded ahead at full speed, seen or not.
 - *The disk, now:* never over 1 GB, whatever the number of cells or kinds, and less if the browser
   gives less. Below that it takes 108% of the files that the 5 x 5 cells round the player need. With
   more kinds than fit, the one left longest ago goes, and is downloaded again when it comes near.
-  Nothing that the player stands in or beside is dropped.
+  Nothing that the player stands in or beside is dropped. Fronts and tables follow the same rule;
+  until the loader does so, it keeps those of all kinds to the last (1.4 MB of tables a kind).
 - *The disk, as soon as the ten zones together are under 240 MB* (688 MB today): never over 250 MB,
   Jake's number. That holds about ten kinds. With 25 different kinds round the player, all of them
-  still come ahead into memory, but some are downloaded again on a second visit. That is the price.
+  still come ahead, but some are downloaded again when they are needed again. That is the price.
 - *The gate* checks the disk's ceiling only.
 - *What stays* for a kind seen only from afar: under 400 bytes in the page (box, coarsest group,
   needs, name, hash).
