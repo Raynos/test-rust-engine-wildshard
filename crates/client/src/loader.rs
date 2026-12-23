@@ -1144,6 +1144,11 @@ impl Loader {
             ("facts", facts.into()),
             ("codes", codes.into()),
         ];
+        if let Some(kept) = &opened.held.kept {
+            for (piece, place) in self.moved.take() {
+                kept.place(piece, place);
+            }
+        }
         // What `keep` was given may not be on disk yet, but it is in memory.
         let pieces = match &opened.held.kept {
             Some(k) => &k.pieces.list[..],
@@ -1159,11 +1164,6 @@ impl Loader {
             &pieces_out(pieces),
         );
         add.push(&Uint8Array::from(&here[..]));
-        if let Some(kept) = &opened.held.kept {
-            for (piece, place) in self.moved.take() {
-                kept.place(piece, place);
-            }
-        }
         self.zones.borrow_mut()[kind] = Some(opened.held);
         if in_pieces {
             let _ = self.line.post_message(&add);
