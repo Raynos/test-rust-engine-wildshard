@@ -799,6 +799,22 @@ Nothing is open. All settled on 2026-12-22:
 
 Newest first. Each line says what the plan said, what happened, and what replaced it.
 
+- **2026-12-23, zones saved by older releases are moved.** The new store would have thrown away the
+  whole files of releases before 26, and everybody who came back would have loaded 700 MB again. Now
+  their pieces are copied, one zone after another. First case in Safari's engine: 0 MB of zones from
+  the net, never more than 840 MB on disk, no wait over 0.2 s. It stays in the engine until the
+  zones are online in their new form, not only until release 28.
+- **2026-12-23, named places are part of accepting a zone.** A lighter Nalati had passed every other
+  check with its arena and lake buried. The check now looks at every named place, drawn and solid,
+  above and below ground, and had to find that fault first. Mossgate passed it (183 places).
+- **2026-12-23, Pine Hollow's standing trees.** Keeping the tallest quarter for good was meant to
+  stop trees from vanishing. It made the zone heavier at every distance (128 and 173% of its budget
+  from 400 m, 90 and 112 allowed). Next try: they leave between 5 and 9 km, each one shrinking over
+  at least 800 m, and only if the count by distance confirms the cause.
+- **2026-12-23, when the engine shrinks its picture.** It shrank when a second's quickest frame took
+  the card over 6 ms, and a card that had clocked itself down was enough for that. New: only after
+  two such seconds in a row, measured against the screen's own pace, and it gives back 2% a second.
+  Written, not yet built.
 - **2026-12-23, the card's time in flight.** Corner dive again with the card's clock on, 3456x2234,
   headless at 60 frames a second: card median 6.0 ms, slowest 5% from 10.8, 10% of frames over 8.3.
   Read per frame, most of that isn't heavier drawing: the same still picture takes 5 ms and a second
