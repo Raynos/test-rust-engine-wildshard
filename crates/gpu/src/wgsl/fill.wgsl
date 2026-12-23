@@ -13,10 +13,16 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let c = ws_cluster(seen.cluster);
   // The last group may have less than four to do.
   let triangles = select(0u, min(c.triangles, 96u), id < WARM_CLUSTERS + atomicLoad(&ws_lists.seen));
-  if (me == 0u) { wg_at[which] = atomicAdd(&ws_lists.rows[(seen.bits >> 4u) & 0x3ffu], triangles * 3u); }
+  let sheet = seen.tie >> 8u;
+  if (me == 0u && triangles > 0u) {
+    var place = NONE;
+    if (sheet > 0u) { place = ws_lists.sheet[sheet - 1u].start; }
+    if (place == NONE) { place = atomicAdd(&ws_lists.rows[(seen.bits >> 4u) & 0x3ffu], triangles * 3u); }
+    wg_at[which] = place;
+  }
   workgroupBarrier();
   let start = wg_at[which];
-  if (start + triangles * 3u > INDICES - WARM_CLUSTERS * 3u) { return; }
+  if (start > INDICES || start + triangles * 3u > INDICES - WARM_CLUSTERS * 3u) { return; }
   for (var t = me; t < triangles; t += 32u) {
     let tri = ws_pages[c.triangles_at + t];
     let o = start + t * 3u;

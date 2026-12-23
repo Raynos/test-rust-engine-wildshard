@@ -118,7 +118,7 @@ fn ws_point(at: u32) -> Stored {
 
   var o: Varying;
   o.clip = ws_frame.view_proj * vec4f(rel, 1.0);
-  o.clip.z *= 1.0 + f32(placed.tie) * exp2(-23.0);   // at most 3 cm at 1 km, in depth alone
+  o.clip.z *= 1.0 + f32(placed.tie & 0xffu) * exp2(-23.0);   // at most 3 cm at 1 km, in depth alone
   if ((index >> 6u) < WARM_CLUSTERS) {   // a hidden first draw covers its whole target
     o.clip = vec4f(f32(index & 1u) * 4.0 - 1.0, f32((index >> 1u) & 1u) * 4.0 - 1.0, 0.5, 1.0);
   }
